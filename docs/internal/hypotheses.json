@@ -27952,7 +27952,7 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "FC-4: the DEVLOG entry; the list form of resolveFacing (FC-2's 31 us a frame at 2000 characters) in the world3d plan's final pass; then merge with world3d.",
+      "next": "FC-4 done (DEVLOG 069009bd); the list form of resolveFacing (FC-2's 31 us a frame at 2000 characters; resolveFacing 7 to 9.5 % of Predator's logic workers by night) in the world3d plan's final pass; then merge with world3d.",
       "records": [
         "R-2343"
       ],
@@ -28089,13 +28089,15 @@
       "kind": "feature",
       "area": "render",
       "title": "The .lpc normal maps loaded into the atlas's twin page, each layer's normals turned with its r, so people are shaded by the lamps instead of lit flat; the height map stays out of the shadows (relief, not altitude)",
-      "statusText": "Rescoped 2026-12-09 by the world3d plan (item 4b): the relief as a shadow source stays out (the owner); the largest visible gain for \"LPC lighting\" left is the normals. Every .lpc carries a normal and a height map beside its atlas (meta.maps; lpcFile.js decodeLpc reads them) but scene.js drops them (\"wait for their own step\"). The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs.",
-      "status": "open",
+      "statusText": "Rescoped 2026-12-09 by the world3d plan (item 4b): the relief as a shadow source stays out (the owner); the largest visible gain for \"LPC lighting\" left is the normals. Every .lpc carries a normal and a height map beside its atlas (meta.maps; lpcFile.js decodeLpc reads them) but scene.js drops them (\"wait for their own step\"). The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs. Built 2026-12-09 (bb4487d2, R-2349): with the lights on, scene.js loads the normal map with the pieces into the twin page (normal-only), and the piece layers turn it with their r and mirror (faceMap.js vNormalTurn), no shader change.",
+      "status": "kept",
       "date": "2026-12-07",
       "result": "",
-      "records": [],
-      "next": "After N-532 and DX-LPC4: load the normal map with the atlas (the same frames), turn each layer's normals with its r in the piece G-buffer terms (spriteIndexed.js); captures under a lamp on both GPUs.",
-      "rank": 6
+      "records": [
+        "R-2349"
+      ],
+      "next": "Follow-ups if wanted: tip the normals by a frame's tilt (a body lying away from the camera); weigh the twin page at 47 characters.",
+      "rank": null
     },
     {
       "id": "N-520",
@@ -28352,7 +28354,7 @@
       "id": "DX-WORLD3D",
       "title": "The 3D world the engine rebuilds, drawn over the game in the debug UI with the game's camera as wireframes: volumes, cards turned to the sun or a selected lamp, solids, lathes, heights (Transform.z) and lights, each a toggle in a \"3D world\" row (debug flag key world3d, a layer mask)",
       "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js. The heights layer draws since N-532 1d (585cd777) with its toggle (8f34ce49); the lathes layer comes with DX-LATHE.",
-      "rank": 8
+      "rank": 5
     },
     {
       "kind": "feature",
@@ -28397,7 +28399,7 @@
       "id": "DX-PRISM",
       "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
       "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch. The atlas build hook is in (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone.",
-      "rank": 4
+      "rank": 3
     },
     {
       "kind": "feature",
@@ -28418,7 +28420,7 @@
       "id": "DX-LPC4",
       "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
       "statusText": "Plan of 2026-12-09 (the owner: aligned in every frame, a per-frame turn, v3 refused). Lane 2 built it on w3d/lpc, merged into world3d: lpcFile.js reads version 4 only, pieceClipTable.js takes the turned flag from the file (stepWholeTurned and the pivot guess removed), the 47 characters exported again (characters.lpc a0c072acfe), lpcAligned.test.js checks every step rests on its anchor. Parity over 111 625 steps: 101 697 identical, 5 833 moved down onto the anchor (runs lose their bounce, jump and blast heights go to code, sit facing up step 2 comes down 10 px), 5 137 turned poses on the ground row instead of the guessed pivot row, 33 turned poses the guess missed; none unexplained.",
-      "rank": 7
+      "rank": 4
     },
     {
       "kind": "wasm",
@@ -50306,6 +50308,20 @@
       "title": "No light-path kernel has a SIMD form left that can reach the bar: stamp 8.5 % (its f32x4 test dropped by E-195), caster scan 2.5 %, lamp frames 2.0 % of pre-render by night",
       "verdict": "answered",
       "text": "**DX-LIGHTSIMD answered: no light-path kernel has a SIMD form left that can reach the bar; recorded and left, as its row said.** 2026-12-09, 05:40 to 05:42 (the profiles' file times), branch world3d at 452e4ebf (Transform.z 1a-1f, DX-LATHE, FC-3 in), Playwright's Chromium (headed), profileSceneSweep's cpu pass.\n\n**Fresh shares** (self time, % of the worker's busy time; pre-render's wait `_waitForPose` included in busy):\n\n| Scene | pre-render busy | `stamp_light_range` | `pack_casters_keyed_scan_xy` | `lamp_frames` | `emit_rows` | `collect_sprites` |\n|---|---|---|---|---|---|---|\n| predatorScene `light3d=1&hour=22` | 443 ms/s (wait 27.7 %) | 8.5 % | 2.5 % | 2.0 % | 24.6 % | 12.6 % |\n| lampShadowStressScene `lamps=48&walkers=2000` | 70 ms/s (wait 25.4 %) | 11.8 % | 2.6 % | under 2 % | 12.0 % | 8.1 % |\n| sunShadowMapStressScene | under 50 ms/s | – | – | – | – | – |\n\nR-1218 (2026-11-16) had the stamp at 23 % by night; E-315's ring walk, E-331's grid from the scan and E-358/E-359 brought it to 8.5 %.\n\n**Why nothing is built:**\n- The stamp's candidate test in f32x4 (and scalar f32) was built and dropped in Chrome: 7 to 11 % slower than the double kernel (E-195, R-0871). Its grid already bins four casters at a time (E-331), copies rows in v128s (E-359) and tests the nearest-light counts sixteen at a time (E-358); clang pairs dx/dy into f64x2 in the gather and the stamp (the 2026-11-14 SIMD read of every kernel). What is left is the ring walk and the selection: data-dependent branches and sorts, no columns to vectorize.\n- `pack_casters_keyed_scan_xy` (2.5 %) and `lamp_frames` (2.0 %) are about 3.5 % and 2.8 % of pre-render's work: made twice as fast they give 1.4 to 1.7 %, under the 3 % bar.\n- The z lane of items 1b-1d does not stand out in `emit_rows` or `collect_sprites`; their cost against main is the Predator gate's question (N-532's record), not a SIMD one.\n- The flags are pinned engine-wide (`-O3 -msimd128`, wasm-opt `-O3`).\n\n**Found on the way** (for the plan's final pass, not SIMD): `copyF32` in pre-render's `_republishGpuShadows` is 2.5 % of pre-render's busy time by night in Predator (182 ms of the window, a third of the stamp's): a skipped shadow frame (lighting.updateInterval > 1) copies every keyed sun and stamp row from the last pack's buffer one float at a time in JS."
+    },
+    {
+      "id": "R-2349",
+      "date": "2026-12-09",
+      "time": "05:57",
+      "timeFrom": "recorded",
+      "title": ".lpc normal maps in the twin page: people shaded by their normals under the lamps and the sun, the axes checked with a side sun, scenes without .lpc unchanged",
+      "verdict": "kept",
+      "text": "**N-519 kept (bb4487d2): .lpc characters take their normal maps.** 2026-12-09, captures 05:51 to 05:56 (the result files' times), branch world3d. +93 -5 lines (engine +28 -5, the new lpcNormalMaps.test.js +65); docs 1b7c3ccf, 9c699259.\n\nThe file's normals are the card's (x along the piece, y up it, z towards the camera), the space a sheet's normal map\nholds, and the piece layers already go through faceMap.js's vertex, which turns a layer's normals with its rotation and\nflip (vNormalTurn); so nothing changes in the shaders. The heights stay on the card rule: a normal map alone makes a\nnormal-only twin page (half the memory). The relief map stays out, as decided: it says how far a pixel bulges out of\nits card, not its height above the floor. Lights off, or a file without maps: no twin page, as before.\n\nlpcDeathScene (w01.lpc, compareCaptures --vs HEAD): standing under its lamp alone (behind it, up and to its left), its\nfront darkens (-13 and -16 in luminance, left and right halves) and the side nearer the lamp less, about 16 950 of\n921 600 px on the GTX 1650 and the Radeon, WebGL and WebGPU alike; lying down and lying on its side, the layers' turned\nnormals light the hair's top and shade its underside. The sun by day (normal shading's soft default) checks the axes:\nin front, both halves +11; from the west, left +7.0 and right -1.6; from the east, left -2.0 and right +5.7. Scenes\nwithout .lpc characters do not move (houseLightScene by night and by day, 0 px, both GPUs).\n\nSuites: node 4272/4272, demos 187/187.\n\nFollow-ups: a lying pose's normals are turned in the screen's plane by each layer's r, but not tipped by the frame's tilt (hurt_4/5, blast_land down), so a body lying away from the camera keeps a standing figure's normals; the atlas's twin page grows by every character's pieces (w01's normal PNG is 617 KB against 73 KB of colour), not yet weighed at 47 characters (lpcCrowdScene ?variety=47&lit=1).",
+      "commits": [
+        "bb4487d2",
+        "1b7c3ccf",
+        "9c699259"
+      ]
     }
   ],
   "leads": [
