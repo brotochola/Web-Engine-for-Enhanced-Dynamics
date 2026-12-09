@@ -5,6 +5,8 @@
  * beside it, json.meta.pages naming each page's file (image) and size; a frame on a page past the first says so (page).
  * DX-MAPS: when a sheet has height or normal maps, the atlas's twin page goes beside it as bigAtlas_maps.png, its texels
  * as they are (an RGBA PNG written here, not through a canvas), and json.meta.mapsImage names it for the loader.
+ * bigAtlas.sources.json beside them: every file the scene's assets name (.lpc characters too), with its SHA-256, so a test
+ * can tell a bake older than its sources.
  *
  * Usage:
  *   node scripts/bakeBigAtlas.mjs \
@@ -18,6 +20,7 @@
  * into a canvas here for the PNG: two bakes of one scene, one each way, give the same files when the worker packs the
  * page's atlas (its sources decoded with createImageBitmap there, <img> here).
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +32,8 @@ import { createStaticBenchmarkServer } from '../tests/helpers/createStaticBenchm
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** The twin page's file, beside bigAtlas.png. */
 const MAPS_FILE = 'bigAtlas_maps.png';
+/** The files the bake read and their SHA-256s, beside bigAtlas.json. */
+const SOURCES_FILE = 'bigAtlas.sources.json';
 
 function parseArgs(argv) {
   const parsed = Object.create(null);
@@ -102,12 +107,14 @@ async function main() {
         const textures = assets.textures || {};
         const sceneSpritesheets = assets.spritesheets || {};
         const adobeConfigs = assets.AdobeAnimateAnimations || {};
+        const lpcConfigs = assets.LpcCharacters || {};
 
         const fakeGame = { canvas: document.createElement('canvas') };
         const scene = new SceneClass(fakeGame);
         const assetsConfig = scene.config.assets || {};
 
-        const preparedAdobe = await scene.prepareAdobeAnimateAssets(adobeConfigs);
+        // The .lpc characters' sheets too, in the order the scene's own load packs them (N-524).
+        const preparedAdobe = await scene.prepareAdobeAnimateAssets(adobeConfigs, lpcConfigs);
         const spritesheets = {
           ...sceneSpritesheets,
           ...preparedAdobe.spritesheetConfigs,
@@ -244,7 +251,18 @@ async function main() {
         const size = packed.json.meta.size;
         // E-496: the twin page has its own size (meta.mapsSize; each frame's window is in its json frame's `maps`).
         const mapsSize = packed.json.meta.mapsSize ?? size;
+        // The files baked from: every root path the scene's assets name.
+        const sourceUrls = new Set();
+        const collectUrls = (value) => {
+          if (typeof value === 'string') {
+            if (value.startsWith('/')) sourceUrls.add(value);
+          } else if (value && typeof value === 'object') {
+            for (const v of Object.values(value)) collectUrls(v);
+          }
+        };
+        collectUrls(assets);
         return {
+          sourceUrls: [...sourceUrls].sort(),
           json: packed.json,
           pngDataUrls: packed.canvases.map((canvas) => canvas.toDataURL('image/png')),
           mapsPngDataUrl: packed.mapsTexels ? await encodeRgbaPng(mapsSize.w, mapsSize.h, packed.mapsTexels) : null,
@@ -276,6 +294,13 @@ async function main() {
     if (result.mapsPngDataUrl) await fs.writeFile(mapsPath, pngBytes(result.mapsPngDataUrl));
     // A page left by an earlier bake of a scene that had maps then: no JSON names it now.
     else await fs.rm(mapsPath, { force: true });
+    // Each file baked from, with its SHA-256: a test can tell a bake older than its sources (demos/tests/lpcCrowdDemo.test.js).
+    const sources = {};
+    for (const url of result.sourceUrls) {
+      const bytes = await fs.readFile(path.join(repoRoot, url.split(/[?#]/, 1)[0]));
+      sources[url] = createHash('sha256').update(bytes).digest('hex');
+    }
+    await fs.writeFile(path.join(outDir, SOURCES_FILE), `${JSON.stringify(sources, null, 2)}\n`);
 
     console.log(
       `Baked bigAtlas (packed on the ${via === 'worker' ? 'atlas worker' : 'page'}) → ${outRel}\n` +
