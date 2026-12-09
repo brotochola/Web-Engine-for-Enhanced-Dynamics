@@ -15,9 +15,7 @@ const lpcFile = (name) => new URL(`../img/lpc/${name}.lpc`, import.meta.url);
 
 test('the crowd deals every character in demos/img/lpc', () => {
   const index = JSON.parse(readFileSync(new URL('../img/lpc/index.json', import.meta.url), 'utf8'));
-  assert.equal(CHARACTERS.length, index.characters.length);
-  assert.ok(CHARACTERS.length >= 47);
-  for (const name of CHARACTERS) assert.match(name, /^[a-z0-9-]+$/, name);
+  assert.deepEqual(CHARACTERS.map((name) => `${name}.lpc`), index.characters);
 });
 
 test('every action of a character is in one group, get_up, or left out', async () => {

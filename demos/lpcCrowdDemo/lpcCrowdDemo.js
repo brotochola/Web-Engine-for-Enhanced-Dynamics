@@ -20,7 +20,6 @@
 //   - Each CrowdPerson keeps its state in the CrowdPersonState component (shared memory: its tick may run on any logic
 //     worker), and picks a new action when the one it plays is over.
 import WEED from '/src/index.js';
-import lpcIndex from '/demos/img/lpc/index.json' with { type: 'json' };
 import { CrowdLoading } from './crowdLoading.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, Camera, Keyboard, Mouse, LAYER_KIND } = WEED;
@@ -31,8 +30,15 @@ const param = (name) => WEED.params?.get(name) ?? null;
 // The characters and their actions
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Every character in demos/img/lpc, by asset name (m01, w01, ..., police-man...). */
-export const CHARACTERS = lpcIndex.characters.map((file) => file.replace(/\.lpc$/, ''));
+/**
+ * Every character in demos/img/lpc, by asset name, in its index.json's order: a man and a woman in turn (m01, w01, ...,
+ * m22), then the police. demos/tests/lpcCrowdDemo.test.js checks the list against index.json. Not imported from it: the
+ * bundle's workers compile a scene module without import attributes (`with { type: 'json' }`).
+ */
+export const CHARACTERS = [
+  ...Array.from({ length: 43 }, (_, k) => `${k % 2 ? 'w' : 'm'}${String((k >> 1) + 1).padStart(2, '0')}`),
+  'police-man', 'police-woman', 'police-classic-man', 'police-classic-woman',
+];
 /** The ones this load deals: all of them, or the first ?characters=. */
 const LOADED = CHARACTERS.slice(0, Math.min(Math.max(parseInt(param('characters') ?? '', 10) || CHARACTERS.length, 1), CHARACTERS.length));
 
