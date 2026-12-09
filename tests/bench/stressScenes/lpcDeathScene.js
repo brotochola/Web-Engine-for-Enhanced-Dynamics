@@ -16,7 +16,11 @@
 //   ?row=<n>        n more characters standing behind the first, one after another on the lamp's ray through it, each
 //                   in the lamp shadow of the one before (which should reach their legs and torso, never their heads)
 //   ?rowGap=<px>    the floor px between two of the row (default 14)
+//   ?depth=1        pixel depth on (renderer.pixelDepth; it needs a sheet with maps: the light bench's table, off to the
+//                   right), so the characters' pixels sort by the depth test as well as by the painter
 import WEED from '/src/index.js';
+import { Table } from './depthSort/depthSortEntities.js';
+import { benchSheets } from './light3d/benchSheets.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 
@@ -37,6 +41,7 @@ const HOLD = Math.max(0, Math.floor(Number(params?.get('hold') ?? 0) || 0));
 const LPC_URL = params?.get('lpc') || '/demos/img/lpc/w01.lpc';
 const ROW = Math.min(Math.max(0, Math.floor(Number(params?.get('row') ?? 0) || 0)), 8);
 const ROW_GAP = Number(params?.get('rowGap') ?? 14) || 14;
+const DEPTH = params?.get('depth') === '1';
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -149,7 +154,7 @@ export class LpcDeathScene extends Scene {
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
-    renderer: { ySort: true, backend: BACKEND },
+    renderer: { ySort: true, backend: BACKEND, ...(DEPTH ? { pixelDepth: true } : {}) },
     layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
     lighting: {
       enabled: true,
@@ -168,9 +173,10 @@ export class LpcDeathScene extends Scene {
   static assets = {
     LpcCharacters: { character: { url: LPC_URL } },
     textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
+    ...(DEPTH ? { spritesheets: benchSheets(['mesa']) } : {}),
   };
 
-  static entities = [[DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1]];
+  static entities = [[DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1], ...(DEPTH ? [[Table, 1]] : [])];
 
   create() {
     if (SUN) {
@@ -192,6 +198,8 @@ export class LpcDeathScene extends Scene {
         y: STAND_Y + (rayY / rayLength) * ROW_GAP * k,
       });
     }
+    // ?depth=1: the sheet with maps pixel depth needs, out of the way.
+    if (DEPTH) Table.spawn({ x: STAND_X + 160, y: STAND_Y - 40, scale: 0.5 });
     Camera.centerOn(STAND_X, STAND_Y - 16);
     Camera.setZoom(ZOOM);
     Camera.centerOn(STAND_X, STAND_Y - 16);
