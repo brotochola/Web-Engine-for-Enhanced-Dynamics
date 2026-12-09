@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import {
   packColliderFill,
   packColliderFillPoseOnly,
-  packMeshUvFill,
   colliderFillCanSkipPack,
   copyMeshFillPoseScratch,
   COLLIDER_FILL_FLOATS,
@@ -16,6 +15,7 @@ import {
   resetColliderFillMeshLayerWarn,
   ColliderFillBatch,
 } from '../../src/render/colliderFillBatch.js';
+import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {

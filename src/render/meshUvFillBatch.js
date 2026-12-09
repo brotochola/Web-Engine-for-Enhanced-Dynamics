@@ -4,7 +4,7 @@
  *
  * E-453: it draws each mesh's vertices once, through an index buffer (packMeshUvVerts): a vertex record
  * (MESH_UV_VERT_FLOATS) a vertex, read as 4 vec4 (aVert0..aVert3), and each triangle 3 indices, in the order the rows of
- * packMeshUvFill drew them. The geometry's instanceCount is 1 while it has triangles and 0 when it has none
+ * packMeshUvFill (tests/reference/meshUvFill.mjs) drew them. The geometry's instanceCount is 1 while it has triangles and 0 when it has none
  * (emptyInstancedMesh); the lamps' map draws the same buffers once a tile in use (instanceCount the tiles).
  */
 

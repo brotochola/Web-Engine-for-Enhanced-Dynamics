@@ -19,11 +19,11 @@ import {
   MESH_UV_FILL_FLOATS,
   MESH_UV_VERT,
   MESH_UV_VERT_FLOATS,
-  packMeshUvFill,
   packMeshUvVerts,
   packMeshUvVertsPaint,
   packedMeshUvIndices,
 } from '../../src/render/colliderFillBatch.js';
+import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {
   bindMeshCorners,
