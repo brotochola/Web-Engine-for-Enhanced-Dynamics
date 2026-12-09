@@ -182,6 +182,8 @@ function world() {
     Transform.childList,
     Transform.orphans,
     N,
+    Transform.z,
+    Transform.localZ,
   );
   return { generation, physics };
 }
@@ -600,7 +602,7 @@ test('the warnings, once each: a child with a static body, physics off, a write 
     light.transform.y = 700;
   });
   assert.equal(warnings.length, 1, 'said once for the class');
-  assert.match(warnings[0], /Light: its position and rotation come from its parent .*The write was ignored\./);
+  assert.match(warnings[0], /Light: its position, height and rotation come from its parent .*The write was ignored\./);
   near(light.x, 110, 'x put back');
   near(light.y, 0, 'y untouched');
   near(Transform.rotC[light.index], 1, 'rotation untouched');
@@ -676,6 +678,46 @@ test('two despawns at once, on two threads, free the slot once', async () => {
   }
 });
 
+// DX-WORLD3D: Transform.z is height above the floor, 0 by default; a root's is the game's, a child's its parent's plus
+// localZ (no rotation term), composed by physics with the child's x and y, read-only for logic; saved like x and y.
+test("z: a root sets it, a child takes its parent's plus localZ, and its own write is refused", () => {
+  const { physics } = world();
+  const car = Car.spawn({ x: 100, y: 50, z: 12, width: 40, height: 20 });
+  const sign = Sign.spawn({ x: 5, y: 5 });
+  assert.ok(car && sign);
+  assert.equal(car.z, 12, 'the spawn key');
+  assert.equal(sign.z, 0, 'the floor by default');
+  sign.z = 7.5;
+  assert.equal(Transform.z[sign.index], 7.5);
+  assert.equal(sign.transform.z, 7.5, "the component's accessor reads the same column");
+  const front = Light.spawn({ parent: car, localX: 30, localZ: 20 });
+  const deep = Light.spawn({ parent: front, localZ: -5 });
+  assert.ok(front && deep);
+  assert.equal(front.z, 32, 'composed at the link: the parent 12 plus 20');
+  assert.equal(deep.z, 27, 'a grandchild: 32 - 5');
+  // The game raises the car (z is not interpolated: the next step composes the children from it).
+  car.z = 40;
+  moveBody(car.index, 110, 60, 1.2);
+  physics.writeChildPoses();
+  assert.equal(front.z, 60);
+  assert.equal(deep.z, 55, 'parents before children in one walk');
+  front.transform.localZ = 0;
+  physics.writeChildPoses();
+  assert.equal(front.z, 40);
+  assert.equal(deep.z, 35);
+  // A child's own write: warned, not written.
+  const warnings = captureWarnings(() => {
+    front.z = 999;
+  });
+  assert.equal(front.z, 40, 'refused');
+  assert.ok(warnings.some((w) => w.includes('localZ')), 'the warning names localZ');
+  // Linked at run time, it keeps its height: localZ from the two.
+  sign.transform.parent = car;
+  assert.equal(sign.transform.localZ, 7.5 - 40);
+  physics.writeChildPoses();
+  near(sign.z, 7.5, 'where it was');
+});
+
 test('a saved game remaps parent: the child follows its parent at their new indices', () => {
   const { physics, generation } = world();
   const other = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
@@ -685,6 +727,7 @@ test('a saved game remaps parent: the child follows its parent at their new indi
   const records = [gatherEntityTable(Car, [car.index]), gatherEntityTable(Light, [light.index])];
   assert.equal(tableField(records[1], 'Transform', 'parent')[0], car.index, 'the save holds the parent');
   assert.equal(tableField(records[1], 'Transform', 'localX')[0], 25);
+  assert.equal(tableField(records[1], 'Transform', 'localZ')[0], 0, 'DX-WORLD3D: the height columns are saved too');
 
   const saved = { self: globalThis.self.Car, light: globalThis.self.Light, process: logic.processListUpdates };
   globalThis.self.Car = Car;

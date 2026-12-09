@@ -144,6 +144,10 @@ export type SpawnConfig = Record<string, any> & {
   localY?: number;
   /** Its turn relative to the parent, radians (`transform.localRotation`). */
   localRotation?: number;
+  /** DX-WORLD3D: height above the floor, px, positive up (`entity.z`); a child's comes from its parent and `localZ`. */
+  z?: number;
+  /** A child's height over its parent, px (`transform.localZ`). */
+  localZ?: number;
 };
 
 /** Do not force this entity onto one worker: use stride `activeListSlot % logicWorkerCount`. */
@@ -1877,6 +1881,13 @@ export declare class GameObject {
   set x(value: number);
   get y(): number;
   set y(value: number);
+  /**
+   * DX-WORLD3D: height above the floor, px, positive up (0: the floor). Drawn `heightScaleY` times higher, lit from its
+   * height and casting from it, sorted by its floor y. Box2D never reads it: a flyer still collides in the plane unless
+   * the game filters it. A child's is its parent's z plus `transform.localZ`, read-only (a write warns and is ignored).
+   */
+  get z(): number;
+  set z(value: number);
   get rotation(): number;
   set rotation(value: number);
   /** Face along a unit direction (cos, sin) with no trig; for a body, `rotation` follows after the next physics step. */
@@ -4207,6 +4218,8 @@ export declare class Transform extends Component {
   static setX(index: number, x: number): void;
   static setY(index: number, y: number): void;
   static setPosition(index: number, x: number, y: number): void;
+  /** `entity.z = z` by index (DX-WORLD3D): refused, with a warning, for a child. */
+  static setZ(index: number, z: number): void;
   static setRotation(index: number, radians: number): void;
   static setRotationCS(index: number, c: number, s: number): void;
   static setParent(index: number, parent: GameObject | number | null): void;
@@ -4219,6 +4232,8 @@ export declare class Transform extends Component {
     localX: typeof Float32Array;
     localY: typeof Float32Array;
     localRotation: typeof Float32Array;
+    z: typeof Float32Array;
+    localZ: typeof Float32Array;
   };
   /** 0 = inactive, 1 = active, 2 while its despawn runs. */
   static active: Uint8Array;
@@ -4234,6 +4249,13 @@ export declare class Transform extends Component {
   static localY: Float32Array;
   /** Each child's turn relative to its parent, radians. */
   static localRotation: Float32Array;
+  /**
+   * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
+   * z plus its localZ, which physics composes after each step (no rotation term).
+   */
+  static z: Float32Array;
+  /** Each child's height over its parent, px. */
+  static localZ: Float32Array;
   /** HEAP-bound after `box2dReady`. */
   static x: Float32Array;
   static y: Float32Array;
@@ -4263,6 +4285,12 @@ export declare class Transform extends Component {
   /** Its turn relative to the parent, radians: its rotation is the parent's plus this. */
   get localRotation(): number;
   set localRotation(value: number);
+  /** DX-WORLD3D: height above the floor, px (`entity.z`); read-only for a child. */
+  get z(): number;
+  set z(value: number);
+  /** DX-WORLD3D: a child's height over its parent, px. Physics composes its z after its next step. */
+  get localZ(): number;
+  set localZ(value: number);
 }
 
 export declare class RigidBody extends Component {

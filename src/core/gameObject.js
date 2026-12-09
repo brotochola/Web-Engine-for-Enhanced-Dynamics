@@ -261,6 +261,9 @@ function applySpawnKeysAt(i, has, spawnConfig) {
       case 'y':
         Transform.setY(i, spawnConfig.y);
         break;
+      case 'z':
+        Transform.setZ(i, spawnConfig.z);
+        break;
       case 'rotation':
         Transform.setRotation(i, spawnConfig.rotation);
         break;
@@ -306,6 +309,7 @@ function applySpawnKeysAt(i, has, spawnConfig) {
       case 'parent':
       case 'localX':
       case 'localY':
+      case 'localZ':
       case 'localRotation':
         linkKeys = true;
         break;
@@ -576,10 +580,11 @@ function unlinkChild(i) {
   }
 }
 
-/** The spawn keys parent, localX, localY and localRotation, after the others (before onSpawned). */
+/** The spawn keys parent, localX, localY, localZ and localRotation, after the others (before onSpawned). */
 function applySpawnLink(i, spawnConfig) {
   if (spawnConfig.localX !== undefined) Transform.localX[i] = +spawnConfig.localX || 0;
   if (spawnConfig.localY !== undefined) Transform.localY[i] = +spawnConfig.localY || 0;
+  if (spawnConfig.localZ !== undefined) Transform.localZ[i] = +spawnConfig.localZ || 0;
   if (spawnConfig.localRotation !== undefined) Transform.localRotation[i] = +spawnConfig.localRotation || 0;
   const parent = spawnConfig.parent;
   if (parent !== undefined && parent !== null) linkParent(i, parent, LINK_KEEP_LOCAL);
@@ -615,7 +620,7 @@ function ignoreChildPoseWrite(i) {
   warnOnce(
     name,
     'parent-pose',
-    `${name}: its position and rotation come from its parent (transform.parent); set transform.localX, localY or localRotation instead. The write was ignored.`,
+    `${name}: its position, height and rotation come from its parent (transform.parent); set transform.localX, localY, localZ or localRotation instead. The write was ignored.`,
   );
 }
 
@@ -1706,6 +1711,18 @@ export class GameObject {
       col[i] = value;
       poseMovedAt(i, this._componentBits);
     }
+  }
+
+  /**
+   * DX-WORLD3D: height above the floor (px, positive up; 0 the floor). It is drawn heightScaleY times higher, lights
+   * from its height and casts from it; Box2D never reads it (a flyer collides in the plane unless the game filters it).
+   * A child's is its parent's z plus transform.localZ, read-only.
+   */
+  get z() {
+    return Transform.z[this.index];
+  }
+  set z(value) {
+    Transform.setZ(this.index, value);
   }
 
   /**
@@ -3527,6 +3544,8 @@ export class GameObject {
     Transform.localX[i] = 0;
     Transform.localY[i] = 0;
     Transform.localRotation[i] = 0;
+    Transform.z[i] = 0;
+    Transform.localZ[i] = 0;
 
     if (has.Collider) {
       Collider.active[i] = 1;
@@ -3763,7 +3782,7 @@ export class GameObject {
             continue;
           }
           // DX-PARENT's keys, taken after the loop (applySpawnLink).
-          if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localRotation') {
+          if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localZ' || key === 'localRotation') {
             linkKeys = true;
             continue;
           }

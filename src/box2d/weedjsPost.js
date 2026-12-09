@@ -837,6 +837,8 @@
       desc.list,
       desc.orphans,
       entityCount,
+      desc.z || null,
+      desc.localZ || null,
     );
   }
 
@@ -880,6 +882,10 @@
   let linkLocalX = null;
   let linkLocalY = null;
   let linkLocalRot = null;
+  // DX-WORLD3D: Transform.z (a child's is composed: its parent's plus its localZ) and localZ; never null while links are
+  // bound, so the walks carry no test for them.
+  let linkZ = new Float32Array(0);
+  let linkLocalZ = new Float32Array(0);
   let linkParentLife = null;
   let linkLife = null;
   let linkPublished = null;
@@ -918,13 +924,18 @@
   let driveJump = new Uint8Array(0);
   let childLoopWarned = false;
 
-  function useChildLinks(words, parent, none, localX, localY, localRot, parentLife, life, published, orphans, entityCount) {
+  function useChildLinks(words, parent, none, localX, localY, localRot, parentLife, life, published, orphans, entityCount,
+    z = null, localZ = null) {
     linkWords = words;
     linkParent = parent;
     linkNone = none;
     linkLocalX = localX;
     linkLocalY = localY;
     linkLocalRot = localRot;
+    // A caller without the height columns (a test) gets columns of its own: the walks still write them.
+    const zCount = words !== null ? entityCount | 0 : 0;
+    linkZ = z && z.length >= zCount ? z : new Float32Array(zCount);
+    linkLocalZ = localZ && localZ.length >= zCount ? localZ : new Float32Array(zCount);
     linkParentLife = parentLife;
     linkLife = life;
     linkPublished = published;
@@ -1168,6 +1179,8 @@
     const localX = linkLocalX;
     const localY = linkLocalY;
     const localRot = linkLocalRot;
+    const z = linkZ;
+    const localZ = linkLocalZ;
     const cosT = childCos;
     const sinT = childSin;
     const turn = childTurn;
@@ -1185,6 +1198,7 @@
       }
       // Not active in the same life: still spawning (on a logic worker), or its despawn is under way.
       if (active[p] !== 1) continue;
+      z[c] = z[p] + localZ[c];
       const lr = localRot[c];
       if (lr !== turn[k]) {
         turn[k] = lr;
@@ -1229,6 +1243,8 @@
     const localX = linkLocalX;
     const localY = linkLocalY;
     const localRot = linkLocalRot;
+    const z = linkZ;
+    const localZ = linkLocalZ;
     const cosT = childCos;
     const sinT = childSin;
     const turn = childTurn;
@@ -1241,7 +1257,10 @@
         queueOrphan(c);
         continue;
       }
-      if (active[p] !== 1 || kind[k] !== CHILD_BODYLESS) continue;
+      if (active[p] !== 1) continue;
+      // DX-WORLD3D: every child's height, a kinematic one's too (Box2D has none).
+      z[c] = z[p] + localZ[c];
+      if (kind[k] !== CHILD_BODYLESS) continue;
       const lr = localRot[c];
       if (lr !== turn[k]) {
         turn[k] = lr;
