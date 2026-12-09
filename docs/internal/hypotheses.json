@@ -28492,6 +28492,28 @@
       ],
       "statusText": "measure:all of world3d's merge (774a7516 against aa85c671, 2026-12-09) and the same pair on this PC: sprite-heavy scenes pay 5 to 15 % in pre-render and about as much in the renderer, with no entity off the floor. bunnyMark pre-render 0.99 > 1.08 ms (Linux x64, +10.6 %), 1.36 > 1.46 (Windows x64), 1.50 > 1.71 on this PC (GTX 1650 window); its renderer 0.93 > 1.03 (+13.4 %), 1.56 > 1.77 here. Predator and Predator crowd move under 3 %. Kernels: preRenderCollectWasm -12 % on every machine (turned -22 %, predator -5 %; here bunny -17 %), decorationCollect -5 %, colliderFillPack -4 %. The owner kept it (2026-12-09: \"estos son buenos tiempos! lo q subio es muy poco\"): parked.",
       "next": "Suspects, in the order to try: (1) the world3d plan promised the z pose block written and uploaded only while some z on screen is not 0, and it was not built: POSE_BLOCKS is 5 always (src/render/gpuQueueLayout.js), so the renderer's lift loop, the 5-block uploads (instancedSpriteBatch.js) and keyed_pose_diff's 24-word records run for zeros; a dirty flag per batch (any z this frame or last) brings back 4 blocks. (2) The collect reads z for every entity in display_pose/put_pose (wasm/preRenderCollect.c), and walk_turned adds a square root per entity: a per-type \"has z\" bit would send floor-only types to the old loop, as a copied loop (ENGINE_CODE_RULES: no branch merged in). (3) decorationCollect and colliderFillPack add the owner's z per row. Measure each against bunnyMark and boids pre-render and renderer STEP_MS, --early; only when the owner reopens it."
+    },
+    {
+      "id": "N-537",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-09",
+      "title": "A body lying on the floor casts another direction's drawing: FC-3 casts the light-facing direction's clip, and LPC's four lying drawings lie four ways. Fixed generically: ShadowCaster setSprite({ view }) and a .lpc frame's shadow.view",
+      "aliases": [
+        "lpc dead body shadow",
+        "shadow view fromCamera",
+        "cast view",
+        "lying body wrong shadow",
+        "shadow.view"
+      ],
+      "refs": [],
+      "records": [
+        "R-2357"
+      ],
+      "result": "",
+      "statusText": "Found by the owner on lpcBlastScene 2026-12-09: a dead person's shadow showed a body lying another way. Since FC-3 (DX-LPCFACING) each light casts the clip of the action's direction that faces it; for standing frames that is the profile a side lamp should cast, but a fall's directions are different drawings (the head elsewhere). The owner's rule (lpc-is-a-prefab): no LPC exception in the engine; a generic knob, and the .lpc says per frame what it needs. Built 2026-12-09 (bd10b7ee): ShadowCaster.view (Uint8, bits 0-1 the sun, 2-3 the lamps; auto 0, fromLight 1, fromCamera 2) through setSprite({ view }) on the component, .sun and .lamps; DirectionalSprite's frame kernels (gpuPack.c keyed_sun_frame, lamp_frame_row) cast the frame drawn for fromCamera; a character of layers carries the view in its caster record's third word (CW_VIEW) and weedCastClip keeps the drawn clip for fromCamera, or for auto while the step drawn is marked (PIECE_STEP_VIEW_FROM_CAMERA, bit 14 of the count word); the .lpc reader takes a frame's shadow { view } into frameShadowView. The generator (characters.lpc 874e7faa21) marks frames with tilt or |turn| of 45 degrees or more: 42 distinct frames of 2034 in w01 (falls, deaths, blast flight and landing, get_up's first step, hurt's last two).",
+      "next": "Re-export demos/img/lpc's 47 characters with the marks once the owner OKs the list; captures of the LPC Blast dead body under the sun and the lamps before and after, and a DirectionalSprite with view 'fromCamera', on the GTX 1650 and the Radeon, WebGL and WebGPU; then close."
     }
   ],
   "records": [
@@ -50446,6 +50468,19 @@
       "text": "**measured: world3d costs pre-render and the renderer 5 to 15 % in sprite-heavy scenes with nothing off the floor; Predator moves under 3 %; the owner keeps it.** 2026-12-09, 774a7516 (main before world3d) against aa85c671 (main with it).\n\nmeasure:all on GitHub (`measure-world3d`, `--no-bundle`, 4 VMs a machine) and the same pair on this PC (scenes in a window drawing on the GTX 1650 with the installed Chrome and on the Radeon with Playwright's Chromium, 4 pairs each; every Node kernel, 5 rounds). Kept as docs/internal/measures/2026-12-09-measure-world3d.json, -pc-world3d-gtx, -pc-world3d-radeon and -pc-world3d-kernels.\n\nScenes, STEP_MS − WAIT_MS (Linux x64 / Windows x64 / this PC GTX 1650):\n- bunnyMark pre-render 0.99 > 1.08 ms (+10.6 %) / 1.36 > 1.46 (+9.9 %) / 1.50 > 1.71 (+14 %); renderer 0.93 > 1.03 (+13.4 %) / 1.31 > 1.37 / 1.56 > 1.77 (+13.7 %).\n- boids pre-render 1.35 > 1.63 / 1.2 > 1.27 / 1.79 > 2.13 (+19 %); renderer 0.74 > 0.83 / 0.54 > 0.58 / 0.61 > 0.82.\n- balls pre-render 0.41 > 0.43 (+11.1 %) / 0.47 > 0.50 / 0.44 > 0.49 (+12 %).\n- Predator: every worker within ±3 % on GitHub; predatorCrowd within noise but logic +6 to +7 %. On the Radeon here, bunnyMark pre-render +6.9 %, predatorCrowd pre-render +8.4 % and renderer +14 %.\n\nKernels (GitHub, every machine, ops/s): preRenderCollectWasm −12 % (turned −22 %, predator −5 %), decorationCollect −5 %, colliderFillPack −4 %; nothing else moved on two machines. This PC agrees (collect bunny −17 %, turned −20 %, predator −8 %; median of 585 cases −0.1 %, as many faster as slower past 3 %). particleIntegrateWasm (−90 %), preRenderEmitAdobe (−87 %) and preRenderEmitBullet (−9 %) are bench artifacts, flagged \"other results\" (checksums differ): the sweep runs B's benches on A's src, so B's particles with positive z (up, the new convention) sit under A's floor and despawn at once, and the emit benches pass B's z column where A's `_fillEmitSource` takes a flag. engine.wasm +0.9 % (102.8 > 103.7 KB gzip); src +1.7 % lines.\n\nCause and the fix's suspects: N-536 (the z pose block uploaded and diffed always, the collect's z read and walk_turned's square root). The owner, looking at the pre-render table: \"estos son buenos tiempos! lo q subio es muy poco!!! aguante!\", so N-536 is parked, not started. The ARM-only test failure the GitHub health run found (preRenderEmitWasm parity on a NaN's sign) is fixed in its own commit: the parity test takes any NaN as a NaN.",
       "commits": [
         "aa85c671"
+      ]
+    },
+    {
+      "id": "R-2357",
+      "date": "2026-12-09",
+      "time": "16:26",
+      "timeFrom": "recorded",
+      "title": "ShadowCaster setSprite({ view }) and .lpc shadow.view built; suites green, no sitting (cost off the hot path)",
+      "verdict": "note",
+      "text": "**built: ShadowCaster's view knob and a .lpc frame's shadow.view; no speed sitting.** 2026-12-09, bd10b7ee (engine), 34313768 (guide and devlog), characters.lpc 874e7faa21 (generator).\n\nSuites: test:node 4282 pass, 0 fail; test:demos 191 pass. C against JS: castFramesParity with a random view per caster and side (auto, fromLight, fromCamera), the lamp and sun kernels and their oracle; casterWays with the view word; lpcShadowView.test.js (reader, errors, registry copy, the step flag by clock, weedCastClip's JS twin under each view, setSprite per kind).\n\nNo sitting: the cost is one byte read per DirectionalSprite caster in the sun and lamp frame kernels, and, for an .lpc layer's shadow vertex under auto, one more step lookup (five texel fetches) only where the clip has rows by direction; nothing for other casters. Not on any scene's critical path at that size (HOW_WE_MEASURE: a fix off the hot path needs only the suites).",
+      "commits": [
+        "bd10b7ee",
+        "34313768"
       ]
     }
   ],
