@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
 // The LPC Crowd demo (demos/lpcCrowdDemo): every character of demos/img/lpc, and every action of theirs in exactly one
 // of the demo's groups (or left out on purpose), so an action the generator adds shows up here. The crowd itself, its
-// slider and its frame times are seen in Chromium.
+// slider and its frame times are seen in Chromium. Its atlas comes baked: the bake must not be older than the characters.
 
 const { decodeLpc } = await import('../../src/core/lpcFile.js');
 const { ACTION_GROUPS, CHARACTERS, GET_UP, MAX_PEOPLE, UNPLAYED_ACTIONS, crowdArea } = await import('../../demos/lpcCrowdDemo/lpcCrowdDemo.js');
@@ -41,4 +42,15 @@ test('the crowd\'s area grows with its count and stays in the world', () => {
   assert.ok(big.width > small.width * 5);
   assert.ok(Math.abs(small.width * small.height / 1000 - 1600) < 1, 'about 40 px between people');
   assert.ok(big.x > 0 && big.y > 0);
+});
+
+test('the baked atlas holds every character as its .lpc is now', () => {
+  const sources = JSON.parse(readFileSync(new URL('../lpcCrowdDemo/baked/bigAtlas.sources.json', import.meta.url), 'utf8'));
+  const again = 'bake it again (the command is in lpcCrowdDemo.js, beside BAKED), or open the demo with ?baked=0';
+  const baked = Object.keys(sources).filter((url) => url.endsWith('.lpc')).sort();
+  assert.deepEqual(baked, CHARACTERS.map((name) => `/demos/img/lpc/${name}.lpc`).sort(), `the bake has other characters: ${again}`);
+  for (const [url, sha256] of Object.entries(sources)) {
+    const now = createHash('sha256').update(readFileSync(new URL(`../..${url}`, import.meta.url))).digest('hex');
+    assert.equal(now, sha256, `${url} changed after the bake: ${again}`);
+  }
 });

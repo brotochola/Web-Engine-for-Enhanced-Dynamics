@@ -29,6 +29,7 @@ const NOTES = {
   downloading: 'Each character is a .lpc file of about 1 MB: its pieces (body, hair, clothes, weapons) in every action.',
   packing: 'About 1 400 pieces a character, each one placed in the atlas: with all 47 characters this takes over a ' +
     'minute, every load. ?characters=6 in the address loads six characters in seconds.',
+  baked: "Every character's pieces, packed into the atlas beforehand (baked/): two files, about 45 MB.",
 };
 
 function el(tag, className) {
@@ -40,9 +41,11 @@ function el(tag, className) {
 export class CrowdLoading {
   /**
    * @param {number} characters how many .lpc files the scene loads
+   * @param {boolean} baked whether the atlas comes baked (loaded, not packed)
    */
-  constructor(characters) {
+  constructor(characters, baked) {
     this.characters = characters;
+    this.baked = baked;
     this.t0 = performance.now();
     this.downloaded = 0;
     this.downloadedBytes = 0;
@@ -91,8 +94,10 @@ export class CrowdLoading {
     this.done.add(stage);
     if (!this.done.has('adobe')) return; // still downloading: showDownloads says so
     if (!this.done.has('atlas')) {
-      this.doing.textContent = `Packing the ${this.characters} characters' pieces into the sprite atlas…`;
-      this.note.textContent = NOTES.packing;
+      this.doing.textContent = this.baked
+        ? 'Loading the baked sprite atlas…'
+        : `Packing the ${this.characters} characters' pieces into the sprite atlas…`;
+      this.note.textContent = this.baked ? NOTES.baked : NOTES.packing;
     } else {
       this.doing.textContent = this.done.has('world') ? 'Drawing the first frame…' : 'Starting the workers and spawning the crowd…';
       this.note.textContent = '';
