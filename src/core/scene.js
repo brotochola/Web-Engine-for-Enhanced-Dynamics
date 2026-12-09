@@ -1795,12 +1795,12 @@ class Scene extends SceneCore {
    * animation, png }) and, DX-GPUANIM phase 5, the character generator's `.lpc` characters (`lpcConfigs`: name to
    * { url, excludedActions? }, N-523: the actions not to load). Each becomes a compiled asset (AdobeAnimRegistry's shape)
    * and a sprite sheet of its pieces for the atlas.
+   * N-524: both maps are filled in declaration order (the .lpc characters as declared, then the Adobe ones) once every
+   * load is in, never as loads finish: the atlas ranks sheets by this key order (orderAtlasByDeclaration), and the asset
+   * ids follow it (finalizeAdobeAnimateAssets), so a network order would change the packing, the atlas's size and the ids.
    * @returns {Promise<{ compiledAssets: object, spritesheetConfigs: object }>}
    */
   async prepareAdobeAnimateAssets(adobeConfigs = {}, lpcConfigs = {}) {
-    const compiledAssets = {};
-    const spritesheetConfigs = {};
-
     const lpcLoads = Object.entries(lpcConfigs).map(async ([assetName, entry]) => {
       try {
         const { url, excludedActions } = lpcCharacterEntry(assetName, entry);
@@ -1815,44 +1815,45 @@ class Scene extends SceneCore {
           createImageBitmap(new Blob([lpc.png], { type: 'image/png' })),
           lit ? createImageBitmap(new Blob([lpc.maps.normal], { type: 'image/png' })) : null,
         ]);
-        spritesheetConfigs[assetName] = {
+        const sheet = {
           jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }),
           img,
           pieces: true,
           maps: normalImg !== null ? lpcNormalMaps(normalImg, url) : null,
         };
-        compiledAssets[assetName] = asset;
+        return { assetName, sheet, asset };
       } catch (error) {
         console.error(`❌ Failed to prepare .lpc character "${assetName}":`, error);
+        return null;
       }
     });
 
-    await Promise.all([
-      ...lpcLoads,
-      ...Object.entries(adobeConfigs).map(async ([assetName, config]) => {
-        try {
-          const [atlasData, animationData, image] = await Promise.all([
-            fetchAssetJson(config.atlas, `Adobe asset "${assetName}" atlas JSON`),
-            fetchAssetJson(config.animation, `Adobe asset "${assetName}" animation JSON`),
-            SpriteSheetRegistry._loadImage(config.png),
-          ]);
+    const adobeLoads = Object.entries(adobeConfigs).map(async ([assetName, config]) => {
+      try {
+        const [atlasData, animationData, image] = await Promise.all([
+          fetchAssetJson(config.atlas, `Adobe asset "${assetName}" atlas JSON`),
+          fetchAssetJson(config.animation, `Adobe asset "${assetName}" animation JSON`),
+          SpriteSheetRegistry._loadImage(config.png),
+        ]);
+        const sheet = {
+          jsonData: AdobeAnimCompiler.buildAtlasSpritesheetJson(atlasData),
+          img: image,
+          pieces: true,
+        };
+        return { assetName, sheet, asset: AdobeAnimCompiler.compile(assetName, animationData, atlasData) };
+      } catch (error) {
+        console.error(`❌ Failed to prepare Adobe Animate asset "${assetName}":`, error);
+        return null;
+      }
+    });
 
-          spritesheetConfigs[assetName] = {
-            jsonData: AdobeAnimCompiler.buildAtlasSpritesheetJson(atlasData),
-            img: image,
-            pieces: true,
-          };
-          compiledAssets[assetName] = AdobeAnimCompiler.compile(
-            assetName,
-            animationData,
-            atlasData
-          );
-        } catch (error) {
-          console.error(`❌ Failed to prepare Adobe Animate asset "${assetName}":`, error);
-        }
-      }),
-    ]);
-
+    const compiledAssets = {};
+    const spritesheetConfigs = {};
+    for (const loaded of await Promise.all([...lpcLoads, ...adobeLoads])) {
+      if (loaded === null) continue;
+      spritesheetConfigs[loaded.assetName] = loaded.sheet;
+      compiledAssets[loaded.assetName] = loaded.asset;
+    }
     return { compiledAssets, spritesheetConfigs };
   }
 
