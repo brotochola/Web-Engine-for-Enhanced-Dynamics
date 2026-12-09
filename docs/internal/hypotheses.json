@@ -28510,7 +28510,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2357"
+        "R-2357",
+        "R-2360"
       ],
       "result": "",
       "statusText": "Found by the owner on lpcBlastScene 2026-12-09: a dead person's shadow showed a body lying another way. Since FC-3 (DX-LPCFACING) each light casts the clip of the action's direction that faces it; for standing frames that is the profile a side lamp should cast, but a fall's directions are different drawings (the head elsewhere). The owner's rule (lpc-is-a-prefab): no LPC exception in the engine; a generic knob, and the .lpc says per frame what it needs. Built 2026-12-09 (bd10b7ee): ShadowCaster.view (Uint8, bits 0-1 the sun, 2-3 the lamps; auto 0, fromLight 1, fromCamera 2) through setSprite({ view }) on the component, .sun and .lamps; DirectionalSprite's frame kernels (gpuPack.c keyed_sun_frame, lamp_frame_row) cast the frame drawn for fromCamera; a character of layers carries the view in its caster record's third word (CW_VIEW) and weedCastClip keeps the drawn clip for fromCamera, or for auto while the step drawn is marked (PIECE_STEP_VIEW_FROM_CAMERA, bit 14 of the count word); the .lpc reader takes a frame's shadow { view } into frameShadowView. The generator (characters.lpc 874e7faa21) marks frames with tilt or |turn| of 45 degrees or more: 42 distinct frames of 2034 in w01 (falls, deaths, blast flight and landing, get_up's first step, hurt's last two).",
@@ -50546,6 +50547,18 @@
       "title": "DX-GPUANIM closed: phases 0 to 7 on main; the CPU path's G-buffer item went with the CPU piece expansion; phase 8 and the Adobe roots' ground split out",
       "verdict": "note",
       "text": "**DX-GPUANIM closed (2026-12-09): phases 0 to 7 on main; phase 6's last open item went with the CPU path; phase 8 and the Adobe roots' ground are rows of their own.**\n\nWhat is on main, by phase: frames from a clock kept by the setters (R-2209); ends found by the logic workers (R-2210); Adobe clips on the clock (R-2211: adobeAnimateScene pre-render -14.7 %); the GPU picks keyed sheets' frames from a record (R-2212: WebGL keyed marks -54 %, upload -0.30 ms on the Radeon); `.lpc` read and drawn from clip tables (R-2214); piece roots expanded and cast on the GPU (R-2215: lpcCrowdScene 20 000 characters Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms; R-2217: piece shadows pre-render -44 to -66 %, Pixi -22 to -36 %), checked on films and both GPUs (R-2218). Phase 7: the types and the guide (`LpcAnimComponent`, `assets.LpcCharacters`) and the demos that use it (LPC Blast, LPC Light Lab, lpcCrowdScene).\n\nPhase 6's last open item, the CPU path's G-buffer in frames with expanded roots (no G-buffer words, flat shading, R-2219), has nothing left to fix: DX-ONEPATH's part 2 tail (2026-12-05, ONE_PATH_REVIEW.md \"Part 2's tail\") deleted the CPU piece expansion (adobe_root's loop, pack_piece_casters, the full-row piece casting) after a probe of 12 scenes found 0 of 654 466 roots expanded on the CPU. wasm/preRenderEmit.c says so today: the emit never expands a root into its layers.\n\nLeft, filed as rows of their own so this one can close:\n- DX-GPUCROWD: phase 8, the crowd layer (records resident on the GPU, no pre-render rows, a depth key from the ground y): the owner's yes of 2026-11-30, \"last\"; nothing built.\n- N-538: an Adobe Animate root casts from its clip pivot, which puts willian's shadow about 73 px right of and 25 px below its feet at anchor (0.5, 1) (R-2219); the owner's call between a per-asset ground and scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor), which may answer it."
+    },
+    {
+      "id": "R-2360",
+      "date": "2026-12-09",
+      "time": "17:04",
+      "timeFrom": "recorded",
+      "title": "N-537 captures: lying w01 before/after the re-export and DirectionalSprite view fromCamera, both GPUs and backends; film shows no new jumps",
+      "verdict": "answered",
+      "text": "**answered: the captures show it.** 2026-12-09, engine at 81635c04, the GTX 1650 (installed Chrome) and the Radeon (Playwright's Chromium), WebGL and WebGPU.\n\n- The .lpc re-export (characters.lpc 874e7faa21, all 47, 15.5 min): every file byte-identical to the previous export but for the frames' `shadow` field; each marks the same 114 action steps (41 to 43 distinct frames, as each character's frames dedupe), so w01 is representative.\n- lpcDeathScene ?hold, w01 lying (fall_forward left and right, fall_backward up, die_shot_gut down, hurt left), the old file against the re-export on the same engine: before, the shadow beside the body is another direction's drawing (a pair of feet above a body lying left-right, a wide blot to the left of one lying face down); after, it hugs the body. 9 300 to 19 500 px differ per pair; WebGL and WebGPU agree, and so do the two GPUs.\n- sunShadowMapStressScene ?kind=sprite&casters=60 with and without ?castView=fromCamera (81635c04's knob): DirectionalSprite renders cast the view the camera sees (a cow head-on instead of its flank, a bookcase edge-on instead of its face); 28 100 to 29 200 px differ, every GPU and backend.\n- A 20 s film of lpcDeathScene's deaths (filmScene.mjs, HEAD against HEAD with the re-exported w01, the GTX 1650): standing frames identical, 6 one-frame jumps on each side at the same frames (a death switching to the next), none added.\nSuites with the re-export in the tree: test:node 4283 pass, 0 fail; test:demos 195 pass.",
+      "commits": [
+        "81635c04"
+      ]
     }
   ],
   "leads": [
