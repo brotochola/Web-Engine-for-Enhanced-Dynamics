@@ -124,12 +124,3 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   else t[SLOT.gGrid] = counts.byteOffset;
   return ok === 1;
 }
-
-/** A stamping test variant's ray numbers left before the stamps wrap; past it they are cleared, as Ray._beginRayGen clears its own. */
-export function readyBulletStamps(b, rays) {
-  const gen = b.table[SLOT.gGen] >>> 0;
-  if (gen + rays >= 0xFFFFFFFF) {
-    b.stamp.fill(0);
-    b.table[SLOT.gGen] = 0;
-  }
-}
