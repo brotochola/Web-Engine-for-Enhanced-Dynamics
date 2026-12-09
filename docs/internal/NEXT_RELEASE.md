@@ -3,7 +3,26 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.17.0):
+In v0.18.0 (since v0.17.0):
+
+**In short.** New: height above the floor (`Transform.z` and `localZ`): sprites, meshes, particles, flashes and lights
+are drawn, cast and lit at their height. Lathe casters (`shadowCaster.setLathe`), and `isometricPrism` sheets whose
+footprint, height and maps come from the picture. Decal stamps that turn. `.lpc` characters that face as
+DirectionalSprite does, are shaded by their normal maps, cast the side each light sees (`setSprite({ view })`) and load
+only the actions a game keeps (`excludedActions`). Shadows stand on the anchor; a character's pieces are lit and sorted
+on its feet. Faster: CPU particles, decals, `setAnimationSpeed` every tick, sprites with nothing off the floor. The
+bundles carry the engine once: the production bundle is 1.56 MB instead of 2.4. Fixed: half-pixel sheets load, ySort
+with sorted GPU particles keeps its sprites on WebGL, the bigAtlas packs the same on every load, tree crowns take their
+owner's light again.
+
+**What a game must change** (each in its item below):
+- `.lpc` files must be document version 4, every frame with its `tilt`: export them again from the generator.
+- An `assets.LpcCharacters` entry is an object, `{ url, excludedActions? }`.
+- `LpcAnimComponent.setDirection` is gone, and `play` and `setAsset` take no direction (`facing`, `facingFrom`,
+  `lookAt`). Saves holding its columns change.
+- Particles' `z` and `vz` are px of height, positive up: negate them, and divide by heightScaleY when it is not 1.
+- `Flash`'s `z` is a height, no longer a screen lift.
+- `Camera.worldToScreen` takes `z` third, so `out` is the fourth argument.
 
 - Sprite sheets whose frames lie on half pixels (a TexturePacker export at a scale: `x: 0.5, w: 62.5`) load again. In
   v0.17.0 the bigAtlas failed on them ("Failed to generate BigAtlas: offset is out of bounds") and the scene never
@@ -35,7 +54,8 @@ In the next release (since v0.17.0):
   and a LightEmitter on it shines from its `elevation` plus z (so one at elevation 0 off the floor casts shadows). A
   `MeshRenderer` mesh on it is drawn that much higher too, and a volume (`setBox`, `addLevel`, `setHull`) casts from its
   z; the sun's map reaches further past the screen for the highest caster on it. It is picked where it is drawn;
-  `Camera.worldToScreen(x, y, z = 0)`. Box2D stays 2D: a flyer still collides in the plane, and its gravity is the
+  `Camera.worldToScreen(x, y, z = 0, out)`: **`out` is the fourth argument now**, and a call written for v0.17.0,
+  `worldToScreen(x, y, out)`, reads the object as z and returns NaN coordinates: put `0` before it. Box2D stays 2D: a flyer still collides in the plane, and its gravity is the
   game's code. z is saved as x and y are. At z = 0 every picture is as before (N-532).
 - **`Flash`'s `z` is its height above the floor** (Transform.z), no longer a screen lift: its light shines from
   `elevation + z`, its glow is drawn z × heightScaleY higher, and its pool stays on the floor under x, y. A flash that
@@ -77,6 +97,33 @@ In the next release (since v0.17.0):
   the camera's projection): its footprint, height and maps are inferred when the atlas loads, and it casts its solid and
   takes light as a render with maps does. Eaves, cornices and awnings that jut out are drawn but not read as walls; a
   pitched roof is cut flat; `setBox` / `setHull` stay the exact tools (DX-PRISM).
+- **Which side of an `.lpc` character a light casts is a knob**: `shadowCaster.setSprite({ view })`, also under `sun.`
+  and `lamps.`: `'fromLight'` the side the light sees, `'fromCamera'` the side drawn, `'auto'` (the default) the first
+  unless the frame says otherwise. An `.lpc` frame may carry `shadow: { view }`, as the generator's lying frames do, so
+  a body on the floor casts the drawing it shows; any other value fails the load, naming the frame (N-537).
+- **A sprite's shadow stands on its anchor**: at an `anchorY` other than 1 the sun's and the lamps' card rise from the
+  point `setAnchor` puts at the entity's x, y, not from the picture's lowest opaque row (a lamp post anchored at
+  `(0.5, 0.9)` casts from its foot). A loose texture gets a measured base as a sheet's frame does, so `baseRadius` works
+  on it, and `shadowCaster.setSprite({ anchorX, anchorY })` without a frame moves the card's foot, as its doc said
+  (N-530, N-531).
+- **A character's pieces are lit and sorted on its feet**: an `.lpc` or Adobe character's layers take light and shadows
+  at their height above the character's feet, not above each piece's lowest row (a head was lit as if it stood at its
+  chin), and with pixel depth on they sort on the feet, not on each layer's pivot (N-533, N-534).
+- A decoration attached to an entity (a tree's crown, a house's roof) takes its owner's light again, as before v0.17.0:
+  a crown no longer copies the floor's shade at its trunk's foot, and a house's roof no longer takes its own volume's
+  shadow (N-505).
+- The bigAtlas packs `.lpc` and Adobe Animate sheets in the order the scene declares them, so a scene's atlas, its size
+  and its sheets' ids are the same on every load; they followed the order the downloads finished (LPC Blast came out
+  3328 × 3328 one load and 3008 × 4096 the next). `npm run bake:atlas` bakes a scene's `.lpc` characters too, and writes
+  `bigAtlas.sources.json` beside the bake: every file it read, with its SHA-256, so a test can tell a bake older than its
+  sources (N-524).
+- The debug overlay draws the 3D world: `scene.debugFlags.enable({ world3d: true })` (or a layer's name, or a list;
+  `DEBUG_FLAGS.SHOW_WORLD_3D`) and a "3D world" row in the Visual aids panel show the volumes, cards, solids, lights,
+  lathes and heights, each frame as pre-render
+  published it, with the camera of the frame Pixi draws.
+- Height costs sprite-heavy scenes some time even with nothing off the floor: pre-render about 10 % in bunnyMark (the
+  collect reads every entity's z). The renderer's share is mostly gone: while no sprite has a z it sends four pose
+  blocks, not five (bunnyMark at 200 000: 3.69 ms instead of 4.00). Predator moves under 3 % (N-536).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).

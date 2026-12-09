@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (late) — v0.18.0: The World Gets a Height
+
+**Two days after v0.17.0, the second release of the week.** v0.17.0 put sprite animations on a clock. This one gives
+the flat world a third axis. `Transform.z` lifts anything off the floor: sprites, meshes, particles, flashes and lights
+are drawn, cast and lit at their height, and the sort still goes by the point on the floor. Shadows learned shapes. A
+lathe caster turns a tree's silhouette into the round crown it implies. An `isometricPrism` picture is read as the
+building it shows. A sprite's shadow now stands where its anchor says.
+
+**The generator's characters became first-class.** An `.lpc` character faces the way a DirectionalSprite does. It is
+lit by its normal maps, casts the side each light sees, and loads only the actions a game keeps. Its pieces are lit and
+sorted on its feet, not each on its own. The crowd demo shows 47 of them at once.
+
+**What a game must change is a short list.** `.lpc` files must be exported again (version 4). An `LpcCharacters` entry is
+an object. `setDirection` is gone. Particles' z points up. `worldToScreen` takes z before `out`. The release notes
+(`NEXT_RELEASE.md`, "In v0.18.0") have each item.
+
+**The release's own checks caught one thing.** The debug bundle's guard test still looked for the particle warning as
+it was worded before z pointed up. Only the bundle tests read that text, so the everyday suite never saw it. The
+measure:all against v0.17.0 runs on GitHub's machines once the version is on npm.
+
 ## Wednesday 9 December 2026 (night) — A Hundred Thousand People, and an Atlas That Packs the Same Twice
 
 **I wanted every character on screen at once.** The LPC Crowd demo loads all 47 characters of `demos/img/lpc` and
