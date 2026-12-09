@@ -6,6 +6,39 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (dawn) — The 3D World Costs Nothing You Can Measure
+
+**The night added a height to everything.** Every entity got a z, carried through the collect, the emit, the pack, the
+casters' rows and the shaders. Lathes, per-direction shadows for LPC people and their normal maps came on top. The
+question was what all of it costs. Predator, main against the world3d branch, eight pairs a side: pre-render went
+from 1.614 to 1.603 ms of work a frame, and from 3.475 to 3.467 ms with two and a half times the crowd. Every other
+worker stayed inside its noise. A lane of zeros added to a loop that already reads x and y is free.
+
+**Then every trace tool, on six scenes**: CPU profiles, deopt logs and allocation sampling, over Predator by night,
+the barrio, LPC Blast, a crowd of LPC people, DirectionalSprites and a town of volumes. Four things were fixed:
+
+- **The animation clock made garbage.** A walker that sets its animation speed every tick ended in a function that
+  returned a double, and TurboFan had stopped inlining the chain before it, so every answer was a new heap number.
+  The rate now goes through a one-slot typed array. Predator's logic workers allocate 378 to 433 KB/s instead of 746
+  to 774.
+- **A frame that skips the shadow pack** (lighting.updateInterval above 1) copied the last pack's rows in JS, one
+  float at a time: 2.5 % of pre-render by night. Both buffers live in one shared memory, so it is one `copyWithin`
+  now. Pre-render is 1.5 % faster, in 6 pairs of 8.
+- **Pre-render's lists of visible lights were plain arrays**, and in the barrio V8 threw away the code that copies
+  them 124 times in ten seconds ("wrong map"). They are `Uint32Array`s now and grow to the number of lights, so a
+  scene with more lights in view than `maxLights` still keeps the ones nearest the centre.
+- **The debug UI's 3D world drew a flying sprite's shadow card on the floor.** It now stands at the sprite's height,
+  where the maps cast it.
+
+The rest was too small for any measurement to see, or not the night's code. One lead was written down for later: in
+the barrio, while its lights switch on by the hour, the spatial worker rebuilds its grid in code V8 has not optimized
+(N-535).
+
+**And the lathes were filmed in motion**: the barrio at noon and at five, cards against lathes, people and cars
+crossing the shadows. At noon the cards cast next to nothing and the lathes put a dappled disc under every crown.
+Nothing jumps. The first film ran the clock and came out with its two halves hours apart: the sides are filmed one
+after the other, and the barrio takes its own time to load each time. A side-by-side film has to stop the clock.
+
 ## Wednesday 9 December 2026 (early morning) — Round Things Cast Round Shadows, and LPC People Take the Light From Every Side
 
 **A tree cast almost nothing at noon.** A sprite's shadow is a card: the picture stood up and turned to face each
