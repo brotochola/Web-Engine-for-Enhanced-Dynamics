@@ -13,6 +13,9 @@
 //                   ?action=idle&hold=1 stands)
 //   ?lpc=<url>      the character's .lpc file (default demos/img/lpc/w01.lpc, the tests' fixture; another export, to
 //                   compare)
+//   ?row=<n>        n more characters standing behind the first, one after another on the lamp's ray through it, each
+//                   in the lamp shadow of the one before (which should reach their legs and torso, never their heads)
+//   ?rowGap=<px>    the floor px between two of the row (default 14)
 import WEED from '/src/index.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
@@ -32,6 +35,8 @@ const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const HOLD = Math.max(0, Math.floor(Number(params?.get('hold') ?? 0) || 0));
 const LPC_URL = params?.get('lpc') || '/demos/img/lpc/w01.lpc';
+const ROW = Math.min(Math.max(0, Math.floor(Number(params?.get('row') ?? 0) || 0)), 8);
+const ROW_GAP = Number(params?.get('rowGap') ?? 14) || 14;
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -112,6 +117,18 @@ class DyingCharacter extends GameObject {
   }
 }
 
+/** ?row: a character that only stands, facing the camera, still on idle's first frame (two captures draw the same), casting
+ * as the first one does. */
+class StandingCharacter extends GameObject {
+  static components = [LpcAnimComponent, ShadowCaster];
+
+  onSpawned() {
+    this.shadowCaster.setSprite({ heightScale: 1 });
+    this.lpcAnimComponent.setAsset('character', 'idle', 'down');
+    this.lpcAnimComponent.pause();
+  }
+}
+
 /** lpcCrowdScene's lamp, brighter: warm, casting shadows. */
 class Lamp extends GameObject {
   static components = [LightEmitter];
@@ -153,7 +170,7 @@ export class LpcDeathScene extends Scene {
     textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
   };
 
-  static entities = [[DyingCharacter, 1], [Lamp, 1]];
+  static entities = [[DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1]];
 
   create() {
     if (SUN) {
@@ -162,7 +179,19 @@ export class LpcDeathScene extends Scene {
     }
     DyingCharacter.spawn({ x: STAND_X, y: STAND_Y });
     // Up and to the left of the character, so its lamp shadow falls the other way from the sun's.
-    if (LAMP) Lamp.spawn({ x: STAND_X - 70, y: STAND_Y - 50 });
+    const lampX = STAND_X - 70;
+    const lampY = STAND_Y - 50;
+    if (LAMP) Lamp.spawn({ x: lampX, y: lampY });
+    // ?row: the others go on along the lamp's ray through the first one's feet, away from the lamp.
+    const rayX = STAND_X - lampX;
+    const rayY = STAND_Y - lampY;
+    const rayLength = Math.sqrt(rayX * rayX + rayY * rayY);
+    for (let k = 1; k <= ROW; k++) {
+      StandingCharacter.spawn({
+        x: STAND_X + (rayX / rayLength) * ROW_GAP * k,
+        y: STAND_Y + (rayY / rayLength) * ROW_GAP * k,
+      });
+    }
     Camera.centerOn(STAND_X, STAND_Y - 16);
     Camera.setZoom(ZOOM);
     Camera.centerOn(STAND_X, STAND_Y - 16);
