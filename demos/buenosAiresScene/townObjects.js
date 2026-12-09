@@ -5,6 +5,7 @@
 import WEED from '/src/index.js';
 import {
   META, HEIGHT_PX_PER_M, LAMP_COLOR, LIGHT_TICK, OFF, TRAFFIC, CROSSING_STRIDE, Traffic, LightHours, lightBorn, lightTick,
+  param,
 } from './town.js';
 import { attachDecorations } from './barrioLoader.js';
 import { lightPhase, LIGHT } from './traffic.js';
@@ -85,6 +86,13 @@ export class Casa extends GameObject {
 // ---- trees ----
 
 /**
+ * How the trees and the lamp posts cast (?lathe=): 0 their cards, as before DX-LATHE; 1 the round volume their picture
+ * implies (setLathe), so a crown casts its disc at noon; 2 (the default) the same, the trees' cut by their leaves' alpha,
+ * so light comes through a crown's holes.
+ */
+const LATHE_MODE = param('lathe', 2);
+
+/**
  * A tree: its trunk is its sprite (`trunk`, a frame of the editor's arboles sheet, with `trunkAnchor` [x, y] and
  * `trunkScale`), its branches with their leaves hang from it and sway (attached decorations of the scene file). Its shadow
  * is the whole tree's silhouette (`sil`, `silAnchor`, `silScale`): branches cast none of their own. A tree whose trunk is
@@ -120,6 +128,8 @@ export class Arbol extends GameObject {
       this.setScale(silScaleX * mirror, silScaleY);
       this.alpha = 0;
     }
+    // The lathe of the frame the card casts: the silhouette, as a frame of its own or as the sprite.
+    if (silhouette && LATHE_MODE > 0) this.shadowCaster.setLathe({ alphaCut: LATHE_MODE === 2 });
     attachDecorations(this, config.decor, rng, mirror);
   }
 }
@@ -205,6 +215,8 @@ export class Prop extends GameObject {
     light.glowRadius = LAMP_GLOW_RADIUS;
     light.shadowRange = LAMP_SHADOW_RANGE;
     light.active = 1;
+    // A post with its head: the head's disc on the street under any light, which a card loses as the sun climbs.
+    if (LATHE_MODE > 0) this.shadowCaster.setLathe();
     lightBorn(this, OFF.LAMPS, x, y);
     this.showLit(lightTick(this) > 0);
   }
