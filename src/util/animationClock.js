@@ -87,17 +87,27 @@ export function fromHalf(h) {
   return mant ? NaN : sign * Infinity;
 }
 
+/** clockRateInto's answer. */
+export const RATE = new Float64Array(1);
+
 /**
- * The clock's rate for `raw` frames a ms: at most CLOCK_RATE_MAX, rounded to an f16; 0 (the frame holds) for 0, a
- * negative rate or NaN.
+ * The clock's rate for `raw` frames a ms, into RATE[0]: at most CLOCK_RATE_MAX, rounded to an f16; 0 (the frame holds)
+ * for 0, a negative rate or NaN. Its answer is not returned: a game's update inlines a walker's setAnimationSpeed down to
+ * here until TurboFan's budget runs out, and a double returned from the call it leaves out is a new heap number (290 KB/s
+ * on each of Predator's logic workers, their largest allocation site).
  * @param {number} raw
- * @returns {number}
  */
-export function clockRateOf(raw) {
+export function clockRateInto(raw) {
   const r = Math.fround(raw);
-  if (!(r > 0)) return 0;
+  if (!(r > 0)) {
+    RATE[0] = 0;
+    return;
+  }
   const v = r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX;
-  if (v < HALF_MIN_NORMAL) return fromHalf(toHalf(v));
+  if (v < HALF_MIN_NORMAL) {
+    RATE[0] = fromHalf(toHalf(v));
+    return;
+  }
   // N-526: in the half's normal range fromHalf(toHalf(v)) is the float32's mantissa rounded to 10 bits, ties to even (a
   // carry steps the exponent, as toHalf's does), at a fifth of the cost: every walker that sets its speed each tick
   // re-anchors through here.
@@ -105,7 +115,17 @@ export function clockRateOf(raw) {
   const x = U32[0];
   const rest = x & 0x1fff;
   U32[0] = rest > 0x1000 || (rest === 0x1000 && (x & 0x2000) !== 0) ? x - rest + 0x2000 : x - rest;
-  return F32[0];
+  RATE[0] = F32[0];
+}
+
+/**
+ * clockRateInto's rate, returned: for the paths that run once a play, not once a tick.
+ * @param {number} raw
+ * @returns {number}
+ */
+export function clockRateOf(raw) {
+  clockRateInto(raw);
+  return RATE[0];
 }
 
 /**
@@ -224,7 +244,8 @@ export function clockRetimeRaw(start, oldRate, raw) {
   const target = r > 0 ? r : 0;
   if (target === oldRate) return false;
   if (oldRate > 0 && target > 0 && Math.fround(Math.abs(target - oldRate)) * CLOCK_RESTEP < oldRate) return false;
-  const rate = clockRateOf(r);
+  clockRateInto(r);
+  const rate = RATE[0];
   if (rate === oldRate) return false;
   const now = clockNow();
   const t = clockUnits(now, start, oldRate);
