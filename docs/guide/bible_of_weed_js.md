@@ -2087,7 +2087,7 @@ With an oblique camera, sheets that bring a height map, and the two shadow maps,
 | Normals and height per sprite | `spriteRenderer.normals` and `spriteRenderer.surface` |
 | How each thing casts | its sheet's data; `ShadowCaster`'s setters change it |
 
-A thing never takes its own shadow from a map: each map keeps which entity cast each of its texels, so a house is not darkened by its own box, while a tree's shadow still climbs it. A sprite without a height map is a card standing on its foot (`surface`), so another thing's shadow covers it only as high as it reaches; in a flat view it lies on the floor (above).
+A thing never takes its own shadow from a map: each map keeps which entity cast each of its texels, so a house is not darkened by its own box, while a tree's shadow still climbs it. A sprite without a height map is a card standing on its foot (`surface`), so another thing's shadow covers it only as high as it reaches; in a flat view it lies on the floor (above). Every layer of a character of layers (`.lpc`, Adobe Animate) stands on the character's feet, as its shadow does: a head is as high as it is drawn above them, so the shadow of a person in front of a lamp covers the legs of the one behind before it reaches the head, and a body lying on the floor (a frame's `tilt`) lies there for the light too.
 
 A whole scene (the light bench, `demos/lightBenchScene/`, is the same farm with its assets):
 

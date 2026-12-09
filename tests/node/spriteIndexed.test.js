@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { faceMapVertex, faceMapWgsl } from '../../src/render/faceMap.js';
 import { GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { lampMapVertex, lampMapWgsl } from '../../src/render/lampShadowMap.js';
 import { sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
@@ -256,6 +257,41 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
   assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
   assert.ok(colour[1].includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), 'the colour WGSL\'s count');
+});
+
+// N-533: the G-buffer stands a card's pixels on vFootY (faceMapVertex), and a layer's own trimmed bottom is no foot (an
+// .lpc head stood at its chin). A by-row G-buffer program stands every layer of a piece root on its character's feet (the
+// root's place before the layer's offset), its points as high as the casters stand them: the rise over the root while the
+// step stands, along the seam's tip times the tilt's cosine on a grounded step. The colour forms keep no foot and read no
+// ground; the faceMap mark is gone from every by-row G-buffer form and stays a comment elsewhere.
+test('a by-row G-buffer program stands a piece root\'s layers on the character\'s feet', () => {
+  const gbufGlsl = spriteIndexedVertex(faceMapVertex(shipped, { gbuf: true }), { poseBlock: 4096 });
+  const gbufWgsl = spriteRowsWgsl(spriteIndexedWgsl(faceMapWgsl(shippedWgsl, { gbuf: true })), 4096);
+  const colourGlsl = spriteIndexedVertex(shipped, { poseBlock: 4096 });
+  const colourWgsl = spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096);
+  // GLSL: the root kept, the layer flagged, the foot terms set once the root's turn has composed the layer's.
+  assert.ok(gbufGlsl.includes('  if (!weedPieceRead(s0, s1, j)) return;\n  weedRootXY = aInstXY;\n  weedPieceRow = true;\n'), 'the root\'s place, before the layer moves it');
+  assert.ok(gbufGlsl.includes('  weedPieceRow = false;\n  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer('), 'a sprite row is no layer');
+  assert.ok(gbufGlsl.includes('weedPieceGrounded = wpGround != 0u;'), 'the G-buffer form reads the step\'s ground');
+  assert.ok(gbufGlsl.includes('  weedFootTip = !weedPieceGrounded ? vec2(1.0, 0.0) : weedPieceTilted ? wpR : aInstRotCS;\n  weedFootK = weedPieceTiltK;\n'),
+    'standing: straight up; a turned pose along the layer\'s turn; a tilted step along the root\'s, times its cosine');
+  assert.ok(gbufGlsl.includes('  vec2 d = world - weedRootXY - weedFootSeam;\n  vec2 t = weedFootTip;\n  return world.y + weedFootK * (t.y * d.x - t.x * d.y) * t.x;\n'),
+    'the foot: the point\'s y plus its height (PIECE_GROUND_GLSL\'s h)');
+  assert.ok(gbufGlsl.includes('\n  if (weedPieceRow) vFootY = weedPieceFootY(world);\n'), 'a layer\'s vFootY, after a sprite\'s');
+  // WGSL alike.
+  assert.ok(gbufWgsl.includes('  let weedRow = u32(aInstSlot + 0.5) * 3u;\n  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
+    '  let weedRootXY = aInstXY;\n  var weedPieceRow = false;\n  var weedFootSeam = vec2<f32>(0.0);\n'), 'WGSL: the root\'s place, the foot terms');
+  assert.ok(gbufWgsl.includes('    weedPieceRow = true;\n    weedFootSeam = weedPiece.footSeam;\n    weedFootTip = weedPiece.footTip;\n    weedFootK = weedPiece.footK;\n'), 'WGSL: a layer\'s terms');
+  assert.ok(gbufWgsl.includes('  wp.footTip = select(vec2<f32>(1.0, 0.0), select(wp.rot, rot, t.tilted), t.grounded);\n  wp.footK = t.tiltK;\n'), 'WGSL: the tip and the cosine');
+  assert.ok(gbufWgsl.includes('\n  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n'), 'WGSL: a layer\'s vFootY');
+  for (const [form, out] of Object.entries({ gbufGlsl, gbufWgsl })) assert.ok(!out.includes('weed:pieceFoot'), `${form}: the mark taken`);
+  // The colour forms: no foot, no ground (the root kept for pixel depth only).
+  for (const [form, out] of Object.entries({ colourGlsl, colourWgsl })) {
+    assert.ok(!out.includes('weedPieceFootY') && !out.includes('weedFoot'), `${form}: no foot`);
+    assert.ok(!out.includes('weedPieceGrounded') && !out.includes('grounded'), `${form}: no ground`);
+  }
+  assert.ok(faceMapVertex(shipped, { gbuf: true }).includes('  // weed:pieceFoot\n'), 'the face map leaves its mark for the piece forms');
+  assert.ok(spriteIndexedVertex(faceMapVertex(shipped, { gbuf: true })).includes('  // weed:pieceFoot\n'), 'an indexed form not by row keeps it, a comment');
 });
 
 // N-487 (R-2263): a piece root's caster rows take its caster's record as a sprite's do: its code (the kinds, a kind none

@@ -266,16 +266,51 @@ const pieceReadGlsl = (ground) =>
   '}\n';
 
 /**
- * DX-GPUANIM phase 6: the by-row colour programs' piece branch: instance j of a root's row (the row word's layer) draws
- * layer j (pieceReadGlsl), turned and moved by the root's pose. No layer: no texture and no size, so no quad.
+ * N-533: the mark faceMapVertex (faceMap.js) leaves after the G-buffer's foot (vFootY), where a by-row program that draws
+ * pieces stands a piece root's layer on its character's feet (PIECE_FOOT_GLSL, PIECE_FOOT_WGSL).
  */
-const PIECE_GLSL =
+const PIECE_FOOT_MARK = '  // weed:pieceFoot\n';
+
+/**
+ * N-533: the face map's foot for a piece root's layer (the G-buffer's programs: their source has PIECE_FOOT_MARK). A card
+ * pixel's height is its rise over vFootY (faceMap.frag.glsl), and a layer's own trimmed bottom is no foot: an .lpc head
+ * stood at its chin, its hair at its ears, and took the shadow of whoever stood in front as a leg would. Each point of a
+ * layer is as high as the caster stands it (PIECE_SUN_GLSL, PIECE_GROUND_GLSL): its rise over the clip's ground, the root's
+ * place, while the step stands; on a grounded step its rise over the seam along the turn it tips by (the layer's on a
+ * turned pose, the root's on a tilted one: weedPieceGroundPoint's h), times the tilt's cosine; under the row it lies on the
+ * floor (the face map's max(rise, 0)). That height is linear in the point, so vFootY carries it per vertex: its world y
+ * plus the height, which the rasterizer interpolates exactly.
+ */
+const PIECE_FOOT_GLSL =
+  'vec2 weedFootSeam; // N-533: a grounded step\'s seam from the root, turned with it (PIECE_GROUND_GLSL\'s weedPieceSeam)\n' +
+  'vec2 weedFootTip; // N-533: the turn its points stand up along: none while it stands, the layer\'s turned, the root\'s tilted\n' +
+  'float weedFootK; // N-533: a tilted step\'s cosine, 1 otherwise\n' +
+  '// N-533: the foot under the point at `world` of the layer drawn: its world y plus its height over the floor (screen px).\n' +
+  'float weedPieceFootY(vec2 world) {\n' +
+  '  vec2 d = world - weedRootXY - weedFootSeam;\n' +
+  '  vec2 t = weedFootTip;\n' +
+  '  return world.y + weedFootK * (t.y * d.x - t.x * d.y) * t.x;\n' +
+  '}\n';
+
+/**
+ * DX-GPUANIM phase 6: the by-row programs' piece branch: instance j of a root's row (the row word's layer) draws layer j
+ * (pieceReadGlsl), turned and moved by the root's pose. No layer: no texture and no size, so no quad. N-533: it keeps the
+ * root's place (weedRootXY, the character's feet) and that the instance is a layer (weedPieceRow); with `foot` (the
+ * G-buffer's programs) it reads the step's ground and keeps the terms PIECE_FOOT_GLSL stands the layer's points on.
+ * @param {boolean} foot
+ */
+const pieceGlsl = (foot) =>
   'uint weedTintBits; // the tint word: the statics row\'s, or a piece layer\'s (DX-GPUANIM phase 6)\n' +
-  pieceReadGlsl(false) +
+  pieceReadGlsl(foot) +
+  'vec2 weedRootXY; // N-533: a layer\'s root\'s place (its clip\'s ground: the character\'s feet), before the layer\'s offset\n' +
+  'bool weedPieceRow; // N-533: this instance draws a piece root\'s layer\n' +
+  (foot ? PIECE_FOOT_GLSL : '') +
   'void weedPieceLayer(uvec4 s0, uvec4 s1, uint j) {\n' +
   '  aInstScale = vec2(0.0);\n' +
   '  aInstTexId = -1.0;\n' +
   '  if (!weedPieceRead(s0, s1, j)) return;\n' +
+  '  weedRootXY = aInstXY;\n' +
+  '  weedPieceRow = true;\n' +
   '  vec2 wpOff = weedPieceOff;\n' +
   '  vec2 wpCs = weedPieceRot;\n' +
   '  vec2 wpR = aInstRotCS;\n' +
@@ -285,6 +320,12 @@ const PIECE_GLSL =
   '  aInstAnchor = weedPieceAnchor;\n' +
   '  aInstTexId = weedPieceTex;\n' +
   '  weedTintBits = (s1.y & 0xffffffu) | (weedPieceA8 << 24u);\n' +
+  (foot
+    ? '  weedFootSeam = weedPieceGrounded\n' +
+      '    ? vec2(wpR.x * weedPieceSeamX - wpR.y * weedPieceSeamY, wpR.y * weedPieceSeamX + wpR.x * weedPieceSeamY) : vec2(0.0);\n' +
+      '  weedFootTip = !weedPieceGrounded ? vec2(1.0, 0.0) : weedPieceTilted ? wpR : aInstRotCS;\n' +
+      '  weedFootK = weedPieceTiltK;\n'
+    : '') +
   '}\n\n';
 
 /**
@@ -594,15 +635,20 @@ const pieceReadWgsl = (ground) =>
   '  return wp;\n' +
   '}\n';
 
-/** PIECE_GLSL in WGSL: the layer's terms come back in a WeedPiece (the inputs are lets there). */
-const PIECE_WGSL =
-  pieceReadWgsl(false) +
+/**
+ * pieceGlsl in WGSL: the layer's terms come back in a WeedPiece (the inputs are lets there). N-533: with `foot`, also the
+ * terms PIECE_FOOT_WGSL stands its points on (the root's place is the caller's aInstXY before the layer moves it).
+ * @param {boolean} foot
+ */
+const pieceWgsl = (foot) =>
+  pieceReadWgsl(foot) +
   'struct WeedPiece {\n' +
   '  xy: vec2<f32>,\n  rot: vec2<f32>,\n  scale: vec2<f32>,\n  anchor: vec2<f32>,\n  tex: f32,\n  tint: u32,\n' +
+  (foot ? '  // N-533: PIECE_FOOT_GLSL\'s weedFootSeam, weedFootTip and weedFootK.\n  footSeam: vec2<f32>,\n  footTip: vec2<f32>,\n  footK: f32,\n' : '') +
   '}\n' +
   '// DX-GPUANIM phase 6: a piece root\'s layer j (spriteIndexed.js PIECE_GLSL says how).\n' +
   'fn weedPieceLayer(s0: vec4<u32>, s1: vec4<u32>, j: u32, xy: vec2<f32>, rot: vec2<f32>) -> WeedPiece {\n' +
-  '  var wp = WeedPiece(xy, rot, vec2<f32>(0.0), vec2<f32>(0.0), -1.0, s1.y);\n' +
+  `  var wp = WeedPiece(xy, rot, vec2<f32>(0.0), vec2<f32>(0.0), -1.0, s1.y${foot ? ', vec2<f32>(0.0), vec2<f32>(1.0, 0.0), 1.0' : ''});\n` +
   '  let t = weedPieceRead(s0, s1, j);\n' +
   '  if (!t.ok) { return wp; }\n' +
   '  let wpOff = t.off;\n' +
@@ -613,8 +659,20 @@ const PIECE_WGSL =
   '  wp.anchor = t.anchor;\n' +
   '  wp.tex = t.tex;\n' +
   '  wp.tint = (s1.y & 0xffffffu) | (t.a8 << 24u);\n' +
+  (foot
+    ? '  wp.footSeam = select(vec2<f32>(0.0), vec2<f32>(rot.x * t.seamX - rot.y * t.seamY, rot.y * t.seamX + rot.x * t.seamY), t.grounded);\n' +
+      '  wp.footTip = select(vec2<f32>(1.0, 0.0), select(wp.rot, rot, t.tilted), t.grounded);\n' +
+      '  wp.footK = t.tiltK;\n'
+    : '') +
   '  return wp;\n' +
-  '}\n';
+  '}\n' +
+  (foot
+    ? '// N-533: PIECE_FOOT_GLSL\'s weedPieceFootY: the foot under the point at `world` of a layer whose root stands at `root`.\n' +
+      'fn weedPieceFootY(world: vec2<f32>, root: vec2<f32>, seam: vec2<f32>, t: vec2<f32>, k: f32) -> f32 {\n' +
+      '  let d = world - root - seam;\n' +
+      '  return world.y + k * (t.y * d.x - t.x * d.y) * t.x;\n' +
+      '}\n'
+    : '');
 
 /** The cast terms of a layer in WGSL (`on` false: nothing casts): PIECE_CAST_WGSL's. */
 const WEED_CAST_WGSL =
@@ -717,7 +775,8 @@ const STATIC_ATTRIBUTES = [
  * E-201: `poseBlock` (the floats of a pose block, poseBlockFloats) draws a keyed frame by queue row: the pose
  * attributes become globals filled from `uPoses` (the queue's pose columns, four blocks) by `aInstRow`. DX-GPUANIM phase
  * 6: `aInstRow` is a u32, the row and the instance's layer (ROW_LAYER_SHIFT), and a statics row of a piece root draws
- * that layer of its clip (PIECE_GLSL) in the colour forms (not `shadow`).
+ * that layer of its clip (pieceGlsl) in the colour forms (not `shadow`). N-533: a G-buffer program's (its source has
+ * faceMapVertex's PIECE_FOOT_MARK) stands each layer on its character's feet (PIECE_FOOT_GLSL).
  * @param {string} source instancedSprite.vert.glsl (instancedSpriteShadow.vert.glsl with `shadow`)
  * @param {{ shadow?: boolean, casterRows?: boolean, light?: boolean, poseBlock?: number }} [opts]
  * @returns {string}
@@ -726,6 +785,10 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   let out = source;
   const byRow = poseBlock > 0;
   const pieces = byRow && !shadow;
+  const pieceFoot = pieces && out.includes(PIECE_FOOT_MARK);
+  if (pieceFoot) {
+    out = replaceOnce(out, PIECE_FOOT_MARK, '  if (weedPieceRow) vFootY = weedPieceFootY(world);\n', 'the face map vertex shader');
+  }
   if (byRow) {
     out = replaceOnce(out, 'in vec2 aInstXY;', 'vec2 aInstXY;', 'the sprite vertex shader');
     if (!(shadow && casterRows)) out = replaceOnce(out, 'in vec2 aInstRotCS;', 'vec2 aInstRotCS;', 'the sprite vertex shader');
@@ -770,7 +833,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
         "uniform highp usampler2D uPoses; // the queue's pose columns, four blocks, a float's bits a channel\n" +
         `float weedPose(int i) {\n  uvec4 t = texelFetch(uPoses, ivec2((i >> 2) & ${POSE_TEX_TEXELS - 1}, i >> ${POSE_ROW_SHIFT}), 0);\n  return uintBitsToFloat(t[i & 3]);\n}\n\n`
       : '') +
-    (pieces ? PIECE_GLSL : '') +
+    (pieces ? pieceGlsl(pieceFoot) : '') +
     (frame ? PIECE_CAST_GLSL : '') +
     main +
     (byRow
@@ -804,6 +867,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
       : '') +
     (pieces
       ? '  weedTintBits = weedS1.y;\n' +
+        '  weedPieceRow = false;\n' +
         `  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u);\n`
       : '') +
     out.slice(at + main.length)
@@ -940,7 +1004,9 @@ const STATICS_WGSL = '@group(2) @binding(4) var<storage, read> uStatics: array<v
  * from uPoses, the queue's pose columns (x, y, rotC, rotS: four blocks of `poseBlock` floats) bound as storage at
  * POSES_BINDING. The rest of the program is the indexed one's, so its draws are the same. DX-GPUANIM phase 6: aInstRow is
  * a u32, the row and the instance's layer (ROW_LAYER_SHIFT), and a statics row of a piece root draws that layer of its
- * clip (PIECE_WGSL): the inputs it places become vars, set again after the statics are read.
+ * clip (pieceWgsl): the inputs it places become vars, set again after the statics are read. N-533: the root's place
+ * stays in weedRootXY and a layer's instance sets weedPieceRow; a G-buffer program's (its source has faceMapWgsl's
+ * PIECE_FOOT_MARK) stands each layer on its character's feet (PIECE_FOOT_GLSL).
  * @param {string} source
  * @param {number} poseBlock the floats of a pose block (poseBlockFloats)
  * @returns {string}
@@ -949,15 +1015,20 @@ export function spriteRowsWgsl(source, poseBlock) {
   const block = poseBlock | 0;
   if (!(block > 0)) throw new Error('WeedJS: a sprite WGSL drawn by queue row needs its pose block');
   const what = 'the indexed sprite WGSL';
+  const foot = source.includes(PIECE_FOOT_MARK);
   let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '  @location(1) aInstRow: u32,\n', what);
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', what);
   out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
-    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${PIECE_WGSL}`, what);
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${pieceWgsl(foot)}`, what);
   out = replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
     `  let weedPr = aInstRow & 0xffffffu;\n` +
     `  var aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
     `  var aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
-    '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n', what);
+    '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n' +
+    '  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
+    '  let weedRootXY = aInstXY;\n' +
+    '  var weedPieceRow = false;\n' +
+    (foot ? '  var weedFootSeam = vec2<f32>(0.0);\n  var weedFootTip = vec2<f32>(1.0, 0.0);\n  var weedFootK = 1.0;\n' : ''), what);
   // DX-GPUANIM phase 6: the terms a piece layer sets, then its branch once the statics are read.
   for (const name of ['aInstScale', 'aInstAnchor', 'aInstTexId']) {
     out = replaceOnce(out, `  let ${name} = `, `  var ${name} = `, what);
@@ -973,7 +1044,13 @@ export function spriteRowsWgsl(source, poseBlock) {
     '    aInstAnchor = weedPiece.anchor;\n' +
     '    aInstTexId = weedPiece.tex;\n' +
     '    weedTint = weedPiece.tint;\n' +
+    '    weedPieceRow = true;\n' +
+    (foot ? '    weedFootSeam = weedPiece.footSeam;\n    weedFootTip = weedPiece.footTip;\n    weedFootK = weedPiece.footK;\n' : '') +
     '  }\n', what);
+  if (foot) {
+    out = replaceOnce(out, PIECE_FOOT_MARK,
+      '  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n', what);
+  }
   // The tint's word where the program reads it (a program that reads none, as the face map, has no such line).
   const tint = '  let tintBits = weedS1.y;\n';
   return out.includes(tint) ? replaceOnce(out, tint, '  let tintBits = weedTint;\n', what) : out;

@@ -267,7 +267,8 @@ export function gbufAttributeGlsl(source) {
  * position, and a corner dx, dy px from it is on the plane through there with the row's normal, seen from this view:
  * dy = groundScaleY * dY - heightScaleY * dZ on the screen, dX = dx.
  * DX-GBUF: with `gbuf`, the instance's words (vGbuf, gbufWord.js) and its foot's world y (vFootY: under its lowest row,
- * as a standing card's height counts from there) go on to faceMap.frag.glsl's GBUF block.
+ * as a standing card's height counts from there) go on to faceMap.frag.glsl's GBUF block. N-533: the `weed:pieceFoot`
+ * mark after it is where a by-row program that draws pieces stands a layer on its character's feet (spriteIndexed.js).
  * @param {string} source
  * @param {{ gbuf?: boolean }} [opts]
  * @returns {string}
@@ -286,6 +287,8 @@ export function faceMapVertex(source, { gbuf = false } = {}) {
   // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z), as a card rising from it.
   vFootY = aInstGbuf.z > -1.0e29 ? aInstGbuf.z
     : world.y - (isShear ? sheared.y : spun.y) + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y);
+  // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js PIECE_FOOT_GLSL).
+  // weed:pieceFoot
 ${FOOT_SORT_GLSL}  vRender = 0.0;
   {
     int gbufTid = int(aInstTexId + 0.5);
@@ -445,6 +448,8 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
   // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z: faceMapVertex).
   out.vFootY = select(world.y - select(spun, sheared, isShear).y
     + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y), aInstGbuf.z, aInstGbuf.z > -1.0e29);
+  // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js pieceWgsl).
+  // weed:pieceFoot
 ${FOOT_SORT_WGSL}  // A render (its base a contact: faceMapVertex says why).
   out.vRender = 0.0;
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
