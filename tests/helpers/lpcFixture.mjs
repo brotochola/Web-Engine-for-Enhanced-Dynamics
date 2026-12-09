@@ -1,4 +1,4 @@
-// DX-GPUANIM phase 5: the .lpc fixture for the tests (demos/img/lpc's w01, a document version 3 export), and a ZIP writer
+// DX-GPUANIM phase 5: the .lpc fixture for the tests (demos/img/lpc's w01, a document version 4 export), and a ZIP writer
 // for the tests that build their own .lpc files.
 import fs from 'node:fs';
 import zlib from 'node:zlib';

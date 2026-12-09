@@ -129,26 +129,7 @@ function keptActions(name, docActions, excludedActions) {
 }
 
 /**
- * N-515: a document exported before `tilt` (its frames carry `groundY`, which nothing reads, and no `tilt`): one warning,
- * since its lying frames would cast standing shadows.
- */
-function warnGroundY(name, docFrames) {
-  let groundY = false;
-  for (const id in docFrames) {
-    const frame = docFrames[id];
-    if (frame?.tilt !== undefined) return;
-    if (frame?.groundY !== undefined) groundY = true;
-  }
-  if (!groundY) return;
-  warnOnce(
-    `.lpc ${name}`,
-    'lpc-groundY',
-    `.lpc character "${name}" has frames with groundY, which WeedJS no longer reads: frames carry tilt now (how far a pose has gone over away from the camera, 90 lying flat). Export it again from the generator, or its lying frames cast standing shadows.`,
-  );
-}
-
-/**
- * A `.lpc` document, version 3 (src/core/lpcFile.js decodeLpc's `doc`), as a piece asset: the shape
+ * A `.lpc` document, version 4 (src/core/lpcFile.js decodeLpc's `doc`), as a piece asset: the shape
  * AdobeAnimCompiler.compile returns, so Adobe's CPU path draws it (one queue row per layer), plus what a `.lpc` clip
  * has that an Adobe one lacks:
  * - a clip per action and direction (`LPC_DIRECTIONS` order), named `action/direction`, at `LPC_CLIP_FPS` (its unit is
@@ -168,8 +149,10 @@ function warnGroundY(name, docFrames) {
  * above the ground point), 1 for a frame without one (upright, in the air, or turned in the screen plane, whose drawn
  * height is its height; pieceClipTable.js packs it into the steps for the shadows). A tilt has no sign: a pose falling
  * towards the camera is drawn behind its ground point, as LPC's hurt is (the feet slide back), so it too has gone over
- * away from the camera; a tilt that is not a number from 0 to 90 fails the load. A document whose frames carry
- * `groundY` (the field `tilt` replaced) and no `tilt` loads with one warning.
+ * away from the camera; a tilt that is not a number from 0 to 90 fails the load. And `frameTurn`, the frame's `turn`
+ * (degrees clockwise, within a turn; 0 for a frame without one): its whole pose turned in the screen's plane, every layer
+ * alike (the generator's side falls), which pieceClipTable.js marks for the shadows. The file says it: since version 4
+ * every frame rests on its action's ground row, so nothing about where a pose stands is guessed from its layers.
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
  * frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
@@ -177,7 +160,7 @@ function warnGroundY(name, docFrames) {
  * a piece only they draw (the parts stay, placed from the walk's ground whether or not the walk is left out).
  * `lpcExcludedActions` lists the ones the file had, for LpcAnimComponent's warning; a name the file lacks warns once.
  * @param {string} name the asset's name (its atlas frames are `${name}_${sprite}`)
- * @param {object} doc the extended document, version 3
+ * @param {object} doc the extended document, version 4
  * @param {string[]} [excludedActions] actions of the file not to load
  * @returns {object} the asset
  */
@@ -388,10 +371,19 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
     });
   });
   // N-515: the cosine of each frame's tilt, once here (1, upright, for a frame without one). A tilt is 0 to 90 degrees
-  // and has no sign: anything else is not the format, and the load fails naming the frame.
+  // and has no sign: anything else is not the format, and the load fails naming the frame. Beside it the frame's turn,
+  // taken within a turn (a whole turn is no turn).
   const frameTiltCos = new Float32Array(frameNames.length).fill(1);
+  const frameTurn = new Float32Array(frameNames.length);
   frameNames.forEach((id, f) => {
-    const tilt = docFrames[id].tilt;
+    const { tilt, turn } = docFrames[id];
+    if (turn !== undefined) {
+      if (!(typeof turn === 'number' && Number.isFinite(turn))) {
+        throw new Error(`WeedJS: .lpc ${name} frame "${id}" has turn ${JSON.stringify(turn)}: a turn is a number of degrees `
+          + '(clockwise, the whole pose turned in the screen\'s plane). Export the character again from the generator.');
+      }
+      frameTurn[f] = turn % 360;
+    }
     if (tilt === undefined) return;
     if (!(typeof tilt === 'number' && tilt >= 0 && tilt <= 90)) {
       throw new Error(`WeedJS: .lpc ${name} frame "${id}" has tilt ${JSON.stringify(tilt)}: a tilt is how far the pose has `
@@ -400,7 +392,6 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
     }
     if (tilt > 0) frameTiltCos[f] = tilt === 90 ? 0 : Math.cos((tilt * Math.PI) / 180);
   });
-  warnGroundY(name, docFrames);
   const clips = clipNames.length;
   if (clips > 0xffff) throw new Error(`WeedJS: .lpc ${name} has ${clips} clips (at most 65535)`);
   const f32 = (a) => Float32Array.from(a);
@@ -460,6 +451,7 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
     pointNames,
     framePoints,
     frameTiltCos,
+    frameTurn,
     rectSprites: sprites,
     // The parts' named frames (pieceSheetJson's extra animations) and, by set, direction and fragment, each piece's
     // texture name (the atlas's) and rest position from the ground.

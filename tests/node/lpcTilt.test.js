@@ -1,9 +1,9 @@
-// N-515: a `.lpc` frame's `tilt` (how far its pose has gone over away from the camera, in degrees, 90 lying flat; the
-// generator's field since 2026-12-07, in place of `groundY`), from the file to the words the shadow programs read:
-// animationClips.js lpcPieceAsset's frameTiltCos, the registry's copy for the workers, and each step's ground code in the
-// clip table's count word (pieceClipTable.js), picked by the same clock as the step's layers; N-489's turned poses (the
-// side falls, which have no tilt) beside them. A small document built here, so most tests do not depend on a fixture's
-// data; one reads the fixture (the generator's tilt export) to prove the frames without a tilt pack as before. N-489,
+// N-515: a `.lpc` frame's `tilt` (how far its pose has gone over away from the camera, in degrees, 90 lying flat), from
+// the file to the words the shadow programs read: animationClips.js lpcPieceAsset's frameTiltCos, the registry's copy for
+// the workers, and each step's ground code in the clip table's count word (pieceClipTable.js), picked by the same clock as
+// the step's layers; N-489's turned poses (the side falls, their frames' `turn`, document version 4) beside them. A
+// small document built here, so most tests do not depend on a fixture's data; one reads the fixture to prove every step
+// of a real export is what its frame says. N-489,
 // N-515: the sun's landings of a grounded layer in a JS twin of spriteIndexed.js PIECE_GROUND_GLSL and PIECE_SUN_GLSL,
 // whose expressions tests/node/spriteIndexed.test.js finds in the programs.
 import test from 'node:test';
@@ -13,36 +13,37 @@ import { lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js'
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { packAnimClips } from '../../src/render/animClipTable.js';
 import {
-  PIECE_CLIP_TEXELS, PIECE_GROUND_NONE, PIECE_GROUND_SHIFT, PIECE_GROUND_ZERO, PIECE_POSITION_SCALE, PIECE_STEP_LAYERS,
+  PIECE_CLIP_TEXELS, PIECE_GROUND_NONE, PIECE_GROUND_SHIFT, PIECE_GROUND_ZERO, PIECE_STEP_LAYERS,
   PIECE_STEP_TURNED_POSE, PIECE_TILT_STEPS, pieceStepGroundCodes, pieceStepTurnedPoses,
 } from '../../src/render/pieceClipTable.js';
-import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 /**
  * A character of one piece: standing, kneeling (45 degrees) and lying (90) frames; frames of two layers at the clip's
- * ground, the whole pose turned (`tip`: a side fall), turned by whole turns (`round`), partly turned (`spin`: a baton);
- * frames lying with their layers turned (`flatTurned`, hurt_5 half a turn about the feet; `limbs`,
- * blast_land_down_1's legs swung); a tilt so small its cosine rounds to 1 (`slight`).
- * `groundY` (the old field) on some frames when asked; `tilt` left out when asked.
+ * ground, the whole pose turned (`tip`: a side fall, its `turn` said), turned by whole turns (`round`), partly turned
+ * (`spin`: a baton); frames lying with their layers turned (`flatTurned`, hurt_5 half a turn about the feet; `limbs`,
+ * blast_land_down_1's legs swung); a tilt so small its cosine rounds to 1 (`slight`); a turned pose whose turn is drawn
+ * into its piece (`drawnTurn`: its layer unturned, its `turn` said) and layers turned alike in a frame without a `turn`
+ * (`alike`: nothing is guessed from the layers). `tilt` left out when asked.
  */
-function doc({ tilt = true, groundY = false } = {}) {
+function doc({ tilt = true } = {}) {
   const t = (deg) => (tilt ? { tilt: deg } : {});
-  const g = (row) => (groundY ? { groundY: row } : {});
   return {
     format: 'lpc-extended',
-    version: 3,
+    version: 4,
     pieces: { body: { rect: [0, 0, 16, 32], at: [24, 30], pivot: [8, 16] } },
     frames: {
-      stand: { layers: [{ p: 'body' }], ...g(62) },
-      kneel: { layers: [{ p: 'body' }], ...t(45), ...g(46.03) },
-      lie: { layers: [{ p: 'body' }], ...t(90), ...g(30) },
-      tip: { layers: [{ p: 'body', r: 55 }, { p: 'body', r: 55, sx: -1, x: 4, y: 3 }], ...g(62) },
+      stand: { layers: [{ p: 'body' }] },
+      kneel: { layers: [{ p: 'body' }], ...t(45) },
+      lie: { layers: [{ p: 'body' }], ...t(90) },
+      tip: { layers: [{ p: 'body', r: 55 }, { p: 'body', r: 55, sx: -1, x: 4, y: 3 }], turn: 55 },
       round: { layers: [{ p: 'body', r: 360 }, { p: 'body', r: 360, x: 4 }] },
       spin: { layers: [{ p: 'body' }, { p: 'body', r: 120, x: 4 }] },
-      flatTurned: { layers: [{ p: 'body', r: 180, y: -35 }, { p: 'body', r: 180, x: 4, y: -35 }], ...t(90) },
+      flatTurned: { layers: [{ p: 'body', r: 180, y: -35 }, { p: 'body', r: 180, x: 4, y: -35 }], ...t(90), turn: 180 },
       limbs: { layers: [{ p: 'body', r: -16 }, { p: 'body', r: 16, x: 4 }], ...t(90) },
       slight: { layers: [{ p: 'body' }], ...t(0.1) },
+      drawnTurn: { layers: [{ p: 'body' }], turn: -90 },
+      alike: { layers: [{ p: 'body', r: 30 }, { p: 'body', r: 30, x: 4 }] },
     },
     actions: {
       die: {
@@ -56,7 +57,10 @@ function doc({ tilt = true, groundY = false } = {}) {
       topple: {
         loop: false,
         directions: {
-          down: [{ f: 'tip', t: 100 }, { f: 'round', t: 100 }, { f: 'spin', t: 100 }, { f: 'flatTurned', t: 100 }, { f: 'limbs', t: 100 }],
+          down: [
+            { f: 'tip', t: 100 }, { f: 'round', t: 100 }, { f: 'spin', t: 100 }, { f: 'flatTurned', t: 100 }, { f: 'limbs', t: 100 },
+            { f: 'drawnTurn', t: 100 }, { f: 'alike', t: 100 },
+          ],
         },
       },
       idle: { loop: true, directions: { down: [{ f: 'slight', t: 100 }] } },
@@ -66,10 +70,7 @@ function doc({ tilt = true, groundY = false } = {}) {
 
 /** A tilt's code (pieceClipTable.js stepTiltCode) from its cosine as the asset holds it (a float32). */
 const tiltCode = (deg) => 1 + Math.round(Math.fround(Math.cos((deg * Math.PI) / 180)) * PIECE_TILT_STEPS);
-/** A turned pose's code: its lowest pivot row's offset from the clip's ground in 1/16 px. */
-const rowCode = (row, ground) => PIECE_GROUND_ZERO + Math.round((row - ground) * PIECE_POSITION_SCALE);
-
-test('lpcPieceAsset reads each frame\'s tilt as its cosine, once (1 where a frame has none; groundY is not read)', () => {
+test('lpcPieceAsset reads each frame\'s tilt as its cosine (1 where a frame has none) and its turn within a turn (0 for none)', () => {
   const a = lpcPieceAsset('one', doc());
   const cos = (name) => a.frameTiltCos[a.frameNames.indexOf(name)];
   assert.ok(a.frameTiltCos instanceof Float32Array);
@@ -79,8 +80,15 @@ test('lpcPieceAsset reads each frame\'s tilt as its cosine, once (1 where a fram
   assert.equal(cos('lie'), 0, '90 degrees: exactly 0');
   assert.equal(cos('flatTurned'), 0);
   assert.ok(cos('slight') < 1);
-  const old = lpcPieceAsset('old', doc({ tilt: false, groundY: true }));
-  assert.ok(old.frameTiltCos.every((c) => c === 1), 'groundY alone: every frame upright');
+  const turn = (name) => a.frameTurn[a.frameNames.indexOf(name)];
+  assert.ok(a.frameTurn instanceof Float32Array);
+  assert.equal(a.frameTurn.length, a.frameNames.length);
+  assert.deepEqual(['tip', 'flatTurned', 'drawnTurn', 'stand', 'round', 'alike'].map(turn), [55, 180, -90, 0, 0, 0]);
+  const whole = doc();
+  whole.frames.tip.turn = 360;
+  whole.frames.drawnTurn.turn = -450;
+  const w = lpcPieceAsset('whole', whole);
+  assert.deepEqual(['tip', 'drawnTurn'].map((n) => w.frameTurn[w.frameNames.indexOf(n)]), [0, -90], 'a whole turn is no turn');
 });
 
 test('a tilt is 0 to 90 degrees with no sign: anything else fails the load, naming the character and the frame', () => {
@@ -98,33 +106,30 @@ test('a tilt is 0 to 90 degrees with no sign: anything else fails the load, nami
   assert.equal(zero.frameTiltCos[zero.frameNames.indexOf('kneel')], 1, 'tilt 0: upright');
 });
 
-test('a file whose frames carry groundY and no tilt loads with one warning naming tilt', (t) => {
-  const said = [];
-  t.mock.method(console, 'warn', (line) => said.push(line));
-  resetWarnOnce();
-  lpcPieceAsset('exportedBefore', doc({ tilt: false, groundY: true }));
-  assert.equal(said.length, 1);
-  assert.match(said[0], /^WeedJS: \.lpc character "exportedBefore" has frames with groundY/);
-  assert.match(said[0], /frames carry tilt now/);
-  lpcPieceAsset('exportedBefore', doc({ tilt: false, groundY: true }));
-  assert.equal(said.length, 1, 'once');
-  lpcPieceAsset('both', doc({ groundY: true }));
-  lpcPieceAsset('plain', doc({ tilt: false }));
-  lpcPieceAsset('current', doc());
-  assert.equal(said.length, 1, 'a file with tilt, or with neither field: no warning');
-  resetWarnOnce();
+test('a turn is a number of degrees: anything else fails the load, naming the character and the frame', () => {
+  const withTurn = (turn) => {
+    const d = doc();
+    d.frames.tip.turn = turn;
+    return d;
+  };
+  for (const turn of [NaN, Infinity, -Infinity, '55', null, true, [55]]) {
+    assert.throws(() => lpcPieceAsset('bad', withTurn(turn)), (e) => /bad frame "tip" has turn/.test(e.message)
+      && /a number of degrees/.test(e.message), `turn ${String(turn)}`);
+  }
+  for (const turn of [0, -90, 55.5, 720]) assert.doesNotThrow(() => lpcPieceAsset('good', withTurn(turn)), `turn ${turn}`);
 });
 
-test('the workers\' copy of a .lpc asset carries frameTiltCos', () => {
+test('the workers\' copy of a .lpc asset carries frameTiltCos and frameTurn', () => {
   AdobeAnimRegistry.clearForSceneUnload();
   const a = lpcPieceAsset('one', doc());
   AdobeAnimRegistry.register('one', a);
   const copy = AdobeAnimRegistry.serialize().assets.one;
   assert.deepEqual([...copy.frameTiltCos], [...a.frameTiltCos]);
+  assert.deepEqual([...copy.frameTurn], [...a.frameTurn]);
   AdobeAnimRegistry.clearForSceneUnload();
 });
 
-test('each step\'s ground code: a tilt\'s cosine; a turned pose\'s floor row and flag; none for a frame standing as drawn', () => {
+test('each step\'s ground code: a tilt\'s cosine; a turned pose on the ground row, flagged; none for a frame standing as drawn', () => {
   const a = lpcPieceAsset('one', doc());
   const codes = pieceStepGroundCodes(a);
   const flags = pieceStepTurnedPoses(a);
@@ -134,11 +139,13 @@ test('each step\'s ground code: a tilt\'s cosine; a turned pose\'s floor row and
   assert.deepEqual(of(codes, 'die/down'), [PIECE_GROUND_NONE, tiltCode(45), 1]);
   assert.equal(tiltCode(90), 1);
   assert.deepEqual(of(codes, 'die/left'), [1]);
-  // N-489: without a tilt, the whole pose turned (every layer by the same turn, a mirrored one too) stands on its layers'
-  // lowest pivot row (body pivots at rows 46 and 49: 49); turned by whole turns or partly turned, as drawn. N-515: a
-  // tilted step lies by its tilt, its layers turned half a turn or each its own way: its tilt's code, never a turned pose.
-  assert.deepEqual(of(codes, 'topple/down'), [rowCode(49, 62), PIECE_GROUND_NONE, PIECE_GROUND_NONE, 1, 1]);
-  assert.deepEqual(of(flags, 'topple/down'), [1, 0, 0, 0, 0]);
+  // N-489: without a tilt, a frame with a turn (its layers turned with it, a mirrored one too, or its turn drawn into its
+  // piece) is a turned pose resting on the clip's ground row, wherever its layers' pivots are; turned by whole turns,
+  // partly turned, or every layer turned alike in a frame that says no turn: as drawn. N-515: a tilted step lies by its
+  // tilt, its layers turned half a turn or each its own way: its tilt's code, never a turned pose.
+  assert.deepEqual(of(codes, 'topple/down'),
+    [PIECE_GROUND_ZERO, PIECE_GROUND_NONE, PIECE_GROUND_NONE, 1, 1, PIECE_GROUND_ZERO, PIECE_GROUND_NONE]);
+  assert.deepEqual(of(flags, 'topple/down'), [1, 0, 0, 0, 0, 1, 0]);
   assert.deepEqual(of(flags, 'die/down'), [0, 0, 0]);
   // A cosine that rounds to 1, and a tilt that is no number: none.
   assert.deepEqual(of(codes, 'idle/down'), [PIECE_GROUND_NONE]);
@@ -146,8 +153,15 @@ test('each step\'s ground code: a tilt\'s cosine; a turned pose\'s floor row and
   const plain = lpcPieceAsset('one', doc({ tilt: false }));
   const plainCodes = pieceStepGroundCodes(plain);
   assert.deepEqual(of(plainCodes, 'die/down'), [PIECE_GROUND_NONE, PIECE_GROUND_NONE, PIECE_GROUND_NONE]);
-  assert.deepEqual(of(plainCodes, 'topple/down').map((c) => c !== PIECE_GROUND_NONE), [true, false, false, true, false]);
-  assert.deepEqual(of(pieceStepTurnedPoses(plain), 'topple/down'), [1, 0, 0, 1, 0]);
+  assert.deepEqual(of(plainCodes, 'topple/down'),
+    [PIECE_GROUND_ZERO, PIECE_GROUND_NONE, PIECE_GROUND_NONE, PIECE_GROUND_ZERO, PIECE_GROUND_NONE, PIECE_GROUND_ZERO, PIECE_GROUND_NONE]);
+  assert.deepEqual(of(pieceStepTurnedPoses(plain), 'topple/down'), [1, 0, 0, 1, 0, 1, 0]);
+  // A tilt whose code is PIECE_GROUND_ZERO's (its cosine a half: 60 degrees) is no turned pose: the flag tells them apart.
+  const sixty = doc();
+  sixty.frames.kneel.tilt = 60;
+  const atSixty = lpcPieceAsset('sixty', sixty);
+  assert.equal(tiltCode(60), PIECE_GROUND_ZERO);
+  assert.deepEqual(of(pieceStepTurnedPoses(atSixty), 'die/down'), [0, 0, 0]);
   // An Adobe asset (no frameTiltCos, no steps' frames): none everywhere.
   assert.ok(pieceStepGroundCodes({ clipFrameCount: Uint16Array.of(2), framePieceCount: Uint16Array.of(1, 1) }).every((c) => c === 0));
 });
@@ -201,70 +215,44 @@ test('the clip table: the clock that picks a step\'s layers picks its ground cod
 });
 
 /**
- * Every step of the fixture whose frame has no tilt: its count word without the layer count (turned-pose flag, ground
- * code) by clip and step, as "action/direction/step:word" lines, sorted; their FNV-1a 32, how many and how many have a
- * code.
+ * The fixture's steps and how many are turned poses (characters.lpc a0c072acfe, 2026-12-09, document version 4): the
+ * same 126 steps the layers' guess found in the version 3 export, now said by the file.
  */
-function untiltedStepWords(d, a) {
-  const codes = pieceStepGroundCodes(a);
-  const flags = pieceStepTurnedPoses(a);
-  const lines = [];
-  let grounded = 0;
-  for (const [action, act] of Object.entries(d.actions)) {
-    if (action === 'get_up') continue; // newer than the reference export
-    for (const [dir, steps] of Object.entries(act.directions || {})) {
-      const clip = a.clipNameToId[`${action}/${dir}`];
-      steps.forEach((step, i) => {
-        if (d.frames[step.f].tilt) return;
-        const s = a.clipFrameStart[clip] + i;
-        if (codes[s] !== PIECE_GROUND_NONE) grounded++;
-        lines.push(`${action}/${dir}/${i}:${((flags[s] << 15) | (codes[s] << 16)) >>> 0}`);
-      });
-    }
-  }
-  lines.sort();
-  let h = 0x811c9dc5;
-  for (const ch of lines.join('\n')) {
-    h ^= ch.charCodeAt(0);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return { steps: lines.length, grounded, fnv: h };
-}
+const FIXTURE_STEPS = { steps: 2375, turned: 126 };
 
-test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main packed the groundY export', async () => {
-  // The reference: main at d65c8b48 (N-489 v3, groundY) over the generator's groundY export of the same character
-  // (2026-12-06), whose frames without a tilt in this export have the same layers step for step and groundY 62, the
-  // clip's ground: the same count words, the turned poses' rows and flags among them (the side falls and the falls
-  // facing away, turned in the screen's plane: 126 steps). The layer counts are left out: the generator's export of
-  // 2026-12-08 01:34 (rati.lpc at ce0c6228) gave main's words with them (FNV 0xebd025d4), and the next one
-  // (characters.lpc 2723b47be6: one head piece per direction, the legs apart in every pose) draws most frames with
-  // more layers, 5.35 -> 6.57 a step, the same flags and ground codes step for step. Those words do not depend on the
-  // character: the fixture became demos/img/lpc's w01 (characters.lpc 3575840c90, 2026-12-08) and gives the same ones,
-  // get_up left out (an action the reference did not have). Exported again at c599a8148b, every fall ends with the body
-  // lying over the anchor: the falls forward's turned poses (fall_forward's steps 2 to 5, and die_shot_gut, die_shot_spin
-  // and blast_land, which reuse them: 40 steps) have their floor row 2 px higher, the rest step for step as before
-  // (0x1b8a50d4 then).
+test('the fixture: each step is what its frame says, a tilt\'s code, a turned pose on the ground row, or none', async () => {
+  // A version 4 export (demos/img/lpc's w01): every frame rests on its action's anchor and a turned pose says its turn,
+  // so the shadow words follow from the file alone. The side falls and the falls facing away (turned in the screen's
+  // plane) are the turned poses; LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing
+  // facing the camera (90) the tilted frames.
   const d = await lpcFixtureDoc();
   const a = lpcPieceAsset('w01', d);
-  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0x385cac49 });
-  // ... and its tilted frames, LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing facing
-  // the camera (90): their tilt's code, no flag.
   const codes = pieceStepGroundCodes(a);
   const flags = pieceStepTurnedPoses(a);
   const seen = {};
+  let turned = 0;
+  let steps = 0;
   for (const [action, act] of Object.entries(d.actions)) {
-    for (const [dir, steps] of Object.entries(act.directions || {})) {
+    for (const [dir, list] of Object.entries(act.directions || {})) {
       const clip = a.clipNameToId[`${action}/${dir}`];
-      steps.forEach((step, i) => {
-        const deg = d.frames[step.f].tilt;
-        if (!deg) return;
+      list.forEach((step, i) => {
+        const { tilt, turn } = d.frames[step.f];
         const s = a.clipFrameStart[clip] + i;
-        assert.equal(codes[s], tiltCode(deg), `${action}/${dir}/${i} (${step.f}, ${deg} degrees)`);
-        assert.equal(flags[s], 0, `${action}/${dir}/${i}: no turned pose`);
-        seen[step.f] = deg;
+        const at = `${action}/${dir}/${i} (${step.f})`;
+        steps++;
+        if (tilt) {
+          assert.deepEqual([codes[s], flags[s]], [tiltCode(tilt), 0], `${at}: ${tilt} degrees`);
+          seen[step.f] = tilt;
+        } else if (turn) {
+          assert.deepEqual([codes[s], flags[s]], [PIECE_GROUND_ZERO, 1], `${at}: turned ${turn}`);
+          turned++;
+        } else {
+          assert.deepEqual([codes[s], flags[s]], [PIECE_GROUND_NONE, 0], `${at}: as drawn`);
+        }
       });
     }
   }
+  assert.deepEqual({ steps, turned }, FIXTURE_STEPS);
   assert.deepEqual(seen, {
     hurt_4: 45, hurt_5: 90, blast_land_down_1: 90, blast_land_down_2: 90, blast_land_down_3: 90,
   });
@@ -403,8 +391,9 @@ function falling(a, footX = 0) {
 /**
  * A side-view pose as the generator draws a fall: a body 12 x 44 px and a head 14 x 14 px on it, every layer anchored on
  * the point the pose turns about (the middle of the feet, 6 px left of the clip's ground point), turned whole by `a` and
- * lifted mid-fall (fall_forward_right_2: 55 degrees, 14 px up). It has no tilt, so pieceStepGroundCodes stands it on its
- * layers' lowest pivot row, and as a turned pose its layers tip about their pivot's x: the seam is the lifted feet.
+ * lifted mid-fall (fall_forward_right_2 as the generator drew it before version 4: 55 degrees, 14 px up), its seam the
+ * lifted feet, and as a turned pose its layers tip about their pivot's x. The terms take any seam row; a version 4 file's
+ * turned poses rest on the ground row (pieceStepGroundCodes: PIECE_GROUND_ZERO), a seam of 0.
  */
 function pose(a, mirror = false) {
   const lift = (-14 * Math.abs(Math.sin(2 * a))) / Math.sin(rad(110));
