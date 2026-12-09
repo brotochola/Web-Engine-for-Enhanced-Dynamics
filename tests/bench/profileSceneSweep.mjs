@@ -45,15 +45,17 @@ import { repoRoot } from './measureLib.mjs';
 /** Demo scenes: every demos/<dir>/ with a scene class. */
 export const DEMOS = [
   'adobeAnimateScene/adobeAnimateScene.js', 'badPiggiesScene/badPiggiesScene.js', 'ballsScene/ballsScene.js',
-  'bichosScene/bichosScene.js', 'boidsScene/boidsScene.js', 'box2dQueryAabbScene/box2dQueryAabbScene.js',
+  'bichosScene/bichosScene.js', 'blastforgeScene/blastforgeScene.js', 'boidsScene/boidsScene.js',
+  'box2dQueryAabbScene/box2dQueryAabbScene.js', 'buenosAiresScene/buenosAiresScene.js',
   'bunnyMarkScene/bunnyMarkScene.js', 'burningBoxesScene/burningBoxesScene.js', 'carScene/carScene.js',
   'constraintBoxScene/constraintBoxScene.js', 'constraintsTestScene/constraintsTestScene.js',
-  'destructibleTerrainScene/destructibleTerrainScene.js', 'gearChainScene/gearChainScene.js',
-  'gpuGalaxyScene/gpuGalaxyScene.js', 'headlightsScene/headlightsScene.js', 'landingScene/landingScene.js',
-  'lightBenchScene/lightBenchScene.js', 'liquidFunDemoScene/liquidFunDemoScene.js',
-  'liquidFunQueryScene/liquidFunQueryScene.js',
-  'littleCity/littleCityScene.js', 'mamushkaDigScene/mamushkaDigScene.js', 'meshGalleryScene/meshGalleryScene.js',
-  'orientedBoxScene/orientedBoxScene.js', 'particleLabScene/particleLabScene.js',
+  'customWorkerScene/customWorkerScene.js', 'destructibleTerrainScene/destructibleTerrainScene.js',
+  'floorReliefScene/floorReliefScene.js', 'gearChainScene/gearChainScene.js', 'gpuGalaxyScene/gpuGalaxyScene.js',
+  'headlightsScene/headlightsScene.js', 'landingScene/landingScene.js', 'lightBenchScene/lightBenchScene.js',
+  'liquidFunDemoScene/liquidFunDemoScene.js', 'liquidFunQueryScene/liquidFunQueryScene.js',
+  'littleCity/littleCityScene.js', 'lpcBlastScene/lpcBlastScene.js', 'mamushkaDigScene/mamushkaDigScene.js',
+  'meshGalleryScene/meshGalleryScene.js', 'orientedBoxScene/orientedBoxScene.js',
+  'parentTreeScene/parentTreeScene.js', 'particleLabScene/particleLabScene.js',
   'planetPhysicsScene/planetPhysicsScene.js', 'planetScene/planetScene.js',
   'platformerGameScene/platformerGameScene.js', 'predatorScene/predatorScene.js',
   'proceduralTreeScene/proceduralTreeScene.js', 'sunStreetScene/sunStreetScene.js', 'uChainScene/uChainScene.js',
@@ -77,6 +79,8 @@ export const STRESS = [
   'unshadedStressScene', 'spriteMapsStressScene', 'directionalSpriteStressScene', 'volumeStressScene',
   'flashlightStressScene', 'spotLightStressScene', 'lightGalleryScene', 'lightMotionScene', 'sunMeshParityScene',
   'dxCaptureScene', 'light3dCompareScene', 'keyedPackStressScene',
+  // Characters of layers (.lpc).
+  'lpcCrowdScene',
 ].map((n) => `/tests/bench/stressScenes/${n}.js`);
 
 /** Runner flags a scene needs to show its load. */
