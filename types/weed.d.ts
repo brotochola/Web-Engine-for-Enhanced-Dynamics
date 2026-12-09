@@ -5321,19 +5321,29 @@ export declare class DirectionalSprite extends Component {
 /**
  * DX-CASTER: how an entity casts, for the sun and for the lamps apart (ShadowCaster.sunKind and .lampKind). AUTO, what a
  * spawn sets, is its sheet's way: a picture of one view casts its card, a render with a height map (8 directions or more)
- * its solid, unless its json says `meta.shadowCast.sun: 'sprite'` (then the sun casts its card). BOX and HULL are a
- * volume's (setBox, addLevel, setHull), WALL a wall's (setWall).
+ * its solid, unless its json says `meta.shadowCast.sun: 'sprite'` (then the sun casts its card). LATHE is the round volume
+ * its picture implies (setLathe). BOX and HULL are a volume's (setBox, addLevel, setHull), WALL a wall's (setWall).
  */
-export declare const CAST_KIND: Readonly<{ AUTO: 0; SPRITE: 1; HEIGHT_MAP: 2; BOX: 3; HULL: 4; WALL: 5; NONE: 6 }>;
+export declare const CAST_KIND: Readonly<{ AUTO: 0; SPRITE: 1; HEIGHT_MAP: 2; BOX: 3; HULL: 4; WALL: 5; NONE: 6; LATHE: 7 }>;
 
 /** What {@link ShadowCaster.type} reads. */
-export type ShadowCastType = 'sprite' | 'heightMap' | 'box' | 'hull' | 'wall' | 'none';
+export type ShadowCastType = 'sprite' | 'heightMap' | 'lathe' | 'box' | 'hull' | 'wall' | 'none';
+
+/** Options of `shadowCaster.setLathe`. */
+export interface ShadowCasterLatheOptions {
+  /**
+   * Cut the lathe by the picture's alpha as the camera sees it, so light comes through a crown's holes. Default false:
+   * the full lathe. The entity's, whichever light kind's setLathe said it last.
+   */
+  alphaCut?: boolean;
+}
 
 /** Options of `shadowCaster.setSprite`. */
 /** A ShadowCaster's calls for one light kind, by index (ShadowCaster.sun, ShadowCaster.lamps). */
 export interface ShadowCasterLightSideByIndex {
   setSprite(index: number, options?: ShadowCasterSpriteOptions): void;
   setHeightMap(index: number): void;
+  setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   clear(index: number): void;
   setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
@@ -5382,6 +5392,8 @@ export interface ShadowCasterLightSide {
    * (.lpc, Adobe Animate) throws: no layer carries heights.
    */
   setHeightMap(): ShadowCaster;
+  /** Its lathe for this kind of light (as ShadowCaster's setLathe). A character of layers throws. */
+  setLathe(options?: ShadowCasterLatheOptions): ShadowCaster;
   /** No shadow from this kind of light. */
   clear(): ShadowCaster;
   /** `sun.setBox`: a volume for the sun alone (as ShadowCaster.setBox). The lamps have no volume of their own: it warns. */
@@ -5414,8 +5426,8 @@ export interface ShadowCasterLightSide {
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
  * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
  * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
- * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and
- * setSprite({ anchorX, anchorY }) without a frame throw at the call.
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setLathe(), setSprite({ frame }), setSprite({ orient:
+ * 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame throw at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
@@ -5424,6 +5436,7 @@ export declare class ShadowCaster extends Component {
   static readonly lamps: ShadowCasterLightSideByIndex;
   static setSprite(index: number, options?: ShadowCasterSpriteOptions): void;
   static setHeightMap(index: number): void;
+  static setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   static setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
   static setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
@@ -5439,6 +5452,14 @@ export declare class ShadowCaster extends Component {
    * Adobe Animate) throws: no layer carries heights.
    */
   setHeightMap(): this;
+  /**
+   * Its lathe for every light: the round volume its picture implies, each row of the frame's silhouette turned about the
+   * vertical axis (a tree's crown, a lamp's head, an umbrella), cast instead of the card, right from any light's height
+   * and direction (the disc under a tree at noon). The frame is the one its card would cast: setSprite({ frame }) before
+   * it gives one of its own. The sprite draws and takes light as before. A character of layers (.lpc, Adobe Animate)
+   * throws: its parts move apart.
+   */
+  setLathe(options?: ShadowCasterLatheOptions): this;
   /** No shadow from any light. */
   clear(): this;
   /** The setters for the sun alone. */
@@ -5526,6 +5547,7 @@ export declare class ShadowCaster extends Component {
     opacity: typeof Float32Array;
     baseRadius: typeof Float32Array;
     selfShadow: typeof Uint8Array;
+    latheAlphaCut: typeof Uint8Array;
   };
   static active: Uint8Array;
   /** CAST_KIND for the sun (0, AUTO, at spawn). */

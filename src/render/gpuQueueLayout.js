@@ -174,6 +174,13 @@ export const CASTER_WAY_ANCHOR_X = 1 << 24;
 export const CASTER_WAY_ANCHOR_Y = 1 << 25;
 export const CASTER_WAY_RADIUS = 1 << 26;
 export const CASTER_WAY_RADIUS_LOW_SHIFT = 27;
+/**
+ * DX-LATHE: the record's first word's bit 21 (between the code and the set flags): setLathe({ alphaCut }), a lathe cut by
+ * the picture's alpha as the camera sees it. Set only on a record whose kind for a light is CASTER_WAY_LATHE.
+ */
+export const CASTER_WAY_LATHE_ALPHA = 1 << 21;
+/** DX-LATHE: the kind (the code's three bits for the sun, the next three for the lamps) of a lathe: ShadowCaster's CAST_KIND.LATHE. */
+export const CASTER_WAY_LATHE = 7;
 export const CASTER_WAY_FRAME_BITS = 20;
 export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
 export const GPU_HDR_INDEXED_ROWS = 9;

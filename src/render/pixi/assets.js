@@ -17,6 +17,7 @@ import { loadMark } from '../../util/loadMarks.js';
 import { ImageSource, Rectangle, Texture, TextureSource } from '../../vendor/pixi.min.js';
 import { proxyTexturesByPrefix } from '../atlasProxyTextures.js';
 import { FOOTPRINT_TEXELS, foreignArtFloor, frameBaseWithBuiltinTexels, writeFootprintRow } from '../frameBase.js';
+import { LATHE_PROFILE_FLOATS, latheProfileLayout } from '../latheProfile.js';
 import { packAnimStartLookup } from '../gpuParticleBatch.js';
 import { TEX_LUT_RGBA_WIDTH, buildTextureLut, lutFlagTexels, packTextureLutRgba, textureLutLayout } from '../instancedSpriteBatch.js';
 import { cameraFloorScaleY } from '../../util/cameraView.js';
@@ -48,6 +49,12 @@ export class PixiAssets {
     this.footSource = null;
     this.footRgba = new Float32Array(0);
     this.footRows = 1;
+    // DX-LATHE: the frames' lathe profiles (latheProfile.js), a row a textureId up to the last frame with one, uploaded with
+    // the LUT; one empty row before the atlas or with none, so the lathe programs always have the texture.
+    this.latheSource = null;
+    this.latheRgba = new Float32Array(0);
+    this.latheWidth = 1;
+    this.latheHeight = 1;
     // E-496: the maps table (src/render/mapsTable.js), each frame's window in the twin page and its marks, a texel a
     // textureId, uploaded with the LUT; a texel of nothing before the atlas, so its readers always have the texture.
     this.mapsTableSource = null;
@@ -193,6 +200,8 @@ export class PixiAssets {
           if (frameData.unshaded === true) texture.weedUnshaded = true;
           // A render's footprint: its solid sweeps north to it (_buildFootprintTexture).
           if (frameData.footprint) texture.weedFootprint = frameData.footprint;
+          // DX-LATHE: its lathe profile, which a lathe caster casts (_buildLatheTexture).
+          if (frameData.lathe && frameData.lathe.length === LATHE_PROFILE_FLOATS) texture.weedLathe = frameData.lathe;
           frameTextures[frameName] = texture;
         }
 
@@ -591,6 +600,7 @@ export class PixiAssets {
     const fallback = this.textures?.['_white'] || PIXI.Texture.WHITE;
     // Before the table: its rows name each render's footprint row.
     this._buildFootprintTexture();
+    this._buildLatheTexture();
     // E-496: each frame's window in the twin page.
     this._buildMapsTable();
     this.texLut = buildTextureLut(this.flatTextures || [], fallback);
@@ -682,6 +692,55 @@ export class PixiAssets {
     if (old !== null) old.destroy();
   }
 
+  /**
+   * DX-LATHE: the frames' lathe profiles (latheProfile.js), row p the profile of textureId p (texture.weedLathe, from the
+   * atlas's json), up to the last frame with one, wrapped as latheProfileLayout says. Made with the texture table, uploaded
+   * with it; one source while its size holds, a new one re-points the lathe programs and the old one is destroyed.
+   */
+  _buildLatheTexture() {
+    const textures = this.flatTextures || [];
+    let count = 0;
+    for (let i = 0; i < textures.length; i++) if (textures[i] && textures[i].weedLathe) count = i + 1;
+    // 2 048: WebGL 2's smallest MAX_TEXTURE_SIZE.
+    const { width, height } = latheProfileLayout(count, 2048);
+    const data = new Float32Array(width * height * 4);
+    for (let i = 0; i < count; i++) {
+      const p = textures[i] ? textures[i].weedLathe : null;
+      if (!p) continue;
+      for (let f = 0; f < LATHE_PROFILE_FLOATS; f++) data[i * LATHE_PROFILE_FLOATS + f] = p[f];
+    }
+    this.latheRgba = data;
+    this.texLutNeedsGpuUpload = true;
+    if (this.latheSource !== null && this.latheWidth === width && this.latheHeight === height) return;
+    this.latheWidth = width;
+    this.latheHeight = height;
+    const old = this.latheSource;
+    this.latheSource = TextureSource.from({
+      resource: data,
+      width,
+      height,
+      format: 'rgba32float',
+      scaleMode: 'nearest',
+      addressMode: 'clamp-to-edge',
+      autoGenerateMipmaps: false,
+    });
+    this.latheSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.latheSource.autoGarbageCollect = false;
+    if (old !== null) {
+      this.worker.latheCasters.pointLathePrograms();
+      old.destroy();
+    }
+  }
+
+  /** DX-LATHE: the lathe profiles' texture, or one row of nothing before the atlas made it. */
+  latheSourceOrEmpty() {
+    if (this.latheSource === null) {
+      this._buildLatheTexture();
+      this.texLutNeedsGpuUpload = true;
+    }
+    return this.latheSource;
+  }
+
   /** DX-SHADOW3D: the footprint texture, or one row of nothing before the atlas made it. */
   footSourceOrEmpty() {
     if (this.footSource === null) {
@@ -766,6 +825,7 @@ export class PixiAssets {
         'weed-tex-lut'
       );
       if (this.footSource) writeRgba32Float(renderer, this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows, 'weed-footprints');
+      if (this.latheSource) writeRgba32Float(renderer, this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight, 'weed-lathes');
       if (this.mapsTableSource) {
         writeRgba32Float(renderer, this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight, 'weed-maps-table');
       }
@@ -774,6 +834,7 @@ export class PixiAssets {
     }
     this.worker._uploadRgba32FloatGl(source, data, this.texLutWidth, this.texLutHeight);
     if (this.footSource) this.worker._uploadRgba32FloatGl(this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows);
+    if (this.latheSource) this.worker._uploadRgba32FloatGl(this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight);
     if (this.mapsTableSource) {
       this.worker._uploadRgba32FloatGl(this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight);
     }

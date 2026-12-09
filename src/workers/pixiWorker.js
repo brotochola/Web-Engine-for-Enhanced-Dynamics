@@ -184,6 +184,7 @@ import { PixiLookShaders } from '../render/pixi/lookShaders.js';
 import { PixiGlowLayer } from '../render/pixi/glowLayer.js';
 import { PixiShadowMaps } from '../render/pixi/shadowMaps.js';
 import { PixiLampMap } from '../render/pixi/lampMap.js';
+import { PixiLatheCasters } from '../render/pixi/latheCasters.js';
 import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
@@ -353,6 +354,8 @@ class PixiRenderer extends AbstractWorker {
     this.shadowMaps = new PixiShadowMaps(this);
     // N-256: the lamps' shadow map, its tiles, passes and volumes' cache (src/render/pixi/lampMap.js).
     this.lampMap = new PixiLampMap(this);
+    // DX-LATHE: the lathe casters' passes in both maps (src/render/pixi/latheCasters.js).
+    this.latheCasters = new PixiLatheCasters(this);
     // The statics scatter's GL objects (_scatterStaticsGl), made on its first call.
     this._staticsScatterGl = null;
     // E-187: the keyed statics scatter's pipelines and buffers on WebGPU (staticsScatterGpu.js), made on first use.

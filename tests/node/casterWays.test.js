@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import {
-  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
+  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_LATHE,
+  CASTER_WAY_LATHE_ALPHA, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
   CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
   PIECE_CAST_ROOT_STEP, frameWordFloat, keyedFrameWord,
@@ -78,6 +79,7 @@ async function waysMemory({ ways = true, pieceColumns = false } = {}) {
     dsFacing: alloc(Float32Array, DS_N),
     dsDirection: alloc(Uint16Array, DS_N),
     sheets: alloc(Uint16Array, N),
+    latheAlphaCut: alloc(Uint8Array, N),
   };
   const rows = alloc(Float32Array, ROWS * GPU_KEYED_CASTER_FLOATS);
   const updates = alloc(Uint32Array, ROWS * GPU_CASTER_WAY_UPDATE_WORDS);
@@ -149,8 +151,10 @@ function fillColumns(cols, r) {
   for (let e = 0; e < N; e++) {
     cols.active[e] = r() < 0.9 ? 1 : 0;
     const plain = r() < 0.4; // the default way: nothing to send
-    cols.sunKind[e] = plain ? 0 : pick([0, 0, 1, 2, 3, 6]);
-    cols.lampKind[e] = plain ? 0 : pick([0, 0, 1, 2, 4]);
+    cols.sunKind[e] = plain ? 0 : pick([0, 0, 1, 2, 3, 6, CASTER_WAY_LATHE]);
+    cols.lampKind[e] = plain ? 0 : pick([0, 0, 1, 2, 4, CASTER_WAY_LATHE]);
+    // DX-LATHE: the cut asked on lathes and on other kinds alike; only a lathe's record carries it.
+    cols.latheAlphaCut[e] = r() < 0.5 ? 1 : 0;
     cols.orient[e] = plain ? 0 : r() < 0.3 ? 1 : 0;
     cols.opacity[e] = plain ? 1 : pick([1, 1, 0.5, 0.25, 0, -1, 2, NaN, 0.999, 0.002]);
     cols.baseRadius[e] = plain ? 0 : pick([0, 0, 12, 7.3, -4, 1e6]);
@@ -202,8 +206,8 @@ function half(v) {
 
 /**
  * Entity e's record as pre-render's JS gave the full rows its ways: refCasterCodes' code (`codes`), the frame of its
- * own (_applyShadowTextures: texture, the scale it sets, the anchor that is not NaN) and the corrected base
- * (_tagCasterRows: above 0); all zeros for the default way.
+ * own (_applyShadowTextures: texture, the scale it sets, the anchor that is not NaN), the corrected base
+ * (_tagCasterRows: above 0) and DX-LATHE's alpha cut on a lathe; all zeros for the default way.
  */
 function refRecord(e, cols, codes) {
   if (cols.active[e] !== 1) return [0, 0, 0, 0];
@@ -219,6 +223,9 @@ function refRecord(e, cols, codes) {
     if (cols.textureScaleY[e] !== 0) { flags |= CASTER_WAY_SCALE_Y; w2 |= half(cols.textureScaleY[e]) << 16; }
     if (cols.textureAnchorX[e] === cols.textureAnchorX[e]) { flags |= CASTER_WAY_ANCHOR_X; w3 |= half(cols.textureAnchorX[e]); }
     if (cols.textureAnchorY[e] === cols.textureAnchorY[e]) { flags |= CASTER_WAY_ANCHOR_Y; w3 |= half(cols.textureAnchorY[e]) << 16; }
+  }
+  if (cols.latheAlphaCut[e] !== 0 && ((code & 7) === CASTER_WAY_LATHE || ((code >> 3) & 7) === CASTER_WAY_LATHE)) {
+    flags |= CASTER_WAY_LATHE_ALPHA;
   }
   let low = 0;
   if (cols.baseRadius[e] > 0) {
@@ -549,6 +556,21 @@ test('Pixi\'s table takes a scan\'s list once, the keys it changed for the uploa
   assert.equal(t.take(8, list, 0), true, 'a scan with no update is taken');
   assert.ok(t.keyMin > t.keyMax);
   assert.equal(t.take(3, list, 1), true, 'a scan number below (pre-render counting again) is taken too');
+});
+
+// DX-LATHE: the table counts the lathes' records (a kind of 7 for the sun or the lamps), so Pixi picks lathe rows only
+// while some caster is one.
+test('Pixi\'s table counts the records that are a lathe\'s, as records come and go', () => {
+  const t = new CasterWayTable(64);
+  const set = (key, w0) => [key, (CASTER_WAY_SET | w0) >>> 0, 0, 0, 0];
+  t.take(1, new Uint32Array([...set(3, CASTER_WAY_LATHE), ...set(4, CASTER_WAY_LATHE << 3), ...set(5, 1 | (2 << 3))]), 3);
+  assert.equal(t.lathes, 2, 'a sun lathe and a lamps lathe');
+  t.take(2, new Uint32Array([...set(3, CASTER_WAY_LATHE | (CASTER_WAY_LATHE << 3)), ...set(5, CASTER_WAY_LATHE)]), 2);
+  assert.equal(t.lathes, 3, 'a lathe for both lights counts once; a card turned lathe counts');
+  t.take(3, new Uint32Array([3, 0, 0, 0, 0, ...set(4, 1)]), 2);
+  assert.equal(t.lathes, 1, 'a record back to the default way, a lathe back to a card');
+  t.take(4, new Uint32Array([5, CASTER_WAY_LATHE, 0, 0, 0]), 1);
+  assert.equal(t.lathes, 0, 'an unset record is no lathe, whatever its bits');
 });
 
 /**

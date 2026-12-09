@@ -603,6 +603,14 @@ export class PixiLampMap {
       this.worker._submitRender(rtOpts);
       this.worker._gpuPassesThisFrame++;
     }
+    // DX-LATHE: the stamp rows whose record says LATHE, into the tiles' floor half (latheCasters.js).
+    const lampLathes = this.worker.latheCasters.host(1, keep);
+    if (lampLathes !== null) {
+      rtOpts.container = lampLathes;
+      rtOpts.clear = false;
+      this.worker._submitRender(rtOpts);
+      this.worker._gpuPassesThisFrame++;
+    }
     this._drawVolumes(rtOpts);
     this.mapClear = false;
     return true;

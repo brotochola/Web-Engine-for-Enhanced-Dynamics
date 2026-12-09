@@ -333,6 +333,9 @@ test('a scene without a repeated picture: the json and the texels as before', as
   // DX-ONEPATH step 5: one page, the atlas's size, listed beside the golden's meta.
   const { pages, ...meta } = packed.json.meta;
   assert.deepEqual(pages, [packed.json.meta.size]);
+  // DX-LATHE: each frame carries its lathe profile since; without them the json is the golden's before.
+  const withoutLathes = Object.fromEntries(Object.entries(packed.json.frames).map(([name, { lathe, ...rest }]) => [name, rest]));
+  assert.equal(hashJson({ ...packed.json, frames: withoutLathes, meta: { ...meta, size: box } }), GOLDEN.jsonBeforeLathes);
   assert.equal(hashJson({ ...packed.json, meta: { ...meta, size: box } }), GOLDEN.json);
   const W = packed.canvases[0].width;
   const store = packed.canvases[0].store;
@@ -349,9 +352,10 @@ test('a scene without a repeated picture: the json and the texels as before', as
 
 /**
  * Read from 2fb5d820's buildBigAtlas, this test's scene (with this fixture's canvas). N-530: the json's loose textures
- * carry their measured base since (cad90512 without it, the texels the same).
+ * carry their measured base since (cad90512 without it, the texels the same). DX-LATHE: every frame carries its lathe
+ * profile since (jsonBeforeLathes without them, the texels the same).
  */
-const GOLDEN = { json: 'd6deda9a', texels: '9075aabb' };
+const GOLDEN = { json: '498a820e', jsonBeforeLathes: 'd6deda9a', texels: '9075aabb' };
 
 test('the atlas cache: an atlas whose frames share rectangles comes back from a hit the same', async () => {
   const r = rng(113);

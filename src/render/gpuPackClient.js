@@ -67,6 +67,8 @@ export const CASTER_WAYS = Object.freeze({
   SET_BITS: 26, SET_COUNT: 27, DEFAULTS: 28,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).
   SHEET_COUNT: 29,
+  // DX-LATHE: ShadowCaster's latheAlphaCut (0: none), a lathe's record's CASTER_WAY_LATHE_ALPHA.
+  ALPHA_CUT: 30,
 });
 
 /** DX-ONEPATH item 4: the caster ways' region's bytes for `entities` (0: none). */
@@ -1027,6 +1029,8 @@ function casterWaysByte(b, ways) {
   B[CASTER_WAYS.SHEET] = sheets ? ways.sheets.byteOffset : 0;
   B[CASTER_WAYS.SHEETS] = sheets ? ways.sheetsByte >>> 0 : 0;
   B[CASTER_WAYS.SHEET_COUNT] = sheets && ways.sheetsByte > 0 ? ways.sheetCount >>> 0 : 0;
+  // DX-LATHE: the lathes' alpha cut, where the column is in the kernel's memory (a scene without it: no cut).
+  B[CASTER_WAYS.ALPHA_CUT] = kernelColumn(ways.latheAlphaCut, buf, n) ? ways.latheAlphaCut.byteOffset : 0;
   B[CASTER_WAYS.HELD] = region.heldByte;
   B[CASTER_WAYS.CHANGED] = region.changedByte;
   B[CASTER_WAYS.SET_BITS] = region.setBitsByte;

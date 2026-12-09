@@ -1627,12 +1627,13 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
    (CW_SET_COUNT, kept like CW_MOVED); and CW_DEFAULTS, 1 to work out every record as the default (pre-render's way back
    when no caster asks for one: its held records return to the default, then the scans stop). A record that moved after
    CW_SINCE goes as an update, so a frame Pixi skips loses no change and a record that holds still sends nothing; while no
-   record moved after CW_SINCE, no frame a record moved in is read. */
+   record moved after CW_SINCE, no frame a record moved in is read. DX-LATHE: CW_ALPHA_CUT, ShadowCaster's latheAlphaCut
+   column (0: none), sets CW_LATHE_ALPHA on a lathe's record. */
 enum {
   CW_ENTITIES, CW_ACTIVE, CW_SUN_KIND, CW_LAMP_KIND, CW_ORIENT, CW_OPACITY, CW_BASE_RADIUS, CW_TEXTURE, CW_TEX_SCALE_X,
   CW_TEX_SCALE_Y, CW_TEX_ANCHOR_X, CW_TEX_ANCHOR_Y, CW_DS_COUNT, CW_DS_ACTIVE, CW_DS_FACING, CW_DS_DIRECTION, CW_SHEET,
   CW_SHEETS, CW_HELD, CW_CHANGED, CW_FRAME, CW_SINCE, CW_UPDATES, CW_UPDATE_CAP, CW_UPDATED, CW_MOVED, CW_SET_BITS,
-  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_WORDS
+  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_ALPHA_CUT, CW_WORDS
 };
 #define CW_RECORD_WORDS 4u
 #define CW_UPDATE_WORDS 5u
@@ -1644,6 +1645,9 @@ enum {
 #define CW_ANCHOR_Y (1u << 25)
 #define CW_RADIUS (1u << 26)
 #define CW_RADIUS_LOW 27u
+/* DX-LATHE: setLathe({ alphaCut }), on a record whose kind for a light is CW_LATHE (gpuQueueLayout.js CASTER_WAY_LATHE_ALPHA). */
+#define CW_LATHE_ALPHA (1u << 21)
+#define CW_LATHE 7u
 #define CW_OWN_BITS 20u
 #define CW_OWN_FRAME ((1u << CW_OWN_BITS) - 1u)
 /* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
@@ -1679,7 +1683,7 @@ INLINE uint32_t way_half(float v) {
 
 /* The block's columns and regions, read once a scan. */
 typedef struct {
-  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive;
+  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *alphaCut;
   const uint16_t *dsDirection, *sheet;
   const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
   const uint32_t *tex;
@@ -1694,6 +1698,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->lampKind = (const uint8_t *)(uintptr_t)W[CW_LAMP_KIND];
   c->orient = (const uint8_t *)(uintptr_t)W[CW_ORIENT];
   c->dsActive = (const uint8_t *)(uintptr_t)W[CW_DS_ACTIVE];
+  c->alphaCut = (const uint8_t *)(uintptr_t)W[CW_ALPHA_CUT];
   c->dsDirection = (const uint16_t *)(uintptr_t)W[CW_DS_DIRECTION];
   c->sheet = W[CW_SHEETS] ? (const uint16_t *)(uintptr_t)W[CW_SHEET] : 0;
   c->opacity = (const float *)(uintptr_t)W[CW_OPACITY];
@@ -1779,6 +1784,8 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
       w3 |= way_half(ay) << 16;
     }
   }
+  /* DX-LATHE: a lathe cut by the picture's alpha (ShadowCaster.latheAlphaCut; 0 in the block: no column). */
+  if (c->alphaCut && c->alphaCut[e] && ((code & 7u) == CW_LATHE || ((code >> 3) & 7u) == CW_LATHE)) flags |= CW_LATHE_ALPHA;
   const float radius = c->radius[e];
   uint32_t low = 0;
   if (radius > 0.0f) {

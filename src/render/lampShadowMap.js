@@ -304,7 +304,7 @@ function lampRowsWgsl(zLo, zHi, dist, row) {
 }
 
 // The tile, its lamp and the early out, in GLSL; `extra` adds conditions (the columns' cell tests).
-const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampShadowMap.js). The stamp row's light z holds its tile + 1 (Pixi writes it), and
+export const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampShadowMap.js). The stamp row's light z holds its tile + 1 (Pixi writes it), and
   // uLampTiles the tile's lamp: its floor point (y over groundScaleY), height and reach (floor px).
   int tile = int(aInstLight.z + 0.5) - 1;
   vec4 lamp = tile >= 0 ? texelFetch(uLampTiles, ivec2(tile, 0), 0) : vec4(0.0);
@@ -436,7 +436,7 @@ ${LAMP_OUT_BODY_GLSL}    return;
 `;
 
 /** The source's head up to its anchor, with the lamp map's declarations and the outputs' defaults. */
-function lampHeadGlsl(source, what) {
+export function lampHeadGlsl(source, what) {
   const decl = 'uniform vec4 uSunPerp;\n';
   const main = 'void main() {\n';
   const after = '  // weed:afterAnchor\n';
@@ -621,7 +621,7 @@ fn mainFragLamp(in: VertexOut) -> @location(0) vec4<f32> {
 }
 `;
 
-const lampTileWgsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampMapVertex says how).
+export const lampTileWgsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampMapVertex says how).
   let tile = i32(aInstLight.z + 0.5) - 1;
   var lamp = vec4<f32>(0.0);
   if (tile >= 0) { lamp = textureLoad(uLampTiles, vec2<i32>(tile, 0), 0); }
@@ -729,7 +729,7 @@ ${LAMP_OUT_BODY_WGSL}  }
 `;
 
 /** The WGSL source split around mainVert's body: its head to the anchor (lamp outputs and binding in), and its rest. */
-function lampPartsWgsl(source, what) {
+export function lampPartsWgsl(source, what) {
   const struct = '  @location(5) vTileOff: vec2<f32>,\n';
   const after = '  // weed:afterAnchor\n';
   const end = '  out.vTileOff = aInstTileOff;\n  return out;\n}\n';

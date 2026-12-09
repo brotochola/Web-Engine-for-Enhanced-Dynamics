@@ -3598,6 +3598,8 @@ export class GameObject {
         ShadowCaster.baseRadius[i] = 0;
         ShadowCaster.selfShadow[i] = 0;
       }
+      // DX-LATHE: a full lathe, should it be set one.
+      if (ShadowCaster.latheAlphaCut) ShadowCaster.latheAlphaCut[i] = 0;
       // No volume (shadowCaster.setBox) and no wall (setWall) from the slot's last entity: the despawn freed its mesh.
       VolumeShadowCaster.resetRow(i, has.MeshRenderer === true);
       resetCasterWall(i);

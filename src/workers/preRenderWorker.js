@@ -982,6 +982,7 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
+            latheAlphaCut: EMPTY_U8,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
             textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U16,
             sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
@@ -4413,6 +4414,8 @@ class PreRenderWorker extends AbstractWorker {
         w.orient = ShadowCaster.orient;
         w.opacity = ShadowCaster.opacity;
         w.baseRadius = ShadowCaster.baseRadius;
+        // DX-LATHE: setLathe({ alphaCut }), its record's CASTER_WAY_LATHE_ALPHA.
+        w.latheAlphaCut = ShadowCaster.latheAlphaCut || EMPTY_U8;
         w.textureId = ShadowCaster.textureId;
         w.textureScaleX = ShadowCaster.textureScaleX;
         w.textureScaleY = ShadowCaster.textureScaleY;

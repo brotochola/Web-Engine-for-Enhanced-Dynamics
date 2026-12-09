@@ -393,7 +393,7 @@ export class PixiShadowMaps {
   /**
    * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): pre-render's keyed
    * caster rows through the map's keyed program (_sunMapKeyedMeshFor), the rows that cast columns through the keyed
-   * columns pass, then the volumes.
+   * columns pass, the lathes' (latheCasters.js), then the volumes.
    * @returns {boolean} whether it drew
    */
   _drawSunMap(batch, gpu, sunN, screenScale, keyedRows = false, pieceRows = false) {
@@ -454,6 +454,14 @@ export class PixiShadowMaps {
       : this._keyedColumnsHost(rows, this._keyedColumnsFor('sun', batch), 0);
     if (sunColumns !== null) {
       rtOpts.container = sunColumns;
+      rtOpts.clear = false;
+      this.worker._submitRender(rtOpts);
+      this.worker._gpuPassesThisFrame++;
+    }
+    // DX-LATHE: the rows whose record says LATHE, as the lathes their frames imply.
+    const sunLathes = rows > 0 ? this.worker.latheCasters.host(0, rows) : null;
+    if (sunLathes !== null) {
+      rtOpts.container = sunLathes;
       rtOpts.clear = false;
       this.worker._submitRender(rtOpts);
       this.worker._gpuPassesThisFrame++;

@@ -15,6 +15,7 @@ import {
   FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections, measureHeightPerRow,
   measureLowestContact, measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
+import { LATHE_PROFILE_FLOATS, measureLatheProfile } from '../../render/latheProfile.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetchAsset.js';
@@ -338,6 +339,8 @@ export async function buildBigAtlas(
         // its anchor is a fraction of): a light's card stands on the base's edge towards the light, and baseRadius corrects
         // it. Without a trim's pixels (trimImages false, a transparent image) none: the card stands on its lowest row.
         const base = trimResult ? standingBaseOf(trimResult.pixels, trimResult.bounds) : null;
+        // DX-LATHE: its lathe profile, from the same pixels and base.
+        const lathe = trimResult ? latheProfileOf(rectOpaque(trimResult.pixels, trimResult.bounds.x, trimResult.bounds.y), trimResult.bounds.width, trimResult.bounds.height, base) : null;
 
         imagesToPack.push({
           name: name,
@@ -364,6 +367,7 @@ export async function buildBigAtlas(
           aliasOf: null,
           // N-530: where it stands (DX-SHADOW3D's base, as a sheet frame's).
           base,
+          lathe,
         });
 
         // Create a single-frame "animation" for this image
@@ -475,19 +479,12 @@ export async function buildBigAtlas(
 
             // DX-SHADOW3D: where the frame stands (frameBase.js), from the pixels the trim reads anyway.
             let base = null;
+            // DX-LATHE: its lathe profile, from the same alpha test (a character's pieces cast their card: none).
+            let lathe = null;
             if (sheetPixels) {
-              const px = sheetPixels;
-              const ox = frame.x - px.x;
-              const oy = frame.y - px.y;
-              base = measureStandingBase(
-                (i, j) => {
-                  const x = ox + i;
-                  const y = oy + j;
-                  return x >= 0 && y >= 0 && x < px.width && y < px.height && px.data[(y * px.width + x) * 4 + 3] > 127;
-                },
-                originalW,
-                originalH,
-              );
+              const opaque = rectOpaque(sheetPixels, frame.x, frame.y);
+              base = measureStandingBase(opaque, originalW, originalH);
+              if (!config.pieces) lathe = latheProfileOf(opaque, originalW, originalH, base);
             }
 
             if (sheetPixels) {
@@ -535,6 +532,7 @@ export async function buildBigAtlas(
               glow: unshaded,
               // DX-SHADOW3D: its base in its own pixels (untrimmed); a render's lowest contact replaces it (_paintMapsPage).
               base,
+              lathe,
               // H-EDGE: what the drawn part's alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the pixels the trim read.
               texels: sheetPixels
                 ? frameAlphaKinds(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
@@ -783,6 +781,10 @@ export async function buildBigAtlas(
     if (b.contact >= 0 && d.artFloor > 0) frames[d.name].base.artFloor = d.artFloor;
     // A render with its footprint casts its solid swept north to it (the Pixi worker's footprint texture).
     if (b.contact >= 0 && d.footprint) frames[d.name].footprint = d.footprint;
+  }
+  // DX-LATHE: each frame's lathe profile (latheProfile.js), to half a px: the Pixi worker writes it by texture id.
+  for (const d of imagesToPack) {
+    if (d.lathe && frames[d.name]) frames[d.name].lathe = Array.from(d.lathe, (v) => Math.round(v * 2) / 2);
   }
   // H-EDGE: what each frame's texels hold, in its base too (the texture table keeps them a frame).
   markFrameTexels(frames, imagesToPack);
@@ -1261,16 +1263,40 @@ export function getTrimBoundsInPixels(pixels, fx, fy, width, height, alphaThresh
  * @returns {{ bottom: number, cx: number, rx: number, ry: number } | null}
  */
 export function standingBaseOf(pixels, rect) {
+  return measureStandingBase(rectOpaque(pixels, rect.x, rect.y), rect.width, rect.height);
+}
+
+/**
+ * The alpha test a frame's base and lathe are measured with: pixel (x0 + i, y0 + j) of the image, in the pixels a trim
+ * read, opaque above 127 (outside them, clear).
+ * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels
+ * @param {number} x0 the frame's left in the image's px
+ * @param {number} y0 its top
+ * @returns {(i: number, j: number) => boolean}
+ */
+function rectOpaque(pixels, x0, y0) {
   const { data, x: px, y: py, width: pw, height: ph } = pixels;
-  return measureStandingBase(
-    (i, j) => {
-      const x = rect.x + i - px;
-      const y = rect.y + j - py;
-      return x >= 0 && y >= 0 && x < pw && y < ph && data[(y * pw + x) * 4 + 3] > 127;
-    },
-    rect.width,
-    rect.height,
-  );
+  return (i, j) => {
+    const x = x0 + i - px;
+    const y = y0 + j - py;
+    return x >= 0 && y >= 0 && x < pw && y < ph && data[(y * pw + x) * 4 + 3] > 127;
+  };
+}
+
+/**
+ * DX-LATHE: a frame's lathe profile (latheProfile.js measureLatheProfile) from its alpha test and base, or null for one
+ * that has none (empty, no base).
+ * @param {(i: number, j: number) => boolean} opaque
+ * @param {number} w the frame's untrimmed size
+ * @param {number} h
+ * @param {{ bottom: number, ry: number } | null} base
+ * @returns {Float32Array | null}
+ */
+function latheProfileOf(opaque, w, h, base) {
+  if (!base) return null;
+  const out = new Float32Array(LATHE_PROFILE_FLOATS);
+  measureLatheProfile(opaque, w, h, base, out);
+  return out[0] > 1.5 ? out : null;
 }
 
 /**

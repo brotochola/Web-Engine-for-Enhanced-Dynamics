@@ -47,6 +47,7 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   './atlasCache.js',
   '../../render/spriteMaps.js',
   '../../render/frameBase.js',
+  '../../render/latheProfile.js',
   '../../render/mapsTable.js',
   '../../util/utils.js',
 ]);
