@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 
-const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera } = WEED;
+const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, LAYER_KIND } = WEED;
 
 /**
  * E-492's picture: CPU particles that hold still among y-sorted sprites, so the keyed frames' particle rows (keyless
@@ -11,6 +11,10 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera } = WEED;
  * entities, so the frames go keyed.
  *
  * `?count=` particles (default 600, a 30-wide grid); `?backend=webgpu`.
+ * `?height=<px>`: the grid with height instead (ParticleEmitter.emit, no speed and no gravity: each particle holds still
+ * in the air), a third of it at that z, a third at twice it, a third at three times, the sign as the engine under test
+ * reads z (an A/B across a change of convention gives each side its own). `?gpu=1`: the grid as heighted GPU particles
+ * (ParticleEmitter.emitGpu on a GPU layer that sorts with the entities), at those heights.
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -20,6 +24,8 @@ function num(key, fallback) {
 }
 const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const COUNT = Math.max(1, Math.min(4000, num('count', 600) | 0));
+const HEIGHT = num('height', 0);
+const GPU = P?.get('gpu') === '1';
 const W = 800;
 const H = 600;
 const COLS = 30;
@@ -31,7 +37,7 @@ const FOREVER = 3.6e6;
 const TEXTURES = ['_whiteCircle_64x64', '_white'];
 const TINTS = [0xffd060, 0x60c0ff, 0xff6080, 0x80ff90, 0xffffff];
 
-export const stressSceneConfig = { requested: { count: COUNT, backend: BACKEND } };
+export const stressSceneConfig = { requested: { count: COUNT, backend: BACKEND, height: HEIGHT, gpu: GPU } };
 
 /** A dark post standing on its feet, y-sorted among the particles. */
 class Post extends GameObject {
@@ -59,7 +65,7 @@ class GridEmitter extends GameObject {
     for (let i = 0; i < COUNT; i++) {
       const col = i % COLS;
       const row = (i / COLS) | 0;
-      ParticleEmitter.emitFlat({
+      const cfg = {
         count: 1,
         x: 40 + (col + 0.5) * STEP_X,
         y: 40 + (row + 0.5) * STEP_Y,
@@ -69,7 +75,15 @@ class GridEmitter extends GameObject {
         alpha: 0.4 + 0.15 * (i % 4),
         tint: TINTS[i % TINTS.length],
         texture: TEXTURES[(i >> 2) % TEXTURES.length],
-      });
+      };
+      if (GPU || HEIGHT !== 0) {
+        cfg.z = HEIGHT * (1 + (i % 3));
+        cfg.vz = 0;
+        cfg.gravity = 0;
+      }
+      if (GPU) ParticleEmitter.emitGpu({ ...cfg, layer: 'gpuGrid', heighted: true });
+      else if (HEIGHT !== 0) ParticleEmitter.emit(cfg);
+      else ParticleEmitter.emitFlat(cfg);
     }
   }
 }
@@ -88,6 +102,7 @@ export class ParticleCaptureScene extends Scene {
     // Pixi packs the entities, so its frames go keyed (keyedSpritesEnabled), as Predator's.
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
     lighting: { enabled: false },
+    ...(GPU ? { layers: { gpuGrid: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096, sortWithEntities: true } } } : {}),
   };
 
   static entities = [[Post, 64], [GridEmitter, 1]];
