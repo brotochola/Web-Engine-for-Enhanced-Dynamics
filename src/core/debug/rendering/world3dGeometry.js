@@ -22,6 +22,11 @@ for (let k = 0; k <= ELLIPSE_STEPS; k++) {
   ELLIPSE_SIN[k] = Math.sin((k * Math.PI * 2) / ELLIPSE_STEPS);
 }
 
+// An ellipse a few px wide takes every 3rd or 2nd point of the 24 (8 or 12 sides, the same table): a view of eleven thousand
+// small bases drew 280 000 segments a frame at 24 each, and none of that detail shows.
+const ELLIPSE_COARSE_PX = 6;
+const ELLIPSE_MEDIUM_PX = 16;
+
 /** The diamond on a lamp that casts shadows, and the sun ray's arrow head, in canvas px. */
 const MARK_PX = 4;
 const ARROW_PX = 8;
@@ -41,9 +46,11 @@ export function pushEllipse(seg, view, cx, cy, rx, ry, raise) {
   const y0 = (cy - raise - view[VIEW_CAM_Y]) * zoom;
   const rxk = rx * zoom;
   const ryk = ry * zoom;
+  const reach = rxk > ryk ? rxk : ryk;
+  const stride = reach < ELLIPSE_COARSE_PX ? 3 : reach < ELLIPSE_MEDIUM_PX ? 2 : 1;
   let px = x0 + rxk;
   let py = y0;
-  for (let k = 1; k <= ELLIPSE_STEPS; k++) {
+  for (let k = stride; k <= ELLIPSE_STEPS; k += stride) {
     const qx = x0 + ELLIPSE_COS[k] * rxk;
     const qy = y0 + ELLIPSE_SIN[k] * ryk;
     seg.line(px, py, qx, qy);

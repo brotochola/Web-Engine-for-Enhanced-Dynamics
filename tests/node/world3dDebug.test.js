@@ -116,6 +116,19 @@ test('an ellipse has its radii in world px: x as it is, y as the caller gives it
   assert.equal(seg.count, 24);
 });
 
+test('a small ellipse has fewer sides and still closes on its start', () => {
+  for (const [radius, sides] of [[3, 8], [10, 12], [20, 24]]) {
+    const seg = new SegmentBuffer('x');
+    pushEllipse(seg, viewOf(), 300, 300, radius, radius, 0);
+    assert.equal(seg.count, sides, 'radius ' + radius + ' px');
+    const lines = linesOf(seg);
+    assert.deepEqual(lines[lines.length - 1].slice(2), lines[0].slice(0, 2), 'the last side ends where the first starts');
+  }
+  const seg = new SegmentBuffer('x');
+  pushEllipse(seg, viewOf({ zoom: 0.25 }), 300, 300, 40, 40, 0);
+  assert.equal(seg.count, 12, 'the size on screen decides: 40 world px at zoom 0.25 is 10 px');
+});
+
 // ---- volumes ----------------------------------------------------------------------------------------------------
 
 const ENTITIES = 6;
@@ -546,7 +559,7 @@ test('the cards layer draws the tree\'s card across the sun on its foot, and its
     assert.equal(card.lines.length, 4);
     assert.ok(card.lines.some((l) => l[0] === 184 && l[1] === 300 && l[2] === 216 && l[3] === 300), 'a 32 wide foot at the south edge of the base');
     assert.ok(card.lines.some((l) => l[0] === 216 && l[1] === 236), 'as tall as the picture');
-    assert.equal(strokeOf(ctx, 'bases').lines.length, 24);
+    assert.equal(strokeOf(ctx, 'bases').lines.length, 12, 'a base 10 px across is a 12-gon');
     assert.equal(ctx.strokes.length, 2, 'the volume and the lamp are other layers');
   } finally {
     Sun.unbind();
