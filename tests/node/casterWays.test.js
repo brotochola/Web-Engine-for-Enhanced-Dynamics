@@ -14,7 +14,7 @@ import {
   CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_LATHE,
   CASTER_WAY_LATHE_ALPHA, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
-  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
+  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, CASTER_WAY_VIEW, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
   PIECE_CAST_ROOT_STEP, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
 import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
@@ -81,6 +81,7 @@ async function waysMemory({ ways = true, pieceColumns = false } = {}) {
     dsDirection: alloc(Uint16Array, DS_N),
     sheets: alloc(Uint16Array, N),
     latheAlphaCut: alloc(Uint8Array, N),
+    view: alloc(Uint8Array, N),
   };
   const rows = alloc(Float32Array, ROWS * GPU_KEYED_CASTER_FLOATS);
   const updates = alloc(Uint32Array, ROWS * GPU_CASTER_WAY_UPDATE_WORDS);
@@ -156,6 +157,8 @@ function fillColumns(cols, r) {
     cols.lampKind[e] = plain ? 0 : pick([0, 0, 1, 2, 4, CASTER_WAY_LATHE]);
     // DX-LATHE: the cut asked on lathes and on other kinds alike; only a lathe's record carries it.
     cols.latheAlphaCut[e] = r() < 0.5 ? 1 : 0;
+    // setSprite({ view }) for the sun and the lamps, 0 to 2 each (auto, fromLight, fromCamera); a plain caster asks none.
+    cols.view[e] = plain ? 0 : pick([0, 0, 0, 1, 2]) | (pick([0, 0, 0, 1, 2]) << 2);
     cols.orient[e] = plain ? 0 : r() < 0.3 ? 1 : 0;
     cols.opacity[e] = plain ? 1 : pick([1, 1, 0.5, 0.25, 0, -1, 2, NaN, 0.999, 0.002]);
     cols.baseRadius[e] = plain ? 0 : pick([0, 0, 12, 7.3, -4, 1e6]);
@@ -235,7 +238,9 @@ function refRecord(e, cols, codes) {
     w1 |= (h >>> 4) << CASTER_WAY_FRAME_BITS;
     low = (h & 15) << CASTER_WAY_RADIUS_LOW_SHIFT;
   }
-  if (code === 255 << 7 && tex === 0 && flags === 0) return [0, 0, 0, 0];
+  // setSprite({ view }): a record with no frame of its own carries it in its third word (a frame of its own is one picture).
+  if (tex === 0) w2 = cols.view[e] & CASTER_WAY_VIEW;
+  if (code === 255 << 7 && tex === 0 && flags === 0 && w2 === 0) return [0, 0, 0, 0];
   return [(CASTER_WAY_SET | flags | code | low) >>> 0, w1 >>> 0, w2 >>> 0, w3 >>> 0];
 }
 

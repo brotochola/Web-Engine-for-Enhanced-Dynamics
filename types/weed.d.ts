@@ -5389,6 +5389,14 @@ export interface ShadowCasterSpriteOptions {
   anchorY?: number;
   /** The card's height, times (default 1; 0: no shadow). Was heightMultiplier; in 3D the height comes from the camera. */
   heightScale?: number;
+  /**
+   * Which of its views the card casts, for a caster drawn from several sides (a DirectionalSprite, a .lpc character of
+   * layers); a sprite with one view has nothing to choose. 'fromLight': the side that faces this light (a lamp to its side
+   * casts the profile). 'fromCamera': the side drawn on the screen. 'auto' (the default): 'fromLight', except a .lpc frame
+   * that says `"shadow": { "view": "fromCamera" }` (a body lying on the floor, whose other directions are other drawings).
+   * Set for every light, or per light kind through `.sun` and `.lamps`; left out, 'auto'. A character of layers takes it.
+   */
+  view?: 'auto' | 'fromLight' | 'fromCamera';
 }
 
 /** One kind of light's setters, `shadowCaster.sun` or `shadowCaster.lamps`: each writes that kind alone. */
@@ -5556,6 +5564,7 @@ export declare class ShadowCaster extends Component {
     baseRadius: typeof Float32Array;
     selfShadow: typeof Uint8Array;
     latheAlphaCut: typeof Uint8Array;
+    view: typeof Uint8Array;
   };
   static active: Uint8Array;
   /** CAST_KIND for the sun (0, AUTO, at spawn). */
@@ -5564,6 +5573,8 @@ export declare class ShadowCaster extends Component {
   static lampKind: Uint8Array;
   /** The card's orientation: 0 facing the light, 1 along the object (`orient: 'fixed'`). */
   static orient: Uint8Array;
+  /** setSprite's view: bits 0-1 the sun's, 2-3 the lamps' (0 'auto', 1 'fromLight', 2 'fromCamera'); 0 at spawn. */
+  static view: Uint8Array;
   /** 0 to 1, the light it takes out; 1 at spawn. */
   static opacity: Float32Array;
   static shadowCount: number;

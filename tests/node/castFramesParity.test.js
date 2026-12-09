@@ -194,8 +194,10 @@ function refPrepareSunFrames(tables, proxy, starts, counts, shift, shiftTurn, tu
   }
 }
 
-function refSunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds) {
+function refSunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds, views = null) {
   if (active[e] !== 1 || mode[e] !== 1 || (casts !== null && casts[e] !== 1)) return 0;
+  // setSprite({ view: 'fromCamera' }) for the sun: the frame drawn.
+  if (views !== null && (views[e] & 3) === 2) return 0;
   const sheet = sheets[e];
   const t = tables[sheet];
   if (t === undefined || !refCastsCard(t, kinds, e, false)) return 0;
@@ -238,14 +240,15 @@ function refSunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tab
 }
 
 function refApplyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, entities, active, mode, casts, sheets,
-  dirs, anims, frames, tables, shift, orients, kinds = null) {
+  dirs, anims, frames, tables, shift, orients, kinds = null, views = null) {
   let n = 0;
   for (let i = 0; i < count && n < keyedN; i++) {
     if (qType && qType[i] === 3) continue;
     if (!(shadowH[i] > 0)) continue;
     const k = n++;
     if (types[i] !== 0) continue;
-    const v = refSunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
+    const v = refSunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds,
+      views);
     // N-297: the frame's turn code in its word (B3: tests/reference/gpuPackJs.mjs keyedFrameWord).
     if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, REF_SUN_FRAME_TURN[0] * REF_CARD_TURN_CODES));
   }
@@ -256,8 +259,9 @@ function refApplyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, e
  * direction drawn (refSunFrameFor's tests, in its order). N-297 left such a caster's frame to the JS, which gives it its
  * turn; since DX-ONEPATH 4b the kernel gives it, turn and all. The tests count these rows to see them in their scenes.
  */
-function refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orients, kinds) {
+function refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orients, kinds, views = null) {
   if (active[e] !== 1 || mode[e] !== 1 || (casts !== null && casts[e] !== 1)) return false;
+  if (views !== null && (views[e] & 3) === 2) return false;
   const t = tables[sheets[e]];
   if (t === undefined || !refCastsCard(t, kinds, e, false)) return false;
   if (orients !== null && orients[e] === 1) return false;
@@ -269,7 +273,7 @@ function refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orient
  * (keyed row, entity) the scan's list holds for them, in its order.
  */
 function refKeyedRowsTurned(keyedN, count, qType, shadowH, types, entities, active, mode, casts, sheets, dirs, tables,
-  orients, kinds) {
+  orients, kinds, views = null) {
   const out = [];
   let n = 0;
   for (let i = 0; i < count && n < keyedN; i++) {
@@ -278,7 +282,7 @@ function refKeyedRowsTurned(keyedN, count, qType, shadowH, types, entities, acti
     const k = n++;
     if (types[i] !== 0) continue;
     const e = entities[i];
-    if (refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orients, kinds)) out.push(k, e);
+    if (refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orients, kinds, views)) out.push(k, e);
   }
   return out;
 }
@@ -465,6 +469,8 @@ function makeScene(seed, n) {
     dirs: new Uint16Array(n),
     anims: new Uint16Array(n),
     frames: new Uint16Array(n),
+    // ShadowCaster.view: the sun's two bits, the lamps' two above (0 auto, 1 fromLight, 2 fromCamera).
+    views: new Uint8Array(n),
   };
   for (let i = 0; i < n; i++) {
     e.active[i] = pick([0.1, 0.85, 0.05]);
@@ -474,6 +480,7 @@ function makeScene(seed, n) {
     e.sunKind[i] = pick([0.6, 0.25, 0.1, 0.05]);
     e.lampKind[i] = pick([0.6, 0.25, 0.1, 0.05]);
     e.orients[i] = pick([0.85, 0.12, 0.03]);
+    e.views[i] = pick([0.8, 0.08, 0.12]) | (pick([0.8, 0.08, 0.12]) << 2);
     const src = sources[e.sheets[i]];
     e.dirs[i] = r() < 0.05 ? NO_DIRECTION : Math.floor(r() * ((src ? src.count : 8) + (r() < 0.05 ? 3 : 0)));
     e.anims[i] = Math.floor(r() * 4);
@@ -883,6 +890,7 @@ async function scanMemory(rows, n) {
     sheets: alloc(Uint16Array, n),
     kinds: alloc(Uint8Array, n),
     orients: alloc(Uint8Array, n),
+    views: alloc(Uint8Array, n),
     dirs: alloc(Uint16Array, n),
     anims: alloc(Uint16Array, n),
     frames: alloc(Uint16Array, n),
@@ -924,6 +932,7 @@ function loadScanFrame(s, sm, qq) {
   mem.sheets.set(e.sheets);
   mem.kinds.set(e.sunKind);
   mem.orients.set(e.orients);
+  mem.views.set(e.views);
   mem.dirs.set(e.dirs);
   mem.anims.set(e.anims);
   mem.frames.set(e.frames);
@@ -964,6 +973,7 @@ function scanColumns(mem, variant) {
     casts: variant & 1 ? null : mem.casts,
     orients: variant & 4 ? null : mem.orients,
     kinds: variant & 8 ? null : mem.kinds,
+    views: variant & 8 ? null : mem.views,
     sheets: mem.sheets,
     frames: variant & 2 ? null : mem.frames,
     aimX: mem.aimX,
@@ -990,14 +1000,14 @@ function scanBoth(sm, refTables, refShift, variant, typed, cap, label) {
   const keyedN = packKeyedCastersScanWasm(b, qq, count, mem.ref, SCAN_KEY_BASE, cap);
   assert.ok(keyedN > 0, `${label}: the scan took the queue`);
   refApplyKeyedSunFramesFor(mem.ref, keyedN, count, qq.type, qq.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-    sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, refTables, refShift, sun.orients, sun.kinds);
+    sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, refTables, refShift, sun.orients, sun.kinds, sun.views);
   assert.equal(packKeyedCastersScanWasm(b, qq, count, mem.got, SCAN_KEY_BASE, cap, sun), keyedN, `${label}: as many rows`);
   assert.equal(sun.framed, true, `${label}: the scan wrote the frames`);
   framedWithXy(sm, qq, count, cap, variant, keyedN, label);
   let framed = 0;
   for (let k = 0; k < keyedN; k++) if (mem.got[k * GPU_KEYED_CASTER_FLOATS + 3] !== 0) framed++;
   const turned = refKeyedRowsTurned(keyedN, count, qq.type, qq.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-    sun.casts, mem.sheets, mem.dirs, refTables, sun.orients, sun.kinds);
+    sun.casts, mem.sheets, mem.dirs, refTables, sun.orients, sun.kinds, sun.views);
   const floats = keyedN * GPU_KEYED_CASTER_FLOATS;
   sameBits(mem.ref.subarray(0, floats), mem.got.subarray(0, floats), label, GPU_KEYED_CASTER_FLOATS);
   return { framed, turned };
@@ -1306,6 +1316,7 @@ async function lampMemory(stampN, floats, n, pages = 48) {
     sheets: alloc(Uint16Array, n),
     kinds: alloc(Uint8Array, n),
     orients: alloc(Uint8Array, n),
+    views: alloc(Uint8Array, n),
     dirs: alloc(Uint16Array, n),
     anims: alloc(Uint16Array, n),
     frames: alloc(Uint16Array, n),
@@ -1333,6 +1344,7 @@ function loadLampColumns(s, mem) {
   mem.sheets.set(e.sheets);
   mem.kinds.set(e.lampKind);
   mem.orients.set(e.orients);
+  mem.views.set(e.views);
   mem.dirs.set(e.dirs);
   mem.anims.set(e.anims);
   mem.frames.set(e.frames);
@@ -1349,6 +1361,7 @@ function lampCols(mem, variant) {
     sheets: mem.sheets,
     orients: variant & 4 ? null : mem.orients,
     kinds: variant & 8 ? null : mem.kinds,
+    views: variant & 8 ? null : mem.views,
     frames: variant & 2 ? null : mem.frames,
     aimX: mem.aimX,
     aimY: mem.aimY,
@@ -1411,7 +1424,7 @@ async function lampKernelScenes(seeds, framesPer, adjust = null, odd = true) {
       const ref = rows.slice();
       const known = Math.min(lightCount, lights.length);
       oracle.applyKeyedLampFramesInto(ref, stampN, lightIdx, lights.slice(0, known), invG, tables, proxy, s.starts, s.counts, cols.frames, cols.active, cols.mode,
-        cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds);
+        cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds, 0, cols.views);
       lm.mem.rows.set(rows);
       lm.mem.lightIdx.set(lightIdx);
       const ran = m.applyLampFramesWasm(lm.b, lm.mem.rows, stampN, lm.mem.lightIdx, lights, lightCount, invG, tables, proxy,
@@ -1528,7 +1541,7 @@ test('E-393: a lamp all around a caster of each uniform table, through lamp_fram
     const cols = lampCols(lm.mem, 0);
     const ref = rows.slice();
     oracle.applyKeyedLampFramesInto(ref, stampN, lightIdx, lights, invG, tables, s.proxy, s.starts, s.counts, cols.frames,
-      cols.active, cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds);
+      cols.active, cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds, 0, cols.views);
     lm.mem.rows.set(rows);
     lm.mem.lightIdx.set(lightIdx);
     assert.equal(m.applyLampFramesWasm(lm.b, lm.mem.rows, stampN, lm.mem.lightIdx, lights, 1, invG, tables, s.proxy,
@@ -1691,7 +1704,7 @@ test('DX-ONEPATH 4b: tables drawn on other floors: the scan and lamp_frames writ
       const keyedN = packKeyedCastersScanWasm(b, q, q.count, mem.ref, SCAN_KEY_BASE, 1500);
       assert.ok(keyedN > 0, `${label}: the scan took the queue`);
       oracle.applyKeyedSunFramesFor(mem.ref, keyedN, q.count, q.type, q.shadowH, mem.types, mem.entities, mem.active, mem.mode,
-        sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, tables, shift, sun.orients, sun.kinds);
+        sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, tables, shift, sun.orients, sun.kinds, sun.views);
       assert.equal(packKeyedCastersScanWasm(b, q, q.count, mem.got, SCAN_KEY_BASE, 1500, sun), keyedN, `${label}: rows`);
       assert.equal(sun.framed, true, `${label}: the scan wrote the frames`);
       const floats = keyedN * GPU_KEYED_CASTER_FLOATS;

@@ -69,6 +69,8 @@ export const CASTER_WAYS = Object.freeze({
   SHEET_COUNT: 29,
   // DX-LATHE: ShadowCaster's latheAlphaCut (0: none), a lathe's record's CASTER_WAY_LATHE_ALPHA.
   ALPHA_CUT: 30,
+  // ShadowCaster's view (0: none), in the third word of a record with no frame of its own (CASTER_WAY_VIEW).
+  VIEW: 31,
 });
 
 /** DX-ONEPATH item 4: the caster ways' region's bytes for `entities` (0: none). */
@@ -855,6 +857,8 @@ export const KEYED_SUN = Object.freeze({
   SHEET: 10, FRAME: 11, SHEETS: 12, LIST: 13, LIST_CAP: 14, AIM_X: 15, AIM_Y: 16, FACING_FROM: 17, FACING: 18,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).
   SHEET_COUNT: 19,
+  // ShadowCaster's view (0: none): a caster whose view for the sun is fromCamera casts the frame drawn.
+  VIEW: 20,
 });
 /**
  * E-372: a sheet descriptor's words (gpuPack.c SF_*): flags, the direction count, groups, the frames axis (maxFrames),
@@ -907,6 +911,8 @@ function keyedSunByte(b, sun, count) {
   if (sun.orients !== null && !kernelColumn(sun.orients, buf, n)) return 0;
   if (sun.kinds !== null && !kernelColumn(sun.kinds, buf, n)) return 0;
   if (sun.frames !== null && !kernelColumn(sun.frames, buf, n)) return 0;
+  const views = sun.views ?? null;
+  if (views !== null && !kernelColumn(views, buf, n)) return 0;
   const B = region.block;
   B[KEYED_SUN.TYPES] = sun.types.byteOffset;
   B[KEYED_SUN.ENTITIES] = sun.entities.byteOffset;
@@ -928,6 +934,7 @@ function keyedSunByte(b, sun, count) {
   B[KEYED_SUN.AIM_Y] = sun.aimY.byteOffset;
   B[KEYED_SUN.FACING_FROM] = sun.facingFrom.byteOffset;
   B[KEYED_SUN.FACING] = sun.facing.byteOffset;
+  B[KEYED_SUN.VIEW] = views !== null ? views.byteOffset : 0;
   return region.byte;
 }
 
@@ -1032,6 +1039,7 @@ function casterWaysByte(b, ways) {
   B[CASTER_WAYS.SHEET_COUNT] = sheets && ways.sheetsByte > 0 ? ways.sheetCount >>> 0 : 0;
   // DX-LATHE: the lathes' alpha cut, where the column is in the kernel's memory (a scene without it: no cut).
   B[CASTER_WAYS.ALPHA_CUT] = kernelColumn(ways.latheAlphaCut, buf, n) ? ways.latheAlphaCut.byteOffset : 0;
+  B[CASTER_WAYS.VIEW] = kernelColumn(ways.view, buf, n) ? ways.view.byteOffset : 0;
   B[CASTER_WAYS.HELD] = region.heldByte;
   B[CASTER_WAYS.CHANGED] = region.changedByte;
   B[CASTER_WAYS.SET_BITS] = region.setBitsByte;
@@ -1056,6 +1064,8 @@ export const LAMP_FRAMES = Object.freeze({
   LIGHTS: 10, LIST: 11, LIST_CAP: 12, QUARTER: 13, AIM_X: 14, AIM_Y: 15, FACING_FROM: 16, FACING: 17,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).
   SHEET_COUNT: 18,
+  // ShadowCaster's view (0: none): a caster whose view for the lamps is fromCamera casts the frame drawn.
+  VIEW: 19,
 });
 /** E-393: the cos then the sin of -q quarter turns (q = 0 to 3), exact. */
 const LAMP_QUARTER = Float64Array.of(1, 0, -1, 0, 0, 1, 0, -1);
@@ -1093,6 +1103,8 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   if (cols.orients !== null && !lampColumn(cols.orients, buf, entities, 1)) return false;
   if (cols.kinds !== null && !lampColumn(cols.kinds, buf, entities, 1)) return false;
   if (cols.frames !== null && !lampColumn(cols.frames, buf, entities, 2)) return false;
+  const views = cols.views ?? null;
+  if (views !== null && !lampColumn(views, buf, entities, 1)) return false;
   if (!facingColumns(cols, buf, entities)) return false;
   let m = lightCount | 0;
   if (m > lights.length) m = lights.length;
@@ -1131,6 +1143,7 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   B[LAMP_FRAMES.AIM_Y] = cols.aimY.byteOffset;
   B[LAMP_FRAMES.FACING_FROM] = cols.facingFrom.byteOffset;
   B[LAMP_FRAMES.FACING] = cols.facing.byteOffset;
+  B[LAMP_FRAMES.VIEW] = views !== null ? views.byteOffset : 0;
   b.lampFrames(rows.byteOffset, n, lightIdx.byteOffset, m, invG, region.lampByte);
   return true;
 }

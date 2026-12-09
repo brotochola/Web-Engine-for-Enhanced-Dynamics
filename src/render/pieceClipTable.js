@@ -13,9 +13,9 @@
 //   action rows   DX-LPCFACING FC-3, a `.lpc` asset's: one texel an action, the global clip it plays facing each of
 //                   LpcAnimComponent's LPC_FACING directions (right, down, left, up; PIECE_CLIP_NONE for one it
 //                   lacks), from which the shadow programs cast the direction that faces each light
-//   steps         two a texel: the step's first layer, its layer count | its ground code << 16 (steps that reuse a frame
-//                   share its layers; the code is PIECE_GROUND_NONE, PIECE_GROUND_ZERO for a turned pose or a tilt's
-//                   cosine, pieceStepGroundCodes)
+//   steps         two a texel: the step's first layer, its layer count | PIECE_STEP_VIEW_FROM_CAMERA |
+//                   PIECE_STEP_TURNED_POSE | its ground code << 16 (steps that reuse a frame share its layers; the code is
+//                   PIECE_GROUND_NONE, PIECE_GROUND_ZERO for a turned pose or a tilt's cosine, pieceStepGroundCodes)
 //   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
 //   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
 //   layers        one texel each: [0] texture id (20 bits) | alpha u8 << 20 | form << 28 | PIECE_LAYER_GENERAL
@@ -31,7 +31,7 @@
 // (diag(s) A where |sx| = |sy|), then the root's rotation and position.
 
 import { ANIM_CLIP_MAX } from './animRecord.js';
-import { CLIP_TIMING_WORDS, CLIP_UNIFORM } from '../core/animationClips.js';
+import { CLIP_TIMING_WORDS, CLIP_UNIFORM, FRAME_VIEW_FROM_CAMERA } from '../core/animationClips.js';
 
 export const PIECE_CLIP_TEXELS = 3;
 /** A layer texel's word 0: the layer has a side row. */
@@ -59,7 +59,13 @@ export const PIECE_GROUND_SHIFT = 16;
  */
 export const PIECE_TILT_STEPS = 0xfffe;
 /** A step's count word's low half: its layer count (at most PIECE_STEP_LAYERS) ... */
-export const PIECE_STEP_LAYERS = 0x7fff;
+export const PIECE_STEP_LAYERS = 0x3fff;
+/**
+ * ... its frame's `shadow.view` is 'fromCamera' (animationClips.js frameShadowView): under a caster whose view is auto,
+ * each light casts this step as the camera sees it, not the direction that faces the light (spriteIndexed.js
+ * weedCastClip) ...
+ */
+export const PIECE_STEP_VIEW_FROM_CAMERA = 0x4000;
 /**
  * ... and N-489's flag: the step's whole pose is turned and it has no tilt (pieceStepTurnedPoses): its ground code is
  * PIECE_GROUND_ZERO, its floor the clip's ground row, and the shadow programs tip its layers about their own pivots
@@ -307,12 +313,14 @@ export function writePieceSections(data, at, plan) {
     }
     const ground = pieceStepGroundCodes(asset);
     const turned = pieceStepTurnedPoses(asset, ground);
+    const view = asset.frameShadowView && asset.stepFrame ? asset.frameShadowView : null;
     for (let s = 0; s < steps; s++) {
       const word = block.stepTexel * TEXEL_WORDS + 2 * s;
       const count = asset.framePieceCount[s];
       if (count > PIECE_STEP_LAYERS) throw new Error(`WeedJS: a piece clip step has ${count} layers (at most ${PIECE_STEP_LAYERS})`);
       data[word] = block.layerTexel + asset.framePieceStart[s];
-      data[word + 1] = (count | (turned[s] ? PIECE_STEP_TURNED_POSE : 0) | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
+      const fromCamera = view !== null && view[asset.stepFrame[s]] === FRAME_VIEW_FROM_CAMERA ? PIECE_STEP_VIEW_FROM_CAMERA : 0;
+      data[word + 1] = (count | fromCamera | (turned[s] ? PIECE_STEP_TURNED_POSE : 0) | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
     }
     if (asset.lut) slots.set(asset.lut, block.lutTexel * SLOTS_PER_TEXEL);
     let side = block.sideTexel;

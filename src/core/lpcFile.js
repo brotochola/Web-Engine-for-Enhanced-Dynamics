@@ -20,7 +20,8 @@
 export const LPC_VERSION = 2;
 /**
  * The extended document's format and the version this reader takes (version 4: `frames` the only table of frames, each
- * resting on its action's `ground`, the anchor, with no ground point of its own; `turn` on a turned pose).
+ * resting on its action's `ground`, the anchor, with no ground point of its own; `turn` on a turned pose; `shadow.view`
+ * 'fromCamera' on a frame each light casts as the camera sees it, animationClips.js frameShadowView).
  */
 export const LPC_DOC_FORMAT = 'lpc-extended';
 export const LPC_DOC_VERSION = 4;

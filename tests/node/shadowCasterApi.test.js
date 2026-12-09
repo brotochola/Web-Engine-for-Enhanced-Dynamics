@@ -336,7 +336,7 @@ test('N-487: on a character of layers, setHeightMap, setSprite({ frame }) and or
       assert.throws(run, (err) => {
         assert.ok(err instanceof Error);
         assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
-        assert.match(err.message, /clear\(\) \(sun\., lamps\.\), opacity, setSprite\(\{ heightScale \}\) and baseRadius/);
+        assert.match(err.message, /clear\(\) \(sun\., lamps\.\), opacity, setSprite\(\{ heightScale, view \}\) and baseRadius/);
         return true;
       }, `${name}: ${call}`);
       assert.deepEqual(casterColumns(2), before, `${name}: ${call} writes nothing`);
@@ -366,7 +366,7 @@ test('N-487: on a character of layers, setSprite({ anchorX, anchorY }) without a
         assert.ok(err instanceof Error);
         assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
         assert.match(err.message, /card stands on its feet \(a frame's tilt lays it down\), and no anchor moves it/);
-        assert.match(err.message, /opacity, setSprite\(\{ heightScale \}\) and baseRadius/);
+        assert.match(err.message, /opacity, setSprite\(\{ heightScale, view \}\) and baseRadius/);
         return true;
       }, `${name}: ${call}`);
       assert.deepEqual(casterColumns(5), before, `${name}: ${call} writes nothing`);

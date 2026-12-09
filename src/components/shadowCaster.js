@@ -10,7 +10,7 @@
 // more.
 //
 // N-487: a character of layers (a class that lists LpcAnimComponent or AdobeAnimComponent) casts its layers' card, which
-// takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and baseRadius; setHeightMap(),
+// takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale, view }) and baseRadius; setHeightMap(),
 // setLathe(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame
 // throw on one (refuseOnCharacter).
 //
@@ -40,6 +40,40 @@ const KIND_NAMES = ['sprite', 'sprite', 'heightMap', 'box', 'hull', 'wall', 'non
 
 /** The selfShadow column: 0 the asset's way (on for a render with a footprint, off for one view), 1 on, 2 off. */
 export const SELF_SHADOW = Object.freeze({ AUTO: 0, ON: 1, OFF: 2 });
+
+/**
+ * setSprite({ view }): which of the caster's views its card casts, for a caster drawn from several sides (a
+ * DirectionalSprite, a .lpc character of layers). FROM_LIGHT: the one that faces the light (a side lamp casts the
+ * profile). FROM_CAMERA: the one drawn on the screen. AUTO: FROM_LIGHT, except a .lpc frame that says
+ * `shadow.view: 'fromCamera'` (a body lying on the floor, whose other views are other drawings). The view column keeps
+ * two bits a light kind: the sun's low, the lamps' CAST_VIEW_LAMP_SHIFT up (gpuPack.c CAST_VIEW_*, gpuQueueLayout.js
+ * CASTER_WAY_VIEW).
+ */
+export const CAST_VIEW = Object.freeze({ AUTO: 0, FROM_LIGHT: 1, FROM_CAMERA: 2 });
+const CAST_VIEW_LAMP_SHIFT = 2;
+
+/** setSprite's view by name: CAST_VIEW's value, -1 for a name that is none. */
+function viewCode(view) {
+  switch (view) {
+    case undefined:
+    case 'auto':
+      return CAST_VIEW.AUTO;
+    case 'fromLight':
+      return CAST_VIEW.FROM_LIGHT;
+    case 'fromCamera':
+      return CAST_VIEW.FROM_CAMERA;
+    default:
+      return -1;
+  }
+}
+
+/** Writes view code `view` for the sun, the lamps or both. */
+function writeView(i, sun, lamps, view) {
+  let v = ShadowCaster.view[i];
+  if (sun) v = (v & ~3) | view;
+  if (lamps) v = (v & ~(3 << CAST_VIEW_LAMP_SHIFT)) | (view << CAST_VIEW_LAMP_SHIFT);
+  ShadowCaster.view[i] = v;
+}
 
 /** The warnings given, by text: each mistake once. */
 const _warned = new Set();
@@ -108,7 +142,7 @@ function refuseOnCharacter(i, call, why) {
   if (types == null || (typeBitsOf(types[i]) & (HAS_ADOBE | HAS_LPC)) === 0) return;
   throw new Error(
     `WeedJS: ${call} on ${classNameOfType(types[i])}, a character of layers (.lpc or Adobe Animate): ${why}. A character's ` +
-      'shadow is its layers\' card: it takes clear() (sun., lamps.), opacity, setSprite({ heightScale }) and baseRadius',
+      'shadow is its layers\' card: it takes clear() (sun., lamps.), opacity, setSprite({ heightScale, view }) and baseRadius',
   );
 }
 
@@ -233,9 +267,14 @@ function writeSprite(i, { frame, anchorX, anchorY, scaleX = 0, scaleY = 0, heigh
 /**
  * The silhouette for the light kinds (CastSide.setSprite's options); options that warn leave everything as it was. N-487:
  * on a character of layers, a frame of its own, a fixed card, or an anchor without a frame throws, before anything is
- * written.
+ * written. The view is the light kinds' own (CAST_VIEW), and a character of layers takes it.
  */
 function castSprite(i, sun, lamps, options) {
+  const view = viewCode(options?.view);
+  if (view < 0) {
+    warnOnce(`shadowCaster.setSprite: view is 'auto', 'fromLight' or 'fromCamera', not '${options.view}'`);
+    return;
+  }
   if (options != null) {
     const ownFrame = options.frame != null;
     const fixed = options.orient === 'fixed';
@@ -250,7 +289,9 @@ function castSprite(i, sun, lamps, options) {
           : 'its layers\' card stands on its feet (a frame\'s tilt lays it down), and no anchor moves it');
     }
   }
-  if (writeSprite(i, options)) writeKinds(i, sun, lamps, CAST_KIND.SPRITE);
+  if (!writeSprite(i, options)) return;
+  writeView(i, sun, lamps, view);
+  writeKinds(i, sun, lamps, CAST_KIND.SPRITE);
 }
 
 /** Each pixel where it is in 3D, for the light kinds (needs the sheet's heightMap). N-487: a character of layers throws. */
@@ -407,12 +448,14 @@ class CastSide {
   /**
    * The silhouette: a card standing on its base, the frame the light sees (the default for one view).
    * @param {{ frame?: string, anchorX?: number, anchorY?: number, scaleX?: number, scaleY?: number, heightScale?: number,
-   *   orient?: 'light'|'fixed' }} [options] frame: another frame of the atlas as the silhouette,
+   *   orient?: 'light'|'fixed', view?: 'auto'|'fromLight'|'fromCamera' }} [options] frame: another frame of the atlas as the silhouette,
    *   with scaleX/scaleY (0: the sprite's) and anchorX/anchorY its own anchor (0 to 1 of
    *   it; left out, the sprite's); without a frame, anchorX/anchorY move the foot from the sprite's anchor, in fractions of
    *   the sprite (rare: baseRadius corrects the measured base); heightScale: the card's height, times (0: no shadow);
-   *   orient 'fixed': the card along the object (a fence, a wall). A character of layers (.lpc, Adobe) throws on `frame`
-   *   and on orient 'fixed' (N-487).
+   *   orient 'fixed': the card along the object (a fence, a wall); view, for a caster drawn from several sides (a
+   *   DirectionalSprite, a .lpc character): 'fromLight' casts the side that faces this light, 'fromCamera' the side drawn,
+   *   'auto' (the default) 'fromLight' unless a .lpc frame says `shadow.view` (CAST_VIEW). A character of layers (.lpc,
+   *   Adobe) throws on `frame` and on orient 'fixed' (N-487).
    */
   setSprite(options) {
     this._side.setSprite(this._caster.index, options);
@@ -492,6 +535,8 @@ export class ShadowCaster extends Component {
     selfShadow: Uint8Array,
     // DX-LATHE: setLathe's alphaCut (1: the lathe is cut by the picture's alpha as the camera sees it).
     latheAlphaCut: Uint8Array,
+    // setSprite's view (CAST_VIEW): bits 0-1 the sun's, 2-3 the lamps' (0 auto).
+    view: Uint8Array,
   };
 
   constructor(index) {

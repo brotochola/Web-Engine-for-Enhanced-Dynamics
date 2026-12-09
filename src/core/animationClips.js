@@ -110,6 +110,21 @@ const f32Bits = (v) => {
 const NO_ACTIONS = Object.freeze([]);
 
 /**
+ * A `.lpc` frame's `shadow.view` 'fromCamera' in frameShadowView (shadowCaster.js CAST_VIEW.FROM_CAMERA's value); 0 for
+ * 'fromLight' or none.
+ */
+export const FRAME_VIEW_FROM_CAMERA = 2;
+
+/** Frame `id`'s `shadow` object as its frameShadowView code; anything that is not the format fails the load, naming it. */
+function frameShadowViewCode(name, id, shadow) {
+  const view = shadow?.view;
+  if (view === 'fromCamera') return FRAME_VIEW_FROM_CAMERA;
+  if (view === 'fromLight') return 0;
+  throw new Error(`WeedJS: .lpc ${name} frame "${id}" has shadow ${JSON.stringify(shadow)}: a frame's shadow is `
+    + '{ "view": "fromCamera" } or { "view": "fromLight" }. Export the character again from the generator.');
+}
+
+/**
  * N-523: the document's actions less `excludedActions`, in the file's order. A name the file lacks warns once (a typo, or
  * an action of another export), and is otherwise ignored.
  */
@@ -151,7 +166,9 @@ function keptActions(name, docActions, excludedActions) {
  * towards the camera is drawn behind its ground point, as LPC's hurt is (the feet slide back), so it too has gone over
  * away from the camera; a tilt that is not a number from 0 to 90 fails the load. And `frameTurn`, the frame's `turn`
  * (degrees clockwise, within a turn; 0 for a frame without one): its whole pose turned in the screen's plane, every layer
- * alike (the generator's side falls), which pieceClipTable.js marks for the shadows. The file says it: since version 4
+ * alike (the generator's side falls), which pieceClipTable.js marks for the shadows. And `frameShadowView`, the frame's
+ * `shadow.view` (FRAME_VIEW_FROM_CAMERA for 'fromCamera', else 0), which pieceClipTable.js marks in the steps: under a
+ * caster whose view is auto, each light casts such a frame as the camera sees it. The file says it: since version 4
  * every frame rests on its action's ground row, so nothing about where a pose stands is guessed from its layers.
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
@@ -375,8 +392,12 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
   // taken within a turn (a whole turn is no turn).
   const frameTiltCos = new Float32Array(frameNames.length).fill(1);
   const frameTurn = new Float32Array(frameNames.length);
+  // A frame's shadow.view: 'fromCamera' casts it as the camera sees it under a caster whose view is auto (a body lying on
+  // the floor, whose other directions are other drawings); 'fromLight', or none, the direction that faces each light.
+  const frameShadowView = new Uint8Array(frameNames.length);
   frameNames.forEach((id, f) => {
-    const { tilt, turn } = docFrames[id];
+    const { tilt, turn, shadow } = docFrames[id];
+    if (shadow !== undefined) frameShadowView[f] = frameShadowViewCode(name, id, shadow);
     if (turn !== undefined) {
       if (!(typeof turn === 'number' && Number.isFinite(turn))) {
         throw new Error(`WeedJS: .lpc ${name} frame "${id}" has turn ${JSON.stringify(turn)}: a turn is a number of degrees `
@@ -452,6 +473,7 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
     framePoints,
     frameTiltCos,
     frameTurn,
+    frameShadowView,
     rectSprites: sprites,
     // The parts' named frames (pieceSheetJson's extra animations) and, by set, direction and fragment, each piece's
     // texture name (the atlas's) and rest position from the ground.

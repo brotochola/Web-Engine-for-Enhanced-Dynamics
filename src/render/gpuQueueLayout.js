@@ -171,6 +171,15 @@ export const CASTER_WAY_LATHE_ALPHA = 1 << 21;
 export const CASTER_WAY_LATHE = 7;
 export const CASTER_WAY_FRAME_BITS = 20;
 export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
+/**
+ * ShadowCaster's view (shadowCaster.js CAST_VIEW), on a record with no frame of its own (its second word's CASTER_WAY_FRAME
+ * 0): its third word's CASTER_WAY_VIEW bits, the sun's two low, the lamps' two CASTER_WAY_VIEW_LAMP_SHIFT up. A frame of
+ * its own is one picture, with no view to choose: that word is its scale there. A view that is not auto sets the record.
+ */
+export const CASTER_WAY_VIEW = 15;
+export const CASTER_WAY_VIEW_LAMP_SHIFT = 2;
+export const CASTER_WAY_VIEW_AUTO = 0;
+export const CASTER_WAY_VIEW_FROM_CAMERA = 2;
 export const GPU_HDR_INDEXED_ROWS = 9;
 /**
  * E-162. An indexed frame's slot pairs' generation: the same while the painter's order, the slots and the depth

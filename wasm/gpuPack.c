@@ -1285,7 +1285,7 @@ INLINE void put_word(float *at, uint32_t w) {
 enum {
   KS_TYPES, KS_ENTITIES, KS_ENTITY_COUNT, KS_ACTIVE, KS_MODE, KS_DIRECTION, KS_ANIMATION, KS_CASTS, KS_ORIENT, KS_KIND,
   KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_SHEET_COUNT,
-  KS_WORDS
+  KS_VIEW, KS_WORDS
 };
 /* DX-ONEPATH item 4: SF_AXES, the byte of the table's fixed-card axis codes by direction (an i32 each: the 64ths of a turn
    pre-render's computeCasterCodes gives a card along that direction's angle), written for every sheet with a table; 0:
@@ -1303,6 +1303,12 @@ enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_F
 enum { SF_ANGLES = 9, SF_TURN = 10, SF_SHIFT = 12, SF_DOUBLES = 13 };
 /* ShadowCaster's kind for a light that casts its card (shadowCaster.js CAST_KIND.SPRITE). */
 #define CAST_CARD 1u
+/* ShadowCaster's view (setSprite({ view }); shadowCaster.js CAST_VIEW): two bits a light kind, the sun's low, the lamps'
+   CAST_VIEW_LAMP_SHIFT up. fromCamera casts the frame drawn, not the one the light sees; auto and fromLight cast the one
+   the light sees (a DirectionalSprite has no frame that says otherwise). KS_VIEW, LF_VIEW and CW_VIEW: its column (0:
+   none). */
+#define CAST_VIEW_FROM_CAMERA 2u
+#define CAST_VIEW_LAMP_SHIFT 2u
 /* DX-ONEPATH 4b: keyed_sun_frame's answer for a caster whose frame the uniform path does not give (sun_frames_cold's):
    no frame is this value. */
 #define SUN_FRAME_COLD ((int32_t)0x80000000)
@@ -1508,14 +1514,16 @@ static __attribute__((noinline)) uint32_t sun_frame_cold(uint32_t e, const uint3
 /* sunFrameFor for entity e, its tests in its order: an active DirectionalSprite playing a group, casting (ShadowCaster's
    active), whose sheet has a table and whose kind for the sun is a card; then a fixed card's frame at the table's front
    in frameAt (what sunFrameFor's slot path gives there), or a uniform table's at the direction drawn in frameOf, the
-   frame of the cycle 0 past the frames axis; DX-ONEPATH 4b: SUN_FRAME_COLD for any other caster (sun_frame_cold's). */
+   frame of the cycle 0 past the frames axis; DX-ONEPATH 4b: SUN_FRAME_COLD for any other caster (sun_frame_cold's). A
+   caster whose view for the sun is fromCamera casts the frame drawn (0). */
 INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *active, const uint8_t *mode,
                                const uint8_t *casts, const uint16_t *sheet, const uint32_t *sheets, uint32_t nSheets,
                                const uint8_t *kind,
                                const uint8_t *orient, const uint16_t *direction, const uint16_t *animation,
-                               const uint16_t *frame) {
+                               const uint16_t *frame, const uint8_t *view) {
   if (e >= entities || active[e] != 1 || mode[e] != 1) return 0;
   if (casts && casts[e] != 1) return 0;
+  if (view && (view[e] & 3u) == CAST_VIEW_FROM_CAMERA) return 0;
   if ((uint32_t)sheet[e] >= nSheets) return 0;
   const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
   const uint32_t flags = t[SF_FLAGS];
@@ -1571,6 +1579,7 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
   const uint8_t *orient = (const uint8_t *)(uintptr_t)S[KS_ORIENT];
   const uint8_t *kind = (const uint8_t *)(uintptr_t)S[KS_KIND];
   const uint16_t *frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
+  const uint8_t *view = (const uint8_t *)(uintptr_t)S[KS_VIEW];
   uint32_t k = 0;
   for (uint32_t i = 0; i < end && k < n; i++) {
     if (type && type[i] == 3) continue;
@@ -1579,7 +1588,7 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
     if (rowType[i] != 0) continue;
     const uint32_t e = (uint32_t)rowEntity[i];
     const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, S[KS_SHEET_COUNT], kind, orient,
-                                      direction, animation, frame);
+                                      direction, animation, frame, view);
     if (v == SUN_FRAME_COLD) {
       const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
       const uint32_t c = sun_frame_cold(e, t, t[SF_FLAGS], S);
@@ -1628,12 +1637,14 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
    when no caster asks for one: its held records return to the default, then the scans stop). A record that moved after
    CW_SINCE goes as an update, so a frame Pixi skips loses no change and a record that holds still sends nothing; while no
    record moved after CW_SINCE, no frame a record moved in is read. DX-LATHE: CW_ALPHA_CUT, ShadowCaster's latheAlphaCut
-   column (0: none), sets CW_LATHE_ALPHA on a lathe's record. */
+   column (0: none), sets CW_LATHE_ALPHA on a lathe's record. CW_VIEW, ShadowCaster's view column (0: none): a record with
+   no frame of its own carries it in its third word (CW_VIEW_BITS), which a frame of its own spends on its scale; a view
+   that is not auto sets the record. */
 enum {
   CW_ENTITIES, CW_ACTIVE, CW_SUN_KIND, CW_LAMP_KIND, CW_ORIENT, CW_OPACITY, CW_BASE_RADIUS, CW_TEXTURE, CW_TEX_SCALE_X,
   CW_TEX_SCALE_Y, CW_TEX_ANCHOR_X, CW_TEX_ANCHOR_Y, CW_DS_COUNT, CW_DS_ACTIVE, CW_DS_FACING, CW_DS_DIRECTION, CW_SHEET,
   CW_SHEETS, CW_HELD, CW_CHANGED, CW_FRAME, CW_SINCE, CW_UPDATES, CW_UPDATE_CAP, CW_UPDATED, CW_MOVED, CW_SET_BITS,
-  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_ALPHA_CUT, CW_WORDS
+  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_ALPHA_CUT, CW_VIEW, CW_WORDS
 };
 #define CW_RECORD_WORDS 4u
 #define CW_UPDATE_WORDS 5u
@@ -1650,6 +1661,8 @@ enum {
 #define CW_LATHE 7u
 #define CW_OWN_BITS 20u
 #define CW_OWN_FRAME ((1u << CW_OWN_BITS) - 1u)
+/* ShadowCaster's view, both light kinds' (gpuQueueLayout.js CASTER_WAY_VIEW). */
+#define CW_VIEW_BITS 15u
 /* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
 #define CW_DEFAULT_CODE (255u << 7)
 
@@ -1683,7 +1696,7 @@ INLINE uint32_t way_half(float v) {
 
 /* The block's columns and regions, read once a scan. */
 typedef struct {
-  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *alphaCut;
+  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *alphaCut, *view;
   const uint16_t *dsDirection, *sheet;
   const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
   const uint32_t *tex;
@@ -1699,6 +1712,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->orient = (const uint8_t *)(uintptr_t)W[CW_ORIENT];
   c->dsActive = (const uint8_t *)(uintptr_t)W[CW_DS_ACTIVE];
   c->alphaCut = (const uint8_t *)(uintptr_t)W[CW_ALPHA_CUT];
+  c->view = (const uint8_t *)(uintptr_t)W[CW_VIEW];
   c->dsDirection = (const uint16_t *)(uintptr_t)W[CW_DS_DIRECTION];
   c->sheet = W[CW_SHEETS] ? (const uint16_t *)(uintptr_t)W[CW_SHEET] : 0;
   c->opacity = (const float *)(uintptr_t)W[CW_OPACITY];
@@ -1794,7 +1808,9 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
     w1 |= (h >> 4) << CW_OWN_BITS;
     low = (h & 15u) << CW_RADIUS_LOW;
   }
-  if (code == CW_DEFAULT_CODE && tex == 0 && flags == 0) return;
+  /* A frame of its own is one picture: no view to choose, and its third word is its scale. */
+  if (tex == 0 && c->view) w2 = c->view[e] & CW_VIEW_BITS;
+  if (code == CW_DEFAULT_CODE && tex == 0 && flags == 0 && w2 == 0) return;
   w[0] = CW_SET | flags | code | low;
   w[1] = w1;
   w[2] = w2;
@@ -1890,6 +1906,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const uint8_t *kind = framed ? (const uint8_t *)(uintptr_t)S[KS_KIND] : 0;
   const uint16_t *sheet = framed ? (const uint16_t *)(uintptr_t)S[KS_SHEET] : 0;
   const uint16_t *frame = framed ? (const uint16_t *)(uintptr_t)S[KS_FRAME] : 0;
+  const uint8_t *view = framed ? (const uint8_t *)(uintptr_t)S[KS_VIEW] : 0;
   const uint32_t *sheets = framed ? (const uint32_t *)(uintptr_t)S[KS_SHEETS] : 0;
   const uint32_t nSheets = framed ? S[KS_SHEET_COUNT] : 0;
   uint32_t *list = framed ? (uint32_t *)(uintptr_t)S[KS_LIST] : 0;
@@ -1921,7 +1938,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     if (framed && rowType[i] == 0) {
       const uint32_t e = (uint32_t)rowEntity[i];
       v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
-                          frame);
+                          frame, view);
       /* SUN_FRAME_COLD: listed, its own frame for now. */
       if (v == SUN_FRAME_COLD) {
         if (listed < listCap) {
@@ -2038,10 +2055,12 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    (lamp_frame_cold), listed in the loop and given after it (lamp_frames_cold: a call in the loop cost the scenes' rows 3 %;
    the list full, they are given and the loop goes on). DX-ONEPATH decision 1: every row is the kernel's: a light index
    past the call's lights is no light (the JS's missing light), an entity float that is no int32 reads as the JS's `| 0`
-   reads it (js_int32), and the region holds every sheet's frames. */
+   reads it (js_int32), and the region holds every sheet's frames. LF_VIEW: ShadowCaster's view column (0: none); a caster
+   whose view for the lamps is fromCamera casts the frame drawn (its row's frame 0: the statics'). */
 enum {
   LF_ACTIVE, LF_MODE, LF_DIRECTION, LF_ANIMATION, LF_ORIENT, LF_KIND, LF_SHEET, LF_FRAME, LF_ENTITY_COUNT, LF_SHEETS,
-  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_SHEET_COUNT, LF_WORDS
+  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_SHEET_COUNT, LF_VIEW,
+  LF_WORDS
 };
 #define SF_LAMP_GEO 32u
 /* A sheet descriptor's word for its lamp geometry's byte (E-372 left it free). */
@@ -2054,7 +2073,7 @@ enum {
 #define LAMP_TURN_MIN 1e-200
 
 typedef struct {
-  const uint8_t *active, *mode, *orient, *kind;
+  const uint8_t *active, *mode, *orient, *kind, *view;
   const uint16_t *direction, *frame, *animation, *sheet;
   uint32_t entities, nSheets;
   const uint32_t *sheets;
@@ -2108,6 +2127,10 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   const int32_t e = js_int32(r[2]);
   if (present && (double)e == lid) r[4] = 0.0f;
   if (e < 0 || (uint32_t)e >= c->entities || c->active[e] != 1 || c->mode[e] != 1) return 0;
+  if (c->view && ((c->view[e] >> CAST_VIEW_LAMP_SHIFT) & 3u) == CAST_VIEW_FROM_CAMERA) {
+    if (!(r[3] == 0.0f)) r[3] = 0.0f;
+    return 0;
+  }
   if ((uint32_t)c->sheet[e] >= c->nSheets) return 0;
   const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
   const uint32_t flags = t[SF_FLAGS];
@@ -2208,6 +2231,7 @@ INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightI
   c.animation = (const uint16_t *)(uintptr_t)B[LF_ANIMATION];
   c.orient = (const uint8_t *)(uintptr_t)B[LF_ORIENT];
   c.kind = (const uint8_t *)(uintptr_t)B[LF_KIND];
+  c.view = (const uint8_t *)(uintptr_t)B[LF_VIEW];
   c.sheet = (const uint16_t *)(uintptr_t)B[LF_SHEET];
   c.frame = (const uint16_t *)(uintptr_t)B[LF_FRAME];
   c.entities = B[LF_ENTITY_COUNT];

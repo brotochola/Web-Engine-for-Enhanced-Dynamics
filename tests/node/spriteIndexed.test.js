@@ -171,9 +171,11 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
     assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
     assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
-    // DX-LPCFACING FC-3: with the light's ray, the sun's or the row's lamp's (weedCastClip).
-    const ray = form === 'stampRows' ? 'vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) - textureLoad(uLampTiles' : '-uniforms.uSunK.xy);';
+    // DX-LPCFACING FC-3: with the light's ray, the sun's or the row's lamp's (weedCastClip), and the caster's view for that
+    // light from its record (setSprite({ view }): the sun's two low bits, the lamps' two above).
+    const ray = form === 'stampRows' ? 'vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) - textureLoad(uLampTiles' : '-uniforms.uSunK.xy, select(0u, (weedW.z >> 0u) & 3u, ';
     assert.equal(out.includes(`weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz, ${ray}`), rows, `${form}: a piece root's layer`);
+    if (form === 'stampRows') assert.ok(out.includes('.xy, select(0u, (weedW.z >> 2u) & 3u, '), `${form}: the lamps' view`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & 2147483648u) != 0u)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');
@@ -197,14 +199,14 @@ test('the full rows\' map cards have no piece branch', () => {
 // has the landings' oracle).
 test('the piece forms read the step\'s ground code; the casters\' maps stand a grounded layer on its floor row', () => {
   const colour = [spriteIndexedVertex(shipped, { poseBlock: 4096 }), spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096)];
-  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 32767u)) return false;'), 'the colour form\'s count (the low half less the turned-pose bit)');
+  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 16383u)) return false;'), 'the colour form\'s count (the low half less the view and turned-pose bits)');
   assert.ok(!colour[0].includes('weedPieceGrounded') && !colour[1].includes('grounded'), 'the colour forms read no ground');
   const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
   const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
   const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
   const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
   for (const [form, out] of Object.entries({ sun, lamp })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 32767u)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('if (j >= (wpLayers.y & 16383u)) return false;'), `${form}: the count`);
     assert.ok(out.includes('bool wpTurned = (wpLayers.y & 32768u) != 0u;\n  weedPieceGrounded = wpGround != 0u;\n  weedPieceTilted = weedPieceGrounded && !wpTurned;\n'), `${form}: the ground code; tilted, a code without the turned-pose flag`);
     assert.ok(out.includes('weedPieceTiltK = weedPieceTilted ? float(wpGround - 1u) / 65534.0 : 1.0;'), `${form}: a tilt's cosine, 1 without one`);
     assert.ok(out.includes('weedPieceSeamX = wpTurned ? weedPieceOff.x : 0.0;'), `${form}: a turned pose's seam under its pivot`);
@@ -239,7 +241,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps\' ceiling half: N-486\'s card from the row');
   assert.ok(lamp.includes('      wpTop.y *= weedPieceTiltK;\n      wpBot.y *= weedPieceTiltK;\n'), 'the lamps\' ceiling half: a tilted step\'s heights');
   for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), `${form}: the count`);
+    assert.ok(out.includes('if (j >= (wpLayers.y & 16383u)) { return wp; }'), `${form}: the count`);
     assert.ok(out.includes('let wpTurned = (wpLayers.y & 32768u) != 0u;\n  wp.grounded = wpGround != 0u;\n  wp.tilted = wp.grounded && !wpTurned;\n'), `${form}: the ground code; tilted`);
     assert.ok(out.includes('wp.tiltK = select(1.0, f32(wpGround - 1u) / 65534.0, wp.tilted);'), `${form}: a tilt's cosine`);
     assert.ok(out.includes('wp.seamX = select(0.0, wp.off.x, wpTurned);'), `${form}: a turned pose's seam under its pivot`);
@@ -259,7 +261,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   }
   assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
   assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
-  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), 'the colour WGSL\'s count');
+  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 16383u)) { return wp; }'), 'the colour WGSL\'s count');
 });
 
 // N-533: the G-buffer stands a card's pixels on vFootY (faceMapVertex), and a layer's own trimmed bottom is no foot (an
@@ -350,4 +352,27 @@ test('a piece root\'s caster rows take its record\'s code and base, not a frame 
   assert.ok(sunWgsl.includes('      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun, WGSL');
   assert.ok(lampWgsl.includes('      wpDir * (castBaseRadius * weedPieceBaseShare(weedCast));\n'), 'the lamps, WGSL: grounded');
   assert.ok(lampWgsl.includes('    foot += dir * select(castBaseRadius, castBaseRadius * weedPieceBaseShare(weedCast), weedCast.grounded);\n'), 'the lamps\' card, WGSL');
+});
+
+// setSprite({ view }) and a `.lpc` frame's shadow.view (tests/node/lpcShadowView.test.js holds weedCastClip's JS twin): the
+// keyed casters' maps cast the clip drawn for a caster whose view for that light is fromCamera, and for one whose view is
+// auto while the step drawn says so (its count word's PIECE_STEP_VIEW_FROM_CAMERA, at the root's clock); fromLight, the
+// direction that faces the light.
+test('the casters\' clip takes the view: fromCamera, or auto on a step marked fromCamera, casts the clip drawn', () => {
+  const glsl = [false, true].map((light) => spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light }));
+  const wgsl = [false, true].map((light) => spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light }));
+  for (const out of glsl) {
+    const at = out.indexOf('uint weedCastClip(uint clip, vec2 ray, bool mirrored, uint view, uvec4 s1) {\n  if (view == 2u) return clip;\n');
+    assert.ok(at >= 0, 'fromCamera: the clip drawn');
+    assert.ok(out.indexOf('  if (view == 0u && (weedPieceStep(s1, clip).y & 16384u) != 0u) return clip;\n', at) > at, 'auto: a marked step');
+    assert.ok(out.includes('weedCastClip((s1.z >> 16u) & 0x7fffu, ray, uintBitsToFloat(s0.x) < 0.0, view, s1)'), 'the root\'s clock');
+  }
+  for (const out of wgsl) {
+    const at = out.indexOf('fn weedCastClip(clip: u32, ray: vec2<f32>, mirrored: bool, view: u32, s1: vec4<u32>) -> u32 {\n  if (view == 2u) { return clip; }\n');
+    assert.ok(at >= 0, 'WGSL fromCamera: the clip drawn');
+    assert.ok(out.indexOf('  if (view == 0u && (weedPieceStep(s1, clip).y & 16384u) != 0u) { return clip; }\n', at) > at, 'WGSL auto: a marked step');
+  }
+  // The view from the caster's record, the sun's two low bits and the lamps' two above, auto with a frame of its own.
+  assert.ok(glsl[0].includes('-uSunK.xy, ((weedW.x & 0x80000000u) != 0u && (weedW.y & 1048575u) == 0u ? (weedW.z >> 0u) & 3u : 0u));'));
+  assert.ok(glsl[1].includes(', ((weedW.x & 0x80000000u) != 0u && (weedW.y & 1048575u) == 0u ? (weedW.z >> 2u) & 3u : 0u));'));
 });

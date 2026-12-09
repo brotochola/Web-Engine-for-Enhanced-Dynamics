@@ -506,11 +506,13 @@ function keyedSunTablesMoved(sun, tables) {
  * @param {Uint16Array|null} sheets SpriteRenderer.spritesheetId (u16: DX-ONEPATH decision 2)
  * @param {Array|null} tables the direction tables by sheet id (sunFrameTables), whose `solid` says it
  * @param {Float32Array|null} baseRadius ShadowCaster.baseRadius: a base corrected is a caster's own way too
+ * @param {Uint8Array|null} view ShadowCaster.view: a view that is not auto too (a character of layers' records carry it)
  */
-function casterKindsInUse(active, sunKind, lampKind, orient, opacity, n, sheets, tables, baseRadius) {
+function casterKindsInUse(active, sunKind, lampKind, orient, opacity, n, sheets, tables, baseRadius, view) {
     for (let e = 0; e < n; e++) {
         if (active[e] !== 1) continue;
         if (orient[e] !== 0 || opacity[e] < 1) return true;
+        if (view !== null && view[e] !== 0) return true;
         if (baseRadius !== null && baseRadius[e] > 0) return true;
         const s = sunKind[e];
         const l = lampKind[e];
@@ -954,6 +956,8 @@ class PreRenderWorker extends AbstractWorker {
             casts: null,
             orients: null,
             kinds: null,
+            // ShadowCaster.view: a caster whose view for the sun is fromCamera casts the frame drawn.
+            views: null,
             sheets: EMPTY_U16,
             frames: null,
             // DX-ONEPATH 4b: DirectionalSprite's facing columns (gpuPack.c sun_frame_cold's), for the frames the uniform
@@ -973,6 +977,7 @@ class PreRenderWorker extends AbstractWorker {
             sheets: EMPTY_U16,
             orients: null,
             kinds: null,
+            views: null,
             frames: null,
             aimX: EMPTY_F32,
             aimY: EMPTY_F32,
@@ -994,7 +999,7 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
-            latheAlphaCut: EMPTY_U8,
+            latheAlphaCut: EMPTY_U8, view: EMPTY_U8,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
             textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U16,
             sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
@@ -4434,6 +4439,8 @@ class PreRenderWorker extends AbstractWorker {
         w.baseRadius = ShadowCaster.baseRadius;
         // DX-LATHE: setLathe({ alphaCut }), its record's CASTER_WAY_LATHE_ALPHA.
         w.latheAlphaCut = ShadowCaster.latheAlphaCut || EMPTY_U8;
+        // setSprite({ view }): a character of layers' records carry it to the piece casts (spriteIndexed.js weedCastClip).
+        w.view = ShadowCaster.view || EMPTY_U8;
         w.textureId = ShadowCaster.textureId;
         w.textureScaleX = ShadowCaster.textureScaleX;
         w.textureScaleY = ShadowCaster.textureScaleY;
@@ -4467,7 +4474,7 @@ class PreRenderWorker extends AbstractWorker {
             this._casterKindsOn = !!ShadowCaster.sunKind && casterKindsInUse(
                 ShadowCaster.active, ShadowCaster.sunKind, ShadowCaster.lampKind, ShadowCaster.orient, ShadowCaster.opacity,
                 ShadowCaster.active.length, SpriteRenderer.spritesheetId || null, this._sunFrameTables,
-                ShadowCaster.baseRadius || null,
+                ShadowCaster.baseRadius || null, ShadowCaster.view || null,
             );
             // N-188: whether any caster casts a frame of its own (setSprite({ frame })).
             this._shadowFramesOn = !!ShadowCaster.textureId && casterFramesInUse(ShadowCaster.active, ShadowCaster.textureId);
@@ -4565,6 +4572,7 @@ class PreRenderWorker extends AbstractWorker {
         c.sheets = SpriteRenderer.spritesheetId;
         c.orients = ShadowCaster.orient || null;
         c.kinds = ShadowCaster.lampKind || null;
+        c.views = ShadowCaster.view || null;
         c.frames = this.entityFrameIndex || null;
         c.aimX = DirectionalSprite.aimX;
         c.aimY = DirectionalSprite.aimY;
@@ -4610,6 +4618,7 @@ class PreRenderWorker extends AbstractWorker {
         sun.casts = ShadowCaster.active || null;
         sun.orients = ShadowCaster.orient || null;
         sun.kinds = ShadowCaster.sunKind || null;
+        sun.views = ShadowCaster.view || null;
         sun.sheets = SpriteRenderer.spritesheetId;
         sun.frames = this.entityFrameIndex || null;
         sun.aimX = DirectionalSprite.aimX;

@@ -128,7 +128,7 @@ export class AdobeAnimRegistry {
         pieceInnerZ: asset.pieceInnerZ,
       };
       // DX-GPUANIM phase 5: a .lpc character's (animationClips.js lpcPieceAsset): its clips' timing rows and LUT, its
-      // actions, its frames' events, points, tilts and turns.
+      // actions, its frames' events, points, tilts, turns and shadow views.
       if (asset.kind === 'lpc') {
         Object.assign(serializedAssets[name], {
           kind: asset.kind,
@@ -148,6 +148,7 @@ export class AdobeAnimRegistry {
           framePoints: asset.framePoints,
           frameTiltCos: asset.frameTiltCos,
           frameTurn: asset.frameTurn,
+          frameShadowView: asset.frameShadowView,
         });
       }
     }

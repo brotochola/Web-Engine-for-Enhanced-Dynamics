@@ -41,6 +41,10 @@ export function fastAtan2(y, x) {
 /** E-388: a lamp's turn for sunFrameDirection (lampFrameFor writes it), as a table's `turn` carries the sun's. */
 const LAMP_TURN = new Float64Array(1);
 
+/** ShadowCaster's view (shadowCaster.js CAST_VIEW) that casts the frame drawn, and the lamps' two bits' shift. */
+const VIEW_FROM_CAMERA = 2;
+const VIEW_LAMP_SHIFT = 2;
+
 /** N-197: a caster's kind for a light that casts its card (CAST_KIND.SPRITE, shadowCaster.js). */
 const CARD_KIND = 1;
 
@@ -102,10 +106,12 @@ function castsCard(t, kinds, e, lamps) {
  * which casts its card by default, is built from the camera's frame too.
  * N-297: and SUN_FRAME_TURN, the frame's turn from the sun's view for a sheet that stands on a contact (0 for any other),
  * which the frame passes add to the row's frame. Such a sheet's frame is the direction nearest the one drawn turned by
- * the sun, not the facing: the shadow belongs to the picture on the screen.
+ * the sun, not the facing: the shadow belongs to the picture on the screen. A caster whose view for the sun is fromCamera (`views`,
+ * ShadowCaster.view; null for none) casts the frame drawn (0).
  */
-export function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds) {
+export function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds, views = null) {
     if (active[e] !== 1 || mode[e] !== 1 || (casts !== null && casts[e] !== 1)) return 0;
+    if (views !== null && (views[e] & 3) === VIEW_FROM_CAMERA) return 0;
     const sheet = sheets[e];
     const t = tables[sheet];
     if (t === undefined || !castsCard(t, kinds, e, false)) return 0;
@@ -155,14 +161,15 @@ export function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames,
  * N-297: with a render's card's turn (SUN_FRAME_TURN, its code) in the frame word (B3: tests/reference/gpuPackJs.mjs keyedFrameWord).
  */
 export function applyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, entities, active, mode, casts, sheets,
-    dirs, anims, frames, tables, shift, orients, kinds = null) {
+    dirs, anims, frames, tables, shift, orients, kinds = null, views = null) {
     let n = 0;
     for (let i = 0; i < count && n < keyedN; i++) {
         if (qType && qType[i] === 3) continue;
         if (!(shadowH[i] > 0)) continue;
         const k = n++;
         if (types[i] !== 0) continue;
-        const v = sunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
+        const v = sunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds,
+            views);
         if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, SUN_FRAME_TURN[0] * CARD_TURN_CODES));
     }
 }
@@ -239,10 +246,11 @@ function frameFacing(e, t, d, anims, frames) {
  * (lampTurnGeometry), no arctangent, no division, the same direction as lampFrameFor's (which still takes the rays near a
  * border, the other tables and the casters with no direction). E-370: a row whose key is its own lamp's entity is
  * dropped in the same pass (dropOwnKeyedStampsInto's work): the rows are walked once. E-393: from row `begin` (the rows
- * before it the kernel's: applyLampFramesWasm).
+ * before it the kernel's: applyLampFramesWasm). A caster whose view for the lamps is fromCamera (`views`,
+ * ShadowCaster.view; null for none) casts the frame drawn: its frame float 0, the statics'.
  */
 export function applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, frames, dsActive,
-    dsMode, dirs, anims, sheets, orients, kinds = null, begin = 0) {
+    dsMode, dirs, anims, sheets, orients, kinds = null, begin = 0, views = null) {
     prepareLampFrames(tables, proxy, starts, counts);
     const entities = dsActive.length;
     let li = -1;
@@ -265,6 +273,10 @@ export function applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, t
         const e = rows[at + 2] | 0;
         if (L && e === lid) rows[at + 4] = 0;
         if (e < 0 || e >= entities || dsActive[e] !== 1 || dsMode[e] !== 1) continue;
+        if (views !== null && ((views[e] >> VIEW_LAMP_SHIFT) & 3) === VIEW_FROM_CAMERA) {
+            if (rows[at + 3] !== 0) rows[at + 3] = 0;
+            continue;
+        }
         const t = tables[sheets[e]];
         if (t === undefined) continue;
         // N-197, N-203: a card takes the frame its lamp sees (a fixed card its front); columns, the sprite's own frame (0),
