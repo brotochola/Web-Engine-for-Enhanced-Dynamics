@@ -1012,8 +1012,8 @@ class PreRenderWorker extends AbstractWorker {
         // decoration got a normal), in a lit scene (_facesWatch).
         this._faces = false;
         this._facesWatch = false;
-        // N-450: the decoration rows that are no face carry their depth foot code (pixelDepth.js depthFootCode) in the
-        // tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
+        // N-450: the decoration rows that are no face carry their depth foot code (preRenderEmit.c depth_foot_code) in
+        // the tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
         // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
         this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
