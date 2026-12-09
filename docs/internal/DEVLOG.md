@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 (night) — People Bleed When They Fly and Crash, and a Burst Shows Where the Blast Came From
+
+**In LPC Blast only a burst drew blood, and too much of it.** A thrown person flew and landed clean, and a person
+slammed into a lamp post did not mark it. A burst threw about 1 060 drops, up to three times that for a big kick,
+and a third of them went every way: a mist all round and fat splats all round. On film it was one round blob of red
+150 px wide, the parts buried under it; the torso and the legs could not be seen at all. The parts also flew at a
+third of the body's kick, up to 700 px/s, and landed 300 to 500 px away, mostly out of the view.
+
+**Now people bleed three more ways, all demo code on public APIs.** A thrown person sheds about 70 drops a second
+from its chest, each keeping only part of the body's speed, so they fall behind and land as a streak along the flight.
+Where it lands, a splash along its slide and a small pool, more for a harder landing. And a hit: each person has
+`CollisionListener` and `Collider.enableHitEvents`, the scene asks Box2D for every contact-hit past 60 px/s, and
+`onCollisionHit` sprays blood at the contact, toward what was hit, when the approach speed passes the panel's new
+"Bleed on a hit past" (220 px/s by default). A hit between two people reaches both, so both bleed. A "Blood" slider
+scales all of it, zero to twice.
+
+**A burst now reads as a burst.** About 300 particles at the threshold instead of 1 060, every group of them sent along
+the push: from the blast, through the body and out the other side, so the stain points back at where the blast went
+off. The owner wanted light-pink particles in it, and tones from pink to dark red; the pink is guts, so it belongs to a
+burst alone (he said so halfway through, when the first version made pink blood on hits too). A burst throws some
+thirty spinning pink and dark-red squares of guts, and its drops run from pink to almost black; every other bleeding
+is red only. The parts fly at 110 to 280 px/s, so even a weak burst spreads them 20 to 90 px apart and the strongest
+keeps them in view. They are thrown higher than any drop, so they always land after the blood, and since a stain
+stamped later covers the one before, each part lies on top: the worst case is the lowest part on frame 42 against the
+last drop on frame 39, and a test holds it there.
+
 ## Tuesday 8 December 2026 (evening) — A Character Brings Only the Moves Its Scene Plays
 
 **A `.lpc` character brought all of its 93 actions, whatever the scene played.** LPC Blast plays seven: standing,
