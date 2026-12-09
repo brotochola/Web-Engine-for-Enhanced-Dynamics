@@ -16,10 +16,12 @@ import {
   clockMsFor,
   clockNow,
   clockRate,
+  clockRateInto,
   clockRateOf,
   clockTime,
   clockUnits,
   fromHalf,
+  RATE,
   toHalf,
 } from '../../src/util/animationClock.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
@@ -69,7 +71,12 @@ test('N-526: fromHalf by bits and clockRateOf by the float32 rounding give the f
   };
   const edges = [0, -0, -1, NaN, Infinity, CLOCK_RATE_MAX, 4.0001, 3.999, 2 ** -14, 2 ** -14 * (1 - 2 ** -12), 2 ** -15,
     2 ** -24, 2 ** -25, 1e-9, 1 + 2 ** -11, 1 + 3 * 2 ** -11, 2 - 2 ** -12, 0.012];
-  for (const raw of edges) assert.ok(Object.is(clockRateOf(raw), byFormula(raw)), `rate ${raw}`);
+  for (const raw of edges) {
+    assert.ok(Object.is(clockRateOf(raw), byFormula(raw)), `rate ${raw}`);
+    // The per-tick form leaves the same rate in RATE (no double returned to box).
+    clockRateInto(raw);
+    assert.ok(Object.is(RATE[0], byFormula(raw)), `RATE ${raw}`);
+  }
   // Every float32 the walkers' speeds give (0..4 frames a ms) at a stride, and a sweep below the half's normals.
   for (let bits = 0x38000000; bits < 0x40800000; bits += 0x3fd) {
     const r = new Float32Array(new Uint32Array([bits]).buffer)[0];

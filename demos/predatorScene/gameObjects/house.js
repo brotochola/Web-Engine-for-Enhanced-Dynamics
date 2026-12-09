@@ -32,7 +32,7 @@ export class House extends GameObject {
   static onGotShot(i, damage, hitX, hitY, ownerId, shooterEntityType) {
     // As many chips as the damage, from 20 px up, and a short flash.
     const count = Math.floor(damage * 8) + 3;
-    ParticleEmitter.emitPreset(WALL_CHIPS, hitX, hitY, -20, count);
+    ParticleEmitter.emitPreset(WALL_CHIPS, hitX, hitY, 20, count);
     Flash.spawnPreset(WALL_HIT_FLASH, hitX, hitY);
   }
 

@@ -13,8 +13,7 @@ In the next release (since v0.17.0):
   frames by default). They stay on screen again (N-522). WebGPU was not affected.
 - `.lpc` characters: the shadows read each frame's `tilt` (how far the pose has gone over away from the camera, 90 lying
   flat) in place of `groundY`. A lying body's shadow is short and hugs it, and a fall's shadow keeps its width. A file
-  exported before `tilt` (its frames carry `groundY`) still loads, with one warning, and its lying frames cast standing
-  shadows: export it again from the generator (N-515). A frame's `tilt` is 0 to 90 degrees with no sign (a fall towards
+  exported before `tilt` is refused (document version 4 below): export it again from the generator (N-515). A frame's `tilt` is 0 to 90 degrees with no sign (a fall towards
   the camera goes over away from it too, as LPC's hurt does); any other value now fails the load, naming the character and
   the frame, where it was silently upright.
 - Decal stamps turn: `Decal.stamp({ rotation })` in degrees, clockwise on screen, a number or a `{ min, max }` range, or
@@ -29,6 +28,54 @@ In the next release (since v0.17.0):
   `types/weed.d.ts` has `SceneLpcCharacterAsset` (N-523).
 - The bundles carry the engine's code once instead of twice (the page's and the workers' share it): the production
   bundle is 1.56 MB instead of 2.4 MB (-35 %, gzip -15 %). The file names and what they export are the same (DX-BUNDLE).
+- **Height above the floor: `Transform.z`** (px, positive up, default 0) and `Transform.localZ` for a child, as x and
+  localX work (a child's z is its parent's plus its localZ, written by the engine; writing a child's z warns). An entity
+  at z is drawn z × the camera's heightScaleY higher and still sorted by its floor point; its sun and lamp shadows are
+  cast from its height (detached from it, shifted away from the light), its pixels take light at their height plus z,
+  and a LightEmitter on it shines from its `elevation` plus z (so one at elevation 0 off the floor casts shadows). A
+  `MeshRenderer` mesh on it is drawn that much higher too, and a volume (`setBox`, `addLevel`, `setHull`) casts from its
+  z; the sun's map reaches further past the screen for the highest caster on it. It is picked where it is drawn;
+  `Camera.worldToScreen(x, y, z = 0)`. Box2D stays 2D: a flyer still collides in the plane, and its gravity is the
+  game's code. z is saved as x and y are. At z = 0 every picture is as before (N-532).
+- **`Flash`'s `z` is its height above the floor** (Transform.z), no longer a screen lift: its light shines from
+  `elevation + z`, its glow is drawn z × heightScaleY higher, and its pool stays on the floor under x, y. A flash that
+  used `z` to lift its pool on the screen now lights the floor under its point (N-532).
+- **Particles' `z` and `vz` are positive up, in px of height, as `Transform.z`**: a heighted particle flies while z > 0,
+  lands when it comes down to 0, and is drawn z × the camera's heightScaleY above its floor point (it still sorts by
+  that point). `gravity` keeps its sign: positive pulls down, negative floats up. The same goes for `emitPreset`'s and
+  `emitAlongLine`'s z, `withVz`, the GPU particles' `heighted` motion and the particle lights. A game moves its emits
+  over by negating each z, vz and every z range, and dividing by its camera's heightScaleY when that is not 1:
+  `z: -20` becomes `z: 20 / heightScaleY`, `vz: { min: -6, max: -3 }` becomes `{ min: 3, max: 6 }` (over the same
+  factor), `gravity` the factor too. With heightScaleY 1 (a top-down or Predator-like camera) the picture is as before.
+  A particle emitted at z 0 or below with a velocity starts on the floor; the debug checks warn (N-532).
+- **`.lpc` files must be document version 4: export them again from the generator.** Version 3 and older are refused
+  with "export it again". In version 4 every
+  frame of every action rests on its action's anchor (`ground`), so a game can switch action at any frame and nothing
+  jumps, and a turned pose names its turn. What a game sees in the 47 characters of the generator: runs lose their 2-3
+  px bounce, `jump` and the blast's flight frames rest on the floor (the game draws the height with Transform.z),
+  `climb` steps 2 and 5 come down 4 px, `sit` facing up step 2 comes down 10 px (DX-LPC4).
+- **`.lpc` characters face as DirectionalSprite does**: `LpcAnimComponent` has `facing`, `facingFrom` ('manual',
+  'velocity', 'rotation'), `turnMargin`, `lookAt(x, y)` and `onDirectionChanged`; `setDirection` is gone, and
+  `play(action, loop)` and `setAsset(name, action, options)` take no direction. `setAsset` starts the character facing
+  the camera; `direction` is a read-only name. A class listing both LpcAnimComponent and DirectionalSprite throws at
+  definition. Saves holding LpcAnimComponent columns change (DX-LPCFACING).
+- **`.lpc` characters are shaded by their normal maps**: with the lights on, a character's normal map (in every `.lpc`
+  the generator exports) loads with its pieces, and each layer's pixels take the lamps' and the sun's light by their own
+  normals, turned and mirrored with the layer, where before the whole figure was lit flat. The relief (the `.lpc`'s height
+  map) stays out: it is how far a pixel bulges out of its card, not a height above the floor. A character loads a little
+  slower and the atlas's twin page grows by its pieces' normals; with the lights off nothing changes (N-519).
+- **Each light casts the side of an `.lpc` character that faces it**, as a DirectionalSprite's frames do: a sun or a lamp
+  to a person's side casts their profile, one behind casts their back, with the same frame of the action. Before, every
+  light cast the side the camera sees (DX-LPCFACING FC-3).
+- **Lathe casters: `shadowCaster.setLathe({ alphaCut })`** casts the round volume a frame's picture implies (each row
+  of its silhouette turned about the vertical axis) instead of its card, from the sun and the lamps, WebGL and WebGPU: a
+  tree's crown casts its disc at noon, where a card cast little more than its base. `alphaCut: true` lets light through
+  the picture's clear pixels as the camera sees them. Also on `sun.` and `lamps.`, `CAST_KIND.LATHE` (7), `type`
+  `'lathe'`; a character of layers throws. The atlas measures every frame's profile when it builds (the frames json
+  carries `lathe`), so atlases cached by an older version are built again once (DX-LATHE).
+- **`isometricPrism: true` on a spritesheet entry** reads each frame as the prism it shows (a building, a crate drawn in
+  the camera's projection): its footprint, height and maps are inferred when the atlas loads, and it casts its solid and
+  takes light as a render with maps does. A pitched roof is cut flat; `setBox` / `setHull` stay the exact tools (DX-PRISM).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).

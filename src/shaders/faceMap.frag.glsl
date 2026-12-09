@@ -18,6 +18,8 @@ flat in vec4 vNormalTurn;
 // DX-GBUF: the instance's words (gbufWord.js: its entity's id, normals, surface, ...) and its foot's world y.
 flat in vec2 vGbuf;
 in float vFootY;
+// x: the frame is a render (1) or not (0); y (DX-WORLD3D 1c): the instance's z, px of height every one of its heights rises by.
+flat in vec2 vRenderLift;
 // #endif GBUF
 uniform lowp sampler2DArray uTexture;
 // DX-MAPS: the atlas's twin page (spriteMaps.js): height in R, G (1/64 px) and a camera-space normal in B, A.
@@ -51,6 +53,10 @@ vec2 octEncode(vec3 n) {
  * the top bit marks a sprite's own normal (`k`, faceMap.js FACE_K_BIT), which the light shows by the lamps' share.
  */
 vec4 faceTexel(vec2 oct, float z, bool k) {
+// #if GBUF
+  // DX-WORLD3D 1c: a raised instance's heights are its own plus its z (0 on the floor).
+  z += vRenderLift.y;
+// #endif GBUF
   float q = floor(clamp(z * 8.0, 0.0, 32767.0)) + (k ? 32768.0 : 0.0);
   return vec4(oct, floor(q / 256.0) / 255.0, mod(q, 256.0) / 255.0);
 }

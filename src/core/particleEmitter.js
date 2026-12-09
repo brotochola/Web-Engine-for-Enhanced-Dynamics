@@ -8,8 +8,11 @@
 // SPAWN MODES
 // ═══════════════════════════════════════════════════════════════════════════
 //
-// emit(config)         — heighted; screenY = y + z (topdown / iso)
-// emitZenithal(config) — heighted; XY on floor, scale/alpha from -z
+// emit(config)         — heighted; drawn z x heightScaleY above its floor point (topdown / iso)
+// emitZenithal(config) — heighted; XY on floor, scale/alpha from z
+//
+// A heighted particle's z and vz are Transform.z's (DX-WORLD3D 1e): px of height above the floor, positive up; gravity
+// (positive) takes from vz, and the particle lands when z reaches 0 going down (or bounces up).
 // emitFlat(config)     — no ground; XY + optional vy gravity; screenY = y
 //
 // Zenithal projection curve (zenithalMaxHeight / ScaleFactor / AlphaFade) is
@@ -990,7 +993,8 @@ export class ParticleEmitter extends SharedAtomicPool {
   }
 
   /**
-   * Heighted particles: drawn at screenY = y + z (topdown / side / iso), y-sorted by their ground row y.
+   * Heighted particles: z (px of height, positive up) above their floor point, drawn z x the camera's heightScaleY
+   * higher (topdown / side / iso), y-sorted by their ground row y.
    * The one-off form: the config is read on every call. A burst a game fires again and again is a preset (define).
    * @param {Object} config - Particle emission configuration
    * @returns {number} - Number of particles actually spawned
@@ -1000,7 +1004,7 @@ export class ParticleEmitter extends SharedAtomicPool {
   }
 
   /**
-   * Heighted particles with zenithal presentation: XY on floor, scale/alpha from -z.
+   * Heighted particles with zenithal presentation: XY on floor, scale/alpha from z (px of height, positive up).
    * Projection curve comes from scene particle.zenithal* knobs.
    * @param {Object} config - Same shape as emit()
    * @returns {number} - Number of particles actually spawned
@@ -1112,7 +1116,7 @@ export class ParticleEmitter extends SharedAtomicPool {
    * @param {number} preset - define()'s id
    * @param {number} [x]
    * @param {number} [y]
-   * @param {number} [z] - Heighted modes only (z < 0 is up)
+   * @param {number} [z] - Heighted modes only: px of height above the floor (positive up)
    * @param {number} [count] - Rounded, as emit's count
    * @param {number} [dirX] - With dirY: the direction of a preset with `speed` (turned by its `spread`), and where a
    *   `faceDirection` preset's particles face
@@ -1133,7 +1137,7 @@ export class ParticleEmitter extends SharedAtomicPool {
   /**
    * The next emit on this thread (emitPreset, emit, emitZenithal, emitFlat, emitAlongLine) launches every particle
    * at this vz, whatever its preset or config says. Returns ParticleEmitter, to chain into the emit.
-   * @param {number} vz
+   * @param {number} vz px of height per frame, positive up
    */
   static withVz(vz) {
     EMIT_ARGS[ARG_VZ] = vz;

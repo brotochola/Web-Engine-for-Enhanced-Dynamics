@@ -4,16 +4,18 @@
 // Pose matches the MESH packer: static bodies and an unpublished or stale pose use live Transform.
 
 import { Transform } from '../../../components/transform.js';
-import { RigidBody } from '../../../components/rigidBody.js';
 import { Collider } from '../../../components/collider.js';
 import { MeshRenderer } from '../../../components/meshRenderer.js';
 import { MeshGeometry } from '../../meshGeometry.js';
 import { ColliderFixture } from '../../colliderFixture.js';
 import { DEBUG_FLAGS } from '../debugFlags.js';
+import {
+  VIEW_CAM_X, VIEW_CAM_Y, VIEW_FLOATS, VIEW_HEIGHT, VIEW_WIDTH, VIEW_ZOOM,
+  projectFloorPoints, readEntityPose, setProjectionView,
+} from './debugProjection.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../../../util/configDefaults.js';
 
 const INV = 0xffff;
-const LIVE_SLACK_SQ = 48 * 48;
 const CIRCLE_N = MAX_POLYGON_VERTICES;
 
 export class MeshDebugRenderer {
@@ -23,6 +25,7 @@ export class MeshDebugRenderer {
     this._boxX = new Float32Array(4);
     this._boxY = new Float32Array(4);
     this._pose4 = new Float32Array(4);
+    this._view = new Float64Array(VIEW_FLOATS);
     this._styleMesh = 'rgba(255, 70, 210, 0.95)';
     this._styleUv = 'rgba(80, 220, 255, 0.95)';
     this._styleFill = 'rgba(255, 170, 40, 0.9)';
@@ -44,10 +47,7 @@ export class MeshDebugRenderer {
     const visible = MeshRenderer.renderVisible;
     const selectedOnly = !!(flags && flags.isEnabled(DEBUG_FLAGS.SHOW_ACTIVE_ONLY));
     const selectedIdx = flags ? flags.getSelectedEntity() : -1;
-    const camX = camera.x;
-    const camY = camera.y;
-    const canvasW = canvas.width;
-    const canvasH = canvas.height;
+    setProjectionView(this._view, camera, zoom, canvas);
     const n = meshActive.length < xformActive.length ? meshActive.length : xformActive.length;
     const vertOff = MeshGeometry.vertOffset;
 
@@ -58,48 +58,19 @@ export class MeshDebugRenderer {
       if (visible && !visible[i]) continue;
       if (selectedOnly && selectedIdx >= 0 && i !== selectedIdx) continue;
 
-      this._poseInto(i, pose);
+      readEntityPose(i, pose, this._pose4);
       const pose4 = this._pose4;
       const explicit = vertOff && (vertOff[i] | 0) >= 0;
       if (explicit) {
         ctx.strokeStyle = MeshGeometry.hasUv && MeshGeometry.hasUv[i]
           ? this._styleUv
           : this._styleMesh;
-        this._strokeExplicit(ctx, i, pose4[0], pose4[1], pose4[2], pose4[3], camX, camY, zoom, canvasW, canvasH);
+        this._strokeExplicit(ctx, i, pose4[0], pose4[1], pose4[2], pose4[3]);
       } else {
         ctx.strokeStyle = this._styleFill;
-        this._strokeColliderFill(ctx, i, pose4, camX, camY, zoom, canvasW, canvasH);
+        this._strokeColliderFill(ctx, i, pose4);
       }
     }
-  }
-
-  _poseInto(i, pose) {
-    const out = this._pose4;
-    const liveX = Transform.x[i];
-    const liveY = Transform.y[i];
-    const liveC = Transform.rotC ? Transform.rotC[i] : 1;
-    const liveS = Transform.rotS ? Transform.rotS[i] : 0;
-    const rb = RigidBody.active;
-    if (pose && pose.x && rb && rb[i]) {
-      const pc = pose.rotC ? pose.rotC[i] : 0;
-      const ps = pose.rotS ? pose.rotS[i] : 0;
-      const published = pc * pc + ps * ps > 0.25;
-      const dx = liveX - pose.x[i];
-      const dy = liveY - (pose.y ? pose.y[i] : liveY);
-      const stale = dx * dx + dy * dy > LIVE_SLACK_SQ;
-      const isStatic = RigidBody.static && RigidBody.static[i];
-      if (published && !isStatic && !stale) {
-        out[0] = pose.x[i];
-        out[1] = pose.y ? pose.y[i] : liveY;
-        out[2] = pc;
-        out[3] = ps;
-        return;
-      }
-    }
-    out[0] = liveX;
-    out[1] = liveY;
-    out[2] = liveC;
-    out[3] = liveS;
   }
 
   _grow(count) {
@@ -110,36 +81,9 @@ export class MeshDebugRenderer {
     this._sy = new Float32Array(cap);
   }
 
-  _project(count, srcX, srcY, base, px, py, c, s, camX, camY, zoom, canvasW, canvasH, outset) {
+  _project(count, srcX, srcY, base, px, py, c, s, outset) {
     this._grow(count);
-    const sx = this._sx;
-    const sy = this._sy;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let v = 0; v < count; v++) {
-      let lx = srcX[base + v];
-      let ly = srcY[base + v];
-      if (outset > 0) {
-        // H-03: sqrt, not Math.hypot. Overflow is unreachable for world px.
-        const len = Math.sqrt(lx * lx + ly * ly);
-        if (len > 1e-6) {
-          const k = 1 + outset / len;
-          lx *= k;
-          ly *= k;
-        }
-      }
-      const x = (px + c * lx - s * ly - camX) * zoom;
-      const y = (py + s * lx + c * ly - camY) * zoom;
-      sx[v] = x;
-      sy[v] = y;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    return maxX >= 0 && minX <= canvasW && maxY >= 0 && minY <= canvasH;
+    return projectFloorPoints(count, srcX, srcY, base, px, py, c, s, this._view, outset, this._sx, this._sy, 1, 0);
   }
 
   _strokeFan(ctx, count) {
@@ -176,13 +120,13 @@ export class MeshDebugRenderer {
     ctx.stroke();
   }
 
-  _strokeExplicit(ctx, i, px, py, c, s, camX, camY, zoom, canvasW, canvasH) {
+  _strokeExplicit(ctx, i, px, py, c, s) {
     const vertN = MeshGeometry.vertCount[i] | 0;
     const vx = MeshGeometry.vertexX;
     const vy = MeshGeometry.vertexY;
     if (vertN < 3 || !vx || !vy) return;
     const base = MeshGeometry.vertOffset[i] | 0;
-    if (!this._project(vertN, vx, vy, base, px, py, c, s, camX, camY, zoom, canvasW, canvasH, 0)) return;
+    if (!this._project(vertN, vx, vy, base, px, py, c, s, 0)) return;
     const iAt = MeshGeometry.indexOffset[i] | 0;
     if (iAt >= 0 && MeshGeometry.indices && MeshGeometry.indexCount) {
       this._strokeIndexed(ctx, vertN, MeshGeometry.indices, iAt, MeshGeometry.indexCount[i] >>> 0);
@@ -191,7 +135,7 @@ export class MeshDebugRenderer {
     }
   }
 
-  _strokeColliderFill(ctx, i, pose4, camX, camY, zoom, canvasW, canvasH) {
+  _strokeColliderFill(ctx, i, pose4) {
     if (!Collider.shapeType) return;
     const c = pose4[2];
     const s = pose4[3];
@@ -217,7 +161,7 @@ export class MeshDebugRenderer {
           const count = vertCount[cur] | 0;
           if (count >= 3 && count <= MAX_POLYGON_VERTICES) {
             const base = ColliderFixture.vertBase(cur);
-            if (this._project(count, vx, vy, base, px, py, c, s, camX, camY, zoom, canvasW, canvasH, outset)) {
+            if (this._project(count, vx, vy, base, px, py, c, s, outset)) {
               this._strokeFan(ctx, count);
             }
           }
@@ -231,7 +175,7 @@ export class MeshDebugRenderer {
     if (shape === ShapeType.Polygon && Collider.polyCount && (Collider.polyCount[i] | 0) >= 3) {
       const count = Collider.polyCount[i] | 0;
       const base = i * MAX_POLYGON_VERTICES;
-      if (this._project(count, Collider.polyVertexX, Collider.polyVertexY, base, px, py, c, s, camX, camY, zoom, canvasW, canvasH, outset)) {
+      if (this._project(count, Collider.polyVertexX, Collider.polyVertexY, base, px, py, c, s, outset)) {
         this._strokeFan(ctx, count);
       }
       return;
@@ -251,7 +195,7 @@ export class MeshDebugRenderer {
       boxY[2] = hh;
       boxX[3] = -hw;
       boxY[3] = hh;
-      if (this._project(4, boxX, boxY, 0, px, py, c, s, camX, camY, zoom, canvasW, canvasH, outset)) {
+      if (this._project(4, boxX, boxY, 0, px, py, c, s, outset)) {
         this._strokeFan(ctx, 4);
       }
       return;
@@ -261,6 +205,10 @@ export class MeshDebugRenderer {
       const r = Collider.radius[i] + (outset > 0 ? outset : 0);
       if (!(r > 0)) return;
       this._grow(CIRCLE_N);
+      const view = this._view;
+      const camX = view[VIEW_CAM_X];
+      const camY = view[VIEW_CAM_Y];
+      const zoom = view[VIEW_ZOOM];
       const sx = this._sx;
       const sy = this._sy;
       let minX = Infinity;
@@ -279,7 +227,7 @@ export class MeshDebugRenderer {
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       }
-      if (maxX >= 0 && minX <= canvasW && maxY >= 0 && minY <= canvasH) this._strokeFan(ctx, CIRCLE_N);
+      if (maxX >= 0 && minX <= view[VIEW_WIDTH] && maxY >= 0 && minY <= view[VIEW_HEIGHT]) this._strokeFan(ctx, CIRCLE_N);
     }
   }
 }

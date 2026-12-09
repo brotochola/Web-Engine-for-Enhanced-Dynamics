@@ -18,7 +18,8 @@ import { entityTable, tableField } from '../helpers/saveTable.mjs';
 // DX-ONEPATH decision 2 (format 10): SpriteRenderer.spritesheetId and animationState u16: 17 398 -> 17 462; size and hash
 // re-taken. SpriteRenderer.animationFrame left ARRAY_SCHEMA (nothing wrote it since DX-GPUANIM; getAnimationFrame reads
 // the clock): 17 462 -> 17 302; size and hash re-taken. DX-KINEMATIC: RigidBody.kinematic (a kinematic body loads as
-// one): 17 302 -> 17 398; size and hash re-taken.
+// one): 17 302 -> 17 398; size and hash re-taken. DX-WORLD3D 1a: Transform.z and localZ (height above
+// the floor, saved as x and y are): 17 398 -> 17 718; size and hash re-taken.
 
 function payloadOf(entities) {
   return {
@@ -34,10 +35,10 @@ function payloadOf(entities) {
 test('a fixed population saves to the same bytes as before', () => {
   const entities = collectSerializableEntities(savePopulation(24, 0x5a7e));
   const bytes = encodeBinarySaveBody(payloadOf(entities));
-  assert.equal(bytes.length, 17398);
+  assert.equal(bytes.length, 17718);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    '40dd18784d892d1911ee332a8de7952cae10d990289fb05c57780d132fe4df6b',
+    'de961a479ae7835a7a324697f0f9d38928102bfafb98460b66145d579656a218',
   );
 });
 

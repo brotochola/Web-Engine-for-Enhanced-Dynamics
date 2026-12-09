@@ -93,7 +93,8 @@ export function resetColliderFillMeshLayerWarn() {
   _warnedNoDrawable = false;
 }
 
-function explicitMeshOffset(i, views) {
+/** Exported for tests/reference/meshUvFill.mjs, with bindMeshPaint and _paint. */
+export function explicitMeshOffset(i, views) {
   const off = views.meshVertOffset;
   if (!off) return -1;
   const o = off[i] | 0;
@@ -115,7 +116,7 @@ function entityHasDrawableCollider(i, views) {
   return false;
 }
 
-const _paint = { texId: -1, tix: 0, tiy: 0, tou: 0, tov: 0 };
+export const _paint = { texId: -1, tix: 0, tiy: 0, tou: 0, tov: 0 };
 
 // E-277: the triangle being written and its pose, read by writeFillTri and fanLocalVerts, which take integers only: a
 // double passed to (or stored by) a call TurboFan leaves out is a heap number (E-85; destructibleTerrain's Pixi made
@@ -153,7 +154,7 @@ function radialOutset(x, y, at) {
   FILL_F[at + 1] = y * k;
 }
 
-function bindMeshPaint(i, views) {
+export function bindMeshPaint(i, views) {
   const tex = views.meshTextureId;
   const anim = tex ? tex[i] : MESH_NO_TEXTURE;
   const hasTex = anim !== MESH_NO_TEXTURE;
@@ -266,7 +267,7 @@ function fanLocalVerts(out, outU32, base, written, maxOut, depthDenom, vx, vy, v
  */
 export function ensureMeshFillPoseScratch(prevPose, entityCount) {
   const n = entityCount | 0;
-  if (!prevPose.x || prevPose.x.length < n) allocMeshFillPoseScratch(prevPose, n);
+  if (!prevPose.x || prevPose.x.length < n || (prevPose.z ? prevPose.z.length : 0) < n) allocMeshFillPoseScratch(prevPose, n);
   return prevPose;
 }
 
@@ -275,8 +276,27 @@ function allocMeshFillPoseScratch(prevPose, n) {
   prevPose.y = new Float32Array(n);
   prevPose.rotC = new Float32Array(n);
   prevPose.rotS = new Float32Array(n);
+  prevPose.z = new Float32Array(n);
   prevPose.active = new Uint8Array(n);
   prevPose.visible = new Uint8Array(n);
+}
+
+// DX-WORLD3D 1g: views without Transform.z (tests, tools) read this, so the loops below keep one shape.
+let _zeroZ = new Float32Array(0);
+const NO_Z_VIEWS = { z: null };
+
+/** The entities' Transform.z (world, px of height), or zeros when the views carry none that covers `n`. */
+function meshZColumn(views, n) {
+  const z = views.z;
+  if (z && z.length >= n) return z;
+  if (_zeroZ.length < n) _zeroZ = new Float32Array(n);
+  return _zeroZ;
+}
+
+/** The camera's screen px per px of height, which turns a z into the lift the pose table holds. */
+function meshHeightScale(views) {
+  const hs = views.heightScaleY;
+  return hs > 0 ? +hs : 1;
 }
 
 const MESH_LIVE_POSE_SLACK_SQ = 48 * 48;
@@ -342,16 +362,20 @@ export function copyMeshFillPoseScratch(views, prevPose) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
   const pa = prevPose.active;
   const pv = prevPose.visible;
   const active = views.meshActive;
   const visible = views.meshVisible;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   for (let i = 0; i < n; i++) {
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
     px[i] = pose[0];
     py[i] = pose[1];
     pc[i] = pose[2];
     ps[i] = pose[3];
+    pz[i] = vz[i] * hs;
     pa[i] = active[i];
     pv[i] = visible[i];
   }
@@ -369,10 +393,14 @@ export function meshFillPoseOrPresenceChanged(views, prevPose) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  // A record from before DX-WORLD3D 1g held no lifts: every mesh on the floor.
+  const pz = prevPose.z && prevPose.z.length >= n ? prevPose.z : meshZColumn(NO_Z_VIEWS, n);
   const pa = prevPose.active;
   const pv = prevPose.visible;
   const active = views.meshActive;
   const visible = views.meshVisible;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   for (let i = 0; i < n; i++) {
     const a = active[i] | 0;
     const vis = visible[i] | 0;
@@ -380,6 +408,7 @@ export function meshFillPoseOrPresenceChanged(views, prevPose) {
     if (!a || !vis) continue;
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
     if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i]) return true;
+    if (Math.fround(vz[i] * hs) !== pz[i]) return true;
   }
   return false;
 }
@@ -404,7 +433,10 @@ export const MESH_FILL_PRESENCE_MOVED = 2;
 export function trackMeshFillPose(views, prevPose) {
   const n = views.entityCount | 0;
   let moved = 0;
-  if (!prevPose.x || prevPose.x.length < n || !prevPose.active || prevPose.active.length < n) {
+  if (
+    !prevPose.x || prevPose.x.length < n || (prevPose.z ? prevPose.z.length : 0) < n ||
+    !prevPose.active || prevPose.active.length < n
+  ) {
     allocMeshFillPoseScratch(prevPose, n);
     moved = MESH_FILL_MOVED | MESH_FILL_PRESENCE_MOVED;
   }
@@ -441,6 +473,9 @@ function trackMeshPoseLiveOrLatched(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   const slackSq = MESH_LIVE_POSE_SLACK_SQ;
   let moved = 0;
   for (let i = 0; i < n; i++) {
@@ -478,12 +513,14 @@ function trackMeshPoseLiveOrLatched(views, prevPose, n) {
       c = bc[i];
       s = bs[i];
     }
-    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = x;
       py[i] = y;
       pc[i] = c;
       ps[i] = s;
+      pz[i] = zs;
     }
   }
   return moved;
@@ -511,6 +548,9 @@ function trackMeshPoseQueued(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   const slackSq = MESH_LIVE_POSE_SLACK_SQ;
   let moved = 0;
   for (let i = 0; i < n; i++) {
@@ -555,12 +595,14 @@ function trackMeshPoseQueued(views, prevPose, n) {
         s = bs[i];
       }
     }
-    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = x;
       py[i] = y;
       pc[i] = c;
       ps[i] = s;
+      pz[i] = zs;
     }
   }
   return moved;
@@ -576,6 +618,9 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   let moved = 0;
   for (let i = 0; i < n; i++) {
     const a = active[i] | 0;
@@ -587,12 +632,14 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
     }
     if (a === 0 || vis === 0) continue;
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
-    if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = pose[0];
       py[i] = pose[1];
       pc[i] = pose[2];
       ps[i] = pose[3];
+      pz[i] = zs;
     }
   }
   return moved;
@@ -603,11 +650,17 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
  * once per stamp (a run of its rows, or a later one), in [0, entityCount). With framePose, the layer's record after
  * this frame's trackMeshFillPose, a mesh it recorded live and visible takes the pose recorded there: this frame's,
  * already the Float32 the table stores, so the same bits. Any other entity, or no framePose, samples its pose.
+ * DX-WORLD3D 1g: and each one's lift, its Transform.z x heightScaleY (screen px), at zAt + entity (the rows after the
+ * poses: meshPoseTableRows), which the record holds too.
+ * @returns {number} the tallest lift written, 0 when none is above the floor
  */
-export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose) {
+export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose, zAt) {
+  const za = zAt | 0;
+  let tallest = 0;
   if (
     framePose && framePose.x && framePose.x.length >= entityCount &&
-    framePose.active && framePose.active.length >= entityCount
+    framePose.active && framePose.active.length >= entityCount &&
+    framePose.z && framePose.z.length >= entityCount
   ) {
     const fa = framePose.active;
     const fv = framePose.visible;
@@ -615,6 +668,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     const fy = framePose.y;
     const fc = framePose.rotC;
     const fs = framePose.rotS;
+    const fz = framePose.z;
     let k = 0;
     while (k < n) {
       const i = instanceEntity[k] | 0;
@@ -629,6 +683,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
         table[o + 1] = fy[i];
         table[o + 2] = fc[i];
         table[o + 3] = fs[i];
+        table[za + i] = fz[i];
       } else {
         // Packed though the record saw it hidden: its presence moved since this frame's pass.
         const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
@@ -636,10 +691,14 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
         table[o + 1] = pose[1];
         table[o + 2] = pose[2];
         table[o + 3] = pose[3];
+        table[za + i] = meshZColumn(views, entityCount)[i] * meshHeightScale(views);
       }
+      if (table[za + i] > tallest) tallest = table[za + i];
     }
-    return;
+    return tallest;
   }
+  const vz = meshZColumn(views, entityCount);
+  const hs = meshHeightScale(views);
   let k = 0;
   while (k < n) {
     const i = instanceEntity[k] | 0;
@@ -654,7 +713,21 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     table[o + 1] = pose[1];
     table[o + 2] = pose[2];
     table[o + 3] = pose[3];
+    table[za + i] = vz[i] * hs;
+    if (table[za + i] > tallest) tallest = table[za + i];
   }
+  return tallest;
+}
+
+/**
+ * DX-WORLD3D 1g: the mesh pose table's rows for `entityCount` entities, 256 texels wide: one texel a pose (x, y, cos,
+ * sin) in the first `poseRows`, then a quarter as many rows holding four lifts a texel, entity i's at float
+ * poseRows * 1024 + i. The shaders find poseRows from the table's height alone (rows * 4 / 5), so no uniform says it.
+ * @returns {number} the table's height in rows (poseRows from Math.max(1, ...), so at least 2)
+ */
+export function meshPoseTableRows(entityCount) {
+  const poseRows = Math.max(1, ((entityCount + 255) / 256) | 0);
+  return poseRows + ((poseRows + 3) >> 2);
 }
 
 export function meshFillPaintDirty(views) {
@@ -725,7 +798,7 @@ export function colliderFillEpochsMatch(views, lastRevision) {
  * Explicit mesh wins (no visualOutset, no collider offset). Else fixtures,
  * else primary polygon, box (two tris), or a display regular 8-gon for a
  * physics circle. Circle physics stays a true circle. Per-vertex UVs are skipped
- * here; packMeshUvFill writes those. Sets views.layerHasVertexUv.
+ * here; packMeshUvFill (tests/reference/meshUvFill.mjs) writes those. Sets views.layerHasVertexUv.
  * @param {Float32Array} out
  * @param {number} cap
  * @param {number} layerId
@@ -988,143 +1061,6 @@ export function packColliderFillPoseOnly(out, cap, count, entityOfInstance, view
   return n;
 }
 
-function writeUvTri(
-  out, outU32, base, written, maxOut, depthDenom,
-  x0, y0, x1, y1, x2, y2, wx, wy, c, s, packed,
-  u0, v0, u1, v1, u2, v2,
-) {
-  if (written >= maxOut) return -1;
-  out[base] = x0;
-  out[base + 1] = y0;
-  out[base + 2] = x1;
-  out[base + 3] = y1;
-  out[base + 4] = x2;
-  out[base + 5] = y2;
-  out[base + 6] = wx;
-  out[base + 7] = wy;
-  out[base + 8] = c;
-  out[base + 9] = s;
-  outU32[base + 10] = packed >>> 0;
-  out[base + 11] = 1.0 - (written + 1) / depthDenom;
-  out[base + 12] = _paint.texId;
-  out[base + 13] = _paint.tix;
-  out[base + 14] = _paint.tiy;
-  out[base + 15] = _paint.tou;
-  out[base + 16] = _paint.tov;
-  out[base + 17] = _packEntity;
-  out[base + 18] = u0;
-  out[base + 19] = v0;
-  out[base + 20] = u1;
-  out[base + 21] = v1;
-  out[base + 22] = u2;
-  out[base + 23] = v2;
-  if (_instanceEntity) _instanceEntity[written] = _packEntity;
-  return written + 1;
-}
-
-/**
- * Per-vertex UV meshes on this MESH layer. Stride is MESH_UV_FILL_FLOATS.
- * Collider fill and tile-mode explicit meshes stay in packColliderFill.
- * E-453: MeshUvFillBatch draws packMeshUvVerts' vertex records; these rows, a triangle each, are what its tests compare
- * the indexed batch's triangles with.
- * @returns {number} instance count
- */
-export function packMeshUvFill(out, cap, layerId, views) {
-  const maxOut = cap | 0;
-  if (!out || maxOut <= 0 || !views.meshHasUv || !views.meshVertexX) return 0;
-  const entityCount = views.entityCount | 0;
-  const meshActive = views.meshActive;
-  const meshVisible = views.meshVisible;
-  const meshMask = views.meshLayerMask;
-  const meshTint = views.meshTint;
-  const meshAlpha = views.meshAlpha;
-  const meshBits = views.meshBits | 0;
-  const outU32 = packOutU32(out, views);
-  _instanceEntity = views.instanceEntity || null;
-  const bit = 1 << (layerId | 0);
-  const depthDenom = maxOut + 1;
-  const mx = views.meshVertexX;
-  const my = views.meshVertexY;
-  const mu = views.meshUvU;
-  const mv = views.meshUvV;
-  const indices = views.meshIndices;
-  const floorScale = views.meshFloorScale || null;
-  let written = 0;
-  let base = 0;
-
-  for (let i = 0; i < entityCount; i++) {
-    _packEntity = i;
-    if (!meshActive[i] || !meshVisible[i]) continue;
-    if (!views.meshHasUv[i]) continue;
-    const mask = meshMask[i] | 0;
-    if (!(mask & bit) || !(mask & meshBits)) continue;
-    const meshAt = explicitMeshOffset(i, views);
-    if (meshAt < 0) continue;
-    const vcount = views.meshVertCount ? (views.meshVertCount[i] | 0) : 0;
-    if (vcount < 3 || !mu || !mv) continue;
-
-    bindMeshPaint(i, views);
-    // DX-VOLUME: a volume has no tiles, and its floor scale goes to the shader in the row's tile offset.
-    if (floorScale !== null && floorScale[i] > 0) _paint.tou = floorScale[i];
-    const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
-    const rc = pose[2];
-    const rs = pose[3];
-    let a = meshAlpha ? meshAlpha[i] : 1;
-    if (a < 0) a = 0;
-    else if (a > 1) a = 1;
-    const a8 = (a * 255 + 0.5) | 0;
-    const packed = ((a8 & 255) << 24) | ((meshTint[i] >>> 0) & 0xffffff);
-    const ixAt = views.meshIndexOffset ? (views.meshIndexOffset[i] | 0) : -1;
-
-    if (ixAt >= 0 && indices && views.meshIndexCount) {
-      const triN = ((views.meshIndexCount[i] | 0) / 3) | 0;
-      for (let t = 0; t < triN; t++) {
-        const o = ixAt + t * 3;
-        const ia = indices[o] | 0;
-        const ib = indices[o + 1] | 0;
-        const icx = indices[o + 2] | 0;
-        if (ia < 0 || ib < 0 || icx < 0 || ia >= vcount || ib >= vcount || icx >= vcount) continue;
-        const a0 = meshAt + ia;
-        const b0 = meshAt + ib;
-        const c0 = meshAt + icx;
-        const nextW = writeUvTri(
-          out, outU32, base, written, maxOut, depthDenom,
-          mx[a0], my[a0], mx[b0], my[b0], mx[c0], my[c0],
-          pose[0], pose[1], rc, rs, packed,
-          mu[a0], mv[a0], mu[b0], mv[b0], mu[c0], mv[c0],
-        );
-        if (nextW < 0) {
-          _instanceEntity = null;
-          return written;
-        }
-        written = nextW;
-        base += MESH_UV_FILL_FLOATS;
-      }
-      continue;
-    }
-    const fans = vcount - 2;
-    const a0 = meshAt;
-    for (let t = 0; t < fans; t++) {
-      const b0 = meshAt + t + 1;
-      const c0 = meshAt + t + 2;
-      const nextW = writeUvTri(
-        out, outU32, base, written, maxOut, depthDenom,
-        mx[a0], my[a0], mx[b0], my[b0], mx[c0], my[c0],
-        pose[0], pose[1], rc, rs, packed,
-        mu[a0], mv[a0], mu[b0], mv[b0], mu[c0], mv[c0],
-      );
-      if (nextW < 0) {
-        _instanceEntity = null;
-        return written;
-      }
-      written = nextW;
-      base += MESH_UV_FILL_FLOATS;
-    }
-  }
-  _instanceEntity = null;
-  return written;
-}
-
 // E-453: a UV mesh's vertex record, as MeshUvFillBatch draws them: each mesh's vertices once and its triangles an index
 // buffer of them, where a row (FILL_ROW) gave every triangle its 3 corners again (a house's vertex is in 3 to 6 of its
 // triangles). The writers index with literals, as FILL_ROW's do (R13); meshUvVerts.test.js ties them to this table.
@@ -1153,7 +1089,7 @@ export function packedMeshUvIndices() {
 
 /**
  * E-453: the UV meshes of this MESH layer as MeshUvFillBatch draws them, each mesh's vertices once. The meshes, their
- * order and their triangles are packMeshUvFill's, and each vertex record (MESH_UV_VERT_FLOATS) carries what that row
+ * order and their triangles are packMeshUvFill's (tests/reference/meshUvFill.mjs), and each vertex record (MESH_UV_VERT_FLOATS) carries what that row
  * carried for its corner: its x, y and u, v, its entity's pose, paint and entity (no depth: the layer's draw neither
  * tests nor writes it, N-119), and its entity's reach. Into `target`:
  * - verts / vertsU32: the records from 0, a mesh's vertices in its order; vertexEntity: each record's entity;
@@ -1384,6 +1320,8 @@ export class FillBatchBase {
     this._poseWidth = 0;
     this._poseHeight = 0;
     this._poseDirty = false;
+    // DX-WORLD3D 1g: the tallest lift (screen px) the last upload wrote, which the sun map's margins take.
+    this._poseTallestZ = 0;
     this.shader = null;
     this.mesh = null;
     // E-477 (_fitBuffer): whether the vertex Buffer's data is a view over the records in use (WebGL), and its length.
@@ -1444,7 +1382,7 @@ export class FillBatchBase {
   }
 
   /**
-   * One texel per body: xy in rg, rot cs in ba. The fat VBO stays resident.
+   * One texel per body: xy in rg, rot cs in ba; then its lift (meshPoseTableRows). The fat VBO stays resident.
    * @param {object|null} [framePose] the layer's record after this frame's trackMeshFillPose: its poses, not sampled
    *   again (writeMeshPoseTable)
    * @returns {number} instance count left on the mesh
@@ -1454,13 +1392,17 @@ export class FillBatchBase {
     if (n <= 0 || !instanceEntity) return 0;
     const entityCount = views.entityCount | 0;
     const width = 256;
-    const height = Math.max(1, ((entityCount + width - 1) / width) | 0);
+    const height = meshPoseTableRows(entityCount);
+    const poseRows = (height * 4 / 5) | 0;
     const need = width * height * 4;
-    if (!this.poseTable || this.poseTable.length < need) this.poseTable = new Float32Array(need);
+    // A table of another height moves where the lifts start: a new one, so no lift is read from a pose's row.
+    if (!this.poseTable || this.poseTable.length !== need) this.poseTable = new Float32Array(need);
     if (!this._poseGen || this._poseGen.length < entityCount) this._poseGen = new Int32Array(entityCount);
     const stamp = (this._poseStamp + 1) | 0 || 1;
     this._poseStamp = stamp;
-    writeMeshPoseTable(this.poseTable, this._poseGen, stamp, instanceEntity, n, entityCount, views, framePose);
+    this._poseTallestZ = writeMeshPoseTable(
+      this.poseTable, this._poseGen, stamp, instanceEntity, n, entityCount, views, framePose, poseRows * 1024,
+    );
     this._poseWidth = width;
     this._poseHeight = height;
     this._poseDirty = true;

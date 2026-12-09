@@ -94,6 +94,7 @@ async function decorationCollectMemory(pre, n, maxItems) {
   const columns = [
     ['_renderableY', Float32Array], ['_renderableType', Uint8Array], ['_renderableIndex', Int32Array],
     ['_collectPx', Float32Array], ['_collectPy', Float32Array], ['_collectRotC', Float32Array], ['_collectRotS', Float32Array],
+    ['_collectZ', Float32Array],
   ].map(([name, Ctor]) => [name, Ctor, region(maxItems * Ctor.BYTES_PER_ELEMENT)]);
   const tableByte = region(COLLECT_TABLE_SLOTS * 4);
   const resultsByte = region(16);
@@ -140,6 +141,7 @@ export async function setupDecorationCollect(opts = {}) {
     pre._collectPy = new Float32Array(maxItems);
     pre._collectRotC = new Float32Array(maxItems);
     pre._collectRotS = new Float32Array(maxItems);
+    pre._collectZ = new Float32Array(maxItems);
   }
   bindParents(parents, rng);
   if (ySort) bindParentSprites(pre, parents);

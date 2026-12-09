@@ -32,7 +32,8 @@
  * alternating, args { rounds, minMs, variants: "js,f64,..." }); the Node CLI loads its Node-only helpers when it
  * runs.
  */
-import { POLAR_BINS, segmentDistSq } from '../../src/render/visibility/angularSweep.js';
+import { POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
+import { segmentDistSq } from '../reference/angularSweep.mjs';
 import { normalizeAngleSigned } from '../../src/util/utils.js';
 import {
   FLIP_LIMIT,

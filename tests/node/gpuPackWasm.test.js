@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, frameWordFloat, keyedFrameWord } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, frameWordFloat } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import { bindGpuPack, GPU_PACK_COLUMNS, packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
 
 // E-76 W9: the kernel reads the queue through a column table the client writes once per set of columns (tableFor), and
@@ -37,7 +38,7 @@ async function setup(seed) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -52,6 +53,8 @@ async function setup(seed) {
     q.shadowOffY[i] = rng() * 10;
     q.type[i] = (rng() * 7) | 0;
     q.key[i] = i;
+    // DX-WORLD3D 1c: the caster's height, which its row carries last.
+    q.z[i] = rng() < 0.5 ? 0 : rng() * 300;
   }
   const dst = alloc(Float32Array, N * GPU_KEYED_CASTER_FLOATS);
   const tableByte = (top = (top + 15) & ~15);
@@ -64,13 +67,13 @@ async function setup(seed) {
   return { q, b, dst, rng };
 }
 
-/** The keyed caster rows of q's casters (no glow, shadowH above 0): x, y, key, its own frame, the shadow terms. */
+/** The keyed caster rows of q's casters (no glow, shadowH above 0): x, y, key, its own frame, the shadow terms, z. */
 function casterRows(q) {
   const want = [];
   for (let i = 0; i < N; i++) {
     if (q.type[i] === GLOW || !(q.shadowH[i] > 0)) continue;
     const frame = frameWordFloat(keyedFrameWord((q.textureId[i] + 1) * (q.scaleX[i] < 0 ? -1 : 1), 0));
-    want.push([q.x[i], q.y[i], q.key[i], frame, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]]);
+    want.push([q.x[i], q.y[i], q.key[i], frame, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i], q.z[i]]);
   }
   return want;
 }

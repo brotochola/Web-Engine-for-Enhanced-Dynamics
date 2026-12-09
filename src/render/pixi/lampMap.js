@@ -210,7 +210,8 @@ export class PixiLampMap {
       const oy = offsetY[id];
       const x = worldX[id] + ox * rotC[id] - oy * rotS[id];
       const y = (worldY[id] + ox * rotS[id] + oy * rotC[id]) * groundInvY;
-      const elevation = LightEmitter.elevation[id];
+      // DX-WORLD3D 1d: the source's height above the floor, its elevation over its entity's z.
+      const elevation = LightEmitter.elevation[id] + Transform.z[id];
       // E-510: the tile spans how far its shadows reach: its shadowRange where that is under its radius (the light
       // data's fourth row carries the same, for the light pass).
       const radius = LightEmitter.radius[id];
@@ -598,6 +599,14 @@ export class PixiLampMap {
     const lampColumns = this.worker.assets.atlasMapsSource !== null ? this.worker.shadowMaps._keyedColumnsHost(keep, this.worker.shadowMaps._keyedColumnsFor('lamp', casters), 1) : null;
     if (lampColumns !== null) {
       rtOpts.container = lampColumns;
+      rtOpts.clear = false;
+      this.worker._submitRender(rtOpts);
+      this.worker._gpuPassesThisFrame++;
+    }
+    // DX-LATHE: the stamp rows whose record says LATHE, into the tiles' floor half (latheCasters.js).
+    const lampLathes = this.worker.latheCasters.host(1, keep);
+    if (lampLathes !== null) {
+      rtOpts.container = lampLathes;
       rtOpts.clear = false;
       this.worker._submitRender(rtOpts);
       this.worker._gpuPassesThisFrame++;

@@ -245,6 +245,30 @@ static assets = {
 
 Every action of the file loads, as every animation of a spritesheet does. `excludedActions` names the ones not to load: they get no clip, and a piece that only they draw gets no atlas frame, so a scene that plays a few actions of many characters packs a smaller atlas. The parts (`parts.blown`) always load. A name the file does not have warns once at load; `play()` or `setAsset()` of a left-out action warns once and the character keeps playing what it played. `demos/img/lpc/` holds the characters the demos and the tests use (`index.json` lists them); `scripts/lpcRandomCharacters.mjs` makes them again with the generator.
 
+The engine reads document version 4 of the file; an older one fails its load with "export it again". In version 4
+every frame of every action rests on the action's anchor (the entity's `x`, `y`), so a game can switch action at any
+frame and nothing jumps. The art carries no motion: a jump's height, a run's bounce or a blast's flight is the game's
+code, through the entity's position and its height above the floor (`z`, "Height above the floor"). A pose turned in
+the screen's plane (a fall to the side) says so in the file, and the engine lays it on the floor from there.
+
+With the scene's lights on (`lighting.enabled`), the file's normal map loads with its pieces: each layer takes the
+lamps' and the sun's light by its own normals, turned and mirrored with the layer, so a person with a lamp behind them
+goes dark in front. The file's height map is not used: it is relief out of each piece's card, not height above the
+floor.
+
+A character faces as a `DirectionalSprite` does ("Sprites drawn from several directions"): `setAsset` starts it facing the camera; `facing`, `lookAt` and `facingFrom` (`'manual'`, `'velocity'`, `'rotation'`) say where it looks, `turnMargin` keeps it from flickering on a border, and it draws the nearest of its four directions. `play(action)` plays in the direction it faces. A turn keeps the action's phase, and a direction the action lacks keeps the clip it draws. `direction` reads the one drawn (`'up'`, `'left'`, `'down'`, `'right'`) and `onDirectionChanged` hears it change. A class lists `LpcAnimComponent` or `DirectionalSprite`, not both. With a `ShadowCaster`, each light casts the direction that faces it: the sun the side it sees, each lamp its own, with the same frame of the action, so a lamp at a person's side casts their profile.
+
+```javascript
+class Walker extends GameObject {
+  static components = [LpcAnimComponent];
+  onSpawned() {
+    this.lpcAnimComponent.setAsset('m01', 'walk');           // facing the camera
+    this.lpcAnimComponent.facingFrom = 'velocity';           // then where it moves
+  }
+  shoot() { this.lpcAnimComponent.play('shoot', false); }    // in the direction it faces
+}
+```
+
 ---
 
 ## Entity Model
@@ -286,7 +310,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onTweenEnd(slot)` | `static onTweenEnd(entityIndex, slot)` |  | One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next. |
 | `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onAnimationEvent(name)` | `static onAnimationEvent(entityIndex, name)` | `LpcAnimComponent` | A step of its .lpc action that names an event (the file's step events: fire, hit, land...) started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
-| `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` | The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet's name of it. Runs on a logic worker, after the ticks. |
+| `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` or `LpcAnimComponent` | The direction its DirectionalSprite or LpcAnimComponent draws changed (and once when it draws its first): its name (the sheet's; an .lpc character's up, left, down or right). Runs on a logic worker, after the ticks. |
 <!-- END entity hooks -->
 
 ```javascript
@@ -463,6 +487,63 @@ class CountedGuard extends Guard {
 }
 ```
 
+### Height above the floor (`z`)
+
+An entity's `x`, `y` are its point on the floor; `z` is how high above that point it is, in px, positive up (default
+0, the floor). A thrown person, a bird, a drone, a ball in the air: set its `z` and the engine does the rest.
+
+- **Drawn** `z × heightScaleY` higher on the screen (the camera's `heightScaleY`, `config.camera`: 1 without a camera
+  config, `cos(pitch)` with one), and still sorted by its floor point, so it passes in front of what stands behind that
+  point and behind what stands in front of it.
+- **Its shadows** are cast from its height: the sun's and every lamp's land on the floor away from the light, apart
+  from the body, and a lamp below it casts nothing of it on the floor.
+- **Its light**: its pixels take light at their own height plus `z` (a lamp lights a flyer from below and from the
+  side), and a `LightEmitter` on it shines from its `elevation` plus `z`, its halo drawn as high as it is. `Flash`'s
+  `z` is the same height.
+- **Its meshes and volumes** go up with it: a `MeshRenderer` mesh is drawn `z × heightScaleY` higher, and a volume
+  (`setBox`, `addLevel`, `setHull`) casts from its floor raised by `z`, so a flying platform's box casts a detached
+  shadow as a sprite does.
+- **Picking** finds it where it is drawn; `Camera.worldToScreen(x, y, z)` gives that point. The mouse still reads the
+  floor point under the cursor.
+- **Physics stays on the floor.** Box2D is 2D and never writes `z`: a body in the air still collides in the plane with
+  what is under it (filter it while it flies if it should not), and its rise and fall are your code:
+
+```javascript
+const { GameObject, Component, RigidBody, Collider, SpriteRenderer } = WEED;
+
+// The vertical speed in a component (shared memory), so whichever logic worker ticks the ball reads it.
+class Flight extends Component {
+  static ARRAY_SCHEMA = { vz: Float32Array }; // px of height a second, positive up
+}
+
+class Ball extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer, Flight];
+  onSpawned() {
+    this.setSprite('ball');
+    Flight.vz[this.index] = 0;
+  }
+  kickUp(speed) {
+    Flight.vz[this.index] = speed;
+  }
+  tick(dtRatio, deltaTime) {
+    const i = this.index;
+    if (this.z <= 0 && Flight.vz[i] <= 0) return; // on the floor
+    const s = deltaTime * 0.001;
+    Flight.vz[i] -= 900 * s; // gravity, px/s²
+    const z = this.z + Flight.vz[i] * s;
+    this.z = z > 0 ? z : 0;
+  }
+}
+```
+
+- By index: `Transform.z[i]` to read, `Transform.setZ(i, z)` to write. Spawn takes `z` like `x` and `y`. Saves keep it.
+- A child's height over its parent is `transform.localZ`; its `z` is the parent's `z` plus `localZ`, written by the
+  engine like its `x` and `y` (writing a child's `z` is ignored with a warning). An attached decoration stands at its
+  owner's `z`.
+- `SpriteRenderer.zIndex` is something else: the drawing order in bands, not a height.
+- Not yet: a `ShadowCaster` volume (`setBox`, `addLevel`, `setHull`) is drawn and cast from the floor whatever its
+  entity's `z`.
+
 ### Entities that follow others: trees (`transform.parent`)
 
 An entity can ride on another: a car's second headlight, a police car's beacon, a turret on a cart and the cannon on the turret. Set its `transform.parent` to that entity (or its index), and its place in the parent's frame with `transform.localX`, `localY` (px) and `localRotation` (radians). Each frame, parents before children, the engine puts every child at its parent's position plus that offset, turned by the parent's rotation, with the parent's rotation plus `localRotation`; pre-render draws it where its parent is drawn, in the same frame.
@@ -513,11 +594,11 @@ class Wheel extends GameObject {
 
 - **A parent may have a body or none.** A body-less parent (no `RigidBody` or `Collider`: a pivot, a group, a crane's hub) moves where logic puts it, and its children follow in the same frame. An entity with no components at all makes a pure pivot: spin it and everything under it orbits.
 - **A child has no body, or a kinematic one.** A body-less child is placed. A child with a collider of its own is a kinematic body (spawn key `isKinematic: true`, or `entity.isKinematic = true`, see Kinematic bodies below): before each step the engine gives it the velocity that takes it to where its parent puts it, so it pushes the dynamic bodies it meets and nothing pushes it off. A dynamic or static child is refused (join two dynamic bodies with a joint: `Joint.addWeld`, `Joint.addRevolute`). A kinematic child collides with its own tree's dynamic bodies like with any other (a crane's magnet with the crate it lifts, a cart's bumper with the cart): filter them with a shared negative `collisionGroupIndex` (Collision Filtering, below) when they must not touch.
-- The spawn keys `parent`, `localX`, `localY` and `localRotation` are applied after the other keys and before `onSpawned`, and place the child by its offset. A parent's `onSpawned` may spawn its children with `parent: this`, and two spawns in one frame (from the page, or a custom worker) may link the second to the first: the link waits until the parent is live.
+- The spawn keys `parent`, `localX`, `localY`, `localZ` and `localRotation` are applied after the other keys and before `onSpawned`, and place the child by its offset. A parent's `onSpawned` may spawn its children with `parent: this`, and two spawns in one frame (from the page, or a custom worker) may link the second to the first: the link waits until the parent is live.
 - **Re-parenting.** `this.transform.parent = other` at run time keeps the child where it is: its offset in the new parent's frame is worked out from the two poses. Set `localX`, `localY` or `localRotation` after it to seat it somewhere else. Its own children come along. `this.transform.parent = null` unlinks it, and it stays where it is (a kinematic child also stops).
 - `this.transform.parent` reads the parent's index (`GameObject.get(index)` gives the entity), or `null`.
 - **No loops.** A link that would make an entity follow itself, directly or through its descendants, throws an `Error` naming the chain, and links nothing.
-- A child's pose is its parent's: a write to its `x`, `y` or `rotation`, `setPosition`, or `moveKinematicTo`, is ignored with a warning. Move it with `localX`, `localY` and `localRotation`.
+- A child's pose is its parent's: a write to its `x`, `y`, `z` or `rotation`, `setPosition`, or `moveKinematicTo`, is ignored with a warning. Move it with `localX`, `localY`, `localZ` and `localRotation` (`localZ`: its height over its parent, Height above the floor above).
 - **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: physics finds them orphaned and logic0 despawns them. A child never follows the next entity in its parent's slot.
 - The scene needs physics (`physics.enabled`, the default): physics composes the trees. Each refusal other than a loop warns once per class and links nothing.
 - A saved game keeps its trees: `parent` is remapped as any entity id, and the offsets and kinematic flags come back with them ([SAVE_GAME.md](./SAVE_GAME.md)).
@@ -987,6 +1068,7 @@ if (guard.directionalSprite.direction === 'left') { /* … */ }
 - **`onDirectionChanged(direction)`** runs after the frame's ticks when the drawn direction changes (and for the first one): put there what follows a direction, such as a collider, an anchor or a light on the front.
 - Directions are resolved on the logic worker: once in the setters (so a tick reads the direction it just asked for), and once after the ticks for `'velocity'` and `'rotation'`.
 - **Shadows.** With a `ShadowCaster`, each light casts the frame it sees of the entity: the sun its view, each lamp its own, with the same frame of the cycle ("How each asset casts", under the lights).
+- An `.lpc` character faces the same way through its `LpcAnimComponent` ("Characters from the generator"), without a DirectionalSprite.
 
 ### What did I hit? (`is`, `hasComponent`)
 
@@ -1373,6 +1455,24 @@ Open the **Layers** tab in the debug overlay. Each layer shows visibility, alpha
 - **Shader** -- asset name (e.g. `metaball`) + container blend mode
 - **Resolution**, **Y-Sorting**, **maxItems**
 - **Live uniform editors** -- number inputs for every uniform, updated in real-time from SAB. Edit a value and it calls `setUniform()` immediately
+
+### DebugUI: the 3D world as wireframes
+
+The engine rebuilds a 3D world from the 2D art to light it: cards turned to each light, volumes, solids, heights. The
+**Visual aids** tab's **3D world** row draws it over the game, with the game's camera, as lines, one toggle a layer:
+
+- **Volumes**: every `shadowCaster.setBox` / `addLevel` / `setHull` volume, the edges of its triangles at its pose.
+- **Cards**: each sprite caster's card for the sun (a standing quad across the sun on the card's foot, as tall as the
+  picture), and the ellipse of its base where it has one. With a lamp's entity selected, the cards turn to that lamp.
+- **Solids**: each render with a footprint, the outline on the floor and at its top.
+- **Lights**: each `LightEmitter`'s reach on the floor, a stem up to its source (`elevation` plus its entity's `z`),
+  a diamond on those that cast shadows, and the sun's direction as a ray from the middle of the screen.
+- **Heights**: each entity with a `z`, a cross on the floor under it and a stem up to where it is drawn.
+
+"Selected only" draws the selected entity's lines alone. From code: `scene.debugFlags.enable({ world3d: true })`, a
+layer's name or a list (`{ world3d: ['volumes', 'cards'] }`), or `scene.debugFlags.showWorld3d('lights')`;
+`getWorld3dLayers()` says which are on. The lines are drawn on the main thread while a layer is on, and the production
+bundle has none of it.
 
 ### Scenery (cover / tiling / tilemap)
 
@@ -1838,13 +1938,13 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 // lookAheadSec is seconds × vy — 1 at fall speed is a huge Y slam.
 
 // Particles — pick mode at call site (see docs/guide/PARTICLES.md)
-// emit: heighted, screenY = y + z
+// emit: heighted, z px of height above the floor (positive up, as Transform.z), drawn z × heightScaleY up
 // emitZenithal: heighted, height → scale (scene zenithal* knobs)
 // emitFlat: no ground, gravity on vy, screenY = y
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
-  z: -20,
+  z: 20,
   texture: 'blood',
   angleXY: { min: 0, max: 360 },
   speed: { min: 1, max: 3 },
@@ -1859,7 +1959,7 @@ WEED.ParticleEmitter.emitFlat({
   lifespan: 300,
 });
 WEED.ParticleEmitter.emitZenithal({
-  x: this.x, y: this.y, z: -80,
+  x: this.x, y: this.y, z: 80,
   texture: 'blood',
   speed: { min: 2, max: 10 },
   stayOnTheFloor: true,
@@ -1869,7 +1969,7 @@ WEED.ParticleEmitter.emitZenithal({
 // allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor chain before it for the
 // next emit only. See docs/guide/PARTICLES.md, "Presets".
 const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 2, max: 8 }, lifespan: 150 });
-WEED.ParticleEmitter.emitPreset(SPARKS, this.x, this.y, -20, 12, aimX, aimY);
+WEED.ParticleEmitter.emitPreset(SPARKS, this.x, this.y, 20, 12, aimX, aimY);
 
 // Flashes — pooled LightEmitter + FlashComponent (see docs/guide/FLASHES.md)
 // Needs lighting.maxFlashes > 0. Shares lighting.maxLights with persistent lights.
@@ -1936,7 +2036,7 @@ Camera.centerX; Camera.centerY; // view center; a turned view turns about this p
 Camera.rotation;             // radians, 0 when never set
 ```
 
-With `followEntity` the drawn camera snaps to the published pose while `x`/`y` ease toward it, so the two can differ by a few pixels at speed. For what is on screen use the helpers, which read the drawn camera: `Camera.worldToScreen(wx, wy, out?)`, `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
+With `followEntity` the drawn camera snaps to the published pose while `x`/`y` ease toward it, so the two can differ by a few pixels at speed. For what is on screen use the helpers, which read the drawn camera: `Camera.worldToScreen(wx, wy, z?, out?)` (z: px of height above the floor point, drawn z × heightScaleY higher), `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
 
 `Camera.setAngle(radians)` sets `Camera.rotation` (`setRotation` and the `rotation` setter do the same). The view turns about the center of the canvas, not about `Camera.x`/`y`. A world point at offset `(dx, dy)` from the view center is drawn at `(c*dx - s*dy, s*dx + c*dy) * zoom` from the screen center, with `c = cos(angle)` and `s = sin(angle)`.
 
@@ -1980,14 +2080,16 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | A wall that stops lamps and headlights (any camera) | `this.shadowCaster.setWall()` and a `Collider`, with `lighting: { enabled: true, walls: true }` |
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
-| An `.lpc` character lying on the floor (a death, a fall) casting a short shadow under it, not a standing one | the generator writes `tilt` on such frames (in `character-extended.json`'s `frames`): how far the pose has gone over away from the camera, in degrees, 90 lying flat, with no sign (a fall towards the camera is drawn behind its feet, as LPC's hurt is, so it goes over away too; a tilt outside 0 to 90 fails the load). A pixel drawn `up` px above the action's ground row stands `up × cos(tilt)` px above the floor, so the shadow shortens as the body goes over and, lying, hugs the body (a body has some thickness), sun and lamps, WebGL and WebGPU. A frame without it stands as drawn: upright on its feet, or, turned in the screen plane (a fall to the side), on the feet the engine finds at its pivot. A file exported before `tilt` (its frames carry `groundY`) loads with a warning: export it again |
-| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setSprite({ frame })`, `orient: 'fixed'` and `anchorX` / `anchorY` without a frame throw ("A character of layers", in "How each asset casts") |
+| A round thing (a tree's crown, a lamp's head, an umbrella) that casts its round volume from any light, the disc under a tree at noon | `this.shadowCaster.setLathe()`; `setLathe({ alphaCut: true })` lets light through the crown's holes |
+| An `.lpc` character lying on the floor (a death, a fall) casting a short shadow under it, not a standing one | the generator writes `tilt` on such frames (in `character-extended.json`'s `frames`): how far the pose has gone over away from the camera, in degrees, 90 lying flat, with no sign (a fall towards the camera is drawn behind its feet, as LPC's hurt is, so it goes over away too; a tilt outside 0 to 90 fails the load). A pixel drawn `up` px above the action's ground row stands `up × cos(tilt)` px above the floor, so the shadow shortens as the body goes over and, lying, hugs the body (a body has some thickness), sun and lamps, WebGL and WebGPU. A frame without it stands as drawn: upright on its feet, or, turned in the screen plane (a fall to the side: the frame's `turn`), on the action's ground row, where every frame rests. A file older than document version 4 is refused: export it again |
+| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setLathe()`, `setSprite({ frame })`, `orient: 'fixed'` and `anchorX` / `anchorY` without a frame throw ("A character of layers", in "How each asset casts") |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
 | A sprite lit as the surface it shows | `heightMap` / `normalMap` on its sheet, or `reliefMap` (a bump map from a 2D tool) |
 | A floor in relief under the lamps (cobbles, kerbs, tiles) | `normalMap` or `heightMap` on its `assets.tilemaps` entry, or on a `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer beside its `texture`, or `shader.normalFragment` on a shader floor (no switch) |
 | A sheet drawn for another camera than the scene's | `artCamera: { floorScaleY, heightScaleY }` on its sheet (or in its json's `meta`) |
+| An isometric building or crate that casts and takes light as the solid it shows, no numbers typed | `isometricPrism: true` on its sheet (Sprites lit as surfaces, below) |
 | Walls and roofs that light as the faces of a volume | decorations with `faceNormalX`, `faceNormalY`, `faceNormalZ` and `faceHeight` (no switch) |
 | More or less of the sun on every surface alike (sky light) | `lighting.sun.skyLight` (0 to 1, default 0.4), or `Sun.skyLight` |
 | A fence's or a wall's shadow along it | `this.shadowCaster.setSprite({ orient: 'fixed' })` |
@@ -2248,6 +2350,7 @@ static assets = {
 - How much the normals shade is yours to say, for the sun and for the lamps apart: `config.lighting.normalShading: { sun: { strength, subtract }, lamps: { strength, subtract } }`, each `subtract` from 0 to 1 and each `strength` from 0 to 100. A light's shading on a pixel is what its normal takes from that light: 0 where the pixel is lit as it is drawn, 1 where it gets nothing. `subtract` comes off the shading first, and what falls under 0 stays 0: a face shaded less than that is lit as drawn, so only the faces that turn away from the light darken. `strength` then multiplies what is left: 0 lights the sprite as it is drawn (at its place in 3D), 1 with nothing subtracted lights it by its normals. Over 1 it darkens what is left faster, up to the whole shading and never past it: `sun: { strength: 6, subtract: 0.5 }` leaves nearly every face as drawn and shades the few turned well away from the sun as much as their normals say. The sun's shading runs from 0 to `1 - sun.skyLight` (0.6 by default), so a `subtract` over that leaves nothing; a lamp's runs from 0 to 1. The default, `{ sun: { strength: 1, subtract: 0.5 }, lamps: { strength: 1, subtract: 0 } }`, shades by day only the faces turned well away from the sun, by a tenth of the sun's light at most (a picture already carries its painted light), and shows the relief whole under a lamp; `sun: { strength: 0.8, subtract: 0.2 }` shades more of each sprite, and `sun: { strength: 0 }` leaves it as drawn. Faces do not read it: a face is always lit by its normal.
 - `artCamera` is the camera the pictures and maps were drawn for, `{ floorScaleY, heightScaleY }` (or `"artCamera"` in the json's `meta`; the assets entry wins). Its heights are scaled when the sheet loads, by its `heightScaleY` over the scene's, so a pixel rises on the scene's screen as much as in the picture: a sheet drawn for 0.752 in a scene of 0.866 gets its heights times 0.868. The card a render casts (a car, a cow) is worked out on the floor its picture was drawn on, its `floorScaleY`, and not on the scene's: a car drawn for 0.736 in a scene of 0.5 stands on its own wheels. Without it, the sheet is taken as drawn for the scene's camera. `SpriteSheetRegistry.artCameraOf(sheet)` reads it on any worker.
 - The normals are turned from the camera's space into the floor's with `config.camera`, whatever the `artCamera`.
+- `isometricPrism: true` on a sheet whose frames are drawn in the camera's projection (or its `artCamera`'s) and each show a prism, a building or a crate: when the atlas loads, each frame's footprint and height are read from its picture (its bottom contour is the front of the footprint, the opaque run of its leftmost and rightmost columns the walls' height, the top contour the roof's back edge), and its height and normal maps are made from them, so it casts its solid and takes light as one, as a render with maps does, with no numbers typed by hand. A pitched roof is cut flat at the eaves and an L-shaped plan fills its notch: `setBox`, `addLevel` or `setHull` stay the exact tools. It needs a camera that shows height (`config.camera`, or the sheet's `artCamera`); a sheet that brings maps of its own keeps them, and the option warns. The debug UI's 3D world shows each inferred footprint in its Solids layer.
 - The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
 - They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (`npm run bake:atlas` writes `bigAtlas_maps.png` beside it; `assets.bigAtlas.maps` names another file).
 - `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
@@ -2397,13 +2500,13 @@ class Hedge extends GameObject {
 }
 ```
 
-- `setSprite(options)` casts its card, `setHeightMap()` its solid (it needs the sheet's `heightMap`), `clear()` nothing. The same three are on `shadowCaster.sun` and `shadowCaster.lamps`, with `sun.setBox` (a volume for the sun alone) and `lamps.setWall` (a wall for the lamps alone), below.
+- `setSprite(options)` casts its card, `setHeightMap()` its solid (it needs the sheet's `heightMap`), `setLathe(options)` its lathe (below), `clear()` nothing. The same four are on `shadowCaster.sun` and `shadowCaster.lamps`, with `sun.setBox` (a volume for the sun alone) and `lamps.setWall` (a wall for the lamps alone), below.
 - `setSprite`'s options shape the card, for every light that casts it: `heightScale` its height, times (1 by default, 0 casts none); `frame` another frame of the atlas as the silhouette, with `scaleX` / `scaleY` its scale and `anchorX` / `anchorY` its own anchor (left out, the sprite's); without a frame, `anchorX` / `anchorY` move the card's foot from where it would stand, in fractions of the sprite, the card staying under its picture: a rare case, since the base is measured and the anchor says where the sprite stands.
 - `setSprite({ orient: 'fixed' })` stands the card along the object through its anchor and shows the object face on, for every light: a fence or a wall, whose card turned to face the light is right only when the light is across it. The card runs across where the entity faces (a DirectionalSprite's `facing` turned a quarter; along the screen without one). `orient: 'light'` turns it back. It is one value for the entity, kept until set again.
 - `opacity` (0 to 1, 1 at spawn) is how much light it takes out, in the sun's and the lamps' shadow maps and for a wall.
 - `baseRadius` (px, 0 at spawn: the base measured from the frame) corrects the base its card stands on, how far from its centre towards each light, and `selfShadow` (`true`, `false` or `'auto'`, the asset's way) whether it shades itself. Both are kept for the 3D shadows.
-- `type` reads what the sun casts: `'sprite'`, `'heightMap'`, `'box'`, `'hull'`, `'wall'` or `'none'`. With nothing set it is the sheet's way: `'heightMap'` for a render that casts its solid, else `'sprite'`.
-- `CAST_KIND` (`AUTO`, `SPRITE`, `HEIGHT_MAP`, `BOX`, `HULL`, `WALL`, `NONE`) holds the values of the columns `ShadowCaster.sunKind` and `ShadowCaster.lampKind`, for code that reads them in bulk. A spawn sets both to `AUTO`, the sheet's way.
+- `type` reads what the sun casts: `'sprite'`, `'heightMap'`, `'lathe'`, `'box'`, `'hull'`, `'wall'` or `'none'`. With nothing set it is the sheet's way: `'heightMap'` for a render that casts its solid, else `'sprite'`.
+- `CAST_KIND` (`AUTO`, `SPRITE`, `HEIGHT_MAP`, `BOX`, `HULL`, `WALL`, `NONE`, `LATHE`) holds the values of the columns `ShadowCaster.sunKind` and `ShadowCaster.lampKind`, for code that reads them in bulk. A spawn sets both to `AUTO`, the sheet's way.
 - Once one caster in the scene sets any of this (a kind, a fixed card, an opacity under 1), the sun's shadow rows carry each caster's choice: they are written whole each frame instead of by key, as the shadow maps' rows always are. Any setter writes a kind, `setSprite({ heightScale })` included: a crowd left at its sheet's way keeps the keyed rows.
 
 **A character of layers.** An `.lpc` or Adobe Animate character (a class with `LpcAnimComponent` or `AdobeAnimComponent`) casts one card from its layers as drawn that frame, for the sun and for the lamps, WebGL and WebGPU. Its `ShadowCaster` takes what shapes that card and refuses what would need another picture:
@@ -2415,8 +2518,25 @@ class Hedge extends GameObject {
 | `setSprite({ heightScale })` | a longer or a shorter card (0 casts none) |
 | `baseRadius` | a round base about the feet: the card stands that many px towards each light; a layer lying on the floor (a death, a fall) takes it by as much as it stands |
 | `setSprite()` | its card, again (the default) |
-| `setHeightMap()`, `setSprite({ frame })`, `setSprite({ orient: 'fixed' })` | an error at the call: no layer carries heights, the layers are the silhouette, and their card faces each light |
+| `setHeightMap()`, `setLathe()`, `setSprite({ frame })`, `setSprite({ orient: 'fixed' })` | an error at the call: no layer carries heights, its parts move apart (no one picture is its volume), the layers are the silhouette, and their card faces each light |
 | `setSprite({ anchorX })` or `setSprite({ anchorY })` without a frame | an error at the call: the card stands on the feet (a frame's `tilt` lays it down), and no anchor moves it (`baseRadius` sets how far towards each light) |
+
+**A lathe.** A card is a flat picture turned to each light: for a wide thing high up (a tree's crown, a lamp's head, an umbrella, a round table) its shadow shrinks as the light climbs, and at noon it casts little more than its base. `setLathe()` casts the round volume the picture implies instead: each row of the frame's silhouette turned about the vertical axis through its foot, so it casts right from any light's height and direction, the disc under a tree at noon, a crown that shades the street round a lamp.
+
+```javascript
+class Tree extends GameObject {
+  static components = [SpriteRenderer, ShadowCaster];
+  onSpawned() {
+    this.setSprite('trunk');
+    this.shadowCaster.setSprite({ frame: 'treeSilhouette' }); // the frame it casts: its whole silhouette
+    this.shadowCaster.setLathe({ alphaCut: true });           // turned into its lathe, cut by the leaves' holes
+  }
+}
+```
+
+- The lathe is the frame's that the card would cast: the sprite's, or the one `setSprite({ frame })` gave before it, with that frame's scale and anchor. It follows the sprite's animation, mirror and scale, and its `Transform.z`. The atlas measures each frame's profile when it loads (16 rings from its foot to its top); a frame without one casts nothing.
+- `alphaCut: true` cuts the lathe by the picture's alpha as the camera sees it: light comes through where the crown has holes (more so when the light is low; from straight above, a crown's top and bottom cover each other's holes). `false`, the default, is the full lathe.
+- The lathe only casts: the sprite draws and takes light as before. It casts into the sun's and the lamps' shadow maps (`lighting.shadows`), WebGL and WebGPU, and a lamp is not shaded by its own entity's lathe.
 
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 

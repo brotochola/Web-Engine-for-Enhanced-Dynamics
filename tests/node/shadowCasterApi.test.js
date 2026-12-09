@@ -409,3 +409,54 @@ test('N-487: on a character of layers, the kinds, opacity, heightScale and baseR
   sprite.lamps.setHeightMap();
   assert.equal(ShadowCaster.lampKind[4], CAST_KIND.HEIGHT_MAP);
 });
+
+// DX-LATHE: setLathe casts the round volume a frame's picture implies, from the sprite rows (kind 7, the 3-bit kind's last
+// value, which the caster record and the cast programs read); alphaCut is the entity's, written by whichever light kind
+// set it last; a character of layers throws, as for setHeightMap.
+test('DX-LATHE: setLathe writes the lathe kind for its lights, alphaCut and the sprite rows; type says lathe', () => {
+  const c = caster(1);
+  c.setBox(10, 10, 10);
+  assert.deepEqual(warnings(() => c.setLathe()), []);
+  assert.equal(CAST_KIND.LATHE, 7);
+  assert.deepEqual([ShadowCaster.sunKind[1], ShadowCaster.lampKind[1]], [CAST_KIND.LATHE, CAST_KIND.LATHE]);
+  assert.equal(ShadowCaster.active[1], 1, 'the lathe is cast from the sprite rows');
+  assert.equal(holdsVolume(1), false, 'it replaces the volume');
+  assert.equal(ShadowCaster.latheAlphaCut[1], 0, 'the full lathe by default');
+  assert.equal(c.type, 'lathe');
+  c.sun.setSprite();
+  c.lamps.setLathe({ alphaCut: true });
+  assert.deepEqual([ShadowCaster.sunKind[1], ShadowCaster.lampKind[1]], [CAST_KIND.SPRITE, CAST_KIND.LATHE]);
+  assert.equal(ShadowCaster.latheAlphaCut[1], 1);
+  assert.equal(c.type, 'sprite', 'type reads the sun');
+  ShadowCaster.sun.setLathe(1, { alphaCut: false });
+  assert.equal(ShadowCaster.sunKind[1], CAST_KIND.LATHE);
+  assert.equal(ShadowCaster.latheAlphaCut[1], 0, 'the last call says the cut');
+  const seen = warnings(() => c.setLathe({ alphaCut: 'yes' }));
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /setLathe: alphaCut is true or false, not yes/);
+  assert.equal(ShadowCaster.latheAlphaCut[1], 0, 'only true cuts');
+  ShadowCaster.heightMultiplier[2] = 0;
+  caster(2).setLathe();
+  assert.equal(ShadowCaster.heightMultiplier[2], 1, 'a caster at height 0 casts its picture\'s height');
+});
+
+test('DX-LATHE: on a character of layers, setLathe throws at the call, every form, and writes nothing', (t) => {
+  setEntityClassLookup((type) => (type === TYPE_LPC ? LpcPerson : type === TYPE_ADOBE ? AdobePerson : undefined));
+  t.after(() => setEntityClassLookup(null));
+  for (const [type, name] of [[TYPE_LPC, 'LpcPerson'], [TYPE_ADOBE, 'AdobePerson']]) {
+    const c = character(2, type);
+    const before = [...casterColumns(2), ShadowCaster.latheAlphaCut[2]];
+    const calls = [
+      ['shadowCaster.setLathe()', () => c.setLathe({ alphaCut: true })],
+      ['shadowCaster.sun.setLathe()', () => c.sun.setLathe()],
+      ['shadowCaster.lamps.setLathe()', () => ShadowCaster.lamps.setLathe(2)],
+    ];
+    for (const [call, run] of calls) {
+      assert.throws(run, (err) => {
+        assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
+        return true;
+      }, `${name}: ${call}`);
+      assert.deepEqual([...casterColumns(2), ShadowCaster.latheAlphaCut[2]], before, `${name}: ${call} writes nothing`);
+    }
+  }
+});

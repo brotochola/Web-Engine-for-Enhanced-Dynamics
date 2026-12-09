@@ -69,7 +69,8 @@ function layerAlpha(mask, visible, alphaArr) {
  * @param {Uint32Array} dataU32
  * @param {number} capacity
  * @param {{ active: Uint16Array|Uint32Array, lightSqrt: Float32Array, x: Float32Array, y: Float32Array, z?: Float32Array, alpha?: Float32Array, tint?: Uint32Array, flat?: Uint8Array, viewMode?: Uint8Array, renderOnly?: Uint8Array, layerMask?: Uint16Array }} views
- * @param {{ zoom?: number, cameraX?: number, cameraY?: number, cameraRot?: number, resolution?: number, canvasW?: number, canvasH?: number, zenithalMaxHeight?: number, zenithalAlphaFade?: number, layerVisible?: Uint8Array|null, layerAlpha?: Float32Array|null, max?: number }} opts
+ * @param {{ zoom?: number, cameraX?: number, cameraY?: number, cameraRot?: number, resolution?: number, canvasW?: number, canvasH?: number, zenithalMaxHeight?: number, zenithalAlphaFade?: number, heightScaleY?: number, layerVisible?: Uint8Array|null, layerAlpha?: Float32Array|null, max?: number }} opts
+ *   heightScaleY: the camera's (cameraHeightScaleY), screen px a px of a particle's height rises; 1 when unset
  * @returns {number} packed instance count
  */
 export function packParticleLights(data, dataU32, capacity, views, opts) {
@@ -131,6 +132,8 @@ export function packParticleLights(data, dataU32, capacity, views, opts) {
   const layerAlphaArr = opts.layerAlpha || null;
   const zMax = opts.zenithalMaxHeight > 0 ? opts.zenithalMaxHeight : 0;
   const zFade = opts.zenithalAlphaFade > 0 ? opts.zenithalAlphaFade : 0;
+  // DX-WORLD3D 1e: a heighted particle's z is px of height, positive up; it is drawn (and lights) z x heightScaleY higher.
+  const heightScaleY = opts.heightScaleY >= 0 ? +opts.heightScaleY : 1;
   const poolN = lightSqrt.length | 0;
 
   let out = 0;
@@ -149,11 +152,11 @@ export function packParticleLights(data, dataU32, capacity, views, opts) {
     const isFlat = !!(flatArr && flatArr[i]);
     const isZenithal = !isFlat && !!(viewMode && viewMode[i] === CAMERA_TYPES.ZENITHAL);
     let wy = yArr[i];
-    if (!isFlat && !isZenithal && zArr) wy += zArr[i];
+    if (!isFlat && !isZenithal && zArr) wy -= zArr[i] * heightScaleY;
 
     let a = alphaArr ? alphaArr[i] : 1;
     if (isZenithal && zArr && zFade > 0 && zMax > 0) {
-      const height = -zArr[i];
+      const height = zArr[i];
       const alphaFade = Math.min(1, (height / zMax) * zFade);
       a *= Math.max(0, 1 - alphaFade);
     }
@@ -289,6 +292,8 @@ function replaceDimmest(data, dataU32, cap, active, start, n, views, opts) {
   const layerAlphaArr = opts.layerAlpha || null;
   const zMax = opts.zenithalMaxHeight > 0 ? opts.zenithalMaxHeight : 0;
   const zFade = opts.zenithalAlphaFade > 0 ? opts.zenithalAlphaFade : 0;
+  // DX-WORLD3D 1e: a heighted particle's z is px of height, positive up; it is drawn (and lights) z x heightScaleY higher.
+  const heightScaleY = opts.heightScaleY >= 0 ? +opts.heightScaleY : 1;
   const poolN = lightSqrt.length | 0;
 
   for (let s = start; s < n; s++) {
@@ -305,11 +310,11 @@ function replaceDimmest(data, dataU32, cap, active, start, n, views, opts) {
     const isFlat = !!(flatArr && flatArr[i]);
     const isZenithal = !isFlat && !!(viewMode && viewMode[i] === CAMERA_TYPES.ZENITHAL);
     let wy = yArr[i];
-    if (!isFlat && !isZenithal && zArr) wy += zArr[i];
+    if (!isFlat && !isZenithal && zArr) wy -= zArr[i] * heightScaleY;
 
     let a = alphaArr ? alphaArr[i] : 1;
     if (isZenithal && zArr && zFade > 0 && zMax > 0) {
-      const height = -zArr[i];
+      const height = zArr[i];
       const alphaFade = Math.min(1, (height / zMax) * zFade);
       a *= Math.max(0, 1 - alphaFade);
     }

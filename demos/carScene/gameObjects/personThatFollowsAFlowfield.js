@@ -29,7 +29,7 @@ export class PersonThatFollowsAFlowfield extends GameObject {
   static punchRangeSq = 30 ** 2;
   static punchDamage = 0.3;
   static muzzleDistancePx = 30;
-  static muzzleHeightPx = -30;
+  static muzzleHeightPx = 30;
 
   static minSquaredDistanceToGroup = 140 ** 2;
   static groupingForce = 0;
@@ -132,12 +132,12 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       texture: 'blood',
       x: this.x,
       y: this.y,
-      z: -10,
+      z: 10,
       dirX: carVx,
       dirY: carVy,
       spread: 0.45,
       speed: { min: 0.35 / 60, max: 0.9 / 60 },
-      vz: { min: -4, max: 0 },
+      vz: { min: 0, max: 4 },
       lifespan: 2000,
       gravity: 0.15,
       scale: { min: 0.1, max: 0.2 },
@@ -162,10 +162,10 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       texture: 'blood',
       x: this.x,
       y: this.y,
-      z: -10,
+      z: 10,
       angleXY: { min: 0, max: 360 },
       speed: { min: 0.7, max: 2 },
-      vz: { min: -4, max: 0 },
+      vz: { min: 0, max: 4 },
       lifespan: 2000,
       gravity: 0.15,
       scale: { min: 0.1, max: 0.2 },

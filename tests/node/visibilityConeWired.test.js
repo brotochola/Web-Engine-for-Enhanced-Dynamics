@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Transform } from '../../src/components/transform.js';
-import { wallRowLight } from '../../src/render/visibility/lampWallRow.js';
+import { wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
 import { bootPreRenderGather, makeScene, rowBits, rowWalls, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 import { visibilityGatherJs } from '../reference/visibilityGatherJs.mjs';

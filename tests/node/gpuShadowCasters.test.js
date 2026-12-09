@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compactShadowCasterIndices, rtPixelSize, rtPixelScale, CASTER_LIGHT_FLOAT } from '../../src/render/gpuShadowCasters.js';
+import { rtPixelSize, rtPixelScale, CASTER_LIGHT_FLOAT } from '../../src/render/gpuShadowCasters.js';
+import { compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 import { appendStampedCasters, takeClosest, stampLightRange, copyTypedRange } from '../reference/shadowStamp.mjs';
 import { GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT } from '../../src/render/gpuQueueLayout.js';
 

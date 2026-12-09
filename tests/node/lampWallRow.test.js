@@ -5,9 +5,10 @@ import test from 'node:test';
 
 import { lightingSource } from '../../src/render/faceMap.js';
 import {
-  WALL_BINS, WALL_ROW_ARGS, WALL_ROW_MAX_VERTS, WALL_UMBRA, WALL_VERT0, WALL_WALK, wallAngle, wallEdgeCode, wallRowLight, wallRowTexels, wallRowsLayout,
+  WALL_BINS, WALL_ROW_ARGS, WALL_ROW_MAX_VERTS, WALL_VERT0, wallAngle, wallEdgeCode, wallRowTexels, wallRowsLayout,
   writeEmptyWallRow, writeWallRow,
 } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_UMBRA, WALL_WALK, wallRowLight } from '../reference/wallRowJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 function rng(seed) {

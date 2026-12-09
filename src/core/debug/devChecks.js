@@ -484,8 +484,9 @@ const moves = (v) => {
 };
 
 /**
- * A CPU emit's config. E5: heighted particles all born on the floor (z ≥ 0, or unset) with a velocity stop on their
- * first step: the integrate lands them. E6: animation or frame without what they need are ignored.
+ * A CPU emit's config. E5: heighted particles all born on the floor (z ≤ 0, or unset: z is px of height, positive up)
+ * with a velocity stop on their first step: the integrate lands them. E6: animation or frame without what they need
+ * are ignored.
  * @param {object} cfg the merged config
  * @param {boolean} flat emitFlat's particles (no floor)
  */
@@ -493,8 +494,8 @@ export function checkEmit(cfg, flat) {
   if (!on || !cfg) return;
   const subject = `emit:${cfg.texture ?? ''}:${cfg.spritesheet ?? ''}:${cfg.animation ?? ''}`;
   if (!flat) {
-    const zMin = minOf(cfg.z);
-    const onFloor = cfg.z == null || (zMin !== undefined && zMin >= 0);
+    const zMax = maxOf(cfg.z);
+    const onFloor = cfg.z == null || (zMax !== undefined && zMax <= 0);
     // speed counts with a direction (dirX and dirY, or angleXY), as _spawn reads it; otherwise vx and vy do.
     const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined;
     const flies = aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy);
@@ -503,8 +504,9 @@ export function checkEmit(cfg, flat) {
         subject,
         'emit-on-floor',
         `ParticleEmitter: an emit${cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : ''} ` +
-          `has z ${cfg.z == null ? 'unset (0)' : '0 or more'}: a heighted particle at z >= 0 is on the floor, so it ` +
-          'stops on its first step. Give z a value below 0 (in the air), or use emitFlat for particles in the screen plane.',
+          `has z ${cfg.z == null ? 'unset (0)' : '0 or less'}: a heighted particle at z <= 0 is on the floor, so it ` +
+          'stops on its first step. Give z a value above 0 (its height, px: in the air), or use emitFlat for particles in ' +
+          'the screen plane.',
       );
     }
   }

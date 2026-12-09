@@ -82,6 +82,7 @@ import {
   GPU_INDEXED_SLOT_FLOATS,
   GPU_INDEXED_STATIC_FLOATS,
   gpuIndexedStaticRows,
+  POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
@@ -125,6 +126,8 @@ function makeBatchViews() {
     scaleY: null,
     rotC: null,
     rotS: null,
+    // DX-WORLD3D 1b: the rows' height above the floor (a by-row batch's lift block).
+    z: null,
     alpha: null,
     type: null,
     tint: null,
@@ -181,6 +184,7 @@ import { PixiLookShaders } from '../render/pixi/lookShaders.js';
 import { PixiGlowLayer } from '../render/pixi/glowLayer.js';
 import { PixiShadowMaps } from '../render/pixi/shadowMaps.js';
 import { PixiLampMap } from '../render/pixi/lampMap.js';
+import { PixiLatheCasters } from '../render/pixi/latheCasters.js';
 import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
@@ -350,6 +354,8 @@ class PixiRenderer extends AbstractWorker {
     this.shadowMaps = new PixiShadowMaps(this);
     // N-256: the lamps' shadow map, its tiles, passes and volumes' cache (src/render/pixi/lampMap.js).
     this.lampMap = new PixiLampMap(this);
+    // DX-LATHE: the lathe casters' passes in both maps (src/render/pixi/latheCasters.js).
+    this.latheCasters = new PixiLatheCasters(this);
     // The statics scatter's GL objects (_scatterStaticsGl), made on its first call.
     this._staticsScatterGl = null;
     // E-187: the keyed statics scatter's pipelines and buffers on WebGPU (staticsScatterGpu.js), made on first use.
@@ -546,6 +552,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueScaleY = null; // Float32Array
     this.renderQueueRotC = null; // Float32Array
     this.renderQueueRotS = null; // Float32Array
+    this.renderQueueZ = null; // Float32Array (DX-WORLD3D 1b)
     this.renderQueueAlpha = null;  // Float32Array
     this.renderQueueTint = null;   // Uint32Array
     this.renderQueueTextureId = null; // Uint32Array (encoded)
@@ -818,6 +825,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueScaleY = buffer.scaleY;
     this.renderQueueRotC = buffer.rotC;
     this.renderQueueRotS = buffer.rotS;
+    this.renderQueueZ = buffer.z;
     this.renderQueueAlpha = buffer.alpha;
     this.renderQueueTint = buffer.tint;
     this.renderQueueTextureId = buffer.textureId;
@@ -1142,6 +1150,9 @@ class PixiRenderer extends AbstractWorker {
     v.liveY = Transform.y;
     v.liveRotC = Transform.rotC;
     v.liveRotS = Transform.rotS;
+    // DX-WORLD3D 1g: each mesh is drawn and casts from its Transform.z (colliderFillBatch.js writeMeshPoseTable).
+    v.z = Transform.z;
+    v.heightScaleY = this._heightScaleY > 0 ? this._heightScaleY : 1;
     const layerN = Layer.count | 0;
     if (this._colliderFillLayerCount !== layerN) {
       this._colliderFillLayerCount = layerN;
@@ -1224,6 +1235,7 @@ class PixiRenderer extends AbstractWorker {
     q.scaleY = src.scaleY;
     q.rotC = src.rotC;
     q.rotS = src.rotS;
+    q.z = src.z;
     q.alpha = src.alpha;
     q.type = src.type || this.renderQueueType;
     q.tint = src.tint;
@@ -1257,6 +1269,7 @@ class PixiRenderer extends AbstractWorker {
     src.scaleY = this.renderQueueScaleY;
     src.rotC = this.renderQueueRotC;
     src.rotS = this.renderQueueRotS;
+    src.z = this.renderQueueZ;
     src.alpha = this.renderQueueAlpha;
     src.type = this.renderQueueType;
     src.tint = this.renderQueueTint;
@@ -1307,7 +1320,8 @@ class PixiRenderer extends AbstractWorker {
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
+          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null,
+          DecorationComponent.owner || null);
       }
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
@@ -1622,8 +1636,8 @@ class PixiRenderer extends AbstractWorker {
     const n = count < batch.capacity ? count : batch.capacity;
     const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
     writeGbufWords(
-      batch.gbufData, n, order || null, null, null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null,
+      batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
+      sorted ? SpriteRenderer.zIndex : null, DecorationComponent.owner || null,
     );
     batch.commitGbuf(batch.gbufData, n);
   }
@@ -1995,7 +2009,7 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the four blocks of
+   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the POSE_BLOCKS blocks of
    * `block` floats in `data` into the same places of its storage buffer `source`, written on the device's queue now, ahead
    * of the frame's passes (Pixi's Buffer.update sends one range).
    */
@@ -2005,7 +2019,7 @@ class PixiRenderer extends AbstractWorker {
     if (!device || !renderer.buffer || rows <= 0) return;
     const gpuBuffer = renderer.buffer.getGPUBuffer(source);
     const bytes = rows * 4;
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < POSE_BLOCKS; b++) {
       const at = b * block * 4;
       device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
     }
@@ -2297,6 +2311,8 @@ class PixiRenderer extends AbstractWorker {
       batch: {
         split: true,
         statics: owner._statics,
+        // DX-WORLD3D 1b: a follower with poses of its own (a custom layer's) lifts its rows as the owner does.
+        heightScaleY: cameraHeightScaleY(this.config),
         animClips: clips.source,
         animClock: clips.clock,
         keyShare: {
@@ -2311,7 +2327,7 @@ class PixiRenderer extends AbstractWorker {
         },
       },
       arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
-        + (poses ? 0 : poseBlockFloats(n) * 4)),
+        + (poses ? 0 : poseBlockFloats(n) * POSE_BLOCKS)),
     };
   }
 
@@ -2367,6 +2383,8 @@ class PixiRenderer extends AbstractWorker {
       // E-82b: the plain sprites in two streams, the statics uploaded when they change. E-513: a nearest atlas too (its
       // pixel snap is in the sprite vertex shaders: N-271, pixelSnap.js).
       split: true,
+      // DX-WORLD3D 1b: a row raised by z px of height draws z times the camera's heightScaleY higher.
+      heightScaleY: cameraHeightScaleY(this.config),
       // E-162: with the queue's indexed frames, where their statics go: a texture through the
       // record texture helper (WebGL), or a storage buffer within the device's binding size (WebGPU), which a keyed
       // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
@@ -2422,8 +2440,8 @@ class PixiRenderer extends AbstractWorker {
         + (keyed !== null
           ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
-        // E-201: a keyed batch's pose texture data (four blocks).
-        + (keyed !== null ? poseBlockFloats(maxItems) * 4 : 0)
+        // E-201: a keyed batch's pose texture data (POSE_BLOCKS blocks).
+        + (keyed !== null ? poseBlockFloats(maxItems) * POSE_BLOCKS : 0)
         // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
         // records' copy for the scatter.
         + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)

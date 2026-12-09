@@ -5,6 +5,7 @@
 import WEED from '/src/index.js';
 import {
   META, HEIGHT_PX_PER_M, LAMP_COLOR, LIGHT_TICK, OFF, TRAFFIC, CROSSING_STRIDE, Traffic, LightHours, lightBorn, lightTick,
+  param,
 } from './town.js';
 import { attachDecorations } from './barrioLoader.js';
 import { lightPhase, LIGHT } from './traffic.js';
@@ -85,6 +86,13 @@ export class Casa extends GameObject {
 // ---- trees ----
 
 /**
+ * How the trees and the lamp posts cast (?lathe=): 0 their cards, as before DX-LATHE; 1 the round volume their picture
+ * implies (setLathe), so a crown casts its disc at noon; 2 (the default) the same, the trees' cut by their leaves' alpha,
+ * so light comes through a crown's holes.
+ */
+const LATHE_MODE = param('lathe', 2);
+
+/**
  * A tree: its trunk is its sprite (`trunk`, a frame of the editor's arboles sheet, with `trunkAnchor` [x, y] and
  * `trunkScale`), its branches with their leaves hang from it and sway (attached decorations of the scene file). Its shadow
  * is the whole tree's silhouette (`sil`, `silAnchor`, `silScale`): branches cast none of their own. A tree whose trunk is
@@ -120,6 +128,8 @@ export class Arbol extends GameObject {
       this.setScale(silScaleX * mirror, silScaleY);
       this.alpha = 0;
     }
+    // The lathe of the frame the card casts: the silhouette, as a frame of its own or as the sprite.
+    if (silhouette && LATHE_MODE > 0) this.shadowCaster.setLathe({ alphaCut: LATHE_MODE === 2 });
     attachDecorations(this, config.decor, rng, mirror);
   }
 }
@@ -205,6 +215,8 @@ export class Prop extends GameObject {
     light.glowRadius = LAMP_GLOW_RADIUS;
     light.shadowRange = LAMP_SHADOW_RANGE;
     light.active = 1;
+    // A post with its head: the head's disc on the street under any light, which a card loses as the sun climbs.
+    if (LATHE_MODE > 0) this.shadowCaster.setLathe();
     lightBorn(this, OFF.LAMPS, x, y);
     this.showLit(lightTick(this) > 0);
   }
@@ -344,12 +356,17 @@ export class SemaforoLuz extends GameObject {
 /** Drops a second, whatever the frame rate, and a batch every 100 ms spread over that time (the game's Chorro). */
 const DROPS_PER_SECOND = 45;
 const BATCH_MS = 100;
-/** Gravity in screen px per frame² (the GPU particles' unit): 9.8 m/s², a metre of height HEIGHT_PX_PER_M px, 60 frames a second. */
-const WATER_GRAVITY = (9.8 * HEIGHT_PX_PER_M) / 3600;
+/**
+ * px of height a metre (a heighted particle's z, as Transform.z): the camera draws a px of height META.CZ screen px
+ * tall (its heightScaleY), so a metre of height, HEIGHT_PX_PER_M px on the screen, is this many.
+ */
+const HEIGHT_Z_PER_M = HEIGHT_PX_PER_M / META.CZ;
+/** Gravity in px of height per frame² (the GPU particles' unit): 9.8 m/s², 60 frames a second. */
+const WATER_GRAVITY = (9.8 * HEIGHT_Z_PER_M) / 3600;
 
-/** The upward speed (px a frame, negative up) that lifts a drop `metres` above the spout. */
+/** The upward speed (px of height a frame, positive up) that lifts a drop `metres` above the spout. */
 function riseSpeed(metres) {
-  return -Math.sqrt(2 * WATER_GRAVITY * metres * HEIGHT_PX_PER_M);
+  return Math.sqrt(2 * WATER_GRAVITY * metres * HEIGHT_Z_PER_M);
 }
 
 /**
@@ -385,23 +402,25 @@ export class Fuente extends Prop {
     const mirror = config.fl ? -1 : 1;
     const frameWidth = Array.isArray(object.size) ? object.size[0] : 0;
     const jetX = this.x + (spoutX - objectAnchor(object)[0] * frameWidth) * scale * mirror;
-    const spoutHeight = heightAboveAnchor(object, spoutY); // screen px above the entity's point
-    const cupHeight = heightAboveAnchor(object, cupY);
-    const fall = Math.max(1, spoutHeight - cupHeight);
+    const spoutOnScreen = heightAboveAnchor(object, spoutY); // screen px above the entity's point
+    const fallOnScreen = Math.max(1, spoutOnScreen - heightAboveAnchor(object, cupY));
+    // In px of height (a heighted particle's z): screen px over the camera's heightScaleY, META.CZ.
+    const spoutHeight = spoutOnScreen / META.CZ;
+    const fall = fallOnScreen / META.CZ;
     const highest = riseSpeed(1.15);
     const lowest = riseSpeed(0.8);
-    // A drop thrown up at speed v (negative) is back at the cup's height after (−v + √(v² + 2·g·fall)) / g frames.
-    const lifeMs = (v) => ((-v + Math.sqrt(v * v + 2 * WATER_GRAVITY * fall)) / WATER_GRAVITY) * (1000 / 60);
+    // A drop thrown up at speed v (positive) is back at the cup's height after (v + √(v² + 2·g·fall)) / g frames.
+    const lifeMs = (v) => ((v + Math.sqrt(v * v + 2 * WATER_GRAVITY * fall)) / WATER_GRAVITY) * (1000 / 60);
     return {
       layer: 'water',
       heighted: true,
       count: 0,
       x: { min: jetX - 1, max: jetX + 1 },
       y: this.y,
-      z: -spoutHeight,
+      z: spoutHeight,
       vx: { min: -0.12, max: 0.12 },
       vy: { min: -0.06, max: 0.06 },
-      vz: { min: highest, max: lowest },
+      vz: { min: lowest, max: highest },
       gravity: WATER_GRAVITY,
       delay: { min: 0, max: 0 },
       lifespan: { min: lifeMs(lowest), max: lifeMs(highest) },

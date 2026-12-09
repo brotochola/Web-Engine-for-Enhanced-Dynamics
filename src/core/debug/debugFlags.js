@@ -21,14 +21,46 @@ export const DEBUG_FLAGS = Object.freeze({
   SHOW_JOINTS: 16,
   SHOW_ENTITY_ORIGINS: 17,
   SHOW_MESHES: 18,
+  // Byte 19 was padding: it holds a bit per layer of the 3D world view (WORLD_3D_LAYERS), so the layout does not move.
+  SHOW_WORLD_3D: 19,
 });
 
-/** Flag bytes used by SHOW_* (0..18). Byte 19 stays pad. Selected entity Int32 lives at offset 20. */
-export const DEBUG_FLAG_COUNT = 19;
+/** Flag bytes used by SHOW_* (0..19). Selected entity Int32 lives at offset 20. */
+export const DEBUG_FLAG_COUNT = 20;
 
 // Selected entity index storage (offset in debug buffer after flag bytes).
-// Layout: [flag bytes indexed by DEBUG_FLAGS (0-18)] [pad 19] [selectedEntityIndex at 20-23 as Int32]
+// Layout: [flag bytes indexed by DEBUG_FLAGS (0-19)] [selectedEntityIndex at 20-23 as Int32]
 export const DEBUG_SELECTED_ENTITY_OFFSET = 20;
+
+/**
+ * The layers of the 3D world view drawn over the game (world3dDebugRenderer.js), one bit each in the SHOW_WORLD_3D byte.
+ * `lathes` and `heights` are reserved for the lathe casters and Transform.z, which the view does not draw yet: their bits
+ * exist so a mask means the same once they are.
+ */
+export const WORLD_3D_LAYERS = Object.freeze({ volumes: 1, cards: 2, solids: 4, lights: 8, lathes: 16, heights: 32 });
+export const WORLD_3D_ALL = 63;
+
+/**
+ * A layer mask from what a caller gives for SHOW_WORLD_3D (enable({ world3d }), showWorld3d, setFlag): true is every
+ * layer, false (or 0, null) none, a number is the mask itself, a layer name or a list of names those layers.
+ * @param {boolean|number|string|string[]|null|undefined} value
+ * @returns {number}
+ */
+export function world3dMask(value) {
+  if (value === true) return WORLD_3D_ALL;
+  if (!value) return 0;
+  if (typeof value === 'number') return value & WORLD_3D_ALL;
+  const names = typeof value === 'string' ? [value] : value;
+  let mask = 0;
+  for (const name of names) {
+    const bit = WORLD_3D_LAYERS[name];
+    if (bit === undefined) {
+      throw new Error(`WeedJS: debug world3d has no layer "${name}"; the layers are ${Object.keys(WORLD_3D_LAYERS).join(', ')}`);
+    }
+    mask |= bit;
+  }
+  return mask;
+}
 
 /**
  * The flag of each key enable() takes and getState() returns, in their order. The profiler, the selected entity and the
@@ -51,6 +83,7 @@ export const DEBUG_FLAG_KEYS = Object.freeze({
   joints: DEBUG_FLAGS.SHOW_JOINTS,
   entityOrigins: DEBUG_FLAGS.SHOW_ENTITY_ORIGINS,
   meshes: DEBUG_FLAGS.SHOW_MESHES,
+  world3d: DEBUG_FLAGS.SHOW_WORLD_3D,
 });
 
 /**
@@ -86,12 +119,12 @@ export class DebugFlags {
   }
 
   /**
-   * Turn one flag (DEBUG_FLAGS) on or off.
+   * Turn one flag (DEBUG_FLAGS) on or off. SHOW_WORLD_3D takes world3dMask's values: true is every layer.
    * @param {number} flag
-   * @param {boolean} [enabled=true]
+   * @param {boolean|number|string|string[]} [enabled=true]
    */
   setFlag(flag, enabled = true) {
-    this.flags[flag] = enabled ? 1 : 0;
+    this.flags[flag] = flag === DEBUG_FLAGS.SHOW_WORLD_3D ? world3dMask(enabled) : enabled ? 1 : 0;
     return this;
   }
 
@@ -172,6 +205,20 @@ export class DebugFlags {
   }
 
   /**
+   * The 3D world drawn over the game.
+   * @param {boolean|number|string|string[]} [layers=true] true every layer, false none, a mask (WORLD_3D_LAYERS bits), a
+   *   layer name or a list of names
+   */
+  showWorld3d(layers = true) {
+    return this.setFlag(DEBUG_FLAGS.SHOW_WORLD_3D, layers);
+  }
+
+  /** The 3D world's layers on now, as WORLD_3D_LAYERS bits (0: none). */
+  getWorld3dLayers() {
+    return this.flags[DEBUG_FLAGS.SHOW_WORLD_3D];
+  }
+
+  /**
    * Set the selected entity index (writes to shared buffer)
    * @param {number} entityIndex - Entity index or -1 for no selection
    */
@@ -243,8 +290,9 @@ export class DebugFlags {
     });
   }
 
+  /** Whether a flag is on; for SHOW_WORLD_3D, whether any layer is (getWorld3dLayers says which). */
   isEnabled(flag) {
-    return this.flags[flag] === 1;
+    return this.flags[flag] !== 0;
   }
 
   getState() {

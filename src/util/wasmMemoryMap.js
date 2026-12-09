@@ -211,7 +211,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
     // Each custom sprite layer's two queue buffers (pre-render writes, Pixi reads) and its collector: y and index
-    // (u32 each), the pose stash x, y, rotC, rotS (f32 each), then type (u8) per row: CUSTOM_COLLECTOR_ROW_BYTES.
+    // (u32 each), the pose stash x, y, rotC, rotS, z (f32 each), then type (u8) per row: CUSTOM_COLLECTOR_ROW_BYTES.
     const layers = emit.customLayers || [];
     for (let k = 0; k < layers.length; k++) {
       const c = layers[k];
@@ -511,8 +511,8 @@ export function emitTextureTablesLayout(meta) {
 export const EMIT_TABLE_SLOTS = 256;
 /** The emit's doubles block (preRenderEmit.c E_PARAMS). */
 export const EMIT_PARAM_DOUBLES = 8;
-/** A custom layer collector's bytes per row: y, index, stash x, y, rotC, rotS (4 bytes each), type (1). */
-export const CUSTOM_COLLECTOR_ROW_BYTES = 25;
+/** A custom layer collector's bytes per row: y, index, stash x, y, rotC, rotS, z (4 bytes each), type (1). */
+export const CUSTOM_COLLECTOR_ROW_BYTES = 29;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
 export const EMIT_ADOBE_ASSET_BYTES = 48;

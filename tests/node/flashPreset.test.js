@@ -18,7 +18,9 @@ const N = 8;
 /** Flash's onSpawned before E-538, from the config spawnIndex filled (its defaults, then onSpawned's). */
 function referenceOnSpawned(i, spawnConfig) {
   Transform.setPosition(i, spawnConfig.x ?? 0, spawnConfig.y ?? 0);
-  LightEmitter.offsetY[i] = -(spawnConfig.z ?? 0);
+  // DX-WORLD3D 1d: z is its height above the floor (Transform.z), no longer a screen lift through offsetY.
+  Transform.setZ(i, spawnConfig.z ?? 0);
+  LightEmitter.offsetY[i] = 0;
   LightEmitter.color[i] = spawnConfig.color ?? 0xffffff;
   LightEmitter.radius[i] = spawnConfig.radius ?? 1000;
   LightEmitter.brightness[i] = spawnConfig.brightness ?? 1;
@@ -63,7 +65,7 @@ function restore() {
 
 /** Every column of entity i a flash spawn writes. */
 function columnsOf(i) {
-  const out = { x: Transform.x[i], y: Transform.y[i] };
+  const out = { x: Transform.x[i], y: Transform.y[i], z: Transform.z[i] };
   for (const key of Object.keys(LightEmitter.ARRAY_SCHEMA)) out[`le.${key}`] = LightEmitter[key][i];
   for (const key of Object.keys(FlashComponent.ARRAY_SCHEMA)) out[`fc.${key}`] = FlashComponent[key][i];
   return out;
@@ -72,6 +74,7 @@ function columnsOf(i) {
 function clearRow(i) {
   Transform.x[i] = 0;
   Transform.y[i] = 0;
+  Transform.z[i] = 0;
   for (const key of Object.keys(LightEmitter.ARRAY_SCHEMA)) LightEmitter[key][i] = 0;
   for (const key of Object.keys(FlashComponent.ARRAY_SCHEMA)) FlashComponent[key][i] = 0;
 }

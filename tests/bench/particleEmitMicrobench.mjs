@@ -100,7 +100,7 @@ function check(cond, msg) {
     count: BURST_SIZE,
     x: { min: 0, max: 800 },
     y: { min: 0, max: 600 },
-    z: { min: -200, max: -20 },
+    z: { min: 20, max: 200 },
     vx: { min: -20, max: 20 },
     vy: { min: -20, max: 20 },
     vz: { min: -5, max: 5 },
@@ -157,7 +157,7 @@ cases.emit_zenithal_burst = timeIt(
         count: BURST_SIZE,
         x: { min: 0, max: 800 },
         y: { min: 0, max: 600 },
-        z: { min: -200, max: -20 },
+        z: { min: 20, max: 200 },
         vx: { min: -20, max: 20 },
         vy: { min: -20, max: 20 },
         vz: { min: -5, max: 5 },
@@ -196,7 +196,7 @@ cases.emitAlongLine_burst = timeIt(
 // E-173: the per-entity pattern, one particle a call from three emit sites (each call merges its config once).
 const smallSites = [
   { count: 1, x: 0, y: 0, vx: { min: -2, max: 2 }, vy: -3, lifespan: 600, scale: 0.8 },
-  { count: 1, x: 0, y: 0, z: -10, vz: 2, gravity: 0.2, lifespan: 900, alpha: 0.5 },
+  { count: 1, x: 0, y: 0, z: 10, vz: -2, gravity: 0.2, lifespan: 900, alpha: 0.5 },
   { count: 1, x: 0, y: 0, speed: { min: 1, max: 2 }, angleXY: { min: 0, max: 360 }, lifespan: 400, tint: 0xffaa00 },
 ];
 cases.emit_small = timeIt(

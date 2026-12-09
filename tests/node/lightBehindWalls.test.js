@@ -6,8 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  WALL_ROW_ARGS, WALL_UMBRA, wallEdgeCode, wallRowLight, wallRowTexels, writeWallRow,
+  WALL_ROW_ARGS, wallEdgeCode, wallRowTexels, writeWallRow,
 } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_UMBRA, wallRowLight } from '../reference/wallRowJs.mjs';
 import { LIGHTING_DEFAULTS, lightBehindWallsOf } from '../../src/util/configDefaults.js';
 import { unknownConfigKeys } from '../../src/util/configKeys.js';
 

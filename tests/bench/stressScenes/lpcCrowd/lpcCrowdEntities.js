@@ -12,12 +12,6 @@ const WALK = WEED.params?.get('walk') !== '0';
 /** `?lit=1` (lpcCrowdScene): every character casts its shadow, for the sun and for the lamps. */
 const LIT = WEED.params?.get('lit') === '1';
 
-/** The direction a velocity faces (LPC_DIRECTIONS' index: 0 up, 1 left, 2 down, 3 right), by its larger axis. */
-function directionOf(vx, vy) {
-  if (Math.abs(vx) > Math.abs(vy)) return vx < 0 ? 1 : 3;
-  return vy < 0 ? 0 : 2;
-}
-
 /** A character (m01, or the one lpcCrowdScene's ?variety= deals it) playing one action; the walks move, the shot and
  * the death stand. */
 export class LpcCrowdCharacter extends GameObject {
@@ -41,8 +35,17 @@ export class LpcCrowdCharacter extends GameObject {
     this.walkVy = walks ? spawnConfig.walkVy ?? 0 : 0;
     this.originX = this.x;
     this.originY = this.y;
-    const direction = walks ? directionOf(this.walkVx, this.walkVy) : spawnConfig.direction ?? 2;
-    this.lpcAnimComponent.setAsset(spawnConfig.asset ?? 'm01', action, direction, { playbackRate: spawnConfig.rate ?? 1 });
+    const lpc = this.lpcAnimComponent;
+    lpc.setAsset(spawnConfig.asset ?? 'm01', action, { playbackRate: spawnConfig.rate ?? 1 });
+    if (this.walkVx !== 0 || this.walkVy !== 0) {
+      // A walker faces where it goes (its pose's step each frame): a turn keeps the walk's phase.
+      lpc.facing = Math.atan2(this.walkVy, this.walkVx);
+      lpc.facingFrom = 'velocity';
+    } else if (!walks) {
+      // spawnConfig.direction: an LPC_DIRECTIONS index (0 up, 1 left, 2 down, 3 right), (3 - it) quarter turns from
+      // east. A walk played standing faces the camera, as setAsset leaves it.
+      lpc.facing = (3 - (spawnConfig.direction ?? 2)) * Math.PI * 0.5;
+    }
     // `stillUnits` (lpcCrowdScene's ?still=1): the action held at that point of its clock (a held clip's start word is
     // the units it shows), so two runs draw the same picture whenever they are captured.
     if (spawnConfig.stillUnits !== undefined) {
@@ -55,11 +58,9 @@ export class LpcCrowdCharacter extends GameObject {
     if (this.walkVx === 0 && this.walkVy === 0) return;
     this.x += this.walkVx * dtRatio;
     this.y += this.walkVy * dtRatio;
-    // Back the way it came at the end of its walk: a turn, which keeps the walk's phase.
+    // Back the way it came at the end of its walk (facingFrom 'velocity' turns it).
     if (Math.abs(this.x - this.originX) > WANDER) this.walkVx = -this.walkVx;
     if (Math.abs(this.y - this.originY) > WANDER) this.walkVy = -this.walkVy;
-    const d = directionOf(this.walkVx, this.walkVy);
-    if (d !== LpcAnimComponent.direction[this.index]) LpcAnimComponent.setDirection(this.index, d);
   }
 }
 

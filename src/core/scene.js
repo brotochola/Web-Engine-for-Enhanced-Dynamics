@@ -257,6 +257,18 @@ function lpcCharacterEntry(assetName, entry) {
   return { url: entry.url, excludedActions: excluded };
 }
 
+/**
+ * N-519: an .lpc character's maps for the atlas's twin page, in the shape a sheet's loaded maps take
+ * (atlasBuild.js loadSpritesheet): its normal map alone. The .lpc's normals are the card's (x along the piece, y up it, z
+ * towards the camera), the frame's camera space a sheet's normal map holds; each layer's turn and flip turn them where
+ * the G-buffer writes them. `key` is the file, so two entries of one file share the twin's rectangles.
+ * @param {ImageBitmap} normalImg
+ * @param {string} url the character's file
+ */
+function lpcNormalMaps(normalImg, url) {
+  return { heightImg: null, normalImg, reliefImg: null, maxHeight: 0, key: JSON.stringify(['lpc', url]), heightScale: 1 };
+}
+
 // DX-MESSAGES MSG-4: SceneCore holds what a scene class needs on every thread (Scene.send); the bundle's workers have
 // only it.
 class Scene extends SceneCore {
@@ -1795,10 +1807,20 @@ class Scene extends SceneCore {
         const { body } = await fetchAssetRead(url, `.lpc character "${assetName}"`, (r) => r.arrayBuffer());
         const lpc = await decodeLpc(body);
         const asset = lpcPieceAsset(assetName, lpc.doc, excludedActions);
-        const img = await createImageBitmap(new Blob([lpc.png], { type: 'image/png' }));
-        // The atlas takes its colour; the lighting maps (relief out of each piece's card, not height above the floor)
-        // wait for their own step.
-        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img, pieces: true };
+        // N-519: with the lights on, its normal map too (the atlas's layout: each piece's normals beside its colour),
+        // into the atlas's twin page. The relief (how far a pixel bulges out of its card) stays out: it is no height
+        // above the floor.
+        const lit = this.config.lighting?.enabled === true && lpc.maps !== null;
+        const [img, normalImg] = await Promise.all([
+          createImageBitmap(new Blob([lpc.png], { type: 'image/png' })),
+          lit ? createImageBitmap(new Blob([lpc.maps.normal], { type: 'image/png' })) : null,
+        ]);
+        spritesheetConfigs[assetName] = {
+          jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }),
+          img,
+          pieces: true,
+          maps: normalImg !== null ? lpcNormalMaps(normalImg, url) : null,
+        };
         compiledAssets[assetName] = asset;
       } catch (error) {
         console.error(`❌ Failed to prepare .lpc character "${assetName}":`, error);

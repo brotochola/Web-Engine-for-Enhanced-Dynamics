@@ -289,6 +289,8 @@ async function setup({
   Transform.y = new Float32Array(m.buffer, m.layout.collect.poseByte + 4 * N, N);
   Transform.rotC = new Float32Array(m.buffer, m.layout.collect.poseByte + 12 * N, N);
   Transform.rotS = new Float32Array(m.buffer, m.layout.collect.poseByte + 16 * N, N);
+  // DX-WORLD3D 1d: its z in Transform's own region (the glow rows read it).
+  Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
   for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
   assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
@@ -418,9 +420,9 @@ async function setup({
   }
   const into = poses === 'queue' ? worker.renderQueueBuffers[0] : worker.renderQueueBuffers[1];
   assert.equal(worker.renderQueueX, worker.renderQueueBuffers[0].x, 'the emit writes queue A');
-  const stash = { x: into.x, y: into.y, rc: into.rotC, rs: into.rotS };
+  const stash = { x: into.x, y: into.y, rc: into.rotC, rs: into.rotS, z: into.z };
   const source = () => worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
-    worker._renderableIndex, stash.x, stash.y, stash.rc, stash.rs, true, hasOrder, hasOrder && ySort);
+    worker._renderableIndex, stash.x, stash.y, stash.rc, stash.rs, stash.z, true, hasOrder, hasOrder && ySort);
 
   /** Frame f's poses and clocks, the same calls on both runs. */
   const prepare = (f) => {

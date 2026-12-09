@@ -7,7 +7,7 @@
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS,
+  CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS, POSE_BLOCKS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -21,6 +21,8 @@ export const GPU_PACK_COLUMNS = [
   // DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces), optional: the by-row keyed
   // pack reads it only in a frame whose emit wrote it (keyed.pieces).
   'pieces',
+  // DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z): the by-row poses' lift (keyed_pose_diff).
+  'z',
 ];
 /** DX-GPUANIM phase 4: the columns a queue may lack (its table slot then 0). */
 const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
@@ -65,6 +67,8 @@ export const CASTER_WAYS = Object.freeze({
   SET_BITS: 26, SET_COUNT: 27, DEFAULTS: 28,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).
   SHEET_COUNT: 29,
+  // DX-LATHE: ShadowCaster's latheAlphaCut (0: none), a lathe's record's CASTER_WAY_LATHE_ALPHA.
+  ALPHA_CUT: 30,
 });
 
 /** DX-ONEPATH item 4: the caster ways' region's bytes for `entities` (0: none). */
@@ -504,9 +508,10 @@ export function keyedExtraWords(keyRows) {
 }
 /**
  * DX-ONEPATH: a pose record's u32 words (gpuPack.c POSE_RECORD_WORDS): a quad of queue rows (word 0, then three zeros),
- * then the x, y, rotC and rotS words of its four rows, one texel of each of the pose blocks.
+ * then the x, y, rotC, rotS and (DX-WORLD3D 1b) lift words of its four rows, one texel of each of the POSE_BLOCKS pose
+ * blocks.
  */
-export const GPU_KEYED_POSE_RECORD_WORDS = 20;
+export const GPU_KEYED_POSE_RECORD_WORDS = 4 + 4 * POSE_BLOCKS;
 
 /**
  * E-492: the keyed pack's held words (`keyed.heldByte`, `keyed.heldKeys` keys) set to what a statics texture or buffer
@@ -541,15 +546,16 @@ export function keyedMarksBytes(rows) {
 }
 
 /**
- * E-387: the block's first six words (gpuPack.c GB_DST to GB_ENTITIES) that have a pack of `n` rows write their
+ * E-387: the block's words (gpuPack.c GB_DST to GB_DECO_N) that have a pack of `n` rows write their
  * G-buffer words into `out` (GPU_GBUF_FLOATS a draw slot), as gbufWord.js writeGbufWords writes them: from `flags`
- * (SpriteRenderer.gbufFlags; its length is the entity count), `self` (ShadowCaster.selfShadow; null or empty: none)
- * and `z` (SpriteRenderer.zIndex where the painter orders by it; null or empty: no bands). False, nothing written, when
+ * (SpriteRenderer.gbufFlags; its length is the entity count), `self` (ShadowCaster.selfShadow; null or empty: none),
+ * `z` (SpriteRenderer.zIndex where the painter orders by it; null or empty: no bands) and (N-505) `owner`
+ * (DecorationComponent.owner, the keyed decorations' owners; null, empty or outside the memory: none). False, nothing written, when
  * the destination or the flags are missing, an array is outside the memory, the destination has no room for n slots,
  * or the zIndex column is shorter than the flags. The block goes where the general pack's parameters go, which these
  * packs do not read.
  */
-function writeGbufBlock(b, out, flags, self, z, n) {
+function writeGbufBlock(b, out, flags, self, z, owner, n) {
   if (!out || !flags || flags.length === 0 || out.length < GPU_GBUF_FLOATS * n) return false;
   if (out.buffer !== b.buffer || flags.buffer !== b.buffer) return false;
   const selfN = self ? self.length : 0;
@@ -565,16 +571,20 @@ function writeGbufBlock(b, out, flags, self, z, n) {
   u32[at + 3] = selfN;
   u32[at + 4] = zN > 0 ? z.byteOffset : 0;
   u32[at + 5] = flags.length;
+  const owned = owner && owner.length > 0 && owner.buffer === b.buffer && owner.byteOffset !== 0;
+  u32[at + 6] = owned ? owner.byteOffset : 0;
+  u32[at + 7] = owned ? owner.length : 0;
   return true;
 }
 
 /**
  * E-387: the byte of the block (gpuPack.c GB_*) that has a keyed pack of `n` rows write their G-buffer words from the
- * key column, from `keyed.gbufOut`, `keyed.gbufFlags`, `keyed.gbufSelf` and `keyed.gbufZ` (writeGbufBlock's columns);
+ * key column, from `keyed.gbufOut`, `keyed.gbufFlags`, `keyed.gbufSelf`, `keyed.gbufZ` and `keyed.gbufOwner`
+ * (writeGbufBlock's columns);
  * 0, no words, where writeGbufBlock declines them.
  */
 function keyedGbufByte(b, keyed, n) {
-  return writeGbufBlock(b, keyed.gbufOut, keyed.gbufFlags, keyed.gbufSelf, keyed.gbufZ, n) ? b.paramsByte : 0;
+  return writeGbufBlock(b, keyed.gbufOut, keyed.gbufFlags, keyed.gbufSelf, keyed.gbufZ, keyed.gbufOwner, n) ? b.paramsByte : 0;
 }
 
 /**
@@ -763,7 +773,8 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
 
 /**
  * DX-ONEPATH: a by-row keyed frame's poses (gpuPack.c keyed_pose_diff): the queue's pose columns for its rows [0, count)
- * against `poses.heldByte` (four blocks of `poses.block` floats: what the renderer's pose texture or buffer holds), the
+ * and their lifts (z times `poses.lift`, the camera's heightScaleY: DX-WORLD3D 1b)
+ * against `poses.heldByte` (POSE_BLOCKS blocks of `poses.block` floats: what the renderer's pose texture or buffer holds), the
  * quads that differ taken into it and listed at `poses.recordsByte` (GPU_KEYED_POSE_RECORD_WORDS u32 each) while fewer
  * than `limit` went there. Sets `poses.changed` (the quads that changed), `poses.quadMin` and `poses.quadMax` (the least
  * and the greatest of them) and `poses.written` (the records written). False, nothing compared, when the queue's pose
@@ -771,7 +782,7 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
  * @param {object} b
  * @param {object} q
  * @param {number} count
- * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number }} poses
+ * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number, lift: number }} poses
  * @param {number} limit
  * @returns {boolean}
  */
@@ -780,12 +791,12 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit) {
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
   const bytes = b.buffer.byteLength;
-  if (poses.heldByte + block * 16 > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
     || poses.outByte + 16 > bytes) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
-  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
+  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
@@ -823,10 +834,10 @@ export function keyedPoseTakeWasm(b, q, count, poses) {
   if (!b || !b.keyedPoseTake || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
-  if (poses.heldByte + block * 16 > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
-  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte);
+  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
@@ -933,8 +944,9 @@ function facingColumns(cols, buffer, n) {
 /**
  * E-192: keyed caster rows (GPU_KEYED_CASTER_FLOATS: x, y, the key as a float, the frame a light sees, shadowH, offX,
  * offY) for the casters of the queue's first `count` rows (shadowH above 0, not a glow: the test of
- * compactShadowCasterIndices, in the queue's order), at most `capacity`. -1 when the call is not one the kernel takes or
- * a caster has no key below `keyBase` (pre-render's frame then keeps the last frame's shadows).
+ * compactShadowCasterIndices, tests/reference/gpuPackJs.mjs, in the queue's order), at most `capacity`. -1 when the
+ * call is not one the kernel takes or a caster has no key below `keyBase` (pre-render's frame then keeps the last
+ * frame's shadows).
  * E-372: with `sun` (null: none), each row's sun frame in its fourth float too (tests/helpers/castFrameOracle.mjs
  * sunFrameFor gives the same),
  * from the sun frames' region (b.keyedSun, its tables brought to this turn by syncKeyedSunTables) and `sun`'s columns:
@@ -1018,6 +1030,8 @@ function casterWaysByte(b, ways) {
   B[CASTER_WAYS.SHEET] = sheets ? ways.sheets.byteOffset : 0;
   B[CASTER_WAYS.SHEETS] = sheets ? ways.sheetsByte >>> 0 : 0;
   B[CASTER_WAYS.SHEET_COUNT] = sheets && ways.sheetsByte > 0 ? ways.sheetCount >>> 0 : 0;
+  // DX-LATHE: the lathes' alpha cut, where the column is in the kernel's memory (a scene without it: no cut).
+  B[CASTER_WAYS.ALPHA_CUT] = kernelColumn(ways.latheAlphaCut, buf, n) ? ways.latheAlphaCut.byteOffset : 0;
   B[CASTER_WAYS.HELD] = region.heldByte;
   B[CASTER_WAYS.CHANGED] = region.changedByte;
   B[CASTER_WAYS.SET_BITS] = region.setBitsByte;

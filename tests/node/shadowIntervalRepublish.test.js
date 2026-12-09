@@ -36,7 +36,32 @@ function buffer() {
   };
 }
 
-test('every published shadow buffer holds the rows its counts describe', () => atInterval(2, async () => {
+/**
+ * Both queue buffers' regions in one SharedArrayBuffer, as the render-queue memory lays out the GPU queue's A and B:
+ * a skipped frame's copy is one memmove there (preRenderWorker.js copyRows), a loop between two buffers.
+ */
+function sharedBuffers() {
+  const sab = new SharedArrayBuffer(1 << 16);
+  const at = (base) => {
+    let o = base;
+    const take = (Type, n) => {
+      const v = new Type(sab, o, n);
+      o += Math.ceil((n * Type.BYTES_PER_ELEMENT) / 16) * 16;
+      return v;
+    };
+    return {
+      sun: take(Float32Array, 8 * GPU_KEYED_CASTER_FLOATS),
+      stamp: take(Float32Array, 8 * GPU_KEYED_STAMP_FLOATS),
+      stampLightIdx: take(Uint16Array, 8),
+      sunWaysFrame: take(Uint32Array, 1),
+      sunWays: take(Uint32Array, 4 * GPU_CASTER_WAY_UPDATE_WORDS),
+    };
+  };
+  return [at(0), at(1 << 15)];
+}
+
+for (const [layout, makeBuffers] of [['two buffers', () => [buffer(), buffer()]], ['one memory', sharedBuffers]]) {
+test(`every published shadow buffer holds the rows its counts describe (${layout})`, () => atInterval(2, async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   pre.shadowsEnabled = true;
   pre.gpuQueueCaps = { maxSun: 8, maxStamp: 8 };
@@ -54,7 +79,7 @@ test('every published shadow buffer holds the rows its counts describe', () => a
     return 2;
   };
 
-  const bufs = [buffer(), buffer()];
+  const bufs = makeBuffers();
   for (frame = 0; frame < 6; frame++) {
     const dst = bufs[frame & 1];
     pre.renderQueueFrame = frame + 1; // writing frame frame + 2
@@ -65,8 +90,11 @@ test('every published shadow buffer holds the rows its counts describe', () => a
     assert.equal(dst.sun[3 * GPU_KEYED_CASTER_FLOATS - 1], packedFrame + 1);
     assert.equal(dst.stamp[0], packedFrame + 1.5, `frame ${frame}: stamp rows`);
     assert.equal(dst.stampLightIdx[1], packedFrame + 7);
+    assert.equal(dst.sun[3 * GPU_KEYED_CASTER_FLOATS], 0, 'nothing past the rows the counts describe');
+    assert.equal(dst.stamp[2 * GPU_KEYED_STAMP_FLOATS], 0);
   }
 }));
+}
 
 // DX-LIGHTTICK: pre-render packs the casters' rows on the frames the renderer draws the shadow maps on (a multiple of the
 // interval: lightTick.js), on the first frame at a new interval, and on a frame N or more after the last pack; the frames

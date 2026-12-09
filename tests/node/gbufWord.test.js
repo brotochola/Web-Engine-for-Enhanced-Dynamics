@@ -67,8 +67,8 @@ test('walls want the words', () => {
 });
 
 test('the words follow the draw order, rows without an entity read 0, and zIndex bands count along it', () => {
-  const rowType = Uint8Array.from([0, 2, 0, 0]);
-  const rowEntity = Int32Array.from([5, 9, 7, 3]);
+  // Row 1's key is past the entities: a decoration's.
+  const keys = Uint32Array.from([5, 19, 7, 3]);
   const flags = new Uint8Array(10);
   flags[5] = SPRITE_NORMALS.HEIGHT;
   flags[7] = GBUF_FLAGS.FLOOR;
@@ -78,51 +78,49 @@ test('the words follow the draw order, rows without an entity read 0, and zIndex
   z[7] = 4;
   z[3] = 4;
   const out = new Float32Array(12);
-  writeGbufWords(out, 4, Uint32Array.from([1, 0, 2, 3]), rowType, rowEntity, null, 10, flags, self, z);
+  writeGbufWords(out, 4, Uint32Array.from([1, 0, 2, 3]), keys, 10, flags, self, z);
   assert.equal(out[0], 0, 'a decoration row');
   assert.equal(out[3], gbufWord(5, SPRITE_NORMALS.HEIGHT, 0));
   assert.equal(out[6], gbufWord(7, GBUF_FLAGS.FLOOR, 0));
   assert.equal(out[9], gbufWord(3, 0, 1));
   assert.deepEqual([out[1], out[4], out[7], out[10]], [0, 0, 1, 1], 'zIndex 0, 0, 4, 4');
-  assert.deepEqual([out[2], out[5], out[8], out[11]], new Array(4).fill(GBUF_FOOT_NONE), 'N-275: every row on its own foot');
+  assert.deepEqual([out[2], out[5], out[8], out[11]], new Array(4).fill(GBUF_FOOT_NONE), 'every row on its own foot');
 });
 
 test('from the queue\'s keys: a key past the entities (a decoration\'s) is no entity, the flag bits are not the entity', () => {
   const keys = Uint32Array.from([0x80000000 | 4, 0xffffffff, 12, 2]);
   const flags = new Uint8Array(10).fill(SPRITE_NORMALS.FLAT);
   const out = new Float32Array(12);
-  writeGbufWords(out, 4, null, null, null, keys, 10, flags, null, null);
+  writeGbufWords(out, 4, null, keys, 10, flags, null, null);
   assert.equal(out[0], gbufWord(4, SPRITE_NORMALS.FLAT, 0));
   assert.equal(out[3], 0);
   assert.equal(out[6], 0);
   assert.equal(out[9], gbufWord(2, SPRITE_NORMALS.FLAT, 0));
 });
 
-// E-444: as from the keys, a collector row whose entity is at or past the entity count is no entity: the word 0 and zIndex
-// 0 for the bands (the split and indexed packs read no column past the count, and write the same).
-test('from the collector: a sprite row whose entity is at or past the entity count is no entity', () => {
-  const rowType = Uint8Array.from([0, 0, 0, 0, 0]);
-  const rowEntity = Int32Array.from([3, 10, 4, 12, -1]);
+// E-444: a key at or past the entity count is no entity: the word 0 and zIndex 0 for the bands (the keyed pack reads no
+// column past the count, and writes the same).
+test('a key at or past the entity count is no entity, though the other columns are longer', () => {
+  const keys = Uint32Array.from([3, 10, 4, 12, 0xffffffff]);
   const flags = new Uint8Array(10).fill(GBUF_FLAGS.FLOOR);
   const self = new Uint8Array(16).fill(1);
   const z = new Int16Array(16).fill(5);
   z[4] = 0;
   const out = new Float32Array(15);
-  writeGbufWords(out, 5, null, rowType, rowEntity, null, 10, flags, self, z);
+  writeGbufWords(out, 5, null, keys, 10, flags, self, z);
   assert.equal(out[0], gbufWord(3, GBUF_FLAGS.FLOOR, 1));
   assert.equal(out[3], 0, 'the entity count itself');
   assert.equal(out[6], gbufWord(4, GBUF_FLAGS.FLOOR, 1));
   assert.equal(out[9], 0, 'past the count, though the selfShadow and zIndex columns are longer');
-  assert.equal(out[12], 0, 'a negative entity');
+  assert.equal(out[12], 0, 'no key');
   assert.deepEqual([out[1], out[4], out[7], out[10], out[13]], [0, 1, 1, 1, 1], 'zIndex 5, 0, 0, 0, 0');
 });
 
 test('bands stop at the most the depth holds', () => {
   const n = GBUF_MAX_BANDS + 4;
-  const rowType = new Uint8Array(n);
-  const rowEntity = Int32Array.from({ length: n }, (_, i) => i);
+  const keys = Uint32Array.from({ length: n }, (_, i) => i);
   const z = Int16Array.from({ length: n }, (_, i) => i);
   const out = new Float32Array(3 * n);
-  writeGbufWords(out, n, null, rowType, rowEntity, null, n, new Uint8Array(n), null, z);
+  writeGbufWords(out, n, null, keys, n, new Uint8Array(n), null, z);
   assert.equal(out[3 * (n - 1) + 1], GBUF_MAX_BANDS - 1);
 });

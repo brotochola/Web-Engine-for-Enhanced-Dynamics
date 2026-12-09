@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-08",
+  "updated": "2026-12-09",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27892,7 +27892,7 @@
       "id": "N-505",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-07",
       "title": "A tree's crown takes the floor's sun shade at the tree's foot, so any shadow on the ground there climbs the whole crown as if its caster were infinitely tall (Buenos Aires: a 2 m tapial's shadow over the trees): attached decorations lost their owner on keyed frames when DX-ONEPATH step 3 removed the packs that wrote it (N-275 and N-273 regressed)",
       "aliases": [
@@ -27904,17 +27904,18 @@
         "branches lit as floor"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2341"
+      ],
+      "result": "Kept 2026-12-09 (9475641d): owned decorations carry their owner's id on keyed frames again, standing on their painter's foot; a crown no longer copies the floor's shade at its trunk's foot, a house's roof no longer takes its own volume's shadow.",
       "statusText": "Seen by the owner 2026-12-07 in buenosairesscene (the sun from the south, a tapial shading the trees in the middle of the screen). Found by reading the code, not yet confirmed by a capture. The tapial is right: its hull is 27-33 px high, and the sun's map is exact for a receiver at its true height. The receiver is wrong. N-275 (2026-11-17) gave an attached decoration its owner's G-buffer id and foot, so a branch was a card standing on the trunk's foot, tested against the sun's map at its real height and skipping the tree's own shade; pre-render's split and indexed packs wrote those words (gpuPack.c gbuf_row_word, gbuf_row_foot). DX-ONEPATH step 3 removed those packs (5b035880, 2090f734, 2026-12-05). The keyed pack (wasm/gpuPack.c pack_keyed) writes word 0 and GBUF_FOOT_NONE for every decoration row, and gbufWord.js writeGbufWords reads DecorationComponent.owner only without a key column, which every frame now has. A branch then takes N-482's floor path in lightingBasic (no face): lit as the floor at the line it sorts at, sunVisibility at z 0, so each column of the crown copies the shade of the floor at the trunk's foot (a tapial's, a house's behind, the trunk's own). N-273 (a house's walls and roofs carry the house's id) went the same way: a house's own volume may now shade its roof under a tank or inside a parapet. Rank 1: the owner, 2026-12-07, \"prioridad alta\".",
-      "next": "Confirm with two captures at one place and hour, a commit before 5b035880 against main: on main the crown's shade has vertical edges where the tapial's shadow crosses the trunk's foot. Then the keyed pack, in C and in JS (kept equal by gpuPackKeyedGbuf.test.js), writes an owned decoration row's owner id and the owner's Transform y, as gbuf_row_word and gbuf_row_foot did; a test of the owner words on the keyed path (decorationOwner.test.js, gbufWord.test.js); captures of buenosairesscene and Predator light3d against main. The keyed pack runs every frame: pre-render's STEP_MS measured before and after.",
-      "rank": 1
+      "next": "Confirm with two captures at one place and hour, a commit before 5b035880 against main: on main the crown's shade has vertical edges where the tapial's shadow crosses the trunk's foot. Then the keyed pack, in C and in JS (kept equal by gpuPackKeyedGbuf.test.js), writes an owned decoration row's owner id and the owner's Transform y, as gbuf_row_word and gbuf_row_foot did; a test of the owner words on the keyed path (decorationOwner.test.js, gbufWord.test.js); captures of buenosairesscene and Predator light3d against main. The keyed pack runs every frame: pre-render's STEP_MS measured before and after."
     },
     {
       "id": "N-509",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "superseded",
       "date": "2026-12-07",
       "title": "The .lpc reader takes each frame's tilt (how far the pose has gone over away from the camera, 90 = flat) instead of groundY: a pixel's height is max(0, G - y) cos(tilt) and it rests on the floor at row y + h; groundY's code goes, with no compatibility; layers with a fractional sy drawn and shadowed (N-489 follow-up)",
       "aliases": [
@@ -27927,16 +27928,15 @@
       ],
       "refs": [],
       "records": [],
-      "result": "",
+      "result": "Done by N-515 (the engine reads each frame's tilt in place of groundY); closed 2026-12-09.",
       "statusText": "The owner decided 2026-12-07 that each .lpc frame says how far its pose has tipped back, not which row its floor is on. The character.lpc editor already writes it (D:/xampp/htdocs/character.lpc, the fork's local commit 8e173e9a3d, not pushed): groundY is gone from the format and meta.camera is { \"view\": \"lpc\" } (no yIsHeight). One format: old files with groundY are not supported. The field: character-extended.json, frames.<name>.tilt, degrees, absent when 0, 90 lying flat on the floor; always backwards (away from the camera), never negative. Falls towards the camera are drawn as LPC's hurt is: the body behind the anchor, the feet sliding back. The rule: G = the frame's floor row (points.ground[1] of the frame, else the action's ground[dir][1], 62). A pixel on row y is h = max(0, G - y) cos(tilt) px of the drawing's height above the floor and rests on the floor at row y + h. Without tilt that is G - y resting on G, exactly groundY = 62's rule; at tilt 90, h = 0: the pixel lies on the floor where it is drawn, no long shadow. For the light, the card's normal looks tilt degrees further towards the sky (standing it faces the camera, lying it faces up). Working reference: cardPoint and cardNormal in the fork's scripts/profile/gpu-light.ts; the format's text in sources/extended/format.ts (ExtendedFileFrame.tilt) and tools/extended/README.md (\"Camera and floor\"). Screen-turned frames (every layer with the same r, one pivot at the feet: side falls, fall_backward facing the camera or up, the side blast) have no tilt and stay as N-489 v3 has them: the action's floor, the contact at the pivot. Frames with a tilt in rati (step: degrees): hurt, all 4 directions, 4:45 5:90; fall_forward down (LPC's hurt) 4:45 5:90; fall_forward up 1:25 2:55 3:80 4:90 5:90; die_shot_gut up 2:15 3:55 4:80 5:90 6:90; die_shot_gut down 5:45 6:90; die_shot_spin up 3:55 4:80 5:90 6:90; die_shot_spin down 5:45 6:90; blast_land down 1-4: 90. New drawing the reader must take: fall_forward up was redrawn to tip back over its feet and shrink vertically, its layers carrying a fractional sy (0.955, 0.832, 0.758) scaled about the piece's pivot (the feet, 32,62); no layer used an sy other than +-1 before. Lying it is hurt_5 with r 180 and y -34 (-35 on the bounce). Filed with \"muy importante\" (the owner, 2026-12-07): rank 2, after N-505.",
-      "next": "1. Replace the groundY reading with tilt by the rule; remove groundY's code, no compatibility. 2. Fractional sy on layers, drawn and shadowed, if the .lpc loader does not apply it yet. 3. Copy D:/temp/rati_tilt_2026-12-07.lpc over tests/fixtures/lpc/rati.lpc: it is the owner's file, uncommitted; never commit it. 4. The 84 files of tests/fixtures/lpc/crowd/ still carry groundY and no tilt, so their lying bodies read as standing until they are exported again from the editor: tell the owner, do not touch them. 5. The anchor and the y-sort stay as they are (the anchor is the entity's place). Check in tests/bench/stressScenes/lpcDeath.html with sunAngle=135: action=fall_forward&dir=up, the shadow leaves the feet and shortens as the body tips (25, 55, 80 degrees), lying no long shadow, only the one hugging the body; action=fall_forward&dir=down (hurt), on all fours (45) a middling shadow, lying no long shadow; action=fall_forward&dir=right as today, from the feet down to the left; action=blast_land&dir=down, flat from the hit. The suites that apply (test:node, test:demos), and before/after captures of those four cases for the owner.",
-      "rank": 2
+      "next": "1. Replace the groundY reading with tilt by the rule; remove groundY's code, no compatibility. 2. Fractional sy on layers, drawn and shadowed, if the .lpc loader does not apply it yet. 3. Copy D:/temp/rati_tilt_2026-12-07.lpc over tests/fixtures/lpc/rati.lpc: it is the owner's file, uncommitted; never commit it. 4. The 84 files of tests/fixtures/lpc/crowd/ still carry groundY and no tilt, so their lying bodies read as standing until they are exported again from the editor: tell the owner, do not touch them. 5. The anchor and the y-sort stay as they are (the anchor is the entity's place). Check in tests/bench/stressScenes/lpcDeath.html with sunAngle=135: action=fall_forward&dir=up, the shadow leaves the feet and shortens as the body tips (25, 55, 80 degrees), lying no long shadow, only the one hugging the body; action=fall_forward&dir=down (hurt), on all fours (45) a middling shadow, lying no long shadow; action=fall_forward&dir=right as today, from the feet down to the left; action=blast_land&dir=down, flat from the hit. The suites that apply (test:node, test:demos), and before/after captures of those four cases for the owner."
     },
     {
       "id": "DX-LPCFACING",
       "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
-      "status": "open",
-      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges",
+      "status": "running",
+      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 built 2026-12-09 (1b7bd77e): each light casts the action's clip that faces it, picked in the cast shaders from the light's ray (the clip table's action rows), no CPU work a frame.",
       "date": "2026-12-07",
       "area": "core",
       "kind": "feature",
@@ -27952,9 +27952,12 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "FC-0 (a resolver microbench, today's DirectionalSprite.resolve as the bar, in its own commit), FC-1 (one engine-internal facing core both components require: the columns and the resolver out of directionalSprite.js, one logic-worker pass with the applier chosen per type, DirectionalSprite bit-identical; gate: its tests, the microbench, Predator logic ABAB as hygiene), FC-2 (LpcAnimComponent's API: facing, facingFrom, turnMargin, lookAt, onDirectionChanged, play(action, loop), setAsset(name, action, options); setDirection gone with no alias; lpcCrowdScene walkers on 'velocity'; gate: suites, lpcCrowdScene logic STEP_MS, a heap pass), FC-3 after N-509 (each light casts the clip of the direction it sees, GPU keyed pieces on both backends and the CPU path; gate: captures on both GPUs, sun and lamp map GPU time, pre-render STEP_MS), FC-4 (NEXT_RELEASE, bible, DEVLOG, record). Two open questions in the plan.",
-      "records": [],
-      "rank": 17
+      "next": "Done: FC-0 to FC-4. The list form of resolveFacing is not built: FC-2 costs about 31 us a frame at 2000 characters and logic is below the floor in Predator (the final pass, R-2353). Merge with world3d.",
+      "records": [
+        "R-2343",
+        "R-2353"
+      ],
+      "rank": 2
     },
     {
       "id": "N-510",
@@ -28086,12 +28089,16 @@
       "id": "N-519",
       "kind": "feature",
       "area": "render",
-      "title": ".lpc shadows from the relief map: a layer casts from its pixels' height in the file's height map on top of N-515's tilt (the pose laid down by cos(tilt)), so a body on all fours (hurt_4) or curled up casts its own shape, and the relief replaces N-489's fixed slab (6 cell rows) as a lying body's thickness",
-      "statusText": "The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs.",
-      "status": "open",
+      "title": "The .lpc normal maps loaded into the atlas's twin page, each layer's normals turned with its r, so people are shaded by the lamps instead of lit flat; the height map stays out of the shadows (relief, not altitude)",
+      "statusText": "Rescoped 2026-12-09 by the world3d plan (item 4b): the relief as a shadow source stays out (the owner); the largest visible gain for \"LPC lighting\" left is the normals. Every .lpc carries a normal and a height map beside its atlas (meta.maps; lpcFile.js decodeLpc reads them) but scene.js drops them (\"wait for their own step\"). The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs. Built 2026-12-09 (bb4487d2, R-2349): with the lights on, scene.js loads the normal map with the pieces into the twin page (normal-only), and the piece layers turn it with their r and mirror (faceMap.js vNormalTurn), no shader change.",
+      "status": "kept",
       "date": "2026-12-07",
       "result": "",
-      "records": []
+      "records": [
+        "R-2349"
+      ],
+      "next": "Follow-ups if wanted: tip the normals by a frame's tilt (a body lying away from the camera); weigh the twin page at 47 characters.",
+      "rank": null
     },
     {
       "id": "N-520",
@@ -28182,7 +28189,8 @@
       "date": "2026-12-08",
       "result": "Kept (kernel), 49a857e1: the clock's half rounding by bits, bit-identical; walking -41 % in the kernel; littleCity's logic does not see it (load moves 15 % a run).",
       "records": [
-        "R-2330"
+        "R-2330",
+        "R-2351"
       ]
     },
     {
@@ -28265,21 +28273,30 @@
       "id": "N-532",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "running",
       "date": "2026-12-08",
-      "title": "Height above the floor: Transform.z (px, negative up, as the particles), drawn z x heightScaleY higher but sorted by its floor y, its sun and lamp shadows cast from that height (detached from the body, shifted away from the light); vz and gravity in an optional component with a landing event; Box2D stays 2D",
+      "title": "Height above the floor: Transform.z and localZ (px of height, positive up, default 0; a child's z composed by the engine as x from localX), drawn z x heightScaleY higher and sorted by its floor y; it casts (sun and lamp cards, columns, piece layers) and takes light (the G-buffer's heights) from that height, lights on it light from elevation + z, glows and Flash rise with it; gravity is the game's code; Box2D stays 2D",
       "aliases": [
         "transform z",
         "height above floor",
         "airborne",
         "flying shadow detached",
-        "entity z"
+        "entity z",
+        "localZ",
+        "Transform.localZ"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2342",
+        "R-2344",
+        "R-2347",
+        "R-2350",
+        "R-2353"
+      ],
       "result": "",
-      "statusText": "Asked by the owner 2026-12-08 on lpcBlastScene: a thrown person's lamp shadow stays stuck to the figure, not on the floor. The demo lifts a child figure by localY = z (its own BlastedPeople component: z, vz, gravity), so the engine sees raised feet: the shadow and the y-sort come from the raised point. Discussed, nothing built. Proposed: a z column in Transform (every drawing reads it: one add an entity, no branch; z 0 is today; a child adds its parent's), and vz, gravity and a landing event (onLanded(speed)) in an optional component, since Box2D knows no height. What it touches: the drawing (offset up, culling bounds grown up, sort by the floor y); the sun's and the lamps' card raised to z, no floor shadow above a lamp's bulb (the largest part); light3d's heights plus z (a lamp lights a flyer from below and the side); z carried from Transform through pre-render to the GPU rows (WebGL, WebGPU, the wasm row packer); .lpc and Adobe piece layers; LightEmitter.elevation over the entity's z; mouse picking; debug. Physics unchanged: a flyer still collides in the plane unless the game filters it. Fits N-530: the anchor says where the picture meets the floor, z how high it is. The owner considered three.js for real shadows and dropped it (2026-12-08): a sprite there casts a flat card's shadow, which the engine's cards already do per light; it would replace or double the Pixi render, a point light's shadow is six renders, and the bundle grows by hundreds of KB. First estimate 3 to 5 days, before reading the paths.",
-      "next": "Read the paths (15 min) for a real estimate; the API's names are the owner's to OK (names above tentative). Then: Transform.z with the drawing, sort and culling; the shadows; light3d's heights; lpcBlast's BlastedPeople moved onto it (no child figure)."
+      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1e particles px of height, positive up, every demo flipped (f053c958, R-2344); 1f LPC Blast flies on Transform.z (f645ca94), its gore on 1e's convention (f6d159f9); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (a809d955): meshes and volumes drawn and cast at their owner's z through the mesh pose table's lift rows, the sun map's margins growing with the tallest z; z = 0 captures bit-identical.",
+      "next": "The Predator gate is neutral at crowd 1 and 2.5 (R-2350). Merge with world3d.",
+      "rank": 1
     },
     {
       "id": "N-533",
@@ -28321,6 +28338,135 @@
       "result": "Kept 2026-12-08 (61d0c32c): pixel depth sorts a character's layers on its feet (weedRootXY.y); 77 of 80 changed px match the picture without depth, 27 before.",
       "statusText": "Found 2026-12-08 with N-533: DEPTH_FOOT_GLSL (pixelDepth.js) sets depthFootY = aInstXY.y, read after the pieces' prologue has moved aInstXY to the piece's pivot, in the colour programs and in the G-buffer's; the painter and the CPU sort use the root's (adobeRootSortLine.test.js). Pixel depth turns on in an oblique view with a sheet that has maps, faces or walls.",
       "next": "With N-533's saved root: a piece row's depthFootY is the root's y, colour and G-buffer programs, WebGL and WebGPU; depthSortCheck on a scene where a post stands between a person's head and feet."
+    },
+    {
+      "kind": "feature",
+      "area": "core",
+      "status": "running",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "world3d debug",
+        "3d world debug",
+        "debug wireframes",
+        "debug 3d view",
+        "world 3d"
+      ],
+      "records": [
+        "R-2353"
+      ],
+      "next": "Done on world3d: the lathes layer (8ad3f2f8), volumes at their owner's z (a809d955), sprite casters' cards, bases and solids at Transform.z (7a5175f9). Merge with world3d.",
+      "id": "DX-WORLD3D",
+      "title": "The 3D world the engine rebuilds, drawn over the game in the debug UI with the game's camera as wireframes: volumes, cards turned to the sun or a selected lamp, solids, lathes, heights (Transform.z) and lights, each a toggle in a \"3D world\" row (debug flag key world3d, a layer mask)",
+      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js. The heights layer draws since N-532 1d (585cd777) with its toggle (8f34ce49); the lathes layer comes with DX-LATHE.",
+      "rank": 5
+    },
+    {
+      "kind": "feature",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "lathe",
+        "lathe caster",
+        "setLathe",
+        "solid of revolution",
+        "round caster",
+        "tree crown volume"
+      ],
+      "records": [
+        "R-2345",
+        "R-2354"
+      ],
+      "next": "Filmed (R-2354): noon and 17:00, 0 jump frames. Merge with world3d.",
+      "id": "DX-LATHE",
+      "title": "Lathe casters: shadowCaster.setLathe({ alphaCut }) casts the solid of revolution its frame's silhouette implies (16 rings, the half-width of each row turned about the vertical axis), for the sun and every lamp; alphaCut cuts it by the art's alpha as the camera sees it, so a crown's holes let light through; CAST_KIND.LATHE = 7",
+      "statusText": "Plan of 2026-12-09 (the owner: yes, both modes; the name setLathe and CAST_KIND.LATHE = 7 approved with the plan). Lane 3 wrote latheProfile.js and latheShadowMap.js (merged 8cef2d4f, not wired). A card turned to each light casts little more than its base when the light is high: at noon a tree casts no disc. Refused on characters of layers (.lpc, Adobe). Built and wired 2026-12-09 (d24b3963, the debug view 8ad3f2f8, buenosairesscene 11c2187f): captures on both GPUs and backends, its own draws 0.014 to 0.072 ms a frame (R-2345)."
+    },
+    {
+      "kind": "feature",
+      "area": "render",
+      "status": "running",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "isometric prism",
+        "isometricPrism",
+        "prism inference",
+        "iso building volume"
+      ],
+      "records": [
+        "R-2346"
+      ],
+      "next": "A demo: isometric art from the owner (none in the repo; no procedural boxes), inferred against its hand setBox, captured on both GPUs and backends.",
+      "id": "DX-PRISM",
+      "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
+      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch. The atlas build hook is in (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone.",
+      "rank": 3
+    },
+    {
+      "kind": "feature",
+      "area": "core",
+      "status": "running",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "lpc v4",
+        "lpc version 4",
+        "lpc aligned frames",
+        "lpc turn",
+        "frameTurn"
+      ],
+      "records": [],
+      "next": "The guide and NEXT_RELEASE written; the owner looks at the moved frames (lane 2's list of 5 833 steps moved onto the anchor and 5 137 turned poses on the ground row); merge with world3d.",
+      "id": "DX-LPC4",
+      "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
+      "statusText": "Plan of 2026-12-09 (the owner: aligned in every frame, a per-frame turn, v3 refused). Lane 2 built it on w3d/lpc, merged into world3d: lpcFile.js reads version 4 only, pieceClipTable.js takes the turned flag from the file (stepWholeTurned and the pivot guess removed), the 47 characters exported again (characters.lpc a0c072acfe), lpcAligned.test.js checks every step rests on its anchor. Parity over 111 625 steps: 101 697 identical, 5 833 moved down onto the anchor (runs lose their bounce, jump and blast heights go to code, sit facing up step 2 comes down 10 px), 5 137 turned poses on the ground row instead of the guessed pivot row, 33 turned poses the guess missed; none unexplained.",
+      "rank": 4
+    },
+    {
+      "kind": "wasm",
+      "area": "pre-render",
+      "status": "answered",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "light simd",
+        "stamp simd",
+        "caster scan simd",
+        "lamp frames simd"
+      ],
+      "records": [
+        "R-2348",
+        "R-2352"
+      ],
+      "next": "Nothing for SIMD. Found on the way, for the final pass: copyF32 in _republishGpuShadows (2.5 % of pre-render by night in Predator) copies the last pack's rows a float at a time on skipped shadow frames.",
+      "id": "DX-LIGHTSIMD",
+      "title": "SIMD on the light path's wasm kernels: the caster scans, the stamp of the lamps' rows and the lamps' frames (and the collect and emit if their z lane shows), 4 casters per cull test and 4 lamps per reach test, each with its JS twin and parity test",
+      "statusText": "Plan of 2026-12-09 (the owner: wherever SIMD pays, do it). By night with light3d, R-1218 (2026-11-16, before DX-ONEPATH) had stamp_light_range 23 %, pack_casters_scatter_framed 16 %, lamp_frames 5 % of pre-render; read again first. After N-532 and DX-LATHE, which change these kernels."
+    },
+    {
+      "id": "N-535",
+      "kind": "js",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-09",
+      "title": "The spatial worker's latched grid rebuild allocates 379 KB/s in buenosairesscene's play with the clock running (Math.fround called as a builtin: it runs unoptimized)",
+      "aliases": [
+        "_rebuildOwnedRowsLatched allocation",
+        "spatial latched rebuild garbage",
+        "spatial fround builtin"
+      ],
+      "refs": [],
+      "records": [],
+      "statusText": "Found 2026-12-09 in the world3d plan's final heap pass (buenosAiresScene, default hour 17.5 and dayMinutes 8, 40 s warm-up, window about 19:30 to 20:00 of the scene): one spatial worker allocated 379 KB/s in _rebuildOwnedRowsLatched (6 470 B a frame) plus 51 KB/s in Math.fround called from it, which only unoptimized code calls as a builtin. N-158 round 5 (R-2188) had the barrio at 22 KB/s with the clock stopped at 22 h; in Predator by night it is 93 KB/s. Not world3d's code (spatialWorker.js is main's). Suspect: lights and windows turning on by the hour change the active list, so the latched rebuild (a copy of rebuildOwnedRows, E-126) runs on frames where it otherwise would not, and often enough to run unoptimized but not enough for TurboFan.",
+      "next": "Confirm: a heap pass in buenosairesscene with the clock running across 18-20 h against one with the clock stopped at 20 h, and a deopt and --trace-opt read of _rebuildOwnedRowsLatched. If it is the cold copy, warm or split it (the bounds' loop in its own method, as N-245 did for _findNeighbors) so it runs optimized; spatial's STEP_MS is below the floor there, so this is GC hygiene."
     }
   ],
   "records": [
@@ -50084,6 +50230,174 @@
       "commits": [
         "1dc8ab9f"
       ]
+    },
+    {
+      "id": "R-2341",
+      "date": "2026-12-09",
+      "time": "02:30",
+      "timeFrom": "recorded",
+      "title": "The keyed pack gives an owned decoration its owner's G-buffer id again; it stands on its painter's foot",
+      "verdict": "kept",
+      "text": "Kept 2026-12-09 (9475641d, branch world3d). The keyed pack writes an owned decoration's owner id again (gpuPack.c gbuf_owner_word, from DecorationComponent.owner handed in the G block), in the per-instance words and in the slot's statics word (E-455 step 3's default form), with its JS twin (gbufWord.js writeGbufWords, keyed path only: the collector's path had no caller). The foot is not Transform.y as N-275 had it: the row's N-450 painter foot code (its owner's line), which faceMap.js FOOT_SORT now takes for any row that carries one; pre-render writes the codes wherever the G-buffer is on and heights show. So nothing per instance goes up each frame.\n\nCaptures, 774a7516 against 9475641d, buenosairesscene at the owner's camera (focus 14191.7,5132.8, still=1, people=0), GTX 1650, installed Chrome: at 13 h on WebGL and WebGPU the tree's crown is lit evenly (main: dark patches copied from the floor at the trunk's foot) and the house's roof is lit (main: shaded by its own volume, N-273); at 17:30 the roof's rectangles of self-shade are gone. D:/tmp/films/n505/.\n\nSpeed: ABAB 4 pairs (--early, --pool, headed), buenosairesscene hour=13 still=1 with 5000 people (stopped): every worker below the 6 ms floor, none slower; renderer (the keyed pack's worker) 2.065 -> 1.824 ms, pre-render 2.520 -> 2.286 ms, the whole row down alike (drift, not the change); load keys equal but GPU_SHADOW_LIGHTS (cv 28 %). The cost is one non-inlined call per owned decoration row, below what the scene can see. engine.wasm +1.6 KB.\n\nKnown limit: a decoration slot reused in the same frame, in view, with the same statics and another owner keeps the old owner's word in its statics until the slot is marked again (the emit's record does not hold the owner).",
+      "commits": [
+        "9475641d"
+      ]
+    },
+    {
+      "id": "R-2342",
+      "date": "2026-12-09",
+      "time": "04:10",
+      "timeFrom": "recorded",
+      "title": "Transform.z steps 1b-1f: drawn, cast, lit and flown at z, z = 0 captures bit-identical (8 of 8 per step)",
+      "verdict": "kept",
+      "text": "Branch world3d, steps 1b to 1f of Transform.z, each one green (node suite 4253/4253, demos 187/187 at 1d) and its z = 0 captures bit-identical against the commit before it (compareCaptures.mjs --vs HEAD: Predator light3d, buenosairesscene, lpcBlastScene and Light3dCompareScene, WebGL and WebGPU, GTX 1650 on Chrome and Radeon on Playwright's Chromium; 8 of 8 identical at 1c and 1d; Light3dCompareScene by day on Chrome WebGL flips between two pictures on its own, md5 of HEAD against HEAD shows both).\n\n- 1b (86280687): drawn z x heightScaleY higher after the sort, cull padded upward, picking on the drawn box; the keyed path's pose block 5 carries f32(z) x f32(heightScaleY).\n- 1c (6d314c42): keyed caster rows 7 -> 8 floats (z at float 7), stamp rows 11 -> 12; sun and lamp cards, columns, piece layers and the G-buffer heights rise by z; aInstShadow.w is z.\n- 1d (585cd777): a LightEmitter lights from elevation + Transform.z (lighting.js texels, lampMap tiles, pre-render's stamp lights cast when h > 0); glow rows take the entity's z in emit (preRenderEmit.c glow_row's qZ) and the glow cull lifts by it; Flash's z is px of height (Transform.setZ), its pool stays on the floor; the debug view's Heights layer draws a stem and a floor cross for every z != 0 on screen (8f34ce49 adds its toggle).\n- 1f (f645ca94): LPC Blast's thrown person flies on its root's Transform.z (vz px of height/s, positive up, gravityZ 960, liftPerKick 0.94); the figure is no longer lifted by localY, so its shadow, sort and light start from the floor point; the gore's screen-down z is -z x ART_HEIGHT_SCALE_Y until 1e flips the particles.\n- Also: stale wasm fixtures from 1b and 1c rebuilt (96693a21); docs (9b36f4c4).\n\nSpeed: not measured yet; one more lane per entity in collect, emit and pack (premise under 1 % of pre-render's STEP_MS), measured with the Predator gate after 1e and 1g.",
+      "commits": [
+        "86280687",
+        "6d314c42",
+        "585cd777",
+        "f645ca94"
+      ]
+    },
+    {
+      "id": "R-2343",
+      "date": "2026-12-09",
+      "time": "04:26",
+      "timeFrom": "recorded",
+      "title": "FC-3: each light casts the side of an .lpc character that faces it, picked in the cast shaders from the light's ray",
+      "verdict": "kept-hygiene",
+      "text": "FC-3 built on branch world3d (1b7bd77e, docs 3ebc7d44). The clip table holds an action row per .lpc action (its clip facing each of LPC_FACING's four directions) and each clip names its row and direction; the cast shaders (spriteIndexed.js weedCastClip, GLSL and WGSL) take the light's ray on the floor at the caster (the sun's -uSunK.xy, a lamp row's from uLampTiles), turn the drawn direction by the light's turn in whole quarters (the rule of prepareSunFrames and lamp_frame_cold) and cast that clip with the entity's clock. A root takes the most layers of its action's four clips. No caster-row bits, no wasm, no CPU work a frame (the plan's two candidates, frame-word bits or the clip in the row, were not needed).\n\nCaptures (compareCaptures --vs HEAD, lpcDeathScene idle hold=1, GTX 1650 Chrome and Radeon Chromium, WebGL and WebGPU): sun in the east, character facing the camera: the left profile (16 761 to 17 186 px changed); sun in the north, facing right: the left profile (15 348); lamp alone: the back (27 560 to 27 928); sun behind the camera: 0 px; DxCaptureScene: 0 px. Suite 4254/4254.\n\nNot measured: GPU time of the map draws (two texel reads a vertex of a piece layer's cast, three under a lamp: below what a draw timer resolves). N-492 (a standing card's shadow off one foot) closes for side suns only; the diagonals still need its own fix.",
+      "commits": [
+        "1b7bd77e",
+        "3ebc7d44"
+      ]
+    },
+    {
+      "id": "R-2344",
+      "date": "2026-12-09",
+      "time": "05:05",
+      "timeFrom": "recorded",
+      "title": "Transform.z step 1e: particles px of height, positive up, every demo flipped; captures 0 of 921 600 px on 12 runs",
+      "verdict": "kept",
+      "text": "Branch world3d, step 1e of Transform.z (agent in w3d/part, merged f86ba43f): a heighted particle's z and vz are px of height, positive up, as Transform.z; gravity keeps its sign and pulls down. Engine f053c958 (+130 -87 lines): the integrator's four kernels (vz -= g, in the air while z > 0), particle_row carries z in the queue's z column (drawn z x heightScaleY up by the keyed lift, sorted by the floor y), the GPU particles' heightScaleY uniform, particle lights where the particle is drawn, devChecks E5 for z <= 0 with a velocity. Every demo that emits with height flipped (z_new = -z_old / heightScaleY; a sign flip at heightScaleY 1), LPC Blast's calls to gore.js pass Transform.z and vz as they are.\n\nCaptures against 585cd777 (compareCaptures.mjs, GTX 1650 on Chrome and Radeon on Playwright's Chromium, WebGL and WebGPU): DxCaptureScene ?hour=22 and ParticleCaptureScene with still heighted particles (CPU and GPU, height -12 before, 12 after): 0 of 921 600 px differ on all 12 runs. Suites on the merge: node 4253/4253, demos 187/187. Docs: the guide's particle pages (PARTICLES.md, GPU_PARTICLES.md, PARTICLE_LIGHTS.md, the bible's examples) and NEXT_RELEASE with the move-over rule.\n\nThe agent's notes: Predator with ?light3d=1 (heightScaleY 0.7517) was flipped, not rescaled, so its sparks and blood rise about 25 % less on screen there (the same choice as the flash in 1d). Ranges were flipped as { min: -old max, max: -old min }: the same spread, but one seed no longer draws the same particles in a moving scene. GpuParticles.initializeFromConfig takes the camera's heightScaleY as a third argument (types/weed.d.ts). preRenderEmit.c's js_min1/js_max0 now return V8's x64 NaN for a NaN z, which the parity test pins. buildWasm --check clean.",
+      "commits": [
+        "f61283a3",
+        "f053c958",
+        "f6d159f9",
+        "bab811e1"
+      ]
+    },
+    {
+      "id": "R-2345",
+      "date": "2026-12-09",
+      "time": "05:25",
+      "timeFrom": "recorded",
+      "title": "Lathe casters built and wired: captures on both GPUs and backends, GPU time of the map passes",
+      "verdict": "kept",
+      "text": "Branch world3d. Engine d24b3963 (+694 -383 lines): shadowCaster.setLathe({ alphaCut }) and CAST_KIND.LATHE = 7; each frame's profile (16 rings, foot to top) in the frames json as `lathe`, uploaded as an RGBA32F texture by texture id (WebGL) or bound at group 2 binding 11 (WebGPU); the keyed caster rows whose record says LATHE drawn as the unit lathe (16 segments, instanced) in the sun map and in each lamp's tile, composed over the cards' keyed head; alphaCut sets record bit 21 and the fragment discards where the camera's picture is clear. The debug UI's 3D world draws each lathe's rings, meridians and axis (8ad3f2f8). buenosairesscene: trees on the alpha-cut lathe, lamp posts on the full lathe, ?lathe=0 cards as before, 1 full lathes (11c2187f).\n\nBrowser: buenosairesscene ?people=0&dayMinutes=100000, cards (?lathe=0) against lathes, compareCaptures at noon and at 22 h on the GTX 1650 (installed Chrome) and the Radeon (Playwright's Chromium), WebGL and WebGPU: every run PASS, no page error, 68 000 to 160 000 of 921 600 px differ (the discs under the crowns at noon, the crowns' shade round each lamp at night). From overhead the alpha cut lets little light through: a crown's front and back cover each other's holes.\n\nGPU time (glFrameRecorder / webgpuFrameRecorder --gpu-draws, 180 frames, two turns a side, mean of the two), cards -> lathes:\n- GTX 1650 WebGL: noon sun map pass 0.110 -> 0.157 ms, the lathe draws 0.015 ms; night lamp map 0.415 -> 0.519 ms (turns 0.453/0.376 and 0.604/0.433), the lathe draws 0.027 ms; frame totals within the turns' spread (noon 3.08 -> 3.05, night 3.39 -> 3.69 with 3.09 and 3.23 in the second turn).\n- GTX 1650 WebGPU: noon sun map 0.036 -> 0.044, lathes 0.018; night lamp map 0.158 -> 0.179, lathes 0.034; frame 2.73 -> 2.71 at noon, 3.12 -> 3.29 at night, where passes the lathes do not touch (the canvas, the G-buffer, the light pass) rose by as much on that GPU's clocks.\n- Radeon WebGL: noon sun map 0.186 -> 0.252, lathes 0.028; night lamp map 0.697 -> 0.734, lathes 0.018; frame 3.43 -> 3.41 and 4.78 -> 4.81.\n- Radeon WebGPU: noon sun map 0.088 -> 0.139, lathes 0.072; night lamp map 0.334 -> 0.398, lathes 0.046; frame 3.38 -> 3.43 and 4.47 -> 4.64.\n21 lathes in the sun map, 23 lathe stamp rows by night (12 shadowed lamps). Kept: a lathe costs its own draw, under 0.1 ms a frame on both GPUs for the town's trees and posts. Suites on d24b3963: node and demos green.",
+      "commits": [
+        "d24b3963",
+        "8ad3f2f8",
+        "11c2187f"
+      ]
+    },
+    {
+      "id": "R-2346",
+      "date": "2026-12-09",
+      "time": "05:25",
+      "timeFrom": "recorded",
+      "title": "isometricPrism wired into the atlas build; tests through the real build, no demo art",
+      "verdict": "answered",
+      "text": "Branch world3d. Engine 606e7031 (+119 -7 lines with tests): a spritesheet asset entry with isometricPrism: true runs prismInference.js (lane 3, 03d47e9e) on each frame at atlas build: footprint, height and normal maps from the alpha, handed to the maps page as a render's maps, so the frame stands on its contact and casts and takes light through the DX-SHADOW3D path (no new shader). The atlas cache key gains sceneFloorScaleY beside sceneHeightScaleY. A sheet with its own maps, or with no camera to read, warns and keeps its cards. Docs d8969197 (guide, types, NEXT_RELEASE).\n\nTests: prismInference.test.js builds a sheet through the real atlas build: the json's footprint, prism flag, contact and twin page, the no-camera warning and the artCamera case (10 pass); suites on 606e7031: node 4264/4264, demos 187/187.\n\nNot done: a demo. No isometric art is in the repo, and procedural boxes are against the owner's rule (no ugly procedural props), so the picture against a hand setBox waits for art from the owner.",
+      "commits": [
+        "606e7031",
+        "d8969197"
+      ]
+    },
+    {
+      "id": "R-2347",
+      "date": "2026-12-09",
+      "time": "05:53",
+      "timeFrom": "recorded",
+      "title": "Transform.z step 1g: meshes and volumes drawn and cast at their owner's z, z = 0 captures bit-identical, a flown house's shadow off its footprint",
+      "verdict": "kept",
+      "text": "**N-532 step 1g kept (a809d955): meshes and volumes at Transform.z.** 2026-12-09, captures 05:31 to 05:40 (the result files' times), branch world3d.\n\n**What.** The mesh pose table (256 RGBA32F texels a row, one pose a texel) carries each entity's lift, z × heightScaleY in screen px, four to a texel in ceil(poseRows / 4) rows after the poses (`meshPoseTableRows`). The four mesh shaders find them from the table's height alone (poseRows = height × 4 / 5): no new binding or uniform on either backend. A plain mesh layer draws the mesh `lift` higher; a projected one (the volumes, a DX-SUNMESH layer, the sun and lamp map programs: `uSunShadow.z` or `.w` not 0) adds it to every vertex's height. The pose trackers compare each mesh's lift beside its pose, so a mesh that only rises re-uploads. The sun map's margins add the keyed rows' highest z (`keyedRowsTallestZ`) and the volumes' highest lift. The debug UI's 3D world lifts the volumes. +327 -36 lines (engine +172 -28, tests +28 -8, the new meshPoseLift.test.js +127).\n\n**z = 0 unchanged** (compareCaptures.mjs --vs 452e4ebf, 0 of 921 600 px differ, max delta 0):\n- volumeReceiveScene hour=16 (sun map volumes), houseLightScene (lamp map volumes), meshLayerOrderScene (mesh layers): GTX 1650 on Chrome and Radeon on Playwright's Chromium, WebGL and WebGPU (12 runs);\n- volumeReceiveScene shadows=layer, sunMeshParityScene bar=mesh and bar=volume hour=15, DxCaptureScene hour=22: GTX 1650, WebGL and WebGPU (8 runs).\n\n**At a height** (volumeReceiveScene `?lift=60 maxElevation=70`, the house flown 60 px of height, GTX 1650, WebGL and WebGPU the same counts): 70 660 px differ on the volumes' layer and 63 522 on the volumeShadows layer. The shadow polygon is the z = 0 one moved by 60 × the sun's step (its right edge x 800 → 665, its bottom 400 → 478 at hour 16), and the footprint is lit again.\n\nSuites: node 4270/4270, demos 187/187.\n\nSpeed: not measured on its own; the table grows by a quarter and the trackers compare one more float a mesh. The Predator gate after the plan's items (main against world3d) decides item 1 as a whole.",
+      "commits": [
+        "a809d955"
+      ]
+    },
+    {
+      "id": "R-2348",
+      "date": "2026-12-09",
+      "time": "05:53",
+      "timeFrom": "recorded",
+      "title": "No light-path kernel has a SIMD form left that can reach the bar: stamp 8.5 % (its f32x4 test dropped by E-195), caster scan 2.5 %, lamp frames 2.0 % of pre-render by night",
+      "verdict": "answered",
+      "text": "**DX-LIGHTSIMD answered: no light-path kernel has a SIMD form left that can reach the bar; recorded and left, as its row said.** 2026-12-09, 05:40 to 05:42 (the profiles' file times), branch world3d at 452e4ebf (Transform.z 1a-1f, DX-LATHE, FC-3 in), Playwright's Chromium (headed), profileSceneSweep's cpu pass.\n\n**Fresh shares** (self time, % of the worker's busy time; pre-render's wait `_waitForPose` included in busy):\n\n| Scene | pre-render busy | `stamp_light_range` | `pack_casters_keyed_scan_xy` | `lamp_frames` | `emit_rows` | `collect_sprites` |\n|---|---|---|---|---|---|---|\n| predatorScene `light3d=1&hour=22` | 443 ms/s (wait 27.7 %) | 8.5 % | 2.5 % | 2.0 % | 24.6 % | 12.6 % |\n| lampShadowStressScene `lamps=48&walkers=2000` | 70 ms/s (wait 25.4 %) | 11.8 % | 2.6 % | under 2 % | 12.0 % | 8.1 % |\n| sunShadowMapStressScene | under 50 ms/s | – | – | – | – | – |\n\nR-1218 (2026-11-16) had the stamp at 23 % by night; E-315's ring walk, E-331's grid from the scan and E-358/E-359 brought it to 8.5 %.\n\n**Why nothing is built:**\n- The stamp's candidate test in f32x4 (and scalar f32) was built and dropped in Chrome: 7 to 11 % slower than the double kernel (E-195, R-0871). Its grid already bins four casters at a time (E-331), copies rows in v128s (E-359) and tests the nearest-light counts sixteen at a time (E-358); clang pairs dx/dy into f64x2 in the gather and the stamp (the 2026-11-14 SIMD read of every kernel). What is left is the ring walk and the selection: data-dependent branches and sorts, no columns to vectorize.\n- `pack_casters_keyed_scan_xy` (2.5 %) and `lamp_frames` (2.0 %) are about 3.5 % and 2.8 % of pre-render's work: made twice as fast they give 1.4 to 1.7 %, under the 3 % bar.\n- The z lane of items 1b-1d does not stand out in `emit_rows` or `collect_sprites`; their cost against main is the Predator gate's question (N-532's record), not a SIMD one.\n- The flags are pinned engine-wide (`-O3 -msimd128`, wasm-opt `-O3`).\n\n**Found on the way** (for the plan's final pass, not SIMD): `copyF32` in pre-render's `_republishGpuShadows` is 2.5 % of pre-render's busy time by night in Predator (182 ms of the window, a third of the stamp's): a skipped shadow frame (lighting.updateInterval > 1) copies every keyed sun and stamp row from the last pack's buffer one float at a time in JS."
+    },
+    {
+      "id": "R-2349",
+      "date": "2026-12-09",
+      "time": "05:57",
+      "timeFrom": "recorded",
+      "title": ".lpc normal maps in the twin page: people shaded by their normals under the lamps and the sun, the axes checked with a side sun, scenes without .lpc unchanged",
+      "verdict": "kept",
+      "text": "**N-519 kept (bb4487d2): .lpc characters take their normal maps.** 2026-12-09, captures 05:51 to 05:56 (the result files' times), branch world3d. +93 -5 lines (engine +28 -5, the new lpcNormalMaps.test.js +65); docs 1b7c3ccf, 9c699259.\n\nThe file's normals are the card's (x along the piece, y up it, z towards the camera), the space a sheet's normal map\nholds, and the piece layers already go through faceMap.js's vertex, which turns a layer's normals with its rotation and\nflip (vNormalTurn); so nothing changes in the shaders. The heights stay on the card rule: a normal map alone makes a\nnormal-only twin page (half the memory). The relief map stays out, as decided: it says how far a pixel bulges out of\nits card, not its height above the floor. Lights off, or a file without maps: no twin page, as before.\n\nlpcDeathScene (w01.lpc, compareCaptures --vs HEAD): standing under its lamp alone (behind it, up and to its left), its\nfront darkens (-13 and -16 in luminance, left and right halves) and the side nearer the lamp less, about 16 950 of\n921 600 px on the GTX 1650 and the Radeon, WebGL and WebGPU alike; lying down and lying on its side, the layers' turned\nnormals light the hair's top and shade its underside. The sun by day (normal shading's soft default) checks the axes:\nin front, both halves +11; from the west, left +7.0 and right -1.6; from the east, left -2.0 and right +5.7. Scenes\nwithout .lpc characters do not move (houseLightScene by night and by day, 0 px, both GPUs).\n\nSuites: node 4272/4272, demos 187/187.\n\nFollow-ups: a lying pose's normals are turned in the screen's plane by each layer's r, but not tipped by the frame's tilt (hurt_4/5, blast_land down), so a body lying away from the camera keeps a standing figure's normals; the atlas's twin page grows by every character's pieces (w01's normal PNG is 617 KB against 73 KB of colour), not yet weighed at 47 characters (lpcCrowdScene ?variety=47&lit=1).",
+      "commits": [
+        "bb4487d2",
+        "1b7c3ccf",
+        "9c699259"
+      ]
+    },
+    {
+      "id": "R-2350",
+      "date": "2026-12-09",
+      "time": "06:28",
+      "timeFrom": "recorded",
+      "title": "N-532's Predator gate: main against world3d neutral at crowd 1 and 2.5, pre-render 1.614 -> 1.603 and 3.475 -> 3.467 ms, every worker below the floor",
+      "verdict": "tie",
+      "text": "**N-532's Predator gate: main against world3d, neutral at both crowds; every worker below the 6 ms floor.** 2026-12-09, gate 1 05:59 to 06:06, gate 2 06:14 to 06:21 (the result files' times), runPredatorAbab `--vs main --full-rev --pairs 8`, `--src`, Playwright's Chromium.\n\n| Worker (STEP_MS − WAIT_MS) | Gate 1: default Predator, world3d at b3e9d6cf | Gate 2: `crowd=2.5`, world3d at 7a5175f9 |\n|---|---|---|\n| preRender | 1.614 → 1.603 ms | 3.475 → 3.467 ms |\n| spatial | 2.342 → 2.384 ms | 4.354 → 4.397 ms |\n| physics | 1.205 → 1.216 ms | 3.462 → 3.198 ms |\n| renderer | 0.866 → 0.901 ms | 2.229 → 2.272 ms |\n| logic | 0.719 → 0.754 ms | 1.662 → 1.694 ms |\n| particle | 0.364 → 0.362 ms | 0.450 → 0.445 ms |\n| presented | 60.0 → 60.0 fps | 60.1 → 60.0 fps |\n\nLoad keys equal: BODY_COUNT 16 405 both sides at gate 1, 33 908 → 33 910 at gate 2; GPU_CASTERS 33 775 → 33 785.\n\n**Verdict: tie (NEUTRAL by the runner).** Transform.z's lanes (1a–1g), the lathes, FC-3's per-direction casts and the .lpc normal maps cost pre-render nothing measurable in Predator: −0.7 % and −0.2 %, against the plan's premise of under 1 %. No worker reaches the floor, so no worker is judged.\n\nLogic reads 2 to 5 % higher at both crowds (below the floor). Its traces show `resolveFacing` (the facing core FC-1 moved DirectionalSprite onto) at 11 to 15 % of logic, and the animation clock's boxed rates. 7c9a41e4 (`clockRateInto`) came after both gates and halves logic's allocation."
+    },
+    {
+      "id": "R-2351",
+      "date": "2026-12-09",
+      "time": "06:28",
+      "timeFrom": "recorded",
+      "title": "clockRateInto kept as hygiene: Predator light3d's logic workers allocate 378 to 433 KB/s instead of 746 to 774",
+      "verdict": "kept-hygiene",
+      "text": "**clockRateInto kept as hygiene (7c9a41e4): Predator's logic workers allocate about half.** 2026-12-09, heap passes 06:13 and 06:14 (the result files' times), branch world3d, profileSceneSweep `--pass heap --only predatorScene --query \"light3d=1&hour=22\"`, Playwright's Chromium.\n\n**Premise.** The world3d plan's final trace pass (06:10) found `clockRateOf` (src/util/animationClock.js) as both logic workers' largest allocation site in Predator light3d by night: 276 and 296 KB/s. A game's update inlines setAnimationSpeed down the retime chain until TurboFan's budget runs out. The double that clockRateOf returned across the call TurboFan left out became a new heap number every time.\n\n**Change.** `clockRateInto(raw)` writes the rounded rate to the module's `RATE[0]` (a Float64Array), the engine rule for doubles across a call that may not be inlined. `clockRetimeRaw`, which a walker's setAnimationSpeed calls every tick, reads the rate there. `clockRateOf` still returns the rate for the once-a-play paths (startClipAt, setAnimation). +29 −8 lines, tests +8 −1; the edge values (0, negatives, subnormals, F32 rounding) are checked on RATE[0].\n\n**Numbers** (logic allocation in KB/s, two heap passes after, one before):\n\n| | before (06:10 trace) | after, run 1 | after, run 2 |\n|---|---|---|---|\n| logic0 | 774 | 405 | 433 |\n| logic1 | 746 | 378 | 381 |\n\nNo STEP_MS sitting: logic is below the 6 ms floor in Predator (0.7 to 1.7 ms), so no sitting could judge it. This is GC hygiene.\n\n**Left:** the chain's double arguments across the calls TurboFan leaves out (`retimeAnimationAt` → `clockRetime`), about 100 KB/s on one worker. Passing them through a typed array would touch the public retime signatures. Not done."
+    },
+    {
+      "id": "R-2352",
+      "date": "2026-12-09",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "copyRows kept as hygiene: skipped shadow frames republish with one copyWithin, pre-render 2.311 -> 2.270 ms (-1.5 %, 6 of 8 pairs), below the floor",
+      "verdict": "kept-hygiene",
+      "text": "**copyRows kept as hygiene (ea19e6fd): a skipped shadow frame republishes the last pack's rows with one copyWithin.** 2026-12-09, 06:22 to 06:28 (the result files' times), runPredatorAbab `--vs 5af0e505 --hyp-rev ea19e6fd --owner preRender --early --pairs 8 --query \"light3d=1&hour=22&crowd=1.5\"`, both sides from worktrees, `--src`, Playwright's Chromium, one restore file for both sides.\n\n**Premise** (this row's 05:40 profile): `copyF32` in pre-render's `_republishGpuShadows` was 2.5 % of pre-render's busy time by night in Predator. A frame that skips the shadow pack (lighting.updateInterval > 1) copied every keyed sun and stamp row from the last pack, one float at a time, in JS.\n\n**Change.** Both GPU queue buffers live in the render-queue memory (sceneSharedBuffers.js), so `copyRows` copies each list (sun, stamp, the stamps' light index, ids and fades, the casters' way records) with one `Uint8Array.copyWithin` over that memory, by byte offsets. Buffers in separate memories fall back to the loop. +25 −14 lines. shadowIntervalRepublish.test.js runs its first case on two buffers and on one memory, and checks that nothing is copied past the counted rows.\n\n**Numbers** (pre-render STEP_MS − WAIT_MS, medians of 8 pairs): 2.311 → 2.270 ms, paired −1.5 %, 6 of 8 pairs better (deltas −6.7, −0.2, −3.4, −4.9, +3.9, −0.1, −2.9, +1.3 %). Pre-render is below the 6 ms floor, so the runner judged nothing (NEUTRAL, below floor). The other workers stayed inside their noise: spatial −2.0 %, logic −2.5 %, physics +3.4 %; the load keys were equal (BODY_COUNT 22 524 → 22 523, GPU_CASTERS 21 251 → 21 250, GPU_SHADOW_LIGHTS 48 → 48).\n\n**Verdict: kept as hygiene.** The work goes, the code is shorter, and the direction matches the premise: −1.5 % measured against the 2.5 % profiled."
+    },
+    {
+      "id": "R-2353",
+      "date": "2026-12-09",
+      "time": "06:37",
+      "timeFrom": "recorded",
+      "title": "The world3d plan's final trace pass: four fixes (clock rate, copyRows, the debug lift, pre-render's light lists), the rest below any floor or not the new code",
+      "verdict": "note",
+      "text": "**The world3d plan's final trace pass: what the new code costs and what was left.** 2026-12-09, profiles 06:05 to 06:13 and buenosaires again 06:32 to 06:34 (the result files' times), profileSceneSweep's cpu, deopt and heap passes (`--warmup-ms 8000 --duration-ms 10000`; buenosaires again with `--warmup-ms 40000`), branch world3d, Playwright's Chromium, headed.\n\nScenes: predatorScene `light3d=1&hour=22`, buenosAiresScene, directionalSpriteScene, lpcBlastScene, lpcCrowdScene and volumeStressScene.\n\n**Fixed in the pass:**\n- `clockRateOf`'s returned double, both logic workers' largest allocation site in Predator by night: `clockRateInto` (7c9a41e4). Logic allocation went from 746–774 KB/s to 378–433 KB/s (N-526, R-2351).\n- `copyF32` in pre-render's republish of skipped shadow frames, 2.5 % of pre-render by night: `copyRows`, one copyWithin (ea19e6fd). Pre-render −1.5 %, 6 of 8 pairs (DX-LIGHTSIMD, R-2352).\n- The debug UI's 3D world drew sprite casters' cards, bases and solids on the floor at any z. They now stand at Transform.z, as the maps cast them (7a5175f9).\n- Pre-render's visible-light lists were plain arrays: buenosaires showed 124 \"wrong map\" deopts in 10 s at the copy of the persistent lights. They are Uint32Arrays now and grow to the light query's length, so a scene with more visible lights than maxLights still keeps the nearest (N-151's cut, whose tests now start the lists at the cap and see them grow). In the deopt pass again (40 s warm-up), pre-render has no deopt in steady state (7c726c74).\n\n**Seen and left** (each below what a sitting could judge, or not the new code):\n- volumeStressScene's Pixi worker: `writeMeshPoseTable` 22 % and `trackMeshPoseLiveOrLatched` 19 % of 148 ms/s busy, about 1 ms a frame together. 1g's lift adds one load, one multiply and one compare per visible mesh to two loops that were there before it. Pixi is far below the floor in that scene. Not chased (a small cost, noted).\n- lpcBlastScene: `GpuParticles._emit` allocates 316 KB/s, because it runs unoptimized there (Math.abs and Math.max show up as their own frames). 1e added one multiply to it. A cold function's doubles, not a regression.\n- `resolveFacing` (the facing core, FC-1/FC-2) is 7 to 15 % of Predator's logic workers, and logic is below the floor (0.7 to 1.7 ms). FC-2 costs about 31 µs a frame at 2000 characters. The list form DX-LPCFACING's row left for this pass is not built: its gain is too small for any sitting to judge.\n- buenosaires' first heap pass (8 s warm-up) caught its barrio still loading: convexHull3D, setHull, setFootprint, attachDecorations, the spatial rows' rebuilds and the particle worker's decorations. Read again past the load (40 s warm-up, the scene's clock near 19:45), the sites are the demo's walkers and one engine site:\n  - `walkingLook` (demos/buenosAiresScene/walkers.js): 545–567 KB/s a logic worker. Demo code: the facing and the speed it writes each tick cross calls TurboFan does not inline. The facing setter has main's shape, through SETTER_ARGS.\n  - `clockRateInto`: 51–61 KB/s, the clock chain's call boundary that R-2351 leaves.\n  - The spatial worker's `_rebuildOwnedRowsLatched`: 379 KB/s, plus 51 KB/s of `Math.fround` called as a builtin (unoptimized code). It is main's code. Filed as N-535 (spatial's latched rebuild runs unoptimized while the barrio's lights switch on).\n  - Pre-render's `_collectVisibleLights`: 31 KB/s. It is not from 7c726c74: the pass before and after it, run in Node on 700 lights in view (both trees, TurboFan, no scavenge in the timed loop), allocates the same 32.3 B a call, at 71–74 µs before and 69–72 µs after.\n- The deopts in frameBase.js, spriteMaps.js and atlasBuild.js that the summary counts as steady come from a short-lived worker, the atlas build. Its whole log falls inside \"the last 10 s of each log\", so they are load-time work. Pre-render's `_sortPrefix` budget (`n * 16`, insufficient feedback, 92 times) comes in the warm-up only.\n\n**Gates:** Predator main against world3d neutral at crowd 1 and 2.5 (N-532, R-2350).",
+      "commits": [
+        "7c9a41e4",
+        "ea19e6fd",
+        "7a5175f9",
+        "7c726c74"
+      ]
+    },
+    {
+      "id": "R-2354",
+      "date": "2026-12-09",
+      "time": "06:38",
+      "timeFrom": "recorded",
+      "title": "DX-LATHE in motion: noon and 17:00 films, cards against alpha-cut lathes, 0 jump frames, the noon disc under every crown",
+      "verdict": "note",
+      "text": "**DX-LATHE in motion: buenosairesscene at noon and at 17:00, cards against alpha-cut lathes, no jump, the noon disc under every crown.** 2026-12-09, 06:34 to 06:37 (the films' file times), filmScene.mjs `--vs HEAD` (7c726c74) against the main folder (the same code), `--query dayMinutes=0 --query hour=12|17 --query-a lathe=0 --query-b lathe=2`, 8 s a side at 60 fps, installed Chrome (GTX 1650), WebGL, people and cars moving.\n\n- **Noon:** with cards (left) the trees cast next to nothing on the pavement. With lathes (right) each crown casts a round shade under itself, open where its leaves are, by the house fronts and the corner.\n- **17:00:** both cast long shadows to the east. The lathes' shadows are wider and round where the cards' were the picture's flat side.\n- **Motion:** 0 jump frames on either side (filmScene's detector: 479 frames each). The trees' shadows hold still while people and cars cross them.\n- **A film that ran the clock** (30 s a day) came out with its sides at 18:47 and 16:02: filmScene films the sides one after the other, and the barrio's load takes its own time on each. Films of a running clock are read one side at a time.\n\nFilms (not kept in the repo): the scratchpad's filmlathe/h12-cards-vs-lathes.mp4 and h17-cards-vs-lathes.mp4."
     }
   ],
   "leads": [

@@ -183,7 +183,7 @@ export async function setupBulletEmit({ trails = false, seed = 0xb011e7 } = {}) 
     worker._renderableType[row] = 0;
     worker._renderableIndex[row++] = sprite++;
   }
-  const q = { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS };
+  const q = { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ };
   for (let r = 0; r < row; r++) {
     worker._renderableY[r] = Math.round(rng() * 3000) * 128;
     q.x[r] = rng() * 4000;
@@ -192,7 +192,7 @@ export async function setupBulletEmit({ trails = false, seed = 0xb011e7 } = {}) 
     q.rs[r] = 0;
   }
   const source = worker._fillEmitSource(row, MAX_ITEMS, worker._renderableY, worker._renderableType, worker._renderableIndex,
-    q.x, q.y, q.rc, q.rs, false, true, true);
+    q.x, q.y, q.rc, q.rs, q.z, false, true, true);
   const queueWords = new Uint32Array(m.buffer, m.layout.queueAByte, computeBufferSize(MAX_ITEMS) >> 2);
   const hash = () => {
     let h = 2166136261;

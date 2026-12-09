@@ -45,15 +45,15 @@ Camera rotation matches `LiquidFunDensitySplat._writeInst`: one `cos` and one `s
 
 ## Height
 
-`emit` in scenes like Predator is heighted motion rendered top-down. `z < 0` means above the ground. The light uses the same screen pose as the particle sprite:
+`emit` in scenes like Predator is heighted motion rendered top-down. `z` is the height above the ground, positive up, in px of height (as `Transform.z`). The light uses the same screen pose as the particle sprite:
 
 | Mode | Light position | Alpha |
 | --- | --- | --- |
 | `emitFlat` | `(x, y)` | particle alpha |
-| `emit` (top-down / iso) | `(x, y + z)` | particle alpha |
+| `emit` (top-down / iso) | `(x, y − z × heightScaleY)` | particle alpha |
 | `emitZenithal` | `(x, y)` on the floor | particle alpha times the zenithal height fade |
 
-`y + z` is the same shift lamps already use (`worldY - height` with height `-z`). A spark in the air lights where the sprite is, up-screen by `|z|`, not on the ground point it was launched from. Zenithal sprites stay on the floor and fade with height, so the light does too. The knobs are the scene's `zenithalMaxHeight` and `zenithalAlphaFade`.
+`y − z × heightScaleY` is where the sprite is drawn, as for an entity at `Transform.z`. A spark in the air lights where the sprite is, up-screen by `z × heightScaleY`, not on the ground point it was launched from. Zenithal sprites stay on the floor and fade with height, so the light does too. The knobs are the scene's `zenithalMaxHeight` and `zenithalAlphaFade`.
 
 Radius does not grow with height. A higher particle would cover many more pixels for the same intensity, and entity lights do not do that.
 
@@ -83,4 +83,4 @@ The terrain scene turns lighting on, sets `maxParticleLights`, and uses a dark `
 
 ## Tests
 
-The packer is a pure function over typed arrays. Node tests cover flat versus `y + z`, zenithal fade, a rotated cull, the cap, the low-alpha skip, the sub-pixel skip, and `renderOnly`. Continuous fire is a headed look at the lighting pass, not a hypothesis-log row.
+The packer is a pure function over typed arrays. Node tests cover flat versus heighted, zenithal fade, a rotated cull, the cap, the low-alpha skip, the sub-pixel skip, and `renderOnly`. Continuous fire is a headed look at the lighting pass, not a hypothesis-log row.

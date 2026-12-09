@@ -1,5 +1,5 @@
-// DX-GPUANIM phase 5: the .lpc fixture for the tests (demos/img/lpc's w01, a document version 3 export), and a ZIP writer
-// for the tests that build their own .lpc files.
+// DX-GPUANIM phase 5: the .lpc fixture for the tests (demos/img/lpc's w01, a document version 4 export), a ZIP writer
+// for the tests that build their own .lpc files, and an atlas's alpha plane for the tests that look at its pixels.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
@@ -65,4 +65,63 @@ export function makeZip(files, { deflate = true, descriptor = false } = {}) {
   eocd.writeUInt32LE(cd.length, 12);
   eocd.writeUInt32LE(offset, 16);
   return new Uint8Array(Buffer.concat([...locals, cd, eocd]));
+}
+
+/**
+ * A PNG's alpha plane (8-bit, not interlaced; RGBA or palette with tRNS): width, height and one byte a pixel.
+ * @param {Uint8Array} bytes
+ */
+export function decodePngAlpha(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width = 0;
+  let height = 0;
+  let type = -1;
+  let trns = null;
+  const idat = [];
+  for (let at = 8; at < bytes.length;) {
+    const len = view.getUint32(at);
+    const kind = String.fromCharCode(bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]);
+    const body = bytes.subarray(at + 8, at + 8 + len);
+    if (kind === 'IHDR') {
+      width = view.getUint32(at + 8);
+      height = view.getUint32(at + 12);
+      if (body[8] !== 8 || body[12] !== 0 || (body[9] !== 6 && body[9] !== 3)) {
+        throw new Error(`PNG: ${body[8]}-bit, color type ${body[9]}, interlace ${body[12]}: not read here`);
+      }
+      type = body[9];
+    } else if (kind === 'tRNS') trns = body;
+    else if (kind === 'IDAT') idat.push(body);
+    else if (kind === 'IEND') break;
+    at += 12 + len;
+  }
+  const bpp = type === 6 ? 4 : 1;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const px = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const src = y * (stride + 1) + 1;
+    const out = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? px[out + x - bpp] : 0;
+      const b = y > 0 ? px[out - stride + x] : 0;
+      const c = x >= bpp && y > 0 ? px[out - stride + x - bpp] : 0;
+      let v = raw[src + x];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[out + x] = v & 0xff;
+    }
+  }
+  const alpha = new Uint8Array(width * height);
+  if (type === 6) for (let k = 0; k < alpha.length; k++) alpha[k] = px[k * 4 + 3];
+  else for (let k = 0; k < alpha.length; k++) alpha[k] = trns !== null && px[k] < trns.length ? trns[px[k]] : 255;
+  return { width, height, alpha };
 }

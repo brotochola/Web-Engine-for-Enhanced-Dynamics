@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_SCATTER_COST } from '../../src/render/instancedSpriteBatch.js';
-import { GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords, keyedMarksBytes,
@@ -88,7 +88,7 @@ async function setup(webgpu) {
   };
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -111,7 +111,7 @@ async function setup(webgpu) {
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS).byteOffset,
     // DX-ONEPATH's regions (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords, pixiKeyExtra).
-    posesByte: alloc(Float32Array, block * 4).byteOffset,
+    posesByte: alloc(Float32Array, block * POSE_BLOCKS).byteOffset,
     posesBlock: block,
     poseRecordsByte: alloc(Uint32Array, keyedPoseRecordCap(N) * GPU_KEYED_POSE_RECORD_WORDS).byteOffset,
     poseRecordCap: keyedPoseRecordCap(N),
@@ -145,7 +145,7 @@ async function setup(webgpu) {
     for (let r = 0; r < count; r++) {
       const at = r * GPU_KEYED_POSE_RECORD_WORDS;
       const quad = records[at];
-      for (let b = 0; b < 4; b++) data.set(records.subarray(at + 4 + b * 4, at + 8 + b * 4), b * blk + quad * 4);
+      for (let b = 0; b < POSE_BLOCKS; b++) data.set(records.subarray(at + 4 + b * 4, at + 8 + b * 4), b * blk + quad * 4);
     }
   };
   let poseSource = null;
@@ -394,13 +394,13 @@ for (const webgpu of [false, true]) {
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'a run');
-    assert.deepEqual([got.poseScatters, got.poses], [0, 4], 'one upload a block');
+    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'one upload a block');
     // Half of them, everywhere.
     for (let e = 0; e < N; e += 2) w.rotS[e] = -w.rotS[e];
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'half');
-    assert.deepEqual([got.poseScatters, got.poses], [0, 4]);
+    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS]);
     assert.ok(s.batch.keyedCounts.streamKept >= 3, 'the rows and slots never moved');
     assert.deepEqual([s.batch.keyedCounts.posesScattered, s.batch.keyedCounts.posesDense], [1, 3]);
   });
@@ -582,7 +582,7 @@ for (const webgpu of [false, true]) {
     let got = draw(s, list, true);
     checkDrawn(s, 'one walker');
     // WebGL: one record against a texture row of 1024 quads; WebGPU: one quad's 64 bytes a block written, no dispatch.
-    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, 4] : [1, 0]);
+    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, POSE_BLOCKS] : [1, 0]);
     // A cluster of 400 rows (100 quads) and the walker again: few for the texture rows (or quads) they span.
     for (let e = 0; e < 400; e++) w.y[e] += 1;
     w.x[8000] += 1;

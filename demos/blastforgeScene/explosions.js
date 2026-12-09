@@ -547,10 +547,10 @@ function emitSparks(blast) {
     emitPiece({
       x: x + gauss() * radius * 0.2,
       y: y + gauss() * radius * 0.15,
-      z: -Math.max(1, random(0, radius * 0.3)),
+      z: Math.max(1, random(0, radius * 0.3)),
       vx: perFrame(vx),
       vy: perFrame(vy),
-      vz: -perFrame(up),
+      vz: perFrame(up),
       gravity: perFrameSquared(260 * Math.sqrt(size)),
       seconds,
       startLength: length,
@@ -580,10 +580,10 @@ function emitDebris(blast) {
     emitPiece({
       x: x + gauss() * radius * 0.2,
       y: y + gauss() * radius * 0.15,
-      z: -Math.max(1, random(0, radius * 0.2)),
+      z: Math.max(1, random(0, radius * 0.2)),
       vx: perFrame(Math.cos(angle) * speed),
       vy: perFrame(Math.sin(angle) * speed * SQUASH),
-      vz: -perFrame(random(90, 280) * Math.sqrt(size)),
+      vz: perFrame(random(90, 280) * Math.sqrt(size)),
       gravity: perFrameSquared(520 * Math.sqrt(size)),
       seconds: random(1.8, 2.6), // lands in about 1.5 s; the last landing stamps and removes it
       startLength: chunk,
@@ -678,7 +678,7 @@ const pieceConfig = {
   stayOnTheFloor: false,
 };
 
-/** One piece: a hard-edged dot or streak with height (z < 0 is up) that lands. Sizes in px. */
+/** One piece: a hard-edged dot or streak with height (z, px: positive up, as Transform.z) that lands. Sizes in px. */
 function emitPiece(piece) {
   const c = pieceConfig;
   c.x = piece.x;

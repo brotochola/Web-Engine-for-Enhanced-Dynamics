@@ -8,15 +8,15 @@ import {
 } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
-  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat, keyedFrameWord,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord, packSplitRows } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
 import { CASTER_WAYS_TEX_ROW } from '../../src/render/casterWays.js';
 import { KeyedCasterRows } from '../../src/render/keyedCasterRows.js';
-import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -94,7 +94,7 @@ async function setup(seed) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -703,7 +703,9 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
   const g = casters.commit(rows, 5, GPU_KEYED_STAMP_FLOATS);
   assert.equal(g.instanceCount, 5);
   assert.deepEqual(Object.keys(g.attributes).sort(), ['aInstFrame', 'aInstLight', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad']);
-  assert.deepEqual([g.attributes.aInstSlot.offset, g.attributes.aInstFrame.offset, g.attributes.aInstShadow.offset, g.attributes.aInstLight.offset], [8, 12, 16, 28]);
+  assert.deepEqual([g.attributes.aInstSlot.offset, g.attributes.aInstFrame.offset, g.attributes.aInstShadow.offset, g.attributes.aInstLight.offset], [8, 12, 16, 32]);
+  // DX-WORLD3D 1c: the shadow terms and the caster's z, one vec4.
+  assert.equal(g.attributes.aInstShadow.format, 'float32x4');
   assert.equal(g.attributes.aInstXY.stride, GPU_KEYED_STAMP_FLOATS * 4);
   assert.deepEqual(Array.from(casters.data.subarray(0, rows.length)), Array.from(rows), 'the rows as given');
   assert.equal(casters.data.length, 8 * GPU_KEYED_STAMP_FLOATS, 'room for a stamp row a caster');

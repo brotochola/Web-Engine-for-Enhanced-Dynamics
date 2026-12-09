@@ -1,6 +1,6 @@
 # DX-LPCFACING — `LpcAnimComponent` faces as `DirectionalSprite` does
 
-Filed 2026-12-07 with the owner's decisions. Nothing is built yet.
+Filed 2026-12-07 with the owner's decisions. FC-0 to FC-3 built on branch world3d (2026-12-09).
 
 ## What the owner decided (2026-12-07)
 
@@ -112,15 +112,20 @@ What each does with that direction stays its own: a sheet's animation and flip, 
 
 ### FC-3: each light casts the direction that faces it (`.lpc`)
 
-- **GPU path (keyed pieces, WebGL and WebGPU).** A caster row says which direction its light sees. Two candidates, to
-  choose after reading `gpuQueueLayout.js` (`PIECE_CAST_LAYER0`) and `keyedCasterRows.js`:
-  - two bits next to the layer in the frame word;
-  - or the clip itself, if the bits allow.
+Built 2026-12-09 on branch world3d, with no caster-row bits and no CPU work a frame:
 
-  The cast shader takes that direction's clip of the same action, with the entity's clock, so the shadow's step matches
-  the drawn one. The clip table gets a row per clip with its action's four clips.
-- **CPU path** (pre-render's piece loop, for scenes Pixi does not pack): the same, in JS.
-- A direction the asset lacks casts the drawn clip, as today.
+- **The clip table** (pieceClipTable.js) holds an action row per `.lpc` action: the global clip it plays facing each of
+  LPC_FACING's four directions. Each clip's texel [1] names its action's row and its own direction.
+- **The cast shader** (spriteIndexed.js `weedCastClip`, WebGL and WebGPU) takes the light's ray on the floor at the
+  caster: the sun's (`-uSunK.xy`) or the row's lamp (from `uLampTiles`). It turns the drawn direction by the light's
+  turn in whole quarters, the rule a DirectionalSprite's sun and lamp frames follow (`prepareSunFrames`,
+  `lamp_frame_cold`). It then casts that direction's clip of the same action, with the entity's clock, so the shadow's
+  step matches the drawn one. The ray's nearest axis gives the quarter, with no arctangent. A mirrored root turns the
+  other way.
+- **A root's instances** are the most layers of its action's four clips (`pieceClipMaxLayers`), so every direction's
+  layers are cast.
+- **No CPU path**: since DX-ONEPATH, piece roots cast only on the GPU.
+- A direction the action lacks, or a light straight above, casts the drawn clip, as before.
 - **Gate:**
   - Captures on both GPUs and both backends (`compareCaptures`). A side sun casts the profile. Standing, walking and lying,
     at sun 135, 45 and 180, and under a lamp.
@@ -151,9 +156,7 @@ What each does with that direction stays its own: a sheet's animation and flip, 
   | FC-3 | 5–7 |
   | FC-4 | 1 |
 
-## Open questions for the owner
+## The owner's answers (2026-12-09)
 
-1. `setAsset(name, action, options)`: does a character always start facing the camera, or may `options.facing` set it?
-   Proposed: always the camera; a game writes `facing` after.
-2. `direction` stays readable as a name ('up', 'left', 'down', 'right'), as DirectionalSprite's `direction` is. Proposed:
-   yes.
+1. `setAsset(name, action, options)` always starts a character facing the camera; a game writes `facing` after.
+2. `direction` stays readable as a name ('up', 'left', 'down', 'right'), as DirectionalSprite's `direction` is.

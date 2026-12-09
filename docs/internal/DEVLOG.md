@@ -6,6 +6,151 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (dawn) — The 3D World Costs Nothing You Can Measure
+
+**The night added a height to everything.** Every entity got a z, carried through the collect, the emit, the pack, the
+casters' rows and the shaders. Lathes, per-direction shadows for LPC people and their normal maps came on top. The
+question was what all of it costs. Predator, main against the world3d branch, eight pairs a side: pre-render went
+from 1.614 to 1.603 ms of work a frame, and from 3.475 to 3.467 ms with two and a half times the crowd. Every other
+worker stayed inside its noise. A lane of zeros added to a loop that already reads x and y is free.
+
+**Then every trace tool, on six scenes**: CPU profiles, deopt logs and allocation sampling, over Predator by night,
+the barrio, LPC Blast, a crowd of LPC people, DirectionalSprites and a town of volumes. Four things were fixed:
+
+- **The animation clock made garbage.** A walker that sets its animation speed every tick ended in a function that
+  returned a double, and TurboFan had stopped inlining the chain before it, so every answer was a new heap number.
+  The rate now goes through a one-slot typed array. Predator's logic workers allocate 378 to 433 KB/s instead of 746
+  to 774.
+- **A frame that skips the shadow pack** (lighting.updateInterval above 1) copied the last pack's rows in JS, one
+  float at a time: 2.5 % of pre-render by night. Both buffers live in one shared memory, so it is one `copyWithin`
+  now. Pre-render is 1.5 % faster, in 6 pairs of 8.
+- **Pre-render's lists of visible lights were plain arrays**, and in the barrio V8 threw away the code that copies
+  them 124 times in ten seconds ("wrong map"). They are `Uint32Array`s now and grow to the number of lights, so a
+  scene with more lights in view than `maxLights` still keeps the ones nearest the centre.
+- **The debug UI's 3D world drew a flying sprite's shadow card on the floor.** It now stands at the sprite's height,
+  where the maps cast it.
+
+The rest was too small for any measurement to see, or not the night's code. One lead was written down for later: in
+the barrio, while its lights switch on by the hour, the spatial worker rebuilds its grid in code V8 has not optimized
+(N-535).
+
+**And the lathes were filmed in motion**: the barrio at noon and at five, cards against lathes, people and cars
+crossing the shadows. At noon the cards cast next to nothing and the lathes put a dappled disc under every crown.
+Nothing jumps. The first film ran the clock and came out with its two halves hours apart: the sides are filmed one
+after the other, and the barrio takes its own time to load each time. A side-by-side film has to stop the clock.
+
+## Wednesday 9 December 2026 (early morning) — Round Things Cast Round Shadows, and LPC People Take the Light From Every Side
+
+**A tree cast almost nothing at noon.** A sprite's shadow is a card: the picture stood up and turned to face each
+light. That works for people and anything thin. For a tree's crown, a lamp's head or a round table, the shadow shrinks
+as the light climbs. At noon a card casts little more than its base, so the ground under a tree stays lit.
+
+**Now a caster can be a lathe**: `shadowCaster.setLathe()`. It turns the half-width of every row of the picture about
+the vertical axis, the round volume the picture implies. The idea comes from the owner's three.js prototype
+("Sombras de volumen").
+
+- At atlas build each frame gets a profile: 16 rings from its foot to its top.
+- The GPU draws one unit lathe, instanced, in the sun's map and in each lamp's tile. Nothing is computed on the CPU
+  per frame.
+- `setLathe({ alphaCut: true })` cuts it by the art's alpha as the camera sees it, so light comes through a crown's
+  holes. From straight overhead few holes show: the crown's front and back cover each other.
+- The sprite still draws and takes light as before. The lathe only casts.
+
+In buenosairesscene the trees cast the cut lathe and the lamp posts the full one. At noon a dark disc lies under every
+crown, and at night each crown shades the light round its lamp. The town's 21 lathes cost under 0.1 ms of GPU a frame
+on the GTX 1650 and on the Radeon, WebGL and WebGPU, about what the cards cost. The debug UI's 3D world draws each
+lathe's rings and axis.
+
+**Under a lamp, an LPC character cast the camera's view of itself.** A lamp to a person's side cast the front view's
+silhouette, a wide shape where a thin profile belonged. Now each light casts the side of an `.lpc` character that faces
+it: the clip table names each action's four directions, and the shadow shaders pick one from the light's ray. Nothing
+is chosen on the CPU. A side sun casts the profile, standing, walking or lying.
+
+**Particles go up now.** A particle's `z` and `vz` were screen px, negative up. They are now px of height, positive
+up, like `Transform.z`, and drawn z × the camera's height ratio above their point. Every demo that throws debris,
+blood or sparks was flipped in the same commit, so one convention holds everywhere.
+
+**Isometric art can cast its solid.** A spritesheet drawn in the camera's projection, a building or a crate, takes
+`isometricPrism: true` in its assets entry. At atlas build the engine reads each frame's outline: its bottom edge, the
+height of its walls, a flat roof. From those it makes a footprint, a height map and a normal map, and the frame casts
+and takes light as the solid it shows. No new shader: those are the inputs a 3D render with height maps already gives
+the engine. A pitched roof is cut flat at the eaves, and an L-shaped plan fills its notch. There is no isometric art in
+the repo yet to show it with.
+
+**Meshes and volumes fly too.** The night's first entry left them on the floor: a `setBox` house, a car's body or a
+mesh layer drew and cast where it stood even with a `Transform.z`. Each mesh layer reads its entities' poses from one
+texture, and that texture now carries each entity's height after its poses, four to a texel. A plain mesh layer draws
+the mesh that much higher; a volume adds it to every vertex's height, so its shadow lands off its footprint and the
+footprint is lit again. No new binding or uniform: the shaders find the heights from the texture's own size. At z = 0
+the pictures came out bit-identical on WebGL and WebGPU, the GTX 1650 and the Radeon.
+
+**LPC people were lit flat.** Every `.lpc` file carries a normal map for its pieces, and the engine decoded it and
+threw it away. Now, with the lights on, it goes into the atlas beside the colours, and each layer's pixels take the
+light by their own normals, turned and mirrored with the layer as it moves. No shader changed: the layers already
+turned a normal map's normals, they only lacked one. A person with a lamp behind them goes dark in front and keeps a
+rim on the side nearer the light; with the sun in front both halves brighten, with the sun to the west the left half
+brightens and the right one dims. The relief map stays out of it: it says how far a pixel bulges out of its card, not
+how high it is above the floor.
+
+## Wednesday 9 December 2026 (small hours) — Things Can Fly, and Their Shadows Stay on the Floor
+
+**In LPC Blast a thrown person's shadow stuck to the figure.** The demo kept its own height, in a component of its
+own, and lifted the figure, a child entity, by `localY`. The engine only saw feet higher up the screen. So the shadow,
+the sort and the light all started from the raised point, as if the person were standing further back. A game's own
+z could not reach the light engine. Height had to be a coordinate every pass reads, like x and y.
+
+**Now every entity has a `Transform.z`**: its height above the floor in px, positive up, 0 by default. A child
+has a `localZ` over its parent, and the engine writes its `z` in the same pass that writes its x and y, so every
+renderer reads one column and never walks up the parents. The decisions behind it (positive up, px of height,
+gravity left to the game's code, Box2D left 2D) are the owner's, from the world3d plan of the same night. It went in
+step by step, and each step's pictures at z = 0 came out bit-identical to the step before, on WebGL and WebGPU, on the
+GTX 1650 and the Radeon:
+
+- **Drawn**: z × the camera's height ratio higher on screen, still sorted by the floor point. The cull grows
+  upward. A click picks the entity where it is drawn.
+- **Cast**: the caster rows the sun's and the lamps' maps read carry z. The cards, the height-map columns and a
+  character's layers cast from their heights plus z, so a flyer's shadow comes off the figure and slides away from the
+  light.
+- **Lit**: the G-buffer's heights rise by z while the foot stays on the floor, so a lamp lights a flyer from below
+  and from the side.
+- **Lights**: a `LightEmitter` on an entity at height z lights from its elevation plus z. Its halo rises with it.
+  A `Flash`'s `z` is now px of height too, not a lift on the screen.
+- **LPC Blast**: the thrown person flies on its own `Transform.z`, with its gravity in demo code, and the figure is not
+  lifted any more. The demo's height component is gone.
+
+**Seeing the 3D world the engine builds.** Each of these steps builds geometry nobody sees directly, and a wrong height
+shows only as an odd shadow. The debug UI now draws that world over the game, with the game's camera, as wireframes:
+
+- volumes;
+- the cards turned to the sun, or to the lamp selected in the light panel;
+- solids;
+- each light's stem and reach;
+- a stem and a floor cross for anything with a z.
+
+Each is a toggle in a new "3D world" row (flag key `world3d`, a layer mask in a byte that was padding). A developer
+can see why a tree casts what it casts.
+
+**`.lpc` document version 4: every frame stands on its anchor.** The art carries no motion any more: x, y and z come
+from code, so a game can switch action at any frame and nothing jumps. The generator moved 5 833 steps of the 47
+characters down onto the anchor. Every move is a translation of the whole drawing; no art was invented.
+
+- The runs lose their bounce.
+- The airborne frames of `jump` and the blast come down to the floor. Their height is the game's `z` now.
+- `sit` facing up comes down 10 px.
+
+A turned pose (a side fall) now says its `turn` in the file. Before, the engine guessed it, and the guess missed 33
+steps and put 5 137 on a pivot row instead of the ground. The guessing code is gone. Version 3 files are refused:
+export them again.
+
+**LPC people face as DirectionalSprite does.** One facing core serves both components. `LpcAnimComponent` takes
+`facing`, `facingFrom` ('manual', 'velocity', 'rotation'), `turnMargin`, `lookAt` and `onDirectionChanged`, and plays
+an action with no direction. Next, each light casts the direction that faces it, so a lamp at a person's side
+casts the profile.
+
+**And a tree's crown takes its own light again** (N-505). The keyed pack gives a decoration its owner's G-buffer id, as
+it did before the one-path work. A crown no longer copies the floor's sun shade from the foot of its trunk, and a
+house's roof no longer shades itself.
+
 ## Tuesday 8 December 2026 (late night) — Under a Lamp, the Person Behind Keeps a Lit Head, and a Post's Shadow Leaves From Its Foot
 
 **In LPC Blast someone standing behind another person went dark from head to feet.** The lamp is 110 px up, people

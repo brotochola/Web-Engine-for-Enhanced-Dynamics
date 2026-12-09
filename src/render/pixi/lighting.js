@@ -218,6 +218,7 @@ export class PixiLighting {
       canvasH: 0,
       zenithalMaxHeight: PARTICLE_DEFAULTS.zenithalMaxHeight,
       zenithalAlphaFade: 0,
+      heightScaleY: 1,
       layerVisible: null,
       layerAlpha: null,
       max: 256,
@@ -760,6 +761,7 @@ export class PixiLighting {
     const lightRadius = LightEmitter.radius;
     const lightBrightness = LightEmitter.brightness;
     const lightElevation = LightEmitter.elevation;
+    const lightZ = Transform.z;
     const offsetX = LightEmitter.offsetX;
     const offsetY = LightEmitter.offsetY;
     const rotC = Transform.rotC;
@@ -787,7 +789,8 @@ export class PixiLighting {
       const rad = lightRadius[entityIndex];
       let intensity = (rad * rad) / 100;
       let colorScale = lightBrightness[entityIndex];
-      const h = lightElevation[entityIndex];
+      // DX-WORLD3D 1d: its source stands elevation above its entity, which stands z above the floor.
+      const h = lightElevation[entityIndex] + lightZ[entityIndex];
       if (h > 0) {
         const raised = intensity + h * h;
         colorScale = (intensity / raised) * colorScale;
@@ -1143,6 +1146,8 @@ export class PixiLighting {
     const pcfg = this.worker.config && this.worker.config.particle;
     o.zenithalMaxHeight = resolveZenithalMaxHeight(pcfg);
     o.zenithalAlphaFade = pcfg && pcfg.zenithalAlphaFade > 0 ? pcfg.zenithalAlphaFade : 0;
+    // DX-WORLD3D 1e: a heighted particle lights where it is drawn, its z x heightScaleY above its floor point.
+    o.heightScaleY = this.worker._heightScaleY >= 0 ? this.worker._heightScaleY : 1;
     o.layerVisible = Layer._visible;
     o.layerAlpha = Layer._alpha;
     o.max = this.worker._particleLightMax;

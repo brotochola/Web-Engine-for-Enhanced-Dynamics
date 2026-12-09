@@ -2,9 +2,10 @@
  * DX-GPUANIM phase 5: the `.lpc` character file of the owner's LPC generator fork
  * (Universal-LPC-Spritesheet-Character-Generator-extended, sources/extended/lpc-file.ts), version 2.
  *
- * A `.lpc` is a plain ZIP (DEFLATE) renamed (the document version 3: frames defined once, actions as steps):
+ * A `.lpc` is a plain ZIP (DEFLATE) renamed (the document version 4: frames defined once, actions as steps, every frame
+ * resting on its action's anchor, a turned pose naming its turn):
  *   lpc.json                       { format: 'lpc', version: 2, doc, character? }
- *   character-extended.json        the extended document (format 'lpc-extended', version 3; meta.image, meta.maps
+ *   character-extended.json        the extended document (format 'lpc-extended', version 4; meta.image, meta.maps
  *                                  name the PNGs)
  *   character-extended.png         the atlas of pieces
  *   character-extended-normal.png  } the lighting maps (meta.maps), the atlas's layout
@@ -17,9 +18,12 @@
 
 /** The ZIP layout's version this reader takes (lpc.json's `version`). */
 export const LPC_VERSION = 2;
-/** The extended document's format and the version this reader takes (version 3: `frames` the only table of frames). */
+/**
+ * The extended document's format and the version this reader takes (version 4: `frames` the only table of frames, each
+ * resting on its action's `ground`, the anchor, with no ground point of its own; `turn` on a turned pose).
+ */
 export const LPC_DOC_FORMAT = 'lpc-extended';
-export const LPC_DOC_VERSION = 3;
+export const LPC_DOC_VERSION = 4;
 
 const MANIFEST = 'lpc.json';
 const DOC = 'character-extended.json';
@@ -129,7 +133,7 @@ export async function decodeLpc(bytes) {
   if (!isRecord(doc)) throw new Error('WeedJS: malformed .lpc file (no extended document)');
   if (doc.format !== LPC_DOC_FORMAT) throw new Error(`WeedJS: .lpc document format ${JSON.stringify(doc.format)}, not "${LPC_DOC_FORMAT}"`);
   if (doc.version !== LPC_DOC_VERSION) {
-    throw new Error(`WeedJS: .lpc document version ${JSON.stringify(doc.version)}: this reader takes version ${LPC_DOC_VERSION} (frames defined once, actions as steps); export it again from the generator`);
+    throw new Error(`WeedJS: .lpc document version ${JSON.stringify(doc.version)}: this reader takes version ${LPC_DOC_VERSION} (every frame on its anchor, turned poses named); export it again from the generator`);
   }
   const meta = isRecord(doc.meta) ? doc.meta : {};
   const maps = isRecord(meta.maps) ? meta.maps : {};

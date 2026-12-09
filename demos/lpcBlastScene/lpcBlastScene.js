@@ -12,7 +12,8 @@
 //     smoke, sparks, debris, and on the ground the light, shockwave, haze and scorch: ../blastforgeScene), a flash of
 //     the engine's light, and Box2d.explode() with the same centre for the push.
 //   - Each Person is a Box2D circle at its feet with its state (BlastedPeople); the .lpc character it shows is a child
-//     entity, PersonFigure, which rides on it and is drawn BlastedPeople.z px above it while it flies.
+//     entity, PersonFigure, which rides on it. A thrown Person flies on its Transform.z (its height above the floor),
+//     which its figure takes as a child: its shadows stay on the floor and its light comes from its height.
 //   - StreetLamp: the lamp posts whose light and shadows (the 3D light mode) fall on the people.
 //   - gore.js throws the parts and the blood, and makes people bleed: a thrown person leaves a trail of drops and a
 //     splash where it lands, and a person that hits another or a lamp post faster than the panel's speed bleeds at the
@@ -29,10 +30,11 @@
 // waits for its kick it does not steer, and it only ever steers with a capped acceleration, never by setting its
 // velocity, so nothing overwrites the push before it is read.
 //
-// A thrown person flies as a particle does (gore.js's parts): a height z (negative is up) and a vertical speed vz, which
-// gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default gravity is theirs). Its
-// body stays a circle on the ground, which Box2D slides along the push, with less damping in the air than on the grass.
-// The figure is drawn z px higher; it sorts, and casts its lamp shadows, from where it is drawn.
+// A thrown person flies as a particle does (gore.js's parts): a height (its Transform.z, px of height, positive up) and a
+// vertical speed vz, which gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default
+// gravity is theirs). Its body stays a circle on the ground, which Box2D slides along the push, with less damping in the
+// air than on the grass. The engine draws the figure (a child: its z is composed) z × heightScaleY px higher, sorts it by
+// its floor point and casts its shadows from its height, so they stay on the floor.
 //
 // Knobs (query parameters of the page):
 //   ?people=m01,w04,police-man  only those of demos/img/lpc's 47 (default: 6 men, 6 women and the 4 police; all: all 47)
@@ -133,7 +135,7 @@ const PIXEL_ZOOM = 2;
 const ARENA = { left: WORLD_WIDTH / 2 - 280, top: WORLD_HEIGHT / 2 - 150, width: 560, height: 300 };
 /** People start at least this far apart (px). */
 const MIN_SPACING = 42;
-/** LPC_DIRECTIONS' order: what LpcAnimComponent.direction holds. */
+/** LPC_DIRECTIONS' order: BlastedPeople.facing's index (LpcAnimComponent.direction reads the same names). */
 const DIRECTIONS = ['up', 'left', 'down', 'right'];
 const DOWN = 2;
 
@@ -228,8 +230,8 @@ export const KNOBS = {
   flyKick: { label: 'Fly past a kick of', min: 50, max: 1500, step: 10, value: 80, unit: 'px/s' },
   burstKick: { label: 'Burst past a kick of', min: 100, max: 3000, step: 25, value: 250, unit: 'px/s' },
   toughnessSpread: { label: 'Toughness varies ±', min: 0, max: 0.6, step: 0.05, value: 0.2, unit: '%' },
-  liftPerKick: { label: 'Lift a px/s of kick', min: 0, max: 1, step: 0.01, value: 0.71, unit: 'px/s' },
-  gravityZ: { label: 'Gravity', min: 100, max: 3000, step: 20, value: 720, unit: 'px/s²' },
+  liftPerKick: { label: 'Lift a px/s of kick', min: 0, max: 1.5, step: 0.01, value: 0.94, unit: 'px/s' },
+  gravityZ: { label: 'Gravity', min: 100, max: 4000, step: 20, value: 960, unit: 'px/s²' },
   airDamping: { label: 'Damping in the air', min: 0, max: 8, step: 0.1, value: 1.5, unit: '1/s' },
   groundDamping: { label: 'Damping on the grass', min: 0.5, max: 12, step: 0.1, value: 4, unit: '1/s' },
   lieMs: { label: 'Lies on the ground for', min: 0, max: 5000, step: 100, value: 1200, unit: 'ms' },
@@ -252,6 +254,8 @@ export class LpcBlastSettings extends SharedResource {
     flyKick: Float32Array, // px/s: past this it throws the person through the air
     burstKick: Float32Array, // px/s: past this the person bursts into its parts
     toughnessSpread: Float32Array, // each person's thresholds are theirs × (1 ± this), the same person always as tough
+    // In px of height (Transform.z), drawn heightScaleY (0.75 here) px a px on the screen: 0.94 and 960 fly as the
+    // 0.71 and 720 screen px did when the demo lifted its figure by hand.
     liftPerKick: Float32Array, // a thrown person leaves the ground at this × the kick, px/s
     gravityZ: Float32Array, // px/s², pulling a thrown person down
     airDamping: Float32Array, // the body's linear damping (1/s) while it flies
@@ -313,18 +317,18 @@ export class BlastedPeople extends Component {
     kickX: Float32Array,
     kickY: Float32Array,
     liftedKick: Float32Array,
-    // Its height above the ground and its vertical speed, as a particle's: negative is up. px and px/s.
-    z: Float32Array,
+    // Its vertical speed, px of height a second, positive up (its height is its Transform.z).
     vz: Float32Array,
   };
 }
 
-/** The .lpc character a Person shows: a child of its Person, drawn BlastedPeople.z px above it. */
+/** The .lpc character a Person shows: a child of its Person, at its height (the engine composes the child's z). */
 export class PersonFigure extends GameObject {
   static components = [LpcAnimComponent, ShadowCaster];
 
   onSpawned({ characterName = PEOPLE[0], startDirection = 'down' } = {}) {
-    this.lpcAnimComponent.setAsset(characterName, 'idle', startDirection);
+    this.lpcAnimComponent.setAsset(characterName, 'idle');
+    this.lpcAnimComponent.facing = facingOfDirection(Math.max(0, DIRECTIONS.indexOf(startDirection)));
     // Its layers cast as drawn, at their own height (a character of layers: the guide's ShadowCaster).
     this.shadowCaster.setSprite({ heightScale: 1 });
   }
@@ -347,7 +351,6 @@ export class Person extends GameObject {
     BlastedPeople.action[i] = ACTION_INDEX.idle;
     BlastedPeople.facing[i] = Math.max(0, DIRECTIONS.indexOf(startDirection));
     BlastedPeople.toughness[i] = Math.random() * 2 - 1;
-    BlastedPeople.z[i] = 0;
     BlastedPeople.vz[i] = 0;
     BlastedPeople.kickWatchMs[i] = 0;
     BlastedPeople.kick[i] = 0;
@@ -381,7 +384,7 @@ export class Person extends GameObject {
     bleedOnHit({
       x: px,
       y: py,
-      z: BlastedPeople.z[this.index],
+      z: Transform.z[this.index],
       nx,
       ny,
       speed: approachSpeed,
@@ -416,7 +419,7 @@ export class Person extends GameObject {
     burstIntoGibs({
       x: this.x,
       y: this.y,
-      z: BlastedPeople.z[i],
+      z: Transform.z[i],
       character: LPC_PEOPLE[BlastedPeople.character[i]],
       direction: DIRECTIONS[BlastedPeople.facing[i]],
       kickX: BlastedPeople.kickX[i],
@@ -433,7 +436,7 @@ export class Person extends GameObject {
   launch(i) {
     const lift = BlastedPeople.kick[i] - BlastedPeople.liftedKick[i];
     if (lift > 0) {
-      BlastedPeople.vz[i] -= LpcBlastSettings.liftPerKick[0] * lift;
+      BlastedPeople.vz[i] += LpcBlastSettings.liftPerKick[0] * lift;
       BlastedPeople.liftedKick[i] = BlastedPeople.kick[i];
     }
     if (BlastedPeople.mode[i] === MODE_THROWN) return;
@@ -451,25 +454,23 @@ export class Person extends GameObject {
   }
 
   /**
-   * In the air: gravity first, then the height, as the particle worker steps a heighted particle; it lands at 0. It
-   * bleeds all the way, and splashes blood where it lands.
+   * In the air: gravity first, then the height (Transform.z, which the figure takes as its child), as the particle
+   * worker steps a heighted particle; it lands at 0. It bleeds all the way, and splashes blood where it lands.
    */
   fly(i, deltaTimeMs) {
     const s = deltaTimeMs * 0.001;
-    BlastedPeople.vz[i] += LpcBlastSettings.gravityZ[0] * s;
-    let z = BlastedPeople.z[i] + BlastedPeople.vz[i] * s;
-    const landed = z >= 0 && BlastedPeople.vz[i] > 0;
+    BlastedPeople.vz[i] -= LpcBlastSettings.gravityZ[0] * s;
+    let z = Transform.z[i] + BlastedPeople.vz[i] * s;
+    const landed = z <= 0 && BlastedPeople.vz[i] < 0;
     if (landed) z = 0;
-    BlastedPeople.z[i] = z;
-    const figure = BlastedPeople.figure[i];
-    if (figure >= 0) Transform.localY[figure] = z;
+    this.z = z;
     if (landed) {
       bleedOnLanding({
         x: this.x,
         y: this.y,
         vx: RigidBody.vx[i],
         vy: RigidBody.vy[i],
-        impactSpeed: BlastedPeople.vz[i], // still the speed it came down at
+        impactSpeed: -BlastedPeople.vz[i], // still the speed it came down at
         amount: LpcBlastSettings.bloodAmount[0],
       });
       BlastedPeople.vz[i] = 0;
@@ -482,7 +483,7 @@ export class Person extends GameObject {
     bleedInFlight({
       x: this.x,
       y: this.y,
-      z,
+      z: Transform.z[i],
       vx: RigidBody.vx[i],
       vy: RigidBody.vy[i],
       vz: BlastedPeople.vz[i],
@@ -560,7 +561,10 @@ export class Person extends GameObject {
     BlastedPeople.action[i] = ACTION_INDEX[action];
     BlastedPeople.facing[i] = facing;
     const figure = BlastedPeople.figure[i];
-    if (figure >= 0) LpcAnimComponent.play(figure, action, DIRECTIONS[facing], loop);
+    if (figure >= 0) {
+      LpcAnimComponent.setFacing(figure, facingOfDirection(facing));
+      LpcAnimComponent.play(figure, action, loop);
+    }
   }
 
   /** A looping action, unless the figure already plays it that way (play() would start it over). */
@@ -594,6 +598,11 @@ function reactionTo(i, kick) {
 function directionOf(dx, dy) {
   if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
   return dy < 0 ? 0 : 2;
+}
+
+/** The facing (world radians, y down) that draws DIRECTIONS index d: up 3π/2, left π, down π/2, right 0. */
+function facingOfDirection(d) {
+  return (3 - d) * Math.PI * 0.5;
 }
 
 /** A new crowd in the arena, people at least MIN_SPACING apart, the characters dealt in turn from a random one. */
@@ -706,7 +715,7 @@ export class Detonator extends GameObject {
     const pushRadius = blastRadius * PUSH_REACH;
     // The blast lights the people and the lamp posts round it for a moment, and throws their shadows away from it.
     Flash.spawn({
-      x, y, z: blastRadius * 0.5, radius: blastRadius * 14, color: 0xffb35c, brightness: 2.5, glow: 0, lifespan: 260,
+      x, y, radius: blastRadius * 14, color: 0xffb35c, brightness: 2.5, glow: 0, lifespan: 260,
       castShadows: true, elevation: blastRadius,
     });
     // Everyone Box2D may reach (its radius, the falloff past it, the body's own radius) notes its velocity first: the

@@ -64,6 +64,7 @@ import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaste
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
+import { resetFacing } from './facingCore.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Layer } from './layer.js';
 import { syncColliderFeed } from '../util/layerFeed.js';
@@ -261,6 +262,9 @@ function applySpawnKeysAt(i, has, spawnConfig) {
       case 'y':
         Transform.setY(i, spawnConfig.y);
         break;
+      case 'z':
+        Transform.setZ(i, spawnConfig.z);
+        break;
       case 'rotation':
         Transform.setRotation(i, spawnConfig.rotation);
         break;
@@ -306,6 +310,7 @@ function applySpawnKeysAt(i, has, spawnConfig) {
       case 'parent':
       case 'localX':
       case 'localY':
+      case 'localZ':
       case 'localRotation':
         linkKeys = true;
         break;
@@ -576,10 +581,11 @@ function unlinkChild(i) {
   }
 }
 
-/** The spawn keys parent, localX, localY and localRotation, after the others (before onSpawned). */
+/** The spawn keys parent, localX, localY, localZ and localRotation, after the others (before onSpawned). */
 function applySpawnLink(i, spawnConfig) {
   if (spawnConfig.localX !== undefined) Transform.localX[i] = +spawnConfig.localX || 0;
   if (spawnConfig.localY !== undefined) Transform.localY[i] = +spawnConfig.localY || 0;
+  if (spawnConfig.localZ !== undefined) Transform.localZ[i] = +spawnConfig.localZ || 0;
   if (spawnConfig.localRotation !== undefined) Transform.localRotation[i] = +spawnConfig.localRotation || 0;
   const parent = spawnConfig.parent;
   if (parent !== undefined && parent !== null) linkParent(i, parent, LINK_KEEP_LOCAL);
@@ -615,7 +621,7 @@ function ignoreChildPoseWrite(i) {
   warnOnce(
     name,
     'parent-pose',
-    `${name}: its position and rotation come from its parent (transform.parent); set transform.localX, localY or localRotation instead. The write was ignored.`,
+    `${name}: its position, height and rotation come from its parent (transform.parent); set transform.localX, localY, localZ or localRotation instead. The write was ignored.`,
   );
 }
 
@@ -1706,6 +1712,18 @@ export class GameObject {
       col[i] = value;
       poseMovedAt(i, this._componentBits);
     }
+  }
+
+  /**
+   * DX-WORLD3D: height above the floor (px, positive up; 0 the floor). It is drawn heightScaleY times higher, lights
+   * from its height and casts from it; Box2D never reads it (a flyer collides in the plane unless the game filters it).
+   * A child's is its parent's z plus transform.localZ, read-only.
+   */
+  get z() {
+    return Transform.z[this.index];
+  }
+  set z(value) {
+    Transform.setZ(this.index, value);
   }
 
   /**
@@ -3150,10 +3168,11 @@ export class GameObject {
   onAnimationEvent(name) {}
 
   /**
-   * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first). Runs on a logic
-   * worker after the ticks of the frame it changed in. Override it for what follows a direction: a collider, an anchor,
-   * a light on the front.
-   * @param {string} direction - the sheet's name of it ('left', 'downRight', '12')
+   * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first); DX-LPCFACING: or
+   * an LpcAnimComponent's. Runs on a logic worker after the ticks of the frame it changed in. Override it for what
+   * follows a direction: a collider, an anchor, a light on the front.
+   * @param {string} direction - the sheet's name of it ('left', 'downRight', '12'); a .lpc character's 'up', 'left',
+   *   'down' or 'right'
    */
   onDirectionChanged(direction) {}
 
@@ -3527,6 +3546,8 @@ export class GameObject {
     Transform.localX[i] = 0;
     Transform.localY[i] = 0;
     Transform.localRotation[i] = 0;
+    Transform.z[i] = 0;
+    Transform.localZ[i] = 0;
 
     if (has.Collider) {
       Collider.active[i] = 1;
@@ -3577,6 +3598,8 @@ export class GameObject {
         ShadowCaster.baseRadius[i] = 0;
         ShadowCaster.selfShadow[i] = 0;
       }
+      // DX-LATHE: a full lathe, should it be set one.
+      if (ShadowCaster.latheAlphaCut) ShadowCaster.latheAlphaCut[i] = 0;
       // No volume (shadowCaster.setBox) and no wall (setWall) from the slot's last entity: the despawn freed its mesh.
       VolumeShadowCaster.resetRow(i, has.MeshRenderer === true);
       resetCasterWall(i);
@@ -3688,7 +3711,8 @@ export class GameObject {
       L.assetId[i] = 0;
       L.clipId[i] = 0;
       L.actionId[i] = 0xffff;
-      L.direction[i] = 2;
+      // DX-LPCFACING: facing the camera, no direction drawn yet (setAsset draws it).
+      resetFacing(L, i);
       L.playbackRate[i] = 1;
       L.loop[i] = 1;
       L.playing[i] = 1;
@@ -3763,7 +3787,7 @@ export class GameObject {
             continue;
           }
           // DX-PARENT's keys, taken after the loop (applySpawnLink).
-          if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localRotation') {
+          if (key === 'parent' || key === 'localX' || key === 'localY' || key === 'localZ' || key === 'localRotation') {
             linkKeys = true;
             continue;
           }

@@ -20,7 +20,8 @@ import { HAS_DIRECTIONAL, HAS_SPRITE } from '../../src/core/entityTypes.js';
 import { SETTER_ARGS } from '../../src/core/setterArgs.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { clockNow, clockTime } from '../../src/util/animationClock.js';
-import { animRecordTexture, isAnimRecord } from '../../src/render/animRecord.js';
+import { isAnimRecord } from '../../src/render/animRecord.js';
+import { animRecordTexture } from '../reference/animRecord.mjs';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 
 const N = 16;

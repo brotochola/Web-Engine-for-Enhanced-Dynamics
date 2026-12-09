@@ -45,8 +45,10 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   './canvas2d.js',
   './atlasFrames.js',
   './atlasCache.js',
+  './prismInference.js',
   '../../render/spriteMaps.js',
   '../../render/frameBase.js',
+  '../../render/latheProfile.js',
   '../../render/mapsTable.js',
   '../../util/utils.js',
 ]);
@@ -128,6 +130,7 @@ export function atlasCacheSources(assets) {
 export function atlasCacheOptions(options = {}, builtins = []) {
   const pick = (k) => (options[k] !== undefined ? options[k] : ASSETS_DEFAULTS[k]);
   const h = Number(options.sceneHeightScaleY);
+  const f = Number(options.sceneFloorScaleY);
   return {
     maxAtlasWidth: pick('maxAtlasWidth'),
     maxAtlasHeight: pick('maxAtlasHeight'),
@@ -135,6 +138,7 @@ export function atlasCacheOptions(options = {}, builtins = []) {
     trimImages: pick('trimImages'),
     trimAlphaThreshold: pick('trimAlphaThreshold'),
     sceneHeightScaleY: Number.isFinite(h) ? h : null,
+    sceneFloorScaleY: Number.isFinite(f) ? f : null,
     builtins: builtins.map((b) => [b.name, b.unshaded === true]),
   };
 }

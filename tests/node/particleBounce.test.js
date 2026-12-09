@@ -74,11 +74,11 @@ function emitOne(cfg) {
   throw new Error('no particle spawned');
 }
 
-/** Steps until the particle touches the floor (z >= 0). */
+/** Steps until the particle touches the floor (z <= 0: z is px of height, positive up). */
 function fallToFloor(side, i, limit = 500) {
   for (let n = 1; n <= limit; n++) {
     side.step(i);
-    if (ParticleComponent.z[i] >= 0) return n;
+    if (ParticleComponent.z[i] <= 0) return n;
   }
   throw new Error('never reached the floor');
 }
@@ -87,13 +87,13 @@ for (const [name, make] of Object.entries(SIDES)) {
   test(`${name}: a particle with bounces left rebounds instead of landing`, { concurrency: false }, async () => {
     const side = await make();
     try {
-      const i = emitOne({ z: -40, vz: 0, vx: 2, gravity: 0.5, bounces: 1, bounciness: 0.5, bounceFriction: 0.5 });
+      const i = emitOne({ z: 40, vz: 0, vx: 2, gravity: 0.5, bounces: 1, bounciness: 0.5, bounceFriction: 0.5 });
       fallToFloor(side, i);
-      const impact = ParticleComponent.vz[i] + ParticleComponent.gravity[i]; // the landing step adds gravity first
+      const impact = ParticleComponent.vz[i] - ParticleComponent.gravity[i]; // the landing step takes gravity first
       side.step(i);
       assert.equal(ParticleComponent.active[i], 1);
       assert.equal(ParticleComponent.bounces[i], 0);
-      assert.ok(ParticleComponent.z[i] < 0, 'left the floor on the bounce step');
+      assert.ok(ParticleComponent.z[i] > 0, 'left the floor on the bounce step');
       assert.ok(Math.abs(ParticleComponent.vz[i] + impact * 0.5) < 1e-5, 'kept half of the falling speed, upward');
       assert.ok(Math.abs(ParticleComponent.vx[i] - 1) < 1e-6, 'kept half of the ground speed');
     } finally {
@@ -104,7 +104,7 @@ for (const [name, make] of Object.entries(SIDES)) {
   test(`${name}: the floor behaviour runs on the landing with no bounces left`, { concurrency: false }, async () => {
     const side = await make();
     try {
-      const i = emitOne({ z: -40, vz: 0, gravity: 0.5, bounces: 1, bounciness: 0.5, despawnOnGroundContact: true });
+      const i = emitOne({ z: 40, vz: 0, gravity: 0.5, bounces: 1, bounciness: 0.5, despawnOnGroundContact: true });
       fallToFloor(side, i);
       side.step(i); // bounce
       assert.equal(ParticleComponent.active[i], 1);
@@ -119,7 +119,7 @@ for (const [name, make] of Object.entries(SIDES)) {
   test(`${name}: a rebound weaker than two frames of gravity is a landing`, { concurrency: false }, async () => {
     const side = await make();
     try {
-      const i = emitOne({ z: -1, vz: 0, gravity: 0.5, bounces: 3, bounciness: 0.1, stayOnTheFloor: true });
+      const i = emitOne({ z: 1, vz: 0, gravity: 0.5, bounces: 3, bounciness: 0.1, stayOnTheFloor: true });
       fallToFloor(side, i);
       const { stampedCount } = side.step(i, true, new Uint16Array(4));
       assert.equal(stampedCount, 1, 'stamped like a landing without bounces');
@@ -132,10 +132,10 @@ for (const [name, make] of Object.entries(SIDES)) {
   test(`${name}: a particle without bounces lands as before; a recycled slot keeps no count`, { concurrency: false }, async () => {
     const side = await make();
     try {
-      const first = emitOne({ z: -10, vz: 0, gravity: 0.5, bounces: 5 });
+      const first = emitOne({ z: 10, vz: 0, gravity: 0.5, bounces: 5 });
       ParticleComponent.active[first] = 0;
       ParticleEmitter.returnToPool(first);
-      const second = emitOne({ z: -10, vz: 0, gravity: 0.5 });
+      const second = emitOne({ z: 10, vz: 0, gravity: 0.5 });
       assert.equal(second, first, 'the pool reused the slot');
       assert.equal(ParticleComponent.bounces[second], 0);
       fallToFloor(side, second);
@@ -165,7 +165,7 @@ test('bounce counts sample a { min, max } range once per particle, rounded and c
   try {
     const seen = new Set();
     for (let n = 0; n < 48; n++) {
-      const i = emitOne({ z: -10, bounces: { min: 1, max: 3 }, bounciness: { min: 0.2, max: 0.4 } });
+      const i = emitOne({ z: 10, bounces: { min: 1, max: 3 }, bounciness: { min: 0.2, max: 0.4 } });
       seen.add(ParticleComponent.bounces[i]);
       assert.ok(ParticleComponent.bounciness[i] >= 0.2 - 1e-6 && ParticleComponent.bounciness[i] <= 0.4 + 1e-6);
       ParticleComponent.active[i] = 0;
@@ -173,11 +173,11 @@ test('bounce counts sample a { min, max } range once per particle, rounded and c
     }
     for (const n of seen) assert.ok(n >= 1 && n <= 3);
     assert.ok(seen.size >= 2, 'the count varies across particles');
-    const many = emitOne({ z: -10, bounces: 1000 });
+    const many = emitOne({ z: 10, bounces: 1000 });
     assert.equal(ParticleComponent.bounces[many], 255);
-    const none = emitOne({ z: -10, bounces: -4 });
+    const none = emitOne({ z: 10, bounces: -4 });
     assert.equal(ParticleComponent.bounces[none], 0);
-    const defaults = emitOne({ z: -10, bounces: 2 });
+    const defaults = emitOne({ z: 10, bounces: 2 });
     assert.ok(Math.abs(ParticleComponent.bounciness[defaults] - 0.5) < 1e-7, 'bounciness defaults to 0.5');
     assert.ok(Math.abs(ParticleComponent.bounceFriction[defaults] - 0.7) < 1e-7, 'bounceFriction defaults to 0.7');
   } finally {

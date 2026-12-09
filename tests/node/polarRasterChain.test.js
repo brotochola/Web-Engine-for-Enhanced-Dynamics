@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { POLAR_BINS, ensureCompoundSolid, segmentDistSq } from '../../src/render/visibility/angularSweep.js';
+import { POLAR_BINS, ensureCompoundSolid } from '../../src/render/visibility/angularSweep.js';
+import { segmentDistSq } from '../reference/angularSweep.mjs';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { gridCompound } from '../bench/compoundSolidMicrobench.mjs';
 import { mulberry32 } from '../bench/benchMath.js';

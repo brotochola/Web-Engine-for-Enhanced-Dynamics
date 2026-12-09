@@ -511,22 +511,22 @@ __attribute__((unused)) INLINE uint32_t take_closest(const uint32_t *tmpIdx, con
 }
 
 /* E-359: the rows pre-render writes (gpuQueueLayout.js), the only ones the stamp takes: a keyed caster row (E-191 step
-   2) of 7 floats, and its stamp row, those 7 with the light vec4 after them, 11 floats. DX-ONEPATH: the rows of any
+   2) of 8 floats (DX-WORLD3D 1c: the caster's z the eighth), and its stamp row, those 8 with the light vec4 after them,
+   12 floats. DX-ONEPATH: the rows of any
    other layout (the full rows, which only the benches and tests still stamped) and the table's layout slots went. */
-#define KEYED_CASTER_FLOATS 7
-#define KEYED_STAMP_FLOATS 11
+#define KEYED_CASTER_FLOATS 8
+#define KEYED_STAMP_FLOATS 12
 
 /* A light's vec4 as the stamp rows hold it: x, y and intensity as float, then the row's fade (N-413: 1 for none). */
 INLINE v128_t light_vec(const double *L) {
   return wasm_f32x4_make((float)L[0], (float)L[1], (float)L[2], 1.0f);
 }
 
-/* One stamp row: keyed caster row s with light vec4 lv, in fixed stores (the caster's floats as a v128, a 64-bit and a
-   32-bit lane, then the light in one v128), each byte stored once and nothing read or written past either row. */
+/* One stamp row: keyed caster row s with light vec4 lv, in three v128 stores (the caster's eight floats, then the
+   light), each byte stored once and nothing read or written past either row. */
 INLINE void put_row(float *d, const float *s, v128_t lv) {
   wasm_v128_store(d, wasm_v128_load(s));
-  wasm_v128_store64_lane(d + 4, wasm_v128_load64_zero(s + 4), 0);
-  wasm_v128_store32_lane(d + 6, wasm_v128_load32_zero(s + 6), 0);
+  wasm_v128_store(d + 4, wasm_v128_load(s + 4));
   wasm_v128_store(d + KEYED_CASTER_FLOATS, lv);
 }
 

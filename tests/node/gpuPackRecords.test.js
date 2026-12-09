@@ -13,15 +13,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, keyedFrameOf,
-  keyedFrameWord, makePackContext,
+  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord,
+  makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameOf, keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsByRowWasm,
   resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
-import { ANIM_LOOP, ANIM_RECORD } from '../../src/render/animRecord.js';
+import { ANIM_RECORD } from '../../src/render/animRecord.js';
+import { ANIM_LOOP } from '../reference/animRecord.mjs';
 
 const N = 64;
 // B3: the rows' frame ids sit past 16 bits (the queue's texture column is a u32).
@@ -42,7 +44,7 @@ async function setup() {
   };
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -192,6 +194,7 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
     s.q.rotS[i] = Math.sin(i);
     s.q.shadowOffX[i] = 0.25;
     s.q.shadowOffY[i] = -0.5;
+    s.q.z[i] = i % 3 === 0 ? 40 + i : 0;
   }
   const roots = { 3: 14, 10: 5, 15: 255 };
   for (const [i, layers] of Object.entries(roots)) {
@@ -206,7 +209,9 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
     const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
     const frame = floatFrameWord(s.casters[c * GPU_KEYED_CASTER_FLOATS + 3]);
     const sign = s.q.scaleX[i] < 0 ? -1 : 1;
-    const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, (c + 1) * GPU_KEYED_CASTER_FLOATS)];
+    const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, c * GPU_KEYED_CASTER_FLOATS + 7)];
+    // DX-WORLD3D 1c: the row's last float, the caster's z, a root's as any row's.
+    assert.equal(s.casters[c * GPU_KEYED_CASTER_FLOATS + 7], s.q.z[i], `row ${i}: its z`);
     if (roots[i] !== undefined) {
       assert.equal(frame, PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * roots[i], `root ${i}: its code (scale x ${s.q.scaleX[i]})`);
       assert.deepEqual(last, [s.q.rotC[i], s.q.rotS[i]], `root ${i}: its turn where the shadow offsets go`);

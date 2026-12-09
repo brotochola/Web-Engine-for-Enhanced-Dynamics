@@ -32,6 +32,8 @@ const params = WEED.params;
 /** Every death the sheet has (its actions that end on the floor), in the order they play. */
 const DEATHS = ['hurt', 'fall_forward', 'fall_backward', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
 const DIRECTIONS = ['down', 'left', 'up', 'right'];
+/** The facing (world radians, y down) that draws each direction. */
+const FACING_RADIANS = { right: 0, down: Math.PI * 0.5, left: Math.PI, up: Math.PI * 1.5 };
 const ONLY_ACTION = params?.get('action');
 const ONLY_DIRECTION = params?.get('dir');
 const ACTIONS = ONLY_ACTION ? [ONLY_ACTION] : DEATHS;
@@ -86,7 +88,7 @@ class DyingCharacter extends GameObject {
     // As lpcCrowdScene's characters cast: the root's own silhouette (a character of layers has no height map to cast:
     // setHeightMap throws on one, N-487).
     this.shadowCaster.setSprite({ heightScale: 1 });
-    this.lpcAnimComponent.setAsset('character', 'idle', this.facing());
+    this.lpcAnimComponent.setAsset('character', 'idle');
     this.startStep();
   }
 
@@ -95,7 +97,8 @@ class DyingCharacter extends GameObject {
     this.clock = 0;
     this.dying = false;
     this.lpcAnimComponent.playbackRate = 1;
-    this.lpcAnimComponent.play('idle', this.facing(), true);
+    this.lpcAnimComponent.facing = FACING_RADIANS[this.facing()];
+    this.lpcAnimComponent.play('idle', true);
     console.log(`lpcDeathScene: ${this.action()} facing ${this.facing()} (${this.step % (ACTIONS.length * FACINGS.length) + 1} of ${ACTIONS.length * FACINGS.length})`);
   }
 
@@ -114,7 +117,7 @@ class DyingCharacter extends GameObject {
       this.dying = true;
       // Played once: the death ends on its last frame, the body on the floor, until the next step.
       this.lpcAnimComponent.playbackRate = RATE;
-      this.lpcAnimComponent.play(this.action(), this.facing(), false);
+      this.lpcAnimComponent.play(this.action(), false);
     }
     if (this.dying && HOLD > 0 && this.lpcAnimComponent.currentFrame >= HOLD) {
       // ?hold: the frame from now on (every frame of a death lasts several ticks, so this is the one asked for).
@@ -137,7 +140,7 @@ class StandingCharacter extends GameObject {
 
   onSpawned() {
     this.shadowCaster.setSprite({ heightScale: 1 });
-    this.lpcAnimComponent.setAsset('character', 'idle', 'down');
+    this.lpcAnimComponent.setAsset('character', 'idle');
     this.lpcAnimComponent.pause();
   }
 }

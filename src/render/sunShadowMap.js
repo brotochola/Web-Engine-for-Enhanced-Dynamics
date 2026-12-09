@@ -439,9 +439,12 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   // A column from the cell's floor point (height 0) to where its top lands; with a footprint, the cell swept north at
   // its own height to the footprint's edge, as the light bench's heightmap did (light passes under a belly, between
   // legs and rails).
-  vec2 a = base;
+  // DX-WORLD3D 1c: the caster's height above the floor (aInstShadow.w, its Transform.z) lifts the whole column: it runs
+  // from there to that plus the cell's.
+  vec2 a = base - aInstShadow.w * uSunK.xy;
+  z += aInstShadow.w;
   vec2 b = base - z * uSunK.xy;
-  float zA = 0.0;
+  float zA = aInstShadow.w;
   if (aInstBase.y >= 1.0) {
     float north = aInstXY.y * uGroundInvScaleY
       + footprintNorth(int(aInstBase.y + 0.5) - 1, content.x - aInstAnchor.x * aInstSize.x) * abs(aInstScale.y)
@@ -606,7 +609,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   let win = twinWindow(tid);
   let m = twinTexel(uvc, win);
   let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), i32(aInstPage), 0).a;
-  let z = select(0.0, twinZ(m) * height * abs(aInstScale.y), twinHeights(win));
+  var z = select(0.0, twinZ(m) * height * abs(aInstScale.y), twinHeights(win));
   let solid = sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0);
   if (!solid || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5) {
     clipOff(&out, aQuad, aInstXY, aInstUV, aInstTileInv, aInstTileOff);
@@ -619,9 +622,11 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   // N-192: half the strip's width (sunMapColumnsVertex says why).
   let halfWidth = 0.55 * max(cell.x, cell.y * uniforms.uGroundInvScaleY) + 0.5;
   // A column, or with a footprint the cell swept north at its own height (sunMapColumnsVertex says why).
-  var a = base;
+  // DX-WORLD3D 1c: the caster's z lifts the whole column (sunMapColumnsVertex says how).
+  var a = base - aInstShadow.w * uniforms.uSunK.xy;
+  z += aInstShadow.w;
   var b = base - z * uniforms.uSunK.xy;
-  var zA = 0.0;
+  var zA = aInstShadow.w;
   if (aInstBase.y >= 1.0) {
     let north = aInstXY.y * uniforms.uGroundInvScaleY
       + footprintNorth(i32(aInstBase.y + 0.5) - 1, content.x - aInstAnchor.x * aInstSize.x) * abs(aInstScale.y)

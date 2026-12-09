@@ -13,9 +13,9 @@ import {
   COLLIDER_FILL_FLOATS,
   MESH_UV_FILL_FLOATS,
   packColliderFill,
-  packMeshUvFill,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
+import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 
 const E = 40;

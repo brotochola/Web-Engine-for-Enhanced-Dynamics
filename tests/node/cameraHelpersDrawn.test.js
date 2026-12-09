@@ -51,7 +51,7 @@ test('the helpers answer for the drawn camera while following an entity', () => 
   assert.equal(Camera.isOnScreen(drawnLeft + W - 20, 500), true, 'leading edge is on screen');
   assert.equal(Camera.isOnScreen(drawnLeft - 20, 500), false, 'trailing edge has left');
 
-  const s = Camera.worldToScreen(x, 500, { x: 0, y: 0 });
+  const s = Camera.worldToScreen(x, 500, 0, { x: 0, y: 0 });
   assert.ok(Math.abs(s.x - W / 2) < 1e-3 && Math.abs(s.y - H / 2) < 1e-3, `entity at ${s.x}, ${s.y}`);
 
   const w = Camera.screenToWorld(W / 2, H / 2, { x: 0, y: 0 });
@@ -81,6 +81,25 @@ test('a new pose generation moves the followed view before the next follow call'
   poseX[0] = x + 10;
   poseY[0] = 500;
   Camera.bindDisplayPose(poseX, poseY, null, null, 21);
-  const s = Camera.worldToScreen(x + 10, 500, { x: 0, y: 0 });
+  const s = Camera.worldToScreen(x + 10, 500, 0, { x: 0, y: 0 });
   assert.ok(Math.abs(s.x - W / 2) < 1e-3, `entity drawn at the center (${s.x})`);
+});
+
+// DX-WORLD3D 1b: a point z px of height above its floor point draws z times heightScaleY higher on screen.
+test('worldToScreen lifts a point above the floor by its height times heightScaleY', () => {
+  const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
+  Camera.initialize(data, W, H, 0.5);
+  try {
+    Camera.setWorldBounds(Infinity, Infinity);
+    data[0] = 2;
+    data[5] = 2;
+    data[1] = 100;
+    data[2] = 50;
+    const floor = { ...Camera.worldToScreen(300, 200, 0, { x: 0, y: 0 }) };
+    const up = Camera.worldToScreen(300, 200, 40, { x: 0, y: 0 });
+    assert.equal(up.x, floor.x);
+    assert.equal(floor.y - up.y, 40 * 0.5 * 2, 'z 40 at heightScaleY 0.5 and zoom 2: 40 screen px higher');
+  } finally {
+    Camera.initialize(data, W, H, 0);
+  }
 });

@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipFrameAt, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
+  CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
   pieceSheetJson,
 } from '../../src/core/animationClips.js';
+import { clipFrameAt } from '../reference/animationClips.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 

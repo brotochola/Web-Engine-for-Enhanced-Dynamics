@@ -104,7 +104,7 @@ class WaterBall extends GameObject {
       count: Math.floor(18 + intensity * 55),
       x: this.x,
       y: this.y,
-      z: -r * (0.6 + rng() * 0.8),
+      z: r * (0.6 + rng() * 0.8),
       texture: '_whiteCircle',
       tint: { min: 0x66aaff, max: 0xffffff },
       alpha: { from: { min: 0.55, max: 1 }, to: 0 },
@@ -115,7 +115,7 @@ class WaterBall extends GameObject {
       spread: fanRad,
       speed: { min: spray * 0.55, max: spray },
       gravity: 0.55,
-      vz: { min: -(3 + intensity * 8), max: -(1 + intensity * 3) },
+      vz: { min: 1 + intensity * 3, max: 3 + intensity * 8 },
       despawnOnGroundContact: true,
     });
 
@@ -124,7 +124,7 @@ class WaterBall extends GameObject {
       count: Math.floor(14 + intensity * 40),
       x: this.x,
       y: this.y,
-      z: -r * 0.4,
+      z: r * 0.4,
       texture: '_whiteCircle',
       tint: { min: 0xaaccff, max: 0xffffff },
       alpha: { from: { min: 0.35, max: 0.75 }, to: 0 },
@@ -133,7 +133,7 @@ class WaterBall extends GameObject {
       angleXY: { min: 0, max: 360 },
       speed: { min: spray * 0.25, max: spray * 0.75 },
       gravity: 0.28,
-      vz: { min: -(1.5 + intensity * 4), max: -0.4 },
+      vz: { min: 0.4, max: 1.5 + intensity * 4 },
       despawnOnGroundContact: true,
 
     });

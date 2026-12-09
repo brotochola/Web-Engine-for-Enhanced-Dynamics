@@ -52,10 +52,14 @@ fn mainVert(
     xy = pose.xy;
     cs = pose.zw;
   }
+  // DX-WORLD3D 1g: the entity's lift (meshUvFill.vert.glsl).
+  let poseRows = i32(textureDimensions(uPoseTable).y) * 4 / 5;
+  let liftAt = id >> 2u;
+  let lift = textureLoad(uPoseTable, vec2<i32>(liftAt % 256, poseRows + liftAt / 256), 0)[id & 3];
   let c = cs.x;
   let s = cs.y;
   let rotated = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c);
-  let world = rotated + xy;
+  let world = rotated + xy - vec2<f32>(0.0, lift);
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let clip = mvp * vec3<f32>(world, 1.0);
   let tintBits = bitcast<u32>(aInstTintBits);

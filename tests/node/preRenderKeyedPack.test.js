@@ -16,7 +16,7 @@ import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_STATIC_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuIndexedStaticRows, gpuQueueCaps,
-  makePackContext,
+  makePackContext, POSE_BLOCKS,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY,
@@ -92,7 +92,7 @@ function makeAlloc(buf) {
 function makeQueue(alloc) {
   const f32 = () => alloc(Float32Array, N);
   return {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -128,7 +128,7 @@ function gpuStandIn(webgpu) {
     for (let r = 0; r < count; r++) {
       const at = r * GPU_KEYED_POSE_RECORD_WORDS;
       const quad = records[at];
-      for (let b = 0; b < 4; b++) data.set(records.subarray(at + 4 + b * 4, at + 8 + b * 4), b * blk + quad * 4);
+      for (let b = 0; b < POSE_BLOCKS; b++) data.set(records.subarray(at + 4 + b * 4, at + 8 + b * 4), b * blk + quad * 4);
     }
   };
   const statics = webgpu
@@ -141,7 +141,7 @@ function gpuStandIn(webgpu) {
         writeBlocks(source, data, block, rows) {
           const d = gpu.get(source);
           const u = new Uint32Array(data.buffer, data.byteOffset, data.length);
-          for (let b = 0; b < 4; b++) d.set(u.subarray(b * block, b * block + rows), b * block);
+          for (let b = 0; b < POSE_BLOCKS; b++) d.set(u.subarray(b * block, b * block + rows), b * block);
         },
         writeRange(source, data, byteOffset, bytes) {
           gpu.get(source).set(new Uint32Array(data.buffer, data.byteOffset + byteOffset, bytes / 4), byteOffset / 4);
@@ -189,7 +189,7 @@ function makeBatch(webgpu, pack, alloc, rows) {
     headerByte: header.byteOffset,
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS).byteOffset,
-    posesByte: alloc(Float32Array, block * 4).byteOffset,
+    posesByte: alloc(Float32Array, block * POSE_BLOCKS).byteOffset,
     posesBlock: block,
     poseRecordsByte: alloc(Uint32Array, keyedPoseRecordCap(N) * GPU_KEYED_POSE_RECORD_WORDS).byteOffset,
     poseRecordCap: keyedPoseRecordCap(N),

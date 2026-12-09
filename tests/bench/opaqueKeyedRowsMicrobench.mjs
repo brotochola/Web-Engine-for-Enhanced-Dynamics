@@ -24,7 +24,7 @@ import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, warmNormalCompile
 import { warmWasm } from './wasmKernelHelpers.mjs';
 
 const FRAMES = 64;
-const F32_COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'anchorX', 'anchorY', 'tileMulX', 'tileMulY', 'shadowH',
+const F32_COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'z', 'alpha', 'anchorX', 'anchorY', 'tileMulX', 'tileMulY', 'shadowH',
   'shadowOffX', 'shadowOffY'];
 
 /** A queue, its packed rows and slots and the kernel on one memory, and the batch's own arrays. */

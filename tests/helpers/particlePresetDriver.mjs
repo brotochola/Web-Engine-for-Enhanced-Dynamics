@@ -103,7 +103,7 @@ const SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
   speed: { min: 0.1, max: 10 },
   rotation: { min: 0, max: 360 },
-  vz: { min: -1, max: 5 },
+  vz: { min: -5, max: 1 },
   gravity: 0.4,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
@@ -136,9 +136,9 @@ for (let s = 0; s < SLOTS; s++) {
   PY[s] = 100 + s * 3.5;
   DX[s] = Math.cos(s * 0.37);
   DY[s] = Math.sin(s * 0.37);
-  HEIGHT[s] = -34 - (s & 3) * 0.5;
+  HEIGHT[s] = 34 + (s & 3) * 0.5;
   SPARK_COUNT[s] = Math.floor(rng() * 10) + 10;
-  VZ[s] = -rng() * 2 - 2;
+  VZ[s] = rng() * 2 + 2;
   FLIP_X[s] = rng() > 0.5 ? 1 : 0;
   FLIP_Y[s] = rng() > 0.5 ? 1 : 0;
   FADE[s] = 0.25 + rng() * 0.75;
@@ -158,9 +158,9 @@ function presetShot(s) {
   const h = HEIGHT[s];
   sink += ParticleEmitter.emitPreset(MUZZLE, x, y + 1, h, 1, dx, dy);
   sink += ParticleEmitter.emitPreset(MUZZLE, x, y + 1, h, 1, dx, dy);
-  sink += Flash.spawnPreset(MUZZLE_FLASH, x, y, -h);
+  sink += Flash.spawnPreset(MUZZLE_FLASH, x, y, h);
   sink += ParticleEmitter.emitPreset(SPARKS, x, y + 1, h, SPARK_COUNT[s], dx, dy);
-  sink += BulletPool.spawnPreset(BULLET, x, y, h, dx * 800, dy * 800, s & 15);
+  sink += BulletPool.spawnPreset(BULLET, x, y, -h, dx * 800, dy * 800, s & 15);
   sink += SoundManager.play('ametralladora_disparo', 0.33, 0.9, 1.1, 0, 0, x, y, 'sfx');
 }
 
@@ -171,7 +171,7 @@ function presetHit(s) {
     .withScaleFactor(FADE[s] * 1.5)
     .withAlphaFactor(FADE[s])
     .withSpeedFactor(1 + (s & 3) * 0.25)
-    .emitPreset(SPARKS, PX[s], PY[s], -10.5, 4, DX[s], DY[s]);
+    .emitPreset(SPARKS, PX[s], PY[s], 10.5, 4, DX[s], DY[s]);
   sink += Flash.withRadius(RADIUS[s]).withGlow(GLOW[s]).spawnPreset(MUZZLE_FLASH, PX[s], PY[s]);
 }
 
@@ -187,15 +187,15 @@ function literalShot(s) {
       gravity: 0, lifespan: 50,
     });
   }
-  sink += Flash.spawnIndex({ x, y, z: -h, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
+  sink += Flash.spawnIndex({ x, y, z: h, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
   sink += ParticleEmitter.emit({
     count: SPARK_COUNT[s], x, y: y + 1, z: h, dirX: DX[s], dirY: DY[s], spread: (10 * Math.PI) / 180,
-    speed: { min: 0.1, max: 10 }, rotation: { min: 0, max: 360 }, vz: { min: -1, max: 5 }, gravity: 0.4,
+    speed: { min: 0.1, max: 10 }, rotation: { min: 0, max: 360 }, vz: { min: -5, max: 1 }, gravity: 0.4,
     lifespan: { min: 33, max: 100 }, scale: { min: 0.15, max: 0.5 }, texture: '_whiteCircle',
     tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5, max: 0.8 }, despawnOnGroundContact: true,
   });
   sink += BulletPool.spawn({
-    x, y, offsetY: h, vx: DX[s] * 800, vy: DY[s] * 800, damage: 1, ownerId: s & 15, shooterEntityType: 0,
+    x, y, offsetY: -h, vx: DX[s] * 800, vy: DY[s] * 800, damage: 1, ownerId: s & 15, shooterEntityType: 0,
     texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4,
   });
   sink += SoundManager.play('ametralladora_disparo', 0.33, 0.9, 1.1, 0, 0, x, y, 'sfx');
@@ -203,7 +203,7 @@ function literalShot(s) {
 
 function literalHit(s) {
   sink += ParticleEmitter.emit({
-    count: 4, x: PX[s], y: PY[s], z: -10.5, dirX: DX[s], dirY: DY[s], spread: (10 * Math.PI) / 180,
+    count: 4, x: PX[s], y: PY[s], z: 10.5, dirX: DX[s], dirY: DY[s], spread: (10 * Math.PI) / 180,
     speed: { min: 0.1 * (1 + (s & 3) * 0.25), max: 10 * (1 + (s & 3) * 0.25) }, rotation: { min: 0, max: 360 }, vz: VZ[s],
     gravity: 0.4, lifespan: { min: 33, max: 100 }, scale: { min: 0.15 * FADE[s] * 1.5, max: 0.5 * FADE[s] * 1.5 },
     texture: '_whiteCircle', tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5 * FADE[s], max: 0.8 * FADE[s] },

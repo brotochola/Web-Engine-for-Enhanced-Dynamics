@@ -84,6 +84,7 @@ function collectors(pre, fx) {
   pre._collectPy = new Float32Array(N);
   pre._collectRotC = new Float32Array(N);
   pre._collectRotS = new Float32Array(N);
+  pre._collectZ = new Float32Array(N);
   pre._renderableCount = 0;
   pre.renderQueueMaxItems = N;
   pre._customLayerCollectors = {

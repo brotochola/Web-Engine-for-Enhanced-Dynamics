@@ -62,8 +62,9 @@ test('E5: an emit with z unset and a velocity is named; its particle stops on it
   try {
     const { lines, value: i } = warningsOf(() => emitOne((c) => ParticleEmitter.emit(c), { angleXY: 30, speed: 3, gravity: 0.2 }));
     assert.deepEqual(lines, [
-      'WeedJS: ParticleEmitter: an emit has z unset (0): a heighted particle at z >= 0 is on the floor, so it ' +
-        'stops on its first step. Give z a value below 0 (in the air), or use emitFlat for particles in the screen plane.',
+      'WeedJS: ParticleEmitter: an emit has z unset (0): a heighted particle at z <= 0 is on the floor, so it ' +
+        'stops on its first step. Give z a value above 0 (its height, px: in the air), or use emitFlat for particles in ' +
+        'the screen plane.',
     ]);
     const x0 = ParticleComponent.x[i];
     k.step(i);
@@ -75,15 +76,15 @@ test('E5: an emit with z unset and a velocity is named; its particle stops on it
   }
 });
 
-test('E5: z below 0, a still particle on the floor, or emitFlat are silent', { concurrency: false }, async () => {
+test('E5: z above 0, a still particle on the floor, or emitFlat are silent', { concurrency: false }, async () => {
   const k = await kernel();
   try {
     const { lines, value: i } = warningsOf(() => {
-      const air = emitOne((c) => ParticleEmitter.emit(c), { z: { min: -30, max: -10 }, angleXY: 30, speed: 3 });
+      const air = emitOne((c) => ParticleEmitter.emit(c), { z: { min: 10, max: 30 }, angleXY: 30, speed: 3 });
       emitOne((c) => ParticleEmitter.emit(c), { z: 0, fadeOnTheFloor: 400 }); // a decal-like stamp: meant
       emitOne((c) => ParticleEmitter.emitFlat(c), { angleXY: 30, speed: 3 });
       emitOne((c) => ParticleEmitter.emit(c), { speed: 3 }); // speed with no direction: no velocity, nothing to stop
-      emitOne((c) => ParticleEmitter.emitZenithal(c), { z: -5, vx: 1 });
+      emitOne((c) => ParticleEmitter.emitZenithal(c), { z: 5, vx: 1 });
       return air;
     });
     assert.deepEqual(lines, []);

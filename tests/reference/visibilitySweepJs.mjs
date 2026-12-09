@@ -31,12 +31,10 @@ import {
   markPolarBinsActive,
   polarBinArrays,
   polarBinsActive,
-  segmentDistSq,
   skipPolarBins as skipPolarBinsSrc,
   warnSweepOverflow,
-  writeOrientedBoxVerts,
-  writePolygonVerts,
 } from '../../src/render/visibility/angularSweep.js';
+import { segmentDistSq, writeOrientedBoxVerts, writePolygonVerts } from './angularSweep.mjs';
 import { SOLID_ARGS } from '../../src/render/visibility/solidSegmentsClient.js';
 import { WALL_ROW_MAX_VERTS } from '../../src/render/visibility/lampWallRow.js';
 

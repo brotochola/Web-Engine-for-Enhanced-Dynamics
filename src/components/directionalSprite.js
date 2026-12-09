@@ -6,39 +6,34 @@
 // Who writes what: the game writes facing, facingFrom, turnMargin and the animation it asks for (mode, animation). The
 // resolver writes directionIndex and the sprite's animationState and flip: in the setters, so a tick reads the direction
 // it just asked for, and in the logic worker's pass after the ticks, which follows velocity and rotation, and calls
-// onDirectionChanged.
+// onDirectionChanged. Where it looks and which direction is nearest is the facing core's (src/core/facingCore.js),
+// shared with LpcAnimComponent; this component draws the direction: the sheet's animation and flip.
 
 import { Component } from '../core/component.js';
+import { DIRECTION_COLUMNS, FACING_COLUMNS, NO_DIRECTION, facingTable } from '../core/facingColumns.js';
+import {
+  facingFromName, facingOf, resetFacing, resolveFacing, turnMarginOf, writeFacingFrom, writeFacingFromArgs,
+  writeLookAtFromArgs, writeTurnMargin,
+} from '../core/facingCore.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from '../core/setterArgs.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
-import { PICK_ARGS, angleDistance, pickDirectionArgs, wrapAngle } from '../core/spriteDirections.js';
+import { wrapAngle } from '../core/spriteDirections.js';
 import { warnOnce } from '../util/dxWarn.js';
 import { LightEmitter } from './lightEmitter.js';
-import { RigidBody } from './rigidBody.js';
 import { SpriteRenderer, startAnimationAt } from './spriteRenderer.js';
-import { Transform } from './transform.js';
 
-/** Where `facing` comes from, each frame. */
-export const FACING_FROM = Object.freeze({ MANUAL: 0, VELOCITY: 1, ROTATION: 2 });
-const FACING_FROM_NAMES = ['manual', 'velocity', 'rotation'];
+export { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION, TURN_MARGIN_SHARE } from '../core/facingColumns.js';
 
 /** What the entity asked for: nothing yet, a directionless animation, or a sheet's animation shown as it is. */
 const MODE_NONE = 0;
 const MODE_GROUP = 1;
 const MODE_PINNED = 2;
-/** No direction drawn (directionIndex), or none told to the game yet (notified): a table has at most 65 535 directions. */
-export const NO_DIRECTION = 65535;
-
-/** Under this speed (px/s with a body; px a frame from the pose without one) an entity keeps the facing it had. */
-export const FACING_MIN_SPEED = 4;
-const FACING_MIN_STEP = 0.05;
-/** turnMargin's default: this share of the step between two directions. */
-export const TURN_MARGIN_SHARE = 0.1;
 
 const EMPTY = Object.freeze({ count: 0 });
 
 /**
- * A sheet's table as the resolver reads it: the proxy's plain arrays as typed ones, once per sheet id and thread.
+ * A sheet's table as the resolver reads it, once per sheet id and thread: its directions as the facing core's table
+ * (`facing`), and the proxy's plain arrays as typed ones.
  * @param {number} sheetId
  */
 function tableOf(sheetId) {
@@ -52,10 +47,7 @@ function tableOf(sheetId) {
   } else {
     t = {
       count: src.count,
-      uniform: src.uniform === true,
-      start: +src.start,
-      step: +src.step,
-      angles: Float64Array.from(src.angles),
+      facing: facingTable(src.angles, src.uniform === true, +src.start, +src.step),
       names: src.names.slice(),
       groups: src.groups.slice(),
       groupIndex: new Map(src.groups.map((g, k) => [g, k])),
@@ -63,44 +55,24 @@ function tableOf(sheetId) {
       flip: Uint8Array.from(src.flip),
       hasFlip: src.hasFlip === true,
       groupOfAnim: Int16Array.from(src.groupOfAnim),
-      margin: TURN_MARGIN_SHARE * ((Math.PI * 2) / src.count),
-      cos: Float64Array.from(src.angles, Math.cos),
-      sin: Float64Array.from(src.angles, Math.sin),
-      // A heading stays in its direction while within half the gap to its nearer neighbour plus half the margin (the
-      // margin is spent on both sides of a border): cos² of that, per direction, for the test without atan2; with the
-      // default margin and with 0. A side 90° or wider does not hold the test: 2 (never kept that way).
-      keepCos2: new Float64Array(src.count),
-      keepCos2Zero: new Float64Array(src.count),
     };
-    for (let k = 0; k < t.count; k++) {
-      const n = t.count;
-      const prev = n > 1 ? angleDistance(t.angles[k], t.angles[(k + n - 1) % n]) : Math.PI * 2;
-      const next = n > 1 ? angleDistance(t.angles[k], t.angles[(k + 1) % n]) : Math.PI * 2;
-      const gap = (prev < next ? prev : next) * 0.5;
-      const withMargin = gap + t.margin * 0.5;
-      t.keepCos2[k] = withMargin < Math.PI * 0.5 ? Math.cos(withMargin) ** 2 : 2;
-      t.keepCos2Zero[k] = gap < Math.PI * 0.5 ? Math.cos(gap) ** 2 : 2;
-    }
   }
   cache[sheetId] = t;
   return t;
 }
 
 export class DirectionalSprite extends Component {
+  // The facing core's columns, in the order pre-render's kernels and saves have always had them.
   static ARRAY_SCHEMA = {
     active: Uint8Array,
-    facing: Float32Array, // radians in the world (y down: π/2 looks south, at the camera); with a source, at the last turn
-    facingFrom: Uint8Array, // FACING_FROM
-    aimX: Float32Array, // with 'velocity' or 'rotation': the vector the facing is, kept without an atan2 a frame
-    aimY: Float32Array,
-    turnMargin: Float32Array, // radians past the border before the direction changes; NaN = TURN_MARGIN_SHARE of a step
+    ...FACING_COLUMNS,
     mode: Uint8Array, // MODE_*
     animation: Uint16Array, // the group (MODE_GROUP) or the sheet's animation (MODE_PINNED; u16 as animationState's)
-    directionIndex: Uint16Array, // the direction drawn, NO_DIRECTION before the first
-    notified: Uint16Array, // the direction onDirectionChanged last heard, NO_DIRECTION before the first
-    lastX: Float32Array, // the pose at the last resolve: velocity for an entity without a body
-    lastY: Float32Array,
+    ...DIRECTION_COLUMNS,
   };
+
+  /** @internal DX-LPCFACING: an entity faces through one component on the facing core (collectComponents checks). */
+  static _facingOwner = true;
 
   /** setAnimation brings the sprite; DirectionalSprite draws through it. */
   static get requires() {
@@ -118,17 +90,9 @@ export class DirectionalSprite extends Component {
   /** A spawned slot's defaults (GameObject's reset). */
   static resetRow(i) {
     DirectionalSprite.active[i] = 1;
-    DirectionalSprite.facing[i] = Math.PI / 2;
-    DirectionalSprite.facingFrom[i] = FACING_FROM.MANUAL;
-    DirectionalSprite.turnMargin[i] = Number.NaN;
-    DirectionalSprite.aimX[i] = 0;
-    DirectionalSprite.aimY[i] = 0;
+    resetFacing(DirectionalSprite, i);
     DirectionalSprite.mode[i] = MODE_NONE;
     DirectionalSprite.animation[i] = 0;
-    DirectionalSprite.directionIndex[i] = NO_DIRECTION;
-    DirectionalSprite.notified[i] = NO_DIRECTION;
-    DirectionalSprite.lastX[i] = Transform.x ? Transform.x[i] : 0;
-    DirectionalSprite.lastY[i] = Transform.y ? Transform.y[i] : 0;
     if (SpriteRenderer.inheritTransformRotation) {
       SpriteRenderer.inheritTransformRotation[i] = 0;
       SpriteRenderer.spriteRotC[i] = 1;
@@ -138,13 +102,7 @@ export class DirectionalSprite extends Component {
 
   /** Where it looks, in world radians (like `rotation`): π/2 is south. With facingFrom 'velocity' or 'rotation', read-only in effect. */
   get facing() {
-    const i = this.index;
-    if (DirectionalSprite.facingFrom[i] !== FACING_FROM.MANUAL) {
-      const x = DirectionalSprite.aimX[i];
-      const y = DirectionalSprite.aimY[i];
-      if (x !== 0 || y !== 0) return Math.atan2(y, x);
-    }
-    return DirectionalSprite.facing[i];
+    return facingOf(DirectionalSprite, this.index);
   }
   set facing(radians) {
     DirectionalSprite.setFacing(this.index, radians);
@@ -158,12 +116,12 @@ export class DirectionalSprite extends Component {
    */
   static setFacing(i, radians) {
     SETTER_ARGS[0] = radians;
-    setFacingFromArgs(i);
+    if (writeFacingFromArgs(DirectionalSprite, i)) DirectionalSprite.resolve(i);
   }
 
   /** 'manual' (default: the game writes facing), 'velocity' (where it moves; still, the last) or 'rotation'. */
   get facingFrom() {
-    return FACING_FROM_NAMES[DirectionalSprite.facingFrom[this.index]] || 'manual';
+    return facingFromName(DirectionalSprite, this.index);
   }
   set facingFrom(source) {
     DirectionalSprite.setFacingFrom(this.index, source);
@@ -176,26 +134,14 @@ export class DirectionalSprite extends Component {
    * @param {'manual'|'velocity'|'rotation'|number} source
    */
   static setFacingFrom(i, source) {
-    const k = typeof source === 'number' ? source | 0 : FACING_FROM_NAMES.indexOf(source);
-    if (!(k >= 0 && k < FACING_FROM_NAMES.length)) {
-      throw new Error(`DirectionalSprite.facingFrom: '${source}' is not one of ${FACING_FROM_NAMES.join(', ')}`);
-    }
-    // E-363: the source it already has (Predator's FSM sets 'velocity' again in each state's onEnter): nothing to
-    // resolve, and the position delta keeps running (a reset stalled a facing from positions for a frame).
-    if (DirectionalSprite.facingFrom[i] === k) return;
-    DirectionalSprite.facingFrom[i] = k;
-    DirectionalSprite.lastX[i] = Transform.x[i];
-    DirectionalSprite.lastY[i] = Transform.y[i];
-    DirectionalSprite.resolve(i);
+    if (writeFacingFrom(DirectionalSprite, i, source, 'DirectionalSprite')) DirectionalSprite.resolve(i);
   }
 
   /** Radians past the border between two directions before it changes; default a tenth of the step (9° with four). */
   get turnMargin() {
     const i = this.index;
-    const m = DirectionalSprite.turnMargin[i];
-    if (m === m) return m;
     const t = tableOf(SpriteRenderer.spritesheetId[i]);
-    return t.count > 0 ? t.margin : 0;
+    return turnMarginOf(DirectionalSprite, i, t.count > 0 ? t.facing : null);
   }
   set turnMargin(radians) {
     DirectionalSprite.setTurnMargin(this.index, radians);
@@ -207,8 +153,7 @@ export class DirectionalSprite extends Component {
    * @param {number} radians
    */
   static setTurnMargin(i, radians) {
-    const v = +radians;
-    DirectionalSprite.turnMargin[i] = v >= 0 ? v : Number.NaN;
+    writeTurnMargin(DirectionalSprite, i, radians);
   }
 
   /** The direction drawn: its name in the sheet ('left', 'downRight', '12'), or null before the first. */
@@ -229,7 +174,7 @@ export class DirectionalSprite extends Component {
     const i = this.index;
     const k = DirectionalSprite.directionIndex[i];
     const t = tableOf(SpriteRenderer.spritesheetId[i]);
-    return k < t.count ? t.angles[k] : Number.NaN;
+    return k < t.count ? t.facing.angles[k] : Number.NaN;
   }
 
   /** The direction drawn as a number (an index into the sheet's directions, from east), NO_DIRECTION (65535) before the first. */
@@ -258,7 +203,7 @@ export class DirectionalSprite extends Component {
   static lookAt(i, x, y) {
     SETTER_ARGS64[0] = x;
     SETTER_ARGS64[1] = y;
-    lookAtFromArgs(i);
+    if (writeLookAtFromArgs(DirectionalSprite, i)) DirectionalSprite.resolve(i);
   }
 
   /**
@@ -317,8 +262,9 @@ export class DirectionalSprite extends Component {
   }
 
   /**
-   * Bring entity i's drawn animation up to date: its facing from its source, the direction nearest it, and that
-   * direction's animation and flip. The setters call it, and the logic worker's pass once a frame.
+   * Bring entity i's drawn animation up to date: its facing from its source and the direction nearest it (the facing
+   * core's resolveFacing), and that direction's animation and flip. The setters call it, and the logic worker's pass
+   * once a frame.
    * @returns {number} the direction drawn, NO_DIRECTION when there is none
    */
   static resolve(i) {
@@ -333,56 +279,7 @@ export class DirectionalSprite extends Component {
     const t = tableOf(sheetId);
     const count = t.count;
     if (count === 0) return NO_DIRECTION;
-    const cur = DirectionalSprite.directionIndex[i];
-    const m = DirectionalSprite.turnMargin[i];
-    const from = DirectionalSprite.facingFrom[i];
-    let dir = cur;
-    // E-388: pickDirection's doubles through PICK_ARGS (a double passed to a call TurboFan leaves out is boxed).
-    PICK_ARGS[1] = m === m ? m : t.margin;
-    if (from === FACING_FROM.MANUAL) {
-      PICK_ARGS[0] = DirectionalSprite.facing[i];
-      dir = pickDirectionArgs(t, cur);
-    } else {
-      let vx;
-      let vy;
-      let moved = true;
-      if (from === FACING_FROM.ROTATION) {
-        vx = Transform.rotC[i];
-        vy = Transform.rotS[i];
-      } else if (RigidBody.active && RigidBody.active[i]) {
-        vx = RigidBody.vx[i];
-        vy = RigidBody.vy[i];
-        moved = vx * vx + vy * vy > FACING_MIN_SPEED * FACING_MIN_SPEED;
-      } else {
-        const x = Transform.x[i];
-        const y = Transform.y[i];
-        vx = x - DirectionalSprite.lastX[i];
-        vy = y - DirectionalSprite.lastY[i];
-        DirectionalSprite.lastX[i] = x;
-        DirectionalSprite.lastY[i] = y;
-        moved = vx * vx + vy * vy > FACING_MIN_STEP * FACING_MIN_STEP;
-      }
-      if (moved) {
-        DirectionalSprite.aimX[i] = vx;
-        DirectionalSprite.aimY[i] = vy;
-        // Still within the current direction: a dot product says so, without the angle (most frames of most entities).
-        let kept = false;
-        if (cur < count && (m !== m || m === 0)) {
-          const dot = vx * t.cos[cur] + vy * t.sin[cur];
-          kept = dot > 0 && dot * dot >= (vx * vx + vy * vy) * (m === 0 ? t.keepCos2Zero[cur] : t.keepCos2[cur]);
-        }
-        if (!kept) {
-          const facing = Math.atan2(vy, vx);
-          DirectionalSprite.facing[i] = facing;
-          PICK_ARGS[0] = facing;
-          dir = pickDirectionArgs(t, cur);
-        }
-      } else if (cur >= count) {
-        PICK_ARGS[0] = DirectionalSprite.facing[i];
-        dir = pickDirectionArgs(t, cur);
-      }
-    }
-    if (dir !== cur) DirectionalSprite.directionIndex[i] = dir;
+    const dir = resolveFacing(DirectionalSprite, t.facing, i);
     const g = DirectionalSprite.animation[i];
     const k = (g < t.groups.length ? g : 0) * count + dir;
     setState(i, t.anim[k]);
@@ -392,34 +289,6 @@ export class DirectionalSprite extends Component {
 
   /** wrapAngle, for game code that compares facings. */
   static wrapAngle = wrapAngle;
-}
-
-/** setFacing's work, the radians in SETTER_ARGS[0] (as the column holds them). */
-function setFacingFromArgs(i) {
-  const v = SETTER_ARGS[0];
-  if (v !== v) return;
-  // E-363: the same facing again resolves to what is drawn (the column holds floats, and so does SETTER_ARGS).
-  if (
-    DirectionalSprite.facing[i] === v &&
-    DirectionalSprite.aimX[i] === 0 &&
-    DirectionalSprite.aimY[i] === 0 &&
-    DirectionalSprite.directionIndex[i] !== NO_DIRECTION
-  ) {
-    return;
-  }
-  DirectionalSprite.facing[i] = v;
-  DirectionalSprite.aimX[i] = 0;
-  DirectionalSprite.aimY[i] = 0;
-  DirectionalSprite.resolve(i);
-}
-
-/** lookAt's work, the point in SETTER_ARGS64[0] and [1]. */
-function lookAtFromArgs(i) {
-  const dx = SETTER_ARGS64[0] - Transform.x[i];
-  const dy = SETTER_ARGS64[1] - Transform.y[i];
-  if (dx === 0 && dy === 0) return;
-  DirectionalSprite.facing[i] = Math.atan2(dy, dx);
-  DirectionalSprite.resolve(i);
 }
 
 /** GameObject.setAnimationState for a static caller: the sprite's animation, its bounds and its dirty flags. */

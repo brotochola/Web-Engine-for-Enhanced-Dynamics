@@ -3,7 +3,8 @@
 // ParticleEmitter.emitPreset / Flash.spawnPreset and what varies per shot. A preset emit makes no garbage: no config
 // object, no {min, max} objects, no texture name built per shot. The values are the ones the game objects wrote in
 // every emit's config before; what a call site still draws itself (a count, a height, a burst's vz or flip, a fire's
-// fade) it passes per emit, in the order it drew them before, so the game draws what it drew.
+// fade) it passes per emit, in the order it drew them before, so the game draws what it drew. Heights and vertical
+// speeds (z, vz) are px of height, positive up, as Transform.z.
 import { BulletPool, Flash, ParticleEmitter } from '/src/index.js';
 
 const ALL_AROUND = { min: 0, max: 360 };
@@ -32,15 +33,15 @@ const BULLET_LOOK = { texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, tra
 export const PISTOL_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.66 });
 export const MACHINE_GUN_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.2 });
 
-/** The muzzle's flash: orange, 18 ms, no halo; 30 px up, the gun's height (person.js muzzleHeightPx), for its shadows. */
-export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0, elevation: 30 });
+/** The muzzle's flash: orange, 18 ms, no halo; spawned at the gun's height (person.js passes it as z), which casts its shadows. */
+export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
 
 /** A shot's sparks, thrown along it (its direction per emit) within 10 degrees either side; gone when they land. */
 export const SHOT_SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
   speed: { min: 0.1, max: 10 },
   rotation: ANY_TURN,
-  vz: { min: -1, max: 5 },
+  vz: { min: -5, max: 1 },
   gravity: 0.4,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
@@ -55,7 +56,7 @@ export const WOUND_BLOOD = ParticleEmitter.define({
   texture: 'blood',
   angleXY: ALL_AROUND,
   speed: { min: 0.7, max: 1.66 },
-  vz: { min: -4, max: 0 },
+  vz: { min: 0, max: 4 },
   lifespan: 2000,
   gravity: 0.22,
   scale: { min: 0.12, max: 0.3 },
@@ -69,7 +70,7 @@ export const DEATH_BLOOD = ParticleEmitter.define({
   texture: 'blood',
   angleXY: ALL_AROUND,
   speed: { min: 0.7, max: 2 },
-  vz: { min: -4, max: 0 },
+  vz: { min: 0, max: 4 },
   lifespan: 2000,
   gravity: 0.15,
   scale: { min: 0.1, max: 0.2 },
@@ -172,7 +173,7 @@ export const WALL_CHIPS = ParticleEmitter.define({
   texture: 'square',
   angleXY: ALL_AROUND,
   speed: { min: 1.5, max: 4 },
-  vz: { min: 2, max: 6 },
+  vz: { min: -6, max: -2 },
   lifespan: { min: 400, max: 800 },
   gravity: 0.35,
   scale: { min: 0.15, max: 0.4 },

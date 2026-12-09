@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 
 import { Buffer, TextureSource } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
-import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
+import { POSE_BLOCKS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { POSES_BINDING, POSE_TEX_TEXELS } from '../../src/render/spriteIndexed.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -24,6 +24,8 @@ const shaders = spriteGlslShaders();
 const gpuShaders = { sprite: readEngineShader('instancedSprite.wgsl') };
 
 const N = 3000;
+// DX-WORLD3D 1b: the camera's heightScaleY the batch lifts its rows by (no power of two: the f32 product rounds).
+const HEIGHT_SCALE_Y = 0.6;
 const ENTITIES = 6000;
 const DECORATIONS = 400;
 const KEY_NONE = 0xffffffff;
@@ -51,7 +53,7 @@ async function setup(seed, webgpu = false) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -91,7 +93,7 @@ async function setup(seed, webgpu = false) {
           if (!gpu.has(source)) gpu.set(source, { width: 0, data: new Uint32Array(data.length) });
           const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
           const t = gpu.get(source);
-          for (let b = 0; b < 4; b++) t.data.set(words.subarray(b * block, b * block + count), b * block);
+          for (let b = 0; b < POSE_BLOCKS; b++) t.data.set(words.subarray(b * block, b * block + count), b * block);
         },
       }
     : {
@@ -110,7 +112,7 @@ async function setup(seed, webgpu = false) {
       };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
-    statics, keyed,
+    statics, keyed, heightScaleY: HEIGHT_SCALE_Y,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) {
@@ -130,6 +132,8 @@ function writeQueue(s, glows) {
     const a = rng() * 6.283;
     q.rotC[i] = Math.cos(a);
     q.rotS[i] = Math.sin(a);
+    // DX-WORLD3D 1b: a quarter of the rows above the floor.
+    q.z[i] = rng() < 0.25 ? rng() * 200 : 0;
     q.scaleX[i] = q.scaleY[i] = 1;
     q.alpha[i] = 1;
     q.textureId[i] = (rng() * 400) | 0;
@@ -157,19 +161,23 @@ function entityList(s) {
   return Uint32Array.from(list);
 }
 
-/** The drawn instances whose row's pose in the pose texture is not the queue's (x, y, rotC, rotS: four blocks). */
+/**
+ * The drawn instances whose row's pose in the pose texture is not the queue's (x, y, rotC, rotS and, DX-WORLD3D 1b, the
+ * lift z times heightScaleY as an f32: POSE_BLOCKS blocks).
+ */
 function stalePoses(s, n) {
   const { q, batch, poses } = s;
   const block = batch._poseBlock;
   assert.equal(poses.width, s.webgpu ? 0 : POSE_TEX_TEXELS);
   const f = new Float32Array(poses.data.buffer);
-  const cols = [q.x, q.y, q.rotC, q.rotS];
+  const lifts = Float32Array.from(q.z, (z) => Math.fround(z * Math.fround(HEIGHT_SCALE_Y)));
+  const cols = [q.x, q.y, q.rotC, q.rotS, lifts];
   const stale = [];
   for (let k = 0; k < n; k++) {
     // DX-GPUANIM phase 6: the row word (row | layer << 24), no piece layer here.
     const row = batch.dataU32[k];
     assert.ok(Number.isInteger(row) && row >= 0 && row < N, `instance ${k}: a queue row (${row})`);
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < POSE_BLOCKS; b++) {
       if (!Object.is(f[b * block + row], cols[b][row])) {
         stale.push(row);
         break;

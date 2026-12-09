@@ -150,6 +150,9 @@
     localX: Float32Array,
     localY: Float32Array,
     localRotation: Float32Array,
+    // DX-WORLD3D: the height (appended: this block is bound by hand).
+    z: Float32Array,
+    localZ: Float32Array,
   };
 
   // transform-links-start (tests/node/transformParent.test.js binds this block against Transform's own layout)
@@ -893,6 +896,8 @@
           localX: T.localX,
           localY: T.localY,
           localRotation: T.localRotation,
+          z: T.z,
+          localZ: T.localZ,
           parentLife: state.transformLinks.parentLife,
           life: state.transformLinks.life,
           list: state.transformLinks.list,

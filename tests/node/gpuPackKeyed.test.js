@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_SCREEN, GPU_SPACE_WORLD,
-  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, frameWordFloat, keyedFrameWord, makePackContext,
+  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, frameWordFloat, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord, packSplitRows, compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
   bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm,
   packKeyedRowsByRowWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
-import { packSplitRows } from '../reference/gpuPackJs.mjs';
-import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
 
 // E-492: the pack compares each row it would send with the held words (what the renderer's statics hold) and sends only
 // what they lack. The tests below that predate them pack from held words no row matches (resetKeyedHeld's unknown), so
@@ -62,7 +61,7 @@ async function setup(seed) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -305,11 +304,11 @@ test('the keyed pack declines what it does not take', async () => {
     -1, 'marks past the memory');
 });
 
-/** The keyed caster rows of the queue rows listed (the oracle): x, y, the key, 0 for the frame, the shadow terms. */
+/** The keyed caster rows of the queue rows listed (the oracle): x, y, the key, 0 for the frame, the shadow terms, z. */
 function keyedCasterRowsOf(q, idx, n, out) {
   for (let k = 0; k < n; k++) {
     const i = idx[k];
-    out.set([q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]], k * GPU_KEYED_CASTER_FLOATS);
+    out.set([q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i], q.z[i]], k * GPU_KEYED_CASTER_FLOATS);
   }
 }
 
@@ -323,6 +322,8 @@ test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines 
     q.shadowH[i] = r < 0.1 ? 0 : r < 0.12 ? NaN : r < 0.14 ? -1 : s.rng() * 2;
     q.shadowOffX[i] = s.rng() * 4 - 2;
     q.shadowOffY[i] = s.rng() * 4 - 2;
+    // DX-WORLD3D 1c: the caster's height, its row's last float.
+    q.z[i] = s.rng() < 0.5 ? 0 : s.rng() * 300;
   }
   // The rows without a key cast nothing, but for one.
   let keyless = -1;

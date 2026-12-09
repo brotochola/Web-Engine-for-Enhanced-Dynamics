@@ -195,14 +195,15 @@ export function updateParticlePhysicsBuffers(
     y[i] += vy[i] * dtRatio;
   }
 
-  // Heighted pass: gravity + air / ground (bounce) / floor fade / despawn.
+  // Heighted pass: gravity + air / ground (bounce) / floor fade / despawn. z and vz are Transform.z's (DX-WORLD3D 1e):
+  // px of height, positive up; gravity takes from vz, the particle flies while z > 0 and falls while vz < 0.
   let heightedSurvivors = 0;
   for (let k = 0; k < heightedCount; k++) {
     const i = heightedList[k];
 
-    vz[i] += gravity[i] * dtRatio;
+    vz[i] -= gravity[i] * dtRatio;
 
-    if (z[i] < 0) {
+    if (z[i] > 0) {
       x[i] += vx[i] * dtRatio;
       y[i] += vy[i] * dtRatio;
       z[i] += vz[i] * dtRatio;
@@ -212,15 +213,15 @@ export function updateParticlePhysicsBuffers(
 
     // Floor bounce: a falling particle with bounces left rebounds, unless the rebound is weaker than two
     // frames of gravity (0.05 px/frame when gravity is tiny); then it lands as it would without bounces.
-    if (bounces && bounces[i] > 0 && vz[i] > 0) {
-      const rebound = vz[i] * bounciness[i];
+    if (bounces && bounces[i] > 0 && vz[i] < 0) {
+      const rebound = -vz[i] * bounciness[i];
       const minRebound = gravity[i] > 0.025 ? gravity[i] * 2 : 0.05;
       if (rebound > minRebound) {
         bounces[i]--;
         const keep = bounceFriction[i];
         vx[i] *= keep;
         vy[i] *= keep;
-        vz[i] = -rebound;
+        vz[i] = rebound;
         x[i] += vx[i] * dtRatio;
         y[i] += vy[i] * dtRatio;
         z[i] = vz[i] * dtRatio;

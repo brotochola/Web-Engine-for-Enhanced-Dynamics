@@ -86,9 +86,11 @@ function compileFlash(T, o, cfg) {
 function writeFlash(i) {
   const T = SPAWN_ROW;
   Transform.setPosition(i, T[F.X], T[F.Y]);
+  // DX-WORLD3D 1d: its height above the floor (px, Transform.z): its light shines from elevation + z, its glow is drawn
+  // z x heightScaleY higher, its pool stays on the floor under it.
+  Transform.setZ(i, T[F.Z]);
 
-  // Its light: z lifts the pool and the glow together (offsetY is local, a flash never turns).
-  LightEmitter.offsetY[i] = -T[F.Z];
+  LightEmitter.offsetY[i] = 0;
   LightEmitter.color[i] = T[F.COLOR];
   LightEmitter.radius[i] = T[F.RADIUS];
   LightEmitter.brightness[i] = T[F.BRIGHTNESS];
@@ -168,7 +170,8 @@ export class Flash extends GameObject {
    * @param {Object} config - Flash configuration
    * @param {number} config.x - X position in world coordinates
    * @param {number} config.y - Y position in world coordinates
-   * @param {number} [config.z=0] - How far up the screen the flash is drawn, pool and glow (its offsetY is -z)
+   * @param {number} [config.z=0] - Its height above the floor in px, as Transform.z (positive up): its light shines from
+   *   elevation + z and its glow is drawn z x heightScaleY higher; its pool stays on the floor under x, y
    * @param {number} [config.lifespan=100] - Duration in milliseconds
    * @param {number} [config.color=0xFFFFFF] - Light color (0xRRGGBB)
    * @param {number} [config.radius=1000] - Initial reach in px
@@ -263,7 +266,7 @@ export class Flash extends GameObject {
    * @param {number} preset - Flash.define's id
    * @param {number} [x]
    * @param {number} [y]
-   * @param {number} [z]
+   * @param {number} [z] - Its height above the floor in px (Transform.z)
    * @param {number} [direction] - Radians, where a cone points
    * @returns {number} - The flash's entity index, or -1 if not initialized, off-screen or the pool is full
    */

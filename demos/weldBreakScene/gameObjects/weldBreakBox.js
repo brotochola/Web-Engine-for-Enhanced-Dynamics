@@ -91,7 +91,7 @@ export class WeldBreakBox extends GameObject {
       count: 15 + Math.floor(rng() * 8),
       x,
       y: y + 50,
-      z: -50,
+      z: 50,
       angleXY: { min: 0, max: 360 },
       speed: { min: 1, max: 5 },
       vz: 0,

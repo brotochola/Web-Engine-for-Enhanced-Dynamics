@@ -37,10 +37,10 @@ test('play() of an action left out warns once by its name and keeps the action t
   console.warn = (m) => said.push(m);
   try {
     LpcAnimComponent.active[1] = 1;
-    LpcAnimComponent.setAsset(1, 'mini', 'walk', 'down');
+    LpcAnimComponent.setAsset(1, 'mini', 'walk');
     const walk = LpcAnimComponent.clipId[1];
     LpcAnimComponent.play(1, 'shoot');
-    LpcAnimComponent.play(1, 'shoot', 'down');
+    LpcAnimComponent.play(1, 'shoot', true);
     assert.equal(said.length, 1, said.join('\n'));
     assert.match(said[0], /'shoot'/);
     assert.match(said[0], /excludedActions/);

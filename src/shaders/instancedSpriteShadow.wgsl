@@ -60,7 +60,8 @@ fn mainVert(
   @location(7) aInstTexId: f32,
   @location(8) aInstTileInv: vec2<f32>,
   @location(9) aInstTileOff: vec2<f32>,
-  @location(10) aInstShadow: vec3<f32>,
+  // shadowH, the foot's offset and (DX-WORLD3D 1c) the caster's z, px of height above the floor.
+  @location(10) aInstShadow: vec4<f32>,
   @location(11) aInstLight: vec4<f32>,
 ) -> VertexOut {
   var out: VertexOut;
@@ -219,9 +220,14 @@ fn mainVert(
       rowDepth = 0.0;
       rowHeight = height / uniforms.uSunK.w;
     }
-    let sunZ = rows * rowHeight;
+    var sunZ = rows * rowHeight;
     let land = foot + (content.x - footCol) * aInstScale.x * sunPerp - toView * (rows * rowDepth) - sunZ * uniforms.uSunK.xy;
     world = vec2<f32>(land.x, land.y / uniforms.uGroundInvScaleY);
+    // weed:sunPiece
+    // DX-WORLD3D 1c: a caster aInstShadow.w px of height above the floor (its Transform.z) stands its whole card that
+    // much higher: each point lands that much further along the sun's ray, and the map keeps its true height.
+    sunZ += aInstShadow.w;
+    world -= aInstShadow.w * vec2<f32>(uniforms.uSunK.x, uniforms.uSunK.y / uniforms.uGroundInvScaleY);
     // weed:sunOut
   }
   let screen = (world - uniforms.uCam.xy) * uniforms.uCam.z;

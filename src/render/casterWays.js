@@ -10,7 +10,7 @@
 // compactKeyedColumnRows). A record changes when a game calls ShadowCaster's setters: a few a frame at most, so a frame
 // sends a short list or none.
 
-import { CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS } from './gpuQueueLayout.js';
+import { CASTER_WAY_LATHE, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS } from './gpuQueueLayout.js';
 
 /** The table's texels a texture row on WebGL (a key each), and its shift. */
 export const CASTER_WAYS_TEX_ROW = 1024;
@@ -21,10 +21,16 @@ export function casterWaysTextureRows(keys) {
   return Math.max(1, Math.ceil(Math.max(0, keys | 0) / CASTER_WAYS_TEX_ROW));
 }
 
+/** 1 when a record's first word is a lathe's for the sun or the lamps (DX-LATHE: its kind CASTER_WAY_LATHE), else 0. */
+export function wayIsLathe(w0) {
+  return (w0 & CASTER_WAY_SET) !== 0 && ((w0 & 7) === CASTER_WAY_LATHE || ((w0 >>> 3) & 7) === CASTER_WAY_LATHE) ? 1 : 0;
+}
+
 /**
  * The CPU copy of the table: `records` (CASTER_WAY_RECORD_WORDS u32 a key, whole texture rows; all 0: every caster
- * casts its sheet's way), the scan number whose updates it took last (`frame`, 0: none) and the keys the last take
- * changed (`keyMin` to `keyMax`; keyMin > keyMax: none).
+ * casts its sheet's way), the scan number whose updates it took last (`frame`, 0: none), the keys the last take
+ * changed (`keyMin` to `keyMax`; keyMin > keyMax: none) and how many records are a lathe's (`lathes`, DX-LATHE: the
+ * lathes' passes pick their rows only while some are).
  */
 export class CasterWayTable {
   /** @param {number} keys */
@@ -35,6 +41,7 @@ export class CasterWayTable {
     this.frame = 0;
     this.keyMin = 1;
     this.keyMax = 0;
+    this.lathes = 0;
   }
 
   /**
@@ -62,6 +69,7 @@ export class CasterWayTable {
       const s = list[u];
       if (s >= keys) continue;
       const at = s * CASTER_WAY_RECORD_WORDS;
+      this.lathes += wayIsLathe(list[u + 1]) - wayIsLathe(R[at]);
       R[at] = list[u + 1];
       R[at + 1] = list[u + 2];
       R[at + 2] = list[u + 3];

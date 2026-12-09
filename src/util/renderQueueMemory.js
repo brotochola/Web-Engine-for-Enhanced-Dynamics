@@ -18,7 +18,7 @@ import {
   casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, keyedParticleHeldBytes, GPU_KEYED_POSE_RECORD_WORDS,
   GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
-import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
+import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -115,7 +115,7 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
 /**
  * DX-ONEPATH: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withKeyedHeldTexRegion's) and after every region
  * of it the regions of the keyed frames drawn by queue row that send their poses as they change: the poses the renderer
- * holds (pixiKeyPoses: the queue's pose columns as four blocks of poseBlockFloats(rows) floats, spriteIndexed.js), the
+ * holds (pixiKeyPoses: the queue's pose columns and lifts as POSE_BLOCKS blocks of poseBlockFloats(rows) floats, spriteIndexed.js), the
  * pose diff's records (pixiKeyPoseRecords: a quad of rows each, GPU_KEYED_POSE_RECORD_WORDS u32, room for every quad of
  * `rows`) and the keyed pack's and the pose diff's results with the statics' stale rows (pixiKeyExtra,
  * keyedExtraWords(keyRows) u32), so no other region moves for them. Empty regions at the map's end otherwise.
@@ -123,7 +123,7 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
  */
 function withKeyedPoseRegions(map, pixiExtra, rows) {
   const on = !!pixiExtra && (pixiExtra.keyRows | 0) > 0;
-  const posesBytes = on ? poseBlockFloats(rows) * 16 : 0;
+  const posesBytes = on ? poseBlockFloats(rows) * 4 * POSE_BLOCKS : 0;
   const recordsBytes = on ? keyedPoseRecordCap(rows) * GPU_KEYED_POSE_RECORD_WORDS * 4 : 0;
   const extraBytes = on ? keyedExtraWords(pixiExtra.keyRows) * 4 : 0;
   const posesByte = alignToLine(map.bytes);

@@ -25,6 +25,9 @@ enum {
   /* DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces, u8: a piece root's layers, 0
      for a plain row), which the by-row keyed pack reads only in a frame whose emit wrote it (its `pieces` argument). */
   COL_PIECES,
+  /* DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z, px of height, positive up): the by-row pose
+     blocks' fifth, as the lift it draws (z times the camera's heightScaleY). */
+  COL_Z,
   COL_COUNT
 };
 
@@ -48,16 +51,27 @@ INLINE uint32_t packed_tint(double a, uint32_t tint) {
    word and the zIndex band. The word is the entity's id in the G-buffer ((e % 65535) + 1), its SpriteRenderer.gbufFlags'
    6 bits << 16 and its ShadowCaster.selfShadow's 2 bits << 22 (none at or past the selfShadow column's length): an
    integer under 2^24, so an exact float. A row that is no entity has the word 0: for the keyed pack, which reads the
-   entity from the key column, KEY_NONE or a key at or past the entity count (a decoration's, a LiquidFun particle's, one
-   past keyBase). The band, with withBands (the painter orders zIndex first), counts
+   entity from the key column, KEY_NONE or a key at or past the entity count (a decoration's with no owner, a LiquidFun
+   particle's, one past keyBase). The band, with withBands (the painter orders zIndex first), counts
    the zIndex changes along the draw order up to GBUF_MAX_BANDS - 1, a row that is no entity at zIndex 0; 0 without. The
    block at G, GB_WORDS u32: the words' destination, the gbufFlags column, the selfShadow column (0: none) and its length,
-   the zIndex column (0: no bands), the entity count. */
-enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_WORDS };
+   the zIndex column (0: no bands), the entity count, and (N-505) DecorationComponent.owner (u32, an entity + 1; 0: none)
+   and its length (0: none). A key from the entity count up to it is a decoration's (E-188: its pool slot past the
+   entities); an owned one (N-273: a house's wall, a tree's crown) carries its owner's id, its other bits 0, zIndex as
+   none. Its foot is the painter's (N-450's depth foot code, which its row carries: faceMap.js FOOT_SORT_GLSL). */
+enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_DECO_OWNER, GB_DECO_N, GB_WORDS };
 #define GBUF_FLOATS 3
 /* N-275: the words' third float for a row on its own foot (gbufWord.js GBUF_FOOT_NONE). */
 #define GBUF_FOOT_NONE (-0x1p100f)
 #define GBUF_MAX_BANDS 8
+
+/* N-505: key e's word where it is no entity's: its owner's id when it is an owned decoration's, else 0. Called only past
+   the entities' branch, so the entities' rows pay nothing for it; not inlined, so the keyed pack's many forms share it. */
+static __attribute__((noinline)) uint32_t gbuf_owner_word(const uint32_t *owner, uint32_t decoN, uint32_t e, uint32_t entities) {
+  const uint32_t d = e - entities;
+  const uint32_t o = d < decoN ? owner[d] : 0u;
+  return o != 0u && o <= entities ? (o - 1u) % 65535u + 1u : 0u;
+}
 
 /* E-186: a slot is its statics row alone. Every batch that reads the slot stream draws without a depth test, so the
    slot's depth was never read; invDepthDenom stays in the exports' signatures and goes unused. */
@@ -125,6 +139,9 @@ typedef struct {
   uint32_t recordKeys;
   const uint8_t *GF, *GS;
   uint32_t selfN, entities;
+  /* N-505: DecorationComponent.owner and its length (0: none), gbuf_owner_word's. */
+  const uint32_t *decoOwner;
+  uint32_t decoN;
   uint32_t *updates, *texUpdates, *held;
   /* E-361: where a key's held texture word is, key s at heldTex[s * texStride]: the dense array (stride 2), or the held
      words' INDEXED_TEX_WORD (stride KEYED_HELD_WORDS) without one. DX-GPUANIM phase 4: its word 4 at heldW4[s * texStride]
@@ -183,6 +200,8 @@ INLINE void keyed_send(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t s, cons
     if (raw != KEY_NONE && e < c->entities) {
       slotWord = (float)(e % 65535u + 1u + ((uint32_t)(c->GF[e] & 63u) << 16)
                          + (e < c->selfN ? (uint32_t)(c->GS[e] & 3u) << 22 : 0u));
+    } else if (c->decoN) {
+      slotWord = (float)gbuf_owner_word(c->decoOwner, c->decoN, e, c->entities);
     }
   }
   uint32_t rec[2];
@@ -505,6 +524,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   const uint32_t selfN = GS ? G[GB_SELF_N] : 0;
   const int16_t *GZ = withBands ? (const int16_t *)(uintptr_t)G[GB_ZINDEX] : 0;
   const uint32_t entities = withGbuf ? G[GB_ENTITIES] : 0;
+  const uint32_t *GO = withGbuf ? (const uint32_t *)(uintptr_t)G[GB_DECO_OWNER] : 0;
+  const uint32_t decoN = GO ? G[GB_DECO_N] : 0;
   uint32_t band = 0;
   int32_t lastZ = -32769;
   uint32_t gbufChanged = 0;
@@ -528,6 +549,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.GS = GS;
   c.selfN = selfN;
   c.entities = entities;
+  c.decoOwner = GO;
+  c.decoN = decoN;
   c.updates = updates;
   c.texUpdates = texUpdates;
   c.held = held;
@@ -583,6 +606,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
         if (raw != KEY_NONE && e < entities) {
           word = e % 65535u + 1u + ((uint32_t)(GF[e] & 63u) << 16) + (e < selfN ? (uint32_t)(GS[e] & 3u) << 22 : 0u);
           if (withBands) z = GZ[e];
+        } else if (decoN) {
+          word = gbuf_owner_word(GO, decoN, e, entities);
         }
         if (withBands && z != lastZ) {
           if (lastZ != -32769 && band < GBUF_MAX_BANDS - 1) band++;
@@ -638,6 +663,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
       if (raw != KEY_NONE && e < entities) {
         word = e % 65535u + 1u + ((uint32_t)(GF[e] & 63u) << 16) + (e < selfN ? (uint32_t)(GS[e] & 3u) << 22 : 0u);
         if (withBands) z = GZ[e];
+      } else if (decoN) {
+        word = gbuf_owner_word(GO, decoN, e, entities);
       }
       if (withBands && z != lastZ) {
         if (lastZ != -32769 && band < GBUF_MAX_BANDS - 1) band++;
@@ -646,8 +673,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
       float *gw = GW + k * GBUF_FLOATS;
       const float fw = (float)word;
       const float fb = (float)band;
-      /* The word and the band; the foot is always GBUF_FOOT_NONE here, and the renderer takes the answer only after a
-         frame drawn keyed with the words (which wrote the same foot). */
+      /* The word and the band; the foot is always GBUF_FOOT_NONE here (an owned decoration's is its painter's, which its
+         row carries), and the renderer takes the answer only after a frame drawn keyed with the words (which wrote the
+         same foot). */
       gbufChanged |= (uint32_t)(gw[0] != fw) | (uint32_t)(gw[1] != fb);
       gw[0] = fw;
       gw[1] = fb;
@@ -864,24 +892,28 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics_all(uint32_t table, uint32_t keyBy
 }
 
 /* DX-ONEPATH: the poses of keyed frames drawn by queue row (E-201: the GPU holds the queue's pose columns x, y, rotC and
-   rotS as four blocks of `block` floats, spriteIndexed.js) sent as they change, not every row's every frame. `held` (four
+   rotS, and DX-WORLD3D 1b the lift, as POSE_BLOCKS blocks of `block` floats, spriteIndexed.js) sent as they change, not
+   every row's every frame. The lift is the row's z times `lift` (the camera's heightScaleY, as an f32: f32 times f32, as
+   the JS fallback's Math.fround computes it), so the GPU raises the drawn row and keeps its floor y. `held` (POSE_BLOCKS
    blocks of `block` floats at heldByte) holds what the renderer's pose texture or buffer holds; it starts at zeros, as
-   they do. The queue's rows [0, count) (the table's x, y, rotC and rotS columns) are compared with it by bits four rows
+   they do. The queue's rows [0, count) (the table's x, y, rotC, rotS and z columns) are compared with it by bits four rows
    at a time (a quad: one texel of each block): a quad any of whose words differs takes the queue's words into `held` and
-   goes into `records` (POSE_RECORD_WORDS u32: the quad, three zeros, then the x, y, rotC and rotS words of its four rows,
-   one block's texel each) while fewer than `limit` went there; the renderer scatters those (staticsScatterGl.js,
+   goes into `records` (POSE_RECORD_WORDS u32: the quad, three zeros, then the x, y, rotC, rotS and lift words of its four
+   rows, one block's texel each) while fewer than `limit` went there; the renderer scatters those (staticsScatterGl.js,
    staticsScatterGpu.js) or, past a share, sends the texture rows they span from `held` (instancedSpriteBatch.js). A row
    past count in the last quad keeps its held words. Bits, not values: -0 against 0, or a NaN, is a change the GPU sees.
    out (four u32): the quads that changed, the least and the greatest of them (0xffffffff and 0: none), the records
    written. */
-#define POSE_RECORD_WORDS 20
+#define POSE_BLOCKS 5
+#define POSE_RECORD_WORDS (4 + 4 * POSE_BLOCKS)
 
-INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, float *hx, float *hy, float *hc, float *hs,
-                           uint32_t *records, uint32_t *written, uint32_t limit) {
+INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, float *hx, float *hy, float *hc,
+                           float *hs, float *hl, uint32_t *records, uint32_t *written, uint32_t limit) {
   wasm_v128_store(hx, x);
   wasm_v128_store(hy, y);
   wasm_v128_store(hc, c);
   wasm_v128_store(hs, s);
+  wasm_v128_store(hl, l);
   if (*written < limit) {
     uint32_t *r = records + *written * POSE_RECORD_WORDS;
     wasm_v128_store(r, wasm_i32x4_make((int32_t)g, 0, 0, 0));
@@ -889,30 +921,34 @@ INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, f
     wasm_v128_store(r + 8, y);
     wasm_v128_store(r + 12, c);
     wasm_v128_store(r + 16, s);
+    wasm_v128_store(r + 20, l);
     (*written)++;
   }
 }
 
 /* A quad's words against the held ones: whether any bit differs. */
-INLINE int pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, const float *hx, const float *hy, const float *hc,
-                             const float *hs) {
+INLINE int pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, const float *hx, const float *hy,
+                             const float *hc, const float *hs, const float *hl) {
   const v128_t dxy = wasm_v128_or(wasm_v128_xor(x, wasm_v128_load(hx)), wasm_v128_xor(y, wasm_v128_load(hy)));
   const v128_t dcs = wasm_v128_or(wasm_v128_xor(c, wasm_v128_load(hc)), wasm_v128_xor(s, wasm_v128_load(hs)));
-  return wasm_v128_any_true(wasm_v128_or(dxy, dcs));
+  return wasm_v128_any_true(wasm_v128_or(wasm_v128_or(dxy, dcs), wasm_v128_xor(l, wasm_v128_load(hl))));
 }
 
 __attribute__((export_name("keyed_pose_diff")))
 void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t recordsByte,
-                     uint32_t limit, uint32_t outByte) {
+                     uint32_t limit, uint32_t outByte, float lift) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *X = F32(t, COL_X);
   const float *Y = F32(t, COL_Y);
   const float *C = F32(t, COL_ROT_C);
   const float *S = F32(t, COL_ROT_S);
+  const float *Z = F32(t, COL_Z);
+  const v128_t k = wasm_f32x4_splat(lift);
   float *hX = (float *)(uintptr_t)heldByte;
   float *hY = hX + block;
   float *hC = hX + 2u * block;
   float *hS = hX + 3u * block;
+  float *hL = hX + 4u * block;
   uint32_t *records = (uint32_t *)(uintptr_t)recordsByte;
   uint32_t *out = (uint32_t *)(uintptr_t)outByte;
   const uint32_t n = count < block ? count : block;
@@ -927,8 +963,9 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     const v128_t y = wasm_v128_load(Y + r);
     const v128_t c = wasm_v128_load(C + r);
     const v128_t s = wasm_v128_load(S + r);
-    if (!pose_quad_differs(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) continue;
-    pose_quad_sent(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+    const v128_t l = wasm_f32x4_mul(wasm_v128_load(Z + r), k);
+    if (!pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) continue;
+    pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
     changed++;
     gmin = g < gmin ? g : gmin;
     gmax = g;
@@ -942,19 +979,22 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     float qy[4] __attribute__((aligned(16)));
     float qc[4] __attribute__((aligned(16)));
     float qs[4] __attribute__((aligned(16)));
+    float ql[4] __attribute__((aligned(16)));
     for (uint32_t j = 0; j < 4u; j++) {
       const int own = j < rest;
       qx[j] = own ? X[r + j] : hX[r + j];
       qy[j] = own ? Y[r + j] : hY[r + j];
       qc[j] = own ? C[r + j] : hC[r + j];
       qs[j] = own ? S[r + j] : hS[r + j];
+      ql[j] = own ? Z[r + j] * lift : hL[r + j];
     }
     const v128_t x = wasm_v128_load(qx);
     const v128_t y = wasm_v128_load(qy);
     const v128_t c = wasm_v128_load(qc);
     const v128_t s = wasm_v128_load(qs);
-    if (pose_quad_differs(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) {
-      pose_quad_sent(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+    const v128_t l = wasm_v128_load(ql);
+    if (pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) {
+      pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
       changed++;
       gmin = g < gmin ? g : gmin;
       gmax = g;
@@ -1001,10 +1041,11 @@ void keyed_held_merge(uint32_t heldByte, uint32_t heldTexByte, uint32_t k0, uint
 
 /* DX-ONEPATH: keyed_pose_diff's outcome without the compare, for a frame whose rows shifted (a pan: the queue's rows hold
    other sprites than the frame before's, so nearly every quad differs): the queue's rows [0, count) of x, y, rotC and
-   rotS copied into the held poses as they are (memory.copy), every quad of them reported changed (out: the quads, 0, the
-   last quad, no records). The renderer sends the texture rows they span from the held poses, as a dense diff does. */
+   rotS copied into the held poses as they are (memory.copy), and their lifts (z times `lift`, DX-WORLD3D 1b), every quad
+   of them reported changed (out: the quads, 0, the last quad, no records). The renderer sends the texture rows they span
+   from the held poses, as a dense diff does. */
 __attribute__((export_name("keyed_pose_take")))
-void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte) {
+void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte, float lift) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   float *held = (float *)(uintptr_t)heldByte;
   uint32_t *out = (uint32_t *)(uintptr_t)outByte;
@@ -1013,6 +1054,12 @@ void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   __builtin_memcpy(held + block, F32(t, COL_Y), n * 4u);
   __builtin_memcpy(held + 2u * block, F32(t, COL_ROT_C), n * 4u);
   __builtin_memcpy(held + 3u * block, F32(t, COL_ROT_S), n * 4u);
+  const float *Z = F32(t, COL_Z);
+  float *hL = held + 4u * block;
+  const v128_t k = wasm_f32x4_splat(lift);
+  const uint32_t whole = n & ~3u;
+  for (uint32_t i = 0; i < whole; i += 4u) wasm_v128_store(hL + i, wasm_f32x4_mul(wasm_v128_load(Z + i), k));
+  for (uint32_t i = whole; i < n; i++) hL[i] = Z[i] * lift;
   const uint32_t quads = (n + 3u) >> 2;
   out[0] = quads;
   out[1] = quads ? 0u : 0xffffffffu;
@@ -1200,12 +1247,12 @@ uint32_t opaque_keyed_slots(uint32_t table, uint32_t rowsByte, uint32_t n, uint3
 }
 
 /* E-191: a keyed caster row (KEYED_CASTER_FLOATS): its x and y, its key as a float and the frame a light sees (the slot
-   the shadow program reads the row's statics by, from the keyed frames' statics texture), and its shadow terms (shadowH,
-   offX, offY). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
+   the shadow program reads the row's statics by, from the keyed frames' statics texture), its shadow terms (shadowH,
+   offX, offY) and (DX-WORLD3D 1c) its height above the floor, the queue's z (Transform.z, px of height). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
    which wrote them for a list of queue rows, went with its last caller. B3: the frame is a u32 word in the float's bits
    (gpuQueueLayout.js KEYED_FRAME_ID): sign and magnitude, the frame id + 1 in bits 0-23, N-297's turn code from
    FRAME_TURN_SHIFT, a piece's cast code at bit 30 (PIECE_CAST_LAYER0), mirrored at bit 31. */
-#define KEYED_CASTER_FLOATS 7
+#define KEYED_CASTER_FLOATS 8
 #define FRAME_MIRROR 0x80000000u
 #define FRAME_TURN_SHIFT 24u
 
@@ -1580,12 +1627,13 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
    (CW_SET_COUNT, kept like CW_MOVED); and CW_DEFAULTS, 1 to work out every record as the default (pre-render's way back
    when no caster asks for one: its held records return to the default, then the scans stop). A record that moved after
    CW_SINCE goes as an update, so a frame Pixi skips loses no change and a record that holds still sends nothing; while no
-   record moved after CW_SINCE, no frame a record moved in is read. */
+   record moved after CW_SINCE, no frame a record moved in is read. DX-LATHE: CW_ALPHA_CUT, ShadowCaster's latheAlphaCut
+   column (0: none), sets CW_LATHE_ALPHA on a lathe's record. */
 enum {
   CW_ENTITIES, CW_ACTIVE, CW_SUN_KIND, CW_LAMP_KIND, CW_ORIENT, CW_OPACITY, CW_BASE_RADIUS, CW_TEXTURE, CW_TEX_SCALE_X,
   CW_TEX_SCALE_Y, CW_TEX_ANCHOR_X, CW_TEX_ANCHOR_Y, CW_DS_COUNT, CW_DS_ACTIVE, CW_DS_FACING, CW_DS_DIRECTION, CW_SHEET,
   CW_SHEETS, CW_HELD, CW_CHANGED, CW_FRAME, CW_SINCE, CW_UPDATES, CW_UPDATE_CAP, CW_UPDATED, CW_MOVED, CW_SET_BITS,
-  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_WORDS
+  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_ALPHA_CUT, CW_WORDS
 };
 #define CW_RECORD_WORDS 4u
 #define CW_UPDATE_WORDS 5u
@@ -1597,6 +1645,9 @@ enum {
 #define CW_ANCHOR_Y (1u << 25)
 #define CW_RADIUS (1u << 26)
 #define CW_RADIUS_LOW 27u
+/* DX-LATHE: setLathe({ alphaCut }), on a record whose kind for a light is CW_LATHE (gpuQueueLayout.js CASTER_WAY_LATHE_ALPHA). */
+#define CW_LATHE_ALPHA (1u << 21)
+#define CW_LATHE 7u
 #define CW_OWN_BITS 20u
 #define CW_OWN_FRAME ((1u << CW_OWN_BITS) - 1u)
 /* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
@@ -1632,7 +1683,7 @@ INLINE uint32_t way_half(float v) {
 
 /* The block's columns and regions, read once a scan. */
 typedef struct {
-  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive;
+  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *alphaCut;
   const uint16_t *dsDirection, *sheet;
   const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
   const uint32_t *tex;
@@ -1647,6 +1698,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->lampKind = (const uint8_t *)(uintptr_t)W[CW_LAMP_KIND];
   c->orient = (const uint8_t *)(uintptr_t)W[CW_ORIENT];
   c->dsActive = (const uint8_t *)(uintptr_t)W[CW_DS_ACTIVE];
+  c->alphaCut = (const uint8_t *)(uintptr_t)W[CW_ALPHA_CUT];
   c->dsDirection = (const uint16_t *)(uintptr_t)W[CW_DS_DIRECTION];
   c->sheet = W[CW_SHEETS] ? (const uint16_t *)(uintptr_t)W[CW_SHEET] : 0;
   c->opacity = (const float *)(uintptr_t)W[CW_OPACITY];
@@ -1732,6 +1784,8 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
       w3 |= way_half(ay) << 16;
     }
   }
+  /* DX-LATHE: a lathe cut by the picture's alpha (ShadowCaster.latheAlphaCut; 0 in the block: no column). */
+  if (c->alphaCut && c->alphaCut[e] && ((code & 7u) == CW_LATHE || ((code >> 3) & 7u) == CW_LATHE)) flags |= CW_LATHE_ALPHA;
   const float radius = c->radius[e];
   uint32_t low = 0;
   if (radius > 0.0f) {
@@ -1820,6 +1874,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
   const uint32_t *TEX = U32(t, COL_TEXTURE);
   const float *SX = F32(t, COL_SCALE_X);
+  const float *Z = F32(t, COL_Z);
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
   const uint8_t *P = U8(t, COL_PIECES);
   const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
@@ -1894,6 +1949,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     r[4] = sh;
     r[5] = o5;
     r[6] = o6;
+    r[7] = Z[i];
     if (xy) {
       xs[n] = fx;
       ys[n] = fy;

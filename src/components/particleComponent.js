@@ -13,12 +13,14 @@ export class ParticleComponent extends Component {
     // === Position (particles have their own position, separate from Transform) ===
     x: Float32Array,
     y: Float32Array,
-    z: Float32Array, // Height for 3D effect (z < 0 = above ground)
+    // Height above the floor, px of height, positive up (Transform.z's convention): drawn z x the camera's heightScaleY
+    // higher, sorted by its floor y. 0 = on the floor.
+    z: Float32Array,
 
     // === Velocity ===
     vx: Float32Array,
     vy: Float32Array,
-    vz: Float32Array, // Positive = falling down
+    vz: Float32Array, // px of height per frame, positive = rising; gravity takes from it
 
     // === Lifecycle (in milliseconds) ===
     lifespan: Uint16Array, // Total lifetime (max ~65 seconds)
@@ -101,8 +103,8 @@ export class ParticleComponent extends Component {
     lightSqrt: Float32Array,
 
     // === Floor bounces (heighted particles; ParticleEmitter.emit / emitZenithal `bounces`) ===
-    // Bounces left. A falling particle that reaches the floor with bounces left rebounds instead of
-    // landing: vz becomes -vz * bounciness, vx and vy keep bounceFriction of themselves. A rebound
+    // Bounces left. A falling particle (vz < 0) that reaches the floor with bounces left rebounds instead of
+    // landing: vz becomes -vz * bounciness (up), vx and vy keep bounceFriction of themselves. A rebound
     // weaker than two frames of gravity lands. 0 = lands on first contact, as without bounces.
     bounces: Uint8Array,
     bounciness: Float32Array, // share of the falling speed kept, 0-1

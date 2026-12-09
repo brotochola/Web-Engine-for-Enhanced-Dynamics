@@ -12,7 +12,8 @@ import { VolumeShadowCaster, holdsVolume, resetVolumeShadowCasterWarns } from '.
 import { Layer } from '../../src/core/layer.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Scene } from '../../src/core/scene.js';
-import { packMeshUvFill, MESH_UV_FILL_FLOATS, FILL_ROW } from '../../src/render/colliderFillBatch.js';
+import { MESH_UV_FILL_FLOATS, FILL_ROW } from '../../src/render/colliderFillBatch.js';
+import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { collectComponents } from '../../src/util/utils.js';
 import { DEFAULT_LAYERS, LAYER_KIND, LIGHTING_DEFAULTS, VOLUME_LAYER, VOLUME_LAYER_Z } from '../../src/util/configDefaults.js';
 import { resolveGroundScaleY } from '../../src/util/lightRadius.js';

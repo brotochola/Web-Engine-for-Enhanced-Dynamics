@@ -112,7 +112,7 @@ float wallAngle(vec2 v) {
   return v.y >= 0.0 ? 1.0 - t : 3.0 + t;
 }
 
-// The share of a lamp's light that reaches floor point p past the walls (lampWallRow.js wallRowLight): 1 on the lamp's
+// The share of a lamp's light that reaches floor point p past the walls (wallRowLight in tests/reference/wallRowJs.mjs): 1 on the lamp's
 // side of the polygon's edge that covers p's direction. Beyond a wall's edge, lighting.lightBehindWalls plus what the wall lets
 // through; and the wall itself is lit: its own pixels whole (selfId: the G-buffer's id at the pixel), or, with
 // lighting.wallDepth, whatever lies within that depth of the edge, fading. tag: the lamp's row + 1 (its light data's

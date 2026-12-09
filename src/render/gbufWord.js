@@ -13,14 +13,13 @@
  * y, the row's place: its zIndex band (DX-DEPTH, plan §6.5: the rank of its zIndex among the frame's, in draw order,
  * which the painter sorts zIndex first), bits 0-7.
  *
- * z (N-275), the foot it stands on: for a decoration that is part of an entity (DecorationComponent.owner: an attached
- * one's parent), the entity's Transform y, so the face map stands its pixels on the entity's foot (a tree's branches on its
- * trunk's base) instead of lighting each as the floor under it; GBUF_FOOT_NONE for any other row (its own foot).
+ * z, the foot it stands on: GBUF_FOOT_NONE, its own. N-505: an owned decoration stands on its painter's foot (its
+ * owner's line, N-450's depth foot code, which its row carries), so the face map stands a tree's crown on its trunk's
+ * base instead of lighting each pixel as the floor under it (faceMap.js FOOT_SORT_GLSL).
  *
- * Pre-render writes them for the rows it packs (the GPU queue's gbuf region, GPU_FLAG_GBUF); Pixi for the rows it packs,
- * from the queue's key column (the entity of a sprite row). E-387: on Pixi's keyed frames the keyed pack writes them
- * (wasm/gpuPack.c pack_keyed, the same words as writeGbufWords from the key column). A change to the words is made in
- * both: gpuPackKeyedGbuf.test.js holds them equal.
+ * Every frame is keyed (DX-ONEPATH): the keyed pack writes the words from the queue's key column (wasm/gpuPack.c
+ * pack_keyed: pre-render's in its pack mode, Pixi's in its own), and writeGbufWords the same words for a frame the pack
+ * did not take. A change to the words is made in both: gpuPackKeyedGbuf.test.js holds them equal.
  */
 
 /**
@@ -92,61 +91,43 @@ export function decodeGbufWord(word) {
   };
 }
 
+/** The words' third float for a row that stands on its own foot: under every world y. */
+export const GBUF_FOOT_NONE = -(2 ** 100);
+
 /**
- * The words of `n` instances in draw order (out[2k], out[2k + 1]): instance k is queue row `order[k]` (or k with no
- * order), whose entity `entityOf(row)` gives (-1 for none). The band (y) counts the zIndex changes along the draw order
- * when `zIndex` is given and the order is the painter's (zIndex first): 0 otherwise. A row whose entity, from the key
- * or the collector, is at or past `entities` is none (E-444: the kernels read no column past it).
- * A module function over the columns it is handed: the loop is hot in a scene with a G-buffer (one pass a frame over the
- * drawn instances). E-387: Pixi's keyed frames take the keyed pack's twin of it (gpuPack.c pack_keyed); E-444:
- * pre-render's split and indexed frames, the split and indexed packs' (their _gbuf exports); this one writes the rest.
+ * The words of `n` instances in draw order (out[3k] to out[3k + 2]): instance k is queue row `order[k]` (or k with no
+ * order), whose key column entry names its entity (E-177: entity | flag bits). A key at or past `entities` is no
+ * entity: the word 0, or (N-505) its owner's id where it is a keyed decoration's (E-188: its pool slot past the
+ * entities) with an owner in `decorationOwner`. The band (y) counts the zIndex changes along the draw order when
+ * `zIndex` is given and the order is the painter's (zIndex first): 0 otherwise, and a row that is no entity at zIndex 0.
+ * The keyed pack's twin (gpuPack.c pack_keyed); a module function over the columns it is handed, hot in a scene with a
+ * G-buffer whose frame the pack did not take.
  * @param {Float32Array} out
  * @param {number} n
  * @param {Uint32Array|Int32Array|null} order
- * @param {Uint8Array} rowType the collector's types (0: a sprite entity), or null with `rowKey`
- * @param {Int32Array} rowEntity the collector's entity indices (one at or past `entities` is none), or null with `rowKey`
- * @param {Uint32Array|null} rowKey the queue's key column (E-177: entity | flag bits), instead of the collector's
+ * @param {Uint32Array} rowKey the queue's key column
  * @param {number} entities the entity count (a key at or past it is a decoration's or a particle's)
  * @param {Uint8Array} flags SpriteRenderer.gbufFlags
  * @param {Uint8Array|null} selfShadow ShadowCaster.selfShadow
  * @param {Int16Array|null} zIndex SpriteRenderer.zIndex, when the order is the painter's
- * @param {Uint32Array|null} [decorationOwner] N-273: DecorationComponent.owner, for the collector's decoration rows (type 2)
- * @param {Float32Array|null} [ownerY] N-275: Transform.y, the owners' feet (none: GBUF_FOOT_NONE for every row)
+ * @param {Uint32Array|null} [decorationOwner] N-273: DecorationComponent.owner (an entity + 1; 0: none)
  */
-/** N-275: the words' third float for a row that stands on its own foot (no owner's): under every world y. */
-export const GBUF_FOOT_NONE = -(2 ** 100);
-
-export function writeGbufWords(out, n, order, rowType, rowEntity, rowKey, entities, flags, selfShadow, zIndex,
-  decorationOwner = null, ownerY = null) {
+export function writeGbufWords(out, n, order, rowKey, entities, flags, selfShadow, zIndex, decorationOwner = null) {
   let band = 0;
   let lastZ = -32769;
   const selfN = selfShadow !== null ? selfShadow.length : 0;
+  const decoN = decorationOwner !== null ? decorationOwner.length : 0;
   for (let k = 0; k < n; k++) {
-    const row = order !== null ? order[k] : k;
-    let e = -1;
-    if (rowKey !== null) {
-      const key = rowKey[row];
-      if (key !== 0xffffffff) {
-        const ke = key & 0x3fffffff;
-        if (ke < entities) e = ke;
-      }
-    } else if (rowType[row] === 0) {
-      const re = rowEntity[row];
-      if (re < entities) e = re;
-    }
+    const key = rowKey[order !== null ? order[k] : k];
+    const e = key !== 0xffffffff ? key & 0x3fffffff : -1;
     let word = 0;
     let z = 0;
-    let foot = GBUF_FOOT_NONE;
-    if (e >= 0) {
+    if (e >= 0 && e < entities) {
       word = (e % 65535) + 1 + (flags[e] & 63) * 65536 + (e < selfN ? (selfShadow[e] & 3) * 4194304 : 0);
       if (zIndex !== null) z = zIndex[e];
-    } else if (rowKey === null && decorationOwner !== null && rowType[row] === 2) {
-      const d = rowEntity[row];
-      const owner = d >= 0 && d < decorationOwner.length ? decorationOwner[d] : 0;
-      if (owner !== 0 && owner <= entities) {
-        word = (owner - 1) % 65535 + 1;
-        if (ownerY !== null && owner <= ownerY.length) foot = ownerY[owner - 1];
-      }
+    } else if (e - entities < decoN && e >= entities) {
+      const owner = decorationOwner[e - entities];
+      if (owner !== 0 && owner <= entities) word = (owner - 1) % 65535 + 1;
     }
     if (zIndex !== null && z !== lastZ) {
       if (lastZ !== -32769 && band < GBUF_MAX_BANDS - 1) band++;
@@ -154,6 +135,6 @@ export function writeGbufWords(out, n, order, rowType, rowEntity, rowKey, entiti
     }
     out[3 * k] = word;
     out[3 * k + 1] = band;
-    out[3 * k + 2] = foot;
+    out[3 * k + 2] = GBUF_FOOT_NONE;
   }
 }

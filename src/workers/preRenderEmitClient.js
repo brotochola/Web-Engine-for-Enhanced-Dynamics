@@ -86,6 +86,10 @@ export const EMIT_SLOTS = [
   'qPieces', 'sActive', 'rootKeyed',
   // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
   'tSheetMap',
+  // DX-WORLD3D: the collector's z column and the queue's (each row's height above the floor).
+  'stashZ', 'qZ',
+  // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
+  'tZ',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -134,6 +138,7 @@ export const EMIT_QUEUE_COLUMNS = [
   ['qX', 'renderQueueX'], ['qY', 'renderQueueY'], ['qScaleX', 'renderQueueScaleX'], ['qScaleY', 'renderQueueScaleY'],
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
+  ['qZ', 'renderQueueZ'],
 ];
 /** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
 export const EMIT_ADOBE_COLUMNS = [
@@ -250,8 +255,7 @@ export async function bindPreRenderEmit(memory, emit) {
     lfChangeByte: emit.keyHeaderByte >= 0 && emit.lfChangeByte >= 0 ? emit.lfChangeByte : -1,
     keyFrame: 0,
     keySince: 0,
-    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
-    // (setEmitGpuFrames turns it off).
+    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw.
     gpuFrames: emit.keyHeaderByte >= 0,
     // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on; off, they have no row), and their
     // records (-1: none, a scene without keyed frames or without piece components).
@@ -492,6 +496,7 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   t[SLOT.lfX] = 0;
   if (!putSlot(b, 'cType', source.collectorType) || !putSlot(b, 'cIndex', source.collectorIndex) || !putSlot(b, 'cY', source.collectorY)) return false;
   if (!putSlot(b, 'stashX', source.stashX) || !putSlot(b, 'stashY', source.stashY) || !putSlot(b, 'stashRc', source.stashRotC) || !putSlot(b, 'stashRs', source.stashRotS)) return false;
+  if (!putSlot(b, 'stashZ', source.stashZ)) return false;
   for (let k = 0; k < EMIT_SPRITE_COLUMNS.length; k++) {
     if (!putSlot(b, EMIT_SPRITE_COLUMNS[k][0], SpriteRenderer[EMIT_SPRITE_COLUMNS[k][1]])) return false;
   }
@@ -564,15 +569,6 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
 }
 
 /**
- * DX-GPUANIM phase 4: whether the keyed queue carries its animated sprites' records (Pixi picks their frames on the GPU),
- * from the next emit on.
- * @param {boolean} on
- */
-export function setEmitGpuFrames(b, on) {
-  b.gpuFrames = !!on;
-}
-
-/**
  * DX-GPUANIM phase 6: whether the keyed queue with records carries a piece root as one row that Pixi expands on the GPU,
  * from the next emit on. DX-ONEPATH: off, its roots are held back (no row: Pixi's by-row batch has not said its clips or
  * its keyed casters yet); the emit never expands them into their layers.
@@ -633,7 +629,7 @@ export function writeEmitBulletColumns(b, BulletComponent, trailTexture) {
  */
 export function writeEmitGlowColumns(b, LightEmitter, Transform, glowTexture) {
   let ok = putSlot(b, 'tX', Transform.x) && putSlot(b, 'tY', Transform.y)
-    && putSlot(b, 'tRotC', Transform.rotC) && putSlot(b, 'tRotS', Transform.rotS);
+    && putSlot(b, 'tRotC', Transform.rotC) && putSlot(b, 'tRotS', Transform.rotS) && putSlot(b, 'tZ', Transform.z);
   for (let k = 0; ok && k < EMIT_GLOW_COLUMNS.length; k++) ok = putSlot(b, EMIT_GLOW_COLUMNS[k][0], LightEmitter[EMIT_GLOW_COLUMNS[k][1]]);
   b.table[SLOT.lGlowTexture] = glowTexture;
   if (!ok) b.table[SLOT.lColor] = 0;

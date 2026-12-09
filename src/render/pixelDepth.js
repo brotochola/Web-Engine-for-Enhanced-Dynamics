@@ -28,13 +28,13 @@
  *
  * N-450: a sprite's foot is where the painter sorts it, not always where it is drawn. A decoration that is no face carries
  * how far below its drawn y that is (its y plus sortOffsetY, or its parent's sort line plus sortOffsetY: a water tank on a
- * roof, sorted at its house's front) in its row's V tile offset (depthFootCode); without it the roof's plane, nearer than
- * the tank's drawn y, hid it.
+ * roof, sorted at its house's front) in its row's V tile offset (depth_foot_code in wasm/preRenderEmit.c); without it the
+ * roof's plane, nearer than the tank's drawn y, hid it.
  *
  * WebGL (pixelDepthVertex, pixelDepthFragment) and WebGPU (pixelDepthWgsl).
  */
 
-import { DEPTH_FOOT_BIAS, DEPTH_FOOT_MAX, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
 import { TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW } from './frameBase.js';
 import { FACE_CODE_SCALE, FACE_INNER_Z_SHIFT, FACE_OCT_HALF, FACE_OCT_MID, FACE_ROW_Z_UNITS, FACE_Z_HEIGHT_MAX_CODE } from './faceMap.js';
 import { MAPS_MARKS_GLSL, MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
@@ -57,42 +57,11 @@ export const PIXEL_DEPTH_PAINTER_STEPS = 128;
 export const FACE_INNER_Z_TIE = 0.25;
 
 /**
- * N-450: the depth foot code (depthFootTerms.js; wasm/preRenderEmit.c depth_foot_code is this function's twin) of a
- * foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
- * rounds to 0 or is not a number.
- * @param {number} dy
- * @returns {number}
- */
-export function depthFootCode(dy) {
-  const r = Math.floor(Math.fround(dy) * DEPTH_FOOT_UNITS + 0.5);
-  if (!(r !== 0 && r === r)) return 0;
-  if (r <= -DEPTH_FOOT_BIAS) return 1;
-  if (r >= DEPTH_FOOT_MAX - DEPTH_FOOT_BIAS) return DEPTH_FOOT_MAX;
-  return DEPTH_FOOT_BIAS + r;
-}
-
-/**
- * The y the depth programs stand an instance on (DEPTH_FOOT_GLSL in JS, from a render-queue row): its y, plus its foot
- * code's px where it carries one (no tile multiplier, U 0, V a code).
- * @param {number} y the row's y
- * @param {number} tileMulX
- * @param {number} tileMulY
- * @param {number} tileOffU the row's U tile offset (the queue's u32)
- * @param {number} tileOffV its V tile offset
- * @returns {number}
- */
-export function depthFootY(y, tileMulX, tileMulY, tileOffU, tileOffV) {
-  const fy = Math.fround(y);
-  if (tileOffV === 0 || tileOffU !== 0 || tileMulX !== 0 || tileMulY !== 0) return fy;
-  return Math.fround(fy + (tileOffV - DEPTH_FOOT_BIAS) / DEPTH_FOOT_UNITS);
-}
-
-/**
  * N-450 (GLSL, in a sprite vertex after its place): the local depthFootY, the world y of the foot the instance stands on
- * for the depth: its y, or with a depth foot code (depthFootCode: U 0, untiled) the painter's foot.
+ * for the depth: its y, or with a depth foot code (U 0, untiled) the painter's foot.
  */
 const DEPTH_FOOT_GLSL = `
-  // N-450: the foot the painter sorts this sprite at (pixelDepth.js depthFootCode).
+  // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   float depthFootY = aInstXY.y;
   {
     uint dfFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
@@ -102,7 +71,7 @@ const DEPTH_FOOT_GLSL = `
   }`;
 
 /** DEPTH_FOOT_GLSL in WGSL (the vertex's `depthFootY`). */
-const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (pixelDepth.js depthFootCode).
+const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   var depthFootY = aInstXY.y;
   let dfFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
   if (dfFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {

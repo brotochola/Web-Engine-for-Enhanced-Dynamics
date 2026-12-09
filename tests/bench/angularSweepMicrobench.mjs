@@ -6,12 +6,8 @@
 
 import assert from 'node:assert/strict';
 
-import {
-  OCC_CIRCLE,
-  OCC_POLY,
-  POLAR_BINS,
-  writeOrientedBoxVerts,
-} from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY, POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts } from '../reference/angularSweep.mjs';
 import { checksumFloats, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import {
   buildVisibilityPolygon,

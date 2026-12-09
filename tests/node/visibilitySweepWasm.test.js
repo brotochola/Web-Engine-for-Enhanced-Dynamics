@@ -20,14 +20,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import {
-  OCC_CIRCLE,
-  OCC_POLY,
-  POLAR_BINS,
-  polarBinsActive,
-  writeOrientedBoxVerts,
-  writePolygonVerts,
-} from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY, POLAR_BINS, polarBinsActive } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts, writePolygonVerts } from '../reference/angularSweep.mjs';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { raySegT } from '../helpers/polarReference.mjs';

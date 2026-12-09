@@ -60,7 +60,7 @@ export class DecorationComponent extends Component {
     // N-450: pre-render's, set by nothing else: how far below its drawn y the painter sorts it this frame (world px: its
     // y plus sortOffsetY, or its parent's sort line plus sortOffsetY, less where it is drawn), written by the collect
     // and read by the emit, which hands it to the depth programs (renderer.pixelDepth) as the foot they stand a
-    // decoration that is no face on (src/render/pixelDepth.js depthFootCode).
+    // decoration that is no face on (src/render/depthFootTerms.js).
     depthFootDy: Float32Array,
 
     // === Shear (DX-DECOSKEW) ===

@@ -39,6 +39,7 @@ import { Gamepad } from '../core/gamepad.js';
 import Keyboard from '../core/keyboard.js';
 import { Flash } from '../core/flash.js';
 import { Camera } from '../core/camera.js';
+import { cameraHeightScaleY } from './cameraView.js';
 import { CLOCK_BYTES, Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { Tween, tweenBufferBytes } from '../core/tween.js';
@@ -881,8 +882,9 @@ export function initializeSceneLayers(scene) {
   // E-404: the glows' target, a share of the canvas (lighting.lightGlowResolution; the layer's resolution at run time).
   if (builtInLayers.lightGlows) builtInLayers.lightGlows.resolution = lightGlowResolutionOf(config.lighting);
   Layer.initializeFromConfig(config.layers, builtInLayers);
-  // GPU_PARTICLES layers: one memory each, a ring per writer thread; the main thread writes ring 0.
-  GpuParticles.initializeFromConfig(config.layers, scene.numberOfLogicWorkers);
+  // GPU_PARTICLES layers: one memory each, a ring per writer thread; the main thread writes ring 0. A heighted particle
+  // is drawn its z times the camera's heightScaleY higher (DX-WORLD3D 1e).
+  GpuParticles.initializeFromConfig(config.layers, scene.numberOfLogicWorkers, cameraHeightScaleY(config));
   GpuParticles.writerSlot = 0;
   scene._sceneLayersReady = true;
 }
@@ -1405,7 +1407,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   views.camera[4] = Number.NaN;
   views.camera[5] = scene.camera.zoom;
 
-  Camera.initialize(views.camera, config.canvasWidth, config.canvasHeight);
+  Camera.initialize(views.camera, config.canvasWidth, config.canvasHeight, cameraHeightScaleY(config));
   if (config.worldWidth && config.worldHeight) {
     Camera.setWorldBounds(config.worldWidth, config.worldHeight);
   }

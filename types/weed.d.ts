@@ -144,6 +144,10 @@ export type SpawnConfig = Record<string, any> & {
   localY?: number;
   /** Its turn relative to the parent, radians (`transform.localRotation`). */
   localRotation?: number;
+  /** DX-WORLD3D: height above the floor, px, positive up (`entity.z`); a child's comes from its parent and `localZ`. */
+  z?: number;
+  /** A child's height over its parent, px (`transform.localZ`). */
+  localZ?: number;
 };
 
 /** Do not force this entity onto one worker: use stride `activeListSlot % logicWorkerCount`. */
@@ -654,6 +658,7 @@ export interface DebugFlagConstants {
   readonly SHOW_NEIGHBORS: 3;
   readonly SHOW_SPATIAL_GRID: 4;
   readonly SHOW_ENTITY_INFO: 5;
+  readonly SHOW_LIGHTS: 6;
   readonly SHOW_FPS_GRAPH: 7;
   readonly SHOW_PROFILER: 8;
   readonly SHOW_ENTITY_INDICES: 9;
@@ -665,6 +670,9 @@ export interface DebugFlagConstants {
   readonly SHOW_COLLISION_CANDIDATES: 15;
   readonly SHOW_JOINTS: 16;
   readonly SHOW_ENTITY_ORIGINS: 17;
+  readonly SHOW_MESHES: 18;
+  /** The 3D world drawn over the game: one bit a layer (volumes 1, cards 2, solids 4, lights 8, lathes 16, heights 32). */
+  readonly SHOW_WORLD_3D: 19;
 }
 
 export interface DebugFlagsPalette {
@@ -677,6 +685,9 @@ export interface DebugFlagsPalette {
   text: number;
 }
 
+/** A layer of the 3D world view (DebugFlags.showWorld3d). */
+export type DebugWorld3dLayer = 'volumes' | 'cards' | 'solids' | 'lights' | 'lathes' | 'heights';
+
 export interface DebugFlagsEnableOptions {
   colliders?: boolean;
   velocity?: boolean;
@@ -684,15 +695,18 @@ export interface DebugFlagsEnableOptions {
   neighbors?: boolean;
   spatialGrid?: boolean;
   entityInfo?: boolean;
+  lights?: boolean;
   fpsGraph?: boolean;
-  profiler?: boolean;
   entityIndices?: boolean;
+  activeOnly?: boolean;
   debugDraws?: boolean;
   sleepingEntities?: boolean;
   sleepingCells?: boolean;
-  collisionCandidates?: boolean;
   joints?: boolean;
   entityOrigins?: boolean;
+  meshes?: boolean;
+  /** The 3D world drawn over the game: true every layer, false none, a layer's name, a list of names, or a mask. */
+  world3d?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[];
 }
 
 export interface DebugFlagsStateSnapshot {
@@ -702,15 +716,18 @@ export interface DebugFlagsStateSnapshot {
   neighbors: boolean;
   spatialGrid: boolean;
   entityInfo: boolean;
+  lights: boolean;
   fpsGraph: boolean;
-  profiler: boolean;
   entityIndices: boolean;
+  activeOnly: boolean;
   debugDraws: boolean;
   sleepingEntities: boolean;
   sleepingCells: boolean;
-  collisionCandidates: boolean;
-  constraints: boolean;
+  joints: boolean;
   entityOrigins: boolean;
+  meshes: boolean;
+  /** Whether any layer of the 3D world is on (getWorld3dLayers says which). */
+  world3d: boolean;
 }
 
 export interface QuerySystemPrecomputeComponentMap {
@@ -1171,6 +1188,14 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    */
   artCamera?: { floorScaleY: number; heightScaleY: number };
   /**
+   * DX-PRISM: the frames are drawn in the camera's projection (or the artCamera's) and each shows a prism (a building, a
+   * crate): at load each frame's footprint and height are read from its picture and its height and normal maps made, so it
+   * casts its solid and takes light as one, as a render with maps does. A pitched roof is cut flat at the eaves and an
+   * L-shaped plan fills its notch (setBox, addLevel, setHull stay the exact tools). Needs a camera that shows height; a
+   * sheet with maps of its own keeps them. Default false.
+   */
+  isometricPrism?: boolean;
+  /**
    * DX-UNSHADED: no light touches the sheet's pixels: no shading, no shadows, no night. Each opaque pixel keeps its own
    * colour, still drawn in the painter's order, so what stands in front hides it. It lights nothing around it. Or
    * `unshaded: true` in its json's meta. Default false.
@@ -1273,6 +1298,10 @@ export interface ParticleEmitConfig {
   count?: WeedNumOrRange;
   x: WeedNumOrRange;
   y: WeedNumOrRange;
+  /**
+   * Heighted modes: height above the floor, px of height, positive up (as `Transform.z`). Drawn z times the camera's
+   * `heightScaleY` above its floor point, sorted by its floor y. Above 0 is in the air; 0 or less is on the floor.
+   */
   z?: WeedNumOrRange;
   angleXY?: WeedNumOrRange;
   speed?: WeedNumOrRange;
@@ -1281,8 +1310,10 @@ export interface ParticleEmitConfig {
   spread?: WeedNumOrRange;
   vx?: WeedNumOrRange;
   vy?: WeedNumOrRange;
+  /** Heighted modes: px of height per frame, positive up. */
   vz?: WeedNumOrRange;
   lifespan?: WeedNumOrRange;
+  /** px/frame². Heighted modes: takes from `vz` (pulls the particle down; negative floats it up). Flat: adds to `vy`. */
   gravity?: number;
   /** A texture name, or a list of 1 to 8 names: one picked per particle. */
   texture?: string | readonly string[];
@@ -1432,7 +1463,8 @@ export declare const PARTICLE_EASE: {
 export interface FlashCreateConfig {
   x: number;
   y: number;
-  /** How far up the screen the flash is drawn, pool and glow (its offsetY is -z). */
+  /** Its height above the floor in px, as Transform.z (positive up): its light shines from elevation + z, its glow is drawn
+   * z x heightScaleY higher; its pool stays on the floor under x, y. Default 0. */
   z?: number;
   /** ms. Default 100. */
   lifespan?: number;
@@ -1877,6 +1909,13 @@ export declare class GameObject {
   set x(value: number);
   get y(): number;
   set y(value: number);
+  /**
+   * DX-WORLD3D: height above the floor, px, positive up (0: the floor). Drawn `heightScaleY` times higher, lit from its
+   * height and casting from it, sorted by its floor y. Box2D never reads it: a flyer still collides in the plane unless
+   * the game filters it. A child's is its parent's z plus `transform.localZ`, read-only (a write warns and is ignored).
+   */
+  get z(): number;
+  set z(value: number);
   get rotation(): number;
   set rotation(value: number);
   /** Face along a unit direction (cos, sin) with no trig; for a body, `rotation` follows after the next physics step. */
@@ -2020,8 +2059,9 @@ export declare class GameObject {
   onAnimationEvent(name: string): void;
   static onAnimationEvent?(entityIndex: number, name: string): void;
   /**
-   * Needs DirectionalSprite. The direction its DirectionalSprite draws changed (and once when it draws its first): the
-   * sheet's name of it. Runs on a logic worker, after the ticks.
+   * Needs DirectionalSprite or LpcAnimComponent. The direction its DirectionalSprite or LpcAnimComponent draws changed
+   * (and once when it draws its first): its name (the sheet's; an .lpc character's up, left, down or right). Runs on a
+   * logic worker, after the ticks.
    */
   onDirectionChanged(direction: string): void;
   static onDirectionChanged?(entityIndex: number, direction: string): void;
@@ -2775,8 +2815,8 @@ export declare class DebugFlags {
   flags: Uint8Array;
   colors: DebugFlagsPalette;
   constructor(debugBuffer: SharedArrayBuffer);
-  /** Turn one flag (DEBUG_FLAGS) on or off. */
-  setFlag(flag: number, enabled?: boolean): this;
+  /** Turn one flag (DEBUG_FLAGS) on or off; SHOW_WORLD_3D takes what showWorld3d takes. */
+  setFlag(flag: number, enabled?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[]): this;
   showColliders(enabled?: boolean): this;
   showVelocity(enabled?: boolean): this;
   showAcceleration(enabled?: boolean): this;
@@ -2796,6 +2836,10 @@ export declare class DebugFlags {
   showJoints(enabled?: boolean): this;
   showEntityOrigins(enabled?: boolean): this;
   showMeshes(enabled?: boolean): this;
+  /** The 3D world's layers drawn over the game: true every layer, false none, a mask, a layer's name or a list of names. */
+  showWorld3d(layers?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[]): this;
+  /** The 3D world's layers on now, as bits (volumes 1, cards 2, solids 4, lights 8, lathes 16, heights 32; 0 none). */
+  getWorld3dLayers(): number;
   setSelectedEntity(entityIndex: number): this;
   getSelectedEntity(): number;
   clearSelectedEntity(): this;
@@ -3116,8 +3160,11 @@ export declare class Camera {
   static setPosition(x: number, y: number): void;
   /** isOnScreen, worldToScreen, screenToWorld and getViewportBounds use the drawn camera. */
   static isOnScreen(worldX: number, worldY: number, margin?: number): boolean;
-  /** Without `out` the result is a shared scratch object; consume it before the next call. */
-  static worldToScreen(worldX: number, worldY: number, out?: Partial<Vec2Mutable> | null): Vec2Mutable;
+  /**
+   * `z`: px of height above the floor point (positive up), drawn z times the camera's heightScaleY higher, as an entity
+   * at Transform.z is. Without `out` the result is a shared scratch object; consume it before the next call.
+   */
+  static worldToScreen(worldX: number, worldY: number, z?: number, out?: Partial<Vec2Mutable> | null): Vec2Mutable;
   /**
    * worldToScreen in place, for hot code: reads the world point at f[at], f[at + 1] and writes its screen point there.
    * No double crosses a call, so a caller out of inlining budget boxes nothing.
@@ -4207,6 +4254,8 @@ export declare class Transform extends Component {
   static setX(index: number, x: number): void;
   static setY(index: number, y: number): void;
   static setPosition(index: number, x: number, y: number): void;
+  /** `entity.z = z` by index (DX-WORLD3D): refused, with a warning, for a child. */
+  static setZ(index: number, z: number): void;
   static setRotation(index: number, radians: number): void;
   static setRotationCS(index: number, c: number, s: number): void;
   static setParent(index: number, parent: GameObject | number | null): void;
@@ -4219,6 +4268,8 @@ export declare class Transform extends Component {
     localX: typeof Float32Array;
     localY: typeof Float32Array;
     localRotation: typeof Float32Array;
+    z: typeof Float32Array;
+    localZ: typeof Float32Array;
   };
   /** 0 = inactive, 1 = active, 2 while its despawn runs. */
   static active: Uint8Array;
@@ -4234,6 +4285,13 @@ export declare class Transform extends Component {
   static localY: Float32Array;
   /** Each child's turn relative to its parent, radians. */
   static localRotation: Float32Array;
+  /**
+   * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
+   * z plus its localZ, which physics composes after each step (no rotation term).
+   */
+  static z: Float32Array;
+  /** Each child's height over its parent, px. */
+  static localZ: Float32Array;
   /** HEAP-bound after `box2dReady`. */
   static x: Float32Array;
   static y: Float32Array;
@@ -4263,6 +4321,12 @@ export declare class Transform extends Component {
   /** Its turn relative to the parent, radians: its rotation is the parent's plus this. */
   get localRotation(): number;
   set localRotation(value: number);
+  /** DX-WORLD3D: height above the floor, px (`entity.z`); read-only for a child. */
+  get z(): number;
+  set z(value: number);
+  /** DX-WORLD3D: a child's height over its parent, px. Physics composes its z after its next step. */
+  get localZ(): number;
+  set localZ(value: number);
 }
 
 export declare class RigidBody extends Component {
@@ -5265,19 +5329,29 @@ export declare class DirectionalSprite extends Component {
 /**
  * DX-CASTER: how an entity casts, for the sun and for the lamps apart (ShadowCaster.sunKind and .lampKind). AUTO, what a
  * spawn sets, is its sheet's way: a picture of one view casts its card, a render with a height map (8 directions or more)
- * its solid, unless its json says `meta.shadowCast.sun: 'sprite'` (then the sun casts its card). BOX and HULL are a
- * volume's (setBox, addLevel, setHull), WALL a wall's (setWall).
+ * its solid, unless its json says `meta.shadowCast.sun: 'sprite'` (then the sun casts its card). LATHE is the round volume
+ * its picture implies (setLathe). BOX and HULL are a volume's (setBox, addLevel, setHull), WALL a wall's (setWall).
  */
-export declare const CAST_KIND: Readonly<{ AUTO: 0; SPRITE: 1; HEIGHT_MAP: 2; BOX: 3; HULL: 4; WALL: 5; NONE: 6 }>;
+export declare const CAST_KIND: Readonly<{ AUTO: 0; SPRITE: 1; HEIGHT_MAP: 2; BOX: 3; HULL: 4; WALL: 5; NONE: 6; LATHE: 7 }>;
 
 /** What {@link ShadowCaster.type} reads. */
-export type ShadowCastType = 'sprite' | 'heightMap' | 'box' | 'hull' | 'wall' | 'none';
+export type ShadowCastType = 'sprite' | 'heightMap' | 'lathe' | 'box' | 'hull' | 'wall' | 'none';
+
+/** Options of `shadowCaster.setLathe`. */
+export interface ShadowCasterLatheOptions {
+  /**
+   * Cut the lathe by the picture's alpha as the camera sees it, so light comes through a crown's holes. Default false:
+   * the full lathe. The entity's, whichever light kind's setLathe said it last.
+   */
+  alphaCut?: boolean;
+}
 
 /** Options of `shadowCaster.setSprite`. */
 /** A ShadowCaster's calls for one light kind, by index (ShadowCaster.sun, ShadowCaster.lamps). */
 export interface ShadowCasterLightSideByIndex {
   setSprite(index: number, options?: ShadowCasterSpriteOptions): void;
   setHeightMap(index: number): void;
+  setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   clear(index: number): void;
   setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
@@ -5326,6 +5400,8 @@ export interface ShadowCasterLightSide {
    * (.lpc, Adobe Animate) throws: no layer carries heights.
    */
   setHeightMap(): ShadowCaster;
+  /** Its lathe for this kind of light (as ShadowCaster's setLathe). A character of layers throws. */
+  setLathe(options?: ShadowCasterLatheOptions): ShadowCaster;
   /** No shadow from this kind of light. */
   clear(): ShadowCaster;
   /** `sun.setBox`: a volume for the sun alone (as ShadowCaster.setBox). The lamps have no volume of their own: it warns. */
@@ -5358,8 +5434,8 @@ export interface ShadowCasterLightSide {
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
  * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
  * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
- * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and
- * setSprite({ anchorX, anchorY }) without a frame throw at the call.
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setLathe(), setSprite({ frame }), setSprite({ orient:
+ * 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame throw at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
@@ -5368,6 +5444,7 @@ export declare class ShadowCaster extends Component {
   static readonly lamps: ShadowCasterLightSideByIndex;
   static setSprite(index: number, options?: ShadowCasterSpriteOptions): void;
   static setHeightMap(index: number): void;
+  static setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   static setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
   static setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
@@ -5383,6 +5460,14 @@ export declare class ShadowCaster extends Component {
    * Adobe Animate) throws: no layer carries heights.
    */
   setHeightMap(): this;
+  /**
+   * Its lathe for every light: the round volume its picture implies, each row of the frame's silhouette turned about the
+   * vertical axis (a tree's crown, a lamp's head, an umbrella), cast instead of the card, right from any light's height
+   * and direction (the disc under a tree at noon). The frame is the one its card would cast: setSprite({ frame }) before
+   * it gives one of its own. The sprite draws and takes light as before. A character of layers (.lpc, Adobe Animate)
+   * throws: its parts move apart.
+   */
+  setLathe(options?: ShadowCasterLatheOptions): this;
   /** No shadow from any light. */
   clear(): this;
   /** The setters for the sun alone. */
@@ -5470,6 +5555,7 @@ export declare class ShadowCaster extends Component {
     opacity: typeof Float32Array;
     baseRadius: typeof Float32Array;
     selfShadow: typeof Uint8Array;
+    latheAlphaCut: typeof Uint8Array;
   };
   static active: Uint8Array;
   /** CAST_KIND for the sun (0, AUTO, at spawn). */
@@ -5579,12 +5665,13 @@ export interface SpriteRenderer extends ComponentFields<(typeof SpriteRenderer)[
 export interface AdobeAnimComponent extends ComponentFields<(typeof AdobeAnimComponent)['ARRAY_SCHEMA']> {}
 
 /** A direction of a .lpc character: a name or its index (0 up, 1 left, 2 down, 3 right). */
-export type LpcDirection = 'up' | 'left' | 'down' | 'right' | 0 | 1 | 2 | 3;
+export type LpcDirection = 'up' | 'left' | 'down' | 'right';
 
 /**
  * DX-GPUANIM phase 5: a character of the LPC generator fork (a .lpc file) on an entity, playing an action in one of four
- * directions. The entity's position is the action's ground point. Another action starts at its first frame; the same
- * action in another direction keeps its phase.
+ * directions. The entity's position is the action's ground point. Another action starts at its first frame.
+ * DX-LPCFACING: it faces as a DirectionalSprite does (`facing`, `lookAt`, `facingFrom`, `turnMargin`) and draws the
+ * nearest of its four directions; a turn keeps the action's phase. A class lists it or DirectionalSprite, not both.
  */
 export declare class LpcAnimComponent extends Component {
   static readonly ARRAY_SCHEMA: {
@@ -5592,7 +5679,6 @@ export declare class LpcAnimComponent extends Component {
     assetId: typeof Uint16Array;
     clipId: typeof Uint16Array;
     actionId: typeof Uint16Array;
-    direction: typeof Uint8Array;
     playbackRate: typeof Float32Array;
     loop: typeof Uint8Array;
     playing: typeof Uint8Array;
@@ -5617,16 +5703,32 @@ export declare class LpcAnimComponent extends Component {
     screenX: typeof Float32Array;
     screenY: typeof Float32Array;
     flip: typeof Uint8Array;
+    facing: typeof Float32Array;
+    facingFrom: typeof Uint8Array;
+    aimX: typeof Float32Array;
+    aimY: typeof Float32Array;
+    turnMargin: typeof Float32Array;
+    directionIndex: typeof Uint16Array;
+    notified: typeof Uint16Array;
+    lastX: typeof Float32Array;
+    lastY: typeof Float32Array;
   };
   static applyClipBounds(i: number): void;
-  /** Entity i shows character `assetName` playing `action` facing `direction` from its first frame. */
-  static setAsset(i: number, assetName: string, action: string, direction?: LpcDirection, options?: {
+  /** Entity i shows character `assetName` playing `action` from its first frame, facing the camera (south). */
+  static setAsset(i: number, assetName: string, action: string, options?: {
     playbackRate?: number; loop?: boolean; playing?: boolean; scaleX?: number; scaleY?: number; rotation?: number;
     alpha?: number; tint?: number; layerMask?: number; visible?: boolean;
   }): void;
-  /** Entity i plays `action` (another action from its first frame; the same one turns keeping its phase). */
-  static play(i: number, action: string, direction?: LpcDirection, loop?: boolean): void;
-  static setDirection(i: number, direction: LpcDirection): void;
+  /** Entity i plays `action` in the direction it faces (another action from its first frame; the one it plays goes on). */
+  static play(i: number, action: string, loop?: boolean): void;
+  // DX-LPCFACING: the setters by index (the instance's setters call these), as DirectionalSprite's.
+  static setFacing(i: number, radians: number): void;
+  /** Throws on anything else. */
+  static setFacingFrom(i: number, source: 'manual' | 'velocity' | 'rotation' | number): void;
+  static setTurnMargin(i: number, radians: number): void;
+  static lookAt(i: number, x: number, y: number): void;
+  /** Entity i's drawn direction by name; null without a character. */
+  static directionName(i: number): LpcDirection | null;
   static pause(i: number): void;
   static resume(i: number): void;
   static setPlaybackRate(i: number, playbackRate: number): void;
@@ -5636,18 +5738,31 @@ export declare class LpcAnimComponent extends Component {
   static getAnimationPoint(i: number, name: string, out: number[] | Float32Array | Float64Array): boolean;
   readonly assetName: string;
   readonly action: string;
-  direction: 'up' | 'left' | 'down' | 'right';
+  /** The direction drawn; null without a character. Read-only: write `facing`. */
+  readonly direction: LpcDirection | null;
+  /** Where it looks, in world radians like `rotation` (π/2 is south). Written by the engine with 'velocity' or 'rotation'. */
+  get facing(): number;
+  set facing(radians: number);
+  /** 'manual' (default), 'velocity' (where it moves; still, the last facing) or 'rotation'. */
+  get facingFrom(): 'manual' | 'velocity' | 'rotation';
+  set facingFrom(source: 'manual' | 'velocity' | 'rotation' | number);
+  /** Radians past a border before the direction changes; default a tenth of a quarter turn (9°). */
+  get turnMargin(): number;
+  set turnMargin(radians: number);
+  /** Face a point of the world. */
+  lookAt(x: number, y: number): void;
   readonly frameCount: number;
   readonly currentFrame: number;
   playbackRate: number;
   rotation: number;
-  setAsset(assetName: string, action: string, direction?: LpcDirection, options?: Parameters<typeof LpcAnimComponent.setAsset>[4]): this;
-  play(action: string, direction?: LpcDirection, loop?: boolean): this;
+  setAsset(assetName: string, action: string, options?: Parameters<typeof LpcAnimComponent.setAsset>[3]): this;
+  play(action: string, loop?: boolean): this;
   pause(): this;
   resume(): this;
   getAnimationPoint(name: string, out: number[] | Float32Array | Float64Array): boolean;
 }
-export interface LpcAnimComponent extends ComponentFields<(typeof LpcAnimComponent)['ARRAY_SCHEMA']> {}
+/** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
+export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
 export interface ParticleComponent extends ComponentFields<(typeof ParticleComponent)['ARRAY_SCHEMA']> {}
 export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
@@ -5725,13 +5840,13 @@ export declare class ParticleEmitter extends SharedAtomicPool {
    * Particles from a preset, with what varies per emit: each argument left undefined keeps the preset's value. The same
    * particles the literal emit of the preset's config with these keys writes; nothing allocated. Returns the
    * particles spawned. Throws a TypeError for an id define did not return.
-   * @param z heighted modes only (z < 0 is up)
+   * @param z heighted modes only: px of height above the floor, positive up
    * @param count rounded, as emit's
    * @param dirX with dirY: the direction of a preset with `speed` (turned by its `spread`), and where a
    *   `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread launches every particle at this vz. Chains into the emit. */
+  /** The next emit on this thread launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
   static withVz(vz: number): typeof ParticleEmitter;
   /** The next emit on this thread flips every particle so. */
   static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
@@ -5760,7 +5875,7 @@ export interface ParticleGpuEmitConfig extends Omit<ParticleEmitConfig,
   | 'layer' | 'layers' | 'renderOnly' | 'lightRadius' | 'blendMode' | 'rotC' | 'rotS' | 'gravity'> {
   /** A `LAYER_KIND.GPU_PARTICLES` layer's name or id. */
   layer: string | number;
-  /** emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (`z < 0` is up), drawn at `y + z`. No floor: `z` stops at 0. Default false (emitFlat's model: gravity on `vy`). */
+  /** emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (px of height, positive up; gravity takes from `vz`), drawn `z` times the camera's `heightScaleY` higher. No floor: `z` stops at 0. Default false (emitFlat's model: gravity on `vy`). */
   heighted?: boolean;
   /** px/frame². Default 0.15 heighted, 0 flat (as emit / emitFlat). */
   gravity?: number;
@@ -5783,8 +5898,9 @@ export declare class GpuParticles {
   /** Per writer ring: capacity, records and groups ever published, and times live records were written over. */
   static stats(layer: string | number): Array<{ capacity: number; published: number; groups: number; overflows: number }> | null;
   /** Where record `slot` of writer ring `ring` is now, through an evaluator such as gpuParticleEval's. */
-  static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number) => object): object | null;
-  static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number): typeof GpuParticles;
+  static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object): object | null;
+  /** `heightScaleY`: the camera's (screen px a px of a heighted particle's height rises). Default 1. */
+  static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number, heightScaleY?: number): typeof GpuParticles;
   static getSerializableData(): { writers: number; layers: object[] };
   static initializeFromBuffers(data: { writers: number; layers: object[] } | null | undefined): void;
   static reset(): void;
@@ -6169,6 +6285,7 @@ export declare class Flash extends GameObject {
   /**
    * A flash from a preset, by index, with what varies per spawn: each argument left undefined keeps the preset's value.
    * Nothing allocated. Its entity index, or -1 if not initialized, off-screen or the pool is full.
+   * @param z its height above the floor in px (Transform.z)
    * @param direction radians, where a cone points
    */
   static spawnPreset(preset: FlashPreset, x?: number, y?: number, z?: number, direction?: number): number;

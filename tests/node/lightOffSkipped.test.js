@@ -20,6 +20,7 @@ function bind() {
   Transform.y = new Float32Array(N).fill(100);
   Transform.rotC = new Float32Array(N).fill(1);
   Transform.rotS = new Float32Array(N);
+  Transform.z = new Float32Array(N);
   Collider.visualRange = new Float32Array(N);
   LightEmitter.initializeArrays(new SharedArrayBuffer(LightEmitter.getBufferSize(N)), N);
   LightEmitter.active.fill(1);

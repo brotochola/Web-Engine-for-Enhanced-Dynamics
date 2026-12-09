@@ -87,7 +87,7 @@ test('the shadow form reads the statics by key, keeps the shadow terms, and has 
   }
   for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
   assert.match(out, /^\s+aInstTintBits = 0\.0;/m);
-  assert.match(out, /^in vec3 aInstShadow;/m, 'the shadow terms, an attribute');
+  assert.match(out, /^in vec4 aInstShadow;/m, 'the shadow terms, an attribute');
   assert.match(out, /^const vec4 aInstLight = vec4\(0\.0\);/m, 'no light of its own');
   assert.doesNotMatch(out, /^in vec4 aInstLight;/m);
   assert.match(out, /^in float aInstSlot;/m);
@@ -107,7 +107,7 @@ test('the caster rows\' forms have no rotation, and the stamp form keeps the row
     assert.doesNotMatch(out, /^in vec2 aInstRotCS;/m);
     assert.match(out, /^in vec2 aInstXY;/m);
     assert.match(out, /^in float aInstSlot;/m);
-    assert.match(out, /^in vec3 aInstShadow;/m);
+    assert.match(out, /^in vec4 aInstShadow;/m);
     for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
     // DX-SHADOW3D (plan §17.2): the row's frame, when it carries one, replaces the sprite's and mirrors it. B3: a u32
     // word (gpuQueueLayout.js KEYED_FRAME_ID): a piece's cast code is no frame; N-297's turn code from its bits.
@@ -171,7 +171,9 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
     assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
     assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
-    assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
+    // DX-LPCFACING FC-3: with the light's ray, the sun's or the row's lamp's (weedCastClip).
+    const ray = form === 'stampRows' ? 'vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) - textureLoad(uLampTiles' : '-uniforms.uSunK.xy);';
+    assert.equal(out.includes(`weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz, ${ray}`), rows, `${form}: a piece root's layer`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & 2147483648u) != 0u)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');
@@ -229,7 +231,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(sun.includes('  float least = weedPieceTilted ? 0.0 : 0.75 * stand * (1.0 - l8) * abs(du);\n  float spread = (span < 0.0 ? -1.0 : 1.0) * max(least - abs(span), 0.0);\n'),
     'an untilted layer\'s least across extent, three quarters of its width while it stands, none lying; the spread the rest');
   assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
-  assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
+  assert.ok(lamp.includes('(uTileWorld.z > 0.5 && aInstShadow.w + zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
   assert.ok(lamp.includes('if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {'), 'the lamps: a grounded layer on its own path in the floor\'s half');
   assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;'), 'the lamps: its width across the lamp\'s ray');
   assert.ok(lamp.includes('vec2 tuv = lampPanoUv(wpLand - lamp.xy, lamp.w);') && lamp.includes('  vLocal = aQuad;\n'), 'the lamps: the grounded layer\'s own outputs');

@@ -26,12 +26,12 @@ import { updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
-/** A scene with one GPU layer, the clock bound and this realm writing ring `slot`. */
-function setup(layer = { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1 } = {}) {
+/** A scene with one GPU layer, the clock bound and this realm writing ring `slot`, its camera's heightScaleY given. */
+function setup(layer = { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
   const layers = { smoke: layer };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
-  GpuParticles.initializeFromConfig(layers, logic);
+  GpuParticles.initializeFromConfig(layers, logic, heightScaleY);
   GpuParticles.writerSlot = slot;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -238,16 +238,20 @@ test('a flat GPU particle is where the CPU integrate puts the same particle, fra
 test('a heighted GPU particle rises like a CPU one and never goes under the floor', { concurrency: false }, () => {
   const restore = setup();
   try {
-    ParticleEmitter.emitGpu({ layer: 'smoke', heighted: true, x: 0, y: 300, z: -2, vz: -1.5, gravity: 0.01, lifespan: 60000 });
+    ParticleEmitter.emitGpu({ layer: 'smoke', heighted: true, x: 0, y: 300, z: 2, vz: 1.5, gravity: 0.01, lifespan: 60000 });
     const r = ring(0);
     const out = {};
-    // vz += g; z += vz each frame: z(t) = z0 + vz·t + g·(t² + t)/2
+    // z is px of height, positive up (Transform.z's): vz -= g; z += vz each frame: z(t) = z0 + vz·t - g·(t² + t)/2
     evaluateGpuParticle(r.records, 0, 60 * GPU_FRAME_MS, out);
-    assert.ok(Math.abs(out.z - (-2 - 1.5 * 60 + (0.01 * (3600 + 60)) / 2)) < 1e-6);
+    assert.ok(Math.abs(out.z - (2 + 1.5 * 60 - (0.01 * (3600 + 60)) / 2)) < 1e-6);
+    assert.ok(out.z > 0, 'in the air');
     assert.equal(out.groundY, 300, 'the ground point does not move');
-    assert.equal(out.y, 300 + out.z, 'drawn at y + z');
+    assert.equal(out.y, 300 - out.z, 'drawn z higher on a camera with heightScaleY 1');
+    evaluateGpuParticle(r.records, 0, 60 * GPU_FRAME_MS, out, 0.5);
+    assert.equal(out.y, 300 - out.z * 0.5, 'and z x heightScaleY higher on a tilted camera');
     evaluateGpuParticle(r.records, 0, 2000 * GPU_FRAME_MS, out);
     assert.equal(out.z, 0, 'stops at the floor (v1 has no landing)');
+    assert.equal(out.y, 300, 'on the floor it is drawn at its ground point');
   } finally {
     restore();
   }
@@ -286,7 +290,7 @@ test('group bounds hold every particle over its whole life', { concurrency: fals
   try {
     ParticleEmitter.emitGpu({
       layer: 'smoke', heighted: true, count: 200, x: { min: -20, max: 20 }, y: { min: 480, max: 520 },
-      angleXY: { min: 0, max: 360 }, speed: { min: 0.5, max: 4 }, z: -5, vz: { min: -3, max: 0 }, gravity: 0.05,
+      angleXY: { min: 0, max: 360 }, speed: { min: 0.5, max: 4 }, z: 5, vz: { min: 0, max: 3 }, gravity: 0.05,
       drag: { min: 0, max: 2 }, lifespan: { min: 500, max: 3000 }, scale: { from: 0.5, to: 2 },
     });
     const r = ring(0);
@@ -300,6 +304,33 @@ test('group bounds hold every particle over its whole life', { concurrency: fals
         assert.ok(out.y >= g[GPU_GROUP.MIN_Y_F] && out.y <= g[GPU_GROUP.MAX_Y_F], `y ${out.y}`);
       }
     }
+  } finally {
+    restore();
+  }
+});
+
+test('on a tilted camera the group bounds hold every heighted particle where the shader draws it', { concurrency: false }, () => {
+  const heightScaleY = 0.5;
+  const restore = setup(undefined, { heightScaleY });
+  try {
+    ParticleEmitter.emitGpu({
+      layer: 'smoke', heighted: true, count: 200, x: 0, y: 500, z: { min: 0, max: 40 }, vz: { min: 0, max: 6 },
+      gravity: 0.05, lifespan: 3000,
+    });
+    const r = ring(0);
+    const g = r.groups;
+    const out = {};
+    let top = Infinity;
+    for (let k = 0; k < 200; k++) {
+      for (let ms = 0; ms < 3000; ms += 25) {
+        evaluateGpuParticle(r.records, k * GPU_RECORD_FLOATS, ms, out, heightScaleY);
+        if (!out.alive) continue;
+        assert.ok(out.y >= g[GPU_GROUP.MIN_Y_F] && out.y <= g[GPU_GROUP.MAX_Y_F], `y ${out.y}`);
+        if (out.y < top) top = out.y;
+      }
+    }
+    assert.ok(top < 500 - 40 * heightScaleY, 'they rose above where they were born');
+    assert.ok(g[GPU_GROUP.MIN_Y_F] > 500 - 2 * (500 - top), 'the box grows by the drawn height, not the full height');
   } finally {
     restore();
   }
@@ -392,10 +423,10 @@ test('z or vz without heighted warns once: emitGpu defaults to emitFlat\'s model
   const warned = [];
   console.warn = (m) => warned.push(String(m));
   try {
-    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, heighted: true, z: -10, vz: -1 });
+    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, heighted: true, z: 10, vz: 1 });
     assert.equal(warned.length, 0, 'heighted: z and vz are used');
-    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, z: -10 });
-    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, vz: -1 });
+    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, z: 10 });
+    ParticleEmitter.emitGpu({ layer: 'smoke', x: 0, y: 0, vz: 1 });
     assert.equal(warned.length, 1, warned.join('\n'));
     assert.match(warned[0], /heighted: true/);
   } finally {

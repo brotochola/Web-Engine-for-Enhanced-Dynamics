@@ -13,11 +13,11 @@ import { triangulateSimplePolygon } from '../../src/render/meshTriangulate.js';
 import {
   packColliderFill,
   packColliderFillPoseOnly,
-  packMeshUvFill,
   COLLIDER_FILL_FLOATS,
   MESH_UV_FILL_FLOATS,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
+import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { checksumFloats, isCli, timeIt, writeReport } from './microbenchHelpers.mjs';
 

@@ -14,7 +14,8 @@ const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, Sun, LAYER_KIND
  * volumeShadows layer). `?hour=` (default 16), `?maxElevation=` (lighting.sun.maxElevation, default 90: at 90 the noon
  * shadow is the house's footprint, under its card; 70 casts one), `?pitch=` (default 47; 0 leaves config.camera out),
  * `?maps=1` (the people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2),
- * `?backend=webgpu`.
+ * `?backend=webgpu`. DX-WORLD3D 1g: `?lift=` px of height (default 0), the house's Transform.z: its card drawn that
+ * high, its box cast from there (the people still stand where the shadow on the floor falls at 0).
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -32,8 +33,9 @@ export const MAPS = P?.get('maps') === '1';
 export const BOX = P?.get('box') !== '0';
 export const ZOOM = num('zoom', 2);
 export const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+export const LIFT = num('lift', 0);
 export const stressSceneConfig = {
-  requested: { shadows: SHADOWS, hour: HOUR, maxElevation: MAX_ELEVATION, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND },
+  requested: { shadows: SHADOWS, hour: HOUR, maxElevation: MAX_ELEVATION, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND, lift: LIFT },
 };
 
 const WORLD_W = 1280;
@@ -134,7 +136,7 @@ export class VolumeReceiveScene extends Scene {
 
   create() {
     Sun.setTimeOfDay(HOUR);
-    ReceiveHouse.spawn({ x: HOUSE_X, y: HOUSE_Y });
+    ReceiveHouse.spawn({ x: HOUSE_X, y: HOUSE_Y, ...(LIFT !== 0 ? { z: LIFT } : {}) });
     // Where the roof's shadow lands (by default the sun stands behind the houses, so the shadow falls towards the camera:
     // south, east or west). A point of the front edge `along` px from its centre, moved t of the way there, is in the
     // shadow, which reaches (1 - t) · HOUSE_H up there.

@@ -1,5 +1,6 @@
 // Transform.js - Entity state SoA + pose views
-// SoA: active / entityType / isItOnScreen, and DX-PARENT's link columns (parent, localX, localY, localRotation)
+// SoA: active / entityType / isItOnScreen, DX-PARENT's link columns (parent, localX, localY, localRotation), and
+// DX-WORLD3D's height (z, localZ)
 // Pose (x/y/rotation/rotC/rotS): Box2D HEAP after box2dReady, or a Weed SAB when
 // config.physics.enabled === false (bindWeedPoseFields at init). Same Float32Array
 // views either way — hot loops read Transform.x[i], no architecture branch.
@@ -105,6 +106,11 @@ export class Transform extends Component {
     localX: Float32Array,
     localY: Float32Array,
     localRotation: Float32Array,
+    // DX-WORLD3D: height above the floor (px, positive up, 0 the floor). A root's is the game's; a child's is the
+    // engine's, its parent's z plus its localZ (physics composes it with the child's x and y), and read-only. Every pass
+    // that draws, lights or casts reads this one column: z = 0 is the flat picture.
+    z: Float32Array,
+    localZ: Float32Array,
   };
 
   // DX-PARENT. Unbound (a realm that never bound Transform, or after clearArrays): empty columns, which read as "no
@@ -113,6 +119,8 @@ export class Transform extends Component {
   static localX = new Float32Array(0);
   static localY = new Float32Array(0);
   static localRotation = new Float32Array(0);
+  static z = new Float32Array(0);
+  static localZ = new Float32Array(0);
   /** The link region's words (LINK_*). */
   static links = new Int32Array(LINK_WORDS);
   /** The life of each child's parent when it was linked (logic writes it; physics and logic0 compare it). */
@@ -255,6 +263,8 @@ export class Transform extends Component {
     const cc = rotC ? rotC[i] : 1;
     const cs = rotS ? rotS[i] : 0;
     Transform.localRotation[i] = Math.atan2(cs * pc - cc * ps, cc * pc + cs * ps);
+    const z = Transform.z;
+    if (z.length > 0) Transform.localZ[i] = z[i] - z[p];
   }
 
   /**
@@ -276,6 +286,8 @@ export class Transform extends Component {
     const lr = Transform.localRotation[i];
     x[i] = x[p] + pc * lx - ps * ly;
     y[i] = y[p] + ps * lx + pc * ly;
+    const z = Transform.z;
+    if (z.length > 0) z[i] = z[p] + Transform.localZ[i];
     if (rotC && rotS) {
       const lc = Math.cos(lr);
       const ls = Math.sin(lr);
@@ -331,6 +343,23 @@ export class Transform extends Component {
       col[i] = y;
       poseMovedAt(i, componentBitsAt(i));
     }
+  }
+
+  /**
+   * entity.z = z by index (DX-WORLD3D): its height above the floor. No body hears of it (Box2D is 2D). A child's is
+   * its parent's plus localZ: the write is refused, with the warning.
+   * @param {number} i - entity index
+   * @param {number} z - px of height
+   */
+  static setZ(i, z) {
+    const col = TransformClass.z;
+    if (col[i] === Math.fround(z)) return;
+    if (isLinkedChild(i)) {
+      Transform._ignoredPoseWrite(i);
+      return;
+    }
+    col[i] = z;
+    staticSceneryChangedAt(i);
   }
 
   /**
@@ -459,6 +488,20 @@ export class Transform extends Component {
   }
   set localRotation(value) {
     Transform.localRotation[this.index] = value;
+  }
+  /** DX-WORLD3D: its height above the floor (px, positive up). A child's is its parent's z plus localZ: read-only. */
+  get z() {
+    return Transform.z[this.index];
+  }
+  set z(value) {
+    Transform.setZ(this.index, value);
+  }
+  /** DX-WORLD3D: a child's height over its parent (px). Physics composes its z after its next step. */
+  get localZ() {
+    return Transform.localZ[this.index];
+  }
+  set localZ(value) {
+    Transform.localZ[this.index] = value;
   }
 }
 

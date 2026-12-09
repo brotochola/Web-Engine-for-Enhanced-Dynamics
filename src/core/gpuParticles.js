@@ -283,7 +283,7 @@ export class GpuParticles {
   static writers = 0;
   /** The y-sort proxies' splits, A and B (gpuParticleProxies.js), when a layer sorts with the entities. */
   static proxySab = null;
-  /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, pixelSnap: boolean, maxParticles: number }>} */
+  /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, pixelSnap: boolean, heightScaleY: number, maxParticles: number }>} */
   static _layers = [];
   static _warned = new Set();
   static _frameIds = new Uint16Array(GPU_MAX_FRAMES);
@@ -295,8 +295,10 @@ export class GpuParticles {
    * Main thread, after Layer.initializeFromConfig: one memory per GPU_PARTICLES layer.
    * @param {Record<string, object>} layersConfig scene config.layers
    * @param {number} numberOfLogicWorkers
+   * @param {number} [heightScaleY=1] the camera's (cameraHeightScaleY): screen px a px of a heighted particle's height
+   *   rises (its layers' bounds, and the vertex shader's lift)
    */
-  static initializeFromConfig(layersConfig = {}, numberOfLogicWorkers = 1) {
+  static initializeFromConfig(layersConfig = {}, numberOfLogicWorkers = 1, heightScaleY = 1) {
     this.reset();
     const writers = gpuWriterCount(numberOfLogicWorkers);
     this.writers = writers;
@@ -317,6 +319,8 @@ export class GpuParticles {
         // A look shader: among the entities its finished target is drawn in regions (gpuParticleProxies.js).
         look: lookPassesOf(config.shader).length > 0,
         pixelSnap: config.pixelSnap === true,
+        // DX-WORLD3D 1e: the camera's heightScaleY, for every thread that emits into the layer and for its renderer.
+        heightScaleY: +heightScaleY >= 0 ? +heightScaleY : 1,
         maxParticles: caps.reduce((a, b) => a + b, 0),
         // What the config asked for, for the warnings that say how much of it a thread's ring got.
         requested: config.maxParticles ?? 100000,
@@ -576,6 +580,8 @@ export class GpuParticles {
     if (spins) easeBase |= OP_EASE[OP.SPIN] << PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY;
     const easeBits = easeBase >>> 0;
     const halfSize = CALL[HALF];
+    // DX-WORLD3D 1e: a heighted particle is drawn its z (px of height) times the camera's heightScaleY higher.
+    const heightScaleY = +info.heightScaleY;
 
     const rec = ring.records;
     const bits = ring.recordBits;
@@ -730,11 +736,12 @@ export class GpuParticles {
         let lo = EXTENT[0];
         const hi = EXTENT[1];
         if (heighted) {
+          // Its height, positive up: gravity takes from vz; the highest it gets lifts the box's top.
           TRAVEL[0] = z0;
           TRAVEL[1] = vz;
-          TRAVEL[2] = gravity;
+          TRAVEL[2] = -gravity;
           travelExtent();
-          if (EXTENT[0] < 0) lo += EXTENT[0];
+          if (EXTENT[1] > 0) lo -= EXTENT[1] * heightScaleY;
         }
         if (lo - pad < minY) minY = lo - pad;
         if (hi + pad > maxY) maxY = hi + pad;
@@ -866,13 +873,14 @@ export class GpuParticles {
    * @param {string|number} layer
    * @param {number} ring writer slot
    * @param {number} slot record slot in that ring
-   * @param {(rec: Float32Array, base: number, now: number) => object} evaluate gpuParticleEval.evaluateGpuParticle
+   * @param {(rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object} evaluate
+   *   gpuParticleEval.evaluateGpuParticle
    */
   static evaluate(layer, ring, slot, evaluate) {
     const info = this.layerOf(layer);
     const r = info?.rings[ring | 0];
     if (!r || slot < 0 || slot >= r.capacity) return null;
-    return evaluate(r.records, slot * GPU_RECORD_FLOATS, Time.simNowMs - r.epoch[0]);
+    return evaluate(r.records, slot * GPU_RECORD_FLOATS, Time.simNowMs - r.epoch[0], {}, info.heightScaleY);
   }
 
   /**

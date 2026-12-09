@@ -1,0 +1,290 @@
+// DX-PRISM (item 3 of the world3d plan): an isometric sprite read as the prism it shows, at atlas build, so it casts and
+// takes light as a solid with no numbers typed by hand. Nothing here draws: the result feeds the path a DX-SHADOW3D render
+// already has (its height and normal maps on the atlas's twin page, its footprint in meta.footprints), and every pass that
+// reads a render's maps and footprint (the sun's and the lamps' columns, the G-buffer, the debug view's solids) applies.
+//
+// What a picture drawn in the camera's projection gives:
+// - its bottom contour B(x) (one past each column's lowest opaque row) is the front of its footprint, where its walls meet
+//   the floor;
+// - its leftmost and rightmost columns are vertical edges: their opaque run is the wall's height on the screen (the smaller
+//   of the two, so a roof is never pushed above the art), H screen px, H / heightScaleY px of height;
+// - its top contour T(x) is the roof's back edge, H above where that edge stands on the floor: the footprint's back edge is
+//   T(x) + H, clamped to B(x) where the two meet (the corners).
+// Limits (the guide documents them): a pitched roof is cut flat at the eaves and its ridge pushes the back edge north; an
+// L-shaped plan fills its notch. A hand-made volume (setBox, addLevel, setHull) stays the exact tool.
+//
+// Load time only, a frame at a time: one row-major pass over the frame's alpha, the outline simplified, and (with maps) a
+// second pass writing the opaque pixels' heights and normals. The scratch arrays are this module's, grown to the widest
+// frame and reused for every frame of every sheet; nothing is allocated per column or per pixel.
+
+import { FOOTPRINT_MAX_VERTICES } from '../../render/frameBase.js';
+import { HEIGHT_MAX, HEIGHT_UNITS } from '../../render/spriteMaps.js';
+
+/** A pixel is part of the picture when its alpha passes this: the base's and the twin page's opaque test (opaqueMask). */
+const OPAQUE_ALPHA = 127;
+
+/**
+ * Douglas-Peucker keeps simplifying the outline while a sample lies farther than this from it (screen px): a 2:1 edge's
+ * pixel steps are half a px off its line, so a box keeps its corners and drops its stairs.
+ */
+export const PRISM_TOLERANCE = 1;
+
+// Each column's first opaque row and one past its last (-1: an empty column), the frame's own px.
+let _top = new Int32Array(256);
+let _bottom = new Int32Array(256);
+// The outline's samples on the screen (frame px): the left corner, the front edge left to right, the right corner, the back
+// edge right to left.
+let _outX = new Float32Array(1024);
+let _outY = new Float32Array(1024);
+// Each column's wall normal as a normal map's three bytes.
+let _wall = new Uint8Array(768);
+// The outline's kept samples, in order (Douglas-Peucker's budget: the footprint texture's vertices).
+const _kept = new Int32Array(FOOTPRINT_MAX_VERTICES);
+
+/** Grows the scratch arrays for a frame `w` px wide. */
+function growScratch(w) {
+  if (_top.length >= w) return;
+  const n = Math.max(w, _top.length * 2);
+  _top = new Int32Array(n);
+  _bottom = new Int32Array(n);
+  _outX = new Float32Array(2 * n + 4);
+  _outY = new Float32Array(2 * n + 4);
+  _wall = new Uint8Array(3 * n);
+}
+
+/**
+ * Twin buffers for a sheet's inferred maps, the same region of it as `pixels` (readImagePixels' shape: { data, x, y, width,
+ * height }), all transparent: inferPrism writes each frame's heights and normals at the frame's own place. Each is a
+ * region of pixels as cutPixels reads them, so the twin page's path takes them where it reads a sheet's map images. The
+ * caller drops both once the twin page is painted (they hold no other reference).
+ * @param {{ x: number, y: number, width: number, height: number }} pixels
+ * @returns {{ heights: { data: Uint8ClampedArray, x: number, y: number, width: number, height: number },
+ *   normals: { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } }}
+ */
+export function prismMapsFor(pixels) {
+  const { x, y, width, height } = pixels;
+  return {
+    heights: { data: new Uint8ClampedArray(width * height * 4), x, y, width, height },
+    normals: { data: new Uint8ClampedArray(width * height * 4), x, y, width, height },
+  };
+}
+
+/**
+ * The prism a frame of an isometric sheet shows: its footprint and height, and (with `maps`) its height and normal maps.
+ * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels the sheet's
+ *   pixels the trim read (atlasBuild's sheetPixels); outside them is transparent
+ * @param {{ x: number, y: number, w: number, h: number }} frame the frame's untrimmed rectangle in the sheet
+ * @param {{ x: number, y: number, width: number, height: number } | null} trim the frame's visible part, relative to it
+ *   (getTrimBoundsInPixels); null scans the whole frame
+ * @param {{ anchorX: number, anchorY: number, floorScaleY: number, heightScaleY: number }} spec the anchor the entities
+ *   draw the frame on (fractions of its untrimmed size: the footprint is around it, as readFootprint's) and the camera the
+ *   art was drawn for (the sheet's artCamera, else the scene's)
+ * @param {ReturnType<typeof prismMapsFor> | null} [maps] where the frame's maps go (the heightMap's 16 bits, R·256 + G in
+ *   1/HEIGHT_UNITS px; the normalMap's RGB in the camera's space, y up), at its own place; null for none
+ * @returns {{ footprint: Array<[number, number]>, height: number } | null} the footprint in floor px around the anchor (y
+ *   towards the camera, at most FOOTPRINT_MAX_VERTICES vertices) and the height (px of height); null when the frame shows
+ *   no prism (empty, one column, no wall or no area)
+ */
+export function inferPrism(pixels, frame, trim, spec, maps = null) {
+  const w = frame.w | 0;
+  const h = frame.h | 0;
+  const g = spec.floorScaleY;
+  const hs = spec.heightScaleY;
+  if (w <= 1 || h <= 0 || !(g > 0) || !(hs > 0)) return null;
+  growScratch(w);
+  const top = _top;
+  const bottom = _bottom;
+  top.fill(-1, 0, w);
+  bottom.fill(-1, 0, w);
+  // The frame's origin in the read region, and the part of the scan that lies in it (outside it is transparent).
+  const ox = frame.x - pixels.x;
+  const oy = frame.y - pixels.y;
+  const iw = pixels.width;
+  const i0 = Math.max(trim ? trim.x : 0, -ox);
+  const i1 = Math.min(trim ? trim.x + trim.width : w, iw - ox);
+  const j0 = Math.max(trim ? trim.y : 0, -oy);
+  const j1 = Math.min(trim ? trim.y + trim.height : h, pixels.height - oy);
+  const data = pixels.data;
+  for (let j = j0; j < j1; j++) {
+    for (let i = i0, at = ((oy + j) * iw + ox + i0) * 4 + 3; i < i1; i++, at += 4) {
+      if (data[at] > OPAQUE_ALPHA) {
+        if (top[i] < 0) top[i] = j;
+        bottom[i] = j + 1;
+      }
+    }
+  }
+  let left = -1;
+  let right = -1;
+  for (let i = i0; i < i1; i++) {
+    if (top[i] < 0) continue;
+    if (left < 0) left = i;
+    right = i;
+  }
+  if (left < 0 || right <= left) return null;
+  const wallRows = Math.min(bottom[left] - top[left], bottom[right] - top[right]);
+  if (wallRows < 1) return null;
+
+  // The outline on the screen: the corners at the outer columns' edges, between the front and back edges there.
+  const outX = _outX;
+  const outY = _outY;
+  let n = 0;
+  outX[n] = left;
+  outY[n++] = 0.5 * (bottom[left] + Math.min(top[left] + wallRows, bottom[left]));
+  for (let i = left; i <= right; i++) {
+    if (top[i] < 0) continue;
+    outX[n] = i + 0.5;
+    outY[n++] = bottom[i];
+  }
+  const split = n;
+  outX[n] = right + 1;
+  outY[n++] = 0.5 * (bottom[right] + Math.min(top[right] + wallRows, bottom[right]));
+  for (let i = right; i >= left; i--) {
+    if (top[i] < 0) continue;
+    outX[n] = i + 0.5;
+    outY[n++] = Math.min(top[i] + wallRows, bottom[i]);
+  }
+  const kept = simplifyOutline(n, split, FOOTPRINT_MAX_VERTICES, PRISM_TOLERANCE);
+
+  // Twice its area on the screen (shoelace): a frame whose outline encloses under a px shows no prism.
+  let area2 = 0;
+  for (let k = 0; k < kept; k++) {
+    const p = _kept[k];
+    const q = _kept[k + 1 < kept ? k + 1 : 0];
+    area2 += outX[p] * outY[q] - outX[q] * outY[p];
+  }
+  if (kept < 3 || Math.abs(area2) < 2) return null;
+  // On the floor around the anchor: x from its column, y from its row over the floor's scale (towards the camera).
+  const ax = spec.anchorX * w;
+  const ay = spec.anchorY * h;
+  const footprint = [];
+  for (let k = 0; k < kept; k++) footprint.push([outX[_kept[k]] - ax, (outY[_kept[k]] - ay) / g]);
+  if (maps !== null) writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixels, maps);
+  return { footprint, height: wallRows / hs };
+}
+
+/**
+ * Douglas-Peucker on the closed outline (_outX, _outY: n samples, the front edge from 0 to `split`), top-down with a budget:
+ * from its two corners, the sample farthest from the kept outline joins it until none lies past `tolerance` or
+ * `maxVertices` are kept. Leaves the kept samples' indices in order in _kept; returns how many.
+ */
+function simplifyOutline(n, split, maxVertices, tolerance) {
+  const outX = _outX;
+  const outY = _outY;
+  const limit = tolerance * tolerance;
+  _kept[0] = 0;
+  _kept[1] = split;
+  let m = 2;
+  while (m < maxVertices) {
+    let best = -1;
+    let bestSlot = -1;
+    let bestD = limit;
+    for (let s = 0; s < m; s++) {
+      const a = _kept[s];
+      // The last stretch closes the outline back to sample 0.
+      const b = s + 1 < m ? _kept[s + 1] : n;
+      const bi = b < n ? b : 0;
+      const ax = outX[a];
+      const ay = outY[a];
+      const dx = outX[bi] - ax;
+      const dy = outY[bi] - ay;
+      const len2 = dx * dx + dy * dy;
+      for (let p = a + 1; p < b; p++) {
+        const px = outX[p] - ax;
+        const py = outY[p] - ay;
+        let t = len2 > 0 ? (px * dx + py * dy) / len2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = px - t * dx;
+        const ey = py - t * dy;
+        const d = ex * ex + ey * ey;
+        if (d > bestD) {
+          bestD = d;
+          best = p;
+          bestSlot = s + 1;
+        }
+      }
+    }
+    if (best < 0) break;
+    for (let s = m; s > bestSlot; s--) _kept[s] = _kept[s - 1];
+    _kept[bestSlot] = best;
+    m++;
+  }
+  return m;
+}
+
+/** A unit normal's normal map bytes (spriteMaps.js readNormals' encoding: [-1, 1] over 0..255) at `at`. */
+function putNormal(out, at, x, y, z) {
+  out[at] = Math.round((x + 1) * 127.5);
+  out[at + 1] = Math.round((y + 1) * 127.5);
+  out[at + 2] = Math.round((z + 1) * 127.5);
+}
+
+/**
+ * The frame's maps into `maps` at its place: each opaque pixel's height, min(H, B(x) - y) / heightScaleY (its walls rising
+ * from the floor, its roof flat), and its normal in the camera's space (x right, y up, z out of the screen, as a sheet's
+ * normal map): the roof faces up, a wall out from the simplified footprint's front edge under its column. A floor normal
+ * (fx, fy towards the camera, fz up) is (fx, fz·c - fy·s, fy·c + fz·s) there, s and c the camera's pitch's sine and cosine
+ * (floorScaleY and heightScaleY over their length): faceMap.frag.glsl turns it back the same way.
+ */
+function writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixels, maps) {
+  const len = Math.sqrt(g * g + hs * hs);
+  const s = g / len;
+  const c = hs / len;
+  const outX = _outX;
+  const outY = _outY;
+  const wall = _wall;
+  // Each column's wall faces out from the kept outline's front edge over it (its kept samples from 0 to the right corner,
+  // `split`, left to right: dX > 0, so (-dY, dX) on the floor points towards the camera).
+  let k = 0;
+  for (let i = left; i <= right; i++) {
+    const x = i + 0.5;
+    while (_kept[k + 1] !== split && outX[_kept[k + 1]] < x) k++;
+    const a = _kept[k];
+    const b = _kept[k + 1];
+    const dX = outX[b] - outX[a];
+    const dY = (outY[b] - outY[a]) / g;
+    const l = Math.sqrt(dX * dX + dY * dY) || 1;
+    const fy = dX / l;
+    putNormal(wall, i * 3, -dY / l, -fy * s, fy * c);
+  }
+  const heights = maps.heights.data;
+  const normals = maps.normals.data;
+  const mw = maps.heights.width;
+  const mh = maps.heights.height;
+  const mx = frame.x - maps.heights.x;
+  const my = frame.y - maps.heights.y;
+  const data = pixels.data;
+  const iw = pixels.width;
+  const ox = frame.x - pixels.x;
+  const oy = frame.y - pixels.y;
+  const bottom = _bottom;
+  // The roof's height and normal bytes, once: the floor's up.
+  const roofZ = Math.round(Math.min(wallRows / hs, HEIGHT_MAX) * HEIGHT_UNITS);
+  const roofNy = Math.round((c + 1) * 127.5);
+  const roofNz = Math.round((s + 1) * 127.5);
+  for (let j = j0; j < j1; j++) {
+    const ty = my + j;
+    if (ty < 0 || ty >= mh) continue;
+    for (let i = left, at = ((oy + j) * iw + ox + left) * 4 + 3; i <= right; i++, at += 4) {
+      const tx = mx + i;
+      if (data[at] <= OPAQUE_ALPHA || tx < 0 || tx >= mw) continue;
+      const to = (ty * mw + tx) * 4;
+      const rows = bottom[i] - (j + 0.5);
+      if (rows >= wallRows) {
+        heights[to] = roofZ >> 8;
+        heights[to + 1] = roofZ & 255;
+        normals[to] = 128;
+        normals[to + 1] = roofNy;
+        normals[to + 2] = roofNz;
+      } else {
+        const z = Math.round(Math.min(Math.max(rows, 0) / hs, HEIGHT_MAX) * HEIGHT_UNITS);
+        heights[to] = z >> 8;
+        heights[to + 1] = z & 255;
+        normals[to] = wall[i * 3];
+        normals[to + 1] = wall[i * 3 + 1];
+        normals[to + 2] = wall[i * 3 + 2];
+      }
+      heights[to + 3] = 255;
+      normals[to + 3] = 255;
+    }
+  }
+}

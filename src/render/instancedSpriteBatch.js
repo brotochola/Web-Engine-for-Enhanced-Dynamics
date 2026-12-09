@@ -34,7 +34,7 @@ import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
-  GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
+  GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
@@ -187,6 +187,7 @@ const EMPTY_UPLOAD_OPTS = Object.freeze({
 // E-387: the G-buffer columns a keyed pack has not been handed (setGbufColumns): none.
 const NO_GBUF_U8 = new Uint8Array(0);
 const NO_GBUF_I16 = new Int16Array(0);
+const NO_GBUF_U32 = new Uint32Array(0);
 
 /**
  * Per-textureId LUT: origW, origH, u0, v0, u1, v1, trimX, trimY, trimW, trimH, and the frame's base (frameBase.js
@@ -594,6 +595,8 @@ export class InstancedSpriteBatch {
    *   owner's statics take each slot's G-buffer word from (null: none), so a key's statics are the same bytes from every
    *   batch. Needs `split`, `statics` (the owner's helper), `gpuPack` and `data` in the render-queue memory; no options of
    *   the owner's alone (pixel depth, G-buffer words, the opaque pass)
+   * @param {number} [opts.heightScaleY=0] - DX-WORLD3D 1b: the camera's heightScaleY (cameraHeightScaleY), by which a
+   *   by-row batch draws each row raised: its lift, z times this, the pose texture's or buffer's fifth block
    */
   constructor({
     capacity,
@@ -623,6 +626,7 @@ export class InstancedSpriteBatch {
     stencilMark = false,
     floorMark = false,
     keyShare = null,
+    heightScaleY = 0,
   }) {
     this.capacity = Math.max(1, capacity | 0);
     // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
@@ -722,6 +726,9 @@ export class InstancedSpriteBatch {
     if (this.keyed) keyedByRowNeeds(label, this._gpuPack, statics, shaders, useWebGpu, poseBlockFloats(this.capacity));
     this._poseBlock = this.split ? poseBlockFloats(this.capacity) : 0;
     this._poseTexRows = this._poseBlock / POSE_ROW_FLOATS;
+    // DX-WORLD3D 1b: a row's lift is its z times this, as an f32 (the pose diff multiplies two f32s; Math.fround of their
+    // double product is the same word: 48 bits of product round once).
+    this._poseLift = Math.fround(Number(heightScaleY) || 0);
     // DX-ONEPATH step 2: a follower that reads its owner's pose texture or buffer (keyShare.poses: the same queue, the same
     // block), and so keeps none of its own.
     this._keyPosesShared = keyOwner !== null && keyShare.poses === true && keyOwner._poseBlock === this._poseBlock;
@@ -743,10 +750,10 @@ export class InstancedSpriteBatch {
     this._slotUsage = this._opWanted && useWebGpu && this.keyed ? storageUsage : this._vertexUsage;
     // In the arena when Pixi passes one (copyIn then runs as memory.copy), a fixed view per block. None for a follower
     // that reads its owner's.
-    const poseFloats = this._keyPosesShared ? 0 : this._poseBlock * 4;
+    const poseFloats = this._keyPosesShared ? 0 : this._poseBlock * POSE_BLOCKS;
     this._poseRows = (poseFloats > 0 && arena && arena.f32(poseFloats)) || new Float32Array(poseFloats);
     this._poseRowsU32 = new Uint32Array(this._poseRows.buffer, this._poseRows.byteOffset, poseFloats);
-    this._poseRowBlocks = [0, 1, 2, 3].map((b) => this._poseRows.subarray(b * this._poseBlock, (b + 1) * this._poseBlock));
+    this._poseRowBlocks = Array.from({ length: POSE_BLOCKS }, (_, b) => this._poseRows.subarray(b * this._poseBlock, (b + 1) * this._poseBlock));
     this._poseSource = null;
     // DX-ONEPATH step 2: a follower keeps no statics of its own (its owner's texture, held words and dense copy).
     const staticRows = this.indexed && keyOwner === null
@@ -800,6 +807,8 @@ export class InstancedSpriteBatch {
       gbufFlags: NO_GBUF_U8,
       gbufSelf: NO_GBUF_U8,
       gbufZ: NO_GBUF_I16,
+      // N-505: the keyed decorations' owners (DecorationComponent.owner; empty: none).
+      gbufOwner: NO_GBUF_U32,
       gbufWritten: false,
       // E-455: whether any slot's words differ from what its place held.
       gbufChanged: true,
@@ -840,7 +849,7 @@ export class InstancedSpriteBatch {
     this._denseStatics = heldWords > 0 && this._keyedPack.extraByte > 0
       && (useWebGpu ? typeof statics.writeRange === 'function' : typeof statics.upload === 'function');
     // DX-ONEPATH: a by-row batch's poses sent as they change (_commitPoseRows): the poses its pose texture or buffer holds,
-    // four blocks as the GPU has them (the render-queue memory's pixiKeyPoses, zeros as the GPU's start), the pose diff's
+    // POSE_BLOCKS blocks as the GPU has them (the render-queue memory's pixiKeyPoses, zeros as the GPU's start), the pose diff's
     // records there and their copy here, and its results. Off (every row's pose up every frame, _uploadPoseRows) without
     // the regions or a helper that scatters them (and, on WebGPU, writes a range).
     const poseRegions = k !== null && (k.posesByte | 0) > 0 && (k.posesBlock | 0) === this._poseBlock
@@ -854,6 +863,8 @@ export class InstancedSpriteBatch {
       recordsByte: poseRegions ? k.poseRecordsByte | 0 : 0,
       recordCap: poseRegions ? k.poseRecordCap | 0 : 0,
       outByte: poseRegions ? this._keyedPack.extraByte + GPU_KEYED_EXTRA_POSES_WORD * 4 : 0,
+      // DX-WORLD3D 1b: the factor of the lift block (z times it).
+      lift: this._poseLift,
       changed: 0,
       quadMin: 4294967295,
       quadMax: 0,
@@ -864,7 +875,7 @@ export class InstancedSpriteBatch {
     this._posesShifted = false;
     // DX-ONEPATH: the records a frame of statics may list, from the last frame that went dense (4294967295: none).
     this._staticsRecordHint = 4294967295;
-    this._heldPoses = poseRegions ? new Float32Array(buf, k.posesByte, this._poseBlock * 4) : new Float32Array(0);
+    this._heldPoses = poseRegions ? new Float32Array(buf, k.posesByte, this._poseBlock * POSE_BLOCKS) : new Float32Array(0);
     this._heldPoses.fill(0);
     this._sharedPoseRecords = poseRegions ? new Uint32Array(buf, k.poseRecordsByte, recordWords) : new Uint32Array(0);
     const recordCopy = (recordWords > 0 && arena && arena.f32(recordWords)) || new Float32Array(recordWords);
@@ -1317,18 +1328,21 @@ export class InstancedSpriteBatch {
   /**
    * E-387: the columns a keyed frame's pack writes the instances' G-buffer words from, the words gbufWord.js
    * writeGbufWords writes from the queue's key column: SpriteRenderer.gbufFlags (its length is the entity count),
-   * ShadowCaster.selfShadow and, where the painter orders by zIndex, SpriteRenderer.zIndex (null: none). Handed before
+   * ShadowCaster.selfShadow, where the painter orders by zIndex SpriteRenderer.zIndex (null: none), and (N-505)
+   * DecorationComponent.owner, whose owned decorations carry their owner's id (null: none). Handed before
    * the upload: one drawn keyed with them sets gbufPacked, and commitGbuf(packedGbuf, count) takes its words; any other
    * frame leaves them to the caller.
    * @param {Uint8Array|null} flags
    * @param {Uint8Array|null} selfShadow
    * @param {Int16Array|null} zIndex
+   * @param {Uint32Array|null} [decorationOwner]
    */
-  setGbufColumns(flags, selfShadow, zIndex) {
+  setGbufColumns(flags, selfShadow, zIndex, decorationOwner = null) {
     const k = this._keyedPack;
     k.gbufFlags = flags || NO_GBUF_U8;
     k.gbufSelf = selfShadow || NO_GBUF_U8;
     k.gbufZ = zIndex || NO_GBUF_I16;
+    k.gbufOwner = decorationOwner || NO_GBUF_U32;
   }
 
   /** E-387: the words the last upload's keyed pack wrote, in draw order (read them while gbufPacked says so). */
@@ -1381,7 +1395,7 @@ export class InstancedSpriteBatch {
     if (this._useWebGpu) return this._makeRowGpuShader(name);
     // DX-FACEDEPTH: made once; the programs made again (setDepthFaces) keep the texture.
     if (this._poseSource === null) {
-      this._poseSource = this._statics.make(this._poseRowsU32, POSE_TEX_TEXELS, this._poseTexRows * 4, `${name}-poses`);
+      this._poseSource = this._statics.make(this._poseRowsU32, POSE_TEX_TEXELS, this._poseTexRows * POSE_BLOCKS, `${name}-poses`);
     }
     const shaders = this._engineShaders;
     const rowSource = spriteIndexedVertex(shaders.spriteVert, { poseBlock: this._poseBlock });
@@ -1660,8 +1674,9 @@ export class InstancedSpriteBatch {
 
   /**
    * E-201: the queue's pose columns for its first `rows` rows into the pose texture: each column copied whole into its
-   * block, then the texture rows those rows reach, block by block. E-567: on WebGPU those rows of each block into the
-   * pose buffer (the helper's writeBlocks: four ranges of one buffer, which Pixi's Buffer.update cannot send).
+   * block, DX-WORLD3D 1b each row's lift (z times _poseLift, as keyed_pose_diff writes it) into the fifth, then the
+   * texture rows those rows reach, block by block. E-567: on WebGPU those rows of each block into the pose buffer (the
+   * helper's writeBlocks: POSE_BLOCKS ranges of one buffer, which Pixi's Buffer.update cannot send).
    */
   _uploadPoseRows(q, rows) {
     this._posesFrame = this.keyedFrame >>> 0;
@@ -1672,14 +1687,18 @@ export class InstancedSpriteBatch {
     this.copyIn(blocks[1], q.y, n);
     this.copyIn(blocks[2], q.rotC, n);
     this.copyIn(blocks[3], q.rotS, n);
+    const lifts = blocks[4];
+    const z = q.z;
+    const k = this._poseLift;
+    for (let i = 0; i < n; i++) lifts[i] = Math.fround(z[i] * k);
     if (this._useWebGpu) {
       this._statics.writeBlocks(this._poseSource, this._poseRows, this._poseBlock, n);
       return;
     }
     const texRows = Math.ceil(n / POSE_ROW_FLOATS);
     const tr = this._poseTexRows;
-    for (let b = 0; b < 4; b++) {
-      this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * 4, b * tr, texRows);
+    for (let b = 0; b < POSE_BLOCKS; b++) {
+      this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * POSE_BLOCKS, b * tr, texRows);
     }
   }
 
@@ -2864,14 +2883,14 @@ export class InstancedSpriteBatch {
     const from = gl ? y0 * POSE_ROW_FLOATS : kp.quadMin * 4;
     const floats = gl ? texRows * POSE_ROW_FLOATS : span * 4;
     const block = this._poseBlock;
-    for (let b = 0; b < 4; b++) this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
+    for (let b = 0; b < POSE_BLOCKS; b++) this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
     if (gl) {
       const tr = this._poseTexRows;
-      for (let b = 0; b < 4; b++) {
-        this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * 4, b * tr + y0, texRows);
+      for (let b = 0; b < POSE_BLOCKS; b++) {
+        this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * POSE_BLOCKS, b * tr + y0, texRows);
       }
     } else {
-      for (let b = 0; b < 4; b++) this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
+      for (let b = 0; b < POSE_BLOCKS; b++) this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
     }
     this.keyedCounts.posesDense++;
     return false;

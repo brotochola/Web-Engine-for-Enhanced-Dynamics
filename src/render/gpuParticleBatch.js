@@ -542,6 +542,8 @@ export class GpuParticleLayerBatch {
     this.label = opts.label || `gpu-particles-${opts.info.name}`;
     this.useWebGpu = !!opts.useWebGpu;
     this.pixelSnap = !!opts.pixelSnap;
+    /** DX-WORLD3D 1e: the camera's heightScaleY (the layer's, GpuParticles): a heighted particle is drawn z times it higher. */
+    this.heightScaleY = opts.info.heightScaleY >= 0 ? +opts.info.heightScaleY : 1;
     this.container = new Container();
     this.container.label = this.label;
     this.state = new State();
@@ -647,6 +649,7 @@ export class GpuParticleLayerBatch {
       const u = group.uniforms.uGpuParticles;
       u[0] = clock[0] - ring.epoch[0];
       u[1] = this.pixelSnap ? 1 : 0;
+      u[2] = this.heightScaleY;
       if (typeof group.update === 'function') group.update();
       live += count;
     }

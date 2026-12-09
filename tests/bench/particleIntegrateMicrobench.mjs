@@ -147,11 +147,11 @@ function check(cond, msg) {
   // A: flat survivor — never despawns, exact-integer checksum (Float32 exact for small ints).
   const catA = spawnDirect(CNT, { flat: true, x0: 0, y0: 0, vx0: 3, vy0: 5, lifespan: 65535 });
   // B: heighted, despawns on ground contact.
-  const catB = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: -50, vz0: 0, gravity: 2, despawnOnGroundContact: 1, lifespan: 65535 });
+  const catB = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: 50, vz0: 0, gravity: 2, despawnOnGroundContact: 1, lifespan: 65535 });
   // C: heighted, stamps once on ground contact then despawns (stayOnTheFloor).
-  const catC = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: -50, vz0: 0, gravity: 2, stayOnTheFloor: 1, lifespan: 65535 });
+  const catC = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: 50, vz0: 0, gravity: 2, stayOnTheFloor: 1, lifespan: 65535 });
   // D: heighted, fades out on the floor then despawns.
-  const catD = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: -50, vz0: 0, gravity: 2, fadeOnTheFloor: 200, lifespan: 65535 });
+  const catD = spawnDirect(CNT, { flat: false, x0: 0, y0: 0, vx0: 0, vy0: 0, z0: 50, vz0: 0, gravity: 2, fadeOnTheFloor: 200, lifespan: 65535 });
   // E: short lifespan — despawns by lifetime almost immediately, independent of z/flat.
   const catE = spawnDirect(CNT, { flat: true, x0: 0, y0: 0, vx0: 0, vy0: 0, lifespan: 50 });
 
@@ -260,10 +260,10 @@ function resetLife(indices) {
   for (const i of indices) {
     components.x[i] = (rng() - 0.5) * 800;
     components.y[i] = (rng() - 0.5) * 600;
-    components.z[i] = -500 - rng() * 1500;
+    components.z[i] = 500 + rng() * 1500;
     components.vx[i] = (rng() - 0.5) * 40;
     components.vy[i] = (rng() - 0.5) * 40;
-    components.vz[i] = (rng() - 0.5) * 10;
+    components.vz[i] = (0.5 - rng()) * 10;
     components.gravity[i] = 0.1 + rng() * 0.2;
   }
   const activeIndices = new Uint16Array(indices);
@@ -305,10 +305,10 @@ function resetLife(indices) {
   for (const i of heightedIndices) {
     components.x[i] = (rng() - 0.5) * 800;
     components.y[i] = (rng() - 0.5) * 600;
-    components.z[i] = -500 - rng() * 1500;
+    components.z[i] = 500 + rng() * 1500;
     components.vx[i] = (rng() - 0.5) * 40;
     components.vy[i] = (rng() - 0.5) * 40;
-    components.vz[i] = (rng() - 0.5) * 10;
+    components.vz[i] = (0.5 - rng()) * 10;
     components.gravity[i] = 0.1 + rng() * 0.2;
   }
   const allIndices = [...flatIndices, ...heightedIndices];

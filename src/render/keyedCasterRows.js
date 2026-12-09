@@ -21,6 +21,22 @@ function rootLayers(word) {
     ? ((word - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
 }
 
+/**
+ * DX-WORLD3D 1g: the highest Transform.z (px of height) among `count` keyed caster rows of `floats` floats, a row's
+ * last caster float (GPU_KEYED_CASTER_FLOATS), 0 when none is above the floor: how much higher than the atlas's
+ * tallest frame a shadow can start, for the sun map's margins.
+ */
+export function keyedRowsTallestZ(src, count, floats = GPU_KEYED_CASTER_FLOATS) {
+  let tallest = 0;
+  const f = floats | 0;
+  const n = count | 0;
+  if (!src || n <= 0 || n * f > src.length) return 0;
+  for (let k = 0, at = GPU_KEYED_CASTER_FLOATS - 1; k < n; k++, at += f) {
+    if (src[at] > tallest) tallest = src[at];
+  }
+  return tallest;
+}
+
 export class KeyedCasterRows {
   /**
    * @param {object} opts
@@ -35,7 +51,7 @@ export class KeyedCasterRows {
   constructor({ capacity, label = 'keyed-casters', atlasSource = null, lutSource = null, useWebGpu = true, arena = null }) {
     this.capacity = Math.max(1, capacity | 0);
     this._label = label;
-    // A stamp row a slot: a sun row takes the first seven floats of one.
+    // A stamp row a slot: a sun row takes the first eight floats of one.
     const floats = this.capacity * GPU_KEYED_STAMP_FLOATS;
     this.data = (arena && arena.f32(floats)) || new Float32Array(floats);
     // W30: the arena's copy, the shared buffer it copies from and the arena's own (null: TypedArray.set).
@@ -177,7 +193,10 @@ export class KeyedCasterRows {
     return this._geometries[ring & 1][light ? 1 : 0];
   }
 
-  /** A ring slot's keyed caster rows of `floats` floats: x and y, the key's slot, the frame a light sees, the shadow terms. */
+  /**
+   * A ring slot's keyed caster rows of `floats` floats: x and y, the key's slot, the frame a light sees, the shadow terms
+   * and the caster's height (aInstShadow.w, DX-WORLD3D 1c: its Transform.z, px of height above the floor).
+   */
   _geometryFor(buf, floats, light) {
     const ds = floats * 4;
     const attributes = {
@@ -187,7 +206,7 @@ export class KeyedCasterRows {
       // DX-SHADOW3D (plan §17.2): the frame the light sees, 0 the sprite's own (pre-render writes it). B3: a u32 word in
       // the float's bits (gpuQueueLayout.js KEYED_FRAME_ID).
       aInstFrame: { buffer: buf, format: 'uint32', stride: ds, offset: 12, instance: true },
-      aInstShadow: { buffer: buf, format: 'float32x3', stride: ds, offset: 16, instance: true },
+      aInstShadow: { buffer: buf, format: 'float32x4', stride: ds, offset: 16, instance: true },
     };
     if (light) attributes.aInstLight = { buffer: buf, format: 'float32x4', stride: ds, offset: GPU_KEYED_CASTER_FLOATS * 4, instance: true };
     const geometry = new Geometry({ attributes, indexBuffer: this._index });

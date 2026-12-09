@@ -4,7 +4,7 @@
  *
  * Regions (after the header): sprites, glows, sun casters, point-light
  * stamped casters. Caster rows are keyed (GPU_FLAG_KEYED_CASTERS): a pose, a key, the
- * frame a light sees and the shadow terms (GPU_KEYED_CASTER_FLOATS), a stamp row's
+ * frame a light sees, the shadow terms and the caster's height (GPU_KEYED_CASTER_FLOATS), a stamp row's
  * light vec4 after them (GPU_KEYED_STAMP_FLOATS).
  */
 
@@ -26,6 +26,12 @@ export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;
 /**
+ * E-201, DX-WORLD3D 1b: the blocks of a by-row batch's pose texture or buffer (spriteIndexed.js): the queue's x, y, rotC
+ * and rotS columns, then each row's lift (its z times the camera's heightScaleY, gpuPack.c keyed_pose_diff), which the
+ * colour programs raise the drawn row by while its floor y stays the sort's and the G-buffer's.
+ */
+export const POSE_BLOCKS = 5;
+/**
  * E-162. An indexed frame's statics, in the queue's row order: GPU_STATIC_FLOATS and a zero, so a row is three RGBA
  * texels of the texture its vertex shader fetches them from (the keyed packs of gpuPack.c).
  */
@@ -39,7 +45,9 @@ export const GPU_INDEXED_SLOT_FLOATS = 1;
 /** E-162. Statics rows a texture row holds: three RGBA32UI texels each, a texture 3 072 texels wide. */
 export const GPU_INDEXED_TEX_ROW = 1024;
 export const GPU_HEADER_INTS = 18;
-export const GPU_QUEUE_VERSION = 8;
+// DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels; 1c: caster
+// rows of 8 floats (the caster's z), stamp rows of 12.
+export const GPU_QUEUE_VERSION = 9;
 
 export const GPU_HDR_SPRITE = 0;
 export const GPU_HDR_GLOW = 1;
@@ -66,7 +74,8 @@ export const GPU_FLAG_INDEXED = 4;
 /**
  * E-191. With GPU_FLAG_KEYED_CASTERS the sun and stamp regions hold keyed caster rows: x, y, the key as a float (the slot
  * the shadow program reads the statics by, from the keyed frames' statics texture), the frame the light sees (DX-SHADOW3D:
- * ±(textureId + 1), negative mirrored, 0 the sprite's own) and the shadow terms (GPU_KEYED_CASTER_FLOATS); a stamp row adds
+ * ±(textureId + 1), negative mirrored, 0 the sprite's own), the shadow terms and (DX-WORLD3D 1c) the caster's height above
+ * the floor, its Transform.z in px of height (GPU_KEYED_CASTER_FLOATS); a stamp row adds
  * the light vec4 at GPU_KEYED_CASTER_FLOATS
  * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them once Pixi's shadow maps registered them (PIXI_KEYED_HEADER.LIVE).
  */
@@ -118,11 +127,6 @@ export const PIECE_CAST_ROOT_STEP = 256;
 const FRAME_WORD_U32 = new Uint32Array(1);
 const FRAME_WORD_F32 = new Float32Array(FRAME_WORD_U32.buffer);
 
-/** The frame word of frame v (±(id + 1), negative mirrored, 0 none) and N-297's turn code `turn` (0 none). */
-export function keyedFrameWord(v, turn) {
-  return ((v < 0 ? KEYED_FRAME_MIRROR | -v : v) | (turn << KEYED_FRAME_TURN_SHIFT)) >>> 0;
-}
-
 /** The float whose bits are frame word `word` (what a row's fourth float holds). */
 export function frameWordFloat(word) {
   FRAME_WORD_U32[0] = word;
@@ -135,15 +139,8 @@ export function floatFrameWord(f) {
   return FRAME_WORD_U32[0];
 }
 
-/** The frame (±(id + 1), negative mirrored, 0 none; a piece's code as it is) a row's fourth float `f` holds. */
-export function keyedFrameOf(f) {
-  const word = floatFrameWord(f);
-  if ((word & PIECE_CAST_LAYER0) !== 0 && (word & KEYED_FRAME_MIRROR) === 0) return word;
-  const id = word & KEYED_FRAME_ID;
-  return (word & KEYED_FRAME_MIRROR) !== 0 ? -id : id;
-}
 export const GPU_GBUF_FLOATS = 3;
-export const GPU_KEYED_CASTER_FLOATS = 7;
+export const GPU_KEYED_CASTER_FLOATS = 8;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;
 /**
  * DX-ONEPATH item 4: a keyed caster's record of its own way (gpuPack.c caster_way: CASTER_WAY_RECORD_WORDS u32), and an
@@ -165,6 +162,13 @@ export const CASTER_WAY_ANCHOR_X = 1 << 24;
 export const CASTER_WAY_ANCHOR_Y = 1 << 25;
 export const CASTER_WAY_RADIUS = 1 << 26;
 export const CASTER_WAY_RADIUS_LOW_SHIFT = 27;
+/**
+ * DX-LATHE: the record's first word's bit 21 (between the code and the set flags): setLathe({ alphaCut }), a lathe cut by
+ * the picture's alpha as the camera sees it. Set only on a record whose kind for a light is CASTER_WAY_LATHE.
+ */
+export const CASTER_WAY_LATHE_ALPHA = 1 << 21;
+/** DX-LATHE: the kind (the code's three bits for the sun, the next three for the lamps) of a lathe: ShadowCaster's CAST_KIND.LATHE. */
+export const CASTER_WAY_LATHE = 7;
 export const CASTER_WAY_FRAME_BITS = 20;
 export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
 export const GPU_HDR_INDEXED_ROWS = 9;

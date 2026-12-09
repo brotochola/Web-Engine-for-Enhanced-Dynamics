@@ -24,7 +24,7 @@ lighting: {
 Flash.spawn({
   x,
   y,
-  z: 30,              // drawn 30 px up the screen, pool and glow (offsetY -30)
+  z: 30,              // 30 px above the floor (Transform.z): the light shines from there, the glow is drawn there
   lifespan: 100,      // ms; default 100
   color: 0xffaa00,    // 0xRRGGBB; default 0xffffff
   radius: 1000,       // starting reach in px; default 1000
@@ -41,7 +41,7 @@ Flash.spawn({
 | Field | Default | Notes |
 | --- | --- | --- |
 | `x`, `y` | required | World position. Off-screen spawns return `null` (`spawnIndex`: -1) (`Camera.isOnScreen` + margin). |
-| `z` | `0` | How far up the screen the flash is drawn, pool and glow (its `LightEmitter.offsetY` is `-z`). |
+| `z` | `0` | Its height above the floor in px, as `Transform.z` (positive up): its light shines from `elevation + z` (so a flash with `z` casts shadows even at `elevation` 0), its glow is drawn `z × heightScaleY` higher, and its pool stays on the floor under `x, y`. |
 | `lifespan` | `100` | Milliseconds until auto-despawn. |
 | `color` | `0xffffff` | Packed RGB. |
 | `radius` | `1000` | Initial reach in px (`LightEmitter.radius`). |

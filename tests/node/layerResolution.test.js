@@ -181,7 +181,7 @@ test("E-404: the glows' composite covers the canvas rect their quads reach, on t
   const col = () => new Float32Array(8);
   const queue = {
     renderQueueX: col(), renderQueueY: col(), renderQueueScaleX: col(), renderQueueScaleY: col(),
-    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(),
+    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(), renderQueueZ: col(),
     renderQueueTextureId: new Uint16Array(8),
   };
   const put = (r, x, y, scale) => {
@@ -237,7 +237,7 @@ test("the glows' composite rect from a keyed glow frame: each instance's terms f
   const col = () => new Float32Array(10);
   const q = {
     renderQueueX: col(), renderQueueY: col(), renderQueueScaleX: col(), renderQueueScaleY: col(),
-    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(),
+    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(), renderQueueZ: col(),
     renderQueueTextureId: new Uint16Array(10),
   };
   for (const [r, x, y, s] of [[3, 200, 100, 1], [7, 500, 300, 0.5]]) {

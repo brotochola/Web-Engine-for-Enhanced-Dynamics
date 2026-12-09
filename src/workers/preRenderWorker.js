@@ -572,7 +572,7 @@ function lampTurnGeometry(t) {
 }
 
 /**
- * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, the light): a row whose
+ * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, z, the light): a row whose
  * key, its entity, is its own light's entity casts nothing for it.
  */
 function dropOwnKeyedStampsInto(rows, stampN, lightIdx, lights) {
@@ -641,8 +641,20 @@ const ANIM_LABEL_TAG = Object.freeze({
 });
 const ANIM_LABEL_NAMES = Object.freeze(['particle', 'liquidFun', 'decoration', 'bullet']);
 
-/** Copy n floats, no view allocated (copies run per skipped shadow frame). */
-function copyF32(dst, src, n) {
+/**
+ * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
+ * made: one copyWithin over `bytes` (a byte view of their buffer from byte 0) when both lie in it, as both GPU queue
+ * buffers lie in the render-queue memory; else a plain loop. The loop cost Predator's pre-render 2.5 % of its busy time
+ * by night with light3d (R-2348).
+ */
+function copyRows(bytes, dst, src, n) {
+    if (!(n > 0)) return;
+    const buf = bytes.buffer;
+    if (src.buffer === buf && dst.buffer === buf) {
+        const from = src.byteOffset;
+        bytes.copyWithin(dst.byteOffset, from, from + n * src.BYTES_PER_ELEMENT);
+        return;
+    }
     for (let i = 0; i < n; i++) dst[i] = src[i];
 }
 
@@ -885,6 +897,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = EMPTY_F32;
         this.renderQueueRotC = EMPTY_F32;
         this.renderQueueRotS = EMPTY_F32;
+        // DX-WORLD3D: each row's height above the floor (px), which the renderer lifts it by.
+        this.renderQueueZ = EMPTY_F32;
         this.renderQueueAlpha = EMPTY_F32;
         this.renderQueueTint = EMPTY_U32;
         this.renderQueueTextureId = EMPTY_U32;
@@ -980,6 +994,7 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
+            latheAlphaCut: EMPTY_U8,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
             textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U16,
             sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
@@ -997,8 +1012,8 @@ class PreRenderWorker extends AbstractWorker {
         // decoration got a normal), in a lit scene (_facesWatch).
         this._faces = false;
         this._facesWatch = false;
-        // N-450: the decoration rows that are no face carry their depth foot code (pixelDepth.js depthFootCode) in the
-        // tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
+        // N-450: the decoration rows that are no face carry their depth foot code (preRenderEmit.c depth_foot_code) in
+        // the tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
         // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
         this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
@@ -1084,6 +1099,8 @@ class PreRenderWorker extends AbstractWorker {
         this._frameCameraRot = 0;
         /** GPU queue buffer that holds the last shadow pack (see _republishGpuShadows). */
         this._gpuShadowsFrom = null;
+        /** A byte view of the GPU queue buffers' memory, for _republishGpuShadows' copies (copyRows). */
+        this._gpuQueueBytes = new Uint8Array(0);
         /** Camera.resolveDrawnCamera scratch. */
         this._drawnCam = { zoom: 1, x: 0, y: 0, rotation: 0 };
 
@@ -1165,6 +1182,7 @@ class PreRenderWorker extends AbstractWorker {
         this._collectPy = EMPTY_F32;
         this._collectRotC = EMPTY_F32;
         this._collectRotS = EMPTY_F32;
+        this._collectZ = EMPTY_F32;
         this._renderableCount = 0;
 
         // Pre-allocated query arrays
@@ -1197,9 +1215,11 @@ class PreRenderWorker extends AbstractWorker {
         this._shadowPackFrame = 0;
 
         // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
-        this._sortedLightEntities = [];
-        this._lightPersistScratch = [];
-        this._lightFlashScratch = [];
+        // Entity ids as Uint32, visibleLightsData's type, so their map never changes (as arrays, buenosaires showed 124
+        // "wrong map" deopts in 10 s of play at the copy of the persistent lights). _growLightLists sizes them.
+        this._sortedLightEntities = new Uint32Array(0);
+        this._lightPersistScratch = new Uint32Array(0);
+        this._lightFlashScratch = new Uint32Array(0);
         this._lightYComparator = lightYOrder;
         this._lightNearComparator = lightNearOrder;
         /** N-151: each light's squared distance to the view's centre, by entity, on the overflow path only. */
@@ -1735,6 +1755,7 @@ class PreRenderWorker extends AbstractWorker {
                         gbufFlags: EMPTY_U8,
                         gbufSelf: EMPTY_U8,
                         gbufZ: EMPTY_I16,
+                        gbufOwner: EMPTY_U32,
                         gbufStatics: true,
                         gbufWritten: false,
                         gbufInStatics: false,
@@ -1781,12 +1802,13 @@ class PreRenderWorker extends AbstractWorker {
                     const f32 = (k) => (inMemory ? new Float32Array(lrq.dataA, at + k * 4 * layerMax, layerMax) : new Float32Array(layerMax));
                     const collector = {
                         y: f32(0),
-                        type: inMemory ? new Uint8Array(lrq.dataA, at + 24 * layerMax, layerMax) : new Uint8Array(layerMax),
+                        type: inMemory ? new Uint8Array(lrq.dataA, at + 28 * layerMax, layerMax) : new Uint8Array(layerMax),
                         index: inMemory ? new Int32Array(lrq.dataA, at + 4 * layerMax, layerMax) : new Int32Array(layerMax),
                         stashX: f32(2),
                         stashY: f32(3),
                         stashRotC: f32(4),
                         stashRotS: f32(5),
+                        stashZ: f32(6),
                         count: 0,
                         maxItems: layerMax,
                         ySort: Layer.getById(layerId)?.ySort !== false,
@@ -1833,13 +1855,17 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._facesWatch = resolveFaces(this.config?.lighting).enabled;
         this._faces = false;
-        {
-            const wantDepth = this.config?.renderer?.pixelDepth;
-            this._depthFeet = wantDepth === true
-                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && cameraHeightScaleY(this.config) > 0);
-        }
         // The atlas meta whole: a sheet with maps, or an unshaded one, turns the words on.
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.spritesheets?.bigAtlas?.meta ?? null);
+        {
+            // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
+            // which stands an owned decoration on its owner's line where heights show.
+            const wantDepth = this.config?.renderer?.pixelDepth;
+            const heights = cameraHeightScaleY(this.config) > 0;
+            this._depthFeet = wantDepth === true
+                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
+                || (this._gbufOn && heights);
+        }
 
         if (
             data.shadows &&
@@ -1864,9 +1890,9 @@ class PreRenderWorker extends AbstractWorker {
         if (data.buffers?.visibleLightsData) {
             this.visibleLightsData = new Uint32Array(data.buffers.visibleLightsData);
             const lightCap = Math.max(1, this.visibleLightsData.length - 1);
-            this._sortedLightEntities = new Array(lightCap);
-            this._lightPersistScratch = new Array(lightCap);
-            this._lightFlashScratch = new Array(lightCap);
+            this._sortedLightEntities = new Uint32Array(lightCap);
+            this._lightPersistScratch = new Uint32Array(lightCap);
+            this._lightFlashScratch = new Uint32Array(lightCap);
             this._stampLights = new Array(lightCap);
             // Every field _collectStampLights writes, the doubles as doubles: a field added or turned from
             // a small integer to a double in the frame loop moves the slot to a new map (N-32).
@@ -2050,6 +2076,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = buffer.scaleY;
         this.renderQueueRotC = buffer.rotC;
         this.renderQueueRotS = buffer.rotS;
+        this.renderQueueZ = buffer.z;
         this.renderQueueAlpha = buffer.alpha;
         this.renderQueueTint = buffer.tint;
         this.renderQueueTextureId = buffer.textureId;
@@ -2303,6 +2330,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = views.scaleY;
         this.renderQueueRotC = views.rotC;
         this.renderQueueRotS = views.rotS;
+        this.renderQueueZ = views.z;
         this.renderQueueAlpha = views.alpha;
         this.renderQueueTint = views.tint;
         this.renderQueueTextureId = views.textureId;
@@ -2336,6 +2364,7 @@ class PreRenderWorker extends AbstractWorker {
         saved.scaleY = this.renderQueueScaleY;
         saved.rotC = this.renderQueueRotC;
         saved.rotS = this.renderQueueRotS;
+        saved.z = this.renderQueueZ;
         saved.alpha = this.renderQueueAlpha;
         saved.tint = this.renderQueueTint;
         saved.textureId = this.renderQueueTextureId;
@@ -2439,10 +2468,11 @@ class PreRenderWorker extends AbstractWorker {
                 viewMode[i] === CAMERA_TYPES.ZENITHAL &&
                 !(flat && flat[i]);
             // Heighted and flat particles sort by their ground row, as a sprite sorts by its feet: a spark in
-            // the air is in front of the tree it flies in front of, though it is drawn at y + z. The row is
-            // spriteYSortKey's Math.round(y) written as floor(y + 0.5): the same for every float32 y (the sum is
-            // exact in double), and Math.round here cost pre-render 10 % with 38 000 particles in view.
-            COLLECT_Y[0] = isZenithal ? -z[i] : Math.floor(y[i] + 0.5) * Y_SORT_K + PARTICLE_SORT_BIAS;
+            // the air is in front of the tree it flies in front of, though it is drawn z x heightScaleY higher. The
+            // row is spriteYSortKey's Math.round(y) written as floor(y + 0.5): the same for every float32 y (the sum
+            // is exact in double), and Math.round here cost pre-render 10 % with 38 000 particles in view. A zenithal
+            // one sorts by its height (DX-WORLD3D 1e: z, px of height, positive up): the higher on top.
+            COLLECT_Y[0] = isZenithal ? z[i] : Math.floor(y[i] + 0.5) * Y_SORT_K + PARTICLE_SORT_BIAS;
             this.collectRenderable(1, i);
             this.visibleParticlesCount++;
         }
@@ -2560,14 +2590,16 @@ class PreRenderWorker extends AbstractWorker {
         }
         const mode = b.mode;
         const alpha = this._poseAlpha;
+        // DX-WORLD3D: the screen px a px of height lifts a sprite, so the cull keeps one drawn above its floor point.
+        const liftK = cameraHeightScaleY(this.config) * zoom;
         let visible = 0;
         let from = 0;
         for (;;) {
             const stop = turned
                 ? b.collectSpritesTurned(b.tableByte, from, count, maxItems, keyY, zoom, cb.cameraOffsetX,
-                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K)
+                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK)
                 : b.collectSprites(b.tableByte, from, count, maxItems, this.skipCull ? 1 : 0, keyY, zoom,
-                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K);
+                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK);
             if (stop >= count) break;
             this._renderableCount = res[0];
             this.collectRenderable(0, listed > 0 ? walk[stop] : stop);
@@ -2599,7 +2631,7 @@ class PreRenderWorker extends AbstractWorker {
         if (gen !== grid.builtGen) {
             grid.build(gen, this.config?.worldWidth || 0, this.config?.worldHeight || 0, Transform.active,
                 Transform.x, Transform.y, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, SpriteRenderer.anchorX,
-                SpriteRenderer.anchorY, Collider.visualRange);
+                SpriteRenderer.anchorY, Collider.visualRange, Transform.z, cameraHeightScaleY(this.config));
         }
         const zoom = cb.zoom;
         const half = grid.maxHalf;
@@ -2664,6 +2696,9 @@ class PreRenderWorker extends AbstractWorker {
                 const glowScreenY = LightEmitter.glowOffsetY;
                 const glowRotC = Transform.rotC;
                 const glowRotS = Transform.rotS;
+                // DX-WORLD3D 1d: a halo is drawn its entity's z x heightScaleY higher (the emit's z, the keyed lift).
+                const glowZ = Transform.z;
+                const glowLift = cameraHeightScaleY(this.config);
                 for (let li = 0; li < lights.length; li++) {
                     const i = lights[li];
                     if (!leActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
@@ -2671,7 +2706,7 @@ class PreRenderWorker extends AbstractWorker {
                         const ox = glowOffsetX[i];
                         const oy = glowOffsetY[i];
                         const sx = (x[i] + ox * glowRotC[i] - oy * glowRotS[i]) * camZoom - cameraOffsetX;
-                        const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0)) * camZoom - cameraOffsetY;
+                        const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0) - glowZ[i] * glowLift) * camZoom - cameraOffsetY;
                         // N-150: the halo's own size (it was the sprite's, or the visualRange: a big halo on a small
                         // sprite popped in at the screen's edge), at least the sprite's. DX-GLOWRADIUS: its glowRadius,
                         // or 0.85 of the light's radius.
@@ -3145,6 +3180,7 @@ class PreRenderWorker extends AbstractWorker {
         this._collectPy = this.renderQueueY;
         this._collectRotC = this.renderQueueRotC;
         this._collectRotS = this.renderQueueRotS;
+        this._collectZ = this.renderQueueZ;
     }
 
     /**
@@ -3242,6 +3278,7 @@ class PreRenderWorker extends AbstractWorker {
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = pose[2];
                         collector.stashRotS[wi] = pose[3];
+                        collector.stashZ[wi] = Transform.z[index];
                         if (type === 6 || (Layer._ySorting && Layer._ySorting[layerId])) {
                             this._storeEntitySortY(type, index, pose, collector.y, wi);
                         }
@@ -3252,6 +3289,7 @@ class PreRenderWorker extends AbstractWorker {
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = DecorationComponent.rotC[index];
                         collector.stashRotS[wi] = DecorationComponent.rotS[index];
+                        collector.stashZ[wi] = this._decorationZ(index);
                         DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
                     }
                     collector.type[wi] = type;
@@ -3280,6 +3318,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = pose[2];
             this._collectRotS[writeIdx] = pose[3];
+            this._collectZ[writeIdx] = Transform.z[index];
             // Drawn Y, whole pixels. A raw pose[1] key changes bits on a
             // fraction of a pixel and the painter swaps two sprites that
             // did not cross. Read only under Y-sort (E-98), and by an Adobe root's pieces.
@@ -3293,6 +3332,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = DecorationComponent.rotC[index];
             this._collectRotS[writeIdx] = DecorationComponent.rotS[index];
+            this._collectZ[writeIdx] = this._decorationZ(index);
             // N-450: the painter's foot, from where it is drawn (the depth programs stand it there).
             DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
         }
@@ -3579,6 +3619,12 @@ class PreRenderWorker extends AbstractWorker {
         out[1] = DecorationComponent.y[decoIdx] + oy;
     }
 
+    /** DX-WORLD3D: a decoration's height above the floor: its parent's z (an attached decoration rises with it), else 0. */
+    _decorationZ(decoIdx) {
+        const p = DecorationComponent.parentEntityIndex[decoIdx];
+        return p !== this._noParent && Transform.active?.[p] ? Transform.z[p] : 0;
+    }
+
     /**
      * lightGlow 'sorted' does not register lightGlows. Glows stay in the entity queue.
      * Add mode: a hidden lightGlows layer skips the collect.
@@ -3616,6 +3662,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy,
             this._collectRotC,
             this._collectRotS,
+            this._collectZ,
             true,
             hasOrder,
             hasOrder && this._entityYSort()
@@ -3626,7 +3673,7 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableCount = 0;
     }
 
-    _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, persist, hasOrder, ySort) {
+    _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, stashZ, persist, hasOrder, ySort) {
         const src = this._emitSource || (this._emitSource = {});
         src.count = count;
         src.maxItems = maxItems;
@@ -3637,6 +3684,7 @@ class PreRenderWorker extends AbstractWorker {
         src.stashY = stashY;
         src.stashRotC = stashRotC;
         src.stashRotS = stashRotS;
+        src.stashZ = stashZ;
         src.persist = persist;
         src.hasOrder = hasOrder;
         src.ySort = ySort;
@@ -4009,6 +4057,7 @@ class PreRenderWorker extends AbstractWorker {
                     collector.stashY,
                     collector.stashRotC,
                     collector.stashRotS,
+                    collector.stashZ,
                     false,
                     ySorting,
                     ySorting
@@ -4060,6 +4109,8 @@ class PreRenderWorker extends AbstractWorker {
         q.scaleY = views.scaleY;
         q.rotC = views.rotC;
         q.rotS = views.rotS;
+        // DX-WORLD3D 1b: the rows' heights (every gpuPack kernel's column table has it).
+        q.z = views.z;
         q.alpha = views.alpha;
         q.tint = views.tint;
         q.textureId = views.textureId;
@@ -4096,6 +4147,7 @@ class PreRenderWorker extends AbstractWorker {
         v.scaleY = this.renderQueueScaleY;
         v.rotC = this.renderQueueRotC;
         v.rotS = this.renderQueueRotS;
+        v.z = this.renderQueueZ;
         v.alpha = this.renderQueueAlpha;
         v.tint = this.renderQueueTint;
         v.textureId = this.renderQueueTextureId;
@@ -4161,6 +4213,8 @@ class PreRenderWorker extends AbstractWorker {
         // N-265: a light at the floor's height casts nothing into the lamps' map (lampCasts): it takes no tile and no slot
         // of maxShadowCastingLights, and nothing is stamped for it.
         const lightElevation = LightEmitter.elevation;
+        // DX-WORLD3D 1d: a source's height is its elevation over its entity's z (lampMap's tiles say the same).
+        const lightZ = Transform.z;
         // DX-SPOT: a cone is measured on the floor (y over groundScaleY).
         const invG = 1 / cameraFloorScaleY(this.config);
         const offsetX = LightEmitter.offsetX;
@@ -4188,7 +4242,7 @@ class PreRenderWorker extends AbstractWorker {
             if (!lightEnabled[id] || !lightCasts[id]) continue;
             const influence = lightRadius[id];
             if (!(influence > 0)) continue;
-            if (!(lightElevation[id] > 0)) continue;
+            if (!(lightElevation[id] + lightZ[id] > 0)) continue;
             // E-531: a light at brightness 0 is off (its shadow's strength is its brightness, below): no tile in the
             // lamps' map, no slot of maxShadowCastingLights, nothing stamped. A lamp a game dims by day costs nothing.
             if (lightBrightness[id] === 0) continue;
@@ -4376,6 +4430,8 @@ class PreRenderWorker extends AbstractWorker {
         w.orient = ShadowCaster.orient;
         w.opacity = ShadowCaster.opacity;
         w.baseRadius = ShadowCaster.baseRadius;
+        // DX-LATHE: setLathe({ alphaCut }), its record's CASTER_WAY_LATHE_ALPHA.
+        w.latheAlphaCut = ShadowCaster.latheAlphaCut || EMPTY_U8;
         w.textureId = ShadowCaster.textureId;
         w.textureScaleX = ShadowCaster.textureScaleX;
         w.textureScaleY = ShadowCaster.textureScaleY;
@@ -4778,27 +4834,24 @@ class PreRenderWorker extends AbstractWorker {
      * A skipped shadow frame (lighting.updateInterval > 1) reports the last
      * pack's counts, but the queue buffer alternates every frame: this one
      * holds rows from an older pack, or none (interval 2 always packs into the
-     * same buffer). Copy the last pack's rows in. Plain loops: no per-frame view.
+     * same buffer). Copy the last pack's rows in (copyRows: a memmove, no per-frame view).
      */
     _republishGpuShadows(dst, res) {
         const src = this._gpuShadowsFrom;
         if (!src || src === dst) return;
-        copyF32(dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
-        copyF32(dst.stamp, src.stamp, (res.stamp | 0) * GPU_KEYED_STAMP_FLOATS);
+        let bytes = this._gpuQueueBytes;
+        if (bytes.buffer !== dst.sun.buffer) bytes = this._gpuQueueBytes = new Uint8Array(dst.sun.buffer);
         const stampN = res.stamp | 0;
-        const di = dst.stampLightIdx;
-        const si = src.stampLightIdx;
-        for (let i = 0; i < stampN; i++) di[i] = si[i];
         const lightN = res.stampLights | 0;
-        for (let i = 0; i < lightN; i++) dst.stampLightIds[i] = src.stampLightIds[i];
-        if (dst.stampLightFade && src.stampLightFade) copyF32(dst.stampLightFade, src.stampLightFade, lightN);
+        copyRows(bytes, dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
+        copyRows(bytes, dst.stamp, src.stamp, stampN * GPU_KEYED_STAMP_FLOATS);
+        copyRows(bytes, dst.stampLightIdx, src.stampLightIdx, stampN);
+        copyRows(bytes, dst.stampLightIds, src.stampLightIds, lightN);
+        if (dst.stampLightFade && src.stampLightFade) copyRows(bytes, dst.stampLightFade, src.stampLightFade, lightN);
         // DX-ONEPATH item 4: and the casters' records that pack listed, under its scan's number (Pixi takes a number once).
         if (res.keyed) {
             dst.sunWaysFrame[0] = src.sunWaysFrame[0];
-            const words = (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS;
-            const dw = dst.sunWays;
-            const sw = src.sunWays;
-            for (let i = 0; i < words; i++) dw[i] = sw[i];
+            copyRows(bytes, dst.sunWays, src.sunWays, (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS);
         }
     }
 
@@ -4873,11 +4926,13 @@ class PreRenderWorker extends AbstractWorker {
             k.gbufFlags = flags;
             k.gbufSelf = ShadowCaster.selfShadow || EMPTY_U8;
             k.gbufZ = this._packOrdered && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex || EMPTY_I16 : EMPTY_I16;
+            k.gbufOwner = DecorationComponent.owner || EMPTY_U32;
         } else {
             k.gbufOut = EMPTY_F32;
             k.gbufFlags = EMPTY_U8;
             k.gbufSelf = EMPTY_U8;
             k.gbufZ = EMPTY_I16;
+            k.gbufOwner = EMPTY_U32;
         }
         const b = this._gpuPackWasm;
         const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
@@ -5033,12 +5088,21 @@ class PreRenderWorker extends AbstractWorker {
         return proxyView(this._proxyView, cam);
     }
 
+    /** The visible-light lists hold n ids or more; they grow only when the scene holds more lights than ever. */
+    _growLightLists(n) {
+        let cap = this._lightPersistScratch.length || 64;
+        while (cap < n) cap *= 2;
+        this._sortedLightEntities = new Uint32Array(cap);
+        this._lightPersistScratch = new Uint32Array(cap);
+        this._lightFlashScratch = new Uint32Array(cap);
+    }
+
     /**
      * LightEmitter list → visibleLightsData SAB (shadows not required).
      * Independent of the shadow casters' rows (the walls' sweep still needs this).
      */
     _collectVisibleLights() {
-        const lightEntities = this._sortedLightEntities;
+        let lightEntities = this._sortedLightEntities;
         let written = 0;
 
         const lightEnabled = LightEmitter.active;
@@ -5067,14 +5131,18 @@ class PreRenderWorker extends AbstractWorker {
             const viewMinY = worldBounds.minY;
             const viewMaxY = worldBounds.maxY;
 
+            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
+                ? EMPTY_OWNED_IDS
+                : Query.queryActiveEntities(this._queryLightEmitter);
+            // Every visible light fits, past the light cap too: the full list's cut below picks the nearest of them.
+            if (this._lightPersistScratch.length < lightEntitiesRaw.length) {
+                this._growLightLists(lightEntitiesRaw.length);
+                lightEntities = this._sortedLightEntities;
+            }
             const persistScratch = this._lightPersistScratch;
             const flashScratch = this._lightFlashScratch;
             let persistN = 0;
             let flashN = 0;
-
-            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-                ? EMPTY_OWNED_IDS
-                : Query.queryActiveEntities(this._queryLightEmitter);
             for (let i = 0; i < lightEntitiesRaw.length; i++) {
                 const lightIdx = lightEntitiesRaw[i];
                 if (!lightEnabled[lightIdx]) continue;

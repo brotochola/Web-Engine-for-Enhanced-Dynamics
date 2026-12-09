@@ -8,7 +8,8 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { Grid } from '../../src/core/grid.js';
-import { readyBulletStamps, writeBulletColumns } from '../../src/core/bulletTickClient.js';
+import { writeBulletColumns } from '../../src/core/bulletTickClient.js';
+import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 
 // E-76 W19, the bullet tick kernel (wasm/bulletTick.c). On the same bytes, one bullet_tick over the pool must

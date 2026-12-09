@@ -62,6 +62,10 @@ fn mainVert(
     xy = pose.xy;
     cs = pose.zw;
   }
+  // DX-WORLD3D 1g: the entity's lift (meshUvFill.vert.glsl).
+  let poseRows = i32(textureDimensions(uPoseTable).y) * 4 / 5;
+  let liftAt = id >> 2u;
+  let lift = textureLoad(uPoseTable, vec2<i32>(liftAt % 256, poseRows + liftAt / 256), 0)[id & 3];
   let c = cs.x;
   let s = cs.y;
   var rotated = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c);
@@ -75,9 +79,13 @@ fn mainVert(
       rotated = vec2<f32>(local.x * heading.x - local.y * heading.y, f * (local.x * heading.y + local.y * heading.x));
     }
   }
-  // DX-SUNMESH: a sunProjected layer's U is the vertex's height.
-  let height = aUV.x;
-  let world = rotated + xy + height * sunShadow.uSunShadow.xy;
+  // DX-SUNMESH: a sunProjected layer's U is the vertex's height; the lift as meshUvFill.vert.glsl adds it.
+  let projected = sunShadow.uSunShadow.z != 0.0 || sunShadow.uSunShadow.w != 0.0;
+  let height = aUV.x + select(0.0, lift, projected);
+  var world = rotated + xy + height * sunShadow.uSunShadow.xy;
+  if (!projected) {
+    world.y -= lift;
+  }
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let clip = mvp * vec3<f32>(world, 1.0);
   let tintBits = bitcast<u32>(aInstTintBits);

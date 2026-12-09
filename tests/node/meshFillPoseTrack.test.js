@@ -155,15 +155,22 @@ function refCanSkip(views, lastRevision, prevPose) {
   return !refPoseOrPresenceChanged(views, prevPose);
 }
 
-/** ColliderFillBatch.uploadPoseTable at a43899ed, on a batch-like ctx (MeshUvFillBatch's was the same). */
+/**
+ * ColliderFillBatch.uploadPoseTable at a43899ed, on a batch-like ctx (MeshUvFillBatch's was the same), with DX-WORLD3D
+ * 1g's layout: the pose rows, then a quarter as many rows of lifts (Transform.z x heightScaleY, entity i's at float
+ * poseRows * 1024 + i).
+ */
 function refUploadPoseTable(ctx, instanceEntity, count, views) {
   const n = count | 0;
   if (n <= 0 || !instanceEntity) return 0;
   const entityCount = views.entityCount | 0;
   const width = 256;
-  const height = Math.max(1, ((entityCount + width - 1) / width) | 0);
+  const poseRows = Math.max(1, ((entityCount + width - 1) / width) | 0);
+  const height = poseRows + Math.ceil(poseRows / 4);
   const need = width * height * 4;
-  if (!ctx.poseTable || ctx.poseTable.length < need) ctx.poseTable = new Float32Array(need);
+  const zAt = poseRows * width * 4;
+  const hs = views.heightScaleY > 0 ? views.heightScaleY : 1;
+  if (!ctx.poseTable || ctx.poseTable.length !== need) ctx.poseTable = new Float32Array(need);
   if (!ctx._poseGen || ctx._poseGen.length < entityCount) ctx._poseGen = new Int32Array(entityCount);
   const table = ctx.poseTable;
   const gen = ctx._poseGen;
@@ -183,6 +190,7 @@ function refUploadPoseTable(ctx, instanceEntity, count, views) {
     table[o + 1] = pose[1];
     table[o + 2] = pose[2];
     table[o + 3] = pose[3];
+    table[zAt + i] = views.z && views.z.length >= entityCount ? views.z[i] * hs : 0;
   }
   ctx._poseWidth = width;
   ctx._poseHeight = height;

@@ -46,10 +46,15 @@ void main() {
     xy = pose.xy;
     cs = pose.zw;
   }
+  // DX-WORLD3D 1g: the entity's lift, its Transform.z x heightScaleY in screen px, four a texel in the rows after the
+  // poses (colliderFillBatch.js meshPoseTableRows), which are four fifths of the table's height.
+  int poseRows = textureSize(uPoseTable, 0).y * 4 / 5;
+  int liftAt = id >> 2;
+  float lift = texelFetch(uPoseTable, ivec2(liftAt % 256, poseRows + liftAt / 256), 0)[id & 3];
   float c = cs.x;
   float s = cs.y;
   vec2 rotated = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
-  vec2 world = rotated + xy;
+  vec2 world = rotated + xy - vec2(0.0, lift);
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   vec3 clip = mvp * vec3(world, 1.0);
   gl_Position = vec4(clip.xy, aInstDepth, 1.0);

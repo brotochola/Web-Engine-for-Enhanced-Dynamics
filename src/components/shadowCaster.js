@@ -1,6 +1,7 @@
 // ShadowCaster.js - How an entity casts its shadow, for the sun and for the lamps apart (DX-CASTER, DX_LIGHT3D_PLAN.md §5.5):
-// its sprite's silhouette (the default), its height map, a volume or a wall. Shadow pixels are written to the double-buffered
-// shadow render queue (not this SoA); the entity SoA says how each entity casts.
+// its sprite's silhouette (the default), its height map, a lathe (DX-LATHE: the round volume its picture implies), a
+// volume or a wall. Shadow pixels are written to the double-buffered shadow render queue (not this SoA); the entity SoA
+// says how each entity casts.
 //
 // A class lists ShadowCaster alone. A volume is an internal VolumeShadowCaster's (a mesh on the volumeShadows layer, with room
 // in a scene whose config.lighting.maxVolumes is above 0), and a wall is the internal LightOccluder's columns (the visibility
@@ -10,8 +11,8 @@
 //
 // N-487: a character of layers (a class that lists LpcAnimComponent or AdobeAnimComponent) casts its layers' card, which
 // takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and baseRadius; setHeightMap(),
-// setSprite({ frame }), setSprite({ orient: 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame throw on one
-// (refuseOnCharacter).
+// setLathe(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame
+// throw on one (refuseOnCharacter).
 //
 // E-533: each setter is a static that takes the entity's index (ShadowCaster.setBox(i, w, d, h), ShadowCaster.lamps.setWall(i)),
 // and the instance's methods call them. Nothing is kept per instance but the two CastSide objects of shadowCaster.sun and
@@ -29,12 +30,13 @@ import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
 
 /**
  * DX-CASTER (plan §5.5, F9): how an entity casts, for the sun and for the lamps apart. AUTO is its sheet's default
- * (meta.shadowCast: a render with a height map casts its solid unless the sheet says 'sprite'). AUTO, SPRITE and HEIGHT_MAP
- * are the sprite rows'; BOX and HULL the volume's (setBox, addLevel, setHull); WALL the LightOccluder's (lamps and
- * headlights, in a scene with config.lighting.walls).
+ * (meta.shadowCast: a render with a height map casts its solid unless the sheet says 'sprite'). AUTO, SPRITE, HEIGHT_MAP
+ * and LATHE are the sprite rows' (DX-LATHE: the row casts the lathe its frame's picture implies, latheShadowMap.js); BOX
+ * and HULL the volume's (setBox, addLevel, setHull); WALL the LightOccluder's (lamps and headlights, in a scene with
+ * config.lighting.walls). LATHE is the 3-bit kind's last value (gpuQueueLayout.js CASTER_WAY_LATHE).
  */
-export const CAST_KIND = Object.freeze({ AUTO: 0, SPRITE: 1, HEIGHT_MAP: 2, BOX: 3, HULL: 4, WALL: 5, NONE: 6 });
-const KIND_NAMES = ['sprite', 'sprite', 'heightMap', 'box', 'hull', 'wall', 'none'];
+export const CAST_KIND = Object.freeze({ AUTO: 0, SPRITE: 1, HEIGHT_MAP: 2, BOX: 3, HULL: 4, WALL: 5, NONE: 6, LATHE: 7 });
+const KIND_NAMES = ['sprite', 'sprite', 'heightMap', 'box', 'hull', 'wall', 'none', 'lathe'];
 
 /** The selfShadow column: 0 the asset's way (on for a render with a footprint, off for one view), 1 on, 2 off. */
 export const SELF_SHADOW = Object.freeze({ AUTO: 0, ON: 1, OFF: 2 });
@@ -52,9 +54,9 @@ function warnOnce(text) {
   console.warn(`WeedJS: ${text}`);
 }
 
-/** Kinds the sprite rows cast: its sheet's way, its card, its solid. */
+/** Kinds the sprite rows cast: its sheet's way, its card, its solid, its lathe. */
 function castsSprite(kind) {
-  return kind <= CAST_KIND.HEIGHT_MAP;
+  return kind <= CAST_KIND.HEIGHT_MAP || kind === CAST_KIND.LATHE;
 }
 
 function castsVolume(kind) {
@@ -259,6 +261,21 @@ function castHeightMap(i, sun, lamps) {
 }
 
 /**
+ * DX-LATHE: the round volume the frame's picture implies, for the light kinds: each row of its silhouette turned about the
+ * vertical axis, cast instead of the card (the sprite still draws and takes light as it does). `alphaCut` cuts it by the
+ * picture's alpha as the camera sees it (a crown's holes let light through); it is the entity's, whichever light kind set
+ * it last. A frame the atlas measured no profile for casts nothing. N-487: a character of layers throws (its parts move
+ * apart; their card serves them).
+ */
+function castLathe(i, sun, lamps, { alphaCut = false } = {}) {
+  refuseOnCharacter(i, `${callerName(sun, lamps)}.setLathe()`, 'its parts move apart, and no one picture is its volume');
+  if (typeof alphaCut !== 'boolean') warnOnce(`shadowCaster.setLathe: alphaCut is true or false, not ${String(alphaCut)}`);
+  ShadowCaster.latheAlphaCut[i] = alphaCut === true ? 1 : 0;
+  if (ShadowCaster.heightMultiplier[i] === 0) ShadowCaster.heightMultiplier[i] = 1;
+  writeKinds(i, sun, lamps, CAST_KIND.LATHE);
+}
+
+/**
  * Whether a volume setter may give the entity a volume; false warned once: the lamps have no volume of their own, or the scene
  * keeps no room for volumes (config.lighting.maxVolumes: the layer and the mesh arena's share are made at load).
  */
@@ -343,6 +360,11 @@ class CastSideByIndex {
     castHeightMap(i, this._sun, this._lamps);
   }
 
+  /** DX-LATHE: the lathe its picture implies, for this light kind (CastSide.setLathe's options). */
+  setLathe(i, options) {
+    castLathe(i, this._sun, this._lamps, options);
+  }
+
   /** A box for this light kind, which replaces the volume (ShadowCaster.setBox's arguments after the index). */
   setBox(i, width, depth, height, options) {
     castBox(i, this._sun, this._lamps, width, depth, height, options);
@@ -403,6 +425,15 @@ class CastSide {
     return this._caster;
   }
 
+  /**
+   * DX-LATHE: the round volume its picture implies, for this light kind (CASTER_METHODS.setLathe says how).
+   * @param {{ alphaCut?: boolean }} [options]
+   */
+  setLathe(options) {
+    this._side.setLathe(this._caster.index, options);
+    return this._caster;
+  }
+
   /** A box, which replaces the volume (ShadowCaster.setBox's arguments). */
   setBox(width, depth, height, options) {
     this._side.setBox(this._caster.index, width, depth, height, options);
@@ -459,6 +490,8 @@ export class ShadowCaster extends Component {
     // 0 the asset's way). Kept for the 3D shadows; nothing draws them yet.
     baseRadius: Float32Array,
     selfShadow: Uint8Array,
+    // DX-LATHE: setLathe's alphaCut (1: the lathe is cut by the picture's alpha as the camera sees it).
+    latheAlphaCut: Uint8Array,
   };
 
   constructor(index) {
@@ -490,6 +523,11 @@ export class ShadowCaster extends Component {
   /** E-533: entity i's solid, for every light (shadowCaster.setHeightMap, by index; needs the sheet's heightMap). */
   static setHeightMap(i) {
     castHeightMap(i, true, true);
+  }
+
+  /** DX-LATHE: entity i's lathe, for every light (shadowCaster.setLathe, by index). */
+  static setLathe(i, options) {
+    castLathe(i, true, true, options);
   }
 
   /** E-533: a box for every light (shadowCaster.setBox, by index: its arguments after the index). */
@@ -594,6 +632,18 @@ export const CASTER_METHODS = {
   },
 
   /**
+   * DX-LATHE: the round volume its picture implies, for every light: each row of the frame's silhouette turned about the
+   * vertical axis (a tree's crown, a lamp's head, an umbrella), cast instead of the card from any light's height and
+   * direction, the disc under a tree at noon. The sprite draws and takes light as it does. A character of layers throws.
+   * @param {{ alphaCut?: boolean }} [options] alphaCut: cut by the picture's alpha as the camera sees it (a crown's holes
+   *   let light through); false (the default), the full lathe
+   */
+  setLathe(options) {
+    ShadowCaster.setLathe(this.index, options);
+    return this;
+  },
+
+  /**
    * A box, for every light: a volume on the volumeShadows layer, in the entity's frame (it moves and turns with the entity).
    * Replaces the volume. The scene keeps room for volumes with config.lighting.maxVolumes.
    * @param {number} width along x, the way the entity looks
@@ -686,7 +736,7 @@ export const CASTER_METHODS = {
   },
 
   /**
-   * What it casts for the sun: 'sprite' | 'heightMap' | 'box' | 'hull' | 'wall' | 'none' (read only). With nothing set
+   * What it casts for the sun: 'sprite' | 'heightMap' | 'lathe' | 'box' | 'hull' | 'wall' | 'none' (read only). With nothing set
    * (CAST_KIND.AUTO) it is what its sheet casts: 'heightMap' for a render that casts its solid, else 'sprite'.
    */
   get type() {

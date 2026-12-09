@@ -197,7 +197,7 @@ class SpatialWorker extends AbstractWorker {
 
     // O(1) duplicate detection for multi-cell entities
     // processedMarker[entityB] = (frameStamp | entityA) encodes both frame and source entity
-    // Top 12 bits = frame counter, low 20 bits = entityA (packSpatialPairStamp). Avoids fill() every frame.
+    // Top 12 bits = frame counter, low 20 bits = entityA (packSpatialPairStamp in tests/reference/spatialGather.mjs). Avoids fill() every frame.
     this.processedMarker = null; // Int32Array
     this._processedFrameCounter = 0;
     // E-268: per entity, the frame (mod 254) this worker last kept its row clear; see _findNeighbors.
@@ -447,7 +447,7 @@ class SpatialWorker extends AbstractWorker {
         : new Float32Array(data.buffers.entityPosData);
     }
     // Initialize duplicate detection marker for neighbors (entityB): 12 frame bits over 20 id bits.
-    // Int32Array, as packSpatialPairStamp is an int32: from stamp frame 2048 its top bit is set,
+    // Int32Array, as the stamp is an int32: from stamp frame 2048 its top bit is set,
     // and a Uint32Array element read back as unsigned never equalled it, so the dedup failed for
     // half of every frame cycle and candidates in several cells were appended once per cell.
     this.processedMarker = new Int32Array(this.globalEntityCount);

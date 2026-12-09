@@ -68,7 +68,7 @@ export function emitConfig(mix, count, ease, area) {
     count,
     x: area.x,
     y: area.y,
-    z: { min: -2000, max: -300 },
+    z: { min: 300, max: 2000 },
     vx: { min: -15, max: 15 },
     vy: { min: -15, max: 15 },
     vz: { min: -2, max: 2 },
@@ -80,7 +80,7 @@ export function emitConfig(mix, count, ease, area) {
   };
   if (mix === 'bounce') {
     // Low enough to land within a test run, with floor bounces before the despawn.
-    cfg.z = { min: -300, max: -20 };
+    cfg.z = { min: 20, max: 300 };
     cfg.bounces = { min: 1, max: 3 };
     cfg.bounciness = { min: 0.3, max: 0.8 };
     cfg.bounceFriction = { min: 0.4, max: 0.9 };

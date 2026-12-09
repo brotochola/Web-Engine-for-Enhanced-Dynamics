@@ -48,6 +48,11 @@ void main() {
     xy = pose.xy;
     cs = pose.zw;
   }
+  // DX-WORLD3D 1g: the entity's lift, its Transform.z x heightScaleY in screen px, four a texel in the rows after the
+  // poses (colliderFillBatch.js meshPoseTableRows), which are four fifths of the table's height.
+  int poseRows = textureSize(uPoseTable, 0).y * 4 / 5;
+  int liftAt = id >> 2;
+  float lift = texelFetch(uPoseTable, ivec2(liftAt % 256, poseRows + liftAt / 256), 0)[id & 3];
   float c = cs.x;
   float s = cs.y;
   vec2 rotated = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
@@ -63,9 +68,12 @@ void main() {
       rotated = vec2(local.x * heading.x - local.y * heading.y, f * (local.x * heading.y + local.y * heading.x));
     }
   }
-  // DX-SUNMESH: a sunProjected layer's U is the vertex's height.
-  float height = aUV.x;
+  // DX-SUNMESH: a sunProjected layer's U is the vertex's height. A projected layer (uSunShadow's z or w set: the
+  // volumes' layer, a DX-SUNMESH layer, the maps' programs) lifts every height; any other draws the mesh higher.
+  bool projected = uSunShadow.z != 0.0 || uSunShadow.w != 0.0;
+  float height = aUV.x + (projected ? lift : 0.0);
   vec2 world = rotated + xy + height * uSunShadow.xy;
+  if (!projected) world.y -= lift;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   vec3 clip = mvp * vec3(world, 1.0);
   // No depth: the layer's draw neither tests nor writes it (N-119).

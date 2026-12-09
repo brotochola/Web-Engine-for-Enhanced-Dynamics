@@ -12,7 +12,7 @@ import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
-import { depthFootCode } from '../../src/render/pixelDepth.js';
+import { depthFootCode } from './renderMathJs.mjs';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
@@ -81,6 +81,7 @@ function emitSpriteQueue(deltaTime, source) {
     const stashPy = source.stashY;
     const stashRc = source.stashRotC;
     const stashRs = source.stashRotS;
+    const stashPz = source.stashZ;
 
     // sortKey is written for the CPU painter. Pixi reinserts; this pass does not sort.
     const detail = source.persist && this.collectDetailedStats;
@@ -94,6 +95,7 @@ function emitSpriteQueue(deltaTime, source) {
     const rqScaleY = this.renderQueueScaleY;
     const rqRotC = this.renderQueueRotC;
     const rqRotS = this.renderQueueRotS;
+    const rqZ = this.renderQueueZ;
     const rqAlpha = this.renderQueueAlpha;
     const rqTint = this.renderQueueTint;
     const rqTextureId = this.renderQueueTextureId;
@@ -243,7 +245,7 @@ function emitSpriteQueue(deltaTime, source) {
     if (persistBuf >= 0) {
         persistHit = this._type0PersistHit(persistBuf, count, collectorType, collectorIndex);
         if (persistHit) {
-            persistOthers = this._writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, deltaTime);
+            persistOthers = this._writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, stashPz, deltaTime);
         }
     }
     // E-98b. On a persist frame of sprites only, the loop below would only count the rows.
@@ -335,6 +337,7 @@ function emitSpriteQueue(deltaTime, source) {
             }
 
             rqX[out] = currX;
+            rqZ[out] = stashPz ? stashPz[i] : Transform.z[idx];
             rqY[out] = currY;
             rqScaleX[out] = sx;
             rqScaleY[out] = sy;
@@ -401,11 +404,13 @@ function emitSpriteQueue(deltaTime, source) {
         } else if (type === 1) {
             // === PARTICLE ===
             rqX[out] = particleX[idx];
+            rqY[out] = particleY[idx];
             // Zenithal: height → scale (and alpha). Never fold z into Y.
-            // Flat: y only. Else (topdown): screenY = y + z.
+            // Flat: y only. Else (topdown): its floor point y and its height z in the z column (DX-WORLD3D 1e: px of
+            // height, positive up), which the keyed lift draws z x heightScaleY higher.
             if (particleViewMode && particleViewMode[idx] === CAMERA_TYPES.ZENITHAL && !(particleFlat && particleFlat[idx])) {
-                rqY[out] = particleY[idx];
-                const height = -particleZ[idx];
+                rqZ[out] = 0;
+                const height = particleZ[idx];
                 const heightFactor = 1 + (height / this.zenithalMaxHeight) * this.zenithalScaleFactor;
                 rqScaleX[out] = particleScaleX[idx] * heightFactor * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * heightFactor * (particleFlipY[idx] ? -1 : 1);
@@ -416,12 +421,12 @@ function emitSpriteQueue(deltaTime, source) {
                 }
                 rqAlpha[out] = a;
             } else if (particleFlat && particleFlat[idx]) {
-                rqY[out] = particleY[idx];
+                rqZ[out] = 0;
                 rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
                 rqAlpha[out] = particleAlpha[idx];
             } else {
-                rqY[out] = particleY[idx] + particleZ[idx];
+                rqZ[out] = particleZ[idx];
                 rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
                 rqAlpha[out] = particleAlpha[idx];
@@ -447,9 +452,11 @@ function emitSpriteQueue(deltaTime, source) {
                 const px = this._prevLfX[idx];
                 const py = this._prevLfY[idx];
                 rqX[out] = px + (lf.x[idx] - px) * alpha;
+                rqZ[out] = 0;
                 rqY[out] = py + (lf.y[idx] - py) * alpha;
             } else {
                 rqX[out] = lf.x[idx];
+                rqZ[out] = 0;
                 rqY[out] = lf.y[idx];
             }
             rqScaleX[out] = lf.scaleX[idx];
@@ -493,6 +500,7 @@ function emitSpriteQueue(deltaTime, source) {
                 ref.tileOffsetV[out] = DecorationComponent.faceZ[idx];
             }
             rqX[out] = decoWorldX;
+            rqZ[out] = stashPz ? stashPz[i] : this._decorationZ(idx);
             rqY[out] = decoWorldY;
             rqScaleX[out] = decoScaleX[idx];
             rqScaleY[out] = decoScaleY[idx];
@@ -512,9 +520,11 @@ function emitSpriteQueue(deltaTime, source) {
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
+                rqZ[out] = 0;
                 rqY[out] = -10000;
             } else {
                 rqX[out] = bulletX[idx];
+                rqZ[out] = 0;
                 rqY[out] = bulletY[idx] + (bulletOffsetY[idx] ?? 0);
                 rqScaleX[out] = bulletScale[idx];
                 rqScaleY[out] = bulletScale[idx];
@@ -535,6 +545,7 @@ function emitSpriteQueue(deltaTime, source) {
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
+                rqZ[out] = 0;
                 rqY[out] = -10000;
             } else {
                 const currX = bulletX[idx];
@@ -550,6 +561,7 @@ function emitSpriteQueue(deltaTime, source) {
                     rqScaleX[out] = 0;
                     rqScaleY[out] = 0;
                     rqX[out] = -10000;
+                    rqZ[out] = 0;
                     rqY[out] = -10000;
                 } else {
                     const adx = dx < 0 ? -dx : dx;
@@ -559,6 +571,7 @@ function emitSpriteQueue(deltaTime, source) {
                     const lengthApprox = 0.96 * max + 0.4 * min;
 
                     rqX[out] = (startX + currX) * 0.5;
+                    rqZ[out] = 0;
                     rqY[out] = (startY + currY) * 0.5;
                     rqScaleX[out] = lengthApprox / 10;
                     rqScaleY[out] = bulletTrailWidth[idx];
@@ -588,9 +601,12 @@ function emitSpriteQueue(deltaTime, source) {
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
+                rqZ[out] = Transform.z[idx];
                 rqY[out] = -10000;
             } else {
                 rqX[out] = entityX[idx] + lightOffsetX[idx] * entityRotC[idx] - lightOffsetY[idx] * entityRotS[idx];
+                // DX-WORLD3D 1d: the halo rises with its entity (Transform.z), as its light does.
+                rqZ[out] = Transform.z[idx];
                 // DX-GLOWRADIUS: at its light's foot (its pixel depth is its lamp's); glowOffsetY lifts the picture
                 // through its anchor.
                 rqY[out] = entityY[idx] + lightOffsetX[idx] * entityRotS[idx] + lightOffsetY[idx] * entityRotC[idx];
@@ -732,8 +748,9 @@ function _writeQueueShadow(out, entityIndex, ref) {
     if (offY) offY[out] = cast ? (scOy ? (scOy[i] || 0) : 0) : 0;
 }
 
-function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, deltaTime) {
+function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, stashPz, deltaTime) {
     const rqX = this.renderQueueX;
+    const rqZ = this.renderQueueZ;
     const rqY = this.renderQueueY;
     const rqRotC = this.renderQueueRotC;
     const rqRotS = this.renderQueueRotS;
@@ -776,6 +793,7 @@ function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, 
         const idx = collectorIndex[i];
         rqX[i] = stashPx[i];
         rqY[i] = stashPy[i];
+        rqZ[i] = stashPz[i];
         if (inherit && inherit[idx]) {
             rqRotC[i] = stashRc[i];
             rqRotS[i] = stashRs[i];

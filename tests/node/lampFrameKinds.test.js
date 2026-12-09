@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, keyedFrameOf } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameOf } from '../reference/gpuPackJs.mjs';
 import {
   GPU_PACK_COLUMNS, bindGpuPack, keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes,
 } from '../../src/render/gpuPackClient.js';

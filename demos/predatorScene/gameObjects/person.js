@@ -50,7 +50,7 @@ export class Person extends Lootable {
   static punchRangeSq = 30 ** 2; // Distance to start punching
   static punchDamage = 0.3; // Damage per punch
   static muzzleDistancePx = 30; // Distance from actor center to muzzle in world px
-  static muzzleHeightPx = -30; // Visual muzzle height (negative = above ground)
+  static muzzleHeightPx = 30; // The gun's height above the floor, px (a particle's z; the bullet's offsetY is minus it)
 
   // Damage resistance (static - same for all Person instances)
   static resistance = 0.5;
@@ -165,7 +165,7 @@ export class Person extends Lootable {
     if (damage < 0.1) return;
 
     // Blood from 30 px up, as many drops as the damage.
-    ParticleEmitter.emitPreset(WOUND_BLOOD, Transform.x[i], Transform.y[i], -30, Math.floor(damage * (rng() * 10 + 4)));
+    ParticleEmitter.emitPreset(WOUND_BLOOD, Transform.x[i], Transform.y[i], 30, Math.floor(damage * (rng() * 10 + 4)));
   }
 
   /**
@@ -339,8 +339,9 @@ export class Person extends Lootable {
     }
     const vx = shotDirX * speed;
     const vy = shotDirY * speed;
-    // The weapon's bullet preset holds its look and damage (E-541: no config object per shot); i is the shooter.
-    BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, muzzleHeightPx, vx, vy, i);
+    // The weapon's bullet preset holds its look and damage (E-541: no config object per shot); i is the shooter. Its
+    // offsetY is screen px, negative up: the gun's height drawn.
+    BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, -muzzleHeightPx, vx, vy, i);
 
     if (weapon.sound) {
       SoundManager.play(
@@ -360,7 +361,7 @@ export class Person extends Lootable {
     // One emit of two: the same two sprites as two emits of one (each draws its texture, scales and alpha in turn, into
     // the next free slot), for one emit's fixed work (E-589).
     ParticleEmitter.emitPreset(MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 2, shotDirX, shotDirY);
-    Flash.spawnPreset(MUZZLE_FLASH, muzzleX, muzzleY, -muzzleHeightPx);
+    Flash.spawnPreset(MUZZLE_FLASH, muzzleX, muzzleY, muzzleHeightPx);
 
     this.shootingSparks(shotDirX, shotDirY, muzzleX, muzzleY, muzzleHeightPx);
 
@@ -455,7 +456,7 @@ export class Person extends Lootable {
     SoundManager.play(deathSound, 0.8, 0.9, 1.1, 0, 0, x, y, 'voice');
 
     // 10 to 14 drops of blood, from 10 px up
-    ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, -10, Math.floor(10 + rng() * 5));
+    ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 10, Math.floor(10 + rng() * 5));
 
     // Start dying animation IMMEDIATELY - forceChangeState executes transition now
     // (changeState only queues for next tick, which can cause animation issues).

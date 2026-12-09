@@ -221,6 +221,7 @@ export function customLayerCollector(n, ySort = false) {
   return {
     y: new Float32Array(n), type: new Uint8Array(n), index: new Int32Array(n),
     stashX: new Float32Array(n), stashY: new Float32Array(n), stashRotC: new Float32Array(n), stashRotS: new Float32Array(n),
+    stashZ: new Float32Array(n),
     count: 0, maxItems: n, ySort, _overflowWarned: false,
   };
 }

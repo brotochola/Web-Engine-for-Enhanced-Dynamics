@@ -155,8 +155,8 @@ const SITES = {
     old: (i, k) => {
       const damage = 0.2 + k * 0.05;
       ParticleEmitter.emit({
-        count: Math.floor(damage * (rng() * 10 + 4)), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: -30,
-        angleXY: { min: 0, max: 360 }, speed: { min: 0.7, max: 1.66 }, vz: { min: -4, max: 0 }, lifespan: 2000,
+        count: Math.floor(damage * (rng() * 10 + 4)), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: 30,
+        angleXY: { min: 0, max: 360 }, speed: { min: 0.7, max: 1.66 }, vz: { min: 0, max: 4 }, lifespan: 2000,
         gravity: 0.22, scale: { min: 0.12, max: 0.3 }, alpha: { min: 0.66, max: 0.95 },
         tint: { min: 0xaaaaaa, max: 0xffffff }, stayOnTheFloor: true,
       });
@@ -167,8 +167,8 @@ const SITES = {
     old: (i) => {
       void ['dolor1', 'dolor2', 'dolor3', 'dolor4'][(rng() * 4) | 0];
       ParticleEmitter.emit({
-        count: Math.floor(10 + rng() * 5), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: -10,
-        angleXY: { min: 0, max: 360 }, speed: { min: 0.7, max: 2 }, vz: { min: -4, max: 0 }, lifespan: 2000,
+        count: Math.floor(10 + rng() * 5), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: 10,
+        angleXY: { min: 0, max: 360 }, speed: { min: 0.7, max: 2 }, vz: { min: 0, max: 4 }, lifespan: 2000,
         gravity: 0.15, scale: { min: 0.1, max: 0.2 }, alpha: { min: 0.4, max: 0.9 },
         tint: { min: 0xaaaaaa, max: 0xffffff }, stayOnTheFloor: true,
       });
@@ -182,7 +182,7 @@ const SITES = {
       const shotDirY = Math.sin(a);
       const muzzleX = Transform.x[i] + shotDirX * 20;
       const muzzleY = Transform.y[i] + shotDirY * 20;
-      const muzzleHeightPx = -34;
+      const muzzleHeightPx = 34;
       for (let n = 0; n < 2; n++) {
         ParticleEmitter.emit({
           count: 1, x: muzzleX, y: muzzleY + 1, texture: 'muzzle' + Math.floor(rng() * 3 + 1),
@@ -190,7 +190,7 @@ const SITES = {
           alpha: rng() * 0.5 + 0.5, anchorX: 0, anchorY: 0.5, z: muzzleHeightPx, gravity: 0, lifespan: 50, speed: 0,
         });
       }
-      Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: -muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0, elevation: 30 });
+      Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
     },
     // person.js's two lines (Person.shoot itself needs a weapon, a target and the bullet pool): since E-589 the two
     // sprites are one emit of two, which must write what the two emits of one wrote.
@@ -200,9 +200,9 @@ const SITES = {
       const shotDirY = Math.sin(a);
       const muzzleX = Transform.x[i] + shotDirX * 20;
       const muzzleY = Transform.y[i] + shotDirY * 20;
-      const muzzleHeightPx = -34;
+      const muzzleHeightPx = 34;
       ParticleEmitter.emitPreset(presets.MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 2, shotDirX, shotDirY);
-      Flash.spawnPreset(presets.MUZZLE_FLASH, muzzleX, muzzleY, -muzzleHeightPx);
+      Flash.spawnPreset(presets.MUZZLE_FLASH, muzzleX, muzzleY, muzzleHeightPx);
     },
   },
   'Person.shootingSparks': {
@@ -210,14 +210,14 @@ const SITES = {
       const dirX = Math.cos(k);
       const dirY = Math.sin(k);
       ParticleEmitter.emit({
-        count: Math.floor(rng() * 10) + 10, x: Transform.x[i], y: Transform.y[i] + 1, z: -34, dirX, dirY,
+        count: Math.floor(rng() * 10) + 10, x: Transform.x[i], y: Transform.y[i] + 1, z: 34, dirX, dirY,
         spread: (10 * Math.PI) / 180, speed: { min: 0.1, max: 10 }, rotation: { min: 0, max: 360 },
-        vz: { min: -1, max: 5 }, gravity: 0.4, lifespan: { min: 33, max: 100 }, scale: { min: 0.15, max: 0.5 },
+        vz: { min: -5, max: 1 }, gravity: 0.4, lifespan: { min: 33, max: 100 }, scale: { min: 0.15, max: 0.5 },
         texture: '_whiteCircle', tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5, max: 0.8 },
         despawnOnGroundContact: true,
       });
     },
-    now: (i, k) => Person.shootingSparks(Math.cos(k), Math.sin(k), Transform.x[i], Transform.y[i], -34),
+    now: (i, k) => Person.shootingSparks(Math.cos(k), Math.sin(k), Transform.x[i], Transform.y[i], 34),
   },
   'Fire.emitSparks (may skip)': {
     old: (i, k) => {
@@ -228,8 +228,8 @@ const SITES = {
         count: Math.floor(rng() * 3 * fadeFactor) + 1,
         x: Transform.x[i] + (rng() * radius - radius * 0.5),
         y: Transform.y[i] + (rng() * radius - radius * 0.5),
-        z: -radius - rng() * radius,
-        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: -rng() * 2 - 2, gravity: -0.1,
+        z: radius + rng() * radius,
+        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: rng() * 2 + 2, gravity: -0.1,
         lifespan: { min: 200, max: 500 }, scale: 0.25 * fadeFactor, texture: 'square',
         tint: { min: 0xffff00, max: 0xffbb00 }, alpha: { min: 0.8 * fadeFactor, max: 1 * fadeFactor },
       });
@@ -244,8 +244,8 @@ const SITES = {
       const baseScale = FireComponent.baseScale[i];
       ParticleEmitter.emit({
         count: Math.floor(rng() * 2 * fadeFactor) + 1, x: Transform.x[i], y: Transform.y[i],
-        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: -rng() * 2 - 2, gravity: 0,
-        rotation: { min: 0, max: 360 }, flipX: rng() > 0.5, flipY: rng() > 0.5, z: -radius * 2 - rng() * radius * 2,
+        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: rng() * 2 + 2, gravity: 0,
+        rotation: { min: 0, max: 360 }, flipX: rng() > 0.5, flipY: rng() > 0.5, z: radius * 2 + rng() * radius * 2,
         lifespan: { min: 500, max: 2000 }, scale: { min: baseScale * fadeFactor, max: baseScale * 3 * fadeFactor },
         texture: 'smoke', tint: { min: 0xaaaaaa, max: 0x666666 },
         alpha: { from: { min: 0.15 * fadeFactor, max: 0.3 * fadeFactor }, to: 0 },
@@ -261,9 +261,9 @@ const SITES = {
         count: Math.floor(rng() * 30) + 10,
         x: Transform.x[i] + (rng() * radius - radius * 0.5),
         y: Transform.y[i] + (rng() * radius - radius * 0.5),
-        z: -radius - rng() * radius,
+        z: radius + rng() * radius,
         angleXY: { min: 0, max: 360 }, speed: { min: 10, max: 20 }, rotation: { min: 0, max: 360 },
-        vz: -rng() * 2 - 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.25, max: 0.5 },
+        vz: rng() * 2 + 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.25, max: 0.5 },
         texture: 'square', tint: { min: 0xffff00, max: 0xffbb00 }, alpha: { min: 0.8, max: 1 }, stayOnTheFloor: false,
       });
     },
@@ -275,8 +275,8 @@ const SITES = {
       const radius = Collider.radius[i];
       ParticleEmitter.emit({
         count: Math.floor(rng() * 2) + 1, x: Transform.x[i], y: Transform.y[i],
-        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: -rng() * 2 - 2, gravity: 0,
-        rotation: { min: 0, max: 360 }, flipX: rng() > 0.5, flipY: rng() > 0.5, z: -radius * 2 - rng() * radius * 2,
+        angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 1 }, vz: rng() * 2 + 2, gravity: 0,
+        rotation: { min: 0, max: 360 }, flipX: rng() > 0.5, flipY: rng() > 0.5, z: radius * 2 + rng() * radius * 2,
         lifespan: { min: 500, max: 2000 }, scale: { min: 1, max: 3 }, texture: 'smoke',
         tint: { min: 0xaaaaaa, max: 0x666666 }, alpha: { from: { min: 0.15, max: 0.3 }, to: 0 },
       });
@@ -290,9 +290,9 @@ const SITES = {
         count: Math.floor(rng() * radius) + radius * 0.5,
         x: Transform.x[i] + (rng() * radius - radius * 0.5),
         y: Transform.y[i] + (rng() * radius - radius * 0.5),
-        z: -radius - rng() * radius,
+        z: radius + rng() * radius,
         angleXY: { min: 0, max: 360 }, speed: { min: radius * 0.1, max: radius * 0.2 },
-        rotation: { min: 0, max: 360 }, vz: -rng() * 2 - 2, gravity: 0.6, lifespan: { min: 100, max: 300 },
+        rotation: { min: 0, max: 360 }, vz: rng() * 2 + 2, gravity: 0.6, lifespan: { min: 100, max: 300 },
         scale: { min: 0.25, max: 0.5 }, texture: 'square', tint: { min: 0xffff00, max: 0xffbb00 },
         alpha: { min: 0.8, max: 1 }, stayOnTheFloor: false,
       });
@@ -307,9 +307,9 @@ const SITES = {
       const radius = Collider.radius[i];
       ParticleEmitter.emit({
         count: Math.floor(rng() * radius) + radius * 0.5, x: hitX, y: hitY,
-        z: - rng() * SpriteRenderer.getOriginalHeight(i),
+        z: rng() * SpriteRenderer.getOriginalHeight(i),
         angleXY: { min: 0, max: 360 }, speed: { min: radius * 0.2, max: radius * 0.4 },
-        rotation: { min: 0, max: 360 }, vz: -rng() * 4 - 2, gravity: 0.6, lifespan: { min: 100, max: 300 },
+        rotation: { min: 0, max: 360 }, vz: rng() * 4 + 2, gravity: 0.6, lifespan: { min: 100, max: 300 },
         scale: { min: 0.15, max: 0.5 }, texture: '_whiteCircle', tint: { min: 0xffff00, max: 0xffbb00 },
         alpha: { min: 0.8, max: 1 }, stayOnTheFloor: false, despawnOnGroundContact: true,
       });
@@ -324,9 +324,9 @@ const SITES = {
       const hitY = Transform.y[i] - k;
       void (rng() > 0.5);
       ParticleEmitter.emit({
-        count: 10 + rng() * 10, x: hitX, y: hitY, z: - rng() * SpriteRenderer.getOriginalHeight(i),
+        count: 10 + rng() * 10, x: hitX, y: hitY, z: rng() * SpriteRenderer.getOriginalHeight(i),
         angleXY: { min: 0, max: 360 }, speed: { min: 2, max: 4 }, rotation: { min: 0, max: 360 },
-        vz: -rng() * 4 - 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.15, max: 0.5 },
+        vz: rng() * 4 + 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.15, max: 0.5 },
         texture: '_whiteCircle', tint: { min: 0xffff00, max: 0xffbb00 }, alpha: { min: 0.8, max: 1 },
         stayOnTheFloor: false, despawnOnGroundContact: true,
       });
@@ -350,9 +350,9 @@ const SITES = {
         count: Math.floor(rng() * radius) + radius * 0.5,
         x: hitX + (rng() * radius - radius * 0.5),
         y: hitY + (rng() * radius - radius * 0.5),
-        z: - rng() * 40,
+        z: rng() * 40,
         angleXY: { min: 0, max: 360 }, speed: { min: 2, max: 8 }, rotation: { min: 0, max: 360 },
-        vz: -rng() * 4 - 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.15, max: 1 },
+        vz: rng() * 4 + 2, gravity: 0.6, lifespan: { min: 100, max: 300 }, scale: { min: 0.15, max: 1 },
         texture: '_whiteCircle', tint: { min: 0x4A3728, max: 0xC4A484 }, alpha: 1, stayOnTheFloor: true,
       });
     },
@@ -378,8 +378,8 @@ function wallHitReference(i, k, clang) {
   if (clang) void (rng() > 0.5);
   const count = Math.floor(damage * 8) + 3;
   ParticleEmitter.emit({
-    count, texture: 'square', x: hitX, y: hitY, z: -20, angleXY: { min: 0, max: 360 }, speed: { min: 1.5, max: 4 },
-    vz: { min: 2, max: 6 }, lifespan: { min: 400, max: 800 }, gravity: 0.35, scale: { min: 0.15, max: 0.4 },
+    count, texture: 'square', x: hitX, y: hitY, z: 20, angleXY: { min: 0, max: 360 }, speed: { min: 1.5, max: 4 },
+    vz: { min: -6, max: -2 }, lifespan: { min: 400, max: 800 }, gravity: 0.35, scale: { min: 0.15, max: 0.4 },
     alpha: { min: 0.7, max: 1 }, tint: { min: 0xffff00, max: 0xffffff }, rotation: { min: 0, max: 360 },
     stayOnTheFloor: false, despawnOnGroundContact: true,
   });

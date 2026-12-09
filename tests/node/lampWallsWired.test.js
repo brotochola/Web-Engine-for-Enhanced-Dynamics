@@ -9,7 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { gbufEntityId } from '../../src/render/gbufWord.js';
-import { WALL_UMBRA, WALL_VERT0, wallRowLight } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_VERT0 } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_UMBRA, wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
 import {
   bootPreRenderGather, makeScene, onPolarRay, runFrame, runFrameJs, writeFrame,

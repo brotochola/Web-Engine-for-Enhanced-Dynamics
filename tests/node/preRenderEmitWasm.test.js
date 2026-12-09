@@ -25,7 +25,7 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { computeBufferSize, createViews, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
-import { depthFootCode } from '../../src/render/pixelDepth.js';
+import { depthFootCode } from '../reference/renderMathJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
@@ -59,7 +59,7 @@ import {
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
-import { animRecordTexture } from '../../src/render/animRecord.js';
+import { animRecordTexture } from '../reference/animRecord.mjs';
 
 const N = 700;
 const DECOS = 300;
@@ -240,6 +240,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     Transform.y = new Float32Array(m.buffer, pose + 4 * N, N);
     Transform.rotC = new Float32Array(m.buffer, pose + 12 * N, N);
     Transform.rotS = new Float32Array(m.buffer, pose + 16 * N, N);
+    // DX-WORLD3D 1d: its z, in Transform's own region (the glow rows read it).
+    Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
   }
   assert.equal(SpriteRenderer.scaleX.buffer, m.buffer, 'SpriteRenderer is in the memory');
   assert.equal(LightEmitter.color.buffer === m.buffer, lights, `LightEmitter is ${lights ? '' : 'not '}in the memory`);
@@ -368,6 +370,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     const facing = rl() * 6.283;
     Transform.rotC[i] = Math.cos(facing);
     Transform.rotS[i] = Math.sin(facing);
+    // DX-WORLD3D 1d: a halo rises with its entity (its row's z): on the floor, -0, below it and up to 116 px high.
+    Transform.z[i] = i % 4 === 0 ? 0 : i % 7 === 0 ? -0 : (i % 37) * 3.5 - 10;
   }
 
   // Particles: zenithal (heights above and below the floor, -0, NaN), zenithal and flat, flat, plain; flipped either way;
@@ -443,7 +447,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     else if (bullets) { types.push([1, 3, 4, 5][other % 4]); indices.push((other >> 2) % POOL); other++; }
     else { types.push([1, 3, 4, 5][k % 4]); indices.push(k % POOL); }
   }
-  const qViews = () => ({ x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS });
+  const qViews = () => ({ x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ });
   const q = qViews();
   for (let k = 0; k < count; k++) {
     worker._renderableType[k] = types[k];
@@ -455,7 +459,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     q.rs[k] = Math.sin(k);
   }
   const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
-    q.x, q.y, q.rc, q.rs, persist, true, ySort);
+    q.x, q.y, q.rc, q.rs, q.z, persist, true, ySort);
 
   // Everything either side writes, to put back between the two runs.
   const state = [
@@ -626,7 +630,7 @@ const ROW_COLUMNS = [
   'renderQueueAlpha', 'renderQueueTint', 'renderQueueTextureId', 'renderQueueAnchorX', 'renderQueueAnchorY',
   'renderQueueType', 'renderQueueSortKey', 'renderQueueRepeatX', 'renderQueueRepeatY', 'renderQueueTileMode',
   'renderQueueTileOffsetU', 'renderQueueTileOffsetV', 'renderQueueTileMulX', 'renderQueueTileMulY',
-  'renderQueueShadowH', 'renderQueueShadowOffX', 'renderQueueShadowOffY',
+  'renderQueueShadowH', 'renderQueueShadowOffX', 'renderQueueShadowOffY', 'renderQueueZ',
 ];
 
 function hex(bytes, at, n) {
@@ -1380,7 +1384,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
     assert.equal(w.renderQueueX, A.x, 'the emit writes queue A');
     // Every column a row gets but the poses holds a marker at the start, so a store one loop leaves out shows.
     for (const c of [...ROW_COLUMNS.slice(6), 'renderQueueKey']) {
-      if (c === 'renderQueueRotC' || c === 'renderQueueRotS') continue;
+      if (c === 'renderQueueRotC' || c === 'renderQueueRotS' || c === 'renderQueueZ') continue;
       const v = w[c];
       if (v && v.length) new Uint8Array(v.buffer, v.byteOffset, n * v.BYTES_PER_ELEMENT).fill(0x5a);
     }
@@ -1394,7 +1398,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
       b.testKeyFrame = 0;
       if (k.keyed) SpriteRenderer.keyedDirty.fill(1);
       const src = { ...source, persist: k.keyed ? true : source.persist };
-      if (!inQueue) Object.assign(src, { stashX: B.x, stashY: B.y, stashRotC: B.rotC, stashRotS: B.rotS });
+      if (!inQueue) Object.assign(src, { stashX: B.x, stashY: B.y, stashRotC: B.rotC, stashRotS: B.rotS, stashZ: B.z });
       const frames = [];
       for (let f = 0; f < 12; f++) {
         w._clockNow = clockAt(f);
@@ -1403,6 +1407,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
           B.y.set(A.y.subarray(0, n));
           B.rotC.set(A.rotC.subarray(0, n));
           B.rotS.set(A.rotS.subarray(0, n));
+          B.z.set(A.z.subarray(0, n));
         }
         // Pixi drew the frame before; with \`skip\`, nothing reads an unmarked row's statics (K_SKIP).
         setEmitKeyFrames(b, f + 1, f, opts.skip === true);
@@ -1568,27 +1573,29 @@ test('a custom layer emitted from its stash writes what the emit wrote taking th
       c.stashY[i] = pose[1];
       c.stashRotC[i] = pose[2];
       c.stashRotS[i] = pose[3];
+      c.stashZ[i] = Transform.z[idx];
     } else {
       worker._decorationWorldXY(idx, pose);
       c.stashX[i] = pose[0];
       c.stashY[i] = pose[1];
       c.stashRotC[i] = DecorationComponent.rotC[idx];
       c.stashRotS[i] = DecorationComponent.rotS[idx];
+      c.stashZ[i] = worker._decorationZ(idx);
     }
   }
   const L = m.layout.emit.customLayers[0];
   const layerQueue = new Uint8Array(m.buffer, L.queueAByte, computeBufferSize(CLMAX));
   const start = { main: k.snapshot(), layer: layerQueue.slice() };
-  const stash = [c.stashX, c.stashY, c.stashRotC, c.stashRotS];
+  const stash = [c.stashX, c.stashY, c.stashRotC, c.stashRotS, c.stashZ];
   const run = (withStash) => {
     k.restore(start.main);
     layerQueue.set(start.layer);
     worker._emitWasm = null;
     worker._setWriteBuffer(0);
-    if (!withStash) c.stashX = c.stashY = c.stashRotC = c.stashRotS = null;
+    if (!withStash) c.stashX = c.stashY = c.stashRotC = c.stashRotS = c.stashZ = null;
     c.count = rows;
     worker.buildCustomLayerQueues(DT);
-    [c.stashX, c.stashY, c.stashRotC, c.stashRotS] = stash;
+    [c.stashX, c.stashY, c.stashRotC, c.stashRotS, c.stashZ] = stash;
     return layerQueue.slice();
   };
   const without = run(false);
@@ -1839,8 +1846,8 @@ function persistSchedule(k, { inQueue, seed, adobe, casters = true }) {
     worker._setWriteBuffer(buf);
     const o = worker.renderQueueBuffers[buf ^ 1];
     const st = inQueue
-      ? { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS }
-      : { x: o.x, y: o.y, rc: o.rotC, rs: o.rotS };
+      ? { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ }
+      : { x: o.x, y: o.y, rc: o.rotC, rs: o.rotS, z: o.z };
     const r = rng(seed * 1000 + f);
     for (let i = 0; i < count; i++) {
       st.x[i] = r() * 4000;
@@ -1906,7 +1913,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
 
   /** This frame's column table, its flags, and the full emit a miss leads to. */
   const frameTable = (buf, st) => {
-    const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, true, true, ySort);
+    const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, st.z, true, true, ySort);
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source), 'every column is in the memory');
     assert.ok(writePersistColumns(b, worker, SpriteRenderer, buf), 'and the persist rows');
     const sort = !!(worker.renderQueueSortKey && worker._queueHasOrder());
@@ -1940,7 +1947,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     worker._clockNow = clockAt(f);
     const flags = frameTable(buf, st);
     const hit = worker._type0PersistHit(buf, count, cType, cIndex);
-    const others = hit ? worker._writeType0PosesOnly(count, cType, cIndex, cY, st.x, st.y, st.rc, st.rs, DT) : 0;
+    const others = hit ? worker._writeType0PosesOnly(count, cType, cIndex, cY, st.x, st.y, st.rc, st.rs, st.z, DT) : 0;
     if (!hit) {
       fullEmit(flags);
       worker._rememberType0Set(buf, count, cType, cIndex);
@@ -2021,7 +2028,7 @@ test('persist_frame misses on a frame with an Adobe root, which it held last tim
   worker._queueBuf = 0;
   worker._setWriteBuffer(0);
   const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
-    worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, true, true, false);
+    worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, worker.renderQueueZ, true, true, false);
   const frame = () => {
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source));
     assert.ok(writePersistColumns(b, worker, SpriteRenderer, 0));
@@ -2080,7 +2087,7 @@ async function runWiredPersist(t, cases, casters) {
           worker._warnMissingTexture = (key) => warns.push(key);
           const hasOrder = worker._queueHasOrder();
           const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
-            worker._renderableIndex, st.x, st.y, st.rc, st.rs, true, hasOrder, hasOrder && worker._entityYSort());
+            worker._renderableIndex, st.x, st.y, st.rc, st.rs, st.z, true, hasOrder, hasOrder && worker._entityYSort());
           worker._clockNow = clockAt(f);
           const written = worker.emitSpriteQueue(DT, source);
           frames.push({

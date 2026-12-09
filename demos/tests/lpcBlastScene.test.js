@@ -145,13 +145,13 @@ test('a character without blown parts bursts into blood alone, with one warning'
 });
 
 test('framesUntilLanding steps a particle as the particle worker does: fall, bounce, land', () => {
-  // From 10 px up, at rest: z = -10 + 0.1 k (k + 1) reaches the floor on frame 10, which lands it on frame 11.
-  assert.equal(framesUntilLanding(-10, 0, 0.2, 0, 0.5), 11);
+  // From 10 px up, at rest: z = 10 - 0.1 k (k + 1) reaches the floor on frame 10, which lands it on frame 11.
+  assert.equal(framesUntilLanding(10, 0, 0.2, 0, 0.5), 11);
   // A rebound weaker than two frames of gravity is a landing; a stronger one flies again.
-  assert.equal(framesUntilLanding(-10, 0, 0.2, 1, 0.1), 11);
-  assert.ok(framesUntilLanding(-10, 0, 0.2, 1, 0.5) > 11);
+  assert.equal(framesUntilLanding(10, 0, 0.2, 1, 0.1), 11);
+  assert.ok(framesUntilLanding(10, 0, 0.2, 1, 0.5) > 11);
   // Thrown up, it rises first.
-  assert.ok(framesUntilLanding(-10, -4, 0.2, 0, 0) > 40);
+  assert.ok(framesUntilLanding(10, 4, 0.2, 0, 0) > 40);
 });
 
 /** Runs `run({ emits, stamps })` with ParticleEmitter.emit and Decal.stamp caught (each config copied as emitted). */
@@ -199,7 +199,7 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       // The latest any burst drop (mist, spray, splats: a range of heights) can land: its highest start, highest throw.
       const drops = emits.filter((cfg) => cfg.texture === '_whiteCircle' && typeof cfg.z !== 'number');
       assert.ok(drops.length > 0);
-      const lastDrop = Math.max(...drops.map((cfg) => framesUntilLanding(cfg.z.min, cfg.vz.min, cfg.gravity, 0, 0)));
+      const lastDrop = Math.max(...drops.map((cfg) => framesUntilLanding(cfg.z.max, cfg.vz.max, cfg.gravity, 0, 0)));
       for (const part of parts) {
         const landing = framesUntilLanding(part.z, part.vz, part.gravity, part.bounces, part.bounciness);
         assert.ok(part.lifespan > landing * FRAME_MS && part.lifespan <= 65535, `${part.texture} lives past its landing`);
@@ -211,7 +211,7 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       }
       for (const cfg of emits) {
         assert.equal(cfg.stayOnTheFloor, true);
-        assert.ok(topOf(cfg) < 0, `${cfg.texture} starts in the air`);
+        assert.ok(topOf(cfg) > 0, `${cfg.texture} starts in the air`);
         if (cfg.dirX !== undefined) assert.ok(cfg.dirX > 0, `${cfg.texture} heads along the kick (+x), away from the blast`);
       }
       // A burst's drops run from pink (pulped guts) to dark red; its bits of guts are light pink, most of them.
@@ -232,24 +232,24 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       // Burst in the air, 40 px up: every part and drop starts 40 px higher than on the ground.
       burst(500, 0);
       const onGround = emits.map(topOf);
-      burst(500, -40);
+      burst(500, 40);
       const inAir = emits.map(topOf);
       assert.equal(inAir.length, onGround.length);
       // (within 1 px: on the ground a part is started at least 1 px up, so a heighted particle is in the air)
-      inAir.forEach((z, k) => assert.ok(Math.abs(z - (onGround[k] - 40)) <= 1, `emit ${k}: ${onGround[k]} -> ${z}`));
+      inAir.forEach((z, k) => assert.ok(Math.abs(z - (onGround[k] + 40)) <= 1, `emit ${k}: ${onGround[k]} -> ${z}`));
     });
   });
 });
 
 test('a thrown person bleeds as it flies: about 70 drops a second from its chest, slower than its body', async () => {
   await catchGore(({ emits }) => {
-    const flight = { x: 100, y: 200, z: -30, vx: 300, vy: -60, vz: -200, dtMs: FRAME_MS };
+    const flight = { x: 100, y: 200, z: 30, vx: 300, vy: -60, vz: 200, dtMs: FRAME_MS };
     let drops = 0;
     for (let frame = 0; frame < 600; frame++) drops += bleedInFlight(flight); // 10 s at 60 fps
     assert.ok(drops > 600 && drops < 800, `${drops} drops in 10 s`);
     for (const cfg of emits) {
       assert.equal(cfg.stayOnTheFloor, true);
-      assert.ok(cfg.z.max < flight.z, 'from above its feet');
+      assert.ok(cfg.z.min > flight.z, 'from above its feet');
       // 300 px/s is 5 px/frame: the drops keep its heading, slower, so they fall behind it.
       assert.ok(cfg.vx.min > 0 && cfg.vx.max < 5, `vx ${cfg.vx.min}..${cfg.vx.max}`);
       assert.ok(isRed(cfg), 'red, never pink: pink is guts');
@@ -260,28 +260,29 @@ test('a thrown person bleeds as it flies: about 70 drops a second from its chest
 
 test('a landing splashes blood along the slide, the harder the more, and leaves a small pool', async () => {
   await catchGore(({ emits, stamps }) => {
-    const soft = bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 150 });
+    // Impact speeds in px of height a second: 200 and 800 are 150 and 600 screen px/s on LPC Blast's camera.
+    const soft = bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 200 });
     assert.ok(soft > 0);
     for (const cfg of emits) {
       assert.ok(cfg.dirX > 0.99, 'along the slide (+x)');
-      assert.ok(cfg.z.max < 0, 'in the air');
+      assert.ok(cfg.z.min > 0, 'in the air');
       assert.ok(isRed(cfg), 'red, never pink: pink is guts');
     }
     assert.equal(stamps.length, 2);
-    const hard = bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 600 });
+    const hard = bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 800 });
     assert.ok(hard > soft * 3, `${soft} drops on a soft landing, ${hard} on a hard one`);
   });
 });
 
 test('a hard hit sprays blood at the contact toward what was hit, the harder the more', async () => {
   await catchGore(({ emits }) => {
-    const hit = { x: 10, y: 20, z: -12, nx: 0, ny: 1, threshold: 220 };
+    const hit = { x: 10, y: 20, z: 12, nx: 0, ny: 1, threshold: 220 };
     const atThreshold = bleedOnHit({ ...hit, speed: 220 });
     assert.ok(atThreshold > 0);
     for (const cfg of emits) {
       assert.deepEqual([cfg.dirX, cfg.dirY], [0, 1], 'toward what it hit');
       assert.ok(cfg.x.min <= hit.x && cfg.x.max >= hit.x && cfg.y.min <= hit.y && cfg.y.max >= hit.y, 'at the contact');
-      assert.ok(cfg.z.max < hit.z, 'from above its feet');
+      assert.ok(cfg.z.min > hit.z, 'from above its feet');
       assert.ok(isRed(cfg), 'red, never pink: pink is guts');
     }
     assert.ok(bleedOnHit({ ...hit, speed: 660 }) > atThreshold * 2, 'three times as fast sprays over twice as much');

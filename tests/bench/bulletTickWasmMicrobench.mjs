@@ -24,7 +24,8 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { Grid } from '../../src/core/grid.js';
-import { readyBulletStamps, writeBulletColumns } from '../../src/core/bulletTickClient.js';
+import { writeBulletColumns } from '../../src/core/bulletTickClient.js';
+import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
 
 /** Bench variant name → the kernel's export. */
 const KERNELS = {

@@ -59,7 +59,7 @@ async function setup(seed) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -158,7 +158,7 @@ function assertStaticsWords(label, updates, flags, self) {
 /** The batch's committed words against writeGbufWords' for the same rows, bit for bit; the entity rows and top band. */
 function assertWords(label, got, n, order, keys, flags, self, z) {
   const want = new Float32Array(n * GPU_GBUF_FLOATS);
-  writeGbufWords(want, n, order, null, null, keys, flags.length, flags, self, z);
+  writeGbufWords(want, n, order, keys, flags.length, flags, self, z);
   const g = new Uint32Array(got.buffer, got.byteOffset, n * GPU_GBUF_FLOATS);
   const w = new Uint32Array(want.buffer, 0, n * GPU_GBUF_FLOATS);
   for (let i = 0; i < w.length; i++) {

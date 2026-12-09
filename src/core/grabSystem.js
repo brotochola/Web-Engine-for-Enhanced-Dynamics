@@ -8,6 +8,7 @@ import { Collider } from '../components/collider.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { pointInCollider } from '../util/colliderUtils.js';
 import { GameObject } from './gameObject.js';
+import { Camera } from './camera.js';
 
 function isExplicitStatic(i) {
   return !!(RigidBody.active && RigidBody.active[i] && RigidBody.static[i]);
@@ -28,9 +29,14 @@ function pointInSprite(i, x, y) {
   return dx <= hw && dx >= -hw && dy <= hh && dy >= -hh;
 }
 
+/**
+ * Whether the cursor's floor point (x, y) hits entity i where it is drawn. DX-WORLD3D 1b: an entity z px of height up
+ * draws z times heightScaleY higher, so the point moves down by that before the floor tests.
+ */
 function hitsGrabTarget(i, x, y) {
-  if (Collider.active && Collider.active[i]) return pointInCollider(i, x, y);
-  return pointInSprite(i, x, y);
+  const ly = y + Transform.z[i] * Camera._heightScaleY;
+  if (Collider.active && Collider.active[i]) return pointInCollider(i, x, ly);
+  return pointInSprite(i, x, ly);
 }
 
 export class GrabSystem {

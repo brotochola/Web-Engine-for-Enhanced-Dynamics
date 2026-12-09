@@ -33,7 +33,7 @@ test('worldToScreenInPlace writes the point worldToScreen returns, at any zoom a
       for (let k = 0; k < 50; k++) {
         const wx = (r() - 0.25) * 6000;
         const wy = (r() - 0.25) * 4000;
-        Camera.worldToScreen(wx, wy, out);
+        Camera.worldToScreen(wx, wy, 0, out);
         f[2] = wx;
         f[3] = wy;
         Camera.worldToScreenInPlace(f, 2);
