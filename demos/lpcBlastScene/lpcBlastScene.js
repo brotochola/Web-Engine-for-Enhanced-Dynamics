@@ -1,8 +1,9 @@
 // lpcBlastScene.js – LPC people on Blastforge's grass at night, under street lamps, and Blastforge's explosions among
 // them. Click (or tap, or press Space) to set one off at the pointer: the blast pushes every body near it through Box2D,
 // and each person reacts to how hard it was pushed: a small kick knocks it down, a bigger one throws it through the air,
-// and only a very hard one bursts it into its body parts and a lot of blood, which fly along the push and stay on the
-// ground. Whoever is knocked down or thrown and lands gets up again (the .lpc's get_up).
+// and only a very hard one bursts it into its body parts, guts and blood, which fly along the push and stay on
+// the ground. A thrown person bleeds as it flies and where it lands, and anyone bleeds on a hard hit. Whoever is knocked
+// down or thrown and lands gets up again (the .lpc's get_up).
 //
 // Who does what:
 //   - The panel (main thread, lpcBlastPanel.js) writes its choices into LpcBlastSettings: the blast, and every knob of
@@ -13,7 +14,9 @@
 //   - Each Person is a Box2D circle at its feet with its state (BlastedPeople); the .lpc character it shows is a child
 //     entity, PersonFigure, which rides on it and is drawn BlastedPeople.z px above it while it flies.
 //   - StreetLamp: the lamp posts whose light and shadows (the 3D light mode) fall on the people.
-//   - gore.js throws the parts and the blood.
+//   - gore.js throws the parts and the blood, and makes people bleed: a thrown person leaves a trail of drops and a
+//     splash where it lands, and a person that hits another or a lamp post faster than the panel's speed bleeds at the
+//     contact (Box2D's contact-hit events: Person.onCollisionHit).
 //
 // How hard a blast pushed a person: what Box2D did, read back. Box2d.explode() changes the bodies' velocities but says
 // nothing of how much it gave each one, and the push is the change: a person still sliding from the last blast, or
@@ -51,10 +54,10 @@ import {
 } from '../blastforgeScene/explosions.js';
 import { PRESETS } from '../blastforgeScene/explosionPresets.js';
 import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
-import { burstIntoGibs } from './gore.js';
+import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs } from './gore.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, RigidBody, Collider, Transform } = WEED;
-const { SpriteRenderer, LightEmitter, ShadowCaster, Flash, Box2d, Mouse, Keyboard, Camera } = WEED;
+const { SpriteRenderer, LightEmitter, ShadowCaster, Flash, Box2d, Mouse, Keyboard, Camera, CollisionListener } = WEED;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The people
@@ -216,7 +219,7 @@ function impulsePerLengthFor(coreKick) {
 /**
  * The panel's knobs, their defaults and their ranges (the panel's sliders read them). The kicks are px/s; with the
  * defaults a grenade throws the people at its core and knocks down the ones around, and only the biggest blasts (or a
- * fuel barrel on the weakest) burst anyone.
+ * fuel barrel on the weakest) burst anyone. A knob with a section starts a new heading in the panel.
  */
 export const KNOBS = {
   fallKick: { label: 'Fall past a kick of', min: 10, max: 600, step: 5, value: 70, unit: 'px/s' },
@@ -228,6 +231,10 @@ export const KNOBS = {
   airDamping: { label: 'Damping in the air', min: 0, max: 8, step: 0.1, value: 1.5, unit: '1/s' },
   groundDamping: { label: 'Damping on the grass', min: 0.5, max: 12, step: 0.1, value: 4, unit: '1/s' },
   lieMs: { label: 'Lies on the ground for', min: 0, max: 5000, step: 100, value: 1200, unit: 'ms' },
+  bleedHitSpeed: {
+    section: 'Blood', label: 'Bleed on a hit past', min: 60, max: 1000, step: 10, value: 220, unit: 'px/s',
+  },
+  bloodAmount: { label: 'Blood', min: 0, max: 2, step: 0.05, value: 1, unit: '×' },
 };
 
 /**
@@ -248,6 +255,8 @@ export class LpcBlastSettings extends SharedResource {
     airDamping: Float32Array, // the body's linear damping (1/s) while it flies
     groundDamping: Float32Array, // and on the grass: how far a kick slides it
     lieMs: Float32Array, // how long a fallen or landed person lies before it gets up
+    bleedHitSpeed: Float32Array, // px/s: a person that hits something faster than this bleeds
+    bloodAmount: Float32Array, // times the blood of bursts, flights, landings and hits (0: none)
   };
 }
 
@@ -320,10 +329,13 @@ export class PersonFigure extends GameObject {
 }
 
 export class Person extends GameObject {
-  static components = [RigidBody, Collider, BlastedPeople];
+  // CollisionListener: Box2D's hard hits reach onCollisionHit (a lamp post, another person).
+  static components = [RigidBody, Collider, CollisionListener, BlastedPeople];
 
   onSpawned({ characterName = PEOPLE[0], startDirection = 'down' } = {}) {
     this.collider.radius = PERSON_RADIUS;
+    // Box2D reports this body's hits faster than the scene's physics.hitEventThreshold (read when it makes the body).
+    this.collider.enableHitEvents = 1;
     this.rigidBody.linearDamping = LpcBlastSettings.groundDamping[0];
     this.setFixedRotation(1); // an .lpc character does not turn: it changes direction
     const i = this.index;
@@ -355,6 +367,25 @@ export class Person extends GameObject {
     else if (mode === MODE_THROWN) this.fly(i, deltaTimeMs);
     else if (mode === MODE_GETTING_UP) this.finishGettingUp(i);
     else this.lieDown(i);
+  }
+
+  /**
+   * A hard hit (Box2D's contact-hit): faster than the panel's speed, it bleeds at the contact, toward what it hit. A hit
+   * between two people calls both, and both bleed.
+   */
+  onCollisionHit(otherIndex, px, py, nx, ny, approachSpeed) {
+    const threshold = LpcBlastSettings.bleedHitSpeed[0];
+    if (approachSpeed < threshold) return;
+    bleedOnHit({
+      x: px,
+      y: py,
+      z: BlastedPeople.z[this.index],
+      nx,
+      ny,
+      speed: approachSpeed,
+      threshold,
+      amount: LpcBlastSettings.bloodAmount[0],
+    });
   }
 
   /** The kick the last blast gave the body so far, and what it does. Bursts: returns true, despawned. */
@@ -389,6 +420,7 @@ export class Person extends GameObject {
       kickX: BlastedPeople.kickX[i],
       kickY: BlastedPeople.kickY[i],
       gibKick: LpcBlastSettings.burstKick[0],
+      bloodAmount: LpcBlastSettings.bloodAmount[0],
     });
     // The figure goes with it on this frame (a parent's despawn takes its children a frame later).
     if (figure >= 0) PersonFigure.despawn(figure);
@@ -416,7 +448,10 @@ export class Person extends GameObject {
     this.play(i, 'fall_forward', this.awayFromBlast(i), false);
   }
 
-  /** In the air: gravity first, then the height, as the particle worker steps a heighted particle; it lands at 0. */
+  /**
+   * In the air: gravity first, then the height, as the particle worker steps a heighted particle; it lands at 0. It
+   * bleeds all the way, and splashes blood where it lands.
+   */
   fly(i, deltaTimeMs) {
     const s = deltaTimeMs * 0.001;
     BlastedPeople.vz[i] += LpcBlastSettings.gravityZ[0] * s;
@@ -427,12 +462,31 @@ export class Person extends GameObject {
     const figure = BlastedPeople.figure[i];
     if (figure >= 0) Transform.localY[figure] = z;
     if (landed) {
+      bleedOnLanding({
+        x: this.x,
+        y: this.y,
+        vx: RigidBody.vx[i],
+        vy: RigidBody.vy[i],
+        impactSpeed: BlastedPeople.vz[i], // still the speed it came down at
+        amount: LpcBlastSettings.bloodAmount[0],
+      });
       BlastedPeople.vz[i] = 0;
       this.rigidBody.linearDamping = LpcBlastSettings.groundDamping[0];
       setMode(i, MODE_LANDED);
       this.play(i, 'blast_land', BlastedPeople.facing[i], false);
       return;
     }
+    // Drops from its chest, slower than it, fall behind it: a streak of blood along its flight.
+    bleedInFlight({
+      x: this.x,
+      y: this.y,
+      z,
+      vx: RigidBody.vx[i],
+      vy: RigidBody.vy[i],
+      vz: BlastedPeople.vz[i],
+      dtMs: deltaTimeMs,
+      amount: LpcBlastSettings.bloodAmount[0],
+    });
     if (BlastedPeople.modeMs[i] >= LAUNCH_MS) this.show(i, 'blast_fly', BlastedPeople.facing[i]);
   }
 
@@ -692,9 +746,13 @@ export class LpcBlastScene extends Scene {
     // As Blastforge: GLSL look shaders, hard pixels, and the y-sort that orders the people and each blast among them.
     // Physics stays on with its defaults (no gravity: a top-down floor).
     renderer: { backend: 'webgl', atlasScaleMode: 'nearest', ySort: true },
+    // Box2D's contact-hit events (Person.onCollisionHit) faster than the lowest speed the panel's "Bleed on a hit past"
+    // offers: the knob picks among them. People walking into each other meet at 48 px/s at most, under it.
+    physics: { hitEventThreshold: KNOBS.bleedHitSpeed.min },
     particle: {
-      // A burst throws about 1 100 to 2 600 particles (parts, blood, trails), a blast a few hundred sparks and debris:
-      // a mega blast bursting a crowd of 18 at once stays under this, and it keeps the pool's ids 16-bit.
+      // A burst throws about 300 to 700 particles (parts, guts, blood), a flying person about 70 drops a second, a blast
+      // a few hundred sparks and debris: a mega blast bursting a crowd of 40 at once stays far under this, and it keeps
+      // the pool's ids 16-bit.
       maxParticles: 65000,
       decals: true, // landed parts and blood stay on the ground (the scorch is the ground layer's own picture)
       decalsResolution: 1, // one decal texel per world pixel: the parts' stains as sharp as the parts

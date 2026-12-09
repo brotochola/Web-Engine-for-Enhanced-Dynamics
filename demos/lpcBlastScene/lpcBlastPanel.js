@@ -38,6 +38,7 @@ function el(tag, props = {}, children = []) {
 /** A knob's value as the panel shows it. */
 function formatKnob(knob, v) {
   if (knob.unit === '%') return `±${Math.round(v * 100)} %`;
+  if (knob.unit === '×') return '×' + v.toFixed(2);
   const digits = knob.step < 0.1 ? 2 : knob.step < 1 ? 1 : 0;
   return `${v.toFixed(digits)} ${knob.unit}`;
 }
@@ -47,7 +48,7 @@ function formatKnob(knob, v) {
  * @param {object} opts
  * @param {object[]} opts.presets Blastforge's presets, in LpcBlastSettings.preset's order
  * @param {typeof import('./lpcBlastScene.js').LpcBlastSettings} opts.settings
- * @param {typeof import('./lpcBlastScene.js').KNOBS} opts.knobs the reaction knobs: settings field -> label, range, unit
+ * @param {typeof import('./lpcBlastScene.js').KNOBS} opts.knobs the knobs: settings field -> label, range, unit, section
  * @param {(presetIndex: number, size: number) => number} opts.coreKick the kick (px/s) a blast gives a body at its core
  */
 export function buildLpcBlastPanel({ presets, settings, knobs, coreKick }) {
@@ -98,8 +99,14 @@ export function buildLpcBlastPanel({ presets, settings, knobs, coreKick }) {
   slider('Blast size', 0.5, 2.5, 0.05, settings.size[0], (v) => (settings.size[0] = v), (v) => '×' + v.toFixed(2));
   panel.append(coreNote);
 
-  panel.append(el('h2', { textContent: 'How people take a kick' }));
+  // The knobs in order, under headings: a knob with a section starts a new one.
+  let section = 'How people take a kick';
+  panel.append(el('h2', { textContent: section }));
   for (const [name, knob] of Object.entries(knobs)) {
+    if (knob.section && knob.section !== section) {
+      section = knob.section;
+      panel.append(el('h2', { textContent: section }));
+    }
     slider(knob.label, knob.min, knob.max, knob.step, settings[name][0], (v) => (settings[name][0] = v), (v) => formatKnob(knob, v));
   }
 

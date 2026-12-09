@@ -1,5 +1,12 @@
-// gore.js – what is left of an LPC character a blast was too strong for: its body parts thrown along the blast's push,
-// a lot of blood, and the stains all of it leaves on the ground.
+// gore.js – the blood of LPC Blast's people, and what is left of one a blast was too strong for.
+//
+// A person bleeds four ways:
+//   - It bursts (burstIntoGibs): its body parts, bits of guts (light pink) and its blood and guts (pink to dark red) fly
+//     along the blast's push (from the blast, through the body and out the other side) and stay on the ground as stains.
+//   - Thrown, it leaves a trail of red drops behind it while it flies (bleedInFlight), and a splash where it lands
+//     (bleedOnLanding).
+//   - It hits something hard, another person or a lamp post (bleedOnHit): a red spray at the contact, toward what it hit.
+// Only a burst shows pink: it is guts.
 //
 // Every .lpc character carries its body cut into loose parts (`parts.blown` in the file: head, chest, hips, upper arms,
 // forearms, thighs, shins, per direction; sideways the far arm is hidden). Each part is a frame of the atlas of its own
@@ -8,14 +15,16 @@
 // Everything here is a CPU particle with height (ParticleEmitter.emit): it starts in the air (z < 0 is up), falls with
 // gravity, may bounce, and when it lands for good (`stayOnTheFloor`) the particle worker stamps it into the decals and
 // frees it, turned as it was drawn when it landed. So the parts and the blood stay on the ground as stains, like
-// Blastforge's debris, each part at the angle its spin left it.
+// Blastforge's debris, each part at the angle its spin left it. A stain stamped later covers one stamped before: the
+// parts are thrown higher than the blood, so they land after it and lie on top of it, where they can be seen.
 //
 // The engine draws these particles and stamps them, but cannot be asked where a particle is (no read-back) nor have one
-// particle leave others behind (no trails). The blood trails work around that: each flying part is thrown together
-// with a few dozen drops on the same heading, slower. They fly in a line behind the part and land in a line behind
-// where it lands: a streak of drops along its path.
+// particle leave others behind (no trails). The parts' blood trails work around that: each flying part is thrown
+// together with a few drops on the same heading, slower. They fly in a line behind the part and land in a line behind
+// where it lands. A flying person is an entity, so its trail is plain: a few drops from where it is, every frame.
 //
-// Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds.
+// Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds. The people's
+// velocities come in px/s (Box2D's, and BlastedPeople.vz): the functions that take them say so.
 
 import WEED from '/src/index.js';
 
@@ -27,14 +36,24 @@ export const FRAME_MS = 1000 / FPS;
 export const GORE_GRAVITY = 0.2;
 /** A particle's lifespan is a Uint16 of ms. */
 const MAX_LIFESPAN_MS = 65535;
+/** A drop's lifespan, ms: far more than any drop here takes to land (about 1 s at most), when it is stamped and freed. */
+const DROP_LIFESPAN_MS = 5000;
 
 // Parts
 /** A part leaves at this share of the kick the blast gave the body (px/s): parts fly less far than a thrown body. */
-const PART_SPEED_SHARE = 0.35;
-/** The fastest a part leaves, px/s, so a huge blast does not throw them out of the view. */
-const MAX_PART_SPEED = 700;
+const PART_SPEED_SHARE = 0.18;
+/**
+ * The slowest and fastest a part leaves, px/s: even a burst just past a low threshold strews the parts 20 to 90 px apart
+ * (each one seen, not a heap), and even the biggest blast leaves them in view (about 300 px away at most).
+ */
+const MIN_PART_SPEED = 110;
+const MAX_PART_SPEED = 280;
+/** Each part's speed is the burst's times this: some drop near the body, some fly the furthest. */
+const PART_SPEED_RANGE = Object.freeze({ min: 0.35, max: 1.1 });
+/** How high a part is thrown, px/frame up: higher than any blood drop, so it lands last and lies on top of the blood. */
+const PART_LIFT = Object.freeze({ min: 3, max: 4.6 });
 /** Parts fan out up to this far either side of the kick's heading, radians. */
-const PART_FAN = 0.55;
+const PART_FAN = 0.75;
 /** How much a part's place on the body turns its heading, per px off the middle: the left arm goes further left. */
 const PART_SPREAD_FROM_BODY = 0.03;
 /** One bounce, low: parts tumble once and stay. */
@@ -47,22 +66,61 @@ const PART_SPIN_MAX = 1.08;
 /** Lifespan past the landing a part is given, ms: room for a slower frame rate, which lands it a little later. */
 const LIFESPAN_MARGIN_MS = 3000;
 
-// Blood
-/** A built-in 8×8 white disc, tinted red. Small drops look like pixel art at the camera's zoom. */
+// Textures: built-ins, tinted.
+/** An 8×8 white disc: a drop. Small drops look like pixel art at the camera's zoom. */
 const DROP_TEXTURE = '_whiteCircle';
-/** A built-in 64×64 white disc with a soft edge: the pool under the body. */
+/** A 64×64 white disc: a pool of blood under a body. */
 const POOL_TEXTURE = '_whiteCircle_64x64';
-/** Blood colors: each drop picks one between these, channel by channel. */
-const BLOOD_RED = { min: 0x5c0000, max: 0xb01410 };
+/** An 8×8 white square: a bit of guts, its corners showing as it spins. */
+const CHUNK_TEXTURE = '_white';
+
+// Colors. A tint range is drawn with one random t for its three channels, so it runs along a straight line of colors:
+// pink to red is every pink and red between, never a stray green. Pink is guts: only a person that bursts shows it. A
+// person that bleeds (in flight, landing, on a hit) bleeds red.
+/** Blood: bright red to red. */
+export const BLOOD_RED = Object.freeze({ min: 0xd01818, max: 0x9a0a10 });
+/** Most of it: red to almost black. */
+export const BLOOD_DARK = Object.freeze({ min: 0x9a0a10, max: 0x3c0006 });
+/** Guts torn to a pulp, pink to red: a burst's spray runs from here to BLOOD_DARK. */
+export const GUTS_RED = Object.freeze({ min: 0xf27890, max: 0xb3101e });
+/** Bits of guts: very light pink to pink. */
+export const GUTS_PINK = Object.freeze({ min: 0xffe2e8, max: 0xf2a0b2 });
+/** Bits of meat: dark pink to dark red. */
+const MEAT_RED = Object.freeze({ min: 0xd8566e, max: 0x7a1020 });
+/** Each group of drops is split between tones by these shares (one emit per tone). */
+const tones = (...pairs) => Object.freeze(pairs.map(([tint, share]) => Object.freeze({ tint, share })));
+/** A person bleeding: reds only. */
+const BLEED_TONES = tones([BLOOD_RED, 0.4], [BLOOD_DARK, 0.6]);
+/** A person bursting: guts and blood, pink to dark red. */
+const BURST_TONES = tones([GUTS_RED, 0.3], [BLOOD_RED, 0.3], [BLOOD_DARK, 0.4]);
+const CHUNK_TONES = tones([GUTS_PINK, 0.7], [MEAT_RED, 0.3]);
 const POOL_DARK = 0x3e0000;
-const POOL_LIGHT = 0x6a0606;
-/** Drops at a kick just past the threshold; a stronger kick scales them up to GORE_SCALE_MAX times. */
-const MIST_DROPS = 220; // every way, from the whole body
-const SPRAY_DROPS = 360; // along the kick
-const BIG_SPLATS = 40; // fat drops that fall close and leave the big stains
-const TRAIL_DROPS_PER_PART = 40;
-const POOL_STAMPS = 8;
-const GORE_SCALE_MAX = 3;
+const POOL_LIGHT = 0x7a0a10;
+
+// How much of each, at a kick just past the burst threshold and bloodAmount 1; a stronger kick scales them up to
+// GORE_SCALE_MAX times.
+const MIST_DROPS = 50; // a wide fan of fine drops along the push
+const SPRAY_DROPS = 110; // the spray along the push, as far as the parts go
+const BIG_SPLATS = 10; // fat drops that fall close and leave the big stains
+const TRAIL_DROPS_PER_PART = 10;
+const GUTS_CHUNKS = 36; // bits of guts, thrown like the parts (not blood: the panel's Blood knob leaves them be)
+const POOL_STAMPS = 4;
+const GORE_SCALE_MAX = 2;
+
+// Bleeding while thrown, on landing and on a hit.
+/** Drops a flying person sheds per second (at bloodAmount 1). */
+const FLIGHT_DROPS_PER_SECOND = 70;
+/** A shed drop keeps this share of the body's velocity: slower than the body, it falls behind. */
+const FLIGHT_DROP_SPEED_SHARE = Object.freeze({ min: 0.2, max: 0.7 });
+/** Drops on a landing at LANDING_SPEED_REF px/s (straight down); faster landings splash more, up to twice. */
+const LANDING_DROPS = 40;
+const LANDING_SPEED_REF = 300;
+const LANDING_POOLS = 2;
+/** Drops on a hit just past the panel's threshold; a hit at 2.5 times the threshold sprays 2.5 times as many. */
+const HIT_DROPS = 30;
+const HIT_SCALE_MAX = 2.5;
+/** Where on the body the bleeding starts: the chest, px above the feet (negative is up). */
+const CHEST_Z = -22;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The parts of a character
@@ -134,10 +192,11 @@ export function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The burst
+// The particles' configs
 // ---------------------------------------------------------------------------------------------------------------------
 
-// emit() copies the fields it reads, so each kind of particle has one config object, reused for every emit.
+// emit() copies the fields it reads, so each kind of particle has one config object, reused for every emit. The drops'
+// `count` and `tint` are set per emit by emitInTones().
 const partConfig = {
   count: 1,
   texture: '',
@@ -157,9 +216,25 @@ const partConfig = {
   stayOnTheFloor: true,
 };
 
-const trailConfig = {
-  count: TRAIL_DROPS_PER_PART,
-  texture: DROP_TEXTURE,
+/** A drop config: a heading (dirX, dirY) with a spread, or plain velocities, filled in by each caller. */
+function dropConfig(fields) {
+  return {
+    count: 0,
+    texture: DROP_TEXTURE,
+    x: { min: 0, max: 0 },
+    y: { min: 0, max: 0 },
+    z: { min: 0, max: 0 },
+    gravity: GORE_GRAVITY,
+    lifespan: DROP_LIFESPAN_MS,
+    scale: { min: 0.2, max: 0.6 },
+    tint: BLOOD_DARK,
+    alpha: { min: 0.85, max: 1 },
+    stayOnTheFloor: true,
+    ...fields,
+  };
+}
+
+const trailConfig = dropConfig({
   x: 0,
   y: 0,
   z: 0,
@@ -168,76 +243,95 @@ const trailConfig = {
   spread: 0.08,
   speed: { min: 0, max: 0 },
   vz: { min: 0, max: 0 },
-  gravity: GORE_GRAVITY,
-  lifespan: 5000,
   scale: { min: 0.2, max: 0.55 },
-  tint: BLOOD_RED,
-  alpha: { min: 0.85, max: 1 },
-  stayOnTheFloor: true,
-};
+});
 
 // Where on the body each kind of drop starts, px above the feet (negative is up).
 const MIST_Z = Object.freeze({ min: -34, max: -8 });
 const SPRAY_Z = Object.freeze({ min: -30, max: -10 });
 const SPLAT_Z = Object.freeze({ min: -26, max: -12 });
+const CHUNK_Z = Object.freeze({ min: -30, max: -12 });
 
-const mistConfig = {
-  count: MIST_DROPS,
-  texture: DROP_TEXTURE,
-  x: { min: 0, max: 0 },
-  y: { min: 0, max: 0 },
-  z: { ...MIST_Z }, // from the feet up to the head
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0, max: 0 },
-  vz: { min: -3.8, max: -0.5 },
-  gravity: GORE_GRAVITY,
-  lifespan: 5000,
-  scale: { min: 0.2, max: 0.6 },
-  tint: BLOOD_RED,
-  alpha: { min: 0.85, max: 1 },
-  stayOnTheFloor: true,
-};
-
-const sprayConfig = {
-  count: SPRAY_DROPS,
-  texture: DROP_TEXTURE,
-  x: { min: 0, max: 0 },
-  y: { min: 0, max: 0 },
-  z: { ...SPRAY_Z },
+// The blood of a burst goes along the push. The vertical speeds are lower than the parts' (PART_LIFT): it lands first.
+const mistConfig = dropConfig({
   dirX: 1,
   dirY: 0,
-  spread: 0.6,
+  spread: 1.3, // a wide fan, ±75°: the body bursts most ways, but more forward than back
   speed: { min: 0, max: 0 },
-  vz: { min: -4.5, max: -1 },
-  gravity: GORE_GRAVITY,
-  lifespan: 5000,
-  scale: { min: 0.25, max: 0.75 },
-  tint: BLOOD_RED,
-  alpha: { min: 0.85, max: 1 },
-  stayOnTheFloor: true,
-};
+  vz: { min: -2.4, max: -0.5 },
+});
 
-const splatConfig = {
-  count: BIG_SPLATS,
-  texture: DROP_TEXTURE,
-  x: { min: 0, max: 0 },
-  y: { min: 0, max: 0 },
-  z: { ...SPLAT_Z },
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0.1, max: 1.4 },
-  vz: { min: -2.6, max: -0.8 },
-  gravity: GORE_GRAVITY,
-  lifespan: 5000,
-  scale: { min: 0.9, max: 1.8 },
-  tint: BLOOD_RED,
+const sprayConfig = dropConfig({
+  dirX: 1,
+  dirY: 0,
+  spread: 0.45,
+  speed: { min: 0, max: 0 },
+  vz: { min: -3, max: -0.8 },
+  scale: { min: 0.25, max: 0.75 },
+});
+
+const splatConfig = dropConfig({
+  dirX: 1,
+  dirY: 0,
+  spread: 0.9,
+  speed: { min: 0.1, max: 1.2 },
+  vz: { min: -2.2, max: -0.8 },
+  scale: { min: 0.9, max: 1.6 },
   alpha: { min: 0.9, max: 1 },
-  stayOnTheFloor: true,
-};
+});
+
+const chunkConfig = dropConfig({
+  texture: CHUNK_TEXTURE,
+  dirX: 1,
+  dirY: 0,
+  spread: 0.8,
+  speed: { min: 0, max: 0 },
+  vz: { min: -3.4, max: -1.4 },
+  scale: { min: 0.25, max: 0.6 }, // 2 to 5 px squares
+  alpha: 1,
+  rotation: { min: 0, max: 360 },
+  angularVelocity: { min: -0.9, max: 0.9 },
+  bounces: 1,
+  bounciness: 0.3,
+  bounceFriction: 0.5,
+});
+
+const flightConfig = dropConfig({
+  vx: { min: 0, max: 0 },
+  vy: { min: 0, max: 0 },
+  vz: { min: 0, max: 0 },
+  scale: { min: 0.2, max: 0.55 },
+});
+
+const landingConfig = dropConfig({
+  dirX: 1,
+  dirY: 0,
+  spread: 1.1,
+  speed: { min: 0, max: 0 },
+  vz: { min: 0, max: 0 },
+  scale: { min: 0.25, max: 0.8 },
+});
+
+const hitConfig = dropConfig({
+  dirX: 1,
+  dirY: 0,
+  spread: 1.3,
+  speed: { min: 0, max: 0 },
+  vz: { min: 0, max: 0 },
+  scale: { min: 0.2, max: 0.65 },
+});
 
 const poolStamp = { texture: POOL_TEXTURE, x: 0, y: 0, scaleX: 1, scaleY: 1, tint: POOL_DARK, alpha: 0.92 };
+/** The ground is seen at a slant: a pool is drawn this much flatter than wide. */
+const POOL_FLATTEN = 0.62;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The burst
+// ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * A character bursts: its parts and its blood fly along the kick the blast gave its body, and land as stains.
+ * A character bursts: its parts, bits of guts and its blood fly along the kick the blast gave its body (away from the
+ * blast), and land as stains.
  * @param {object} burst
  * @param {number} burst.x the character's feet, world px
  * @param {number} burst.y
@@ -247,67 +341,72 @@ const poolStamp = { texture: POOL_TEXTURE, x: 0, y: 0, scaleX: 1, scaleY: 1, tin
  * @param {number} burst.kickX the velocity the blast gave its body, px/s (measured: see lpcBlastScene.js)
  * @param {number} burst.kickY
  * @param {number} burst.gibKick the kick past which characters burst, px/s: how far past it scales the gore
+ * @param {number} [burst.bloodAmount] times the blood (the panel's Blood knob): 0 none, 1 the default
  * @returns {number} the particles emitted
  */
-export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY, gibKick }) {
+export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY, gibKick, bloodAmount = 1 }) {
   const kick = Math.sqrt(kickX * kickX + kickY * kickY);
   // The heading of the kick: away from the blast, as Box2D pushed the body.
   const headingX = kick > 0 ? kickX / kick : 1;
   const headingY = kick > 0 ? kickY / kick : 0;
   // 1 at the threshold, more for a body blown far past it: more blood, faster.
   const gore = clamp(kick / Math.max(1, gibKick), 1, GORE_SCALE_MAX);
-  const partSpeed = Math.min(MAX_PART_SPEED, kick * PART_SPEED_SHARE) / FPS;
+  const partSpeed = clamp(kick * PART_SPEED_SHARE, MIN_PART_SPEED, MAX_PART_SPEED) / FPS;
+  const blood = Math.max(0, bloodAmount) * gore;
   let emitted = 0;
 
   for (const piece of blownParts(character, direction)) {
-    emitted += throwPart(piece, x, y, z, headingX, headingY, partSpeed, gore);
+    emitted += throwPart(piece, x, y, z, headingX, headingY, partSpeed, gore, bloodAmount);
   }
 
-  // A mist of blood every way from the whole body.
+  // Bits of guts, light pink and dark red, thrown like the parts.
+  const chunks = chunkConfig;
+  setRange(chunks.x, x, 5);
+  setRange(chunks.y, y, 3);
+  liftRange(chunks.z, CHUNK_Z, z);
+  setHeading(chunks, headingX, headingY);
+  chunks.speed.min = partSpeed * 0.2;
+  chunks.speed.max = partSpeed * 1.05;
+  emitted += emitInTones(chunks, GUTS_CHUNKS * Math.sqrt(gore), CHUNK_TONES);
+
+  // A wide fan of fine drops from the whole body, most of them forward.
   const mist = mistConfig;
-  mist.count = Math.round(MIST_DROPS * gore);
   setRange(mist.x, x, 5);
   setRange(mist.y, y, 3);
   liftRange(mist.z, MIST_Z, z);
+  setHeading(mist, headingX, headingY);
   mist.speed.min = 0.3;
-  mist.speed.max = 2.4 * Math.sqrt(gore);
-  emitted += ParticleEmitter.emit(mist);
+  mist.speed.max = 1.8 * Math.sqrt(gore);
+  emitted += emitInTones(mist, MIST_DROPS * blood, BURST_TONES);
 
   // Most of it sprayed along the kick, as far as the parts go.
   const spray = sprayConfig;
-  spray.count = Math.round(SPRAY_DROPS * gore);
   setRange(spray.x, x, 4);
   setRange(spray.y, y, 3);
   liftRange(spray.z, SPRAY_Z, z);
-  spray.dirX = headingX;
-  spray.dirY = headingY;
-  spray.speed.min = partSpeed * 0.15;
-  spray.speed.max = partSpeed * 1.1;
-  emitted += ParticleEmitter.emit(spray);
+  setHeading(spray, headingX, headingY);
+  spray.speed.min = partSpeed * 0.2;
+  spray.speed.max = partSpeed * 1.0;
+  emitted += emitInTones(spray, SPRAY_DROPS * blood, BURST_TONES);
 
-  // Fat drops that fall close: the big stains around the body.
+  // Fat drops that fall close, a little forward: the big stains by the body.
   const splats = splatConfig;
-  splats.count = Math.round(BIG_SPLATS * gore);
   setRange(splats.x, x, 4);
   setRange(splats.y, y, 3);
   liftRange(splats.z, SPLAT_Z, z);
-  emitted += ParticleEmitter.emit(splats);
+  setHeading(splats, headingX, headingY);
+  emitted += emitInTones(splats, BIG_SPLATS * blood, BURST_TONES);
 
-  // The pool where the body stood: a few dark, wide, flattened stains, smeared a little toward the kick.
-  for (let k = 0; k < POOL_STAMPS; k++) {
-    const along = random(0, 10) * Math.sqrt(gore);
-    poolStamp.x = x + headingX * along + random(-7, 7);
-    poolStamp.y = y + headingY * along * 0.6 + random(-4, 4);
-    poolStamp.scaleX = random(0.32, 0.56) * Math.sqrt(gore);
-    poolStamp.scaleY = poolStamp.scaleX * 0.62; // the ground is seen at a slant: flatter than wide
-    poolStamp.tint = mixTint(POOL_DARK, POOL_LIGHT, Math.random());
-    Decal.stamp(poolStamp);
+  // The pool where the body stood: a few dark, wide, flattened stains, smeared toward the kick.
+  if (bloodAmount > 0) {
+    const size = Math.sqrt(gore * Math.min(bloodAmount, GORE_SCALE_MAX));
+    stampPools(POOL_STAMPS, x, y, headingX, headingY, 14 * size, 0.22 * size, 0.4 * size);
   }
   return emitted;
 }
 
 /** One part, thrown along the kick and fanned out, spinning; and its trail of drops. */
-function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore) {
+function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloodAmount) {
   // Its heading: the kick's, turned by up to PART_FAN either way and pushed out from the body's middle.
   const turn = (Math.random() + Math.random() - 1) * PART_FAN;
   const c = Math.cos(turn);
@@ -317,8 +416,8 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore) {
   const length = Math.sqrt(dx * dx + dy * dy) || 1;
   dx /= length;
   dy /= length;
-  const speed = partSpeed * random(0.55, 1.15);
-  const vz = -random(2.4, 4.6) * Math.sqrt(gore);
+  const speed = partSpeed * random(PART_SPEED_RANGE.min, PART_SPEED_RANGE.max);
+  const vz = -random(PART_LIFT.min, PART_LIFT.max) * Math.sqrt(Math.sqrt(gore));
   // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (and the
   // feet's own, in the air). A heighted particle must start in the air (z < 0), or it counts as landed at once.
   const z = Math.min(-1, piece.y + feetZ);
@@ -341,7 +440,6 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore) {
 
   // The trail: drops on the same heading, slower and lower, landing in a line behind the part.
   const t = trailConfig;
-  t.count = Math.round(TRAIL_DROPS_PER_PART * Math.sqrt(gore));
   t.x = p.x;
   t.y = p.y;
   t.z = z;
@@ -351,13 +449,161 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore) {
   t.speed.max = speed * 0.95;
   t.vz.min = vz; // vz is negative: min is the higher throw
   t.vz.max = vz * 0.5;
-  emitted += ParticleEmitter.emit(t);
+  emitted += emitInTones(t, TRAIL_DROPS_PER_PART * Math.sqrt(gore) * Math.max(0, bloodAmount), BURST_TONES);
   return emitted;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Bleeding: in the air, on landing, on a hit
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A thrown person sheds drops from its chest as it flies: slower than its body, they fall behind it and land in a
+ * streak along its flight. Called every frame it flies; about FLIGHT_DROPS_PER_SECOND drops a second (a frame's share
+ * rounded up or down at random, so the rate holds at any frame rate).
+ * @param {object} flight
+ * @param {number} flight.x its feet, world px
+ * @param {number} flight.y
+ * @param {number} flight.z the feet's height, px (negative is up)
+ * @param {number} flight.vx its body's velocity, px/s
+ * @param {number} flight.vy
+ * @param {number} flight.vz its vertical speed, px/s (negative is up)
+ * @param {number} flight.dtMs the frame's time, ms
+ * @param {number} [flight.amount] times the blood (the panel's Blood knob)
+ * @returns {number} the particles emitted
+ */
+export function bleedInFlight({ x, y, z, vx, vy, vz, dtMs, amount = 1 }) {
+  const count = Math.floor(FLIGHT_DROPS_PER_SECOND * Math.max(0, amount) * dtMs * 0.001 + Math.random());
+  if (count <= 0) return 0;
+  const drops = flightConfig;
+  drops.count = count;
+  drops.tint = Math.random() < BLEED_TONES[0].share ? BLOOD_RED : BLOOD_DARK;
+  setRange(drops.x, x, 3);
+  setRange(drops.y, y, 2);
+  setRange(drops.z, Math.min(z, 0) + CHEST_Z, 6);
+  // px/s to px/frame, a share of it, and a little spray every way.
+  shareRange(drops.vx, vx / FPS, FLIGHT_DROP_SPEED_SHARE, 0.3);
+  shareRange(drops.vy, vy / FPS, FLIGHT_DROP_SPEED_SHARE, 0.3);
+  drops.vz.min = Math.min(0, vz / FPS) * 0.5 - 0.8;
+  drops.vz.max = Math.min(0, vz / FPS) * 0.5 + 0.3;
+  return ParticleEmitter.emit(drops);
+}
+
+/**
+ * A thrown person hits the ground: a splash of blood along the way it slides on, low, and a small pool. The harder
+ * it lands, the more.
+ * @param {object} landing
+ * @param {number} landing.x its feet, world px
+ * @param {number} landing.y
+ * @param {number} landing.vx its body's velocity, px/s (it slides on)
+ * @param {number} landing.vy
+ * @param {number} landing.impactSpeed how fast it came down, px/s
+ * @param {number} [landing.amount] times the blood (the panel's Blood knob)
+ * @returns {number} the particles emitted
+ */
+export function bleedOnLanding({ x, y, vx, vy, impactSpeed, amount = 1 }) {
+  if (!(amount > 0)) return 0;
+  const hard = clamp(impactSpeed / LANDING_SPEED_REF, 0.5, 2);
+  const slide = Math.sqrt(vx * vx + vy * vy);
+  const splash = landingConfig;
+  setRange(splash.x, x, 4);
+  setRange(splash.y, y, 2);
+  splash.z.min = -10;
+  splash.z.max = -3;
+  if (slide > 10) {
+    setHeading(splash, vx / slide, vy / slide);
+    splash.spread = 1.1;
+  } else {
+    setHeading(splash, 1, 0);
+    splash.spread = Math.PI; // landing straight down: every way
+  }
+  splash.speed.min = 0.3;
+  splash.speed.max = 1.2 + (slide / FPS) * 0.8;
+  splash.vz.min = -2.2 * Math.sqrt(hard);
+  splash.vz.max = -0.6;
+  const emitted = emitInTones(splash, LANDING_DROPS * hard * amount, BLEED_TONES);
+  const headingX = slide > 10 ? vx / slide : 0;
+  const headingY = slide > 10 ? vy / slide : 0;
+  const size = Math.sqrt(hard * Math.min(amount, 2));
+  stampPools(LANDING_POOLS, x, y, headingX, headingY, 8 * size, 0.14 * size, 0.24 * size);
+  return emitted;
+}
+
+/**
+ * A person hits something hard (a Box2D contact-hit past the panel's threshold): a spray at the contact point, at its
+ * chest's height, toward what it hit and either side of it. The harder the hit, the more.
+ * @param {object} hit
+ * @param {number} hit.x the contact point, world px
+ * @param {number} hit.y
+ * @param {number} hit.z the person's feet's height, px (negative is up)
+ * @param {number} hit.nx the contact normal, from the person to what it hit (unit)
+ * @param {number} hit.ny
+ * @param {number} hit.speed the approach speed, px/s
+ * @param {number} hit.threshold the speed past which people bleed on a hit, px/s
+ * @param {number} [hit.amount] times the blood (the panel's Blood knob)
+ * @returns {number} the particles emitted
+ */
+export function bleedOnHit({ x, y, z, nx, ny, speed, threshold, amount = 1 }) {
+  if (!(amount > 0)) return 0;
+  const hard = clamp(speed / Math.max(1, threshold), 1, HIT_SCALE_MAX);
+  const spray = hitConfig;
+  setRange(spray.x, x, 2);
+  setRange(spray.y, y, 2);
+  setRange(spray.z, Math.min(z, 0) + CHEST_Z, 6);
+  setHeading(spray, nx, ny);
+  spray.speed.min = 0.3;
+  spray.speed.max = 0.8 + (speed / FPS) * 0.25;
+  spray.vz.min = -2.4;
+  spray.vz.max = -0.4;
+  return emitInTones(spray, HIT_DROPS * hard * amount, BLEED_TONES);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Emits `count` (rounded) of `config`, split between the tones by their shares: one emit per tone. */
+function emitInTones(config, count, tones) {
+  let emitted = 0;
+  for (const { tint, share } of tones) {
+    const n = Math.round(count * share);
+    if (n <= 0) continue;
+    config.count = n;
+    config.tint = tint;
+    emitted += ParticleEmitter.emit(config);
+  }
+  return emitted;
+}
+
+/** Dark, flattened pools of blood, smeared up to `smear` px along the heading. Scales are of the 64-px disc. */
+function stampPools(count, x, y, headingX, headingY, smear, minScale, maxScale) {
+  for (let k = 0; k < count; k++) {
+    const along = random(0, smear);
+    poolStamp.x = x + headingX * along + random(-5, 5);
+    poolStamp.y = y + headingY * along * POOL_FLATTEN + random(-3, 3);
+    poolStamp.scaleX = random(minScale, maxScale);
+    poolStamp.scaleY = poolStamp.scaleX * POOL_FLATTEN;
+    poolStamp.tint = mixTint(POOL_DARK, POOL_LIGHT, Math.random());
+    Decal.stamp(poolStamp);
+  }
+}
+
+function setHeading(config, dirX, dirY) {
+  config.dirX = dirX;
+  config.dirY = dirY;
 }
 
 function setRange(range, center, half) {
   range.min = center - half;
   range.max = center + half;
+}
+
+/** A velocity range: `share` of `v` (either sign), widened by `jitter` either way. */
+function shareRange(range, v, share, jitter) {
+  const a = v * share.min;
+  const b = v * share.max;
+  range.min = Math.min(a, b) - jitter;
+  range.max = Math.max(a, b) + jitter;
 }
 
 /** A drop kind's heights on the body (from the feet), lifted by the feet's height: in the air, the blood starts higher. */
