@@ -22,7 +22,8 @@ import {
   GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsByRowWasm,
   resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
-import { ANIM_LOOP, ANIM_RECORD } from '../../src/render/animRecord.js';
+import { ANIM_RECORD } from '../../src/render/animRecord.js';
+import { ANIM_LOOP } from '../reference/animRecord.mjs';
 
 const N = 64;
 // B3: the rows' frame ids sit past 16 bits (the queue's texture column is a u32).

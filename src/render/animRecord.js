@@ -11,7 +11,8 @@
 //
 // The frame is the clock's (src/util/animationClock.js): units = the rate's frames since the start, wrapped by the
 // clip's frame count when it loops, held on its last when not; the texture is the clip's first frame plus that
-// (animRecordTexture in tests/reference/animRecord.mjs reads a record back that way).
+// (animRecordTexture in tests/reference/animRecord.mjs reads a record back that way, with ANIM_LOOP and ANIM_START_MASK:
+// word 4's bit 30 and its low 30 bits).
 
 import { fromHalf } from '../util/animationClock.js';
 
@@ -19,8 +20,6 @@ import { fromHalf } from '../util/animationClock.js';
  * (pieceClipTable.js), whose layers the GPU expands. A sprite's start stays under 2^30. */
 export const ANIM_PIECE = 0x80000000;
 export const ANIM_RECORD = 0x80000000;
-export const ANIM_LOOP = 0x40000000;
-export const ANIM_START_MASK = 0x3fffffff;
 export const ANIM_CLIP_MAX = 0x7fff;
 
 /** Whether a statics word 6 is a record (not a texture's float bits). */
