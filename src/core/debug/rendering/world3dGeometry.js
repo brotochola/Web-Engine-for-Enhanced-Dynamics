@@ -209,6 +209,25 @@ export const CARD = Object.freeze({
 });
 
 /**
+ * How far a frame's picture rises on the screen above the row it stands on, before the caster's heightScale: its rows
+ * above the lowest opaque one, or above a render's contact row, where only the share of a row that is height rises (the
+ * rest is depth the card leans back by).
+ * @param {import('./world3dFrames.js').FrameInfo} frame
+ * @param {number} absScaleY the sprite's y scale, as a size
+ * @param {number} heightScaleY the camera's
+ * @returns {number} screen px
+ */
+export function frameRaise(frame, absScaleY, heightScaleY) {
+  if (frame.baseKind !== BASE_RENDER) return frame.trimH * absScaleY;
+  let share = 1;
+  if (frame.heightPerRow >= 0) {
+    share = frame.heightPerRow * heightScaleY;
+    if (share > 1) share = 1;
+  }
+  return (frame.contactRow - frame.trimY) * absScaleY * share;
+}
+
+/**
  * A sprite caster's card for one light: the standing quad across the light's direction on the card's foot, up to the
  * frame's height, and for a frame whose base is an ellipse the ellipse on the floor (in `ellipses`). Where the foot is
  * follows instancedSpriteShadow.vert.glsl's sun card: anchorY other than 1 stands it on the anchor's row, else on the
@@ -240,9 +259,6 @@ export function pushCard(seg, ellipses, view, frame, a) {
   let footCol = (a[CARD.ANCHOR_X] + a[CARD.OFFSET_X]) * sizeW;
   let footX = a[CARD.PX] + footShiftX;
   let footY = (a[CARD.PY] + (footRow - anchorY * sizeH) * scaleY + footShiftY) / floor;
-  // Rows of the picture above the row the card stands on, and how much of each is height.
-  let rows = (bottom - frame.trimY) * absY;
-  let share = 1;
   if (fixed) {
     footX = a[CARD.PX];
     footY = a[CARD.PY] / floor;
@@ -269,11 +285,6 @@ export function pushCard(seg, ellipses, view, frame, a) {
     const reach = (frame.contactRow - anchorY * sizeH) * absY;
     footX = a[CARD.PX] + toX * reach;
     footY = a[CARD.PY] / floor + toY * reach;
-    rows = (frame.contactRow - frame.trimY) * absY;
-    if (frame.heightPerRow >= 0) {
-      share = frame.heightPerRow * view[VIEW_HEIGHT_SCALE_Y];
-      if (share > 1) share = 1;
-    }
   }
   const left = (frame.trimX - footCol) * scaleX;
   const right = (frame.trimX + frame.trimW - footCol) * scaleX;
@@ -283,6 +294,6 @@ export function pushCard(seg, ellipses, view, frame, a) {
     seg, view,
     footX + left * perpX, (footY + left * perpY) * floor,
     footX + right * perpX, (footY + right * perpY) * floor,
-    rows * share * a[CARD.HEIGHT],
+    frameRaise(frame, absY, view[VIEW_HEIGHT_SCALE_Y]) * a[CARD.HEIGHT],
   );
 }

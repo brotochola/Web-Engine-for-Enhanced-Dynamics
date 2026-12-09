@@ -372,6 +372,7 @@ function installAtlas(json) {
 
 before(() => {
   for (const C of [Transform, SpriteRenderer]) C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(N)), N);
+  for (const k of ['x', 'y', 'rotation', 'rotC', 'rotS']) Transform[k] = new Float32Array(N);
   GameObject._assignComponentClassMap(Prop);
   GameObject.classByType[1] = Prop;
   noteEntityType(1, Prop);
@@ -415,4 +416,229 @@ test('the frame cache finds an entity\'s frame through its sheet and animation, 
   assert.equal(cache.frameOf(0, rebuilt).baseRx, 9, 'released, it reads again');
   SpriteRenderer.spritesheetId[2] = 0;
   assert.equal(cache.frameOf(2, rebuilt), null, 'no sprite, no frame');
+});
+
+// ---- the renderer, on real columns ------------------------------------------------------------------------------
+
+import { DebugFlags } from '../../src/core/debug/debugFlags.js';
+import { LightEmitter } from '../../src/components/lightEmitter.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
+import { Sun } from '../../src/core/sun.js';
+import { World3dDebugRenderer } from '../../src/core/debug/rendering/world3dDebugRenderer.js';
+import { WORLD_3D_LAYERS } from '../../src/core/debug/debugFlags.js';
+
+/** A context that keeps each stroke: the colour it was drawn in and its lines. */
+function strokeRecorder() {
+  const strokes = [];
+  let style = '';
+  let path = [];
+  return {
+    strokes,
+    set strokeStyle(v) { style = v; },
+    set lineWidth(v) {},
+    beginPath() { path = []; },
+    moveTo(x, y) { path.push([x, y]); },
+    lineTo(x, y) { path[path.length - 1].push(x, y); },
+    stroke() { strokes.push({ style, lines: path.map((l) => l.map((v) => Math.round(v * 100) / 100)) }); },
+  };
+}
+
+const STYLE_BY_NAME = {
+  volumes: 'rgba(170, 130, 255, 0.95)',
+  solids: 'rgba(255, 140, 90, 0.95)',
+  cards: 'rgba(255, 255, 255, 0.95)',
+  bases: 'rgba(255, 255, 255, 0.45)',
+  lamps: 'rgba(255, 230, 90, 0.95)',
+  sun: 'rgba(255, 170, 40, 1)',
+};
+
+function strokeOf(ctx, name) {
+  return ctx.strokes.find((s) => s.style === STYLE_BY_NAME[name]);
+}
+
+/**
+ * A scene with a box volume (entity 1), a tree (2: a sprite with an ellipse base, casting a card), a lamp (3) and the sun due
+ * south of everything, on a flat camera at the origin.
+ */
+function world3dScene() {
+  setupVolumes();
+  const json = atlasWith({ cx: 16, rx: 10, ry: 6 });
+  json.frames.rock1.spriteSourceSize = { x: 0, y: 0, w: 32, h: 64 };
+  json.frames.rock1.sourceSize = { w: 32, h: 64 };
+  installAtlas(json);
+  Transform.active.fill(0);
+  SpriteRenderer.active.fill(0);
+  Transform.rotC.fill(1);
+  Transform.rotS.fill(0);
+  ShadowCaster.initializeArrays(new SharedArrayBuffer(ShadowCaster.getBufferSize(N)), N);
+  LightEmitter.initializeArrays(new SharedArrayBuffer(LightEmitter.getBufferSize(N)), N);
+
+  Transform.active[1] = 1;
+  Transform.x[1] = 100;
+  Transform.y[1] = 100;
+  VolumeShadowCaster.setBox(1, true, 40, 20, 30);
+
+  const tree = spawnProp(2);
+  tree.setSprite('rock1');
+  Transform.active[2] = 1;
+  Transform.x[2] = 200;
+  Transform.y[2] = 300;
+  SpriteRenderer.scaleX[2] = 1;
+  SpriteRenderer.scaleY[2] = 1;
+  SpriteRenderer.anchorX[2] = 0.5;
+  SpriteRenderer.anchorY[2] = 1;
+  SpriteRenderer.boundsHalfW[2] = 16;
+  SpriteRenderer.boundsHalfH[2] = 32;
+  SpriteRenderer.renderVisible[2] = 1;
+  ShadowCaster.active[2] = 1;
+  ShadowCaster.heightMultiplier[2] = 1;
+  ShadowCaster.opacity[2] = 1;
+
+  Transform.active[3] = 1;
+  Transform.x[3] = 300;
+  Transform.y[3] = 300;
+  LightEmitter.active[3] = 1;
+  LightEmitter.radius[3] = 100;
+  LightEmitter.elevation[3] = 40;
+  LightEmitter.castShadows[3] = 1;
+  LightEmitter.offsetX[3] = 0;
+  LightEmitter.offsetY[3] = 0;
+
+  Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
+  Sun.enabled = true;
+  // 90 is south (down the screen): its shadows point north.
+  Sun.angle = 90;
+  Sun.elevation = 30;
+  Sun.shadowMaxLengthRatio = 10;
+  return { config: { camera: { floorScaleY: 1, heightScaleY: 1 } }, bigAtlasJson: json };
+}
+
+function drawWorld(renderer, flags, scene, ctx = strokeRecorder()) {
+  renderer.draw(ctx, CANVAS, { x: 0, y: 0 }, 1, null, flags, scene);
+  return ctx;
+}
+
+function flagsWith(layers) {
+  return new DebugFlags(new SharedArrayBuffer(32)).showWorld3d(layers);
+}
+
+test('with no layer on the renderer draws nothing, and with one it draws that layer\'s lines in one stroke', () => {
+  const scene = world3dScene();
+  try {
+    const renderer = new World3dDebugRenderer();
+    assert.equal(drawWorld(renderer, flagsWith(false), scene).strokes.length, 0);
+
+    const ctx = drawWorld(renderer, flagsWith('volumes'), scene);
+    assert.equal(ctx.strokes.length, 1, 'one stroke for every volume');
+    assert.equal(ctx.strokes[0].style, STYLE_BY_NAME.volumes);
+    assert.equal(ctx.strokes[0].lines.length, 30);
+    assert.ok(ctx.strokes[0].lines.some((l) => l[0] === 80 && l[1] === 90 && l[2] === 80 && l[3] === 60) || ctx.strokes[0].lines.some((l) => l[0] === 80 && l[1] === 60 && l[2] === 80 && l[3] === 90), 'the box at its pose: an edge up the corner (80, 90)');
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('the cards layer draws the tree\'s card across the sun on its foot, and its base ellipse in a second colour', () => {
+  const scene = world3dScene();
+  try {
+    const ctx = drawWorld(new World3dDebugRenderer(), flagsWith('cards'), scene);
+    const card = strokeOf(ctx, 'cards');
+    assert.equal(card.lines.length, 4);
+    assert.ok(card.lines.some((l) => l[0] === 184 && l[1] === 300 && l[2] === 216 && l[3] === 300), 'a 32 wide foot at the south edge of the base');
+    assert.ok(card.lines.some((l) => l[0] === 216 && l[1] === 236), 'as tall as the picture');
+    assert.equal(strokeOf(ctx, 'bases').lines.length, 24);
+    assert.equal(ctx.strokes.length, 2, 'the volume and the lamp are other layers');
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('a selected lamp turns the cards to it, and "selected only" draws the selected entity alone', () => {
+  const scene = world3dScene();
+  try {
+    const renderer = new World3dDebugRenderer();
+    const flags = flagsWith('cards');
+    flags.setSelectedEntity(3);
+    const toLamp = strokeOf(drawWorld(renderer, flags, scene), 'cards');
+    // The lamp is east of the tree: the card stands on its base's east edge (x 210, the ellipse's centre at y 294), across
+    // that line, running north to south.
+    assert.ok(toLamp.lines.some((l) => l[0] === 210 && l[1] === 310 && l[2] === 210 && l[3] === 278), JSON.stringify(toLamp.lines));
+
+    flags.showActiveOnly(true);
+    assert.equal(drawWorld(renderer, flags, scene).strokes.length, 0, 'the selected one is the lamp: no card');
+    flags.setSelectedEntity(2);
+    assert.equal(strokeOf(drawWorld(renderer, flags, scene), 'cards').lines.length, 4, 'the tree alone');
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('the lights layer draws each lamp\'s reach, stem and mark, and the sun\'s ray', () => {
+  const scene = world3dScene();
+  try {
+    const ctx = drawWorld(new World3dDebugRenderer(), flagsWith('lights'), scene);
+    const lamps = strokeOf(ctx, 'lamps');
+    assert.equal(lamps.lines.length, 24 + 1 + 4);
+    assert.ok(lamps.lines.some((l) => l[0] === 300 && l[1] === 300 && l[2] === 300 && l[3] === 260), 'a stem of 40 px of height at heightScaleY 1');
+    const ray = strokeOf(ctx, 'sun');
+    assert.equal(ray.lines.length, 3);
+    // The sun due south, 30 degrees up: 120 px of ray run down the screen by cos 30 and up it by sin 30 (heightScaleY 1),
+    // from the canvas's middle.
+    assert.deepEqual(ray.lines[0], [400, 300, 400, 343.92]);
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('what is off the canvas is skipped, and a scene without the camera keys draws as a classic one', () => {
+  const scene = world3dScene();
+  try {
+    Transform.x[2] = 9000;
+    Transform.x[3] = 9000;
+    const ctx = drawWorld(new World3dDebugRenderer(), flagsWith(true), scene);
+    assert.equal(strokeOf(ctx, 'cards'), undefined);
+    assert.equal(strokeOf(ctx, 'lamps'), undefined);
+    assert.ok(strokeOf(ctx, 'volumes'), 'the box is still there');
+    // No camera at all: a floor as it is, heights as measured (cameraView.js).
+    const bare = drawWorld(new World3dDebugRenderer(), flagsWith('volumes'), { ...scene, config: {} });
+    assert.equal(strokeOf(bare, 'volumes').lines.length, 30);
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('a steady scene grows no buffer, the lathe and heights layers are there to fill and draw nothing yet, release drops the atlas records', () => {
+  const scene = world3dScene();
+  try {
+    const renderer = new World3dDebugRenderer();
+    const flags = flagsWith(true);
+    drawWorld(renderer, flags, scene);
+    const sizes = renderer._buffers.map((b) => b.data.length);
+    const arrays = renderer._buffers.map((b) => b.data);
+    for (let k = 0; k < 3; k++) drawWorld(renderer, flags, scene);
+    assert.deepEqual(renderer._buffers.map((b) => b.data.length), sizes);
+    renderer._buffers.forEach((b, k) => assert.equal(b.data, arrays[k], 'the same typed array: nothing allocated in a frame'));
+
+    const extra = drawWorld(renderer, flagsWith(WORLD_3D_LAYERS.lathes | WORLD_3D_LAYERS.heights), scene);
+    assert.equal(extra.strokes.length, 0);
+
+    assert.notEqual(renderer._frames._json, null);
+    renderer.release();
+    assert.equal(renderer._frames._json, null);
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('with the sun off the cards have nothing to turn to and the ray is not drawn', () => {
+  const scene = world3dScene();
+  try {
+    Sun.enabled = false;
+    const ctx = drawWorld(new World3dDebugRenderer(), flagsWith(['cards', 'lights']), scene);
+    assert.equal(strokeOf(ctx, 'cards'), undefined);
+    assert.equal(strokeOf(ctx, 'sun'), undefined);
+    assert.ok(strokeOf(ctx, 'lamps'), 'the lamps do not need it');
+  } finally {
+    Sun.unbind();
+  }
 });

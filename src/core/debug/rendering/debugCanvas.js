@@ -4,6 +4,7 @@ import { DEBUG_FLAGS } from '../debugFlags.js';
 import { NavDebugRenderer } from './navDebugRenderer.js';
 import { PhysicsDebugRenderer } from './physicsDebugRenderer.js';
 import { MeshDebugRenderer } from './meshDebugRenderer.js';
+import { World3dDebugRenderer } from './world3dDebugRenderer.js';
 import { bindBox2dHotFields, isBox2dHotFieldsBound } from '../../../box2d/box2dHotFields.js';
 import { createRenderQueueCameraViews, readQueueCamera } from '../../../render/renderQueueLayout.js';
 import { wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
@@ -39,6 +40,7 @@ export class DebugCanvas {
     this.nav = new NavDebugRenderer();
     this.physics = new PhysicsDebugRenderer();
     this.meshes = new MeshDebugRenderer();
+    this.world3d = new World3dDebugRenderer();
 
     // The walls' rows (lighting.walls: a row a lamp, pre-render's, lampWallRow.js), for the lights' polygons.
     this._vpBuf = [null, null];
@@ -101,6 +103,7 @@ export class DebugCanvas {
   detach() {
     this.stopLoop();
     this.clear();
+    this.world3d.release();
     this._rqSync = null;
     this._rqA = null;
     this._rqB = null;
@@ -290,6 +293,7 @@ export class DebugCanvas {
     return (
       flags.isEnabled(DEBUG_FLAGS.SHOW_COLLIDERS) ||
       flags.isEnabled(DEBUG_FLAGS.SHOW_MESHES) ||
+      flags.isEnabled(DEBUG_FLAGS.SHOW_WORLD_3D) ||
       flags.isEnabled(DEBUG_FLAGS.SHOW_VELOCITY) ||
       flags.isEnabled(DEBUG_FLAGS.SHOW_ACCELERATION) ||
       flags.isEnabled(DEBUG_FLAGS.SHOW_ENTITY_INDICES) ||
@@ -364,6 +368,9 @@ export class DebugCanvas {
 
     if (flags?.isEnabled(DEBUG_FLAGS.SHOW_MESHES))
       this.meshes.draw(ctx, canvas, camera, zoom, pose, flags);
+
+    if (flags?.isEnabled(DEBUG_FLAGS.SHOW_WORLD_3D))
+      this.world3d.draw(ctx, canvas, camera, zoom, pose, flags, scene);
 
     if (flags?.isEnabled(DEBUG_FLAGS.SHOW_ENTITY_ORIGINS))
       this.physics.drawEntityOrigins(ctx, canvas, camera, zoom, flags, pose);
