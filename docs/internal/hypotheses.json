@@ -28356,7 +28356,7 @@
     {
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-09",
       "result": "",
       "refs": [],
@@ -28368,17 +28368,18 @@
         "round caster",
         "tree crown volume"
       ],
-      "records": [],
-      "next": "Wire after N-532 and DX-LPCFACING FC-3: the profile in the atlas build's alpha pass, the texture in assets.js, the lathe lists in gpuPack.c's caster scans, the draws in shadowMaps.js and lampMap.js; GPU time of the map passes on both GPUs and backends.",
+      "records": [
+        "R-2345"
+      ],
+      "next": "Films in motion (cards, full and cut lathes, noon and dusk) in the world3d plan's final pass; a lathe on a flyer is cast from its z already (its caster row carries it).",
       "id": "DX-LATHE",
       "title": "Lathe casters: shadowCaster.setLathe({ alphaCut }) casts the solid of revolution its frame's silhouette implies (16 rings, the half-width of each row turned about the vertical axis), for the sun and every lamp; alphaCut cuts it by the art's alpha as the camera sees it, so a crown's holes let light through; CAST_KIND.LATHE = 7",
-      "statusText": "Plan of 2026-12-09 (the owner: yes, both modes; the name setLathe and CAST_KIND.LATHE = 7 approved with the plan). Lane 3 wrote latheProfile.js and latheShadowMap.js (merged 8cef2d4f, not wired). A card turned to each light casts little more than its base when the light is high: at noon a tree casts no disc. Refused on characters of layers (.lpc, Adobe).",
-      "rank": 3
+      "statusText": "Plan of 2026-12-09 (the owner: yes, both modes; the name setLathe and CAST_KIND.LATHE = 7 approved with the plan). Lane 3 wrote latheProfile.js and latheShadowMap.js (merged 8cef2d4f, not wired). A card turned to each light casts little more than its base when the light is high: at noon a tree casts no disc. Refused on characters of layers (.lpc, Adobe). Built and wired 2026-12-09 (d24b3963, the debug view 8ad3f2f8, buenosairesscene 11c2187f): captures on both GPUs and backends, its own draws 0.014 to 0.072 ms a frame (R-2345)."
     },
     {
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "running",
       "date": "2026-12-09",
       "result": "",
       "refs": [],
@@ -28388,11 +28389,13 @@
         "prism inference",
         "iso building volume"
       ],
-      "records": [],
-      "next": "The hook in atlasBuild.js beside meta.footprints and the option read in scene.js; a demo building inferred against its hand setBox, captured on both GPUs.",
+      "records": [
+        "R-2346"
+      ],
+      "next": "A demo: isometric art from the owner (none in the repo; no procedural boxes), inferred against its hand setBox, captured on both GPUs and backends.",
       "id": "DX-PRISM",
       "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
-      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch.",
+      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch. The atlas build hook is in (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone.",
       "rank": 4
     },
     {
@@ -50252,6 +50255,33 @@
         "f053c958",
         "f6d159f9",
         "bab811e1"
+      ]
+    },
+    {
+      "id": "R-2345",
+      "date": "2026-12-09",
+      "time": "05:25",
+      "timeFrom": "recorded",
+      "title": "Lathe casters built and wired: captures on both GPUs and backends, GPU time of the map passes",
+      "verdict": "kept",
+      "text": "Branch world3d. Engine d24b3963 (+694 -383 lines): shadowCaster.setLathe({ alphaCut }) and CAST_KIND.LATHE = 7; each frame's profile (16 rings, foot to top) in the frames json as `lathe`, uploaded as an RGBA32F texture by texture id (WebGL) or bound at group 2 binding 11 (WebGPU); the keyed caster rows whose record says LATHE drawn as the unit lathe (16 segments, instanced) in the sun map and in each lamp's tile, composed over the cards' keyed head; alphaCut sets record bit 21 and the fragment discards where the camera's picture is clear. The debug UI's 3D world draws each lathe's rings, meridians and axis (8ad3f2f8). buenosairesscene: trees on the alpha-cut lathe, lamp posts on the full lathe, ?lathe=0 cards as before, 1 full lathes (11c2187f).\n\nBrowser: buenosairesscene ?people=0&dayMinutes=100000, cards (?lathe=0) against lathes, compareCaptures at noon and at 22 h on the GTX 1650 (installed Chrome) and the Radeon (Playwright's Chromium), WebGL and WebGPU: every run PASS, no page error, 68 000 to 160 000 of 921 600 px differ (the discs under the crowns at noon, the crowns' shade round each lamp at night). From overhead the alpha cut lets little light through: a crown's front and back cover each other's holes.\n\nGPU time (glFrameRecorder / webgpuFrameRecorder --gpu-draws, 180 frames, two turns a side, mean of the two), cards -> lathes:\n- GTX 1650 WebGL: noon sun map pass 0.110 -> 0.157 ms, the lathe draws 0.015 ms; night lamp map 0.415 -> 0.519 ms (turns 0.453/0.376 and 0.604/0.433), the lathe draws 0.027 ms; frame totals within the turns' spread (noon 3.08 -> 3.05, night 3.39 -> 3.69 with 3.09 and 3.23 in the second turn).\n- GTX 1650 WebGPU: noon sun map 0.036 -> 0.044, lathes 0.018; night lamp map 0.158 -> 0.179, lathes 0.034; frame 2.73 -> 2.71 at noon, 3.12 -> 3.29 at night, where passes the lathes do not touch (the canvas, the G-buffer, the light pass) rose by as much on that GPU's clocks.\n- Radeon WebGL: noon sun map 0.186 -> 0.252, lathes 0.028; night lamp map 0.697 -> 0.734, lathes 0.018; frame 3.43 -> 3.41 and 4.78 -> 4.81.\n- Radeon WebGPU: noon sun map 0.088 -> 0.139, lathes 0.072; night lamp map 0.334 -> 0.398, lathes 0.046; frame 3.38 -> 3.43 and 4.47 -> 4.64.\n21 lathes in the sun map, 23 lathe stamp rows by night (12 shadowed lamps). Kept: a lathe costs its own draw, under 0.1 ms a frame on both GPUs for the town's trees and posts. Suites on d24b3963: node and demos green.",
+      "commits": [
+        "d24b3963",
+        "8ad3f2f8",
+        "11c2187f"
+      ]
+    },
+    {
+      "id": "R-2346",
+      "date": "2026-12-09",
+      "time": "05:25",
+      "timeFrom": "recorded",
+      "title": "isometricPrism wired into the atlas build; tests through the real build, no demo art",
+      "verdict": "answered",
+      "text": "Branch world3d. Engine 606e7031 (+119 -7 lines with tests): a spritesheet asset entry with isometricPrism: true runs prismInference.js (lane 3, 03d47e9e) on each frame at atlas build: footprint, height and normal maps from the alpha, handed to the maps page as a render's maps, so the frame stands on its contact and casts and takes light through the DX-SHADOW3D path (no new shader). The atlas cache key gains sceneFloorScaleY beside sceneHeightScaleY. A sheet with its own maps, or with no camera to read, warns and keeps its cards. Docs d8969197 (guide, types, NEXT_RELEASE).\n\nTests: prismInference.test.js builds a sheet through the real atlas build: the json's footprint, prism flag, contact and twin page, the no-camera warning and the artCamera case (10 pass); suites on 606e7031: node 4264/4264, demos 187/187.\n\nNot done: a demo. No isometric art is in the repo, and procedural boxes are against the owner's rule (no ugly procedural props), so the picture against a hand setBox waits for art from the owner.",
+      "commits": [
+        "606e7031",
+        "d8969197"
       ]
     }
   ],
