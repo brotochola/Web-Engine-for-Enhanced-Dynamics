@@ -18,11 +18,15 @@
 //   ?rowGap=<px>    the floor px between two of the row (default 14)
 //   ?depth=1        pixel depth on (renderer.pixelDepth; it needs a sheet with maps: the light bench's table, off to the
 //                   right), so the characters' pixels sort by the depth test as well as by the painter
+//   ?prop=1         a lamp post (LPC Blast's tallLight, no light of its own) to the character's left, casting
+//   ?propAnchorY=<a> its sprite's anchorY (default 1: its foot on the picture's bottom; LPC Blast's posts take 0.9)
+//   ?propShadowX=<f>, ?propShadowY=<f>  its shadowCaster.setSprite({ anchorX, anchorY }) without a frame: how far its
+//                   shadow's foot moves from its anchor, in fractions of the picture
 import WEED from '/src/index.js';
 import { Table } from './depthSort/depthSortEntities.js';
 import { benchSheets } from './light3d/benchSheets.js';
 
-const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
+const { Scene, Camera, Sun, GameObject, LpcAnimComponent, SpriteRenderer, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 
 const params = WEED.params;
 /** Every death the sheet has (its actions that end on the floor), in the order they play. */
@@ -42,6 +46,10 @@ const LPC_URL = params?.get('lpc') || '/demos/img/lpc/w01.lpc';
 const ROW = Math.min(Math.max(0, Math.floor(Number(params?.get('row') ?? 0) || 0)), 8);
 const ROW_GAP = Number(params?.get('rowGap') ?? 14) || 14;
 const DEPTH = params?.get('depth') === '1';
+const PROP = params?.get('prop') === '1';
+const PROP_ANCHOR_Y = Number(params?.get('propAnchorY') ?? 1);
+const PROP_SHADOW_X = Number(params?.get('propShadowX') ?? 0) || 0;
+const PROP_SHADOW_Y = Number(params?.get('propShadowY') ?? 0) || 0;
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -134,6 +142,17 @@ class StandingCharacter extends GameObject {
   }
 }
 
+/** ?prop: a lamp post that only casts (LPC Blast's picture), its anchor and its shadow's foot from the knobs. */
+class Post extends GameObject {
+  static components = [SpriteRenderer, ShadowCaster];
+
+  onSpawned() {
+    this.setSprite('tallLight');
+    this.setAnchor(0.5, PROP_ANCHOR_Y);
+    if (PROP_SHADOW_X !== 0 || PROP_SHADOW_Y !== 0) this.shadowCaster.setSprite({ anchorX: PROP_SHADOW_X, anchorY: PROP_SHADOW_Y });
+  }
+}
+
 /** lpcCrowdScene's lamp, brighter: warm, casting shadows. */
 class Lamp extends GameObject {
   static components = [LightEmitter];
@@ -172,11 +191,13 @@ export class LpcDeathScene extends Scene {
 
   static assets = {
     LpcCharacters: { character: { url: LPC_URL } },
-    textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
+    textures: { pasto: '/demos/lightBenchScene/assets/pasto.png', ...(PROP ? { tallLight: '/demos/img/tallLight.png' } : {}) },
     ...(DEPTH ? { spritesheets: benchSheets(['mesa']) } : {}),
   };
 
-  static entities = [[DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1], ...(DEPTH ? [[Table, 1]] : [])];
+  static entities = [
+    [DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1], ...(DEPTH ? [[Table, 1]] : []), ...(PROP ? [[Post, 1]] : []),
+  ];
 
   create() {
     if (SUN) {
@@ -200,6 +221,7 @@ export class LpcDeathScene extends Scene {
     }
     // ?depth=1: the sheet with maps pixel depth needs, out of the way.
     if (DEPTH) Table.spawn({ x: STAND_X + 160, y: STAND_Y - 40, scale: 0.5 });
+    if (PROP) Post.spawn({ x: STAND_X - 50, y: STAND_Y + 10 });
     Camera.centerOn(STAND_X, STAND_Y - 16);
     Camera.setZoom(ZOOM);
     Camera.centerOn(STAND_X, STAND_Y - 16);
