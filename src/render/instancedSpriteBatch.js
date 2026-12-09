@@ -187,6 +187,7 @@ const EMPTY_UPLOAD_OPTS = Object.freeze({
 // E-387: the G-buffer columns a keyed pack has not been handed (setGbufColumns): none.
 const NO_GBUF_U8 = new Uint8Array(0);
 const NO_GBUF_I16 = new Int16Array(0);
+const NO_GBUF_U32 = new Uint32Array(0);
 
 /**
  * Per-textureId LUT: origW, origH, u0, v0, u1, v1, trimX, trimY, trimW, trimH, and the frame's base (frameBase.js
@@ -800,6 +801,8 @@ export class InstancedSpriteBatch {
       gbufFlags: NO_GBUF_U8,
       gbufSelf: NO_GBUF_U8,
       gbufZ: NO_GBUF_I16,
+      // N-505: the keyed decorations' owners (DecorationComponent.owner; empty: none).
+      gbufOwner: NO_GBUF_U32,
       gbufWritten: false,
       // E-455: whether any slot's words differ from what its place held.
       gbufChanged: true,
@@ -1317,18 +1320,21 @@ export class InstancedSpriteBatch {
   /**
    * E-387: the columns a keyed frame's pack writes the instances' G-buffer words from, the words gbufWord.js
    * writeGbufWords writes from the queue's key column: SpriteRenderer.gbufFlags (its length is the entity count),
-   * ShadowCaster.selfShadow and, where the painter orders by zIndex, SpriteRenderer.zIndex (null: none). Handed before
+   * ShadowCaster.selfShadow, where the painter orders by zIndex SpriteRenderer.zIndex (null: none), and (N-505)
+   * DecorationComponent.owner, whose owned decorations carry their owner's id (null: none). Handed before
    * the upload: one drawn keyed with them sets gbufPacked, and commitGbuf(packedGbuf, count) takes its words; any other
    * frame leaves them to the caller.
    * @param {Uint8Array|null} flags
    * @param {Uint8Array|null} selfShadow
    * @param {Int16Array|null} zIndex
+   * @param {Uint32Array|null} [decorationOwner]
    */
-  setGbufColumns(flags, selfShadow, zIndex) {
+  setGbufColumns(flags, selfShadow, zIndex, decorationOwner = null) {
     const k = this._keyedPack;
     k.gbufFlags = flags || NO_GBUF_U8;
     k.gbufSelf = selfShadow || NO_GBUF_U8;
     k.gbufZ = zIndex || NO_GBUF_I16;
+    k.gbufOwner = decorationOwner || NO_GBUF_U32;
   }
 
   /** E-387: the words the last upload's keyed pack wrote, in draw order (read them while gbufPacked says so). */

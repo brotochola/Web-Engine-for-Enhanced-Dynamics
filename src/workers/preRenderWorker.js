@@ -1735,6 +1735,7 @@ class PreRenderWorker extends AbstractWorker {
                         gbufFlags: EMPTY_U8,
                         gbufSelf: EMPTY_U8,
                         gbufZ: EMPTY_I16,
+                        gbufOwner: EMPTY_U32,
                         gbufStatics: true,
                         gbufWritten: false,
                         gbufInStatics: false,
@@ -1833,13 +1834,17 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._facesWatch = resolveFaces(this.config?.lighting).enabled;
         this._faces = false;
-        {
-            const wantDepth = this.config?.renderer?.pixelDepth;
-            this._depthFeet = wantDepth === true
-                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && cameraHeightScaleY(this.config) > 0);
-        }
         // The atlas meta whole: a sheet with maps, or an unshaded one, turns the words on.
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.spritesheets?.bigAtlas?.meta ?? null);
+        {
+            // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
+            // which stands an owned decoration on its owner's line where heights show.
+            const wantDepth = this.config?.renderer?.pixelDepth;
+            const heights = cameraHeightScaleY(this.config) > 0;
+            this._depthFeet = wantDepth === true
+                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
+                || (this._gbufOn && heights);
+        }
 
         if (
             data.shadows &&
@@ -4873,11 +4878,13 @@ class PreRenderWorker extends AbstractWorker {
             k.gbufFlags = flags;
             k.gbufSelf = ShadowCaster.selfShadow || EMPTY_U8;
             k.gbufZ = this._packOrdered && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex || EMPTY_I16 : EMPTY_I16;
+            k.gbufOwner = DecorationComponent.owner || EMPTY_U32;
         } else {
             k.gbufOut = EMPTY_F32;
             k.gbufFlags = EMPTY_U8;
             k.gbufSelf = EMPTY_U8;
             k.gbufZ = EMPTY_I16;
+            k.gbufOwner = EMPTY_U32;
         }
         const b = this._gpuPackWasm;
         const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);

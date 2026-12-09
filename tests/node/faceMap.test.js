@@ -398,14 +398,15 @@ test('a frame without heights takes its surface\'s height in the G-buffer, depth
   assert.match(frag, /if \(\(flags & 4u\) == 0u && uFaceSpace\.x > 0\.0\) \{\s*finalColor = faceTexel\(vec2\(254\.0 \/ 255\.0\), max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x, false\);/, 'a sprite without maps too');
   // N-482: a row of no entity without maps (a decoration, a particle) is no face, its height over its foot (the light pass
   // lights it as the floor there), where the camera shows height. Its foot is the line the painter sorts it at, pixel
-  // depth's (its y plus its depth foot code, decoded as DEPTH_FOOT_GLSL decodes it), after the card's foot; an owner's
-  // foot (the words' z) stays.
+  // depth's (its y plus its depth foot code, decoded as DEPTH_FOOT_GLSL decodes it), after the card's foot; a foot in the
+  // words' z stays. N-505: an owned decoration (its owner's id) with a code stands on it too; a row of no entity without
+  // one on its own y.
   const vert = faceMapVertex(shader('instancedSprite.vert.glsl'), { gbuf: true });
-  assert.match(vert, /if \(\(uint\(aInstGbuf\.x \+ 0\.5\) & 65535u\) == 0u && aInstGbuf\.z <= -1\.0e29\) \{\n\s*vFootY = aInstXY\.y;\n\s*uint sortFoot = uint\(aInstTileOff\.y \* 65536\.0 \+ 0\.5\);\n\s*if \(sortFoot != 0u && aInstTileOff\.x == 0\.0 && aInstTileInv == vec2\(0\.0\)\) \{\n\s*vFootY \+= \(float\(sortFoot\) - 8388608\.0\) \/ 256\.0;/);
+  assert.match(vert, /if \(aInstGbuf\.z <= -1\.0e29\) \{\n\s*uint sortFoot = uint\(aInstTileOff\.y \* 65536\.0 \+ 0\.5\);\n\s*if \(sortFoot != 0u && aInstTileOff\.x == 0\.0 && aInstTileInv == vec2\(0\.0\)\) \{\n\s*vFootY = aInstXY\.y \+ \(float\(sortFoot\) - 8388608\.0\) \/ 256\.0;\n\s*\} else if \(\(uint\(aInstGbuf\.x \+ 0\.5\) & 65535u\) == 0u\) \{\n\s*vFootY = aInstXY\.y;/);
   assert.ok(vert.indexOf('vFootY = aInstXY.y;') > vert.indexOf('vFootY = aInstGbuf.z > -1.0e29'), 'after the card\'s foot');
   assert.ok(!faceMapVertex(shader('instancedSprite.vert.glsl')).includes('sortFoot'), 'without words, as it was');
   assert.match(faceMapWgsl(shader('instancedSprite.wgsl'), { gbuf: true }),
-    /if \(\(u32\(aInstGbuf\.x \+ 0\.5\) & 65535u\) == 0u && aInstGbuf\.z <= -1\.0e29\) \{\n\s*out\.vFootY = aInstXY\.y;\n\s*let sortFoot = u32\(aInstTileOff\.y \* 65536\.0 \+ 0\.5\);\n\s*if \(sortFoot != 0u && aInstTileOff\.x == 0\.0 && all\(aInstTileInv == vec2<f32>\(0\.0\)\)\) \{\n\s*out\.vFootY \+= \(f32\(sortFoot\) - 8388608\.0\) \/ 256\.0;/);
+    /if \(aInstGbuf\.z <= -1\.0e29\) \{\n\s*let sortFoot = u32\(aInstTileOff\.y \* 65536\.0 \+ 0\.5\);\n\s*if \(sortFoot != 0u && aInstTileOff\.x == 0\.0 && all\(aInstTileInv == vec2<f32>\(0\.0\)\)\) \{\n\s*out\.vFootY = aInstXY\.y \+ \(f32\(sortFoot\) - 8388608\.0\) \/ 256\.0;\n\s*\} else if \(\(u32\(aInstGbuf\.x \+ 0\.5\) & 65535u\) == 0u\) \{\n\s*out\.vFootY = aInstXY\.y;/);
   assert.match(frag, /else if \(!twinHas\(vMapsWin\) && uFaceSpace\.x > 0\.0\) z = max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x;/);
   assert.equal(frag.split('/ uFaceSpace.x').length - 1, 3, 'no other card height that divides by heightScaleY');
   assert.ok(!faceFragmentGlsl(shader('faceMap.frag.glsl'), { gbuf: false }).includes('vFootY - vWorld.y'), 'without words, as it was');

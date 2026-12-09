@@ -284,7 +284,7 @@ export function faceMapVertex(source, { gbuf = false } = {}) {
   // whose selfShadow the asset's way is on (plan §5.5).
   const gbufOut = gbuf
     ? `  vGbuf = aInstGbuf.xy;
-  // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z), as a card rising from it.
+  // The words' z, where a row stands on another's foot; else its quad's bottom (FOOT_SORT_GLSL below may move it).
   vFootY = aInstGbuf.z > -1.0e29 ? aInstGbuf.z
     : world.y - (isShear ? sheared.y : spun.y) + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y);
   // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js PIECE_FOOT_GLSL).
@@ -445,7 +445,7 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
   if (gbuf && unshadedMask) out = once(out, '  let tid = i32(aInstTexId + 0.5);\n', UNSHADED_MASK_CUT_WGSL);
   const gbufOut = gbuf
     ? `  out.vGbuf = aInstGbuf.xy;
-  // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z: faceMapVertex).
+  // The words' z, where a row stands on another's foot; else its quad's bottom (FOOT_SORT_WGSL below may move it).
   out.vFootY = select(world.y - select(spun, sheared, isShear).y
     + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y), aInstGbuf.z, aInstGbuf.z > -1.0e29);
   // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js pieceWgsl).
@@ -516,29 +516,33 @@ fn faceHeightNormal(c: vec2<i32>, z: f32) -> vec3<f32> {
 `;
 
 /**
- * N-482 (the face map's vertex, GLSL): a row of no entity (word id 0) and no owner's foot stands on the line the painter
- * sorts it at, the foot pixel depth stands it on (pixelDepth.js DEPTH_FOOT_GLSL: its y plus its depth foot code), not the
- * bottom of its quad: a tuft of grass on its root; a floor sheet hung from the world's north edge (houseLight's,
+ * N-482 (the face map's vertex, GLSL): a row of no entity (word id 0) with no foot of its own stands on the line the
+ * painter sorts it at, the foot pixel depth stands it on (pixelDepth.js DEPTH_FOOT_GLSL: its y plus its depth foot code),
+ * not the bottom of its quad: a tuft of grass on its root; a floor sheet hung from the world's north edge (houseLight's,
  * faceLight's: sorted behind everything) has every pixel below that line, so none rises over it and each is lit as the
- * floor under it (faceMap.frag.glsl).
+ * floor under it (faceMap.frag.glsl). N-505: so does an owned decoration (its owner's id, gpuPack.c gbuf_owner_word),
+ * whose code is its owner's line: a tree's crown stands on its trunk's base, a card rising from it. Only decorations that
+ * are no face carry a code (a sprite's V offset is 0 unless it is tiled), so an entity's own rows keep their quad's foot.
  */
-const FOOT_SORT_GLSL = `  // N-482: a row of no entity stands on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL).
-  if ((uint(aInstGbuf.x + 0.5) & 65535u) == 0u && aInstGbuf.z <= -1.0e29) {
-    vFootY = aInstXY.y;
+const FOOT_SORT_GLSL = `  // N-482, N-505: a row with a painter's foot code stands on it (faceMap.js FOOT_SORT_GLSL).
+  if (aInstGbuf.z <= -1.0e29) {
     uint sortFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
     if (sortFoot != 0u && aInstTileOff.x == 0.0 && aInstTileInv == vec2(0.0)) {
-      vFootY += (float(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+      vFootY = aInstXY.y + (float(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+    } else if ((uint(aInstGbuf.x + 0.5) & 65535u) == 0u) {
+      vFootY = aInstXY.y;
     }
   }
 `;
 
 /** FOOT_SORT_GLSL in WGSL. */
-const FOOT_SORT_WGSL = `  // N-482: a row of no entity stands on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL).
-  if ((u32(aInstGbuf.x + 0.5) & 65535u) == 0u && aInstGbuf.z <= -1.0e29) {
-    out.vFootY = aInstXY.y;
+const FOOT_SORT_WGSL = `  // N-482, N-505: a row with a painter's foot code stands on it (faceMap.js FOOT_SORT_GLSL).
+  if (aInstGbuf.z <= -1.0e29) {
     let sortFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
     if (sortFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
-      out.vFootY += (f32(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+      out.vFootY = aInstXY.y + (f32(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+    } else if ((u32(aInstGbuf.x + 0.5) & 65535u) == 0u) {
+      out.vFootY = aInstXY.y;
     }
   }
 `;

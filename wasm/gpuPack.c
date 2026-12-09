@@ -48,16 +48,27 @@ INLINE uint32_t packed_tint(double a, uint32_t tint) {
    word and the zIndex band. The word is the entity's id in the G-buffer ((e % 65535) + 1), its SpriteRenderer.gbufFlags'
    6 bits << 16 and its ShadowCaster.selfShadow's 2 bits << 22 (none at or past the selfShadow column's length): an
    integer under 2^24, so an exact float. A row that is no entity has the word 0: for the keyed pack, which reads the
-   entity from the key column, KEY_NONE or a key at or past the entity count (a decoration's, a LiquidFun particle's, one
-   past keyBase). The band, with withBands (the painter orders zIndex first), counts
+   entity from the key column, KEY_NONE or a key at or past the entity count (a decoration's with no owner, a LiquidFun
+   particle's, one past keyBase). The band, with withBands (the painter orders zIndex first), counts
    the zIndex changes along the draw order up to GBUF_MAX_BANDS - 1, a row that is no entity at zIndex 0; 0 without. The
    block at G, GB_WORDS u32: the words' destination, the gbufFlags column, the selfShadow column (0: none) and its length,
-   the zIndex column (0: no bands), the entity count. */
-enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_WORDS };
+   the zIndex column (0: no bands), the entity count, and (N-505) DecorationComponent.owner (u32, an entity + 1; 0: none)
+   and its length (0: none). A key from the entity count up to it is a decoration's (E-188: its pool slot past the
+   entities); an owned one (N-273: a house's wall, a tree's crown) carries its owner's id, its other bits 0, zIndex as
+   none. Its foot is the painter's (N-450's depth foot code, which its row carries: faceMap.js FOOT_SORT_GLSL). */
+enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_DECO_OWNER, GB_DECO_N, GB_WORDS };
 #define GBUF_FLOATS 3
 /* N-275: the words' third float for a row on its own foot (gbufWord.js GBUF_FOOT_NONE). */
 #define GBUF_FOOT_NONE (-0x1p100f)
 #define GBUF_MAX_BANDS 8
+
+/* N-505: key e's word where it is no entity's: its owner's id when it is an owned decoration's, else 0. Called only past
+   the entities' branch, so the entities' rows pay nothing for it; not inlined, so the keyed pack's many forms share it. */
+static __attribute__((noinline)) uint32_t gbuf_owner_word(const uint32_t *owner, uint32_t decoN, uint32_t e, uint32_t entities) {
+  const uint32_t d = e - entities;
+  const uint32_t o = d < decoN ? owner[d] : 0u;
+  return o != 0u && o <= entities ? (o - 1u) % 65535u + 1u : 0u;
+}
 
 /* E-186: a slot is its statics row alone. Every batch that reads the slot stream draws without a depth test, so the
    slot's depth was never read; invDepthDenom stays in the exports' signatures and goes unused. */
@@ -125,6 +136,9 @@ typedef struct {
   uint32_t recordKeys;
   const uint8_t *GF, *GS;
   uint32_t selfN, entities;
+  /* N-505: DecorationComponent.owner and its length (0: none), gbuf_owner_word's. */
+  const uint32_t *decoOwner;
+  uint32_t decoN;
   uint32_t *updates, *texUpdates, *held;
   /* E-361: where a key's held texture word is, key s at heldTex[s * texStride]: the dense array (stride 2), or the held
      words' INDEXED_TEX_WORD (stride KEYED_HELD_WORDS) without one. DX-GPUANIM phase 4: its word 4 at heldW4[s * texStride]
@@ -183,6 +197,8 @@ INLINE void keyed_send(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t s, cons
     if (raw != KEY_NONE && e < c->entities) {
       slotWord = (float)(e % 65535u + 1u + ((uint32_t)(c->GF[e] & 63u) << 16)
                          + (e < c->selfN ? (uint32_t)(c->GS[e] & 3u) << 22 : 0u));
+    } else if (c->decoN) {
+      slotWord = (float)gbuf_owner_word(c->decoOwner, c->decoN, e, c->entities);
     }
   }
   uint32_t rec[2];
@@ -505,6 +521,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   const uint32_t selfN = GS ? G[GB_SELF_N] : 0;
   const int16_t *GZ = withBands ? (const int16_t *)(uintptr_t)G[GB_ZINDEX] : 0;
   const uint32_t entities = withGbuf ? G[GB_ENTITIES] : 0;
+  const uint32_t *GO = withGbuf ? (const uint32_t *)(uintptr_t)G[GB_DECO_OWNER] : 0;
+  const uint32_t decoN = GO ? G[GB_DECO_N] : 0;
   uint32_t band = 0;
   int32_t lastZ = -32769;
   uint32_t gbufChanged = 0;
@@ -528,6 +546,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.GS = GS;
   c.selfN = selfN;
   c.entities = entities;
+  c.decoOwner = GO;
+  c.decoN = decoN;
   c.updates = updates;
   c.texUpdates = texUpdates;
   c.held = held;
@@ -583,6 +603,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
         if (raw != KEY_NONE && e < entities) {
           word = e % 65535u + 1u + ((uint32_t)(GF[e] & 63u) << 16) + (e < selfN ? (uint32_t)(GS[e] & 3u) << 22 : 0u);
           if (withBands) z = GZ[e];
+        } else if (decoN) {
+          word = gbuf_owner_word(GO, decoN, e, entities);
         }
         if (withBands && z != lastZ) {
           if (lastZ != -32769 && band < GBUF_MAX_BANDS - 1) band++;
@@ -638,6 +660,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
       if (raw != KEY_NONE && e < entities) {
         word = e % 65535u + 1u + ((uint32_t)(GF[e] & 63u) << 16) + (e < selfN ? (uint32_t)(GS[e] & 3u) << 22 : 0u);
         if (withBands) z = GZ[e];
+      } else if (decoN) {
+        word = gbuf_owner_word(GO, decoN, e, entities);
       }
       if (withBands && z != lastZ) {
         if (lastZ != -32769 && band < GBUF_MAX_BANDS - 1) band++;
@@ -646,8 +670,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
       float *gw = GW + k * GBUF_FLOATS;
       const float fw = (float)word;
       const float fb = (float)band;
-      /* The word and the band; the foot is always GBUF_FOOT_NONE here, and the renderer takes the answer only after a
-         frame drawn keyed with the words (which wrote the same foot). */
+      /* The word and the band; the foot is always GBUF_FOOT_NONE here (an owned decoration's is its painter's, which its
+         row carries), and the renderer takes the answer only after a frame drawn keyed with the words (which wrote the
+         same foot). */
       gbufChanged |= (uint32_t)(gw[0] != fw) | (uint32_t)(gw[1] != fb);
       gw[0] = fw;
       gw[1] = fb;

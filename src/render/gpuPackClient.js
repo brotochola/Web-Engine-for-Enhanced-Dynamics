@@ -541,15 +541,16 @@ export function keyedMarksBytes(rows) {
 }
 
 /**
- * E-387: the block's first six words (gpuPack.c GB_DST to GB_ENTITIES) that have a pack of `n` rows write their
+ * E-387: the block's words (gpuPack.c GB_DST to GB_DECO_N) that have a pack of `n` rows write their
  * G-buffer words into `out` (GPU_GBUF_FLOATS a draw slot), as gbufWord.js writeGbufWords writes them: from `flags`
- * (SpriteRenderer.gbufFlags; its length is the entity count), `self` (ShadowCaster.selfShadow; null or empty: none)
- * and `z` (SpriteRenderer.zIndex where the painter orders by it; null or empty: no bands). False, nothing written, when
+ * (SpriteRenderer.gbufFlags; its length is the entity count), `self` (ShadowCaster.selfShadow; null or empty: none),
+ * `z` (SpriteRenderer.zIndex where the painter orders by it; null or empty: no bands) and (N-505) `owner`
+ * (DecorationComponent.owner, the keyed decorations' owners; null, empty or outside the memory: none). False, nothing written, when
  * the destination or the flags are missing, an array is outside the memory, the destination has no room for n slots,
  * or the zIndex column is shorter than the flags. The block goes where the general pack's parameters go, which these
  * packs do not read.
  */
-function writeGbufBlock(b, out, flags, self, z, n) {
+function writeGbufBlock(b, out, flags, self, z, owner, n) {
   if (!out || !flags || flags.length === 0 || out.length < GPU_GBUF_FLOATS * n) return false;
   if (out.buffer !== b.buffer || flags.buffer !== b.buffer) return false;
   const selfN = self ? self.length : 0;
@@ -565,16 +566,20 @@ function writeGbufBlock(b, out, flags, self, z, n) {
   u32[at + 3] = selfN;
   u32[at + 4] = zN > 0 ? z.byteOffset : 0;
   u32[at + 5] = flags.length;
+  const owned = owner && owner.length > 0 && owner.buffer === b.buffer && owner.byteOffset !== 0;
+  u32[at + 6] = owned ? owner.byteOffset : 0;
+  u32[at + 7] = owned ? owner.length : 0;
   return true;
 }
 
 /**
  * E-387: the byte of the block (gpuPack.c GB_*) that has a keyed pack of `n` rows write their G-buffer words from the
- * key column, from `keyed.gbufOut`, `keyed.gbufFlags`, `keyed.gbufSelf` and `keyed.gbufZ` (writeGbufBlock's columns);
+ * key column, from `keyed.gbufOut`, `keyed.gbufFlags`, `keyed.gbufSelf`, `keyed.gbufZ` and `keyed.gbufOwner`
+ * (writeGbufBlock's columns);
  * 0, no words, where writeGbufBlock declines them.
  */
 function keyedGbufByte(b, keyed, n) {
-  return writeGbufBlock(b, keyed.gbufOut, keyed.gbufFlags, keyed.gbufSelf, keyed.gbufZ, n) ? b.paramsByte : 0;
+  return writeGbufBlock(b, keyed.gbufOut, keyed.gbufFlags, keyed.gbufSelf, keyed.gbufZ, keyed.gbufOwner, n) ? b.paramsByte : 0;
 }
 
 /**

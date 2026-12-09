@@ -325,7 +325,7 @@ export async function run({
     if (gbuf) {
       // E-387: Pixi's keyed frame with its instances' G-buffer words, gathering in the painter's order.
       const zIndex = gbuf === 'bands' ? s.zIndex : null;
-      const words = (n) => writeGbufWords(s.gbufData, n, s.order, null, null, s.q.key, entities, s.gbufFlags, s.selfShadow, zIndex);
+      const words = (n) => writeGbufWords(s.gbufData, n, s.order, s.q.key, entities, s.gbufFlags, s.selfShadow, zIndex);
       // The words' loop compiled by short calls first, as the game's frames compile it (warmNormalCompile, N-28).
       for (let c = 0; c < 3000; c++) words(64);
       const packAndWords = () => {

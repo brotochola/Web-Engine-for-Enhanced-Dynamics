@@ -1307,7 +1307,8 @@ class PixiRenderer extends AbstractWorker {
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
+          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null,
+          DecorationComponent.owner || null);
       }
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
@@ -1622,8 +1623,8 @@ class PixiRenderer extends AbstractWorker {
     const n = count < batch.capacity ? count : batch.capacity;
     const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
     writeGbufWords(
-      batch.gbufData, n, order || null, null, null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null,
+      batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
+      sorted ? SpriteRenderer.zIndex : null, DecorationComponent.owner || null,
     );
     batch.commitGbuf(batch.gbufData, n);
   }

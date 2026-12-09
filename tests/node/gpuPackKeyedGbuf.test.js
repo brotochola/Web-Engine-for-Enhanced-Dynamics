@@ -112,6 +112,14 @@ async function setup(seed) {
     selfShadow[e] = (rng() * 256) | 0;
     zIndex[e] = Z_VALUES[(rng() * Z_VALUES.length) | 0];
   }
+  // N-505: the keyed decorations' owners (an entity + 1): none, an entity either side of the wrap, past the entities.
+  const decoOwner = alloc(Uint32Array, DECORATIONS);
+  for (let d = 0; d < DECORATIONS; d++) {
+    const r = rng();
+    decoOwner[d] = r < 0.3 ? 0 : r < 0.35 ? ENTITIES + 1 + ((rng() * 9) | 0) : 1 + ((rng() * ENTITIES) | 0);
+  }
+  decoOwner[0] = ENTITIES;
+  decoOwner[1] = 65536;
   // The painter's order zIndex first (a row that is no entity at 0), then the shuffle: a few bands, not the most.
   const zOf = (i) => {
     const ke = (q.key[i] & ~KEY_FLAGS) >>> 0;
@@ -136,7 +144,7 @@ async function setup(seed) {
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   return {
-    rng, q, b, order, zOrder, flags, selfShadow, zIndex, rows, slots, updates, texUpdates, gbufOut,
+    rng, q, b, order, zOrder, flags, selfShadow, zIndex, decoOwner, rows, slots, updates, texUpdates, gbufOut,
     held: { heldByte: held.byteOffset, heldKeys: HELD_KEYS, marksByte: marks.byteOffset, markRows: N },
   };
 }
@@ -157,9 +165,10 @@ function packOutput(s, n, keyed) {
 /**
  * One frame packed without the words, then with them: the same output, and the words writeGbufWords writes for the
  * frame's rows. `cols`: the selfShadow column and the zIndex column (null for none) the pack and writeGbufWords take;
- * `kernelZ`, what the pack is handed for no bands (null or an empty column), or the zIndex column.
+ * `kernelZ`, what the pack is handed for no bands (null or an empty column), or the zIndex column; `owner`, the
+ * decorations' owners (N-505; null: none).
  */
-function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kernelZ = z }) {
+function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kernelZ = z, owner = null }) {
   const keyed = {
     keyBase: KEY_BASE, updatesByte: s.updates.byteOffset, updates: 0,
     texUpdatesByte: texUpdates ? s.texUpdates.byteOffset : 0, texUpdates: 0, ...s.held,
@@ -174,7 +183,9 @@ function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kern
   keyed.gbufFlags = s.flags;
   keyed.gbufSelf = self;
   keyed.gbufZ = kernelZ;
+  keyed.gbufOwner = owner;
   s.wordSelf = self && self.length > 0 ? self : null;
+  s.wordOwner = owner;
   assert.equal(packKeyed(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.rows, s.slots, keyed, cap), n, `${label}: rows with the words`);
   assert.equal(keyed.gbufWritten, true, `${label}: the pack wrote the words`);
   const withWords = packOutput(s, n, keyed);
@@ -184,7 +195,7 @@ function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kern
   for (let u = 0; u < withWords.updates.length; u += GPU_KEYED_ROW_WORDS) withWords.updates[u + 11] = 0;
   assert.deepEqual(withWords, plain, `${label}: the rest of the output as without them`);
   const want = new Float32Array(n * GPU_GBUF_FLOATS);
-  writeGbufWords(want, n, opts.indices || null, null, null, s.q.key, s.flags.length, s.flags, self, z);
+  writeGbufWords(want, n, opts.indices || null, s.q.key, s.flags.length, s.flags, self, z, owner);
   const got = u32(s.gbufOut, n * GPU_GBUF_FLOATS);
   const wantBits = u32(want, n * GPU_GBUF_FLOATS);
   for (let w = 0; w < n * GPU_GBUF_FLOATS; w++) {
@@ -220,7 +231,11 @@ const selfShort = (s) => new Uint8Array(s.selfShadow.buffer, s.selfShadow.byteOf
 
 /** E-455 step 3: the word an update's slot carries, for the key it was sent for (writeGbufWords' formula, no bands). */
 function slotWordOf(s, slot, self) {
-  if (slot >= ENTITIES) return 0;
+  if (slot >= ENTITIES) {
+    // N-505: an owned decoration's slot carries its owner's id.
+    const o = s.wordOwner && slot - ENTITIES < s.wordOwner.length ? s.wordOwner[slot - ENTITIES] : 0;
+    return o !== 0 && o <= ENTITIES ? (o - 1) % 65535 + 1 : 0;
+  }
   const selfN = self ? self.length : 0;
   return (slot % 65535) + 1 + ((s.flags[slot] & 63) << 16) + (slot < selfN ? (self[slot] & 3) << 22 : 0);
 }
@@ -254,6 +269,10 @@ test('the keyed pack writes writeGbufWords\' words and bands, bit for bit, with 
     c('an empty selfShadow', { opts: painter, self: new Uint8Array(0), z: null });
     c('texture updates', { opts: painter, self: s.selfShadow, z: s.zIndex, texUpdates: true });
     c('no bands, a short selfShadow column', { opts: zFirst, self: selfShort(s), z: null });
+    const owned = c('N-505: owned decorations, no bands', { opts: painter, self: s.selfShadow, z: null, owner: s.decoOwner });
+    assert.ok(owned.entityRows > all.entityRows, `owned decorations carry a word (${owned.entityRows} > ${all.entityRows})`);
+    c('N-505: owned decorations, bands', { opts: zFirst, self: s.selfShadow, z: s.zIndex, owner: s.decoOwner });
+    c('N-505: an empty owner column', { opts: painter, self: s.selfShadow, z: null, owner: new Uint32Array(0) });
     c('capacity under count', { opts: painter, cap: 3210, self: s.selfShadow, z: s.zIndex });
     c('capacity under count, no bands', { opts: zFirst, cap: 1777, self: s.selfShadow, z: null });
     c('no list', { opts: { space: GPU_SPACE_WORLD, type: s.q.type }, self: s.selfShadow, z: s.zIndex });

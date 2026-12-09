@@ -183,7 +183,7 @@ function assertStaticsWords(label, updates, flags, self) {
 
 function assertWords(label, got, n, order, keys, flags, self, z) {
   const want = new Float32Array(n * GPU_GBUF_FLOATS);
-  writeGbufWords(want, n, order, null, null, keys, flags.length, flags, self, z);
+  writeGbufWords(want, n, order, keys, flags.length, flags, self, z);
   const g = new Uint32Array(got.buffer, got.byteOffset, n * GPU_GBUF_FLOATS);
   const w = new Uint32Array(want.buffer, 0, n * GPU_GBUF_FLOATS);
   for (let i = 0; i < w.length; i++) {
