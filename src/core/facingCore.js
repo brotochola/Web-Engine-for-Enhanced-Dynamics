@@ -1,9 +1,9 @@
 // DX-LPCFACING (docs/internal/LPC_FACING_PLAN.md): where an entity looks, and which of its drawn directions is nearest.
 // DirectionalSprite and LpcAnimComponent both face this way, so the code is here, once. Each component holds the facing
-// columns (FACING_COLUMNS and DIRECTION_COLUMNS in its ARRAY_SCHEMA) under its own class, where its readers already find
-// them (pre-render reads DirectionalSprite's for the frame a light sees); each function here takes the class whose
-// columns it reads and writes, `C`. What a component does with the direction (a sheet's animation and flip, an action's
-// clip) stays its own.
+// columns (FACING_COLUMNS and DIRECTION_COLUMNS of facingColumns.js, in its ARRAY_SCHEMA) under its own class, where its
+// readers already find them (pre-render reads DirectionalSprite's for the frame a light sees); each function here takes
+// the class whose columns it reads and writes, `C`. What a component does with the direction (a sheet's animation and
+// flip, an action's clip) stays its own.
 //
 // Who writes what: the game writes facing, facingFrom and turnMargin. resolveFacing writes directionIndex, and facing,
 // aimX, aimY, lastX and lastY while the facing follows the velocity or the rotation. The logic worker's pass after the
@@ -11,75 +11,13 @@
 
 import { RigidBody } from '../components/rigidBody.js';
 import { Transform } from '../components/transform.js';
+import { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION } from './facingColumns.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
-import { PICK_ARGS, angleDistance, pickDirectionArgs } from './spriteDirections.js';
+import { PICK_ARGS, pickDirectionArgs } from './spriteDirections.js';
 
-/** Where `facing` comes from, each frame. */
-export const FACING_FROM = Object.freeze({ MANUAL: 0, VELOCITY: 1, ROTATION: 2 });
 const FACING_FROM_NAMES = Object.freeze(['manual', 'velocity', 'rotation']);
-
-/** No direction drawn (directionIndex), or none told to the game yet (notified): a table has at most 65 535 directions. */
-export const NO_DIRECTION = 65535;
-
-/** Under this speed (px/s with a body; px a frame from the pose without one) an entity keeps the facing it had. */
-export const FACING_MIN_SPEED = 4;
+/** Without a body: the step (px a frame) under which an entity keeps the facing it had (FACING_MIN_SPEED's test). */
 const FACING_MIN_STEP = 0.05;
-/** turnMargin's default: this share of the step between two directions. */
-export const TURN_MARGIN_SHARE = 0.1;
-
-/** Where the entity looks and how it turns: the columns the game writes (aimX and aimY: the source's last vector). */
-export const FACING_COLUMNS = Object.freeze({
-  facing: Float32Array, // radians in the world (y down: π/2 looks south, at the camera); with a source, at the last turn
-  facingFrom: Uint8Array, // FACING_FROM
-  aimX: Float32Array, // with 'velocity' or 'rotation': the vector the facing is, kept without an atan2 a frame
-  aimY: Float32Array,
-  turnMargin: Float32Array, // radians past the border before the direction changes; NaN = TURN_MARGIN_SHARE of a step
-});
-
-/** The direction drawn and what the resolver keeps between frames. */
-export const DIRECTION_COLUMNS = Object.freeze({
-  directionIndex: Uint16Array, // the direction drawn, NO_DIRECTION before the first
-  notified: Uint16Array, // the direction onDirectionChanged last heard, NO_DIRECTION before the first
-  lastX: Float32Array, // the pose at the last resolve: velocity for an entity without a body
-  lastY: Float32Array,
-});
-
-/**
- * A direction table as resolveFacing reads it: the directions' world angles (`count` of them, from east, clockwise on the
- * screen; `uniform` when they are `step` apart from `start`), the default margin, and the keep test's terms. Every table
- * has this one shape, so the resolver's loads stay monomorphic whichever component it serves.
- * @param {ArrayLike<number>} angles
- * @param {boolean} uniform
- * @param {number} start
- * @param {number} step
- */
-export function facingTable(angles, uniform, start, step) {
-  const count = angles.length;
-  const t = {
-    count,
-    uniform,
-    start,
-    step,
-    angles: Float64Array.from(angles),
-    margin: TURN_MARGIN_SHARE * ((Math.PI * 2) / count),
-    cos: Float64Array.from(angles, Math.cos),
-    sin: Float64Array.from(angles, Math.sin),
-    // A heading stays in its direction while within half the gap to its nearer neighbour plus half the margin (the
-    // margin is spent on both sides of a border): cos² of that, per direction, for the test without atan2; with the
-    // default margin and with 0. A side 90° or wider does not hold the test: 2 (never kept that way).
-    keepCos2: new Float64Array(count),
-    keepCos2Zero: new Float64Array(count),
-  };
-  for (let k = 0; k < count; k++) {
-    const prev = count > 1 ? angleDistance(t.angles[k], t.angles[(k + count - 1) % count]) : Math.PI * 2;
-    const next = count > 1 ? angleDistance(t.angles[k], t.angles[(k + 1) % count]) : Math.PI * 2;
-    const gap = (prev < next ? prev : next) * 0.5;
-    const withMargin = gap + t.margin * 0.5;
-    t.keepCos2[k] = withMargin < Math.PI * 0.5 ? Math.cos(withMargin) ** 2 : 2;
-    t.keepCos2Zero[k] = gap < Math.PI * 0.5 ? Math.cos(gap) ** 2 : 2;
-  }
-  return t;
-}
 
 /** A spawned slot's facing: south (π/2, at the camera), written by hand, the default margin, no direction yet. */
 export function resetFacing(C, i) {

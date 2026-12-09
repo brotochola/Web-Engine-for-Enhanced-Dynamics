@@ -10,9 +10,10 @@
 // shared with LpcAnimComponent; this component draws the direction: the sheet's animation and flip.
 
 import { Component } from '../core/component.js';
+import { DIRECTION_COLUMNS, FACING_COLUMNS, NO_DIRECTION, facingTable } from '../core/facingColumns.js';
 import {
-  DIRECTION_COLUMNS, FACING_COLUMNS, NO_DIRECTION, facingFromName, facingOf, facingTable, resetFacing, resolveFacing,
-  turnMarginOf, writeFacingFrom, writeFacingFromArgs, writeLookAtFromArgs, writeTurnMargin,
+  facingFromName, facingOf, resetFacing, resolveFacing, turnMarginOf, writeFacingFrom, writeFacingFromArgs,
+  writeLookAtFromArgs, writeTurnMargin,
 } from '../core/facingCore.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from '../core/setterArgs.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -21,7 +22,7 @@ import { warnOnce } from '../util/dxWarn.js';
 import { LightEmitter } from './lightEmitter.js';
 import { SpriteRenderer, startAnimationAt } from './spriteRenderer.js';
 
-export { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION, TURN_MARGIN_SHARE } from '../core/facingCore.js';
+export { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION, TURN_MARGIN_SHARE } from '../core/facingColumns.js';
 
 /** What the entity asked for: nothing yet, a directionless animation, or a sheet's animation shown as it is. */
 const MODE_NONE = 0;
