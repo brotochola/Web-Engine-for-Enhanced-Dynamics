@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 (late night) — Under a Lamp, the Person Behind Keeps a Lit Head, and a Post's Shadow Leaves From Its Foot
+
+**In LPC Blast someone standing behind another person went dark from head to feet.** The lamp is 110 px up, people
+about 66, so the one in front should only shade the legs and the chest of the one behind. The cause was not the
+shadow but the light each pixel takes. An `.lpc` or Adobe character is drawn as pieces (head, torso, legs, hair), and
+the G-buffer stood each piece on its own lowest row: a head stood at its chin, 26 px up at most instead of 53, and
+the floor point the light worked out for it fell behind the person, inside the shadow of whoever stood in front. Now
+the pieces keep where the character's feet are, and every pixel is as high above them as the casters already said:
+the head at 53, a person lying down at 0 (N-533). Pixel depth had the same mistake: each piece sorted on its own
+pivot, not on the feet the painter sorts by. Now it sorts on the feet too (N-534).
+
+**A lamp post's shadow left from the front edge of its octagonal foot.** The card a sprite casts stood on the
+picture's lowest opaque row, whatever its anchor said. The owner's rule: at the default anchor (`anchorY` 1) nothing
+changes, at any other the base's centre is the anchor, the point the entity's x, y names, as for its collider and its
+light (N-530). Pictures given as plain images get the measured base a sheet's frame gets, so `baseRadius` works on
+them. On the way, `shadowCaster.setSprite({ anchorX, anchorY })` without a frame now does what its doc says: it moves
+the card's foot (N-531); before, the x slid the card the wrong way and the y did nothing.
+
+**The first try cut the card at the anchor, and the owner saw the post's shadow too thin.** The rows drawn below the
+anchor seemed to lie on the floor, so the card left them out. But on a lamp post those rows are the near side of its
+pedestal, its widest part, 27 px, and the shadow came out 7 to 21 px wide. Uncut, the heights still count from the
+lowest row, and the shadow is as wide as the base again, only now leaving from the base's middle. The same captures
+on WebGL and WebGPU, the GTX 1650 and the Radeon, give the same shadow; sunStreet's street lamps (anchor 0.9) change
+the same way.
+
 ## Tuesday 8 December 2026 (night) — People Bleed When They Fly and Crash, and a Burst Shows Where the Blast Came From
 
 **In LPC Blast only a burst drew blood, and too much of it.** A thrown person flew and landed clean, and a person
