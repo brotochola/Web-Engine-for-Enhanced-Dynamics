@@ -1,7 +1,9 @@
 # LPC characters for the demos and the tests
 
 47 characters in WeedJS's own `.lpc` format, made with the owner's character generator,
-[characters.lpc](https://github.com/brotochola/characters.lpc), on 2026-12-08 at commit 3575840c90:
+[characters.lpc](https://github.com/brotochola/characters.lpc), on 2026-12-08 at commit 3575840c90, and exported again
+the same day at commit c599a8148b (the same characters, opened from their files: every fall now ends with the body lying
+over the anchor, so `get_up` starts where the fall ends):
 
 - `m01` to `m22` and `w01` to `w21`: random everyday men and women ("Random man", "Random woman").
 - `police-man`, `police-woman`, `police-classic-man`, `police-classic-woman`: the Buenos Aires police presets.

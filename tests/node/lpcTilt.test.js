@@ -240,10 +240,13 @@ test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main pa
   // (characters.lpc 2723b47be6: one head piece per direction, the legs apart in every pose) draws most frames with
   // more layers, 5.35 -> 6.57 a step, the same flags and ground codes step for step. Those words do not depend on the
   // character: the fixture became demos/img/lpc's w01 (characters.lpc 3575840c90, 2026-12-08) and gives the same ones,
-  // get_up left out (an action the reference did not have).
+  // get_up left out (an action the reference did not have). Exported again at c599a8148b, every fall ends with the body
+  // lying over the anchor: the falls forward's turned poses (fall_forward's steps 2 to 5, and die_shot_gut, die_shot_spin
+  // and blast_land, which reuse them: 40 steps) have their floor row 2 px higher, the rest step for step as before
+  // (0x1b8a50d4 then).
   const d = await lpcFixtureDoc();
   const a = lpcPieceAsset('w01', d);
-  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0x1b8a50d4 });
+  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0x385cac49 });
   // ... and its tilted frames, LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing facing
   // the camera (90): their tilt's code, no flag.
   const codes = pieceStepGroundCodes(a);
