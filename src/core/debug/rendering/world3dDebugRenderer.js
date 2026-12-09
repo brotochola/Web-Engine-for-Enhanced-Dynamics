@@ -196,6 +196,7 @@ export class World3dDebugRenderer {
     const floorScaleY = view[VIEW_FLOOR_SCALE_Y];
     const heightScaleY = view[VIEW_HEIGHT_SCALE_Y];
     const visible = SpriteRenderer.renderVisible;
+    const zs = Transform.z;
     const p = this._pose4;
     const a = this._card;
     const n = Math.min(casting.length, sprites.length, active.length);
@@ -209,9 +210,12 @@ export class World3dDebugRenderer {
       const heightMultiplier = ShadowCaster.heightMultiplier[i];
       if (!(heightMultiplier > 0)) continue;
       readEntityPose(i, pose, p);
+      // N-532 1g: a caster at a height casts from its rows raised by its z: its card and solid stand that much higher.
+      const lift = zs ? zs[i] * heightScaleY : 0;
+      const liftedY = p[1] - lift;
       const margin = (SpriteRenderer.boundsHalfW[i] + SpriteRenderer.boundsHalfH[i]) * 2 * zoom + CULL_MARGIN_PX;
       const sx = (p[0] - camX) * zoom;
-      const sy = (p[1] - camY) * zoom;
+      const sy = (liftedY - camY) * zoom;
       if (sx < -margin || sx > width + margin || sy < -margin || sy > height + margin) continue;
       const frame = this._frames.frameOf(i, json);
       if (frame === null) continue;
@@ -222,15 +226,16 @@ export class World3dDebugRenderer {
         if (layers & WORLD_3D_LAYERS.solids) {
           const absY = scaleY < 0 ? -scaleY : scaleY;
           pushFootprint(
-            this._solids, view, p[0], p[1], scaleX, scaleY, frame.footprint, frame.footprint.length >> 1,
+            this._solids, view, p[0], liftedY, scaleX, scaleY, frame.footprint, frame.footprint.length >> 1,
             frameRaise(frame, absY, heightScaleY) * heightMultiplier,
           );
         }
         continue;
       }
       if (!(layers & WORLD_3D_LAYERS.cards)) continue;
+      // The card's foot, base and quad are all placed from PY on the floor: lifted, they all rise.
       a[CARD.PX] = p[0];
-      a[CARD.PY] = p[1];
+      a[CARD.PY] = liftedY;
       a[CARD.SCALE_X] = scaleX;
       a[CARD.SCALE_Y] = scaleY;
       a[CARD.ANCHOR_X] = SpriteRenderer.anchorX[i];
