@@ -6,6 +6,36 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (night) — A Hundred Thousand People, and an Atlas That Packs the Same Twice
+
+**I wanted every character on screen at once.** The LPC Crowd demo loads all 47 characters of `demos/img/lpc` and
+lets a slider choose how many people walk around, from none to 100 000. Each person picks an action at random: walking,
+running or backing off in a direction of its own, standing and talking or aiming, a shot or a punch, or a fall, a
+moment on the ground and a get-up. Nobody has a body, so physics is off, and three logic workers share the ticks. At
+100 000 people, all in view in headless Chrome, pre-render takes 13.9 ms, the renderer 8.2 ms and each logic worker
+about 5 ms.
+
+**The first load took 77 seconds.** 47 characters are 65 304 small pieces, and the atlas worker spent 73 s placing
+them. The atlas cache does not help, because it leaves out any sheet that arrives already decoded, and every `.lpc` and
+Adobe sheet does. So the demo ships its atlas baked: `npm run bake:atlas` now takes a scene's `.lpc` characters too.
+The page is 4864 × 4864, and the demo now loads in 8.5 s. The bake also writes the SHA-256 of every file it read. The
+demo's test fails when an `.lpc` changes after the bake and says to bake again. Until then, `?baked=0` packs on the spot.
+Making the pack itself fast, or letting the cache keep these atlases, is N-539.
+
+**Baking only works if the pack is the same every time.** It was not. LPC Blast's atlas came out 3328 × 3328 in one
+load and 3008 × 4096 in the next. The `.lpc` and Adobe sheets entered the pack in the order their downloads finished,
+and the packer orders sheets by the order it is given them. Now the scene fills both maps in declaration order once
+everything is in (N-524). LPC Blast packed the same in four runs out of four, and two bakes of the crowd gave the same
+bytes.
+
+**Height costs nothing when nobody is off the floor.** world3d gave every sprite a fifth pose word: its lift, z times
+the camera's height scale. The renderer diffed and uploaded it even when every lift was zero, and it cost bunnyMark
+about 13 %. Now a SIMD pass over the queue's z bits says whether any row has a z. When none does and none had one when
+the GPU last got lifts, Pixi sends four blocks, not five (N-536). A row that rises sends all five, sends them once more
+as it lands, and then the batch goes back to four. bunnyMark at 200 000: the renderer went from 4.00 to 3.69 ms. The
+same trick in the pre-render collect would save at most 5 to 9 % of that kernel, before the scan of every entity's z it
+needs, so I did not build it.
+
 ## Wednesday 9 December 2026 (evening) — Isometric Art From the Internet, Eaves and All
 
 **The first real pictures broke it.** `isometricPrism` had only seen boxes drawn by its own tests. Then came two
