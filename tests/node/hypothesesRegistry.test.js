@@ -155,7 +155,9 @@ const runCli = (env, ...args) => execFileSync(process.execPath, [CLI, ...args], 
 
 test('the command line adds a record, links it, and sets the status it is given', (t) => {
   const { file } = tempRegister(t);
-  const target = registry.hypotheses.find((h) => h.id && h.status === 'open' && h.rank != null);
+  // A pending hypothesis (the tool's PENDING), ranked when the queue has one: which ones are pending is the register's.
+  const pending = (h) => h.id && ['open', 'running', 'blocked'].includes(h.status);
+  const target = registry.hypotheses.find((h) => pending(h) && h.rank != null) ?? registry.hypotheses.find(pending);
   const out = runCli({ HYPOTHESES_REGISTRY: file }, 'record', '--hyp', target.id, '--title', 'A test sitting', '--verdict', 'kept',
     '--date', '2026-10-25', '--time', '09:30', '--commits', 'abc1234', '--status', 'kept', '--text', 'Owner −5 %, 4/4.');
   const reg = JSON.parse(fs.readFileSync(file, 'utf8'));
