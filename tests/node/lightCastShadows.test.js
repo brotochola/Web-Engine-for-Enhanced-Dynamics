@@ -17,6 +17,7 @@ function bind() {
   Transform.active = new Uint8Array(N).fill(1);
   Transform.x = new Float32Array([100, 200, 300, 400]);
   Transform.y = new Float32Array(N).fill(100);
+  Transform.z = new Float32Array(N);
   Transform.rotC = new Float32Array(N).fill(1);
   Transform.rotS = new Float32Array(N);
   Collider.visualRange = new Float32Array(N);
@@ -61,6 +62,12 @@ test('a light with castShadows 0 is not one of the shadow stamp\'s lights', asyn
     const ids = pre._stampLights.slice(0, pre._stampLightCount).map((L) => L.id).sort();
     assert.deepEqual(ids, [0, 2]);
     assert.equal(pre._stampLights[0].intensity, 900, 'I = (radius / 10)²');
+    // DX-WORLD3D 1d: a source's height is its elevation over its entity's z: at elevation 0, one on an entity 40 px up
+    // casts; one on the floor does not.
+    LightEmitter.elevation.fill(0);
+    Transform.z[2] = 40;
+    pre._collectStampLights();
+    assert.deepEqual(pre._stampLights.slice(0, pre._stampLightCount).map((L) => L.id), [2]);
   } finally {
     Query.queryActiveEntities = savedActive;
     Query.queryPublishedFrame = savedFrame;

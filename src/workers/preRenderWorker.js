@@ -2678,6 +2678,9 @@ class PreRenderWorker extends AbstractWorker {
                 const glowScreenY = LightEmitter.glowOffsetY;
                 const glowRotC = Transform.rotC;
                 const glowRotS = Transform.rotS;
+                // DX-WORLD3D 1d: a halo is drawn its entity's z x heightScaleY higher (the emit's z, the keyed lift).
+                const glowZ = Transform.z;
+                const glowLift = cameraHeightScaleY(this.config);
                 for (let li = 0; li < lights.length; li++) {
                     const i = lights[li];
                     if (!leActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
@@ -2685,7 +2688,7 @@ class PreRenderWorker extends AbstractWorker {
                         const ox = glowOffsetX[i];
                         const oy = glowOffsetY[i];
                         const sx = (x[i] + ox * glowRotC[i] - oy * glowRotS[i]) * camZoom - cameraOffsetX;
-                        const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0)) * camZoom - cameraOffsetY;
+                        const sy = (y[i] + ox * glowRotS[i] + oy * glowRotC[i] + (glowScreenY[i] || 0) - glowZ[i] * glowLift) * camZoom - cameraOffsetY;
                         // N-150: the halo's own size (it was the sprite's, or the visualRange: a big halo on a small
                         // sprite popped in at the screen's edge), at least the sprite's. DX-GLOWRADIUS: its glowRadius,
                         // or 0.85 of the light's radius.
@@ -4192,6 +4195,8 @@ class PreRenderWorker extends AbstractWorker {
         // N-265: a light at the floor's height casts nothing into the lamps' map (lampCasts): it takes no tile and no slot
         // of maxShadowCastingLights, and nothing is stamped for it.
         const lightElevation = LightEmitter.elevation;
+        // DX-WORLD3D 1d: a source's height is its elevation over its entity's z (lampMap's tiles say the same).
+        const lightZ = Transform.z;
         // DX-SPOT: a cone is measured on the floor (y over groundScaleY).
         const invG = 1 / cameraFloorScaleY(this.config);
         const offsetX = LightEmitter.offsetX;
@@ -4219,7 +4224,7 @@ class PreRenderWorker extends AbstractWorker {
             if (!lightEnabled[id] || !lightCasts[id]) continue;
             const influence = lightRadius[id];
             if (!(influence > 0)) continue;
-            if (!(lightElevation[id] > 0)) continue;
+            if (!(lightElevation[id] + lightZ[id] > 0)) continue;
             // E-531: a light at brightness 0 is off (its shadow's strength is its brightness, below): no tile in the
             // lamps' map, no slot of maxShadowCastingLights, nothing stamped. A lamp a game dims by day costs nothing.
             if (lightBrightness[id] === 0) continue;

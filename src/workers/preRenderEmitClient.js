@@ -88,6 +88,8 @@ export const EMIT_SLOTS = [
   'tSheetMap',
   // DX-WORLD3D: the collector's z column and the queue's (each row's height above the floor).
   'stashZ', 'qZ',
+  // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
+  'tZ',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -637,7 +639,7 @@ export function writeEmitBulletColumns(b, BulletComponent, trailTexture) {
  */
 export function writeEmitGlowColumns(b, LightEmitter, Transform, glowTexture) {
   let ok = putSlot(b, 'tX', Transform.x) && putSlot(b, 'tY', Transform.y)
-    && putSlot(b, 'tRotC', Transform.rotC) && putSlot(b, 'tRotS', Transform.rotS);
+    && putSlot(b, 'tRotC', Transform.rotC) && putSlot(b, 'tRotS', Transform.rotS) && putSlot(b, 'tZ', Transform.z);
   for (let k = 0; ok && k < EMIT_GLOW_COLUMNS.length; k++) ok = putSlot(b, EMIT_GLOW_COLUMNS[k][0], LightEmitter[EMIT_GLOW_COLUMNS[k][1]]);
   b.table[SLOT.lGlowTexture] = glowTexture;
   if (!ok) b.table[SLOT.lColor] = 0;

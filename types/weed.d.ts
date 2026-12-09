@@ -1436,7 +1436,8 @@ export declare const PARTICLE_EASE: {
 export interface FlashCreateConfig {
   x: number;
   y: number;
-  /** How far up the screen the flash is drawn, pool and glow (its offsetY is -z). */
+  /** Its height above the floor in px, as Transform.z (positive up): its light shines from elevation + z, its glow is drawn
+   * z x heightScaleY higher; its pool stays on the floor under x, y. Default 0. */
   z?: number;
   /** ms. Default 100. */
   lifespan?: number;
@@ -6230,6 +6231,7 @@ export declare class Flash extends GameObject {
   /**
    * A flash from a preset, by index, with what varies per spawn: each argument left undefined keeps the preset's value.
    * Nothing allocated. Its entity index, or -1 if not initialized, off-screen or the pool is full.
+   * @param z its height above the floor in px (Transform.z)
    * @param direction radians, where a cone points
    */
   static spawnPreset(preset: FlashPreset, x?: number, y?: number, z?: number, direction?: number): number;

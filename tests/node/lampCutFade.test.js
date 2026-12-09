@@ -28,6 +28,7 @@ function world() {
   Transform.y = new Float32Array([100, 300, 0, 0]);
   Transform.rotC = new Float32Array([1, 1, 1, 1]);
   Transform.rotS = new Float32Array(N);
+  Transform.z = new Float32Array(N);
   Collider.visualRange = new Float32Array(N);
   LightEmitter.active.fill(1);
   LightEmitter.radius.set([400, 400, 0, 0]);

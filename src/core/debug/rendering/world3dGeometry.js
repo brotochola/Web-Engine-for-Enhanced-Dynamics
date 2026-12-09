@@ -171,6 +171,19 @@ export function pushLight(seg, view, x, y, radius, elevation, castsShadows) {
 }
 
 /**
+ * Transform.z: a cross on the floor under an entity and a stem up to where it is drawn, z px of height above it
+ * (heightScaleY screen px each; a negative z goes down).
+ */
+export function pushHeight(seg, view, x, y, z) {
+  const zoom = view[VIEW_ZOOM];
+  const cx = (x - view[VIEW_CAM_X]) * zoom;
+  const cy = (y - view[VIEW_CAM_Y]) * zoom;
+  seg.line(cx, cy, cx, cy - z * view[VIEW_HEIGHT_SCALE_Y] * zoom);
+  seg.line(cx - MARK_PX, cy - MARK_PX, cx + MARK_PX, cy + MARK_PX);
+  seg.line(cx - MARK_PX, cy + MARK_PX, cx + MARK_PX, cy - MARK_PX);
+}
+
+/**
  * The sun's direction as a ray from the middle of the canvas, with an arrow head at the sun's end.
  * @param {number} dirX towards the sun, in floor space (towardsSunInFloor's x, y, z)
  * @param {number} length canvas px

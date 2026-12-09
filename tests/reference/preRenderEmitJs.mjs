@@ -600,11 +600,12 @@ function emitSpriteQueue(deltaTime, source) {
                 rqScaleX[out] = 0;
                 rqScaleY[out] = 0;
                 rqX[out] = -10000;
-                rqZ[out] = 0;
+                rqZ[out] = Transform.z[idx];
                 rqY[out] = -10000;
             } else {
                 rqX[out] = entityX[idx] + lightOffsetX[idx] * entityRotC[idx] - lightOffsetY[idx] * entityRotS[idx];
-                rqZ[out] = 0;
+                // DX-WORLD3D 1d: the halo rises with its entity (Transform.z), as its light does.
+                rqZ[out] = Transform.z[idx];
                 // DX-GLOWRADIUS: at its light's foot (its pixel depth is its lamp's); glowOffsetY lifts the picture
                 // through its anchor.
                 rqY[out] = entityY[idx] + lightOffsetX[idx] * entityRotS[idx] + lightOffsetY[idx] * entityRotC[idx];

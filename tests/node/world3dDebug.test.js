@@ -21,7 +21,7 @@ import { VIEW_FLOATS, setProjectionView } from '../../src/core/debug/rendering/d
 import { SegmentBuffer } from '../../src/core/debug/rendering/world3dSegments.js';
 import { FrameCache, readFrameInfo } from '../../src/core/debug/rendering/world3dFrames.js';
 import {
-  CARD, pushCard, pushEllipse, pushFootprint, pushLight, pushStandingQuad, pushSunRay, pushVolume,
+  CARD, pushCard, pushEllipse, pushFootprint, pushHeight, pushLight, pushStandingQuad, pushSunRay, pushVolume,
 } from '../../src/core/debug/rendering/world3dGeometry.js';
 
 const CANVAS = { width: 800, height: 600 };
@@ -319,6 +319,15 @@ test('a light: its reach on the floor, a stem up its elevation, a diamond on one
   const plain = new SegmentBuffer('x');
   pushLight(plain, view, 300, 300, 100, 40, false);
   assert.equal(plain.count, 25, 'no diamond without castShadows');
+});
+
+test('a height: a cross on the floor under the entity and a stem up to where it is drawn (z x heightScaleY)', () => {
+  const seg = new SegmentBuffer('x');
+  pushHeight(seg, viewOf({ x: 100, zoom: 2, heightScaleY: 0.5 }), 300, 200, 60);
+  const lines = linesOf(seg);
+  assert.equal(lines.length, 3, 'the stem and the cross\'s two strokes');
+  assert.ok(hasLine(lines, 400, 400, 400, 340), '60 px of height rise 30 px, 60 on the canvas at zoom 2');
+  assert.ok(hasLine(lines, 396, 396, 404, 404) && hasLine(lines, 396, 404, 404, 396), 'the cross on the floor point');
 });
 
 test('the sun\'s ray leaves the middle of the canvas towards the sun, up the screen as it climbs', () => {

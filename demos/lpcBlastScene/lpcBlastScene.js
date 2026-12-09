@@ -715,7 +715,7 @@ export class Detonator extends GameObject {
     const pushRadius = blastRadius * PUSH_REACH;
     // The blast lights the people and the lamp posts round it for a moment, and throws their shadows away from it.
     Flash.spawn({
-      x, y, z: blastRadius * 0.5, radius: blastRadius * 14, color: 0xffb35c, brightness: 2.5, glow: 0, lifespan: 260,
+      x, y, radius: blastRadius * 14, color: 0xffb35c, brightness: 2.5, glow: 0, lifespan: 260,
       castShadows: true, elevation: blastRadius,
     });
     // Everyone Box2D may reach (its radius, the falloff past it, the body's own radius) notes its velocity first: the

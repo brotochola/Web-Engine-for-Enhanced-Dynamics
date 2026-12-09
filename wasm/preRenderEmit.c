@@ -140,6 +140,8 @@ enum {
   /* DX-WORLD3D: the collector's z column (beside C_STASH_X..RS) and the queue's: each row's height above the floor, its
      entity's (an attached decoration's owner's), 0 for every row with no height. */
   C_STASH_Z, Q_Z,
+  /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
+  T_Z,
   SLOT_COUNT
 };
 
@@ -407,7 +409,7 @@ typedef struct {
   const float *bSpriteRc, *bSpriteRs, *bRc, *bRs, *bTrailW, *bAnchorX, *bAnchorY;
   uint32_t bTrailTex;
   const uint32_t *lColor;
-  const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius;
+  const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius, *tZ;
   uint32_t lGlowTex;
   const float *pcX, *pcY, *pcZ, *pcScaleX, *pcScaleY;
   const uint8_t *pcFlipX, *pcFlipY;
@@ -571,6 +573,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->lOffY = PTR(const float, L_OFFSET_Y);
   e->tRc = PTR(const float, T_ROT_C);
   e->tRs = PTR(const float, T_ROT_S);
+  e->tZ = PTR(const float, T_Z);
   e->lGlowTex = t[L_GLOW_TEX];
   e->pcX = PTR(const float, PC_X);
   e->pcY = PTR(const float, PC_Y);
@@ -1134,7 +1137,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   }
   e->qRotC[out] = 1.0f;
   e->qRotS[out] = 0.0f;
-  e->qZ[out] = 0.0f;
+  e->qZ[out] = e->tZ[idx];
   /* E-498, E-547: every halo draws the compact glow (its visible part fills the quad). */
   e->qTexture[out] = e->lGlowTex;
   e->qAnchorX[out] = 0.5f;

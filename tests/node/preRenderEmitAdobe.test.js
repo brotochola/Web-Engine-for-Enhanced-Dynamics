@@ -289,6 +289,8 @@ async function setup({
   Transform.y = new Float32Array(m.buffer, m.layout.collect.poseByte + 4 * N, N);
   Transform.rotC = new Float32Array(m.buffer, m.layout.collect.poseByte + 12 * N, N);
   Transform.rotS = new Float32Array(m.buffer, m.layout.collect.poseByte + 16 * N, N);
+  // DX-WORLD3D 1d: its z in Transform's own region (the glow rows read it).
+  Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
   for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
   assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');

@@ -28,6 +28,7 @@ function world() {
   Transform.active = new Uint8Array(N).fill(1);
   Transform.x = new Float32Array([700, 440, 250, 0]);
   Transform.y = new Float32Array([300, 300, 300, 0]);
+  Transform.z = new Float32Array(N);
   Transform.rotC = new Float32Array(N).fill(1);
   Transform.rotS = new Float32Array(N);
   Collider.visualRange = new Float32Array(N);
@@ -146,6 +147,13 @@ test('OL-5: Pixi gives the named lamps tiles for a stamp row or a casting volume
   px.lampMap.readTiles();
   assert.equal(px.lampMap.tileCount, 2);
   assert.equal(px.lighting.lampTileOf[2], 1);
+  assert.equal(px.lampMap.tileData[1 * 4 + 2], 80, 'its tile says its height');
+
+  // DX-WORLD3D 1d: the height is the elevation over the entity's z.
+  LightEmitter.elevation[2] = 30;
+  Transform.z[2] = 50;
+  px.lampMap.readTiles();
+  assert.equal(px.lampMap.tileData[1 * 4 + 2], 80, 'elevation 30 on an entity 50 px up');
 });
 
 test('N-413: zoomed out each casting lamp keeps fewer casters, 5 % of its pool in shadow texels (the kernel fades the cut)', async () => {

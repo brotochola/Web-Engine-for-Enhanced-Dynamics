@@ -760,6 +760,7 @@ export class PixiLighting {
     const lightRadius = LightEmitter.radius;
     const lightBrightness = LightEmitter.brightness;
     const lightElevation = LightEmitter.elevation;
+    const lightZ = Transform.z;
     const offsetX = LightEmitter.offsetX;
     const offsetY = LightEmitter.offsetY;
     const rotC = Transform.rotC;
@@ -787,7 +788,8 @@ export class PixiLighting {
       const rad = lightRadius[entityIndex];
       let intensity = (rad * rad) / 100;
       let colorScale = lightBrightness[entityIndex];
-      const h = lightElevation[entityIndex];
+      // DX-WORLD3D 1d: its source stands elevation above its entity, which stands z above the floor.
+      const h = lightElevation[entityIndex] + lightZ[entityIndex];
       if (h > 0) {
         const raised = intensity + h * h;
         colorScale = (intensity / raised) * colorScale;

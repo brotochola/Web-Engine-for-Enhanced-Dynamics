@@ -32,8 +32,8 @@ const BULLET_LOOK = { texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, tra
 export const PISTOL_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.66 });
 export const MACHINE_GUN_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.2 });
 
-/** The muzzle's flash: orange, 18 ms, no halo; 30 px up, the gun's height (person.js muzzleHeightPx), for its shadows. */
-export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0, elevation: 30 });
+/** The muzzle's flash: orange, 18 ms, no halo; spawned at the gun's height (person.js passes it as z), which casts its shadows. */
+export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
 
 /** A shot's sparks, thrown along it (its direction per emit) within 10 degrees either side; gone when they land. */
 export const SHOT_SPARKS = ParticleEmitter.define({

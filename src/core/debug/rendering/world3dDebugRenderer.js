@@ -23,7 +23,7 @@ import {
   readEntityPose, setProjectionView,
 } from './debugProjection.js';
 import { FrameCache } from './world3dFrames.js';
-import { CARD, frameRaise, pushCard, pushFootprint, pushLight, pushSunRay, pushVolume } from './world3dGeometry.js';
+import { CARD, frameRaise, pushCard, pushFootprint, pushHeight, pushLight, pushSunRay, pushVolume } from './world3dGeometry.js';
 import { SegmentBuffer } from './world3dSegments.js';
 
 /** One colour a layer's lines (a layer with two kinds of line has two). */
@@ -33,6 +33,7 @@ const STYLE_CARDS = 'rgba(255, 255, 255, 0.95)';
 const STYLE_BASES = 'rgba(255, 255, 255, 0.45)';
 const STYLE_LAMPS = 'rgba(255, 230, 90, 0.95)';
 const STYLE_SUN = 'rgba(255, 170, 40, 1)';
+const STYLE_HEIGHTS = 'rgba(90, 220, 255, 0.95)';
 
 /** The sun's ray, in canvas px. */
 const SUN_RAY_PX = 120;
@@ -57,8 +58,9 @@ export class World3dDebugRenderer {
     this._bases = new SegmentBuffer(STYLE_BASES);
     this._lamps = new SegmentBuffer(STYLE_LAMPS);
     this._sun = new SegmentBuffer(STYLE_SUN);
+    this._heights = new SegmentBuffer(STYLE_HEIGHTS);
     // In drawing order: a layer's lines over those of the one before.
-    this._buffers = [this._volumes, this._solids, this._bases, this._cards, this._lamps, this._sun];
+    this._buffers = [this._volumes, this._solids, this._bases, this._cards, this._heights, this._lamps, this._sun];
   }
 
   /**
@@ -87,7 +89,7 @@ export class World3dDebugRenderer {
     if (layers & (WORLD_3D_LAYERS.cards | WORLD_3D_LAYERS.solids)) this._collectSprites(layers, pose, only, selected, scene);
     if (layers & WORLD_3D_LAYERS.lights) this._collectLights(pose, only);
     if (layers & WORLD_3D_LAYERS.lathes) this._collectLathes();
-    if (layers & WORLD_3D_LAYERS.heights) this._collectHeights();
+    if (layers & WORLD_3D_LAYERS.heights) this._collectHeights(pose, only);
 
     ctx.lineWidth = 1;
     for (let b = 0; b < this._buffers.length; b++) this._buffers[b].stroke(ctx);
@@ -251,7 +253,10 @@ export class World3dDebugRenderer {
     }
   }
 
-  /** Each LightEmitter: its reach on the floor, a stem up to its elevation, a mark when it casts shadows; and the sun's ray. */
+  /**
+   * Each LightEmitter: its reach on the floor, a stem up to its source (its elevation over its entity's z), a mark when it
+   * casts shadows; and the sun's ray.
+   */
   _collectLights(pose, only) {
     const lights = LightEmitter.active;
     const active = Transform.active;
@@ -271,7 +276,7 @@ export class World3dDebugRenderer {
         if (only >= 0 && i !== only) continue;
         this._lightPoint(i, pose, at);
         const radius = LightEmitter.radius[i];
-        const elevation = LightEmitter.elevation[i];
+        const elevation = LightEmitter.elevation[i] + Transform.z[i];
         const reachX = radius * zoom;
         const reachY = reachX * floorScaleY;
         const sx = (at[0] - camX) * zoom;
@@ -289,9 +294,32 @@ export class World3dDebugRenderer {
    */
   _collectLathes() {}
 
-  /**
-   * Extension point: Transform.z, for each entity with z not 0 a stem from its floor point to where it is drawn and a cross
-   * on the floor under it (WORLD_3D_LAYERS.heights). The heights item fills it, as _collectLathes says.
-   */
-  _collectHeights() {}
+  /** Transform.z: for each entity with z not 0, a cross on the floor under it and a stem up to where it is drawn. */
+  _collectHeights(pose, only) {
+    const active = Transform.active;
+    const zs = Transform.z;
+    if (!active || !zs) return;
+    const view = this._view;
+    const zoom = view[VIEW_ZOOM];
+    const camX = view[VIEW_CAM_X];
+    const camY = view[VIEW_CAM_Y];
+    const width = view[VIEW_WIDTH] + CULL_MARGIN_PX;
+    const height = view[VIEW_HEIGHT] + CULL_MARGIN_PX;
+    const rise = view[VIEW_HEIGHT_SCALE_Y] * zoom;
+    const at = this._pose4;
+    const n = active.length < zs.length ? active.length : zs.length;
+    for (let i = 0; i < n; i++) {
+      const z = zs[i];
+      if (z === 0 || !active[i]) continue;
+      if (only >= 0 && i !== only) continue;
+      readEntityPose(i, pose, at);
+      const sx = (at[0] - camX) * zoom;
+      const sy = (at[1] - camY) * zoom;
+      const top = sy - z * rise;
+      const low = top < sy ? top : sy;
+      const high = top < sy ? sy : top;
+      if (sx < -CULL_MARGIN_PX || sx > width || high < -CULL_MARGIN_PX || low > height) continue;
+      pushHeight(this._heights, view, at[0], at[1], z);
+    }
+  }
 }

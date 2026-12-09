@@ -19,6 +19,7 @@ function bindComponents() {
   Transform.active = new Uint8Array(N);
   Transform.x = new Float32Array(N);
   Transform.y = new Float32Array(N);
+  Transform.z = new Float32Array(N);
   Transform.rotC = new Float32Array(N).fill(1);
   Transform.rotS = new Float32Array(N);
   Collider.visualRange = new Float32Array(N);
@@ -36,10 +37,11 @@ function bindComponents() {
   LightEmitter.offsetY = new Float32Array(N);
 }
 
-function light(e, x, y, radius, color, { offsetY = 0, elevation = 0, brightness = 1 } = {}) {
+function light(e, x, y, radius, color, { offsetY = 0, elevation = 0, brightness = 1, z = 0 } = {}) {
   Transform.active[e] = 1;
   Transform.x[e] = x;
   Transform.y[e] = y;
+  Transform.z[e] = z;
   LightEmitter.active[e] = 1;
   LightEmitter.color[e] = color;
   LightEmitter.radius[e] = radius;
@@ -124,6 +126,19 @@ test('the uploaded light shades I / (I + h² + dx² + (dy / groundScaleY)²) thr
       assert.ok(Math.abs(got - want) < 2e-5, `light ${e} at (${dx}, ${dy}): ${got} vs ${want}`);
     }
   }
+});
+
+test('DX-WORLD3D 1d: a light shines from its elevation over its entity\'s z: elevation 40 at z 70 uploads what 110 at z 0 does', async () => {
+  bindComponents();
+  light(0, 300, 400, 1400, 0xff0000, { elevation: 110 });
+  const flat = await lightingWorker(0.5, [0]);
+  flat.lighting.updateLighting();
+  const want = Array.from(flat.lighting.lightDataFloats);
+  bindComponents();
+  light(0, 300, 400, 1400, 0xff0000, { elevation: 40, z: 70 });
+  const raised = await lightingWorker(0.5, [0]);
+  raised.lighting.updateLighting();
+  assert.deepEqual(Array.from(raised.lighting.lightDataFloats), want);
 });
 
 test('the pool is an ellipse: R across matches R * groundScaleY up and down', async () => {

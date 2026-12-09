@@ -190,7 +190,7 @@ const SITES = {
           alpha: rng() * 0.5 + 0.5, anchorX: 0, anchorY: 0.5, z: muzzleHeightPx, gravity: 0, lifespan: 50, speed: 0,
         });
       }
-      Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: -muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0, elevation: 30 });
+      Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: -muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
     },
     // person.js's two lines (Person.shoot itself needs a weapon, a target and the bullet pool): since E-589 the two
     // sprites are one emit of two, which must write what the two emits of one wrote.

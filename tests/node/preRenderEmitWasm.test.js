@@ -240,6 +240,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     Transform.y = new Float32Array(m.buffer, pose + 4 * N, N);
     Transform.rotC = new Float32Array(m.buffer, pose + 12 * N, N);
     Transform.rotS = new Float32Array(m.buffer, pose + 16 * N, N);
+    // DX-WORLD3D 1d: its z, in Transform's own region (the glow rows read it).
+    Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
   }
   assert.equal(SpriteRenderer.scaleX.buffer, m.buffer, 'SpriteRenderer is in the memory');
   assert.equal(LightEmitter.color.buffer === m.buffer, lights, `LightEmitter is ${lights ? '' : 'not '}in the memory`);
@@ -368,6 +370,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     const facing = rl() * 6.283;
     Transform.rotC[i] = Math.cos(facing);
     Transform.rotS[i] = Math.sin(facing);
+    // DX-WORLD3D 1d: a halo rises with its entity (its row's z): on the floor, -0, below it and up to 116 px high.
+    Transform.z[i] = i % 4 === 0 ? 0 : i % 7 === 0 ? -0 : (i % 37) * 3.5 - 10;
   }
 
   // Particles: zenithal (heights above and below the floor, -0, NaN), zenithal and flat, flat, plain; flipped either way;
@@ -1569,12 +1573,14 @@ test('a custom layer emitted from its stash writes what the emit wrote taking th
       c.stashY[i] = pose[1];
       c.stashRotC[i] = pose[2];
       c.stashRotS[i] = pose[3];
+      c.stashZ[i] = Transform.z[idx];
     } else {
       worker._decorationWorldXY(idx, pose);
       c.stashX[i] = pose[0];
       c.stashY[i] = pose[1];
       c.stashRotC[i] = DecorationComponent.rotC[idx];
       c.stashRotS[i] = DecorationComponent.rotS[idx];
+      c.stashZ[i] = worker._decorationZ(idx);
     }
   }
   const L = m.layout.emit.customLayers[0];
