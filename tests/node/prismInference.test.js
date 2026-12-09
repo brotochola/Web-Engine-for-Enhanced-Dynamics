@@ -1,0 +1,252 @@
+// DX-PRISM: an isometric sprite read as the prism it shows (src/core/atlas/prismInference.js), on pictures drawn here from
+// known solids: each solid's corners projected as the camera draws them (x along the screen, a floor px of depth
+// floorScaleY px down, a px of height heightScaleY px up) and every pixel whose centre the silhouette covers made opaque.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PRISM_TOLERANCE, inferPrism, prismMapsFor } from '../../src/core/atlas/prismInference.js';
+import { FOOTPRINT_MAX_VERTICES, footprintNorthY, readFootprint } from '../../src/render/frameBase.js';
+import { HEIGHT_UNITS, readHeights, readNormals } from '../../src/render/spriteMaps.js';
+
+const CAM = { floorScaleY: 0.5, heightScaleY: 0.75 };
+const SPEC = { anchorX: 0.5, anchorY: 1, ...CAM };
+
+/** A transparent region of a sheet, readImagePixels' shape. */
+const region = (width, height, x = 0, y = 0) => ({ data: new Uint8ClampedArray(width * height * 4), x, y, width, height });
+
+/** The convex hull of 2D points (Andrew's monotone chain), counter-clockwise on the screen's y-down axes. */
+function hull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper = [];
+  for (const q of p.slice().reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/** Whether (x, y) lies inside a polygon (even-odd). */
+function inside(poly, x, y) {
+  let hit = false;
+  for (let k = 0, l = poly.length - 1; k < poly.length; l = k++) {
+    const [ax, ay] = poly[k];
+    const [bx, by] = poly[l];
+    if ((ay > y) !== (by > y) && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) hit = !hit;
+  }
+  return hit;
+}
+
+/**
+ * Draws a convex solid into `pixels`: its floor polygon (floor px around the anchor, y towards the camera) raised to
+ * `height` px, plus any extra 3D points (a roof's ridge), the anchor at screen (ax, ay) of the sheet.
+ */
+function drawSolid(pixels, floor, height, ax, ay, extra = []) {
+  const pts = [];
+  for (const [x, y] of floor) {
+    pts.push([ax + x, ay + y * CAM.floorScaleY]);
+    pts.push([ax + x, ay + y * CAM.floorScaleY - height * CAM.heightScaleY]);
+  }
+  for (const [x, y, z] of extra) pts.push([ax + x, ay + y * CAM.floorScaleY - z * CAM.heightScaleY]);
+  const outline = hull(pts);
+  for (let j = 0; j < pixels.height; j++) {
+    for (let i = 0; i < pixels.width; i++) {
+      if (inside(outline, pixels.x + i + 0.5, pixels.y + j + 0.5)) pixels.data[(j * pixels.width + i) * 4 + 3] = 255;
+    }
+  }
+}
+
+/** The distance from (x, y) to a closed polygon's boundary. */
+function toOutline(poly, x, y) {
+  let best = Infinity;
+  for (let k = 0; k < poly.length; k++) {
+    const [ax, ay] = poly[k];
+    const [bx, by] = poly[(k + 1) % poly.length];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.sqrt((ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2));
+  }
+  return best;
+}
+
+/** Every corner of `truth` has an inferred vertex near it, and every inferred vertex lies near the true outline. */
+function assertFootprint(found, truth, tolerance) {
+  assert.ok(found.length >= 3 && found.length <= FOOTPRINT_MAX_VERTICES, `${found.length} vertices`);
+  for (const [x, y] of truth) {
+    const near = Math.min(...found.map(([fx, fy]) => Math.sqrt((fx - x) ** 2 + (fy - y) ** 2)));
+    assert.ok(near <= tolerance, `corner (${x}, ${y}) is ${near.toFixed(2)} px from the nearest inferred vertex`);
+  }
+  for (const [x, y] of found) {
+    const d = toOutline(truth, x, y);
+    assert.ok(d <= tolerance, `inferred (${x.toFixed(1)}, ${y.toFixed(1)}) is ${d.toFixed(2)} px off the true outline`);
+  }
+}
+
+/** The camera's normal (y up) of a floor normal (y towards the camera, z up), faceMap.frag.glsl's turn backwards. */
+function cameraNormal(fx, fy, fz) {
+  const len = Math.sqrt(CAM.floorScaleY ** 2 + CAM.heightScaleY ** 2);
+  const s = CAM.floorScaleY / len;
+  const c = CAM.heightScaleY / len;
+  return [fx, fz * c - fy * s, fy * c + fz * s];
+}
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+// A square floor plan turned 45 degrees (a diamond on the floor, 2:1 on the screen), its front corner on the anchor at the
+// frame's bottom centre: 40 px from the centre to each corner, 32 px high (24 screen rows of wall).
+const A = 40;
+const Z = 32;
+const DIAMOND = [[-A, -A], [0, 0], [A, -A], [0, -2 * A]];
+const W = 96;
+const H = 72;
+
+function diamondFrame() {
+  const pixels = region(W, H);
+  drawSolid(pixels, DIAMOND, Z, W / 2, H);
+  return pixels;
+}
+
+test('an isometric box gives its footprint around the anchor, its height, and few vertices', () => {
+  const pixels = diamondFrame();
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: W, h: H }, null, SPEC);
+  assert.ok(prism !== null);
+  // The wall's 24 rows, read at the outer columns to a row.
+  assert.ok(Math.abs(prism.height - Z) <= 1.5 / CAM.heightScaleY, `height ${prism.height}`);
+  // A floor px of depth is two screen rows here: a row's step is two px of y.
+  assertFootprint(prism.footprint, DIAMOND, 2.5);
+  assert.ok(prism.footprint.length <= 8, `a box keeps its corners and drops its stairs (${prism.footprint.length})`);
+  // It is a footprint as a sheet's json gives it, and the columns' sweep ends at its north corner over the anchor.
+  assert.deepEqual(readFootprint(prism.footprint), prism.footprint);
+  assert.ok(Math.abs(footprintNorthY(prism.footprint, 0) + 2 * A) <= 2.5);
+  assert.ok(Math.abs(footprintNorthY(prism.footprint, -A / 2) + 1.5 * A) <= 2.5);
+});
+
+test('a longer box turned the other way: each side of its plan where it is', () => {
+  // 50 px along one diagonal, 20 along the other.
+  const plan = [[-20, -20], [0, 0], [50, -50], [30, -70]];
+  const pixels = region(90, 80);
+  drawSolid(pixels, plan, 24, 30, 80);
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: 90, h: 80 }, null, { ...SPEC, anchorX: 30 / 90 });
+  assert.ok(prism !== null);
+  assert.ok(Math.abs(prism.height - 24) <= 1.5 / CAM.heightScaleY);
+  assertFootprint(prism.footprint, plan, 2.5);
+});
+
+test('the maps: the roof flat at the wall\'s height facing up, each wall rising from the floor and facing out', () => {
+  const pixels = diamondFrame();
+  const maps = prismMapsFor(pixels);
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: W, h: H }, null, SPEC, maps);
+  const heights = readHeights(maps.heights.data, W, H);
+  const normals = readNormals(maps.normals.data, W, H);
+  const at = (sx, sy) => Math.floor(sy) * W + Math.floor(sx);
+  // The screen point of a floor point (x, y) at height z.
+  const screen = (x, y, z) => [W / 2 + x, H + y * CAM.floorScaleY - z * CAM.heightScaleY];
+  const normalAt = (p) => [normals[p * 3], normals[p * 3 + 1], normals[p * 3 + 2]];
+  // The roof's middle.
+  const roof = at(...screen(0, -A, Z));
+  assert.ok(Math.abs(heights[roof] - prism.height) < 1 / HEIGHT_UNITS, 'the roof is the wall\'s height');
+  assert.ok(dot(normalAt(roof), cameraNormal(0, 0, 1)) > 0.999);
+  // The middle of the south-west wall and of the south-east one, half way up.
+  const sw = at(...screen(-A / 2, -A / 2, Z / 2));
+  const se = at(...screen(A / 2, -A / 2, Z / 2));
+  for (const p of [sw, se]) assert.ok(Math.abs(heights[p] - Z / 2) <= 1.5 / CAM.heightScaleY, `wall height ${heights[p]}`);
+  assert.ok(dot(normalAt(sw), cameraNormal(-Math.SQRT1_2, Math.SQRT1_2, 0)) > 0.99, `${normalAt(sw)}`);
+  assert.ok(dot(normalAt(se), cameraNormal(Math.SQRT1_2, Math.SQRT1_2, 0)) > 0.99, `${normalAt(se)}`);
+  // A wall pixel just over the floor is near 0; the pixels outside the picture are left with no map.
+  const foot = at(W / 2 - A / 2, screen(-A / 2, -A / 2, 0)[1] - 1);
+  assert.ok(heights[foot] < 2 / CAM.heightScaleY);
+  assert.equal(maps.heights.data[3], 0);
+  assert.equal(maps.normals.data[3], 0);
+});
+
+test('a frame on a sheet: the scan reads the frame\'s rectangle of the region, the maps go to its own place', () => {
+  // Two frames side by side in a region read from (10, 5) of the sheet; the box is in the second.
+  const sheet = region(2 * W, H, 10, 5);
+  const frame = { x: 10 + W, y: 5, w: W, h: H };
+  drawSolid(sheet, DIAMOND, Z, frame.x + W / 2, frame.y + H);
+  const maps = prismMapsFor(sheet);
+  const prism = inferPrism(sheet, frame, null, SPEC, maps);
+  const alone = inferPrism(diamondFrame(), { x: 0, y: 0, w: W, h: H }, null, SPEC);
+  assert.deepEqual(prism, alone);
+  // The first frame's half of the twins is untouched; the second's holds the box's heights where its pixels are.
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) assert.equal(maps.heights.data[(j * 2 * W + i) * 4 + 3], 0);
+  }
+  const own = region(W, H);
+  inferPrism(diamondFrame(), { x: 0, y: 0, w: W, h: H }, null, SPEC, { heights: own, normals: region(W, H) });
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) {
+      const a = (j * 2 * W + W + i) * 4;
+      const b = (j * W + i) * 4;
+      assert.deepEqual([maps.heights.data[a], maps.heights.data[a + 1]], [own.data[b], own.data[b + 1]]);
+    }
+  }
+});
+
+test('a trim scans only the visible part, with the same result; the scratch keeps nothing from a wider frame', () => {
+  const pixels = diamondFrame();
+  const frame = { x: 0, y: 0, w: W, h: H };
+  const whole = inferPrism(pixels, frame, null, SPEC);
+  // The box's bounding rectangle (a trim as getTrimBoundsInPixels gives it).
+  assert.deepEqual(inferPrism(pixels, frame, { x: 8, y: 8, width: 80, height: 64 }, SPEC), whole);
+  const wide = region(400, 120);
+  drawSolid(wide, [[-150, -150], [0, 0], [150, -150], [0, -300]], 40, 200, 120);
+  assert.ok(inferPrism(wide, { x: 0, y: 0, w: 400, h: 120 }, null, SPEC) !== null);
+  assert.deepEqual(inferPrism(pixels, frame, null, SPEC), whole);
+});
+
+test('no prism: an empty frame, one column, a picture with no area', () => {
+  const frame = { x: 0, y: 0, w: 16, h: 16 };
+  assert.equal(inferPrism(region(16, 16), frame, null, SPEC), null);
+  const column = region(16, 16);
+  for (let j = 2; j < 14; j++) column.data[(j * 16 + 7) * 4 + 3] = 255;
+  assert.equal(inferPrism(column, frame, null, SPEC), null);
+  // A row of pixels: one row of wall, a line on the floor.
+  const line = region(16, 16);
+  for (let i = 2; i < 14; i++) line.data[(15 * 16 + i) * 4 + 3] = 255;
+  assert.equal(inferPrism(line, frame, null, SPEC), null);
+  // Faint pixels (alpha 127 or less) are not the picture.
+  const faint = diamondFrame();
+  for (let p = 3; p < faint.data.length; p += 4) faint.data[p] = faint.data[p] ? 100 : 0;
+  assert.equal(inferPrism(faint, { x: 0, y: 0, w: W, h: H }, null, SPEC), null);
+  assert.ok(PRISM_TOLERANCE > 0);
+});
+
+test('limit (documented): an L whose arms both cross a column fills its notch', () => {
+  // The corner on the west, one arm to the north-east, the other to the south-east: a column east of the corner crosses
+  // both arms with the notch between them, and a picture shows one interval a column.
+  const arm = (dx, dy) => [[-60, -40], [-60 + 70 * dx, -40 + 70 * dy], [-60 + 70 * dx + 20 * dy, -40 + 70 * dy - 20 * dx],
+    [-60 + 20 * dy, -40 - 20 * dx]];
+  const r = Math.SQRT1_2;
+  const ne = arm(r, -r);
+  const se = arm(r, r);
+  const pixels = region(120, 110);
+  drawSolid(pixels, ne, 20, 60, 100);
+  drawSolid(pixels, se, 20, 60, 100);
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: 120, h: 110 }, null, { ...SPEC, anchorX: 0.5, anchorY: 100 / 110 });
+  assert.ok(prism !== null);
+  assert.ok(Math.abs(prism.height - 20) <= 1.5 / CAM.heightScaleY);
+  // The notch's middle, east of the corner between the arms, is inside the inferred footprint (and in neither arm).
+  const notch = [-60 + 45, -40];
+  assert.ok(!inside(ne, ...notch) && !inside(se, ...notch));
+  assert.ok(inside(prism.footprint, ...notch), 'the notch is filled');
+});
+
+test('limit (documented): a pitched roof is cut flat at the eaves, and its ridge pushes the back edge north', () => {
+  // The diamond's walls 24 px high, a ridge from its south corner to its north one 16 px over them.
+  const eaves = 24;
+  const rise = 16;
+  const pixels = region(W, 84);
+  drawSolid(pixels, DIAMOND, eaves, W / 2, 84, [[0, 0, eaves + rise], [0, -2 * A, eaves + rise]]);
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: W, h: 84 }, null, SPEC);
+  assert.ok(Math.abs(prism.height - eaves) <= 1.5 / CAM.heightScaleY, `the eaves' height, not the ridge's (${prism.height})`);
+  // Over the anchor the back edge stands the ridge's rise (on the screen, as floor depth) north of the true north corner.
+  const pushed = rise * CAM.heightScaleY / CAM.floorScaleY;
+  assert.ok(Math.abs(footprintNorthY(prism.footprint, 0) - (-2 * A - pushed)) <= 2.5);
+});
