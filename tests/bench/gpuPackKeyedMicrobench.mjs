@@ -96,7 +96,7 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   const rng = mulberry32(177);
   const f32 = () => alloc(Float32Array, rows);
   const q = {
-    count: rows, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: rows, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, rows), textureId: alloc(Uint32Array, rows), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, rows), repeatY: alloc(Uint16Array, rows), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),

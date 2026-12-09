@@ -25,7 +25,7 @@
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase.js';
 import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { replaceOnce } from './shaderEdit.js';
-import { POSES_BINDING } from './spriteIndexed.js';
+import { POSES_BINDING, liftedClipWgsl } from './spriteIndexed.js';
 
 /** The frame texels (frameBase.js FRAME_*) that keep a frame out of the opaque pass: any alpha but 0 and 255, glow, unknown. */
 export const OPAQUE_FRAME_MASK = FRAME_SOFT | FRAME_HALF | FRAME_GLOW | FRAME_UNSCANNED;
@@ -217,8 +217,10 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock }) {
   out = replaceOnce(out, statics, `${statics}// E-569: the batch's row and slot streams, read at each row's draw slot.\n` +
     '@group(2) @binding(5) var<storage, read> uOpPoses: array<u32>;\n' +
     '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n' +
-    `// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
+    `// E-567: the queue's pose columns (x, y, rotC, rotS) and the lift, POSE_BLOCKS blocks of ${block} floats.\n` +
     `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`, OPAQUE_WGSL);
+  // DX-WORLD3D 1b: drawn raised by its row's lift, as the batch's by-row program.
+  out = liftedClipWgsl(out, block, OPAQUE_WGSL);
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
   // DX-GPUANIM phase 6: a by-row slot's word is row | layer << 24 (spriteIndexed.js ROW_LAYER_SHIFT); the pass draws no
   // piece layer (gpuPack.c leaves a root's instances out), so the row alone.

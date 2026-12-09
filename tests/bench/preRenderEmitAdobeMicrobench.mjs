@@ -183,7 +183,7 @@ export async function setupAdobeEmit(seed = 0xad0be) {
   }
   worker._frameAdobeEntities = ids;
   const source = (rows = CHARACTERS) => worker._fillEmitSource(rows, MAX_ITEMS, cY, cType, cIndex,
-    worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, true, true, true);
+    worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, worker.renderQueueZ, true, true, true);
 
   const emit = (rows = CHARACTERS) => worker.emitSpriteQueue(DT, source(rows));
   // The frame's clock time, DT on from the last (the stamp pre-render's update takes).

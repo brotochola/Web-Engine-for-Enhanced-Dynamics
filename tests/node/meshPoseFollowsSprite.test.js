@@ -111,6 +111,7 @@ test("a moved car's mesh is filled at the pose its sprite was drawn at, not the 
     pre._collectPy = new Float32Array([9, 60, 200.25, 7]);
     pre._collectRotC = new Float32Array([1, 1, 0.6, 1]);
     pre._collectRotS = new Float32Array([0, 0, 0.8, 0]);
+    pre._collectZ = new Float32Array(4);
     pre._renderableCount = 4;
     pre._writeMeshPoses(0);
     const written = pre._meshPoseLists[0];

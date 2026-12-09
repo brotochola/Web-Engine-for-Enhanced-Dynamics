@@ -23,6 +23,9 @@ const FIELDS = [
     ['scaleY',      Float32Array,           4,   0],
     ['rotC',        Float32Array,           4,   0],
     ['rotS',        Float32Array,           4,   0],
+    // DX-WORLD3D: the row's height above the floor (px; Transform.z, an attached decoration's owner's), drawn that times
+    // heightScaleY higher while its foot and sort line stay on the floor. 0 for every row with no height.
+    ['z',           Float32Array,           4,   0],
     ['alpha',       Float32Array,           4,   0],
     ['tint',        Uint32Array,            4,   0],
     ['textureId',   Uint32Array,            4,   0],

@@ -121,6 +121,7 @@ async function bootReader(scene, kind, n) {
   pre._collectPy = new Float32Array(n);
   pre._collectRotC = new Float32Array(n);
   pre._collectRotS = new Float32Array(n);
+  pre._collectZ = new Float32Array(n);
   return pre;
 }
 

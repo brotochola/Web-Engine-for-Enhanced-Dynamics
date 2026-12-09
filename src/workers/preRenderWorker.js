@@ -885,6 +885,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = EMPTY_F32;
         this.renderQueueRotC = EMPTY_F32;
         this.renderQueueRotS = EMPTY_F32;
+        // DX-WORLD3D: each row's height above the floor (px), which the renderer lifts it by.
+        this.renderQueueZ = EMPTY_F32;
         this.renderQueueAlpha = EMPTY_F32;
         this.renderQueueTint = EMPTY_U32;
         this.renderQueueTextureId = EMPTY_U32;
@@ -1165,6 +1167,7 @@ class PreRenderWorker extends AbstractWorker {
         this._collectPy = EMPTY_F32;
         this._collectRotC = EMPTY_F32;
         this._collectRotS = EMPTY_F32;
+        this._collectZ = EMPTY_F32;
         this._renderableCount = 0;
 
         // Pre-allocated query arrays
@@ -1782,12 +1785,13 @@ class PreRenderWorker extends AbstractWorker {
                     const f32 = (k) => (inMemory ? new Float32Array(lrq.dataA, at + k * 4 * layerMax, layerMax) : new Float32Array(layerMax));
                     const collector = {
                         y: f32(0),
-                        type: inMemory ? new Uint8Array(lrq.dataA, at + 24 * layerMax, layerMax) : new Uint8Array(layerMax),
+                        type: inMemory ? new Uint8Array(lrq.dataA, at + 28 * layerMax, layerMax) : new Uint8Array(layerMax),
                         index: inMemory ? new Int32Array(lrq.dataA, at + 4 * layerMax, layerMax) : new Int32Array(layerMax),
                         stashX: f32(2),
                         stashY: f32(3),
                         stashRotC: f32(4),
                         stashRotS: f32(5),
+                        stashZ: f32(6),
                         count: 0,
                         maxItems: layerMax,
                         ySort: Layer.getById(layerId)?.ySort !== false,
@@ -2055,6 +2059,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = buffer.scaleY;
         this.renderQueueRotC = buffer.rotC;
         this.renderQueueRotS = buffer.rotS;
+        this.renderQueueZ = buffer.z;
         this.renderQueueAlpha = buffer.alpha;
         this.renderQueueTint = buffer.tint;
         this.renderQueueTextureId = buffer.textureId;
@@ -2308,6 +2313,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueScaleY = views.scaleY;
         this.renderQueueRotC = views.rotC;
         this.renderQueueRotS = views.rotS;
+        this.renderQueueZ = views.z;
         this.renderQueueAlpha = views.alpha;
         this.renderQueueTint = views.tint;
         this.renderQueueTextureId = views.textureId;
@@ -2341,6 +2347,7 @@ class PreRenderWorker extends AbstractWorker {
         saved.scaleY = this.renderQueueScaleY;
         saved.rotC = this.renderQueueRotC;
         saved.rotS = this.renderQueueRotS;
+        saved.z = this.renderQueueZ;
         saved.alpha = this.renderQueueAlpha;
         saved.tint = this.renderQueueTint;
         saved.textureId = this.renderQueueTextureId;
@@ -2565,14 +2572,16 @@ class PreRenderWorker extends AbstractWorker {
         }
         const mode = b.mode;
         const alpha = this._poseAlpha;
+        // DX-WORLD3D: the screen px a px of height lifts a sprite, so the cull keeps one drawn above its floor point.
+        const liftK = cameraHeightScaleY(this.config) * zoom;
         let visible = 0;
         let from = 0;
         for (;;) {
             const stop = turned
                 ? b.collectSpritesTurned(b.tableByte, from, count, maxItems, keyY, zoom, cb.cameraOffsetX,
-                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K)
+                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK)
                 : b.collectSprites(b.tableByte, from, count, maxItems, this.skipCull ? 1 : 0, keyY, zoom,
-                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K);
+                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK);
             if (stop >= count) break;
             this._renderableCount = res[0];
             this.collectRenderable(0, listed > 0 ? walk[stop] : stop);
@@ -2604,7 +2613,7 @@ class PreRenderWorker extends AbstractWorker {
         if (gen !== grid.builtGen) {
             grid.build(gen, this.config?.worldWidth || 0, this.config?.worldHeight || 0, Transform.active,
                 Transform.x, Transform.y, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, SpriteRenderer.anchorX,
-                SpriteRenderer.anchorY, Collider.visualRange);
+                SpriteRenderer.anchorY, Collider.visualRange, Transform.z, cameraHeightScaleY(this.config));
         }
         const zoom = cb.zoom;
         const half = grid.maxHalf;
@@ -3150,6 +3159,7 @@ class PreRenderWorker extends AbstractWorker {
         this._collectPy = this.renderQueueY;
         this._collectRotC = this.renderQueueRotC;
         this._collectRotS = this.renderQueueRotS;
+        this._collectZ = this.renderQueueZ;
     }
 
     /**
@@ -3247,6 +3257,7 @@ class PreRenderWorker extends AbstractWorker {
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = pose[2];
                         collector.stashRotS[wi] = pose[3];
+                        collector.stashZ[wi] = Transform.z[index];
                         if (type === 6 || (Layer._ySorting && Layer._ySorting[layerId])) {
                             this._storeEntitySortY(type, index, pose, collector.y, wi);
                         }
@@ -3257,6 +3268,7 @@ class PreRenderWorker extends AbstractWorker {
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = DecorationComponent.rotC[index];
                         collector.stashRotS[wi] = DecorationComponent.rotS[index];
+                        collector.stashZ[wi] = this._decorationZ(index);
                         DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
                     }
                     collector.type[wi] = type;
@@ -3285,6 +3297,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = pose[2];
             this._collectRotS[writeIdx] = pose[3];
+            this._collectZ[writeIdx] = Transform.z[index];
             // Drawn Y, whole pixels. A raw pose[1] key changes bits on a
             // fraction of a pixel and the painter swaps two sprites that
             // did not cross. Read only under Y-sort (E-98), and by an Adobe root's pieces.
@@ -3298,6 +3311,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = DecorationComponent.rotC[index];
             this._collectRotS[writeIdx] = DecorationComponent.rotS[index];
+            this._collectZ[writeIdx] = this._decorationZ(index);
             // N-450: the painter's foot, from where it is drawn (the depth programs stand it there).
             DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
         }
@@ -3584,6 +3598,12 @@ class PreRenderWorker extends AbstractWorker {
         out[1] = DecorationComponent.y[decoIdx] + oy;
     }
 
+    /** DX-WORLD3D: a decoration's height above the floor: its parent's z (an attached decoration rises with it), else 0. */
+    _decorationZ(decoIdx) {
+        const p = DecorationComponent.parentEntityIndex[decoIdx];
+        return p !== this._noParent && Transform.active?.[p] ? Transform.z[p] : 0;
+    }
+
     /**
      * lightGlow 'sorted' does not register lightGlows. Glows stay in the entity queue.
      * Add mode: a hidden lightGlows layer skips the collect.
@@ -3621,6 +3641,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy,
             this._collectRotC,
             this._collectRotS,
+            this._collectZ,
             true,
             hasOrder,
             hasOrder && this._entityYSort()
@@ -3631,7 +3652,7 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableCount = 0;
     }
 
-    _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, persist, hasOrder, ySort) {
+    _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, stashZ, persist, hasOrder, ySort) {
         const src = this._emitSource || (this._emitSource = {});
         src.count = count;
         src.maxItems = maxItems;
@@ -3642,6 +3663,7 @@ class PreRenderWorker extends AbstractWorker {
         src.stashY = stashY;
         src.stashRotC = stashRotC;
         src.stashRotS = stashRotS;
+        src.stashZ = stashZ;
         src.persist = persist;
         src.hasOrder = hasOrder;
         src.ySort = ySort;
@@ -4014,6 +4036,7 @@ class PreRenderWorker extends AbstractWorker {
                     collector.stashY,
                     collector.stashRotC,
                     collector.stashRotS,
+                    collector.stashZ,
                     false,
                     ySorting,
                     ySorting
@@ -4065,6 +4088,8 @@ class PreRenderWorker extends AbstractWorker {
         q.scaleY = views.scaleY;
         q.rotC = views.rotC;
         q.rotS = views.rotS;
+        // DX-WORLD3D 1b: the rows' heights (every gpuPack kernel's column table has it).
+        q.z = views.z;
         q.alpha = views.alpha;
         q.tint = views.tint;
         q.textureId = views.textureId;
@@ -4101,6 +4126,7 @@ class PreRenderWorker extends AbstractWorker {
         v.scaleY = this.renderQueueScaleY;
         v.rotC = this.renderQueueRotC;
         v.rotS = this.renderQueueRotS;
+        v.z = this.renderQueueZ;
         v.alpha = this.renderQueueAlpha;
         v.tint = this.renderQueueTint;
         v.textureId = this.renderQueueTextureId;

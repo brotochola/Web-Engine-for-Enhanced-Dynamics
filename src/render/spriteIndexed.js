@@ -755,6 +755,34 @@ const PIECE_SUN_WGSL =
   '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
   '    }\n';
 
+/**
+ * DX-WORLD3D 1b: the sprite programs' clip line (instancedSprite.vert.glsl, instancedSprite.wgsl), which a by-row program
+ * raises by its row's lift (the fifth pose block: z times the camera's heightScaleY, gpuPack.c keyed_pose_diff). Only the
+ * drawn place moves: `world` (vWorld, the tiling, the pixel depth's floor) and aInstXY (the foot the sort, the depth and
+ * the G-buffer's heights start from) stay the floor's. A lift of 0 leaves every clip word as it was (y - 0 is y).
+ */
+const CLIP_GLSL = '  vec3 clip = mvp * vec3(world, 1.0);\n';
+const CLIP_WGSL = '  let clip = mvp * vec3<f32>(world, 1.0);\n';
+
+/** DX-WORLD3D 1b: CLIP_GLSL raised by the lift of the row weedPr (after spriteIndexedVertex's pose fetch). */
+function liftedClipGlsl(source, poseBlock, what) {
+  return replaceOnce(source, CLIP_GLSL,
+    `  vec3 clip = mvp * vec3(world.x, world.y - weedPose(weedPr + ${4 * poseBlock}), 1.0);\n`, what);
+}
+
+/**
+ * DX-WORLD3D 1b: CLIP_WGSL raised by the lift of the row weedPr, for the by-row WGSL programs (spriteRowsWgsl, the
+ * opaque pass's opaqueSlotsVertexWgsl), which read uPoses.
+ * @param {string} source
+ * @param {number} block the floats of a pose block
+ * @param {string} what
+ * @returns {string}
+ */
+export function liftedClipWgsl(source, block, what) {
+  return replaceOnce(source, CLIP_WGSL,
+    `  let clip = mvp * vec3<f32>(world.x, world.y - uPoses[weedPr + ${4 * block}u], 1.0);\n`, what);
+}
+
 /** E-201: the floats a pose block holds for `capacity` rows (whole texture rows), and the texture's rows. */
 export function poseBlockFloats(capacity) {
   return Math.max(1, Math.ceil(Math.max(1, capacity | 0) / POSE_ROW_FLOATS)) * POSE_ROW_FLOATS;
@@ -812,6 +840,9 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   // N-534: a G-buffer program's depth came before the pieces (pieceDepthFootGlsl).
   if (pieces) out = out.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL);
   if (byRow) {
+    // DX-WORLD3D 1b: drawn raised by the row's lift (a caster row's shadow programs pass no poseBlock: their cards take
+    // z in their own rows).
+    out = liftedClipGlsl(out, poseBlock, 'the sprite vertex shader');
     out = replaceOnce(out, 'in vec2 aInstXY;', 'vec2 aInstXY;', 'the sprite vertex shader');
     if (!(shadow && casterRows)) out = replaceOnce(out, 'in vec2 aInstRotCS;', 'vec2 aInstRotCS;', 'the sprite vertex shader');
   }
@@ -852,7 +883,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     ANIM_TEX_GLSL +
     (byRow
       ? "in uint aInstRow; // E-201: this instance's queue row, whose pose uPoses holds (DX-GPUANIM phase 6: | its layer << 24)\n" +
-        "uniform highp usampler2D uPoses; // the queue's pose columns, four blocks, a float's bits a channel\n" +
+        "uniform highp usampler2D uPoses; // the queue's pose columns and the lift, POSE_BLOCKS blocks, a float's bits a channel\n" +
         `float weedPose(int i) {\n  uvec4 t = texelFetch(uPoses, ivec2((i >> 2) & ${POSE_TEX_TEXELS - 1}, i >> ${POSE_ROW_SHIFT}), 0);\n  return uintBitsToFloat(t[i & 3]);\n}\n\n`
       : '') +
     (pieces ? pieceGlsl(pieceFoot) : '') +
@@ -1040,7 +1071,8 @@ export function spriteRowsWgsl(source, poseBlock) {
   const foot = source.includes(PIECE_FOOT_MARK);
   let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '  @location(1) aInstRow: u32,\n', what);
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', what);
-  out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
+  out = liftedClipWgsl(out, block, what);
+  out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS) and the lift, POSE_BLOCKS blocks of ${block} floats.\n` +
     `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${pieceWgsl(foot)}`, what);
   out = replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
     `  let weedPr = aInstRow & 0xffffffu;\n` +

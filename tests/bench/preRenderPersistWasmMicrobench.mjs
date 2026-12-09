@@ -179,7 +179,7 @@ export async function setupPersistKernel(opts = {}) {
     worker._setWriteBuffer(buf);
     const hasOrder = worker._queueHasOrder();
     worker._fillEmitSource(count, MAX_ITEMS, cY, cType, cIndex, worker.renderQueueX, worker.renderQueueY,
-      worker.renderQueueRotC, worker.renderQueueRotS, true, hasOrder, hasOrder && worker._entityYSort());
+      worker.renderQueueRotC, worker.renderQueueRotS, worker.renderQueueZ, true, hasOrder, hasOrder && worker._entityYSort());
     return buf;
   };
 
@@ -187,7 +187,7 @@ export async function setupPersistKernel(opts = {}) {
     const buf = nextFrame();
     if (!worker._type0PersistHit(buf, rows, cType, cIndex)) throw new Error('the persist check missed');
     return worker._writeType0PosesOnly(rows, cType, cIndex, cY, worker.renderQueueX, worker.renderQueueY,
-      worker.renderQueueRotC, worker.renderQueueRotS, DT);
+      worker.renderQueueRotC, worker.renderQueueRotS, worker.renderQueueZ, DT);
   };
   const rememberJs = (rows = count) => {
     const buf = nextFrame();

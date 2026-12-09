@@ -403,7 +403,7 @@ async function setup(ctx, S, o) {
       indices.push(k % POOL);
     }
   }
-  const q = { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS };
+  const q = { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ };
   for (let k = 0; k < count; k++) {
     worker._renderableType[k] = types[k];
     worker._renderableIndex[k] = indices[k];
@@ -414,7 +414,7 @@ async function setup(ctx, S, o) {
     q.rs[k] = Math.sin(k);
   }
   const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
-    q.x, q.y, q.rc, q.rs, !!o.persist, true, ySort);
+    q.x, q.y, q.rc, q.rs, q.z, !!o.persist, true, ySort);
   const b = await S.client.bindPreRenderEmit(memory, e);
   if (!S.client.writeEmitTextures(b, meta)) throw new Error('preRenderEmit: the metadata does not fit the tables');
   return { worker, layout, b, source, types, count, maxItems, ySort, ...o };
@@ -514,8 +514,8 @@ function persistSchedule(S, k, { inQueue, seed }) {
     worker._setWriteBuffer(buf);
     const o = worker.renderQueueBuffers[buf ^ 1];
     const st = inQueue
-      ? { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS }
-      : { x: o.x, y: o.y, rc: o.rotC, rs: o.rotS };
+      ? { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ }
+      : { x: o.x, y: o.y, rc: o.rotC, rs: o.rotS, z: o.z };
     const r = rng(seed * 1000 + f);
     for (let i = 0; i < count; i++) {
       st.x[i] = r() * 4000;
@@ -578,7 +578,7 @@ function persistCase(S, opts, frames) {
       let hits = 0;
       for (let f = 0; f < frames; f++) {
         const { buf, st } = prepare(f);
-        const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, true, true, opts.ySort);
+        const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, st.z, true, true, opts.ySort);
         b.testKeyFrame = (b.testKeyFrame | 0) + 1;
         C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
         worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
@@ -816,7 +816,7 @@ function pieceCase(S, o) {
     const frames = ctx.quick ? Math.min(o.frames ?? 14, 9) : o.frames ?? 14;
     const capacity = o.capacity ?? maxItems;
     const r = rng(o.seed ?? 0x9137);
-    const pose = { x: worker._renderablePx, y: worker._renderablePy, rc: worker._renderableRotC, rs: worker._renderableRotS };
+    const pose = { x: worker._renderablePx, y: worker._renderablePy, rc: worker._renderableRotC, rs: worker._renderableRotS, z: worker.renderQueueZ };
     const BOTH = [1, 8];
     const TURNS = [2, 9];
     let rows = 0;
@@ -887,7 +887,7 @@ function pieceCase(S, o) {
         C.setEmitKeyFrames(b, frame, since);
       }
       const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
-        pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+        pose.x, pose.y, pose.rc, pose.rs, pose.z, true, false, false);
       if (!worker._writeEmitTable(source, 0)) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the table is refused` };
       const args = [b.tableByte, count, capacity, C.EMIT_BOUNDS, 1 / 60, 1, worker._zBand];
       const d = dualCall(session, `frame ${f}`, () => K.asan.emitRows(...args), () => K.shipped.emitRows(...args));

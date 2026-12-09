@@ -178,7 +178,7 @@ async function boot({ casters = false } = {}) {
     // The table takes the roots only with the queue columns' own length; the capacity goes to the kernel alone.
     const source = worker._fillEmitSource(entities.length, MAX, worker._renderableY, worker._renderableType,
       worker._renderableIndex, worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS,
-      true, false, false);
+      worker.renderQueueZ, true, false, false);
     const b = worker._emitWasm;
     setEmitKeyFrames(b, frame, since);
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
@@ -437,7 +437,7 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
       w.renderQueueRotS[i] = 0;
     });
     const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
-      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, true, false, false);
+      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, w.renderQueueZ, true, false, false);
     const rows = w.emitSpriteQueue(16, source);
     return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: w._emitWasm.gpuPieces };
   };
@@ -496,7 +496,7 @@ test("step 2: a by-row batch's roots are held back until Pixi says its clips and
       w.renderQueueRotS[i] = 0;
     });
     const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
-      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, true, false, false);
+      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, w.renderQueueZ, true, false, false);
     const rows = w.emitSpriteQueue(16, source);
     return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: w._emitWasm.gpuPieces };
   };

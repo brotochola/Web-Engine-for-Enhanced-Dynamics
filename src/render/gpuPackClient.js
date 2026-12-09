@@ -7,7 +7,7 @@
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS,
+  CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS, POSE_BLOCKS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -21,6 +21,8 @@ export const GPU_PACK_COLUMNS = [
   // DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces), optional: the by-row keyed
   // pack reads it only in a frame whose emit wrote it (keyed.pieces).
   'pieces',
+  // DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z): the by-row poses' lift (keyed_pose_diff).
+  'z',
 ];
 /** DX-GPUANIM phase 4: the columns a queue may lack (its table slot then 0). */
 const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
@@ -504,9 +506,10 @@ export function keyedExtraWords(keyRows) {
 }
 /**
  * DX-ONEPATH: a pose record's u32 words (gpuPack.c POSE_RECORD_WORDS): a quad of queue rows (word 0, then three zeros),
- * then the x, y, rotC and rotS words of its four rows, one texel of each of the pose blocks.
+ * then the x, y, rotC, rotS and (DX-WORLD3D 1b) lift words of its four rows, one texel of each of the POSE_BLOCKS pose
+ * blocks.
  */
-export const GPU_KEYED_POSE_RECORD_WORDS = 20;
+export const GPU_KEYED_POSE_RECORD_WORDS = 4 + 4 * POSE_BLOCKS;
 
 /**
  * E-492: the keyed pack's held words (`keyed.heldByte`, `keyed.heldKeys` keys) set to what a statics texture or buffer
@@ -768,7 +771,8 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
 
 /**
  * DX-ONEPATH: a by-row keyed frame's poses (gpuPack.c keyed_pose_diff): the queue's pose columns for its rows [0, count)
- * against `poses.heldByte` (four blocks of `poses.block` floats: what the renderer's pose texture or buffer holds), the
+ * and their lifts (z times `poses.lift`, the camera's heightScaleY: DX-WORLD3D 1b)
+ * against `poses.heldByte` (POSE_BLOCKS blocks of `poses.block` floats: what the renderer's pose texture or buffer holds), the
  * quads that differ taken into it and listed at `poses.recordsByte` (GPU_KEYED_POSE_RECORD_WORDS u32 each) while fewer
  * than `limit` went there. Sets `poses.changed` (the quads that changed), `poses.quadMin` and `poses.quadMax` (the least
  * and the greatest of them) and `poses.written` (the records written). False, nothing compared, when the queue's pose
@@ -776,7 +780,7 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
  * @param {object} b
  * @param {object} q
  * @param {number} count
- * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number }} poses
+ * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number, lift: number }} poses
  * @param {number} limit
  * @returns {boolean}
  */
@@ -785,12 +789,12 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit) {
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
   const bytes = b.buffer.byteLength;
-  if (poses.heldByte + block * 16 > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
     || poses.outByte + 16 > bytes) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
   const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
-  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
+  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
@@ -828,10 +832,10 @@ export function keyedPoseTakeWasm(b, q, count, poses) {
   if (!b || !b.keyedPoseTake || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
-  if (poses.heldByte + block * 16 > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
-  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte);
+  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];

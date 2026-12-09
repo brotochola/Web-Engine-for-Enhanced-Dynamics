@@ -83,6 +83,13 @@ function fill(m, seed, { masked }) {
       else if (rng() < 0.02) v.mask[i] = (1 << masked.fx) | Layer.entitiesMask();
     }
   }
+  // DX-WORLD3D 1b: heights from their own stream (the rest stays as it was): flyers whose lift brings them on screen or
+  // takes them off, a few below the floor, -0.
+  const rz = mulberry32(seed ^ 0x2d3d);
+  for (let i = 0; i < N; i++) {
+    const p = rz();
+    v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
+  }
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -108,7 +115,7 @@ function reset(pre, m, fx) {
   m.views.oY.fill(0);
   m.views.oType.fill(0);
   m.views.oIndex.fill(0);
-  for (const a of [m.views.oX, m.views.oPy, m.views.oRc, m.views.oRs]) a.fill(0);
+  for (const a of [m.views.oX, m.views.oPy, m.views.oRc, m.views.oRs, m.views.oZ]) a.fill(0);
   pre._renderableCount = 0;
   pre.visibleEntitiesCount = 0;
   pre._renderQueueOverflowWarned = false;
@@ -128,7 +135,7 @@ function snapshot(pre, m, fx) {
     warned: pre._renderQueueOverflowWarned,
     type: Array.from(v.oType.subarray(0, n)),
     index: Array.from(v.oIndex.subarray(0, n)),
-    y: bits(v.oY), x: bits(v.oX), py: bits(v.oPy), rc: bits(v.oRc), rs: bits(v.oRs),
+    y: bits(v.oY), x: bits(v.oX), py: bits(v.oPy), rc: bits(v.oRc), rs: bits(v.oRs), z: bits(v.oZ),
     fx: { count: c.count, index: Array.from(c.index.subarray(0, c.count)), y: Array.from(c.y.subarray(0, c.count)) },
   };
 }

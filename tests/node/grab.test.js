@@ -12,6 +12,7 @@ import { GrabSystem } from '../../src/core/grabSystem.js';
 import { pointInCollider } from '../../src/util/colliderUtils.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
 import { Mouse } from '../../src/core/mouse.js';
+import { Camera } from '../../src/core/camera.js';
 import {
   createCommandRingSab,
   bindCommandRing,
@@ -240,4 +241,29 @@ test('collider-only setPosition enqueues SET_TRANSFORM', () => {
     },
   });
   assert.equal(seen, 1);
+});
+
+// DX-WORLD3D 1b: an entity z px of height up draws z times heightScaleY higher; the cursor's floor point grabs it there.
+test('an entity above the floor is grabbed where it is drawn, not at its floor point', () => {
+  Camera.initialize(new Float32Array(Camera.FLOAT_COUNT), 800, 600, 0.5);
+  try {
+    const at = (my) => {
+      initSoA();
+      Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+      boxAt(0, 0, 0, 40, 40);
+      RigidBody.active[0] = 1;
+      Transform.z[0] = 100;
+      Mouse.x = 0;
+      Mouse.y = my;
+      Mouse.isButton0Down = true;
+      GrabSystem.update(makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) }));
+      const grabbed = GrabSystem._dragIdx;
+      GrabSystem.reset();
+      return grabbed;
+    };
+    assert.equal(at(-50), 0, 'drawn 50 px up: grabbed there');
+    assert.equal(at(0), null, 'its floor point is 50 px under the box (20 px half height)');
+  } finally {
+    Camera.initialize(null, 0, 0, 0);
+  }
 });

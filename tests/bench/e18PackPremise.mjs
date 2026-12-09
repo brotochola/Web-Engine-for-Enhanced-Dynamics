@@ -31,7 +31,7 @@ function buildQueue(fx, rows) {
   const q = {
     count: n,
     x: f32(), y: f32(), scaleX: f32(), scaleY: f32(),
-    rotC: f32(), rotS: f32(), alpha: f32(),
+    rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: new Uint32Array(n),
     textureId: new Uint32Array(n),
     anchorX: f32(), anchorY: f32(),

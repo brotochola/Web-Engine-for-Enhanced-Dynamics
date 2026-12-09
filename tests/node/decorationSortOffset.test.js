@@ -287,6 +287,7 @@ test('a piece above an off-screen parent is culled at its centre: on screen, col
     pre._collectPy = new Float32Array(n);
     pre._collectRotC = new Float32Array(n);
     pre._collectRotS = new Float32Array(n);
+    pre._collectZ = new Float32Array(n);
     pre._renderableCount = 0;
     pre.collectVisibleDecorations();
     assert.equal(keyOf(pre, piece), (5200 + 300) * K + D.innerZ[piece]);

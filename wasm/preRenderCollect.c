@@ -41,6 +41,8 @@ enum {
      The collector is the O_* columns, its count R_RESULTS[0]. */
   D_LIST, D_LIST_U32, D_PARENT, D_PARENT_U32,
   D_MASK, D_X, D_Y, D_OFF_X, D_OFF_Y, D_SORT_OFF_Y, D_INNER_Z, D_ROT_C, D_ROT_S, D_FOOT,
+  /* DX-WORLD3D: Transform.z (px of height above the floor) and the collector's z column (the queue's, as the pose's). */
+  T_Z, O_Z,
   SLOT_COUNT
 };
 
@@ -66,7 +68,7 @@ typedef struct {
   const uint32_t *list32;
   uint32_t wide;
   const uint8_t *tActive;
-  const float *x, *y, *rotC, *rotS;
+  const float *x, *y, *rotC, *rotS, *z;
   const uint8_t *sActive, *sVisible;
   const float *halfW, *halfH;
   /* DX-ONEPATH decision 2: SpriteRenderer.spritesheetId is u16. */
@@ -76,7 +78,7 @@ typedef struct {
   float *oY;
   uint8_t *oType;
   int32_t *oIndex;
-  float *oX, *oPy, *oRc, *oRs;
+  float *oX, *oPy, *oRc, *oRs, *oZ;
   int32_t *res;
   const uint8_t *rb;
   const float *px, *py, *pc, *ps;
@@ -101,6 +103,7 @@ INLINE cols_t columns(uint32_t table) {
   k.y = PTR(const float, T_Y);
   k.rotC = PTR(const float, T_ROT_C);
   k.rotS = PTR(const float, T_ROT_S);
+  k.z = PTR(const float, T_Z);
   k.sActive = PTR(const uint8_t, S_ACTIVE);
   k.sVisible = PTR(const uint8_t, S_VISIBLE);
   k.halfW = PTR(const float, S_HALF_W);
@@ -115,6 +118,7 @@ INLINE cols_t columns(uint32_t table) {
   k.oPy = PTR(float, O_PY);
   k.oRc = PTR(float, O_ROT_C);
   k.oRs = PTR(float, O_ROT_S);
+  k.oZ = PTR(float, O_Z);
   k.res = PTR(int32_t, R_RESULTS);
   k.rb = PTR(const uint8_t, B_ACTIVE);
   k.px = PTR(const float, P_X);
@@ -239,13 +243,14 @@ INLINE uint32_t pose_word_differs(const float *at, float v) {
   return a ^ b;
 }
 
-INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, float s, uint32_t *differs) {
+INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, float s, float z, uint32_t *differs) {
   const uint32_t d = pose_word_differs(k->oX + n, x) | pose_word_differs(k->oPy + n, y) | pose_word_differs(k->oRc + n, c)
-                     | pose_word_differs(k->oRs + n, s);
+                     | pose_word_differs(k->oRs + n, s) | pose_word_differs(k->oZ + n, z);
   k->oX[n] = x;
   k->oPy[n] = y;
   k->oRc[n] = c;
   k->oRs[n] = s;
+  k->oZ[n] = z;
   *differs |= d;
 }
 
@@ -271,9 +276,9 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
         }
         key = (float)(js_round(footY) * sortK);
       }
-      put_pose(k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, differs);
+      put_pose(k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, k->z[i], differs);
     } else {
-      put_pose(k, n, k->x[i], k->y[i], k->rotC ? k->rotC[i] : 1.0f, k->rotS ? or0(k->rotS[i]) : 0.0f, differs);
+      put_pose(k, n, k->x[i], k->y[i], k->rotC ? k->rotC[i] : 1.0f, k->rotS ? or0(k->rotS[i]) : 0.0f, k->z[i], differs);
     }
     k->oY[n] = key;
     k->oType[n] = 0;
@@ -291,7 +296,7 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
 /* collectVisibleEntities' loop, camera not turned. */
 INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, uint32_t skipCull,
                      double keyYd, double zoom, double offX, double offY, double minX, double maxX, double minY,
-                     double maxY, double alpha, double sortK, int bodies, int sortY) {
+                     double maxY, double alpha, double sortK, double liftK, int bodies, int sortY) {
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
@@ -306,10 +311,14 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
     if (!skipCull) {
       const double sx = (double)k.x[i] * zoom - offX;
       const double sy = (double)k.y[i] * zoom - offY;
+      /* DX-WORLD3D: drawn z × heightScaleY higher (liftK: that times the zoom), so the sprite spans its floor point and
+         its lifted one (below the floor for a negative z): the span's ends are tested, the same point twice at z = 0. */
+      const double sl = sy - (double)k.z[i] * liftK;
       /* How far past the view it is on each axis (a NaN stays one, and is in no view). A pose in the view needs no extent
          (the same answer, without its four loads). */
-      const v128_t v = wasm_f64x2_make(sx, sy);
-      const v128_t d = wasm_f64x2_pmax(wasm_f64x2_pmax(wasm_f64x2_sub(lo, v), wasm_f64x2_sub(v, hi)), zero);
+      const v128_t top = wasm_f64x2_make(sx, sl < sy ? sl : sy);
+      const v128_t bottom = wasm_f64x2_make(sx, sl < sy ? sy : sl);
+      const v128_t d = wasm_f64x2_pmax(wasm_f64x2_pmax(wasm_f64x2_sub(lo, bottom), wasm_f64x2_sub(top, hi)), zero);
       if (!wasm_i64x2_all_true(wasm_f64x2_le(d, zero))) {
         const double extent2 = half_extent2(&k, i) * zoom2;
         if (!wasm_i64x2_all_true(wasm_f64x2_le(wasm_f64x2_mul(d, d), wasm_f64x2_splat(extent2)))) continue;
@@ -328,7 +337,7 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
    margin, limW and limH as the JS computes them. */
 INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, double keyYd,
                             double zoom, double offX, double offY, double halfCw, double halfCh, double rc,
-                            double rs, double limW, double limH, double alpha, double sortK, int bodies,
+                            double rs, double limW, double limH, double alpha, double sortK, double liftK, int bodies,
                             int sortY) {
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
@@ -339,14 +348,19 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
   for (uint32_t idx = from; idx < count; idx++) {
     const uint32_t i = ENTITY(idx);
     if (!k.tActive[i] || !k.sActive[i]) continue;
+    /* DX-WORLD3D: the span from the floor point to the lifted one (walk's sl) as its middle and half its length, which
+       pads the reach (both nothing at z = 0). */
+    const double half = 0.5 * (double)k.z[i] * liftK;
     const double dx = (double)k.x[i] * zoom - offX - halfCw;
-    const double dy = (double)k.y[i] * zoom - offY - halfCh;
+    const double dy = (double)k.y[i] * zoom - offY - halfCh - half;
     const double u = rc * dx - rs * dy;
     const double v = rs * dx + rc * dy;
     const v128_t e = wasm_f64x2_sub(wasm_f64x2_abs(wasm_f64x2_make(u, v)), lim);
     if (wasm_v128_any_true(wasm_f64x2_gt(e, zero))) {
       const v128_t past = wasm_f64x2_pmax(e, zero);
-      const double extent2 = half_extent2(&k, i) * zoom2;
+      const double reach2 = half_extent2(&k, i) * zoom2;
+      const double pad = __builtin_fabs(half);
+      const double extent2 = reach2 + pad * (2.0 * __builtin_sqrt(reach2) + pad);
       if (wasm_v128_any_true(wasm_f64x2_gt(wasm_f64x2_mul(past, past), wasm_f64x2_splat(extent2)))) continue;
     }
     if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
@@ -359,14 +373,15 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
 }
 
 /* From list position `from` to `count`; returns `count` when it walked them all, or the position of a sprite the
-   JS must collect. skipCull queues without the test. alpha and sortK serve MODE_BODIES and MODE_SORT_Y. */
+   JS must collect. skipCull queues without the test. alpha and sortK serve MODE_BODIES and MODE_SORT_Y. liftK: the screen
+   px a px of height lifts a sprite (DX-WORLD3D: heightScaleY times the zoom). */
 __attribute__((export_name("collect_sprites")))
 uint32_t collect_sprites(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, uint32_t skipCull,
                          double keyYd, double zoom, double offX, double offY,
                          double minX, double maxX, double minY, double maxY,
-                         uint32_t mode, double alpha, double sortK) {
+                         uint32_t mode, double alpha, double sortK, double liftK) {
 #define WALK(B, S) walk(table, from, count, maxItems, skipCull, keyYd, zoom, offX, offY, minX, maxX, minY, maxY, \
-                        alpha, sortK, B, S)
+                        alpha, sortK, liftK, B, S)
   switch (mode & 3) {
     case MODE_BODIES: return WALK(1, 0);
     case MODE_SORT_Y: return WALK(0, 1);
@@ -380,9 +395,9 @@ __attribute__((export_name("collect_sprites_turned")))
 uint32_t collect_sprites_turned(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems,
                                 double keyYd, double zoom, double offX, double offY,
                                 double halfCw, double halfCh, double rc, double rs, double limW, double limH,
-                                uint32_t mode, double alpha, double sortK) {
+                                uint32_t mode, double alpha, double sortK, double liftK) {
 #define WALK(B, S) walk_turned(table, from, count, maxItems, keyYd, zoom, offX, offY, halfCw, halfCh, rc, rs, \
-                               limW, limH, alpha, sortK, B, S)
+                               limW, limH, alpha, sortK, liftK, B, S)
   switch (mode & 3) {
     case MODE_BODIES: return WALK(1, 0);
     case MODE_SORT_Y: return WALK(0, 1);
@@ -409,7 +424,7 @@ typedef struct {
   float *oY;
   uint8_t *oType;
   int32_t *oIndex;
-  float *oX, *oPy, *oRc, *oRs;
+  float *oX, *oPy, *oRc, *oRs, *oZ;
   int32_t *res;
 } deco_cols_t;
 
@@ -439,6 +454,7 @@ INLINE deco_cols_t deco_columns(uint32_t table) {
   k.oPy = PTR(float, O_PY);
   k.oRc = PTR(float, O_ROT_C);
   k.oRs = PTR(float, O_ROT_S);
+  k.oZ = PTR(float, O_Z);
   k.res = PTR(int32_t, R_RESULTS);
   return k;
 }
@@ -482,6 +498,8 @@ INLINE uint32_t deco_walk(uint32_t table, uint32_t from, uint32_t count, uint32_
     k.oPy[n] = (float)py;
     k.oRc[n] = k.rotC[i];
     k.oRs[n] = k.rotS[i];
+    /* DX-WORLD3D: a decoration with no parent stands on the floor. */
+    k.oZ[n] = 0.0f;
     k.foot[i] = footDy;
     n++;
   }

@@ -64,9 +64,9 @@ export class StaticSceneryGrid {
 
   /**
    * Bin every active static entity. Its half extent is the collect's: the sprite's reach from its anchor (N-140),
-   * else its collider's visual range.
+   * else its collider's visual range, DX-WORLD3D 1b plus its lift (|z| times `heightScaleY`: drawn that much higher).
    */
-  build(gen, worldWidth, worldHeight, active, x, y, halfW, halfH, anchorX, anchorY, visualRange) {
+  build(gen, worldWidth, worldHeight, active, x, y, halfW, halfH, anchorX, anchorY, visualRange, z, heightScaleY) {
     const ranges = this.ranges;
     let count = 0;
     let maxHalf = 0;
@@ -75,7 +75,7 @@ export class StaticSceneryGrid {
         if (!active[i]) continue;
         count++;
         const h = spriteCullReach(halfW ? halfW[i] : 0, halfW && halfH ? halfH[i] : 0, anchorX ? anchorX[i] : NaN,
-          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0);
+          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0) + (z ? Math.abs(z[i]) * heightScaleY : 0);
         if (h > maxHalf) maxHalf = h;
       }
     }

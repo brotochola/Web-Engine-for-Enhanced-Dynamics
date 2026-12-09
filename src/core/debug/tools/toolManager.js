@@ -7,6 +7,7 @@ import { DecorationComponent } from '../../../components/decorationComponent.js'
 import { ParticleComponent } from '../../../components/particleComponent.js';
 import { BulletComponent } from '../../../components/bulletComponent.js';
 import { Grid } from '../../grid.js';
+import { Camera } from '../../camera.js';
 import { DecorationPool } from '../../decorationPool.js';
 import { ParticleEmitter } from '../../particleEmitter.js';
 import { BulletPool } from '../../bulletPool.js';
@@ -777,17 +778,38 @@ export class ToolManager {
     return this._typeNameById[entityType] || '';
   }
 
+  /** DX-WORLD3D 1b: an entity z px of height up draws z times heightScaleY higher: the cursor's point under it. */
+  _pickFloorY(id, my) {
+    return my + Transform.z[id] * Camera._heightScaleY;
+  }
+
+  /**
+   * DX-WORLD3D 1b: the tallest lift of the active entities (z times heightScaleY), so a pick searches down to the floor
+   * points of what draws raised over the cursor. A scan of the column: the picks run on a click, not every frame.
+   */
+  _tallestLift() {
+    const hs = Camera._heightScaleY;
+    const z = Transform.z;
+    const active = Transform.active;
+    if (!(hs > 0) || !z || !active) return 0;
+    let top = 0;
+    for (let i = 0; i < z.length; i++) if (active[i] && z[i] > top) top = z[i];
+    return top * hs;
+  }
+
   _tryPickHit(id, mx, my, r2) {
     if (!Transform.active?.[id]) return false;
     if (this._internalEntitiesSet.has(this._classNameForType(Transform.entityType[id]))) return false;
-    if (Collider.active && Collider.active[id] && pointInCollider(id, mx, my)) return true;
+    const fy = this._pickFloorY(id, my);
+    if (Collider.active && Collider.active[id] && pointInCollider(id, mx, fy)) return true;
     const dx = mx - Transform.x[id];
-    const dy = my - Transform.y[id];
+    const dy = fy - Transform.y[id];
     return dx * dx + dy * dy < r2;
   }
 
   _pickEntity(mx, my, radius, cycle) {
-    const { count, entities } = Grid.getEntitiesInRadius(mx, my, radius);
+    const reach = this._tallestLift() * 0.5;
+    const { count, entities } = Grid.getEntitiesInRadius(mx, my + reach, radius + reach);
     const hits = this._pickHits;
     let n = 0;
     const r2 = radius * radius;
@@ -825,7 +847,7 @@ export class ToolManager {
     for (let i = 0; i < n; i++) {
       const id = hits[i];
       const dx = mx - Transform.x[id];
-      const dy = my - Transform.y[id];
+      const dy = this._pickFloorY(id, my) - Transform.y[id];
       const d2 = dx * dx + dy * dy;
       if (d2 < bestD2) {
         bestD2 = d2;

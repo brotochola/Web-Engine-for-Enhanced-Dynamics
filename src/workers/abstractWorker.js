@@ -1,7 +1,7 @@
 // AbstractWorker.js - Base class for all game engine workers
 // Provides common functionality: frame timing,  FPS tracking, pause state, message handling
 
-import { cameraFloorScaleY } from '../util/cameraView.js';
+import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { setSceneParams } from '../core/sceneParams.js';
 import { GameObject } from '../core/gameObject.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
@@ -883,7 +883,8 @@ export class AbstractWorker {
       Camera.initialize(
         this.cameraData,
         this.config.canvasWidth || 800,
-        this.config.canvasHeight || 600
+        this.config.canvasHeight || 600,
+        cameraHeightScaleY(this.config),
       );
       // Set world bounds for camera clamping
       if (this.config.worldWidth && this.config.worldHeight) {

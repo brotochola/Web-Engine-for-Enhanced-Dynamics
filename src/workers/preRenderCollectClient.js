@@ -25,6 +25,8 @@ export const COLLECT_SLOTS = [
   // E-520, collect_decorations.
   'dList', 'dListU32', 'dParent', 'dParentU32',
   'dMask', 'dX', 'dY', 'dOffX', 'dOffY', 'dSortOffY', 'dInnerZ', 'dRotC', 'dRotS', 'dFoot',
+  // DX-WORLD3D: Transform.z and the collector's z column.
+  'tZ', 'oZ',
 ];
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
 export const COLLECT_MODE_BODIES = 1;
@@ -80,6 +82,7 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.tY, Transform.y, true, buffer);
   ok &= putColumn(t, SLOT.tRotC, Transform.rotC, false, buffer);
   ok &= putColumn(t, SLOT.tRotS, Transform.rotS, false, buffer);
+  ok &= putColumn(t, SLOT.tZ, Transform.z, true, buffer);
   ok &= putColumn(t, SLOT.sActive, SpriteRenderer.active, true, buffer);
   ok &= putColumn(t, SLOT.sVisible, SpriteRenderer.renderVisible, true, buffer);
   ok &= putColumn(t, SLOT.sHalfW, SpriteRenderer.boundsHalfW, false, buffer);
@@ -94,6 +97,7 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.oPy, worker._collectPy, true, buffer);
   ok &= putColumn(t, SLOT.oRotC, worker._collectRotC, true, buffer);
   ok &= putColumn(t, SLOT.oRotS, worker._collectRotS, true, buffer);
+  ok &= putColumn(t, SLOT.oZ, worker._collectZ, true, buffer);
   let mode = 0;
   const bodies = worker._poseX && worker._rbActive ? worker._rbActive : null;
   const live = bodies !== null;
@@ -184,6 +188,7 @@ export function writeDecorationCollect(b, worker, DecorationComponent, visible, 
   ok &= putColumn(t, SLOT.oPy, worker._collectPy, true, buffer);
   ok &= putColumn(t, SLOT.oRotC, worker._collectRotC, true, buffer);
   ok &= putColumn(t, SLOT.oRotS, worker._collectRotS, true, buffer);
+  ok &= putColumn(t, SLOT.oZ, worker._collectZ, true, buffer);
   if (ok !== 1) return false;
   const wide = visible.BYTES_PER_ELEMENT === 4;
   if (wide) b.decoList32.set(visible.subarray(1, 1 + count));

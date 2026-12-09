@@ -364,6 +364,7 @@ export async function setupEmitKernel(opts = {}) {
   const qY = worker.renderQueueY;
   const qRotC = worker.renderQueueRotC;
   const qRotS = worker.renderQueueRotS;
+  const qZ = worker.renderQueueZ;
   let count = 0;
   let sprites = 0;
   for (let i = 0; i < N; i++) {
@@ -458,7 +459,7 @@ export async function setupEmitKernel(opts = {}) {
     if (opts.keySkip) at('kSkip', keyFrame > 1 ? 1 : 0);
   };
 
-  const source = () => worker._fillEmitSource(count, MAX_ITEMS, cY, cType, cIndex, qX, qY, qRotC, qRotS, false, true, true);
+  const source = () => worker._fillEmitSource(count, MAX_ITEMS, cY, cType, cIndex, qX, qY, qRotC, qRotS, qZ, false, true, true);
   source();
   // DX-GPUANIM: each emit call a frame later on the clock, the same sequence for every variant.
   let calls = 0;

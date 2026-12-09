@@ -10,9 +10,10 @@
 //
 // The statics buffer is Pixi's (renderer.buffer.getGPUBuffer); Pixi must never write it again from its CPU copy, which
 // a keyed batch leaves at zeros (instancedSpriteBatch.js: no update(), autoGarbageCollect off).
-// DX-ONEPATH: a by-row keyed batch's pose buffer (the queue's x, y, rotC and rotS columns as four blocks of floats,
-// spriteIndexed.js spriteRowsWgsl) takes the quads of rows whose poses changed (gpuPack.c keyed_pose_diff's records: the
-// quad, then its four words of each block) by a third dispatch (scatterPosesGpu): a record's four vec4<u32>, one a block.
+// DX-ONEPATH: a by-row keyed batch's pose buffer (the queue's x, y, rotC and rotS columns and, DX-WORLD3D 1b, the rows'
+// lifts as POSE_BLOCKS blocks of floats, spriteIndexed.js spriteRowsWgsl) takes the quads of rows whose poses changed
+// (gpuPack.c keyed_pose_diff's records: the quad, then its four words of each block) by a third dispatch
+// (scatterPosesGpu): a record's POSE_BLOCKS vec4<u32>, one a block.
 
 import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
 
@@ -68,6 +69,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   poses[b + q] = records[r + 2u];
   poses[2u * b + q] = records[r + 3u];
   poses[3u * b + q] = records[r + 4u];
+  poses[4u * b + q] = records[r + 5u];
 }
 `;
 
@@ -128,7 +130,7 @@ function grow(state, current, bytes, label) {
 
 /**
  * DX-ONEPATH: `count` pose records (gpuPack.c keyed_pose_diff's, GPU_KEYED_POSE_RECORD_WORDS u32 each) into `poses` (a
- * GPUBuffer of four blocks of `block` floats: a by-row keyed batch's pose buffer), submitted now, or recorded into the
+ * GPUBuffer of POSE_BLOCKS blocks of `block` floats: a by-row keyed batch's pose buffer), submitted now, or recorded into the
  * open frame's encoder (E-464b) where the frame's passes that read the poses follow it. A quad is listed once a frame,
  * so the dispatch's order among the records does not matter.
  * @param {ReturnType<typeof createStaticsScatterGpu>} state

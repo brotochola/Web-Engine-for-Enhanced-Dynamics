@@ -86,6 +86,8 @@ export const EMIT_SLOTS = [
   'qPieces', 'sActive', 'rootKeyed',
   // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
   'tSheetMap',
+  // DX-WORLD3D: the collector's z column and the queue's (each row's height above the floor).
+  'stashZ', 'qZ',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -134,6 +136,7 @@ export const EMIT_QUEUE_COLUMNS = [
   ['qX', 'renderQueueX'], ['qY', 'renderQueueY'], ['qScaleX', 'renderQueueScaleX'], ['qScaleY', 'renderQueueScaleY'],
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
+  ['qZ', 'renderQueueZ'],
 ];
 /** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
 export const EMIT_ADOBE_COLUMNS = [
@@ -492,6 +495,7 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   t[SLOT.lfX] = 0;
   if (!putSlot(b, 'cType', source.collectorType) || !putSlot(b, 'cIndex', source.collectorIndex) || !putSlot(b, 'cY', source.collectorY)) return false;
   if (!putSlot(b, 'stashX', source.stashX) || !putSlot(b, 'stashY', source.stashY) || !putSlot(b, 'stashRc', source.stashRotC) || !putSlot(b, 'stashRs', source.stashRotS)) return false;
+  if (!putSlot(b, 'stashZ', source.stashZ)) return false;
   for (let k = 0; k < EMIT_SPRITE_COLUMNS.length; k++) {
     if (!putSlot(b, EMIT_SPRITE_COLUMNS[k][0], SpriteRenderer[EMIT_SPRITE_COLUMNS[k][1]])) return false;
   }

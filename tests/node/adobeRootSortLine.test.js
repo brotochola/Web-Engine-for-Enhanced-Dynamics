@@ -37,6 +37,7 @@ async function setup() {
   pre.renderQueueY = new Float32Array(8);
   pre.renderQueueRotC = new Float32Array(8);
   pre.renderQueueRotS = new Float32Array(8);
+  pre.renderQueueZ = new Float32Array(8);
   // As update() does before the collect (E-98d, N-501): the poses go to the queue's own columns.
   pre._frameAdobeEntities = null;
   pre._bindCollectPoses();

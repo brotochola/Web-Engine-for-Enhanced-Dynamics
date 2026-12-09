@@ -25,6 +25,9 @@ enum {
   /* DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces, u8: a piece root's layers, 0
      for a plain row), which the by-row keyed pack reads only in a frame whose emit wrote it (its `pieces` argument). */
   COL_PIECES,
+  /* DX-WORLD3D 1b: the rows' height above the floor (renderQueueLayout's z, px of height, positive up): the by-row pose
+     blocks' fifth, as the lift it draws (z times the camera's heightScaleY). */
+  COL_Z,
   COL_COUNT
 };
 
@@ -889,24 +892,28 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics_all(uint32_t table, uint32_t keyBy
 }
 
 /* DX-ONEPATH: the poses of keyed frames drawn by queue row (E-201: the GPU holds the queue's pose columns x, y, rotC and
-   rotS as four blocks of `block` floats, spriteIndexed.js) sent as they change, not every row's every frame. `held` (four
+   rotS, and DX-WORLD3D 1b the lift, as POSE_BLOCKS blocks of `block` floats, spriteIndexed.js) sent as they change, not
+   every row's every frame. The lift is the row's z times `lift` (the camera's heightScaleY, as an f32: f32 times f32, as
+   the JS fallback's Math.fround computes it), so the GPU raises the drawn row and keeps its floor y. `held` (POSE_BLOCKS
    blocks of `block` floats at heldByte) holds what the renderer's pose texture or buffer holds; it starts at zeros, as
-   they do. The queue's rows [0, count) (the table's x, y, rotC and rotS columns) are compared with it by bits four rows
+   they do. The queue's rows [0, count) (the table's x, y, rotC, rotS and z columns) are compared with it by bits four rows
    at a time (a quad: one texel of each block): a quad any of whose words differs takes the queue's words into `held` and
-   goes into `records` (POSE_RECORD_WORDS u32: the quad, three zeros, then the x, y, rotC and rotS words of its four rows,
-   one block's texel each) while fewer than `limit` went there; the renderer scatters those (staticsScatterGl.js,
+   goes into `records` (POSE_RECORD_WORDS u32: the quad, three zeros, then the x, y, rotC, rotS and lift words of its four
+   rows, one block's texel each) while fewer than `limit` went there; the renderer scatters those (staticsScatterGl.js,
    staticsScatterGpu.js) or, past a share, sends the texture rows they span from `held` (instancedSpriteBatch.js). A row
    past count in the last quad keeps its held words. Bits, not values: -0 against 0, or a NaN, is a change the GPU sees.
    out (four u32): the quads that changed, the least and the greatest of them (0xffffffff and 0: none), the records
    written. */
-#define POSE_RECORD_WORDS 20
+#define POSE_BLOCKS 5
+#define POSE_RECORD_WORDS (4 + 4 * POSE_BLOCKS)
 
-INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, float *hx, float *hy, float *hc, float *hs,
-                           uint32_t *records, uint32_t *written, uint32_t limit) {
+INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, float *hx, float *hy, float *hc,
+                           float *hs, float *hl, uint32_t *records, uint32_t *written, uint32_t limit) {
   wasm_v128_store(hx, x);
   wasm_v128_store(hy, y);
   wasm_v128_store(hc, c);
   wasm_v128_store(hs, s);
+  wasm_v128_store(hl, l);
   if (*written < limit) {
     uint32_t *r = records + *written * POSE_RECORD_WORDS;
     wasm_v128_store(r, wasm_i32x4_make((int32_t)g, 0, 0, 0));
@@ -914,30 +921,34 @@ INLINE void pose_quad_sent(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, f
     wasm_v128_store(r + 8, y);
     wasm_v128_store(r + 12, c);
     wasm_v128_store(r + 16, s);
+    wasm_v128_store(r + 20, l);
     (*written)++;
   }
 }
 
 /* A quad's words against the held ones: whether any bit differs. */
-INLINE int pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, const float *hx, const float *hy, const float *hc,
-                             const float *hs) {
+INLINE int pose_quad_differs(v128_t x, v128_t y, v128_t c, v128_t s, v128_t l, const float *hx, const float *hy,
+                             const float *hc, const float *hs, const float *hl) {
   const v128_t dxy = wasm_v128_or(wasm_v128_xor(x, wasm_v128_load(hx)), wasm_v128_xor(y, wasm_v128_load(hy)));
   const v128_t dcs = wasm_v128_or(wasm_v128_xor(c, wasm_v128_load(hc)), wasm_v128_xor(s, wasm_v128_load(hs)));
-  return wasm_v128_any_true(wasm_v128_or(dxy, dcs));
+  return wasm_v128_any_true(wasm_v128_or(wasm_v128_or(dxy, dcs), wasm_v128_xor(l, wasm_v128_load(hl))));
 }
 
 __attribute__((export_name("keyed_pose_diff")))
 void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t recordsByte,
-                     uint32_t limit, uint32_t outByte) {
+                     uint32_t limit, uint32_t outByte, float lift) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *X = F32(t, COL_X);
   const float *Y = F32(t, COL_Y);
   const float *C = F32(t, COL_ROT_C);
   const float *S = F32(t, COL_ROT_S);
+  const float *Z = F32(t, COL_Z);
+  const v128_t k = wasm_f32x4_splat(lift);
   float *hX = (float *)(uintptr_t)heldByte;
   float *hY = hX + block;
   float *hC = hX + 2u * block;
   float *hS = hX + 3u * block;
+  float *hL = hX + 4u * block;
   uint32_t *records = (uint32_t *)(uintptr_t)recordsByte;
   uint32_t *out = (uint32_t *)(uintptr_t)outByte;
   const uint32_t n = count < block ? count : block;
@@ -952,8 +963,9 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     const v128_t y = wasm_v128_load(Y + r);
     const v128_t c = wasm_v128_load(C + r);
     const v128_t s = wasm_v128_load(S + r);
-    if (!pose_quad_differs(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) continue;
-    pose_quad_sent(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+    const v128_t l = wasm_f32x4_mul(wasm_v128_load(Z + r), k);
+    if (!pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) continue;
+    pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
     changed++;
     gmin = g < gmin ? g : gmin;
     gmax = g;
@@ -967,19 +979,22 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
     float qy[4] __attribute__((aligned(16)));
     float qc[4] __attribute__((aligned(16)));
     float qs[4] __attribute__((aligned(16)));
+    float ql[4] __attribute__((aligned(16)));
     for (uint32_t j = 0; j < 4u; j++) {
       const int own = j < rest;
       qx[j] = own ? X[r + j] : hX[r + j];
       qy[j] = own ? Y[r + j] : hY[r + j];
       qc[j] = own ? C[r + j] : hC[r + j];
       qs[j] = own ? S[r + j] : hS[r + j];
+      ql[j] = own ? Z[r + j] * lift : hL[r + j];
     }
     const v128_t x = wasm_v128_load(qx);
     const v128_t y = wasm_v128_load(qy);
     const v128_t c = wasm_v128_load(qc);
     const v128_t s = wasm_v128_load(qs);
-    if (pose_quad_differs(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) {
-      pose_quad_sent(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+    const v128_t l = wasm_v128_load(ql);
+    if (pose_quad_differs(x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r)) {
+      pose_quad_sent(g, x, y, c, s, l, hX + r, hY + r, hC + r, hS + r, hL + r, records, &written, limit);
       changed++;
       gmin = g < gmin ? g : gmin;
       gmax = g;
@@ -1026,10 +1041,11 @@ void keyed_held_merge(uint32_t heldByte, uint32_t heldTexByte, uint32_t k0, uint
 
 /* DX-ONEPATH: keyed_pose_diff's outcome without the compare, for a frame whose rows shifted (a pan: the queue's rows hold
    other sprites than the frame before's, so nearly every quad differs): the queue's rows [0, count) of x, y, rotC and
-   rotS copied into the held poses as they are (memory.copy), every quad of them reported changed (out: the quads, 0, the
-   last quad, no records). The renderer sends the texture rows they span from the held poses, as a dense diff does. */
+   rotS copied into the held poses as they are (memory.copy), and their lifts (z times `lift`, DX-WORLD3D 1b), every quad
+   of them reported changed (out: the quads, 0, the last quad, no records). The renderer sends the texture rows they span
+   from the held poses, as a dense diff does. */
 __attribute__((export_name("keyed_pose_take")))
-void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte) {
+void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte, float lift) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   float *held = (float *)(uintptr_t)heldByte;
   uint32_t *out = (uint32_t *)(uintptr_t)outByte;
@@ -1038,6 +1054,12 @@ void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   __builtin_memcpy(held + block, F32(t, COL_Y), n * 4u);
   __builtin_memcpy(held + 2u * block, F32(t, COL_ROT_C), n * 4u);
   __builtin_memcpy(held + 3u * block, F32(t, COL_ROT_S), n * 4u);
+  const float *Z = F32(t, COL_Z);
+  float *hL = held + 4u * block;
+  const v128_t k = wasm_f32x4_splat(lift);
+  const uint32_t whole = n & ~3u;
+  for (uint32_t i = 0; i < whole; i += 4u) wasm_v128_store(hL + i, wasm_f32x4_mul(wasm_v128_load(Z + i), k));
+  for (uint32_t i = whole; i < n; i++) hL[i] = Z[i] * lift;
   const uint32_t quads = (n + 3u) >> 2;
   out[0] = quads;
   out[1] = quads ? 0u : 0xffffffffu;

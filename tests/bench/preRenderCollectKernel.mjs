@@ -25,7 +25,7 @@ import { bindPreRenderCollect } from '../../src/workers/preRenderCollectClient.j
 export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false } = {}) {
   const parts = [
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
-    ['rotC', Float32Array, n], ['rotS', Float32Array, n],
+    ['rotC', Float32Array, n], ['rotS', Float32Array, n], ['z', Float32Array, n],
     ['sActive', Uint8Array, n], ['sVisible', Uint8Array, n], ['halfW', Float32Array, n], ['halfH', Float32Array, n],
     ['sheet', SpriteRenderer.ARRAY_SCHEMA.spritesheetId, n], ['mask', Uint16Array, mask ? n : 0], ['visualRange', Float32Array, visualRange ? n : 0],
     ['anchorX', Float32Array, n], ['anchorY', Float32Array, n],
@@ -38,6 +38,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['list', Uint32Array, n],
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
+    ['oZ', Float32Array, maxItems],
     ['results', Int32Array, 4], ['table', Uint32Array, COLLECT_TABLE_SLOTS],
   ];
   let top = 64;
@@ -57,6 +58,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   Transform.y = v.y;
   Transform.rotC = v.rotC;
   Transform.rotS = v.rotS;
+  Transform.z = v.z;
   SpriteRenderer.active = v.sActive;
   SpriteRenderer.renderVisible = v.sVisible;
   SpriteRenderer.boundsHalfW = v.halfW;
@@ -80,6 +82,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectPy = v.oPy;
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
+  pre._collectZ = v.oZ;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, tableByte: offsets.table, resultsByte: offsets.results } };

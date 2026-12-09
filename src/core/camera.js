@@ -90,6 +90,8 @@ export class Camera {
   // Canvas dimensions (needed for centering calculations)
   static _canvasWidth = 0;
   static _canvasHeight = 0;
+  // DX-WORLD3D 1b: screen px a px of height rises (config.camera's heightScaleY), for points above the floor.
+  static _heightScaleY = 0;
 
   // World bounds (for clamping camera to world edges)
   static _worldWidth = Infinity;
@@ -177,11 +179,13 @@ export class Camera {
    * @param {Float32Array} data - Float32Array view (see FLOAT_COUNT)
    * @param {number} canvasWidth - Canvas width in pixels
    * @param {number} canvasHeight - Canvas height in pixels
+   * @param {number} [heightScaleY=0] - DX-WORLD3D 1b: the scene camera's heightScaleY (cameraHeightScaleY)
    */
-  static initialize(data, canvasWidth = 0, canvasHeight = 0) {
+  static initialize(data, canvasWidth = 0, canvasHeight = 0, heightScaleY = 0) {
     this._data = data;
     this._canvasWidth = canvasWidth;
     this._canvasHeight = canvasHeight;
+    this._heightScaleY = +heightScaleY || 0;
     this._poseReadyFrame = 0;
     this._followPoseReady = 0;
     this._followSeq = this._bindFollowSeq(data);
@@ -1331,7 +1335,7 @@ export class Camera {
 
   /** isOnScreen for a turned camera: the view turns about the canvas center. */
   static _isOnScreenTurned(worldX, worldY, margin) {
-    const s = this.worldToScreen(worldX, worldY, this._isOnScreenScratch);
+    const s = this.worldToScreen(worldX, worldY, 0, this._isOnScreenScratch);
     return (
       s.x >= -margin &&
       s.x <= this._canvasWidth + margin &&
@@ -1341,17 +1345,19 @@ export class Camera {
   }
 
   /**
-   * Convert world coordinates to screen coordinates
+   * Convert world coordinates to screen coordinates. DX-WORLD3D 1b: a point `z` px of height above the floor point
+   * (worldX, worldY) draws z times the camera's heightScaleY higher, as an entity at Transform.z does.
    * @param {number} worldX - X in world space
    * @param {number} worldY - Y in world space
+   * @param {number} [z=0] - height above the floor, px (positive up)
    * @param {{x?: number, y?: number}|null} [out]
    * @returns {{x: number, y: number}} Screen coordinates
    */
-  static worldToScreen(worldX, worldY, out = null) {
+  static worldToScreen(worldX, worldY, z = 0, out = null) {
     const v = this._drawnView();
     return viewWorldToScreen(
       v.x, v.y, v.zoom, v.rotation, this._canvasWidth, this._canvasHeight,
-      worldX, worldY, out || Camera._worldToScreenScratch,
+      worldX, worldY - z * this._heightScaleY, out || Camera._worldToScreenScratch,
     );
   }
 

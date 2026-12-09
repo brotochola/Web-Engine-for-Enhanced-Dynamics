@@ -9,6 +9,7 @@ import { Transform } from '../../src/components/transform.js';
 import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { spriteCullReach } from '../../src/util/spriteCullReach.js';
+import { cameraHeightScaleY } from '../../src/util/cameraView.js';
 
 /** collectVisibleEntities' JS loops on `pre` (a PreRenderWorker), for this frame. */
 export function collectVisibleEntitiesJs(pre) {
@@ -98,6 +99,10 @@ export function collectVisibleEntitiesJs(pre) {
     const cPy = pre._collectPy;
     const cRotC = pre._collectRotC;
     const cRotS = pre._collectRotS;
+    // DX-WORLD3D: each sprite's height, drawn liftK screen px higher a px of it (the cull keeps the span).
+    const cZ = pre._collectZ;
+    const tZ = Transform.z;
+    const liftK = cameraHeightScaleY(pre.config) * camZoom;
     const pose = pre._displayPoseOut;
     const sortY = pre._entitySortY;
     const maxItems = pre.renderQueueMaxItems;
@@ -129,11 +134,12 @@ export function collectVisibleEntitiesJs(pre) {
             if (!active[i]) continue;
             if (!hasSpriteRenderer || !spriteRendererActive[i]) continue;
 
+            const half = 0.5 * tZ[i] * liftK;
             const dx = x[i] * camZoom - cameraOffsetX - halfCw;
-            const dy = y[i] * camZoom - cameraOffsetY - halfCh;
+            const dy = y[i] * camZoom - cameraOffsetY - halfCh - half;
             const halfExtent = spriteCullReach(hasHalfW ? boundsHalfW[i] : 0, hasHalfW && hasHalfH ? boundsHalfH[i] : 0,
                 anchorX ? anchorX[i] : NaN, anchorY ? anchorY[i] : NaN, hasVisualRange ? visualRange[i] : 0);
-            const extent = halfExtent * camZoom;
+            const extent = halfExtent * camZoom + Math.abs(half);
             const u = rc * dx - rs * dy;
             const v = rs * dx + rc * dy;
             const w = limW + extent;
@@ -158,6 +164,7 @@ export function collectVisibleEntitiesJs(pre) {
                         cPy[n] = pose[1];
                         cRotC[n] = pose[2];
                         cRotS[n] = pose[3];
+                        cZ[n] = tZ[i];
                         if (sortY) pre._storeEntitySortY(0, i, pose, rY, n);
                         n++;
                     } else {
@@ -191,8 +198,9 @@ export function collectVisibleEntitiesJs(pre) {
             const halfExtent = spriteCullReach(hasHalfW ? boundsHalfW[i] : 0, hasHalfW && hasHalfH ? boundsHalfH[i] : 0,
                 anchorX ? anchorX[i] : NaN, anchorY ? anchorY[i] : NaN, hasVisualRange ? visualRange[i] : 0);
             const extent = halfExtent * camZoom;
+            const sl = sy - tZ[i] * liftK;
             const onScreen = sx >= screenMinX - extent && sx <= screenMaxX + extent &&
-                sy >= screenMinY - extent && sy <= screenMaxY + extent;
+                Math.max(sy, sl) >= screenMinY - extent && Math.min(sy, sl) <= screenMaxY + extent;
             if (!onScreen) continue;
         }
 
@@ -215,6 +223,7 @@ export function collectVisibleEntitiesJs(pre) {
                     cPy[n] = pose[1];
                     cRotC[n] = pose[2];
                     cRotS[n] = pose[3];
+                    cZ[n] = tZ[i];
                     if (sortY) pre._storeEntitySortY(0, i, pose, rY, n);
                     n++;
                 } else {

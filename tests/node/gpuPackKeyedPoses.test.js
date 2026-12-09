@@ -1,16 +1,17 @@
 // DX-ONEPATH step 1 (docs/internal/ONE_PATH_REVIEW.md, "The plan"): what the keyed kernels tell Pixi so a still frame
 // sends nothing and a churn frame rewrites its statics densely. Checked on the real kernel (gpuPack.wasm):
-// - keyed_pose_diff: the queue's pose columns against the poses the GPU holds (four blocks of a pose block's floats), by
-//   bits a quad of four rows at a time: the quads that changed taken into the held poses and listed as records (the
-//   quad, then its four rows' words of each block), their least and greatest, the records stopping at the limit while the
-//   held poses take every change; a last quad's rows past the count keep their held words;
+// - keyed_pose_diff: the queue's pose columns and (DX-WORLD3D 1b) their lifts, z times the camera's heightScaleY as an
+//   f32, against the poses the GPU holds (POSE_BLOCKS blocks of a pose block's floats), by bits a quad of four rows at a
+//   time: the quads that changed taken into the held poses and listed as records (the quad, then its four rows' words of
+//   each block), their least and greatest, the records stopping at the limit while the held poses take every change; a
+//   last quad's rows past the count keep their held words;
 // - the by-row keyed pack's extra results: whether the row words and slots it wrote differ from the ones their places
 //   held (the pack before's), and the least and greatest key it sent;
 // - keyed_held_merge: the held words' texture words put back from the held texture words over a range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_INDEXED_SLOT_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_SLOT_FLOATS, POSE_BLOCKS, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
@@ -23,6 +24,8 @@ const ENTITIES = 20000;
 const KEY_BASE = ENTITIES;
 const HELD_KEYS = KEY_BASE + N;
 const KEY_NONE = 0xffffffff;
+// DX-WORLD3D 1b: the lift's factor (a heightScaleY that is no power of two, so the f32 product rounds).
+const LIFT = Math.fround(0.7071);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -47,7 +50,7 @@ async function setup(seed) {
   const rng = mulberry32(seed);
   const f32 = () => alloc(Float32Array, N);
   const q = {
-    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), z: f32(), alpha: f32(),
     tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
@@ -66,9 +69,11 @@ async function setup(seed) {
     q.anchorX[i] = q.anchorY[i] = 0.5;
     // Sprites keyed by entity (distinct), a twentieth without a key.
     q.key[i] = rng() < 0.05 ? KEY_NONE : i * 2;
+    // DX-WORLD3D 1b: a third of the rows above the floor.
+    q.z[i] = rng() < 0.33 ? rng() * 300 : 0;
   }
   const block = poseBlockFloats(N);
-  const heldPoses = alloc(Float32Array, block * 4);
+  const heldPoses = alloc(Float32Array, block * POSE_BLOCKS);
   const records = alloc(Uint32Array, ((N + 3) >>> 2) * GPU_KEYED_POSE_RECORD_WORDS);
   const extra = alloc(Uint32Array, keyedExtraWords(HELD_KEYS));
   const rows = alloc(Uint32Array, N);
@@ -90,7 +95,8 @@ async function setup(seed) {
   const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   const poses = {
     heldByte: heldPoses.byteOffset, block, recordsByte: records.byteOffset, recordCap: (N + 3) >>> 2,
-    outByte: extra.byteOffset + GPU_KEYED_EXTRA_POSES_WORD * 4, changed: 0, quadMin: 4294967295, quadMax: 0, written: 0,
+    outByte: extra.byteOffset + GPU_KEYED_EXTRA_POSES_WORD * 4, lift: LIFT, changed: 0, quadMin: 4294967295, quadMax: 0,
+    written: 0,
   };
   const keyed = {
     keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, texUpdatesByte: texUpdates.byteOffset, texUpdates: 0,
@@ -104,10 +110,15 @@ const bitsOf = (f) => new Uint32Array(new Float32Array([f]).buffer)[0];
 
 /** The held poses' words of row i in block b. */
 function heldWord(s, b, i) {
-  return new Uint32Array(s.heldPoses.buffer, s.heldPoses.byteOffset, s.block * 4)[b * s.block + i];
+  return new Uint32Array(s.heldPoses.buffer, s.heldPoses.byteOffset, s.block * POSE_BLOCKS)[b * s.block + i];
 }
 
 const COLUMNS = ['x', 'y', 'rotC', 'rotS'];
+
+/** Row i's word in block c as the GPU must hold it: a pose column's bits, or (block 4) its lift, f32(z) times f32(LIFT). */
+function queueWord(s, c, i) {
+  return c < 4 ? bitsOf(s.q[COLUMNS[c]][i]) : bitsOf(Math.fround(s.q.z[i] * s.poses.lift));
+}
 
 test('keyed_pose_diff: every quad from zeros, then none, then only the quads whose rows moved, in order', async () => {
   const s = await setup(1);
@@ -118,17 +129,17 @@ test('keyed_pose_diff: every quad from zeros, then none, then only the quads who
   assert.equal(s.poses.written, quads);
   assert.deepEqual([s.poses.quadMin, s.poses.quadMax], [0, quads - 1]);
   for (let i = 0; i < N; i++) {
-    for (let c = 0; c < 4; c++) {
-      if (heldWord(s, c, i) !== bitsOf(s.q[COLUMNS[c]][i])) assert.fail(`row ${i}: held ${COLUMNS[c]} is not the queue's`);
+    for (let c = 0; c < POSE_BLOCKS; c++) {
+      if (heldWord(s, c, i) !== queueWord(s, c, i)) assert.fail(`row ${i}: held block ${c} is not the queue's`);
     }
   }
   // The last quad's rows past N keep their held words (zeros).
-  for (let i = N; i < quads * 4; i++) for (let c = 0; c < 4; c++) assert.equal(heldWord(s, c, i), 0, `row ${i} past the count`);
+  for (let i = N; i < quads * 4; i++) for (let c = 0; c < POSE_BLOCKS; c++) assert.equal(heldWord(s, c, i), 0, `row ${i} past the count`);
   // Each record: its quad, three zeros, then each block's four words.
   for (let r = 0; r < quads; r++) {
     const w = s.records.subarray(r * GPU_KEYED_POSE_RECORD_WORDS, (r + 1) * GPU_KEYED_POSE_RECORD_WORDS);
     assert.deepEqual([w[0], w[1], w[2], w[3]], [r, 0, 0, 0], `record ${r}: its quad`);
-    for (let c = 0; c < 4; c++) {
+    for (let c = 0; c < POSE_BLOCKS; c++) {
       for (let j = 0; j < 4; j++) {
         const i = r * 4 + j;
         if (w[4 + c * 4 + j] !== heldWord(s, c, i)) assert.fail(`record ${r}: block ${c} row ${i}`);
@@ -149,6 +160,12 @@ test('keyed_pose_diff: every quad from zeros, then none, then only the quads who
   assert.deepEqual(Array.from({ length: s.poses.written }, (_, r) => s.records[r * GPU_KEYED_POSE_RECORD_WORDS]), want);
   assert.deepEqual([s.poses.quadMin, s.poses.quadMax], [want[0], want[want.length - 1]]);
   for (const i of moved) assert.equal(heldWord(s, 1, i), bitsOf(s.q.y[i]), `row ${i}: its new y held`);
+  // DX-WORLD3D 1b: a row that only rises changes its quad, its lift held and sent.
+  s.q.z[5001] += 40;
+  assert.ok(keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30));
+  assert.deepEqual([s.poses.changed, s.poses.written, s.records[0]], [1, 1, 5001 >> 2]);
+  assert.equal(heldWord(s, 4, 5001), queueWord(s, 4, 5001));
+  assert.equal(s.records[4 + 4 * 4 + (5001 & 3)], queueWord(s, 4, 5001), 'its lift in the record\'s fifth block');
 });
 
 test('keyed_pose_diff compares bits: -0 against 0 changes, a NaN that stays does not; the records stop at the limit', async () => {
@@ -309,8 +326,8 @@ test('keyed_pose_take copies the queue\'s poses into the held poses and reports 
   const quads = (N + 3) >>> 2;
   assert.deepEqual([s.poses.changed, s.poses.quadMin, s.poses.quadMax, s.poses.written], [quads, 0, quads - 1, 0]);
   for (let i = 0; i < N; i++) {
-    for (let c = 0; c < 4; c++) {
-      if (heldWord(s, c, i) !== bitsOf(s.q[COLUMNS[c]][i])) assert.fail(`row ${i}: held ${COLUMNS[c]}`);
+    for (let c = 0; c < POSE_BLOCKS; c++) {
+      if (heldWord(s, c, i) !== queueWord(s, c, i)) assert.fail(`row ${i}: held block ${c}`);
     }
   }
   // The diff after it finds nothing.

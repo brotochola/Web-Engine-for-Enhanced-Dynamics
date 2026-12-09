@@ -26,6 +26,12 @@ export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;
 /**
+ * E-201, DX-WORLD3D 1b: the blocks of a by-row batch's pose texture or buffer (spriteIndexed.js): the queue's x, y, rotC
+ * and rotS columns, then each row's lift (its z times the camera's heightScaleY, gpuPack.c keyed_pose_diff), which the
+ * colour programs raise the drawn row by while its floor y stays the sort's and the G-buffer's.
+ */
+export const POSE_BLOCKS = 5;
+/**
  * E-162. An indexed frame's statics, in the queue's row order: GPU_STATIC_FLOATS and a zero, so a row is three RGBA
  * texels of the texture its vertex shader fetches them from (the keyed packs of gpuPack.c).
  */
@@ -39,7 +45,8 @@ export const GPU_INDEXED_SLOT_FLOATS = 1;
 /** E-162. Statics rows a texture row holds: three RGBA32UI texels each, a texture 3 072 texels wide. */
 export const GPU_INDEXED_TEX_ROW = 1024;
 export const GPU_HEADER_INTS = 18;
-export const GPU_QUEUE_VERSION = 8;
+// DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels.
+export const GPU_QUEUE_VERSION = 9;
 
 export const GPU_HDR_SPRITE = 0;
 export const GPU_HDR_GLOW = 1;

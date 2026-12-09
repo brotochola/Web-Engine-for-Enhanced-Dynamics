@@ -3127,8 +3127,11 @@ export declare class Camera {
   static setPosition(x: number, y: number): void;
   /** isOnScreen, worldToScreen, screenToWorld and getViewportBounds use the drawn camera. */
   static isOnScreen(worldX: number, worldY: number, margin?: number): boolean;
-  /** Without `out` the result is a shared scratch object; consume it before the next call. */
-  static worldToScreen(worldX: number, worldY: number, out?: Partial<Vec2Mutable> | null): Vec2Mutable;
+  /**
+   * `z`: px of height above the floor point (positive up), drawn z times the camera's heightScaleY higher, as an entity
+   * at Transform.z is. Without `out` the result is a shared scratch object; consume it before the next call.
+   */
+  static worldToScreen(worldX: number, worldY: number, z?: number, out?: Partial<Vec2Mutable> | null): Vec2Mutable;
   /**
    * worldToScreen in place, for hot code: reads the world point at f[at], f[at + 1] and writes its screen point there.
    * No double crosses a call, so a caller out of inlining budget boxes nothing.

@@ -10,12 +10,13 @@
 // E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS: a key's row, then its words 4 and 6) are a second draw, a
 // 1 x 1 rectangle at the row's second texel with only its red and blue channels written (spriteIndexed.js weedS1.x and
 // weedS1.z: DX-GPUANIM phase 4's animation record, or the depth term and the texture's word): 12 bytes instead of 64.
-// DX-ONEPATH: a by-row keyed batch's pose texture (spriteIndexed.js: the queue's x, y, rotC and rotS columns as four
-// blocks of RGBA32UI texels, four rows a texel) takes the quads of rows whose poses changed (gpuPack.c keyed_pose_diff's
-// records: the quad, then its texel of each block) the same way: four points a record, one a block, each the texel's
-// four words (scatterPosesGl).
+// DX-ONEPATH: a by-row keyed batch's pose texture (spriteIndexed.js: the queue's x, y, rotC and rotS columns and,
+// DX-WORLD3D 1b, the rows' lifts as POSE_BLOCKS blocks of RGBA32UI texels, four rows a texel) takes the quads of rows
+// whose poses changed (gpuPack.c keyed_pose_diff's records: the quad, then its texel of each block) the same way:
+// POSE_BLOCKS points a record, one a block, each the texel's four words (scatterPosesGl).
 
 import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
+import { POSE_BLOCKS } from '../gpuQueueLayout.js';
 import {
   POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, STATICS_TEX_ROW_SHIFT,
 } from '../spriteIndexed.js';
@@ -98,7 +99,8 @@ layout(location = 1) in uvec4 aX;
 layout(location = 2) in uvec4 aY;
 layout(location = 3) in uvec4 aC;
 layout(location = 4) in uvec4 aS;
-layout(location = 5) in float aBlock;
+layout(location = 5) in uvec4 aL;
+layout(location = 6) in float aBlock;
 uniform vec2 uSize;
 uniform int uBlockRows;
 flat out uvec4 vValue;
@@ -108,7 +110,7 @@ void main() {
   vec2 p = vec2(float(q & ${POSE_TEX_TEXELS - 1}), float((q >> ${POSE_QUAD_SHIFT}) + b * uBlockRows)) + 0.5;
   gl_Position = vec4(p / uSize * 2.0 - 1.0, 0.0, 1.0);
   gl_PointSize = 1.0;
-  vValue = b == 0 ? aX : (b == 1 ? aY : (b == 2 ? aC : aS));
+  vValue = b == 0 ? aX : (b == 1 ? aY : (b == 2 ? aC : (b == 3 ? aS : aL)));
 }
 `;
 
@@ -194,15 +196,15 @@ export function createStaticsScatterGl(gl) {
   const poseBuffer = gl.createBuffer();
   gl.bindVertexArray(poseVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, poseBlocks);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 1, 2, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(5);
-  gl.vertexAttribPointer(5, 1, gl.FLOAT, false, 4, 0);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({ length: POSE_BLOCKS }, (_, b) => b)), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(POSE_BLOCKS + 1);
+  gl.vertexAttribPointer(POSE_BLOCKS + 1, 1, gl.FLOAT, false, 4, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, poseBuffer);
   const poseStride = GPU_KEYED_POSE_RECORD_WORDS * 4;
   gl.enableVertexAttribArray(0);
   gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, poseStride, 0);
   gl.vertexAttribDivisor(0, 1);
-  for (let a = 1; a <= 4; a++) {
+  for (let a = 1; a <= POSE_BLOCKS; a++) {
     gl.enableVertexAttribArray(a);
     gl.vertexAttribIPointer(a, 4, gl.UNSIGNED_INT, poseStride, a * 16);
     gl.vertexAttribDivisor(a, 1);
@@ -271,8 +273,8 @@ function saveGlState(gl, renderer) {
 
 /**
  * DX-ONEPATH: `count` pose records (`records`, gpuPack.c keyed_pose_diff's: GPU_KEYED_POSE_RECORD_WORDS u32 each, not in
- * shared memory) into `texture`, a by-row keyed batch's pose texture: four blocks of `block` floats (spriteIndexed.js
- * poseBlockFloats), POSE_TEX_TEXELS RGBA32UI texels wide, four rows a texel. Each record draws four points, its quad's
+ * shared memory) into `texture`, a by-row keyed batch's pose texture: POSE_BLOCKS blocks of `block` floats (spriteIndexed.js
+ * poseBlockFloats), POSE_TEX_TEXELS RGBA32UI texels wide, four rows a texel. Each record draws POSE_BLOCKS points, its quad's
  * texel in each block with that block's four words. Integer targets do not blend, and a record is a quad's whole texels,
  * so the points' order does not matter (a quad is listed once a frame). `renderer` as scatterStaticsGl takes it.
  */
@@ -281,7 +283,7 @@ export function scatterPosesGl(s, renderer, texture, records, count, block) {
   const gl = s.gl;
   const blockRows = (block / POSE_ROW_FLOATS) | 0;
   const width = POSE_TEX_TEXELS;
-  const height = blockRows * 4;
+  const height = blockRows * POSE_BLOCKS;
   const saved = saveGlState(gl, renderer);
   gl.bindBuffer(gl.ARRAY_BUFFER, s.poseBuffer);
   if (s.poseBufferBytes < records.byteLength) {
@@ -309,7 +311,7 @@ export function scatterPosesGl(s, renderer, texture, records, count, block) {
     s.poseHeight = height;
   }
   gl.bindVertexArray(s.poseVao);
-  gl.drawArraysInstanced(gl.POINTS, 0, 4, count);
+  gl.drawArraysInstanced(gl.POINTS, 0, POSE_BLOCKS, count);
   restoreGlState(gl, saved);
 }
 

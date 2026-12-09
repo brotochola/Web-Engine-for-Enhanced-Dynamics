@@ -42,7 +42,7 @@ function clear(pre, n) {
   pre._renderableY.fill(SENTINEL);
   pre._renderableType.fill(255);
   pre._renderableIndex.fill(-7);
-  for (const a of [pre._collectPx, pre._collectPy, pre._collectRotC, pre._collectRotS]) a.fill(SENTINEL);
+  for (const a of [pre._collectPx, pre._collectPy, pre._collectRotC, pre._collectRotS, pre._collectZ]) a.fill(SENTINEL);
   D.depthFootDy.fill(SENTINEL, 0, n);
   pre._renderQueueOverflowWarned = false;
   if (pre._customLayerCollectors) {
@@ -73,7 +73,7 @@ function snapshot(pre, n) {
     type: Array.from(pre._renderableType.subarray(0, rows)),
     index: Array.from(pre._renderableIndex.subarray(0, rows)),
     y: bits(pre._renderableY), x: bits(pre._collectPx), py: bits(pre._collectPy),
-    rc: bits(pre._collectRotC), rs: bits(pre._collectRotS),
+    rc: bits(pre._collectRotC), rs: bits(pre._collectRotS), z: bits(pre._collectZ),
     foot: bits(D.depthFootDy, n),
     custom,
   };

@@ -39,6 +39,7 @@ import { Gamepad } from '../core/gamepad.js';
 import Keyboard from '../core/keyboard.js';
 import { Flash } from '../core/flash.js';
 import { Camera } from '../core/camera.js';
+import { cameraHeightScaleY } from './cameraView.js';
 import { CLOCK_BYTES, Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { Tween, tweenBufferBytes } from '../core/tween.js';
@@ -1405,7 +1406,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   views.camera[4] = Number.NaN;
   views.camera[5] = scene.camera.zoom;
 
-  Camera.initialize(views.camera, config.canvasWidth, config.canvasHeight);
+  Camera.initialize(views.camera, config.canvasWidth, config.canvasHeight, cameraHeightScaleY(config));
   if (config.worldWidth && config.worldHeight) {
     Camera.setWorldBounds(config.worldWidth, config.worldHeight);
   }

@@ -1936,7 +1936,7 @@ Camera.centerX; Camera.centerY; // view center; a turned view turns about this p
 Camera.rotation;             // radians, 0 when never set
 ```
 
-With `followEntity` the drawn camera snaps to the published pose while `x`/`y` ease toward it, so the two can differ by a few pixels at speed. For what is on screen use the helpers, which read the drawn camera: `Camera.worldToScreen(wx, wy, out?)`, `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
+With `followEntity` the drawn camera snaps to the published pose while `x`/`y` ease toward it, so the two can differ by a few pixels at speed. For what is on screen use the helpers, which read the drawn camera: `Camera.worldToScreen(wx, wy, z?, out?)` (z: px of height above the floor point, drawn z × heightScaleY higher), `Camera.screenToWorld(sx, sy, out?)`, `Camera.isOnScreen(wx, wy, margin?)` and `Camera.getViewportBounds(out?)`. Without `out`, the position and bounds helpers return a shared scratch object, so read it before the next call.
 
 `Camera.setAngle(radians)` sets `Camera.rotation` (`setRotation` and the `rotation` setter do the same). The view turns about the center of the canvas, not about `Camera.x`/`y`. A world point at offset `(dx, dy)` from the view center is drawn at `(c*dx - s*dy, s*dx + c*dy) * zoom` from the screen center, with `c = cos(angle)` and `s = sin(angle)`.
 

@@ -418,9 +418,9 @@ async function setup({
   }
   const into = poses === 'queue' ? worker.renderQueueBuffers[0] : worker.renderQueueBuffers[1];
   assert.equal(worker.renderQueueX, worker.renderQueueBuffers[0].x, 'the emit writes queue A');
-  const stash = { x: into.x, y: into.y, rc: into.rotC, rs: into.rotS };
+  const stash = { x: into.x, y: into.y, rc: into.rotC, rs: into.rotS, z: into.z };
   const source = () => worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
-    worker._renderableIndex, stash.x, stash.y, stash.rc, stash.rs, true, hasOrder, hasOrder && ySort);
+    worker._renderableIndex, stash.x, stash.y, stash.rc, stash.rs, stash.z, true, hasOrder, hasOrder && ySort);
 
   /** Frame f's poses and clocks, the same calls on both runs. */
   const prepare = (f) => {
