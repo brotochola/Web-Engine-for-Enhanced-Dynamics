@@ -27935,12 +27935,12 @@
     {
       "id": "DX-LPCFACING",
       "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
-      "status": "running",
+      "status": "kept",
       "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 built 2026-12-09 (1b7bd77e): each light casts the action's clip that faces it, picked in the cast shaders from the light's ray (the clip table's action rows), no CPU work a frame.",
       "date": "2026-12-07",
       "area": "core",
       "kind": "feature",
-      "result": "",
+      "result": "Kept 2026-12-09 (merged 3c7f1227): one facing core for DirectionalSprite and LpcAnimComponent; each light casts the side of an .lpc character that faces it.",
       "refs": [
         "LPC_FACING_PLAN.md#DX-LPCFACING"
       ],
@@ -27952,12 +27952,12 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "Done: FC-0 to FC-4. The list form of resolveFacing is not built: FC-2 costs about 31 us a frame at 2000 characters and logic is below the floor in Predator (the final pass, R-2353). Merge with world3d.",
+      "next": "Merged into main (3c7f1227, R-2355).",
       "records": [
         "R-2343",
-        "R-2353"
-      ],
-      "rank": 2
+        "R-2353",
+        "R-2355"
+      ]
     },
     {
       "id": "N-510",
@@ -28273,7 +28273,7 @@
       "id": "N-532",
       "kind": "feature",
       "area": "render",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-08",
       "title": "Height above the floor: Transform.z and localZ (px of height, positive up, default 0; a child's z composed by the engine as x from localX), drawn z x heightScaleY higher and sorted by its floor y; it casts (sun and lamp cards, columns, piece layers) and takes light (the G-buffer's heights) from that height, lights on it light from elevation + z, glows and Flash rise with it; gravity is the game's code; Box2D stays 2D",
       "aliases": [
@@ -28291,12 +28291,12 @@
         "R-2344",
         "R-2347",
         "R-2350",
-        "R-2353"
+        "R-2353",
+        "R-2355"
       ],
-      "result": "",
+      "result": "Kept 2026-12-09 (merged 3c7f1227): Transform.z and localZ drawn, cast and lit at their height; Predator neutral at crowd 1 and 2.5 (R-2350).",
       "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1e particles px of height, positive up, every demo flipped (f053c958, R-2344); 1f LPC Blast flies on Transform.z (f645ca94), its gore on 1e's convention (f6d159f9); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (a809d955): meshes and volumes drawn and cast at their owner's z through the mesh pose table's lift rows, the sun map's margins growing with the tallest z; z = 0 captures bit-identical.",
-      "next": "The Predator gate is neutral at crowd 1 and 2.5 (R-2350). Merge with world3d.",
-      "rank": 1
+      "next": "Merged into main (3c7f1227, R-2355)."
     },
     {
       "id": "N-533",
@@ -28342,9 +28342,9 @@
     {
       "kind": "feature",
       "area": "core",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-09",
-      "result": "",
+      "result": "Kept 2026-12-09 (merged 3c7f1227): the debug UI's 3D world, wireframes over the game: volumes, cards, solids, lathes, heights, lights.",
       "refs": [],
       "aliases": [
         "world3d debug",
@@ -28354,13 +28354,13 @@
         "world 3d"
       ],
       "records": [
-        "R-2353"
+        "R-2353",
+        "R-2355"
       ],
-      "next": "Done on world3d: the lathes layer (8ad3f2f8), volumes at their owner's z (a809d955), sprite casters' cards, bases and solids at Transform.z (7a5175f9). Merge with world3d.",
+      "next": "Merged into main (3c7f1227, R-2355).",
       "id": "DX-WORLD3D",
       "title": "The 3D world the engine rebuilds, drawn over the game in the debug UI with the game's camera as wireframes: volumes, cards turned to the sun or a selected lamp, solids, lathes, heights (Transform.z) and lights, each a toggle in a \"3D world\" row (debug flag key world3d, a layer mask)",
-      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js. The heights layer draws since N-532 1d (585cd777) with its toggle (8f34ce49); the lathes layer comes with DX-LATHE.",
-      "rank": 5
+      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js. The heights layer draws since N-532 1d (585cd777) with its toggle (8f34ce49); the lathes layer comes with DX-LATHE."
     },
     {
       "kind": "feature",
@@ -28402,11 +28402,11 @@
       "records": [
         "R-2346"
       ],
-      "next": "A demo: isometric art from the owner (none in the repo; no procedural boxes), inferred against its hand setBox, captured on both GPUs and backends.",
+      "next": "Merged into main (3c7f1227). A demo: isometric art from the owner (none in the repo; no procedural boxes), inferred against its hand setBox, captured on both GPUs and backends.",
       "id": "DX-PRISM",
       "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
       "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch. The atlas build hook is in (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone.",
-      "rank": 3
+      "rank": 2
     },
     {
       "kind": "feature",
@@ -28423,11 +28423,11 @@
         "frameTurn"
       ],
       "records": [],
-      "next": "The guide and NEXT_RELEASE written; the owner looks at the moved frames (lane 2's list of 5 833 steps moved onto the anchor and 5 137 turned poses on the ground row); merge with world3d.",
+      "next": "Merged into main (3c7f1227). The owner looks at the moved frames: lane 2's list (5 833 steps moved onto the anchor, 5 137 turned poses on the ground row, 33 the old guess missed).",
       "id": "DX-LPC4",
       "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
       "statusText": "Plan of 2026-12-09 (the owner: aligned in every frame, a per-frame turn, v3 refused). Lane 2 built it on w3d/lpc, merged into world3d: lpcFile.js reads version 4 only, pieceClipTable.js takes the turned flag from the file (stepWholeTurned and the pivot guess removed), the 47 characters exported again (characters.lpc a0c072acfe), lpcAligned.test.js checks every step rests on its anchor. Parity over 111 625 steps: 101 697 identical, 5 833 moved down onto the anchor (runs lose their bounce, jump and blast heights go to code, sit facing up step 2 comes down 10 px), 5 137 turned poses on the ground row instead of the guessed pivot row, 33 turned poses the guess missed; none unexplained.",
-      "rank": 4
+      "rank": 1
     },
     {
       "kind": "wasm",
@@ -50398,6 +50398,18 @@
       "title": "DX-LATHE in motion: noon and 17:00 films, cards against alpha-cut lathes, 0 jump frames, the noon disc under every crown",
       "verdict": "note",
       "text": "**DX-LATHE in motion: buenosairesscene at noon and at 17:00, cards against alpha-cut lathes, no jump, the noon disc under every crown.** 2026-12-09, 06:34 to 06:37 (the films' file times), filmScene.mjs `--vs HEAD` (7c726c74) against the main folder (the same code), `--query dayMinutes=0 --query hour=12|17 --query-a lathe=0 --query-b lathe=2`, 8 s a side at 60 fps, installed Chrome (GTX 1650), WebGL, people and cars moving.\n\n- **Noon:** with cards (left) the trees cast next to nothing on the pavement. With lathes (right) each crown casts a round shade under itself, open where its leaves are, by the house fronts and the corner.\n- **17:00:** both cast long shadows to the east. The lathes' shadows are wider and round where the cards' were the picture's flat side.\n- **Motion:** 0 jump frames on either side (filmScene's detector: 479 frames each). The trees' shadows hold still while people and cars cross them.\n- **A film that ran the clock** (30 s a day) came out with its sides at 18:47 and 16:02: filmScene films the sides one after the other, and the barrio's load takes its own time on each. Films of a running clock are read one side at a time.\n\nFilms (not kept in the repo): the scratchpad's filmlathe/h12-cards-vs-lathes.mp4 and h17-cards-vs-lathes.mp4."
+    },
+    {
+      "id": "R-2355",
+      "date": "2026-12-09",
+      "time": "06:47",
+      "timeFrom": "recorded",
+      "title": "world3d merged into main (3c7f1227), suites green; not pushed (the classifier denied the push)",
+      "verdict": "note",
+      "text": "**world3d merged into main (3c7f1227, `--no-ff`), not pushed: the auto mode classifier denied `git push origin main`.** 2026-12-09.\n\nSuites on world3d's head (871dc72d) just before the merge: node 4273/4273, demos 187/187. The merge's tree is world3d's (main had not moved since the branch). It holds N-532 (Transform.z, steps 1a-1g), DX-LATHE, DX-PRISM's atlas hook, DX-LPC4, DX-LPCFACING FC-0 to FC-4, N-519, N-505, DX-WORLD3D, and the final pass (R-2350 to R-2354). The final pass also moved 15 test-only JS twins out of src (12 commits, +34 −431 lines in src): a cleanup agent prepared them, and they were replayed onto world3d's head, whose suites were green.\n\nDone with this merge: N-532, DX-LPCFACING and DX-WORLD3D. Still open:\n- DX-LPC4: the owner looks at the moved frames.\n- DX-PRISM: its demo waits for isometric art from the owner.",
+      "commits": [
+        "3c7f1227"
+      ]
     }
   ],
   "leads": [
