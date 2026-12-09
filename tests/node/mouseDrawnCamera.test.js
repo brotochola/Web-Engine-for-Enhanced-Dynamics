@@ -183,3 +183,56 @@ test('readQueueCamera returns 0 before anything is published', () => {
   assert.equal(layout.readQueueCamera(sync, a, b, out), 0);
   assert.deepEqual(out, { zoom: 5, x: 5, y: 5, rotation: 5 });
 });
+
+/** Two slots holding frames 3 (slot A, odd) and 4 (slot B, even), and the sync words. */
+function twoFrames() {
+  const sync = new Int32Array(new SharedArrayBuffer(8));
+  const a = layout.createRenderQueueCameraViews(new SharedArrayBuffer(layout.RENDER_QUEUE_CAMERA_BYTES));
+  const b = layout.createRenderQueueCameraViews(new SharedArrayBuffer(layout.RENDER_QUEUE_CAMERA_BYTES));
+  a.camera.set([1, 300, 310, 0]);
+  b.camera.set([1, 400, 410, 0]);
+  return { sync, a, b, out: { zoom: 0, x: 0, y: 0, rotation: 0 } };
+}
+
+// The debug canvas draws as each frame is published: the frame Pixi draws then is the newest while Pixi keeps up, and
+// the one after the last it gave back while it is behind. The newest drew the lines a frame ahead of the picture then.
+test('readDrawnQueueCamera takes the newest frame while Pixi keeps up, the one it draws while it is behind', () => {
+  const { sync, a, b, out } = twoFrames();
+  sync[0] = 4;
+  sync[1] = 3;
+  assert.equal(layout.readDrawnQueueCamera(sync, a, b, out), 4, 'Pixi gave frame 3 back: it draws 4');
+  assert.equal(out.x, 400);
+  sync[1] = 2;
+  assert.equal(layout.readDrawnQueueCamera(sync, a, b, out), 3, 'Pixi has not given 3 back: it still draws 3');
+  assert.equal(out.x, 300);
+  sync[0] = 0;
+  sync[1] = 0;
+  out.x = 7;
+  assert.equal(layout.readDrawnQueueCamera(sync, a, b, out), 0, 'nothing published');
+  assert.equal(out.x, 7);
+});
+
+test('readDrawnQueueCamera reads again when Pixi gives a frame back during the copy', () => {
+  const { sync, b, out } = twoFrames();
+  sync[0] = 4;
+  sync[1] = 2;
+  // Frame 3 in slot A; mid-copy Pixi gives 3 back, so the frame to take is 4 (slot B).
+  let raced = false;
+  const camA = [1, 300, 310, 0];
+  const a = {
+    camera: {
+      get 0() { return camA[0]; },
+      get 1() {
+        if (!raced) {
+          raced = true;
+          Atomics.store(sync, 1, 3);
+        }
+        return camA[1];
+      },
+      get 2() { return camA[2]; },
+      get 3() { return camA[3]; },
+    },
+  };
+  assert.equal(layout.readDrawnQueueCamera(sync, a, b, out), 4);
+  assert.deepEqual(out, { zoom: 1, x: 400, y: 410, rotation: 0 });
+});

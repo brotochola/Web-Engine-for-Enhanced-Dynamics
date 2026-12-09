@@ -119,6 +119,34 @@ export function readQueueCamera(sync, a, b, out) {
 }
 
 /**
+ * Copy the camera of the frame Pixi is drawing as the frame is published: the newest, or, while Pixi is a frame behind
+ * (it gives a frame back, renderQueueSync[1], once it presented it), the one after the last it gave back. The debug
+ * canvas, which draws as each frame is published, takes this one; readQueueCamera's newest drew a frame early then.
+ * Pre-render writes a frame's slot again only for the frame two later, which it starts after publishing the one between
+ * and once Pixi gave the frame back, so neither count changed across the copy proves the copy is whole.
+ * @param {Int32Array} sync renderQueueSync ([0] = ready frame, [1] = the frame Pixi gave back last)
+ * @param {{camera: Float32Array}} a slot 0 views (odd frames)
+ * @param {{camera: Float32Array}} b slot 1 views (even frames)
+ * @param {{zoom: number, x: number, y: number, rotation: number}} out
+ * @returns {number} the frame copied, or 0 when none is published (out untouched)
+ */
+export function readDrawnQueueCamera(sync, a, b, out) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const ready = Atomics.load(sync, 0);
+        if (ready <= 0) return 0;
+        const givenBack = Atomics.load(sync, 1);
+        const frame = givenBack + 1 < ready ? givenBack + 1 : ready;
+        const cam = ((frame - 1) & 1) === 0 ? a.camera : b.camera;
+        out.zoom = cam[0];
+        out.x = cam[1];
+        out.y = cam[2];
+        out.rotation = cam[3] || 0;
+        if (Atomics.load(sync, 0) === ready && Atomics.load(sync, 1) === givenBack) return frame;
+    }
+    return 0;
+}
+
+/**
  * E-113: where the next column starts, from the queue's base. Each column begins one cache line past a
  * line boundary: at a capacity that is a multiple of 1 024 the float columns are a multiple of 4 KB apart,
  * and starting each on the boundary put every column of a row in one L1 set (the C emit ran 2.4× slower

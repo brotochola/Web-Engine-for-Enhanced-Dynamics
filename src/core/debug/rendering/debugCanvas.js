@@ -6,10 +6,13 @@ import { PhysicsDebugRenderer } from './physicsDebugRenderer.js';
 import { MeshDebugRenderer } from './meshDebugRenderer.js';
 import { World3dDebugRenderer } from './world3dDebugRenderer.js';
 import { bindBox2dHotFields, isBox2dHotFieldsBound } from '../../../box2d/box2dHotFields.js';
-import { createRenderQueueCameraViews, readQueueCamera } from '../../../render/renderQueueLayout.js';
+import { createRenderQueueCameraViews, readDrawnQueueCamera } from '../../../render/renderQueueLayout.js';
 import { wallRowsLayout } from '../../../render/visibility/lampWallRow.js';
 import { cameraFloorScaleY } from '../../../util/cameraView.js';
 import { Mouse } from '../../mouse.js';
+
+/** With no frame published for this long (a scene that publishes none, or a slow frame), the overlay draws anyway. */
+const WAKE_FALLBACK_MS = 34;
 
 /**
  * Owns the <canvas> overlay that sits above the game viewport.
@@ -20,7 +23,11 @@ export class DebugCanvas {
     this.debugUI = debugUI;
     this._canvas = null;
     this._ctx = null;
-    this._rafId = null;
+    // The drawing loop (startLoop): on while a visualization is; one wake pending at a time, so a stop and a start
+    // before it comes keep one chain.
+    this._looping = false;
+    this._wakePending = false;
+    this._wakeBound = () => this._wake();
     this._resizeHandler = null;
     this._hotRebindLogged = false;
 
@@ -29,6 +36,8 @@ export class DebugCanvas {
     this._rqSync = null;
     this._rqA = null;
     this._rqB = null;
+    // The render-queue frame this draw took (readDrawnQueueCamera: the one Pixi draws), and its pose generation.
+    this._queueFrame = 0;
     this._queuePoseReady = 0;
     this._poseBuffers = [null, null];
     this._poseX = null;
@@ -78,8 +87,10 @@ export class DebugCanvas {
     canvas.height = window.innerHeight;
     document.body.appendChild(canvas);
 
+    // desynchronized: a frame drawn goes to the screen without waiting for the page's next frame. The loop draws a frame
+    // as pre-render publishes it (startLoop), and the page's next frame would show it a vsync after Pixi shows its own.
     this._canvas = canvas;
-    this._ctx = canvas.getContext('2d');
+    this._ctx = canvas.getContext('2d', { desynchronized: true });
 
     this._resizeHandler = () => {
       if (this._canvas) {
@@ -107,6 +118,7 @@ export class DebugCanvas {
     this._rqSync = null;
     this._rqA = null;
     this._rqB = null;
+    this._queueFrame = 0;
     this._queuePoseReady = 0;
     this._poseBuffers[0] = null;
     this._poseBuffers[1] = null;
@@ -210,16 +222,18 @@ export class DebugCanvas {
   }
 
   /**
-   * Latch camera to the same render-queue snapshot pixi uses.
+   * Latch camera to the render-queue frame Pixi draws (readDrawnQueueCamera).
    * Read-only: do not store consumedFrame (pixi owns that).
    */
   _latchRenderCamera(scene) {
     const cam = this._cam;
+    this._queueFrame = 0;
     this._queuePoseReady = 0;
     if (this._rqSync && this._rqA && this._rqB) {
-      const ready = readQueueCamera(this._rqSync, this._rqA, this._rqB, cam);
-      if (ready > 0) {
-        this._queuePoseReady = (((ready - 1) & 1) === 0 ? this._rqA : this._rqB).poseReady[0];
+      const frame = readDrawnQueueCamera(this._rqSync, this._rqA, this._rqB, cam);
+      if (frame > 0) {
+        this._queueFrame = frame;
+        this._queuePoseReady = (((frame - 1) & 1) === 0 ? this._rqA : this._rqB).poseReady[0];
         return cam;
       }
     }
@@ -250,26 +264,45 @@ export class DebugCanvas {
     return true;
   }
 
-  // ------- RAF loop -------
+  // ------- drawing loop -------
 
+  /**
+   * Draws each frame as pre-render publishes it (renderQueueSync[0], which pre-render notifies to every waiter): the camera
+   * and poses of the very frame the renderer waits for and draws. A requestAnimationFrame ran at the vsync's start,
+   * before that frame was published, so the lines trailed a moving camera by a frame. Without a queue bound yet, it
+   * draws each animation frame.
+   */
   startLoop() {
-    if (this._rafId) return;
-    const loop = () => {
-      if (this.hasActiveVisualization()) {
-        this.render();
-        this._rafId = requestAnimationFrame(loop);
-      } else {
-        this._rafId = null;
-      }
-    };
-    this._rafId = requestAnimationFrame(loop);
+    this._looping = true;
+    if (!this._wakePending) this._armWake();
   }
 
   stopLoop() {
-    if (this._rafId) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
+    this._looping = false;
+  }
+
+  _armWake() {
+    this._wakePending = true;
+    const sync = this._rqSync;
+    if (sync === null) {
+      requestAnimationFrame(this._wakeBound);
+      return;
     }
+    const wait = Atomics.waitAsync(sync, 0, Atomics.load(sync, 0), WAKE_FALLBACK_MS);
+    // Published between the load and the wait: wake in a microtask, not by recursion.
+    if (wait.async) wait.value.then(this._wakeBound);
+    else queueMicrotask(this._wakeBound);
+  }
+
+  _wake() {
+    this._wakePending = false;
+    if (!this._looping) return;
+    if (!this.hasActiveVisualization()) {
+      this._looping = false;
+      return;
+    }
+    this.render();
+    this._armWake();
   }
 
   /** Restart loop if needed after a flag toggle */
@@ -421,10 +454,10 @@ export class DebugCanvas {
     scratch.lightCount = 0;
     scratch.rowFloats = this._vpRowFloats;
     scratch.floorScaleY = this._vpFloorScaleY;
-    if (!this._vpBuf[0] || !this._rqSync) return scratch;
-    const ready = Atomics.load(this._rqSync, 0);
-    if (!(ready > 0)) return scratch;
-    const slot = (ready - 1) & 1;
+    // The walls' rows of the frame the camera was latched from.
+    const frame = this._queueFrame;
+    if (!this._vpBuf[0] || !(frame > 0)) return scratch;
+    const slot = (frame - 1) & 1;
     const buf = this._vpBuf[slot];
     if (!buf) return scratch;
     scratch.buf = buf;

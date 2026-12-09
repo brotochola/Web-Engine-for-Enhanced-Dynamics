@@ -2246,7 +2246,9 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueFrame++;
         this._queueBuf ^= 1;
         Atomics.store(this.renderQueueSync, 0, this.renderQueueFrame);
-        Atomics.notify(this.renderQueueSync, 0, 1);
+        // Every waiter: the renderer, and the debug canvas while it draws (debugCanvas.js startLoop). Waking one, the
+        // first to wait, could wake the debug canvas and leave the renderer asleep to its timeout.
+        Atomics.notify(this.renderQueueSync, 0);
     }
 
     /**
