@@ -30,7 +30,8 @@ import { repoRoot } from '../revWorktree.mjs';
 import { reachesEngine, shippedArgs } from './shipped.mjs';
 
 const RUN_TIMEOUT_MS = 120000;
-const PARTS = ['src', 'tests', 'wasm', 'scripts', 'demos/tests', 'demos/**/*.js', 'demos/**/*.json', 'package.json'];
+// demos/img/blood.png: the decal kernels' stamp (decalStampWasmMicrobench.mjs decodes it).
+const PARTS = ['src', 'tests', 'wasm', 'scripts', 'demos/tests', 'demos/**/*.js', 'demos/**/*.json', 'demos/img/blood.png', 'package.json'];
 const treesDir = path.join(path.dirname(repoRoot), 'weed-sweep');
 
 function git(args, cwd = repoRoot) {
