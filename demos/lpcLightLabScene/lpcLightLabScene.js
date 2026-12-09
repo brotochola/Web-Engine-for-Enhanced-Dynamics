@@ -123,6 +123,7 @@ export class LabCharacter extends GameObject {
     this.lpcAnimComponent.facingFrom = 'velocity';
     // Its layers cast as drawn, from their own height (a character of layers: the guide's ShadowCaster).
     this.shadowCaster.setSprite({ heightScale: 1 });
+
   }
 
   onMessage(data) {
@@ -235,7 +236,7 @@ export class StreetLamp extends GameObject {
 
   onSpawned({ lampLight = LAMP_DEFAULTS } = {}) {
     this.setSprite('tallLight');
-    this.setAnchor(0.5, 0.9);
+    this.setAnchor(0.5, 0.933);
     this.collider.shapeType = ShapeType.Circle;
     this.collider.radius = 8;
     const light = this.lightEmitter;
@@ -244,7 +245,7 @@ export class StreetLamp extends GameObject {
     light.glowOffsetY = -POST_BULB_DRAWN; // the halo on the drawn bulb
     light.glow = 0.3;
     // The post is round: other lights cast it as the solid its picture implies, from any side.
-    this.shadowCaster.setLathe();
+    // this.shadowCaster.setLathe();
   }
 
   onMessage(data) {
@@ -281,9 +282,11 @@ export class LabTree extends GameObject {
   static components = [SpriteRenderer, ShadowCaster];
 
   onSpawned({ look = 'arbol_verde' } = {}) {
+
     this.setSpritesheet('arboles');
     this.spriteRenderer.anchorX = BENCH_ASSETS.arboles.anchorX;
     this.spriteRenderer.anchorY = BENCH_ASSETS.arboles.anchorY;
+
     this.setAnimation(look);
     this.shadowCaster.setLathe({ alphaCut: true });
   }
@@ -475,10 +478,14 @@ export class LpcLightLabScene extends Scene {
 
   _addLamp(kind, x, y, settings = {}) {
     if (this._lamps.length >= MAX_LAMPS) return;
-    const lamp = { kind, index: -1, x, y, height: kind === 'post' ? POST_LIGHT_HEIGHT : HANGING_LIGHT_HEIGHT,
-      ...LAMP_DEFAULTS, ...settings };
-    const lampLight = { color: lamp.color, brightness: lamp.brightness, reach: lamp.reach, castsShadows: lamp.castsShadows,
-      height: lamp.height };
+    const lamp = {
+      kind, index: -1, x, y, height: kind === 'post' ? POST_LIGHT_HEIGHT : HANGING_LIGHT_HEIGHT,
+      ...LAMP_DEFAULTS, ...settings
+    };
+    const lampLight = {
+      color: lamp.color, brightness: lamp.brightness, reach: lamp.reach, castsShadows: lamp.castsShadows,
+      height: lamp.height
+    };
     const spawned = kind === 'post' ? StreetLamp.spawn({ x, y, lampLight }) : HangingLight.spawn({ x, y, lampLight });
     if (!spawned) return;
     lamp.index = spawned.index;
@@ -521,8 +528,10 @@ export class LpcLightLabScene extends Scene {
   /** The page again with these knobs, and the sun as the panel has it now. */
   _reloadWith(changes) {
     const p = new URLSearchParams(location.search);
-    const sun = { sun: this._sun.enabled ? '1' : '0', sunAngle: Math.round(this._sun.angle),
-      sunHeight: this._sun.elevation, sunStrength: this._sun.intensity };
+    const sun = {
+      sun: this._sun.enabled ? '1' : '0', sunAngle: Math.round(this._sun.angle),
+      sunHeight: this._sun.elevation, sunStrength: this._sun.intensity
+    };
     for (const [k, v] of Object.entries({ ...sun, ...changes })) p.set(k, String(v));
     location.search = p.toString();
   }
