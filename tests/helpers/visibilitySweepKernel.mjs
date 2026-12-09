@@ -4,12 +4,8 @@
 // gate (comparePolygons). Browser-safe: tests/bench/visibilitySweepWasmMicrobench.mjs runs it in Chrome.
 //
 // Users: tests/node/visibilitySweepWasm.test.js, tests/bench/visibilitySweepWasmMicrobench.mjs.
-import {
-  OCC_CIRCLE,
-  OCC_POLY,
-  POLAR_BINS,
-  writeOrientedBoxVerts,
-} from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY, POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts } from '../reference/angularSweep.mjs';
 import { lightInfluenceRadius } from '../../src/util/lightRadius.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES } from '../../src/util/wasmMemoryMap.js';

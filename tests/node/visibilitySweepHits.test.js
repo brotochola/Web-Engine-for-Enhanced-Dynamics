@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { OCC_CIRCLE, OCC_POLY, writeOrientedBoxVerts } from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts } from '../reference/angularSweep.mjs';
 import { bindVisibilitySweep } from '../../src/render/visibility/visibilitySweepClient.js';
 import { createVisibilityMemory, visibilityMemoryOpts } from '../../src/util/visibilityMemory.js';
 

@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  OCC_CIRCLE,
-  OCC_POLY,
-  writeOrientedBoxVerts,
-  writePolygonVerts,
-} from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts, writePolygonVerts } from '../reference/angularSweep.mjs';
 import { buildVisibilityPolygonReference } from '../helpers/sweepReference.mjs';
 import { buildVisibilityPolygon } from '../reference/visibilitySweepJs.mjs';
 

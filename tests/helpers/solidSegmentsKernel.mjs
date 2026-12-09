@@ -9,12 +9,8 @@
 // last bin. Flips are counted and must each be next to the bin of a rastered end. The owner must match outside
 // flips and outside bins whose two nearest candidates of different owners are within TOLERANCE; hit > 0 and the
 // active flag must match.
-import {
-  POLAR_BINS,
-  ensureCompoundSolid,
-  polarBinsActive,
-  segmentDistSq,
-} from '../../src/render/visibility/angularSweep.js';
+import { POLAR_BINS, ensureCompoundSolid, polarBinsActive } from '../../src/render/visibility/angularSweep.js';
+import { segmentDistSq } from '../reference/angularSweep.mjs';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { normalizeAngleSigned } from '../../src/util/utils.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';

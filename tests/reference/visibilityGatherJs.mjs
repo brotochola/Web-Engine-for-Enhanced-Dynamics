@@ -12,12 +12,8 @@ import { ShapeType } from '../../src/box2d/box2dConstants.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
 import { gbufEntityId } from '../../src/render/gbufWord.js';
-import {
-  OCC_CIRCLE,
-  OCC_POLY,
-  writeOrientedBoxVerts,
-  writePolygonVerts,
-} from '../../src/render/visibility/angularSweep.js';
+import { OCC_CIRCLE, OCC_POLY } from '../../src/render/visibility/angularSweep.js';
+import { writeOrientedBoxVerts, writePolygonVerts } from './angularSweep.mjs';
 import { wallEdgeCode } from '../../src/render/visibility/lampWallRow.js';
 import {
   GATHER_ARGS,
