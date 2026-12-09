@@ -127,11 +127,6 @@ export const PIECE_CAST_ROOT_STEP = 256;
 const FRAME_WORD_U32 = new Uint32Array(1);
 const FRAME_WORD_F32 = new Float32Array(FRAME_WORD_U32.buffer);
 
-/** The frame word of frame v (±(id + 1), negative mirrored, 0 none) and N-297's turn code `turn` (0 none). */
-export function keyedFrameWord(v, turn) {
-  return ((v < 0 ? KEYED_FRAME_MIRROR | -v : v) | (turn << KEYED_FRAME_TURN_SHIFT)) >>> 0;
-}
-
 /** The float whose bits are frame word `word` (what a row's fourth float holds). */
 export function frameWordFloat(word) {
   FRAME_WORD_U32[0] = word;
@@ -144,13 +139,6 @@ export function floatFrameWord(f) {
   return FRAME_WORD_U32[0];
 }
 
-/** The frame (±(id + 1), negative mirrored, 0 none; a piece's code as it is) a row's fourth float `f` holds. */
-export function keyedFrameOf(f) {
-  const word = floatFrameWord(f);
-  if ((word & PIECE_CAST_LAYER0) !== 0 && (word & KEYED_FRAME_MIRROR) === 0) return word;
-  const id = word & KEYED_FRAME_ID;
-  return (word & KEYED_FRAME_MIRROR) !== 0 ? -id : id;
-}
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 8;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;

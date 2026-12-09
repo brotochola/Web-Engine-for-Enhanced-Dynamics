@@ -9,8 +9,9 @@
 import { DirectionalSprite, NO_DIRECTION } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import {
-  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, frameWordFloat, keyedFrameWord,
+  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 
 /** The worker module's sunFrameSlotsOf (useWorker). */
 let sunFrameSlotsOf = null;
@@ -151,7 +152,7 @@ export function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames,
  * DX-SHADOW3D (plan §17.2): the keyed caster rows' sun frames. The kernel wrote a keyed row for each queue row it found
  * casting (type 3 left out, a shadow height above 0), in queue order, with 0 in its fourth float; this walks the queue the
  * same way and writes there the entity's sun frame (sunFrameFor, worked out here: E-368; prepareSunFrames ran).
- * N-297: with a render's card's turn (SUN_FRAME_TURN, its code) in the frame word (B3: gpuQueueLayout.js keyedFrameWord).
+ * N-297: with a render's card's turn (SUN_FRAME_TURN, its code) in the frame word (B3: tests/reference/gpuPackJs.mjs keyedFrameWord).
  */
 export function applyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, entities, active, mode, casts, sheets,
     dirs, anims, frames, tables, shift, orients, kinds = null) {

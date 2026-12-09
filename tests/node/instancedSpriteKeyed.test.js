@@ -8,15 +8,15 @@ import {
 } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
-  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat, keyedFrameWord,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord, packSplitRows } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
 import { CASTER_WAYS_TEX_ROW } from '../../src/render/casterWays.js';
 import { KeyedCasterRows } from '../../src/render/keyedCasterRows.js';
-import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 

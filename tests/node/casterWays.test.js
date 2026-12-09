@@ -15,8 +15,9 @@ import {
   CASTER_WAY_LATHE_ALPHA, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
   CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
-  PIECE_CAST_ROOT_STEP, frameWordFloat, keyedFrameWord,
+  PIECE_CAST_ROOT_STEP, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
   CASTER_WAYS, GPU_PACK_COLUMNS, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, casterWaysRegionBytes,
   keyedSunRegionBytes, packKeyedCastersScanWasm,

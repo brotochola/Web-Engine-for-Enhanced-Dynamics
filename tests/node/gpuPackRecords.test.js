@@ -13,9 +13,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, keyedFrameOf,
-  keyedFrameWord, makePackContext,
+  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord,
+  makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameOf, keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsByRowWasm,

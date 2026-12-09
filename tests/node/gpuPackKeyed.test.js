@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_SCREEN, GPU_SPACE_WORLD,
-  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, frameWordFloat, keyedFrameWord, makePackContext,
+  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, frameWordFloat, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord, packSplitRows, compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
   bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm,
   packKeyedRowsByRowWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
-import { packSplitRows, compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 
 // E-492: the pack compares each row it would send with the held words (what the renderer's statics hold) and sends only
 // what they lack. The tests below that predate them pack from held words no row matches (resetKeyedHeld's unknown), so

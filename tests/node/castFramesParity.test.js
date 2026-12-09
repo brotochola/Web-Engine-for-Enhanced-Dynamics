@@ -21,8 +21,9 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, KEYED_FRAME_ID, KEYED_FRAME_MIRROR, KEYED_FRAME_TURN,
-  KEYED_FRAME_TURN_SHIFT, floatFrameWord, frameWordFloat, keyedFrameWord,
+  KEYED_FRAME_TURN_SHIFT, floatFrameWord, frameWordFloat,
 } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import {
   GPU_PACK_COLUMNS, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack,
   keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes, keyedSunViews, packKeyedCastersScanWasm,
@@ -245,7 +246,7 @@ function refApplyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, e
     const k = n++;
     if (types[i] !== 0) continue;
     const v = refSunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-    // N-297: the frame's turn code in its word (B3: gpuQueueLayout.js keyedFrameWord).
+    // N-297: the frame's turn code in its word (B3: tests/reference/gpuPackJs.mjs keyedFrameWord).
     if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, REF_SUN_FRAME_TURN[0] * REF_CARD_TURN_CODES));
   }
 }

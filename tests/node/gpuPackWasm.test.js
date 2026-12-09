@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, frameWordFloat, keyedFrameWord } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, frameWordFloat } from '../../src/render/gpuQueueLayout.js';
+import { keyedFrameWord } from '../reference/gpuPackJs.mjs';
 import { bindGpuPack, GPU_PACK_COLUMNS, packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
 
 // E-76 W9: the kernel reads the queue through a column table the client writes once per set of columns (tableFor), and
