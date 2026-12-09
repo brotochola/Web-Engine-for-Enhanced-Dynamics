@@ -1,7 +1,7 @@
 // VisualAidsPanel.js — Toggle buttons for debug flags (colliders, velocity, etc.)
 
-import { DEBUG_FLAG_KEYS } from '../debugFlags.js';
-import { createPanel, createRow, createDivider, createButton, elem } from '../ui/debugDom.js';
+import { DEBUG_FLAG_KEYS, WORLD_3D_LAYERS } from '../debugFlags.js';
+import { createPanel, createRow, createDivider, createButton, createStat, elem } from '../ui/debugDom.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
 const TIP_PHYSICS = 'Requires config.physics.enabled';
@@ -25,6 +25,21 @@ const AID_TITLE = {
   meshes: 'Triangle edges. Magenta = authored mesh, cyan = per-vertex UVs, orange = collider fill',
 };
 
+/**
+ * The 3D world's layers, a toggle each (world3dDebugRenderer.js). A layer joins the row when the view draws it: the lathe
+ * casters' and Transform.z's have their bits in WORLD_3D_LAYERS but no entry here yet.
+ */
+const WORLD_3D_ROW = [
+  { layer: 'volumes', label: 'Volumes', title: 'Volumes from setBox, addLevel and setHull: floor ring, roof ring and the edges up, at their heights' },
+  {
+    layer: 'cards',
+    label: 'Cards',
+    title: 'The card each sprite casts for the sun, standing on its foot, and its base ellipse. Select a lamp (Light tab) to turn them to it',
+  },
+  { layer: 'solids', label: 'Solids', title: 'Renders with a footprint: its outline on the floor and at its top' },
+  { layer: 'lights', label: 'Lights', title: 'Each light: its reach on the floor, a stem up its elevation, a diamond if it casts shadows; and the ray of the sun' },
+];
+
 const VISUAL_TIP = {
   physics: TIP_PHYSICS,
   spatial: TIP_SPATIAL,
@@ -34,7 +49,7 @@ const VISUAL_TIP = {
 export class VisualAidsPanel extends DebugPanel {
   constructor(debugUI) {
     super(debugUI);
-    this.elements = { visualToggles: {} };
+    this.elements = { visualToggles: {}, world3dToggles: {} };
   }
 
   create() {
@@ -85,6 +100,12 @@ export class VisualAidsPanel extends DebugPanel {
     row2.appendChild(this.elements.inspectorBtn);
     this.panel.appendChild(row2);
 
+    // The 3D world drawn over the game, a layer a toggle.
+    const world = createRow('margin-top:8px');
+    world.appendChild(createStat('3D world'));
+    for (const entry of WORLD_3D_ROW) world.appendChild(this._world3dButton(entry));
+    this.panel.appendChild(world);
+
     const presets = createRow('margin-top:8px');
     this.elements.presetPhysics = createButton('Physics', '', () => this._preset('physics'));
     this.elements.presetAI = createButton('AI', '', () => this._preset('ai'));
@@ -106,11 +127,18 @@ export class VisualAidsPanel extends DebugPanel {
     return btn;
   }
 
+  /** A 3D world layer's toggle button, kept in elements.world3dToggles by the layer's name. */
+  _world3dButton(entry) {
+    const btn = createButton(entry.label, '', () => this.toggleWorld3dLayer(entry.layer));
+    btn.title = entry.title;
+    this.elements.world3dToggles[entry.layer] = btn;
+    return btn;
+  }
+
   attach() {
     this._applyCaps();
     this.updateState();
   }
-
 
   updateState() {
     const flags = this.debugUI.debugFlags;
@@ -119,6 +147,10 @@ export class VisualAidsPanel extends DebugPanel {
     for (const key in DEBUG_FLAG_KEYS) {
       const btn = toggles[key];
       if (btn) btn.classList.toggle('active', flags.isEnabled(DEBUG_FLAG_KEYS[key]));
+    }
+    const layers = flags.getWorld3dLayers();
+    for (const layer in this.elements.world3dToggles) {
+      this.elements.world3dToggles[layer].classList.toggle('active', (layers & WORLD_3D_LAYERS[layer]) !== 0);
     }
   }
 
@@ -181,6 +213,15 @@ export class VisualAidsPanel extends DebugPanel {
     this.updateState();
     this.debugUI.canvas.syncLoop();
     if (name === 'perf') this.debugUI._toggleSection('performance');
+  }
+
+  /** One layer of the 3D world on or off, the others as they are. */
+  toggleWorld3dLayer(layer) {
+    const flags = this.debugUI.debugFlags;
+    if (!flags) return;
+    flags.showWorld3d(flags.getWorld3dLayers() ^ WORLD_3D_LAYERS[layer]);
+    this.updateState();
+    this.debugUI.canvas.syncLoop();
   }
 
   toggleVisualAid(key) {
