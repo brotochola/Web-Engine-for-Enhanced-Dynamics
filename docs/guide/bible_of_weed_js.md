@@ -495,6 +495,9 @@ An entity's `x`, `y` are its point on the floor; `z` is how high above that poin
 - **Its light**: its pixels take light at their own height plus `z` (a lamp lights a flyer from below and from the
   side), and a `LightEmitter` on it shines from its `elevation` plus `z`, its halo drawn as high as it is. `Flash`'s
   `z` is the same height.
+- **Its meshes and volumes** go up with it: a `MeshRenderer` mesh is drawn `z × heightScaleY` higher, and a volume
+  (`setBox`, `addLevel`, `setHull`) casts from its floor raised by `z`, so a flying platform's box casts a detached
+  shadow as a sprite does.
 - **Picking** finds it where it is drawn; `Camera.worldToScreen(x, y, z)` gives that point. The mouse still reads the
   floor point under the cursor.
 - **Physics stays on the floor.** Box2D is 2D and never writes `z`: a body in the air still collides in the plane with

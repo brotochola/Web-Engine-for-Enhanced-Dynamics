@@ -32,9 +32,11 @@ In the next release (since v0.17.0):
   localX work (a child's z is its parent's plus its localZ, written by the engine; writing a child's z warns). An entity
   at z is drawn z × the camera's heightScaleY higher and still sorted by its floor point; its sun and lamp shadows are
   cast from its height (detached from it, shifted away from the light), its pixels take light at their height plus z,
-  and a LightEmitter on it shines from its `elevation` plus z (so one at elevation 0 off the floor casts shadows). It
-  is picked where it is drawn; `Camera.worldToScreen(x, y, z = 0)`. Box2D stays 2D: a flyer still collides in the plane,
-  and its gravity is the game's code. z is saved as x and y are. At z = 0 every picture is as before (N-532).
+  and a LightEmitter on it shines from its `elevation` plus z (so one at elevation 0 off the floor casts shadows). A
+  `MeshRenderer` mesh on it is drawn that much higher too, and a volume (`setBox`, `addLevel`, `setHull`) casts from its
+  z; the sun's map reaches further past the screen for the highest caster on it. It is picked where it is drawn;
+  `Camera.worldToScreen(x, y, z = 0)`. Box2D stays 2D: a flyer still collides in the plane, and its gravity is the
+  game's code. z is saved as x and y are. At z = 0 every picture is as before (N-532).
 - **`Flash`'s `z` is its height above the floor** (Transform.z), no longer a screen lift: its light shines from
   `elevation + z`, its glow is drawn z × heightScaleY higher, and its pool stays on the floor under x, y. A flash that
   used `z` to lift its pool on the screen now lights the floor under its point (N-532).
@@ -57,6 +59,11 @@ In the next release (since v0.17.0):
   `play(action, loop)` and `setAsset(name, action, options)` take no direction. `setAsset` starts the character facing
   the camera; `direction` is a read-only name. A class listing both LpcAnimComponent and DirectionalSprite throws at
   definition. Saves holding LpcAnimComponent columns change (DX-LPCFACING).
+- **`.lpc` characters are shaded by their normal maps**: with the lights on, a character's normal map (in every `.lpc`
+  the generator exports) loads with its pieces, and each layer's pixels take the lamps' and the sun's light by their own
+  normals, turned and mirrored with the layer, where before the whole figure was lit flat. The relief (the `.lpc`'s height
+  map) stays out: it is how far a pixel bulges out of its card, not a height above the floor. A character loads a little
+  slower and the atlas's twin page grows by its pieces' normals; with the lights off nothing changes (N-519).
 - **Each light casts the side of an `.lpc` character that faces it**, as a DirectionalSprite's frames do: a sun or a lamp
   to a person's side casts their profile, one behind casts their back, with the same frame of the action. Before, every
   light cast the side the camera sees (DX-LPCFACING FC-3).
