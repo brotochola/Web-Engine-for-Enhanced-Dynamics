@@ -637,6 +637,29 @@ function hex(bytes, at, n) {
   return [...bytes.subarray(at, at + n)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Both sides wrote a NaN in the float word at byte `at`. A zenithal particle's NaN height gives a NaN alpha: V8's
+ * Math.min and Math.max make the CPU's own NaN for it (sign set on x64, clear on ARM), the kernel keeps its input's. A NaN
+ * is a NaN whatever its bits (v0.17's measure:all of world3d: these tests failed on Linux and Windows ARM).
+ */
+function bothNaN(a, b, at) {
+  const nan = (bytes) => Number.isNaN(new DataView(bytes.buffer, bytes.byteOffset + at, 4).getFloat32(0, true));
+  return nan(a) && nan(b);
+}
+
+/** `queue` (a snapshot from queueAByte `qa`) with every NaN of its float row columns as one NaN (bothNaN's why). */
+function oneNaN(queue, worker, qa) {
+  const d = new DataView(queue.buffer, queue.byteOffset, queue.byteLength);
+  for (const c of ROW_COLUMNS) {
+    const v = worker[c];
+    if (!(v instanceof Float32Array)) continue;
+    const from = Math.max(0, v.byteOffset - qa);
+    const to = Math.min(queue.byteLength, v.byteOffset - qa + v.byteLength);
+    for (let at = from; at + 4 <= to; at += 4) if (Number.isNaN(d.getFloat32(at, true))) d.setUint32(at, 0x7fc00000, true);
+  }
+  return queue;
+}
+
 async function runCase(t, opts) {
   const k = await setup(opts);
   const { worker, b, source, types, count, maxItems } = k;
@@ -820,6 +843,7 @@ async function runCase(t, opts) {
         if (!v) continue;
         const bpe = v.BYTES_PER_ELEMENT;
         const at = v.byteOffset - qa + r * bpe;
+        if (mine && v instanceof Float32Array && bothNaN(now.queue, js.snap.queue, at)) continue;
         for (let x = 0; x < bpe; x++) {
           const got = now.queue[at + x];
           if (mine && got !== js.snap.queue[at + x]) {
@@ -1766,8 +1790,8 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
     assert.equal(kernelCalls, FRAMES, 'the kernel took every frame');
     for (let f = 0; f < FRAMES; f++) {
       assert.equal(wasm[f].written, js[f].written, `frame ${f}: rows`);
-      const a = wasm[f].snap.queue;
-      const b = js[f].snap.queue;
+      const a = oneNaN(wasm[f].snap.queue, worker, k.m.layout.queueAByte);
+      const b = oneNaN(js[f].snap.queue, worker, k.m.layout.queueAByte);
       const at = a.findIndex((x, i) => x !== b[i]);
       assert.equal(at, -1, `frame ${f}: the queue differs at byte ${at}`);
       wasm[f].snap.state.forEach((v, s2) => {

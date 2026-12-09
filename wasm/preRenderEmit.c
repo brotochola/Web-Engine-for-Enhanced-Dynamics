@@ -227,10 +227,10 @@ _Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
 /* `v || 0` on a number: 0, -0 and NaN become 0. */
 INLINE float or0(float v) { return (v == 0.0f || v != v) ? 0.0f : v; }
 INLINE double fabs_d(double v) { return __builtin_fabs(v); }
-/* Math.min(1, v) and Math.max(0, v): NaN gives V8's NaN for them on x64 (0/0, its sign set) whatever v's sign, and
-   Math.max(0, -0) is +0. */
-INLINE double js_min1(double v) { return v != v ? -__builtin_nan("") : v < 1.0 ? v : 1.0; }
-INLINE double js_max0(double v) { return v != v ? -__builtin_nan("") : v > 0.0 ? v : 0.0; }
+/* Math.min(1, v) and Math.max(0, v): NaN stays a NaN (V8's own NaN has the CPU's sign, so the parity tests take any NaN
+   as a NaN), and Math.max(0, -0) is +0. */
+INLINE double js_min1(double v) { return v != v ? v : v < 1.0 ? v : 1.0; }
+INLINE double js_max0(double v) { return v != v ? v : v > 0.0 ? v : 0.0; }
 
 /* The global animation of (sheet, state), or -1: proxyToGlobalAnim?.[sheet]?.[state]. DX-ONEPATH decision 2 (the owner's
    of 2026-12-06): both ids are u16 and the table is a sheet's: span[2 * sheet] its first entry in the sheet map,
