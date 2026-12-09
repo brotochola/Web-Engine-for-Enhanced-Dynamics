@@ -34,8 +34,6 @@ export const DEBUG_SELECTED_ENTITY_OFFSET = 20;
 
 /**
  * The layers of the 3D world view drawn over the game (world3dDebugRenderer.js), one bit each in the SHOW_WORLD_3D byte.
- * `lathes` and `heights` are reserved for the lathe casters and Transform.z, which the view does not draw yet: their bits
- * exist so a mask means the same once they are.
  */
 export const WORLD_3D_LAYERS = Object.freeze({ volumes: 1, cards: 2, solids: 4, lights: 8, lathes: 16, heights: 32 });
 export const WORLD_3D_ALL = 63;

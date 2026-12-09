@@ -25,10 +25,7 @@ const AID_TITLE = {
   meshes: 'Triangle edges. Magenta = authored mesh, cyan = per-vertex UVs, orange = collider fill',
 };
 
-/**
- * The 3D world's layers, a toggle each (world3dDebugRenderer.js). A layer joins the row when the view draws it: the lathe
- * casters' has its bit in WORLD_3D_LAYERS but no entry here yet.
- */
+/** The 3D world's layers, a toggle each (world3dDebugRenderer.js): every bit of WORLD_3D_LAYERS. */
 const WORLD_3D_ROW = [
   { layer: 'volumes', label: 'Volumes', title: 'Volumes from setBox, addLevel and setHull: floor ring, roof ring and the edges up, at their heights' },
   {
@@ -37,6 +34,7 @@ const WORLD_3D_ROW = [
     title: 'The card each sprite casts for the sun, standing on its foot, and its base ellipse. Select a lamp (Light tab) to turn them to it',
   },
   { layer: 'solids', label: 'Solids', title: 'Renders with a footprint: its outline on the floor and at its top' },
+  { layer: 'lathes', label: 'Lathes', title: 'Lathe casters (setLathe): the round volume each casts from its frame, its rings and meridians, at its pose and z' },
   { layer: 'lights', label: 'Lights', title: 'Each light: its reach on the floor, a stem up to its source (elevation plus the z of its entity), a diamond if it casts shadows; and the ray of the sun' },
   { layer: 'heights', label: 'Heights', title: 'Each entity off the floor (Transform.z): a cross on the floor under it and a stem up to where it is drawn' },
 ];
@@ -138,6 +136,11 @@ export class VisualAidsPanel extends DebugPanel {
 
   attach() {
     this._applyCaps();
+    this.updateState();
+  }
+
+  /** Each tick while open: the toggles follow flags that code set (debugFlags.showWorld3d from a scene's own panel). */
+  update() {
     this.updateState();
   }
 

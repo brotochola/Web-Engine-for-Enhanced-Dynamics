@@ -814,7 +814,8 @@ test('the 3D world row has a toggle for each layer the view draws; each flips it
     const panel = new VisualAidsPanel({ debugFlags: flags, caps: {}, canvas: { syncLoop: () => loops++ } });
     panel.create();
     const toggles = panel.elements.world3dToggles;
-    assert.deepEqual(Object.keys(toggles), ['volumes', 'cards', 'solids', 'lights', 'heights']);
+    assert.deepEqual(Object.keys(toggles), ['volumes', 'cards', 'solids', 'lathes', 'lights', 'heights']);
+    assert.deepEqual(Object.keys(toggles).sort(), Object.keys(WORLD_3D_LAYERS).sort(), 'a toggle for every layer');
     for (const layer of Object.keys(toggles)) assert.ok(toggles[layer].title.length > 20, `${layer} says what it draws`);
 
     toggles.cards.onclick();
@@ -832,6 +833,11 @@ test('the 3D world row has a toggle for each layer the view draws; each flips it
     flags.disableAll();
     panel.updateState();
     assert.equal(toggles.lights.classList.contains('active'), false);
+
+    // Code turning every layer on (a scene's own panel: debugFlags.showWorld3d(true)) shows at the open panel's next tick.
+    flags.showWorld3d(true);
+    panel.update();
+    for (const layer of Object.keys(toggles)) assert.equal(toggles[layer].classList.contains('active'), true, `${layer} on`);
   } finally {
     delete globalThis.document;
   }

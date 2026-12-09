@@ -1458,13 +1458,15 @@ Open the **Layers** tab in the debug overlay. Each layer shows visibility, alpha
 
 ### DebugUI: the 3D world as wireframes
 
-The engine rebuilds a 3D world from the 2D art to light it: cards turned to each light, volumes, solids, heights. The
+The engine rebuilds a 3D world from the 2D art to light it: cards turned to each light, volumes, solids, lathes, heights. The
 **Visual aids** tab's **3D world** row draws it over the game, with the game's camera, as lines, one toggle a layer:
 
 - **Volumes**: every `shadowCaster.setBox` / `addLevel` / `setHull` volume, the edges of its triangles at its pose.
 - **Cards**: each sprite caster's card for the sun (a standing quad across the sun on the card's foot, as tall as the
   picture), and the ellipse of its base where it has one. With a lamp's entity selected, the cards turn to that lamp.
 - **Solids**: each render with a footprint, the outline on the floor and at its top.
+- **Lathes**: each `shadowCaster.setLathe` caster, the round volume it casts (its rings and some meridians) from its
+  frame, at its pose and `z`.
 - **Lights**: each `LightEmitter`'s reach on the floor, a stem up to its source (`elevation` plus its entity's `z`),
   a diamond on those that cast shadows, and the sun's direction as a ray from the middle of the screen.
 - **Heights**: each entity with a `z`, a cross on the floor under it and a stem up to where it is drawn.
