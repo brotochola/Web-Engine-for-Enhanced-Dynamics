@@ -27936,7 +27936,7 @@
       "id": "DX-LPCFACING",
       "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
       "status": "running",
-      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 waits on N-532.",
+      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 built 2026-12-09 (1b7bd77e): each light casts the action's clip that faces it, picked in the cast shaders from the light's ray (the clip table's action rows), no CPU work a frame.",
       "date": "2026-12-07",
       "area": "core",
       "kind": "feature",
@@ -27952,8 +27952,10 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "FC-3 after N-532 1f: each light casts the direction that faces it; FC-4 docs.",
-      "records": [],
+      "next": "FC-4: the DEVLOG entry; the list form of resolveFacing (FC-2's 31 us a frame at 2000 characters) in the world3d plan's final pass; then merge with world3d.",
+      "records": [
+        "R-2343"
+      ],
       "rank": 2
     },
     {
@@ -50221,6 +50223,19 @@
         "6d314c42",
         "585cd777",
         "f645ca94"
+      ]
+    },
+    {
+      "id": "R-2343",
+      "date": "2026-12-09",
+      "time": "04:26",
+      "timeFrom": "recorded",
+      "title": "FC-3: each light casts the side of an .lpc character that faces it, picked in the cast shaders from the light's ray",
+      "verdict": "kept-hygiene",
+      "text": "FC-3 built on branch world3d (1b7bd77e, docs 3ebc7d44). The clip table holds an action row per .lpc action (its clip facing each of LPC_FACING's four directions) and each clip names its row and direction; the cast shaders (spriteIndexed.js weedCastClip, GLSL and WGSL) take the light's ray on the floor at the caster (the sun's -uSunK.xy, a lamp row's from uLampTiles), turn the drawn direction by the light's turn in whole quarters (the rule of prepareSunFrames and lamp_frame_cold) and cast that clip with the entity's clock. A root takes the most layers of its action's four clips. No caster-row bits, no wasm, no CPU work a frame (the plan's two candidates, frame-word bits or the clip in the row, were not needed).\n\nCaptures (compareCaptures --vs HEAD, lpcDeathScene idle hold=1, GTX 1650 Chrome and Radeon Chromium, WebGL and WebGPU): sun in the east, character facing the camera: the left profile (16 761 to 17 186 px changed); sun in the north, facing right: the left profile (15 348); lamp alone: the back (27 560 to 27 928); sun behind the camera: 0 px; DxCaptureScene: 0 px. Suite 4254/4254.\n\nNot measured: GPU time of the map draws (two texel reads a vertex of a piece layer's cast, three under a lamp: below what a draw timer resolves). N-492 (a standing card's shadow off one foot) closes for side suns only; the diagonals still need its own fix.",
+      "commits": [
+        "1b7bd77e",
+        "3ebc7d44"
       ]
     }
   ],
