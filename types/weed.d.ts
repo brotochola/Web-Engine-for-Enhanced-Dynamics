@@ -1482,8 +1482,9 @@ export interface FlashCreateConfig {
   /** Point shadows. Default true. */
   castShadows?: boolean;
   /**
-   * Its source's height above the floor in px, as LightEmitter.elevation: with the casters' heights it makes its shadows'
-   * length (at 0 it casts none), and it widens and flattens the pool. Default 0.
+   * Its source's height above the floor in px, as LightEmitter.elevation (plus its entity's Transform.z): with the
+   * casters' heights it makes its shadows' length (at 0 on the floor it casts none), and it widens and flattens the pool.
+   * Default 0.
    */
   elevation?: number;
   /** A cone's whole aperture in radians, as LightEmitter.coneAngle. Default 2π (round). */
@@ -5192,7 +5193,8 @@ export declare class LightEmitter extends Component {
   /**
    * The source's height above the floor, in px. Widens and flattens the pool without moving it or changing its
    * reach: falloff I / (I + h² + d²). 0 = a light on the floor. With shadows on it is also the height the lamp casts from
-   * (a car under a lamp at 150 px casts a short shadow, under one at 40 px a long one), and a lamp at 0 casts none.
+   * (a car under a lamp at 150 px casts a short shadow, under one at 40 px a long one). The source is at elevation plus
+   * its entity's Transform.z, so a lamp at 0 on the floor casts none and one on an entity off the floor does.
    */
   static elevation: Float32Array;
   /**

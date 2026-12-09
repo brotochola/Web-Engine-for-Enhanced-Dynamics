@@ -91,7 +91,7 @@ Spatial `neighborData` is visual-range only — Box2D does narrowphase itself.
 | ---------------------------------- | -------------- | ------------------------------------------------------------------------------------ |
 | Transform / RigidBody hot fields   | **Write** HEAP | `x,y,rotation,vx,vy,ω,sleeping` — HEAP after `box2dReady` (`bindBox2dHotFields`). If physics is off, pose is a Weed SAB at init (`bindWeedPoseFields`); vel stays unbound |
 | `poseDataA/B` + `poseSync`         | **Write**      | Post-step display snapshot for pre_render / particle (not mid-step HEAP)             |
-| Transform link region              | Read/**Write** | `parent`, `localX`, `localY`, `localRotation` read; each linked child's pose, the child list and the orphan ring written (`Transform.parent`) |
+| Transform link region              | Read/**Write** | `parent`, `localX`, `localY`, `localRotation`, `localZ` read; each linked child's pose and `z`, the child list and the orphan ring written (`Transform.parent`) |
 | Collider                           | Read (sync)    | Shapes, radii, `friction`, layers/masks/`groupIndex`                                 |
 | `colliderFixtureData`              | Read (sync)    | Extra convex polys on the same body (`replacePolygons*`); default pool size 0        |
 | Command ring (`commandSab`)        | **Write** (logic/main) / drain (Box2D) | MPSC sequence-slot pose/vel commands                            |

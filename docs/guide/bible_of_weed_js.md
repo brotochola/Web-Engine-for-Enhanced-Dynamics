@@ -152,6 +152,8 @@ static assets = {
 
 `bigAtlas.json` `meta.proxySheets` (and `meta.individualTextures`) are written by `createBigAtlas` / the bake tool. Boot also overlaps atlas load with audio, tilemaps, flowfields, and shaders; unbaked scenes pack on the main thread at boot.
 
+The bake takes the scene's `.lpc` characters (`assets.LpcCharacters`) and Adobe Animate assets too. They still load at boot for their animations, but their pieces come from the bake instead of being packed. The same assets always pack the same way, so two bakes give the same files. Beside the bake, `bigAtlas.sources.json` lists every file the scene's assets name, each with its SHA-256. A test that hashes those files again can tell when the bake is older than its sources; `demos/tests/lpcCrowdDemo.test.js` does this for the LPC Crowd demo, whose 47 characters take over a minute to pack. A stale bake draws the old pieces, so bake again after changing a source.
+
 An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
 
 ### Sprites seen small: the atlas's mip filter (`renderer.atlasMipmapFilter`)
