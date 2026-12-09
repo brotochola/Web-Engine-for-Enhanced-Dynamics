@@ -49,6 +49,9 @@ In the next release (since v0.17.0):
   `play(action, loop)` and `setAsset(name, action, options)` take no direction. `setAsset` starts the character facing
   the camera; `direction` is a read-only name. A class listing both LpcAnimComponent and DirectionalSprite throws at
   definition. Saves holding LpcAnimComponent columns change (DX-LPCFACING).
+- **Each light casts the side of an `.lpc` character that faces it**, as a DirectionalSprite's frames do: a sun or a lamp
+  to a person's side casts their profile, one behind casts their back, with the same frame of the action. Before, every
+  light cast the side the camera sees (DX-LPCFACING FC-3).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).
