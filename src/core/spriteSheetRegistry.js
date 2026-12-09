@@ -2,7 +2,7 @@
 // Provides string->index mapping for animations without runtime overhead
 // String lookups happen ONCE at setup, game loop uses fast numeric indices
 
-import { resolveHeightScaleY } from '../util/cameraView.js';
+import { resolveFloorScaleY, resolveHeightScaleY } from '../util/cameraView.js';
 import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds } from './atlas/frameIds.js';
@@ -871,6 +871,8 @@ class SpriteSheetRegistry {
       ...rest,
       // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
       sceneHeightScaleY: camera ? resolveHeightScaleY(camera) : NaN,
+      // DX-PRISM: the floor an isometric sheet without an artCamera was drawn on.
+      sceneFloorScaleY: camera ? resolveFloorScaleY(camera) : NaN,
       builtins,
     });
     this.registerPackedAtlasIds(packed.json);

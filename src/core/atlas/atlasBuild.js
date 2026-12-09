@@ -24,6 +24,7 @@ import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { cutPixels, decalTexturesFrom } from './atlasFrames.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
+import { inferPrism, prismMapsFor } from './prismInference.js';
 
 /**
  * Put the atlas inputs back in the order the scene declares its assets. Loads
@@ -250,6 +251,8 @@ const INF_SIDE = Infinity;
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
  *   resolveHeightScaleY of config.camera): a sheet drawn for another camera (its artCamera) has its heights scaled to it
  *   (spriteMaps.js artCameraHeightScale); NaN (no camera), none is
+ * @param {number} [options.sceneFloorScaleY] - DX-PRISM: the scene camera's floorScaleY (resolveFloorScaleY), the floor an
+ *   isometric sheet without an artCamera was drawn on; NaN (no camera): its prisms are not inferred
  * @param {Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean,
  *   }>} options.builtins - the built-in textures (atlasBuiltins.js drawBuiltinTextures, as canvases
  *   or their ImageBitmaps), in their order; their unshaded marks are DX-GLOWRADIUS's unshadedGlows
@@ -274,6 +277,7 @@ export async function buildBigAtlas(
     trimAlphaThreshold = ASSETS_DEFAULTS.trimAlphaThreshold,
     keepMapsTexels = false,
     sceneHeightScaleY = NaN,
+    sceneFloorScaleY = NaN,
     builtins = [],
     decals = false,
     mapsCanvas: wantMapsCanvas = true,
@@ -382,7 +386,8 @@ export async function buildBigAtlas(
     for (const [sheetName, config] of Object.entries(assetsConfig.spritesheets)) {
       spritesheetPromises.push(
         loadSpritesheet(sheetName, config).then((sheetData) => {
-          const { img, jsonData, maps, unshaded = false, artCamera = null } = sheetData;
+          const { img, jsonData, unshaded = false, artCamera = null } = sheetData;
+          let maps = sheetData.maps;
           const excluded = config.excludeAnimations || [];
 
           // 1. Determine which animations and frames are actually needed
@@ -439,6 +444,13 @@ export async function buildBigAtlas(
           const read = rx1 > rx0 ? readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0) : null;
           if (trimImages) sheetPixels = read;
 
+          // DX-PRISM: an isometric sheet's frames read as the prisms they show (prismInference.js): their height and normal
+          // maps made here, in the same region as the pixels read, then taken as a sheet's own maps are (paintMapsPage).
+          const prism = config.isometricPrism === true
+            ? prismSheet(sheetName, read, maps, artCamera, sceneFloorScaleY, sceneHeightScaleY)
+            : null;
+          if (prism !== null) maps = prism.maps;
+
           // DX-ATLASDEDUP: each frame's texels hashed (atlasDedup.js); two frames of this sheet on one rectangle, or whose
           // texels are equal (compared here, the pixels in hand), share it. A sheet with maps leaves the compare to
           // markSharedPictures, which compares the maps too. A frame past the sheet's edge, or off whole pixels (N-520), is
@@ -487,8 +499,9 @@ export async function buildBigAtlas(
               if (!config.pieces) lathe = latheProfileOf(opaque, originalW, originalH, base);
             }
 
+            let trimBounds = null;
             if (sheetPixels) {
-              const trimBounds = getTrimBoundsInPixels(sheetPixels, frame.x, frame.y, originalW, originalH, trimAlphaThreshold);
+              trimBounds = getTrimBoundsInPixels(sheetPixels, frame.x, frame.y, originalW, originalH, trimAlphaThreshold);
 
               if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
                 packedWidth = trimBounds.width;
@@ -499,6 +512,15 @@ export async function buildBigAtlas(
                 trimmedCount++;
                 savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
               }
+            }
+
+            // DX-PRISM: its prism around the anchor it is drawn on (its pivot, else the sprites' default, 0.5, 1).
+            let prismFootprint = null;
+            if (prism !== null) {
+              prism.spec.anchorX = frameData.pivot ? frameData.pivot.x : 0.5;
+              prism.spec.anchorY = frameData.pivot ? frameData.pivot.y : 1;
+              const shown = inferPrism(read, frame, trimBounds, prism.spec, prism.pixels);
+              if (shown !== null) prismFootprint = shown.footprint;
             }
 
             const entry = {
@@ -545,7 +567,9 @@ export async function buildBigAtlas(
               solidRect: sheetPixels
                 ? frameSolidRect(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight) ?? undefined
                 : undefined,
-              footprint: Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null,
+              footprint: prismFootprint ?? (Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null),
+              // DX-PRISM: a prism was inferred: it stands on its contact as a render does (paintMapsPage).
+              prism: prismFootprint !== null,
               sunCard,
               renderDirections: isRenderDirections(config.directions ?? jsonDirections),
               // The floor its picture was drawn on (its art camera's floorScaleY; 0: the scene's own).
@@ -1001,7 +1025,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
   for (const g of groups.values()) {
     if (!g.maps.heightImg) continue;
     for (const d of g.members) {
-      if (!d.renderDirections) continue;
+      if (!d.renderDirections && d.prism !== true) continue;
       const sr = d.sourceRect;
       const opaque = opaqueMask(colours.get(d), sr.w, sr.h);
       const heights = readHeights(cut(pixelsOf(g.maps.heightImg), sr), sr.w, sr.h, g.maps.maxHeight);
@@ -1215,6 +1239,9 @@ export function getTrimBounds(img, alphaThreshold = 0) {
  * data holds the rows of the clamped rectangle.
  */
 export function readImagePixels(img, rx = 0, ry = 0, rw = img.width, rh = img.height) {
+  // DX-PRISM: maps made at build (prismMapsFor) come as pixels already read, a region of their sheet: cutPixels reads
+  // any rectangle of it, outside it transparent.
+  if (isReadPixels(img)) return img;
   const x = Math.max(0, Math.floor(rx));
   const y = Math.max(0, Math.floor(ry));
   const width = Math.max(1, Math.min(img.width, Math.ceil(rx + rw)) - x);
@@ -1223,6 +1250,42 @@ export function readImagePixels(img, rx = 0, ry = 0, rw = img.width, rh = img.he
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
   return { data: ctx.getImageData(0, 0, width, height).data, x, y, width, height };
+}
+
+/** Whether `img` is pixels already read ({ data, x, y, width, height }, readImagePixels' shape), not an image. */
+function isReadPixels(img) {
+  return img.data instanceof Uint8ClampedArray && typeof img.x === 'number' && typeof img.y === 'number';
+}
+
+/**
+ * DX-PRISM: what an isometric sheet (`isometricPrism: true`) needs to have its frames' prisms inferred: the twin buffers
+ * its maps are written into (prismMapsFor, over the pixels read), those buffers as the sheet's maps, and the camera its
+ * art was drawn for (its artCamera, else the scene's), whose anchor each frame fills in. Null, warned, when it cannot be:
+ * the sheet brings maps of its own (they win), or there is no camera to read the picture with.
+ */
+function prismSheet(sheetName, read, ownMaps, artCamera, sceneFloorScaleY, sceneHeightScaleY) {
+  if (ownMaps) {
+    console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism is left out, the sheet's own height and normal maps are used`);
+    return null;
+  }
+  const floorScaleY = artCamera !== null ? artCamera.floorScaleY : sceneFloorScaleY;
+  const heightScaleY = artCamera !== null ? artCamera.heightScaleY : sceneHeightScaleY;
+  if (!(floorScaleY > 0) || !(heightScaleY > 0)) {
+    console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism needs a camera that shows height (config.camera, or the sheet's artCamera)`);
+    return null;
+  }
+  if (read === null) return null;
+  const pixels = prismMapsFor(read);
+  return {
+    pixels,
+    // Its own key: no other sheet shares these maps' rectangles (paintMapsPage, E-496). The heights are px of height of
+    // the art's camera, scaled to the scene's as a sheet's own maps are (artCameraHeightScale).
+    maps: {
+      heightImg: pixels.heights, normalImg: pixels.normals, reliefImg: null, maxHeight: 0, key: `prism|${sheetName}`,
+      heightScale: artCamera !== null ? artCameraHeightScale(artCamera, sceneHeightScaleY) : 1,
+    },
+    spec: { anchorX: 0.5, anchorY: 1, floorScaleY, heightScaleY },
+  };
 }
 
 /**

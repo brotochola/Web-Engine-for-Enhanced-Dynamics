@@ -7,7 +7,7 @@
 
 import { resolvedAssetUrl } from '../../util/fetchAsset.js';
 import { resolveAssetUrls } from './atlasCache.js';
-import { resolveHeightScaleY } from '../../util/cameraView.js';
+import { resolveFloorScaleY, resolveHeightScaleY } from '../../util/cameraView.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
@@ -53,9 +53,11 @@ export async function assetsForWorker(assetsToLoad, resolve = resolvedAssetUrl) 
 export async function loadPackedAtlas(assetsToLoad, { options = {}, camera = null, unshadedGlows = false, decals, worker, withMapsTexels = false }) {
   // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
   const sceneHeightScaleY = camera ? resolveHeightScaleY(camera) : NaN;
+  // DX-PRISM: and its floorScaleY, the floor an isometric sheet without an artCamera was drawn on.
+  const sceneFloorScaleY = camera ? resolveFloorScaleY(camera) : NaN;
   const builtins = drawBuiltinTextures({ unshadedGlows });
   // DX-MAPS: the twin page's texels as computed (keepMapsTexels), its bitmap made from them, not from a canvas.
-  const packOptions = { ...options, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY, decals: decals === true };
+  const packOptions = { ...options, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY, sceneFloorScaleY, decals: decals === true };
   // SST-6: the atlas cache, unless the scene turns it off; a bundle's code is named by the engine's version.
   const cache = {
     enabled: (options.atlasCache ?? ASSETS_DEFAULTS.atlasCache ?? true) !== false,
