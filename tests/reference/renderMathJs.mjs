@@ -1,5 +1,6 @@
 // JS twins of the shaders' math, for the tests (N-303 CR-12: out of src/, where only tests read them). Each one follows
 // its shader line for line; the tests compare them with the shader text and with what the programs write.
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from '../../src/render/depthFootTerms.js';
 import { PIXEL_DEPTH_BANDS, PIXEL_DEPTH_FLOOR_STEPS, PIXEL_DEPTH_PAINTER_STEPS } from '../../src/render/pixelDepth.js';
 
 /**
@@ -98,4 +99,38 @@ export function readLightDataTexel(data, maxLights, lightIndex, out = {}) {
   out.g = data[i1 + 1];
   out.b = data[i1 + 2];
   return out;
+}
+
+/** The largest depth foot code: 24 bits (the GPU reads the V tile offset as code / 65536, exact in a float32). */
+export const DEPTH_FOOT_MAX = 16777215;
+
+/**
+ * N-450: the depth foot code (depthFootTerms.js; wasm/preRenderEmit.c depth_foot_code is this function's twin) of a
+ * foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
+ * rounds to 0 or is not a number.
+ * @param {number} dy
+ * @returns {number}
+ */
+export function depthFootCode(dy) {
+  const r = Math.floor(Math.fround(dy) * DEPTH_FOOT_UNITS + 0.5);
+  if (!(r !== 0 && r === r)) return 0;
+  if (r <= -DEPTH_FOOT_BIAS) return 1;
+  if (r >= DEPTH_FOOT_MAX - DEPTH_FOOT_BIAS) return DEPTH_FOOT_MAX;
+  return DEPTH_FOOT_BIAS + r;
+}
+
+/**
+ * The y the depth programs stand an instance on (DEPTH_FOOT_GLSL in JS, from a render-queue row): its y, plus its foot
+ * code's px where it carries one (no tile multiplier, U 0, V a code).
+ * @param {number} y the row's y
+ * @param {number} tileMulX
+ * @param {number} tileMulY
+ * @param {number} tileOffU the row's U tile offset (the queue's u32)
+ * @param {number} tileOffV its V tile offset
+ * @returns {number}
+ */
+export function depthFootY(y, tileMulX, tileMulY, tileOffU, tileOffV) {
+  const fy = Math.fround(y);
+  if (tileOffV === 0 || tileOffU !== 0 || tileMulX !== 0 || tileMulY !== 0) return fy;
+  return Math.fround(fy + (tileOffV - DEPTH_FOOT_BIAS) / DEPTH_FOOT_UNITS);
 }

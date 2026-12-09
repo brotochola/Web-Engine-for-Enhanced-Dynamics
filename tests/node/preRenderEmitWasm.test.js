@@ -25,7 +25,7 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { computeBufferSize, createViews, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
-import { depthFootCode } from '../../src/render/pixelDepth.js';
+import { depthFootCode } from '../reference/renderMathJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
