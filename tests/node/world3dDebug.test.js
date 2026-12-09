@@ -642,3 +642,64 @@ test('with the sun off the cards have nothing to turn to and the ray is not draw
     Sun.unbind();
   }
 });
+
+// ---- the panel's row --------------------------------------------------------------------------------------------
+
+import { VisualAidsPanel } from '../../src/core/debug/panels/visualAidsPanel.js';
+
+class PanelElement {
+  constructor(tag) {
+    this.tagName = tag;
+    this.children = [];
+    this.style = {};
+    this.textContent = '';
+    this.title = '';
+    this.className = '';
+    const classes = new Set();
+    this.classList = {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, on) => {
+        if (on) classes.add(c);
+        else classes.delete(c);
+      },
+    };
+  }
+
+  appendChild(node) {
+    this.children.push(node);
+    return node;
+  }
+}
+
+test('the 3D world row has a toggle for each layer the view draws; each flips its own bit and leaves the rest', () => {
+  globalThis.document = { createElement: (tag) => new PanelElement(tag) };
+  try {
+    const flags = new DebugFlags(new SharedArrayBuffer(32));
+    let loops = 0;
+    const panel = new VisualAidsPanel({ debugFlags: flags, caps: {}, canvas: { syncLoop: () => loops++ } });
+    panel.create();
+    const toggles = panel.elements.world3dToggles;
+    assert.deepEqual(Object.keys(toggles), ['volumes', 'cards', 'solids', 'lights']);
+    for (const layer of Object.keys(toggles)) assert.ok(toggles[layer].title.length > 20, `${layer} says what it draws`);
+
+    toggles.cards.onclick();
+    toggles.lights.onclick();
+    assert.equal(flags.getWorld3dLayers(), WORLD_3D_LAYERS.cards | WORLD_3D_LAYERS.lights);
+    assert.equal(toggles.cards.classList.contains('active'), true);
+    assert.equal(toggles.volumes.classList.contains('active'), false);
+    assert.equal(loops, 2, 'the canvas loop follows each change');
+
+    toggles.cards.onclick();
+    assert.equal(flags.getWorld3dLayers(), WORLD_3D_LAYERS.lights);
+    assert.equal(toggles.cards.classList.contains('active'), false);
+
+    // Another thing turning the layers off (the Off button, disableAll) shows in the row at the next updateState.
+    flags.disableAll();
+    panel.updateState();
+    assert.equal(toggles.lights.classList.contains('active'), false);
+  } finally {
+    delete globalThis.document;
+  }
+});
