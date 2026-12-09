@@ -28224,7 +28224,7 @@
       "id": "N-530",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-08",
       "title": "A sprite's shadow stands on its anchor: the card's foot (its base's centre) is the point setAnchor puts at the entity's x, y, not the picture's lowest opaque row; a loose texture gets a measured base as a sheet's frame does, so baseRadius works on it",
       "aliases": [
@@ -28234,8 +28234,10 @@
         "loose texture base"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2340"
+      ],
+      "result": "Kept 2026-12-08 (1dc8ab9f): at anchorY other than 1 the base's centre is the anchor, heights from the lowest row (a cut at the anchor dropped the pedestal); loose textures get a measured base.",
       "statusText": "Asked by the owner 2026-12-08 on lpcBlastScene (\"deberia salir del punto donde esta el anchor!\"): tallLight (51 x 132) is set to setAnchor(0.5, 0.9) to stand on its octagonal foot, and its lamp shadow still leaves from the foot's front tip, 13 sprite px (26 screen px at zoom 2) lower. Today the sun card (instancedSpriteShadow.vert.glsl, weed:sunCard) and the lamps' card (lampShadowMap.js lampMapVertex) put the foot under the frame's lowest opaque row, or on the base measured from its lowest rows (frameBase.js measureStandingBase); the anchor moves the picture and its shadow together. Only a fixed card (orient 'fixed') stands at its anchor. atlasBuild.js measures a base for a sheet's frames only: a loose texture (scene assets.textures, as tallLight) has none, so baseRadius, which corrects a measured base, changes nothing on it. tallLight measured as a frame: rows 120..125 are 27 px wide, the foot's centre about 9 px above the tip; measureStandingBase would give rx 8, ry 4.8 at the tip. The case for it: the entity's x, y is its floor point everywhere else (its collider, a light's floor point), so its shadow should stand there too, and a height above the floor (z, being discussed) goes in its own column, not in the anchor. Open: the default anchor (0.5, 1) is a sheet frame's bottom, padding under the feet included; proposed: anchorY 1 keeps today's foot (the lowest opaque row; on a trimmed loose texture that is the anchor already), any other anchor is the base's centre, the measured radius (or baseRadius) kept for the edge towards the light. The owner, 2026-12-08: anchorY 1 keeps today's foot (the lowest opaque row, or the measured base); any other anchorY stands the base's centre at the anchor (the entity's x, y plus N-531's offsets), the measured radius or baseRadius still taking the card to the edge towards each light, and the rows drawn below the anchor lie on the floor.",
       "next": "Ask the owner about the default anchor (above). Then the base's centre at the anchor in the sun card and the lamps' card, WebGL and WebGPU, and a base measured for loose textures (the same function, where sheets measure it); with N-531. Captures before and after: Predator light3d (its tree, rock, trash, house and person set anchors), buenosAires, sunStreet, the light bench, burningBoxes and lpcBlast's lamps (49 demo files call setAnchor). Characters of layers (.lpc, Adobe) cast their pieces' card and stay as they are."
     },
@@ -28243,7 +28245,7 @@
       "id": "N-531",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-08",
       "title": "shadowCaster.setSprite({ anchorX, anchorY }) without a frame moves the foot of the sun's and the lamps' card, as its doc says: today anchorOffsetY reaches neither foot, and anchorOffsetX only the foot's column of a frame with no measured base",
       "aliases": [
@@ -28252,8 +28254,10 @@
         "anchorOffsetY unused"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2339"
+      ],
+      "result": "Kept 2026-12-08 (994a83c4): the offsets move the sun's and the lamps' card foot and its column; 0 px without them.",
       "statusText": "Found 2026-12-08 reading the shaders for N-530; the owner: \"shadowCaster.setSprite({ anchorY }) deberia andar!\". shadowCaster.js documents anchorX/anchorY without a frame as moving the foot from the sprite's anchor (the anchorOffsetX/Y columns, which \"the shadow shaders add to the row's anchor\"). The rows carry them (aInstShadow.yz: anchor = aInstAnchor + offset), but the sun card's and the lamps' foot are worked out from aInstAnchor and the trim's bottom (instancedSpriteShadow.vert.glsl weed:sunCard, lampShadowMap.js lampMapVertex): the offset's y is read only by the old 2D point-light shadow, and its x only for the foot's column when the frame has no base. The WGSL twins not read yet. On a character of layers the call throws (N-487), unchanged.",
       "next": "With N-530 (the foot at the anchor, then plus the offset): the sun card and the lamps' card, WebGL and WebGPU; a test that both cards' foot moves by the offset; the doc kept as it is."
     },
@@ -28281,7 +28285,7 @@
       "id": "N-533",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-08",
       "title": "A character of layers' pieces take the light and the shadows at their height above the character's feet, not above each piece's own lowest row: an .lpc head stood at its chin and its hair at its ears",
       "aliases": [
@@ -28291,8 +28295,10 @@
         "lpc shadow on heads"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2337"
+      ],
+      "result": "Kept 2026-12-08 (d113f718): an .lpc/Adobe character's pieces take light and shadows at their height above the feet; face map highest 25.9 -> 52.9 standing, 31.5 -> 0 lying.",
       "statusText": "Found 2026-12-08 on lpcBlastScene: under the street lamps (lighting.shadows, elevation 110, people about 66 px of height) a person behind another went dark whole, head included, where only the legs and torso should. The G-buffer stands a card's pixels on vFootY (faceMap.js faceMapVertex): the owner's foot word for a decoration with an owner (N-275), else the instance's own trimmed bottom. A character's pieces are expanded from its root row in the vertex shader (spriteIndexed.js weedPieceLayer), which overwrites aInstXY with the piece's place, and their words carry no foot (gpuPack.c, GBUF_FOOT_NONE), so each piece stood on its own bottom. The .lpc maps are not loaded yet (N-519; they are a relief, not an altitude), so every LPC pixel takes that card path. m01 idle_down_0 (pieces lower y43 h20, upper y32 h11, head y12 h24, ground row 62, heightScaleY 0.752): legs 0..26.6 (right), torso 0..14.6 for 25.3..39.9, head 0..32 for 34.6..66.5, the face about 16 for about 50. The low z also moves the pixel's floor point (faceLight's p.y) about 35 floor px behind the person, inside the shadow of the one in front. The casters were right: PIECE_CAST_GLSL stands each piece's card on the clip's ground.",
       "next": "Keep the root's place in weedPieceLayer (GLSL global, WGSL local), read the step's ground code in the G-buffer's programs, and give a piece row vFootY = the root's y plus its seam (turned pose), a tilted step's tiltK folded in per vertex (vFootY = mix(world.y, foot, k)); WebGL and WebGPU. Captures before/after (compareCaptures --gbuf, a probe of a head texel's height), lpcDeathScene ?hold, lpcCrowdScene and pieceSpriteScene ?lit=1, adobePieceCaptureScene ?lit=1, lpcBlast, both GPUs. CPU-expanded fallback rows (piecesDropped) keep their own foot."
     },
@@ -28300,7 +28306,7 @@
       "id": "N-534",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-08",
       "title": "Pixel depth stands a character of layers' pieces on the character's feet (the painter's sort line), not on each piece's pivot: a head sorted behind a thing whose foot is between the head and the feet",
       "aliases": [
@@ -28309,8 +28315,10 @@
         "depthFootY piece"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2338"
+      ],
+      "result": "Kept 2026-12-08 (61d0c32c): pixel depth sorts a character's layers on its feet (weedRootXY.y); 77 of 80 changed px match the picture without depth, 27 before.",
       "statusText": "Found 2026-12-08 with N-533: DEPTH_FOOT_GLSL (pixelDepth.js) sets depthFootY = aInstXY.y, read after the pieces' prologue has moved aInstXY to the piece's pivot, in the colour programs and in the G-buffer's; the painter and the CPU sort use the root's (adobeRootSortLine.test.js). Pixel depth turns on in an oblique view with a sheet that has maps, faces or walls.",
       "next": "With N-533's saved root: a piece row's depthFootY is the root's y, colour and G-buffer programs, WebGL and WebGPU; depthSortCheck on a scene where a post stands between a person's head and feet."
     }
@@ -50024,6 +50032,57 @@
       "commits": [
         "897872ea",
         "5c687d01"
+      ]
+    },
+    {
+      "id": "R-2337",
+      "date": "2026-12-08",
+      "time": "22:19",
+      "timeFrom": "recorded",
+      "title": "Pieces lit from the character's feet: head 25.9 -> 52.9 px high, lying 31.5 -> 0",
+      "verdict": "kept-hygiene",
+      "text": "Built and kept (d113f718, the knob 5b9269ef before it). The G-buffer stood each piece of an .lpc or Adobe character on its own trimmed bottom, so a head stood at its chin and its floor point fell behind the person, in the shadow of whoever stood in front: under LPC Blast's lamps the second row went dark head and all. The by-row programs keep the root's place (weedRootXY, the feet) and whether a row is a layer; the G-buffer programs read the step's ground and stand each point as high as the casters do (its rise over the root while standing; along the seam's tip times the tilt's cosine on a grounded step). WebGL and WebGPU; colour programs read no ground.\n\nFace map heights, lpcDeathScene ?sun=0&row=3&action=idle&hold=1 (w01, heightScaleY 1, GTX 1650): highest 25.9 -> 52.9, feet to head linear. ?action=hurt&hold=6 (lying, tilt 90): highest 31.5 -> 0. Ids maps identical; WebGL and WebGPU change the same 1 727 texels in ?row=2&rowGap=40. No timing: a few ops a vertex on the G-buffer's piece rows, off every STEP_MS.\n\nLeft as a limit: the type-6 fallback rows the CPU expands when the pieces column is dropped (they warn) keep their own foot.",
+      "commits": [
+        "d113f718",
+        "5b9269ef"
+      ]
+    },
+    {
+      "id": "R-2338",
+      "date": "2026-12-08",
+      "time": "22:32",
+      "timeFrom": "recorded",
+      "title": "Pieces' pixel depth on the feet: 77 of 80 changed px now match the layers' order (27 before)",
+      "verdict": "kept-hygiene",
+      "text": "Built and kept (61d0c32c, the knob adc20653 before it). With pixel depth a by-row program that draws pieces now writes depthFootY = the root's y for a layer (weedRootXY), the painter's sort line, instead of each layer's pivot: spriteIndexedVertex over a G-buffer program, pixelDepthVertex through pieceDepthFootGlsl over a colour program, spriteRowsWgsl on WebGPU.\n\nlpcDeathScene ?action=shotgun_aim&dir=down&hold=1&row=3&depth=1 against d113f718: 80 px change, the same on both backends and both GPUs (GTX 1650 WebGL and WebGPU, Radeon WebGL); 77 of them now match the picture without pixel depth (the layers' own order), 27 before. A standing .lpc layer has no offset, so idle frames draw the same. No timing: one select a vertex.",
+      "commits": [
+        "61d0c32c",
+        "adc20653"
+      ]
+    },
+    {
+      "id": "R-2339",
+      "date": "2026-12-08",
+      "time": "22:48",
+      "timeFrom": "recorded",
+      "title": "setSprite({ anchorX, anchorY }) moves the card's foot: 0 px with no offsets, the shadow 15 px right and 13 px down at 0.3/0.1",
+      "verdict": "kept-hygiene",
+      "text": "Built and kept (994a83c4, the knob dc772e1b before it). setSprite's anchorX / anchorY without a frame (aInstShadow.yz) reached only the foot's column of a frame without a measured base, which slid the card the other way, and their y nothing. Now the foot moves by offset x size x scale and the picture's column at the foot with it, so the card stays under its picture: the sun's card and the lamps', GLSL and WGSL, with or without a measured base. Renders' contacts, fixed cards, characters of layers (the call throws) and the old 2D point light unchanged.\n\nlpcDeathScene ?action=idle&hold=1&prop=1 against dc772e1b: no offsets, 0 px change (GTX 1650 WebGL). With ?propShadowX=0.3&propShadowY=0.1: 71 187 px (WebGL), 70 956 px (WebGPU); the post's two shadows leave 15 px right and 13 px down of its foot. WebGL against WebGPU after: 496 px past 8 levels (338 before).",
+      "commits": [
+        "994a83c4",
+        "dc772e1b"
+      ]
+    },
+    {
+      "id": "R-2340",
+      "date": "2026-12-08",
+      "time": "23:10",
+      "timeFrom": "recorded",
+      "title": "A card stands on its anchor at anchorY other than 1, uncut: the post's shadow as wide as its pedestal",
+      "verdict": "kept-hygiene",
+      "text": "Built and kept (1dc8ab9f). The owner's rule (2026-12-08): at anchorY 1 the card's foot is as before (the lowest opaque row, or the base measured there); at any other anchorY the base's centre is the anchor (the entity's x, y, plus N-531's offsets), the measured radius or baseRadius still taking the card to the base's edge towards each light. Sun and lamps, GLSL and WGSL; renders' contacts, fixed cards and characters of layers untouched. Loose textures now get a measured base as a sheet's frame does (atlasBuild.js standingBaseOf over the trimmed rectangle), so baseRadius works on them; atlasDedup's json golden cad90512 -> d6deda9a, texels the same.\n\nA first version also cut the card at the anchor's row (the rows below it on the floor). The owner saw the post's shadow thinner than its base: the cut dropped the pedestal's widest rows (27 px, rows 120 to 125 under the anchor's 118.8 for tallLight at 0.9). Kept uncut: the heights still count from the lowest opaque row, so the pedestal casts its full width from the base's middle.\n\ncompareCaptures --vs HEAD (994a83c4), stills: lpcDeathScene ?action=idle&hold=1&prop=1&propAnchorY=0.9, 48 177 of 921 600 px (WebGL, GTX 1650), 48 447 (WebGPU, GTX 1650), 48 130 (WebGL, Radeon iGPU), the shadow the same on all three. sunStreetScene ?still=1&hour=15&cars=0: 43 700 px, the street lamps (anchorY 0.9) standing on their foot's middle at the old width. lpcBlastScene ?crowd=1: 46 205 px, nearly all a crowd that spawns differently each run. npm run test:node 4 186 of 4 187 (the one failing, N-515 parity, the uncommitted .lpc re-export, fixed in ef595aaf); test:demos 187 of 187. No timing: a select and a branch a vertex of the shadow cards.\n\nNot compared: Predator's light3d props (the person 0.98, rock and trash 0.66, the non-light3d offsets 0.17 and 0.34) move with the camera and have no still knob; light3dCompareScene showed 0 px in flat and at pitch 47.",
+      "commits": [
+        "1dc8ab9f"
       ]
     }
   ],
