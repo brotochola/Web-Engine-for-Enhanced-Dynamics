@@ -658,6 +658,7 @@ export interface DebugFlagConstants {
   readonly SHOW_NEIGHBORS: 3;
   readonly SHOW_SPATIAL_GRID: 4;
   readonly SHOW_ENTITY_INFO: 5;
+  readonly SHOW_LIGHTS: 6;
   readonly SHOW_FPS_GRAPH: 7;
   readonly SHOW_PROFILER: 8;
   readonly SHOW_ENTITY_INDICES: 9;
@@ -669,6 +670,9 @@ export interface DebugFlagConstants {
   readonly SHOW_COLLISION_CANDIDATES: 15;
   readonly SHOW_JOINTS: 16;
   readonly SHOW_ENTITY_ORIGINS: 17;
+  readonly SHOW_MESHES: 18;
+  /** The 3D world drawn over the game: one bit a layer (volumes 1, cards 2, solids 4, lights 8, lathes 16, heights 32). */
+  readonly SHOW_WORLD_3D: 19;
 }
 
 export interface DebugFlagsPalette {
@@ -681,6 +685,9 @@ export interface DebugFlagsPalette {
   text: number;
 }
 
+/** A layer of the 3D world view (DebugFlags.showWorld3d). */
+export type DebugWorld3dLayer = 'volumes' | 'cards' | 'solids' | 'lights' | 'lathes' | 'heights';
+
 export interface DebugFlagsEnableOptions {
   colliders?: boolean;
   velocity?: boolean;
@@ -688,15 +695,18 @@ export interface DebugFlagsEnableOptions {
   neighbors?: boolean;
   spatialGrid?: boolean;
   entityInfo?: boolean;
+  lights?: boolean;
   fpsGraph?: boolean;
-  profiler?: boolean;
   entityIndices?: boolean;
+  activeOnly?: boolean;
   debugDraws?: boolean;
   sleepingEntities?: boolean;
   sleepingCells?: boolean;
-  collisionCandidates?: boolean;
   joints?: boolean;
   entityOrigins?: boolean;
+  meshes?: boolean;
+  /** The 3D world drawn over the game: true every layer, false none, a layer's name, a list of names, or a mask. */
+  world3d?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[];
 }
 
 export interface DebugFlagsStateSnapshot {
@@ -706,15 +716,18 @@ export interface DebugFlagsStateSnapshot {
   neighbors: boolean;
   spatialGrid: boolean;
   entityInfo: boolean;
+  lights: boolean;
   fpsGraph: boolean;
-  profiler: boolean;
   entityIndices: boolean;
+  activeOnly: boolean;
   debugDraws: boolean;
   sleepingEntities: boolean;
   sleepingCells: boolean;
-  collisionCandidates: boolean;
-  constraints: boolean;
+  joints: boolean;
   entityOrigins: boolean;
+  meshes: boolean;
+  /** Whether any layer of the 3D world is on (getWorld3dLayers says which). */
+  world3d: boolean;
 }
 
 export interface QuerySystemPrecomputeComponentMap {
@@ -2788,8 +2801,8 @@ export declare class DebugFlags {
   flags: Uint8Array;
   colors: DebugFlagsPalette;
   constructor(debugBuffer: SharedArrayBuffer);
-  /** Turn one flag (DEBUG_FLAGS) on or off. */
-  setFlag(flag: number, enabled?: boolean): this;
+  /** Turn one flag (DEBUG_FLAGS) on or off; SHOW_WORLD_3D takes what showWorld3d takes. */
+  setFlag(flag: number, enabled?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[]): this;
   showColliders(enabled?: boolean): this;
   showVelocity(enabled?: boolean): this;
   showAcceleration(enabled?: boolean): this;
@@ -2809,6 +2822,10 @@ export declare class DebugFlags {
   showJoints(enabled?: boolean): this;
   showEntityOrigins(enabled?: boolean): this;
   showMeshes(enabled?: boolean): this;
+  /** The 3D world's layers drawn over the game: true every layer, false none, a mask, a layer's name or a list of names. */
+  showWorld3d(layers?: boolean | number | DebugWorld3dLayer | DebugWorld3dLayer[]): this;
+  /** The 3D world's layers on now, as bits (volumes 1, cards 2, solids 4, lights 8, lathes 16, heights 32; 0 none). */
+  getWorld3dLayers(): number;
   setSelectedEntity(entityIndex: number): this;
   getSelectedEntity(): number;
   clearSelectedEntity(): this;
