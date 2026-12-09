@@ -27262,13 +27262,13 @@
     {
       "id": "DX-GPUANIM",
       "title": "Every animation frame picked on the GPU (sheets, DirectionalSprite, Adobe Animate, .lpc characters), multi-piece characters expanded on the GPU",
-      "status": "running",
-      "statusText": "started 2026-11-30 by the owner; plan GPU_ANIMATION_PLAN.md, phase 0",
+      "status": "kept",
+      "statusText": "Started 2026-11-30 by the owner (GPU_ANIMATION_PLAN.md); closed 2026-12-09: phases 0 to 7 on main, the CPU path's G-buffer item gone with the CPU piece expansion (DX-ONEPATH), phase 8 split out as DX-GPUCROWD and the Adobe roots' ground as N-538.",
       "date": "2026-11-30",
       "area": "render",
       "kind": "gpu",
-      "result": "Premise: the owner's LPC fork GPU crowd mode on the GTX 1650 (20 000 characters): CPU 24.2 -> 0.7 ms, upload 31.7 MB -> 310 KB a frame against one Pixi particle per piece; picking the frame on the GPU adds only ~0.5 ms of CPU at 20 000.",
-      "next": "Phase 0: the re-anchor counter, the .lpc test assets and lpcCrowdScene; then phase 1 (the frame rule on the CPU for sheets and DirectionalSprite).",
+      "result": "Phases 0-7 on main (lpcCrowdScene 20 000 characters Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms); phase 8 is DX-GPUCROWD, the Adobe ground N-538",
+      "next": "",
       "refs": [
         "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
       ],
@@ -27288,7 +27288,8 @@
         "R-2216",
         "R-2217",
         "R-2218",
-        "R-2219"
+        "R-2219",
+        "R-2359"
       ]
     },
     {
@@ -28391,9 +28392,9 @@
     {
       "kind": "feature",
       "area": "render",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-09",
-      "result": "",
+      "result": "Real isometric art read 338.0 / 355.6 / 122.4 px tall (was 1.2 / 12.7 / 2.7); the barn's plan within 14 px and 1.1 % of its 3D render; demo on both GPUs and backends",
       "refs": [],
       "aliases": [
         "isometric prism",
@@ -28402,13 +28403,13 @@
         "iso building volume"
       ],
       "records": [
-        "R-2346"
+        "R-2346",
+        "R-2358"
       ],
-      "next": "Merged into main (3c7f1227). A demo: isometric art from the owner (none in the repo; no procedural boxes), inferred against its hand setBox, captured on both GPUs and backends.",
+      "next": "",
       "id": "DX-PRISM",
       "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
-      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch. The atlas build hook is in (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone.",
-      "rank": 2
+      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (8cef2d4f); the atlas build hook (606e7031, R-2346): spritesheets only, as a loose image entry takes a URL alone. Closed 2026-12-09: the inference walks the floor so overhangs are not read as walls (0a8b7464), and the Isometric Prisms demo (f26e92c9) shows it on real art. Limits: a pitched roof is cut flat at the eaves; an L-shaped plan keeps the wing its front edge draws."
     },
     {
       "kind": "feature",
@@ -28514,6 +28515,46 @@
       "result": "",
       "statusText": "Found by the owner on lpcBlastScene 2026-12-09: a dead person's shadow showed a body lying another way. Since FC-3 (DX-LPCFACING) each light casts the clip of the action's direction that faces it; for standing frames that is the profile a side lamp should cast, but a fall's directions are different drawings (the head elsewhere). The owner's rule (lpc-is-a-prefab): no LPC exception in the engine; a generic knob, and the .lpc says per frame what it needs. Built 2026-12-09 (bd10b7ee): ShadowCaster.view (Uint8, bits 0-1 the sun, 2-3 the lamps; auto 0, fromLight 1, fromCamera 2) through setSprite({ view }) on the component, .sun and .lamps; DirectionalSprite's frame kernels (gpuPack.c keyed_sun_frame, lamp_frame_row) cast the frame drawn for fromCamera; a character of layers carries the view in its caster record's third word (CW_VIEW) and weedCastClip keeps the drawn clip for fromCamera, or for auto while the step drawn is marked (PIECE_STEP_VIEW_FROM_CAMERA, bit 14 of the count word); the .lpc reader takes a frame's shadow { view } into frameShadowView. The generator (characters.lpc 874e7faa21) marks frames with tilt or |turn| of 45 degrees or more: 42 distinct frames of 2034 in w01 (falls, deaths, blast flight and landing, get_up's first step, hurt's last two).",
       "next": "Re-export demos/img/lpc's 47 characters with the marks once the owner OKs the list; captures of the LPC Blast dead body under the sun and the lamps before and after, and a DirectionalSprite with view 'fromCamera', on the GTX 1650 and the Radeon, WebGL and WebGPU; then close."
+    },
+    {
+      "id": "DX-GPUCROWD",
+      "kind": "dx",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-09",
+      "title": "The crowd layer (DX-GPUANIM phase 8): scripted crowds without physics as records resident on the GPU, written only on change, no pre-render rows, ordered by a depth key from the ground y, a layer kind next to GPU particles",
+      "aliases": [
+        "crowd layer",
+        "gpu crowd",
+        "DX-GPUANIM phase 8"
+      ],
+      "refs": [
+        "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): the owner's yes of 2026-11-30, \"last\"; nothing built. The plan's phase 8 has the model (the fork's GpuCrowd: dirty runs, depthKey, alpha test, a second pass for translucent layers) and the fork's limits to fix (4 character-index bits, no cull, one global L).",
+      "next": "Ask the owner whether it is wanted now (a game with scripted crowds), then the plan's phase 8; measure at 50k to 200k on both GPUs against phase 6 (lpcCrowdScene)."
+    },
+    {
+      "id": "N-538",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-09",
+      "title": "An Adobe Animate character casts from its clip pivot, not its feet: willian at anchor (0.5, 1) has its shadow start about 73 px right of and 25 px below its feet (screen px at scale 0.5)",
+      "aliases": [
+        "adobe ground",
+        "willian shadow offset",
+        "adobe root ground"
+      ],
+      "refs": [
+        "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): R-2219's open note. An Adobe root's ground is its clip pivot (the .lpc format's ground is the feet). The owner's call: a per-asset ground, or scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor).",
+      "next": "Check whether N-530/N-531 already move an Adobe root's ground (adobePieceCaptureScene ?lit=1, willian under the sun); if not, the owner picks the fix."
     }
   ],
   "records": [
@@ -50482,6 +50523,29 @@
         "bd10b7ee",
         "34313768"
       ]
+    },
+    {
+      "id": "R-2358",
+      "date": "2026-12-09",
+      "time": "17:01",
+      "timeFrom": "recorded",
+      "title": "DX-PRISM closed: the inference walks the floor (overhangs no longer read as walls) and the Isometric Prisms demo shows it on real art",
+      "verdict": "kept",
+      "text": "**DX-PRISM done (2026-12-09): the inference reads real isometric art, and the Isometric Prisms demo shows it on both GPUs and backends.**\n\nReal art broke the first inference. On two isometric buildings from the web (a corner house, a brick block) and the light bench's barn at 45 degrees (granero_4), it read the walls as 1.2, 12.7 and 2.7 px high. It took the outermost columns for the walls' edges, and on real art those columns are a cornice, an eave or an awning.\n\nThe fix (0a8b7464) walks the floor. From the front corner (the lowest column) it follows each column's bottom out to each side. It stops where the bottom jumps up more than 4 px plus twice the slope so far onto a run under half the longest run seen. The walls' height is read at the two corners it reached. The back edge is the front turned half a turn about the plan's centre, so a ridge or a chimney no longer pushes the plan north. Results: 338.0, 355.6 and 122.4 px. The barn's inferred plan lies within 14 px of the footprint its 3D render wrote (meta.light3d.footprints[4]), and its height is within 1.1 % of the render's 121.1 px. The price is a changed limit: an L-shaped plan keeps the wing its front edge draws instead of filling its notch. The guide, the types and NEXT_RELEASE say so. prismInference tests: 11 of 11, with a new case for a cornice, an awning and a plinth.\n\nThe demo (f26e92c9, demos/isometricPrismScene) shows the three pictures with isometricPrism: true beside the barn with its rendered maps. A sun you turn, two street lamps you drag, ?camera=barn|iso|pixel, ?tour=1 and ?plans=1. It sets lighting.normalShading.sun to { strength: 1, subtract: 0 } so each wall takes the sun by its inferred normal; the default subtract 0.5 keeps painted light, and ?sunShading=painted gives it back. Its tests (4 of 4) check the inference ranges on the real PNGs and the barn against its render. Captures at two sun angles agree on the GTX 1650 (WebGL vs WebGPU, at most 2/255 apart) and on the Radeon (3 to 87 px more than 8 apart across the pairs). A film of the tour ran at 59.8 fps with no jumps in the render.\n\ntest:node 4283 of 4283, test:demos 195 of 195.",
+      "commits": [
+        "0a8b7464",
+        "f26e92c9",
+        "48b7200c"
+      ]
+    },
+    {
+      "id": "R-2359",
+      "date": "2026-12-09",
+      "time": "17:01",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM closed: phases 0 to 7 on main; the CPU path's G-buffer item went with the CPU piece expansion; phase 8 and the Adobe roots' ground split out",
+      "verdict": "note",
+      "text": "**DX-GPUANIM closed (2026-12-09): phases 0 to 7 on main; phase 6's last open item went with the CPU path; phase 8 and the Adobe roots' ground are rows of their own.**\n\nWhat is on main, by phase: frames from a clock kept by the setters (R-2209); ends found by the logic workers (R-2210); Adobe clips on the clock (R-2211: adobeAnimateScene pre-render -14.7 %); the GPU picks keyed sheets' frames from a record (R-2212: WebGL keyed marks -54 %, upload -0.30 ms on the Radeon); `.lpc` read and drawn from clip tables (R-2214); piece roots expanded and cast on the GPU (R-2215: lpcCrowdScene 20 000 characters Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms; R-2217: piece shadows pre-render -44 to -66 %, Pixi -22 to -36 %), checked on films and both GPUs (R-2218). Phase 7: the types and the guide (`LpcAnimComponent`, `assets.LpcCharacters`) and the demos that use it (LPC Blast, LPC Light Lab, lpcCrowdScene).\n\nPhase 6's last open item, the CPU path's G-buffer in frames with expanded roots (no G-buffer words, flat shading, R-2219), has nothing left to fix: DX-ONEPATH's part 2 tail (2026-12-05, ONE_PATH_REVIEW.md \"Part 2's tail\") deleted the CPU piece expansion (adobe_root's loop, pack_piece_casters, the full-row piece casting) after a probe of 12 scenes found 0 of 654 466 roots expanded on the CPU. wasm/preRenderEmit.c says so today: the emit never expands a root into its layers.\n\nLeft, filed as rows of their own so this one can close:\n- DX-GPUCROWD: phase 8, the crowd layer (records resident on the GPU, no pre-render rows, a depth key from the ground y): the owner's yes of 2026-11-30, \"last\"; nothing built.\n- N-538: an Adobe Animate root casts from its clip pivot, which puts willian's shadow about 73 px right of and 25 px below its feet at anchor (0.5, 1) (R-2219); the owner's call between a per-asset ground and scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor), which may answer it."
     }
   ],
   "leads": [
