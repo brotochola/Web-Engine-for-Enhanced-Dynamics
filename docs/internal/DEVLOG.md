@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (evening) — Isometric Art From the Internet, Eaves and All
+
+**The first real pictures broke it.** `isometricPrism` had only seen boxes drawn by its own tests. Then came two
+isometric buildings found on the web, a corner house and a brick block, and the light bench's barn turned 45 degrees.
+The engine read them as 1, 13 and 3 px tall. It took the outermost columns of a picture as its walls' edges, and on
+real art those columns are a cornice, an eave or an awning: a few px of roof hanging in the air.
+
+**Now it walks the floor.** From the lowest column, the front corner, it follows the line where the walls meet the
+ground, out each side, until a column's bottom jumps up onto a short run of pixels: that is something jutting out,
+not wall. The walls' height is read at the two corners it reached. The back of the plan is the front turned half a turn
+about its centre, which is exact for a box, a cylinder or anything symmetric, so a ridge or a chimney no longer stretches
+the plan north. The three buildings now stand 338, 356 and 122 px high, and the barn's inferred plan lands within a
+few px of the one its 3D render made. Its render's walls are 121 px. The price: an L-shaped plan keeps only the wing its
+front edge draws.
+
+**The Isometric Prisms demo** puts the three next to the barn with its rendered maps, under a sun you turn. Each
+picture says the camera it was drawn for (true isometric, 2:1, the bench's), and the scene's camera is any of them. One
+thing the demo changes on purpose: by default the sun only darkens what faces well away from it, to keep painted
+light. Here every wall takes the sun by the normal the engine inferred, so you can see the inference working.
+
 ## Wednesday 9 December 2026 (afternoon) — A Dead Body Casts Its Own Drawing
 
 **A body on the floor in LPC Blast cast somebody else's shadow.** Since FC-3, each light casts the direction of a
