@@ -1404,7 +1404,8 @@ export function trimImage(img, alphaThreshold = 0) {
  */
 export async function loadSpritesheet(name, config) {
   if (config.jsonData && config.img) {
-    return { img: config.img, jsonData: config.jsonData };
+    // N-519: a decoded sheet brings its maps already made (an .lpc character's normal map: scene.js lpcNormalMaps).
+    return { img: config.img, jsonData: config.jsonData, maps: config.maps ?? null };
   }
 
   if (!config.json || !config.png) {
