@@ -4,7 +4,7 @@
  *
  * Regions (after the header): sprites, glows, sun casters, point-light
  * stamped casters. Caster rows are keyed (GPU_FLAG_KEYED_CASTERS): a pose, a key, the
- * frame a light sees and the shadow terms (GPU_KEYED_CASTER_FLOATS), a stamp row's
+ * frame a light sees, the shadow terms and the caster's height (GPU_KEYED_CASTER_FLOATS), a stamp row's
  * light vec4 after them (GPU_KEYED_STAMP_FLOATS).
  */
 
@@ -45,7 +45,8 @@ export const GPU_INDEXED_SLOT_FLOATS = 1;
 /** E-162. Statics rows a texture row holds: three RGBA32UI texels each, a texture 3 072 texels wide. */
 export const GPU_INDEXED_TEX_ROW = 1024;
 export const GPU_HEADER_INTS = 18;
-// DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels.
+// DX-WORLD3D 1b: 9, the by-row poses in POSE_BLOCKS blocks (the lift) and their records POSE_BLOCKS texels; 1c: caster
+// rows of 8 floats (the caster's z), stamp rows of 12.
 export const GPU_QUEUE_VERSION = 9;
 
 export const GPU_HDR_SPRITE = 0;
@@ -73,7 +74,8 @@ export const GPU_FLAG_INDEXED = 4;
 /**
  * E-191. With GPU_FLAG_KEYED_CASTERS the sun and stamp regions hold keyed caster rows: x, y, the key as a float (the slot
  * the shadow program reads the statics by, from the keyed frames' statics texture), the frame the light sees (DX-SHADOW3D:
- * ±(textureId + 1), negative mirrored, 0 the sprite's own) and the shadow terms (GPU_KEYED_CASTER_FLOATS); a stamp row adds
+ * ±(textureId + 1), negative mirrored, 0 the sprite's own), the shadow terms and (DX-WORLD3D 1c) the caster's height above
+ * the floor, its Transform.z in px of height (GPU_KEYED_CASTER_FLOATS); a stamp row adds
  * the light vec4 at GPU_KEYED_CASTER_FLOATS
  * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them once Pixi's shadow maps registered them (PIXI_KEYED_HEADER.LIVE).
  */
@@ -150,7 +152,7 @@ export function keyedFrameOf(f) {
   return (word & KEYED_FRAME_MIRROR) !== 0 ? -id : id;
 }
 export const GPU_GBUF_FLOATS = 3;
-export const GPU_KEYED_CASTER_FLOATS = 7;
+export const GPU_KEYED_CASTER_FLOATS = 8;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;
 /**
  * DX-ONEPATH item 4: a keyed caster's record of its own way (gpuPack.c caster_way: CASTER_WAY_RECORD_WORDS u32), and an

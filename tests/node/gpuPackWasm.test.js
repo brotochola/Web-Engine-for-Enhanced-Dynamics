@@ -52,6 +52,8 @@ async function setup(seed) {
     q.shadowOffY[i] = rng() * 10;
     q.type[i] = (rng() * 7) | 0;
     q.key[i] = i;
+    // DX-WORLD3D 1c: the caster's height, which its row carries last.
+    q.z[i] = rng() < 0.5 ? 0 : rng() * 300;
   }
   const dst = alloc(Float32Array, N * GPU_KEYED_CASTER_FLOATS);
   const tableByte = (top = (top + 15) & ~15);
@@ -64,13 +66,13 @@ async function setup(seed) {
   return { q, b, dst, rng };
 }
 
-/** The keyed caster rows of q's casters (no glow, shadowH above 0): x, y, key, its own frame, the shadow terms. */
+/** The keyed caster rows of q's casters (no glow, shadowH above 0): x, y, key, its own frame, the shadow terms, z. */
 function casterRows(q) {
   const want = [];
   for (let i = 0; i < N; i++) {
     if (q.type[i] === GLOW || !(q.shadowH[i] > 0)) continue;
     const frame = frameWordFloat(keyedFrameWord((q.textureId[i] + 1) * (q.scaleX[i] < 0 ? -1 : 1), 0));
-    want.push([q.x[i], q.y[i], q.key[i], frame, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]]);
+    want.push([q.x[i], q.y[i], q.key[i], frame, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i], q.z[i]]);
   }
   return want;
 }

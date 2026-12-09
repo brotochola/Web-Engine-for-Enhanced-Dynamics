@@ -1247,12 +1247,12 @@ uint32_t opaque_keyed_slots(uint32_t table, uint32_t rowsByte, uint32_t n, uint3
 }
 
 /* E-191: a keyed caster row (KEYED_CASTER_FLOATS): its x and y, its key as a float and the frame a light sees (the slot
-   the shadow program reads the row's statics by, from the keyed frames' statics texture), and its shadow terms (shadowH,
-   offX, offY). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
+   the shadow program reads the row's statics by, from the keyed frames' statics texture), its shadow terms (shadowH,
+   offX, offY) and (DX-WORLD3D 1c) its height above the floor, the queue's z (Transform.z, px of height). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
    which wrote them for a list of queue rows, went with its last caller. B3: the frame is a u32 word in the float's bits
    (gpuQueueLayout.js KEYED_FRAME_ID): sign and magnitude, the frame id + 1 in bits 0-23, N-297's turn code from
    FRAME_TURN_SHIFT, a piece's cast code at bit 30 (PIECE_CAST_LAYER0), mirrored at bit 31. */
-#define KEYED_CASTER_FLOATS 7
+#define KEYED_CASTER_FLOATS 8
 #define FRAME_MIRROR 0x80000000u
 #define FRAME_TURN_SHIFT 24u
 
@@ -1867,6 +1867,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
   const uint32_t *TEX = U32(t, COL_TEXTURE);
   const float *SX = F32(t, COL_SCALE_X);
+  const float *Z = F32(t, COL_Z);
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
   const uint8_t *P = U8(t, COL_PIECES);
   const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
@@ -1941,6 +1942,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     r[4] = sh;
     r[5] = o5;
     r[6] = o6;
+    r[7] = Z[i];
     if (xy) {
       xs[n] = fx;
       ys[n] = fy;

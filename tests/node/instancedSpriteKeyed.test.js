@@ -703,7 +703,9 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
   const g = casters.commit(rows, 5, GPU_KEYED_STAMP_FLOATS);
   assert.equal(g.instanceCount, 5);
   assert.deepEqual(Object.keys(g.attributes).sort(), ['aInstFrame', 'aInstLight', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad']);
-  assert.deepEqual([g.attributes.aInstSlot.offset, g.attributes.aInstFrame.offset, g.attributes.aInstShadow.offset, g.attributes.aInstLight.offset], [8, 12, 16, 28]);
+  assert.deepEqual([g.attributes.aInstSlot.offset, g.attributes.aInstFrame.offset, g.attributes.aInstShadow.offset, g.attributes.aInstLight.offset], [8, 12, 16, 32]);
+  // DX-WORLD3D 1c: the shadow terms and the caster's z, one vec4.
+  assert.equal(g.attributes.aInstShadow.format, 'float32x4');
   assert.equal(g.attributes.aInstXY.stride, GPU_KEYED_STAMP_FLOATS * 4);
   assert.deepEqual(Array.from(casters.data.subarray(0, rows.length)), Array.from(rows), 'the rows as given');
   assert.equal(casters.data.length, 8 * GPU_KEYED_STAMP_FLOATS, 'room for a stamp row a caster');

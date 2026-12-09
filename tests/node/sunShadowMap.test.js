@@ -132,7 +132,7 @@ test('the layer shadows\' sun card stands on the lowest opaque row at anchorY 1,
   assert.match(wgsl, /let atAnchor = abs\(aInstAnchor\.y - 1\.0\) >= 1e-3 && aInstBase\.x >= 0\.0 && !castFixed;\n    let footRow = select\(bottom, aInstAnchor\.y \* aInstSize\.y, atAnchor\);\n/);
   assert.match(wgsl, /var rows = \(bottom - content\.y\) \* abs\(aInstScale\.y\);/);
   assert.match(wgsl, /\n  out\.vLocal = aQuad;\n/);
-  assert.match(wgsl, /let sunZ = rows \* rowHeight;/);
+  assert.match(wgsl, /var sunZ = rows \* rowHeight;/);
   assert.match(wgsl, new RegExp(`let perRowCode = floor\\(fract\\(packed\\) \\* ${HEIGHT_PER_ROW_CODES}\\.0 \\+ 0\\.5\\);`));
   assert.match(wgsl, new RegExp(`let heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uniforms\\.uSunK\\.w, 0\\.0, 1\\.0\\);`));
   assert.match(wgsl, /let turnCode = weedTurnCode;/);
@@ -238,9 +238,10 @@ test('a caster with a height map casts columns: each cell where it is in 3D, the
   // The floor point under a cell is its screen place moved down by its height (the faces' formula), then the strip runs
   // from there (height 0) to where its ray lands (height z).
   assert.match(src, /vec2 base = vec2\(pix\.x, \(pix\.y \+ uSunK\.w \* z\) \* uGroundInvScaleY\);/);
-  // A column's height runs from 0 at the floor to z at its top; a cell swept north to its footprint keeps z (zA).
+  // A column's height runs from the caster's z (DX-WORLD3D 1c, aInstShadow.w: 0 on the floor) to that plus the cell's at its
+  // top; a cell swept north to its footprint keeps its top (zA).
   assert.match(src, /vSunZ = mix\(zA, z, aCell\.z\);/);
-  assert.match(src, /float zA = 0\.0;/);
+  assert.match(src, /vec2 a = base - aInstShadow\.w \* uSunK\.xy;\n  z \+= aInstShadow\.w;\n  vec2 b = base - z \* uSunK\.xy;\n  float zA = aInstShadow\.w;/);
   assert.match(src, new RegExp(`/ \\(${SUN_MAP_COLUMNS}\\.0 \\* blocks\\);`));
   // With a footprint row (the base's second float, + 1): the cell swept north at its height to the footprint's edge.
   assert.match(src, /float footprintNorth\(int slot, float x\)/);

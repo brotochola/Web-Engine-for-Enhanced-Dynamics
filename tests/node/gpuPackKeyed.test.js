@@ -305,11 +305,11 @@ test('the keyed pack declines what it does not take', async () => {
     -1, 'marks past the memory');
 });
 
-/** The keyed caster rows of the queue rows listed (the oracle): x, y, the key, 0 for the frame, the shadow terms. */
+/** The keyed caster rows of the queue rows listed (the oracle): x, y, the key, 0 for the frame, the shadow terms, z. */
 function keyedCasterRowsOf(q, idx, n, out) {
   for (let k = 0; k < n; k++) {
     const i = idx[k];
-    out.set([q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]], k * GPU_KEYED_CASTER_FLOATS);
+    out.set([q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i], q.z[i]], k * GPU_KEYED_CASTER_FLOATS);
   }
 }
 
@@ -323,6 +323,8 @@ test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines 
     q.shadowH[i] = r < 0.1 ? 0 : r < 0.12 ? NaN : r < 0.14 ? -1 : s.rng() * 2;
     q.shadowOffX[i] = s.rng() * 4 - 2;
     q.shadowOffY[i] = s.rng() * 4 - 2;
+    // DX-WORLD3D 1c: the caster's height, its row's last float.
+    q.z[i] = s.rng() < 0.5 ? 0 : s.rng() * 300;
   }
   // The rows without a key cast nothing, but for one.
   let keyless = -1;

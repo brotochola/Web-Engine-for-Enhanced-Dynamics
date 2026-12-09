@@ -8,7 +8,8 @@ in float aInstTintBits;
 in float aInstTexId;
 in vec2 aInstTileInv;
 in vec2 aInstTileOff;
-in vec3 aInstShadow;
+// shadowH, the foot's offset (fractions of the picture) and (DX-WORLD3D 1c) the caster's z: px of height above the floor.
+in vec4 aInstShadow;
 in vec4 aInstLight;
 
 uniform mat3 uProjectionMatrix;
@@ -245,6 +246,11 @@ void main() {
     float sunZ = rows * rowHeight;
     vec2 land = foot + (content.x - footCol) * aInstScale.x * sunPerp - toView * (rows * rowDepth) - sunZ * uSunK.xy;
     world = vec2(land.x, land.y / uGroundInvScaleY);
+    // weed:sunPiece
+    // DX-WORLD3D 1c: a caster aInstShadow.w px of height above the floor (its Transform.z) stands its whole card that
+    // much higher: each point lands that much further along the sun's ray, and the map keeps its true height.
+    sunZ += aInstShadow.w;
+    world -= aInstShadow.w * vec2(uSunK.x, uSunK.y / uGroundInvScaleY);
     // weed:sunOut
   }
 

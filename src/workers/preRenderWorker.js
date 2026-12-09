@@ -572,7 +572,7 @@ function lampTurnGeometry(t) {
 }
 
 /**
- * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, the light): a row whose
+ * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, z, the light): a row whose
  * key, its entity, is its own light's entity casts nothing for it.
  */
 function dropOwnKeyedStampsInto(rows, stampN, lightIdx, lights) {

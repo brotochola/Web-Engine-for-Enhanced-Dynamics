@@ -219,9 +219,9 @@ export function faceGbufFragment(faceFrag, { unshaded = false, floorCover = fals
   return src
     .replace(
       out,
-      () => `layout(location = 0) out vec4 finalColor;\nlayout(location = 1) out vec4 finalIds;\nflat in float vRender;\n\n${IDS_TEXEL_GLSL}\n`,
+      () => `layout(location = 0) out vec4 finalColor;\nlayout(location = 1) out vec4 finalIds;\n\n${IDS_TEXEL_GLSL}\n`,
     )
-    .replace(cut, () => `${cut}  finalIds = idsTexel(vGbuf, vRender > 0.5);\n`);
+    .replace(cut, () => `${cut}  finalIds = idsTexel(vGbuf, vRenderLift.x > 0.5);\n`);
 }
 
 /** The words' input of a sprite WGSL's mainVert (DX-GBUF, gbufWord.js): a free location, read or not. */
@@ -279,9 +279,11 @@ export function faceMapVertex(source, { gbuf = false } = {}) {
   if (!hasOnce(source, main) || !hasOnce(source, end)) {
     throw new Error('WeedJS: the face map needs one main and one vTileOff in the sprite vertex shader');
   }
-  const gbufDecl = gbuf ? 'in vec3 aInstGbuf;\nflat out vec2 vGbuf;\nout float vFootY;\nflat out float vRender;\n' : '';
-  // vRender: the frame is a render (its base a contact, frameBase.js lutBaseFloats: the table's third texel's z below 0),
-  // whose selfShadow the asset's way is on (plan §5.5).
+  const gbufDecl = gbuf ? 'in vec3 aInstGbuf;\nflat out vec2 vGbuf;\nout float vFootY;\nflat out vec2 vRenderLift;\n' : '';
+  // vRenderLift.x: the frame is a render (its base a contact, frameBase.js lutBaseFloats: the table's third texel's z below
+  // 0), whose selfShadow the asset's way is on (plan §5.5). vRenderLift.y (DX-WORLD3D 1c): the instance's z, px of height,
+  // which a by-row program sets from its row's lift (spriteIndexed.js) and every face texel adds; 0 for the rest. One
+  // varying for both: the WGSL form has no location left for another.
   const gbufOut = gbuf
     ? `  vGbuf = aInstGbuf.xy;
   // The words' z, where a row stands on another's foot; else its quad's bottom (FOOT_SORT_GLSL below may move it).
@@ -289,13 +291,12 @@ export function faceMapVertex(source, { gbuf = false } = {}) {
     : world.y - (isShear ? sheared.y : spun.y) + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y);
   // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js PIECE_FOOT_GLSL).
   // weed:pieceFoot
-${FOOT_SORT_GLSL}  vRender = 0.0;
-  {
+${FOOT_SORT_GLSL}${GBUF_LIFT_GLSL}  {
     int gbufTid = int(aInstTexId + 0.5);
     ivec2 gbufLut = textureSize(uTexLut, 0);
     int gbufPer = gbufLut.x > 290 ? gbufLut.x * 96 / 290 : gbufLut.x / 3;
     if (gbufTid >= 0 && gbufTid < gbufPer * gbufLut.y) {
-      vRender = texelFetch(uTexLut, ivec2(3 * (gbufTid % gbufPer) + 2, gbufTid / gbufPer), 0).z < 0.0 ? 1.0 : 0.0;
+      vRenderLift.x = texelFetch(uTexLut, ivec2(3 * (gbufTid % gbufPer) + 2, gbufTid / gbufPer), 0).z < 0.0 ? 1.0 : 0.0;
     }
   }
 `
@@ -410,7 +411,7 @@ struct WeedGbufOut {
 fn mainFragGbuf(in: VertexOut) -> WeedGbufOut {
   var o: WeedGbufOut;
   o.face = weedFace(in);
-  o.ids = idsTexel(in.vGbuf, in.vRender > 0.5);
+  o.ids = idsTexel(in.vGbuf, in.vRenderLift.x > 0.5);
   return o;
 }
 `;
@@ -437,7 +438,7 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
       '  @location(13) @interpolate(flat) vNormalTurn: vec4<f32>,\n' +
       (gbuf
         ? '  @location(9) @interpolate(flat) vGbuf: vec2<f32>,\n  @location(10) vFootY: f32,\n' +
-          '  @location(11) @interpolate(flat) vRender: f32,\n'
+          '  @location(11) @interpolate(flat) vRenderLift: vec2<f32>,\n'
         : ''),
   );
   if (gbuf) out = gbufAttributeWgsl(out);
@@ -450,10 +451,9 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
     + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y), aInstGbuf.z, aInstGbuf.z > -1.0e29);
   // N-533: a layer of a character of layers stands on the character's feet instead (spriteIndexed.js pieceWgsl).
   // weed:pieceFoot
-${FOOT_SORT_WGSL}  // A render (its base a contact: faceMapVertex says why).
-  out.vRender = 0.0;
-  if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
-    out.vRender = select(0.0, 1.0, textureLoad(uTexLut, vec2<i32>(3 * (tid % lutPerRow) + 2, tid / lutPerRow), 0).z < 0.0);
+${FOOT_SORT_WGSL}  // A render (its base a contact), and the instance's z (faceMapVertex says why).
+${GBUF_LIFT_WGSL}  if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
+    out.vRenderLift.x = select(0.0, 1.0, textureLoad(uTexLut, vec2<i32>(3 * (tid % lutPerRow) + 2, tid / lutPerRow), 0).z < 0.0);
   }
 `
     : '';
@@ -535,6 +535,14 @@ const FOOT_SORT_GLSL = `  // N-482, N-505: a row with a painter's foot code stan
   }
 `;
 
+/**
+ * DX-WORLD3D 1c: the G-buffer's packed varying at its default (not a render, no z), which a by-row program replaces with
+ * its row's z (spriteIndexed.js gbufLiftGlsl, gbufLiftWgsl).
+ */
+export const GBUF_LIFT_GLSL = '  vRenderLift = vec2(0.0);\n';
+/** GBUF_LIFT_GLSL in WGSL. */
+export const GBUF_LIFT_WGSL = '  out.vRenderLift = vec2<f32>(0.0);\n';
+
 /** FOOT_SORT_GLSL in WGSL. */
 const FOOT_SORT_WGSL = `  // N-482, N-505: a row with a painter's foot code stands on it (faceMap.js FOOT_SORT_GLSL).
   if (aInstGbuf.z <= -1.0e29) {
@@ -580,16 +588,16 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
       var zw = 0.0;
       if (twinHeights(in.vMapsWin)) { zw = zm * in.vMapScale; }
       else if ((flags & 4u) == 0u && uniforms.uFaceSpace.x > 0.0) { zw = max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x; }
-      if (normals == 3u) { return faceTexel(${flat}, zw, false); }
+      if (normals == 3u) { return faceTexel(${flat}, zw + in.vRenderLift.y, false); }
       var n = twinStoredNormal(m, tc);
       // The Sobel reads the frame's own heights or relief (DX-RELIEF); a normal map alone keeps its own normals. 
       if (normals == 2u && (twinHeights(in.vMapsWin) || twinRelief(in.vMapsWin))) { n = faceHeightNormal(tc, zm); }
       n = turnNormal(n, in.vNormalTurn);
-      return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);
+      return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw + in.vRenderLift.y, true);
     }
     // OL-4: where the camera shows no height (heightScaleY 0) nothing stands: the sprite lies on the floor.
     if ((flags & 4u) == 0u && uniforms.uFaceSpace.x > 0.0) {
-      return faceTexel(${flat}, max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x, false);
+      return faceTexel(${flat}, max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x + in.vRenderLift.y, false);
     }
     return ${cover};
   }
@@ -654,7 +662,9 @@ ${gbufBlock}  if (noFace && twinPresent(m)) {
     oct = faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x));
     // N-257: without words a frame without heights lies on the floor (faceMap.frag.glsl).
     z = select(0.0, twinZ(m) * in.vMapScale, twinHeights(in.vMapsWin));
-  }${gbuf ? `${FLOOR_FOOT_WGSL}` : ''}
+  }${gbuf ? `${FLOOR_FOOT_WGSL}
+  // DX-WORLD3D 1c: a raised instance's heights are its own plus its z (faceMap.frag.glsl faceTexel).
+  z += in.vRenderLift.y;` : ''}
 ${floorCover
     ? `  var weedTexel = faceTexel(oct, z, false);
   if (all(oct == vec2<f32>(0.0))) { weedTexel.g = ${FACE_COVER_CODE}.0 / 255.0; }

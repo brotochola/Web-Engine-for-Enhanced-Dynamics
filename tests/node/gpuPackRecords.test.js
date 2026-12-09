@@ -192,6 +192,7 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
     s.q.rotS[i] = Math.sin(i);
     s.q.shadowOffX[i] = 0.25;
     s.q.shadowOffY[i] = -0.5;
+    s.q.z[i] = i % 3 === 0 ? 40 + i : 0;
   }
   const roots = { 3: 14, 10: 5, 15: 255 };
   for (const [i, layers] of Object.entries(roots)) {
@@ -206,7 +207,9 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
     const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
     const frame = floatFrameWord(s.casters[c * GPU_KEYED_CASTER_FLOATS + 3]);
     const sign = s.q.scaleX[i] < 0 ? -1 : 1;
-    const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, (c + 1) * GPU_KEYED_CASTER_FLOATS)];
+    const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, c * GPU_KEYED_CASTER_FLOATS + 7)];
+    // DX-WORLD3D 1c: the row's last float, the caster's z, a root's as any row's.
+    assert.equal(s.casters[c * GPU_KEYED_CASTER_FLOATS + 7], s.q.z[i], `row ${i}: its z`);
     if (roots[i] !== undefined) {
       assert.equal(frame, PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * roots[i], `root ${i}: its code (scale x ${s.q.scaleX[i]})`);
       assert.deepEqual(last, [s.q.rotC[i], s.q.rotS[i]], `root ${i}: its turn where the shadow offsets go`);

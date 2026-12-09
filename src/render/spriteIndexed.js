@@ -11,6 +11,7 @@ import {
   KEYED_FRAME_TURN_SHIFT, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
+import { GBUF_LIFT_GLSL, GBUF_LIFT_WGSL } from './faceMap.js';
 import {
   PIECE_GROUND_SHIFT, PIECE_GROUND_ZERO, PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_TEXTURE, PIECE_POSITION_SCALE,
   PIECE_STEP_LAYERS, PIECE_STEP_TURNED_POSE, PIECE_TILT_STEPS,
@@ -766,8 +767,14 @@ const CLIP_WGSL = '  let clip = mvp * vec3<f32>(world, 1.0);\n';
 
 /** DX-WORLD3D 1b: CLIP_GLSL raised by the lift of the row weedPr (after spriteIndexedVertex's pose fetch). */
 function liftedClipGlsl(source, poseBlock, what) {
-  return replaceOnce(source, CLIP_GLSL,
+  let out = replaceOnce(source, CLIP_GLSL,
     `  vec3 clip = mvp * vec3(world.x, world.y - weedPose(weedPr + ${4 * poseBlock}), 1.0);\n`, what);
+  // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z, its lift over heightScaleY (faceMap.js vRenderLift).
+  if (out.includes(GBUF_LIFT_GLSL)) {
+    out = replaceOnce(out, GBUF_LIFT_GLSL,
+      `  vRenderLift = vec2(0.0, uFaceSpace.x > 0.0 ? weedPose(weedPr + ${4 * poseBlock}) / uFaceSpace.x : 0.0);\n`, what);
+  }
+  return out;
 }
 
 /**
@@ -779,8 +786,14 @@ function liftedClipGlsl(source, poseBlock, what) {
  * @returns {string}
  */
 export function liftedClipWgsl(source, block, what) {
-  return replaceOnce(source, CLIP_WGSL,
+  let out = replaceOnce(source, CLIP_WGSL,
     `  let clip = mvp * vec3<f32>(world.x, world.y - uPoses[weedPr + ${4 * block}u], 1.0);\n`, what);
+  // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z (liftedClipGlsl).
+  if (out.includes(GBUF_LIFT_WGSL)) {
+    out = replaceOnce(out, GBUF_LIFT_WGSL,
+      `  out.vRenderLift = vec2<f32>(0.0, select(0.0, uPoses[weedPr + ${4 * block}u] / uniforms.uFaceSpace.x, uniforms.uFaceSpace.x > 0.0));\n`, what);
+  }
+  return out;
 }
 
 /** E-201: the floats a pose block holds for `capacity` rows (whole texture rows), and the texture's rows. */
@@ -864,11 +877,11 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   // KEYED_FRAME_ID: the id + 1, mirrored, N-297's turn code; 0 the sprite's own; pre-render writes it for a
   // DirectionalSprite). DX-GPUANIM phase 6 step 7: or a piece root's layer
   // (PIECE_CAST_GLSL), which stands on its clip's ground: the frame's own base is not its foot, and the sun's card takes
-  // its points from that ground (PIECE_SUN_GLSL, before the card's world point; sunZ and world are the card's).
+  // its points from that ground (PIECE_SUN_GLSL, after the card's world point, before the caster's z lifts sunZ and world).
   const frame = shadow && casterRows;
   if (frame) {
     out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedPiece) aInstBase = vec2(0.0);\n  // weed:afterAnchor\n', 'the sprite shadow vertex shader');
-    out = replaceOnce(out, '    // weed:sunOut\n', `${PIECE_SUN_GLSL}    // weed:sunOut\n`, 'the sprite shadow vertex shader');
+    out = replaceOnce(out, '    // weed:sunPiece\n', `${PIECE_SUN_GLSL}    // weed:sunPiece\n`, 'the sprite shadow vertex shader');
   }
   const main = 'void main() {\n';
   const at = out.indexOf(main);
@@ -967,8 +980,7 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
   );
   if (frame) {
     out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedCast.on) { aInstBase = vec2<f32>(0.0); }\n  // weed:afterAnchor\n', 'the sprite shadow WGSL');
-    out = replaceOnce(out, '    let sunZ = rows * rowHeight;\n', '    var sunZ = rows * rowHeight;\n', 'the sprite shadow WGSL');
-    out = replaceOnce(out, '    // weed:sunOut\n', `${PIECE_SUN_WGSL}    // weed:sunOut\n`, 'the sprite shadow WGSL');
+    out = replaceOnce(out, '    // weed:sunPiece\n', `${PIECE_SUN_WGSL}    // weed:sunPiece\n`, 'the sprite shadow WGSL');
   }
   // Constants for the inputs a shadow form has no stream for (E-191: a caster row carries no rotation; a sun row no
   // light of its own, the pass's uLight decides).

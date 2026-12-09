@@ -277,7 +277,7 @@ test('the G-buffer in one pass (MRT) writes the face texel at location 0 and the
   const frag = faceGbufFragment(shader('faceMap.frag.glsl'));
   assert.match(frag, /layout\(location = 0\) out vec4 finalColor;/);
   assert.match(frag, /layout\(location = 1\) out vec4 finalIds;/);
-  assert.match(frag, /finalIds = idsTexel\(vGbuf, vRender > 0\.5\);/);
+  assert.match(frag, /finalIds = idsTexel\(vGbuf, vRenderLift\.x > 0\.5\);/);
   assert.doesNotMatch(frag, /#if/);
   const wgsl = faceMapWgsl(shader('instancedSprite.wgsl'), { gbuf: true });
   assert.match(wgsl, /fn mainFragGbuf\(in: VertexOut\) -> WeedGbufOut/);
@@ -410,11 +410,15 @@ test('a frame without heights takes its surface\'s height in the G-buffer, depth
   assert.match(frag, /else if \(!twinHas\(vMapsWin\) && uFaceSpace\.x > 0\.0\) z = max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x;/);
   assert.equal(frag.split('/ uFaceSpace.x').length - 1, 3, 'no other card height that divides by heightScaleY');
   assert.ok(!faceFragmentGlsl(shader('faceMap.frag.glsl'), { gbuf: false }).includes('vFootY - vWorld.y'), 'without words, as it was');
+  assert.match(frag, /vec4 faceTexel\(vec2 oct, float z, bool k\) \{\n(?:\s*\/\/[^\n]*\n)*\s*z \+= vRenderLift\.y;/, 'DX-WORLD3D 1c: the texel adds the instance\'s z');
+  assert.ok(!faceFragmentGlsl(shader('faceMap.frag.glsl'), { gbuf: false }).includes('vRenderLift'), 'without words, no z');
   for (const name of ['instancedSprite.wgsl']) {
     const w = faceMapWgsl(shader(name), { gbuf: true });
     assert.match(w, /else if \(\(flags & 4u\) == 0u && uniforms\.uFaceSpace\.x > 0\.0\) \{ zw = max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x; \}/, name);
-    assert.match(w, /if \(\(flags & 4u\) == 0u && uniforms\.uFaceSpace\.x > 0\.0\) \{\s*return faceTexel\([^,]+, max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x, false\);/, `${name}: without maps too`);
-    assert.match(w, /\} else if \(noFace && !twinHas\(in\.vMapsWin\) && uniforms\.uFaceSpace\.x > 0\.0\) \{\n\s*z = max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x;\n\s*\}\n\s*return faceTexel\(oct, z, false\);/, `${name}: N-482`);
+    assert.match(w, /if \(\(flags & 4u\) == 0u && uniforms\.uFaceSpace\.x > 0\.0\) \{\s*return faceTexel\([^,]+, max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x \+ in\.vRenderLift\.y, false\);/, `${name}: without maps too`);
+    assert.match(w, /\} else if \(noFace && !twinHas\(in\.vMapsWin\) && uniforms\.uFaceSpace\.x > 0\.0\) \{\n\s*z = max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x;\n\s*\}\n(?:\s*\/\/[^\n]*\n)*\s*z \+= in\.vRenderLift\.y;\n\s*return faceTexel\(oct, z, false\);/, `${name}: N-482`);
+    // DX-WORLD3D 1c: every face texel of the G-buffer rises by the instance's z (faceMap.js vRenderLift), in both languages.
+    assert.equal(w.split('in.vRenderLift.y').length - 1, 4, `${name}: each of the four texels`);
     assert.equal(w.split('/ uniforms.uFaceSpace.x').length - 1, 3, `${name}: no other card height that divides by heightScaleY`);
     assert.ok(!faceMapWgsl(shader(name), { gbuf: false }).includes('in.vFootY - in.vWorld.y'), `${name}: without words, as it was`);
   }
@@ -424,7 +428,8 @@ test('a frame without heights takes its surface\'s height in the G-buffer, depth
   assert.match(pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true }), /if \(twinPresent\(md\) && twinHeights\(in\.vMapsWin\) && !glow\)/);
   assert.match(sunMapColumnsVertex(shader('instancedSpriteShadow.vert.glsl')), /float z = twinHeights\(win\) \? twinZ\(m\)/);
   assert.match(lampMapColumnsVertex(shader('instancedSpriteShadow.vert.glsl')), /float z = twinHeights\(win\) \? twinZ\(m\)/);
-  assert.match(sunMapColumnsWgsl(shader('instancedSpriteShadow.wgsl')), /let z = select\(0\.0, twinZ\(m\) \* height \* abs\(aInstScale\.y\), twinHeights\(win\)\);/);
+  // DX-WORLD3D 1c: a var, the caster's z added to it below.
+  assert.match(sunMapColumnsWgsl(shader('instancedSpriteShadow.wgsl')), /var z = select\(0\.0, twinZ\(m\) \* height \* abs\(aInstScale\.y\), twinHeights\(win\)\);/);
   assert.match(lampMapColumnsWgsl(shader('instancedSpriteShadow.wgsl')), /let z = select\(0\.0, twinZ\(m\) \* height \* abs\(aInstScale\.y\), twinHeights\(win\)\);/);
 });
 
