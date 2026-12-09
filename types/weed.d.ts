@@ -1188,6 +1188,14 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    */
   artCamera?: { floorScaleY: number; heightScaleY: number };
   /**
+   * DX-PRISM: the frames are drawn in the camera's projection (or the artCamera's) and each shows a prism (a building, a
+   * crate): at load each frame's footprint and height are read from its picture and its height and normal maps made, so it
+   * casts its solid and takes light as one, as a render with maps does. A pitched roof is cut flat at the eaves and an
+   * L-shaped plan fills its notch (setBox, addLevel, setHull stay the exact tools). Needs a camera that shows height; a
+   * sheet with maps of its own keeps them. Default false.
+   */
+  isometricPrism?: boolean;
+  /**
    * DX-UNSHADED: no light touches the sheet's pixels: no shading, no shadows, no night. Each opaque pixel keeps its own
    * colour, still drawn in the painter's order, so what stands in front hides it. It lights nothing around it. Or
    * `unshaded: true` in its json's meta. Default false.
