@@ -27915,7 +27915,7 @@
       "id": "N-509",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "superseded",
       "date": "2026-12-07",
       "title": "The .lpc reader takes each frame's tilt (how far the pose has gone over away from the camera, 90 = flat) instead of groundY: a pixel's height is max(0, G - y) cos(tilt) and it rests on the floor at row y + h; groundY's code goes, with no compatibility; layers with a fractional sy drawn and shadowed (N-489 follow-up)",
       "aliases": [
@@ -27928,16 +27928,15 @@
       ],
       "refs": [],
       "records": [],
-      "result": "",
+      "result": "Done by N-515 (the engine reads each frame's tilt in place of groundY); closed 2026-12-09.",
       "statusText": "The owner decided 2026-12-07 that each .lpc frame says how far its pose has tipped back, not which row its floor is on. The character.lpc editor already writes it (D:/xampp/htdocs/character.lpc, the fork's local commit 8e173e9a3d, not pushed): groundY is gone from the format and meta.camera is { \"view\": \"lpc\" } (no yIsHeight). One format: old files with groundY are not supported. The field: character-extended.json, frames.<name>.tilt, degrees, absent when 0, 90 lying flat on the floor; always backwards (away from the camera), never negative. Falls towards the camera are drawn as LPC's hurt is: the body behind the anchor, the feet sliding back. The rule: G = the frame's floor row (points.ground[1] of the frame, else the action's ground[dir][1], 62). A pixel on row y is h = max(0, G - y) cos(tilt) px of the drawing's height above the floor and rests on the floor at row y + h. Without tilt that is G - y resting on G, exactly groundY = 62's rule; at tilt 90, h = 0: the pixel lies on the floor where it is drawn, no long shadow. For the light, the card's normal looks tilt degrees further towards the sky (standing it faces the camera, lying it faces up). Working reference: cardPoint and cardNormal in the fork's scripts/profile/gpu-light.ts; the format's text in sources/extended/format.ts (ExtendedFileFrame.tilt) and tools/extended/README.md (\"Camera and floor\"). Screen-turned frames (every layer with the same r, one pivot at the feet: side falls, fall_backward facing the camera or up, the side blast) have no tilt and stay as N-489 v3 has them: the action's floor, the contact at the pivot. Frames with a tilt in rati (step: degrees): hurt, all 4 directions, 4:45 5:90; fall_forward down (LPC's hurt) 4:45 5:90; fall_forward up 1:25 2:55 3:80 4:90 5:90; die_shot_gut up 2:15 3:55 4:80 5:90 6:90; die_shot_gut down 5:45 6:90; die_shot_spin up 3:55 4:80 5:90 6:90; die_shot_spin down 5:45 6:90; blast_land down 1-4: 90. New drawing the reader must take: fall_forward up was redrawn to tip back over its feet and shrink vertically, its layers carrying a fractional sy (0.955, 0.832, 0.758) scaled about the piece's pivot (the feet, 32,62); no layer used an sy other than +-1 before. Lying it is hurt_5 with r 180 and y -34 (-35 on the bounce). Filed with \"muy importante\" (the owner, 2026-12-07): rank 2, after N-505.",
-      "next": "1. Replace the groundY reading with tilt by the rule; remove groundY's code, no compatibility. 2. Fractional sy on layers, drawn and shadowed, if the .lpc loader does not apply it yet. 3. Copy D:/temp/rati_tilt_2026-12-07.lpc over tests/fixtures/lpc/rati.lpc: it is the owner's file, uncommitted; never commit it. 4. The 84 files of tests/fixtures/lpc/crowd/ still carry groundY and no tilt, so their lying bodies read as standing until they are exported again from the editor: tell the owner, do not touch them. 5. The anchor and the y-sort stay as they are (the anchor is the entity's place). Check in tests/bench/stressScenes/lpcDeath.html with sunAngle=135: action=fall_forward&dir=up, the shadow leaves the feet and shortens as the body tips (25, 55, 80 degrees), lying no long shadow, only the one hugging the body; action=fall_forward&dir=down (hurt), on all fours (45) a middling shadow, lying no long shadow; action=fall_forward&dir=right as today, from the feet down to the left; action=blast_land&dir=down, flat from the hit. The suites that apply (test:node, test:demos), and before/after captures of those four cases for the owner.",
-      "rank": 2
+      "next": "1. Replace the groundY reading with tilt by the rule; remove groundY's code, no compatibility. 2. Fractional sy on layers, drawn and shadowed, if the .lpc loader does not apply it yet. 3. Copy D:/temp/rati_tilt_2026-12-07.lpc over tests/fixtures/lpc/rati.lpc: it is the owner's file, uncommitted; never commit it. 4. The 84 files of tests/fixtures/lpc/crowd/ still carry groundY and no tilt, so their lying bodies read as standing until they are exported again from the editor: tell the owner, do not touch them. 5. The anchor and the y-sort stay as they are (the anchor is the entity's place). Check in tests/bench/stressScenes/lpcDeath.html with sunAngle=135: action=fall_forward&dir=up, the shadow leaves the feet and shortens as the body tips (25, 55, 80 degrees), lying no long shadow, only the one hugging the body; action=fall_forward&dir=down (hurt), on all fours (45) a middling shadow, lying no long shadow; action=fall_forward&dir=right as today, from the feet down to the left; action=blast_land&dir=down, flat from the hit. The suites that apply (test:node, test:demos), and before/after captures of those four cases for the owner."
     },
     {
       "id": "DX-LPCFACING",
       "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
-      "status": "open",
-      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges",
+      "status": "running",
+      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 waits on N-532.",
       "date": "2026-12-07",
       "area": "core",
       "kind": "feature",
@@ -27953,9 +27952,9 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "FC-0 (a resolver microbench, today's DirectionalSprite.resolve as the bar, in its own commit), FC-1 (one engine-internal facing core both components require: the columns and the resolver out of directionalSprite.js, one logic-worker pass with the applier chosen per type, DirectionalSprite bit-identical; gate: its tests, the microbench, Predator logic ABAB as hygiene), FC-2 (LpcAnimComponent's API: facing, facingFrom, turnMargin, lookAt, onDirectionChanged, play(action, loop), setAsset(name, action, options); setDirection gone with no alias; lpcCrowdScene walkers on 'velocity'; gate: suites, lpcCrowdScene logic STEP_MS, a heap pass), FC-3 after N-509 (each light casts the clip of the direction it sees, GPU keyed pieces on both backends and the CPU path; gate: captures on both GPUs, sun and lamp map GPU time, pre-render STEP_MS), FC-4 (NEXT_RELEASE, bible, DEVLOG, record). Two open questions in the plan.",
+      "next": "FC-3 after N-532 1f: each light casts the direction that faces it; FC-4 docs.",
       "records": [],
-      "rank": 17
+      "rank": 2
     },
     {
       "id": "N-510",
@@ -28087,12 +28086,14 @@
       "id": "N-519",
       "kind": "feature",
       "area": "render",
-      "title": ".lpc shadows from the relief map: a layer casts from its pixels' height in the file's height map on top of N-515's tilt (the pose laid down by cos(tilt)), so a body on all fours (hurt_4) or curled up casts its own shape, and the relief replaces N-489's fixed slab (6 cell rows) as a lying body's thickness",
-      "statusText": "The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs.",
+      "title": "The .lpc normal maps loaded into the atlas's twin page, each layer's normals turned with its r, so people are shaded by the lamps instead of lit flat; the height map stays out of the shadows (relief, not altitude)",
+      "statusText": "Rescoped 2026-12-09 by the world3d plan (item 4b): the relief as a shadow source stays out (the owner); the largest visible gain for \"LPC lighting\" left is the normals. Every .lpc carries a normal and a height map beside its atlas (meta.maps; lpcFile.js decodeLpc reads them) but scene.js drops them (\"wait for their own step\"). The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs.",
       "status": "open",
       "date": "2026-12-07",
       "result": "",
-      "records": []
+      "records": [],
+      "next": "After N-532 and DX-LPC4: load the normal map with the atlas (the same frames), turn each layer's normals with its r in the piece G-buffer terms (spriteIndexed.js); captures under a lamp on both GPUs.",
+      "rank": 6
     },
     {
       "id": "N-520",
@@ -28266,21 +28267,24 @@
       "id": "N-532",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "running",
       "date": "2026-12-08",
-      "title": "Height above the floor: Transform.z (px, negative up, as the particles), drawn z x heightScaleY higher but sorted by its floor y, its sun and lamp shadows cast from that height (detached from the body, shifted away from the light); vz and gravity in an optional component with a landing event; Box2D stays 2D",
+      "title": "Height above the floor: Transform.z and localZ (px of height, positive up, default 0; a child's z composed by the engine as x from localX), drawn z x heightScaleY higher and sorted by its floor y; it casts (sun and lamp cards, columns, piece layers) and takes light (the G-buffer's heights) from that height, lights on it light from elevation + z, glows and Flash rise with it; gravity is the game's code; Box2D stays 2D",
       "aliases": [
         "transform z",
         "height above floor",
         "airborne",
         "flying shadow detached",
-        "entity z"
+        "entity z",
+        "localZ",
+        "Transform.localZ"
       ],
       "refs": [],
       "records": [],
       "result": "",
-      "statusText": "Asked by the owner 2026-12-08 on lpcBlastScene: a thrown person's lamp shadow stays stuck to the figure, not on the floor. The demo lifts a child figure by localY = z (its own BlastedPeople component: z, vz, gravity), so the engine sees raised feet: the shadow and the y-sort come from the raised point. Discussed, nothing built. Proposed: a z column in Transform (every drawing reads it: one add an entity, no branch; z 0 is today; a child adds its parent's), and vz, gravity and a landing event (onLanded(speed)) in an optional component, since Box2D knows no height. What it touches: the drawing (offset up, culling bounds grown up, sort by the floor y); the sun's and the lamps' card raised to z, no floor shadow above a lamp's bulb (the largest part); light3d's heights plus z (a lamp lights a flyer from below and the side); z carried from Transform through pre-render to the GPU rows (WebGL, WebGPU, the wasm row packer); .lpc and Adobe piece layers; LightEmitter.elevation over the entity's z; mouse picking; debug. Physics unchanged: a flyer still collides in the plane unless the game filters it. Fits N-530: the anchor says where the picture meets the floor, z how high it is. The owner considered three.js for real shadows and dropped it (2026-12-08): a sprite there casts a flat card's shadow, which the engine's cards already do per light; it would replace or double the Pixi render, a point light's shadow is six renders, and the bundle grows by hundreds of KB. First estimate 3 to 5 days, before reading the paths.",
-      "next": "Read the paths (15 min) for a real estimate; the API's names are the owner's to OK (names above tentative). Then: Transform.z with the drawing, sort and culling; the shadows; light3d's heights; lpcBlast's BlastedPeople moved onto it (no child figure)."
+      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. Reordered 2026-12-09: the volumes and meshes drawn and cast at their owner's z, and the sun map's margins growing with the tallest z, moved to a step 1g after 1d and 1f (it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet).",
+      "next": "1d lights, glows, Flash and the debug heights layer; 1e particles (agent); 1f LPC Blast on Transform.z; 1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate).",
+      "rank": 1
     },
     {
       "id": "N-533",
@@ -28322,6 +28326,110 @@
       "result": "Kept 2026-12-08 (61d0c32c): pixel depth sorts a character's layers on its feet (weedRootXY.y); 77 of 80 changed px match the picture without depth, 27 before.",
       "statusText": "Found 2026-12-08 with N-533: DEPTH_FOOT_GLSL (pixelDepth.js) sets depthFootY = aInstXY.y, read after the pieces' prologue has moved aInstXY to the piece's pivot, in the colour programs and in the G-buffer's; the painter and the CPU sort use the root's (adobeRootSortLine.test.js). Pixel depth turns on in an oblique view with a sheet that has maps, faces or walls.",
       "next": "With N-533's saved root: a piece row's depthFootY is the root's y, colour and G-buffer programs, WebGL and WebGPU; depthSortCheck on a scene where a post stands between a person's head and feet."
+    },
+    {
+      "kind": "feature",
+      "area": "core",
+      "status": "running",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "world3d debug",
+        "3d world debug",
+        "debug wireframes",
+        "debug 3d view",
+        "world 3d"
+      ],
+      "records": [],
+      "next": "Fill _collectHeights (N-532 1d) and _collectLathes (DX-LATHE); cards and volumes drawn at the owner's z with N-532 1g.",
+      "id": "DX-WORLD3D",
+      "title": "The 3D world the engine rebuilds, drawn over the game in the debug UI with the game's camera as wireframes: volumes, cards turned to the sun or a selected lamp, solids, lathes, heights (Transform.z) and lights, each a toggle in a \"3D world\" row (debug flag key world3d, a layer mask)",
+      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js; the heights layer comes with N-532, the lathes layer with DX-LATHE.",
+      "rank": 8
+    },
+    {
+      "kind": "feature",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "lathe",
+        "lathe caster",
+        "setLathe",
+        "solid of revolution",
+        "round caster",
+        "tree crown volume"
+      ],
+      "records": [],
+      "next": "Wire after N-532 and DX-LPCFACING FC-3: the profile in the atlas build's alpha pass, the texture in assets.js, the lathe lists in gpuPack.c's caster scans, the draws in shadowMaps.js and lampMap.js; GPU time of the map passes on both GPUs and backends.",
+      "id": "DX-LATHE",
+      "title": "Lathe casters: shadowCaster.setLathe({ alphaCut }) casts the solid of revolution its frame's silhouette implies (16 rings, the half-width of each row turned about the vertical axis), for the sun and every lamp; alphaCut cuts it by the art's alpha as the camera sees it, so a crown's holes let light through; CAST_KIND.LATHE = 7",
+      "statusText": "Plan of 2026-12-09 (the owner: yes, both modes; the name setLathe and CAST_KIND.LATHE = 7 approved with the plan). Lane 3 wrote latheProfile.js and latheShadowMap.js (merged 8cef2d4f, not wired). A card turned to each light casts little more than its base when the light is high: at noon a tree casts no disc. Refused on characters of layers (.lpc, Adobe).",
+      "rank": 3
+    },
+    {
+      "kind": "feature",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "isometric prism",
+        "isometricPrism",
+        "prism inference",
+        "iso building volume"
+      ],
+      "records": [],
+      "next": "The hook in atlasBuild.js beside meta.footprints and the option read in scene.js; a demo building inferred against its hand setBox, captured on both GPUs.",
+      "id": "DX-PRISM",
+      "title": "Prisms inferred from isometric sprites: an assets entry with isometricPrism: true gets a footprint, a height map and a normal map from its alpha at atlas build, so it casts and takes light as the solid it shows through the DX-SHADOW3D path (no new shader)",
+      "statusText": "Plan of 2026-12-09 (the owner: yes; the option name isometricPrism approved with the plan). Lane 3 wrote src/core/atlas/prismInference.js and its tests (merged 8cef2d4f, not wired). Limits: a pitched roof is cut flat at the eaves, an L-shaped plan fills its notch.",
+      "rank": 4
+    },
+    {
+      "kind": "feature",
+      "area": "core",
+      "status": "running",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "lpc v4",
+        "lpc version 4",
+        "lpc aligned frames",
+        "lpc turn",
+        "frameTurn"
+      ],
+      "records": [],
+      "next": "The guide and NEXT_RELEASE (lane 2's notes); the owner looks at the moved frames.",
+      "id": "DX-LPC4",
+      "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
+      "statusText": "Plan of 2026-12-09 (the owner: aligned in every frame, a per-frame turn, v3 refused). Lane 2 built it on w3d/lpc, merged into world3d: lpcFile.js reads version 4 only, pieceClipTable.js takes the turned flag from the file (stepWholeTurned and the pivot guess removed), the 47 characters exported again (characters.lpc a0c072acfe), lpcAligned.test.js checks every step rests on its anchor. Parity over 111 625 steps: 101 697 identical, 5 833 moved down onto the anchor (runs lose their bounce, jump and blast heights go to code, sit facing up step 2 comes down 10 px), 5 137 turned poses on the ground row instead of the guessed pivot row, 33 turned poses the guess missed; none unexplained.",
+      "rank": 7
+    },
+    {
+      "kind": "wasm",
+      "area": "pre-render",
+      "status": "open",
+      "date": "2026-12-09",
+      "result": "",
+      "refs": [],
+      "aliases": [
+        "light simd",
+        "stamp simd",
+        "caster scan simd",
+        "lamp frames simd"
+      ],
+      "records": [],
+      "next": "A fresh profile (Predator light3d by night, lampShadowStressScene lamps=48 walkers=2000, sunShadowMapStressScene); a kernel whose share cannot reach the bar is recorded and left.",
+      "id": "DX-LIGHTSIMD",
+      "title": "SIMD on the light path's wasm kernels: the caster scans, the stamp of the lamps' rows and the lamps' frames (and the collect and emit if their z lane shows), 4 casters per cull test and 4 lamps per reach test, each with its JS twin and parity test",
+      "statusText": "Plan of 2026-12-09 (the owner: wherever SIMD pays, do it). By night with light3d, R-1218 (2026-11-16, before DX-ONEPATH) had stamp_light_range 23 %, pack_casters_scatter_framed 16 %, lamp_frames 5 % of pre-render; read again first. After N-532 and DX-LATHE, which change these kernels.",
+      "rank": 5
     }
   ],
   "records": [
