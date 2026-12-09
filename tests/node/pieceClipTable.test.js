@@ -9,11 +9,12 @@ import { readFileSync } from 'node:fs';
 import { AnimClipTable, packAnimClips } from '../../src/render/animClipTable.js';
 import {
   PIECE_CLIP_TEXELS, PIECE_GROUND_SHIFT, PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_GENERAL, PIECE_LAYER_TEXTURE,
-  PIECE_POSITION_SCALE, PIECE_STEP_LAYERS, pieceClipBases, pieceClipMaxLayers,
+  PIECE_CLIP_ACTION_ROW, PIECE_CLIP_DIRECTION_SHIFT, PIECE_CLIP_NONE, PIECE_POSITION_SCALE, PIECE_STEP_LAYERS, pieceClipBases,
+  pieceClipMaxLayers,
 } from '../../src/render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../../src/render/animRecord.js';
 import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
-import { CLIP_UNIFORM, lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
+import { CLIP_UNIFORM, LPC_DIRECTIONS, lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
 import { decodeLpc } from '../../src/core/lpcFile.js';
 import { clockFrame } from '../../src/util/animationClock.js';
 import { LPC_FIXTURE as FIXTURE } from '../helpers/lpcFixture.mjs';
@@ -240,4 +241,55 @@ test('the table is rebuilt in place at the same size and keeps its clock', async
   assert.equal(made, 2);
   assert.equal(table.data[0], 1234);
   assert.equal(table.data[3], asset.clipFrameCount.length);
+});
+
+/**
+ * DX-LPCFACING FC-3: the clip a light whose ray on the floor is (rx, ry) casts of a root drawing global clip `clip`, as
+ * the shadow programs pick it (spriteIndexed.js weedCastClip).
+ */
+function castClip(data, clip, rx, ry, mirrored) {
+  const row = data[(data[2] + clip * PIECE_CLIP_TEXELS + 1) * 4 + 3];
+  if (row === 0 || Math.abs(rx) + Math.abs(ry) < 1e-4) return clip;
+  const q = Math.abs(rx) >= Math.abs(ry) ? (rx >= 0 ? 0 : 2) : (ry >= 0 ? 1 : 3);
+  const k = row >>> PIECE_CLIP_DIRECTION_SHIFT;
+  const seen = data[(row & PIECE_CLIP_ACTION_ROW) * 4 + ((mirrored ? k + q + 1 : k + 3 - q) & 3)];
+  return seen < data[3] ? seen : clip;
+}
+
+test('DX-LPCFACING FC-3: a .lpc clip names its action\'s four, and each light casts the one that faces it', async () => {
+  const { asset } = await fixture();
+  const uniform = uniformAsset();
+  const { data } = packAnimClips([], [], null, [null, uniform, null, asset]);
+  const base = 3;
+  for (let g = 0; g < base; g++) assert.equal(data[(data[2] + g * PIECE_CLIP_TEXELS + 1) * 4 + 3], 0, 'an Adobe clip has no row');
+  const ids = asset.lpcActionClips;
+  const max = pieceClipMaxLayers(asset);
+  for (let a = 0; a < ids.length / 4; a++) {
+    const drawn = [0, 1, 2, 3].filter((d) => ids[a * 4 + d] >= 0);
+    for (const d of drawn) {
+      const row = data[(data[2] + (base + ids[a * 4 + d]) * PIECE_CLIP_TEXELS + 1) * 4 + 3];
+      assert.equal(row >>> PIECE_CLIP_DIRECTION_SHIFT, 3 - d, 'its own direction, LPC_FACING\'s index');
+      const words = [...data.subarray((row & PIECE_CLIP_ACTION_ROW) * 4, (row & PIECE_CLIP_ACTION_ROW) * 4 + 4)];
+      assert.deepEqual(words, [3, 2, 1, 0].map((e) => (ids[a * 4 + e] >= 0 ? base + ids[a * 4 + e] : PIECE_CLIP_NONE)));
+      assert.equal(max[ids[a * 4 + d]], Math.max(...drawn.map((e) => max[ids[a * 4 + e]])), 'the most layers of its action');
+    }
+  }
+  const walk = asset.lpcActionIndex.walk;
+  const clip = (dir) => base + ids[walk * 4 + LPC_DIRECTIONS.indexOf(dir)];
+  // Facing the camera: the sun behind the camera (shadows go north) sees its front, one in the east its left profile,
+  // one beyond it its back, one in the west its right profile; straight above, the clip drawn.
+  assert.equal(castClip(data, clip('down'), 0, -1, false), clip('down'));
+  assert.equal(castClip(data, clip('down'), -1, 0.2, false), clip('left'));
+  assert.equal(castClip(data, clip('down'), 0.3, 1, false), clip('up'));
+  assert.equal(castClip(data, clip('down'), 1, 0, false), clip('right'));
+  assert.equal(castClip(data, clip('down'), 0, 0, false), clip('down'));
+  // A lamp north of a character facing east sees it face left; mirrored, the same character faces west and a sun in the
+  // east sees its back (drawn mirrored).
+  assert.equal(castClip(data, clip('right'), 0, 1, false), clip('left'));
+  assert.equal(castClip(data, clip('right'), -1, 0, true), clip('up'));
+  // A direction the action lacks casts the clip drawn.
+  const lacking = { ...asset, lpcActionClips: Int32Array.from(ids, (c, k) => (k === walk * 4 + LPC_DIRECTIONS.indexOf('left') ? -1 : c)) };
+  const holed = packAnimClips([], [], null, [null, uniform, null, lacking]).data;
+  assert.equal(castClip(holed, clip('down'), -1, 0, false), clip('down'));
+  assert.equal(castClip(holed, clip('down'), 0, 1, false), clip('up'));
 });

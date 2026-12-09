@@ -5,10 +5,14 @@
 //
 //   piece clips   PIECE_CLIP_TEXELS texels a global piece clip (pieceClipBases), from the header's word 2:
 //                   [0] LUT base (CLIP_UNIFORM: uniform frames), q | loop, duration, loop start  (a timing row's words)
-//                   [1] first step, step count, the most layers of a step (the root's instance count), 0
+//                   [1] first step, step count, the most layers of a step (the root's instance count), and a `.lpc`
+//                       clip's action row | its direction << PIECE_CLIP_DIRECTION_SHIFT (0 for any other clip)
 //                   [2] the pivot box as f32 bits: minX, minY, maxX, maxY (the root's anchor picks the pivot in it;
 //                       zeros for a clip with a timing row, whose layers are placed from its ground)
 //   then a block an asset:
+//   action rows   DX-LPCFACING FC-3, a `.lpc` asset's: one texel an action, the global clip it plays facing each of
+//                   LpcAnimComponent's LPC_FACING directions (right, down, left, up; PIECE_CLIP_NONE for one it
+//                   lacks), from which the shadow programs cast the direction that faces each light
 //   steps         two a texel: the step's first layer, its layer count | its ground code << 16 (steps that reuse a frame
 //                   share its layers; the code is PIECE_GROUND_NONE, PIECE_GROUND_ZERO for a turned pose or a tilt's
 //                   cosine, pieceStepGroundCodes)
@@ -62,6 +66,14 @@ export const PIECE_STEP_LAYERS = 0x7fff;
  * (spriteIndexed.js weedPieceSeamX). A step with a code and no flag is tilted.
  */
 export const PIECE_STEP_TURNED_POSE = 0x8000;
+/**
+ * DX-LPCFACING FC-3: a `.lpc` clip's row word (its clip texel [1]'s last word): its action row's texel in the low 30 bits,
+ * and its own direction above (LPC_FACING's index: 0 right, 1 down, 2 left, 3 up); 0 for a clip of no action.
+ */
+export const PIECE_CLIP_DIRECTION_SHIFT = 30;
+export const PIECE_CLIP_ACTION_ROW = 0x3fffffff;
+/** An action row's word for a direction the action lacks. */
+export const PIECE_CLIP_NONE = 0xffffffff;
 
 const TEXEL_WORDS = 4;
 const STEPS_PER_TEXEL = 2;
@@ -97,7 +109,8 @@ export function pieceClipBases(assets) {
 
 /**
  * The most layers a step of each clip draws: the instances a root of that clip takes, whatever its frame; 0 for a clip
- * that draws nothing (no frames or no frame rate).
+ * that draws nothing (no frames or no frame rate). DX-LPCFACING FC-3: a `.lpc` clip takes the most of its action's
+ * clips, since a light casts the action's clip that faces it (writeActionRows) with the drawn root's instances.
  * @param {object} asset
  * @returns {Uint16Array} by clip
  */
@@ -110,6 +123,13 @@ export function pieceClipMaxLayers(asset) {
     const first = asset.clipFrameStart?.[c] ?? 0;
     const end = Math.min(first + asset.clipFrameCount[c], steps);
     for (let s = first; s < end; s++) if (asset.framePieceCount[s] > max[c]) max[c] = asset.framePieceCount[s];
+  }
+  const ids = asset.lpcActionClips;
+  if (!ids) return max;
+  for (let a = 0; a + 4 <= ids.length; a += 4) {
+    let most = 0;
+    for (let d = 0; d < 4; d++) if (ids[a + d] >= 0 && ids[a + d] < clips && max[ids[a + d]] > most) most = max[ids[a + d]];
+    for (let d = 0; d < 4; d++) if (ids[a + d] >= 0 && ids[a + d] < clips && max[ids[a + d]] > 0) max[ids[a + d]] = most;
   }
   return max;
 }
@@ -243,6 +263,8 @@ export function planPieceSections(assets, at) {
     for (const layer of layers) if (!layer.compact) texel += SIDE_TEXELS;
     block.layerTexel = texel;
     texel += layers.length;
+    block.actionTexel = texel;
+    texel += asset.lpcActionClips ? asset.lpcActionClips.length >> 2 : 0;
     blocks.push(block);
   }
   return { clips, end: clips > 0 ? texel : at, blocks };
@@ -313,6 +335,25 @@ export function writePieceSections(data, at, plan) {
       }
       data[word + 2] = f32Bits(asset.pieceAnchorX[p]);
       data[word + 3] = f32Bits(asset.pieceAnchorY[p]);
+    }
+    writeActionRows(data, at, block, clips);
+  }
+}
+
+/**
+ * DX-LPCFACING FC-3: a `.lpc` block's action rows, and each of its clips' row word. lpcActionClips names an action's
+ * clips in LPC_DIRECTIONS order (up, left, down, right); LPC_FACING's index k is direction 3 - k.
+ */
+function writeActionRows(data, at, block, clips) {
+  const ids = block.asset.lpcActionClips;
+  if (!ids) return;
+  for (let a = 0; a < ids.length >> 2; a++) {
+    const row = block.actionTexel + a;
+    for (let k = 0; k < 4; k++) {
+      const c = ids[a * 4 + 3 - k];
+      const known = c >= 0 && c < clips;
+      data[row * TEXEL_WORDS + k] = known ? block.base + c : PIECE_CLIP_NONE;
+      if (known) data[(at + (block.base + c) * PIECE_CLIP_TEXELS) * TEXEL_WORDS + 7] = (row | (k << PIECE_CLIP_DIRECTION_SHIFT)) >>> 0;
     }
   }
 }
