@@ -30,10 +30,11 @@
 // waits for its kick it does not steer, and it only ever steers with a capped acceleration, never by setting its
 // velocity, so nothing overwrites the push before it is read.
 //
-// A thrown person flies as a particle does (gore.js's parts): a height z (negative is up) and a vertical speed vz, which
-// gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default gravity is theirs). Its
-// body stays a circle on the ground, which Box2D slides along the push, with less damping in the air than on the grass.
-// The figure is drawn z px higher; it sorts, and casts its lamp shadows, from where it is drawn.
+// A thrown person flies as a particle does (gore.js's parts): a height (its Transform.z, px of height, positive up) and a
+// vertical speed vz, which gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default
+// gravity is theirs). Its body stays a circle on the ground, which Box2D slides along the push, with less damping in the
+// air than on the grass. The engine draws the figure (a child: its z is composed) z × heightScaleY px higher, sorts it by
+// its floor point and casts its shadows from its height, so they stay on the floor.
 //
 // Knobs (query parameters of the page):
 //   ?people=m01,w04,police-man  only those of demos/img/lpc's 47 (default: 6 men, 6 women and the 4 police; all: all 47)
@@ -333,14 +334,6 @@ export class PersonFigure extends GameObject {
   }
 }
 
-/**
- * A person's height as gore.js takes heights (the particles' convention: screen px, negative up): its Transform.z drawn
- * heightScaleY px a px.
- */
-function goreZ(i) {
-  return -Transform.z[i] * ART_HEIGHT_SCALE_Y;
-}
-
 export class Person extends GameObject {
   // CollisionListener: Box2D's hard hits reach onCollisionHit (a lamp post, another person).
   static components = [RigidBody, Collider, CollisionListener, BlastedPeople];
@@ -391,7 +384,7 @@ export class Person extends GameObject {
     bleedOnHit({
       x: px,
       y: py,
-      z: goreZ(this.index),
+      z: Transform.z[this.index],
       nx,
       ny,
       speed: approachSpeed,
@@ -426,7 +419,7 @@ export class Person extends GameObject {
     burstIntoGibs({
       x: this.x,
       y: this.y,
-      z: goreZ(i),
+      z: Transform.z[i],
       character: LPC_PEOPLE[BlastedPeople.character[i]],
       direction: DIRECTIONS[BlastedPeople.facing[i]],
       kickX: BlastedPeople.kickX[i],
@@ -477,7 +470,7 @@ export class Person extends GameObject {
         y: this.y,
         vx: RigidBody.vx[i],
         vy: RigidBody.vy[i],
-        impactSpeed: -BlastedPeople.vz[i] * ART_HEIGHT_SCALE_Y, // still the speed it came down at, on the screen
+        impactSpeed: -BlastedPeople.vz[i], // still the speed it came down at
         amount: LpcBlastSettings.bloodAmount[0],
       });
       BlastedPeople.vz[i] = 0;
@@ -490,10 +483,10 @@ export class Person extends GameObject {
     bleedInFlight({
       x: this.x,
       y: this.y,
-      z: goreZ(i),
+      z: Transform.z[i],
       vx: RigidBody.vx[i],
       vy: RigidBody.vy[i],
-      vz: -BlastedPeople.vz[i] * ART_HEIGHT_SCALE_Y,
+      vz: BlastedPeople.vz[i],
       dtMs: deltaTimeMs,
       amount: LpcBlastSettings.bloodAmount[0],
     });
