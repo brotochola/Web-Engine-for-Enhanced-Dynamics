@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-08",
+  "updated": "2026-12-09",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27892,7 +27892,7 @@
       "id": "N-505",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-07",
       "title": "A tree's crown takes the floor's sun shade at the tree's foot, so any shadow on the ground there climbs the whole crown as if its caster were infinitely tall (Buenos Aires: a 2 m tapial's shadow over the trees): attached decorations lost their owner on keyed frames when DX-ONEPATH step 3 removed the packs that wrote it (N-275 and N-273 regressed)",
       "aliases": [
@@ -27904,11 +27904,12 @@
         "branches lit as floor"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2341"
+      ],
+      "result": "Kept 2026-12-09 (9475641d): owned decorations carry their owner's id on keyed frames again, standing on their painter's foot; a crown no longer copies the floor's shade at its trunk's foot, a house's roof no longer takes its own volume's shadow.",
       "statusText": "Seen by the owner 2026-12-07 in buenosairesscene (the sun from the south, a tapial shading the trees in the middle of the screen). Found by reading the code, not yet confirmed by a capture. The tapial is right: its hull is 27-33 px high, and the sun's map is exact for a receiver at its true height. The receiver is wrong. N-275 (2026-11-17) gave an attached decoration its owner's G-buffer id and foot, so a branch was a card standing on the trunk's foot, tested against the sun's map at its real height and skipping the tree's own shade; pre-render's split and indexed packs wrote those words (gpuPack.c gbuf_row_word, gbuf_row_foot). DX-ONEPATH step 3 removed those packs (5b035880, 2090f734, 2026-12-05). The keyed pack (wasm/gpuPack.c pack_keyed) writes word 0 and GBUF_FOOT_NONE for every decoration row, and gbufWord.js writeGbufWords reads DecorationComponent.owner only without a key column, which every frame now has. A branch then takes N-482's floor path in lightingBasic (no face): lit as the floor at the line it sorts at, sunVisibility at z 0, so each column of the crown copies the shade of the floor at the trunk's foot (a tapial's, a house's behind, the trunk's own). N-273 (a house's walls and roofs carry the house's id) went the same way: a house's own volume may now shade its roof under a tank or inside a parapet. Rank 1: the owner, 2026-12-07, \"prioridad alta\".",
-      "next": "Confirm with two captures at one place and hour, a commit before 5b035880 against main: on main the crown's shade has vertical edges where the tapial's shadow crosses the trunk's foot. Then the keyed pack, in C and in JS (kept equal by gpuPackKeyedGbuf.test.js), writes an owned decoration row's owner id and the owner's Transform y, as gbuf_row_word and gbuf_row_foot did; a test of the owner words on the keyed path (decorationOwner.test.js, gbufWord.test.js); captures of buenosairesscene and Predator light3d against main. The keyed pack runs every frame: pre-render's STEP_MS measured before and after.",
-      "rank": 1
+      "next": "Confirm with two captures at one place and hour, a commit before 5b035880 against main: on main the crown's shade has vertical edges where the tapial's shadow crosses the trunk's foot. Then the keyed pack, in C and in JS (kept equal by gpuPackKeyedGbuf.test.js), writes an owned decoration row's owner id and the owner's Transform y, as gbuf_row_word and gbuf_row_foot did; a test of the owner words on the keyed path (decorationOwner.test.js, gbufWord.test.js); captures of buenosairesscene and Predator light3d against main. The keyed pack runs every frame: pre-render's STEP_MS measured before and after."
     },
     {
       "id": "N-509",
@@ -50083,6 +50084,18 @@
       "text": "Built and kept (1dc8ab9f). The owner's rule (2026-12-08): at anchorY 1 the card's foot is as before (the lowest opaque row, or the base measured there); at any other anchorY the base's centre is the anchor (the entity's x, y, plus N-531's offsets), the measured radius or baseRadius still taking the card to the base's edge towards each light. Sun and lamps, GLSL and WGSL; renders' contacts, fixed cards and characters of layers untouched. Loose textures now get a measured base as a sheet's frame does (atlasBuild.js standingBaseOf over the trimmed rectangle), so baseRadius works on them; atlasDedup's json golden cad90512 -> d6deda9a, texels the same.\n\nA first version also cut the card at the anchor's row (the rows below it on the floor). The owner saw the post's shadow thinner than its base: the cut dropped the pedestal's widest rows (27 px, rows 120 to 125 under the anchor's 118.8 for tallLight at 0.9). Kept uncut: the heights still count from the lowest opaque row, so the pedestal casts its full width from the base's middle.\n\ncompareCaptures --vs HEAD (994a83c4), stills: lpcDeathScene ?action=idle&hold=1&prop=1&propAnchorY=0.9, 48 177 of 921 600 px (WebGL, GTX 1650), 48 447 (WebGPU, GTX 1650), 48 130 (WebGL, Radeon iGPU), the shadow the same on all three. sunStreetScene ?still=1&hour=15&cars=0: 43 700 px, the street lamps (anchorY 0.9) standing on their foot's middle at the old width. lpcBlastScene ?crowd=1: 46 205 px, nearly all a crowd that spawns differently each run. npm run test:node 4 186 of 4 187 (the one failing, N-515 parity, the uncommitted .lpc re-export, fixed in ef595aaf); test:demos 187 of 187. No timing: a select and a branch a vertex of the shadow cards.\n\nNot compared: Predator's light3d props (the person 0.98, rock and trash 0.66, the non-light3d offsets 0.17 and 0.34) move with the camera and have no still knob; light3dCompareScene showed 0 px in flat and at pitch 47.",
       "commits": [
         "1dc8ab9f"
+      ]
+    },
+    {
+      "id": "R-2341",
+      "date": "2026-12-09",
+      "time": "02:30",
+      "timeFrom": "recorded",
+      "title": "The keyed pack gives an owned decoration its owner's G-buffer id again; it stands on its painter's foot",
+      "verdict": "kept",
+      "text": "Kept 2026-12-09 (9475641d, branch world3d). The keyed pack writes an owned decoration's owner id again (gpuPack.c gbuf_owner_word, from DecorationComponent.owner handed in the G block), in the per-instance words and in the slot's statics word (E-455 step 3's default form), with its JS twin (gbufWord.js writeGbufWords, keyed path only: the collector's path had no caller). The foot is not Transform.y as N-275 had it: the row's N-450 painter foot code (its owner's line), which faceMap.js FOOT_SORT now takes for any row that carries one; pre-render writes the codes wherever the G-buffer is on and heights show. So nothing per instance goes up each frame.\n\nCaptures, 774a7516 against 9475641d, buenosairesscene at the owner's camera (focus 14191.7,5132.8, still=1, people=0), GTX 1650, installed Chrome: at 13 h on WebGL and WebGPU the tree's crown is lit evenly (main: dark patches copied from the floor at the trunk's foot) and the house's roof is lit (main: shaded by its own volume, N-273); at 17:30 the roof's rectangles of self-shade are gone. D:/tmp/films/n505/.\n\nSpeed: ABAB 4 pairs (--early, --pool, headed), buenosairesscene hour=13 still=1 with 5000 people (stopped): every worker below the 6 ms floor, none slower; renderer (the keyed pack's worker) 2.065 -> 1.824 ms, pre-render 2.520 -> 2.286 ms, the whole row down alike (drift, not the change); load keys equal but GPU_SHADOW_LIGHTS (cv 28 %). The cost is one non-inlined call per owned decoration row, below what the scene can see. engine.wasm +1.6 KB.\n\nKnown limit: a decoration slot reused in the same frame, in view, with the same statics and another owner keeps the old owner's word in its statics until the slot is marked again (the emit's record does not hold the owner).",
+      "commits": [
+        "9475641d"
       ]
     }
   ],
