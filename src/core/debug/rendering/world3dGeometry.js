@@ -13,6 +13,8 @@ import {
   VIEW_CAM_X, VIEW_CAM_Y, VIEW_FLOOR_SCALE_Y, VIEW_HEIGHT, VIEW_HEIGHT_SCALE_Y, VIEW_WIDTH, VIEW_ZOOM, projectFloorPoints,
 } from './debugProjection.js';
 import { BASE_ELLIPSE, BASE_RENDER } from './world3dFrames.js';
+import { LATHE_PROFILE_FLOATS } from '../../../render/latheProfile.js';
+import { LATHE_SEGMENTS, lathePoint } from '../../../render/latheShadowMap.js';
 
 const ELLIPSE_STEPS = 24;
 const ELLIPSE_COS = new Float64Array(ELLIPSE_STEPS + 1);
@@ -33,6 +35,19 @@ const ARROW_PX = 8;
 
 let _sx = new Float32Array(64);
 let _sy = new Float32Array(64);
+
+// DX-LATHE: the unit lathe's segments round a ring (latheMesh's), a ring's points before and now, and a point's place.
+const LATHE_COS = new Float64Array(LATHE_SEGMENTS + 1);
+const LATHE_SIN = new Float64Array(LATHE_SEGMENTS + 1);
+for (let k = 0; k <= LATHE_SEGMENTS; k++) {
+  LATHE_COS[k] = Math.cos((k * Math.PI * 2) / LATHE_SEGMENTS);
+  LATHE_SIN[k] = Math.sin((k * Math.PI * 2) / LATHE_SEGMENTS);
+}
+/** Every how many segments a meridian runs up the rings. */
+const LATHE_MERIDIAN_STEP = 4;
+const _ringX = new Float64Array(LATHE_SEGMENTS + 1);
+const _ringY = new Float64Array(LATHE_SEGMENTS + 1);
+const _latheAt = new Float64Array(5);
 
 /**
  * An ellipse on the floor (or raised): centre in world px, radii in world px (the y one already times floorScaleY).
@@ -316,4 +331,44 @@ export function pushCard(seg, ellipses, view, frame, a) {
     footX + right * perpX, (footY + right * perpY) * floor,
     frameRaise(frame, absY, view[VIEW_HEIGHT_SCALE_Y]) * a[CARD.HEIGHT],
   );
+}
+
+/**
+ * A lathe caster's lathe (DX-LATHE): its rings, a meridian every few segments and its axis, each point where the lathe
+ * programs place it (latheShadowMap.js lathePoint, which they mirror): on the floor at its x, y (y times floorScaleY),
+ * raised heightScaleY screen px a px of its height.
+ * @param {import('./world3dSegments.js').SegmentBuffer} seg
+ * @param {import('./world3dFrames.js').FrameInfo} frame the frame it casts, with its profile
+ * @param {Float32Array} pose LATHE_POSE_FLOATS (latheShadowMap.js), filled by the renderer
+ * @param {Float32Array} terms 1 / floorScaleY, heightScaleY
+ * @returns {boolean} whether it drew (a frame with no profile, or a height scale of 0, casts nothing)
+ */
+export function pushLathe(seg, view, frame, pose, terms) {
+  const profile = frame.lathe;
+  if (profile.length < LATHE_PROFILE_FLOATS || !(profile[0] > 1.5)) return false;
+  const rings = profile[0] | 0;
+  const zoom = view[VIEW_ZOOM];
+  const camX = view[VIEW_CAM_X];
+  const camY = view[VIEW_CAM_Y];
+  const floor = view[VIEW_FLOOR_SCALE_Y];
+  const rise = view[VIEW_HEIGHT_SCALE_Y];
+  const p = _latheAt;
+  for (let k = 0; k < rings; k++) {
+    for (let s = 0; s <= LATHE_SEGMENTS; s++) {
+      if (!lathePoint(pose, profile, 0, frame.sizeW, frame.sizeH, k, LATHE_COS[s], LATHE_SIN[s], terms, p)) return false;
+      const x = (p[0] - camX) * zoom;
+      const y = (p[1] * floor - p[2] * rise - camY) * zoom;
+      // _ringX[s - 1] is this ring's last point already; _ringX[s] is still the ring below's.
+      if (s > 0) seg.line(_ringX[s - 1], _ringY[s - 1], x, y);
+      if (k > 0 && s < LATHE_SEGMENTS && s % LATHE_MERIDIAN_STEP === 0) seg.line(_ringX[s], _ringY[s], x, y);
+      _ringX[s] = x;
+      _ringY[s] = y;
+    }
+  }
+  lathePoint(pose, profile, 0, frame.sizeW, frame.sizeH, 0, 0, 0, terms, p);
+  const bx = (p[0] - camX) * zoom;
+  const by = (p[1] * floor - p[2] * rise - camY) * zoom;
+  lathePoint(pose, profile, 0, frame.sizeW, frame.sizeH, rings - 1, 0, 0, terms, p);
+  seg.line(bx, by, (p[0] - camX) * zoom, (p[1] * floor - p[2] * rise - camY) * zoom);
+  return true;
 }

@@ -1,9 +1,10 @@
 // world3dFrames.js — what the 3D world view reads of an atlas frame: its trimmed rectangle, where it stands (the base
-// measured when the atlas was made, frameBase.js) and its footprint. An entity's frame is found through its sprite
+// measured when the atlas was made, frameBase.js), its footprint and its lathe profile (latheProfile.js). An entity's frame is found through its sprite
 // columns and kept by (sheet, animation) so a frame of the view does no lookup by name: the records of an animation are
 // made once, and dropped with the atlas json they came from.
 
 import { SpriteRenderer } from '../../../components/spriteRenderer.js';
+import { LATHE_PROFILE_FLOATS } from '../../../render/latheProfile.js';
 import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
 
 /** What a frame stands on: nothing measured (the picture's lowest row), an ellipse (one view: feet, a trunk) or a contact (a render). */
@@ -35,6 +36,8 @@ export class FrameInfo {
     this.casts = false;
     // The footprint: x, y floor px around the anchor, a vertex after another; empty when the frame has none.
     this.footprint = NO_POINTS;
+    // DX-LATHE: the lathe profile the atlas measured (LATHE_PROFILE_FLOATS, latheProfile.js's layout); empty: none.
+    this.lathe = NO_POINTS;
   }
 }
 
@@ -80,6 +83,8 @@ export function readFrameInfo(frame) {
     }
     info.footprint = points;
   }
+  const lathe = frame.lathe;
+  if (Array.isArray(lathe) && lathe.length === LATHE_PROFILE_FLOATS) info.lathe = Float32Array.from(lathe);
   return info;
 }
 
@@ -88,6 +93,16 @@ export class FrameCache {
     this._json = null;
     // _bySheet[spritesheetId][animationState]: the frames of that animation, in order.
     this._bySheet = [];
+    // A caster's frame of its own by ShadowCaster.textureId (setSprite({ frame })).
+    this._byOwnId = new Map();
+  }
+
+  /** A different atlas json (a scene reload, an atlas rebuilt) drops every record of the old one. */
+  _sync(json) {
+    if (json === this._json) return;
+    this._json = json;
+    this._bySheet = [];
+    this._byOwnId.clear();
   }
 
   /**
@@ -98,10 +113,7 @@ export class FrameCache {
    * @returns {FrameInfo|null}
    */
   frameOf(i, json) {
-    if (json !== this._json) {
-      this._json = json;
-      this._bySheet = [];
-    }
+    this._sync(json);
     const sheet = SpriteRenderer.spritesheetId[i];
     if (sheet === 0) return null;
     const state = SpriteRenderer.animationState[i];
@@ -137,9 +149,46 @@ export class FrameCache {
     return out;
   }
 
+  /**
+   * A caster's frame of its own (setSprite({ frame })): ShadowCaster.textureId holds the global frame id of a bigAtlas
+   * animation's first frame, one past (shadowCaster.js atlasFrameStart), so the animation that starts there names it.
+   * Null when none does.
+   * @param {number} textureId ShadowCaster.textureId (above 0)
+   * @param {object} json scene.bigAtlasJson
+   * @returns {FrameInfo|null}
+   */
+  ownFrameOf(textureId, json) {
+    this._sync(json);
+    let info = this._byOwnId.get(textureId);
+    if (info === undefined) {
+      info = readOwnFrame(textureId - 1, json);
+      this._byOwnId.set(textureId, info);
+    }
+    return info.sizeW > 0 ? info : null;
+  }
+
   /** The records and the json they came from go: the debug UI closed, or the scene changed. */
   release() {
     this._json = null;
     this._bySheet = [];
+    this._byOwnId.clear();
   }
+}
+
+/** The first frame of the bigAtlas animation whose first global frame id is `frameId`, counted as atlasFrameStart counts. */
+function readOwnFrame(frameId, json) {
+  const atlas = SpriteSheetRegistry.spritesheets?.get?.('bigAtlas');
+  if (!atlas || !atlas.indexToName || !json.frames || !json.animations) return NO_FRAME;
+  const n = atlas.totalAnimations | 0;
+  let at = 0;
+  for (let a = 0; a < n && at <= frameId; a++) {
+    const name = atlas.indexToName[a];
+    if (at === frameId) {
+      const names = json.animations[name];
+      const frame = Array.isArray(names) && names.length > 0 ? json.frames[names[0]] : undefined;
+      return frame ? readFrameInfo(frame) : NO_FRAME;
+    }
+    at += atlas.animations[name]?.frameCount ?? 1;
+  }
+  return NO_FRAME;
 }

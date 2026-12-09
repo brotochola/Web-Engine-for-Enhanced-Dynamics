@@ -21,8 +21,13 @@ import { VIEW_FLOATS, setProjectionView } from '../../src/core/debug/rendering/d
 import { SegmentBuffer } from '../../src/core/debug/rendering/world3dSegments.js';
 import { FrameCache, readFrameInfo } from '../../src/core/debug/rendering/world3dFrames.js';
 import {
-  CARD, pushCard, pushEllipse, pushFootprint, pushHeight, pushLight, pushStandingQuad, pushSunRay, pushVolume,
+  CARD, pushCard, pushEllipse, pushFootprint, pushHeight, pushLathe, pushLight, pushStandingQuad, pushSunRay, pushVolume,
 } from '../../src/core/debug/rendering/world3dGeometry.js';
+import { LATHE_PROFILE_FLOATS, LATHE_RINGS } from '../../src/render/latheProfile.js';
+import {
+  LATHE_POSE_ANCHOR_X, LATHE_POSE_ANCHOR_Y, LATHE_POSE_FLOATS, LATHE_POSE_HEIGHT, LATHE_POSE_SCALE_X, LATHE_POSE_SCALE_Y,
+  LATHE_POSE_X, LATHE_POSE_Y, LATHE_POSE_Z, LATHE_SEGMENTS,
+} from '../../src/render/latheShadowMap.js';
 
 const CANVAS = { width: 800, height: 600 };
 
@@ -330,6 +335,55 @@ test('a height: a cross on the floor under the entity and a stem up to where it 
   assert.ok(hasLine(lines, 396, 396, 404, 404) && hasLine(lines, 396, 404, 404, 396), 'the cross on the floor point');
 });
 
+/** A lathe profile (latheProfile.js's layout): a cylinder of `radius` about column `centre`, from row `bottom` up to `top`. */
+function cylinderProfile(centre, radius, bottom, top) {
+  const profile = new Array(LATHE_PROFILE_FLOATS).fill(0);
+  profile[0] = LATHE_RINGS;
+  profile[1] = bottom;
+  profile[2] = top;
+  for (let k = 0; k < LATHE_RINGS; k++) {
+    profile[4 + 2 * k] = centre;
+    profile[5 + 2 * k] = radius;
+  }
+  return profile;
+}
+
+/** A lathe caster's pose: on (x, y) at height z, scale 1, anchored on (0.5, 0.5) (its axis on its floor point), height 1. */
+function lathePose(x, y, z = 0) {
+  const pose = new Float32Array(LATHE_POSE_FLOATS);
+  pose[LATHE_POSE_X] = x;
+  pose[LATHE_POSE_Y] = y;
+  pose[LATHE_POSE_Z] = z;
+  pose[LATHE_POSE_SCALE_X] = 1;
+  pose[LATHE_POSE_SCALE_Y] = 1;
+  pose[LATHE_POSE_ANCHOR_X] = 0.5;
+  pose[LATHE_POSE_ANCHOR_Y] = 0.5;
+  pose[LATHE_POSE_HEIGHT] = 1;
+  return pose;
+}
+
+test('DX-LATHE: a lathe is its rings round its axis, a meridian every 4 segments, the axis, raised by heightScaleY', () => {
+  const frame = readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 32, h: 64 }, sourceSize: { w: 32, h: 64 }, lathe: cylinderProfile(16, 8, 64, 0) });
+  const seg = new SegmentBuffer('x');
+  // floorScaleY 0.5, heightScaleY 0.75: a floor px is half a px tall on the screen, a px of height three quarters.
+  const terms = new Float32Array([1 / 0.5, 0.75]);
+  assert.equal(pushLathe(seg, viewOf({ floorScaleY: 0.5, heightScaleY: 0.75 }), frame, lathePose(200, 300, 10), terms), true);
+  const rings = LATHE_RINGS * LATHE_SEGMENTS;
+  const meridians = (LATHE_RINGS - 1) * (LATHE_SEGMENTS / 4);
+  assert.equal(seg.count, rings + meridians + 1);
+  const lines = linesOf(seg);
+  // Ring 0, on the floor at z 10: radius 8 across, 4 tall (8 floor px at 0.5), 7.5 up (10 px of height at 0.75).
+  assert.ok(hasLine(lines, 208, 292.5, 200 + 8 * Math.cos(Math.PI / 8), 292.5 + 4 * Math.sin(Math.PI / 8)), 'ring 0\'s first segment');
+  // The top ring: the picture's 64 rows are 64 / 0.75 px of height, which rise 64 screen px; plus the z.
+  assert.ok(hasLine(lines, 208, 228.5, 200 + 8 * Math.cos(Math.PI / 8), 228.5 + 4 * Math.sin(Math.PI / 8)), 'the top ring');
+  assert.ok(hasLine(lines, 200, 292.5, 200, 228.5), 'the axis, centre to centre');
+  assert.equal(pushLathe(seg, viewOf(), readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 32, h: 64 }, sourceSize: { w: 32, h: 64 } }), lathePose(0, 0), terms), false, 'a frame with no profile casts nothing');
+  const flat = lathePose(0, 0);
+  flat[LATHE_POSE_HEIGHT] = 0;
+  assert.equal(pushLathe(seg, viewOf(), frame, flat, terms), false, 'a height scale of 0 casts nothing');
+  assert.equal(seg.count, rings + meridians + 1, 'nothing written when it does not cast');
+});
+
 test('the sun\'s ray leaves the middle of the canvas towards the sun, up the screen as it climbs', () => {
   const seg = new SegmentBuffer('x');
   pushSunRay(seg, viewOf({ heightScaleY: 1 }), 0, 0, 1, 100);
@@ -444,12 +498,37 @@ test('the frame cache finds an entity\'s frame through its sheet and animation, 
 
 import { DebugFlags } from '../../src/core/debug/debugFlags.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
-import { ShadowCaster } from '../../src/components/shadowCaster.js';
+import { CAST_KIND, ShadowCaster } from '../../src/components/shadowCaster.js';
 import { Sun } from '../../src/core/sun.js';
 import { World3dDebugRenderer } from '../../src/core/debug/rendering/world3dDebugRenderer.js';
 import { WORLD_3D_LAYERS } from '../../src/core/debug/debugFlags.js';
 
 /** A context that keeps each stroke: the colour it was drawn in and its lines. */
+test('DX-LATHE: a frame\'s lathe profile is read as it comes, and a caster\'s frame of its own is found by its texture id', () => {
+  const profile = cylinderProfile(8, 3, 32, 4);
+  assert.deepEqual(Array.from(readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 }, lathe: profile }).lathe), profile);
+  assert.equal(readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 }, lathe: [1, 2] }).lathe.length, 0, 'not a profile');
+  // A third animation after civil1_walk's two frames: its first global frame id is 3, as setSprite({ frame }) writes it.
+  const json = atlasWith(null);
+  json.animations.treeSilhouette = ['treeSilhouette'];
+  json.frames.treeSilhouette = { spriteSourceSize: { x: 2, y: 1, w: 20, h: 40 }, sourceSize: { w: 24, h: 48 }, lathe: profile };
+  installAtlas(json);
+  ShadowCaster.initializeArrays(new SharedArrayBuffer(ShadowCaster.getBufferSize(N)), N);
+  try {
+    const cache = new FrameCache();
+    new ShadowCaster(5).setSprite({ frame: 'treeSilhouette' });
+    const own = cache.ownFrameOf(ShadowCaster.textureId[5], json);
+    assert.ok(own !== null);
+    assert.deepEqual([own.sizeW, own.sizeH, own.trimX, own.lathe.length], [24, 48, 2, LATHE_PROFILE_FLOATS]);
+    assert.equal(cache.ownFrameOf(ShadowCaster.textureId[5], json), own, 'kept by id');
+    assert.equal(cache.ownFrameOf(999, json), null, 'no animation starts there');
+    cache.release();
+    assert.equal(cache._byOwnId.size, 0);
+  } finally {
+    ShadowCaster.clearArrays();
+  }
+});
+
 function strokeRecorder() {
   const strokes = [];
   let style = '';
@@ -472,6 +551,7 @@ const STYLE_BY_NAME = {
   bases: 'rgba(255, 255, 255, 0.45)',
   lamps: 'rgba(255, 230, 90, 0.95)',
   sun: 'rgba(255, 170, 40, 1)',
+  lathes: 'rgba(120, 255, 140, 0.9)',
 };
 
 function strokeOf(ctx, name) {
@@ -629,7 +709,27 @@ test('what is off the canvas is skipped, and a scene without the camera keys dra
   }
 });
 
-test('a steady scene grows no buffer, the lathe and heights layers are there to fill and draw nothing yet, release drops the atlas records', () => {
+test('DX-LATHE: the lathes layer draws a lathe caster\'s lathe, and the cards layer no card for it', () => {
+  const scene = world3dScene();
+  try {
+    scene.bigAtlasJson.frames.rock1.lathe = cylinderProfile(16, 8, 64, 0);
+    ShadowCaster.sunKind[2] = CAST_KIND.LATHE;
+    const renderer = new World3dDebugRenderer();
+    const ctx = drawWorld(renderer, flagsWith(['lathes', 'cards']), scene);
+    assert.equal(ctx.strokes.length, 1, 'no card: the lathe is what it casts');
+    const lathe = strokeOf(ctx, 'lathes');
+    assert.equal(lathe.lines.length, LATHE_RINGS * LATHE_SEGMENTS + (LATHE_RINGS - 1) * (LATHE_SEGMENTS / 4) + 1);
+    // anchorY 1: its axis is the base's depth radius (0 in this profile) north of the lowest row, on the sprite's foot.
+    assert.ok(hasLine(lathe.lines, 200, 300, 200, 236), 'its axis from the foot up the picture\'s 64 rows');
+    ShadowCaster.sunKind[2] = CAST_KIND.SPRITE;
+    ShadowCaster.lampKind[2] = CAST_KIND.LATHE;
+    assert.equal(strokeOf(drawWorld(renderer, flagsWith('lathes'), scene), 'lathes').lines.length, lathe.lines.length, 'a lathe for the lamps alone is drawn too');
+  } finally {
+    Sun.unbind();
+  }
+});
+
+test('a steady scene grows no buffer, the lathe and heights layers draw nothing with no lathe and nothing in the air, release drops the atlas records', () => {
   const scene = world3dScene();
   try {
     const renderer = new World3dDebugRenderer();

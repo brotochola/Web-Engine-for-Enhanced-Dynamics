@@ -16,6 +16,10 @@ import { MeshGeometry } from '../../meshGeometry.js';
 import { MeshRenderer } from '../../../components/meshRenderer.js';
 import { Sun } from '../../sun.js';
 import { sunMapTerms, towardsSunInFloor } from '../../../render/sunShadowMap.js';
+import {
+  LATHE_POSE_ANCHOR_X, LATHE_POSE_ANCHOR_Y, LATHE_POSE_FLOATS, LATHE_POSE_HEIGHT, LATHE_POSE_SCALE_X, LATHE_POSE_SCALE_Y,
+  LATHE_POSE_X, LATHE_POSE_Y, LATHE_POSE_Z,
+} from '../../../render/latheShadowMap.js';
 import { cameraFloorScaleY, cameraHeightScaleY } from '../../../util/cameraView.js';
 import { DEBUG_FLAGS, WORLD_3D_LAYERS } from '../debugFlags.js';
 import {
@@ -23,7 +27,9 @@ import {
   readEntityPose, setProjectionView,
 } from './debugProjection.js';
 import { FrameCache } from './world3dFrames.js';
-import { CARD, frameRaise, pushCard, pushFootprint, pushHeight, pushLight, pushSunRay, pushVolume } from './world3dGeometry.js';
+import {
+  CARD, frameRaise, pushCard, pushFootprint, pushHeight, pushLathe, pushLight, pushSunRay, pushVolume,
+} from './world3dGeometry.js';
 import { SegmentBuffer } from './world3dSegments.js';
 
 /** One colour a layer's lines (a layer with two kinds of line has two). */
@@ -34,6 +40,7 @@ const STYLE_BASES = 'rgba(255, 255, 255, 0.45)';
 const STYLE_LAMPS = 'rgba(255, 230, 90, 0.95)';
 const STYLE_SUN = 'rgba(255, 170, 40, 1)';
 const STYLE_HEIGHTS = 'rgba(90, 220, 255, 0.95)';
+const STYLE_LATHES = 'rgba(120, 255, 140, 0.9)';
 
 /** The sun's ray, in canvas px. */
 const SUN_RAY_PX = 120;
@@ -50,6 +57,9 @@ export class World3dDebugRenderer {
     // The sun in floor space (towardsSunInFloor) and its terms (sunMapTerms): kx, ky, and the cards' direction across it.
     this._towards = new Float32Array(4);
     this._terms = new Float32Array(4);
+    // DX-LATHE: a lathe caster's pose (latheShadowMap.js LATHE_POSE_*) and the camera's terms (1 / floorScaleY, heightScaleY).
+    this._lathePose = new Float32Array(LATHE_POSE_FLOATS);
+    this._latheTerms = new Float32Array(2);
     this._sunOn = false;
     this._frames = new FrameCache();
     this._volumes = new SegmentBuffer(STYLE_VOLUMES);
@@ -59,8 +69,11 @@ export class World3dDebugRenderer {
     this._lamps = new SegmentBuffer(STYLE_LAMPS);
     this._sun = new SegmentBuffer(STYLE_SUN);
     this._heights = new SegmentBuffer(STYLE_HEIGHTS);
+    this._lathes = new SegmentBuffer(STYLE_LATHES);
     // In drawing order: a layer's lines over those of the one before.
-    this._buffers = [this._volumes, this._solids, this._bases, this._cards, this._heights, this._lamps, this._sun];
+    this._buffers = [
+      this._volumes, this._solids, this._bases, this._cards, this._lathes, this._heights, this._lamps, this._sun,
+    ];
   }
 
   /**
@@ -88,7 +101,7 @@ export class World3dDebugRenderer {
     if (layers & WORLD_3D_LAYERS.volumes) this._collectVolumes(pose, only);
     if (layers & (WORLD_3D_LAYERS.cards | WORLD_3D_LAYERS.solids)) this._collectSprites(layers, pose, only, selected, scene);
     if (layers & WORLD_3D_LAYERS.lights) this._collectLights(pose, only);
-    if (layers & WORLD_3D_LAYERS.lathes) this._collectLathes();
+    if (layers & WORLD_3D_LAYERS.lathes) this._collectLathes(pose, only, scene);
     if (layers & WORLD_3D_LAYERS.heights) this._collectHeights(pose, only);
 
     ctx.lineWidth = 1;
@@ -289,10 +302,61 @@ export class World3dDebugRenderer {
   }
 
   /**
-   * Extension point: the lathe casters' rings and axis (WORLD_3D_LAYERS.lathes). The lathe item fills it, reading its
-   * rows through this._view and drawing into a SegmentBuffer of its own (add it to this._buffers).
+   * DX-LATHE: each lathe caster (setLathe, for the sun or the lamps) as the lathe it casts, from the frame its card would
+   * cast (its own frame from setSprite({ frame }), with that frame's scale and anchor where set) at its pose and z.
    */
-  _collectLathes() {}
+  _collectLathes(pose, only, scene) {
+    const casting = ShadowCaster.active;
+    const sprites = SpriteRenderer.active;
+    const active = Transform.active;
+    const json = scene ? scene.bigAtlasJson : null;
+    if (!casting || !sprites || !active || !json) return;
+    const sunKinds = ShadowCaster.sunKind;
+    const lampKinds = ShadowCaster.lampKind;
+    const view = this._view;
+    const zoom = view[VIEW_ZOOM];
+    const camX = view[VIEW_CAM_X];
+    const camY = view[VIEW_CAM_Y];
+    const width = view[VIEW_WIDTH];
+    const height = view[VIEW_HEIGHT];
+    const terms = this._latheTerms;
+    terms[0] = 1 / view[VIEW_FLOOR_SCALE_Y];
+    terms[1] = view[VIEW_HEIGHT_SCALE_Y];
+    const visible = SpriteRenderer.renderVisible;
+    const p = this._pose4;
+    const a = this._lathePose;
+    const n = Math.min(casting.length, sprites.length, active.length);
+    for (let i = 0; i < n; i++) {
+      if (sunKinds[i] !== CAST_KIND.LATHE && lampKinds[i] !== CAST_KIND.LATHE) continue;
+      if (!casting[i] || !active[i] || !sprites[i]) continue;
+      if (only >= 0 && i !== only) continue;
+      if (visible && !visible[i]) continue;
+      const own = ShadowCaster.textureId[i];
+      const frame = own > 0 ? this._frames.ownFrameOf(own, json) : this._frames.frameOf(i, json);
+      if (frame === null) continue;
+      const ownScaleX = own > 0 ? ShadowCaster.textureScaleX[i] : 0;
+      const ownScaleY = own > 0 ? ShadowCaster.textureScaleY[i] : 0;
+      const scaleX = ownScaleX !== 0 ? ownScaleX : SpriteRenderer.scaleX[i];
+      const scaleY = ownScaleY !== 0 ? ownScaleY : SpriteRenderer.scaleY[i];
+      readEntityPose(i, pose, p);
+      const reach = (frame.sizeW * (scaleX < 0 ? -scaleX : scaleX) + frame.sizeH * (scaleY < 0 ? -scaleY : scaleY)) * zoom;
+      const sx = (p[0] - camX) * zoom;
+      const sy = (p[1] - camY) * zoom;
+      const margin = reach + CULL_MARGIN_PX;
+      if (sx < -margin || sx > width + margin || sy < -margin || sy > height + margin) continue;
+      const ownAnchorX = own > 0 ? ShadowCaster.textureAnchorX[i] : NaN;
+      const ownAnchorY = own > 0 ? ShadowCaster.textureAnchorY[i] : NaN;
+      a[LATHE_POSE_X] = p[0];
+      a[LATHE_POSE_Y] = p[1];
+      a[LATHE_POSE_Z] = Transform.z[i];
+      a[LATHE_POSE_SCALE_X] = scaleX;
+      a[LATHE_POSE_SCALE_Y] = scaleY;
+      a[LATHE_POSE_ANCHOR_X] = ownAnchorX === ownAnchorX ? ownAnchorX : SpriteRenderer.anchorX[i];
+      a[LATHE_POSE_ANCHOR_Y] = ownAnchorY === ownAnchorY ? ownAnchorY : SpriteRenderer.anchorY[i];
+      a[LATHE_POSE_HEIGHT] = ShadowCaster.heightMultiplier[i];
+      pushLathe(this._lathes, view, frame, a, terms);
+    }
+  }
 
   /** Transform.z: for each entity with z not 0, a cross on the floor under it and a stem up to where it is drawn. */
   _collectHeights(pose, only) {
