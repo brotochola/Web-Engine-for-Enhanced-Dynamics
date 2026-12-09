@@ -37,11 +37,11 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Grid } from '../../src/core/grid.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
-import { bindEntityIdWidth, EntityIdArray, packSpatialPairStamp, SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
+import { bindEntityIdWidth, EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
+import { packSpatialPairStamp, spatialJsClass } from '../reference/spatialGather.mjs';
 import { getColliderBounds, getCellRange, _boundsResult, _cellRangeResult, SHAPE_CIRCLE } from '../../src/util/colliderUtils.js';
 import { createSpatialPublishMemory } from '../../src/util/spatialPublishMemory.js';
 import { resolveNeighborAggregates } from '../../src/util/neighborAggregatesSpec.js';
-import { spatialJsClass } from '../reference/spatialGather.mjs';
 import { checksumInts, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import {
   bindPoseColumns,

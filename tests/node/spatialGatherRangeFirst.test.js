@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { SPATIAL_STAMP_FRAME_MASK, SPATIAL_STAMP_ID_BITS, SPATIAL_STAMP_ID_MASK } from '../../src/util/entityIdWidth.js';
+import { SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
+import { SPATIAL_STAMP_ID_BITS, SPATIAL_STAMP_ID_MASK } from '../reference/spatialGather.mjs';
 
 // E-329: gather_batch tests a candidate's range before its dedup mark, and stamps only the candidates in range. A
 // candidate out of range fails the same test in every cell it is listed in, so the rows, their order, the truncation

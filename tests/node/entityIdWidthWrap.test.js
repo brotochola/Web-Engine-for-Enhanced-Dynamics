@@ -10,9 +10,8 @@ import {
   maxEntitiesForWidth,
   MAX_ENTITIES_U16,
   MAX_ENTITIES_U32,
-  packSpatialPairStamp,
-  packSpatialPairStamp16,
 } from '../../src/util/entityIdWidth.js';
+import { packSpatialPairStamp, packSpatialPairStamp16 } from '../reference/spatialGather.mjs';
 import { Joint } from '../../src/core/joint.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';

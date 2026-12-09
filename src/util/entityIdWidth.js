@@ -19,13 +19,11 @@ export const ENTITY_ID_NONE_U16 = 0xffff;
 export const ENTITY_ID_NONE_U32 = 0xffffffff;
 
 /**
- * Id bits in the spatial processed-pair stamp (wasm/spatialGather.c packs the same): room for MAX_ENTITIES_U32. The
- * stamp is (frame << 20) | entityA, an int32 from frame 2048 on, so the marker it is compared with is an Int32Array.
- * 20 id bits leave 12 for the frame: the spatial worker clears its marker every 4095 frames (19 and 13 until DX-ENT1M:
- * 8191 frames and ids under 524 288).
+ * The frame bits of the spatial processed-pair stamp (wasm/spatialGather.c packs it; packSpatialPairStamp in
+ * tests/reference/spatialGather.mjs is its JS form): (frame << 20) | entityA, an int32 from frame 2048 on, so the marker
+ * it is compared with is an Int32Array. 20 id bits (room for MAX_ENTITIES_U32) leave 12 for the frame: the spatial
+ * worker clears its marker every 4095 frames (19 and 13 until DX-ENT1M: 8191 frames and ids under 524 288).
  */
-export const SPATIAL_STAMP_ID_BITS = 20;
-export const SPATIAL_STAMP_ID_MASK = (1 << SPATIAL_STAMP_ID_BITS) - 1;
 export const SPATIAL_STAMP_FRAME_MASK = 0xfff;
 
 let width = ENTITY_ID_WIDTH_16;
@@ -84,16 +82,6 @@ function unpackCantor(key, out) {
 export let packPair = pack16;
 /** Bound in bindEntityIdWidth. No width branch. */
 export let unpackPair = unpack16;
-
-export function packSpatialPairStamp(frame, entityA) {
-  return ((frame & SPATIAL_STAMP_FRAME_MASK) << SPATIAL_STAMP_ID_BITS) |
-    (entityA & SPATIAL_STAMP_ID_MASK);
-}
-
-/** Old 16-bit id stamp. Tests use this to show the alias. Not called in src/. */
-export function packSpatialPairStamp16(frame, entityA) {
-  return ((frame & 0xffff) << 16) | (entityA & 0xffff);
-}
 
 /**
  * The scene's id width. `entityIdWidth` 16 or 32 is the developer's choice; 'auto' (the default) and anything

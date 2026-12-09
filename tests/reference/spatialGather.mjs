@@ -10,7 +10,22 @@
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
 import { Grid } from '../../src/core/grid.js';
-import { packSpatialPairStamp, SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
+import { SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
+
+/** Id bits in the spatial processed-pair stamp (wasm/spatialGather.c packs the same): room for MAX_ENTITIES_U32. */
+export const SPATIAL_STAMP_ID_BITS = 20;
+export const SPATIAL_STAMP_ID_MASK = (1 << SPATIAL_STAMP_ID_BITS) - 1;
+
+/** The processed-pair stamp the gather marks a candidate with: the frame's 12 bits over entityA's 20, an int32. */
+export function packSpatialPairStamp(frame, entityA) {
+  return ((frame & SPATIAL_STAMP_FRAME_MASK) << SPATIAL_STAMP_ID_BITS) |
+    (entityA & SPATIAL_STAMP_ID_MASK);
+}
+
+/** Old 16-bit id stamp. Tests use this to show the alias. */
+export function packSpatialPairStamp16(frame, entityA) {
+  return ((frame & 0xffff) << 16) | (entityA & 0xffff);
+}
 
 class SpatialJsMethods {
   /**
