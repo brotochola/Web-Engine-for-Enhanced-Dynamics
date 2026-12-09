@@ -66,6 +66,11 @@ export const DECO = queryNumber('deco', 0) === 1;
  */
 export const ANIMATED = queryNumber('animated', 0) >= 1;
 const ANIMATED_PLAYING = queryNumber('animated', 0) === 2;
+/**
+ * DX-WORLD3D: `?lift=` px of height (default 0): every third prop and walker flies that high (Transform.z), drawn raised,
+ * its shadow and its light from that height. The seeded places are the same with or without it.
+ */
+export const LIFT = queryNumber('lift', 0);
 export const DECO_ALPHA = queryNumber('decoAlpha', 1);
 export const DECO_LOOK = queryNumber('decoLook', 0) === 1;
 /** The scene's looks as ?lookPasses= copies (DX-LAYERPASSES): the layer's picture must come out the same. */
@@ -228,7 +233,7 @@ export class DxCaptureScene extends Scene {
     const rng = mulberry32(SEED);
     Sun.setTimeOfDay(HOUR);
     for (let i = 0; i < PROPS; i++) {
-      DxCaptureProp.spawn({ x: 40 + rng() * (WORLD_W - 80), y: 40 + rng() * (WORLD_H - 80) });
+      DxCaptureProp.spawn({ x: 40 + rng() * (WORLD_W - 80), y: 40 + rng() * (WORLD_H - 80), z: LIFT > 0 && i % 3 === 0 ? LIFT : 0 });
     }
     for (let i = 0; i < LIGHTS; i++) {
       DxCaptureLamp.spawn({ x: 80 + rng() * (WORLD_W - 160), y: 80 + rng() * (WORLD_H - 160) + LAMP_SHIFT });
@@ -240,7 +245,7 @@ export class DxCaptureScene extends Scene {
         DxCaptureWalker.spawn({
           x: 60 + (i % 8) * 150, y: 120 + Math.floor(i / 8) * 220,
           animation: animations[i % animations.length], frame: (i * 5) % 17, loop: i % 3 !== 0, flip: i % 4 === 1,
-          speed: ANIMATED_PLAYING ? 0.1 + 0.05 * (i % 5) : 0,
+          speed: ANIMATED_PLAYING ? 0.1 + 0.05 * (i % 5) : 0, z: LIFT > 0 && i % 3 === 0 ? LIFT : 0,
         });
       }
     }
