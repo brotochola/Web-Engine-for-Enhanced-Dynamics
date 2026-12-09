@@ -38,6 +38,14 @@ In the next release (since v0.17.0):
 - **`Flash`'s `z` is its height above the floor** (Transform.z), no longer a screen lift: its light shines from
   `elevation + z`, its glow is drawn z × heightScaleY higher, and its pool stays on the floor under x, y. A flash that
   used `z` to lift its pool on the screen now lights the floor under its point (N-532).
+- **Particles' `z` and `vz` are positive up, in px of height, as `Transform.z`**: a heighted particle flies while z > 0,
+  lands when it comes down to 0, and is drawn z × the camera's heightScaleY above its floor point (it still sorts by
+  that point). `gravity` keeps its sign: positive pulls down, negative floats up. The same goes for `emitPreset`'s and
+  `emitAlongLine`'s z, `withVz`, the GPU particles' `heighted` motion and the particle lights. A game moves its emits
+  over by negating each z, vz and every z range, and dividing by its camera's heightScaleY when that is not 1:
+  `z: -20` becomes `z: 20 / heightScaleY`, `vz: { min: -6, max: -3 }` becomes `{ min: 3, max: 6 }` (over the same
+  factor), `gravity` the factor too. With heightScaleY 1 (a top-down or Predator-like camera) the picture is as before.
+  A particle emitted at z 0 or below with a velocity starts on the floor; the debug checks warn (N-532).
 - **`.lpc` files must be document version 4: export them again from the generator.** Version 3 and older are refused
   with "export it again". In version 4 every
   frame of every action rests on its action's anchor (`ground`), so a game can switch action at any frame and nothing
@@ -52,6 +60,12 @@ In the next release (since v0.17.0):
 - **Each light casts the side of an `.lpc` character that faces it**, as a DirectionalSprite's frames do: a sun or a lamp
   to a person's side casts their profile, one behind casts their back, with the same frame of the action. Before, every
   light cast the side the camera sees (DX-LPCFACING FC-3).
+- **Lathe casters: `shadowCaster.setLathe({ alphaCut })`** casts the round volume a frame's picture implies (each row
+  of its silhouette turned about the vertical axis) instead of its card, from the sun and the lamps, WebGL and WebGPU: a
+  tree's crown casts its disc at noon, where a card cast little more than its base. `alphaCut: true` lets light through
+  the picture's clear pixels as the camera sees them. Also on `sun.` and `lamps.`, `CAST_KIND.LATHE` (7), `type`
+  `'lathe'`; a character of layers throws. The atlas measures every frame's profile when it builds (the frames json
+  carries `lathe`), so atlases cached by an older version are built again once (DX-LATHE).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).

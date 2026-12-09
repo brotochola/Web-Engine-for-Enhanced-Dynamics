@@ -23,12 +23,12 @@ export class MyScene extends Scene {
 // any thread that runs game code: an entity's tick, Scene.update
 ParticleEmitter.emitGpu({
   layer: 'smoke',
-  heighted: true,                       // emit's height model: rises in z, drawn at y + z
+  heighted: true,                       // emit's height model: z px of height, drawn z × heightScaleY up
   count: 400,
   x: { min: this.x - 10, max: this.x + 10 },
   y: this.y,
-  z: -4,
-  vz: { min: -1.8, max: -0.6 },
+  z: 4,
+  vz: { min: 0.6, max: 1.8 },
   gravity: -0.004,                      // negative: it rises
   angleXY: { min: 0, max: 360 },
   speed: { min: 0.05, max: 0.5 },
@@ -54,7 +54,7 @@ The keys of `emit` / `emitFlat` wherever the motion has a closed form, plus four
 | `scale`, `scaleX`, `scaleY`, `alpha`, `tint`, `rotation`, `angularVelocity` | yes | over-life `{ from, to, ease }` ops, each with its own ease |
 | `texture`, `spritesheet` / `animation` / `frame`, `anim` | yes | up to 8 frames cycled over life, or one picked per particle (`anim: 'random'`) |
 | `flipX`, `flipY` | yes | |
-| `heighted` | new | `true`: emit's model (ground point plus height, drawn at `y + z`). Default `false`: emitFlat's (gravity on `vy`) |
+| `heighted` | new | `true`: emit's model (ground point plus height `z`, positive up, drawn `z × heightScaleY` up). Default `false`: emitFlat's (gravity on `vy`) |
 | `drag` | new | air drag in 1/s: velocities decay as e^(−drag·t) |
 | `delay` | new | each particle is born this many ms after the call |
 | `sortY` | new | the group's ground y among the entities, for a layer with `sortWithEntities`. Default: the middle of `y` |

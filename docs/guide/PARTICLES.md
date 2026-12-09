@@ -9,8 +9,8 @@ Mode is chosen at the call site via `emit` / `emitZenithal` / `emitFlat`, or onc
 
 | Method | Physics | Screen mapping |
 | --- | --- | --- |
-| `ParticleEmitter.emit(config)` | Heighted: `z`, gravity on `vz`, floor flags | `screenY = y + z` (topdown / iso) |
-| `ParticleEmitter.emitZenithal(config)` | Same heighted physics | XY on floor plane; scale (+ optional alpha) from `-z` |
+| `ParticleEmitter.emit(config)` | Heighted: `z`, gravity on `vz`, floor flags | Drawn `z × heightScaleY` above `y`, as an entity at `Transform.z` |
+| `ParticleEmitter.emitZenithal(config)` | Same heighted physics | XY on floor plane; scale (+ optional alpha) from `z` |
 | `ParticleEmitter.emitFlat(config)` | No ground; XY + gravity on `vy` | `screenY = y` (ignore `z`) |
 | `ParticleEmitter.emitPreset(preset, x, y, z, count, dirX, dirY)` | The preset's mode | The preset's mode |
 | `Decal.stamp(config)` | Particle worker blends now; logic / main enqueue the stamp ring | Decal on tilemap |
@@ -26,11 +26,11 @@ Mix modes freely in one scene (e.g. zenithal blood + flat sparks).
 ### Examples
 
 ```javascript
-// Heighted blood (topdown / iso): height folds into screen Y
+// Heighted blood (topdown / iso): z is px of height above the floor, positive up, as Transform.z
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
-  z: -20,
+  z: 20,
   texture: 'blood',
   count: 8,
   angleXY: { min: 0, max: 360 },
@@ -43,12 +43,12 @@ WEED.ParticleEmitter.emit({
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
-  z: -8,
+  z: 8,
   texture: 'rock',
   count: 12,
   angleXY: { min: 0, max: 360 },
   speed: { min: 1, max: 5 },
-  vz: { min: -6, max: -3 },
+  vz: { min: 3, max: 6 }, // up
   gravity: 0.3,
   bounces: { min: 1, max: 2 },
   bounciness: 0.35,
@@ -60,7 +60,7 @@ WEED.ParticleEmitter.emit({
 WEED.ParticleEmitter.emitZenithal({
   x: Mouse.x,
   y: Mouse.y,
-  z: { min: -120, max: -40 },
+  z: { min: 40, max: 120 },
   texture: 'blood',
   count: 12,
   angleXY: { min: 0, max: 360 },
@@ -99,7 +99,7 @@ const SPARKS = ParticleEmitter.define({
   texture: 'spark',
   spread: 0.2, // radians either side of the emit's direction
   speed: { min: 2, max: 8 },
-  vz: { min: -3, max: 1 },
+  vz: { min: -1, max: 3 },
   lifespan: { min: 80, max: 200 },
   scale: { min: 0.2, max: 0.5 },
   tint: { min: 0xffcc00, max: 0xffffff },
@@ -118,8 +118,8 @@ class Gunner extends GameObject {
   static shoot(i, dirX, dirY) {
     const x = Transform.x[i] + dirX * 20;
     const y = Transform.y[i] + dirY * 20;
-    ParticleEmitter.emitPreset(MUZZLE, x, y, -30, 1, dirX, dirY);
-    ParticleEmitter.emitPreset(SPARKS, x, y, -30, 10 + Math.floor(rng() * 6), dirX, dirY);
+    ParticleEmitter.emitPreset(MUZZLE, x, y, 30, 1, dirX, dirY);
+    ParticleEmitter.emitPreset(SPARKS, x, y, 30, 10 + Math.floor(rng() * 6), dirX, dirY);
     Flash.spawnPreset(MUZZLE_FLASH, x, y, 30);
   }
 }
@@ -159,10 +159,10 @@ class Campfire extends GameObject {
   /** `fade` goes from 1 to 0 as the fire dies: fewer, smaller and dimmer embers, each burst rising at its own speed. */
   static emitEmbers(i, fade) {
     const count = Math.floor(rng() * 3 * fade) + 1;
-    ParticleEmitter.withVz(-rng() * 2 - 2)
+    ParticleEmitter.withVz(rng() * 2 + 2)
       .withScaleFactor(fade)
       .withAlphaFactor(fade)
-      .emitPreset(EMBERS, Transform.x[i], Transform.y[i], -20, count);
+      .emitPreset(EMBERS, Transform.x[i], Transform.y[i], 20, count);
   }
 }
 ```
@@ -204,10 +204,12 @@ Props that accept over-life ops: `alpha`, `scale` / `scaleX` / `scaleY`, `tint`,
 
 ## Physics (`particleWorker`)
 
-Convention: `z < 0` = airborne, `z >= 0` = on ground.
+Convention (`Transform.z`'s): `z` is the height above the floor in px of height, positive up; `z > 0` = airborne, `z <= 0` =
+on the ground. `vz` is positive up, and `gravity` is taken from it each frame: positive pulls down, negative floats up
+(smoke, embers). A particle emitted at `z` 0 or below with a velocity starts on the floor (the debug checks say so).
 
 - **Flat:** `vy += gravity`; integrate `x`/`y` every step; skip ground clamp and floor flags. Death by lifespan (and optional `alpha: { from, to: 0 }`). No collision.
-- **Heighted:** `vz += gravity`; while airborne integrate `x`/`y`/`z`. On ground contact while falling, a particle with `bounces` left rebounds instead: `vz = -vz * bounciness`, `vx` and `vy` keep `bounceFriction` of themselves, and one bounce is used. A rebound weaker than two frames of gravity (`2 * gravity`, or 0.05 px/frame when gravity is under 0.025) counts as a landing. On a landing, zero velocity then:
+- **Heighted:** `vz -= gravity`; while airborne integrate `x`/`y`/`z`. On ground contact while falling, a particle with `bounces` left rebounds instead: `vz = -vz * bounciness`, `vx` and `vy` keep `bounceFriction` of themselves, and one bounce is used. A rebound weaker than two frames of gravity (`2 * gravity`, or 0.05 px/frame when gravity is under 0.025) counts as a landing. On a landing, zero velocity then:
   - `despawnOnGroundContact` → return to pool
   - `stayOnTheFloor` → queue decal stamp (turned as the particle is drawn: its `rotation`, `angularVelocity` or `faceDirection`) → return to pool
   - `fadeOnTheFloor` → fade alpha over time → return when alpha ≤ 0
@@ -224,11 +226,11 @@ Reads per-particle `viewMode` / `flat`:
 
 | Mode | `rqY` (drawn at) | Y-sort key | Scale / alpha |
 | --- | --- | --- | --- |
-| Zenithal (`viewMode === ZENITHAL`, not flat) | `y` | height (`-z`) | `scale *= 1 + (-z / zenithalMaxHeight) * zenithalScaleFactor`; optional alpha fade |
+| Zenithal (`viewMode === ZENITHAL`, not flat) | `y` | height (`z`) | `scale *= 1 + (z / zenithalMaxHeight) * zenithalScaleFactor`; optional alpha fade |
 | Flat | `y` | ground row | unchanged |
-| Topdown / side (`emit`) | `y + z` | ground row | unchanged |
+| Topdown / side (`emit`) | `y`, lifted `z × heightScaleY` (as a sprite at `Transform.z`) | ground row | unchanged |
 
-With `renderer.ySort`, heighted and flat particles sort by their **ground row**, `round(y) * DECORATION_Y_SORT_SCALE + PARTICLE_SORT_BIAS`, the way a sprite sorts by its feet. A spark 60 px in the air is drawn 60 px up the screen, but it sorts where its shadow would be: in front of the trees north of that point, behind the ones south of it. `PARTICLE_SORT_BIAS` puts a particle in front of a body whose feet are on the same pixel row (a muzzle spark in front of its shooter), behind that body's light glow.
+With `renderer.ySort`, heighted and flat particles sort by their **ground row**, `round(y) * DECORATION_Y_SORT_SCALE + PARTICLE_SORT_BIAS`, the way a sprite sorts by its feet. A spark 60 px of height in the air is drawn 60 × `heightScaleY` px up the screen, but it sorts where its shadow would be: in front of the trees north of that point, behind the ones south of it. `PARTICLE_SORT_BIAS` puts a particle in front of a body whose feet are on the same pixel row (a muzzle spark in front of its shooter), behind that body's light glow.
 
 ## Scene config (`particle`)
 
