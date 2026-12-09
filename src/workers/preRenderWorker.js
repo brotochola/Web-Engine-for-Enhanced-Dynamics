@@ -641,8 +641,20 @@ const ANIM_LABEL_TAG = Object.freeze({
 });
 const ANIM_LABEL_NAMES = Object.freeze(['particle', 'liquidFun', 'decoration', 'bullet']);
 
-/** Copy n floats, no view allocated (copies run per skipped shadow frame). */
-function copyF32(dst, src, n) {
+/**
+ * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
+ * made: one copyWithin over `bytes` (a byte view of their buffer from byte 0) when both lie in it, as both GPU queue
+ * buffers lie in the render-queue memory; else a plain loop. The loop cost Predator's pre-render 2.5 % of its busy time
+ * by night with light3d (R-2348).
+ */
+function copyRows(bytes, dst, src, n) {
+    if (!(n > 0)) return;
+    const buf = bytes.buffer;
+    if (src.buffer === buf && dst.buffer === buf) {
+        const from = src.byteOffset;
+        bytes.copyWithin(dst.byteOffset, from, from + n * src.BYTES_PER_ELEMENT);
+        return;
+    }
     for (let i = 0; i < n; i++) dst[i] = src[i];
 }
 
@@ -1087,6 +1099,8 @@ class PreRenderWorker extends AbstractWorker {
         this._frameCameraRot = 0;
         /** GPU queue buffer that holds the last shadow pack (see _republishGpuShadows). */
         this._gpuShadowsFrom = null;
+        /** A byte view of the GPU queue buffers' memory, for _republishGpuShadows' copies (copyRows). */
+        this._gpuQueueBytes = new Uint8Array(0);
         /** Camera.resolveDrawnCamera scratch. */
         this._drawnCam = { zoom: 1, x: 0, y: 0, rotation: 0 };
 
@@ -4818,27 +4832,24 @@ class PreRenderWorker extends AbstractWorker {
      * A skipped shadow frame (lighting.updateInterval > 1) reports the last
      * pack's counts, but the queue buffer alternates every frame: this one
      * holds rows from an older pack, or none (interval 2 always packs into the
-     * same buffer). Copy the last pack's rows in. Plain loops: no per-frame view.
+     * same buffer). Copy the last pack's rows in (copyRows: a memmove, no per-frame view).
      */
     _republishGpuShadows(dst, res) {
         const src = this._gpuShadowsFrom;
         if (!src || src === dst) return;
-        copyF32(dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
-        copyF32(dst.stamp, src.stamp, (res.stamp | 0) * GPU_KEYED_STAMP_FLOATS);
+        let bytes = this._gpuQueueBytes;
+        if (bytes.buffer !== dst.sun.buffer) bytes = this._gpuQueueBytes = new Uint8Array(dst.sun.buffer);
         const stampN = res.stamp | 0;
-        const di = dst.stampLightIdx;
-        const si = src.stampLightIdx;
-        for (let i = 0; i < stampN; i++) di[i] = si[i];
         const lightN = res.stampLights | 0;
-        for (let i = 0; i < lightN; i++) dst.stampLightIds[i] = src.stampLightIds[i];
-        if (dst.stampLightFade && src.stampLightFade) copyF32(dst.stampLightFade, src.stampLightFade, lightN);
+        copyRows(bytes, dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
+        copyRows(bytes, dst.stamp, src.stamp, stampN * GPU_KEYED_STAMP_FLOATS);
+        copyRows(bytes, dst.stampLightIdx, src.stampLightIdx, stampN);
+        copyRows(bytes, dst.stampLightIds, src.stampLightIds, lightN);
+        if (dst.stampLightFade && src.stampLightFade) copyRows(bytes, dst.stampLightFade, src.stampLightFade, lightN);
         // DX-ONEPATH item 4: and the casters' records that pack listed, under its scan's number (Pixi takes a number once).
         if (res.keyed) {
             dst.sunWaysFrame[0] = src.sunWaysFrame[0];
-            const words = (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS;
-            const dw = dst.sunWays;
-            const sw = src.sunWays;
-            for (let i = 0; i < words; i++) dw[i] = sw[i];
+            copyRows(bytes, dst.sunWays, src.sunWays, (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS);
         }
     }
 
