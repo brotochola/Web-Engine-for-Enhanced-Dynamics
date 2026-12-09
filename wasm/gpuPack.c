@@ -1006,6 +1006,116 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   out[3] = written;
 }
 
+/* N-536: whether any of the queue's rows [0, count) has a z whose bits are not all 0 (a -0 counts: its lift is a -0, which
+   the GPU holds as another word). A frame with none, onto lifts the GPU holds as zeros, compares and sends four pose
+   blocks, not five (keyed_pose_diff_flat, keyed_pose_take_flat). */
+__attribute__((export_name("pose_z_any")))
+uint32_t pose_z_any(uint32_t table, uint32_t count) {
+  const uint32_t *Z = (const uint32_t *)F32((const uint32_t *)(uintptr_t)table, COL_Z);
+  const uint32_t whole = count & ~15u;
+  v128_t bits = wasm_i32x4_splat(0);
+  for (uint32_t i = 0; i < whole; i += 16u) {
+    bits = wasm_v128_or(bits, wasm_v128_or(wasm_v128_or(wasm_v128_load(Z + i), wasm_v128_load(Z + i + 4u)),
+                                           wasm_v128_or(wasm_v128_load(Z + i + 8u), wasm_v128_load(Z + i + 12u))));
+  }
+  uint32_t rest = 0;
+  for (uint32_t i = whole; i < count; i++) rest |= Z[i];
+  return (uint32_t)(wasm_v128_any_true(bits) | (rest != 0u));
+}
+
+/* A quad's four pose words against the held ones (keyed_pose_diff_flat): whether any bit differs. */
+INLINE int pose_quad_differs_flat(v128_t x, v128_t y, v128_t c, v128_t s, const float *hx, const float *hy,
+                                  const float *hc, const float *hs) {
+  const v128_t dxy = wasm_v128_or(wasm_v128_xor(x, wasm_v128_load(hx)), wasm_v128_xor(y, wasm_v128_load(hy)));
+  const v128_t dcs = wasm_v128_or(wasm_v128_xor(c, wasm_v128_load(hc)), wasm_v128_xor(s, wasm_v128_load(hs)));
+  return wasm_v128_any_true(wasm_v128_or(dxy, dcs));
+}
+
+INLINE void pose_quad_sent_flat(uint32_t g, v128_t x, v128_t y, v128_t c, v128_t s, float *hx, float *hy, float *hc,
+                                float *hs, uint32_t *records, uint32_t *written, uint32_t limit) {
+  wasm_v128_store(hx, x);
+  wasm_v128_store(hy, y);
+  wasm_v128_store(hc, c);
+  wasm_v128_store(hs, s);
+  if (*written < limit) {
+    uint32_t *r = records + *written * POSE_RECORD_WORDS;
+    wasm_v128_store(r, wasm_i32x4_make((int32_t)g, 0, 0, 0));
+    wasm_v128_store(r + 4, x);
+    wasm_v128_store(r + 8, y);
+    wasm_v128_store(r + 12, c);
+    wasm_v128_store(r + 16, s);
+    wasm_v128_store(r + 20, wasm_i32x4_splat(0));
+    (*written)++;
+  }
+}
+
+/* N-536: keyed_pose_diff for a frame whose rows all stand on the floor (pose_z_any 0) while the held lifts are all zeros:
+   the x, y, rotC and rotS blocks alone compared and taken, the lift block neither read nor written (a record's lift words
+   are zeros, which the GPU holds already). Its own copy of the loop (ENGINE_CODE_RULES: no loop-invariant branch). */
+__attribute__((export_name("keyed_pose_diff_flat")))
+void keyed_pose_diff_flat(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t recordsByte,
+                          uint32_t limit, uint32_t outByte) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  const float *X = F32(t, COL_X);
+  const float *Y = F32(t, COL_Y);
+  const float *C = F32(t, COL_ROT_C);
+  const float *S = F32(t, COL_ROT_S);
+  float *hX = (float *)(uintptr_t)heldByte;
+  float *hY = hX + block;
+  float *hC = hX + 2u * block;
+  float *hS = hX + 3u * block;
+  uint32_t *records = (uint32_t *)(uintptr_t)recordsByte;
+  uint32_t *out = (uint32_t *)(uintptr_t)outByte;
+  const uint32_t n = count < block ? count : block;
+  const uint32_t whole = n >> 2;
+  uint32_t changed = 0;
+  uint32_t written = 0;
+  uint32_t gmin = 0xffffffffu;
+  uint32_t gmax = 0;
+  for (uint32_t g = 0; g < whole; g++) {
+    const uint32_t r = g << 2;
+    const v128_t x = wasm_v128_load(X + r);
+    const v128_t y = wasm_v128_load(Y + r);
+    const v128_t c = wasm_v128_load(C + r);
+    const v128_t s = wasm_v128_load(S + r);
+    if (!pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) continue;
+    pose_quad_sent_flat(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+    changed++;
+    gmin = g < gmin ? g : gmin;
+    gmax = g;
+  }
+  const uint32_t rest = n & 3u;
+  if (rest != 0u) {
+    const uint32_t g = whole;
+    const uint32_t r = g << 2;
+    float qx[4] __attribute__((aligned(16)));
+    float qy[4] __attribute__((aligned(16)));
+    float qc[4] __attribute__((aligned(16)));
+    float qs[4] __attribute__((aligned(16)));
+    for (uint32_t j = 0; j < 4u; j++) {
+      const int own = j < rest;
+      qx[j] = own ? X[r + j] : hX[r + j];
+      qy[j] = own ? Y[r + j] : hY[r + j];
+      qc[j] = own ? C[r + j] : hC[r + j];
+      qs[j] = own ? S[r + j] : hS[r + j];
+    }
+    const v128_t x = wasm_v128_load(qx);
+    const v128_t y = wasm_v128_load(qy);
+    const v128_t c = wasm_v128_load(qc);
+    const v128_t s = wasm_v128_load(qs);
+    if (pose_quad_differs_flat(x, y, c, s, hX + r, hY + r, hC + r, hS + r)) {
+      pose_quad_sent_flat(g, x, y, c, s, hX + r, hY + r, hC + r, hS + r, records, &written, limit);
+      changed++;
+      gmin = g < gmin ? g : gmin;
+      gmax = g;
+    }
+  }
+  out[0] = changed;
+  out[1] = gmin;
+  out[2] = gmax;
+  out[3] = written;
+}
+
 /* DX-ONEPATH: keys [k0, k1)'s held words 4 and 6 (E-492's held words, KEYED_HELD_WORDS u32 a key at heldByte) from the
    held texture words (E-361's, two u32 a key at heldTexByte: word 6, then word 4), where the keyed pack keeps them and
    leaves the held words' own stale: after it the held words of those keys are the statics the renderer holds, word for
@@ -1060,6 +1170,25 @@ void keyed_pose_take(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
   const uint32_t whole = n & ~3u;
   for (uint32_t i = 0; i < whole; i += 4u) wasm_v128_store(hL + i, wasm_f32x4_mul(wasm_v128_load(Z + i), k));
   for (uint32_t i = whole; i < n; i++) hL[i] = Z[i] * lift;
+  const uint32_t quads = (n + 3u) >> 2;
+  out[0] = quads;
+  out[1] = quads ? 0u : 0xffffffffu;
+  out[2] = quads ? quads - 1u : 0u;
+  out[3] = 0;
+}
+
+/* N-536: keyed_pose_take for a frame whose rows all stand on the floor while the held lifts are all zeros: the x, y,
+   rotC and rotS blocks taken, the lift block left as it is. */
+__attribute__((export_name("keyed_pose_take_flat")))
+void keyed_pose_take_flat(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t block, uint32_t outByte) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  float *held = (float *)(uintptr_t)heldByte;
+  uint32_t *out = (uint32_t *)(uintptr_t)outByte;
+  const uint32_t n = count < block ? count : block;
+  __builtin_memcpy(held, F32(t, COL_X), n * 4u);
+  __builtin_memcpy(held + block, F32(t, COL_Y), n * 4u);
+  __builtin_memcpy(held + 2u * block, F32(t, COL_ROT_C), n * 4u);
+  __builtin_memcpy(held + 3u * block, F32(t, COL_ROT_S), n * 4u);
   const uint32_t quads = (n + 3u) >> 2;
   out[0] = quads;
   out[1] = quads ? 0u : 0xffffffffu;

@@ -258,7 +258,8 @@ export async function bindGpuPack(memory, layout) {
     'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
-    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
+    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pose_z_any', 'keyed_pose_diff_flat', 'keyed_pose_take_flat',
+    'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
   return {
@@ -285,6 +286,10 @@ export async function bindGpuPack(memory, layout) {
     keyedHeldMerge: k.keyed_held_merge,
     // DX-ONEPATH: the queue's poses taken into the held poses as they are (a frame whose rows shifted).
     keyedPoseTake: k.keyed_pose_take,
+    // N-536: whether any queue row has a z, and the two above for a frame with none onto zero lifts (four blocks).
+    poseZAny: k.pose_z_any,
+    keyedPoseDiffFlat: k.keyed_pose_diff_flat,
+    keyedPoseTakeFlat: k.keyed_pose_take_flat,
     // E-191, E-192: keyed caster rows (a pose, a key, the shadow terms) for the casters it finds in the queue itself.
     castersKeyedScan: k.pack_casters_keyed_scan,
     // E-331: the same, also writing the casters' x, y and bounds for the shadow stamp.
@@ -786,9 +791,11 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
  * @param {number} count
  * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number, lift: number }} poses
  * @param {number} limit
+ * @param {boolean} [flat] N-536: no row has a z and the held lifts are zeros (keyed_pose_diff_flat: the lift block neither
+ *   compared nor written, a record's lift words zeros)
  * @returns {boolean}
  */
-export function keyedPoseDiffWasm(b, q, count, poses, limit) {
+export function keyedPoseDiffWasm(b, q, count, poses, limit, flat = false) {
   if (!b || !b.keyedPoseDiff || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
@@ -798,7 +805,8 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit) {
   const table = tableFor(b, q);
   if (table < 0) return false;
   const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
-  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
+  if (flat) b.keyedPoseDiffFlat(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
+  else b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
@@ -830,22 +838,39 @@ export function keyedHeldMergeWasm(b, keyed, k0, k1) {
  * DX-ONEPATH: keyedPoseDiffWasm's outcome without the compare (gpuPack.c keyed_pose_take), for a frame whose rows shifted:
  * the queue's poses for its rows [0, count) copied into `poses.heldByte` as they are, every quad of them reported changed
  * (`poses.changed`, `quadMin` 0, `quadMax` the last, `written` 0). False, nothing taken, as keyedPoseDiffWasm declines.
+ * `flat` (N-536): the lift block left as it is (keyed_pose_take_flat).
  * @returns {boolean}
  */
-export function keyedPoseTakeWasm(b, q, count, poses) {
+export function keyedPoseTakeWasm(b, q, count, poses, flat = false) {
   if (!b || !b.keyedPoseTake || !q) return false;
   const block = poses.block >>> 0;
   if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
   if (poses.heldByte + block * 4 * POSE_BLOCKS > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
   const table = tableFor(b, q);
   if (table < 0) return false;
-  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
+  if (flat) b.keyedPoseTakeFlat(table, count >>> 0, poses.heldByte, block, poses.outByte);
+  else b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte, poses.lift);
   const o = poses.outByte >> 2;
   poses.changed = b.u32[o];
   poses.quadMin = b.u32[o + 1];
   poses.quadMax = b.u32[o + 2];
   poses.written = b.u32[o + 3];
   return true;
+}
+
+/**
+ * N-536: whether any of the queue's rows [0, count) has a z (gpuPack.c pose_z_any: any bit set, a -0 too). True when the
+ * kernel or the queue's columns are not there: the caller then compares and sends the lifts as always.
+ * @param {object} b
+ * @param {object} q
+ * @param {number} count
+ * @returns {boolean}
+ */
+export function poseZAnyWasm(b, q, count) {
+  if (!b || !b.poseZAny || !q) return true;
+  const table = tableFor(b, q);
+  if (table < 0) return true;
+  return b.poseZAny(table, count >>> 0) !== 0;
 }
 
 /**

@@ -15,7 +15,8 @@ import { GPU_INDEXED_SLOT_FLOATS, POSE_BLOCKS, makePackContext } from '../../src
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
-  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
+  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, poseZAnyWasm,
+  resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { POSE_ROW_FLOATS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 
@@ -333,4 +334,36 @@ test('keyed_pose_take copies the queue\'s poses into the held poses and reports 
   // The diff after it finds nothing.
   keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
   assert.equal(s.poses.changed, 0);
+});
+
+// N-536: a frame whose rows all stand on the floor, onto lifts the GPU holds as zeros, compares and sends four blocks.
+test('pose_z_any finds a z anywhere (a -0 too); keyed_pose_diff_flat and keyed_pose_take_flat are the five-block kernels on the floor', async () => {
+  const floor = await setup(4);
+  const lifted = await setup(4);
+  for (const s of [floor, lifted]) s.q.z.fill(0);
+  assert.equal(poseZAnyWasm(floor.b, floor.q, N), false);
+  for (const i of [0, 17, N - 1]) {
+    floor.q.z[i] = -0;
+    assert.equal(poseZAnyWasm(floor.b, floor.q, N), true, `a -0 at row ${i}`);
+    assert.equal(poseZAnyWasm(floor.b, floor.q, i), false, `rows before ${i}`);
+    floor.q.z[i] = 0;
+  }
+  const flatSnapshot = (s) => ({
+    out: [s.poses.changed, s.poses.quadMin, s.poses.quadMax, s.poses.written],
+    held: Array.from(new Uint32Array(s.heldPoses.buffer, s.heldPoses.byteOffset, s.block * POSE_BLOCKS)),
+    records: Array.from(s.records.subarray(0, s.poses.written * GPU_KEYED_POSE_RECORD_WORDS)),
+  });
+  // From zeros, then a still frame, then a few rows moved: the same results, held poses and records as the five-block diff.
+  const steps = [() => {}, () => {}, () => { for (const i of [3, 900, 4100, N - 1]) { floor.q.x[i] += 2; lifted.q.x[i] += 2; } }];
+  for (const [k, step] of steps.entries()) {
+    step();
+    assert.ok(keyedPoseDiffWasm(floor.b, floor.q, N, floor.poses, 1 << 30, true));
+    assert.ok(keyedPoseDiffWasm(lifted.b, lifted.q, N, lifted.poses, 1 << 30, false));
+    assert.deepEqual(flatSnapshot(floor), flatSnapshot(lifted), `diff step ${k}`);
+  }
+  // A frame whose rows shifted: the same held poses as keyed_pose_take, the lift block untouched (zeros).
+  for (const s of [floor, lifted]) s.q.y.reverse();
+  assert.ok(keyedPoseTakeWasm(floor.b, floor.q, N, floor.poses, true));
+  assert.ok(keyedPoseTakeWasm(lifted.b, lifted.q, N, lifted.poses, false));
+  assert.deepEqual(flatSnapshot(floor), flatSnapshot(lifted), 'take');
 });

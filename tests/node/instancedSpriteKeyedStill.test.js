@@ -52,6 +52,9 @@ const bits = (v) => {
   return U[0];
 };
 
+/** N-536: the pose blocks a dense send writes while no row has a z (the lift block, zeros on the GPU, stays). */
+const FLOOR_BLOCKS = POSE_BLOCKS - 1;
+
 /** The world: each entity's pose and statics, and the marks the emit would write for its next row. */
 function makeWorld(seed) {
   const rng = mulberry32(seed);
@@ -59,7 +62,7 @@ function makeWorld(seed) {
     rng,
     x: new Float32Array(ENTITIES), y: new Float32Array(ENTITIES), rotC: new Float32Array(ENTITIES),
     rotS: new Float32Array(ENTITIES), scale: new Float32Array(ENTITIES), tint: new Uint32Array(ENTITIES),
-    texture: new Uint16Array(ENTITIES), mark: new Uint32Array(ENTITIES),
+    texture: new Uint16Array(ENTITIES), mark: new Uint32Array(ENTITIES), z: new Float32Array(ENTITIES),
   };
   for (let e = 0; e < ENTITIES; e++) {
     w.x[e] = (rng() - 0.5) * 9000;
@@ -232,6 +235,7 @@ function writeQueue(s, w, view, particles = 0, seed = 7) {
     q.y[i] = w.y[e];
     q.rotC[i] = w.rotC[e];
     q.rotS[i] = w.rotS[e];
+    q.z[i] = w.z[e];
     q.scaleX[i] = q.scaleY[i] = w.scale[e];
     q.alpha[i] = 1;
     q.tint[i] = w.tint[e];
@@ -323,6 +327,7 @@ function checkDrawn(s, label) {
     for (let c = 0; c < 4; c++) {
       if (poses[c * block + i] !== bits(cols[c][i])) assert.fail(`${label}: row ${i} ${COLUMNS[c]} on the GPU is not the queue's`);
     }
+    if (poses[4 * block + i] !== bits(Math.fround(q.z[i] * batch._poseLift))) assert.fail(`${label}: row ${i}'s lift on the GPU`);
     const want = staticsOf(q, i);
     for (let wd = 0; wd < 12; wd++) {
       if (statics[slot * 12 + wd] !== want[wd]) assert.fail(`${label}: instance ${k} (row ${i}, key ${slot}) statics word ${wd}`);
@@ -394,13 +399,13 @@ for (const webgpu of [false, true]) {
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'a run');
-    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'one upload a block');
+    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS], 'one upload a block (no lifts: N-536)');
     // Half of them, everywhere.
     for (let e = 0; e < N; e += 2) w.rotS[e] = -w.rotS[e];
     writeQueue(s, w, view);
     got = draw(s, list);
     checkDrawn(s, 'half');
-    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS]);
+    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS]);
     assert.ok(s.batch.keyedCounts.streamKept >= 3, 'the rows and slots never moved');
     assert.deepEqual([s.batch.keyedCounts.posesScattered, s.batch.keyedCounts.posesDense], [1, 3]);
   });
@@ -582,7 +587,7 @@ for (const webgpu of [false, true]) {
     let got = draw(s, list, true);
     checkDrawn(s, 'one walker');
     // WebGL: one record against a texture row of 1024 quads; WebGPU: one quad's 64 bytes a block written, no dispatch.
-    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, POSE_BLOCKS] : [1, 0]);
+    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, FLOOR_BLOCKS] : [1, 0]);
     // A cluster of 400 rows (100 quads) and the walker again: few for the texture rows (or quads) they span.
     for (let e = 0; e < 400; e++) w.y[e] += 1;
     w.x[8000] += 1;
@@ -763,5 +768,41 @@ for (const webgpu of [false, true]) {
     assert.deepEqual(frameAs(9, 7), PACKED, 'frame 9 names the frame declined: packed');
     assert.deepEqual(frameAs(10, 8), KEPT, 'frame 10 names frame 8: kept whole');
     restore();
+  });
+}
+
+for (const webgpu of [false, true]) {
+  const backend = webgpu ? 'WebGPU' : 'WebGL';
+
+  test(`N-536: lifts go up while a row has a z and once more as they land; then four blocks again (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(19);
+    const view = Array.from({ length: N }, (_, i) => i);
+    const list = identity(N);
+    writeQueue(s, w, view);
+    takeMarks(w, view);
+    draw(s, list);
+    checkDrawn(s, 'frame 1, on the floor');
+    // A run of rows moves, one of them rising: every block, the lift too.
+    const run = () => { for (let e = 4200; e < 6000; e++) w.y[e] -= 1; };
+    run();
+    w.z[5000] = 37.5;
+    writeQueue(s, w, view);
+    let got = draw(s, list);
+    checkDrawn(s, 'one row up');
+    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'the lift block too');
+    // It lands: the lifts go up once more, as zeros.
+    run();
+    w.z[5000] = 0;
+    writeQueue(s, w, view);
+    got = draw(s, list);
+    checkDrawn(s, 'landed');
+    assert.deepEqual([got.poseScatters, got.poses], [0, POSE_BLOCKS], 'the zeros sent');
+    // Everyone on the floor, the GPU's lifts zeros: four blocks.
+    run();
+    writeQueue(s, w, view);
+    got = draw(s, list);
+    checkDrawn(s, 'on the floor again');
+    assert.deepEqual([got.poseScatters, got.poses], [0, FLOOR_BLOCKS], 'no lift block');
   });
 }
