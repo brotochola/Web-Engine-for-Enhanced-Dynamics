@@ -4,9 +4,10 @@
 //   p(t) = p0 + v0·t + a·(t² + t) / 2              t = age in frames (ms / 16.67)
 // and with drag d (per frame) the exact solution of dv/dt = a - d·v:
 //   p(t) = p0 + (a/d)·t + (v0 - a/d)·(1 - e^(-d·t)) / d
-// Flat: gravity on y. Heighted: the ground point (x, y) moves without gravity, the height z with it, drawn at
-// y + z; v1 has no floor, so z stops at 0 (z < 0 is up). Eases are applyParticleEase (the CPU's: its expo eases
-// sample a 256-entry table; the shaders compute them exactly, within 1e-3).
+// Flat: gravity on y. Heighted: the ground point (x, y) moves without gravity, the height z with it (px of height,
+// positive up, as Transform.z: gravity takes from vz), drawn z x heightScaleY higher (the camera's); v1 has no floor,
+// so z stops at 0. Eases are applyParticleEase (the CPU's: its expo eases sample a 256-entry table; the shaders
+// compute them exactly, within 1e-3).
 
 import { applyParticleEase } from './particleTween.js';
 import { GPU_FLAG, GPU_FRAME_MS, GPU_REC } from './gpuParticleLayout.js';
@@ -49,10 +50,11 @@ function lerpRgb(from, to, e) {
  * @param {number} base
  * @param {number} nowMs
  * @param {object} [out]
+ * @param {number} [heightScaleY=1] the camera's: screen px a px of height rises (y is drawn z times it higher)
  * @returns {{ alive: boolean, x: number, y: number, groundY: number, z: number, scaleX: number, scaleY: number,
  *   alpha: number, tint: number, rotation: number, frame: number, textureId: number }}
  */
-export function evaluateGpuParticle(rec, base, nowMs, out = {}) {
+export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1) {
   const birth = rec[base + GPU_REC.BIRTH];
   const life = rec[base + GPU_REC.LIFE];
   const ageMs = nowMs - birth;
@@ -68,14 +70,14 @@ export function evaluateGpuParticle(rec, base, nowMs, out = {}) {
   const y = gpuTravel(rec[base + GPU_REC.Y0], rec[base + GPU_REC.VY], heighted ? 0 : g, d, t);
   let z = 0;
   if (heighted) {
-    z = gpuTravel(rec[base + GPU_REC.Z0], rec[base + GPU_REC.VZ], g, d, t);
-    if (z > 0) z = 0;
+    z = gpuTravel(rec[base + GPU_REC.Z0], rec[base + GPU_REC.VZ], -g, d, t);
+    if (z < 0) z = 0;
   }
   const ease = (shift) => applyParticleEase(lp, (bits >>> shift) & 15);
   out.x = x;
   out.groundY = y;
   out.z = z;
-  out.y = y + z;
+  out.y = y - z * heightScaleY;
   out.alpha = rec[base + GPU_REC.ALPHA_FROM] + (rec[base + GPU_REC.ALPHA_TO] - rec[base + GPU_REC.ALPHA_FROM]) * ease(0);
   out.scaleX = rec[base + GPU_REC.SCALE_X_FROM] + (rec[base + GPU_REC.SCALE_X_TO] - rec[base + GPU_REC.SCALE_X_FROM]) * ease(4);
   out.scaleY = rec[base + GPU_REC.SCALE_Y_FROM] + (rec[base + GPU_REC.SCALE_Y_TO] - rec[base + GPU_REC.SCALE_Y_FROM]) * ease(8);

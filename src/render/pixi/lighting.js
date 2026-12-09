@@ -218,6 +218,7 @@ export class PixiLighting {
       canvasH: 0,
       zenithalMaxHeight: PARTICLE_DEFAULTS.zenithalMaxHeight,
       zenithalAlphaFade: 0,
+      heightScaleY: 1,
       layerVisible: null,
       layerAlpha: null,
       max: 256,
@@ -1145,6 +1146,8 @@ export class PixiLighting {
     const pcfg = this.worker.config && this.worker.config.particle;
     o.zenithalMaxHeight = resolveZenithalMaxHeight(pcfg);
     o.zenithalAlphaFade = pcfg && pcfg.zenithalAlphaFade > 0 ? pcfg.zenithalAlphaFade : 0;
+    // DX-WORLD3D 1e: a heighted particle lights where it is drawn, its z x heightScaleY above its floor point.
+    o.heightScaleY = this.worker._heightScaleY >= 0 ? this.worker._heightScaleY : 1;
     o.layerVisible = Layer._visible;
     o.layerAlpha = Layer._alpha;
     o.max = this.worker._particleLightMax;

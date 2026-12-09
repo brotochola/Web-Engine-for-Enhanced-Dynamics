@@ -28,7 +28,7 @@ export const GPU_REC = Object.freeze({
  * rotation, angular velocity); then the flags.
  */
 export const GPU_FLAG = Object.freeze({
-  HEIGHTED: 1 << 24, // z / vz / gravity on z, drawn at y + z; otherwise gravity on vy
+  HEIGHTED: 1 << 24, // z / vz / gravity on z (px of height, positive up), drawn z x heightScaleY higher; otherwise gravity on vy
   FLIP_X: 1 << 25,
   FLIP_Y: 1 << 26,
   FRAMES_SHIFT: 27, // 3 bits: frame count - 1 (1-8 frames, cycled over life)

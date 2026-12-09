@@ -404,12 +404,13 @@ function emitSpriteQueue(deltaTime, source) {
         } else if (type === 1) {
             // === PARTICLE ===
             rqX[out] = particleX[idx];
-            rqZ[out] = 0;
+            rqY[out] = particleY[idx];
             // Zenithal: height → scale (and alpha). Never fold z into Y.
-            // Flat: y only. Else (topdown): screenY = y + z.
+            // Flat: y only. Else (topdown): its floor point y and its height z in the z column (DX-WORLD3D 1e: px of
+            // height, positive up), which the keyed lift draws z x heightScaleY higher.
             if (particleViewMode && particleViewMode[idx] === CAMERA_TYPES.ZENITHAL && !(particleFlat && particleFlat[idx])) {
-                rqY[out] = particleY[idx];
-                const height = -particleZ[idx];
+                rqZ[out] = 0;
+                const height = particleZ[idx];
                 const heightFactor = 1 + (height / this.zenithalMaxHeight) * this.zenithalScaleFactor;
                 rqScaleX[out] = particleScaleX[idx] * heightFactor * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * heightFactor * (particleFlipY[idx] ? -1 : 1);
@@ -420,12 +421,12 @@ function emitSpriteQueue(deltaTime, source) {
                 }
                 rqAlpha[out] = a;
             } else if (particleFlat && particleFlat[idx]) {
-                rqY[out] = particleY[idx];
+                rqZ[out] = 0;
                 rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
                 rqAlpha[out] = particleAlpha[idx];
             } else {
-                rqY[out] = particleY[idx] + particleZ[idx];
+                rqZ[out] = particleZ[idx];
                 rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
                 rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
                 rqAlpha[out] = particleAlpha[idx];

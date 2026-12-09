@@ -3,7 +3,7 @@
 // is src/util/gpuParticleLayout.js (GPU_REC).
 in vec2 aQuad;      // corner, 0..1
 in vec4 aMove;      // x0, y0, vx, vy                    (px, px/frame)
-in vec4 aHeight;    // z0, vz, gravity, drag             (px, px/frame, px/frame^2, 1/frame)
+in vec4 aHeight;    // z0, vz, gravity, drag             (px of height up, px/frame, px/frame^2 down, 1/frame)
 in vec4 aTime;      // birth, life (ms on the ring's epoch), rotFrom, rotTo (rad)
 in vec4 aScale;     // scaleX from, to, scaleY from, to
 in vec4 aColor;     // alpha from, to, tint from, tint to (0xRRGGBB bits)
@@ -16,7 +16,7 @@ uniform mat3 uTransformMatrix;
 uniform vec4 uColor;          // the mesh's group color, premultiplied: its alpha is the layer's
 uniform sampler2D uTexLut;
 uniform sampler2D uAnimStart;
-uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap
+uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
 
 out vec2 vLocal;
 out vec4 vColor;
@@ -90,7 +90,8 @@ void main() {
   float g = aHeight.z;
   float x = travel(aMove.x, aMove.z, 0.0, d, t);
   float y = travel(aMove.y, aMove.w, heighted ? 0.0 : g, d, t);
-  float z = heighted ? min(travel(aHeight.x, aHeight.y, g, d, t), 0.0) : 0.0;
+  // DX-WORLD3D 1e: the height is Transform.z's, px of height, positive up (gravity takes from vz); no floor: it stops at 0.
+  float z = heighted ? max(travel(aHeight.x, aHeight.y, -g, d, t), 0.0) : 0.0;
 
   float sx = mix(aScale.x, aScale.y, easeOf(lp, (bits >> 4u) & 15u));
   float sy = mix(aScale.z, aScale.w, easeOf(lp, (bits >> 8u) & 15u));
@@ -126,7 +127,7 @@ void main() {
     trim = vec4(t1.z - vPage * 65536.0, t1.w, t2.xy);
   }
 
-  vec2 center = vec2(x, y + z);
+  vec2 center = vec2(x, y - z * uGpuParticles.z);
   if (uGpuParticles.y > 0.5) center = floor(center) + 0.5;
   vec2 content = trim.xy + aQuad * trim.zw;
   vec2 local = (content - 0.5 * size) * vec2(sx, sy);

@@ -1277,6 +1277,10 @@ export interface ParticleEmitConfig {
   count?: WeedNumOrRange;
   x: WeedNumOrRange;
   y: WeedNumOrRange;
+  /**
+   * Heighted modes: height above the floor, px of height, positive up (as `Transform.z`). Drawn z times the camera's
+   * `heightScaleY` above its floor point, sorted by its floor y. Above 0 is in the air; 0 or less is on the floor.
+   */
   z?: WeedNumOrRange;
   angleXY?: WeedNumOrRange;
   speed?: WeedNumOrRange;
@@ -1285,8 +1289,10 @@ export interface ParticleEmitConfig {
   spread?: WeedNumOrRange;
   vx?: WeedNumOrRange;
   vy?: WeedNumOrRange;
+  /** Heighted modes: px of height per frame, positive up. */
   vz?: WeedNumOrRange;
   lifespan?: WeedNumOrRange;
+  /** px/frame². Heighted modes: takes from `vz` (pulls the particle down; negative floats it up). Flat: adds to `vy`. */
   gravity?: number;
   /** A texture name, or a list of 1 to 8 names: one picked per particle. */
   texture?: string | readonly string[];
@@ -5787,13 +5793,13 @@ export declare class ParticleEmitter extends SharedAtomicPool {
    * Particles from a preset, with what varies per emit: each argument left undefined keeps the preset's value. The same
    * particles the literal emit of the preset's config with these keys writes; nothing allocated. Returns the
    * particles spawned. Throws a TypeError for an id define did not return.
-   * @param z heighted modes only (z < 0 is up)
+   * @param z heighted modes only: px of height above the floor, positive up
    * @param count rounded, as emit's
    * @param dirX with dirY: the direction of a preset with `speed` (turned by its `spread`), and where a
    *   `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread launches every particle at this vz. Chains into the emit. */
+  /** The next emit on this thread launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
   static withVz(vz: number): typeof ParticleEmitter;
   /** The next emit on this thread flips every particle so. */
   static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
@@ -5822,7 +5828,7 @@ export interface ParticleGpuEmitConfig extends Omit<ParticleEmitConfig,
   | 'layer' | 'layers' | 'renderOnly' | 'lightRadius' | 'blendMode' | 'rotC' | 'rotS' | 'gravity'> {
   /** A `LAYER_KIND.GPU_PARTICLES` layer's name or id. */
   layer: string | number;
-  /** emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (`z < 0` is up), drawn at `y + z`. No floor: `z` stops at 0. Default false (emitFlat's model: gravity on `vy`). */
+  /** emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (px of height, positive up; gravity takes from `vz`), drawn `z` times the camera's `heightScaleY` higher. No floor: `z` stops at 0. Default false (emitFlat's model: gravity on `vy`). */
   heighted?: boolean;
   /** px/frame². Default 0.15 heighted, 0 flat (as emit / emitFlat). */
   gravity?: number;
@@ -5845,8 +5851,9 @@ export declare class GpuParticles {
   /** Per writer ring: capacity, records and groups ever published, and times live records were written over. */
   static stats(layer: string | number): Array<{ capacity: number; published: number; groups: number; overflows: number }> | null;
   /** Where record `slot` of writer ring `ring` is now, through an evaluator such as gpuParticleEval's. */
-  static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number) => object): object | null;
-  static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number): typeof GpuParticles;
+  static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object): object | null;
+  /** `heightScaleY`: the camera's (screen px a px of a heighted particle's height rises). Default 1. */
+  static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number, heightScaleY?: number): typeof GpuParticles;
   static getSerializableData(): { writers: number; layers: object[] };
   static initializeFromBuffers(data: { writers: number; layers: object[] } | null | undefined): void;
   static reset(): void;

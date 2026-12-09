@@ -27,7 +27,7 @@ const SHOT_SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
   speed: { min: 0.1, max: 10 },
   rotation: { min: 0, max: 360 },
-  vz: { min: -1, max: 5 },
+  vz: { min: -5, max: 1 },
   gravity: 0.4,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
@@ -36,8 +36,8 @@ const SHOT_SPARKS = ParticleEmitter.define({
   alpha: { min: 0.5, max: 0.8 },
   despawnOnGroundContact: true,
 });
-/** The muzzle's height (z < 0 is up). */
-const MUZZLE_Z = -34;
+/** The muzzle's height, px (Transform.z's: positive up). */
+const MUZZLE_Z = 34;
 
 /**
  * Fixed-rate emitFlat burst. Scratch is per-worker: logic0 gets onSpawned,

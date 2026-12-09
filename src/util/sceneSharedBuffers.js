@@ -882,8 +882,9 @@ export function initializeSceneLayers(scene) {
   // E-404: the glows' target, a share of the canvas (lighting.lightGlowResolution; the layer's resolution at run time).
   if (builtInLayers.lightGlows) builtInLayers.lightGlows.resolution = lightGlowResolutionOf(config.lighting);
   Layer.initializeFromConfig(config.layers, builtInLayers);
-  // GPU_PARTICLES layers: one memory each, a ring per writer thread; the main thread writes ring 0.
-  GpuParticles.initializeFromConfig(config.layers, scene.numberOfLogicWorkers);
+  // GPU_PARTICLES layers: one memory each, a ring per writer thread; the main thread writes ring 0. A heighted particle
+  // is drawn its z times the camera's heightScaleY higher (DX-WORLD3D 1e).
+  GpuParticles.initializeFromConfig(config.layers, scene.numberOfLogicWorkers, cameraHeightScaleY(config));
   GpuParticles.writerSlot = 0;
   scene._sceneLayersReady = true;
 }

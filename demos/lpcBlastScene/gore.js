@@ -12,7 +12,7 @@
 // forearms, thighs, shins, per direction; sideways the far arm is hidden). Each part is a frame of the atlas of its own
 // name, `${character}_part_blown_${direction}_${fragment}`: a particle can draw it, and the decal stamp can stamp it.
 //
-// Everything here is a CPU particle with height (ParticleEmitter.emit): it starts in the air (z < 0 is up), falls with
+// Everything here is a CPU particle with height (ParticleEmitter.emit): it starts in the air (z > 0), falls with
 // gravity, may bounce, and when it lands for good (`stayOnTheFloor`) the particle worker stamps it into the decals and
 // frees it, turned as it was drawn when it landed. So the parts and the blood stay on the ground as stains, like
 // Blastforge's debris, each part at the angle its spin left it. A stain stamped later covers one stamped before: the
@@ -23,8 +23,10 @@
 // together with a few drops on the same heading, slower. They fly in a line behind the part and land in a line behind
 // where it lands. A flying person is an entity, so its trail is plain: a few drops from where it is, every frame.
 //
-// Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds. The people's
-// velocities come in px/s (Box2D's, and BlastedPeople.vz): the functions that take them say so.
+// Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds. Heights and
+// vertical speeds are px of height, positive up (Transform.z's), so a person's height passes straight in. They were
+// tuned on the screen, where the camera draws a px of height HEIGHT_SCALE_Y px tall: each is written as its screen size
+// over that. The people's velocities come in px/s (Box2D's, and BlastedPeople.vz): the functions that take them say so.
 
 import WEED from '/src/index.js';
 
@@ -32,8 +34,15 @@ const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint } = WEED;
 
 const FPS = 60;
 export const FRAME_MS = 1000 / FPS;
-/** Gravity on parts and blood, px/frame² (720 px/s²): a part thrown up at 4 px/frame is back down in under a second. */
-export const GORE_GRAVITY = 0.2;
+/** LPC Blast's camera draws a px of height this many px tall (its heightScaleY: lpcBlastScene.js's ART_HEIGHT_SCALE_Y). */
+const HEIGHT_SCALE_Y = 0.7516549042792687;
+/** A range of heights or vertical speeds tuned on the screen (screen px), in px of height. */
+const fromScreen = (min, max) => ({ min: min / HEIGHT_SCALE_Y, max: max / HEIGHT_SCALE_Y });
+/**
+ * Gravity on parts and blood, px of height/frame² (720 screen px/s²): a part thrown up at 4 screen px/frame is back
+ * down in under a second.
+ */
+export const GORE_GRAVITY = 0.2 / HEIGHT_SCALE_Y;
 /** A particle's lifespan is a Uint16 of ms. */
 const MAX_LIFESPAN_MS = 65535;
 /** A drop's lifespan, ms: far more than any drop here takes to land (about 1 s at most), when it is stamped and freed. */
@@ -50,8 +59,8 @@ const MIN_PART_SPEED = 110;
 const MAX_PART_SPEED = 280;
 /** Each part's speed is the burst's times this: some drop near the body, some fly the furthest. */
 const PART_SPEED_RANGE = Object.freeze({ min: 0.35, max: 2 });
-/** How high a part is thrown, px/frame up: higher than any blood drop, so it lands last and lies on top of the blood. */
-const PART_LIFT = Object.freeze({ min: 3, max: 4.6 });
+/** How high a part is thrown, px of height/frame: higher than any blood drop, so it lands last and lies on top of the blood. */
+const PART_LIFT = Object.freeze(fromScreen(3, 4.6));
 /** Parts fan out up to this far either side of the kick's heading, radians. */
 const PART_FAN = 0.75;
 /** How much a part's place on the body turns its heading, per px off the middle: the left arm goes further left. */
@@ -112,15 +121,17 @@ const GORE_SCALE_MAX = 2;
 const FLIGHT_DROPS_PER_SECOND = 70;
 /** A shed drop keeps this share of the body's velocity: slower than the body, it falls behind. */
 const FLIGHT_DROP_SPEED_SHARE = Object.freeze({ min: 0.2, max: 0.7 });
-/** Drops on a landing at LANDING_SPEED_REF px/s (straight down); faster landings splash more, up to twice. */
+/** Drops on a landing at LANDING_SPEED_REF px of height/s (straight down); faster landings splash more, up to twice. */
 const LANDING_DROPS = 40;
-const LANDING_SPEED_REF = 300;
+const LANDING_SPEED_REF = 300 / HEIGHT_SCALE_Y;
 const LANDING_POOLS = 2;
 /** Drops on a hit just past the panel's threshold; a hit at 2.5 times the threshold sprays 2.5 times as many. */
 const HIT_DROPS = 30;
 const HIT_SCALE_MAX = 2.5;
-/** Where on the body the bleeding starts: the chest, px above the feet (negative is up). */
-const CHEST_Z = -22;
+/** Where on the body the bleeding starts: the chest, px of height above the feet. */
+const CHEST_Z = 22 / HEIGHT_SCALE_Y;
+/** How far either way of it the drops start, px of height. */
+const CHEST_SPREAD_Z = 6 / HEIGHT_SCALE_Y;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The parts of a character
@@ -163,11 +174,11 @@ export function blownParts(character, direction) {
 
 /**
  * The frame (at 60 fps) on which a heighted particle lands for good, stepped as the particle worker steps it
- * (wasm/particleIntegrate.c, its heighted pass): gravity first, then it moves while in the air (z < 0); on the floor,
+ * (wasm/particleIntegrate.c, its heighted pass): gravity first, then it moves while in the air (z > 0); on the floor,
  * falling, it bounces while it has bounces and the rebound beats two frames of gravity, else it lands.
- * @param {number} z height, px (negative is up)
- * @param {number} vz px/frame (negative is up)
- * @param {number} gravity px/frame²
+ * @param {number} z height, px of height (positive up)
+ * @param {number} vz px of height/frame (positive up)
+ * @param {number} gravity px of height/frame², taken from vz
  * @param {number} bounces
  * @param {number} bounciness
  * @returns {number}
@@ -175,12 +186,12 @@ export function blownParts(character, direction) {
 export function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
   const minRebound = gravity > 0.025 ? gravity * 2 : 0.05;
   for (let frame = 1; frame < 10000; frame++) {
-    vz += gravity;
-    if (z < 0) {
+    vz -= gravity;
+    if (z > 0) {
       z += vz;
       continue;
     }
-    if (bounces > 0 && vz > 0 && vz * bounciness > minRebound) {
+    if (bounces > 0 && vz < 0 && -vz * bounciness > minRebound) {
       bounces--;
       vz = -vz * bounciness;
       z = vz;
@@ -246,11 +257,11 @@ const trailConfig = dropConfig({
   scale: { min: 0.2, max: 0.55 },
 });
 
-// Where on the body each kind of drop starts, px above the feet (negative is up).
-const MIST_Z = Object.freeze({ min: -34, max: -8 });
-const SPRAY_Z = Object.freeze({ min: -30, max: -10 });
-const SPLAT_Z = Object.freeze({ min: -26, max: -12 });
-const CHUNK_Z = Object.freeze({ min: -30, max: -12 });
+// Where on the body each kind of drop starts, px of height above the feet.
+const MIST_Z = Object.freeze(fromScreen(8, 34));
+const SPRAY_Z = Object.freeze(fromScreen(10, 30));
+const SPLAT_Z = Object.freeze(fromScreen(12, 26));
+const CHUNK_Z = Object.freeze(fromScreen(12, 30));
 
 // The blood of a burst goes along the push. The vertical speeds are lower than the parts' (PART_LIFT): it lands first.
 const mistConfig = dropConfig({
@@ -258,7 +269,7 @@ const mistConfig = dropConfig({
   dirY: 0,
   spread: 1.3, // a wide fan, ±75°: the body bursts most ways, but more forward than back
   speed: { min: 0, max: 0 },
-  vz: { min: -2.4, max: -0.5 },
+  vz: fromScreen(0.5, 2.4),
 });
 
 const sprayConfig = dropConfig({
@@ -266,7 +277,7 @@ const sprayConfig = dropConfig({
   dirY: 0,
   spread: 0.45,
   speed: { min: 0, max: 0 },
-  vz: { min: -3, max: -0.8 },
+  vz: fromScreen(0.8, 3),
   scale: { min: 0.25, max: 0.75 },
 });
 
@@ -275,7 +286,7 @@ const splatConfig = dropConfig({
   dirY: 0,
   spread: 0.9,
   speed: { min: 0.1, max: 1.2 },
-  vz: { min: -2.2, max: -0.8 },
+  vz: fromScreen(0.8, 2.2),
   scale: { min: 0.9, max: 1.6 },
   alpha: { min: 0.9, max: 1 },
 });
@@ -286,7 +297,7 @@ const chunkConfig = dropConfig({
   dirY: 0,
   spread: 0.8,
   speed: { min: 0, max: 0 },
-  vz: { min: -3.4, max: -1.4 },
+  vz: fromScreen(1.4, 3.4),
   scale: { min: 0.25, max: 0.6 }, // 2 to 5 px squares
   alpha: 1,
   rotation: { min: 0, max: 360 },
@@ -335,7 +346,7 @@ const POOL_FLATTEN = 0.62;
  * @param {object} burst
  * @param {number} burst.x the character's feet, world px
  * @param {number} burst.y
- * @param {number} [burst.z] the feet's height above the ground when it bursts, px (negative is up: in the air)
+ * @param {number} [burst.z] the feet's height above the ground when it bursts, px of height (its Transform.z)
  * @param {string} burst.character its LpcCharacters asset name
  * @param {'up'|'left'|'down'|'right'} burst.direction the way it faced (the parts are cut per direction)
  * @param {number} burst.kickX the velocity the blast gave its body, px/s (measured: see lpcBlastScene.js)
@@ -417,10 +428,11 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   dx /= length;
   dy /= length;
   const speed = partSpeed * random(PART_SPEED_RANGE.min, PART_SPEED_RANGE.max);
-  const vz = -random(PART_LIFT.min, PART_LIFT.max) * Math.sqrt(Math.sqrt(gore));
-  // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (and the
-  // feet's own, in the air). A heighted particle must start in the air (z < 0), or it counts as landed at once.
-  const z = Math.min(-1, piece.y + feetZ);
+  const vz = random(PART_LIFT.min, PART_LIFT.max) * Math.sqrt(Math.sqrt(gore));
+  // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (its
+  // place on the frame, screen px down, as px of height up) and the feet's own, in the air. A heighted particle must
+  // start in the air (z > 0), or it counts as landed at once.
+  const z = Math.max(1, -piece.y / HEIGHT_SCALE_Y + feetZ);
 
   // It lives past its landing, where the particle worker stamps it: framesUntilLanding() steps it as the worker does.
   const landingMs = framesUntilLanding(z, vz, GORE_GRAVITY, PART_BOUNCES, PART_BOUNCINESS) * FRAME_MS;
@@ -447,8 +459,8 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   t.dirY = dy;
   t.speed.min = speed * 0.2;
   t.speed.max = speed * 0.95;
-  t.vz.min = vz; // vz is negative: min is the higher throw
-  t.vz.max = vz * 0.5;
+  t.vz.min = vz * 0.5;
+  t.vz.max = vz; // the part's own throw: the highest
   emitted += emitInTones(t, TRAIL_DROPS_PER_PART * Math.sqrt(gore) * Math.max(0, bloodAmount), BURST_TONES);
   return emitted;
 }
@@ -464,10 +476,10 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
  * @param {object} flight
  * @param {number} flight.x its feet, world px
  * @param {number} flight.y
- * @param {number} flight.z the feet's height, px (negative is up)
+ * @param {number} flight.z the feet's height, px of height (its Transform.z)
  * @param {number} flight.vx its body's velocity, px/s
  * @param {number} flight.vy
- * @param {number} flight.vz its vertical speed, px/s (negative is up)
+ * @param {number} flight.vz its vertical speed, px of height/s (positive up: BlastedPeople.vz)
  * @param {number} flight.dtMs the frame's time, ms
  * @param {number} [flight.amount] times the blood (the panel's Blood knob)
  * @returns {number} the particles emitted
@@ -480,12 +492,14 @@ export function bleedInFlight({ x, y, z, vx, vy, vz, dtMs, amount = 1 }) {
   drops.tint = Math.random() < BLEED_TONES[0].share ? BLOOD_RED : BLOOD_DARK;
   setRange(drops.x, x, 3);
   setRange(drops.y, y, 2);
-  setRange(drops.z, Math.min(z, 0) + CHEST_Z, 6);
+  setRange(drops.z, Math.max(z, 0) + CHEST_Z, CHEST_SPREAD_Z);
   // px/s to px/frame, a share of it, and a little spray every way.
   shareRange(drops.vx, vx / FPS, FLIGHT_DROP_SPEED_SHARE, 0.3);
   shareRange(drops.vy, vy / FPS, FLIGHT_DROP_SPEED_SHARE, 0.3);
-  drops.vz.min = Math.min(0, vz / FPS) * 0.5 - 0.8;
-  drops.vz.max = Math.min(0, vz / FPS) * 0.5 + 0.3;
+  // Half its rise (px of height/s to px/frame), a little less to more.
+  const rise = Math.max(0, vz / FPS) * 0.5;
+  drops.vz.min = rise - 0.3 / HEIGHT_SCALE_Y;
+  drops.vz.max = rise + 0.8 / HEIGHT_SCALE_Y;
   return ParticleEmitter.emit(drops);
 }
 
@@ -497,7 +511,7 @@ export function bleedInFlight({ x, y, z, vx, vy, vz, dtMs, amount = 1 }) {
  * @param {number} landing.y
  * @param {number} landing.vx its body's velocity, px/s (it slides on)
  * @param {number} landing.vy
- * @param {number} landing.impactSpeed how fast it came down, px/s
+ * @param {number} landing.impactSpeed how fast it came down, px of height/s (positive: -BlastedPeople.vz as it lands)
  * @param {number} [landing.amount] times the blood (the panel's Blood knob)
  * @returns {number} the particles emitted
  */
@@ -508,8 +522,8 @@ export function bleedOnLanding({ x, y, vx, vy, impactSpeed, amount = 1 }) {
   const splash = landingConfig;
   setRange(splash.x, x, 4);
   setRange(splash.y, y, 2);
-  splash.z.min = -10;
-  splash.z.max = -3;
+  splash.z.min = 3 / HEIGHT_SCALE_Y;
+  splash.z.max = 10 / HEIGHT_SCALE_Y;
   if (slide > 10) {
     setHeading(splash, vx / slide, vy / slide);
     splash.spread = 1.1;
@@ -519,8 +533,8 @@ export function bleedOnLanding({ x, y, vx, vy, impactSpeed, amount = 1 }) {
   }
   splash.speed.min = 0.3;
   splash.speed.max = 1.2 + (slide / FPS) * 0.8;
-  splash.vz.min = -2.2 * Math.sqrt(hard);
-  splash.vz.max = -0.6;
+  splash.vz.min = 0.6 / HEIGHT_SCALE_Y;
+  splash.vz.max = (2.2 * Math.sqrt(hard)) / HEIGHT_SCALE_Y;
   const emitted = emitInTones(splash, LANDING_DROPS * hard * amount, BLEED_TONES);
   const headingX = slide > 10 ? vx / slide : 0;
   const headingY = slide > 10 ? vy / slide : 0;
@@ -535,7 +549,7 @@ export function bleedOnLanding({ x, y, vx, vy, impactSpeed, amount = 1 }) {
  * @param {object} hit
  * @param {number} hit.x the contact point, world px
  * @param {number} hit.y
- * @param {number} hit.z the person's feet's height, px (negative is up)
+ * @param {number} hit.z the person's feet's height, px of height (its Transform.z)
  * @param {number} hit.nx the contact normal, from the person to what it hit (unit)
  * @param {number} hit.ny
  * @param {number} hit.speed the approach speed, px/s
@@ -549,12 +563,12 @@ export function bleedOnHit({ x, y, z, nx, ny, speed, threshold, amount = 1 }) {
   const spray = hitConfig;
   setRange(spray.x, x, 2);
   setRange(spray.y, y, 2);
-  setRange(spray.z, Math.min(z, 0) + CHEST_Z, 6);
+  setRange(spray.z, Math.max(z, 0) + CHEST_Z, CHEST_SPREAD_Z);
   setHeading(spray, nx, ny);
   spray.speed.min = 0.3;
   spray.speed.max = 0.8 + (speed / FPS) * 0.25;
-  spray.vz.min = -2.4;
-  spray.vz.max = -0.4;
+  spray.vz.min = 0.4 / HEIGHT_SCALE_Y;
+  spray.vz.max = 2.4 / HEIGHT_SCALE_Y;
   return emitInTones(spray, HIT_DROPS * hard * amount, BLEED_TONES);
 }
 

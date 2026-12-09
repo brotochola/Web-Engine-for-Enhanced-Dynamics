@@ -227,9 +227,10 @@ _Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
 /* `v || 0` on a number: 0, -0 and NaN become 0. */
 INLINE float or0(float v) { return (v == 0.0f || v != v) ? 0.0f : v; }
 INLINE double fabs_d(double v) { return __builtin_fabs(v); }
-/* Math.min(1, v) and Math.max(0, v): NaN stays NaN, and Math.max(0, -0) is +0. */
-INLINE double js_min1(double v) { return v != v ? v : v < 1.0 ? v : 1.0; }
-INLINE double js_max0(double v) { return v != v ? v : v > 0.0 ? v : 0.0; }
+/* Math.min(1, v) and Math.max(0, v): NaN gives V8's NaN for them on x64 (0/0, its sign set) whatever v's sign, and
+   Math.max(0, -0) is +0. */
+INLINE double js_min1(double v) { return v != v ? -__builtin_nan("") : v < 1.0 ? v : 1.0; }
+INLINE double js_max0(double v) { return v != v ? -__builtin_nan("") : v > 0.0 ? v : 0.0; }
 
 /* The global animation of (sheet, state), or -1: proxyToGlobalAnim?.[sheet]?.[state]. DX-ONEPATH decision 2 (the owner's
    of 2026-12-06): both ids are u16 and the table is a sheet's: span[2 * sheet] its first entry in the sheet map,
@@ -1147,19 +1148,20 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
 }
 
 /* emitSpriteQueue's particle branch (type 1): collector row i, particle slot cIndex[i], at queue row out. A
-   zenithal particle that is not flat draws its height as scale (and alpha), a flat one at its y, any other at
-   y + z; the doubles as the JS computes them, left to right. */
+   zenithal particle that is not flat draws its height as scale (and alpha), a flat one at its y, any other at its
+   floor point y with its height z in the queue's z column (DX-WORLD3D 1e: px of height, positive up; the keyed lift
+   draws it z x heightScaleY higher, as a sprite at Transform.z); the doubles as the JS computes them, left to right. */
 INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
   const int32_t idx = e->cIndex[i];
   plain_head(e, i, out);
   e->qX[out] = e->pcX[idx];
-  e->qZ[out] = 0.0f;
+  e->qY[out] = e->pcY[idx];
   const double fx = e->pcFlipX[idx] ? -1.0 : 1.0;
   const double fy = e->pcFlipY[idx] ? -1.0 : 1.0;
   const int flat = e->pcFlat && e->pcFlat[idx];
   if (e->pcView && e->pcView[idx] == CAMERA_ZENITHAL && !flat) {
-    e->qY[out] = e->pcY[idx];
-    const double height = -(double)e->pcZ[idx];
+    e->qZ[out] = 0.0f;
+    const double height = (double)e->pcZ[idx];
     const double heightFactor = 1.0 + (height / e->zMaxHeight) * e->zScale;
     e->qScaleX[out] = (float)((double)e->pcScaleX[idx] * heightFactor * fx);
     e->qScaleY[out] = (float)((double)e->pcScaleY[idx] * heightFactor * fy);
@@ -1170,7 +1172,7 @@ INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
     }
     e->qAlpha[out] = (float)a;
   } else {
-    e->qY[out] = flat ? e->pcY[idx] : (float)((double)e->pcY[idx] + (double)e->pcZ[idx]);
+    e->qZ[out] = flat ? 0.0f : e->pcZ[idx];
     e->qScaleX[out] = (float)((double)e->pcScaleX[idx] * fx);
     e->qScaleY[out] = (float)((double)e->pcScaleY[idx] * fy);
     e->qAlpha[out] = e->pcAlpha[idx];

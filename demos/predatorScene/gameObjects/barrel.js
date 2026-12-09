@@ -43,8 +43,8 @@ export class Barrel extends GameObject {
     const radius = Collider.radius[i];
     // As many sparks as the barrel is wide and as fast, from anywhere up its height; the burst at one vz.
     const count = Math.floor(rng() * radius) + radius * 0.5;
-    const z = -rng() * SpriteRenderer.getOriginalHeight(i);
-    const vz = -rng() * 4 - 2;
+    const z = rng() * SpriteRenderer.getOriginalHeight(i);
+    const vz = rng() * 4 + 2;
     ParticleEmitter.withVz(vz).withSpeedFactor(radius).emitPreset(BARREL_SPARKS, hitX, hitY, z, count);
 
     // The kick: along the line from the barrel's centre to the hit point, 60 px/s per px of it.

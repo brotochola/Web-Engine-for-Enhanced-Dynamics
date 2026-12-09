@@ -186,8 +186,8 @@ export class Explosion extends GameObject {
     const count = Math.floor(rng() * 30) + 10;
     const x = Transform.x[i] + (rng() * radius - radius * 0.5);
     const y = Transform.y[i] + (rng() * radius - radius * 0.5);
-    const z = -radius - rng() * radius;
-    const vz = -rng() * 2 - 2;
+    const z = radius + rng() * radius;
+    const vz = rng() * 2 + 2;
     ParticleEmitter.withVz(vz).emitPreset(EXPLOSION_SPARKS, x, y, z, count);
   }
 
@@ -197,10 +197,10 @@ export class Explosion extends GameObject {
     const radius = Collider.radius[i];
     // One or two puffs, two to four radii up; the burst rises at one vz, flipped one way.
     const count = Math.floor(rng() * 2) + 1;
-    const vz = -rng() * 2 - 2;
+    const vz = rng() * 2 + 2;
     const flipX = rng() > 0.5;
     const flipY = rng() > 0.5;
-    const z = -radius * 2 - rng() * radius * 2;
+    const z = radius * 2 + rng() * radius * 2;
     ParticleEmitter.withVz(vz).withFlip(flipX, flipY).emitPreset(SMOKE, Transform.x[i], Transform.y[i], z, count);
   }
 }

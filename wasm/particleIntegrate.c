@@ -240,22 +240,23 @@ void integrate_batch(
     y[i] = (float)((double)y[i] + (double)vy[i] * dtRatio);
   }
 
-  /* Heighted pass: gravity + air / ground (bounce) / floor fade / despawn. */
+  /* Heighted pass: gravity + air / ground (bounce) / floor fade / despawn. z and vz are Transform.z's (DX-WORLD3D 1e):
+     px of height, positive up; gravity takes from vz, the particle flies while z > 0 and falls while vz < 0. */
   uint32_t survivors = 0;
   for (uint32_t k = 0; k < heightedCount; k++) {
     const uint32_t i = heightedList[k];
-    vz[i] = (float)((double)vz[i] + (double)gravity[i] * dtRatio);
-    if (z[i] < 0) {
+    vz[i] = (float)((double)vz[i] - (double)gravity[i] * dtRatio);
+    if (z[i] > 0) {
       x[i] = (float)((double)x[i] + (double)vx[i] * dtRatio);
       y[i] = (float)((double)y[i] + (double)vy[i] * dtRatio);
       z[i] = (float)((double)z[i] + (double)vz[i] * dtRatio);
       survivors++;
       continue;
     }
-    if (bounces[i] > 0 && vz[i] > 0) {
+    if (bounces[i] > 0 && vz[i] < 0) {
       /* Floor bounce: the rebound must beat two frames of gravity (0.05 px/frame when gravity is
          tiny), or the particle lands as it would without bounces. */
-      const double rebound = (double)vz[i] * (double)bounciness[i];
+      const double rebound = -(double)vz[i] * (double)bounciness[i];
       const double g = (double)gravity[i];
       const double minRebound = g > 0.025 ? g * 2 : 0.05;
       if (rebound > minRebound) {
@@ -263,7 +264,7 @@ void integrate_batch(
         const double keep = (double)bounceFriction[i];
         vx[i] = (float)((double)vx[i] * keep);
         vy[i] = (float)((double)vy[i] * keep);
-        vz[i] = (float)(-rebound);
+        vz[i] = (float)rebound;
         x[i] = (float)((double)x[i] + (double)vx[i] * dtRatio);
         y[i] = (float)((double)y[i] + (double)vy[i] * dtRatio);
         z[i] = (float)((double)vz[i] * dtRatio);
@@ -733,8 +734,8 @@ void integrate_batch_f32x4(
     if (k + 4 <= heightedCount && run_of_four(heightedList, k)) {
       const uint32_t i = heightedList[k];
       const v128_t z4 = wasm_v128_load(z + i);
-      if (wasm_i32x4_all_true(wasm_f32x4_lt(z4, wasm_f32x4_splat(0.0f)))) {
-        const v128_t vz4 = wasm_f32x4_add(wasm_v128_load(vz + i), wasm_f32x4_mul(wasm_v128_load(gravity + i), dt4));
+      if (wasm_i32x4_all_true(wasm_f32x4_gt(z4, wasm_f32x4_splat(0.0f)))) {
+        const v128_t vz4 = wasm_f32x4_sub(wasm_v128_load(vz + i), wasm_f32x4_mul(wasm_v128_load(gravity + i), dt4));
         wasm_v128_store(vz + i, vz4);
         wasm_v128_store(x + i, wasm_f32x4_add(wasm_v128_load(x + i), wasm_f32x4_mul(wasm_v128_load(vx + i), dt4)));
         wasm_v128_store(y + i, wasm_f32x4_add(wasm_v128_load(y + i), wasm_f32x4_mul(wasm_v128_load(vy + i), dt4)));
@@ -745,18 +746,18 @@ void integrate_batch_f32x4(
       }
     }
     const uint32_t i = heightedList[k++];
-    vz[i] = vz[i] + gravity[i] * dt;
-    if (z[i] < 0) {
+    vz[i] = vz[i] - gravity[i] * dt;
+    if (z[i] > 0) {
       x[i] = x[i] + vx[i] * dt;
       y[i] = y[i] + vy[i] * dt;
       z[i] = z[i] + vz[i] * dt;
       survivors++;
       continue;
     }
-    if (bounces[i] > 0 && vz[i] > 0) {
+    if (bounces[i] > 0 && vz[i] < 0) {
       /* integrate_batch's floor bounce. The decision in double, as there, so both bounce on the same frame;
          a float32 product of two floats is the double one rounded once. */
-      const double rebound = (double)vz[i] * (double)bounciness[i];
+      const double rebound = -(double)vz[i] * (double)bounciness[i];
       const double g = (double)gravity[i];
       const double minRebound = g > 0.025 ? g * 2 : 0.05;
       if (rebound > minRebound) {
@@ -764,7 +765,7 @@ void integrate_batch_f32x4(
         const float keep = bounceFriction[i];
         vx[i] = vx[i] * keep;
         vy[i] = vy[i] * keep;
-        vz[i] = (float)(-rebound);
+        vz[i] = (float)rebound;
         x[i] = x[i] + vx[i] * dt;
         y[i] = y[i] + vy[i] * dt;
         z[i] = vz[i] * dt;
@@ -1067,18 +1068,18 @@ void integrate_batch_u32(
   uint32_t survivors = 0;
   for (uint32_t k = 0; k < heightedCount; k++) {
     const uint32_t i = heightedList[k];
-    vz[i] = (float)((double)vz[i] + (double)gravity[i] * dtRatio);
-    if (z[i] < 0) {
+    vz[i] = (float)((double)vz[i] - (double)gravity[i] * dtRatio);
+    if (z[i] > 0) {
       x[i] = (float)((double)x[i] + (double)vx[i] * dtRatio);
       y[i] = (float)((double)y[i] + (double)vy[i] * dtRatio);
       z[i] = (float)((double)z[i] + (double)vz[i] * dtRatio);
       survivors++;
       continue;
     }
-    if (bounces[i] > 0 && vz[i] > 0) {
+    if (bounces[i] > 0 && vz[i] < 0) {
       /* Floor bounce: the rebound must beat two frames of gravity (0.05 px/frame when gravity is
          tiny), or the particle lands as it would without bounces. */
-      const double rebound = (double)vz[i] * (double)bounciness[i];
+      const double rebound = -(double)vz[i] * (double)bounciness[i];
       const double g = (double)gravity[i];
       const double minRebound = g > 0.025 ? g * 2 : 0.05;
       if (rebound > minRebound) {
@@ -1086,7 +1087,7 @@ void integrate_batch_u32(
         const double keep = (double)bounceFriction[i];
         vx[i] = (float)((double)vx[i] * keep);
         vy[i] = (float)((double)vy[i] * keep);
-        vz[i] = (float)(-rebound);
+        vz[i] = (float)rebound;
         x[i] = (float)((double)x[i] + (double)vx[i] * dtRatio);
         y[i] = (float)((double)y[i] + (double)vy[i] * dtRatio);
         z[i] = (float)((double)vz[i] * dtRatio);
@@ -1307,8 +1308,8 @@ void integrate_batch_f32x4_u32(
     if (k + 4 <= heightedCount && run_of_four_u32(heightedList, k)) {
       const uint32_t i = heightedList[k];
       const v128_t z4 = wasm_v128_load(z + i);
-      if (wasm_i32x4_all_true(wasm_f32x4_lt(z4, wasm_f32x4_splat(0.0f)))) {
-        const v128_t vz4 = wasm_f32x4_add(wasm_v128_load(vz + i), wasm_f32x4_mul(wasm_v128_load(gravity + i), dt4));
+      if (wasm_i32x4_all_true(wasm_f32x4_gt(z4, wasm_f32x4_splat(0.0f)))) {
+        const v128_t vz4 = wasm_f32x4_sub(wasm_v128_load(vz + i), wasm_f32x4_mul(wasm_v128_load(gravity + i), dt4));
         wasm_v128_store(vz + i, vz4);
         wasm_v128_store(x + i, wasm_f32x4_add(wasm_v128_load(x + i), wasm_f32x4_mul(wasm_v128_load(vx + i), dt4)));
         wasm_v128_store(y + i, wasm_f32x4_add(wasm_v128_load(y + i), wasm_f32x4_mul(wasm_v128_load(vy + i), dt4)));
@@ -1319,18 +1320,18 @@ void integrate_batch_f32x4_u32(
       }
     }
     const uint32_t i = heightedList[k++];
-    vz[i] = vz[i] + gravity[i] * dt;
-    if (z[i] < 0) {
+    vz[i] = vz[i] - gravity[i] * dt;
+    if (z[i] > 0) {
       x[i] = x[i] + vx[i] * dt;
       y[i] = y[i] + vy[i] * dt;
       z[i] = z[i] + vz[i] * dt;
       survivors++;
       continue;
     }
-    if (bounces[i] > 0 && vz[i] > 0) {
+    if (bounces[i] > 0 && vz[i] < 0) {
       /* integrate_batch's floor bounce. The decision in double, as there, so both bounce on the same frame;
          a float32 product of two floats is the double one rounded once. */
-      const double rebound = (double)vz[i] * (double)bounciness[i];
+      const double rebound = -(double)vz[i] * (double)bounciness[i];
       const double g = (double)gravity[i];
       const double minRebound = g > 0.025 ? g * 2 : 0.05;
       if (rebound > minRebound) {
@@ -1338,7 +1339,7 @@ void integrate_batch_f32x4_u32(
         const float keep = bounceFriction[i];
         vx[i] = vx[i] * keep;
         vy[i] = vy[i] * keep;
-        vz[i] = (float)(-rebound);
+        vz[i] = (float)rebound;
         x[i] = x[i] + vx[i] * dt;
         y[i] = y[i] + vy[i] * dt;
         z[i] = vz[i] * dt;

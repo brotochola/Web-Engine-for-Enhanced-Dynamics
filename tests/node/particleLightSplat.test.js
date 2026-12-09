@@ -42,17 +42,17 @@ function pack(views, opts, cap = 16) {
   return { n, data, dataU32 };
 }
 
-test('heighted topdown light sits at y+z; flat ignores z', () => {
+test('heighted topdown light sits z higher on a camera with heightScaleY 1; flat ignores z', () => {
   const views = makeViews(2);
   views.lightSqrt[0] = 1;
   views.lightSqrt[1] = 1;
   views.x[0] = 10;
   views.y[0] = 100;
-  views.z[0] = -30;
+  views.z[0] = 30;
   views.viewMode[0] = CAMERA_TYPES.TOPDOWN;
   views.x[1] = 20;
   views.y[1] = 80;
-  views.z[1] = -30;
+  views.z[1] = 30;
   views.flat[1] = 1;
   views.viewMode[1] = CAMERA_TYPES.TOPDOWN;
 
@@ -65,12 +65,25 @@ test('heighted topdown light sits at y+z; flat ignores z', () => {
   assert.equal(data[2], lightInfluenceRadius(1));
 });
 
+test('heighted topdown light sits z x heightScaleY higher, where the particle is drawn', () => {
+  const views = makeViews(1);
+  views.lightSqrt[0] = 1;
+  views.x[0] = 10;
+  views.y[0] = 100;
+  views.z[0] = 30;
+  views.viewMode[0] = CAMERA_TYPES.TOPDOWN;
+  const { n, data } = pack(views, { heightScaleY: 0.5 });
+  assert.equal(n, 1);
+  assert.equal(data[0], 10);
+  assert.equal(data[1], 85);
+});
+
 test('zenithal light stays on the floor and fades with height', () => {
   const views = makeViews(1);
   views.lightSqrt[0] = 1;
   views.x[0] = 5;
   views.y[0] = 40;
-  views.z[0] = -25;
+  views.z[0] = 25;
   views.viewMode[0] = CAMERA_TYPES.ZENITHAL;
   views.tint[0] = 0xff0000;
 

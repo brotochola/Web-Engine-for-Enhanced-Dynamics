@@ -5,7 +5,7 @@
 // #include pixiGroups.wgsl
 
 struct GpuParticleUniforms {
-  uGpuParticles: vec4<f32>, // x: now (ms on this ring's epoch), y: pixel snap
+  uGpuParticles: vec4<f32>, // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
 }
 @group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
@@ -102,7 +102,8 @@ fn mainVert(
   let g = aHeight.z;
   let x = travel(aMove.x, aMove.z, 0.0, d, t);
   let y = travel(aMove.y, aMove.w, select(g, 0.0, heighted), d, t);
-  let z = select(0.0, min(travel(aHeight.x, aHeight.y, g, d, t), 0.0), heighted);
+  // DX-WORLD3D 1e: the height is Transform.z's, px of height, positive up (gravity takes from vz); no floor: it stops at 0.
+  let z = select(0.0, max(travel(aHeight.x, aHeight.y, -g, d, t), 0.0), heighted);
 
   var sx = mix(aScale.x, aScale.y, easeOf(lp, (bits >> 4u) & 15u));
   var sy = mix(aScale.z, aScale.w, easeOf(lp, (bits >> 8u) & 15u));
@@ -146,7 +147,7 @@ fn mainVert(
     trim = vec4<f32>(t1.z - out.vPage * 65536.0, t1.w, t2.xy);
   }
 
-  var center = vec2<f32>(x, y + z);
+  var center = vec2<f32>(x, y - z * uniforms.uGpuParticles.z);
   if (uniforms.uGpuParticles.y > 0.5) { center = floor(center) + 0.5; }
   let content = trim.xy + aQuad * trim.zw;
   let local = (content - 0.5 * size) * vec2<f32>(sx, sy);

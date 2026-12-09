@@ -137,8 +137,8 @@ export class Fire extends GameObject {
     const count = Math.floor(rng() * 3 * fadeFactor) + 1;
     const x = Transform.x[i] + (rng() * radius - radius * 0.5);
     const y = Transform.y[i] + (rng() * radius - radius * 0.5);
-    const z = -radius - rng() * radius;
-    const vz = -rng() * 2 - 2;
+    const z = radius + rng() * radius;
+    const vz = rng() * 2 + 2;
     ParticleEmitter.withVz(vz).withScaleFactor(fadeFactor).withAlphaFactor(fadeFactor).emitPreset(FIRE_SPARKS, x, y, z, count);
   }
 
@@ -149,10 +149,10 @@ export class Fire extends GameObject {
     // One or two puffs, two to four radii up; the burst rises at one vz, flipped one way. As big as the fire, fading
     // with it.
     const count = Math.floor(rng() * 2 * fadeFactor) + 1;
-    const vz = -rng() * 2 - 2;
+    const vz = rng() * 2 + 2;
     const flipX = rng() > 0.5;
     const flipY = rng() > 0.5;
-    const z = -radius * 2 - rng() * radius * 2;
+    const z = radius * 2 + rng() * radius * 2;
     ParticleEmitter.withVz(vz)
       .withFlip(flipX, flipY)
       .withScaleFactor(baseScale * fadeFactor)

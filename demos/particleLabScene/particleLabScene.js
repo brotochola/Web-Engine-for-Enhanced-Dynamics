@@ -270,8 +270,8 @@ export class ParticleLabScene extends Scene {
 
     this._zBlock = document.createElement('div');
     panel.appendChild(this._zBlock);
-    this._addSlider(this._zBlock, 'Z min (air < 0)', 'zMin', -300, 0, 1);
-    this._addSlider(this._zBlock, 'Z max', 'zMax', -300, 0, 1);
+    this._addSlider(this._zBlock, 'Height min (air > 0)', 'zMin', 0, 300, 1);
+    this._addSlider(this._zBlock, 'Height max', 'zMax', 0, 300, 1);
     this._addSlider(this._zBlock, 'VZ min', 'vzMin', -30, 30, 0.1);
     this._addSlider(this._zBlock, 'VZ max', 'vzMax', -30, 30, 0.1);
     this._addSlider(panel, 'Gravity', 'gravity', -1, 2, 0.01);
