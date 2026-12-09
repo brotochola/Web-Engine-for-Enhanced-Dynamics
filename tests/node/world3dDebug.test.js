@@ -148,12 +148,12 @@ function setupVolumes() {
 }
 
 /** What pushVolume reads of entity i's volume, drawn at a pose. */
-function drawVolume(seg, view, i, px, py, c, s) {
+function drawVolume(seg, view, i, px, py, c, s, lift = 0) {
   const base = MeshGeometry.vertOffset[i];
   return pushVolume(
     seg, view, px, py, c, s, VolumeShadowCaster.floorScaleY[i],
     MeshGeometry.vertexX, MeshGeometry.vertexY, MeshGeometry.uvU, base, MeshGeometry.vertCount[i],
-    MeshGeometry.indices, MeshGeometry.indexOffset[i], MeshGeometry.indexCount[i],
+    MeshGeometry.indices, MeshGeometry.indexOffset[i], MeshGeometry.indexCount[i], lift,
   );
 }
 
@@ -171,6 +171,17 @@ test('a box volume: its floor ring, its roof ring raised by its height, and an e
   assert.ok(hasLine(lines, 80, 60, 120, 60), 'roof ring');
   assert.ok(hasLine(lines, 80, 90, 80, 60), 'a vertical edge');
   assert.ok(hasLine(lines, 120, 110, 120, 80), 'another');
+});
+
+test('a volume on an entity at a height (DX-WORLD3D 1g) stands that many screen px higher, floor ring and roof alike', () => {
+  setupVolumes();
+  VolumeShadowCaster.setBox(1, true, 40, 20, 30);
+  const seg = new SegmentBuffer('x');
+  assert.equal(drawVolume(seg, viewOf(), 1, 100, 100, 1, 0, 25), true);
+  const lines = linesOf(seg);
+  assert.deepEqual([...pointsOf(lines)].sort(), [
+    '120,85', '120,35', '120,55', '120,65', '80,85', '80,35', '80,55', '80,65',
+  ].sort(), 'the floor ring at y 65 and 85, the roof 30 px over it');
 });
 
 test('a volume lands where its shader puts it: turned along the floor, y times the floor scale, then raised', () => {

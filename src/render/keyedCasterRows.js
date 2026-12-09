@@ -21,6 +21,22 @@ function rootLayers(word) {
     ? ((word - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
 }
 
+/**
+ * DX-WORLD3D 1g: the highest Transform.z (px of height) among `count` keyed caster rows of `floats` floats, a row's
+ * last caster float (GPU_KEYED_CASTER_FLOATS), 0 when none is above the floor: how much higher than the atlas's
+ * tallest frame a shadow can start, for the sun map's margins.
+ */
+export function keyedRowsTallestZ(src, count, floats = GPU_KEYED_CASTER_FLOATS) {
+  let tallest = 0;
+  const f = floats | 0;
+  const n = count | 0;
+  if (!src || n <= 0 || n * f > src.length) return 0;
+  for (let k = 0, at = GPU_KEYED_CASTER_FLOATS - 1; k < n; k++, at += f) {
+    if (src[at] > tallest) tallest = src[at];
+  }
+  return tallest;
+}
+
 export class KeyedCasterRows {
   /**
    * @param {object} opts

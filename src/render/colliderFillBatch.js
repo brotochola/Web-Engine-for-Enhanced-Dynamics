@@ -266,7 +266,7 @@ function fanLocalVerts(out, outU32, base, written, maxOut, depthDenom, vx, vy, v
  */
 export function ensureMeshFillPoseScratch(prevPose, entityCount) {
   const n = entityCount | 0;
-  if (!prevPose.x || prevPose.x.length < n) allocMeshFillPoseScratch(prevPose, n);
+  if (!prevPose.x || prevPose.x.length < n || (prevPose.z ? prevPose.z.length : 0) < n) allocMeshFillPoseScratch(prevPose, n);
   return prevPose;
 }
 
@@ -275,8 +275,27 @@ function allocMeshFillPoseScratch(prevPose, n) {
   prevPose.y = new Float32Array(n);
   prevPose.rotC = new Float32Array(n);
   prevPose.rotS = new Float32Array(n);
+  prevPose.z = new Float32Array(n);
   prevPose.active = new Uint8Array(n);
   prevPose.visible = new Uint8Array(n);
+}
+
+// DX-WORLD3D 1g: views without Transform.z (tests, tools) read this, so the loops below keep one shape.
+let _zeroZ = new Float32Array(0);
+const NO_Z_VIEWS = { z: null };
+
+/** The entities' Transform.z (world, px of height), or zeros when the views carry none that covers `n`. */
+function meshZColumn(views, n) {
+  const z = views.z;
+  if (z && z.length >= n) return z;
+  if (_zeroZ.length < n) _zeroZ = new Float32Array(n);
+  return _zeroZ;
+}
+
+/** The camera's screen px per px of height, which turns a z into the lift the pose table holds. */
+function meshHeightScale(views) {
+  const hs = views.heightScaleY;
+  return hs > 0 ? +hs : 1;
 }
 
 const MESH_LIVE_POSE_SLACK_SQ = 48 * 48;
@@ -342,16 +361,20 @@ export function copyMeshFillPoseScratch(views, prevPose) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
   const pa = prevPose.active;
   const pv = prevPose.visible;
   const active = views.meshActive;
   const visible = views.meshVisible;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   for (let i = 0; i < n; i++) {
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
     px[i] = pose[0];
     py[i] = pose[1];
     pc[i] = pose[2];
     ps[i] = pose[3];
+    pz[i] = vz[i] * hs;
     pa[i] = active[i];
     pv[i] = visible[i];
   }
@@ -369,10 +392,14 @@ export function meshFillPoseOrPresenceChanged(views, prevPose) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  // A record from before DX-WORLD3D 1g held no lifts: every mesh on the floor.
+  const pz = prevPose.z && prevPose.z.length >= n ? prevPose.z : meshZColumn(NO_Z_VIEWS, n);
   const pa = prevPose.active;
   const pv = prevPose.visible;
   const active = views.meshActive;
   const visible = views.meshVisible;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   for (let i = 0; i < n; i++) {
     const a = active[i] | 0;
     const vis = visible[i] | 0;
@@ -380,6 +407,7 @@ export function meshFillPoseOrPresenceChanged(views, prevPose) {
     if (!a || !vis) continue;
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
     if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i]) return true;
+    if (Math.fround(vz[i] * hs) !== pz[i]) return true;
   }
   return false;
 }
@@ -404,7 +432,10 @@ export const MESH_FILL_PRESENCE_MOVED = 2;
 export function trackMeshFillPose(views, prevPose) {
   const n = views.entityCount | 0;
   let moved = 0;
-  if (!prevPose.x || prevPose.x.length < n || !prevPose.active || prevPose.active.length < n) {
+  if (
+    !prevPose.x || prevPose.x.length < n || (prevPose.z ? prevPose.z.length : 0) < n ||
+    !prevPose.active || prevPose.active.length < n
+  ) {
     allocMeshFillPoseScratch(prevPose, n);
     moved = MESH_FILL_MOVED | MESH_FILL_PRESENCE_MOVED;
   }
@@ -441,6 +472,9 @@ function trackMeshPoseLiveOrLatched(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   const slackSq = MESH_LIVE_POSE_SLACK_SQ;
   let moved = 0;
   for (let i = 0; i < n; i++) {
@@ -478,12 +512,14 @@ function trackMeshPoseLiveOrLatched(views, prevPose, n) {
       c = bc[i];
       s = bs[i];
     }
-    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = x;
       py[i] = y;
       pc[i] = c;
       ps[i] = s;
+      pz[i] = zs;
     }
   }
   return moved;
@@ -511,6 +547,9 @@ function trackMeshPoseQueued(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   const slackSq = MESH_LIVE_POSE_SLACK_SQ;
   let moved = 0;
   for (let i = 0; i < n; i++) {
@@ -555,12 +594,14 @@ function trackMeshPoseQueued(views, prevPose, n) {
         s = bs[i];
       }
     }
-    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (x !== px[i] || y !== py[i] || c !== pc[i] || s !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = x;
       py[i] = y;
       pc[i] = c;
       ps[i] = s;
+      pz[i] = zs;
     }
   }
   return moved;
@@ -576,6 +617,9 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
   const py = prevPose.y;
   const pc = prevPose.rotC;
   const ps = prevPose.rotS;
+  const pz = prevPose.z;
+  const vz = meshZColumn(views, n);
+  const hs = meshHeightScale(views);
   let moved = 0;
   for (let i = 0; i < n; i++) {
     const a = active[i] | 0;
@@ -587,12 +631,14 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
     }
     if (a === 0 || vis === 0) continue;
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
-    if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i]) {
+    const zs = Math.fround(vz[i] * hs);
+    if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i] || zs !== pz[i]) {
       moved |= 1;
       px[i] = pose[0];
       py[i] = pose[1];
       pc[i] = pose[2];
       ps[i] = pose[3];
+      pz[i] = zs;
     }
   }
   return moved;
@@ -603,11 +649,17 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
  * once per stamp (a run of its rows, or a later one), in [0, entityCount). With framePose, the layer's record after
  * this frame's trackMeshFillPose, a mesh it recorded live and visible takes the pose recorded there: this frame's,
  * already the Float32 the table stores, so the same bits. Any other entity, or no framePose, samples its pose.
+ * DX-WORLD3D 1g: and each one's lift, its Transform.z x heightScaleY (screen px), at zAt + entity (the rows after the
+ * poses: meshPoseTableRows), which the record holds too.
+ * @returns {number} the tallest lift written, 0 when none is above the floor
  */
-export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose) {
+export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose, zAt) {
+  const za = zAt | 0;
+  let tallest = 0;
   if (
     framePose && framePose.x && framePose.x.length >= entityCount &&
-    framePose.active && framePose.active.length >= entityCount
+    framePose.active && framePose.active.length >= entityCount &&
+    framePose.z && framePose.z.length >= entityCount
   ) {
     const fa = framePose.active;
     const fv = framePose.visible;
@@ -615,6 +667,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     const fy = framePose.y;
     const fc = framePose.rotC;
     const fs = framePose.rotS;
+    const fz = framePose.z;
     let k = 0;
     while (k < n) {
       const i = instanceEntity[k] | 0;
@@ -629,6 +682,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
         table[o + 1] = fy[i];
         table[o + 2] = fc[i];
         table[o + 3] = fs[i];
+        table[za + i] = fz[i];
       } else {
         // Packed though the record saw it hidden: its presence moved since this frame's pass.
         const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
@@ -636,10 +690,14 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
         table[o + 1] = pose[1];
         table[o + 2] = pose[2];
         table[o + 3] = pose[3];
+        table[za + i] = meshZColumn(views, entityCount)[i] * meshHeightScale(views);
       }
+      if (table[za + i] > tallest) tallest = table[za + i];
     }
-    return;
+    return tallest;
   }
+  const vz = meshZColumn(views, entityCount);
+  const hs = meshHeightScale(views);
   let k = 0;
   while (k < n) {
     const i = instanceEntity[k] | 0;
@@ -654,7 +712,21 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     table[o + 1] = pose[1];
     table[o + 2] = pose[2];
     table[o + 3] = pose[3];
+    table[za + i] = vz[i] * hs;
+    if (table[za + i] > tallest) tallest = table[za + i];
   }
+  return tallest;
+}
+
+/**
+ * DX-WORLD3D 1g: the mesh pose table's rows for `entityCount` entities, 256 texels wide: one texel a pose (x, y, cos,
+ * sin) in the first `poseRows`, then a quarter as many rows holding four lifts a texel, entity i's at float
+ * poseRows * 1024 + i. The shaders find poseRows from the table's height alone (rows * 4 / 5), so no uniform says it.
+ * @returns {number} the table's height in rows (poseRows from Math.max(1, ...), so at least 2)
+ */
+export function meshPoseTableRows(entityCount) {
+  const poseRows = Math.max(1, ((entityCount + 255) / 256) | 0);
+  return poseRows + ((poseRows + 3) >> 2);
 }
 
 export function meshFillPaintDirty(views) {
@@ -1384,6 +1456,8 @@ export class FillBatchBase {
     this._poseWidth = 0;
     this._poseHeight = 0;
     this._poseDirty = false;
+    // DX-WORLD3D 1g: the tallest lift (screen px) the last upload wrote, which the sun map's margins take.
+    this._poseTallestZ = 0;
     this.shader = null;
     this.mesh = null;
     // E-477 (_fitBuffer): whether the vertex Buffer's data is a view over the records in use (WebGL), and its length.
@@ -1444,7 +1518,7 @@ export class FillBatchBase {
   }
 
   /**
-   * One texel per body: xy in rg, rot cs in ba. The fat VBO stays resident.
+   * One texel per body: xy in rg, rot cs in ba; then its lift (meshPoseTableRows). The fat VBO stays resident.
    * @param {object|null} [framePose] the layer's record after this frame's trackMeshFillPose: its poses, not sampled
    *   again (writeMeshPoseTable)
    * @returns {number} instance count left on the mesh
@@ -1454,13 +1528,17 @@ export class FillBatchBase {
     if (n <= 0 || !instanceEntity) return 0;
     const entityCount = views.entityCount | 0;
     const width = 256;
-    const height = Math.max(1, ((entityCount + width - 1) / width) | 0);
+    const height = meshPoseTableRows(entityCount);
+    const poseRows = (height * 4 / 5) | 0;
     const need = width * height * 4;
-    if (!this.poseTable || this.poseTable.length < need) this.poseTable = new Float32Array(need);
+    // A table of another height moves where the lifts start: a new one, so no lift is read from a pose's row.
+    if (!this.poseTable || this.poseTable.length !== need) this.poseTable = new Float32Array(need);
     if (!this._poseGen || this._poseGen.length < entityCount) this._poseGen = new Int32Array(entityCount);
     const stamp = (this._poseStamp + 1) | 0 || 1;
     this._poseStamp = stamp;
-    writeMeshPoseTable(this.poseTable, this._poseGen, stamp, instanceEntity, n, entityCount, views, framePose);
+    this._poseTallestZ = writeMeshPoseTable(
+      this.poseTable, this._poseGen, stamp, instanceEntity, n, entityCount, views, framePose, poseRows * 1024,
+    );
     this._poseWidth = width;
     this._poseHeight = height;
     this._poseDirty = true;

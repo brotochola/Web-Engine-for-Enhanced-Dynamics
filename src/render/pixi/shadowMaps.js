@@ -40,7 +40,7 @@ import {
 } from '../gpuQueueLayout.js';
 import { rtPixelSize } from '../gpuShadowCasters.js';
 import { TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
-import { KeyedCasterRows } from '../keyedCasterRows.js';
+import { KeyedCasterRows, keyedRowsTallestZ } from '../keyedCasterRows.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
 import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
@@ -285,13 +285,16 @@ export class PixiShadowMaps {
    * its ray's landing in it. The map is made again only when a margin needs more than it has, or has more than twice what
    * it needs and 64 texels besides (each made with a quarter more, rounded up to 16 texels). Sets the camera its passes
    * draw from (moved by the top-left margins) and the light pass's uSunMapRect (the screen's uv into the map).
+   * DX-WORLD3D 1g: `liftZ`, the highest caster's Transform.z this frame (px of height), and the volumes' highest lift
+   * raise that frame, so a flyer's shadow is still in the map.
    */
-  _fitSunMap(screenScale) {
+  _fitSunMap(screenScale, liftZ = 0) {
     const w = this.viewWidth();
     const h = this.viewHeight();
     const hs = this.worker._heightScaleY > 0 ? this.worker._heightScaleY : 1;
     const s = screenScale > 0 ? screenScale : 1;
-    const tallest = Math.min(SUN_MAP_ZMAX, this.sunMapTallestPx / hs);
+    const volumesZ = this._volumesTallestLift() / hs;
+    const tallest = Math.min(SUN_MAP_ZMAX, this.sunMapTallestPx / hs + (liftZ > volumesZ ? liftZ : volumesZ));
     const need = sunMapMargins(this.sunMapTerms, tallest, hs, this.worker._groundScaleY || 1, s, this.sunMapNeed);
     // DX-LIGHTTICK: with lighting.updateInterval above 1 the light pass may read the map a frame after it was drawn, the
     // camera moved by up to LIGHT_FOLLOW_MAX_PX (more computes both at once): the map reaches that much further each way.
@@ -402,7 +405,7 @@ export class PixiShadowMaps {
     // Made here, to the margins the sun asks for now.
     this.worker.lighting.writeFaceSun();
     sunMapTerms(this.worker.lighting.faceSun, this.sunMapTerms, Sun.shadowMaxLengthRatio);
-    this._fitSunMap(screenScale);
+    this._fitSunMap(screenScale, keyedRows && sunN > 0 ? keyedRowsTallestZ(gpu.sun, sunN) : 0);
     if (this.sunMapUniforms === null) this._makeSunMapPasses();
     // N-190: with no sprite caster's row this frame the volumes still cast (a scene of boxes alone): the cards' and the
     // columns' passes are left out, the map is cleared by the first of what draws. A frame without keyed rows has no
@@ -539,6 +542,17 @@ export class PixiShadowMaps {
       if (batch && (batch.geometry.instanceCount | 0) > 0) return true;
     }
     return false;
+  }
+
+  /** DX-WORLD3D 1g: the highest lift (screen px) among the volumes' layers' last pose uploads, 0 for none. */
+  _volumesTallestLift() {
+    let tallest = 0;
+    for (let i = 0; i < this.worker.customLayers.list.length; i++) {
+      const cl = this.worker.customLayers.list[i];
+      const batch = cl.sunProjected ? cl.uvFillBatch : null;
+      if (batch && (batch.geometry.instanceCount | 0) > 0 && batch._poseTallestZ > tallest) tallest = batch._poseTallestZ;
+    }
+    return tallest;
   }
 
   /** DX-SHADOW3D: the sun map's volumes' program as a Shader's options (GlProgram.from: one program for every layer). */

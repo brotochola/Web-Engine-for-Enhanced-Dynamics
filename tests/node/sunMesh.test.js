@@ -70,12 +70,13 @@ test('both UV shaders move the vertex by height times the uniform, and it starts
   // E-453: the height is the vertex record's own U.
   const glsl = read('meshUvFill.vert.glsl');
   assert.match(glsl, /vec2 aUV = aVert0\.zw;/);
-  assert.match(glsl, /float height = aUV\.x;/);
+  // DX-WORLD3D 1g: plus the entity's lift on a projected layer (meshPoseLift.test.js has the table's side).
+  assert.match(glsl, /float height = aUV\.x \+ \(projected \? lift : 0\.0\);/);
   assert.match(glsl, /vec2 world = rotated \+ xy \+ height \* uSunShadow\.xy;/);
   const wgsl = read('meshUvFill.wgsl');
   assert.match(wgsl, /let aUV = aVert0\.zw;/);
-  assert.match(wgsl, /let height = aUV\.x;/);
-  assert.match(wgsl, /let world = rotated \+ xy \+ height \* sunShadow\.uSunShadow\.xy;/);
+  assert.match(wgsl, /let height = aUV\.x \+ select\(0\.0, lift, projected\);/);
+  assert.match(wgsl, /var world = rotated \+ xy \+ height \* sunShadow\.uSunShadow\.xy;/);
   const batch = fs.readFileSync(new URL('../../src/render/meshUvFillBatch.js', import.meta.url), 'utf8');
   assert.match(batch, /this\._sunShadow = new Float32Array\(4\);/);
 });

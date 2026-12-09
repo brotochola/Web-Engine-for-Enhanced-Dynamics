@@ -188,14 +188,16 @@ export class MeshUvFillBatch extends FillBatchBase {
   }
 
   /**
-   * DX-SUNMESH: how far a vertex moves per px of height this frame.
+   * DX-SUNMESH: how far a vertex moves per px of height this frame. Its w, which the colour pass reads only as "a
+   * projected layer", makes the shader add an entity's lift (Transform.z) to the heights instead of drawing it higher.
    * @returns {boolean} whether it differs from the last frame's
    */
   setSunShadow(x, y) {
     const s = this._sunShadow;
-    if (s[0] === Math.fround(x) && s[1] === Math.fround(y)) return false;
+    if (s[0] === Math.fround(x) && s[1] === Math.fround(y) && s[3] === 1) return false;
     s[0] = x;
     s[1] = y;
+    s[3] = 1;
     const group = this.shader.resources.sunShadow;
     if (group && typeof group.update === 'function') group.update();
     return true;

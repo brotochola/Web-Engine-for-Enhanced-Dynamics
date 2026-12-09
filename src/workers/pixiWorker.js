@@ -1150,6 +1150,9 @@ class PixiRenderer extends AbstractWorker {
     v.liveY = Transform.y;
     v.liveRotC = Transform.rotC;
     v.liveRotS = Transform.rotS;
+    // DX-WORLD3D 1g: each mesh is drawn and casts from its Transform.z (colliderFillBatch.js writeMeshPoseTable).
+    v.z = Transform.z;
+    v.heightScaleY = this._heightScaleY > 0 ? this._heightScaleY : 1;
     const layerN = Layer.count | 0;
     if (this._colliderFillLayerCount !== layerN) {
       this._colliderFillLayerCount = layerN;

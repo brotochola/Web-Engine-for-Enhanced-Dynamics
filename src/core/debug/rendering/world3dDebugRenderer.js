@@ -130,6 +130,9 @@ export class World3dDebugRenderer {
     const visible = MeshRenderer.renderVisible;
     const n = floorScales.length < active.length ? floorScales.length : active.length;
     const p = this._pose4;
+    // DX-WORLD3D 1g: a volume stands on its owner's Transform.z, as the maps cast it (screen px of height).
+    const zs = Transform.z;
+    const rise = this._view[VIEW_HEIGHT_SCALE_Y];
     for (let i = 0; i < n; i++) {
       const floorScale = floorScales[i];
       if (!(floorScale > 0) || !active[i]) continue;
@@ -142,6 +145,7 @@ export class World3dDebugRenderer {
       pushVolume(
         this._volumes, this._view, p[0], p[1], p[2], p[3], floorScale, xs, MeshGeometry.vertexY, MeshGeometry.uvU,
         base, MeshGeometry.vertCount[i] | 0, MeshGeometry.indices, indexAt, MeshGeometry.indexCount[i] >>> 0,
+        zs ? zs[i] * rise : 0,
       );
     }
   }

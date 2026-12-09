@@ -747,6 +747,7 @@ export class PixiCustomLayers {
               y: new Float32Array(0),
               rotC: new Float32Array(0),
               rotS: new Float32Array(0),
+              z: new Float32Array(0),
               active: new Uint8Array(0),
               visible: new Uint8Array(0),
             },

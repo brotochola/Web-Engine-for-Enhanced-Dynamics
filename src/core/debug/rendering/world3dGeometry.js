@@ -99,9 +99,10 @@ export function pushStandingQuad(seg, view, ax, ay, bx, by, raise) {
  * @param {number} floorScale VolumeShadowCaster.floorScaleY of the volume
  * @param {ArrayLike<number>} vx MeshGeometry.vertexX, with vy and vh (uvU, the heights) from `base` on
  * @param {ArrayLike<number>} indices MeshGeometry.indices, the volume's triangles from `iAt`, `indexN` of them
+ * @param {number} [lift] DX-WORLD3D 1g: its owner's Transform.z x heightScaleY, screen px every vertex rises by
  * @returns {boolean} whether the volume reaches the canvas (nothing is written when it does not)
  */
-export function pushVolume(seg, view, px, py, c, s, floorScale, vx, vy, vh, base, vertN, indices, iAt, indexN) {
+export function pushVolume(seg, view, px, py, c, s, floorScale, vx, vy, vh, base, vertN, indices, iAt, indexN, lift = 0) {
   if (vertN < 3) return false;
   if (_sx.length < vertN) {
     let cap = _sx.length;
@@ -119,8 +120,8 @@ export function pushVolume(seg, view, px, py, c, s, floorScale, vx, vy, vh, base
     const h = vh[base + v];
     if (h > tallest) tallest = h;
   }
-  if (!projectFloorPoints(vertN, vx, vy, base, px, py, headingC, headingS, view, 0, _sx, _sy, floorScale, tallest * zoom)) return false;
-  for (let v = 0; v < vertN; v++) _sy[v] -= vh[base + v] * zoom;
+  if (!projectFloorPoints(vertN, vx, vy, base, px, py, headingC, headingS, view, 0, _sx, _sy, floorScale, (tallest + lift) * zoom)) return false;
+  for (let v = 0; v < vertN; v++) _sy[v] -= (vh[base + v] + lift) * zoom;
   const triangles = (indexN / 3) | 0;
   for (let t = 0; t < triangles; t++) {
     const o = iAt + t * 3;
