@@ -12,7 +12,7 @@ const RUN_TIME = [
   'is first written after onSpawned',
   'after its Box2D body exists',
   'set by hand to',
-  'a heighted particle at z >= 0 is on the floor',
+  'a heighted particle at z <= 0 is on the floor',
   'without spritesheet, so it',
   'is not a key the engine reads',
   'as entities of its class spawn and despawn',
