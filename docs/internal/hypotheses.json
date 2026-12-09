@@ -28484,8 +28484,8 @@
         "collect z read cost"
       ],
       "refs": [
-        "docs/internal/measures/2026-12-09-measure-world3d.json",
-        "docs/internal/measures/2026-12-09-pc-world3d-gtx.json"
+        "measures/2026-12-09-measure-world3d.json",
+        "measures/2026-12-09-pc-world3d-gtx.json"
       ],
       "records": [
         "R-2356"
