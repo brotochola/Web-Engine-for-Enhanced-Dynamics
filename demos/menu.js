@@ -41,6 +41,7 @@ const scenes = [
   { name: '💡 Light Bench', url: '/demos/lightBenchScene/lightBenchScene.js', export: 'LightBenchScene' },
   { name: '🏙️ Little City', url: '/demos/littleCity/littleCityScene.js' },
   { name: '💥 LPC Blast', url: '/demos/lpcBlastScene/lpcBlastScene.js', export: 'LpcBlastScene' },
+  { name: '🚶 LPC Crowd', url: '/demos/lpcCrowdDemo/lpcCrowdDemo.js', export: 'LpcCrowdDemo' },
   { name: '🐀 LPC Crowd (bench)', url: '/tests/bench/stressScenes/lpcCrowdScene.js', export: 'LpcCrowdScene' },
   { name: '🔦 LPC Light Lab', url: '/demos/lpcLightLabScene/lpcLightLabScene.js', export: 'LpcLightLabScene' },
   { name: '🧱 Mamushka Dig', url: '/demos/mamushkaDigScene/mamushkaDigScene.js' },
