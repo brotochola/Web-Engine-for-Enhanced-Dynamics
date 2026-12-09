@@ -14,5 +14,9 @@
  "2026-11-26-measure-main-e466.json",
  "2026-11-28-measure-esbuild-n172.json",
  "2026-11-28-measure-pixi823.json",
- "2026-12-07-measure-v0-16-0-v0-17-0.json"
+ "2026-12-07-measure-v0-16-0-v0-17-0.json",
+ "2026-12-09-measure-world3d.json",
+ "2026-12-09-pc-world3d-gtx.json",
+ "2026-12-09-pc-world3d-kernels.json",
+ "2026-12-09-pc-world3d-radeon.json"
 ]
