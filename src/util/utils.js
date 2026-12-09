@@ -728,6 +728,15 @@ export function collectComponents(EntityClass, BaseClass = GameObject, DefaultCo
     ordered.push(component);
   };
   components.forEach(place);
+  // DX-LPCFACING: an entity faces through one component on the facing core (DirectionalSprite's sheet or
+  // LpcAnimComponent's character, `_facingOwner`): two would each turn it their own way.
+  const facing = ordered.filter((c) => c._facingOwner === true);
+  if (facing.length > 1) {
+    throw new Error(
+      `WeedJS: ${EntityClass.name} lists ${facing.map((c) => c.name).join(' and ')}: an entity faces through one of them ` +
+        '(an .lpc character through LpcAnimComponent alone: facing, facingFrom, lookAt). List only one.',
+    );
+  }
   return ordered;
 }
 

@@ -64,6 +64,7 @@ import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaste
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
+import { resetFacing } from './facingCore.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Layer } from './layer.js';
 import { syncColliderFeed } from '../util/layerFeed.js';
@@ -3150,10 +3151,11 @@ export class GameObject {
   onAnimationEvent(name) {}
 
   /**
-   * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first). Runs on a logic
-   * worker after the ticks of the frame it changed in. Override it for what follows a direction: a collider, an anchor,
-   * a light on the front.
-   * @param {string} direction - the sheet's name of it ('left', 'downRight', '12')
+   * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first); DX-LPCFACING: or
+   * an LpcAnimComponent's. Runs on a logic worker after the ticks of the frame it changed in. Override it for what
+   * follows a direction: a collider, an anchor, a light on the front.
+   * @param {string} direction - the sheet's name of it ('left', 'downRight', '12'); a .lpc character's 'up', 'left',
+   *   'down' or 'right'
    */
   onDirectionChanged(direction) {}
 
@@ -3688,7 +3690,8 @@ export class GameObject {
       L.assetId[i] = 0;
       L.clipId[i] = 0;
       L.actionId[i] = 0xffff;
-      L.direction[i] = 2;
+      // DX-LPCFACING: facing the camera, no direction drawn yet (setAsset draws it).
+      resetFacing(L, i);
       L.playbackRate[i] = 1;
       L.loop[i] = 1;
       L.playing[i] = 1;

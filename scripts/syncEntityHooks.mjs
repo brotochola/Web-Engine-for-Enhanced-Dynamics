@@ -41,6 +41,9 @@ function docComment(indent, text) {
   return lines;
 }
 
+/** A hook's gate as the docs say it: its component, or the components of which a type lists one. */
+const gateText = (gate, mark = '') => (Array.isArray(gate) ? gate : [gate]).map((g) => `${mark}${g}${mark}`).join(' or ');
+
 const typedParams = (params) => params.map(([name, type]) => `${name}: ${type}`).join(', ');
 
 /** A method declaration at two spaces, its parameters one a line when it does not fit in WIDTH columns. */
@@ -59,7 +62,7 @@ export function renderTypesRegion(hooks) {
     '  // with the class as `this` and no instance, wins over the method of the same name and is inherited like one.',
   ];
   for (const hook of hooks) {
-    const needs = hook.gate !== null ? `Needs ${hook.gate}. ` : '';
+    const needs = hook.gate !== null ? `Needs ${gateText(hook.gate)}. ` : '';
     out.push(...docComment('  ', `${needs}${hook.summary} Runs ${hook.runs}.`));
     out.push(...declaration(hook.name, hook.params));
     out.push(...declaration(`static ${hook.name}?`, [['entityIndex', 'number'], ...hook.params]));
@@ -80,7 +83,7 @@ export function renderGuideRegion(hooks) {
   for (const hook of hooks) {
     const method = `\`${hook.name}(${plainParams(hook.params)})\``;
     const statik = `\`static ${hook.name}(${plainParams([['entityIndex'], ...hook.params])})\``;
-    const needs = hook.gate !== null ? `\`${hook.gate}\`` : '';
+    const needs = hook.gate !== null ? gateText(hook.gate, '`') : '';
     out.push(`| ${method} | ${statik} | ${needs} | ${cell(hook.summary)} Runs ${cell(hook.runs)}. |`);
   }
   out.push(GUIDE_END);

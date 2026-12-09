@@ -2020,8 +2020,9 @@ export declare class GameObject {
   onAnimationEvent(name: string): void;
   static onAnimationEvent?(entityIndex: number, name: string): void;
   /**
-   * Needs DirectionalSprite. The direction its DirectionalSprite draws changed (and once when it draws its first): the
-   * sheet's name of it. Runs on a logic worker, after the ticks.
+   * Needs DirectionalSprite or LpcAnimComponent. The direction its DirectionalSprite or LpcAnimComponent draws changed
+   * (and once when it draws its first): its name (the sheet's; an .lpc character's up, left, down or right). Runs on a
+   * logic worker, after the ticks.
    */
   onDirectionChanged(direction: string): void;
   static onDirectionChanged?(entityIndex: number, direction: string): void;
@@ -5579,12 +5580,13 @@ export interface SpriteRenderer extends ComponentFields<(typeof SpriteRenderer)[
 export interface AdobeAnimComponent extends ComponentFields<(typeof AdobeAnimComponent)['ARRAY_SCHEMA']> {}
 
 /** A direction of a .lpc character: a name or its index (0 up, 1 left, 2 down, 3 right). */
-export type LpcDirection = 'up' | 'left' | 'down' | 'right' | 0 | 1 | 2 | 3;
+export type LpcDirection = 'up' | 'left' | 'down' | 'right';
 
 /**
  * DX-GPUANIM phase 5: a character of the LPC generator fork (a .lpc file) on an entity, playing an action in one of four
- * directions. The entity's position is the action's ground point. Another action starts at its first frame; the same
- * action in another direction keeps its phase.
+ * directions. The entity's position is the action's ground point. Another action starts at its first frame.
+ * DX-LPCFACING: it faces as a DirectionalSprite does (`facing`, `lookAt`, `facingFrom`, `turnMargin`) and draws the
+ * nearest of its four directions; a turn keeps the action's phase. A class lists it or DirectionalSprite, not both.
  */
 export declare class LpcAnimComponent extends Component {
   static readonly ARRAY_SCHEMA: {
@@ -5592,7 +5594,6 @@ export declare class LpcAnimComponent extends Component {
     assetId: typeof Uint16Array;
     clipId: typeof Uint16Array;
     actionId: typeof Uint16Array;
-    direction: typeof Uint8Array;
     playbackRate: typeof Float32Array;
     loop: typeof Uint8Array;
     playing: typeof Uint8Array;
@@ -5617,16 +5618,32 @@ export declare class LpcAnimComponent extends Component {
     screenX: typeof Float32Array;
     screenY: typeof Float32Array;
     flip: typeof Uint8Array;
+    facing: typeof Float32Array;
+    facingFrom: typeof Uint8Array;
+    aimX: typeof Float32Array;
+    aimY: typeof Float32Array;
+    turnMargin: typeof Float32Array;
+    directionIndex: typeof Uint16Array;
+    notified: typeof Uint16Array;
+    lastX: typeof Float32Array;
+    lastY: typeof Float32Array;
   };
   static applyClipBounds(i: number): void;
-  /** Entity i shows character `assetName` playing `action` facing `direction` from its first frame. */
-  static setAsset(i: number, assetName: string, action: string, direction?: LpcDirection, options?: {
+  /** Entity i shows character `assetName` playing `action` from its first frame, facing the camera (south). */
+  static setAsset(i: number, assetName: string, action: string, options?: {
     playbackRate?: number; loop?: boolean; playing?: boolean; scaleX?: number; scaleY?: number; rotation?: number;
     alpha?: number; tint?: number; layerMask?: number; visible?: boolean;
   }): void;
-  /** Entity i plays `action` (another action from its first frame; the same one turns keeping its phase). */
-  static play(i: number, action: string, direction?: LpcDirection, loop?: boolean): void;
-  static setDirection(i: number, direction: LpcDirection): void;
+  /** Entity i plays `action` in the direction it faces (another action from its first frame; the one it plays goes on). */
+  static play(i: number, action: string, loop?: boolean): void;
+  // DX-LPCFACING: the setters by index (the instance's setters call these), as DirectionalSprite's.
+  static setFacing(i: number, radians: number): void;
+  /** Throws on anything else. */
+  static setFacingFrom(i: number, source: 'manual' | 'velocity' | 'rotation' | number): void;
+  static setTurnMargin(i: number, radians: number): void;
+  static lookAt(i: number, x: number, y: number): void;
+  /** Entity i's drawn direction by name; null without a character. */
+  static directionName(i: number): LpcDirection | null;
   static pause(i: number): void;
   static resume(i: number): void;
   static setPlaybackRate(i: number, playbackRate: number): void;
@@ -5636,18 +5653,31 @@ export declare class LpcAnimComponent extends Component {
   static getAnimationPoint(i: number, name: string, out: number[] | Float32Array | Float64Array): boolean;
   readonly assetName: string;
   readonly action: string;
-  direction: 'up' | 'left' | 'down' | 'right';
+  /** The direction drawn; null without a character. Read-only: write `facing`. */
+  readonly direction: LpcDirection | null;
+  /** Where it looks, in world radians like `rotation` (π/2 is south). Written by the engine with 'velocity' or 'rotation'. */
+  get facing(): number;
+  set facing(radians: number);
+  /** 'manual' (default), 'velocity' (where it moves; still, the last facing) or 'rotation'. */
+  get facingFrom(): 'manual' | 'velocity' | 'rotation';
+  set facingFrom(source: 'manual' | 'velocity' | 'rotation' | number);
+  /** Radians past a border before the direction changes; default a tenth of a quarter turn (9°). */
+  get turnMargin(): number;
+  set turnMargin(radians: number);
+  /** Face a point of the world. */
+  lookAt(x: number, y: number): void;
   readonly frameCount: number;
   readonly currentFrame: number;
   playbackRate: number;
   rotation: number;
-  setAsset(assetName: string, action: string, direction?: LpcDirection, options?: Parameters<typeof LpcAnimComponent.setAsset>[4]): this;
-  play(action: string, direction?: LpcDirection, loop?: boolean): this;
+  setAsset(assetName: string, action: string, options?: Parameters<typeof LpcAnimComponent.setAsset>[3]): this;
+  play(action: string, loop?: boolean): this;
   pause(): this;
   resume(): this;
   getAnimationPoint(name: string, out: number[] | Float32Array | Float64Array): boolean;
 }
-export interface LpcAnimComponent extends ComponentFields<(typeof LpcAnimComponent)['ARRAY_SCHEMA']> {}
+/** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
+export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
 export interface ParticleComponent extends ComponentFields<(typeof ParticleComponent)['ARRAY_SCHEMA']> {}
 export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}

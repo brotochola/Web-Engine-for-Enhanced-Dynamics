@@ -8,31 +8,36 @@ import { ENTITY_HOOKS, definesHook } from '../core/entityHooks.js';
 const GATES = { CollisionListener, CameraInOutListener, JointBreakListener, DirectionalSprite, LpcAnimComponent };
 
 /**
- * Callbacks that only run when the entity type lists a component (the hook table's gates): [hook, component].
- * Defining one without its component is legal and silent at runtime: the hook never runs. The scene checks this once
- * at registration (main thread) and warns. A static form counts as a method does (E-528).
+ * Callbacks that only run when the entity type lists a component (the hook table's gates): [hook, components], any one
+ * of which opens it (DX-LPCFACING: onDirectionChanged's DirectionalSprite or LpcAnimComponent). Defining one without
+ * its component is legal and silent at runtime: the hook never runs. The scene checks this once at registration (main
+ * thread) and warns. A static form counts as a method does (E-528).
  */
 const GATED_HOOKS = ENTITY_HOOKS.filter((h) => h.gate !== null).map((h) => {
-  const Tag = GATES[h.gate];
-  if (Tag === undefined) throw new Error(`listenerTags: no component for the gate ${h.gate} of ${h.name}`);
-  return [h.name, Tag];
+  const tags = (Array.isArray(h.gate) ? h.gate : [h.gate]).map((name) => {
+    const Tag = GATES[name];
+    if (Tag === undefined) throw new Error(`listenerTags: no component for the gate ${name} of ${h.name}`);
+    return Tag;
+  });
+  return [h.name, tags];
 });
 
 /**
- * Tags an entity class needs for the gated hooks it overrides but does not list.
+ * Tags an entity class needs for the gated hooks it overrides but does not list: `tag`, the gate's (its first component
+ * when any of several opens it, all of them in `tags`).
  * @param {Function} EntityClass
  * @param {Function[]} components - what collectComponents returned for it
  * @param {Function} BaseClass - GameObject
- * @returns {{ tag: Function, hooks: string[] }[]}
+ * @returns {{ tag: Function, tags: Function[], hooks: string[] }[]}
  */
 export function missingListenerTags(EntityClass, components, BaseClass) {
   const missing = [];
-  for (const [hook, Tag] of GATED_HOOKS) {
-    if (components.includes(Tag)) continue;
+  for (const [hook, tags] of GATED_HOOKS) {
+    if (tags.some((Tag) => components.includes(Tag))) continue;
     if (!definesHook(EntityClass, BaseClass, hook)) continue;
-    let entry = missing.find((m) => m.tag === Tag);
+    let entry = missing.find((m) => m.tags.length === tags.length && m.tags.every((Tag, k) => Tag === tags[k]));
     if (!entry) {
-      entry = { tag: Tag, hooks: [] };
+      entry = { tag: tags[0], tags, hooks: [] };
       missing.push(entry);
     }
     entry.hooks.push(hook);
@@ -74,11 +79,12 @@ export function warnMissingListenerTags(registered, BaseClass, warn = console.wa
   let anyCollisionListener = false;
   for (const r of registered) {
     if (r.components.includes(CollisionListener)) anyCollisionListener = true;
-    for (const { tag, hooks } of missingListenerTags(r.class, r.components, BaseClass)) {
+    for (const { tags, hooks } of missingListenerTags(r.class, r.components, BaseClass)) {
+      const names = tags.map((Tag) => Tag.name).join(' or ');
       warn(
         `WeedJS: ${r.class.name} defines ${hooks.join(', ')} but its static components do not list ` +
-          `${tag.name}, so ${hooks.length > 1 ? 'they never run' : 'it never runs'}. ` +
-          `Add ${tag.name} to ${r.class.name}.components.`
+          `${names}, so ${hooks.length > 1 ? 'they never run' : 'it never runs'}. ` +
+          `Add ${names} to ${r.class.name}.components.`
       );
     }
   }

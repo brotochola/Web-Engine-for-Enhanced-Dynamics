@@ -15,7 +15,8 @@
  * when they are stale). A new hook still needs its dispatch site, where the event comes from.
  *
  * Fields: `name`; `params`, the method's arguments as [name, TypeScript type] (the static form takes `entityIndex`
- * first); `gate`, the component the type must list for the hook to run (null: none); `runs`, where and when it runs;
+ * first); `gate`, the component the type must list for the hook to run, or a list of them of which it lists one (null:
+ * none); `runs`, where and when it runs;
  * `summary`, what it says; `presenceReadOnce`, whether a worker reads once whether a type defines it (a hot swap that
  * adds or removes it needs a reload).
  */
@@ -165,9 +166,11 @@ export const ENTITY_HOOKS = Object.freeze([
   {
     name: 'onDirectionChanged',
     params: [['direction', 'string']],
-    gate: 'DirectionalSprite',
+    gate: ['DirectionalSprite', 'LpcAnimComponent'],
     runs: 'on a logic worker, after the ticks',
-    summary: 'The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet\'s name of it.',
+    summary:
+      'The direction its DirectionalSprite or LpcAnimComponent draws changed (and once when it draws its first): its ' +
+      'name (the sheet\'s; an .lpc character\'s up, left, down or right).',
     presenceReadOnce: true,
   },
 ]);

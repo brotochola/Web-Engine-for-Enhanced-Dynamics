@@ -48,7 +48,7 @@ class StillCharacter extends GameObject {
 
   onSpawned() {
     if (LIT) this.shadowCaster.setSprite({ heightScale: 1 });
-    this.lpcAnimComponent.setAsset(SHOWN, 'walk', 'down');
+    this.lpcAnimComponent.setAsset(SHOWN, 'walk');
     this.lpcAnimComponent.pause();
     LpcAnimComponent.animationStart[this.index] = 0;
   }

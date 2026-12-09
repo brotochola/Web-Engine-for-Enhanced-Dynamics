@@ -417,7 +417,7 @@ test('a .lpc action played once: its steps\' events as its clock passes them, th
   LpcAnimComponent.active[1] = 1;
   const { w, heard } = await lpcLogic(Uint32Array.of(1, 1));
   Time._setSimNow(1000);
-  LpcAnimComponent.setAsset(1, 'mini', 'shoot', 'down');
+  LpcAnimComponent.setAsset(1, 'mini', 'shoot');
   assert.equal(LpcAnimComponent.loop[1], 0, 'the action\'s own loop: once');
   scanAt(w, 1000);
   assert.deepEqual(heard, ['1:fire!'], 'its first step starts with the play');
@@ -433,7 +433,7 @@ test('a .lpc action played once: its steps\' events as its clock passes them, th
   assert.equal(heard.length, 3, 'told once; its last step held');
   // Another play tells again from its first step.
   Time._setSimNow(5000);
-  LpcAnimComponent.setAsset(1, 'mini', 'shoot', 'down');
+  LpcAnimComponent.setAsset(1, 'mini', 'shoot');
   scanAt(w, 5300);
   assert.deepEqual(heard.slice(3), ['1:fire!', '1:eject!', '1:shoot']);
 });
@@ -444,7 +444,7 @@ test('a looping .lpc action: the loop\'s steps again each pass, a turn and a spe
   LpcAnimComponent.active[2] = 1;
   const { w, heard } = await lpcLogic(Uint32Array.of(1, 2));
   Time._setSimNow(0);
-  LpcAnimComponent.setAsset(2, 'mini', 'walk', 'down');
+  LpcAnimComponent.setAsset(2, 'mini', 'walk');
   scanAt(w, 0);
   scanAt(w, 100);
   scanAt(w, 250);
@@ -453,7 +453,7 @@ test('a looping .lpc action: the loop\'s steps again each pass, a turn and a spe
   assert.deepEqual(heard.slice(3), ['2:step!'], 'the loop restarts at step 1 (300 ms); step 0 plays once');
   // A turn keeps the phase: step 2 of the loop at 400 ms, once.
   Time._setSimNow(350);
-  LpcAnimComponent.setDirection(2, 'left');
+  LpcAnimComponent.setFacing(2, Math.PI);
   assert.equal(LpcAnimComponent.clipId[2], AdobeAnimRegistry.getAsset('mini').lpcActionClips[1 * 4 + 1]);
   scanAt(w, 400);
   assert.deepEqual(heard.slice(4), ['2:step!']);

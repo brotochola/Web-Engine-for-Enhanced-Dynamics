@@ -435,7 +435,8 @@ class LogicWorker extends AbstractWorker {
     this.tickAllTypes = [];      // static tickAll, no tick() override (or FSMs and neither: FSM.tickAll, E-526)
     // E-527: the tickAll types with tickInterval > 1 (logic.staggeredUpdates): tickAll gets one bucket a frame.
     this.tickAllBucketTypes = [];
-    // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections).
+    // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections); DX-LPCFACING: and
+    // those with an LpcAnimComponent, which faces on the same core.
     this.directionalTypes = [];
     // DX-GPUANIM: the types that define onAnimationEnd, with a SpriteRenderer or an AdobeAnimComponent (`adobe`), whose
     // play-once ends the logic workers find (_scanAnimationEnds).
@@ -768,11 +769,16 @@ class LogicWorker extends AbstractWorker {
           if (ComponentClass === RigidBody) hasRigidBody = true;
           if (ComponentClass === DirectionalSprite) hasDirectional = true;
         }
+        // DX-LPCFACING: the component that faces it (never both: collectComponents refuses a class that lists both),
+        // picked once for the type, so no entity loop branches on it.
+        const facing = hasDirectional ? DirectionalSprite : hasLpc ? LpcAnimComponent : null;
         let directionalEntry = null;
-        if (hasDirectional && poolSize > 0) {
+        if (facing !== null && poolSize > 0) {
           directionalEntry = {
             activeList: EntityClass._activeList,
             entityType,
+            // Its resolve draws the direction; its directionIndex and notified columns say whether the game heard of it.
+            component: facing,
             hook: definesHook(EntityClass, GameObject, 'onDirectionChanged'),
             // E-364: the type's decimatedTypes entry when it ticks every N frames (its entities resolve on their tick frames).
             decimated: null,
@@ -2734,7 +2740,8 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * DX-DIRSPRITE: each directional entity's drawn direction, after the ticks: its facing from its velocity or rotation,
-   * the animation of that direction, and onDirectionChanged when it changed. Split among the workers as the ticks are,
+   * the animation of that direction, and onDirectionChanged when it changed; DX-LPCFACING: a .lpc character's the same
+   * way, through its type's component (DirectionalSprite or LpcAnimComponent). Split among the workers as the ticks are,
    * so the worker that ticked an entity resolves it. E-364: a type that ticks every N frames through its buckets
    * resolves the entities it ticked this frame, so each one on its own tick frames (its setters still resolve at once).
    * @param {number} frameNum the frame update() ticked
@@ -2750,6 +2757,7 @@ class LogicWorker extends AbstractWorker {
     for (let t = 0; t < types.length; t++) {
       const info = types[t];
       const hook = info.hook;
+      const C = info.component;
       const decimated = info.decimated;
       if (decimated !== null && decimated._bucketFrame === frameNum) {
         const phase = frameNum % decimated.tickInterval;
@@ -2761,13 +2769,13 @@ class LogicWorker extends AbstractWorker {
           from = range.start;
           to = range.end;
         }
-        this._resolveBucketDirections(decimated._buckets[phase], from, to, hook);
+        this._resolveBucketDirections(decimated._buckets[phase], from, to, hook, C);
         continue;
       }
       const list = info.activeList;
       const count = Math.min(list[0], list.length - 1);
       if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
-        this._resolveForcedDirections(list, count, hook, forced);
+        this._resolveForcedDirections(list, count, hook, forced, C);
         continue;
       }
       let from = 0;
@@ -2777,65 +2785,65 @@ class LogicWorker extends AbstractWorker {
         from = range.start;
         to = range.end;
       }
-      this._resolveListDirections(list, from, to, hook);
+      this._resolveListDirections(list, from, to, hook, C);
     }
   }
 
-  /** A decimated type's bucket this frame, entities from..to (_resolveDirections). */
-  _resolveBucketDirections(bucket, from, to, hook) {
+  /** A decimated type's bucket this frame, entities from..to (_resolveDirections); C its facing component. */
+  _resolveBucketDirections(bucket, from, to, hook, C) {
     const active = Transform.active;
-    const directionIndex = DirectionalSprite.directionIndex;
-    const notified = DirectionalSprite.notified;
+    const directionIndex = C.directionIndex;
+    const notified = C.notified;
     for (let k = from; k < to; k++) {
       const e = bucket[k];
       if (active[e] === 0) continue;
-      DirectionalSprite.resolve(e);
-      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook);
+      C.resolve(e);
+      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
   }
 
   /** A type with entities forced onto workers: this worker's share of its active list (_resolveDirections). */
-  _resolveForcedDirections(list, count, hook, forced) {
+  _resolveForcedDirections(list, count, hook, forced, C) {
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
     const active = Transform.active;
-    const directionIndex = DirectionalSprite.directionIndex;
-    const notified = DirectionalSprite.notified;
+    const directionIndex = C.directionIndex;
+    const notified = C.notified;
     for (let idx = 0; idx < count; idx++) {
       const e = list[1 + idx];
       if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex || active[e] === 0) continue;
-      DirectionalSprite.resolve(e);
-      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook);
+      C.resolve(e);
+      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
   }
 
   /** A type's active list, entries from..to (_resolveDirections). */
-  _resolveListDirections(list, from, to, hook) {
+  _resolveListDirections(list, from, to, hook, C) {
     const active = Transform.active;
-    const directionIndex = DirectionalSprite.directionIndex;
-    const notified = DirectionalSprite.notified;
+    const directionIndex = C.directionIndex;
+    const notified = C.notified;
     for (let idx = from; idx < to; idx++) {
       const e = list[1 + idx];
       if (active[e] === 0) continue;
-      DirectionalSprite.resolve(e);
-      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook);
+      C.resolve(e);
+      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
   }
 
-  /** The direction entity e draws is not the one its game heard of: tell it (onDirectionChanged). */
-  _directionChanged(e, hook) {
-    const k = DirectionalSprite.directionIndex[e];
-    DirectionalSprite.notified[e] = k;
+  /** The direction entity e draws (C's, its facing component) is not the one its game heard of: tell it (onDirectionChanged). */
+  _directionChanged(e, hook, C) {
+    const k = C.directionIndex[e];
+    C.notified[e] = k;
     if (!hook || k === NO_DIRECTION) return;
     // E-528: the type's static form, with no instance, else the instance's method.
     const type = Transform.entityType[e];
     const onDirectionChanged = this.staticHooks.onDirectionChanged[type];
     try {
       if (onDirectionChanged !== null) {
-        onDirectionChanged.call(this._entityClassByType[type], e, DirectionalSprite.directionName(e));
+        onDirectionChanged.call(this._entityClassByType[type], e, C.directionName(e));
       } else {
         const obj = this.gameObjects[e] ?? this._makeInstance(e);
-        if (obj) obj.onDirectionChanged(DirectionalSprite.directionName(e));
+        if (obj) obj.onDirectionChanged(C.directionName(e));
       }
     } catch (error) {
       this._entityThrew(error, e, 'onDirectionChanged');

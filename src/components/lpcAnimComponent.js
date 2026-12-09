@@ -1,6 +1,12 @@
 import { Component } from '../core/component.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { LPC_CLIP_FPS, LPC_DIRECTIONS, pieceClipFrame } from '../core/animationClips.js';
+import { DIRECTION_COLUMNS, FACING_COLUMNS, FACING_FROM, NO_DIRECTION, facingTable } from '../core/facingColumns.js';
+import {
+  facingFromName, facingOf, resetFacing, resolveFacing, turnMarginOf, writeFacingFrom, writeFacingFromArgs,
+  writeLookAtFromArgs, writeTurnMargin,
+} from '../core/facingCore.js';
+import { SETTER_ARGS, SETTER_ARGS64 } from '../core/setterArgs.js';
 import { Transform } from './transform.js';
 import { warnOnce } from '../util/dxWarn.js';
 import {
@@ -8,13 +14,23 @@ import {
 } from '../util/animationClock.js';
 
 /**
+ * DX-LPCFACING: the four directions as the facing core's table, from east, clockwise on the screen: right, down, left,
+ * up. Table index k is LPC_DIRECTIONS index 3 - k (0 up, 1 left, 2 down, 3 right). One table for every character, built
+ * at load.
+ */
+const LPC_FACING = facingTable([0, Math.PI * 0.5, Math.PI, Math.PI * 1.5], true, 0, Math.PI * 0.5);
+
+/**
  * DX-GPUANIM phase 5: a character of the LPC generator fork (a `.lpc` file) on an entity: it plays an action in one of
  * four directions. Adobe Animate characters and these share one runtime (src/core/animationClips.js, the piece asset
  * directory, pre-render's root expansion): this component's columns mirror AdobeAnimComponent's.
  *
  * - The entity's position is the action's ground point (where the feet stand); the pieces are placed from it.
- * - `play` with another action starts it at its first frame; the same action in another direction (a turn,
- *   `setDirection`) keeps the phase.
+ * - DX-LPCFACING: it faces as a DirectionalSprite does (the facing core, src/core/facingCore.js): the game says where it
+ *   looks (`facing`, `lookAt`) or that it looks where it moves or where its rotation points (`facingFrom`), and it
+ *   draws the nearest of the four directions; onDirectionChanged tells the game. A turn keeps the action's phase; a
+ *   direction the action lacks keeps the clip it draws. `setAsset` starts it facing the camera.
+ * - `play` with another action starts it at its first frame, in the direction it faces.
  * - An action loops as the file says unless `play` says otherwise; `loopFrom` actions play their way in once.
  */
 export class LpcAnimComponent extends Component {
@@ -25,9 +41,8 @@ export class LpcAnimComponent extends Component {
     assetId: Uint16Array,
     // The clip pre-render draws: the action's clip in the direction (the asset's lpcActionClips).
     clipId: Uint16Array,
-    // The action (an index in the asset's lpcActions) and the direction (LPC_DIRECTIONS: 0 up, 1 left, 2 down, 3 right).
+    // The action (an index in the asset's lpcActions); its direction is the facing core's directionIndex (LPC_FACING).
     actionId: Uint16Array,
-    direction: Uint8Array,
     // The speed: 1 plays the action at the file's frame durations. Set through playbackRate or setPlaybackRate, which
     // re-anchor the clock.
     playbackRate: Float32Array,
@@ -60,7 +75,13 @@ export class LpcAnimComponent extends Component {
     screenY: Float32Array,
     // bit 0 flipX, bit 1 flipY (sign of scaleX / scaleY), as on SpriteRenderer.
     flip: Uint8Array,
+    // DX-LPCFACING: where it looks and the direction drawn, as DirectionalSprite's (the facing core's columns).
+    ...FACING_COLUMNS,
+    ...DIRECTION_COLUMNS,
   };
+
+  /** @internal DX-LPCFACING: an entity faces through one component on the facing core (collectComponents checks). */
+  static _facingOwner = true;
 
   /** The cull's half extents: the clip's bounds around its ground. */
   static applyClipBounds(i) {
@@ -72,33 +93,74 @@ export class LpcAnimComponent extends Component {
   }
 
   /**
-   * Entity i shows character `assetName` playing `action` facing `direction`, from the action's first frame; options
-   * set its playback rate, loop (default: the action's), playing, scale, rotation, alpha, tint, layer mask, visibility.
+   * Entity i shows character `assetName` playing `action` from its first frame, facing the camera (south, 'down',
+   * written by hand: the game writes facing or facingFrom after); options set its playback rate, loop (default: the
+   * action's), playing, scale, rotation, alpha, tint, layer mask, visibility.
    * @param {number} i
    * @param {string} assetName
    * @param {string} action
-   * @param {string|number} [direction='down'] 'up', 'left', 'down', 'right' or 0..3
    * @param {Object} [options]
    */
-  static setAsset(i, assetName, action, direction = 'down', options) {
-    setAssetAt(i, assetName, action, direction, options);
+  static setAsset(i, assetName, action, options) {
+    setAssetAt(i, assetName, action, options);
   }
 
   /**
-   * Entity i plays `action`: another action from its first frame; the one it plays turns to `direction` keeping its
-   * phase. `loop` defaults to the action's own.
+   * Entity i plays `action` in the direction it faces: another action from its first frame; the one it plays goes on.
+   * `loop` defaults to the action's own.
    * @param {number} i
    * @param {string} action
-   * @param {string|number} [direction] the direction it faces now when left out
    * @param {boolean} [loop]
    */
-  static play(i, action, direction, loop) {
-    playAt(i, action, direction, loop);
+  static play(i, action, loop) {
+    playAt(i, action, loop);
   }
 
-  /** Entity i faces `direction` ('up', 'left', 'down', 'right' or 0..3), its action keeping its phase. */
-  static setDirection(i, direction) {
-    turnAt(i, directionIndex(direction, LpcAnimComponent.direction[i]));
+  /**
+   * DX-LPCFACING: entity i's `facing`, by index (world radians, π/2 south): a manual facing and the direction drawn for
+   * it; NaN changes nothing. The radians go through SETTER_ARGS, so a call each frame boxes nothing (E-533).
+   */
+  static setFacing(i, radians) {
+    SETTER_ARGS[0] = radians;
+    if (writeFacingFromArgs(LpcAnimComponent, i)) resolveAt(i);
+  }
+
+  /** Entity i's `facingFrom`, by index: 'manual', 'velocity', 'rotation' or a FACING_FROM value; anything else throws. */
+  static setFacingFrom(i, source) {
+    if (writeFacingFrom(LpcAnimComponent, i, source, 'LpcAnimComponent')) resolveAt(i);
+  }
+
+  /**
+   * Entity i's `turnMargin`, by index; a negative or NaN margin is the default (a tenth of a quarter turn). Resolved at
+   * once, as the other setters are: the pass after the ticks leaves a manual facing alone.
+   */
+  static setTurnMargin(i, radians) {
+    writeTurnMargin(LpcAnimComponent, i, radians);
+    resolveAt(i);
+  }
+
+  /** Entity i looks at a point of the world (`lookAt`, by index), through SETTER_ARGS64 (E-533). */
+  static lookAt(i, x, y) {
+    SETTER_ARGS64[0] = x;
+    SETTER_ARGS64[1] = y;
+    if (writeLookAtFromArgs(LpcAnimComponent, i)) resolveAt(i);
+  }
+
+  /** Entity i's drawn direction by name ('up', 'left', 'down', 'right'), null without a character (onDirectionChanged's). */
+  static directionName(i) {
+    const k = LpcAnimComponent.directionIndex[i];
+    return k < 4 && assetAt(i) !== null ? LPC_DIRECTIONS[3 - k] : null;
+  }
+
+  /**
+   * DX-LPCFACING: the logic worker's pass after the ticks: entity i's facing from its velocity or rotation, the nearest
+   * of the four directions and its action's clip in it (resolveAt). A manual facing was resolved when it was written
+   * (the setters, setAsset), so the pass skips it: a crowd of characters the game turns by hand costs a load each.
+   * @returns {number} the direction drawn (LPC_FACING's index), NO_DIRECTION without a character
+   */
+  static resolve(i) {
+    if (LpcAnimComponent.facingFrom[i] === FACING_FROM.MANUAL) return LpcAnimComponent.directionIndex[i];
+    return resolveAt(i);
   }
 
   /** Entity i's action holds its frame. */
@@ -153,12 +215,38 @@ export class LpcAnimComponent extends Component {
     return (asset !== null && asset.lpcActions?.[LpcAnimComponent.actionId[this.index]]) || '';
   }
 
-  /** The direction it faces: 'up', 'left', 'down' or 'right'. */
+  /** The direction it draws: 'up', 'left', 'down' or 'right' (null without a character). Read-only: write facing. */
   get direction() {
-    return LPC_DIRECTIONS[LpcAnimComponent.direction[this.index] & 3];
+    return LpcAnimComponent.directionName(this.index);
   }
-  set direction(value) {
-    LpcAnimComponent.setDirection(this.index, value);
+
+  /** Where it looks, in world radians (like `rotation`): π/2 is south. With facingFrom 'velocity' or 'rotation', read-only in effect. */
+  get facing() {
+    return facingOf(LpcAnimComponent, this.index);
+  }
+  set facing(radians) {
+    LpcAnimComponent.setFacing(this.index, radians);
+  }
+
+  /** 'manual' (default: the game writes facing), 'velocity' (where it moves; still, the last) or 'rotation'. */
+  get facingFrom() {
+    return facingFromName(LpcAnimComponent, this.index);
+  }
+  set facingFrom(source) {
+    LpcAnimComponent.setFacingFrom(this.index, source);
+  }
+
+  /** Radians past the border between two directions before it turns; default a tenth of a quarter turn (9°). */
+  get turnMargin() {
+    return turnMarginOf(LpcAnimComponent, this.index, LPC_FACING);
+  }
+  set turnMargin(radians) {
+    LpcAnimComponent.setTurnMargin(this.index, radians);
+  }
+
+  /** Look at a point of the world. */
+  lookAt(x, y) {
+    LpcAnimComponent.lookAt(this.index, x, y);
   }
 
   get frameCount() {
@@ -186,13 +274,13 @@ export class LpcAnimComponent extends Component {
     LpcAnimComponent.rotS[i] = Math.sin(v);
   }
 
-  setAsset(assetName, action, direction = 'down', options) {
-    setAssetAt(this.index, assetName, action, direction, options);
+  setAsset(assetName, action, options) {
+    setAssetAt(this.index, assetName, action, options);
     return this;
   }
 
-  play(action, direction, loop) {
-    playAt(this.index, action, direction, loop);
+  play(action, loop) {
+    playAt(this.index, action, loop);
     return this;
   }
 
@@ -223,11 +311,24 @@ function assetAt(i) {
   return AdobeAnimRegistry.getAsset(LpcAnimComponent.assetId[i]);
 }
 
-/** A direction name or index as 0..3; `fallback` for anything else. */
-function directionIndex(direction, fallback) {
-  if (typeof direction === 'number' && direction >= 0 && direction <= 3) return direction | 0;
-  const d = LPC_DIRECTIONS.indexOf(direction);
-  return d >= 0 ? d : fallback & 3;
+/**
+ * DX-LPCFACING: entity i's direction brought up to date: its facing from its source and the nearest of the four
+ * directions (the facing core's resolveFacing), and its action's clip in that direction when it changed (the phase kept).
+ * Asset id 0 is none (AdobeAnimRegistry), tested without the lookup since the pass calls this for every moving character.
+ * @returns {number} the direction drawn (LPC_FACING's index), NO_DIRECTION without a character
+ */
+function resolveAt(i) {
+  if (LpcAnimComponent.assetId[i] === 0) return NO_DIRECTION;
+  const cur = LpcAnimComponent.directionIndex[i];
+  const k = resolveFacing(LpcAnimComponent, LPC_FACING, i);
+  if (k !== cur) turnAt(i, 3 - k);
+  return k;
+}
+
+/** The LPC_DIRECTIONS index entity i draws (2, down, before its first). */
+function drawnDirection(i) {
+  const k = LpcAnimComponent.directionIndex[i];
+  return k < 4 ? 3 - k : 2;
 }
 
 /** The clip of action `action` (an index) facing `d` in entity i's asset, or -1. */
@@ -282,11 +383,10 @@ function currentFrameAt(i) {
   return pieceClipFrame(asset, LpcAnimComponent.clipId[i], units, LpcAnimComponent.loop[i] !== 0);
 }
 
-/** A turn: the action's clip facing `d`, the clock kept (the phase carries). */
+/** A turn: the action's clip facing `d` (an LPC_DIRECTIONS index), the clock kept (the phase carries). */
 function turnAt(i, d) {
   const asset = assetAt(i);
   const clip = clipOf(asset, LpcAnimComponent.actionId[i], d);
-  LpcAnimComponent.direction[i] = d;
   if (clip < 0) return;
   LpcAnimComponent.clipId[i] = clip;
   LpcAnimComponent.applyClipBounds(i);
@@ -308,7 +408,7 @@ function warnExcluded(asset, action) {
   );
 }
 
-function playAt(i, action, direction, loop) {
+function playAt(i, action, loop) {
   const asset = assetAt(i);
   if (asset === null) return;
   const a = asset.lpcActionIndex ? asset.lpcActionIndex[action] : undefined;
@@ -316,7 +416,7 @@ function playAt(i, action, direction, loop) {
     warnExcluded(asset, action);
     return;
   }
-  const d = directionIndex(direction, LpcAnimComponent.direction[i]);
+  const d = drawnDirection(i);
   if (a === LpcAnimComponent.actionId[i] && LpcAnimComponent.playing[i] !== 0 && clipOf(asset, a, d) === LpcAnimComponent.clipId[i]) {
     if (loop !== undefined) LpcAnimComponent.loop[i] = loop ? 1 : 0;
     return;
@@ -324,11 +424,10 @@ function playAt(i, action, direction, loop) {
   const same = a === LpcAnimComponent.actionId[i];
   LpcAnimComponent.actionId[i] = a;
   const clip = clipOf(asset, a, d);
-  LpcAnimComponent.direction[i] = d;
   if (clip < 0) return;
   LpcAnimComponent.clipId[i] = clip;
   LpcAnimComponent.loop[i] = (loop === undefined ? clipLoops(asset, clip) : loop) ? 1 : 0;
-  // The same action in another direction is a turn: the phase carries. Another action starts from its first frame.
+  // The same action, playing, keeps its phase (a turn); paused, or another action, it starts from its first frame.
   if (!same || LpcAnimComponent.playing[i] === 0) {
     LpcAnimComponent.playing[i] = 1;
     startClipAt(i, 0);
@@ -336,7 +435,7 @@ function playAt(i, action, direction, loop) {
   LpcAnimComponent.applyClipBounds(i);
 }
 
-function setAssetAt(i, assetName, action, direction, options) {
+function setAssetAt(i, assetName, action, options) {
   const o = options || LpcAnimComponent._emptyOptions;
   const C = LpcAnimComponent;
   C.assetId[i] = AdobeAnimRegistry.getAssetId(assetName);
@@ -359,7 +458,10 @@ function setAssetAt(i, assetName, action, direction, options) {
   // A fresh start: another action than any it played, so play starts it at its first frame.
   C.actionId[i] = 0xffff;
   C.playing[i] = o.playing === false ? 0 : 1;
-  playAt(i, action, direction, o.loop);
+  // DX-LPCFACING (the owner, 2026-12-09): a character starts facing the camera; the game writes facing after.
+  resetFacing(C, i);
+  resolveFacing(C, LPC_FACING, i);
+  playAt(i, action, o.loop);
   if (o.playing === false) pauseAt(i);
 }
 

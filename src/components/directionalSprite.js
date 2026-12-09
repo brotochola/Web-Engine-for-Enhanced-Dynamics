@@ -71,6 +71,9 @@ export class DirectionalSprite extends Component {
     ...DIRECTION_COLUMNS,
   };
 
+  /** @internal DX-LPCFACING: an entity faces through one component on the facing core (collectComponents checks). */
+  static _facingOwner = true;
+
   /** setAnimation brings the sprite; DirectionalSprite draws through it. */
   static get requires() {
     return [SpriteRenderer];

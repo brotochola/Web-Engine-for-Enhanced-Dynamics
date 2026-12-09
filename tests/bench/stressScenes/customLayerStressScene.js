@@ -59,7 +59,9 @@ class LayerCharacter extends GameObject {
   static components = [LpcAnimComponent];
 
   onSpawned(config = {}) {
-    this.lpcAnimComponent.setAsset('w01', 'walk', config.direction | 0, { playbackRate: 1 });
+    this.lpcAnimComponent.setAsset('w01', 'walk', { playbackRate: 1 });
+    // config.direction: an LPC_DIRECTIONS index (0 up, 1 left, 2 down, 3 right), (3 - it) quarter turns from east.
+    this.lpcAnimComponent.facing = (3 - (config.direction | 0)) * Math.PI * 0.5;
     if (MOVE === 0) {
       this.lpcAnimComponent.pause();
       LpcAnimComponent.animationStart[this.index] = config.units >>> 0;
