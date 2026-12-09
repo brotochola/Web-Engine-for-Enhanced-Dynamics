@@ -28284,11 +28284,12 @@
       "refs": [],
       "records": [
         "R-2342",
-        "R-2344"
+        "R-2344",
+        "R-2347"
       ],
       "result": "",
-      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1e particles px of height, positive up, every demo flipped (f053c958, R-2344); 1f LPC Blast flies on Transform.z (f645ca94), its gore on 1e's convention (f6d159f9); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (the volumes and meshes drawn and cast at their owner's z, the sun map's margins growing with the tallest z) is next: it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet.",
-      "next": "1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate) in the final pass.",
+      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1e particles px of height, positive up, every demo flipped (f053c958, R-2344); 1f LPC Blast flies on Transform.z (f645ca94), its gore on 1e's convention (f6d159f9); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (a809d955): meshes and volumes drawn and cast at their owner's z through the mesh pose table's lift rows, the sun map's margins growing with the tallest z; z = 0 captures bit-identical.",
+      "next": "The Predator gate (main against world3d, pre-render STEP_MS) in the plan's final pass; then merge with world3d.",
       "rank": 1
     },
     {
@@ -28422,7 +28423,7 @@
     {
       "kind": "wasm",
       "area": "pre-render",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-09",
       "result": "",
       "refs": [],
@@ -28432,12 +28433,13 @@
         "caster scan simd",
         "lamp frames simd"
       ],
-      "records": [],
-      "next": "A fresh profile (Predator light3d by night, lampShadowStressScene lamps=48 walkers=2000, sunShadowMapStressScene); a kernel whose share cannot reach the bar is recorded and left.",
+      "records": [
+        "R-2348"
+      ],
+      "next": "Nothing for SIMD. Found on the way, for the final pass: copyF32 in _republishGpuShadows (2.5 % of pre-render by night in Predator) copies the last pack's rows a float at a time on skipped shadow frames.",
       "id": "DX-LIGHTSIMD",
       "title": "SIMD on the light path's wasm kernels: the caster scans, the stamp of the lamps' rows and the lamps' frames (and the collect and emit if their z lane shows), 4 casters per cull test and 4 lamps per reach test, each with its JS twin and parity test",
-      "statusText": "Plan of 2026-12-09 (the owner: wherever SIMD pays, do it). By night with light3d, R-1218 (2026-11-16, before DX-ONEPATH) had stamp_light_range 23 %, pack_casters_scatter_framed 16 %, lamp_frames 5 % of pre-render; read again first. After N-532 and DX-LATHE, which change these kernels.",
-      "rank": 5
+      "statusText": "Plan of 2026-12-09 (the owner: wherever SIMD pays, do it). By night with light3d, R-1218 (2026-11-16, before DX-ONEPATH) had stamp_light_range 23 %, pack_casters_scatter_framed 16 %, lamp_frames 5 % of pre-render; read again first. After N-532 and DX-LATHE, which change these kernels."
     }
   ],
   "records": [
@@ -50283,6 +50285,27 @@
         "606e7031",
         "d8969197"
       ]
+    },
+    {
+      "id": "R-2347",
+      "date": "2026-12-09",
+      "time": "05:53",
+      "timeFrom": "recorded",
+      "title": "Transform.z step 1g: meshes and volumes drawn and cast at their owner's z, z = 0 captures bit-identical, a flown house's shadow off its footprint",
+      "verdict": "kept",
+      "text": "**N-532 step 1g kept (a809d955): meshes and volumes at Transform.z.** 2026-12-09, captures 05:31 to 05:40 (the result files' times), branch world3d.\n\n**What.** The mesh pose table (256 RGBA32F texels a row, one pose a texel) carries each entity's lift, z × heightScaleY in screen px, four to a texel in ceil(poseRows / 4) rows after the poses (`meshPoseTableRows`). The four mesh shaders find them from the table's height alone (poseRows = height × 4 / 5): no new binding or uniform on either backend. A plain mesh layer draws the mesh `lift` higher; a projected one (the volumes, a DX-SUNMESH layer, the sun and lamp map programs: `uSunShadow.z` or `.w` not 0) adds it to every vertex's height. The pose trackers compare each mesh's lift beside its pose, so a mesh that only rises re-uploads. The sun map's margins add the keyed rows' highest z (`keyedRowsTallestZ`) and the volumes' highest lift. The debug UI's 3D world lifts the volumes. +327 -36 lines (engine +172 -28, tests +28 -8, the new meshPoseLift.test.js +127).\n\n**z = 0 unchanged** (compareCaptures.mjs --vs 452e4ebf, 0 of 921 600 px differ, max delta 0):\n- volumeReceiveScene hour=16 (sun map volumes), houseLightScene (lamp map volumes), meshLayerOrderScene (mesh layers): GTX 1650 on Chrome and Radeon on Playwright's Chromium, WebGL and WebGPU (12 runs);\n- volumeReceiveScene shadows=layer, sunMeshParityScene bar=mesh and bar=volume hour=15, DxCaptureScene hour=22: GTX 1650, WebGL and WebGPU (8 runs).\n\n**At a height** (volumeReceiveScene `?lift=60 maxElevation=70`, the house flown 60 px of height, GTX 1650, WebGL and WebGPU the same counts): 70 660 px differ on the volumes' layer and 63 522 on the volumeShadows layer. The shadow polygon is the z = 0 one moved by 60 × the sun's step (its right edge x 800 → 665, its bottom 400 → 478 at hour 16), and the footprint is lit again.\n\nSuites: node 4270/4270, demos 187/187.\n\nSpeed: not measured on its own; the table grows by a quarter and the trackers compare one more float a mesh. The Predator gate after the plan's items (main against world3d) decides item 1 as a whole.",
+      "commits": [
+        "a809d955"
+      ]
+    },
+    {
+      "id": "R-2348",
+      "date": "2026-12-09",
+      "time": "05:53",
+      "timeFrom": "recorded",
+      "title": "No light-path kernel has a SIMD form left that can reach the bar: stamp 8.5 % (its f32x4 test dropped by E-195), caster scan 2.5 %, lamp frames 2.0 % of pre-render by night",
+      "verdict": "answered",
+      "text": "**DX-LIGHTSIMD answered: no light-path kernel has a SIMD form left that can reach the bar; recorded and left, as its row said.** 2026-12-09, 05:40 to 05:42 (the profiles' file times), branch world3d at 452e4ebf (Transform.z 1a-1f, DX-LATHE, FC-3 in), Playwright's Chromium (headed), profileSceneSweep's cpu pass.\n\n**Fresh shares** (self time, % of the worker's busy time; pre-render's wait `_waitForPose` included in busy):\n\n| Scene | pre-render busy | `stamp_light_range` | `pack_casters_keyed_scan_xy` | `lamp_frames` | `emit_rows` | `collect_sprites` |\n|---|---|---|---|---|---|---|\n| predatorScene `light3d=1&hour=22` | 443 ms/s (wait 27.7 %) | 8.5 % | 2.5 % | 2.0 % | 24.6 % | 12.6 % |\n| lampShadowStressScene `lamps=48&walkers=2000` | 70 ms/s (wait 25.4 %) | 11.8 % | 2.6 % | under 2 % | 12.0 % | 8.1 % |\n| sunShadowMapStressScene | under 50 ms/s | – | – | – | – | – |\n\nR-1218 (2026-11-16) had the stamp at 23 % by night; E-315's ring walk, E-331's grid from the scan and E-358/E-359 brought it to 8.5 %.\n\n**Why nothing is built:**\n- The stamp's candidate test in f32x4 (and scalar f32) was built and dropped in Chrome: 7 to 11 % slower than the double kernel (E-195, R-0871). Its grid already bins four casters at a time (E-331), copies rows in v128s (E-359) and tests the nearest-light counts sixteen at a time (E-358); clang pairs dx/dy into f64x2 in the gather and the stamp (the 2026-11-14 SIMD read of every kernel). What is left is the ring walk and the selection: data-dependent branches and sorts, no columns to vectorize.\n- `pack_casters_keyed_scan_xy` (2.5 %) and `lamp_frames` (2.0 %) are about 3.5 % and 2.8 % of pre-render's work: made twice as fast they give 1.4 to 1.7 %, under the 3 % bar.\n- The z lane of items 1b-1d does not stand out in `emit_rows` or `collect_sprites`; their cost against main is the Predator gate's question (N-532's record), not a SIMD one.\n- The flags are pinned engine-wide (`-O3 -msimd128`, wasm-opt `-O3`).\n\n**Found on the way** (for the plan's final pass, not SIMD): `copyF32` in pre-render's `_republishGpuShadows` is 2.5 % of pre-render's busy time by night in Predator (182 ms of the window, a third of the stamp's): a skipped shadow frame (lighting.updateInterval > 1) copies every keyed sun and stamp row from the last pack's buffer one float at a time in JS."
     }
   ],
   "leads": [
