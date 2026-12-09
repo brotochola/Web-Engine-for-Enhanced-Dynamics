@@ -447,6 +447,19 @@ function lampHeadGlsl(source, what) {
 }
 
 /**
+ * N-530: the lamp card's foot row (instancedSpriteShadow.vert.glsl's sun card says why): the lowest opaque row at anchorY
+ * 1, else the anchor's. The card's heights still count from the lowest row, the whole picture standing.
+ */
+const LAMP_FOOT_ROW_GLSL = `  bool atAnchor = abs(aInstAnchor.y - 1.0) >= 1e-3 && aInstBase.x >= 0.0 && !castFixed;
+  float footRow = atAnchor ? aInstAnchor.y * aInstSize.y : aInstTrim.y + aInstTrim.w;
+`;
+
+/** LAMP_FOOT_ROW_GLSL in WGSL. */
+const LAMP_FOOT_ROW_WGSL = `  let atAnchor = abs(aInstAnchor.y - 1.0) >= 1e-3 && aInstBase.x >= 0.0 && !castFixed;
+  let footRow = select(aInstTrim.y + aInstTrim.w, aInstAnchor.y * aInstSize.y, atAnchor);
+`;
+
+/**
  * The lamps' map's vertex shader for cards (instancedSpriteShadow.vert.glsl's head, its own body): each stamp row's
  * caster as a card standing on its base (frameBase.js), facing its lamp, each point of the picture landing on the floor
  * along the lamp's ray (lampLanding), in this pass's half of the lamp's tile; its height passed on (vSunZ) for the depth
@@ -461,15 +474,14 @@ export function lampMapVertex(source) {
   const zPerRow = 'aInstTrim.w * abs(aInstScale.y) / uSunK.w * height';
   // N-486: a grounded layer's top above its floor row (lampPieceGlsl): under the lamp, nothing in the ceiling's half.
   const pieceTop = '(weedPieceGrounded ? weedPieceGroundTop(aInstTrim, aInstSize) : weedPieceTop(aInstTrim, aInstSize))';
-  return `${lampHeadGlsl(source, 'the lamps\' shadow map')}  float zPerRow = ${pieces ? `weedPiece ? ${pieceTop} * height / uSunK.w : ${zPerRow}` : zPerRow};
+  return `${lampHeadGlsl(source, 'the lamps\' shadow map')}${LAMP_FOOT_ROW_GLSL}  float zPerRow = ${pieces ? `weedPiece ? ${pieceTop} * height / uSunK.w : ${zPerRow}` : zPerRow};
 ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceGlsl() : ''}  vec2 content = aInstTrim.xy + vec2(aQuad.x, 1.0) * aInstTrim.zw;
-  float bottom = aInstTrim.y + aInstTrim.w;
   // The picture's column at the card's foot, and the foot: under the lowest row, or the base's edge towards the lamp.
   float art = 1.0;
   // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (instancedSpriteShadow.vert.glsl).
   vec2 footOff = aInstShadow.yz * aInstSize * aInstScale;
   float footCol = anchor.x * aInstSize.x;
-  vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
+  vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (footRow - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
   if (aInstBase.x >= 1.0) {
     float rx = abs(aInstBase.y) * abs(aInstScale.x);
     float ry = (aInstBase.y < 0.0 ? -aInstBase.y : 0.6 * aInstBase.y) * abs(aInstScale.y);
@@ -478,9 +490,10 @@ ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
       ry = rx > 1e-3 ? ry * castBaseRadius / rx : (aInstBase.y < 0.0 ? castBaseRadius : 0.6 * castBaseRadius);
       rx = castBaseRadius;
     }
-    footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+    // N-530: on its anchor the base's centre is there; else one radius north of the lowest row, over the base's column.
+    footCol = atAnchor ? footCol : aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
     foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
-    foot.y -= ry;
+    if (!atAnchor) foot.y -= ry;
     vec2 tc = lamp.xy - foot;
     float tl = length(tc);
     vec2 u = tl > 1e-3 ? tc / tl : vec2(0.0, -1.0);
@@ -745,14 +758,13 @@ export function lampMapWgsl(source) {
     '    if (weedCast.grounded) { wpTopZ = weedPieceGroundTop(weedCast, aInstTrim, aInstSize); }\n' +
     '    zPerRow = wpTopZ * height / uniforms.uSunK.w;\n' +
     '  }';
-  return `${head}${pieces ? `  var zPerRow = ${zPerRow};\n${pieceZ}` : `  let zPerRow = ${zPerRow};`}
+  return `${head}${LAMP_FOOT_ROW_WGSL}${pieces ? `  var zPerRow = ${zPerRow};\n${pieceZ}` : `  let zPerRow = ${zPerRow};`}
 ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uniforms.uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceWgsl() : ''}  let content = aInstTrim.xy + vec2<f32>(aQuad.x, 1.0) * aInstTrim.zw;
-  let bottom = aInstTrim.y + aInstTrim.w;
   var art = 1.0;
   // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (lampMapVertex).
   let footOff = aInstShadow.yz * aInstSize * aInstScale;
   var footCol = anchor.x * aInstSize.x;
-  var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
+  var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (footRow - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
   if (aInstBase.x >= 1.0) {
     var rx = abs(aInstBase.y) * abs(aInstScale.x);
     var ry = select(0.6 * aInstBase.y, -aInstBase.y, aInstBase.y < 0.0) * abs(aInstScale.y);
@@ -761,9 +773,12 @@ ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
       ry = select(select(0.6 * castBaseRadius, castBaseRadius, aInstBase.y < 0.0), ry * castBaseRadius / rx, rx > 1e-3);
       rx = castBaseRadius;
     }
-    footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+    // N-530: on its anchor the base's centre is there; else one radius north of the lowest row, over the base's column.
+    if (!atAnchor) {
+      footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+      foot.y -= ry;
+    }
     foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
-    foot.y -= ry;
     let tc = lamp.xy - foot;
     let tl = length(tc);
     var u = vec2<f32>(0.0, -1.0);

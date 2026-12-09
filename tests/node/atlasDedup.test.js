@@ -347,8 +347,11 @@ test('a scene without a repeated picture: the json and the texels as before', as
   assert.equal(margin, 0, 'the margin is transparent');
 });
 
-/** Read from 2fb5d820's buildBigAtlas, this test's scene (with this fixture's canvas). */
-const GOLDEN = { json: 'cad90512', texels: '9075aabb' };
+/**
+ * Read from 2fb5d820's buildBigAtlas, this test's scene (with this fixture's canvas). N-530: the json's loose textures
+ * carry their measured base since (cad90512 without it, the texels the same).
+ */
+const GOLDEN = { json: 'd6deda9a', texels: '9075aabb' };
 
 test('the atlas cache: an atlas whose frames share rectangles comes back from a hit the same', async () => {
   const r = rng(113);

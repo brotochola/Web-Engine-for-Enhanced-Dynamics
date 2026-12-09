@@ -5304,9 +5304,11 @@ export interface ShadowCasterSpriteOptions {
   scaleY?: number;
   /**
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
-   * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
-   * measured from the frame and `baseRadius` corrects it. Without a frame a character of layers (.lpc, Adobe Animate)
-   * throws, anchorX or anchorY: its card stands on its feet (a frame's tilt lays it down), and no anchor moves it.
+   * the card's foot moves from where it stands (its base; with a sprite anchorY other than 1, the anchor), in fractions of
+   * the sprite, the card staying under its picture (was anchorOffsetX): a rare case, since the base is measured from the
+   * frame, `baseRadius` corrects it and the sprite's anchor says where it stands. Without a frame a character of layers
+   * (.lpc, Adobe Animate) throws, anchorX or anchorY: its card stands on its feet (a frame's tilt lays it down), and no
+   * anchor moves it.
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */
@@ -5445,9 +5447,11 @@ export declare class ShadowCaster extends Component {
   get selfShadow(): boolean | 'auto';
   set selfShadow(value: boolean | 'auto' | 'on' | 'off' | null);
   /**
-   * The base's radius in px, correcting the one measured from the frame; 0 (the default) keeps the measured base. Replaces
-   * anchorOffsetX / anchorOffsetY. Kept for the 3D shadows. On a character of layers, a round base about its feet: the
-   * card stands that far towards each light.
+   * The base's radius in px, correcting the one measured from the frame (a sheet's or a loose texture's); 0 (the default)
+   * keeps the measured base. The card stands that far from the base's centre towards each light: the centre one radius
+   * above the lowest opaque row at the sprite's default anchorY of 1, else at the anchor. Replaces anchorOffsetX /
+   * anchorOffsetY. Kept for the 3D shadows. On a character of layers, a round base about its feet: the card stands that
+   * far towards each light.
    */
   baseRadius: number;
   static readonly ARRAY_SCHEMA: {

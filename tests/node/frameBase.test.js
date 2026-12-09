@@ -27,6 +27,7 @@ import {
   sheetStandsOnContact,
 } from '../../src/render/frameBase.js';
 import { buildTextureLut, packTextureLutRgba, TEX_LUT_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { standingBaseOf } from '../../src/core/atlas/atlasBuild.js';
 
 /** A w × h picture from rectangles [x0, y0, x1, y1) that are opaque. */
 function picture(w, h, rects) {
@@ -59,6 +60,30 @@ test('a tree: the trunk above the roots, round', () => {
 
 test('an empty frame has no base', () => {
   assert.equal(measureStandingBase(() => false, 8, 8), null);
+});
+
+// N-530: a loose texture (scene assets.textures) stands on a base measured as a sheet frame's, over the trimmed rectangle
+// it draws (its anchor a fraction of that), from the pixels the trim read.
+test('a loose texture\'s base is measured in its trimmed rectangle\'s own px', () => {
+  // A 40 × 60 image: a post 4 px wide (x 18..21, rows 6..50) on a foot 12 px wide (x 14..25, rows 50..54), transparent
+  // around it: trimmed to x 14..25, y 6..53 (12 × 48).
+  const W = 40;
+  const H = 60;
+  const data = new Uint8ClampedArray(W * H * 4);
+  const fill = (x0, y0, x1, y1) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[(y * W + x) * 4 + 3] = 255;
+  };
+  fill(18, 6, 22, 50);
+  fill(14, 50, 26, 54);
+  const b = standingBaseOf({ data, x: 0, y: 0, width: W, height: H }, { x: 14, y: 6, width: 12, height: 48 });
+  assert.equal(b.bottom, 48, 'the lowest row, in the rectangle');
+  assert.equal(b.cx, 6, 'the post\'s centre, in the rectangle');
+  assert.equal(b.rx, 2, 'a post over a wider foot is a trunk: round, its own half width');
+  assert.equal(b.ry, 2);
+  // The same read from a window of the image (pixels.x, pixels.y not 0) measures the same.
+  const win = new Uint8ClampedArray(30 * 50 * 4);
+  for (let y = 0; y < 50; y++) for (let x = 0; x < 30; x++) win[(y * 30 + x) * 4 + 3] = data[((y + 5) * W + (x + 5)) * 4 + 3];
+  assert.deepEqual(standingBaseOf({ data: win, x: 5, y: 5, width: 30, height: 50 }, { x: 14, y: 6, width: 12, height: 48 }), b);
 });
 
 test('a render stands on its lowest contact: pixels within 1.5 px of its lowest point', () => {

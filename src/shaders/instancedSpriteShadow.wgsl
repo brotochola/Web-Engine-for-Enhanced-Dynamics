@@ -139,16 +139,20 @@ fn mainVert(
     // DX-SHADOW3D: the sun's card (instancedSpriteShadow.vert.glsl says how): standing on the frame's lowest opaque row,
     // its columns across the sun, each point landing on the floor along the sun's ray.
     let bottom = aInstTrim.y + aInstTrim.w;
-    // The picture's rows above the card's foot, and what a row is: px of depth on the floor and px of height
+    // The picture's rows above its lowest opaque row, and what a row is: px of depth on the floor and px of height
     // (instancedSpriteShadow.vert.glsl says how). A picture of one view stands upright: every row is height.
     var rows = (bottom - content.y) * abs(aInstScale.y);
     var rowDepth = 0.0;
     var rowHeight = height / uniforms.uSunK.w;
-    // The picture's column at the card's foot, and the foot: under the lowest row, unless the frame's base says more.
+    // N-530: where the card stands: under the lowest opaque row at anchorY 1, else on its anchor, its heights still
+    // counted from the lowest row (the GLSL says why).
+    let atAnchor = abs(aInstAnchor.y - 1.0) >= 1e-3 && aInstBase.x >= 0.0 && !castFixed;
+    let footRow = select(bottom, aInstAnchor.y * aInstSize.y, atAnchor);
+    // The picture's column at the card's foot, and the foot: under the foot row, unless the frame's base says more.
     // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (the GLSL says how).
     let footOff = aInstShadow.yz * aInstSize * aInstScale;
     var footCol = anchor.x * aInstSize.x;
-    var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
+    var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (footRow - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
     let kLen = length(uniforms.uSunK.xy);
     var toSun = vec2<f32>(0.0);
     if (kLen > 1e-6) { toSun = uniforms.uSunK.xy / kLen; }
@@ -164,9 +168,12 @@ fn mainVert(
         ry = select(select(0.6 * castBaseRadius, castBaseRadius, aInstBase.y < 0.0), ry * castBaseRadius / rx, rx > 1e-3);
         rx = castBaseRadius;
       }
-      footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+      // N-530: on its anchor the base's centre is there; else one radius north of the lowest row, over the base's column.
+      if (!atAnchor) {
+        footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+        foot.y -= ry;
+      }
       foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
-      foot.y -= ry;
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);
     } else if (aInstBase.x < 0.0) {
       // A render: the view from the sun, its lowest contact the one nearest the sun. N-297 (the GLSL says how): the

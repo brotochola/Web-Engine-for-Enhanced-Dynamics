@@ -91,18 +91,24 @@ test('the sun\'s shift stops at the longest shadow it is given (Sun.shadowMaxLen
   close(high[0], 1, 1e-6, 'a shadow shorter than the cap keeps its length');
 });
 
-test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not on the anchor', () => {
+test('the layer shadows\' sun card stands on the lowest opaque row at anchorY 1, else on its anchor, heights from the lowest row', () => {
   const src = shader('instancedSpriteShadow.vert.glsl');
-  // The trim's bottom (the lowest opaque row): heights count up from it, and the foot is where it is drawn.
+  // The trim's bottom (the lowest opaque row): at anchorY 1 heights count up from it, and the foot is where it is drawn.
   assert.match(src, /float bottom = aInstTrim\.y \+ aInstTrim\.w;/);
-  // A row above the foot is height, a picture of one view standing upright (N-297: a render's rows are part depth).
+  // N-530: any other anchorY (not a render's frame, not a fixed card) stands it on the anchor's row; the picture stays whole.
+  assert.match(src, /bool atAnchor = abs\(aInstAnchor\.y - 1\.0\) >= 1e-3 && aInstBase\.x >= 0\.0 && !castFixed;\n    float footRow = atAnchor \? aInstAnchor\.y \* aInstSize\.y : bottom;\n/);
+  assert.match(src, /\n  vLocal = aQuad;\n/);
+  assert.doesNotMatch(src, /cardQuad/);
+  // A row above the lowest is height, a picture of one view standing upright (N-297: a render's rows are part depth).
+  // N-530: counted from the lowest row on the anchor too: a post's pedestal, drawn below its anchor, casts its width.
   assert.match(src, /float rows = \(bottom - content\.y\) \* abs\(aInstScale\.y\);/);
   assert.match(src, /float rowDepth = 0\.0;\n    float rowHeight = height \/ uSunK\.w;/);
   assert.match(src, /float sunZ = rows \* rowHeight;/);
   // N-531: setSprite({ anchorX, anchorY }) without a frame (aInstShadow.yz) moves the foot, and the column over it with it.
   assert.match(src, /vec2 footOff = aInstShadow\.yz \* aInstSize \* aInstScale;\n    float footCol = anchor\.x \* aInstSize\.x;\n/);
-  assert.match(src, /vec2 foot = vec2\(aInstXY\.x \+ footOff\.x, \(aInstXY\.y \+ \(bottom - aInstAnchor\.y \* aInstSize\.y\) \* aInstScale\.y \+ footOff\.y\) \* uGroundInvScaleY\);/);
-  assert.match(src, /footCol = aInstBase\.x - 1\.0 \+ aInstShadow\.y \* aInstSize\.x;\n      foot\.x = aInstXY\.x \+ \(footCol - aInstAnchor\.x \* aInstSize\.x\) \* aInstScale\.x;/);
+  assert.match(src, /vec2 foot = vec2\(aInstXY\.x \+ footOff\.x, \(aInstXY\.y \+ \(footRow - aInstAnchor\.y \* aInstSize\.y\) \* aInstScale\.y \+ footOff\.y\) \* uGroundInvScaleY\);/);
+  // A measured base: on the anchor its centre is there (the radius still to the edge towards the sun), else north of the row.
+  assert.match(src, /footCol = atAnchor \? footCol : aInstBase\.x - 1\.0 \+ aInstShadow\.y \* aInstSize\.x;\n      foot\.x = aInstXY\.x \+ \(footCol - aInstAnchor\.x \* aInstSize\.x\) \* aInstScale\.x;\n      if \(!atAnchor\) foot\.y -= ry;/);
   // Its columns run along sunPerp: the sun's perpendicular, or a fixed card's axis (DX-CASTER).
   assert.match(src, /vec2 sunPerp = uSunPerp\.xy;/);
   assert.match(src, /vec2 land = foot \+ \(content\.x - footCol\) \* aInstScale\.x \* sunPerp - toView \* \(rows \* rowDepth\) - sunZ \* uSunK\.xy;/);
@@ -123,6 +129,9 @@ test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not
   // The old skewed sprite (stretched by shadowLengthRatio, turned on the screen) is gone from the sun's branch.
   assert.doesNotMatch(src, /uSun\.z/);
   const wgsl = shader('instancedSpriteShadow.wgsl');
+  assert.match(wgsl, /let atAnchor = abs\(aInstAnchor\.y - 1\.0\) >= 1e-3 && aInstBase\.x >= 0\.0 && !castFixed;\n    let footRow = select\(bottom, aInstAnchor\.y \* aInstSize\.y, atAnchor\);\n/);
+  assert.match(wgsl, /var rows = \(bottom - content\.y\) \* abs\(aInstScale\.y\);/);
+  assert.match(wgsl, /\n  out\.vLocal = aQuad;\n/);
   assert.match(wgsl, /let sunZ = rows \* rowHeight;/);
   assert.match(wgsl, new RegExp(`let perRowCode = floor\\(fract\\(packed\\) \\* ${HEIGHT_PER_ROW_CODES}\\.0 \\+ 0\\.5\\);`));
   assert.match(wgsl, new RegExp(`let heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uniforms\\.uSunK\\.w, 0\\.0, 1\\.0\\);`));

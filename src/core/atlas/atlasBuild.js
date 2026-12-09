@@ -334,6 +334,10 @@ export async function buildBigAtlas(
           debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
           texelHash = hashTexels(texelWords(readImagePixels(img)), img.width, 0, 0, img.width, img.height);
         }
+        // N-530: its base, measured as a sheet frame's is (frameBase.js), over the part drawn (the trimmed rectangle, which
+        // its anchor is a fraction of): a light's card stands on the base's edge towards the light, and baseRadius corrects
+        // it. Without a trim's pixels (trimImages false, a transparent image) none: the card stands on its lowest row.
+        const base = trimResult ? standingBaseOf(trimResult.pixels, trimResult.bounds) : null;
 
         imagesToPack.push({
           name: name,
@@ -358,6 +362,8 @@ export async function buildBigAtlas(
           sourceUrl: url,
           texelHash,
           aliasOf: null,
+          // N-530: where it stands (DX-SHADOW3D's base, as a sheet frame's).
+          base,
         });
 
         // Create a single-frame "animation" for this image
@@ -1245,6 +1251,26 @@ export function getTrimBoundsInPixels(pixels, fx, fy, width, height, alphaThresh
   }
   if (maxX < 0 || maxY < 0) return null;
   return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+/**
+ * N-530: a loose texture's standing base (frameBase.js measureStandingBase, as a sheet frame's), over a rectangle of the
+ * pixels a trim read (alpha above 127 opaque, as a frame's): in that rectangle's own px, the frame the texture draws.
+ * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels
+ * @param {{ x: number, y: number, width: number, height: number }} rect in the image's px
+ * @returns {{ bottom: number, cx: number, rx: number, ry: number } | null}
+ */
+export function standingBaseOf(pixels, rect) {
+  const { data, x: px, y: py, width: pw, height: ph } = pixels;
+  return measureStandingBase(
+    (i, j) => {
+      const x = rect.x + i - px;
+      const y = rect.y + j - py;
+      return x >= 0 && y >= 0 && x < pw && y < ph && data[(y * pw + x) * 4 + 3] > 127;
+    },
+    rect.width,
+    rect.height,
+  );
 }
 
 /**

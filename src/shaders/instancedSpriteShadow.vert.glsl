@@ -145,17 +145,24 @@ void main() {
     // per px of height is uSunK.xy, all in the floor's terms (y over floorScaleY).
     alpha = sunKind >= 3 ? 0.0 : uSun.w * castOpacity;
     float bottom = aInstTrim.y + aInstTrim.w;
-    // The picture's rows above the card's foot (screen px), and what a row is: px of depth on the floor, away from where
-    // the picture is seen from, and px of height. A picture of one view stands upright: every row is height.
+    // The picture's rows above its lowest opaque row (screen px), and what a row is: px of depth on the floor, away from
+    // where the picture is seen from, and px of height. A picture of one view stands upright: every row is height.
     float rows = (bottom - content.y) * abs(aInstScale.y);
     float rowDepth = 0.0;
     float rowHeight = height / uSunK.w;
-    // The picture's column at the card's foot, and the foot: under the lowest row, unless the frame's base says more.
+    // N-530: where the card stands. At anchorY 1 (the default) under the lowest opaque row, or on the base measured there.
+    // Any other anchorY stands it on its anchor: the base's centre is the point setAnchor puts at the entity's x, y. Its
+    // heights still count from the lowest row: what is drawn below the anchor is the base's front (a post's pedestal, the
+    // near side of a rock), which stands, and cut there a post's shadow lost its pedestal's width. Not a render's frame
+    // (its contact says where it stands) nor a fixed card (it stands through its anchor already).
+    bool atAnchor = abs(aInstAnchor.y - 1.0) >= 1e-3 && aInstBase.x >= 0.0 && !castFixed;
+    float footRow = atAnchor ? aInstAnchor.y * aInstSize.y : bottom;
+    // The picture's column at the card's foot, and the foot: under the foot row, unless the frame's base says more.
     // N-531: setSprite({ anchorX, anchorY }) without a frame moves the foot that far from there (aInstShadow.yz, fractions
     // of the picture), and the column over it with it: the card stays under its picture.
     vec2 footOff = aInstShadow.yz * aInstSize * aInstScale;
     float footCol = anchor.x * aInstSize.x;
-    vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
+    vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (footRow - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
     float kLen = length(uSunK.xy);
     vec2 toSun = kLen > 1e-6 ? uSunK.xy / kLen : vec2(0.0);
     // The floor direction towards where the picture is seen from (the sun, unless a render's frame says otherwise), and
@@ -172,9 +179,10 @@ void main() {
         ry = rx > 1e-3 ? ry * castBaseRadius / rx : (aInstBase.y < 0.0 ? castBaseRadius : 0.6 * castBaseRadius);
         rx = castBaseRadius;
       }
-      footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
+      // N-530: on its anchor the base's centre is there; else one radius north of the lowest row, over the base's column.
+      footCol = atAnchor ? footCol : aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
       foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
-      foot.y -= ry;
+      if (!atAnchor) foot.y -= ry;
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);
     } else if (aInstBase.x < 0.0) {
       // A render: this frame is the view from the sun (the sun where the camera is), so its contact nearest the sun is

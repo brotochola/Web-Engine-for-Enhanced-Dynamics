@@ -233,3 +233,21 @@ test('N-413: the lamps\' map takes each stamp row\'s fade (its light\'s w) out o
     assert.match(src, /castOpacity \* clamp\(aInstLight\.w, 0\.0, 1\.0\)/, name);
   }
 });
+
+// N-530 (the owner, 2026-12-08): a lamp's card stands as the sun's does (sunShadowMap.test.js): on the lowest opaque row at
+// anchorY 1, else on its anchor, its height still the whole picture's, each height's row counted from the lowest row.
+test('N-530: the lamps\' card stands on its anchor unless anchorY is 1, the whole picture standing', () => {
+  const glsl = lampMapVertex(readEngineShader('instancedSpriteShadow.vert.glsl'));
+  const wgsl = lampMapWgsl(readEngineShader('instancedSpriteShadow.wgsl'));
+  assert.ok(glsl.includes('  bool atAnchor = abs(aInstAnchor.y - 1.0) >= 1e-3 && aInstBase.x >= 0.0 && !castFixed;\n'
+    + '  float footRow = atAnchor ? aInstAnchor.y * aInstSize.y : aInstTrim.y + aInstTrim.w;\n'), 'the foot row');
+  assert.ok(glsl.includes('  float zPerRow = aInstTrim.w * abs(aInstScale.y) / uSunK.w * height;'), 'the card\'s height, the whole picture\'s');
+  assert.ok(glsl.includes('vec2 lampQuad = vec2(aQuad.x, 1.0 - zReal / max(zPerRow, 1e-3));'), 'a height\'s row, from the lowest row');
+  assert.ok(!glsl.includes('lampShare'), 'no cut');
+  assert.ok(glsl.includes('(aInstXY.y + (footRow - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY'), 'the foot under that row');
+  assert.ok(glsl.includes('    if (!atAnchor) foot.y -= ry;\n'), 'a measured base\'s centre on the anchor');
+  assert.ok(wgsl.includes('  let footRow = select(aInstTrim.y + aInstTrim.w, aInstAnchor.y * aInstSize.y, atAnchor);\n'), 'WGSL: the foot row');
+  assert.ok(wgsl.includes('let lampQuad = vec2<f32>(aQuad.x, 1.0 - zReal / max(zPerRow, 1e-3));') && !wgsl.includes('lampShare'), 'WGSL: no cut');
+  // N-531: setSprite's anchorX, anchorY without a frame move the foot and the column over it.
+  assert.ok(glsl.includes('  vec2 footOff = aInstShadow.yz * aInstSize * aInstScale;\n'), 'the offset');
+});
