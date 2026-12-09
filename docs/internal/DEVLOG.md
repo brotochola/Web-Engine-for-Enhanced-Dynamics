@@ -6,6 +6,65 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (small hours) — Things Can Fly, and Their Shadows Stay on the Floor
+
+**In LPC Blast a thrown person's shadow stuck to the figure.** The demo kept its own height, in a component of its
+own, and lifted the figure, a child entity, by `localY`. The engine only saw feet higher up the screen. So the shadow,
+the sort and the light all started from the raised point, as if the person were standing further back. A game's own
+z could not reach the light engine. Height had to be a coordinate every pass reads, like x and y.
+
+**Now every entity has a `Transform.z`**: its height above the floor in px, positive up, 0 by default. A child
+has a `localZ` over its parent, and the engine writes its `z` in the same pass that writes its x and y, so every
+renderer reads one column and never walks up the parents. The decisions behind it (positive up, px of height,
+gravity left to the game's code, Box2D left 2D) are the owner's, from the world3d plan of the same night. It went in
+step by step, and each step's pictures at z = 0 came out bit-identical to the step before, on WebGL and WebGPU, on the
+GTX 1650 and the Radeon:
+
+- **Drawn**: z × the camera's height ratio higher on screen, still sorted by the floor point. The cull grows
+  upward. A click picks the entity where it is drawn.
+- **Cast**: the caster rows the sun's and the lamps' maps read carry z. The cards, the height-map columns and a
+  character's layers cast from their heights plus z, so a flyer's shadow comes off the figure and slides away from the
+  light.
+- **Lit**: the G-buffer's heights rise by z while the foot stays on the floor, so a lamp lights a flyer from below
+  and from the side.
+- **Lights**: a `LightEmitter` on an entity at height z lights from its elevation plus z. Its halo rises with it.
+  A `Flash`'s `z` is now px of height too, not a lift on the screen.
+- **LPC Blast**: the thrown person flies on its own `Transform.z`, with its gravity in demo code, and the figure is not
+  lifted any more. The demo's height component is gone.
+
+**Seeing the 3D world the engine builds.** Each of these steps builds geometry nobody sees directly, and a wrong height
+shows only as an odd shadow. The debug UI now draws that world over the game, with the game's camera, as wireframes:
+
+- volumes;
+- the cards turned to the sun, or to the lamp selected in the light panel;
+- solids;
+- each light's stem and reach;
+- a stem and a floor cross for anything with a z.
+
+Each is a toggle in a new "3D world" row (flag key `world3d`, a layer mask in a byte that was padding). A developer
+can see why a tree casts what it casts.
+
+**`.lpc` document version 4: every frame stands on its anchor.** The art carries no motion any more: x, y and z come
+from code, so a game can switch action at any frame and nothing jumps. The generator moved 5 833 steps of the 47
+characters down onto the anchor. Every move is a translation of the whole drawing; no art was invented.
+
+- The runs lose their bounce.
+- The airborne frames of `jump` and the blast come down to the floor. Their height is the game's `z` now.
+- `sit` facing up comes down 10 px.
+
+A turned pose (a side fall) now says its `turn` in the file. Before, the engine guessed it, and the guess missed 33
+steps and put 5 137 on a pivot row instead of the ground. The guessing code is gone. Version 3 files are refused:
+export them again.
+
+**LPC people face as DirectionalSprite does.** One facing core serves both components. `LpcAnimComponent` takes
+`facing`, `facingFrom` ('manual', 'velocity', 'rotation'), `turnMargin`, `lookAt` and `onDirectionChanged`, and plays
+an action with no direction. Next, each light casts the direction that faces it, so a lamp at a person's side
+casts the profile.
+
+**And a tree's crown takes its own light again** (N-505). The keyed pack gives a decoration its owner's G-buffer id, as
+it did before the one-path work. A crown no longer copies the floor's sun shade from the foot of its trunk, and a
+house's roof no longer shades itself.
+
 ## Tuesday 8 December 2026 (late night) — Under a Lamp, the Person Behind Keeps a Lit Head, and a Post's Shadow Leaves From Its Foot
 
 **In LPC Blast someone standing behind another person went dark from head to feet.** The lamp is 110 px up, people

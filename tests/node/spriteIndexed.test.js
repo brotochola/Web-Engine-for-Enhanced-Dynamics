@@ -171,7 +171,9 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
     assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
     assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
-    assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
+    // DX-LPCFACING FC-3: with the light's ray, the sun's or the row's lamp's (weedCastClip).
+    const ray = form === 'stampRows' ? 'vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) - textureLoad(uLampTiles' : '-uniforms.uSunK.xy);';
+    assert.equal(out.includes(`weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz, ${ray}`), rows, `${form}: a piece root's layer`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & 2147483648u) != 0u)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');

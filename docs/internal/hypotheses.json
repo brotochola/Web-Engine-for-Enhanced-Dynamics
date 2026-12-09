@@ -27936,7 +27936,7 @@
       "id": "DX-LPCFACING",
       "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
       "status": "running",
-      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 waits on N-532.",
+      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges. 2026-12-09, the plan's two questions answered by the owner: setAsset always starts facing the camera and the game writes facing after; direction stays readable as a name ('up', 'left', 'down', 'right'). FC-1 (the facing core, DirectionalSprite on it) and FC-2 (LpcAnimComponent faces on it) built by lane 2 and merged into world3d; FC-2 costs about 31 us a frame at 2000 characters against lpcCrowd's hand-written turning (node kernel numbers): a list form of resolveFacing, with the columns hoisted, would cut it for both components (final pass). FC-3 built 2026-12-09 (1b7bd77e): each light casts the action's clip that faces it, picked in the cast shaders from the light's ray (the clip table's action rows), no CPU work a frame.",
       "date": "2026-12-07",
       "area": "core",
       "kind": "feature",
@@ -27952,8 +27952,10 @@
         "lpc velocity facing",
         "facing core"
       ],
-      "next": "FC-3 after N-532 1f: each light casts the direction that faces it; FC-4 docs.",
-      "records": [],
+      "next": "FC-4: the DEVLOG entry; the list form of resolveFacing (FC-2's 31 us a frame at 2000 characters) in the world3d plan's final pass; then merge with world3d.",
+      "records": [
+        "R-2343"
+      ],
       "rank": 2
     },
     {
@@ -28280,10 +28282,12 @@
         "Transform.localZ"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2342"
+      ],
       "result": "",
-      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. Reordered 2026-12-09: the volumes and meshes drawn and cast at their owner's z, and the sun map's margins growing with the tallest z, moved to a step 1g after 1d and 1f (it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet).",
-      "next": "1d lights, glows, Flash and the debug heights layer; 1e particles (agent); 1f LPC Blast on Transform.z; 1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate).",
+      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1f LPC Blast flies on Transform.z (f645ca94); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (the volumes and meshes drawn and cast at their owner's z, the sun map's margins growing with the tallest z) comes after 1e: it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet.",
+      "next": "1e particles positive up (agent, w3d/part), then LPC Blast's gore on the new convention; 1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate).",
       "rank": 1
     },
     {
@@ -28342,10 +28346,10 @@
         "world 3d"
       ],
       "records": [],
-      "next": "Fill _collectHeights (N-532 1d) and _collectLathes (DX-LATHE); cards and volumes drawn at the owner's z with N-532 1g.",
+      "next": "Fill _collectLathes (DX-LATHE); cards and volumes drawn at the owner's z with N-532 1g.",
       "id": "DX-WORLD3D",
       "title": "The 3D world the engine rebuilds, drawn over the game in the debug UI with the game's camera as wireframes: volumes, cards turned to the sun or a selected lamp, solids, lathes, heights (Transform.z) and lights, each a toggle in a \"3D world\" row (debug flag key world3d, a layer mask)",
-      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js; the heights layer comes with N-532, the lathes layer with DX-LATHE.",
+      "statusText": "Plan of 2026-12-09 (the owner: drawn over the game, wireframes only, no orbit window, no G-buffer point cloud). Item A merged on branch world3d (fc5f4e52): world3dDebugRenderer.js with world3dGeometry.js, world3dFrames.js and world3dSegments.js. The heights layer draws since N-532 1d (585cd777) with its toggle (8f34ce49); the lathes layer comes with DX-LATHE.",
       "rank": 8
     },
     {
@@ -50204,6 +50208,34 @@
       "text": "Kept 2026-12-09 (9475641d, branch world3d). The keyed pack writes an owned decoration's owner id again (gpuPack.c gbuf_owner_word, from DecorationComponent.owner handed in the G block), in the per-instance words and in the slot's statics word (E-455 step 3's default form), with its JS twin (gbufWord.js writeGbufWords, keyed path only: the collector's path had no caller). The foot is not Transform.y as N-275 had it: the row's N-450 painter foot code (its owner's line), which faceMap.js FOOT_SORT now takes for any row that carries one; pre-render writes the codes wherever the G-buffer is on and heights show. So nothing per instance goes up each frame.\n\nCaptures, 774a7516 against 9475641d, buenosairesscene at the owner's camera (focus 14191.7,5132.8, still=1, people=0), GTX 1650, installed Chrome: at 13 h on WebGL and WebGPU the tree's crown is lit evenly (main: dark patches copied from the floor at the trunk's foot) and the house's roof is lit (main: shaded by its own volume, N-273); at 17:30 the roof's rectangles of self-shade are gone. D:/tmp/films/n505/.\n\nSpeed: ABAB 4 pairs (--early, --pool, headed), buenosairesscene hour=13 still=1 with 5000 people (stopped): every worker below the 6 ms floor, none slower; renderer (the keyed pack's worker) 2.065 -> 1.824 ms, pre-render 2.520 -> 2.286 ms, the whole row down alike (drift, not the change); load keys equal but GPU_SHADOW_LIGHTS (cv 28 %). The cost is one non-inlined call per owned decoration row, below what the scene can see. engine.wasm +1.6 KB.\n\nKnown limit: a decoration slot reused in the same frame, in view, with the same statics and another owner keeps the old owner's word in its statics until the slot is marked again (the emit's record does not hold the owner).",
       "commits": [
         "9475641d"
+      ]
+    },
+    {
+      "id": "R-2342",
+      "date": "2026-12-09",
+      "time": "04:10",
+      "timeFrom": "recorded",
+      "title": "Transform.z steps 1b-1f: drawn, cast, lit and flown at z, z = 0 captures bit-identical (8 of 8 per step)",
+      "verdict": "kept",
+      "text": "Branch world3d, steps 1b to 1f of Transform.z, each one green (node suite 4253/4253, demos 187/187 at 1d) and its z = 0 captures bit-identical against the commit before it (compareCaptures.mjs --vs HEAD: Predator light3d, buenosairesscene, lpcBlastScene and Light3dCompareScene, WebGL and WebGPU, GTX 1650 on Chrome and Radeon on Playwright's Chromium; 8 of 8 identical at 1c and 1d; Light3dCompareScene by day on Chrome WebGL flips between two pictures on its own, md5 of HEAD against HEAD shows both).\n\n- 1b (86280687): drawn z x heightScaleY higher after the sort, cull padded upward, picking on the drawn box; the keyed path's pose block 5 carries f32(z) x f32(heightScaleY).\n- 1c (6d314c42): keyed caster rows 7 -> 8 floats (z at float 7), stamp rows 11 -> 12; sun and lamp cards, columns, piece layers and the G-buffer heights rise by z; aInstShadow.w is z.\n- 1d (585cd777): a LightEmitter lights from elevation + Transform.z (lighting.js texels, lampMap tiles, pre-render's stamp lights cast when h > 0); glow rows take the entity's z in emit (preRenderEmit.c glow_row's qZ) and the glow cull lifts by it; Flash's z is px of height (Transform.setZ), its pool stays on the floor; the debug view's Heights layer draws a stem and a floor cross for every z != 0 on screen (8f34ce49 adds its toggle).\n- 1f (f645ca94): LPC Blast's thrown person flies on its root's Transform.z (vz px of height/s, positive up, gravityZ 960, liftPerKick 0.94); the figure is no longer lifted by localY, so its shadow, sort and light start from the floor point; the gore's screen-down z is -z x ART_HEIGHT_SCALE_Y until 1e flips the particles.\n- Also: stale wasm fixtures from 1b and 1c rebuilt (96693a21); docs (9b36f4c4).\n\nSpeed: not measured yet; one more lane per entity in collect, emit and pack (premise under 1 % of pre-render's STEP_MS), measured with the Predator gate after 1e and 1g.",
+      "commits": [
+        "86280687",
+        "6d314c42",
+        "585cd777",
+        "f645ca94"
+      ]
+    },
+    {
+      "id": "R-2343",
+      "date": "2026-12-09",
+      "time": "04:26",
+      "timeFrom": "recorded",
+      "title": "FC-3: each light casts the side of an .lpc character that faces it, picked in the cast shaders from the light's ray",
+      "verdict": "kept-hygiene",
+      "text": "FC-3 built on branch world3d (1b7bd77e, docs 3ebc7d44). The clip table holds an action row per .lpc action (its clip facing each of LPC_FACING's four directions) and each clip names its row and direction; the cast shaders (spriteIndexed.js weedCastClip, GLSL and WGSL) take the light's ray on the floor at the caster (the sun's -uSunK.xy, a lamp row's from uLampTiles), turn the drawn direction by the light's turn in whole quarters (the rule of prepareSunFrames and lamp_frame_cold) and cast that clip with the entity's clock. A root takes the most layers of its action's four clips. No caster-row bits, no wasm, no CPU work a frame (the plan's two candidates, frame-word bits or the clip in the row, were not needed).\n\nCaptures (compareCaptures --vs HEAD, lpcDeathScene idle hold=1, GTX 1650 Chrome and Radeon Chromium, WebGL and WebGPU): sun in the east, character facing the camera: the left profile (16 761 to 17 186 px changed); sun in the north, facing right: the left profile (15 348); lamp alone: the back (27 560 to 27 928); sun behind the camera: 0 px; DxCaptureScene: 0 px. Suite 4254/4254.\n\nNot measured: GPU time of the map draws (two texel reads a vertex of a piece layer's cast, three under a lamp: below what a draw timer resolves). N-492 (a standing card's shadow off one foot) closes for side suns only; the diagonals still need its own fix.",
+      "commits": [
+        "1b7bd77e",
+        "3ebc7d44"
       ]
     }
   ],

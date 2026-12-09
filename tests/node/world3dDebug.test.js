@@ -703,7 +703,7 @@ test('the 3D world row has a toggle for each layer the view draws; each flips it
     const panel = new VisualAidsPanel({ debugFlags: flags, caps: {}, canvas: { syncLoop: () => loops++ } });
     panel.create();
     const toggles = panel.elements.world3dToggles;
-    assert.deepEqual(Object.keys(toggles), ['volumes', 'cards', 'solids', 'lights']);
+    assert.deepEqual(Object.keys(toggles), ['volumes', 'cards', 'solids', 'lights', 'heights']);
     for (const layer of Object.keys(toggles)) assert.ok(toggles[layer].title.length > 20, `${layer} says what it draws`);
 
     toggles.cards.onclick();

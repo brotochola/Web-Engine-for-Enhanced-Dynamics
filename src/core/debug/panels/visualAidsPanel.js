@@ -27,7 +27,7 @@ const AID_TITLE = {
 
 /**
  * The 3D world's layers, a toggle each (world3dDebugRenderer.js). A layer joins the row when the view draws it: the lathe
- * casters' and Transform.z's have their bits in WORLD_3D_LAYERS but no entry here yet.
+ * casters' has its bit in WORLD_3D_LAYERS but no entry here yet.
  */
 const WORLD_3D_ROW = [
   { layer: 'volumes', label: 'Volumes', title: 'Volumes from setBox, addLevel and setHull: floor ring, roof ring and the edges up, at their heights' },
@@ -37,7 +37,8 @@ const WORLD_3D_ROW = [
     title: 'The card each sprite casts for the sun, standing on its foot, and its base ellipse. Select a lamp (Light tab) to turn them to it',
   },
   { layer: 'solids', label: 'Solids', title: 'Renders with a footprint: its outline on the floor and at its top' },
-  { layer: 'lights', label: 'Lights', title: 'Each light: its reach on the floor, a stem up its elevation, a diamond if it casts shadows; and the ray of the sun' },
+  { layer: 'lights', label: 'Lights', title: 'Each light: its reach on the floor, a stem up to its source (elevation plus the z of its entity), a diamond if it casts shadows; and the ray of the sun' },
+  { layer: 'heights', label: 'Heights', title: 'Each entity off the floor (Transform.z): a cross on the floor under it and a stem up to where it is drawn' },
 ];
 
 const VISUAL_TIP = {

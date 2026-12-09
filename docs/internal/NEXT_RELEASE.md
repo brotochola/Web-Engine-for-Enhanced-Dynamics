@@ -13,8 +13,7 @@ In the next release (since v0.17.0):
   frames by default). They stay on screen again (N-522). WebGPU was not affected.
 - `.lpc` characters: the shadows read each frame's `tilt` (how far the pose has gone over away from the camera, 90 lying
   flat) in place of `groundY`. A lying body's shadow is short and hugs it, and a fall's shadow keeps its width. A file
-  exported before `tilt` (its frames carry `groundY`) still loads, with one warning, and its lying frames cast standing
-  shadows: export it again from the generator (N-515). A frame's `tilt` is 0 to 90 degrees with no sign (a fall towards
+  exported before `tilt` is refused (document version 4 below): export it again from the generator (N-515). A frame's `tilt` is 0 to 90 degrees with no sign (a fall towards
   the camera goes over away from it too, as LPC's hurt does); any other value now fails the load, naming the character and
   the frame, where it was silently upright.
 - Decal stamps turn: `Decal.stamp({ rotation })` in degrees, clockwise on screen, a number or a `{ min, max }` range, or
@@ -29,6 +28,30 @@ In the next release (since v0.17.0):
   `types/weed.d.ts` has `SceneLpcCharacterAsset` (N-523).
 - The bundles carry the engine's code once instead of twice (the page's and the workers' share it): the production
   bundle is 1.56 MB instead of 2.4 MB (-35 %, gzip -15 %). The file names and what they export are the same (DX-BUNDLE).
+- **Height above the floor: `Transform.z`** (px, positive up, default 0) and `Transform.localZ` for a child, as x and
+  localX work (a child's z is its parent's plus its localZ, written by the engine; writing a child's z warns). An entity
+  at z is drawn z × the camera's heightScaleY higher and still sorted by its floor point; its sun and lamp shadows are
+  cast from its height (detached from it, shifted away from the light), its pixels take light at their height plus z,
+  and a LightEmitter on it shines from its `elevation` plus z (so one at elevation 0 off the floor casts shadows). It
+  is picked where it is drawn; `Camera.worldToScreen(x, y, z = 0)`. Box2D stays 2D: a flyer still collides in the plane,
+  and its gravity is the game's code. z is saved as x and y are. At z = 0 every picture is as before (N-532).
+- **`Flash`'s `z` is its height above the floor** (Transform.z), no longer a screen lift: its light shines from
+  `elevation + z`, its glow is drawn z × heightScaleY higher, and its pool stays on the floor under x, y. A flash that
+  used `z` to lift its pool on the screen now lights the floor under its point (N-532).
+- **`.lpc` files must be document version 4: export them again from the generator.** Version 3 and older are refused
+  with "export it again". In version 4 every
+  frame of every action rests on its action's anchor (`ground`), so a game can switch action at any frame and nothing
+  jumps, and a turned pose names its turn. What a game sees in the 47 characters of the generator: runs lose their 2-3
+  px bounce, `jump` and the blast's flight frames rest on the floor (the game draws the height with Transform.z),
+  `climb` steps 2 and 5 come down 4 px, `sit` facing up step 2 comes down 10 px (DX-LPC4).
+- **`.lpc` characters face as DirectionalSprite does**: `LpcAnimComponent` has `facing`, `facingFrom` ('manual',
+  'velocity', 'rotation'), `turnMargin`, `lookAt(x, y)` and `onDirectionChanged`; `setDirection` is gone, and
+  `play(action, loop)` and `setAsset(name, action, options)` take no direction. `setAsset` starts the character facing
+  the camera; `direction` is a read-only name. A class listing both LpcAnimComponent and DirectionalSprite throws at
+  definition. Saves holding LpcAnimComponent columns change (DX-LPCFACING).
+- **Each light casts the side of an `.lpc` character that faces it**, as a DirectionalSprite's frames do: a sun or a lamp
+  to a person's side casts their profile, one behind casts their back, with the same frame of the action. Before, every
+  light cast the side the camera sees (DX-LPCFACING FC-3).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).
