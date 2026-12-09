@@ -5,17 +5,21 @@
 //
 // What a picture drawn in the camera's projection gives:
 // - its bottom contour B(x) (one past each column's lowest opaque row) is the front of its footprint, where its walls meet
-//   the floor;
-// - its leftmost and rightmost columns are vertical edges: their opaque run is the wall's height on the screen (the smaller
-//   of the two, so a roof is never pushed above the art), H screen px, H / heightScaleY px of height;
-// - its top contour T(x) is the roof's back edge, H above where that edge stands on the floor: the footprint's back edge is
-//   T(x) + H, clamped to B(x) where the two meet (the corners).
-// Limits (the guide documents them): a pitched roof is cut flat at the eaves and its ridge pushes the back edge north; an
-// L-shaped plan fills its notch. A hand-made volume (setBox, addLevel, setHull) stays the exact tool.
+//   the floor, from its lowest column (the front corner) out to the two columns where the floor ends (floorCorner): an
+//   eave, a cornice or an awning juts out past the walls, and its column's bottom jumps up off the floor's line onto a
+//   short run of opaque pixels, so it is drawn but not read as wall;
+// - those two corner columns are vertical edges: their opaque rows, top to bottom, are the wall's height on the screen
+//   (the smaller of the two, so a roof is never pushed above the art), H screen px, H / heightScaleY px of height;
+// - the back edge is the front edge turned half a turn about the plan's centre (the midpoint of the two corners), as on a
+//   box, a cylinder or any plan symmetric about its centre, unless the top contour T(x), H above where the roof's back
+//   edge stands, lies nearer the front there (a notch seen from the top): a ridge, a chimney or a cornice that rises above
+//   the walls cannot push the plan north.
+// Limits (the guide documents them): a pitched roof is cut flat at the eaves; an L-shaped plan fills its notch. A
+// hand-made volume (setBox, addLevel, setHull) stays the exact tool.
 //
-// Load time only, a frame at a time: one row-major pass over the frame's alpha, the outline simplified, and (with maps) a
-// second pass writing the opaque pixels' heights and normals. The scratch arrays are this module's, grown to the widest
-// frame and reused for every frame of every sheet; nothing is allocated per column or per pixel.
+// Load time only, a frame at a time: one row-major pass over the frame's alpha, a pass up each column from its bottom, the
+// outline simplified, and (with maps) a pass writing the opaque pixels' heights and normals. The scratch arrays are this
+// module's, grown to the widest frame and reused for every frame of every sheet; nothing is allocated per column or pixel.
 
 import { FOOTPRINT_MAX_VERTICES } from '../../render/frameBase.js';
 import { HEIGHT_MAX, HEIGHT_UNITS } from '../../render/spriteMaps.js';
@@ -29,9 +33,21 @@ const OPAQUE_ALPHA = 127;
  */
 export const PRISM_TOLERANCE = 1;
 
+/**
+ * Walking out from the front corner, a column whose bottom rises more than this (screen px, plus twice the floor edge's
+ * slope so far) above the last floor column's, onto an unbroken opaque run under OVERHANG_RUN_SHARE of the longest run of
+ * the floor columns walked, is an overhang: the floor ended at the column before. A pilaster or a plinth that stands proud
+ * of the wall rises off the line too, but on a whole wall's run. (The longest run, not the last column's: a wall's outer
+ * columns are its outline, often half transparent, whose runs break.)
+ */
+const OVERHANG_RISE = 4;
+const OVERHANG_RUN_SHARE = 0.5;
+
 // Each column's first opaque row and one past its last (-1: an empty column), the frame's own px.
 let _top = new Int32Array(256);
 let _bottom = new Int32Array(256);
+// Each column's unbroken opaque run up from its bottom (rows).
+let _run = new Int32Array(256);
 // The outline's samples on the screen (frame px): the left corner, the front edge left to right, the right corner, the back
 // edge right to left.
 let _outX = new Float32Array(1024);
@@ -47,6 +63,7 @@ function growScratch(w) {
   const n = Math.max(w, _top.length * 2);
   _top = new Int32Array(n);
   _bottom = new Int32Array(n);
+  _run = new Int32Array(n);
   _outX = new Float32Array(2 * n + 4);
   _outY = new Float32Array(2 * n + 4);
   _wall = new Uint8Array(3 * n);
@@ -113,35 +130,52 @@ export function inferPrism(pixels, frame, trim, spec, maps = null) {
       }
     }
   }
+  // The outer columns, and the front corner: the lowest column (the first of a level run).
   let left = -1;
   let right = -1;
+  let front = -1;
   for (let i = i0; i < i1; i++) {
     if (top[i] < 0) continue;
     if (left < 0) left = i;
     right = i;
+    if (front < 0 || bottom[i] > bottom[front]) front = i;
   }
   if (left < 0 || right <= left) return null;
-  const wallRows = Math.min(bottom[left] - top[left], bottom[right] - top[right]);
+  const run = _run;
+  for (let i = left; i <= right; i++) {
+    let r = 0;
+    if (top[i] >= 0) {
+      for (let j = bottom[i] - 1, at = ((oy + j) * iw + ox + i) * 4 + 3; j >= j0 && data[at] > OPAQUE_ALPHA; j--, at -= iw * 4) r++;
+    }
+    run[i] = r;
+  }
+  const cornerL = floorCorner(front, left, -1);
+  const cornerR = floorCorner(front, right, 1);
+  if (cornerR <= cornerL) return null;
+  const wallRows = Math.min(bottom[cornerL] - top[cornerL], bottom[cornerR] - top[cornerR]);
   if (wallRows < 1) return null;
+  // The back edge's column i is the front's column turn - i turned about the corners' midpoint (both lie between the corners,
+  // where no column is empty), unless the top contour lies nearer the front there.
+  const turn = cornerL + cornerR;
+  const backSum = bottom[cornerL] + bottom[cornerR];
 
-  // The outline on the screen: the corners at the outer columns' edges, between the front and back edges there.
+  // The outline on the screen: the corners at the corner columns' outer edges, where the front and back edges meet on the
+  // floor; the front edge left to right, the back edge right to left.
   const outX = _outX;
   const outY = _outY;
   let n = 0;
-  outX[n] = left;
-  outY[n++] = 0.5 * (bottom[left] + Math.min(top[left] + wallRows, bottom[left]));
-  for (let i = left; i <= right; i++) {
-    if (top[i] < 0) continue;
+  outX[n] = cornerL;
+  outY[n++] = bottom[cornerL];
+  for (let i = cornerL; i <= cornerR; i++) {
     outX[n] = i + 0.5;
     outY[n++] = bottom[i];
   }
   const split = n;
-  outX[n] = right + 1;
-  outY[n++] = 0.5 * (bottom[right] + Math.min(top[right] + wallRows, bottom[right]));
-  for (let i = right; i >= left; i--) {
-    if (top[i] < 0) continue;
+  outX[n] = cornerR + 1;
+  outY[n++] = bottom[cornerR];
+  for (let i = cornerR; i >= cornerL; i--) {
     outX[n] = i + 0.5;
-    outY[n++] = Math.min(top[i] + wallRows, bottom[i]);
+    outY[n++] = Math.min(Math.max(top[i] + wallRows, backSum - bottom[turn - i]), bottom[i]);
   }
   const kept = simplifyOutline(n, split, FOOTPRINT_MAX_VERTICES, PRISM_TOLERANCE);
 
@@ -158,8 +192,27 @@ export function inferPrism(pixels, frame, trim, spec, maps = null) {
   const ay = spec.anchorY * h;
   const footprint = [];
   for (let k = 0; k < kept; k++) footprint.push([outX[_kept[k]] - ax, (outY[_kept[k]] - ay) / g]);
-  if (maps !== null) writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixels, maps);
+  if (maps !== null) writePrismMaps(frame, j0, j1, left, right, cornerL, cornerR, wallRows, split, g, hs, pixels, maps);
   return { footprint, height: wallRows / hs };
+}
+
+/**
+ * The last floor column walking out from the front corner towards `end` (step 1 or -1): the walk stops at an empty column,
+ * or at an overhang (OVERHANG_RISE): a column whose bottom rises off the floor's line onto a short opaque run.
+ */
+function floorCorner(front, end, step) {
+  const bottom = _bottom;
+  const run = _run;
+  let corner = front;
+  let longest = run[front];
+  for (let i = front + step; i !== end + step; i += step) {
+    if (bottom[i] < 0) break;
+    const slope = (bottom[front] - bottom[corner]) / Math.max(1, Math.abs(corner - front));
+    if (bottom[corner] - bottom[i] > OVERHANG_RISE + 2 * slope && run[i] < OVERHANG_RUN_SHARE * longest) break;
+    corner = i;
+    if (run[i] > longest) longest = run[i];
+  }
+  return corner;
 }
 
 /**
@@ -223,9 +276,10 @@ function putNormal(out, at, x, y, z) {
  * from the floor, its roof flat), and its normal in the camera's space (x right, y up, z out of the screen, as a sheet's
  * normal map): the roof faces up, a wall out from the simplified footprint's front edge under its column. A floor normal
  * (fx, fy towards the camera, fz up) is (fx, fz·c - fy·s, fy·c + fz·s) there, s and c the camera's pitch's sine and cosine
- * (floorScaleY and heightScaleY over their length): faceMap.frag.glsl turns it back the same way.
+ * (floorScaleY and heightScaleY over their length): faceMap.frag.glsl turns it back the same way. An overhang's columns, out
+ * past the corners, take the nearer corner's floor and wall.
  */
-function writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixels, maps) {
+function writePrismMaps(frame, j0, j1, left, right, cornerL, cornerR, wallRows, split, g, hs, pixels, maps) {
   const len = Math.sqrt(g * g + hs * hs);
   const s = g / len;
   const c = hs / len;
@@ -235,7 +289,7 @@ function writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixe
   // Each column's wall faces out from the kept outline's front edge over it (its kept samples from 0 to the right corner,
   // `split`, left to right: dX > 0, so (-dY, dX) on the floor points towards the camera).
   let k = 0;
-  for (let i = left; i <= right; i++) {
+  for (let i = cornerL; i <= cornerR; i++) {
     const x = i + 0.5;
     while (_kept[k + 1] !== split && outX[_kept[k + 1]] < x) k++;
     const a = _kept[k];
@@ -268,7 +322,8 @@ function writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixe
       const tx = mx + i;
       if (data[at] <= OPAQUE_ALPHA || tx < 0 || tx >= mw) continue;
       const to = (ty * mw + tx) * 4;
-      const rows = bottom[i] - (j + 0.5);
+      const col = i < cornerL ? cornerL : i > cornerR ? cornerR : i;
+      const rows = bottom[col] - (j + 0.5);
       if (rows >= wallRows) {
         heights[to] = roofZ >> 8;
         heights[to + 1] = roofZ & 255;
@@ -279,9 +334,9 @@ function writePrismMaps(frame, j0, j1, left, right, wallRows, split, g, hs, pixe
         const z = Math.round(Math.min(Math.max(rows, 0) / hs, HEIGHT_MAX) * HEIGHT_UNITS);
         heights[to] = z >> 8;
         heights[to + 1] = z & 255;
-        normals[to] = wall[i * 3];
-        normals[to + 1] = wall[i * 3 + 1];
-        normals[to + 2] = wall[i * 3 + 2];
+        normals[to] = wall[col * 3];
+        normals[to + 1] = wall[col * 3 + 1];
+        normals[to + 2] = wall[col * 3 + 2];
       }
       heights[to + 3] = 255;
       normals[to + 3] = 255;

@@ -75,7 +75,8 @@ In the next release (since v0.17.0):
   carries `lathe`), so atlases cached by an older version are built again once (DX-LATHE).
 - **`isometricPrism: true` on a spritesheet entry** reads each frame as the prism it shows (a building, a crate drawn in
   the camera's projection): its footprint, height and maps are inferred when the atlas loads, and it casts its solid and
-  takes light as a render with maps does. A pitched roof is cut flat; `setBox` / `setHull` stay the exact tools (DX-PRISM).
+  takes light as a render with maps does. Eaves, cornices and awnings that jut out are drawn but not read as walls; a
+  pitched roof is cut flat; `setBox` / `setHull` stay the exact tools (DX-PRISM).
 - Faster, with the same pictures:
   - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
     drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).

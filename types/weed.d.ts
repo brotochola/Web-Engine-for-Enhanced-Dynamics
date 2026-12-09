@@ -1190,8 +1190,9 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
   /**
    * DX-PRISM: the frames are drawn in the camera's projection (or the artCamera's) and each shows a prism (a building, a
    * crate): at load each frame's footprint and height are read from its picture and its height and normal maps made, so it
-   * casts its solid and takes light as one, as a render with maps does. A pitched roof is cut flat at the eaves and an
-   * L-shaped plan fills its notch (setBox, addLevel, setHull stay the exact tools). Needs a camera that shows height; a
+   * casts its solid and takes light as one, as a render with maps does. Eaves, cornices and awnings that jut out are not
+   * read as walls. A pitched roof is cut flat at the eaves and an L-shaped plan keeps the wing its front edge draws
+   * (setBox, addLevel, setHull stay the exact tools). Needs a camera that shows height; a
    * sheet with maps of its own keeps them. Default false.
    */
   isometricPrism?: boolean;

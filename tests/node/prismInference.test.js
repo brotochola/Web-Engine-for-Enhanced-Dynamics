@@ -218,9 +218,10 @@ test('no prism: an empty frame, one column, a picture with no area', () => {
   assert.ok(PRISM_TOLERANCE > 0);
 });
 
-test('limit (documented): an L whose arms both cross a column fills its notch', () => {
-  // The corner on the west, one arm to the north-east, the other to the south-east: a column east of the corner crosses
-  // both arms with the notch between them, and a picture shows one interval a column.
+test('limit (documented): an L keeps the arm its front edge draws, the back edge turned from it', () => {
+  // The corner on the west, one arm to the north-east, the other to the south-east: the front edge is the south-east arm's,
+  // and the back edge, that edge turned about the plan's centre, is that arm's back too; the north-east arm rises behind
+  // it as roof would, so it is drawn but not cast. Nothing outside the arms is taken.
   const arm = (dx, dy) => [[-60, -40], [-60 + 70 * dx, -40 + 70 * dy], [-60 + 70 * dx + 20 * dy, -40 + 70 * dy - 20 * dx],
     [-60 + 20 * dy, -40 - 20 * dx]];
   const r = Math.SQRT1_2;
@@ -232,13 +233,13 @@ test('limit (documented): an L whose arms both cross a column fills its notch', 
   const prism = inferPrism(pixels, { x: 0, y: 0, w: 120, h: 110 }, null, { ...SPEC, anchorX: 0.5, anchorY: 100 / 110 });
   assert.ok(prism !== null);
   assert.ok(Math.abs(prism.height - 20) <= 1.5 / CAM.heightScaleY);
-  // The notch's middle, east of the corner between the arms, is inside the inferred footprint (and in neither arm).
+  assertFootprint(prism.footprint, se, 2.5);
   const notch = [-60 + 45, -40];
   assert.ok(!inside(ne, ...notch) && !inside(se, ...notch));
-  assert.ok(inside(prism.footprint, ...notch), 'the notch is filled');
+  assert.ok(!inside(prism.footprint, ...notch), 'the notch stays out');
 });
 
-test('limit (documented): a pitched roof is cut flat at the eaves, and its ridge pushes the back edge north', () => {
+test('limit (documented): a pitched roof is cut flat at the eaves, and its ridge leaves the back edge where the walls\' is', () => {
   // The diamond's walls 24 px high, a ridge from its south corner to its north one 16 px over them.
   const eaves = 24;
   const rise = 16;
@@ -246,9 +247,46 @@ test('limit (documented): a pitched roof is cut flat at the eaves, and its ridge
   drawSolid(pixels, DIAMOND, eaves, W / 2, 84, [[0, 0, eaves + rise], [0, -2 * A, eaves + rise]]);
   const prism = inferPrism(pixels, { x: 0, y: 0, w: W, h: 84 }, null, SPEC);
   assert.ok(Math.abs(prism.height - eaves) <= 1.5 / CAM.heightScaleY, `the eaves' height, not the ridge's (${prism.height})`);
-  // Over the anchor the back edge stands the ridge's rise (on the screen, as floor depth) north of the true north corner.
-  const pushed = rise * CAM.heightScaleY / CAM.floorScaleY;
-  assert.ok(Math.abs(footprintNorthY(prism.footprint, 0) - (-2 * A - pushed)) <= 2.5);
+  assertFootprint(prism.footprint, DIAMOND, 2.5);
+});
+
+/** A slab: a floor polygon (around the anchor) from `bottom` to `top` px of height, as drawSolid draws a solid. */
+function drawSlab(pixels, floor, bottom, top, ax, ay) {
+  const pts = [];
+  for (const [x, y] of floor) {
+    pts.push([ax + x, ay + y * CAM.floorScaleY - bottom * CAM.heightScaleY]);
+    pts.push([ax + x, ay + y * CAM.floorScaleY - top * CAM.heightScaleY]);
+  }
+  const outline = hull(pts);
+  for (let j = 0; j < pixels.height; j++) {
+    for (let i = 0; i < pixels.width; i++) {
+      if (inside(outline, pixels.x + i + 0.5, pixels.y + j + 0.5)) pixels.data[(j * pixels.width + i) * 4 + 3] = 255;
+    }
+  }
+}
+
+test('overhangs are drawn, not read as walls: a cornice wider than the walls, an awning, a plinth proud of the corner', () => {
+  // The diamond's walls 32 px high under a cornice 6 px wider each way (its top 4 px), an awning jutting 14 px out of the
+  // south-west wall halfway up, and a plinth 4 px proud of the south corner, 3 px high: the walls' footprint and height.
+  const pixels = region(W + 40, H + 20);
+  const ax = (W + 40) / 2;
+  const ay = H + 10;
+  drawSolid(pixels, DIAMOND, Z, ax, ay);
+  const c = A + 6;
+  drawSlab(pixels, [[-c, -A], [0, 6], [c, -A], [0, -2 * A - 6]], Z - 4, Z, ax, ay);
+  drawSlab(pixels, [[-A - 14, -A - 4], [-A + 6, -A - 4 + 20], [-A + 10, -A + 16], [-A - 10, -A - 8]], 14, 17, ax, ay);
+  drawSolid(pixels, [[-6, -4], [0, 4], [6, -4], [0, -10]], 3, ax, ay);
+  const prism = inferPrism(pixels, { x: 0, y: 0, w: W + 40, h: H + 20 }, null, { ...SPEC, anchorX: 0.5, anchorY: ay / (H + 20) });
+  assert.ok(prism !== null);
+  // The walls' height, plus at most the cornice's top seen over the corner column (6 floor px further back).
+  const corniceTop = (6 * CAM.floorScaleY) / CAM.heightScaleY;
+  assert.ok(prism.height >= Z - 1 && prism.height <= Z + corniceTop + 1.5 / CAM.heightScaleY, `the walls' height (${prism.height})`);
+  // The corners where they are (the plinth is a step in the front edge at the south corner, within its tolerance).
+  for (const [x, y] of [[-A, -A], [A, -A], [0, -2 * A]]) {
+    const near = Math.min(...prism.footprint.map(([fx, fy]) => Math.sqrt((fx - x) ** 2 + (fy - y) ** 2)));
+    assert.ok(near <= 3, `corner (${x}, ${y}) is ${near.toFixed(2)} px from the nearest inferred vertex`);
+  }
+  for (const [x, y] of prism.footprint) assert.ok(toOutline(DIAMOND, x, y) <= 9, `(${x.toFixed(1)}, ${y.toFixed(1)}) near the walls`);
 });
 
 // The hook (atlasBuild.js prismSheet): a spritesheet entry with isometricPrism: true is read at atlas build, its maps made
