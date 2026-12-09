@@ -94,10 +94,16 @@ export const CAST_KINDS = Object.freeze(['auto', 'sprite', 'height', 'box']);
  * How the entity casts, for every light (DX-CASTER, plan §5.5): 'sprite' its card (setSprite), 'height' each pixel where it
  * is in 3D (setHeightMap), 'box' its sheet's box (setBox, which the entity's rotation turns; a sheet without one casts its
  * card), 'auto' no setter: its sheet's own way (meta.light3d.cast). The last setter wins.
+ * `?castView=fromCamera|fromLight|auto`: a card's setSprite({ view }), which view of a DirectionalSprite each light casts
+ * (left out, setSprite() as it always was).
  */
 export function castAs(go, kind, sheet, scale) {
   const caster = go.shadowCaster;
-  if (kind === 'sprite') caster.setSprite();
+  const view = param('castView');
+  if (kind === 'sprite') {
+    if (view === null) caster.setSprite();
+    else caster.setSprite({ view });
+  }
   else if (kind === 'height') caster.setHeightMap();
   else if (kind === 'box') {
     const box = benchBox(sheet, scale);

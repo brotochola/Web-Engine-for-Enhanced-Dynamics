@@ -28,6 +28,8 @@ const { Scene, Camera, Sun, LAYER_KIND } = WEED;
  *   own way (the props their height map's columns, the cars and the cow their card), `sprite` the card, `height` the
  *   columns, `box` the sheet's box (a volume in the map), `mix` every other still render a box and the rest (and the cars)
  *   their own way: volumes beside stamp rows, for captures of the lamps' map's volumes (which draw after its cards).
+ * - `?castView=fromCamera` with `?kind=sprite`: every card casts the view the camera sees, not the one the sun sees
+ *   (shadowCaster.setSprite({ view }), light3d/benchSheets.js castAs).
  * - `?mapRes=` lighting.shadowResolution (default 1): the sun's map is the size of the shadows' layer, this share of the
  *   canvas; a texel a screen px at 1.
  * - `?cache=0|1` lighting.sunShadowCache (proposed: the still casters drawn once into a map of their own, the movers added
