@@ -255,8 +255,7 @@ export async function bindPreRenderEmit(memory, emit) {
     lfChangeByte: emit.keyHeaderByte >= 0 && emit.lfChangeByte >= 0 ? emit.lfChangeByte : -1,
     keyFrame: 0,
     keySince: 0,
-    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
-    // (setEmitGpuFrames turns it off).
+    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw.
     gpuFrames: emit.keyHeaderByte >= 0,
     // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on; off, they have no row), and their
     // records (-1: none, a scene without keyed frames or without piece components).
@@ -567,15 +566,6 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   // E-312 step 2: the main queue's alone; a layer's rows carry every statics (a frame Pixi draws split reads them).
   b.table[SLOT.kSkip] = keyed && main && b.keySince > 0 ? b.keySkip & 1 : 0;
   return true;
-}
-
-/**
- * DX-GPUANIM phase 4: whether the keyed queue carries its animated sprites' records (Pixi picks their frames on the GPU),
- * from the next emit on.
- * @param {boolean} on
- */
-export function setEmitGpuFrames(b, on) {
-  b.gpuFrames = !!on;
 }
 
 /**
