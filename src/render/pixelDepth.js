@@ -39,6 +39,7 @@ import { TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW } from './frameBase.js';
 import { FACE_CODE_SCALE, FACE_INNER_Z_SHIFT, FACE_OCT_HALF, FACE_OCT_MID, FACE_ROW_Z_UNITS, FACE_Z_HEIGHT_MAX_CODE } from './faceMap.js';
 import { MAPS_MARKS_GLSL, MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
+import { pieceDepthFootGlsl } from './spriteIndexed.js';
 
 /** The floor span's margin past the view, floor px: a tall object's top in view stands this far past its floor place. */
 export const PIXEL_DEPTH_MARGIN = 1024;
@@ -282,7 +283,8 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
   const facesDecl = faces ? `out float vDepthFloor;\n${MAPS_MARKS_GLSL}` : floorMark ? MAPS_MARKS_GLSL : '';
   // N-194: vPainter's y is the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
   // N-482: vFootFloor flat (one an instance), so the floor mark's vertex and the opaque pass's pixel read the same.
-  return source
+  // N-534: a by-row program that draws pieces stands their layers on the root (spriteIndexed.js pieceDepthFootGlsl).
+  return pieceDepthFootGlsl(source
     .replace(
       decl,
       () => `${decl}flat out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${firstInstanceDecl(source)}${words}${MAPS_TABLE_GLSL}${facesDecl}`,
@@ -292,7 +294,7 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
       () => `${pos}${DEPTH_FOOT_GLSL}\n  vFootFloor = depthFootY * uDepth.x;\n${FOOT_RY_GLSL}\n  vPainter = vec2(${PAINTER_STEP_GLSL}, abs(aInstScale.y));\n  vMapsWin = twinWindow(tid);` +
         (gbuf ? '\n  vDepthWord = aInstGbuf.xy;' : '') + plainGlsl(gbuf) + plainEdgeCull +
         (faces ? facesDepthGlsl(gbuf) + (floorMark ? '' : cullGlsl(cull, gbuf)) : '') + (floorMark ? floorMarkGlsl(faces) : ''),
-    );
+    ));
 }
 
 /**

@@ -272,6 +272,26 @@ const pieceReadGlsl = (ground) =>
 const PIECE_FOOT_MARK = '  // weed:pieceFoot\n';
 
 /**
+ * N-534: pixel depth stands an instance on depthFootY (pixelDepth.js DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL), its y, which on a
+ * piece root's layer is the layer's pivot once weedPieceLayer has moved it: a head stood behind what stands between the
+ * head and the feet. The painter sorts a character by its root, so a by-row program stands its layers there.
+ */
+const DEPTH_FOOT_LINE_GLSL = '  float depthFootY = aInstXY.y;\n';
+const PIECE_DEPTH_FOOT_GLSL = '  float depthFootY = weedPieceRow ? weedRootXY.y : aInstXY.y;\n';
+const DEPTH_FOOT_LINE_WGSL = '  var depthFootY = aInstXY.y;\n';
+const PIECE_DEPTH_FOOT_WGSL = '  var depthFootY = select(aInstXY.y, weedRootXY.y, weedPieceRow);\n';
+const PIECE_ROW_DECL_GLSL = 'bool weedPieceRow;';
+
+/**
+ * N-534 (GLSL): a vertex shader with pixel depth whose by-row program draws pieces stands their layers' depth on the root
+ * (PIECE_DEPTH_FOOT_GLSL); any other source comes back as it was. pixelDepthVertex calls it over a colour program that took
+ * the pieces first; spriteIndexedVertex makes the same edit over a G-buffer program whose depth came first.
+ */
+export function pieceDepthFootGlsl(source) {
+  return source.includes(PIECE_ROW_DECL_GLSL) ? source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL) : source;
+}
+
+/**
  * N-533: the face map's foot for a piece root's layer (the G-buffer's programs: their source has PIECE_FOOT_MARK). A card
  * pixel's height is its rise over vFootY (faceMap.frag.glsl), and a layer's own trimmed bottom is no foot: an .lpc head
  * stood at its chin, its hair at its ears, and took the shadow of whoever stood in front as a leg would. Each point of a
@@ -789,6 +809,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   if (pieceFoot) {
     out = replaceOnce(out, PIECE_FOOT_MARK, '  if (weedPieceRow) vFootY = weedPieceFootY(world);\n', 'the face map vertex shader');
   }
+  // N-534: a G-buffer program's depth came before the pieces (pieceDepthFootGlsl).
+  if (pieces) out = out.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL);
   if (byRow) {
     out = replaceOnce(out, 'in vec2 aInstXY;', 'vec2 aInstXY;', 'the sprite vertex shader');
     if (!(shadow && casterRows)) out = replaceOnce(out, 'in vec2 aInstRotCS;', 'vec2 aInstRotCS;', 'the sprite vertex shader');
@@ -1051,6 +1073,7 @@ export function spriteRowsWgsl(source, poseBlock) {
     out = replaceOnce(out, PIECE_FOOT_MARK,
       '  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n', what);
   }
+  out = out.split(DEPTH_FOOT_LINE_WGSL).join(PIECE_DEPTH_FOOT_WGSL);
   // The tint's word where the program reads it (a program that reads none, as the face map, has no such line).
   const tint = '  let tintBits = weedS1.y;\n';
   return out.includes(tint) ? replaceOnce(out, tint, '  let tintBits = weedTint;\n', what) : out;

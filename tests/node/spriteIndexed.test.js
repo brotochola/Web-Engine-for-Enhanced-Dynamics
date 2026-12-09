@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { faceMapVertex, faceMapWgsl } from '../../src/render/faceMap.js';
 import { GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { lampMapVertex, lampMapWgsl } from '../../src/render/lampShadowMap.js';
+import { gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
 import {
   STATICS_TEXELS_PER_ROW,
@@ -292,6 +293,31 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
   }
   assert.ok(faceMapVertex(shipped, { gbuf: true }).includes('  // weed:pieceFoot\n'), 'the face map leaves its mark for the piece forms');
   assert.ok(spriteIndexedVertex(faceMapVertex(shipped, { gbuf: true })).includes('  // weed:pieceFoot\n'), 'an indexed form not by row keeps it, a comment');
+});
+
+// N-534: with pixel depth a piece root's layer stands on the root (the painter's line, adobeRootSortLine.test.js), not on its
+// own pivot: in the G-buffer's programs (their depth before the pieces) and the colour ones (the pieces before the depth).
+test('a by-row program with pixel depth stands a piece root\'s layers\' depth on the character\'s feet', () => {
+  const glslFoot = '  float depthFootY = weedPieceRow ? weedRootXY.y : aInstXY.y;\n';
+  const wgslFoot = '  var depthFootY = select(aInstXY.y, weedRootXY.y, weedPieceRow);\n';
+  const gbufGlsl = spriteIndexedVertex(gbufDepthVertex(faceMapVertex(shipped, { gbuf: true })), { poseBlock: 4096 });
+  const gbufWgsl = spriteRowsWgsl(gbufDepthWgsl(spriteIndexedWgsl(faceMapWgsl(shippedWgsl, { gbuf: true }))), 4096);
+  const rowGlsl = spriteIndexedVertex(shipped, { poseBlock: 4096 });
+  const forms = {
+    gbufGlsl,
+    gbufWgsl,
+    colourGlsl: pixelDepthVertex(rowGlsl, { faces: false }),
+    colourFacesGlsl: pixelDepthVertex(rowGlsl, { faces: true, cull: 'heights' }),
+    colourWgsl: spriteRowsWgsl(pixelDepthWgsl(spriteIndexedWgsl(shippedWgsl), { faces: true, cull: 'flat' }), 4096),
+  };
+  for (const [form, out] of Object.entries(forms)) {
+    const foot = form.endsWith('Wgsl') ? wgslFoot : glslFoot;
+    assert.equal(out.split(foot).length, 2, `${form}: the layer's depth on the root, once`);
+    assert.ok(!out.includes('depthFootY = aInstXY.y;'), `${form}: no pivot of its own left`);
+  }
+  // Not by row (no pieces): the instance's own y, as before.
+  assert.ok(pixelDepthVertex(spriteIndexedVertex(shipped)).includes('  float depthFootY = aInstXY.y;\n'), 'not by row: its own y');
+  assert.ok(pixelDepthVertex(shipped).includes('  float depthFootY = aInstXY.y;\n'), 'a full row: its own y');
 });
 
 // N-487 (R-2263): a piece root's caster rows take its caster's record as a sprite's do: its code (the kinds, a kind none
