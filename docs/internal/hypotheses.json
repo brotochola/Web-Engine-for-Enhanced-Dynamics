@@ -28283,11 +28283,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2342"
+        "R-2342",
+        "R-2344"
       ],
       "result": "",
-      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1f LPC Blast flies on Transform.z (f645ca94); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (the volumes and meshes drawn and cast at their owner's z, the sun map's margins growing with the tallest z) comes after 1e: it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet.",
-      "next": "1e particles positive up (agent, w3d/part), then LPC Blast's gore on the new convention; 1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate).",
+      "statusText": "The owner decided 2026-12-09 (world3d plan): positive up, px of height, z + localZ as x/localX, no vz/gravity component, particles move to the same convention (1e), Flash's z becomes px of height. Built on branch world3d in steps: 1a the columns, composition, GameObject and types; 1b drawing, culling and picking (86280687); 1c shadows and the G-buffer (6d314c42); 1d lights, glows, Flash and the debug heights (585cd777); 1e particles px of height, positive up, every demo flipped (f053c958, R-2344); 1f LPC Blast flies on Transform.z (f645ca94), its gore on 1e's convention (f6d159f9); every step's z = 0 captures bit-identical on WebGL and WebGPU, GTX 1650 and Radeon. 1g (the volumes and meshes drawn and cast at their owner's z, the sun map's margins growing with the tallest z) is next: it needs the mesh pose list 4 -> 5 floats or a z texture, colliderFillBatch's pose tracking, three map programs and a heightScaleY uniform; no demo flies a volume yet.",
+      "next": "1g volumes and the sun map's margins; then measure pre-render's STEP_MS (Predator gate) in the final pass.",
       "rank": 1
     },
     {
@@ -50236,6 +50237,21 @@
       "commits": [
         "1b7bd77e",
         "3ebc7d44"
+      ]
+    },
+    {
+      "id": "R-2344",
+      "date": "2026-12-09",
+      "time": "05:05",
+      "timeFrom": "recorded",
+      "title": "Transform.z step 1e: particles px of height, positive up, every demo flipped; captures 0 of 921 600 px on 12 runs",
+      "verdict": "kept",
+      "text": "Branch world3d, step 1e of Transform.z (agent in w3d/part, merged f86ba43f): a heighted particle's z and vz are px of height, positive up, as Transform.z; gravity keeps its sign and pulls down. Engine f053c958 (+130 -87 lines): the integrator's four kernels (vz -= g, in the air while z > 0), particle_row carries z in the queue's z column (drawn z x heightScaleY up by the keyed lift, sorted by the floor y), the GPU particles' heightScaleY uniform, particle lights where the particle is drawn, devChecks E5 for z <= 0 with a velocity. Every demo that emits with height flipped (z_new = -z_old / heightScaleY; a sign flip at heightScaleY 1), LPC Blast's calls to gore.js pass Transform.z and vz as they are.\n\nCaptures against 585cd777 (compareCaptures.mjs, GTX 1650 on Chrome and Radeon on Playwright's Chromium, WebGL and WebGPU): DxCaptureScene ?hour=22 and ParticleCaptureScene with still heighted particles (CPU and GPU, height -12 before, 12 after): 0 of 921 600 px differ on all 12 runs. Suites on the merge: node 4253/4253, demos 187/187. Docs: the guide's particle pages (PARTICLES.md, GPU_PARTICLES.md, PARTICLE_LIGHTS.md, the bible's examples) and NEXT_RELEASE with the move-over rule.\n\nThe agent's notes: Predator with ?light3d=1 (heightScaleY 0.7517) was flipped, not rescaled, so its sparks and blood rise about 25 % less on screen there (the same choice as the flash in 1d). Ranges were flipped as { min: -old max, max: -old min }: the same spread, but one seed no longer draws the same particles in a moving scene. GpuParticles.initializeFromConfig takes the camera's heightScaleY as a third argument (types/weed.d.ts). preRenderEmit.c's js_min1/js_max0 now return V8's x64 NaN for a NaN z, which the parity test pins. buildWasm --check clean.",
+      "commits": [
+        "f61283a3",
+        "f053c958",
+        "f6d159f9",
+        "bab811e1"
       ]
     }
   ],
