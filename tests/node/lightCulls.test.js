@@ -51,9 +51,10 @@ test('N-151: over maxLights, the lights nearest the view\'s centre are kept, wha
   await withLights([0, 1, 2, 3], async () => {
     pre._queryLightEmitter = 1;
     pre.visibleLightsData = new Uint32Array(3); // [count, two lights]
-    pre._sortedLightEntities = new Array(2);
-    pre._lightPersistScratch = new Array(4);
-    pre._lightFlashScratch = new Array(4);
+    // Lists the size of the light cap, as initialize makes them: the four visible lights make them grow.
+    pre._sortedLightEntities = new Uint32Array(2);
+    pre._lightPersistScratch = new Uint32Array(2);
+    pre._lightFlashScratch = new Uint32Array(2);
     pre.cameraData = null;
     pre.canvasWidth = 800;
     pre.canvasHeight = 600;
@@ -79,9 +80,9 @@ test('N-151: the nearest are measured from where the light is, its offset includ
   await withLights([0, 1, 2], async () => {
     pre._queryLightEmitter = 1;
     pre.visibleLightsData = new Uint32Array(3);
-    pre._sortedLightEntities = new Array(2);
-    pre._lightPersistScratch = new Array(4);
-    pre._lightFlashScratch = new Array(4);
+    pre._sortedLightEntities = new Uint32Array(2);
+    pre._lightPersistScratch = new Uint32Array(2);
+    pre._lightFlashScratch = new Uint32Array(2);
     pre.cameraData = null;
     pre.canvasWidth = 800;
     pre.canvasHeight = 600;

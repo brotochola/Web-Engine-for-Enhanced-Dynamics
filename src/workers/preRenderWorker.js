@@ -1215,9 +1215,11 @@ class PreRenderWorker extends AbstractWorker {
         this._shadowPackFrame = 0;
 
         // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
-        this._sortedLightEntities = [];
-        this._lightPersistScratch = [];
-        this._lightFlashScratch = [];
+        // Entity ids as Uint32, visibleLightsData's type, so their map never changes (as arrays, buenosaires showed 124
+        // "wrong map" deopts in 10 s of play at the copy of the persistent lights). _growLightLists sizes them.
+        this._sortedLightEntities = new Uint32Array(0);
+        this._lightPersistScratch = new Uint32Array(0);
+        this._lightFlashScratch = new Uint32Array(0);
         this._lightYComparator = lightYOrder;
         this._lightNearComparator = lightNearOrder;
         /** N-151: each light's squared distance to the view's centre, by entity, on the overflow path only. */
@@ -1888,9 +1890,9 @@ class PreRenderWorker extends AbstractWorker {
         if (data.buffers?.visibleLightsData) {
             this.visibleLightsData = new Uint32Array(data.buffers.visibleLightsData);
             const lightCap = Math.max(1, this.visibleLightsData.length - 1);
-            this._sortedLightEntities = new Array(lightCap);
-            this._lightPersistScratch = new Array(lightCap);
-            this._lightFlashScratch = new Array(lightCap);
+            this._sortedLightEntities = new Uint32Array(lightCap);
+            this._lightPersistScratch = new Uint32Array(lightCap);
+            this._lightFlashScratch = new Uint32Array(lightCap);
             this._stampLights = new Array(lightCap);
             // Every field _collectStampLights writes, the doubles as doubles: a field added or turned from
             // a small integer to a double in the frame loop moves the slot to a new map (N-32).
@@ -5086,12 +5088,21 @@ class PreRenderWorker extends AbstractWorker {
         return proxyView(this._proxyView, cam);
     }
 
+    /** The visible-light lists hold n ids or more; they grow only when the scene holds more lights than ever. */
+    _growLightLists(n) {
+        let cap = this._lightPersistScratch.length || 64;
+        while (cap < n) cap *= 2;
+        this._sortedLightEntities = new Uint32Array(cap);
+        this._lightPersistScratch = new Uint32Array(cap);
+        this._lightFlashScratch = new Uint32Array(cap);
+    }
+
     /**
      * LightEmitter list → visibleLightsData SAB (shadows not required).
      * Independent of the shadow casters' rows (the walls' sweep still needs this).
      */
     _collectVisibleLights() {
-        const lightEntities = this._sortedLightEntities;
+        let lightEntities = this._sortedLightEntities;
         let written = 0;
 
         const lightEnabled = LightEmitter.active;
@@ -5120,14 +5131,18 @@ class PreRenderWorker extends AbstractWorker {
             const viewMinY = worldBounds.minY;
             const viewMaxY = worldBounds.maxY;
 
+            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
+                ? EMPTY_OWNED_IDS
+                : Query.queryActiveEntities(this._queryLightEmitter);
+            // Every visible light fits, past the light cap too: the full list's cut below picks the nearest of them.
+            if (this._lightPersistScratch.length < lightEntitiesRaw.length) {
+                this._growLightLists(lightEntitiesRaw.length);
+                lightEntities = this._sortedLightEntities;
+            }
             const persistScratch = this._lightPersistScratch;
             const flashScratch = this._lightFlashScratch;
             let persistN = 0;
             let flashN = 0;
-
-            const lightEntitiesRaw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-                ? EMPTY_OWNED_IDS
-                : Query.queryActiveEntities(this._queryLightEmitter);
             for (let i = 0; i < lightEntitiesRaw.length; i++) {
                 const lightIdx = lightEntitiesRaw[i];
                 if (!lightEnabled[lightIdx]) continue;
