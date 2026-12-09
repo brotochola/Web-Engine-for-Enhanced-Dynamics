@@ -1,0 +1,43 @@
+{
+  "frames": {
+    "barn45": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 432,
+        "h": 442
+      },
+      "sourceSize": {
+        "w": 432,
+        "h": 442
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 432,
+        "h": 442
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.651584
+      }
+    }
+  },
+  "animations": {
+    "barn45": [
+      "barn45"
+    ]
+  },
+  "meta": {
+    "image": "barn45.png",
+    "size": {
+      "w": 432,
+      "h": 442
+    },
+    "scale": 1,
+    "artCamera": {
+      "floorScaleY": 0.7364193217154872,
+      "heightScaleY": 0.7516549042792687
+    }
+  }
+}

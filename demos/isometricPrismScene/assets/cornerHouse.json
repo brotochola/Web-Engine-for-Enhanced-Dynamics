@@ -1,0 +1,43 @@
+{
+  "frames": {
+    "cornerHouse": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 395
+      },
+      "sourceSize": {
+        "w": 184,
+        "h": 395
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 395
+      },
+      "pivot": {
+        "x": 0.519,
+        "y": 0.8848
+      }
+    }
+  },
+  "animations": {
+    "cornerHouse": [
+      "cornerHouse"
+    ]
+  },
+  "meta": {
+    "image": "cornerHouse.png",
+    "size": {
+      "w": 184,
+      "h": 395
+    },
+    "scale": 1,
+    "artCamera": {
+      "floorScaleY": 0.5773502691896258,
+      "heightScaleY": 0.816496580927726
+    }
+  }
+}

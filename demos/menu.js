@@ -35,6 +35,7 @@ const scenes = [
   { name: '⚙️ Gear Chain', url: '/demos/gearChainScene/gearChainScene.js' },
   { name: '🌌 GPU Galaxy', url: '/demos/gpuGalaxyScene/gpuGalaxyScene.js', export: 'GpuGalaxyScene' },
   { name: '🚘 Headlights', url: '/demos/headlightsScene/headlightsScene.js', export: 'HeadlightsScene' },
+  { name: '🔦 Isometric Prisms', url: '/demos/isometricPrismScene/isometricPrismScene.js', export: 'IsometricPrismScene' },
   { name: '🌊 LiquidFun Fluid', url: '/demos/liquidFunDemoScene/liquidFunDemoScene.js' },
   { name: '🧪 LiquidFun Stress (bench)', url: '/tests/bench/stressScenes/liquidFunStressScene.js' },
   { name: '💡 Light Bench', url: '/demos/lightBenchScene/lightBenchScene.js', export: 'LightBenchScene' },

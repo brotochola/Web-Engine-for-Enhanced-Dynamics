@@ -1,0 +1,43 @@
+{
+  "frames": {
+    "brickBuilding": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 412
+      },
+      "sourceSize": {
+        "w": 208,
+        "h": 412
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 412
+      },
+      "pivot": {
+        "x": 0.4976,
+        "y": 0.8738
+      }
+    }
+  },
+  "animations": {
+    "brickBuilding": [
+      "brickBuilding"
+    ]
+  },
+  "meta": {
+    "image": "brickBuilding.png",
+    "size": {
+      "w": 208,
+      "h": 412
+    },
+    "scale": 1,
+    "artCamera": {
+      "floorScaleY": 0.5,
+      "heightScaleY": 0.8660254037844386
+    }
+  }
+}
