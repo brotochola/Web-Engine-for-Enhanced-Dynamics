@@ -21,8 +21,9 @@ import {
 } from '../core/entityTypes.js';
 import { Transform as TransformImport } from './transform.js';
 import { AdobeAnimComponent as AdobeAnimComponentImport } from './adobeAnimComponent.js';
-import { LpcAnimComponent as LpcAnimComponentImport } from './lpcAnimComponent.js';
 // In this module's import cycle (each imports this one, or a module that does): read where they are used, never at load.
+// LpcAnimComponent since it faces on the facing core (DX-LPCFACING), whose RigidBody imports Collider, which imports this.
+import { LpcAnimComponent } from './lpcAnimComponent.js';
 import { MeshRenderer } from './meshRenderer.js';
 import { VolumeShadowCaster } from './volumeShadowCaster.js';
 import { DirectionalSprite } from './directionalSprite.js';
@@ -42,7 +43,6 @@ const HAS_DIRECTIONAL = HAS_DIRECTIONALImport;
 const typeBitsOf = typeBitsOfImport;
 const Transform = TransformImport;
 const AdobeAnimComponent = AdobeAnimComponentImport;
-const LpcAnimComponent = LpcAnimComponentImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 
 /** Each wrong value said once. */

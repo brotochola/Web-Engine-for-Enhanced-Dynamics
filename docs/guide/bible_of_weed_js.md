@@ -245,6 +245,19 @@ static assets = {
 
 Every action of the file loads, as every animation of a spritesheet does. `excludedActions` names the ones not to load: they get no clip, and a piece that only they draw gets no atlas frame, so a scene that plays a few actions of many characters packs a smaller atlas. The parts (`parts.blown`) always load. A name the file does not have warns once at load; `play()` or `setAsset()` of a left-out action warns once and the character keeps playing what it played. `demos/img/lpc/` holds the characters the demos and the tests use (`index.json` lists them); `scripts/lpcRandomCharacters.mjs` makes them again with the generator.
 
+A character faces as a `DirectionalSprite` does ("Sprites drawn from several directions"): `setAsset` starts it facing the camera; `facing`, `lookAt` and `facingFrom` (`'manual'`, `'velocity'`, `'rotation'`) say where it looks, `turnMargin` keeps it from flickering on a border, and it draws the nearest of its four directions. `play(action)` plays in the direction it faces. A turn keeps the action's phase, and a direction the action lacks keeps the clip it draws. `direction` reads the one drawn (`'up'`, `'left'`, `'down'`, `'right'`) and `onDirectionChanged` hears it change. A class lists `LpcAnimComponent` or `DirectionalSprite`, not both.
+
+```javascript
+class Walker extends GameObject {
+  static components = [LpcAnimComponent];
+  onSpawned() {
+    this.lpcAnimComponent.setAsset('m01', 'walk');           // facing the camera
+    this.lpcAnimComponent.facingFrom = 'velocity';           // then where it moves
+  }
+  shoot() { this.lpcAnimComponent.play('shoot', false); }    // in the direction it faces
+}
+```
+
 ---
 
 ## Entity Model
@@ -286,7 +299,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onTweenEnd(slot)` | `static onTweenEnd(entityIndex, slot)` |  | One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next. |
 | `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onAnimationEvent(name)` | `static onAnimationEvent(entityIndex, name)` | `LpcAnimComponent` | A step of its .lpc action that names an event (the file's step events: fire, hit, land...) started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
-| `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` | The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet's name of it. Runs on a logic worker, after the ticks. |
+| `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` or `LpcAnimComponent` | The direction its DirectionalSprite or LpcAnimComponent draws changed (and once when it draws its first): its name (the sheet's; an .lpc character's up, left, down or right). Runs on a logic worker, after the ticks. |
 <!-- END entity hooks -->
 
 ```javascript
@@ -987,6 +1000,7 @@ if (guard.directionalSprite.direction === 'left') { /* … */ }
 - **`onDirectionChanged(direction)`** runs after the frame's ticks when the drawn direction changes (and for the first one): put there what follows a direction, such as a collider, an anchor or a light on the front.
 - Directions are resolved on the logic worker: once in the setters (so a tick reads the direction it just asked for), and once after the ticks for `'velocity'` and `'rotation'`.
 - **Shadows.** With a `ShadowCaster`, each light casts the frame it sees of the entity: the sun its view, each lamp its own, with the same frame of the cycle ("How each asset casts", under the lights).
+- An `.lpc` character faces the same way through its `LpcAnimComponent` ("Characters from the generator"), without a DirectionalSprite.
 
 ### What did I hit? (`is`, `hasComponent`)
 

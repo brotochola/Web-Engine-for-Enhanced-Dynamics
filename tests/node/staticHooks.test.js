@@ -169,7 +169,7 @@ test('a type with only static hooks gets each one with its index first and its c
 
   heard = [];
   DirectionalSprite.directionIndex[3] = 2;
-  lw._directionChanged(3, lw.directionalTypes[0].hook);
+  lw._directionChanged(3, lw.directionalTypes[0].hook, lw.directionalTypes[0].component);
   assert.deepEqual(heard, [['onDirectionChanged', Coin, 3, DirectionalSprite.directionName(3)]]);
 
   assert.equal(made(lw), 0, 'no hook made an instance');

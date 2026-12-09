@@ -347,7 +347,7 @@ test('the logic worker resolves after the ticks and tells the entity once per ch
   const heard = [];
   const list = new Int32Array([3, 0, 1, 2]);
   const fake = {
-    directionalTypes: [{ activeList: list, entityType: 0, hook: true, decimated: null }],
+    directionalTypes: [{ activeList: list, entityType: 0, component: DirectionalSprite, hook: true, decimated: null }],
     totalLogicWorkers: 1,
     workerIndex: 0,
     gameObjects: [0, 1, 2].map((i) => ({ directionalSprite: { get direction() { return ['right', 'down', 'left', 'up'][DirectionalSprite.directionIndex[i]]; } }, onDirectionChanged: (d) => heard.push([i, d]) })),
@@ -394,7 +394,7 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
     _bucketCounts: Int32Array.of(2, 2),
   };
   const fake = {
-    directionalTypes: [{ activeList: new Int32Array([4, 0, 1, 2, 3]), entityType: 0, hook: false, decimated }],
+    directionalTypes: [{ activeList: new Int32Array([4, 0, 1, 2, 3]), entityType: 0, component: DirectionalSprite, hook: false, decimated }],
     totalLogicWorkers: 1,
     workerIndex: 0,
     gameObjects: [],

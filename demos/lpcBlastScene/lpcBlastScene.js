@@ -324,7 +324,8 @@ export class PersonFigure extends GameObject {
   static components = [LpcAnimComponent, ShadowCaster];
 
   onSpawned({ characterName = PEOPLE[0], startDirection = 'down' } = {}) {
-    this.lpcAnimComponent.setAsset(characterName, 'idle', startDirection);
+    this.lpcAnimComponent.setAsset(characterName, 'idle');
+    this.lpcAnimComponent.facing = facingOfDirection(Math.max(0, DIRECTIONS.indexOf(startDirection)));
     // Its layers cast as drawn, at their own height (a character of layers: the guide's ShadowCaster).
     this.shadowCaster.setSprite({ heightScale: 1 });
   }
@@ -560,7 +561,10 @@ export class Person extends GameObject {
     BlastedPeople.action[i] = ACTION_INDEX[action];
     BlastedPeople.facing[i] = facing;
     const figure = BlastedPeople.figure[i];
-    if (figure >= 0) LpcAnimComponent.play(figure, action, DIRECTIONS[facing], loop);
+    if (figure >= 0) {
+      LpcAnimComponent.setFacing(figure, facingOfDirection(facing));
+      LpcAnimComponent.play(figure, action, loop);
+    }
   }
 
   /** A looping action, unless the figure already plays it that way (play() would start it over). */
@@ -594,6 +598,11 @@ function reactionTo(i, kick) {
 function directionOf(dx, dy) {
   if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
   return dy < 0 ? 0 : 2;
+}
+
+/** The facing (world radians, y down) that draws DIRECTIONS index d: up 3π/2, left π, down π/2, right 0. */
+function facingOfDirection(d) {
+  return (3 - d) * Math.PI * 0.5;
 }
 
 /** A new crowd in the arena, people at least MIN_SPACING apart, the characters dealt in turn from a random one. */
