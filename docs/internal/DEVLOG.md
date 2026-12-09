@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (afternoon) — A Dead Body Casts Its Own Drawing
+
+**A body on the floor in LPC Blast cast somebody else's shadow.** Since FC-3, each light casts the direction of a
+character's action that faces it: a lamp at a person's side casts their profile. That is right for anyone standing.
+But LPC draws a fall four times, and the four lying bodies are four different drawings: the head points another way in
+each. So a body lying left, lit from above, cast the body lying up.
+
+**The engine stays generic.** The fix is not "an LPC lying frame casts as drawn" somewhere in a shader. It is a knob
+any caster has, and data the character file carries. `shadowCaster.setSprite({ view })` says which side a light casts:
+`'fromLight'` the side it sees, `'fromCamera'` the side drawn, `'auto'` the first unless the frame says otherwise. It is
+two bits a light kind, so the sun and the lamps can differ. A DirectionalSprite reads it in the two wasm kernels that
+pick its frame for each light; a character of layers carries it in its caster record, and the shader keeps the clip
+drawn. The `.lpc` says per frame `"shadow": { "view": "fromCamera" }`, one bit in a step word that had a spare one.
+The generator writes it on frames gone over or turned 45 degrees or more: falls, deaths, the blast's flight, the
+first frame of getting up, the end of a hurt. 42 distinct frames out of each character's 2 034.
+
+**What it costs**: one byte read per DirectionalSprite caster in the frame kernels, and for an `.lpc` layer's shadow
+vertex one more step lookup, only where the clip has rows by direction. Nothing for anything else.
+
 ## Wednesday 9 December 2026 (dawn) — The 3D World Costs Nothing You Can Measure
 
 **The night added a height to everything.** Every entity got a z, carried through the collect, the emit, the pack, the
