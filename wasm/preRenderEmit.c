@@ -142,6 +142,8 @@ enum {
   C_STASH_Z, Q_Z,
   /* DX-WORLD3D 1d: Transform.z, a glow's entity's height (its halo drawn that much higher, as its light is). */
   T_Z,
+  /* N-505: DecorationComponent.owner, whose id a keyed decoration's statics carry as its G-buffer word (0: no G-buffer). */
+  D_OWNER,
   SLOT_COUNT
 };
 
@@ -353,6 +355,7 @@ typedef struct {
   const uint32_t *dTint;
   const uint32_t *dFaceOct, *dFaceZ;
   const float *dDepthFoot;
+  const uint32_t *dOwner;
   const uint16_t *dTexture;
   const float *dAnchorX, *dAnchorY;
   uint16_t *aFrame;
@@ -473,6 +476,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->dFaceOct = PTR(const uint32_t, D_FACE_OCT);
   e->dFaceZ = PTR(const uint32_t, D_FACE_Z);
   e->dDepthFoot = PTR(const float, D_DEPTH_FOOT);
+  e->dOwner = PTR(const uint32_t, D_OWNER);
   e->dTexture = PTR(const uint16_t, D_TEXTURE);
   e->dAnchorX = PTR(const float, D_ANCHOR_X);
   e->dAnchorY = PTR(const float, D_ANCHOR_Y);
@@ -912,6 +916,8 @@ INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
   const uint32_t oct = e->dFaceOct ? e->dFaceOct[idx] : 0u;
   uint32_t face = e->dFaceOct ? oct * 65599u + (uint32_t)e->dFaceZ[idx] : 0u;
   if (e->dDepthFoot && oct == 0u) face += depth_foot_code(e->dDepthFoot[idx]) * 2654435761u;
+  /* N-505: and so does the entity it is part of: a slot spawned again on another owner is often the same in all the rest. */
+  if (e->dOwner) face += e->dOwner[idx] * 2246822519u;
   const uint32_t tint = e->qTint[out] ^ face;
   const uint32_t tex = e->qTexture[out];
   const uint32_t changed = (r[0] != sx.u) | (r[1] != sy.u) | (r[2] != al.u) | (r[3] != tint) | (r[4] != tex)

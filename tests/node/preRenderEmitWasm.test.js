@@ -1323,6 +1323,34 @@ test('N-469: with Pixi a frame behind, a decoration or LiquidFun particle that c
   assert.deepEqual(markedOf(emitAt(f, at, true)), [], 'drawn past it');
 });
 
+// N-505 put the owner's id in a decoration's statics (its G-buffer word), and the record did not compare it: a slot freed
+// by one entity and taken by another in the same tick (the pool gives back the last slot freed), the same in all the rest,
+// kept the old owner's id on Pixi's side, so the light pass took its pixels as the old owner's.
+test('N-505: a decoration slot whose owner alone changed is marked where there is a G-buffer, and not where there is none', async () => {
+  for (const gbuf of [true, false]) {
+    const k = await keyedDecoLfScene();
+    k.worker._gbufOn = gbuf;
+    const owner = DecorationComponent.owner;
+    const decos = [...new Set(Array.from({ length: k.n }, (_, r) => r).filter((r) => k.worker._renderableType[r] === 2)
+      .map((r) => k.worker._renderableIndex[r]))];
+    const [d0, d1] = decos;
+    owner.fill(0);
+    owner[d0] = 101;
+    const markedOf = (m) => [...m.keys()].filter((key) => m.get(key));
+    let f = 0;
+    const emit = () => { f++; return markedOf(k.emitAt(f, f - 1, true)); };
+    emit();
+    assert.deepEqual(emit(), [], 'nothing changed, nothing marked');
+    owner[d0] = 201;
+    assert.deepEqual(emit(), gbuf ? [d0] : [], 'another owner, everything else the same');
+    assert.deepEqual(emit(), [], 'marked once');
+    owner[d1] = 7;
+    assert.deepEqual(emit(), gbuf ? [d1] : [], 'a loose decoration that gets an owner');
+    owner[d0] = 0;
+    assert.deepEqual(emit(), gbuf ? [d0] : [], 'and one that loses it');
+  }
+});
+
 // N-469: Pixi's copy, replayed from the marked rows of the frames it draws keyed (in their order), holds every decoration
 // and LiquidFun row's statics in each of them, with Pixi drawing 0 to 3 frames behind the emit, skipping frames, keys
 // changing (LiquidFun's announced), leaving the view and coming back. Three seeds, 100 frames each.

@@ -90,6 +90,8 @@ export const EMIT_SLOTS = [
   'stashZ', 'qZ',
   // DX-WORLD3D 1d: Transform.z, for the glow rows (a halo rises with its entity).
   'tZ',
+  // N-505: DecorationComponent.owner, the id in a keyed decoration's G-buffer word (0: no G-buffer).
+  'dOwner',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -512,6 +514,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'dFaceZ', w._faces ? DecorationComponent.faceZ : null, true)) return false;
   // N-450: where the camera may draw pixel depth, each decoration row that is no face carries its depth foot code.
   if (!putSlot(b, 'dDepthFoot', w._depthFeet ? DecorationComponent.depthFootDy : null, true)) return false;
+  // N-505: with a G-buffer a keyed decoration's statics hold its owner's id, so an owner that changed marks its key.
+  if (!putSlot(b, 'dOwner', w._gbufOn ? DecorationComponent.owner : null, true)) return false;
   if (!putSlot(b, 'aFrame', w.entityFrameIndex)) return false;
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
   b.table[SLOT.clockNow] = w._clockNow >>> 0;
