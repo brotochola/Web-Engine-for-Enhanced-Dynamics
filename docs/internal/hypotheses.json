@@ -28752,6 +28752,23 @@
       "result": "",
       "statusText": "Seen 2026-12-10 in measure-v0-17-0-v0-18-0. Predator: +11.2 % (limit 10.4) on Linux x64 and +9.7 % (7.2) on Linux ARM from src, +19.8 % (14.0) and +18.5 % (10.1) from the bundle, 4 VMs of 4 in the bundle rows. Predator crowd: +2.9 and +6.2 % from src, +7.8 and +11.1 % from the bundle. Windows from src: +2.9 % (5.5), no change. The scene is not the same on both sides: world3d (3c7f1227) changed ten of its files (effectPresets, barrel, explosion, fire, house, lootable and more). world3d's own measure had already read Predator crowd's logic +6 to +7 % (R-2356). It is 0.03 to 0.06 ms a frame in Predator and 0.1 to 0.8 ms in the crowd.",
       "next": "Small: below the owner's bar unless the crowd is being worked on. First tell the scene from the engine: v0.18.0's engine with both versions of demos/predatorScene, Predator crowd's logic on this PC, 4 pairs. If it is the engine, a logic worker trace of both tags."
+    },
+    {
+      "id": "N-549",
+      "kind": "bug",
+      "area": "assets",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "A spritesheet that leaves directions out with excludeAnimations gets one load warning per direction left out (\"directions.stand: no animation ...\"), though the game asked for it",
+      "aliases": [
+        "excludeAnimations directions warning",
+        "isometricPrismScene granero warnings"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen 2026-12-10 in v0.18.0's measure:all (the demo smoke on Linux): isometricPrismScene loads the light bench's barn with 31 of its 32 directions excluded and logs a warning for each (groupEntries, src/core/spriteDirections.js). Nothing is drawn wrong. The demo cannot avoid it with directions of its own: config.directions also decides whether the sheet counts as a render of many directions (isRenderDirections, src/core/atlas/atlasBuild.js), which decides how it casts by default.",
+      "next": "Give groupEntries the sheet's excludeAnimations and skip those names without a warning; a name that is neither in the sheet nor excluded still warns. A Node test for both."
     }
   ],
   "records": [
