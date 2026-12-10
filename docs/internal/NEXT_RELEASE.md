@@ -162,6 +162,10 @@ In the next release (since v0.18.0):
 - **Tilemaps** (N-559). A map whose tileset is a file of its own (Tiled's default) draws its tiles. An isometric map, a
   tileset with margins or a second tileset, which come out wrong, say so in the console. `getTileIdAt` and `hasTileAt` take
   a fraction as the tile it falls on.
+- **A game made by `create-weed-game` starts again** (N-562). Its template still sent the messages of before v0.17.0, so a new
+  game threw at its first scene and stayed at its loading line.
+- **A particle high in the air is drawn while it is in the view** (N-561), not while its floor point is: the top of a smoke
+  column whose foot is under the screen went missing. One high over the top of the screen is no longer queued.
 - **Characters made of pieces cost pre-render less** (E-598): their cull and collect run in C. The Adobe Animate demo, 6
   pairs on a GTX 1650: pre-render 0.54 to 0.44 ms a frame.
 - **A static sprite that changes to a picture of the same size costs nothing more** (N-560): a house that turned its lit
