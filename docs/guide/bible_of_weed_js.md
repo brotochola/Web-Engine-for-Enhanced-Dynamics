@@ -1680,6 +1680,17 @@ this.bakeWorldTileToLocal();               // freeze current crop so UVs rotate 
 
 Shader layers (`setLayer('terrain')` + `shader.fragment`) still world-tile correctly. The renderer may upload screen-space verts into a viewport-sized density RT; that is internal (`space` is **not** a scene config). World XY is reconstructed for tiling.
 
+**What it costs.** A frame with no such sprite on screen costs nothing more. While one is on screen, every sprite drawn with it (the entities', or its own layer's) is drawn by a dearer program, which reads a repeated texture without a line at each repeat. Measured on 2 000 sprites at 1920 x 1080, the GPU's time a frame for their colour:
+
+| | GTX 1650, WebGL | GTX 1650, WebGPU | Radeon integrated, WebGL | Radeon integrated, WebGPU |
+|---|---|---|---|---|
+| plain sprites | 0.87 → 0.89 ms | 0.86 → 1.48 ms | 1.67 → 1.67 ms | 1.69 → 1.75 ms |
+| with pixel depth (`renderer.pixelDepth`, walls) | 1.74 → 2.14 ms | 2.02 → 2.50 ms | 3.17 → 3.87 ms | 4.04 → 4.50 ms |
+
+A pattern drawn as a collider's fill on a MESH layer (`meshRenderer.setTexture`) leaves the sprites' program as it is. The dearer program compiles in the background the first time a pattern comes on screen, and the line shows until it is ready (under half a second). With `renderer.mipmaps: false` there is no line and no second program.
+
+Known limit: in a lit oblique scene with walls, the light can still draw a dark line at the repeats of a sprite whose picture lies beside an empty part of the atlas (a small tile loaded with mostly transparent sheets).
+
 Do not keep WORLD mode on a sprite that spins — the texture will swim. Bake to LOCAL (or `setTileLocal` with an inherited offset) when you release it to physics.
 
 ### Shader Uniforms
