@@ -182,6 +182,32 @@
 
   /** The sequence number of the slot a cold writer claimed last (claimSlot sets it; publishSlot publishes it + 1). */
   var claimedSeq = 0;
+  /** The run claimCommandRun took: its next slot and how many are left. claimSlot gives them before any other. */
+  var runSeq = 0;
+  var runLeft = 0;
+
+  /**
+   * Takes `n` slots in a row for the next `n` cold commands of this thread (claimSlot's). The commands of one emission
+   * only mean something together: between them, another thread's would be read as part of it. A ring without room for
+   * all of them takes none (false, the overflow counted): the caller writes exactly `n` commands after a true.
+   * @param {number} n
+   * @returns {boolean}
+   */
+  function claimCommandRun(n) {
+    if (!ringI32) return false;
+    for (;;) {
+      var write = Atomics.load(ringI32, HDR_WRITE);
+      var read = Atomics.load(ringI32, HDR_READ);
+      if (((write - read) | 0) + n > capacity) {
+        Atomics.add(ringI32, HDR_OVERFLOW, n);
+        return false;
+      }
+      if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + n) !== write) continue;
+      runSeq = write;
+      runLeft = n;
+      return true;
+    }
+  }
 
   /**
    * CR-20: a ring slot for a cold writer: the index of its first word, or -1 when the ring is unbound or full (the
@@ -192,6 +218,12 @@
   function claimSlot() {
     if (!ringI32) return -1;
     var cap = capacity;
+    if (runLeft > 0) {
+      runLeft--;
+      claimedSeq = runSeq;
+      runSeq = (runSeq + 1) | 0;
+      return BOX2D_CMD_HEADER_I32 + (claimedSeq & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
+    }
     for (;;) {
       var write = Atomics.load(ringI32, HDR_WRITE);
       var read = Atomics.load(ringI32, HDR_READ);
@@ -215,6 +247,20 @@
   /** The slot claimSlot gave, filled: the consumer may take it. */
   function publishSlot(base) {
     Atomics.store(ringI32, base, claimedSeq + 1);
+  }
+
+  /** enqueue for a cold command: through claimSlot, so a run of them stays together (claimCommandRun). */
+  function enqueueCold(opcode, entity, a, b, c, d) {
+    var base = claimSlot();
+    if (base < 0) return false;
+    ringI32[base + 1] = opcode | 0;
+    ringI32[base + 2] = entity | 0;
+    ringF32[base + 3] = a;
+    ringF32[base + 4] = b;
+    ringF32[base + 5] = c;
+    ringF32[base + 6] = d;
+    publishSlot(base);
+    return true;
   }
 
   function enqueueSetTransform(entity, x, y, rotC, rotS) {
@@ -306,7 +352,7 @@
     var packed = (textureId | 0) & 0xffff;
     if (trackGroup) packed |= 1 << 16;
     packed |= ((groupFlags | 0) & 0xf) << 17;
-    return enqueue(
+    return enqueueCold(
       BOX2D_CMD.SET_LIQUIDFUN_EMIT,
       packed,
       spacing || 0,
@@ -317,7 +363,7 @@
   }
 
   function enqueueSetLiquidFunLifespan(lifetimeMinSec, lifetimeMaxSec, fadeToAlpha0) {
-    return enqueue(
+    return enqueueCold(
       BOX2D_CMD.SET_LIQUIDFUN_LIFESPAN,
       0,
       lifetimeMinSec || 0,
@@ -328,7 +374,7 @@
   }
 
   function enqueueSetLiquidFunScale(scaleMin, scaleMax, alphaMin, alphaMax) {
-    return enqueue(
+    return enqueueCold(
       BOX2D_CMD.SET_LIQUIDFUN_SCALE,
       0,
       scaleMin,
@@ -339,11 +385,11 @@
   }
 
   function enqueueSetLiquidFunLight(lightIntensity) {
-    return enqueue(BOX2D_CMD.SET_LIQUIDFUN_LIGHT, 0, lightIntensity > 0 ? lightIntensity : 0, 0, 0, 0);
+    return enqueueCold(BOX2D_CMD.SET_LIQUIDFUN_LIGHT, 0, lightIntensity > 0 ? lightIntensity : 0, 0, 0, 0);
   }
 
   function enqueueSetLiquidFunLayers(mask) {
-    return enqueue(BOX2D_CMD.SET_LIQUIDFUN_LAYERS, mask & 0xffff, 0, 0, 0, 0);
+    return enqueueCold(BOX2D_CMD.SET_LIQUIDFUN_LAYERS, mask & 0xffff, 0, 0, 0, 0);
   }
 
   /** Apply system def coeffs. Four ring slots (phase 0/1/2/3). */
@@ -457,7 +503,7 @@
   }
 
   function enqueueCreateParticle(x, y, vx, vy, flags) {
-    return enqueue(BOX2D_CMD.CREATE_PARTICLE, flags || 0, x, y, vx || 0, vy || 0);
+    return enqueueCold(BOX2D_CMD.CREATE_PARTICLE, flags || 0, x, y, vx || 0, vy || 0);
   }
 
   function enqueueSetLiquidFunPayload(userData, color, vx, vy, omega) {
@@ -550,11 +596,11 @@
 
   function enqueueCreateParticleGroupBox(systemId, posX, posY, halfWidth, halfHeight, flags) {
     // Singleton particle system: entity slot carries flags (systemId unused).
-    return enqueue(BOX2D_CMD.CREATE_PARTICLE_GROUP_BOX, flags || 0, posX, posY, halfWidth, halfHeight);
+    return enqueueCold(BOX2D_CMD.CREATE_PARTICLE_GROUP_BOX, flags || 0, posX, posY, halfWidth, halfHeight);
   }
 
   function enqueueCreateParticleGroupCircle(systemId, posX, posY, radius, flags) {
-    return enqueue(BOX2D_CMD.CREATE_PARTICLE_GROUP_CIRCLE, systemId, posX, posY, radius, flags || 0);
+    return enqueueCold(BOX2D_CMD.CREATE_PARTICLE_GROUP_CIRCLE, systemId, posX, posY, radius, flags || 0);
   }
 
   function enqueueDestroyParticleGroup(systemId, groupId) {
@@ -784,6 +830,7 @@
     createCommandRingSab: createCommandRingSab,
     bindCommandRing: bindCommandRing,
     isCommandRingBound: isCommandRingBound,
+    claimCommandRun: claimCommandRun,
     setAssertRotCSUnit: setAssertRotCSUnit,
     enqueueSetTransform: enqueueSetTransform,
     enqueueSetVelocity: enqueueSetVelocity,

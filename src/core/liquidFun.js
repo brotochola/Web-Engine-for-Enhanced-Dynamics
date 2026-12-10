@@ -151,7 +151,13 @@ function resolveEmit(options) {
   return dest;
 }
 
+/**
+ * An emission's settings, in the run of the ring its create ends (the next create command takes them). False when the
+ * ring has no room for the whole of it: the caller leaves the create out too.
+ */
 function enqueueEmitParams(resolved) {
+  const optional = (resolved.lifetimeMaxSec > 0 ? 1 : 0) + (resolved.hasSprite ? 1 : 0) + (resolved.lightIntensity > 0 ? 1 : 0);
+  if (!Box2dCommandRing.claimCommandRun(optional + 4)) return false; // the emit, the layers, the payload and the create
   Box2dCommandRing.enqueueSetLiquidFunEmit(
     resolved.spacing,
     resolved.strength,
@@ -189,6 +195,7 @@ function enqueueEmitParams(resolved) {
     resolved.vy || 0,
     resolved.omega || 0,
   );
+  return true;
 }
 
 function packedRgba(tint, color) {
@@ -508,7 +515,7 @@ export class LiquidFun {
   /** Box particle group via command ring. */
   static createParticleBox(options) {
     const r = resolveEmit(options);
-    enqueueEmitParams(r);
+    if (!enqueueEmitParams(r)) return;
     Box2dCommandRing.enqueueCreateParticleGroupBox(
       r.systemId,
       r.posX,
@@ -522,7 +529,7 @@ export class LiquidFun {
   /** Circle particle group via command ring. */
   static createParticleCircle(options) {
     const r = resolveEmit(options);
-    enqueueEmitParams(r);
+    if (!enqueueEmitParams(r)) return;
     Box2dCommandRing.enqueueCreateParticleGroupCircle(r.systemId, r.posX, r.posY, r.radius, r.flags);
   }
 
@@ -622,6 +629,7 @@ export class LiquidFun {
   /** Spawn a single particle via command ring. */
   static createParticle(options) {
     const o = options || {};
+    if (!Box2dCommandRing.claimCommandRun(2)) return; // its payload and its create
     Box2dCommandRing.enqueueSetLiquidFunPayload(
       o.userData != null ? o.userData >>> 0 : 0,
       packedRgba(o.tint, o.color),

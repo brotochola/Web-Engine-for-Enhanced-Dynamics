@@ -10,6 +10,7 @@ export const BOX2D_CMD_DEFAULT_CAPACITY = R.BOX2D_CMD_DEFAULT_CAPACITY;
 export const createCommandRingSab = R.createCommandRingSab;
 export const bindCommandRing = R.bindCommandRing;
 export const isCommandRingBound = R.isCommandRingBound;
+export const claimCommandRun = R.claimCommandRun;
 export const setAssertRotCSUnit = R.setAssertRotCSUnit;
 export const enqueueSetTransform = R.enqueueSetTransform;
 export const enqueueSetVelocity = R.enqueueSetVelocity;
