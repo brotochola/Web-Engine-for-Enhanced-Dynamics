@@ -234,6 +234,11 @@ export class FSM extends Component {
     for (let index = 0; index < stateEntries.length; index++) {
       const [name, StateClass] = stateEntries[index];
 
+      if (Object.hasOwn(StateClass, 'fsm') && StateClass.fsm !== this) {
+        console.warn(
+          `FSM ${this.name}: ${StateClass.name} is a state of ${StateClass.fsm.name} too, and its this.fsm can be only one of them. Give ${this.name} a class of its own: ${name}: class extends ${StateClass.name} {}`
+        );
+      }
       // Link state to this FSM
       StateClass.fsm = this;
 

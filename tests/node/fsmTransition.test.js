@@ -181,3 +181,31 @@ test('initializeEntity enters the initial state once, from null; one without onE
   assert.deepEqual(log, []);
   assert.equal(QuietFSM.getStateName(0), 'WAIT');
 });
+
+test('a state class in two FSMs is said by name: its this.fsm can be only one of them', () => {
+  class Rest extends FSMState {}
+  class CatFSM extends FSM {
+    static states = { REST: Rest };
+  }
+  class DogFSM extends FSM {
+    static states = { REST: Rest };
+  }
+  class CowFSM extends FSM {
+    static states = { REST: class extends Rest {} };
+  }
+  const said = [];
+  const { warn } = console;
+  console.warn = (text) => said.push(text);
+  try {
+    CatFSM._linkStates();
+    CatFSM._linkStates();
+    assert.equal(said.length, 0);
+    CowFSM._linkStates();
+    assert.equal(said.length, 0, 'a class of its own');
+    DogFSM._linkStates();
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /DogFSM: Rest is a state of CatFSM too/);
+});
