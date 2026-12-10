@@ -1,0 +1,133 @@
+# DX-FOOTCOLLIDER — the collider from the footprint a picture shows
+
+Filed 2026-12-10 at the owner's request. A plan: nothing is built. The status of each step is its row in the register
+([`hypotheses.json`](./hypotheses.json)); steps 1 and 2 share this plan's.
+
+## Why
+
+`isometricPrism: true` (DX-PRISM, `src/core/atlas/prismInference.js`) already reads, from an isometric picture alone, the
+polygon a building stands on and its height. Renders bring the same polygon in their json (`meta.footprints`, or
+`meta.light3d.footprints`: the bench's barn, the cars). Only the light uses it. A game that wants the building to stop
+bodies still types its collider by hand.
+
+Buenos Aires does not solve this: its houses' colliders are polygons the Editor de Barrios exported (`col`), not read from
+the pictures. All 4 446 are one polygon of 4 to 8 vertices through `makePolygon`. 123 are slightly concave, and Box2D's hull
+adds at most 2.7 % to their area.
+
+## What there is
+
+| Piece | Today |
+| --- | --- |
+| The footprint | up to 16 vertices, floor px around an anchor, y towards the camera; on the frame's entry in the bigAtlas (`frames[name].footprint`) |
+| Who reads it | the Pixi worker (shadow columns) and the debug view (3D world, Solids) |
+| Logic workers | get each frame's width and height only (`SpriteSheetRegistry.frameDimensions`) |
+| `collider.fitToSprite()` | a box or a circle of the whole drawn frame, walls and roof included |
+| One convex polygon | `makePolygon`: 3 to 8 vertices, positive winding, refuses the rest |
+| Several pieces | `replacePolygons`, from the pool `physics.maxFixturePoolSize` (default 0) |
+| Triangles of an outline | `triangulateSimplePolygon` (`src/render/meshTriangulate.js`): no holes, no crossings |
+| Convex hull in 2D | none in `src/` (only `convexHull3D.js`) |
+
+The inference on the Isometric Prisms demo's three pictures, their outlines taken to screen px (2026-12-10, Node):
+
+| Picture | Vertices | Area its convex hull adds | Triangles |
+| --- | --- | --- | --- |
+| `barn45` | 4 | 0 % | 2 |
+| `brickBuilding` | 8 | 0 % | 6 |
+| `cornerHouse` | 16, concave | 13.7 % (a hull of 8 vertices) | 14 |
+
+**What limits it.** A picture does not show the back of a building, so the inference turns the front half a turn. On
+`cornerHouse` the bay that juts out in front is repeated behind. Exact pieces are worth their cost on an outline somebody
+knows (a render's, one corrected by hand), less on an inferred one.
+
+## Proposed API (the owner's OK before merging)
+
+```js
+this.setSpritesheet('cornerHouse');
+this.setAnimation('cornerHouse');
+this.collider.fitToFootprint();                  // one convex polygon
+this.collider.fitToFootprint({ concave: true }); // the exact outline, in convex pieces (N-568)
+```
+
+Beside `fitToSprite`, with its static by index (`Collider.fitToFootprint(i)`). A call, never automatic. It returns false and
+warns once per class when the frame has no footprint, and leaves the collider as it was.
+
+## Step 1. The footprint reaches the logic workers
+
+- A frame's entry in `SpriteSheetRegistry.frameDimensions` carries its footprint, the floor scale its picture was drawn with
+  (`base.artFloor`, else the scene's) and, for an inferred one, the anchor it was read around (the frame's pivot, else 0.5,
+  1). Only frames that have a footprint carry them.
+- Wait for [`LPC_ATLAS_PLAN.md`](./LPC_ATLAS_PLAN.md)'s step 2: it turns the atlas's entries into columns, with the footprints
+  among them (`footprintFrame`, `footprintRows`). Built before it, this step is written twice. After it, the logic workers
+  read those columns.
+
+Decided by: a test that a packed and a baked atlas give a worker the same footprints, and that a scene without any sends
+nothing more than today.
+
+## Step 2. `fitToFootprint()`, convex
+
+A pure function turns a footprint into a collider's outline, then `makePolygon` takes it:
+
+1. Floor px to screen px, where Box2D works: y times the floor scale of the picture's camera, so the collider sits under
+   the drawing even when the scene's camera is another.
+2. Shifted by the difference between the sprite's anchor and the one the footprint was read around, then the sprite's scale.
+3. Positive winding: the inferred outlines come the other way round, the cars' do not, and a mirrored sprite turns either.
+4. Its convex hull, a small 2D one. Past 8 vertices, the one whose loss changes the area least goes, until 8 are left.
+
+A frame that turns (`DirectionalSprite`) has a footprint a direction, each direction being an animation of its own: call it
+again in `onDirectionChanged`, as `demos/buenosAiresScene/cars.js` does with its box. The floor is foreshortened, so a
+footprint cannot be turned by the body's angle. The guide says so.
+
+Decided by: tests on the three pictures above and a car (mirrored, scaled, drawn on another anchor, winding both ways), each
+compared with the outline worked out by hand; a test that a body stops at the drawn wall. Then in the Isometric Prisms demo:
+the buildings get their colliders, something walks around them, and the physics debug view is filmed over the pictures. It
+runs at spawn, off the hot path: no speed sitting.
+
+Ships with: `types/weed.d.ts`, the guide (beside `fitToSprite` and in the `isometricPrism` entry), `NEXT_RELEASE.md`.
+
+## Step 3. Concave plans in convex pieces (N-568)
+
+For an L, a U or a bay worth walking into. `{ concave: true }` triangulates the outline and merges neighbouring triangles
+while the piece stays convex and within 8 vertices, then calls `replacePolygonsFlat`. Merging matters twice: fewer slots of
+the pool (14 triangles on `cornerHouse`) and fewer inner seams, where a body sliding along a wall can catch.
+
+- The pool is 0 by default. With no room, it keeps the convex polygon and warns with the number of slots it needed.
+- Left out: a closed chain (`setChain`) has no seams, but it has no inside and no mass, and it never stops light as a wall.
+
+Decided by: tests that the pieces cover the outline exactly, without overlap; a body pushed along each wall of an L without
+catching. If triangles alone pass that one and the merge saves few slots, the merge is not built.
+
+## Step 4. The footprint in the visual editor (N-569)
+
+Draw the inferred polygon over the placed sprite, let the author move its vertices (the back is the part to correct), and
+save it with the sheet, so the light and the collider read the corrected one. The branch `visual_editor` has handles for a
+polygon collider's vertices (its ED-20), but not for compound pieces.
+
+A footprint written in the sheet's json has to win over the inferred one: today the inferred one wins in `atlasBuild.js`.
+That change is worth having without the editor: it lets anybody correct a back by hand.
+
+## Step 5. The camera's angle read from the picture (N-570)
+
+Today the engine does not detect it: the sheet's `artCamera`, or the scene's camera, says it. A building with a square
+front corner gives it away. If its two bottom edges fall `a` and `b` px a px of width on the screen, the floor's scale is
+`sqrt(a * b)`. Worked out by hand from the footprints above:
+
+| Picture | Read | Its `artCamera` |
+| --- | --- | --- |
+| `barn45` | 0.736 | 0.736 |
+| `brickBuilding` | 0.505 | 0.5 |
+| `cornerHouse` (bays on its front) | 0.543 | 0.577 |
+
+Not exact enough to replace `artCamera` silently. The use proposed is a warning at load when the two are far apart, with the
+number read. It says nothing about a round plan or one without a square corner.
+
+## Order
+
+Step 1 waits for the atlas's columns. Step 2 follows it, and the two are useful by themselves. Steps 3, 4 and 5 are
+independent of each other; 3 and 4 need 2, 5 needs nothing.
+
+## Open questions for the owner
+
+1. The name and the option: `fitToFootprint()`, `{ concave: true }`.
+2. Which use comes first: pictures loaded straight into a game (steps 1 to 3) or the editor (step 4)? The plan assumes the
+   first.
+3. A footprint written by hand in the json wins over the inferred one (step 4): yes?
