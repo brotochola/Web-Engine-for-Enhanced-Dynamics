@@ -50,6 +50,21 @@ function drawnWrong({ orientation, tilesets = [] }, tileLayers) {
 }
 
 /**
+ * The map's tile layers in the order Tiled draws them, those inside its groups too: a group that is hidden or faded
+ * hides or fades its layers.
+ * @returns {Array<{ layer: object, visible: boolean, opacity: number }>}
+ */
+function tileLayersOf(layers, visible = true, opacity = 1, out = []) {
+    for (const layer of layers) {
+        const shown = visible && layer.visible !== false;
+        const alpha = opacity * (layer.opacity ?? 1);
+        if (layer.type === 'group') tileLayersOf(layer.layers || [], shown, alpha, out);
+        else if (layer.type === 'tilelayer') out.push({ layer, visible: shown, opacity: alpha });
+    }
+    return out;
+}
+
+/**
  * A single tile layer within a TileMap.
  * Backed by an Int32Array view into a SharedArrayBuffer.
  */
@@ -344,18 +359,17 @@ export class TileMap {
             throw new Error(`WeedJS: tilemap "${tilemapId}" is an infinite map: turn "Infinite" off in Tiled's map properties and save it again`);
         }
         const tileLayers = [];
-        for (let i = 0; i < tiledData.layers.length; i++) {
-            const layer = tiledData.layers[i];
-            if (layer.type !== 'tilelayer') continue;
+        for (const entry of tileLayersOf(tiledData.layers)) {
+            const layer = entry.layer;
             if (typeof layer.data === 'string') {
                 throw new Error(`WeedJS: tilemap "${tilemapId}" layer "${layer.name}" is saved as ${layer.encoding || 'text'}`
                     + `${layer.compression ? ` (${layer.compression})` : ''}: set the map's Tile Layer Format to CSV in Tiled and save it again`);
             }
             if (!layer.data || layer.data.length === 0) continue;
-            tileLayers.push(layer);
+            tileLayers.push(entry);
         }
 
-        const wrong = drawnWrong(tiledData, tileLayers);
+        const wrong = drawnWrong(tiledData, tileLayers.map((entry) => entry.layer));
         if (wrong !== null) console.warn(`WeedJS: the floor of tilemap "${tilemapId}" comes out wrong: ${wrong}`);
 
         const tilesPerLayer = mapWidth * mapHeight;
@@ -363,7 +377,7 @@ export class TileMap {
 
         const layerMetas = [];
         for (let li = 0; li < tileLayers.length; li++) {
-            const layer = tileLayers[li];
+            const { layer, visible, opacity } = tileLayers[li];
             const view = new Int32Array(sab, li * tilesPerLayer * 4, tilesPerLayer);
 
             const src = layer.data;
@@ -371,9 +385,7 @@ export class TileMap {
                 view[i] = src[i];
             }
 
-            const vis = layer.visible !== false;
-            const opa = layer.opacity !== undefined ? layer.opacity : 1;
-            layerMetas.push({ name: layer.name, index: li, visible: vis, opacity: opa });
+            layerMetas.push({ name: layer.name, index: li, visible, opacity });
         }
 
         return {

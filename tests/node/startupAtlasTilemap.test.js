@@ -84,6 +84,18 @@ test('buffersFromTiled and the worker\'s job lay a map out as initializeFromLoad
   assert.equal(bad.error.message, 'WeedJS: could not load tilemap "x" JSON /x.json: it is not JSON (it starts "<!doctype html>"), so the URL serves something else');
 });
 
+test('the layers inside groups load in draw order, hidden and faded with their groups', () => {
+  const data = tiledMap(7);
+  const [ground, , roofs, , walls] = data.layers;
+  const flat = TileMap.buffersFromTiled({ ...data, layers: [ground, { ...walls, visible: false, opacity: 0.5 }, { ...roofs, visible: false, opacity: 0.25 }] }, 'city', 0);
+  const grouped = TileMap.buffersFromTiled({
+    ...data,
+    layers: [ground, { type: 'group', name: 'houses', visible: false, opacity: 0.5, layers: [walls, { type: 'group', layers: [roofs] }, { type: 'group', name: 'empty' }] }],
+  }, 'city', 0);
+  assert.deepEqual(grouped.meta, flat.meta);
+  assert.deepEqual(new Uint8Array(grouped.sab), new Uint8Array(flat.sab));
+});
+
 test('initializeFromLoaded still builds the TileMaps the page queries', () => {
   const data = tiledMap(5);
   TileMap.initializeFromLoaded({ city: { data } });
