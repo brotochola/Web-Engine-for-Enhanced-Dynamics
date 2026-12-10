@@ -247,6 +247,36 @@ export class DirectionalSprite extends Component {
     DirectionalSprite.resolve(i);
   }
 
+  /**
+   * setSpritesheet, the new sheet's id written: entity i goes on with the animation it asked for, by its name in sheet
+   * `oldSheetId` (another sheet numbers its animations and its directions its own way); one the new sheet lacks gives its
+   * first. The mirror of a side the old sheet flipped does not stay on a sheet that flips none.
+   * @param {number} i
+   * @param {number} oldSheetId
+   */
+  static changeSheet(i, oldSheetId) {
+    const D = DirectionalSprite;
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    const mode = D.mode[i];
+    if (sheetId === oldSheetId || mode === MODE_NONE) return;
+    const from = tableOf(oldSheetId);
+    const to = tableOf(sheetId);
+    if (mode === MODE_GROUP) {
+      // A sheet without directions (a setSprite between two sheets) names no group: the number is kept.
+      if (from.count > 0 && to.count > 0) D.animation[i] = to.groupIndex.get(from.groups[D.animation[i]]) ?? 0;
+    } else {
+      const name = SpriteSheetRegistry.getAnimationName(SpriteSheetRegistry.getSpritesheetName(oldSheetId), D.animation[i]);
+      const sheet = SpriteSheetRegistry.spritesheets.get(SpriteSheetRegistry.getSpritesheetName(sheetId));
+      D.animation[i] = sheet.animations[name]?.index ?? 0;
+    }
+    if (from.hasFlip && !to.hasFlip) flipX(i, false);
+    if (to.count === 0) return;
+    // Its direction is picked again from where it looks: one that stands would keep the old sheet's number.
+    D.facing[i] = facingOf(D, i);
+    D.directionIndex[i] = NO_DIRECTION;
+    resolveFacing(D, to.facing, i);
+  }
+
   /** Whether entity i plays a directionless animation (then `animIndex`, the sheet's, names its group). */
   static groupOf(i, animIndex) {
     if (DirectionalSprite.mode[i] !== MODE_GROUP) return null;

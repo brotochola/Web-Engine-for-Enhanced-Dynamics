@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { buildDirectionTable, detectDirectionGroups, pickDirection } from '../../src/core/spriteDirections.js';
 import { DirectionalSprite, FACING_FROM, NO_DIRECTION } from '../../src/components/directionalSprite.js';
-import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { SpriteRenderer, setSpritesheetAt } from '../../src/components/spriteRenderer.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -341,6 +341,49 @@ test('setAnimation on a directional entity: a group plays in its direction, a pl
   assert.equal(seen.length, 1);
   assert.match(seen[0], /Walker\.setAnimation\('run'\): "run" is not one of sheet "civil"'s directionless animations \(walk, idle, slash\)/);
   assert.equal(animOf(0), 'idle_up', 'a missing name changes nothing');
+});
+
+test('setSpritesheet: the animation asked for goes on by its name, with the directions of the new sheet', () => {
+  const civil = sheet('civil', LPC);
+  // The same animations, numbered another way, in eight directions.
+  const eight = ['idle', 'walk'].flatMap((a) => ['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight'].map((d) => `${a}_${d}`));
+  sheet('knight', ['die', ...eight]);
+  const ds = entity(0, civil, { from: FACING_FROM.VELOCITY });
+  RigidBody.active[0] = 1;
+  const bits = bitsOfFlags({ SpriteRenderer: true, DirectionalSprite: true });
+  DirectionalSprite.setGroup(0, 'walk');
+  RigidBody.vx[0] = -30;
+  DirectionalSprite.resolve(0);
+  assert.equal(animOf(0), 'walk_left');
+  RigidBody.vx[0] = 0; // it stands: nothing but the sheet changes
+  setSpritesheetAt(0, bits, 'knight');
+  assert.equal(animOf(0), 'walk_left');
+  assert.equal(ds.direction, 'left');
+
+  DirectionalSprite.pin(0, 0);
+  assert.equal(animOf(0), 'die');
+  setSpritesheetAt(0, bits, 'civil');
+  assert.equal(animOf(0), 'die', 'a pinned animation too');
+  assert.equal(ds.direction, 'left');
+
+  // A sheet without it plays its first.
+  DirectionalSprite.setGroup(0, 'slash');
+  setSpritesheetAt(0, bits, 'knight');
+  assert.equal(animOf(0), 'idle_left');
+});
+
+test('setSpritesheet: the mirror of a flipped side does not stay on a sheet that flips none', () => {
+  const gaucho = sheet('gaucho', ['walk_front', 'walk_back', 'walk_side'], {
+    walk: { down: 'walk_front', up: 'walk_back', right: 'walk_side', left: { anim: 'walk_side', flipX: true } },
+  });
+  sheet('civil', LPC);
+  entity(0, gaucho, { facing: Math.PI });
+  DirectionalSprite.setGroup(0, 'walk');
+  assert.equal(SpriteRenderer.flip[0] & 1, 1);
+  setSpritesheetAt(0, bitsOfFlags({ SpriteRenderer: true, DirectionalSprite: true }), 'civil');
+  assert.equal(animOf(0), 'walk_left');
+  assert.equal(SpriteRenderer.flip[0] & 1, 0);
+  assert.equal(SpriteRenderer.scaleX[0], 1);
 });
 
 test('the logic worker resolves after the ticks and tells the entity once per change', async () => {

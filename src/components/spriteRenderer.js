@@ -1299,11 +1299,15 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
     console.error(`${nameOf(i)}: Spritesheet "${spritesheetName}" not registered`);
     return;
   }
+  const oldSheetId = SpriteRenderer.spritesheetId[i];
   SpriteRenderer.spritesheetId[i] = spritesheetId;
   // DX-GPUANIM: a sheet's animation starts at its frame 0.
   startAnimationAt(i);
   // DX-DIRSPRITE: the animation it asked for, from the new sheet's table.
-  if ((bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.resolve(i);
+  if ((bits & HAS_DIRECTIONAL) !== 0) {
+    DirectionalSprite.changeSheet(i, oldSheetId);
+    DirectionalSprite.resolve(i);
+  }
 
   SpriteRenderer.isAnimated[i] = 1;
   SpriteRenderer.renderVisible[i] = 1;
