@@ -1,6 +1,6 @@
 import { Component } from '../core/component.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { LPC_CLIP_FPS, LPC_DIRECTIONS, pieceClipFrame } from '../core/animationClips.js';
+import { CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, pieceClipFrame } from '../core/animationClips.js';
 import { DIRECTION_COLUMNS, FACING_COLUMNS, FACING_FROM, NO_DIRECTION, facingTable } from '../core/facingColumns.js';
 import {
   facingFromName, facingOf, resetFacing, resolveFacing, turnMarginOf, writeFacingFrom, writeFacingFromArgs,
@@ -360,6 +360,38 @@ function retimeClipAt(i, raw) {
   LpcAnimComponent.animationRate[i] = RETIME[1];
 }
 
+/**
+ * Entity i's looping action, now played once, finishes the pass it is in, as a sprite's does: its clock goes back to the
+ * same place in the first pass, whose end is the action's, and the events already told go back with it.
+ */
+function finishPassAt(i, asset) {
+  const C = LpcAnimComponent;
+  const T = asset.clipTiming;
+  const at = C.clipId[i] * CLIP_TIMING_WORDS;
+  if (!T || at + CLIP_TIMING_WORDS > T.length) return;
+  const duration = T[at + 2];
+  const loopStart = T[at + 3];
+  const period = duration - loopStart;
+  const start = C.animationStart[i];
+  const rate = C.animationRate[i];
+  const now = clockNow();
+  const t = clockUnits(now, start, rate);
+  if (t < duration || !(period > 0)) return;
+  const back = (Math.floor((t - duration) / period) + 1) * period;
+  const from = rate > 0 ? ((now - clockMsFor(t - back, rate)) & CLOCK_MASK) >>> 0 : t - back;
+  if (C.eventStart[i] === start + 1) {
+    C.eventStart[i] = from + 1;
+    C.eventUnits[i] = Math.max(C.eventUnits[i] - back, loopStart);
+  }
+  C.animationStart[i] = from;
+}
+
+/** Entity i's loop flag; a loop that stops looping finishes the pass it is in. */
+function setLoopAt(i, asset, loop) {
+  if (!loop && LpcAnimComponent.loop[i] !== 0) finishPassAt(i, asset);
+  LpcAnimComponent.loop[i] = loop ? 1 : 0;
+}
+
 function pauseAt(i) {
   LpcAnimComponent.playing[i] = 0;
   retimeClipAt(i, 0);
@@ -418,7 +450,7 @@ function playAt(i, action, loop) {
   }
   const d = drawnDirection(i);
   if (a === LpcAnimComponent.actionId[i] && LpcAnimComponent.playing[i] !== 0 && clipOf(asset, a, d) === LpcAnimComponent.clipId[i]) {
-    if (loop !== undefined) LpcAnimComponent.loop[i] = loop ? 1 : 0;
+    if (loop !== undefined) setLoopAt(i, asset, loop);
     return;
   }
   const same = a === LpcAnimComponent.actionId[i];

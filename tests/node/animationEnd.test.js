@@ -441,6 +441,36 @@ test('a .lpc action played once: its steps\' events as its clock passes them, th
   assert.deepEqual(heard.slice(3), ['1:fire!', '1:eject!', '1:shoot']);
 });
 
+test('a looping .lpc action set to play once finishes the pass it is in, then ends', async () => {
+  registerMini();
+  Transform.active[1] = 1;
+  LpcAnimComponent.active[1] = 1;
+  const { w, heard } = await lpcLogic(Uint32Array.of(1, 1));
+  const lpc = Object.create(LpcAnimComponent.prototype);
+  Object.defineProperty(lpc, 'index', { value: 1 });
+  Time._setSimNow(1000);
+  LpcAnimComponent.setAsset(1, 'mini', 'walk');
+  // Steps at 0, 100 and 200 ms, then 1 and 2 again each 200 ms: at 1150 ms, step 1 of the pass from 1100 to 1300.
+  Time._setSimNow(2150);
+  scanAt(w, 2150);
+  heard.length = 0;
+  assert.equal(lpc.currentFrame, 2, 'its second step, counted from 1');
+  LpcAnimComponent.play(1, 'walk', false);
+  assert.equal(lpc.currentFrame, 2, 'the step it shows stays');
+  scanAt(w, 2150);
+  scanAt(w, 2199);
+  assert.deepEqual(heard, [], 'nothing told again, and no end yet');
+  scanAt(w, 2250);
+  assert.deepEqual(heard, ['1:step!'], 'step 2, from 2200 ms');
+  scanAt(w, 2299);
+  assert.equal(heard.length, 1);
+  scanAt(w, 2301);
+  scanAt(w, 9000);
+  assert.deepEqual(heard, ['1:step!', '1:walk'], 'the pass over, its end once');
+  Time._setSimNow(9000);
+  assert.equal(lpc.currentFrame, 3, 'its last step held');
+});
+
 test('a looping .lpc action: the loop\'s steps again each pass, a turn and a speed change tell nothing twice', async () => {
   registerMini();
   Transform.active[2] = 1;
