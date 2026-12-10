@@ -2008,7 +2008,7 @@ const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // activ
 const customActive = Query.queryActiveEntitiesSlow([WEED.Transform, WEED.SpriteRenderer]); // explicit slow path
 ```
 
-Built-in single-component entity queries are precomputed by the engine. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by logic0: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
+These single-component queries are precomputed by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `LightOccluder`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by logic0: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
 
 ```javascript
 // Public utility helpers intentionally exposed on WEED

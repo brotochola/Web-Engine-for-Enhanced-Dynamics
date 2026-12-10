@@ -29,6 +29,8 @@ export const MAX_ENTITY_TYPES = 64;
 
 /** Maximum components (fits in BigUint64 bitmask) */
 export const MAX_COMPONENTS = 64;
+/** The query mask bit of a component without an id in this scene. */
+const ABSENT_COMPONENT_BIT = 1n << BigInt(MAX_COMPONENTS);
 
 /** Maximum entities (fits in Uint16) */
 export const MAX_ENTITIES = 65535;
@@ -849,6 +851,8 @@ export class QuerySystem {
     if (queryIndex !== undefined) {
       return readPublishedQuerySnapshot(this.queryResultViews[queryIndex]);
     }
+    // A component no entity type of this scene has (_generateQueryMask's bit past every id): it finds nothing, as query().
+    if (queryMask >= ABSENT_COMPONENT_BIT) return EMPTY_QUERY_RESULT;
 
     throw new Error(
       `[QuerySystem] queryActiveEntities([${getQueryComponentNames(componentClasses)}]) is not precomputed. ` +
