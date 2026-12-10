@@ -23,6 +23,7 @@
 import { Component } from './component.js';
 import { FSMState } from './fsmState.js';
 import { entityClassOfType } from './entityTypes.js';
+import { GameObject } from './gameObject.js';
 import { Transform } from '../components/transform.js';
 import { reportWorkerError } from '../util/errorReport.js';
 
@@ -34,6 +35,15 @@ const linkedFsms = [];
 const fsmsByEntityClass = new WeakMap();
 const fsmAlone = new WeakMap();
 const NO_FSMS = [];
+
+/**
+ * The ms between two ticks of EntityClass at 60 fps: its tickInterval, read as the logic workers read it, counts only
+ * with logic.staggeredUpdates (whose countdown is there then). Without it every class ticks every frame.
+ */
+function msPerTickOf(EntityClass) {
+  const interval = EntityClass && GameObject.nextTick !== null ? EntityClass.tickInterval | 0 : 1;
+  return 16.67 * (interval > 1 ? interval : 1);
+}
 
 /** EntityClass's FSM components, in its components order (the list a logic worker registered it with). */
 function fsmsOf(EntityClass) {
@@ -73,8 +83,8 @@ function tickOneFsm(F, list, count, dt, EntityClass) {
   const nextState = F.nextState;
   const stateArray = F._stateArray;
   const onUpdates = F._onUpdates;
-  // FSM#tick's dt × ms per tick (16.67 × the type's tickInterval), the same double, once.
-  const dtMs = dt * (16.67 * (EntityClass.tickInterval || 1));
+  // FSM#tick's dt × ms per tick, the same double, once.
+  const dtMs = dt * msPerTickOf(EntityClass);
   let k = 0;
   for (;;) {
     try {
@@ -103,7 +113,7 @@ function tickOneFsm(F, list, count, dt, EntityClass) {
  */
 function tickFsms(fsms, list, count, dt, EntityClass) {
   const fsmCount = fsms.length;
-  const dtMs = dt * (16.67 * (EntityClass.tickInterval || 1));
+  const dtMs = dt * msPerTickOf(EntityClass);
   let k = 0;
   for (;;) {
     try {
@@ -285,7 +295,7 @@ export class FSM extends Component {
 
   constructor(index) {
     super(index);
-    // Its entity's ms per tick (16.67 × its class's tickInterval), read on the first tick: one FSM instance belongs to
+    // Its entity's ms per tick (msPerTickOf its class), read on the first tick: one FSM instance belongs to
     // one entity, and reading its class's tickInterval every tick cost (E-146). NaN until then.
     this._msPerTick = NaN;
   }
@@ -318,7 +328,7 @@ export class FSM extends Component {
       if (msPerTick !== msPerTick) {
         const types = Transform.entityType;
         const Entity = types ? entityClassOfType(types[i]) : undefined;
-        msPerTick = this._msPerTick = 16.67 * ((Entity && Entity.tickInterval) || 1);
+        msPerTick = this._msPerTick = msPerTickOf(Entity);
       }
       FSMClass.time[i] += dt * msPerTick;
 

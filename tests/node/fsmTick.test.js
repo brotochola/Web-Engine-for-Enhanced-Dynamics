@@ -56,9 +56,32 @@ test('a decimated entity accumulates its tick interval, its class read from its 
   }
   GameObject.classByType[7] = EveryThird;
   Transform.entityType[0] = 7;
-  const fsm = new TickTestFSM(0);
-  seen.length = 0;
-  fsm.tick(1);
-  assert.deepEqual(seen, [50]); // 16.67 * 3 = 50.01
-  assert.equal('owner' in fsm, false, 'E-540: the component holds no reference to its entity');
+  GameObject.nextTick = new Uint16Array(1); // logic.staggeredUpdates
+  try {
+    const fsm = new TickTestFSM(0);
+    seen.length = 0;
+    fsm.tick(1);
+    assert.deepEqual(seen, [50]); // 16.67 * 3 = 50.01
+    assert.equal('owner' in fsm, false, 'E-540: the component holds no reference to its entity');
+  } finally {
+    GameObject.nextTick = null;
+  }
+});
+
+test('without logic.staggeredUpdates every class ticks every frame, and its time in state counts one', () => {
+  class EveryThird extends GameObject {
+    static components = [TickTestFSM];
+    static tickInterval = 3;
+  }
+  GameObject._assignComponentClassMap(EveryThird);
+  GameObject.classByType[7] = EveryThird;
+  assert.equal(GameObject.nextTick, null);
+  for (const run of [() => new TickTestFSM(0).tick(1), () => FSM.tickAll([0], 1, 1, EveryThird), () => TickTestFSM.tickAll([0], 1, 1, EveryThird)]) {
+    TickTestFSM.initializeArrays(new SharedArrayBuffer(TickTestFSM.getBufferSize(1)), 1);
+    Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(1)), 1);
+    Transform.entityType[0] = 7;
+    seen.length = 0;
+    run();
+    assert.deepEqual(seen, [16]);
+  }
 });

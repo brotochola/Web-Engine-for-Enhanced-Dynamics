@@ -43,7 +43,9 @@ test('E-540: a component made by its entity\'s getter holds no owner, and an FSM
     assert.deepEqual(Object.keys(c).filter((k) => k !== 'index' && k !== '_msPerTick'), [], 'its constructor\'s fields only');
   }
   seen.length = 0;
+  GameObject.nextTick = new Uint16Array(N); // logic.staggeredUpdates
   fsm.tick(1);
   fsm.tick(1);
+  GameObject.nextTick = null;
   assert.deepEqual(seen, [33, 66], 'two frames a tick: 16.67 × 2 ms each');
 });
