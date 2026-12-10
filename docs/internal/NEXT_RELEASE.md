@@ -9,6 +9,13 @@ In the next release (since v0.18.0):
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
 - **Saves are format 11; earlier ones do not load** (N-546). v0.18.0 changed what a save holds and left the number at 10, so
   a save of v0.17.0 loaded half right. A save of v0.17.0 or v0.18.0 is refused now, with the version it has.
+- **A save keeps more of the liquid**: each particle's lifespan (it dies on time after a load, and a fading one goes on from
+  the alpha it had; it lived for ever) and the viscous scale given to single particles. A save whose liquid was all gone
+  leaves none: what `create()` emits stayed. A payload kept in memory (a checkpoint) loads any number of times with its
+  liquid; it was lost from the second one on.
+- **A save keeps the logic worker a spawn pinned an entity to** (`forceProcessOnLogicWorker` in the spawn config, `-1`
+  included). With fewer logic workers the pin wraps; a save made with one has no spawn pins. On a hot reload, an edited
+  `static forceProcessOnLogicWorker` applies to the entities already there.
 - **On WebGL the shadows of small casters are whole** (N-547). Since the atlas has mip levels (v0.16.0) the shadow maps cut
   a caster by a blurred level of its picture there, so a person's feet, head or thin legs could cast nothing and the
   shadow started off the feet. They read the full picture now, as WebGPU always did.
