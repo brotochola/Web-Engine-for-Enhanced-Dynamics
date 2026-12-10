@@ -18,8 +18,12 @@ const CHARACTERS = (() => {
 // lpcCrowdScene stress scene. Off by default: pre-render packs and sorts on the CPU.
 const KEYED = WEED.params?.get('keyed') === '1';
 
+// `?adobeCrowd=corner`: the crowd's first character at the camera's centre, the rest to its right and below, as the scene
+// was until 2026-12-10. The same characters in view as the measurements made before it; three quarters of the screen empty.
+const CROWD_FROM_CORNER = WEED.params?.get('adobeCrowd') === 'corner';
+
 export const stressSceneConfig = {
-  requested: { adobeCharacters: CHARACTERS, keyed: KEYED ? 1 : 0 },
+  requested: { adobeCharacters: CHARACTERS, keyed: KEYED ? 1 : 0, adobeCrowd: CROWD_FROM_CORNER ? 'corner' : 'centre' },
 };
 
 export class AdobeAnimateScene extends Scene {
@@ -100,8 +104,10 @@ export class AdobeAnimateScene extends Scene {
     const gridCols = Math.round(Math.sqrt(totalCharacters));
     const spacingX = 50;
     const spacingY = 50;
-    const startX = cx;
-    const startY = cy;
+    const gridRows = Math.ceil(totalCharacters / gridCols);
+    // The crowd around the camera, which starts at the world's centre.
+    const startX = CROWD_FROM_CORNER ? cx : cx - ((gridCols - 1) * spacingX) / 2;
+    const startY = CROWD_FROM_CORNER ? cy : cy - ((gridRows - 1) * spacingY) / 2;
 
     for (let i = 0; i < totalCharacters; i++) {
       const col = i % gridCols;
