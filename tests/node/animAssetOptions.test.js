@@ -9,6 +9,7 @@ import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { HAS_ADOBE, HAS_LPC } from '../../src/core/entityTypes.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { resetWarnOnce } from '../../src/util/dxWarn.js';
 
 // setAsset of an Adobe Animate character and of a .lpc one: what its options and names do to an entity that has been
 // something else before.
@@ -55,6 +56,27 @@ beforeEach(() => {
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   Time._setSimNow(1000);
   registerAssets();
+});
+
+test('a character or a clip that is not there is said once, by name', (t) => {
+  resetWarnOnce();
+  const said = [];
+  t.mock.method(console, 'warn', (m) => said.push(String(m)));
+  for (let n = 0; n < 2; n++) {
+    AdobeAnimComponent.setAsset(1, 'heroe', 'walk');
+    LpcAnimComponent.setAsset(1, 'cuad', 'walk');
+    AdobeAnimComponent.setAsset(1, 'hero', 'walk');
+    AdobeAnimComponent.play(1, 'run', true);
+    AdobeAnimComponent.setAsset(1, 'hero', 'runs');
+  }
+  assert.equal(said.length, 4, said.join('\n'));
+  assert.match(said[0], /AdobeAnimComponent\.setAsset\('heroe'\): no such character is loaded \(hero, quad\)/);
+  assert.match(said[1], /LpcAnimComponent\.setAsset\('cuad'\)/);
+  assert.match(said[2], /"hero" has no clip 'run' \(walk, pose\), so it plays 'walk'/);
+  // No name, no mistake: an entity with no character yet, and the first clip by default.
+  AdobeAnimComponent.setAsset(1, 'hero');
+  LpcAnimComponent.setAsset(1, '', '');
+  assert.equal(said.length, 4);
 });
 
 test('.lpc: setAsset with an action the character does not have shows its first clip, not the last character\'s number', () => {

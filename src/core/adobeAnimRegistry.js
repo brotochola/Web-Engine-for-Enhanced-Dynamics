@@ -1,3 +1,5 @@
+import { warnOnce } from '../util/dxWarn.js';
+
 export class AdobeAnimRegistry {
   static assets = new Map();
   static assetNames = [''];
@@ -33,6 +35,30 @@ export class AdobeAnimRegistry {
 
   static getAssetId(name) {
     return this.assetNameToId.get(name) ?? 0;
+  }
+
+  /**
+   * setAsset's id of character `name`; a name no loaded asset has is 0, which draws nothing, and is said once.
+   * @param {string} who the component's name
+   */
+  static assetIdOrWarn(who, name) {
+    const id = this.getAssetId(name);
+    if (id === 0 && name) {
+      const loaded = this.assetNames.slice(1).join(', ') || 'none';
+      warnOnce(`${who}:${name}`, 'animation-asset', `${who}.setAsset('${name}'): no such character is loaded (${loaded}), so it draws nothing.`);
+    }
+    return id;
+  }
+
+  /** getClipId; a name the asset's clips do not have plays its first, and is said once. */
+  static clipIdOrWarn(who, assetId, clipName) {
+    const asset = this.getAsset(assetId);
+    if (asset !== null && clipName && asset.clipNameToId?.[clipName] === undefined) {
+      const names = asset.clipNames || [];
+      warnOnce(`${who}:${asset.name}:${clipName}`, 'animation-clip',
+        `${who}: "${asset.name}" has no clip '${clipName}' (${names.join(', ')}), so it plays '${names[0]}'.`);
+    }
+    return this.getClipId(assetId, clipName);
   }
 
   static getAsset(assetOrId) {

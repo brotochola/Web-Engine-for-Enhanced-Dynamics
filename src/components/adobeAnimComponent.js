@@ -346,7 +346,7 @@ function gotoFrameAt(i, frameNum, playing) {
 /** play: clip `clipName` of entity i's asset from its start. */
 function playAt(i, clipName, loop) {
   const assetId = AdobeAnimComponent.assetId[i];
-  AdobeAnimComponent.clipId[i] = AdobeAnimRegistry.getClipId(assetId, clipName);
+  AdobeAnimComponent.clipId[i] = AdobeAnimRegistry.clipIdOrWarn('AdobeAnimComponent', assetId, clipName);
   AdobeAnimComponent.loop[i] = loop ? 1 : 0;
   AdobeAnimComponent.playing[i] = 1;
   startClipAt(i, 0);
@@ -356,7 +356,7 @@ function playAt(i, clipName, loop) {
 /** setAsset: the asset, its clip from the start, and what the options set (the rest kept, or its default). */
 function setAssetAt(i, assetName, clipName, options) {
   const o = options || AdobeAnimComponent._emptyOptions;
-  const assetId = AdobeAnimRegistry.getAssetId(assetName);
+  const assetId = AdobeAnimRegistry.assetIdOrWarn('AdobeAnimComponent', assetName);
   AdobeAnimComponent.assetId[i] = assetId;
   AdobeAnimComponent.playbackRate[i] = o.playbackRate ?? 1;
   AdobeAnimComponent.loop[i] = o.loop === false ? 0 : 1;
@@ -383,7 +383,7 @@ function setAssetAt(i, assetName, clipName, options) {
   AdobeAnimComponent.renderVisible[i] = o.visible === false ? 0 : 1;
   AdobeAnimComponent.layerMask[i] = o.layerMask ?? AdobeAnimComponent.layerMask[i] ?? 0;
 
-  AdobeAnimComponent.clipId[i] = clipName ? AdobeAnimRegistry.getClipId(assetId, clipName) : 0;
+  AdobeAnimComponent.clipId[i] = AdobeAnimRegistry.clipIdOrWarn('AdobeAnimComponent', assetId, clipName);
   startClipAt(i, 0);
   AdobeAnimComponent.applyClipBounds(i);
 }
