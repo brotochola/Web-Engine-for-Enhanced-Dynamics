@@ -36,6 +36,21 @@ test('Sun.angle turns the shadows: their direction is the sun bearing turned hal
   }
 });
 
+test('a day as long as the real one keeps the clock at any frame rate, and goes on from an hour the scene sets', () => {
+  for (const hz of [60, 144, 240]) {
+    for (const start of [6, 17, 23.95]) {
+      Sun.unbind();
+      boot(start);
+      for (let i = 0; i < hz * 600; i++) Sun.advanceTime(1000 / hz, 1, 1440);
+      const moved = (Sun.hour - start + 24) % 24;
+      assert.ok(Math.abs(moved * 60 - 10) < 0.01, `${hz} Hz from ${start}: ten minutes moved the hour ${moved * 60} minutes`);
+    }
+  }
+  Sun.hour = 8;
+  Sun.advanceTime(60000, 1, 1440);
+  assert.ok(Math.abs(Sun.hour - (8 + 1 / 60)) < 1e-5, 'the hour written by the scene');
+});
+
 test('Sun.elevation and shadowMaxLengthRatio set the shadows\' length: 1 / tan(elevation), no longer than the cap', () => {
   const w = boot();
   Sun.shadowMaxLengthRatio = 1.5;

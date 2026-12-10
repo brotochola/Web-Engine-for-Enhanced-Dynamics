@@ -118,6 +118,9 @@ export class Sun {
     static _sharedU32 = null;
     static _written = 0;
 
+    /** The hour advanceTime left, before Float32 rounded it: what it goes on from while nobody else writes the hour. */
+    static _hourExact = NaN;
+
     /** cos(phase * 2π); phase in turns. One sun/scene — plain Math.cos. */
     static _cosTau(phase01) {
         let t = phase01 - Math.floor(phase01);
@@ -200,6 +203,7 @@ export class Sun {
         this._uint32 = null;
         this._sharedU32 = null;
         this._written = 0;
+        this._hourExact = NaN;
     }
 
     /**
@@ -700,7 +704,12 @@ export class Sun {
         const hoursPerMs = 24 / (dayDurationMinutes * 60 * 1000);
         const deltaHours = deltaMs * hoursPerMs * speed;
 
-        this.setTimeOfDay(this.hour + deltaHours);
+        // Float32 counts an evening in steps of 1.9e-6 h, and a day as long as the real one moves 4.6e-6 a frame: added
+        // to the rounded hour it ran at 82 % of the clock at 60 Hz, at 165 % at 240.
+        const hour = this.hour;
+        this._hourExact = (Math.fround(this._hourExact) === hour ? this._hourExact : hour) + deltaHours;
+        this.setTimeOfDay(this._hourExact);
+        if (this._hourExact >= 24 || this._hourExact < 0) this._hourExact = this.hour;
     }
 
     /**
