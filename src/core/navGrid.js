@@ -490,12 +490,15 @@ export class NavGrid {
       this._navWorkerPort.close();
     }
     this._navWorkerPort = null;
+    this._navRing = null;
     this._initialized = false;
     this._sab = null;
     this._headerView = null;
     this._walkability = null;
     this._u32 = null;
     this._i8 = null;
+    this._pathIndex = new Int32Array(0);
+    this._pathFree = new Int32Array(0);
     this._pendingFlowfieldRequests.clear();
     this._pendingPathRequests.clear();
     this._staticFlowfields.clear();
@@ -513,6 +516,13 @@ export class NavGrid {
   }
 
   static _rememberPendingRequest(map, key, version) {
+    // The stale ones first in the map, its order being the requests': an entry left only when its answer was read, so
+    // the pairs an agent moved on from before that stayed for the whole scene.
+    for (const [old, entry] of map) {
+      if (this._isPendingRequestFresh(entry, version)) break;
+      map.delete(old);
+    }
+    map.delete(key);
     map.set(key, {
       version,
       requestedAt: performance.now(),
@@ -603,6 +613,7 @@ export class NavGrid {
    *
    * If path exists: outPos = center of next cell in path
    * If path not ready: outPos = current position, requests calculation
+   * If the target cannot be reached: outPos = current position
    */
   static getNextAStarPosition(fromX, fromY, toX, toY, outPos) {
     if (!this._initialized) {
@@ -625,14 +636,17 @@ export class NavGrid {
 
     if (slotIndex >= 0) {
       if (this._pendingPathRequests.size !== 0) this._pendingPathRequests.delete(this._makePathRequestKey(fromCell, toCell));
-      // Path exists - get next cell
+      // Path exists - get next cell; an empty one says the target cannot be reached: stay, and do not ask again
       const nextCell = this._getPathNextCell(slotIndex, fromCell);
       if (nextCell >= 0) {
         this.getCellCenter(nextCell, outPos);
-        // Refresh LRU on read so actively-used paths are not evicted
-        this._touchPathSlot(slotIndex);
-        return;
+      } else {
+        outPos.x = fromX;
+        outPos.y = fromY;
       }
+      // Refresh LRU on read so actively-used paths are not evicted
+      this._touchPathSlot(slotIndex);
+      return;
     }
 
     // Path not ready - return current position and request
