@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Worker } from 'node:worker_threads';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
   resolveForceProcessOnLogicWorker,
@@ -59,6 +60,27 @@ test('despawn of the last forced instance returns the type to stride', () => {
     GameObject.entityTypeHasForcedLogicWorker = previousFlag;
     GameObject.entityTypeForcedLogicWorkerCount = previousCount;
   }
+});
+
+test('threads that pin and unpin entities of one type at once lose no count', async () => {
+  const THREADS = 3;
+  const shared = {
+    forced: new SharedArrayBuffer(2 * (THREADS + 1)),
+    flags: new SharedArrayBuffer(1),
+    counts: new SharedArrayBuffer(2),
+    ready: new SharedArrayBuffer(4),
+  };
+  new Int16Array(shared.forced).fill(-1);
+  const workers = [];
+  for (let t = 0; t < THREADS; t++) {
+    workers.push(
+      new Worker(new URL('../helpers/pinCountWorker.mjs', import.meta.url), { workerData: { ...shared, index: t, threads: THREADS } })
+    );
+  }
+  await Promise.all(workers.map((w) => new Promise((done, fail) => w.once('exit', done).once('error', fail))));
+  // Each thread left its entity pinned.
+  assert.equal(new Uint16Array(shared.counts)[0], THREADS);
+  assert.equal(new Uint8Array(shared.flags)[0], 1);
 });
 
 test('Int16 stores 128 without wrapping into “not forced”', () => {

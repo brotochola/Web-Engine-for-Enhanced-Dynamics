@@ -1181,10 +1181,18 @@ export class GameObject {
       }
       return;
     }
-    if (prev >= 0 && counts[entityType] > 0) counts[entityType] = (counts[entityType] - 1) & 0xffff;
+    // The page, the custom workers and every logic worker spawn and despawn at once: a lost count would leave the flag
+    // at 0 with a forced entity alive, and any worker would tick it.
     // ponytail: Uint16 count; 65535 live forced instances of one type is the ceiling.
-    if (next >= 0 && counts[entityType] < 0xffff) counts[entityType] = (counts[entityType] + 1) & 0xffff;
-    if (flags && entityType < flags.length) flags[entityType] = counts[entityType] > 0 ? 1 : 0;
+    if (prev >= 0 && next < 0) Atomics.sub(counts, entityType, 1);
+    else if (prev < 0 && next >= 0) Atomics.add(counts, entityType, 1);
+    if (!flags || entityType >= flags.length) return;
+    // Until the flag agrees with the count after it was written: a slower thread may have written an older answer.
+    let forced;
+    do {
+      forced = Atomics.load(counts, entityType) > 0 ? 1 : 0;
+      Atomics.store(flags, entityType, forced);
+    } while (Atomics.load(counts, entityType) > 0 !== (forced === 1));
   }
 
   // ===========================================================================
