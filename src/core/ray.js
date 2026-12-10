@@ -761,18 +761,14 @@ export class Ray {
 
     let tMaxX, tMaxY;
     if (dirX !== 0) {
-      const nextBoundaryX =
-        (stepX > 0 ? Math.floor(xFrom * invCellSize) + 1 : Math.ceil(xFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
     } else {
       tMaxX = INF;
     }
 
     if (dirY !== 0) {
-      const nextBoundaryY =
-        (stepY > 0 ? Math.floor(yFrom * invCellSize) + 1 : Math.ceil(yFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
     } else {
       tMaxY = INF;
@@ -886,18 +882,14 @@ export class Ray {
 
     let tMaxX, tMaxY;
     if (dirX !== 0) {
-      const nextBoundaryX =
-        (stepX > 0 ? Math.floor(xFrom * invCellSize) + 1 : Math.ceil(xFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
     } else {
       tMaxX = INF;
     }
 
     if (dirY !== 0) {
-      const nextBoundaryY =
-        (stepY > 0 ? Math.floor(yFrom * invCellSize) + 1 : Math.ceil(yFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
     } else {
       tMaxY = INF;
@@ -994,18 +986,14 @@ export class Ray {
 
     let tMaxX, tMaxY;
     if (dirX !== 0) {
-      const nextBoundaryX =
-        (stepX > 0 ? Math.floor(xFrom * invCellSize) + 1 : Math.ceil(xFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
       tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
     } else {
       tMaxX = INF;
     }
 
     if (dirY !== 0) {
-      const nextBoundaryY =
-        (stepY > 0 ? Math.floor(yFrom * invCellSize) + 1 : Math.ceil(yFrom * invCellSize) - 1) *
-        cellSize;
+      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
       tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
     } else {
       tMaxY = INF;
@@ -1278,7 +1266,8 @@ export class Ray {
       ray[RAY_SHAPE_MAX] = kept >= maxHits && far[0] >= 0 ? far[0] : rayLength;
       Ray._shapeRayDistance(entityIndex);
       const distance = SHAPE_DIST[0];
-      if (distance < 0) continue;
+      // NaN too: a ray along a box's side (0 times infinity), a miss for the other casts.
+      if (!(distance >= 0)) continue;
 
       if (kept < maxHits) {
         topEntity[kept] = entityIndex;

@@ -197,13 +197,13 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, double *
   const int32_t stepY = r->dy >= 0 ? 1 : -1;
   double tMaxX, tMaxY;
   if (r->dx != 0) {
-    const double nb = (stepX > 0 ? fx + 1 : __builtin_ceil(r->x * inv) - 1) * cell;
+    const double nb = (stepX > 0 ? fx + 1 : fx) * cell;
     tMaxX = __builtin_fabs((nb - r->x) / r->dx);
   } else {
     tMaxX = INF;
   }
   if (r->dy != 0) {
-    const double nb = (stepY > 0 ? fy + 1 : __builtin_ceil(r->y * inv) - 1) * cell;
+    const double nb = (stepY > 0 ? fy + 1 : fy) * cell;
     tMaxY = __builtin_fabs((nb - r->y) / r->dy);
   } else {
     tMaxY = INF;
