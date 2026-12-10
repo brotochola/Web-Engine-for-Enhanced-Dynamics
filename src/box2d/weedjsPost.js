@@ -2041,8 +2041,8 @@
 
   function destroyWasmJointsForEntity(entityIdx) {
     if (!jointHandle || !jointViews || entityIdx < 0) return;
-    const n = maxJoints;
-    for (let idx = 0; idx < n; idx++) {
+    for (let k = 0; k < jointDenseCount; k++) {
+      const idx = jointDense[k];
       if (jointHandle[idx] < 0) continue;
       if (jointEntityA(jointViews, idx) === entityIdx || jointEntityB(jointViews, idx) === entityIdx) {
         destroyJointAt(idx);
