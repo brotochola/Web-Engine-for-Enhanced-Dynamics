@@ -63,6 +63,26 @@ test('a byte picture goes up as bytes, offset in bytes, one channel as RED', () 
   }
 });
 
+// WebGPU writes a picture's bytes as they are. WebGL multiplies a byte picture's colour by its alpha on the way while
+// UNPACK_PREMULTIPLY_ALPHA_WEBGL is on, and Pixi leaves it on after any texture of its default alphaMode (a render target
+// made or resized): the next picture update of an unlit scene went up changed, its colour 0 where its alpha was 0.
+test('a byte picture goes up as written, whatever premultiply state the upload before it left', () => {
+  const { gl, calls } = fakeGl();
+  const state = new Map();
+  gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL = 5;
+  gl.pixelStorei = (name, value) => state.set(name, value);
+  let premultiplied = null;
+  gl.texSubImage2D = (...args) => { calls.push(args); premultiplied = !!state.get(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL); };
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  const renderer = { texture: { bind() {}, getGlSource: () => ({ texture: {} }) } };
+  uploadSharedImage({
+    useWebGpu: false, gl, renderer, source: { update() {} }, bytes: new Uint8Array(new SharedArrayBuffer(4 * 4 * 4)), width: 4,
+    height: 4, format: 'rgba8unorm', rect: { x: 0, y: 0, w: 4, h: 4 }, glReady: true,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(premultiplied, false);
+});
+
 test('a float picture starts as floats, a byte picture as bytes', () => {
   const made = (format) => createSharedTextureSource({ name: format, width: 4, height: 2, format }, null, false).resource;
   assert.ok(made('r32float') instanceof Float32Array);

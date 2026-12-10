@@ -118,6 +118,9 @@ export function uploadSharedImage(opts) {
   gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.pixelStorei(gl.UNPACK_ROW_LENGTH, width);
+  // The bytes as they are, as WebGPU's writeTexture copies them: Pixi leaves the premultiply on after a texture of its
+  // default alphaMode (a render target made or resized).
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   const float = isFloatFormat(opts.format);
   const oneChannel = opts.format === 'r32float' || bpp === 1;
   const offset = rowOffset(width, y, x, bpp);
