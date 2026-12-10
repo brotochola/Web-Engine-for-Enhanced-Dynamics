@@ -888,8 +888,9 @@ function createPhysicsApi(Module) {
      * @param {Uint32Array} [color]
      * @param {Float32Array} remainingLife seconds each particle has left (snapshotParticles')
      * @param {Float32Array} totalLife its whole life, 0 for none (snapshotParticles')
+     * @param {Float32Array|null} viscousScale null: 1 for every particle (snapshotParticles')
      */
-    restoreParticles(count, x, y, vx, vy, flags, userData, color, remainingLife, totalLife) {
+    restoreParticles(count, x, y, vx, vy, flags, userData, color, remainingLife, totalLife, viscousScale) {
       const n = count | 0;
       if (n < 0) return -2;
       if (n === 0) {
@@ -935,6 +936,7 @@ function createPhysicsApi(Module) {
       Module._free(totalPtr);
       if (userPtr) Module._free(userPtr);
       if (colorPtr) Module._free(colorPtr);
+      if (r >= 0 && viscousScale) new Float32Array(heapBuf(), getParticleViscousScaleByteOffset(), n).set(viscousScale);
       return r;
     }
 
@@ -960,6 +962,7 @@ function createPhysicsApi(Module) {
           color: new Uint32Array(0),
           remainingLife: new Float32Array(0),
           totalLife: new Float32Array(0),
+          viscousScale: null,
           groupIndex: new Int32Array(0),
           restOffset: new Float32Array(0),
           groups: null,
@@ -986,6 +989,9 @@ function createPhysicsApi(Module) {
       if (colOff) color = new Uint32Array(new Uint32Array(buf, colOff, count));
       const remainingLife = new Float32Array(new Float32Array(buf, getParticleRemainingLifeByteOffset(), count));
       const totalLife = new Float32Array(new Float32Array(buf, getParticleTotalLifeByteOffset(), count));
+      // null: every particle has the default, 1 (a save then holds no column).
+      const scales = new Float32Array(buf, getParticleViscousScaleByteOffset(), count);
+      const viscousScale = scales.every((scale) => scale === 1) ? null : new Float32Array(scales);
 
       let groupIndex = new Int32Array(count);
       let restOffset = new Float32Array(count * 2);
@@ -1079,6 +1085,7 @@ function createPhysicsApi(Module) {
         color,
         remainingLife,
         totalLife,
+        viscousScale,
         groupIndex,
         restOffset,
         groups,

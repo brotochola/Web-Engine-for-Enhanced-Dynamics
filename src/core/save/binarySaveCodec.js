@@ -508,6 +508,7 @@ function writeLiquidFun(w, lf) {
   writeTyped(w, lf.flags);
   writeTyped(w, lf.remainingLife);
   writeTyped(w, lf.totalLife);
+  writeOptTyped(w, lf.viscousScale);
   writeOptTyped(w, lf.groupIndex);
   writeOptTyped(w, lf.restOffset);
 
@@ -570,6 +571,7 @@ function readLiquidFun(r) {
   const flags = readTyped(r);
   const remainingLife = readTyped(r);
   const totalLife = readTyped(r);
+  const viscousScale = readOptTyped(r);
   const groupIndex = readOptTyped(r);
   const restOffset = readOptTyped(r);
 
@@ -630,6 +632,7 @@ function readLiquidFun(r) {
     color,
     remainingLife,
     totalLife,
+    viscousScale,
     groupIndex,
     restOffset,
     groups,

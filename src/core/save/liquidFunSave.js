@@ -21,6 +21,7 @@ export function packLiquidFunSnapshot(snap) {
     color: snap.color || null,
     remainingLife: snap.remainingLife,
     totalLife: snap.totalLife,
+    viscousScale: snap.viscousScale,
     groupIndex: snap.groupIndex || null,
     restOffset: snap.restOffset || null,
     groups: snap.groups && snap.groups.slotCount > 0 ? snap.groups : null,

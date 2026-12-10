@@ -4474,6 +4474,7 @@
       color: snap.color || null,
       remainingLife: snap.remainingLife,
       totalLife: snap.totalLife,
+      viscousScale: snap.viscousScale,
       groupIndex: snap.groupIndex || null,
       restOffset: snap.restOffset || null,
       groups: snap.groups || null,
@@ -4507,7 +4508,9 @@
     const flags = payload.flags instanceof Uint32Array ? payload.flags : new Uint32Array(payload.flags || []);
     const userData = payload.userData instanceof Uint32Array ? payload.userData : payload.userData ? new Uint32Array(payload.userData) : null;
     const color = payload.color instanceof Uint32Array ? payload.color : payload.color ? new Uint32Array(payload.color) : null;
-    const r = world.restoreParticles(n, x, y, vx, vy, flags, userData, color, payload.remainingLife, payload.totalLife);
+    const r = world.restoreParticles(
+      n, x, y, vx, vy, flags, userData, color, payload.remainingLife, payload.totalLife, payload.viscousScale,
+    );
     if (r < 0) return { ok: false, reason: "wasm", code: r };
     // E-194: a restored particle that fades changes its alpha every step, as one just emitted does.
     liquidFunFading = payload.totalLife.some((life) => life > 0);
@@ -4524,17 +4527,6 @@
         pairs: payload.pairs,
       });
       if (gr < 0) return { ok: false, reason: "groups", code: gr };
-      const slots = payload.groups;
-      if (slots && world.setGroupViscousScale) {
-        const nSlots = slots.slotCount | 0;
-        const alive = slots.alive;
-        const scales = slots.viscousScale;
-        for (let i = 0; i < nSlots; i++) {
-          if (alive && !alive[i]) continue;
-          const scale = scales ? scales[i] : 1;
-          if (scale > 0 && scale !== 1) world.setGroupViscousScale(i, scale);
-        }
-      }
     }
 
     if (liquidFunGroupsViews?.lightIntensity) {

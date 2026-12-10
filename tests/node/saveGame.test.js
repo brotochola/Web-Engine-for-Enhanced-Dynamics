@@ -209,6 +209,7 @@ test('liquidFun typed-array pack + binary roundtrip', async () => {
     color: new Uint32Array([0xff112233, 0xff445566]),
     remainingLife: new Float32Array([0.5, 0]),
     totalLife: new Float32Array([-2, 0]),
+    viscousScale: new Float32Array([1, 2.5]),
     groupIndex: new Int32Array([0, 0]),
     restOffset: new Float32Array([0.5, -0.5, -0.5, 0.5]),
     groups: {
@@ -260,6 +261,7 @@ test('liquidFun typed-array pack + binary roundtrip', async () => {
   assert.deepEqual([...decoded.liquidFun.color], [0xff112233, 0xff445566]);
   assert.deepEqual([...decoded.liquidFun.remainingLife], [0.5, 0]);
   assert.deepEqual([...decoded.liquidFun.totalLife], [-2, 0]);
+  assert.deepEqual([...decoded.liquidFun.viscousScale], [1, 2.5]);
   assert.equal(decoded.liquidFun.groups.slotCount, 1);
   assert.ok(Math.abs(decoded.liquidFun.groups.strength[0] - 0.55) < 1e-6);
   assert.equal(decoded.liquidFun.pairs.count, 1);

@@ -368,7 +368,7 @@ pnpm test:visual --scene liquidfun,lfstress
 
 Weed save games snapshot LiquidFun via sibling WASM (`D:\\xampp\\htdocs\\Box2d_3.2_C_-_liquidfun`):
 
-1. `restore_particles` — clear + recreate particles (pos / vel / flags / **userData** / **color** / the **lifespan**: the seconds left and the whole life, negative when it does not fade, 0 for none)
+1. `restore_particles` — clear + recreate particles (pos / vel / flags / **userData** / **color** / the **lifespan**: the seconds left and the whole life, negative when it does not fade, 0 for none); then each particle's `viscousScale` is written on the heap (a save with every one at 1 holds no such column)
 2. `restore_particle_groups_and_pairs` — reinstall `groupIndex`, elastic `restOffset`, group slots, spring/barrier pairs
 
 Also saved: thin render SAB fields (tint / textureId / scale / alpha / layerMask). Rebuild WASM with `weedjs\\build_for_weed.bat`.

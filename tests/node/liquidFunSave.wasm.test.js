@@ -6,6 +6,8 @@
  *   lifespans, so such a particle lived for ever after a load, opaque.
  * - A save of a liquid world with no particles left clears the liquid the loading scene's create() made. It wrote no
  *   section, so the load left that liquid.
+ * - Each particle keeps its own viscous scale. A save held the groups' only, so a scale set on single particles
+ *   (LiquidFun.setViscousScale) was lost, and one set on some of a group's became the group's.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,9 +50,11 @@ function makeWorld() {
   world.createParticleSystem(10, 1000);
   const host = makeHost(world);
   /** A 60 px box of particles at x, `life` seconds long (0: for ever), of colour `color`. */
-  const box = (x, color, life = 0, fade = 0) => world.createParticleGroupBox(
-    x, 0, 30, 30, 0, 0, 0.5, life, life, fade, 1, 0, 0, 0, 0, 0, 0, color,
+  const box = (x, color, life = 0, fade = 0, viscous = 1) => world.createParticleGroupBox(
+    x, 0, 30, 30, 0, 0, 0.5, life, life, fade, viscous, 0, 0, 0, 0, 0, 0, color,
   );
+  /** Every particle's viscous scale, in order. */
+  const scales = () => [...new Float32Array(memory.buffer, world.getParticleViscousScaleByteOffset(), world.getParticleCount())];
   /** How many particles of each colour are left, and the alpha of each colour's first. */
   const look = () => {
     const n = world.getParticleCount();
@@ -60,7 +64,7 @@ function makeWorld() {
     for (let i = 0; i < n; i++) (out[colors[i].toString(16)] ??= { count: 0, alpha: alphas[i] }).count++;
     return out;
   };
-  return { world, host, box, look };
+  return { world, host, box, look, scales };
 }
 
 /** What a load hands the host: the snapshot packed, written to a file and read. */
@@ -115,6 +119,31 @@ test('particles without a lifespan stay after a load, and none is taken for a fa
   assert.equal(loaded.host.fading(), false);
   for (let s = 0; s < 300; s++) loaded.world.step(STEP, 4);
   assert.deepEqual(loaded.look(), { ff0000ff: { count: saved.count, alpha: 1 } });
+});
+
+test('each particle keeps its own viscous scale, and its group keeps the one it was made with', async () => {
+  const played = makeWorld();
+  played.box(0, FOREVER);
+  const loose = played.world.getParticleCount();
+  const thick = played.box(200, OPAQUE, 0, 0, 8);
+  played.world.setParticleViscousScale(2, 3);
+  played.world.setParticleViscousScaleRange(loose, loose + 4, 0.5);
+  const atSave = played.scales();
+  assert.deepEqual([atSave[1], atSave[2], atSave[loose], atSave[loose + 4]], [1, 3, 0.5, 8]);
+  const snapshot = played.host.snapshot();
+  const saved = await throughTheFile(snapshot);
+
+  const loaded = makeWorld();
+  loaded.host.restore(saved);
+  assert.deepEqual(loaded.scales(), atSave);
+  assert.equal(loaded.host.snapshot().groups.viscousScale[thick], 8);
+
+  const plain = makeWorld();
+  plain.box(0, FOREVER);
+  const plainSave = await throughTheFile(plain.host.snapshot());
+  assert.equal(plainSave.viscousScale, null, 'all at the default: no column in the save');
+  loaded.host.restore(plainSave);
+  assert.deepEqual(loaded.scales(), new Array(loose).fill(1), 'and a load of it takes every particle back to it');
 });
 
 test('a save of a world whose liquid is all gone leaves none after the load, whatever create() made', async () => {
