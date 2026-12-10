@@ -6,8 +6,13 @@
 // OffscreenCanvas, a bundle built without it, a module that fails to load) gets null or an AssetWorkerUnavailable error,
 // and does the job on its own thread: the same code, the same result.
 
+import { compileEngineWasm } from '../util/sceneWorkerBootstrap.js';
+
 /** One token a page load, as the scene's workers have (sceneWorkerBootstrap.js WORKER_CACHE_BUST). */
 const CACHE_BUST = `?v=${Date.now()}`;
+
+/** The asset workers that run kernels of engine.wasm: each gets the module the page compiled ({ engineWasm }, null: none). */
+const KERNEL_WORKERS = new Set(['atlasWorker']);
 
 /** The worker could not run the job (it did not load): the page does it itself. */
 export class AssetWorkerUnavailable extends Error {}
@@ -135,6 +140,16 @@ export class AssetWorker {
  * @returns {Promise<AssetWorker | null>}
  */
 export async function startAssetWorker(script, opts = {}) {
+  const started = await makeAssetWorker(script, opts);
+  if (started !== null && KERNEL_WORKERS.has(script)) {
+    compileEngineWasm().then((engineWasm) => {
+      if (!started.closed) started.worker.postMessage({ engineWasm });
+    });
+  }
+  return started;
+}
+
+async function makeAssetWorker(script, opts) {
   try {
     if (typeof opts.makeWorker === 'function') return new AssetWorker(opts.makeWorker());
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return null;

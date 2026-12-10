@@ -8,12 +8,17 @@ import { resolveFloorScaleY, resolveHeightScaleY } from '../../util/cameraView.j
 import { ASSETS_DEFAULTS, unshadedGlowsOf } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
+import { compileEngineWasm } from '../../util/sceneWorkerBootstrap.js';
 import { runJobOrHere } from '../assetWorkerClient.js';
 import { drawBuiltinTextures } from './atlasBuiltins.js';
+import { atlasKernelsFrom } from './atlasKernels.js';
 import { buildAtlas, packAtlas } from './atlasPackJob.js';
 import { withSourceUrls } from './atlasSources.js';
 import { AtlasTables } from './atlasTables.js';
 import { makeCanvas2d } from './canvas2d.js';
+
+// A pack on this thread (no worker, the inspector, the bake) takes the kernels from the page's compile of engine.wasm.
+atlasKernelsFrom(compileEngineWasm);
 
 /**
  * What a scene's config decides of its atlas.

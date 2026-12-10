@@ -47,6 +47,7 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   './sharedNormals.js',
   './atlasBuiltins.js',
   './maxRectsPacker.js',
+  './frameScan.js',
   './canvas2d.js',
   './atlasFrames.js',
   './atlasCache.js',
@@ -64,6 +65,8 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   '../../util/adobeAnimCompiler.js',
   '../../util/typedTree.js',
   '../../util/utils.js',
+  // The kernels that trim and pack (the source files above call them).
+  '../../wasm/engine.wasm',
 ]);
 
 /**

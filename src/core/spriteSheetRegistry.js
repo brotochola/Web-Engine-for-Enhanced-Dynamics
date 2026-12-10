@@ -7,10 +7,7 @@ import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from './atlas/frameIds.js';
 import { AtlasTables } from './atlas/atlasTables.js';
-import { MaxRectsPacker } from './atlas/maxRectsPacker.js';
-import { buildBigAtlas, loadImage, loadSpritesheet, markFrameTexels, orderAtlasByDeclaration, paintMapsPage, twinFormatFor } from './atlas/atlasBuild.js';
-
-export { orderAtlasByDeclaration };
+import { buildBigAtlas } from './atlas/atlasBuild.js';
 
 /**
  * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
@@ -505,8 +502,6 @@ class SpriteSheetRegistry {
     return this.spritesheetNames[id] || null;
   }
 
-  static MaxRectsPacker = MaxRectsPacker;
-
   /**
    * Create a unified BigAtlas from individual images and spritesheets, on this thread (the bake; a page without the atlas
    * worker): atlasBuild.js buildBigAtlas with the built-ins drawn here and the scene camera's heightScaleY.
@@ -538,31 +533,6 @@ class SpriteSheetRegistry {
       sceneFloorScaleY: camera ? resolveFloorScaleY(camera) : NaN,
       builtins,
     });
-  }
-
-  /** atlasBuild.js paintMapsPage (tests). */
-  static _paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false) {
-    return paintMapsPage(imagesToPack, maxWidth, maxHeight, keep);
-  }
-
-  /** atlasBuild.js twinFormatFor (tests). */
-  static _twinFormatFor(imagesToPack) {
-    return twinFormatFor(imagesToPack);
-  }
-
-  /** atlasBuild.js markFrameTexels (tests). */
-  static _markFrameTexels(frames, imagesToPack) {
-    markFrameTexels(frames, imagesToPack);
-  }
-
-  /** An image from its URL (atlasBuild.js loadImage): an <img> on the page, fetch and createImageBitmap in a worker. */
-  static _loadImage(url) {
-    return loadImage(url);
-  }
-
-  /** A spritesheet's JSON, image and maps (atlasBuild.js loadSpritesheet). */
-  static _loadSpritesheet(name, config) {
-    return loadSpritesheet(name, config);
   }
 
   // --- Texture ids ---

@@ -3,6 +3,7 @@
 // them un-premultiplied, so a pixel of low alpha comes back rounded as it does in Chrome; the reference of the page's
 // old decal readback, a fake atlas worker and fetch. Shared by the startupAtlas* tests (not a test file: no `.test.js`).
 
+import '../helpers/atlasKernels.mjs';
 import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 

@@ -1,20 +1,21 @@
 // H-EDGE on real code: what a frame's texels hold, from the packer's scans to DX-DEPTH's edge pass. The packer reads
-// each frame's alphas (frameBase.js frameAlphaKinds: a texel of 1 to 127 is soft, 128 to 254 half) and whether its
-// sheet is unshaded (DX-UNSHADED: the sheet's mark, atlasBuild.js), and writes
-// them in the frame's json base (markFrameTexels), the atlas's tables. The texture table keeps them a frame on the CPU
+// each frame's alphas (frameScan.js: a texel of 1 to 127 is soft, 128 to 254 half) and whether its sheet is unshaded
+// (DX-UNSHADED: the sheet's mark, atlasBuild.js), and puts them in the atlas's tables (markFrameTexels). The texture table keeps them a frame on the CPU
 // (instancedSpriteBatch.js buildTextureLut, textureLutTexels) and their soft-or-glow bit in each row's flags texel
 // (packTextureLutRgba), where the depth programs' vertex stage reads it (pixelDepth.js), as shaderSoftOrGlow below does:
 // the edge pass leaves a solid pixel of a frame with neither (a plain one) before reading the twin page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import '../helpers/atlasKernels.mjs';
 import { HEIGHT_UNITS, frameTwinTexels } from '../../src/render/spriteMaps.js';
-import { markFrameTexels, paintMapsPage } from '../../src/core/atlas/atlasBuild.js';
+import { markFrameTexels } from '../../src/core/atlas/atlasBuild.js';
 import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, frameAlphaKinds,
-  frameSolidRect, frameSolidTexels, lutBaseFloats,
+  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, lutBaseFloats,
 } from '../../src/render/frameBase.js';
+import { frameAlphaKinds, frameSolidRect, frameSolidTexels } from '../reference/frameScan.mjs';
 import {
   buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutPerRow, textureLutSolid, textureLutTexels,
 } from '../../src/render/instancedSpriteBatch.js';

@@ -2,12 +2,13 @@
 // discard got no early depth rejection (the GTX 1650 with Dawn's float depth formats, the Radeon on either API), so the
 // pass draws each row's quad shrunk to its frame's largest solid rectangle instead, half an atlas texel inside it, a
 // little past its row's depth, and the batch's own mesh draws the row's fragment there again. Here: the rectangle each
-// frame's scan finds (frameBase.js frameSolidRect), the texture table keeping it beside the LUT, the program the edit
+// frame's scan finds (frameScan.js), the texture table keeping it beside the LUT, the program the edit
 // makes (the batch drawing it where frames have one: opaquePassWebgpu.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { frameSolidRect, BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
+import { BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
+import { frameSolidRect } from '../reference/frameScan.mjs';
 import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';

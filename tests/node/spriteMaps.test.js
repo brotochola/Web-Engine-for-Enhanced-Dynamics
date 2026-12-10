@@ -8,6 +8,9 @@ import {
   HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, heightMapObjectProblem, normalsFromHeight,
   readHeights,
 } from '../../src/render/spriteMaps.js';
+import '../helpers/atlasKernels.mjs';
+import { loadSpritesheet } from '../../src/core/atlas/atlasBuild.js';
+import { paintMapsPage, twinFormatFor } from '../../src/core/atlas/twinPage.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED, TWIN_PAD, mapsTableLayout, packMapsTable } from '../../src/render/mapsTable.js';
 import { twinPresent } from '../../src/render/twinTexel.js';
@@ -157,7 +160,7 @@ test('the twin page holds each frame\'s maps in a window of its own, padded and 
       { sourceImg: sheet, sourceRect: { x: 6, y: 0, w: 2, h: 2 }, frameRect: { x: 4, y: 0, w: 4, h: 2 }, sourceX: 2, rect: { x: 1, y: 8, width: 2, height: 2 }, maps },
       { sourceImg: sheet, sourceRect: null, rect: { x: 0, y: 0, width: 1, height: 1 }, maps: null },
     ];
-    const twin = SpriteSheetRegistry._paintMapsPage(frames, 64, 64, true);
+    const twin = paintMapsPage(frames, 64, 64, true);
     const { width, texels } = twin;
     assert.equal(twin.canvas.width, width);
     assert.equal(width % 2, 0, 'an even width');
@@ -179,7 +182,7 @@ test('the twin page holds each frame\'s maps in a window of its own, padded and 
       }
     }
     assert.deepEqual(at(a.mapsAt.x, a.mapsAt.y).slice(2), [127, 127], 'flat heights: the normal faces the camera');
-    assert.equal(SpriteSheetRegistry._paintMapsPage([{ sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, rect: { x: 0, y: 0, width: 4, height: 2 } }], 8, 8), null);
+    assert.equal(paintMapsPage([{ sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, rect: { x: 0, y: 0, width: 4, height: 2 } }], 8, 8), null);
   });
 });
 
@@ -195,7 +198,7 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     const fr = { x: 0, y: 0, w: 6, h: 2 };
     const fp = { sourceImg: p, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 0, rect: { x: 0, y: 0, width: 4, height: 2 }, maps: shared('body') };
     const fq = { sourceImg: q, sourceRect: { x: 2, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 2, rect: { x: 8, y: 0, width: 4, height: 2 }, maps: shared('body') };
-    const twin = SpriteSheetRegistry._paintMapsPage([fp, fq], 64, 64, true);
+    const twin = paintMapsPage([fp, fq], 64, 64, true);
     assert.equal(fq.mapsAt.x - fp.mapsAt.x, 2, 'q\'s window is its trim\'s offset into the shared rectangle');
     assert.equal(fq.mapsAt.y, fp.mapsAt.y);
     const present = (x, y) => twinPresent(twin.texels, (y * twin.width + x) * 4);
@@ -204,7 +207,7 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     const higher = image(6, 2, () => [0, 4 * HEIGHT_UNITS, 0, 255]);
     const fp2 = { ...fp, mapsAt: undefined };
     const fq2 = { ...fq, maps: { ...shared('other'), heightImg: higher }, mapsAt: undefined };
-    const apart = SpriteSheetRegistry._paintMapsPage([fp2, fq2], 64, 64, true);
+    const apart = paintMapsPage([fp2, fq2], 64, 64, true);
     assert.ok(apart.width * apart.height > twin.width * twin.height, 'two rectangles take more room than one');
     const sameRect = fq2.mapsAt.x - fp2.mapsAt.x === 2 && fq2.mapsAt.y === fp2.mapsAt.y;
     assert.equal(sameRect, false, 'q is not in p\'s rectangle');
@@ -215,9 +218,9 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     // N-540: other files that hold the same texels under the same opaque pixels take the first one's rectangle.
     const fp3 = { ...fp, mapsAt: undefined };
     const fp4 = { ...fp, maps: shared('other'), mapsAt: undefined };
-    const alike = SpriteSheetRegistry._paintMapsPage([fp3, fp4], 64, 64, true);
+    const alike = paintMapsPage([fp3, fp4], 64, 64, true);
     assert.deepEqual(fp4.mapsAt, fp3.mapsAt);
-    const alone = SpriteSheetRegistry._paintMapsPage([{ ...fp, mapsAt: undefined }], 64, 64, true);
+    const alone = paintMapsPage([{ ...fp, mapsAt: undefined }], 64, 64, true);
     assert.deepEqual([alike.width, alike.height], [alone.width, alone.height]);
   });
 });
@@ -261,7 +264,7 @@ test('a relief map gives normals from its bulge and is marked relief, not height
     const color = image(4, 1, () => [255, 255, 255, 255]);
     const maps = { heightImg: null, normalImg: null, reliefImg: relief, maxHeight: 0, reliefStrength: 12, key: 'r' };
     const frame = { sourceImg: color, sourceRect: { x: 0, y: 0, w: 4, h: 1 }, frameRect: { x: 0, y: 0, w: 4, h: 1 }, rect: { x: 0, y: 0, width: 4, height: 1 }, maps };
-    const twin = SpriteSheetRegistry._paintMapsPage([frame], 64, 64, true);
+    const twin = paintMapsPage([frame], 64, 64, true);
     const at = (x) => ((frame.mapsAt.y * twin.width) + frame.mapsAt.x + x) * 4;
     const n = decodeOctahedral(twin.texels[at(1) + 2], twin.texels[at(1) + 3]);
     assert.ok(n[0] < -0.2, `it rises to the right, so it faces left: ${n}`);
@@ -367,11 +370,11 @@ test('the twin page in normalOnly reads back heightAndNormal\'s normals and pres
   const n = { maps: { normalImg: {} } };
   const h = { maps: { heightImg: {} } };
   const r = { maps: { reliefImg: {} } };
-  assert.equal(SpriteSheetRegistry._twinFormatFor([n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
+  assert.equal(twinFormatFor([n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
+  assert.equal(twinFormatFor([h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
+  assert.equal(twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
+  assert.equal(twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
+  assert.equal(twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
 });
 
 test('a heightMap object is { png, maxHeight }: any other fails a sheet at load, naming maxHeight, before anything loads', async () => {
@@ -386,11 +389,11 @@ test('a heightMap object is { png, maxHeight }: any other fails a sheet at load,
   const saved = globalThis.fetch;
   globalThis.fetch = async () => assert.fail('a sheet with a wrong heightMap fetches nothing');
   try {
-    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png', gray: 3 } }), {
+    await assert.rejects(loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png', gray: 3 } }), {
       message: 'WeedJS: assets.spritesheets.hero.heightMap { png, maxHeight }: maxHeight is how many px white stands for, a number above 0 ' +
         '(got {"png":"hero_h.png","gray":3})',
     });
-    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png' } }), /maxHeight is how many px white stands for/);
+    await assert.rejects(loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png' } }), /maxHeight is how many px white stands for/);
   } finally {
     globalThis.fetch = saved;
   }

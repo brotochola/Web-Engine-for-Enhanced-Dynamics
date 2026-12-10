@@ -47,7 +47,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
   const cut = (px, sr) => cutPixels(px, sr.x, sr.y, sr.w, sr.h);
   // A frame's colour: from the pixels its sheet's trim read (they hold every frame it keeps), else its sheet read back.
   const colourPixelsOf = (d) => d.sheetPixels || pixelsOf(d.sourceImg);
-  // A sheet's maps say which files they are (_loadSpritesheet's key); maps without one are their own.
+  // A sheet's maps say which files they are (atlasBuild.js loadSpritesheet's key); maps without one are their own.
   const ids = new Map();
   const keyOf = (maps) => {
     if (typeof maps.key === 'string') return maps.key;
@@ -222,17 +222,17 @@ function placeMapRects(rects, maxWidth, maxHeight) {
 
 /** One try of placeMapRects, in a page of `w` x `h`: null when a rectangle finds no room. */
 function packMapRects(rects, w, h) {
-  const packer = new MaxRectsPacker(w, h, TWIN_PAD);
+  const sizes = rects.flatMap((rect) => [evenTexels(rect.w), evenTexels(rect.h)]);
+  const corners = new MaxRectsPacker(w, h, TWIN_PAD).insertAll(sizes, true);
+  if (corners[corners.length - 1] < 0) return null;
   let right = 0;
   let bottom = 0;
-  for (const rect of rects) {
-    const r = packer.insert(evenTexels(rect.w), evenTexels(rect.h));
-    if (!r) return null;
-    rect.x = r.x;
-    rect.y = r.y;
-    if (r.x + r.width > right) right = r.x + r.width;
-    if (r.y + r.height > bottom) bottom = r.y + r.height;
-  }
+  rects.forEach((rect, i) => {
+    rect.x = corners[2 * i];
+    rect.y = corners[2 * i + 1];
+    right = Math.max(right, rect.x + sizes[2 * i]);
+    bottom = Math.max(bottom, rect.y + sizes[2 * i + 1]);
+  });
   return { right, bottom };
 }
 
@@ -258,7 +258,7 @@ export function twinFormatFor(imagesToPack) {
 }
 
 /**
- * E-497: a heightAndNormal twin page (_paintMapsPage's, with its texels) in another format, its canvas and (`keep`)
+ * E-497: a heightAndNormal twin page (paintMapsPage's, with its texels) in another format, its canvas and (`keep`)
  * texels.
  */
 export function twinPageIn(twin, format, keep, withCanvas = true) {

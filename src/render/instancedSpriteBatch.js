@@ -310,7 +310,7 @@ function writeLutSlot(lut, at, atlas, frame, { config, sceneFloor }) {
 }
 
 /**
- * E-576: a frame's largest solid rectangle (texels from its corner, frameBase.js frameSolidRect) into `out` at `at` in the
+ * E-576: a frame's largest solid rectangle (texels from its corner, core/atlas/frameScan.js solidRect) into `out` at `at` in the
  * frame's 0..1, and its area past the inner draw's half-texel insets (opaquePass.js opaqueInnerWgsl), in texels; 0 (and
  * `out` left at 0) without one, or with one that does not fit the frame as the atlas packed it.
  * @returns {number}

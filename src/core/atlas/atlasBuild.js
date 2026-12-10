@@ -7,15 +7,16 @@
 
 import { RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, readArtCamera } from '../../render/spriteMaps.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections,
-  measureStandingBase, readFootprint,
+  FRAME_GLOW, isRenderDirections, measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
 import { LATHE_PROFILE_FLOATS, measureLatheProfile } from '../../render/latheProfile.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetchAsset.js';
 import { loadMark } from '../../util/loadMarks.js';
+import { releaseAtlasKernels, takeAtlasKernels } from './atlasKernels.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
+import { scanFrames } from './frameScan.js';
 import { makeCanvas2d, readImagePixels } from './canvas2d.js';
 import { decalTexturesOfPages, exportedFrame } from './atlasFrames.js';
 import { atlasTablesOf } from './atlasTables.js';
@@ -23,8 +24,6 @@ import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels
 import { inferPrism, prismMapsFor } from './prismInference.js';
 import { shareNormalsAngle } from './sharedNormals.js';
 import { paintMapsPage, twinFormatFor, twinPageIn } from './twinPage.js';
-
-export { paintMapsPage, twinFormatFor };
 
 /**
  * Put the atlas inputs back in the order the scene declares its assets. Loads
@@ -107,7 +106,8 @@ const PACK_REFILL_START = 1.25;
  *   frames' bounding box in `pages`)
  */
 export function packAtlasImages(images, maxWidth, maxHeight, padding) {
-  const first = placeAtlasImages(images, maxWidth, maxHeight, padding);
+  const sizes = sizesOf(images);
+  const first = placeAtlasImages(sizes, maxWidth, maxHeight, padding);
   if (first.failed >= 0) return placeAtlasPages(images, maxWidth, maxHeight, padding);
   let area = 0;
   let widest = 0;
@@ -122,7 +122,7 @@ export function packAtlasImages(images, maxWidth, maxHeight, padding) {
   for (;;) {
     const w = Math.min(maxWidth, Math.max(side, widest + padding));
     const h = Math.min(maxHeight, Math.max(side, tallest + padding));
-    const next = placeAtlasImages(images, w, h, padding);
+    const next = placeAtlasImages(sizes, w, h, padding);
     if (next.failed < 0) return next.width * next.height < first.width * first.height ? next : first;
     if (w === maxWidth && h === maxHeight) return first;
     side = Math.ceil(side * 1.05);
@@ -151,25 +151,39 @@ export function mipAlignedSide(used, max) {
   return aligned <= max ? aligned : Math.max(used, max);
 }
 
-/**
- * Every image into a binW × binH bin, in order: the rectangles (page 0) and their bounding box, or the first that did not
- * fit.
- */
-function placeAtlasImages(images, binW, binH, padding) {
-  const packer = new MaxRectsPacker(binW, binH, padding);
-  const rects = new Array(images.length);
-  let width = 0;
-  let height = 0;
+/** Each image's width and height, as MaxRectsPacker.insertAll takes them. */
+function sizesOf(images) {
+  const sizes = new Float64Array(images.length * 2);
   for (let k = 0; k < images.length; k++) {
-    const d = images[k];
-    const rect = packer.insert(d.width, d.height);
-    if (!rect) return { rects, width, height, failed: k, pages: [{ width, height }] };
-    rect.page = 0;
-    rects[k] = rect;
-    if (rect.x + rect.width > width) width = rect.x + rect.width;
-    if (rect.y + rect.height > height) height = rect.y + rect.height;
+    sizes[2 * k] = images[k].width;
+    sizes[2 * k + 1] = images[k].height;
   }
-  return { rects, width, height, failed: -1, pages: [{ width, height }] };
+  return sizes;
+}
+
+/**
+ * Every image (its width and height in `sizes`) into a binW × binH bin, in order: the rectangles (page 0) and their
+ * bounding box, or the first that did not fit.
+ */
+function placeAtlasImages(sizes, binW, binH, padding) {
+  const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizes, true);
+  const rects = new Array(sizes.length >> 1);
+  const page = { width: 0, height: 0 };
+  let failed = -1;
+  for (let k = 0; k < rects.length && failed < 0; k++) {
+    if (corners[2 * k] < 0) failed = k;
+    else rects[k] = rectOnPage(corners, k, sizes[2 * k], sizes[2 * k + 1], 0, page);
+  }
+  return { rects, width: page.width, height: page.height, failed, pages: [page] };
+}
+
+/** The k-th corner's rectangle, of page `p`, whose bounding box (`page`) grows to hold it. */
+function rectOnPage(corners, k, width, height, p, page) {
+  const x = corners[2 * k];
+  const y = corners[2 * k + 1];
+  if (x + width > page.width) page.width = x + width;
+  if (y + height > page.height) page.height = y + height;
+  return { x, y, width, height, page: p };
 }
 
 /**
@@ -180,60 +194,35 @@ function placeAtlasImages(images, binW, binH, padding) {
 export const ATLAS_MAX_PAGES = 256;
 
 /**
- * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits (a page that refused an
- * image at least as wide and as tall is not asked again: its free space only shrinks), a new page when none holds it.
+ * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits, a new page when none holds
+ * it. A page at a time: what one leaves goes to the next, in the same order.
  * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
  *   height: number, pages: Array<{ width: number, height: number }> }}
  */
 export function placeAtlasPages(images, binW, binH, padding) {
   const pages = [];
   const rects = new Array(images.length);
-  for (let k = 0; k < images.length; k++) {
-    const d = images[k];
-    let rect = null;
-    for (let p = 0; p < pages.length && rect === null; p++) {
-      const page = pages[p];
-      if (d.width >= page.refusedW && d.height >= page.refusedH) continue;
-      rect = page.packer.insert(d.width, d.height);
-      if (rect === null) {
-        // The smallest refusal kept: what it refused, anything as large is refused too.
-        if (d.width * d.height < page.refusedW * page.refusedH) {
-          page.refusedW = d.width;
-          page.refusedH = d.height;
-        }
-      } else {
-        rect.page = p;
-      }
+  for (let left = images.map((_, k) => k); left.length > 0;) {
+    if (pages.length === ATLAS_MAX_PAGES) {
+      throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
     }
-    if (rect === null) {
-      const page = { packer: new MaxRectsPacker(binW, binH, padding), width: 0, height: 0, refusedW: INF_SIDE, refusedH: INF_SIDE };
-      rect = page.packer.insert(d.width, d.height);
-      if (rect === null) {
-        throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
-          '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
-      }
-      rect.page = pages.length;
-      pages.push(page);
-      if (pages.length > ATLAS_MAX_PAGES) {
-        throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
-      }
+    const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizesOf(left.map((k) => images[k])));
+    if (corners[0] < 0) {
+      const d = images[left[0]];
+      throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
+        '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
     }
-    rects[k] = rect;
-    const page = pages[rect.page];
-    if (rect.x + rect.width > page.width) page.width = rect.x + rect.width;
-    if (rect.y + rect.height > page.height) page.height = rect.y + rect.height;
+    const page = { width: 0, height: 0 };
+    left = left.filter((k, i) => {
+      if (corners[2 * i] < 0) return true;
+      rects[k] = rectOnPage(corners, i, images[k].width, images[k].height, pages.length, page);
+      return false;
+    });
+    pages.push(page);
   }
-  let width = 0;
-  let height = 0;
-  for (const page of pages) {
-    if (page.width > width) width = page.width;
-    if (page.height > height) height = page.height;
-  }
-  return { rects, width, height, pages: pages.map((page) => ({ width: page.width, height: page.height })) };
+  const widest = (side) => pages.reduce((most, page) => Math.max(most, page[side]), 0);
+  return { rects, width: widest('width'), height: widest('height'), pages };
 }
-
-/** A refusal's side before any (placeAtlasPages): larger than any image. */
-const INF_SIDE = Infinity;
 
 /**
  * Create a unified BigAtlas from individual images and spritesheets
@@ -267,10 +256,16 @@ const INF_SIDE = Infinity;
  *   json: object, decals: Record<number, object> | null }>} atlas: what the engine reads; json: the same described by name
  *   (TexturePacker's fields), which the tests read
  */
-export async function buildBigAtlas(
-  assetsConfig,
-  options = {}
-) {
+export async function buildBigAtlas(assetsConfig, options = {}) {
+  await takeAtlasKernels();
+  try {
+    return await buildWithKernels(assetsConfig, options);
+  } finally {
+    releaseAtlasKernels();
+  }
+}
+
+async function buildWithKernels(assetsConfig, options) {
   // Merge with defaults
   const {
     maxAtlasWidth = ASSETS_DEFAULTS.maxAtlasWidth,
@@ -325,7 +320,7 @@ export async function buildBigAtlas(
           trimResult = trimImage(img, trimAlphaThreshold);
           if (trimResult) {
             const b = trimResult.bounds;
-            texelHash = hashTexels(texelWords(trimResult.pixels), img.width, b.x, b.y, b.width, b.height);
+            texelHash = b.hash;
             if (trimResult.wasTrimmed) {
               sourceImg = trimResult.canvas;
               width = trimResult.bounds.width;
@@ -343,7 +338,7 @@ export async function buildBigAtlas(
           }
         } else {
           debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
-          texelHash = hashTexels(texelWords(readImagePixels(img)), img.width, 0, 0, img.width, img.height);
+          texelHash = scanFrames(readImagePixels(img), [{ x: 0, y: 0, w: img.width, h: img.height }], -1)[0].hash;
         }
         // N-530: its base, measured as a sheet frame's is (frameBase.js), over the part drawn (the trimmed rectangle, which
         // its anchor is a fraction of): a light's card stands on the base's edge towards the light, and baseRadius corrects
@@ -368,7 +363,7 @@ export async function buildBigAtlas(
           // H-EDGE: what its alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the trim's scan; E-448: its solid
           // texels.
           texels: trimImages && trimResult ? trimResult.bounds.kinds : undefined,
-          solidTexels: trimImages && trimResult ? trimResult.bounds.solid : undefined,
+          solidTexels: trimImages && trimResult ? trimResult.bounds.solidTexels : undefined,
           // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
           solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
           // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its file, its texels' hash, the frame whose rectangle it takes.
@@ -440,10 +435,12 @@ export async function buildBigAtlas(
           // frame cost 0.6 s of main thread for the Buenos Aires demo's 4 386 frames.
           // DX-ATLASDEDUP: with trimming off the same read is made for the frames' hashes alone (hashPixels).
           let sheetPixels = null;
+          const kept = [];
           let rx0 = Infinity, ry0 = Infinity, rx1 = -Infinity, ry1 = -Infinity;
           for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
             if (!requiredFrames.has(frameName)) continue;
             const fr = frameData.frame;
+            kept.push(fr);
             if (fr.x < rx0) rx0 = fr.x;
             if (fr.y < ry0) ry0 = fr.y;
             if (fr.x + fr.w > rx1) rx1 = fr.x + fr.w;
@@ -451,6 +448,9 @@ export async function buildBigAtlas(
           }
           const read = rx1 > rx0 ? readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0) : null;
           if (trimImages) sheetPixels = read;
+          // Each frame's trim, alphas, solid texels and hash, in `kept`'s order.
+          const scans = read !== null ? scanFrames(read, kept, trimImages ? trimAlphaThreshold : -1) : [];
+          let keptOrdinal = -1;
 
           // DX-PRISM: an isometric sheet's frames read as the prisms they show (prismInference.js): their height and normal
           // maps made here, in the same region as the pixels read, then taken as a sheet's own maps are (paintMapsPage).
@@ -485,6 +485,7 @@ export async function buildBigAtlas(
           for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
             frameOrdinal++;
             if (!requiredFrames.has(frameName)) continue;
+            const scan = scans[++keptOrdinal] ?? null;
 
             const prefixedName = `${sheetName}_${frameName}`;
             const frame = frameData.frame;
@@ -511,19 +512,15 @@ export async function buildBigAtlas(
               if (!config.pieces) lathe = latheProfileOf(opaque, whole.w, whole.h, base);
             }
 
-            let trimBounds = null;
-            if (sheetPixels) {
-              trimBounds = getTrimBoundsInPixels(sheetPixels, frame.x, frame.y, originalW, originalH, trimAlphaThreshold);
-
-              if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
-                packedWidth = trimBounds.width;
-                packedHeight = trimBounds.height;
-                trimOffsetX = trimBounds.x;
-                trimOffsetY = trimBounds.y;
-                trimmed = true;
-                trimmedCount++;
-                savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
-              }
+            const trimBounds = sheetPixels ? scan.trim : null;
+            if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
+              packedWidth = trimBounds.width;
+              packedHeight = trimBounds.height;
+              trimOffsetX = trimBounds.x;
+              trimOffsetY = trimBounds.y;
+              trimmed = true;
+              trimmedCount++;
+              savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
             }
 
             // DX-PRISM: its prism around the anchor it is drawn on (its pivot, else the sprites' default, 0.5, 1).
@@ -573,17 +570,11 @@ export async function buildBigAtlas(
               base,
               lathe,
               // H-EDGE: what the drawn part's alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the pixels the trim read.
-              texels: sheetPixels
-                ? frameAlphaKinds(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
-                : undefined,
+              texels: sheetPixels ? scan.kinds : undefined,
               // E-448: its solid texels, which the opaque pass's cover counts.
-              solidTexels: sheetPixels
-                ? frameSolidTexels(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
-                : undefined,
+              solidTexels: sheetPixels ? scan.solidTexels : undefined,
               // E-576: its largest solid rectangle, the inner draw's (opaquePass.js opaqueInnerWgsl).
-              solidRect: sheetPixels
-                ? frameSolidRect(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight) ?? undefined
-                : undefined,
+              solidRect: sheetPixels ? scan.solidRect : undefined,
               footprint: prismFootprint ?? (Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null),
               // DX-PRISM: a prism was inferred: it stands on its contact as a render does (paintMapsPage).
               prism: prismFootprint !== null,
@@ -610,7 +601,7 @@ export async function buildBigAtlas(
                 onRect.set(rectKey, entry);
                 const ox = sx - hashPixels.x;
                 const oy = sy - hashPixels.y;
-                entry.texelHash = hashTexels(words, hashPixels.width, ox, oy, packedWidth, packedHeight);
+                entry.texelHash = scan.hash;
                 if (!maps) {
                   const key = `${packedWidth}x${packedHeight}:${entry.texelHash}`;
                   const list = byHash.get(key);
@@ -986,18 +977,17 @@ export async function loadImage(url) {
   });
 }
 
-/**
- * Helper: Find the tight bounding box of non-transparent pixels in an image
- * Returns { x, y, width, height } of the content area, or null if fully transparent
- * @private
- * @param {HTMLImageElement|HTMLCanvasElement} img - Image to analyze
- * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent (0-255)
- * @returns {{x: number, y: number, width: number, height: number} | null}
- */
 /** The trim's reused canvas (getTrimBounds). */
 let trimCanvas = null;
 let trimCtx = null;
 
+/**
+ * Helper: Find the tight bounding box of non-transparent pixels in an image
+ * Returns its { x, y, width, height } with the rest of its scan (frameScan.js) and its pixels, or null if fully transparent
+ * @private
+ * @param {HTMLImageElement|HTMLCanvasElement} img - Image to analyze
+ * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent (0-255)
+ */
 export function getTrimBounds(img, alphaThreshold = 0) {
   // Draw image to canvas to read pixel data
   const w = img.width;
@@ -1021,60 +1011,13 @@ export function getTrimBounds(img, alphaThreshold = 0) {
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0);
 
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const data = imageData.data;
-
-  let minX = w, minY = h, maxX = -1, maxY = -1;
-  // H-EDGE: what its alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF); E-448: how many are solid (255).
-  let kinds = 0;
-  let solid = 0;
-
-  // Scan for non-transparent pixels
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const alpha = data[(y * w + x) * 4 + 3];
-      if (alpha !== 0 && alpha !== 255) kinds |= alpha < 128 ? FRAME_SOFT : FRAME_HALF;
-      else if (alpha === 255) solid++;
-      if (alpha > alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  // Check if any non-transparent pixels were found
-  if (maxX < 0 || maxY < 0) {
-    return null; // Fully transparent image
-  }
-
-  // E-576: the largest solid rectangle, from the trimmed part's corner (what the atlas packs).
-  const pixels = { data, x: 0, y: 0, width: w, height: h };
-  const rect = frameSolidRect(pixels, 0, 0, w, h);
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX + 1,
-    height: maxY - minY + 1,
-    kinds,
-    solid,
-    solidRect: rect !== null ? [rect[0] - minX, rect[1] - minY, rect[2], rect[3]] : undefined,
-    // DX-ATLASDEDUP: the pixels read (the whole image), for its texels' hash (trimImage hands them on, not kept).
-    pixels,
-  };
+  const pixels = { data: ctx.getImageData(0, 0, w, h).data, x: 0, y: 0, width: w, height: h };
+  const { trim, ...scan } = scanFrames(pixels, [{ x: 0, y: 0, w, h }], alphaThreshold)[0];
+  // pixels: the whole image's, for its base and lathe (trimImage hands them on, not kept).
+  return trim === null ? null : { ...trim, ...scan, pixels };
 }
 
 /**
- * Helper: Get trim bounds from an already-drawn canvas context
- * Avoids redundant drawImage calls when extracting spritesheet frames
- * @private
- * @param {CanvasRenderingContext2D} ctx - Canvas context with image already drawn
- * @param {number} width - Width of drawn area
- * @param {number} height - Height of drawn area
- * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent
- * @returns {{x: number, y: number, width: number, height: number} | null}
- */
 /**
  * DX-PRISM: what an isometric sheet (`isometricPrism: true`) needs to have its frames' prisms inferred: the twin buffers
  * its maps are written into (prismMapsFor, over the pixels read), those buffers as the sheet's maps, and the camera its
@@ -1104,36 +1047,6 @@ function prismSheet(sheetName, read, ownMaps, artCamera, sceneFloorScaleY, scene
     },
     spec: { anchorX: 0.5, anchorY: 1, floorScaleY, heightScaleY },
   };
-}
-
-/**
- * The visible part of a frame (alpha above the threshold) in an image's pixels, relative to the frame; outside the
- * image counts as transparent, as a frame drawn on its own canvas would. Null when the frame is all transparent.
- */
-export function getTrimBoundsInPixels(pixels, fx, fy, width, height, alphaThreshold = 0) {
-  const data = pixels.data;
-  const iw = pixels.width;
-  // The frame's origin in the read rectangle; what lies outside it lies outside the image.
-  const ox = fx - pixels.x;
-  const oy = fy - pixels.y;
-  const x0 = Math.max(0, -ox);
-  const y0 = Math.max(0, -oy);
-  const x1 = Math.min(width, iw - ox);
-  const y1 = Math.min(height, pixels.height - oy);
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = y0; y < y1; y++) {
-    const row = ((oy + y) * iw + ox) * 4 + 3;
-    for (let x = x0; x < x1; x++) {
-      if (data[row + x * 4] > alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (maxX < 0 || maxY < 0) return null;
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 /**

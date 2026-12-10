@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { orderAtlasByDeclaration } from '../../src/core/spriteSheetRegistry.js';
+import { orderAtlasByDeclaration } from '../../src/core/atlas/atlasBuild.js';
 
 // Spritesheet ids and atlas animation indices come from insertion order, and
 // assets were inserted as their loads finished. Components store those numbers

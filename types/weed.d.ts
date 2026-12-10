@@ -4078,20 +4078,6 @@ export interface SpriteSheetRuntimeData {
   artCamera: { floorScaleY: number; heightScaleY: number } | null;
 }
 
-export interface MaxRectsPackedRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface MaxRectsPackerApi {
-  readonly width: number;
-  readonly height: number;
-  readonly padding: number;
-  insert(width: number, height: number): MaxRectsPackedRect | null;
-}
-
 export interface SoundManifestFileEntry {
   name?: string;
   id?: string;
@@ -4149,7 +4135,6 @@ export declare class SpriteSheetRegistry {
   static readonly spritesheets: ReadonlyMap<string, SpriteSheetRuntimeData>;
   static spritesheetNames: string[];
   static spritesheetNameToId: Map<string, number>;
-  static MaxRectsPacker: new (width: number, height: number, padding?: number) => MaxRectsPackerApi;
 
   /** The index of a sheet's animation (what animationState holds), or undefined, reported, for a name it lacks. */
   static getAnimationIndex(sheetName: string, animName: string): number | undefined;

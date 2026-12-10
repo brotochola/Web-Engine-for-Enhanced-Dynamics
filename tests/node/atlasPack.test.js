@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import '../helpers/atlasKernels.mjs';
+import { MaxRectsPacker as Packer } from '../../src/core/atlas/maxRectsPacker.js';
 import { MaxRectsPackerReference } from '../reference/maxRectsPacker.mjs';
-import { loadAtlasRects, packAtlasRects } from '../bench/atlasPackMicrobench.mjs';
+import { MaxRectsPackerIndexed } from '../reference/maxRectsPackerIndexed.mjs';
+import { packAtlasRects } from '../bench/atlasKernelCases.mjs';
+import { loadAtlasRects } from '../bench/atlasPackMicrobench.mjs';
 import { checksumInts } from '../bench/microbenchHelpers.mjs';
-import { ATLAS_MIP_ALIGN, mipAlignedSide, packAtlasImages } from '../../src/core/atlas/atlasBuild.js';
+import { ATLAS_MIP_ALIGN, mipAlignedSide, packAtlasImages, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
-
-const Packer = SpriteSheetRegistry.MaxRectsPacker;
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -36,7 +37,7 @@ function randomSize(r) {
   return [40 + ((r() * 200) | 0), 30 + ((r() * 160) | 0)];
 }
 
-test('random packs: each rectangle where the reference puts it, and the same free list in the same order', () => {
+test('random packs: each rectangle where the reference puts it, and as many free rectangles left', () => {
   for (let seed = 1; seed <= 6; seed++) {
     const r = rng(seed * 7919);
     const padding = seed % 3;
@@ -47,24 +48,84 @@ test('random packs: each rectangle where the reference puts it, and the same fre
       assert.deepEqual(a.insert(w, h), b.insert(w, h), `seed ${seed} rectangle ${i} (${w}x${h})`);
       // The packer drops what is narrower than the padding: no frame fits there.
       const free = b.freeRects.filter((f) => f.width >= 2 * padding && f.height >= 2 * padding);
-      assert.deepEqual(a.freeRects, free, `seed ${seed} free list after rectangle ${i}`);
-      assert.equal(a.freeCount, free.length);
+      assert.equal(a.freeCount, free.length, `seed ${seed} free rectangles after rectangle ${i}`);
     }
   }
 });
 
-test('placeRect: rectangles that overlap, or pass the sides of the bin, leave the free list the reference leaves', () => {
-  for (let seed = 1; seed <= 4; seed++) {
-    const r = rng(seed * 104729);
-    const a = new Packer(1500, 700, 0);
-    const b = new MaxRectsPackerReference(1500, 700, 0);
-    for (let i = 0; i < 80; i++) {
-      const rect = { x: ((r() * 1700) | 0) - 100, y: ((r() * 900) | 0) - 100, width: 1 + ((r() * 150) | 0), height: 1 + ((r() * 150) | 0) };
-      a.placeRect(rect);
-      b.placeRect(rect);
-      assert.deepEqual(a.freeRects, b.freeRects, `seed ${seed} rectangle ${i}`);
+test('E-604: lists of thousands of frames, small, large and mixed, land where the JavaScript packer put them', () => {
+  const r = rng(77);
+  const sides = (lo, hi) => [lo + ((r() * (hi - lo)) | 0), lo + ((r() * (hi - lo)) | 0)];
+  // [frames, least side, longest, bin, padding]: every free rectangle small, every one large, both, and a bin too small.
+  for (const [count, lo, hi, bin, padding] of [[6000, 1, 40, 2048, 2], [900, 70, 200, 4096, 1], [3000, 3, 130, 4096, 0], [2500, 5, 90, 1500, 2]]) {
+    for (const sorted of [true, false]) {
+      const frames = Array.from({ length: count }, () => sides(lo, hi));
+      if (sorted) frames.sort((a, b) => Math.max(...b) - Math.max(...a));
+      const want = new MaxRectsPackerIndexed(bin, bin, padding);
+      const packer = new Packer(bin, bin, padding);
+      const corners = packer.insertAll(frames.flat());
+      frames.forEach(([w, h], k) => {
+        const at = want.insert(w, h);
+        assert.deepEqual([corners[2 * k], corners[2 * k + 1]], at === null ? [-1, -1] : [at.x, at.y], `${count} of ${lo}-${hi} px, sorted ${sorted}, frame ${k}`);
+      });
+      assert.equal(packer.freeCount, want.freeCount);
     }
   }
+});
+
+test('insertAll stops at the first frame with no room when it is told to, and goes on past it otherwise', () => {
+  const sizes = [60, 60, 50, 50, 30, 30];
+  assert.deepEqual([...new Packer(100, 100, 0).insertAll(sizes)], [0, 0, -1, -1, 0, 60]);
+  assert.deepEqual([...new Packer(100, 100, 0).insertAll(sizes, true)], [0, 0, -1, -1, -1, -1]);
+});
+
+test("a bin with more free rectangles than it had room for is made again with more, and two packers in turns keep each its own", () => {
+  const r = rng(31);
+  const a = new Packer(4096, 4096, 1);
+  const b = new Packer(700, 500, 0);
+  const wantA = new MaxRectsPackerIndexed(4096, 4096, 1);
+  const wantB = new MaxRectsPackerIndexed(700, 500, 0);
+  for (let k = 0; k < 9000; k++) {
+    const w = 2 + ((r() * 30) | 0);
+    const h = 2 + ((r() * 30) | 0);
+    assert.deepEqual(a.insert(w, h), wantA.insert(w, h), `frame ${k}`);
+    if (k % 900 === 0) assert.deepEqual(b.insert(w + 30, h), wantB.insert(w + 30, h), `the other bin's, at ${k}`);
+  }
+  assert.ok(a.freeCount > 1024, `${a.freeCount} free: more than the room it started with`);
+  assert.equal(a.freeCount, wantA.freeCount);
+});
+
+test('a bin 32 768 px a side is packed to its far corner, and a longer one is refused', () => {
+  const packer = new Packer(32768, 32768, 0);
+  assert.deepEqual([...packer.insertAll([32700, 32768, 68, 32700, 68, 68])], [0, 0, 32700, 0, 32700, 32700]);
+  assert.equal(packer.freeCount, 0);
+  assert.equal(packer.insert(1, 1), null);
+  assert.throws(() => new Packer(32769, 10), /32768 a side/);
+});
+
+/** Each image on the first page that takes it, the pages asked one by one: how the pages were filled before E-604. */
+function pagesOneByOne(images, w, h, padding) {
+  const pages = [];
+  return images.map((d) => {
+    for (let p = 0; ; p++) {
+      pages[p] ??= new MaxRectsPackerIndexed(w, h, padding);
+      const rect = pages[p].insert(d.width, d.height);
+      if (rect !== null) return { ...rect, page: p };
+    }
+  });
+}
+
+test('placeAtlasPages: each image on the first page it fits, as when every page was asked for it', () => {
+  const r = rng(13);
+  const images = imagesOf(Array.from({ length: 1500 }, () => randomSize(r)).sort((a, b) => Math.max(...b) - Math.max(...a)).flat());
+  const got = placeAtlasPages(images, 512, 400, 2);
+  assert.deepEqual(got.rects, pagesOneByOne(images, 512, 400, 2));
+  assert.ok(got.pages.length > 3, `${got.pages.length} pages`);
+  for (const [p, page] of got.pages.entries()) {
+    const on = got.rects.filter((rect) => rect.page === p);
+    assert.deepEqual(page, { width: Math.max(...on.map((o) => o.x + o.width)), height: Math.max(...on.map((o) => o.y + o.height)) });
+  }
+  assert.throws(() => placeAtlasPages(imagesOf([100, 90, 600, 20]), 512, 400, 2), /cannot hold "f1" \(600x20 px\)/);
 });
 
 test('N-520: frames off whole pixels get whole places, and none overlaps another', () => {
@@ -73,26 +134,6 @@ test('N-520: frames off whole pixels get whole places, and none overlaps another
   const got = packAtlasImages(images, 1024, 1024, 2);
   assertPacked(images, got, 2);
   for (const rect of got.rects) assert.ok(Number.isInteger(rect.x) && Number.isInteger(rect.y));
-});
-
-test('N-539: a placement reads a small part of the free rectangles, not all of them', () => {
-  let read = 0;
-  class Counted extends Packer {
-    _takeOverlapped(list, ...rest) {
-      read += list.length;
-      super._takeOverlapped(list, ...rest);
-    }
-  }
-  const r = rng(5);
-  const sizes = Array.from({ length: 12000 }, () => [4 + ((r() * 40) | 0), 4 + ((r() * 40) | 0)])
-    .sort((a, b) => Math.max(...b) - Math.max(...a));
-  const packer = new Counted(8192, 8192, 2);
-  let free = 0;
-  for (const [w, h] of sizes) {
-    free += packer.freeCount;
-    assert.ok(packer.insert(w, h));
-  }
-  assert.ok(read < free / 4, `${Math.round(read / sizes.length)} read of ${Math.round(free / sizes.length)} free, a placement`);
 });
 
 /** The images packAtlasImages takes, from width/height pairs. */

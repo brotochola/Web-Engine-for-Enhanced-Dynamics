@@ -4,9 +4,11 @@
 //   { id, ok: false, error, marks }
 // where `marks` are its SST-0 load marks (the page files them under the worker 'atlas'), and `background` says it still
 // works for that job after answering (SST-6: the atlas cache's write), then posts { id, backgroundDone: true, marks }.
+// Before its jobs comes { engineWasm }: engine.wasm, compiled on the page, for the atlas's kernels (atlasKernels.js).
 // Its imports stay few (no utils.js, no GameObject): a module worker evaluates its whole graph before its first message.
 
 import { decalTextureBuffers, decalTexturesOfImages } from '../core/atlas/atlasFrames.js';
+import { atlasKernelsFrom } from '../core/atlas/atlasKernels.js';
 import { packAtlas } from '../core/atlas/atlasPackJob.js';
 import { AtlasTables } from '../core/atlas/atlasTables.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
@@ -77,7 +79,13 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
   loadMark('atlas worker modules');
   // Jobs posted while the module loaded wait in the worker's queue until this is set. A module that fails to load fires
   // the Worker's error event on the page instead, which then does the job itself.
+  let takeEngineWasm;
+  atlasKernelsFrom(new Promise((resolve) => { takeEngineWasm = resolve; }));
   self.onmessage = async (e) => {
+    if (e.data.engineWasm !== undefined) {
+      takeEngineWasm(e.data.engineWasm);
+      return;
+    }
     const { message, transfer, background } = await runAtlasJob(e.data, (early) => self.postMessage(early));
     self.postMessage(message, transfer);
     if (background) {
