@@ -186,10 +186,16 @@ function windowOf(words, w, h, part, cornerX, cornerY) {
 /** The twin page's largest side: what every WebGPU device and nearly every WebGL2 one hold (scene.js asks the GPU past 4096). */
 const TWIN_MAX_SIDE = 8192;
 
+/** The page's first side: a square of this many times its rectangles' room. They fit 1.03 to 1.05 of it when they are many. */
+const PAGE_START = 1.05;
+/** How much its side grows when they do not fit. */
+const PAGE_GROWTH = 1.03;
+
 /**
- * Places the twin page's rectangles (`x`, `y` of each), largest side first, in a page of the atlas's largest size, or
- * N-540: while they do not fit it, in one twice as large by its shorter side: the colour atlas takes another page when it
- * is full, and the twin, one page, refused the scene (29 whole lit .lpc characters).
+ * Places the twin page's rectangles (`x`, `y` of each), largest side first, in a square page sized to them, which grows
+ * until they fit: in the atlas's largest page, MaxRects spread 3.3 M texels over 8.1. It grows up to the atlas's largest
+ * size or, N-540, past it: the colour atlas takes another page when it is full, and the twin, one page, refused the scene
+ * (29 whole lit .lpc characters), so the bound is then twice as large by its shorter side.
  * @param {Array<{ w: number, h: number, x: number, y: number }>} rects
  * @returns {{ right: number, bottom: number }} the room they took
  */
@@ -197,13 +203,20 @@ function placeMapRects(rects, maxWidth, maxHeight) {
   rects.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h));
   let area = 0;
   for (const r of rects) area += windowRoom(r.w, r.h);
-  for (let w = maxWidth, h = maxHeight; ; w > h ? (h *= 2) : (w *= 2)) {
-    // What its area alone does not hold is not tried: a pack of 50 000 rectangles takes many seconds.
+  let mostW = maxWidth;
+  let mostH = maxHeight;
+  for (let side = Math.sqrt(area * PAGE_START); ; side *= PAGE_GROWTH) {
+    const w = Math.min(Math.ceil(side), mostW);
+    const h = Math.min(Math.ceil(side), mostH);
+    // What its area alone does not hold is not tried: a pack of 50 000 rectangles takes a quarter of a second.
     const took = area <= w * h ? packMapRects(rects, w, h) : null;
     if (took !== null) return took;
-    if (Math.min(w, h) * 2 > TWIN_MAX_SIDE) {
+    if (w < mostW || h < mostH) continue;
+    if (Math.min(mostW, mostH) * 2 > TWIN_MAX_SIDE) {
       throw new Error(`The height and normal maps do not fit in one ${w}x${h} page: fewer sheets with maps, or smaller ones (a .lpc character's excludedActions leave actions out).`);
     }
+    if (mostW > mostH) mostH *= 2;
+    else mostW *= 2;
   }
 }
 
