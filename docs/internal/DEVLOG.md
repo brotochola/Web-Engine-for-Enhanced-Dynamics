@@ -35,6 +35,12 @@ froze the game for a second and a half. One line is left, the light's, in a corn
 immortal, and a save of a dry world got the rain of `create()`. The save format was still mine to change until the next
 release, so all of it went in at once.
 
+**A save should outlive the next update of the game.** It held a character as "the third one", a layer as "bit six", a
+state as "number two": put a new character ahead of the others in the list and every old save loaded somebody else, on
+another layer, doing something else. Sprites had been fixed for this already; the rest was waiting for the day it would
+bite. Saves hold names now, for everything a game lists, and what the update dropped is simply not there, instead of
+being replaced by whoever took its number. Saving costs what it cost: some 6.5 ms for twenty thousand entities.
+
 **Starting a game is a page, not a package.** This morning's fix was for a template nobody could install, because it was never
 published. I did not want a package. START.md has three files to copy and one command, and the engine comes
 from the CDN. The same script that walked the template walks the page: it takes the code out of the document, plays

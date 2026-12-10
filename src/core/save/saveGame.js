@@ -9,8 +9,8 @@ import {
   isEntityClassSerializable,
   SAVE_MAGIC,
   savedEntityCount,
-  remapSpriteNames,
 } from './entitySaveSnapshot.js';
+import { remapNames } from './savedNames.js';
 import { SaveStore } from './saveStore.js';
 import {
   packLiquidFunSnapshot,
@@ -289,8 +289,8 @@ export function applySavePayloadToScene(scene, payload, options = {}) {
   applyTime(payload.timeScale);
   applySimNow(payload.simNowMs);
   applyNav(payload.nav);
-  // The saved sprites, by name, at the ids they have in this scene's atlas (a re-bake reorders them).
-  remapSpriteNames(entities, payload.spriteNames);
+  // What the save holds by number (characters, layers, sprites, states), at the numbers their names have in this scene.
+  remapNames(payload, scene);
 
   const completePromise = new Promise((resolve, reject) => {
     scene._pendingRestoreComplete = { resolve, reject };

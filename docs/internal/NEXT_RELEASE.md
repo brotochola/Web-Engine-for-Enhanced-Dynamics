@@ -9,6 +9,11 @@ In the next release (since v0.18.0):
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
 - **Saves are format 11; earlier ones do not load** (N-546). v0.18.0 changed what a save holds and left the number at 10, so
   a save of v0.17.0 loaded half right. A save of v0.17.0 or v0.18.0 is refused now, with the version it has.
+- **A save survives an update that reorders the game's lists.** Characters (`.lpc` and Adobe), their clips and actions, layers,
+  textures (a mesh's, the liquid's, a shadow's own frame), directionless animations and FSM states are found by name at a
+  load, as sprites were: adding a character or a layer ahead of the others gave an older save other characters on other
+  layers. What the game dropped is not drawn, or gives way to the default (a character's first clip, the `entities` layer,
+  the FSM's `initial`), with one warning; a dropped sprite kept its old number, which is another sprite now.
 - **A save keeps more of the liquid**: each particle's lifespan (it dies on time after a load, and a fading one goes on from
   the alpha it had; it lived for ever) and the viscous scale given to single particles. A save whose liquid was all gone
   leaves none: what `create()` emits stayed. A payload kept in memory (a checkpoint) loads any number of times with its

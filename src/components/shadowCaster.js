@@ -191,18 +191,11 @@ export function resetCasterWall(i) {
   LightOccluder.block[i] = 1;
 }
 
-/** atlasFrameStart's table by bigAtlas record: each animation's first global frame id (a new record makes a new one). */
+/** atlasFrameStarts' tables by bigAtlas record (a new record makes a new one). */
 const _frameStarts = new WeakMap();
 
-/**
- * The global frame id of bigAtlas animation `name`'s first frame (the texture table's row the shadow programs read, not
- * the animation's index: they differ past any animation of more than one frame), -1 for none. Counted as the renderer
- * counts them (textureMetadata.js animationFrameStart).
- */
-function atlasFrameStart(name) {
-  const atlas = name ? SpriteSheetRegistry.spritesheets?.get?.('bigAtlas') : undefined;
-  const anim = atlas?.animations?.[name];
-  if (!anim || !(anim.index >= 0)) return -1;
+/** Each bigAtlas animation's first global frame id, by the animation's index. */
+function atlasFrameStarts(atlas) {
   let starts = _frameStarts.get(atlas);
   if (!starts) {
     const n = atlas.totalAnimations | 0;
@@ -214,7 +207,31 @@ function atlasFrameStart(name) {
     }
     _frameStarts.set(atlas, starts);
   }
+  return starts;
+}
+
+/**
+ * The global frame id of bigAtlas animation `name`'s first frame (the texture table's row the shadow programs read, not
+ * the animation's index: they differ past any animation of more than one frame), -1 for none. Counted as the renderer
+ * counts them (textureMetadata.js animationFrameStart).
+ */
+function atlasFrameStart(name) {
+  const atlas = name ? SpriteSheetRegistry.spritesheets?.get?.('bigAtlas') : undefined;
+  const anim = atlas?.animations?.[name];
+  if (!anim || !(anim.index >= 0)) return -1;
+  const starts = atlasFrameStarts(atlas);
   return anim.index < starts.length ? starts[anim.index] : -1;
+}
+
+/** What ShadowCaster.textureId holds for bigAtlas animation `name` (setSprite({ frame })): its first frame's id + 1, 0 for none. */
+export function casterFrameIdOf(name) {
+  return atlasFrameStart(name) + 1;
+}
+
+/** The bigAtlas animation a ShadowCaster.textureId above 0 names, or undefined (a save's names). */
+export function casterFrameNameOf(textureId) {
+  const atlas = SpriteSheetRegistry.spritesheets?.get?.('bigAtlas');
+  return atlas ? atlas.indexToName[atlasFrameStarts(atlas).indexOf(textureId - 1)] : undefined;
 }
 
 /**

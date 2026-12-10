@@ -1172,6 +1172,27 @@ class SpriteSheetRegistry {
     console.warn(`getTextureId: "${textureName}" not found in animations or frames`);
     return 0;
   }
+
+  /**
+   * The id a component's texture column (u16: a mesh's, the liquid's) holds for an atlas animation, or for one of its
+   * frames, by name; -1 for a name the atlas lacks, or a character's piece past the column (COLUMN_ANIMATION_INDEX_MAX).
+   * @param {string} name
+   * @returns {number}
+   */
+  static _textureIdOf(name) {
+    const id = this.spritesheets.get('bigAtlas')?.animations?.[name]?.index ?? Infinity;
+    if (id <= COLUMN_ANIMATION_INDEX_MAX) return id;
+    const frameId = this.decalFrameNameToId?.[name] ?? Infinity;
+    return frameId <= COLUMN_ANIMATION_INDEX_MAX ? frameId : -1;
+  }
+
+  /** The name _textureIdOf gives `id` for, or undefined. */
+  static _textureNameOf(id) {
+    const name = this.spritesheets.get('bigAtlas')?.indexToName?.[id];
+    if (name !== undefined) return name;
+    for (const frame in this.decalFrameNameToId) if (this.decalFrameNameToId[frame] === id) return frame;
+    return undefined;
+  }
 }
 
 // ES6 module export

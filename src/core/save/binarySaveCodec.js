@@ -27,8 +27,9 @@ export const SECTION = Object.freeze({
   CUSTOM: 20,
   /** u8 layout, then JSON: plain JS fields of instances, per logic worker. Hot reload saves only. */
   INSTANCE_FIELDS: 21,
-  /** u8 layout, u32 count, then per sprite the saved u16 sheet id and u16 animation index and the two names (format 10). */
-  SPRITE_NAMES: 22,
+  /** u8 layout, u8 kinds; per kind its name, u32 count and, per number of it the rows hold, f64 id, u8 names, the names
+   * (savedNames.js). Format 10 had the sprites' alone here (SPRITE_NAMES). */
+  NAMES: 22,
   /** u8 layout, then the entities a spawn's config pinned: their indices and each one's logic worker (spawnPins.js). */
   SPAWN_PINS: 23,
 });
@@ -816,28 +817,35 @@ function writeInstanceFields(w, value) {
   w.str(JSON.stringify(value));
 }
 
-// SPRITE_NAMES: the names of the sprites the saved SpriteRenderer rows show (entitySaveSnapshot.js collectSpriteNames).
-function writeSpriteNames(w, list) {
+// NAMES: savedNames.js collectNames' list.
+function writeNames(w, kinds) {
   w.u8(SECTION_LAYOUT);
-  w.u32(list.length);
-  for (let k = 0; k < list.length; k++) {
-    const e = list[k];
-    w.u16(e.sheetId);
-    w.u16(e.animationIndex);
-    w.str(e.sheet);
-    w.str(e.animation);
+  w.u8(kinds.length);
+  for (const { kind, entries } of kinds) {
+    w.str(kind);
+    w.u32(entries.length);
+    for (const { id, names } of entries) {
+      w.f64(id);
+      w.u8(names.length);
+      for (const name of names) w.str(name);
+    }
   }
 }
 
-function readSpriteNames(r) {
-  const n = r.u32();
-  const out = new Array(n);
-  for (let k = 0; k < n; k++) {
-    const sheetId = r.u16();
-    const animationIndex = r.u16();
-    out[k] = { sheetId, animationIndex, sheet: r.str(), animation: r.str() };
+function readNames(r) {
+  const kinds = new Array(r.u8());
+  for (let k = 0; k < kinds.length; k++) {
+    const kind = r.str();
+    const entries = new Array(r.u32());
+    for (let e = 0; e < entries.length; e++) {
+      const id = r.f64();
+      const names = new Array(r.u8());
+      for (let n = 0; n < names.length; n++) names[n] = r.str();
+      entries[e] = { id, names };
+    }
+    kinds[k] = { kind, entries };
   }
-  return out;
+  return kinds;
 }
 
 function writeSpawnPins(w, pins) {
@@ -952,8 +960,8 @@ export function encodeBinarySaveBody(payload) {
   if (payload.instanceFields) {
     pushSection(sections, SECTION.INSTANCE_FIELDS, (w) => writeInstanceFields(w, payload.instanceFields));
   }
-  if (payload.spriteNames?.length) {
-    pushSection(sections, SECTION.SPRITE_NAMES, (w) => writeSpriteNames(w, payload.spriteNames));
+  if (payload.names?.length) {
+    pushSection(sections, SECTION.NAMES, (w) => writeNames(w, payload.names));
   }
   if (payload.spawnPins) {
     pushSection(sections, SECTION.SPAWN_PINS, (w) => writeSpawnPins(w, payload.spawnPins));
@@ -1025,8 +1033,8 @@ export function decodeBinarySaveBody(bytes) {
     // A save whose scene had no onSaveGame has no CUSTOM section: null, not an error.
     custom: readVersioned(map, SECTION.CUSTOM, 'custom', readCustom),
     instanceFields: readVersioned(map, SECTION.INSTANCE_FIELDS, 'instance fields', readCustom),
-    // Absent: no saved row shows a sprite.
-    spriteNames: readVersioned(map, SECTION.SPRITE_NAMES, 'sprite name', readSpriteNames),
+    // Absent: the saved rows hold no number that has a name.
+    names: readVersioned(map, SECTION.NAMES, 'names', readNames),
     // Absent: every saved entity goes where its class puts it.
     spawnPins: readVersioned(map, SECTION.SPAWN_PINS, 'spawn pin', readSpawnPins),
   };

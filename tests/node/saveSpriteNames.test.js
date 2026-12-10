@@ -82,13 +82,12 @@ test('a save loads into a re-baked atlas with each entity showing the sprite it 
   }
 });
 
-test('a sprite the new atlas lacks keeps its saved ids, with a warning', async () => {
+test('a sprite the new atlas lacks is not drawn, with a warning: its old number is another sprite here', async () => {
   installAtlas(['_empty', 'house1', 'barrel']);
   const { scene } = await buildSaveWorld([{ class: Shed, pool: 4, live: 2 }]);
   const [a, b] = liveIndicesOf(Shed);
   SpriteRenderer.setSprite(a, 'house1');
   SpriteRenderer.setSprite(b, 'barrel');
-  const barrelIds = [SpriteRenderer.spritesheetId[b], SpriteRenderer.animationState[b]];
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
   installAtlas(['_empty', 'rock', 'house1']);
@@ -104,6 +103,7 @@ test('a sprite the new atlas lacks keeps its saved ids, with a warning', async (
   const at = new Map();
   for (let k = 0; k < result.idPairs.length; k += 2) at.set(result.idPairs[k], result.idPairs[k + 1]);
   assert.equal(spriteAt(at.get(a)), 'house1');
-  assert.deepEqual([SpriteRenderer.spritesheetId[at.get(b)], SpriteRenderer.animationState[at.get(b)]], barrelIds);
+  assert.equal(SpriteRenderer.hasSprite(at.get(b)), false);
+  assert.equal(SpriteRenderer.renderVisible[at.get(b)], 0, 'hidden until the game sets one');
   assert.ok(warnings.some((w) => w.includes('bigAtlas:barrel')), warnings.join('\n'));
 });

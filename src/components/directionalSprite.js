@@ -26,8 +26,8 @@ export { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION, TURN_MARGIN_SHARE } from '
 
 /** What the entity asked for: nothing yet, a directionless animation, or a sheet's animation shown as it is. */
 const MODE_NONE = 0;
-const MODE_GROUP = 1;
-const MODE_PINNED = 2;
+export const MODE_GROUP = 1;
+export const MODE_PINNED = 2;
 
 const EMPTY = Object.freeze({ count: 0 });
 
@@ -288,6 +288,18 @@ export class DirectionalSprite extends Component {
     const t = tableOf(SpriteRenderer.spritesheetId[i]);
     const g = t.count > 0 && animIndex < t.groupOfAnim.length ? t.groupOfAnim[animIndex] : -1;
     return g >= 0 ? t.groups[g] : null;
+  }
+
+  /** The name of a sheet's directionless animation `g`, what `animation` holds in MODE_GROUP (a save's names); undefined for none. */
+  static _groupNameOf(sheetId, g) {
+    const t = tableOf(sheetId);
+    return t.count > 0 ? t.groups[g] : undefined;
+  }
+
+  /** The number of a sheet's directionless animation by name, -1 for one it does not have. */
+  static _groupIndexOf(sheetId, name) {
+    const t = tableOf(sheetId);
+    return (t.count > 0 ? t.groupIndex.get(name) : undefined) ?? -1;
   }
 
   /** The animation a group's name asks for is missing from the sheet's table: said once per sheet and name. */
