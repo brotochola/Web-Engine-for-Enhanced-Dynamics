@@ -108,6 +108,11 @@ function resolveRange(value, defaultVal, out) {
   return dest;
 }
 
+/** A tint as the commands carry it: 0 is "none" there (the default blue), so black goes as the darkest blue. */
+function tintBits(tint) {
+  return tint == null ? 0 : tint >>> 0 || 1;
+}
+
 function resolveEmit(options) {
   const o = options || {};
   let textureId = o.textureId | 0;
@@ -134,7 +139,7 @@ function resolveEmit(options) {
   dest.trackGroup = !!o.trackGroup || lightIntensity > 0;
   dest.lightIntensity = lightIntensity;
   dest.groupFlags = o.groupFlags != null ? o.groupFlags >>> 0 : 0;
-  dest.tint = o.tint != null ? o.tint : 0;
+  dest.tint = tintBits(o.tint);
   dest.textureId = textureId;
   dest.lifetimeMinSec = life.minSec;
   dest.lifetimeMaxSec = life.maxSec;
@@ -632,7 +637,7 @@ export class LiquidFun {
     if (!Box2dCommandRing.claimCommandRun(2)) return; // its payload and its create
     Box2dCommandRing.enqueueSetLiquidFunPayload(
       o.userData != null ? o.userData >>> 0 : 0,
-      packedRgba(o.tint, o.color),
+      packedRgba(tintBits(o.tint), o.color),
       o.vx || 0,
       o.vy || 0,
       0,

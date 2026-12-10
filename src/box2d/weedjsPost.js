@@ -3153,8 +3153,10 @@
       const alphaLo = emit.scaleSet ? emit.alphaMin : 1;
       const alphaHi = emit.scaleSet ? emit.alphaMax : 1;
       const mask = emit.layerMaskSet ? emit.layerMask & 0xffff : 0;
+      // Without a tint, its own colour (createParticle sends its tint as one); without either, the default blue.
+      const rgb = emit.tintBits >>> 0 || emit.color & 0xffffff || 0x3399ff;
       for (let i = oldCount; i < maxP; i++) {
-        tint[i] = emit.tintBits ? emit.tintBits >>> 0 : 0x3399ff;
+        tint[i] = rgb;
         textureId[i] = emit.textureId | 0;
         const s = scaleHi === scaleLo ? scaleLo : scaleLo + self.rng() * (scaleHi - scaleLo);
         scaleX[i] = s;
