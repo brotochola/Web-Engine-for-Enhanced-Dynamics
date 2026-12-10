@@ -1747,7 +1747,8 @@ class ParticleWorker extends AbstractWorker {
           f64[f + 1] = particleY[p];
           f64[f + 2] = particleFlipX[p] ? -particleScaleX[p] : particleScaleX[p];
           f64[f + 3] = particleFlipY[p] ? -particleScaleY[p] : particleScaleY[p];
-          f64[f + 4] = particleAlpha[p];
+          // Drawn opaque past 1 (gpuPack.c packed_tint clamps), so stamped opaque: the blend would add its colour twice.
+          f64[f + 4] = particleAlpha[p] > 1 ? 1 : particleAlpha[p];
           u32[u + 10] = particleTint[p];
           u32[u + 11] = particleBlendMode[p] === 1 ? 1 : 0;
           u32[u + 12] = byte;
@@ -1794,7 +1795,7 @@ class ParticleWorker extends AbstractWorker {
     b.f64[f + 1] = worldY;
     b.f64[f + 2] = scaleX;
     b.f64[f + 3] = scaleY;
-    b.f64[f + 4] = alpha;
+    b.f64[f + 4] = alpha > 1 ? 1 : alpha;
     b.u32[u + 10] = tint;
     b.u32[u + 11] = blendMode === 1 ? 1 : 0;
     b.u32[u + 12] = texture.wasmByte;
