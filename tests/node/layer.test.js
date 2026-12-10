@@ -93,6 +93,8 @@ test('applyConfiguredContent posts cover and tilemap from config', async () => {
           kind: LAYER_KIND.TILEMAP,
           tilemap: 'myTilemap',
           scale: 1,
+          layers: ['grass'],
+          cache: false,
           zIndex: 0.5,
         },
       },
@@ -111,6 +113,7 @@ test('applyConfiguredContent posts cover and tilemap from config', async () => {
     assert.equal(posted[0].textureId, 'landscape');
     assert.equal(posted[1].type, 'tilemap');
     assert.equal(posted[1].tilemapId, 'myTilemap');
+    assert.deepEqual([posted[1].options.scale, posted[1].options.layers, posted[1].options.cache], [1, ['grass'], false]);
   } finally {
     Layer.reset();
   }

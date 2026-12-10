@@ -1047,6 +1047,7 @@ export class Layer {
             tileScale: config.tileScale,
             scale: config.scale,
             layers: config.layers,
+            cache: config.cache,
         };
     }
 
