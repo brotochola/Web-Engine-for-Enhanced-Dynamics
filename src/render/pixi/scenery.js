@@ -270,7 +270,13 @@ export class PixiScenery {
       // A cached tilemap's layer is its holder; the camera moves the tilemap's own container in it.
       const o = s.tilemap && s.tilemap.holder ? s.tilemap.container : s.displayObject;
       if (rot) {
-        this.worker._placeWorldCamera(o, zoom * (s.sx || 1), cameraX, cameraY, rot);
+        // Turned about the canvas's centre: where it lies unturned (below), then the turn.
+        const zx = zoom * s.sx;
+        const zy = zoom * s.sy;
+        o.pivot.set((cw * 0.5 + cameraX * zoom * s.px) / zx, (ch * 0.5 + cameraY * zoom * s.py) / zy);
+        o.position.set(cw * 0.5, ch * 0.5);
+        o.scale.set(zx, zy);
+        o.rotation = rot;
         continue;
       }
       if (o.rotation) o.rotation = 0;
