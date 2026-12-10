@@ -472,8 +472,9 @@ function setAssetAt(i, assetName, action, options) {
   const C = LpcAnimComponent;
   C.assetId[i] = AdobeAnimRegistry.getAssetId(assetName);
   C.playbackRate[i] = o.playbackRate ?? 1;
-  C.scaleX[i] = o.scaleX ?? C.scaleX[i] ?? 1;
-  C.scaleY[i] = o.scaleY ?? C.scaleY[i] ?? 1;
+  // A flip is the scale's sign in the column (flipX, setFlip): an option's scale keeps the one the entity has.
+  if (o.scaleX != null) C.scaleX[i] = C.flip[i] & 1 ? -o.scaleX : o.scaleX;
+  if (o.scaleY != null) C.scaleY[i] = C.flip[i] & 2 ? -o.scaleY : o.scaleY;
   C.anchorX[i] = 0;
   C.anchorY[i] = 0;
   if (o.rotation != null) {

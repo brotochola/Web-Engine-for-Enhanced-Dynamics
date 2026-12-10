@@ -361,8 +361,9 @@ function setAssetAt(i, assetName, clipName, options) {
   AdobeAnimComponent.playbackRate[i] = o.playbackRate ?? 1;
   AdobeAnimComponent.loop[i] = o.loop === false ? 0 : 1;
   AdobeAnimComponent.playing[i] = o.playing === false ? 0 : 1;
-  AdobeAnimComponent.scaleX[i] = o.scaleX ?? AdobeAnimComponent.scaleX[i] ?? 1;
-  AdobeAnimComponent.scaleY[i] = o.scaleY ?? AdobeAnimComponent.scaleY[i] ?? 1;
+  // A flip is the scale's sign in the column (flipX, setFlip): an option's scale keeps the one the entity has.
+  if (o.scaleX != null) AdobeAnimComponent.scaleX[i] = AdobeAnimComponent.flip[i] & 1 ? -o.scaleX : o.scaleX;
+  if (o.scaleY != null) AdobeAnimComponent.scaleY[i] = AdobeAnimComponent.flip[i] & 2 ? -o.scaleY : o.scaleY;
   AdobeAnimComponent.anchorX[i] =
     o.anchorX ?? (Number.isFinite(AdobeAnimComponent.anchorX[i]) ? AdobeAnimComponent.anchorX[i] : Number.NaN);
   AdobeAnimComponent.anchorY[i] =
