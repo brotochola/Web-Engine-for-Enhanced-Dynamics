@@ -8,6 +8,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import Keyboard from '../core/keyboard.js';
 import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
+import { dropPausedPresses } from '../core/pausedInput.js';
 import { ParticleEmitter } from '../core/particleEmitter.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
@@ -443,6 +444,7 @@ export class AbstractWorker {
     this.beforeUpdate();
 
     if (this.needsGameScripts) {
+      if (resuming) dropPausedPresses();
       Keyboard.updateEdgeFlags();
       Gamepad.updateEdgeFlags();
     }

@@ -69,6 +69,7 @@ import { DebugFlags } from './debug/debugFlags.js';
 import { Mouse } from './mouse.js';
 import { Gamepad } from './gamepad.js';
 import Keyboard from './keyboard.js';
+import { dropPausedPresses } from './pausedInput.js';
 import { Flash } from './flash.js';
 import { BigAtlasInspector } from './bigAtlasInspector.js';
 import { startAssetWorker } from './assetWorkerClient.js';
@@ -368,6 +369,8 @@ class Scene extends SceneCore {
     this.state = {
       pause: false,
     };
+    /** Whether the page's last frame was a paused one. */
+    this._framePaused = false;
     /** Whether the game runs once the save reading the stopped world ends (pause and resume say it meanwhile), or null. */
     this._runsAfterSave = null;
 
@@ -3099,6 +3102,10 @@ class Scene extends SceneCore {
       }
 
       if (!this.state.pause) {
+        if (this._framePaused) {
+          this._framePaused = false;
+          dropPausedPresses();
+        }
         // 0..100 ms, as a worker's frame (updateFrameTiming): a hidden tab has no frames, and the time away is not played.
         const deltaTime = Math.max(0, Math.min(100, currentTime - this.lastFrameTime));
         this.lastFrameTime = currentTime;
@@ -3130,6 +3137,7 @@ class Scene extends SceneCore {
         // for the frame that resumes.
         Sun.publish();
         Mouse.wheel = 0;
+        this._framePaused = true;
       }
 
       // DebugUI reads mainFPS from this field
@@ -3346,6 +3354,7 @@ class Scene extends SceneCore {
     }
     this.state.pause = false;
     this.lastFrameTime = performance.now();
+    Gamepad.poll(); // paused frames do not: a button pressed meanwhile is counted before the workers look (dropPausedPresses)
     this._postToRunning('resume');
   }
 

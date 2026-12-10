@@ -387,6 +387,27 @@ export class Mouse {
     this._lastRelease2 = d[this._REL2] || 0;
   }
 
+  /**
+   * Forget the presses since the last frame (dropPausedPresses). A button held before the pause and let go during it
+   * still reads as released, so a drag or a charged shot ends.
+   */
+  static _dropPausedPresses() {
+    const d = this._data;
+    if (!d) return;
+    const lastP = this._lastDownPress;
+    const lastR = this._lastDownRelease;
+    for (let i = 0; i < this.MAX; i++) {
+      const base = this._slot(i);
+      // A button's presses pass its releases by one while it is down.
+      if (lastP[i] === lastR[i]) lastR[i] = d[base + this._RELEASE];
+      lastP[i] = d[base + this._PRESS];
+    }
+    if (this._lastPress1 === this._lastRelease1) this._lastRelease1 = d[this._REL1];
+    this._lastPress1 = d[this._PRESS1];
+    if (this._lastPress2 === this._lastRelease2) this._lastRelease2 = d[this._REL2];
+    this._lastPress2 = d[this._PRESS2];
+  }
+
   static snapshotPreviousFrame() {
     const d = this._data;
     if (!d) return;

@@ -1870,7 +1870,7 @@ See `docs/guide/TILEMAP.md` for memory layout, lifecycle, and queries.
 ```javascript
 // Input — Keyboard
 if (WEED.Keyboard.isDown('w')) { ... }     // true every frame while held
-if (WEED.Keyboard.isPressed('w')) { ... }  // true only on the press frame
+if (WEED.Keyboard.isPressed('w')) { ... }  // true only on the press frame; a press made while paused is not seen
 
 // Input — Mouse. Slot 0 is the cursor or pen, or the first finger when no cursor
 // owns the canvas. Mouse.x / isButton0Down / clicked follow that contact.
