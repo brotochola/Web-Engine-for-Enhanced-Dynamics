@@ -11,9 +11,8 @@ The work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (also a
 v0.16.0 to v0.18.0. What is open, by who it waits for:
 
 1. **Work anyone can pick:** `DX-LPC4` (rank 1: `.lpc` version 4 is merged, the owner looks at the moved frames);
-   `N-548` (Predator's logic 0.03 ms a frame slower in v0.18.0); `N-535` (the spatial worker's grid rebuild allocating
-   with the clock running, seen once); `N-521` and `N-528` (Pixi's keyed pack when every row moves); `E-378` (what the
-   pixel depth costs the colour pass); `N-491` (a copy of Predator with `.lpc` characters).
+   `E-597` (the facing pass reads about 14 columns an entity, half of the crowd's logic); `N-521` and `N-528` (Pixi's keyed pack when every row moves); `E-378` (what the pixel depth costs
+   the colour pass); `N-491` (a copy of Predator with `.lpc` characters).
 2. **The owner decides first:** `N-546` (whether a v0.17.0 save is refused), `N-538` (where an Adobe character's ground
    is), `N-537` (the 47 `.lpc` files exported again with their shadow marks), `N-492` (a standing card's shadow starts off
    one foot), `N-514` (a trimmed tiling floor with relief maps), `N-539` (packing a crowd's atlas, and caching it), `N-552`

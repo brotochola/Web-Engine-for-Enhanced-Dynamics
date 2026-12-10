@@ -28900,7 +28900,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2385"
+        "R-2385",
+        "R-2393"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -28910,9 +28911,9 @@
       "id": "N-557",
       "kind": "bug",
       "area": "physics",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
-      "title": "Every angle passed to the Box2D module became 0: a slider always slid along x, whatever its axisAngle",
+      "title": "Every angle passed to the Box2D module became 0: an entity spawned turned stood straight once it had a body, a slider always slid along x",
       "aliases": [
         "b2UnwindAngle",
         "addPrismatic axisAngle",
@@ -28921,7 +28922,9 @@
         "box2d angles"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2390"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 in the logic hunt. -ffast-math cancels the constant b2UnwindAngle rounds with; a second bug behind it made the slider's axis turn with its bodies.",
       "next": ""
@@ -28963,6 +28966,50 @@
       "result": "",
       "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
       "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene."
+    },
+    {
+      "id": "N-558",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A joint that breaks never leaves the pool, and Joint.update destroys and makes the joint again at every call",
+      "aliases": [
+        "joint leak on break",
+        "Joint.update live",
+        "removeWeedJoint",
+        "joint pool exhausted",
+        "wheel motor every frame"
+      ],
+      "refs": [],
+      "records": [
+        "R-2391"
+      ],
+      "result": "",
+      "statusText": "Read 2026-12-10 beside N-557, at the border between the engine and the Box2D module.",
+      "next": ""
+    },
+    {
+      "id": "N-559",
+      "kind": "bug",
+      "area": "core",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A bug hunt over the camera, saves, tweens, sprites, .lpc and Adobe characters, layers, GPU particles and LiquidFun",
+      "aliases": [
+        "assets hunt",
+        "camera shake after load",
+        "singleframe",
+        "liquidfun ring mixed",
+        "setFree speed"
+      ],
+      "refs": [],
+      "records": [
+        "R-2392"
+      ],
+      "result": "",
+      "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
+      "next": ""
     }
   ],
   "records": [
@@ -51359,6 +51406,56 @@
       "text": "**The pass that turns entities to face their velocity inlines into the components again.** v0.18.0's anchor work had taken its inner function past the 460 bytes of bytecode V8 inlines, so every entity paid a call.\n\nClean node kernel (the pass alone, a process per case, 8 alternating pairs, median ns an entity, main -> fix): a kept direction 33.2 -> 30.8 (8 of 8 pairs), one the game writes 107.8 -> 98.7 (7 of 8), a turning one 35.0 -> 34.8 (5 of 8), rotation 57.6 -> 58.1 (2 of 8). The last two are ties.\n\nPredator crowd, CPU traces, 4 pairs with other work on the PC: the pass 115 -> 97 ms/s over both logic workers. Logic is not that scene's critical path, so no frame rate is claimed. The first figures (-25 % and -21 %) came from a bench that subtracts another case, and its runs spread from 10 to 33 ns: dropped.",
       "commits": [
         "08bb62ce"
+      ]
+    },
+    {
+      "id": "R-2390",
+      "date": "2026-12-10",
+      "time": "06:56",
+      "timeFrom": "recorded",
+      "title": "Angles reach Box2D again",
+      "verdict": "kept",
+      "text": "**The Box2D module read every angle it was given as 0.** b2UnwindAngle rounds to whole turns by adding a large constant and taking it away, and -ffast-math cancels the two. Every released module from v0.13.0 to v0.18.0 does it (each probed: a body made at 0.7 stands at 8e-17). It did not show until SST-17 (v0.15.0), which skips a spawn's SET_TRANSFORM when the body was made from the same columns: since then an entity with a body that spawns turned stands at 0, and one whose body is made again for a new collider loses its turn. `Joint.addPrismatic` always slid along x, and behind that its axis frames left out the bodies' own turns and `localAnchorBX/BY`, so its limits were measured from where B stood when the joint was last made.\n\nFixed in the fork (branch fix/unwind-angle, abb0161 and 6b38611, not pushed): rint in b2UnwindAngle, and a slider made from both local anchors with its axis in A's space. A new body takes the entity's exact cosine and sine: Box2D's approximation is up to 0.0017 rad off, and a body made again 50 times from 0.4 would creep to 0.449. The fork's main built here gives the shipped module byte for byte; the fix adds 759 bytes.\n\nTests: bodyAngle.wasm, spawnDuringStep, jointLife.wasm (a lift that keeps its limits after a turn back and after its body is made again).",
+      "commits": [
+        "3f3a47f6"
+      ]
+    },
+    {
+      "id": "R-2391",
+      "date": "2026-12-10",
+      "time": "06:56",
+      "timeFrom": "recorded",
+      "title": "A broken joint leaves the pool; an update writes the live joint",
+      "verdict": "kept",
+      "text": "**A joint that broke never left the pool, and Joint.update made the joint again at every call.** Physics had a copy of half of Joint.remove for breaks: the slot did not go back to the free list, and the joint stayed in its two entities' lists (hasBetween, getJointCount). Now the break ring carries the joint's revision and the logic worker that reads it calls the game's own remove, unless the slot holds another joint by then.\n\nJoint.revision counts the joints made in its low half and the changes to a live one in its high half. A limit, a motor, a length or a spring is written on Box2D's live joint (update_motor_joint and two more in the glue); the same values change nothing. Node, 1 000 wheels given a new speed each step, 5 runs: 0.154 -> 0.015 ms a step; the step itself 0.371 -> 0.364, level. Writing the joint's fields in the glue and not through Box2D's setters saves 15 KB: each setter brings the replay recorder.\n\nAlso: a body that goes looks for its joints among the live ones. 32 768 slots (mamushkaDigScene's pool) with 2 000 joints and 200 bodies gone a frame: 5.3 -> 0.8 ms in Node. No scene was timed.",
+      "commits": [
+        "07adc661",
+        "0b482bfc"
+      ]
+    },
+    {
+      "id": "R-2392",
+      "date": "2026-12-10",
+      "time": "06:56",
+      "timeFrom": "recorded",
+      "title": "32 fixes over camera, saves, sprites, characters, layers and liquids",
+      "verdict": "kept",
+      "text": "**A bug hunt over the camera, saves, tweens, the sun, sprites and facing, .lpc and Adobe characters, decorations, layers, GPU particles and LiquidFun: 32 fixes, one commit each, each with a node test that failed without it.** The largest: two logic workers that emit LiquidFun at once mixed their commands (4 393 of 8 000 creates took another emission's tint, lifespan or user data in a two-thread storm; 0 now); Adobe's \"singleframe\" and \"playonce\" were not recognised, so nested symbols ran as loops (the two shipped characters compile to the same bytes); every save taken after a camera shake played it again on load; an animation of one frame played once never ended.\n\nCost: a tween of x and y, 65 535 of them, 1.55 -> 1.59 ms, with the untouched alpha path 1.34 -> 1.39: noise. No shader changed.\n\nLeft for the owner: sheets exported trimmed lose their offsets (bicho, explosions, fuego among the demos'); a LiquidFun particle's lifespan is not in a save; typed arrays as a layer's uniform; a warning for an unknown .lpc action; a decoration's skew sway has no key on the facade.",
+      "commits": [
+        "0945873f",
+        "e49f9b83"
+      ]
+    },
+    {
+      "id": "R-2393",
+      "date": "2026-12-10",
+      "time": "06:56",
+      "timeFrom": "recorded",
+      "title": "A respawned slot has its neighbours from its first frame",
+      "verdict": "kept",
+      "text": "**An entity spawned in the slot of one that died in the same tick read the dead one's neighbours on its first ticks.** The grid rewritten for what moved (E-126) hears of such a spawn only when physics lists the new body: the active list holds the slot before and after. Now the neighbour search, which already compares the slot's generation with the one its list was built in, takes the new entity's pose from its transform, and the rows that had the old pose are filtered again. The slot stays in the old cells until physics lists it.\n\nFrames without spawns, 8 alternated pairs, 16 500 bodies: the whole spatial frame 8.39 -> 8.35 ms with 3 workers and 7.35 -> 7.36 ms with 1, level. Moving the cells a frame earlier too cost 8 % of the grid step with 3 workers and 11 % with 1 in frames whose list changed: left out. Not timed in frames with such spawns, and not looked at in a browser.",
+      "commits": [
+        "fd6a1015"
       ]
     }
   ],

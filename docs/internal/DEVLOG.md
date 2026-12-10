@@ -6,6 +6,72 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 10 December 2026 (before dawn) — The Day After a Release: Reading What I Shipped
+
+**I wanted to trust v0.18.0.** A release that gives the world a third axis touches every pass, and the tests only ask
+what someone thought to ask. So the night went into reading: the whole render diff, every GLSL shader beside its WGSL
+twin, the types beside the engine, and eight demos left running, resized sixty times and loaded again and again.
+
+**Height had four holes, all at the edges.** A flyer past the side of the screen lost its shadow although the shadow
+landed in the middle of the view, because casters come from the rows that are drawn. With the camera straight down or
+from the side, the lift on screen is zero, so a drone was lit as the floor under it and a mesh floated over its own
+sprite. A hat taken off one person and put on another in the same tick kept the first one's light. N-541 to N-544.
+
+**WebGL and WebGPU did not draw the same.** The shadow maps let WebGL pick a blurred level of the atlas, so a small
+caster's feet and head cast nothing and its shadow started off the ground (N-547). Sparks that fade past zero glowed
+again. And sixteen tables of floats were declared without a precision, which GLSL reads as the lowest there is: no
+desktop cares, a phone may (N-550). The capture tool now compares what a frame is put together from, target by target,
+not only the picture at the end (M14).
+
+**A lamp as large as the world casts like a lamp.** Its shadow tile spread its texels over its whole reach, so a moon
+drew shadows in blocks fifty pixels wide. The tile covers the floor in view now, at +1 % of the light pass (E-593).
+
+**A worker that could not start froze the game without a word.** One file missing on the server, and `loadScene` never
+answered: no error, no notice, and the engine refused every other scene because it was still "loading". Only physics
+said something. Now any worker that fails before it is ready puts its name and its reason on the page, and `loadScene`
+rejects. I found it by accident, when a soak run hung for an hour (N-554).
+
+**The floor beside a person was lit by the person.** Light is drawn at a quarter of the canvas and stretched over it. In
+a plain 2D view that left a bright rim, two to four pixels wide, on the shaded floor round everyone. Now each texel of
+light knows how much of it the sprite covers, so the floor keeps its own light up to the outline and what is uncertain
+falls inside the sprite, a little dark. It costs 0.2 ms of GPU in Predator (N-510).
+
+**Logic had become slower, and it was a question of 170 bytes.** v0.18.0 moved the code that picks a character's facing
+into one function that everyone shares. At 629 bytes it passed the size V8 inlines, so every walking entity paid a call
+and its boxed numbers. Split so that the common frame fits in 349 bytes, a kept direction costs 7 % less and the pass
+weighs less in the crowd's traces (N-548). My first kernel said 25 %; measured clean, pair by pair, it was 7 or 8. What I
+keep from it is the tool: twelve seconds to list every function that passed V8's limit since any version. It caught one
+of tonight's own fixes the same hour, a ray against a circle that had made the crowd's lines of sight a fifth slower.
+
+**Three hunts where no review had been.** Navigation, rays, spatial, audio and clocks on one side, spawns, despawns, loads
+and bodies on another, and the camera, sprites, characters and liquids on the third. The rule was one: no bug without a script that shows it on the real code. Agents walked through
+walls when their path was longer than 128 cells. A ray that started on a cell's edge and went left missed what stood in
+front of it. An entity born while physics was stepping appeared where the last owner of its slot had died, moving as it
+moved. `despawnAll` could hand the same slot to two spawns. Most of the second list is one story: an index is not an
+identity, and anything sent by index must say which life it was for. The third found a save that shook the camera at every
+load because it was taken after an explosion, and two workers pouring water at once that swapped each other's colours
+(N-555, N-556, N-559).
+
+**Box2D was blind to angles.** The module is built with `-ffast-math`, and Box2D rounds an angle to whole turns by
+adding a huge constant and taking it away again. The compiler saw that the two cancel, so every angle that went in came
+out as zero. It had been so for months without a trace: the engine sent a body's turn again by another road right after making
+it. Then a speed change in November took that second trip away for new bodies, because the body was "already made from
+those columns", and since v0.15.0 a crate spawned at an angle stood up straight. I came to it from the side, through a
+slider that went along x whatever its axis. The test that asks for the angle of a newborn body is three lines (N-557).
+
+**At that same border, joints leaked.** A weld that broke was taken off one list and left on two others, with a comment
+that said so: its slot never came back, and its two boxes still counted as joined. And every `Joint.update` destroyed the
+joint to make it again, so a car that set its motor each frame had new wheels each frame. Physics now only says which
+joint broke and the game's own `remove` does the rest, and a new speed is written on the joint that is there (N-558).
+
+**The guide is run through the compiler.** Reading the types beside the engine turned up members that existed and were
+not declared, and guide examples that did not run as written. Every example in the guide and the README is now
+type-checked against `weed.d.ts` by `check:types`, and its names are checked in the node suite (N-553).
+
+**What a long session keeps: nothing.** A new tool plays a scene, resizes it sixty times and loads it again and again,
+counting each thread's heap, buffers and GPU objects. Predator on both backends, the barrio, LPC Blast, the liquid,
+Blastforge, the galaxy, the landing page and the light bench: nothing of the engine grows (M16).
+
 ## Wednesday 9 December 2026 (late) — v0.18.0: The World Gets a Height
 
 **Two days after v0.17.0, the second release of the week.** v0.17.0 put sprite animations on a clock. This one gives
