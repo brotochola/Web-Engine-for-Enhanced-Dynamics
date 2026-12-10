@@ -519,6 +519,11 @@ export class Mouse {
     if (rect) {
       x -= rect.left;
       y -= rect.top;
+      // Shown at another size than it draws (a container with autoResize off, a game's CSS): the page's pixels to its own.
+      if (camera && camera.canvasWidth > 0 && rect.width > 0 && rect.height > 0) {
+        x *= camera.canvasWidth / rect.width;
+        y *= camera.canvasHeight / rect.height;
+      }
     }
     this._writeCanvas(slot, x, y);
     if (camera) this._writeWorld(slot, camera);
