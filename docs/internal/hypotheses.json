@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-09",
+  "updated": "2026-12-10",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27444,7 +27444,9 @@
         "lamp shadow cascades",
         "long lamp shadows coarse"
       ],
-      "records": []
+      "records": [
+        "R-2366"
+      ]
     },
     {
       "id": "DX-CUSTOMWORKER",
@@ -28012,10 +28014,12 @@
       "area": "render",
       "title": "A LAYER_KIND.STATIC floor is drawn at its picture's size from (0, 0), not stretched to the world: applyCamera overwrites width = worldWidth (as on main before N-511); a fix also moves the relief's rect (floorPictureNormals)",
       "statusText": "Found by the N-511 agent (2026-12-07, dx/floor-maps-more question 3); already so on main. The owner was told it would be a row of its own.",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-07",
       "result": "",
-      "records": []
+      "records": [
+        "R-2365"
+      ]
     },
     {
       "id": "N-514",
@@ -28557,7 +28561,9 @@
       "refs": [
         "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
       ],
-      "records": [],
+      "records": [
+        "R-2364"
+      ],
       "result": "",
       "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): R-2219's open note. An Adobe root's ground is its clip pivot (the .lpc format's ground is the feet). The owner's call: a per-asset ground, or scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor).",
       "next": "Check whether N-530/N-531 already move an Adobe root's ground (adobePieceCaptureScene ?lit=1, willian under the sun); if not, the owner picks the fix."
@@ -50615,6 +50621,36 @@
       "title": "The collect without z, its ceiling: kernel −5 to −9 % before the z scan it needs; not built",
       "verdict": "note",
       "text": "Suspect 2 (the collect reads z for every entity), its ceiling first: a throwaway build of wasm/preRenderCollect.c that never reads z (walk's span end and walk_turned's half span as at z = 0, put_pose writing 0), preRenderCollectWasmMicrobench --variant wasm, 250 000 sprites, Node on this PC, median of 4 runs at HEAD against 3 runs without z, ops/s:\n  bunny    362 > 389  (time −6.9 %)\n  cull     335 > 353  (−5.1 %)\n  turned   268 > 295  (−9.3 %)\n  predator 176 > 188  (−6.2 %)\nThat is the most it can give: a real version must first learn that no entity has a z, and the engine keeps no such flag, so it would scan Transform.z every frame (1 MB at 250 000 entities, part of the gain) and double walk's copies (8 to 16). The collect is part of pre-render's step, so the scene would see a few percent at best: under the 3 % bar. Not built; the build was reverted (src/wasm/engine.wasm rebuilt from HEAD). Suspect 3 (decorationCollect and colliderFillPack add the owner's z per row: kernels −5 % and −4 % in R-2356) is smaller still: not tried."
+    },
+    {
+      "id": "R-2364",
+      "date": "2026-12-10",
+      "time": "02:45",
+      "timeFrom": "recorded",
+      "title": "Still there after N-530 and N-531: the box of the whole clip is not centred on the feet",
+      "verdict": "open",
+      "text": "Checked again on v0.18.2 (adobePieceCaptureScene ?lit=1&characters=8&zoom=1.6): willian's sun shadow still starts below and\nbeside its feet, so N-530 and N-531 (a card's foot from its anchor) do not move it. Why: an Adobe asset's anchor picks a point\nin the box of its whole clip (adobeAnimComponent.js _applyBounds: minX + width * anchorX), and the feet are not at that box's\nbottom centre. The shadow starts at the entity's point, as every caster's does; the drawing is what stands off it. The owner\npicks: a ground point in the asset's JSON (read by the compiler, the anchor's default), or scenes that anchor at the feet."
+    },
+    {
+      "id": "R-2365",
+      "date": "2026-12-10",
+      "time": "02:45",
+      "timeFrom": "recorded",
+      "title": "The static layer's sizing to the world is gone",
+      "verdict": "kept-hygiene",
+      "text": "A static layer's sprite was given the world's width and height when made; applyCamera sets its scale on the first camera\nmove, which overwrote it. The bible documents a static layer drawn at its picture's own size, so the sizing was dead code\nthat showed the picture stretched for the frames before the camera moved. Removed (2d3655fd). Node suite 4288 of 4288.",
+      "commits": [
+        "2d3655fd"
+      ]
+    },
+    {
+      "id": "R-2366",
+      "date": "2026-12-10",
+      "time": "02:45",
+      "timeFrom": "recorded",
+      "title": "Premise: which scenes' lamp tiles are off screen",
+      "verdict": "note",
+      "text": "The premise, read from the Pixi worker's own tiles (lampShadowTile 'auto', the share of the casting lamps' tile texels whose\nfloor point is on screen; floor px a texel):\n- Predator, hour 22: 48 lamps, 0.96 on screen, 3.9 px a texel (under 1 screen px at its zoom of 0.2).\n- Barrio, hour 22, zoom 1.2: 12 lamps, 0.31 to 0.37, 3.7 px a texel (4.4 screen px). Reaches of 160 to 260 px: the share is\n  low because lamps stand at the edges, not because a reach is wider than the view.\n- Light bench, resolution 1: 1.0, 0.99 px.\n- Headlights, zoom 0.71: 13 lamps of 1 300 to 1 600 px, 0.40, 6.4 to 7.8 px a texel (5.6 screen px), capped by the map's budget.\nNo demo has the filed case (a reach far wider than the view); the owner's tree workshop has (2 400 to 20 000 px).\nChosen: option (a) as a circle round the lamp that holds the farthest floor in view, by steps of 1 / sqrt(2), so the static\nvolumes' cache stays valid while the camera moves within a step. A rect cut by the view was rejected: the casters' rows and the\ncache are laid out round the lamp, and the cache would be painted again at every camera move."
     }
   ],
   "leads": [
