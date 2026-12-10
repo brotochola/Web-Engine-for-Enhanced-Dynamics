@@ -27431,7 +27431,7 @@
     {
       "id": "E-593",
       "title": "A lamp's shadow tile spends its texels on the circle round the lamp (twice its reach), wherever the camera looks: past about 820 floor px of reach at shadowResolution 1 the tile caps at 1024 texels a half and coarsens (reach 2 400: about 6 floor px a texel; 20 000: about 49), while much of the circle can be off screen",
-      "status": "open",
+      "status": "kept",
       "kind": "gpu",
       "area": "renderer",
       "date": "2026-12-05",
@@ -27446,7 +27446,8 @@
         "long lamp shadows coarse"
       ],
       "records": [
-        "R-2366"
+        "R-2366",
+        "R-2371"
       ]
     },
     {
@@ -28708,6 +28709,24 @@
       "result": "",
       "statusText": "Found 2026-12-10 reading the save code (not run): it loads with a drift warning, the character faces what onSpawned set, and a saved assetId can name another character.",
       "next": "The owner's call: format 11 refuses v0.17.0's saves, as the one-format rule says, and refuses v0.18.0's too, which are laid out as today's. Leaving it at 10 keeps v0.18.0's and loads v0.17.0's wrong."
+    },
+    {
+      "id": "N-547",
+      "kind": "bug",
+      "area": "render",
+      "status": "running",
+      "date": "2026-12-10",
+      "title": "On WebGL the sun's and the lamps' shadow maps read a mip level of the atlas, so a small caster's thin and round ends lose their shadow; WebGPU reads level 0",
+      "aliases": [
+        "shadow mip level",
+        "sunShadowMap textureLod",
+        "shadow starts off the feet"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 comparing E-593's pictures: the walkers' lamp shadows started off their feet and ended short on WebGL only. Since the atlas has mip levels by default (E-204, 2026-11-26).",
+      "next": ""
     }
   ],
   "records": [
@@ -50822,6 +50841,19 @@
       "title": "Answered by the rows that came after it: mip levels kept, the passes timed, overdraw taken by the opaque pass",
       "verdict": "answered",
       "text": "Closed as answered: what this row asked for is on the record. GPU time per draw on both GPUs is R-2174, the people's share\nand their mip levels R-2275, mip levels by default R-2034 (Predator's people -30 % at zoom 0.3, R-2033), the mip filter\nE-595, the light loop's tiles E-205, the overdraw of opaque sprites E-448 (front to back with early depth). Nothing here is\nleft to measure that another row does not hold: E-523 and E-524 keep the tile-based GPUs."
+    },
+    {
+      "id": "R-2371",
+      "date": "2026-12-10",
+      "time": "03:19",
+      "timeFrom": "recorded",
+      "title": "Kept: a lamp's tile spans the floor in view, not its whole reach, when the reach is wider; normal lamps unchanged",
+      "verdict": "kept",
+      "text": "Kept: a lamp's tile spans the floor in view when its shadows reach past it (0c8cef3c; the scene's knobs are 6cab5d30).\n\n- How: PixiLampMap.readTiles measures, for each lamp, the farthest floor point the camera sees (a circle round the view with\n  the light pass's follow margin), and the tile spans reach / 2^(step / 2), the smallest step that holds it, 0 where the\n  reach ends in view. A deeper step needs 15 % to spare, so a camera over an edge does not flip it. The step rides in the\n  light's fourth row beside the fade at the cut, so no column, binding or option is new.\n- Normal lamps (lampShadowStressScene, WebGL and WebGPU, 12 lamps with 60 volumes too): 0 pixels changed, on the GTX 1650 and\n  on the Radeon.\n- A lamp that reaches past the view (1 lamp, 60 walkers, tile auto): at reach 20 000, 184 274 px (WebGL) and 199 306 px\n  (WebGPU) of 921 600 changed on the GTX, 184 062 on the Radeon: its shadows were blocks some 50 px wide and the people cast\n  none; now they are crisp and people cast. At reach 2 400, 30 133 px.\n- Cost: the light pass alone (gpuPassAbab, light3d, GTX 1650, 4 pairs) 0.284 -> 0.287 ms on WebGL (+1.0 %), 0.299 -> 0.300\n  on WebGPU (+0.4 %). Memory and tile sizes as before.\n- Tests: lampCutFade.test.js (the step holds the need at every distance, its spare, the codes' round trip).",
+      "commits": [
+        "0c8cef3c",
+        "6cab5d30"
+      ]
     }
   ],
   "leads": [
