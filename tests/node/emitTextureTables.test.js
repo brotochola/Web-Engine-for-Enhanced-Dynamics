@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { emitTextureTablesLayout, sheetStateSpan } from '../../src/util/wasmMemoryMap.js';
+import { emitTextureTablesLayout } from '../../src/util/wasmMemoryMap.js';
 import { placeEmitTextureTables } from '../../src/workers/preRenderEmitClient.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { placeEmitTextures } from '../../src/util/sceneWorkerBootstrap.js';
@@ -13,10 +13,15 @@ import { emitSpec } from '../bench/workerHarness.mjs';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 
+/** A sheet's states: the animation of each in `at`, holes between. */
+function states(count, at) {
+  return Object.assign(new Array(count), at);
+}
+
 /** Sheets 0 (two states), 300 (states 0 and 700, a hole between) and 5 (none): four animations, five frames. */
 function wideMeta() {
   return {
-    proxyToGlobalAnim: { 0: { 0: 0, 1: 1 }, 300: { 0: 2, 700: 3 }, 5: {} },
+    proxyToGlobalAnim: { 0: [0, 1], 300: states(701, { 0: 2, 700: 3 }), 5: [] },
     animationFrameStart: [0, 1, 3, 4],
     animationFrameCount: [1, 2, 1, 1],
     frameWidth: Uint16Array.of(10, 11, 12, 13, 14),
@@ -25,9 +30,6 @@ function wideMeta() {
 }
 
 test('emitTextureTablesLayout sizes the tables from the metadata: sheets to the largest id, each sheet\'s states to its largest', () => {
-  assert.equal(sheetStateSpan({ 0: 2, 700: 3 }), 701);
-  assert.equal(sheetStateSpan({}), 0);
-  assert.equal(sheetStateSpan(undefined), 0);
   const T = emitTextureTablesLayout(wideMeta());
   assert.deepEqual(
     { sheets: T.sheets, entries: T.entries, animations: T.animations, frames: T.frames },
@@ -40,7 +42,7 @@ test('emitTextureTablesLayout sizes the tables from the metadata: sheets to the 
   assert.equal(T.bytes, T.frameHeightByte + 12);
   assert.equal(emitTextureTablesLayout(null).bytes, 0);
   // Past every old cap: 70 000 sheet ids, a sheet of 70 000 states.
-  const big = emitTextureTablesLayout({ proxyToGlobalAnim: { 69999: { 69999: 0 } }, animationFrameStart: [0] });
+  const big = emitTextureTablesLayout({ proxyToGlobalAnim: { 69999: states(70000, { 69999: 0 }) }, animationFrameStart: [0] });
   assert.equal(big.sheets, 70000);
   assert.equal(big.entries, 70000);
 });

@@ -456,27 +456,13 @@ export const STAMP_SCAN_BOUNDS_DOUBLES = 6;
 export const STAMP_TABLE_SLOTS = 35;
 
 /**
- * The states a sheet's entry of the texture metadata spans (proxyToGlobalAnim[sheet]): its largest state + 1 (holes read
- * as no animation), 0 for none.
- * @param {Record<string, number>|undefined} states
- */
-export function sheetStateSpan(states) {
-  let span = 0;
-  for (const key of Object.keys(states || {})) {
-    const state = Number(key);
-    if (Number.isInteger(state) && state >= span) span = state + 1;
-  }
-  return span;
-}
-
-/**
  * DX-ONEPATH decision 2 (the owner's of 2026-12-06): the emit's texture tables (E-112), one region sized from the scene's
  * texture metadata (Scene.buildTextureMetadata), no cap: each sheet id's span of the sheet map (two u32: its first entry and
  * its states), the sheet map (the global animation of each (sheet, state): proxyToGlobalAnim[sheet][state], -1 for none),
  * each global animation's frame count and first frame (i32), each frame's width and height (u16). SpriteRenderer's
  * spritesheetId and animationState name a (sheet, state) pair; preRenderEmit.c global_anim reads it through the span.
  * Byte offsets from the region's start, each part on 4 bytes.
- * @param {{ proxyToGlobalAnim?: Record<string, Record<string, number>>, animationFrameStart?: ArrayLike<number>,
+ * @param {{ proxyToGlobalAnim?: Record<string, ArrayLike<number>>, animationFrameStart?: ArrayLike<number>,
  *   frameWidth?: ArrayLike<number>, frameHeight?: ArrayLike<number> } | null} meta
  * @returns {{ sheets: number, entries: number, animations: number, frames: number, spanByte: number, mapByte: number,
  *   frameCountByte: number, frameStartByte: number, frameWidthByte: number, frameHeightByte: number, bytes: number }}
@@ -488,7 +474,7 @@ export function emitTextureTablesLayout(meta) {
     const sheet = Number(key);
     if (!Number.isInteger(sheet) || sheet < 0) continue;
     if (sheet >= sheets) sheets = sheet + 1;
-    entries += sheetStateSpan(states);
+    entries += states.length;
   }
   const animations = meta?.animationFrameStart ? meta.animationFrameStart.length : 0;
   const width = meta?.frameWidth;

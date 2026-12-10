@@ -1,4 +1,3 @@
-import { ATLAS_FRAME_IDS_MAX, atlasFramesError, framesBySheet } from '../core/atlas/frameIds.js';
 import { PieceLayers } from '../core/pieceTables.js';
 
 function getTimelineDurationFrames(layers) {
@@ -455,8 +454,6 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
   }
 }
 
-export { ATLAS_FRAME_IDS_MAX };
-
 export class AdobeAnimCompiler {
   static buildAtlasSpritesheetJson(atlasData) {
     const frames = {};
@@ -675,47 +672,5 @@ export class AdobeAnimCompiler {
       framePieceCount: Uint16Array.from(framePieceCount),
       ...layers.tables(),
     };
-  }
-
-  /**
-   * The first global frame id of each big atlas animation, by its index (null with no big atlas): 20 bits in the piece
-   * tables' layer words (frameIds.js). An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit them (a character
-   * would draw another's pieces): the scene does not load.
-   */
-  static atlasFrameStarts(spriteSheetRegistry) {
-    const bigAtlas = spriteSheetRegistry.spritesheets?.get('bigAtlas');
-    if (!bigAtlas?.animations || !bigAtlas.indexToName) return null;
-
-    const totalAnimations = bigAtlas.totalAnimations || 0;
-    const frameStartByAnimIndex = new Uint32Array(totalAnimations);
-    let currentOffset = 0;
-    for (let animIndex = 0; animIndex < totalAnimations; animIndex++) {
-      frameStartByAnimIndex[animIndex] = currentOffset;
-      const animName = bigAtlas.indexToName[animIndex];
-      const animData = animName ? bigAtlas.animations[animName] : null;
-      currentOffset += animData ? animData.frameCount : 1; // as textureMetadata.js: an animation of no frames takes no id
-    }
-    if (currentOffset > ATLAS_FRAME_IDS_MAX) {
-      const sheets = framesBySheet(spriteSheetRegistry.spritesheets || [], (name) => bigAtlas.animations[name]?.frameCount || 0);
-      throw new Error(atlasFramesError(currentOffset, sheets, "a character would draw another frame's pieces"));
-    }
-    return frameStartByAnimIndex;
-  }
-
-  /**
-   * Fill a character's `pieceTextureId`: the first global frame of each piece's sprite in the big atlas.
-   * @param {object} asset compiled (its ids 0 so far)
-   * @param {string} sheetName its sheet in the atlas
-   * @param {typeof import('../core/spriteSheetRegistry.js').SpriteSheetRegistry} spriteSheetRegistry
-   * @param {Uint32Array | null} [frameStarts] atlasFrameStarts's, which a caller with many characters reads once
-   */
-  static finalizeTextureIds(asset, sheetName, spriteSheetRegistry, frameStarts = this.atlasFrameStarts(spriteSheetRegistry)) {
-    if (frameStarts === null) return;
-    const { animations } = spriteSheetRegistry.spritesheets.get('bigAtlas');
-    asset.pieceSpriteNames.forEach((spriteName, piece) => {
-      const animName = spriteSheetRegistry.getBigAtlasAnimName(sheetName, spriteName);
-      const animIndex = animName ? animations[animName]?.index : undefined;
-      asset.pieceTextureId[piece] = animIndex === undefined ? 0 : frameStarts[animIndex];
-    });
   }
 }

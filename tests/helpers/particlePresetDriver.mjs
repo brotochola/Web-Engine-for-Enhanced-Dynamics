@@ -21,10 +21,10 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { SoundManager } from '../../src/core/soundManager.js';
 import { Camera } from '../../src/core/camera.js';
 import { seededRandom, rng } from '../../src/util/utils.js';
+import { installAtlas } from './atlas.mjs';
 
 const POOL = 4096;
 const FLASHES = 64;
@@ -44,9 +44,7 @@ ParticleEmitter.reset();
 ParticleEmitter.initialize(POOL);
 ParticleEmitter.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
 ParticleEmitter.resetFreeListInterleaved(1);
-SpriteSheetRegistry.register('bigAtlas', {
-  animations: { _whiteCircle: ['_whiteCircle'], muzzle1: ['muzzle1'], muzzle2: ['muzzle2'], muzzle3: ['muzzle3'], bullet: ['bullet'] },
-});
+installAtlas({ animations: { _whiteCircle: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, bullet: 1 } });
 globalThis.rng = seededRandom(538, 'presetDriver');
 
 // The flash's columns, and GameObject's spawn reduced to what it does for a Flash here: an index, then onSpawned (the

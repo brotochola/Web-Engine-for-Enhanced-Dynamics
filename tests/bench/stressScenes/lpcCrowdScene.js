@@ -17,9 +17,8 @@
 //                a 16384² atlas
 //   ?page=<side>  the atlas's pages' largest side (assets.maxAtlasWidth and maxAtlasHeight), no filler: an atlas larger
 //                than one goes on several pages, the layers of one texture array (DX-ONEPATH step 5)
-//   ?baked=1     the atlas is a bake of this ?variety= and ?atlas= (lpcCrowd/bakeCrowdAtlases.mjs) instead of packed at
-//                boot (many characters take long to pack); the .lpc files are still read, for their piece tables.
-//                Errors, naming the command, when the bake is missing. Not with ?lit=1 (its floor is not in the bake)
+//   ?baked=1     the atlas is a bake of this ?variety= and ?atlas= and ?lit= (scripts/bakeBigAtlas.mjs) instead of
+//                packed at boot: no .lpc file is read. Errors, naming the command, when the bake is missing
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -47,13 +46,15 @@ const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 1
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
 /** ?page=: the pages' largest side, without a filler (0: ?atlas='s, or the default). */
 const PAGE_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('page') ?? '', 10) || 0, 0), 16384);
-/** ?baked=1: where bakeCrowdAtlases.mjs wrote this variety's atlas (out of git). */
+/** ?baked=1: where this variety's bake is (out of git). */
 const BAKED = WEED.params?.get('baked') === '1';
-const BAKED_DIR = `${LPC_GENERATED_DIR}/baked/v${VARIETY}${ATLAS_SIDE > 0 ? `-a${ATLAS_SIDE}` : ''}`;
+const BAKED_DIR = `${LPC_GENERATED_DIR}/baked/v${VARIETY}${ATLAS_SIDE > 0 ? `-a${ATLAS_SIDE}` : ''}${LIT ? '-lit' : ''}`;
 if (BAKED) {
-  const found = await fetch(`${BAKED_DIR}/bigAtlas.json`, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  const found = await fetch(`${BAKED_DIR}/bigAtlas.bin`, { method: 'HEAD' }).then((r) => r.ok, () => false);
   if (!found) {
-    throw new Error(`lpcCrowdScene ?baked=1: no baked atlas in ${BAKED_DIR}. Run: node tests/bench/stressScenes/lpcCrowd/bakeCrowdAtlases.mjs --sets ${VARIETY}${ATLAS_SIDE > 0 ? `a${ATLAS_SIDE}` : ''}`);
+    const query = `--query variety=${VARIETY}${ATLAS_SIDE > 0 ? ` --query atlas=${ATLAS_SIDE}` : ''}${LIT ? ' --query lit=1' : ''}`;
+    throw new Error(`lpcCrowdScene ?baked=1: no baked atlas in ${BAKED_DIR}. Run: node scripts/bakeBigAtlas.mjs `
+      + `--scene /tests/bench/stressScenes/lpcCrowdScene.js --export LpcCrowdScene --out ${BAKED_DIR.slice(1)} ${query}`);
   }
 }
 const PACK_PRERENDER =WEED.params?.get('pack') === 'preRender';
@@ -119,11 +120,11 @@ export class LpcCrowdScene extends Scene {
 
   static assets = {
     LpcCharacters: lpcCharacterAssets(CHARACTERS),
-    ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
-    // The bake has the filler already (and the scene's textures are not read beside a baked atlas).
-    ...(BAKED
-      ? { bigAtlas: { json: `${BAKED_DIR}/bigAtlas.json`, png: `${BAKED_DIR}/bigAtlas.png` } }
-      : ATLAS_FILL ? { textures: { atlasFill: `${LPC_GENERATED_DIR}/atlas-fill-${ATLAS_SIDE}.png` } } : {}),
+    textures: {
+      ...(LIT ? { pasto: '/demos/lightBenchScene/assets/pasto.png' } : {}),
+      ...(ATLAS_FILL ? { atlasFill: `${LPC_GENERATED_DIR}/atlas-fill-${ATLAS_SIDE}.png` } : {}),
+    },
+    ...(BAKED ? { bigAtlas: { data: `${BAKED_DIR}/bigAtlas.bin`, image: `${BAKED_DIR}/bigAtlas.webp` } } : {}),
   };
 
   static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];

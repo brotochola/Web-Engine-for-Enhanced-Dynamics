@@ -69,7 +69,7 @@ function textureMetadata() {
   const proxyToGlobalAnim = {};
   let offset = 0;
   for (let sheet = 1; sheet <= 2; sheet++) {
-    proxyToGlobalAnim[sheet] = {};
+    proxyToGlobalAnim[sheet] = [];
     [1, 3, 8].forEach((frames, local) => {
       proxyToGlobalAnim[sheet][local] = animationFrameStart.length;
       animationFrameStart.push(offset);

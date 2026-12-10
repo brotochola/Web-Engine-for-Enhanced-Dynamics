@@ -3,8 +3,7 @@
 // order by declaration, pack, draw, the twin page, the json. It runs in the atlas worker (src/workers/atlasWorker.js) and,
 // where there is none, on the page (SpriteSheetRegistry.createBigAtlas, the bake). Its imports stay few (no utils.js, no
 // GameObject): the built-in textures come drawn by the page (atlasBuiltins.js), the scene camera's heightScaleY as a
-// number, and nothing here registers anything (the page registers the json's ids: SpriteSheetRegistry.
-// registerPackedAtlasIds).
+// number, and nothing here registers anything (the page does: SpriteSheetRegistry.installAtlas).
 
 import {
   RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, maskTwinTexels, opaqueMask, readArtCamera, readHeights,
@@ -22,7 +21,8 @@ import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetch
 import { loadMark } from '../../util/loadMarks.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
-import { cutPixels, decalTexturesFrom, exportedFrame } from './atlasFrames.js';
+import { cutPixels, decalTexturesOfPages, exportedFrame } from './atlasFrames.js';
+import { atlasTablesOf } from './atlasTables.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
 import { inferPrism, prismMapsFor } from './prismInference.js';
 
@@ -257,12 +257,13 @@ const INF_SIDE = Infinity;
  *   }>} options.builtins - the built-in textures (atlasBuiltins.js drawBuiltinTextures, as canvases
  *   or their ImageBitmaps), in their order; their unshaded marks are DX-GLOWRADIUS's unshadedGlows
  * @param {boolean} [options.decals] - also read every frame's pixels for the decal textures (atlasFrames.js
- *   decalTexturesFrom), from the atlas drawn here
+ *   decalTexturesOfPages), from the atlas drawn here
  * @param {boolean} [options.mapsCanvas] - the twin page as a 2D canvas too (default: true); false returns its texels alone
  *   (with keepMapsTexels), as the renderer's bitmap is made from them
  * @returns {Promise<{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsCanvas: HTMLCanvasElement | OffscreenCanvas | null,
- *   mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null, json: object, proxySheets: object,
- *   individualTextures: string[], decals: { textures: object, frameNameToId: object } | null }>}
+ *   mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null, atlas: import('./atlasTables.js').AtlasTables,
+ *   json: object, decals: Record<number, object> | null }>} atlas: what the engine reads; json: the same described by name
+ *   (TexturePacker's fields), which the tests read
  */
 export async function buildBigAtlas(
   assetsConfig,
@@ -416,6 +417,8 @@ export async function buildBigAtlas(
           // DX-DIRSPRITE: the directions its json declares (an exporter writes them); the scene builds the table.
           const jsonDirections = jsonData.directions ?? jsonData.meta?.directions;
           if (jsonDirections !== undefined) proxySheets[sheetName].directionsSpec = jsonDirections;
+          // B3: a character's sheet, whose animations a texture column need not name.
+          if (config.pieces) proxySheets[sheetName].pieces = true;
           // DX-MAPCAMERA: the camera its pictures and maps were drawn for, on its proxy (every worker gets the proxies:
           // SpriteSheetRegistry.artCameraOf), and its heights scaled to the scene's camera.
           if (artCamera !== null) {
@@ -825,7 +828,7 @@ export async function buildBigAtlas(
   markFrameTexels(frames, imagesToPack);
 
   // The individual textures' names, which the page registers as spritesheet ids (setSpritesheet("ball") works for a
-  // static texture) before bigAtlas's: SpriteSheetRegistry.registerPackedAtlasIds.
+  // static texture).
   const individualTextures = [];
   for (const [name, url] of Object.entries(assetsConfig)) {
     if (name === 'spritesheets' || typeof url !== 'string') continue;
@@ -871,9 +874,8 @@ export async function buildBigAtlas(
     );
   }
   // The decal textures, from the pages drawn here: every frame read once, from its own page.
-  const decalTextures = decals
-    ? decalTexturesFrom(atlasJson, (x, y, w, h, page) => (w > 0 && h > 0 ? contexts[page].getImageData(x, y, w, h).data : new Uint8ClampedArray(0)))
-    : null;
+  const atlas = atlasTablesOf(atlasJson);
+  const decalTextures = decals ? decalTexturesOfPages(atlas, contexts) : null;
   loadMark('atlas built');
 
   return {
@@ -882,9 +884,8 @@ export async function buildBigAtlas(
     mapsCanvas,
     mapsTexels: twin !== null ? mapsTexels : null,
     mapsSize: twin !== null ? { w: twin.width, h: twin.height } : null,
+    atlas,
     json: atlasJson,
-    proxySheets: proxySheets,
-    individualTextures: individualTextures, // For reference
     decals: decalTextures,
   };
 }
@@ -1472,7 +1473,7 @@ export function trimImage(img, alphaThreshold = 0) {
  */
 export async function loadSpritesheet(name, config) {
   if (config.jsonData && config.img) {
-    // N-519: a decoded sheet brings its maps already made (an .lpc character's normal map: scene.js lpcNormalMaps).
+    // N-519: a decoded sheet brings its maps already made (an .lpc character's normal map: pieceAssets.js).
     return { img: config.img, jsonData: config.jsonData, maps: config.maps ?? null };
   }
 

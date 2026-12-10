@@ -173,8 +173,8 @@ function keptActions(name, docActions, excludedActions) {
  * every frame rests on its action's ground row, so nothing about where a pose stands is guessed from its layers.
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
- * frame. A step's layers are in the piece tables (pieceTables.js); `pieceTextureId` is zero until finalizeTextureIds
- * resolves the sprites.
+ * frame. A step's layers are in the piece tables (pieceTables.js); `pieceTextureId` is zero until
+ * resolvePieceTextures (pieceAssets.js) finds the sprites in the atlas.
  * N-523: the actions named in `excludedActions` are left out, as if the file lacked them: no clip, and no atlas frame for
  * a piece only they draw (the parts stay, placed from the walk's ground whether or not the walk is left out).
  * `lpcExcludedActions` lists the ones the file had, for LpcAnimComponent's warning; a name the file lacks warns once.

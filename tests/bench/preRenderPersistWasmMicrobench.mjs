@@ -62,7 +62,7 @@ function textureMetadata() {
   return {
     animationFrameStart,
     animationFrameCount,
-    proxyToGlobalAnim: { 1: { 0: 0 } },
+    proxyToGlobalAnim: { 1: [0] }, // a state's array, as buildTextureMetadata makes it
     animationNameToIndex,
     totalFrames: animationFrameStart.length,
     frameWidth: Uint16Array.from([26, 64, 64, 64]),

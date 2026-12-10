@@ -25,7 +25,7 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Decal } from '../../src/core/decal.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
@@ -216,7 +216,8 @@ function setupBullets() {
 
 /** A ring the logic side writes; the kernel empties it after each op (no drain: the particle worker's side). */
 function setupDecals() {
-  SpriteSheetRegistry.spritesheets.set('bigAtlas', { animations: { blood: { index: 3 } } });
+  // blood is animation 3 of the atlas.
+  installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, blood: 1 } });
   Decal.bindStampApply(null);
   const sab = Decal.createStampRingSab(RING_CAP);
   Decal.bindStampRing(sab);

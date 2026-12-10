@@ -136,7 +136,7 @@ Full save API: [`docs/guide/SAVE_GAME.md`](./SAVE_GAME.md).
 
 ### Prebaked bigAtlas
 
-At boot the engine packs `textures` + `spritesheets` into one `bigAtlas` (proxy sheets keep names like `civil1` + `"hurt"`). To skip runtime packing, bake once and point the scene at the output:
+At boot the engine packs a scene's `textures`, `spritesheets`, `.lpc` characters and Adobe Animate assets into one atlas (its sheets keep their names: `civil1` + `"hurt"`), in a worker. The browser keeps the packed atlas, so the next visit loads it instead of packing it again (`assets.atlasCache: false` turns that off). To skip the packing on the first visit too, and to download less, bake the atlas once and point the scene at it:
 
 ```bash
 npm run bake:atlas -- --scene /demos/predatorScene/predatorScene.js --export PredatorScene --out demos/img/baked/PredatorScene
@@ -145,20 +145,23 @@ npm run bake:atlas -- --scene /demos/predatorScene/predatorScene.js --export Pre
 ```javascript
 static assets = {
   bigAtlas: {
-    json: '/demos/img/baked/MyScene/bigAtlas.json',
-    png: '/demos/img/baked/MyScene/bigAtlas.png',
+    data: '/demos/img/baked/MyScene/bigAtlas.bin',
+    image: '/demos/img/baked/MyScene/bigAtlas.webp',
   },
-  // Keep source textures/spritesheets for rebake; runtime ignores them when bigAtlas is set
+  // What the atlas is baked from: not downloaded while bigAtlas is set.
   textures: { ... },
   spritesheets: { ... },
+  LpcCharacters: { ... },
 };
 ```
 
-`bigAtlas.json` `meta.proxySheets` (and `meta.individualTextures`) are written by `createBigAtlas` / the bake tool. Boot also overlaps atlas load with audio, tilemaps, flowfields, and shaders; unbaked scenes pack on the main thread at boot.
+A scene loads its bake or the files declared beside it, never both: with `bigAtlas`, none of those `textures`, `spritesheets`, `LpcCharacters` and `AdobeAnimateAnimations` is downloaded, since the bake has their pictures and the characters' animations. They stay declared as the list the bake is made from. When that list changes (a texture added, a sheet renamed), the console asks for a new bake; a file changed under the same name does not show there. For that, the bake writes `bigAtlas.sources.json`, every file it read with its SHA-256: a test that hashes those files again can tell when the bake is older than its sources, as `demos/tests/lpcCrowdDemo.test.js` does. The same assets always pack the same way, so two bakes give the same files.
 
-The bake takes the scene's `.lpc` characters (`assets.LpcCharacters`) and Adobe Animate assets too. They still load at boot for their animations, but their pieces come from the bake instead of being packed. The same assets always pack the same way, so two bakes give the same files. Beside the bake, `bigAtlas.sources.json` lists every file the scene's assets name, each with its SHA-256. A test that hashes those files again can tell when the bake is older than its sources; `demos/tests/lpcCrowdDemo.test.js` does this for the LPC Crowd demo, whose 47 characters take over a minute to pack. A stale bake draws the old pieces, so bake again after changing a source.
+`bigAtlas.bin` says where everything is and holds the characters' animation tables; what several characters have alike is in it once. `bigAtlas.webp` is the picture, without loss (a `.png` past 16 383 px a side, WebP's limit). `npm run bake:atlas` prints the `bigAtlas` line for the scene. A bake belongs to the engine version that made it: when the format changes, an older one does not load and the error gives the command to bake it again.
 
-An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
+The LPC Crowd demo shows the difference: its 47 characters are 54 MB of `.lpc` files, and its bake is 12 MB.
+
+An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page. A bake writes the other pages beside the first (`bigAtlas-1.webp`, `bigAtlas-2.webp`, ...) and `bigAtlas.bin` names them: `assets.bigAtlas.image` is the first.
 
 A sheet exported with trimming (TexturePacker's `spriteSourceSize` and `sourceSize`: the transparent border cut off each frame) draws every frame where it was cut from, so `setAnchor` and the sprite's size are those of the frame before trimming. Export sheets without rotation: a frame with `rotated: true` is drawn turned, and the engine says so once per sheet.
 
@@ -2414,7 +2417,7 @@ static assets = {
 - The normals are turned from the camera's space into the floor's with `config.camera`, whatever the `artCamera`.
 - `isometricPrism: true` on a sheet whose frames are drawn in the camera's projection (or its `artCamera`'s) and each show a prism, a building or a crate: when the atlas loads, each frame's footprint and height are read from its picture (its bottom contour is the front of the footprint, out to the corners where the floor ends; the corner columns give the walls' height; the back edge is the front turned about the plan's centre), and its height and normal maps are made from them, so it casts its solid and takes light as one, as a render with maps does, with no numbers typed by hand. An eave, a cornice or an awning that juts out past the walls is drawn and lit but not read as a wall, and a ridge or a chimney does not stretch the plan. A pitched roof is cut flat at the eaves, and an L-shaped plan keeps the wing its front edge draws: `setBox`, `addLevel` or `setHull` stay the exact tools. It needs a camera that shows height (`config.camera`, or the sheet's `artCamera`); a sheet that brings maps of its own keeps them, and the option warns. The debug UI's 3D world shows each inferred footprint in its Solids layer.
 - The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
-- They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (`npm run bake:atlas` writes `bigAtlas_maps.png` beside it; `assets.bigAtlas.maps` names another file).
+- They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (`npm run bake:atlas` writes `bigAtlas_maps.png` beside it, and `bigAtlas.bin` names it).
 - `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
 
 ### A floor in relief: `normalMap` and `heightMap` on a tilemap, a tiling or a static layer, a shader floor's `normalFragment`

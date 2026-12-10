@@ -18,7 +18,7 @@ import { liveSceneConfig } from '../../src/core/sceneConfig.js';
 import { RendererControl } from '../../src/core/rendererControl.js';
 import { atlasPagesSource } from '../../src/render/atlasPages.js';
 import { RENDERER_DEFAULTS } from '../../src/util/configDefaults.js';
-import { ImageSource, Rectangle, Texture } from '../../src/vendor/pixi.min.js';
+import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
 
 /** The scenery's copies of atlas frames draw the frame on an OffscreenCanvas, which Node lacks: a stand-in. */
 globalThis.OffscreenCanvas ??= class {
@@ -42,7 +42,7 @@ const PAGES = [
 
 /**
  * The renderer's own copy, booted with `renderer` (its real _bootRenderer: Pixi's start and the shader fetch stubbed),
- * with an atlas, a loose texture and a scenery copy of an atlas frame, made by its real asset code.
+ * with an atlas and a scenery copy of one of its frames, made by its real asset code.
  * @param {object} renderer the scene's config.renderer
  */
 async function bootedRenderer(renderer) {
@@ -53,17 +53,14 @@ async function bootedRenderer(renderer) {
   px._startLinksAhead = () => {};
   px._engineShaders = {};
   px.scenery = { initTilemapGidProgram() {} };
-  px.assets.spritesheets = {};
-  px.assets.textures = {};
   px.assets.standaloneTextures = new Map();
   px.assets.earlyAtlas = {};
   await px._bootRenderer({ config: { renderer }, canvas: { width: 128, height: 72 } });
   const atlas = px.assets._atlasSourceOf(PAGES);
-  px.assets.spritesheets.bigAtlas = { textures: {}, animations: {}, source: atlas };
-  px.assets.textures.floorTile = new Texture({ source: atlas, frame: new Rectangle(0, 0, 16, 8) });
-  px.assets.loadTextures({ rock: { width: 8, height: 8, close() {} } });
+  px.assets.atlas = atlasTablesOf({ frames: { floorTile: { frame: { x: 0, y: 0, w: 16, h: 8 } } }, animations: { floorTile: ['floorTile'] } });
+  px.assets.atlasSource = atlas;
   const copy = px.assets.standaloneTexture('floorTile');
-  return { px, atlas, loose: px.assets.textures.rock.source, copy: copy.source };
+  return { px, atlas, copy: copy.source };
 }
 
 /** The keys of a style each backend reads. */
@@ -79,35 +76,33 @@ test('renderer.atlasMipmapFilter: the default keeps the style the atlas always h
   for (const backend of ['webgl', 'webgpu']) {
     // The scene's config resolved at load ('linear' on a linear atlas), and a worker that got none.
     for (const renderer of [{ backend, atlasMipmapFilter: 'linear' }, { backend }]) {
-      const { px, atlas, loose, copy } = await bootedRenderer(renderer);
+      const { px, atlas, copy } = await bootedRenderer(renderer);
       assert.equal(px.atlasMipmapFilter, 'linear');
       assert.equal(px._useWebGpu, backend === 'webgpu');
       assert.equal(atlas.autoGenerateMipmaps, true, 'a linear atlas has mip levels');
       // The same style key: WebGL sets the same min filter, WebGPU takes the same sampler.
       assert.deepEqual(samplingOf(atlas), samplingOf(before), backend);
       assert.equal(atlas.style.mipmapFilter, 'linear');
-      assert.equal(loose.style.mipmapFilter, 'linear');
       assert.equal(copy.style.mipmapFilter, 'linear');
     }
   }
   // A nearest atlas whose scene forces mip levels read them point-sampled (Pixi's scaleMode sets the mip filter too):
   // so it still does.
   const nearestBefore = atlasPagesSource(PAGES, { scaleMode: 'nearest', mipmaps: true });
-  const { px, atlas, loose } = await bootedRenderer({ backend: 'webgl', atlasScaleMode: 'nearest', mipmaps: true });
+  const { px, atlas, copy } = await bootedRenderer({ backend: 'webgl', atlasScaleMode: 'nearest', mipmaps: true });
   assert.equal(px.atlasMipmapFilter, 'nearest');
   assert.deepEqual(samplingOf(atlas), samplingOf(nearestBefore));
-  assert.equal(loose.style.mipmapFilter, 'nearest');
+  assert.equal(copy.style.mipmapFilter, 'nearest');
 });
 
 test("renderer.atlasMipmapFilter: 'nearest' reaches the atlas's style at load, and every texture made with its sampling", async () => {
   const nearest = atlasPagesSource(PAGES, { scaleMode: 'linear', mipmaps: true, mipmapFilter: 'nearest' });
   for (const backend of ['webgl', 'webgpu']) {
-    const { px, atlas, loose, copy } = await bootedRenderer({ backend, atlasMipmapFilter: 'nearest' });
+    const { px, atlas, copy } = await bootedRenderer({ backend, atlasMipmapFilter: 'nearest' });
     assert.equal(px.atlasMipmapFilter, 'nearest');
     // Bilinear within a level, the nearest level: WebGL's LINEAR_MIPMAP_NEAREST, WebGPU's mipmapFilter 'nearest'.
     assert.deepEqual(samplingOf(atlas), samplingOf(nearest), backend);
     assert.deepEqual([atlas.style.minFilter, atlas.style.mipmapFilter], ['linear', 'nearest']);
-    assert.equal(loose.style.mipmapFilter, 'nearest', 'a loose texture');
     assert.equal(copy.style.mipmapFilter, 'nearest', "the scenery's copy of an atlas frame");
     assert.notEqual(atlas.style._resourceId, atlasPagesSource(PAGES, { scaleMode: 'linear', mipmaps: true }).style._resourceId);
   }
@@ -160,10 +155,10 @@ function frame(px) {
 }
 
 test('renderer.atlasMipmapFilter is live: a write from any thread restyles the atlas at the next frame, once', async () => {
-  const { px, atlas, loose, copy } = await bootedRenderer({ backend: 'webgl' });
+  const { px, atlas, copy } = await bootedRenderer({ backend: 'webgl' });
   const linearId = atlas.style._resourceId;
   const nearestId = atlasPagesSource(PAGES, { scaleMode: 'linear', mipmaps: true, mipmapFilter: 'nearest' }).style._resourceId;
-  const changes = new Map([atlas, loose, copy].map((s) => [s, 0]));
+  const changes = new Map([atlas, copy].map((s) => [s, 0]));
   for (const source of changes.keys()) source.on('styleChange', () => changes.set(source, changes.get(source) + 1));
   // The scene's buffer, as the page makes it and every worker binds it, with the config's value.
   RendererControl.bind(new SharedArrayBuffer(RendererControl.BYTE_LENGTH));
@@ -172,7 +167,7 @@ test('renderer.atlasMipmapFilter is live: a write from any thread restyles the a
     const raw = { renderer: { ...RENDERER_DEFAULTS, atlasMipmapFilter: 'linear' } };
     const page = liveSceneConfig(raw);
     frame(px);
-    assert.deepEqual([...changes.values()], [0, 0, 0], 'the word as the scene loaded: nothing to do');
+    assert.deepEqual([...changes.values()], [0, 0], 'the word as the scene loaded: nothing to do');
 
     // A logic worker's entity writes it (its own view of the same buffer); the page reads it at once.
     liveSceneConfig({ renderer: { ...RENDERER_DEFAULTS, atlasMipmapFilter: 'linear' } }).renderer.atlasMipmapFilter = 'nearest';
@@ -188,13 +183,13 @@ test('renderer.atlasMipmapFilter is live: a write from any thread restyles the a
     // A texture made after the write takes it too.
     assert.equal(px.assets._atlasSourceOf(PAGES).style.mipmapFilter, 'nearest');
     frame(px);
-    assert.deepEqual([...changes.values()], [1, 1, 1], 'the next frames leave the style alone');
+    assert.deepEqual([...changes.values()], [1, 1], 'the next frames leave the style alone');
 
     page.renderer.atlasMipmapFilter = 'linear';
     frame(px);
     assert.equal(atlas.style.mipmapFilter, 'linear');
     assert.equal(atlas.style._resourceId, linearId, 'back to the sampler it had');
-    assert.deepEqual([...changes.values()], [2, 2, 2]);
+    assert.deepEqual([...changes.values()], [2, 2]);
 
     for (const bad of ['trilinear', 1, undefined, null]) {
       assert.throws(

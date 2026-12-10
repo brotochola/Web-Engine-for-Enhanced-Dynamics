@@ -1,7 +1,7 @@
 /**
  * N-256 PW-1: the renderer's assets, moved out of pixiWorker.js as they were. The textures the init message brings (the
- * atlas and its twin page, the loose textures, the tilesets), the atlas sheets the page posts earlier (SST-19), and the
- * tables made from the atlas: the texture lookup (per textureId UV, trim and orig, folded past TEX_LUT_MAX_ROWS), the
+ * atlas's pictures and its twin page, posted earlier (SST-19), and the tilesets), and the tables made from the atlas's own
+ * (src/core/atlas/atlasTables.js): the texture lookup (per textureId UV, trim and orig, folded past TEX_LUT_MAX_ROWS), the
  * renders' footprints, the maps table (E-496) and the GPU particles' animation lookup, uploaded together.
  *
  * The worker owns the batches and programs these are bound to: rebuildTextureLut builds the tables, and the worker's
@@ -12,18 +12,14 @@
 
 import { GpuParticles } from '../../core/gpuParticles.js';
 import { SpriteSheetRegistry } from '../../core/spriteSheetRegistry.js';
-import { frameTextureIds } from '../../core/atlas/atlasFrames.js';
-import { COLUMN_ANIMATION_INDEX_MAX } from '../../core/atlas/frameIds.js';
 import { textureIdStarts } from '../../core/atlas/textureMetadata.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { ImageSource, Rectangle, Texture, TextureSource } from '../../vendor/pixi.min.js';
-import { proxyTexturesByPrefix } from '../atlasProxyTextures.js';
-import { FOOTPRINT_TEXELS, foreignArtFloor, frameBaseWithBuiltinTexels, writeFootprintRow } from '../frameBase.js';
+import { FOOTPRINT_TEXELS } from '../frameBase.js';
 import { LATHE_PROFILE_FLOATS, latheProfileLayout } from '../latheProfile.js';
 import { packAnimStartLookup } from '../gpuParticleBatch.js';
-import { TEX_LUT_RGBA_WIDTH, buildTextureLut, lutFlagTexels, packTextureLutRgba, textureLutLayout } from '../instancedSpriteBatch.js';
-import { cameraFloorScaleY } from '../../util/cameraView.js';
+import { TEX_LUT_FLOATS, TEX_LUT_RGBA_WIDTH, buildTextureLut, lutFlagTexels, packTextureLutRgba, textureLutLayout } from '../instancedSpriteBatch.js';
 import { LIGHTING_DEFAULTS } from '../../util/configDefaults.js';
 import { packMapsTable } from '../mapsTable.js';
 import { setTwinFormat } from '../twinTexel.js';
@@ -66,16 +62,15 @@ export class PixiAssets {
     this.mapsTableHeight = 1;
     // E-500: whether some frame of the table has heights (MAPS_HEIGHTS); none: the entities' opaque pass is one program.
     this.mapsTableHeights = false;
-    // A baked atlas from before E-496: its twin page has the atlas's layout, so every frame reads at its atlas texel.
-    this.mapsAtlasLayout = false;
     // GPU particle layers (LAYER_KIND.GPU_PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
     this.gpuAnimStartSource = null;
     this.gpuAnimStartRgba = new Float32Array(0);
     this.gpuAnimStartWidth = 0;
     this.gpuAnimStartHeight = 0;
-    // Texture and spritesheet storage
-    this.textures = {}; // Store simple PIXI textures by name
-    this.spritesheets = {}; // Store loaded spritesheets by name
+    /** @type {import('../../core/atlas/atlasTables.js').AtlasTables | null} the atlas, once loadAtlas has it */
+    this.atlas = null;
+    /** Its pages' source (atlasPages.js), null until then. */
+    this.atlasSource = null;
     this.tilemaps = {}; // Store PIXI tileset textures by tilemap name (tile data comes from TileMap SAB)
     /**
      * DX-FLOORNORMALS: the tiling and static layers' floor pictures, by layer name (loadFloorPictures): the texture their
@@ -86,272 +81,47 @@ export class PixiAssets {
     this.floorPictures = {};
     // The atlas's frames copied for Pixi's own sprites, by name (standaloneTexture).
     this.standaloneTextures = new Map();
-    // ========================================
-    // All textures flattened into single array for O(1) lookup
-    // Index = globalTextureId from pre_render_worker
-    this.flatTextures = [];           // PIXI.Texture[] indexed by globalTextureId
-    this.animationFrameStart = [];    // Starting index in flatTextures for each animation
-    this.animationFrameCount = [];    // Number of frames per animation
-    this.textureIdStart = [];         // animationFrameStart, then each single frame's index (textureMetadata.js textureIdStarts)
+    /** By animation: its first textureId and its frames. */
+    this.animationFrameStart = null;
+    this.animationFrameCount = null;
+    /** By texture id (an animation, then each single frame): its first textureId (textureMetadata.js textureIdStarts). */
+    this.textureIdStart = new Int32Array(0);
     this.atlasUnshaded = false;
     this.atlasMapsSource = null; // DX-MAPS: the atlas's twin page (src/render/spriteMaps.js), when a sheet has maps
     /**
-     * SST-19: the atlas sheets' pictures the page posted before the init ('atlasBitmaps'), by sheet name:
-     * { imageBitmaps (a page each), mapsBitmap, source, mapsSource }, the sources made and uploaded once the renderer is booted;
-     * loadSpritesheets takes them. Empty after it.
+     * SST-19: the atlas's pictures the page posted before the init ('atlasBitmaps'), their sources made and uploaded once the
+     * renderer is booted; null until then, and after loadAtlas took them.
+     * @type {{ imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null, source: object | null, mapsSource: object | null } | null}
      */
-    this.earlyAtlas = {};
+    this.earlyAtlas = null;
   }
 
   /**
-   * Load simple textures from transferred ImageBitmaps
-   * PixiJS 8: Uses ImageSource instead of BaseTexture
+   * The atlas of the registry (SpriteSheetRegistry.atlas), its pictures and the tables made from it.
+   * @param {{ imageBitmaps: ImageBitmap[] | null, mapsBitmap: ImageBitmap | null }} pictures null ones: posted before (SST-19)
    */
-  loadTextures(texturesData) {
-    if (!texturesData) return;
-
-    // console.log(
-    //   `PIXI WORKER: Loading ${Object.keys(texturesData).length} textures`
-    // );
-
-    for (const [name, imageBitmap] of Object.entries(texturesData)) {
-      // PixiJS 8: Create TextureSource from ImageBitmap, then create Texture
-      const source = new PIXI.ImageSource({
-        resource: imageBitmap,
-        autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
-        scaleMode: this.worker.atlasScaleMode,
-        mipmapFilter: this.worker.atlasMipmapFilter,
-      });
-      // Pixi's scaleMode sets the mip filter too: the atlas's own put back after it (E-595).
-      if (source.style) {
-        source.style.scaleMode = this.worker.atlasScaleMode;
-        source.style.mipmapFilter = this.worker.atlasMipmapFilter;
-      }
-      this.textures[name] = new PIXI.Texture({ source });
-
-      // console.log(`✅ Loaded texture: ${name}`);
-    }
-  }
-
-  /**
-   * Load spritesheets from JSON + texture data
-   * NOTE: PIXI.Spritesheet.parse() doesn't work in workers, so we manually build animations
-   */
-  loadSpritesheets(spritesheetData, proxySheets = {}) {
-    if (!spritesheetData) {
-      // console.log("PIXI WORKER: No spritesheets to load");
-      return;
-    }
-
-    // console.log(
-    //   `PIXI WORKER: Loading ${Object.keys(spritesheetData).length} spritesheets`
-    // );
-
-    for (const [name, data] of Object.entries(spritesheetData)) {
-      try {
-        // console.log(`  Loading spritesheet "${name}"...`);
-
-        // SST-19: the pictures the page posted before the init, uploaded already (or made here if not yet).
-        const early = this.earlyAtlas[name] || null;
-        if ((!data.imageBitmaps && !early) || !data.json) {
-          throw new Error(`Missing imageBitmaps or json for ${name}`);
-        }
-        const source = early !== null
-          ? (early.source ?? (early.source = this._atlasSourceOf(early.imageBitmaps)))
-          : this._atlasSourceOf(data.imageBitmaps);
-        const jsonData = data.json;
-
-        // Manually create textures for each frame. SST-7 step 4: one frame rectangle and one options object for all of
-        // them (a Texture copies its frame; orig and trim it keeps, a Rectangle each).
-        const frameTextures = {};
-        const frameRect = new PIXI.Rectangle();
-        const textureOptions = { source, frame: frameRect, orig: undefined, trim: undefined };
-        for (const frameName in jsonData.frames) {
-          const frameData = jsonData.frames[frameName];
-          const frame = frameData.frame;
-          const sourceSize = frameData.sourceSize;
-          const spriteSourceSize = frameData.spriteSourceSize;
-          frameRect.x = frame.x;
-          frameRect.y = frame.y;
-          frameRect.width = frame.w;
-          frameRect.height = frame.h;
-
-          // If frame is trimmed, add orig and trim for proper anchor handling
-          // PixiJS uses these to offset the sprite so anchors work relative to original size
-          if (sourceSize && spriteSourceSize &&
-            (sourceSize.w !== frame.w || sourceSize.h !== frame.h)) {
-            textureOptions.orig = new PIXI.Rectangle(0, 0, sourceSize.w, sourceSize.h);
-            textureOptions.trim = new PIXI.Rectangle(
-              spriteSourceSize.x, spriteSourceSize.y,
-              spriteSourceSize.w, spriteSourceSize.h
-            );
-          } else {
-            textureOptions.orig = undefined;
-            textureOptions.trim = undefined;
-          }
-
-          const texture = new PIXI.Texture(textureOptions);
-          // DX-ONEPATH step 5: its page of the atlas (its layer; the texture table keeps it, packTextureLutRgba).
-          if (frameData.page > 0) texture.weedPage = frameData.page;
-          // DX-SHADOW3D: where the frame stands (frameBase.js); writeLutSlot puts it in the texture table's spare floats.
-          // E-378: a built-in drawn solid or empty with its texels, which no scan writes (frameBase.js BUILTIN_FRAME_TEXELS).
-          const base = frameBaseWithBuiltinTexels(frameName, frameData.base);
-          if (base) texture.weedBase = base;
-          // A render drawn for another camera than the scene's: the floor its card's shadow is worked out on.
-          texture.weedArtFloor = foreignArtFloor(frameData.base?.artFloor, this.worker.config, cameraFloorScaleY(this.worker.config));
-          // E-496: its window in the twin page (the maps table, _buildMapsTable); DX-UNSHADED: its sheet's mark.
-          if (frameData.maps) texture.weedMaps = frameData.maps;
-          if (frameData.unshaded === true) texture.weedUnshaded = true;
-          // A render's footprint: its solid sweeps north to it (_buildFootprintTexture).
-          if (frameData.footprint) texture.weedFootprint = frameData.footprint;
-          // DX-LATHE: its lathe profile, which a lathe caster casts (_buildLatheTexture).
-          if (frameData.lathe && frameData.lathe.length === LATHE_PROFILE_FLOATS) texture.weedLathe = frameData.lathe;
-          frameTextures[frameName] = texture;
-        }
-
-        // Manually build animation arrays
-        const animations = {};
-        if (jsonData.animations) {
-          for (const [animName, frameNames] of Object.entries(jsonData.animations)) {
-            animations[animName] = frameNames.map((frameName) => frameTextures[frameName]);
-          }
-        }
-
-        // Store as a spritesheet-like object
-        this.spritesheets[name] = {
-          textures: frameTextures,
-          animations: animations,
-          source: source, // PixiJS 8: uses source instead of baseTexture
-        };
-
-        // BIGATLAST SUPPORT: If this is the bigAtlas, also populate this.textures
-        // This allows static textures (like "bunny") to be accessed directly
-        if (name === 'bigAtlas') {
-          for (const [frameName, texture] of Object.entries(frameTextures)) {
-            this.textures[frameName] = texture;
-          }
-          // DX-MAPS: the atlas's twin page (heights and normals at the same rectangles), data: nearest, no premultiplied
-          // alpha, E-596's point-sampled levels (_atlasMapsSourceOf). The G-buffer pass samples it with the colour's UV.
-          // DX-UNSHADED: a sheet of the atlas is unshaded (spriteSheetRegistry createBigAtlas's meta.unshaded).
-          this.atlasUnshaded = jsonData.meta?.unshaded === true;
-          // E-497: the twin page's format (meta.mapsFormat; heightAndNormal without one), before any reader's program is made.
-          setTwinFormat(jsonData.meta?.mapsFormat);
-          // E-496: a twin page without frame windows is a bake's from before them, laid out as the atlas.
-          this.mapsAtlasLayout = jsonData.meta?.maps === true && !Object.values(jsonData.frames).some((f) => f && f.maps);
-          const mapsBitmap = data.mapsBitmap || early?.mapsBitmap || null;
-          if (mapsBitmap) {
-            this.atlasMapsSource = early?.mapsSource ?? this._atlasMapsSourceOf(mapsBitmap);
-          }
-
-          const textureKeys = Object.keys(frameTextures);
-
-          debugWorkerLog(
-            `✅ BigAtlas loaded: ${Object.keys(frameTextures).length} frames available as textures`
-          );
-
-          // DEBUG: Check if _lightGradient texture is available
-          if (this.textures['_lightGradient']) {
-            debugWorkerLog(`✅ PIXI WORKER: _lightGradient texture found in BigAtlas textures`);
-          } else {
-            console.warn(`⚠️ PIXI WORKER: _lightGradient texture NOT found in BigAtlas textures`);
-            debugWorkerLog(`   Available texture keys (first 20):`, textureKeys.slice(0, 20));
-            debugWorkerLog(
-              `   Looking for textures with "light" or "gradient" in name:`,
-              textureKeys.filter(
-                (k) => k.toLowerCase().includes('light') || k.toLowerCase().includes('gradient')
-              )
-            );
-          }
-
-          // ========================================
-          // BUILD FLAT TEXTURE LOOKUP ARRAY
-          // ========================================
-          // Flatten all animation frames into single array for O(1) lookup
-          // pre_render writes textureId; pixi uploads via texLut / InstancedSpriteBatch
-          this.flatTextures = [];
-          this.animationFrameStart = [];
-          this.animationFrameCount = [];
-
-          // Get animation names in consistent order (same as SpriteSheetRegistry)
-          const animNames = Object.keys(animations);
-          for (let animIdx = 0; animIdx < animNames.length; animIdx++) {
-            const animName = animNames[animIdx];
-            const frames = animations[animName];
-
-            this.animationFrameStart[animIdx] = this.flatTextures.length;
-            this.animationFrameCount[animIdx] = frames.length;
-
-            for (let f = 0; f < frames.length; f++) {
-              this.flatTextures.push(frames[f]);
-            }
-          }
-
-          const frameIds = frameTextureIds(jsonData, COLUMN_ANIMATION_INDEX_MAX);
-          this.textureIdStart = textureIdStarts(this.animationFrameStart, Object.values(jsonData.animations || {}), frameIds, -1);
-
-          debugWorkerLog(`✅ Built flat texture array: ${this.flatTextures.length} textures, ${animNames.length} animations`);
-          loadMark('atlas textures');
-
-          this.worker.rebuildInstancedTextureLut();
-          loadMark('texture lut');
-        }
-
-        // console.log(
-        //   `✅ Loaded spritesheet: ${name} with ${
-        //     Object.keys(animations).length
-        //   } animations`
-        // );
-      } catch (error) {
-        console.error(`❌ Failed to load spritesheet ${name}:`, error);
-      }
-    }
-
-    // Create proxy spritesheet entries that redirect to bigAtlas
-    if (proxySheets && Object.keys(proxySheets).length > 0) {
-      debugWorkerLog(`🔗 Creating ${Object.keys(proxySheets).length} proxy spritesheets...`);
-
-      const bigAtlas = this.spritesheets.bigAtlas;
-      if (!bigAtlas) {
-        console.error('❌ Cannot create proxy sheets: bigAtlas not loaded!');
-        return;
-      }
-
-      const texturesByPrefix = proxyTexturesByPrefix(bigAtlas.textures, proxySheets);
-      for (const [proxyName, proxyData] of Object.entries(proxySheets)) {
-        // Extract animations from bigAtlas that match this proxy's prefix
-        const proxyAnimations = {};
-        const proxyTextures = texturesByPrefix.get(proxyData.prefix);
-
-        for (const [animName, animInfo] of Object.entries(proxyData.animations)) {
-          const prefixedName = animInfo.prefixedName;
-          if (bigAtlas.animations[prefixedName]) {
-            // Map unprefixed name to bigAtlas animation
-            proxyAnimations[animName] = bigAtlas.animations[prefixedName];
-          } else {
-            console.warn(
-              `⚠️ Proxy "${proxyName}": Animation "${animName}" (${prefixedName}) not found in bigAtlas`
-            );
-          }
-        }
-
-        // Create proxy spritesheet entry (for PIXI rendering)
-        this.spritesheets[proxyName] = {
-          textures: proxyTextures,
-          animations: proxyAnimations,
-          source: bigAtlas.source, // PixiJS 8: uses source instead of baseTexture
-          isProxy: true,
-          targetSheet: 'bigAtlas',
-        };
-
-        // Also register in SpriteSheetRegistry (for animation lookups)
-        SpriteSheetRegistry.registerProxy(proxyName, proxyData);
-
-        debugWorkerLog(`  ✅ Proxy "${proxyName}": ${Object.keys(proxyAnimations).length} animations`);
-      }
-    }
-
-    // console.log("PIXI WORKER: Finished loading all spritesheets");
-    loadMark('proxy sheets');
+  loadAtlas(pictures) {
+    const { atlas } = SpriteSheetRegistry;
+    const early = this.earlyAtlas;
+    this.earlyAtlas = null;
+    if (atlas === null || (early === null && !pictures?.imageBitmaps)) return;
+    this.atlas = atlas;
+    this.atlasSource = early?.source ?? this._atlasSourceOf(early?.imageBitmaps ?? pictures.imageBitmaps);
+    // DX-UNSHADED: a sheet of the atlas is unshaded.
+    this.atlasUnshaded = atlas.unshaded;
+    // E-497: the twin page's format, before any reader's program is made.
+    setTwinFormat(atlas.mapsFormat);
+    // DX-MAPS: the atlas's twin page (heights and normals), data: nearest, no premultiplied alpha, E-596's point-sampled
+    // levels (_atlasMapsSourceOf).
+    const mapsBitmap = early?.mapsBitmap ?? pictures.mapsBitmap;
+    if (mapsBitmap) this.atlasMapsSource = early?.mapsSource ?? this._atlasMapsSourceOf(mapsBitmap);
+    this.animationFrameStart = atlas.animationStart.subarray(0, atlas.animationCount);
+    this.animationFrameCount = Int32Array.from({ length: atlas.animationCount }, (_, animation) => atlas.framesIn(animation));
+    this.textureIdStart = textureIdStarts(atlas, -1);
+    loadMark('atlas textures');
+    this.worker.rebuildInstancedTextureLut();
+    loadMark('texture lut');
+    debugWorkerLog(`✅ bigAtlas loaded: ${atlas.frameCount} frames, ${atlas.animationCount} animations`);
   }
 
   /**
@@ -453,27 +223,14 @@ export class PixiAssets {
 
   /**
    * E-595: renderer.atlasMipmapFilter changed while the game runs (Scene.config). The atlas's style takes it, and so does
-   * every texture made with the atlas's sampling (the loose ones, the scenery's copies of its frames); one made later
-   * takes it too (the worker's field). Every atlas reader binds the atlas's style, so WebGL's texture gets its min filter
+   * every texture made with the atlas's sampling (the scenery's copies of its frames); one made later takes it too (the worker's field). Every atlas reader binds the atlas's style, so WebGL's texture gets its min filter
    * again and WebGPU a sampler of that filter, from the next draw. The twin page keeps its own (data, read nearest).
    * @param {'linear' | 'nearest'} filter
    */
   setAtlasMipmapFilter(filter) {
     this.worker.atlasMipmapFilter = filter;
-    const sources = new Set();
-    for (const name in this.spritesheets) {
-      const source = this.spritesheets[name]?.source;
-      if (source) sources.add(source);
-    }
-    for (const name in this.earlyAtlas) {
-      const source = this.earlyAtlas[name].source;
-      if (source) sources.add(source);
-    }
-    for (const name in this.textures) {
-      const source = this.textures[name]?.source;
-      if (source) sources.add(source);
-    }
-    for (const copy of this.standaloneTextures.values()) sources.add(copy.source);
+    const copies = [...this.standaloneTextures.values()].map((copy) => copy.source);
+    const sources = [this.atlasSource, this.earlyAtlas?.source, ...copies].filter(Boolean);
     for (const source of sources) {
       const style = source.style;
       if (!style || style.mipmapFilter === filter) continue;
@@ -493,37 +250,30 @@ export class PixiAssets {
   }
 
   /**
-   * SST-19: the atlas sheets' pictures the page posted as soon as its atlas was in ('atlasBitmaps'), before it built the
-   * init data: kept now, made Pixi sources and uploaded once the renderer is booted. loadSpritesheets takes them.
-   * @param {Record<string, { imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null }>} sheets
+   * SST-19: the atlas's pictures, which the page posted as soon as the atlas was in ('atlasBitmaps'), before it built the init
+   * data: kept now, made Pixi sources and uploaded once the renderer is booted. loadAtlas takes them.
+   * @param {{ imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null }} pictures
    */
-  takeEarlyAtlas(sheets) {
-    for (const name in sheets) {
-      const sheet = sheets[name];
-      if (!sheet?.imageBitmaps) continue;
-      this.earlyAtlas[name] = { imageBitmaps: sheet.imageBitmaps, mapsBitmap: sheet.mapsBitmap || null, source: null, mapsSource: null };
-    }
+  takeEarlyAtlas({ imageBitmaps, mapsBitmap }) {
+    this.earlyAtlas = { imageBitmaps, mapsBitmap, source: null, mapsSource: null };
     const booted = this.worker._bootPromise ?? Promise.resolve();
     booted.then(() => this._uploadEarlyAtlas(), () => {});
   }
 
-  /** SST-19: the early atlas sheets' sources made and put on the GPU (the init's _uploadAssetTextures finds them there). */
+  /** SST-19: the early atlas's sources made and put on the GPU (the init's uploadAssetTextures finds them there). */
   _uploadEarlyAtlas() {
+    const early = this.earlyAtlas;
+    if (early === null) return;
+    early.source ??= this._atlasSourceOf(early.imageBitmaps);
+    if (early.mapsBitmap) early.mapsSource ??= this._atlasMapsSourceOf(early.mapsBitmap);
     const textures = this.worker.pixiApp?.renderer?.texture;
-    for (const name in this.earlyAtlas) {
-      const early = this.earlyAtlas[name];
-      if (early.source === null) early.source = this._atlasSourceOf(early.imageBitmaps);
-      if (early.mapsBitmap && early.mapsSource === null) early.mapsSource = this._atlasMapsSourceOf(early.mapsBitmap);
-      if (textures && typeof textures.initSource === 'function') {
-        textures.initSource(early.source);
-        if (early.mapsSource) textures.initSource(early.mapsSource);
-      }
-    }
+    textures?.initSource?.(early.source);
+    if (early.mapsSource) textures?.initSource?.(early.mapsSource);
     loadMark('atlas uploaded');
   }
 
   /**
-   * SST-7 step 1: the textures the init message brought (the atlas and its maps page, the loose textures, the tilesets)
+   * SST-7 step 1: the textures the init message brought (the atlas and its maps page, the tilesets)
    * made and uploaded on the GPU here, through Pixi's texture system as a first draw would (initSource: the GL texture or
    * the GPUTexture, and the image's upload), instead of in the first frame that draws each. Each source once.
    */
@@ -531,15 +281,8 @@ export class PixiAssets {
     const textures = this.worker.pixiApp?.renderer?.texture;
     if (!textures || typeof textures.initSource !== 'function') return;
     const sources = new Set();
-    for (const name in this.spritesheets) {
-      const sheet = this.spritesheets[name];
-      if (sheet && sheet.source) sources.add(sheet.source);
-    }
+    if (this.atlasSource !== null) sources.add(this.atlasSource);
     if (this.atlasMapsSource !== null) sources.add(this.atlasMapsSource);
-    for (const name in this.textures) {
-      const texture = this.textures[name];
-      if (texture && texture.source) sources.add(texture.source);
-    }
     for (const id in this.tilemaps) {
       const tileset = this.tilemaps[id]?.tilesetTexture;
       if (tileset && tileset.source) sources.add(tileset.source);
@@ -555,44 +298,38 @@ export class PixiAssets {
 
   /** The atlas's source for the batches (its pages' array; a white one-layer array before it loads). */
   resolveAtlasSource() {
-    if (this.flatTextures) {
-      for (let i = 0; i < this.flatTextures.length; i++) {
-        const t = this.flatTextures[i];
-        if (t?.source) return t.source;
-      }
-    }
-    return whiteAtlasSource();
+    return this.atlasSource ?? whiteAtlasSource();
   }
 
   /**
    * A texture for Pixi's own sprites (scenery's static, cover and tiling layers): a frame of the bigAtlas copied once into
    * a picture of its own (its trim and size kept), so a tiling layer repeats its frame without the seams a sub-rectangle
    * of the atlas left (its neighbours' texels in the mip levels at each repeat), and the atlas can be a texture the
-   * engine's programs alone read (DX-ONEPATH step 5: its pages' array). Any other texture is itself.
-   * @param {string} name
+   * engine's programs alone read (DX-ONEPATH step 5: its pages' array).
+   * @param {string} name the frame's (a texture's own)
+   * @returns {Texture | null} null for a name the atlas lacks
    */
   standaloneTexture(name) {
-    const texture = this.textures[name];
-    const atlas = this.spritesheets.bigAtlas?.source;
-    if (!texture || !atlas || texture.source !== atlas) return texture ?? null;
     const made = this.standaloneTextures.get(name);
     if (made) return made;
-    const page = atlas.resource[texture.weedPage | 0];
-    const f = texture.frame;
-    const w = Math.max(1, f.width);
-    const h = Math.max(1, f.height);
-    const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d').drawImage(page, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
+    const { atlas } = this;
+    const frame = atlas === null ? -1 : atlas.frameOf(name);
+    if (frame < 0) return null;
+    const [x, y, w, h] = atlas.rect.subarray(frame * 4, frame * 4 + 4);
+    const [trimX, trimY, fullW, fullH] = atlas.source.subarray(frame * 4, frame * 4 + 4);
+    const canvas = new OffscreenCanvas(Math.max(1, w), Math.max(1, h));
+    canvas.getContext('2d').drawImage(this.atlasSource.resource[atlas.page[frame]], x, y, w, h, 0, 0, w, h);
     const source = new PIXI.ImageSource({
       resource: canvas.transferToImageBitmap(),
       autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
       scaleMode: this.worker.atlasScaleMode,
       mipmapFilter: this.worker.atlasMipmapFilter,
     });
+    const trimmed = fullW !== w || fullH !== h;
     const copy = new PIXI.Texture({
       source,
-      orig: texture.orig ? texture.orig.clone() : undefined,
-      trim: texture.trim ? texture.trim.clone() : undefined,
+      orig: trimmed ? new PIXI.Rectangle(0, 0, fullW, fullH) : undefined,
+      trim: trimmed ? new PIXI.Rectangle(trimX, trimY, w, h) : undefined,
     });
     this.standaloneTextures.set(name, copy);
     return copy;
@@ -604,21 +341,16 @@ export class PixiAssets {
    * at them.
    */
   rebuildTextureLut() {
-    const fallback = this.textures?.['_white'] || PIXI.Texture.WHITE;
-    // Before the table: its rows name each render's footprint row.
+    const { atlas } = this;
     this._buildFootprintTexture();
     this._buildLatheTexture();
     // E-496: each frame's window in the twin page.
     this._buildMapsTable();
-    this.texLut = buildTextureLut(this.flatTextures || [], fallback);
-    this.texLutCount = this.flatTextures?.length || 0;
+    this.texLut = buildTextureLut(atlas, this.worker.config);
+    this.texLutCount = atlas === null ? 0 : atlas.textureCount;
     // N-317: the tallest frame, which bounds how far a pixel's sun ray lands past the screen (_fitSunMap).
     let tallest = 0;
-    const flat = this.flatTextures || [];
-    for (let i = 0; i < flat.length; i++) {
-      const h = flat[i]?.orig?.height ?? flat[i]?.frame?.height ?? 0;
-      if (h > tallest) tallest = h;
-    }
+    for (let t = 0; t < this.texLutCount; t++) tallest = Math.max(tallest, this.texLut[t * TEX_LUT_FLOATS + 1]);
     this.worker.shadowMaps.sunMapTallestPx = tallest;
     // N-111: one textureId a row would pass MAX_TEXTURE_SIZE with a big atlas (9 020 frames drew nothing on
     // SwiftShader's 8 192): past TEX_LUT_MAX_ROWS the rows hold several.
@@ -644,37 +376,22 @@ export class PixiAssets {
     this.rebuildGpuAnimStartLookup();
   }
 
-  /** DX-ONEPATH step 5: each textureId's page of the atlas (its texture's weedPage), or null when every frame is on page 0. */
+  /** DX-ONEPATH step 5: each textureId's page of the atlas, or null when every frame is on page 0. */
   _framePages() {
-    const flat = this.flatTextures || [];
-    let pages = null;
-    for (let i = 0; i < flat.length; i++) {
-      const page = flat[i]?.weedPage | 0;
-      if (page === 0) continue;
-      if (pages === null) pages = new Uint8Array(flat.length);
-      pages[i] = page;
-    }
-    return pages;
+    const { atlas } = this;
+    if (atlas === null || !atlas.page.some((page) => page > 0)) return null;
+    return Uint8Array.from(atlas.textureFrame, (frame) => atlas.page[frame]);
   }
 
   /**
-   * DX-SHADOW3D: the renders' footprints, a row each (frameBase.js writeFootprintRow), for the solids' columns: a frame
-   * with a contact base and a footprint gets a row (texture.weedFootSlot, which writeLutSlot puts in its base's spare
-   * float). Made with the texture table, uploaded with it.
+   * DX-SHADOW3D: the renders' footprints, a row each (the atlas's footprintRows), for the solids' columns: the texture table
+   * names a frame's row in its base's spare float (writeLutSlot). Made with the texture table, uploaded with it.
    */
   _buildFootprintTexture() {
-    const textures = this.flatTextures || [];
-    let rows = 0;
-    for (let i = 0; i < textures.length; i++) {
-      const t = textures[i];
-      if (t && t.weedFootprint && t.weedBase && t.weedBase.contact >= 0) t.weedFootSlot = rows++;
-    }
+    const rows = this.atlas === null ? 0 : this.atlas.footprintFrame.length;
     const height = Math.max(1, rows);
     const data = new Float32Array(height * FOOTPRINT_TEXELS * 4);
-    for (let i = 0; i < textures.length; i++) {
-      const t = textures[i];
-      if (t && t.weedFootSlot >= 0) writeFootprintRow(data, t.weedFootSlot, t.weedFootprint);
-    }
+    if (rows > 0) data.set(this.atlas.footprintRows);
     this.footRgba = data;
     // Its texels go up with the LUT (_uploadTexLutTexture writes this array into the source's texture).
     this.texLutNeedsGpuUpload = true;
@@ -700,21 +417,22 @@ export class PixiAssets {
   }
 
   /**
-   * DX-LATHE: the frames' lathe profiles (latheProfile.js), row p the profile of textureId p (texture.weedLathe, from the
-   * atlas's json), up to the last frame with one, wrapped as latheProfileLayout says. Made with the texture table, uploaded
+   * DX-LATHE: the frames' lathe profiles (latheProfile.js), row p the profile of textureId p, up to the last frame with one,
+   * wrapped as latheProfileLayout says. Made with the texture table, uploaded
    * with it; one source while its size holds, a new one re-points the lathe programs and the old one is destroyed.
    */
   _buildLatheTexture() {
-    const textures = this.flatTextures || [];
+    const { textureFrame = [], latheFrame = [], latheRows = null } = this.atlas ?? {};
+    const rowOf = new Map(Array.from(latheFrame, (frame, row) => [frame, row]));
     let count = 0;
-    for (let i = 0; i < textures.length; i++) if (textures[i] && textures[i].weedLathe) count = i + 1;
+    if (rowOf.size > 0) textureFrame.forEach((frame, t) => { if (rowOf.has(frame)) count = t + 1; });
     // 2 048: WebGL 2's smallest MAX_TEXTURE_SIZE.
     const { width, height } = latheProfileLayout(count, 2048);
     const data = new Float32Array(width * height * 4);
-    for (let i = 0; i < count; i++) {
-      const p = textures[i] ? textures[i].weedLathe : null;
-      if (!p) continue;
-      for (let f = 0; f < LATHE_PROFILE_FLOATS; f++) data[i * LATHE_PROFILE_FLOATS + f] = p[f];
+    for (let t = 0; t < count; t++) {
+      const row = rowOf.get(textureFrame[t]);
+      if (row === undefined) continue;
+      data.set(latheRows.subarray(row * LATHE_PROFILE_FLOATS, (row + 1) * LATHE_PROFILE_FLOATS), t * LATHE_PROFILE_FLOATS);
     }
     this.latheRgba = data;
     this.texLutNeedsGpuUpload = true;
@@ -759,12 +477,12 @@ export class PixiAssets {
   }
 
   /**
-   * E-496: the maps table (src/render/mapsTable.js packMapsTable) of flatTextures: each frame's window in the twin page (its
-   * texture's weedMaps, from the atlas's json) and its marks. One source while its size holds, its texels uploaded with the
+   * E-496: the maps table (src/render/mapsTable.js packMapsTable) of the atlas: each texture's frame's window in the twin page
+   * and its marks. One source while its size holds, its texels uploaded with the
    * LUT; a new one re-points every program that binds it (uMapsLut), as the footprints do.
    */
   _buildMapsTable() {
-    const packed = packMapsTable(this.flatTextures || [], this.mapsAtlasLayout && this.atlasMapsSource !== null);
+    const packed = packMapsTable(this.atlas);
     this.mapsTableRgba = packed.data;
     this.mapsTableHeights = packed.heights > 0;
     this.texLutNeedsGpuUpload = true;
@@ -804,11 +522,10 @@ export class PixiAssets {
    */
   _additiveFrames() {
     const sorted = (this.worker.config?.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) === 'sorted';
-    const halo = sorted ? this.textures?._lightHalo : null;
-    const flat = this.flatTextures || [];
-    const id = halo ? flat.indexOf(halo) : -1;
+    const frame = sorted && this.atlas !== null ? this.atlas.frameOf('_lightHalo') : -1;
+    const id = frame < 0 ? -1 : this.atlas.textureOfFrame(frame);
     if (id < 0) return null;
-    const out = new Uint8Array(flat.length);
+    const out = new Uint8Array(this.atlas.textureCount);
     out[id] = 1;
     return out;
   }

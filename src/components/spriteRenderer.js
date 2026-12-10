@@ -1289,7 +1289,7 @@ export function setAnimationLoopAt(i, bits, loop) {
   SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
 
-/** setSpritesheet: an animated sprite from the sheet (a proxy sheet such as civil1), its animations by setAnimation. */
+/** setSpritesheet: an animated sprite from the sheet (such as civil1), its animations by setAnimation. */
 export function setSpritesheetAt(i, bits, spritesheetName) {
   if ((bits & HAS_SPRITE) === 0) return;
 
@@ -1368,12 +1368,7 @@ export function resetSpriteLookups() {
  * @param {number} sheetId
  */
 function animationNamesOf(sheetId) {
-  const sheet = SpriteSheetRegistry.spritesheets.get(SpriteSheetRegistry.getSpritesheetName(sheetId));
-  let states = 0;
-  if (sheet !== undefined && sheet.indexToName) {
-    states = typeof sheet.totalAnimations === 'number' ? sheet.totalAnimations : Object.keys(sheet.indexToName).length;
-  }
-  if (states > SPRITE_STATE_NONE) states = SPRITE_STATE_NONE;
+  const states = Math.min(SpriteSheetRegistry.animationCountOf(sheetId), SPRITE_STATE_NONE);
   const ids = new Uint16Array(states);
   const byName = new Map();
   for (let s = 0; s < states; s++) {
@@ -1401,10 +1396,9 @@ function lookUpAnimation(className, spritesheetId, animationName) {
     console.error(`❌ ${className}: Invalid spritesheetId ${spritesheetId}`);
     return undefined;
   }
-  // Proxy sheets answer with their own index (the one animationState stores)
   const animIndex = SpriteSheetRegistry.getAnimationIndex(spritesheet, animationName);
   if (animIndex === undefined) {
-    const availableAnims = Object.keys(SpriteSheetRegistry.spritesheets.get(spritesheet)?.animations || {});
+    const availableAnims = SpriteSheetRegistry.getAnimationNames(spritesheet);
     console.error(
       `❌ ${className}: Animation "${animationName}" not found in "${spritesheet}". ` +
       `Available: ${availableAnims.slice(0, 10).join(', ')}${availableAnims.length > 10 ? '...' : ''}`
@@ -1495,20 +1489,27 @@ const FRAME_KEY = 65536;
 
 /**
  * N-490: the animation of bigAtlas one of whose frames is named `name`, and the frame's index in it, packed
- * (FRAME_KEY); the first animation in the atlas's order that lists it. -1 for none. A walk over every animation's frames:
- * setSprite's first call for a name that is no animation, kept after (frameByName).
+ * (FRAME_KEY); the first animation in the atlas's order that lists it. -1 for none. setSprite's first call for a name that
+ * is no animation, kept after (frameByName).
  * @param {string} name
  * @returns {number}
  */
 function frameOfAtlasName(name) {
-  const atlas = SpriteSheetRegistry.spritesheets.get('bigAtlas');
-  if (atlas === undefined || !atlas.animations) return -1;
-  for (const animation in atlas.animations) {
-    const data = atlas.animations[animation];
-    const k = data && data.frames ? data.frames.indexOf(name) : -1;
-    if (k >= 0 && k < FRAME_KEY) return data.index * FRAME_KEY + k;
-  }
-  return -1;
+  const { atlas } = SpriteSheetRegistry;
+  const frame = atlas === null ? -1 : atlas.frameOf(name);
+  const texture = frame < 0 ? -1 : atlas.textureOfFrame(frame);
+  if (texture < 0) return -1;
+  const animation = atlas.animationOfTexture(texture);
+  const k = texture - atlas.animationStart[animation];
+  return k < FRAME_KEY ? animation * FRAME_KEY + k : -1;
+}
+
+/** Says why a sprite that is in the atlas has no key (SpriteSheetRegistry.bigAtlasSpriteKey). */
+function reportNoSheetId(i, name) {
+  console.error(
+    `❌ ${nameOf(i)}: Sprite "${name}" has no sheet id: the scene has more than ${SPRITE_SHEETS_MAX} sheets, or it is past ` +
+    `bigAtlas's first ${SPRITE_STATE_NONE} animations and no sheet lists it`
+  );
 }
 
 /**
@@ -1522,8 +1523,8 @@ function frameOfAtlasName(name) {
 function lookUpSprite(i, name) {
   // Its index in the whole of bigAtlas, a piece's past the components' 16-bit columns too (getAnimationIndex refuses
   // those: B3); bigAtlasSpriteKey stores it by its character's sheet then.
-  let globalIndex = SpriteSheetRegistry.getAnimationData('bigAtlas', name)?.index;
-  if (globalIndex === undefined) {
+  let globalIndex = SpriteSheetRegistry._animationIndexOf('bigAtlas', name);
+  if (globalIndex < 0) {
     const found = frameOfAtlasName(name);
     if (found < 0) {
       console.error(
@@ -1537,10 +1538,7 @@ function lookUpSprite(i, name) {
   }
   const key = SpriteSheetRegistry.bigAtlasSpriteKey(globalIndex);
   if (key < 0) {
-    console.error(
-      `❌ ${nameOf(i)}: Sprite "${name}" has no sheet id: bigAtlas is not loaded yet, or the scene has more than ` +
-      `${SPRITE_SHEETS_MAX} sheets, or it is past bigAtlas's first ${SPRITE_STATE_NONE} animations and no sheet lists it`
-    );
+    reportNoSheetId(i, name);
     return -1;
   }
   spriteByName[name] = key;
@@ -1574,9 +1572,9 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
   let packed;
   let frame = 0;
   if (animation !== undefined) {
-    const atlasName = SpriteSheetRegistry.getBigAtlasAnimName(spriteNameOrSheet, animation);
-    const data = atlasName === null ? undefined : SpriteSheetRegistry.getAnimationData('bigAtlas', atlasName);
-    const frames = data !== undefined ? data.frameCount | 0 : 0;
+    // By its number in the atlas: no full name is built a call.
+    const found = SpriteSheetRegistry._atlasAnimation(spriteNameOrSheet, animation);
+    const frames = found < 0 ? 0 : SpriteSheetRegistry.atlas.framesIn(found);
     const asked = frameIndex ?? 0;
     frame = asked < 0 ? frames + asked : asked;
     if (!(frames > 0 && Number.isInteger(frame) && frame >= 0 && frame < frames)) {
@@ -1587,8 +1585,8 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
       );
       return;
     }
-    packed = spriteByName[atlasName];
-    if (packed === undefined) packed = lookUpSprite(i, atlasName);
+    packed = SpriteSheetRegistry.bigAtlasSpriteKey(found);
+    if (packed < 0) reportNoSheetId(i, `${spriteNameOrSheet}:${animation}`);
   } else {
     packed = spriteByName[spriteNameOrSheet];
     if (packed === undefined) packed = lookUpSprite(i, spriteNameOrSheet);

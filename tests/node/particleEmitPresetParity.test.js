@@ -18,6 +18,7 @@ import { PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { seededRandom, rng } from '../../src/util/utils.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { LegacyParticleEmitter } from '../helpers/legacyParticleEmitter.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const POOL = 512;
 const COLUMNS = Object.keys(ParticleComponent.ARRAY_SCHEMA);
@@ -32,14 +33,10 @@ function setup() {
     P.initialize(POOL);
     P.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
   }
-  SpriteSheetRegistry.clearForSceneUnload();
-  // Animations are textures; civil1_hurt's frames f0..f5 are textures too (getFrameName -> getTextureId).
-  SpriteSheetRegistry.register('bigAtlas', {
-    animations: {
-      blood: ['blood'], spark: ['spark'], smoke: ['smoke'], muzzle1: ['muzzle1'], muzzle2: ['muzzle2'], muzzle3: ['muzzle3'],
-      civil1_hurt: ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'],
-      f0: ['f0'], f1: ['f1'], f2: ['f2'], f3: ['f3'], f4: ['f4'], f5: ['f5'],
-    },
+  // Animations are textures; civil1's hurt frames f0..f5 are textures too (getFrameName -> getTextureId).
+  installAtlas({
+    animations: { blood: 1, spark: 1, smoke: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, f0: 1, f1: 1, f2: 1, f3: 1, f4: 1, f5: 1 },
+    sheets: { civil1: { animations: { hurt: ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'] } } },
   });
 }
 

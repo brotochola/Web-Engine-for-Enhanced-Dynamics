@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlasJson } from '../helpers/atlas.mjs';
 
 test('meta.proxySheets registration resolves proxy anim names', () => {
-  SpriteSheetRegistry.clearForSceneUnload();
-
   const atlasJson = {
     frames: {
       civil1_hurt_0: {
@@ -35,26 +34,16 @@ test('meta.proxySheets registration resolves proxy anim names', () => {
       scale: 1,
       proxySheets: {
         civil1: {
-          isProxy: true,
-          targetSheet: 'bigAtlas',
-          prefix: 'civil1_',
           animations: {
             hurt: { index: 0, prefixedName: 'civil1_hurt' },
           },
-          indexToName: { 0: 'hurt' },
         },
       },
       individualTextures: ['rock1'],
     },
   };
 
-  SpriteSheetRegistry.register('bigAtlas', atlasJson);
-  for (const [sheetName, proxyData] of Object.entries(atlasJson.meta.proxySheets)) {
-    SpriteSheetRegistry.registerProxy(sheetName, proxyData);
-  }
-  for (const name of atlasJson.meta.individualTextures) {
-    SpriteSheetRegistry.registerSpritesheetId(name);
-  }
+  installAtlasJson(atlasJson);
 
   assert.equal(SpriteSheetRegistry.getAnimationIndex('civil1', 'hurt'), 0);
   assert.equal(SpriteSheetRegistry.getFrameName('civil1', 'hurt', 0), 'civil1_hurt_0');

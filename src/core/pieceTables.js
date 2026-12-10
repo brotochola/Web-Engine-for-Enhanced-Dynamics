@@ -4,9 +4,11 @@
 // steps) are one array. All of them live in one SharedArrayBuffer: a worker's init carries references, not copies.
 //
 //   layerPiece, layerPlace        by layer (a frame's run: framePieceStart, framePieceCount)
-//   pieceSpriteNames              by piece: its sheet's picture (the page's, until finalizeTextureIds)
+//   pieceSpriteNames              by piece: its sheet's picture (until pieceAssets.js resolvePieceTextures)
 //   pieceTextureId, pieceAnchor   by piece: its global frame id; the anchor's x, y as fractions of the picture
 //   places                        by placement, PLACE_FLOATS each
+
+import { shareTree } from '../util/typedTree.js';
 
 /** A placement's floats: the pivot's x and y, the turn's cosine and sine, the scales, the alpha. */
 export const PLACE_FLOATS = 7;
@@ -194,51 +196,15 @@ function shareEqualLists(asset, seen) {
   }
 }
 
-const bytesOf = (view) => new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-
-function equalBytes(a, b) {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /**
  * The scene's piece assets without repeats between them, every typed array of theirs a view of one SharedArrayBuffer. In place:
  * called once they are all compiled.
  * @param {object[]} assets in declaration order (the tables' order follows it)
- * @returns {SharedArrayBuffer | null} null with no assets
  */
 export function sharePieceTables(assets) {
-  if (assets.length === 0) return null;
   shareOnePlaceTable(assets);
   const lists = new Map();
-  /** The distinct arrays: the first one seen, its byte, and the fields that read it. */
-  const distinct = [];
-  const byHash = new Map();
-  let bytes = 0;
-  for (const asset of assets) {
-    shareEqualLists(asset, lists);
-    for (const [field, view] of Object.entries(asset)) {
-      if (!ArrayBuffer.isView(view)) continue;
-      const b = bytesOf(view);
-      // The texture ids are all 0 until finalizeTextureIds: each asset keeps its own.
-      const key = field === 'pieceTextureId' ? asset : `${view.constructor.name}:${view.length}:${hashWords(b, 0, b.length)}`;
-      const alike = byHash.get(key) ?? [];
-      byHash.set(key, alike);
-      let entry = alike.find((e) => equalBytes(bytesOf(e.view), b));
-      if (entry === undefined) {
-        entry = { view, byte: bytes, readers: [] };
-        bytes += Math.ceil(view.byteLength / 8) * 8;
-        alike.push(entry);
-        distinct.push(entry);
-      }
-      entry.readers.push([asset, field]);
-    }
-  }
-  const buffer = new SharedArrayBuffer(Math.max(8, bytes));
-  for (const { view, byte, readers } of distinct) {
-    const shared = new view.constructor(buffer, byte, view.length);
-    shared.set(view);
-    for (const [asset, field] of readers) asset[field] = shared;
-  }
-  return buffer;
+  for (const asset of assets) shareEqualLists(asset, lists);
+  // The texture ids are all 0 until the atlas is packed (pieceAssets.js resolvePieceTextures): each asset keeps its own.
+  shareTree(assets, (field) => field === 'pieceTextureId');
 }

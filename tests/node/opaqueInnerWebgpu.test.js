@@ -12,7 +12,8 @@ import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { markFrameTexels } from '../../src/core/atlas/atlasBuild.js';
+import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
@@ -72,7 +73,7 @@ test('a frame\'s largest solid rectangle: as large as any, every texel in it sol
 
 test('the json base keeps the scan\'s rectangle, and the texture table keeps it beside the LUT in the frame\'s 0..1', () => {
   const frames = { a: {}, b: {}, c: {} };
-  SpriteSheetRegistry._markFrameTexels(frames, [
+  markFrameTexels(frames, [
     { name: 'a', texels: 0, solidTexels: 12, solidRect: [1, 0, 3, 4] },
     { name: 'b', texels: 0, solidTexels: 0 },
     { name: 'c', solidRect: [0, 0, 2, 2] },
@@ -81,23 +82,23 @@ test('the json base keeps the scan\'s rectangle, and the texture table keeps it 
   assert.deepEqual(frames.b.base, { texels: 0, solidTexels: 0 });
   assert.equal(frames.c.base, undefined, 'a frame no scan read keeps no key');
 
-  const tex = (rect, frame = { width: 8, height: 4 }, extra = {}) => ({
-    orig: { width: 8, height: 4 }, uvs: { x0: 0, y0: 0, x2: 0.5, y2: 0.25 }, trim: null, width: 8, height: 4, frame,
-    weedBase: rect === undefined ? { texels: 0 } : { texels: 0, solidRect: rect }, ...extra,
-  });
-  const lut = buildTextureLut([
-    tex([2, 1, 4, 3]),
-    tex(undefined),
-    tex([0, 0, 1, 4]),
-    tex([6, 0, 4, 4]),
-    tex([0, 0, 8, 4], { width: 8, height: 4 }, { rotate: 2 }),
-  ]);
+  const frame = { x: 0, y: 0, w: 8, h: 4 };
+  const lut = buildTextureLut(atlasTablesOf({
+    frames: {
+      a: { frame, base: { texels: 0, solidRect: [2, 1, 4, 3] } },
+      b: { frame, base: { texels: 0 } },
+      c: { frame, base: { texels: 0, solidRect: [0, 0, 1, 4] } },
+      d: { frame, base: { texels: 0, solidRect: [6, 0, 4, 4] } },
+      e: { frame },
+    },
+    animations: { all: ['a', 'b', 'c', 'd', 'e'] },
+  }));
   const { rects, area } = textureLutSolidRects(lut);
   assert.equal(rects.length, 5 * OPAQUE_RECT_FLOATS);
   assert.deepEqual(Array.from(rects.subarray(0, 4)), [0.25, 0.25, 0.5, 0.75]);
   assert.deepEqual(Array.from(rects.subarray(4, 8)), [0, 0, 0, 0], 'none');
   assert.deepEqual(Array.from(rects.subarray(8, 12)), [0, 0, 0.125, 1]);
-  assert.deepEqual(Array.from(rects.subarray(12)), new Array(8).fill(0), 'past the frame, or a turned frame: none');
+  assert.deepEqual(Array.from(rects.subarray(12)), new Array(8).fill(0), 'past the frame, or no scan read it: none');
   // The area past the inner draw's half-texel insets: (w - 1) x (h - 1); a column one texel wide has none.
   assert.deepEqual(Array.from(area), [6, 0, 0, 0, 0]);
   assert.equal(textureLutSolidRects(new Float32Array(12)), null);

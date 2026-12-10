@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 6;
@@ -47,8 +48,7 @@ test('setSprite({ frame }) writes the frame + 1 with its own anchor and scale; s
 
 test('setSprite({ frame }) writes the global frame id of the animation\'s first frame + 1, not its animation index', () => {
   ShadowCaster.initializeArrays(new SharedArrayBuffer(ShadowCaster.getBufferSize(N)), N);
-  SpriteSheetRegistry.clearForSceneUnload();
-  SpriteSheetRegistry.register('bigAtlas', { animations: { walk: ['w0', 'w1', 'w2', 'w3'], idle: ['i0', 'i1'], tree: ['t0'] } });
+  installAtlas({ animations: { walk: ['w0', 'w1', 'w2', 'w3'], idle: ['i0', 'i1'], tree: ['t0'] } });
   try {
     const caster = new ShadowCaster(2);
     caster.setSprite({ frame: 'tree' });

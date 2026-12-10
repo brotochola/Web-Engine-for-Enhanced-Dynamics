@@ -247,7 +247,6 @@ function injectLoadedShaderSources(scene) {
   }
 }
 
-
 function buildSharedResourcesInit(scene) {
   const regs = scene.sharedResourceRegs || [];
   const sabs = scene.buffers.sharedResources || {};
@@ -258,7 +257,6 @@ function buildSharedResourcesInit(scene) {
     scriptUrl: rec.scriptUrl || null,
   }));
 }
-
 
 /** The SharedArrayBuffers every worker's init gets (exported for tests). */
 export function buildSceneSharedBuffers(scene) {
@@ -361,16 +359,11 @@ function buildComponentPoolsInfo(scene) {
 }
 
 /** Bundles embed the engine shaders; source builds let the renderer fetch /src/shaders. */
-/** DX-DIRSPRITE: each proxy sheet's direction table (Scene._installBigAtlas built them), by its sheet id; null when none. */
-function directionTablesById(proxySheets) {
-  let out = null;
-  for (const [name, proxy] of Object.entries(proxySheets || {})) {
-    if (!proxy?.directions) continue;
-    const id = SpriteSheetRegistry.getSpritesheetId(name);
-    if (!(id > 0)) continue;
-    (out ||= {})[id] = proxy.directions;
-  }
-  return out;
+/** DX-DIRSPRITE: each sheet's direction table (sceneAtlas.js made them), by its sheet id; null when none. */
+function directionTablesById() {
+  const sheets = [...SpriteSheetRegistry.spritesheets.values()].filter(({ directions }) => directions !== null);
+  if (sheets.length === 0) return null;
+  return Object.fromEntries(sheets.map(({ name, directions }) => [SpriteSheetRegistry.getSpritesheetId(name), directions]));
 }
 
 function bundleEngineShaders() {
@@ -727,7 +720,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
         workerIndex: i,
         frameRateIndex: logicStartIndex + i,
         frameClockSlot: frameClockSlot('logic', i),
-        bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       },
       [
         ...getPortTransferables(logicPorts),
@@ -785,7 +777,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     frameRateIndex: preRenderStart,
     frameClockSlot: frameClockSlot('preRender'),
     // DX-SHADOW3D: the sheets' direction tables by sheet id, for the frame the sun sees (DirectionalSprite).
-    directionTables: directionTablesById(scene.bigAtlasProxySheets),
+    directionTables: directionTablesById(),
   });
 
   // DX-CUSTOMWORKER: each custom worker copy, its frame-rate row after pre-render's and its clock slot after the
@@ -810,7 +802,6 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
         workerIndex: copy,
         frameRateIndex: preRenderStart + 1 + g,
         frameClockSlot: frameClockSlot('custom', g),
-        bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       },
       [
         ...getPortTransferables(ownPorts),
@@ -832,11 +823,11 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   // DX-FLOORNORMALS: the tiling and static layers' floor pictures, by layer name (floorPictureLoad.js).
   const floorPictures = scene.loadedFloorPictures || {};
 
+  // SST-19: the atlas's pictures went to the renderer before (null here).
+  const { imageBitmaps = null, mapsBitmap = null } = scene.loadedAtlas ?? {};
   const transferables = [
-    ...Object.values(scene.loadedTextures),
-    // SST-19: the atlas's pictures went to the renderer before (null here).
-    ...Object.values(scene.loadedSpritesheets).flatMap((sheet) => sheet.imageBitmaps || []).filter(Boolean),
-    ...Object.values(scene.loadedSpritesheets).map((sheet) => sheet.mapsBitmap).filter(Boolean),
+    ...(imageBitmaps ?? []),
+    ...(mapsBitmap ? [mapsBitmap] : []),
     ...Object.values(tilesetBitmaps),
     ...Object.values(tilesetNormalPages).map((page) => page.data.buffer),
     ...Object.values(floorPictures).filter((p) => p.page).map((p) => p.page.data.buffer),
@@ -847,12 +838,10 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     scene.workers.renderer,
     initData,
     {
-      textures: scene.loadedTextures,
-      spritesheets: scene.loadedSpritesheets,
+      atlasPictures: { imageBitmaps, mapsBitmap },
       tilesetBitmaps,
       tilesetNormalPages,
       floorPictures,
-      bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       frameRateIndex: rendererIndex,
       frameClockSlot: frameClockSlot('renderer'),
       workerPorts: workerPorts.renderer,
@@ -959,7 +948,7 @@ function keyedSunTablesBuilt(scene) {
 export function sceneKeyedSunPoolWords(scene) {
   if (!keyedSunTablesBuilt(scene)) return 0;
   const md = scene.textureMetadata;
-  const sizes = keyedSunTableSizes(directionTablesById(scene.bigAtlasProxySheets), md?.proxyToGlobalAnim, md?.animationFrameCount);
+  const sizes = keyedSunTableSizes(directionTablesById(), md?.proxyToGlobalAnim, md?.animationFrameCount);
   return keyedSunPoolWords(sizes);
 }
 
@@ -1094,8 +1083,8 @@ export async function createSceneWorkers(scene) {
   ensurePhysicsWorker(scene, useInlineWorkers, cacheBust);
 
   await installSceneAssets(scene);
-  // The Adobe assets' tables are in the shared buffers (emitBlocks sized them): the prepared assets go.
-  scene._preparedAdobeAssets = null;
+  // The piece characters sized the shared buffers (emitBlocks) and are in their registry: the scene lets them go.
+  scene._pieceCharacters = {};
   // W26: the decal tiles in a memory of their own, with the stamp kernel's scratch and the decal textures, now
   // that the textures are loaded and before any worker binds the tiles.
   installDecalMemory(scene);

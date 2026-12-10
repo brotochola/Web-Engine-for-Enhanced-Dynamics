@@ -917,7 +917,7 @@ export const LIGHTING_DEFAULTS = Object.freeze({
 
 /**
  * DX-GLOWRADIUS: whether a scene's halos are unshaded: a lit scene whose halos join the entities (lightGlow 'sorted'). The
- * atlas then marks the light gradient's frame unshaded (SpriteSheetRegistry.createBigAtlas's unshadedGlows).
+ * atlas then marks the light gradient's frame unshaded (atlasBuiltins.js drawBuiltinTextures).
  * @param {object|undefined} lighting config.lighting
  * @returns {boolean}
  */

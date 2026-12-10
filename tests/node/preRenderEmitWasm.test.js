@@ -96,7 +96,7 @@ function textureMetadata() {
   const proxyToGlobalAnim = {};
   let offset = 0;
   for (let sheet = 1; sheet <= 3; sheet++) {
-    proxyToGlobalAnim[sheet] = {};
+    proxyToGlobalAnim[sheet] = [];
     [1, 2, 5, 13].forEach((frames, local) => {
       proxyToGlobalAnim[sheet][local] = animationFrameStart.length;
       animationFrameStart.push(offset);
@@ -109,7 +109,7 @@ function textureMetadata() {
     });
   }
   // Sheet 4: state 0 maps past the last animation (no first frame), state 1 to nothing at all.
-  proxyToGlobalAnim[4] = { 0: animationFrameStart.length + 5 };
+  proxyToGlobalAnim[4] = [animationFrameStart.length + 5];
   const animationNameToIndex = {};
   for (const name of ['_lightHalo', '_whiteCircle', '_bulletTrail']) {
     animationNameToIndex[name] = animationFrameStart.length;

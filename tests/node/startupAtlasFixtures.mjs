@@ -3,6 +3,7 @@
 // them un-premultiplied, so a pixel of low alpha comes back rounded as it does in Chrome; the reference of the page's
 // old decal readback, a fake atlas worker and fetch. Shared by the startupAtlas* tests (not a test file: no `.test.js`).
 
+import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 
 /** Premultiply one channel (Skia's rounding: (c·a + 127) / 255). */
@@ -252,30 +253,30 @@ export function hashJson(value) {
   return hashBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/** The decal textures as the page read them before SST-5 (the reference; Scene.extractDecalTextures, gone since N-502): getImageData of the atlas canvas a texture. */
-export function extractDecalTexturesReference(atlasCanvas, atlasJson) {
-  const ctx = atlasCanvas.getContext('2d', { willReadFrequently: true });
+/**
+ * The decal textures as the page read them before SST-5 (the reference; Scene.extractDecalTextures, gone since N-502):
+ * getImageData of a page's canvas a texture.
+ * @param {MemCanvas[]} canvases a page each
+ * @param {object} atlasJson the atlas's tables by name (atlasJsonOf: a frame's texture id is its place there)
+ */
+export function extractDecalTexturesReference(canvases, atlasJson) {
   const textures = {};
+  const read = ({ frame: { x, y, w, h }, page = 0 }) => ({ width: w, height: h, rgba: canvases[page].getContext('2d').getImageData(x, y, w, h).data.buffer });
   const animationNames = Object.keys(atlasJson.animations);
   for (let textureId = 0; textureId < animationNames.length; textureId++) {
     const frameList = atlasJson.animations[animationNames[textureId]];
     if (!frameList || frameList.length === 0) continue;
-    const frameData = atlasJson.frames[frameList[0]];
-    if (!frameData) continue;
-    const frame = frameData.frame;
-    textures[textureId] = { width: frame.w, height: frame.h, rgba: ctx.getImageData(frame.x, frame.y, frame.w, frame.h).data.buffer };
+    textures[textureId] = read(atlasJson.frames[frameList[0]]);
   }
-  const frameNameToId = {};
-  let frameTextureId = animationNames.length;
-  for (const frameName of Object.keys(atlasJson.frames)) {
-    const frameData = atlasJson.frames[frameName];
-    if (!frameData) continue;
-    const frame = frameData.frame;
-    textures[frameTextureId] = { width: frame.w, height: frame.h, rgba: ctx.getImageData(frame.x, frame.y, frame.w, frame.h).data.buffer };
-    frameNameToId[frameName] = frameTextureId;
-    frameTextureId++;
-  }
-  return { textures, frameNameToId };
+  Object.values(atlasJson.frames).forEach((frameData, k) => { textures[animationNames.length + k] = read(frameData); });
+  return textures;
+}
+
+/** A file's bytes, as the atlas's readers take them (atlasPackJob.js fileReader). */
+export async function readBytes(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return response.arrayBuffer();
 }
 
 /** The atlas drawn into a canvas, as the page did before (Scene._canvasFromImageBitmap). */
@@ -287,7 +288,7 @@ export function canvasOfImage(image) {
 
 export function decalHashes(decals) {
   const out = {};
-  for (const [id, t] of Object.entries(decals.textures)) out[id] = `${t.width}x${t.height}:${hashBytes(new Uint8Array(t.rgba))}`;
+  for (const [id, t] of Object.entries(decals)) out[id] = `${t.width}x${t.height}:${hashBytes(new Uint8Array(t.rgba))}`;
   return out;
 }
 
@@ -305,7 +306,7 @@ export function fakeWorker({ loads = true } = {}) {
           w.onerror?.({ message: 'module failed', preventDefault() {} });
           return;
         }
-        const { message } = await runAtlasJob({ ...msg });
+        const { message } = await runAtlasJob({ ...msg }, (early) => w.onmessage?.({ data: early }));
         w.onmessage?.({ data: message });
       }, 0);
     },
@@ -349,7 +350,8 @@ export function blobImage(r, w, h, blobs = 6) {
 /**
  * A scene's atlas sources, served by withFetch: two textures, two sheets on one json (as Predator's civilians), one with
  * an excluded animation, and a sheet with height and normal maps (a twin page).
- * @returns {{ files: Record<string, string | Blob>, assets: object }}
+ * @returns {{ files: Record<string, string | Blob>, assets: object, sources: object }} assets: as buildBigAtlas takes them;
+ *   sources: the same as a scene declares them (atlasSources.js)
  */
 export function packScene(seed) {
   const r = rng(seed);
@@ -379,23 +381,18 @@ export function packScene(seed) {
   // Heights in R·256 + G (1/64 px), normals as colours: anything, the twin page carries them.
   const heights = new MemImage(48, 48);
   for (let p = 0; p < 48 * 48; p++) heights.data.set([0, (r() * 255) | 0, 0, 255], p * 4);
-  return {
-    files,
-    assets: {
-      rock: png('/s/rock.png', blobImage(r, 30, 20, 3)),
-      bg: png('/s/bg.png', randomImage(r, 12, 9)),
-      spritesheets: {
-        walkerA: { json: '/s/walker.json', png: png('/s/walkerA.png', blobImage(r, 64, 48, 30)), excludeAnimations: ['hurt'] },
-        walkerB: { json: '/s/walker.json', png: png('/s/walkerB.png', blobImage(r, 64, 48, 30)), excludeAnimations: ['hurt'] },
-        farm: {
-          json: '/s/farm.json',
-          png: png('/s/farm.png', blobImage(r, 48, 48, 12)),
-          heightMap: png('/s/farm_h.png', heights),
-          normalMap: png('/s/farm_n.png', randomImage(r, 48, 48)),
-        },
-      },
+  const textures = { rock: png('/s/rock.png', blobImage(r, 30, 20, 3)), bg: png('/s/bg.png', randomImage(r, 12, 9)) };
+  const spritesheets = {
+    walkerA: { json: '/s/walker.json', png: png('/s/walkerA.png', blobImage(r, 64, 48, 30)), excludeAnimations: ['hurt'] },
+    walkerB: { json: '/s/walker.json', png: png('/s/walkerB.png', blobImage(r, 64, 48, 30)), excludeAnimations: ['hurt'] },
+    farm: {
+      json: '/s/farm.json',
+      png: png('/s/farm.png', blobImage(r, 48, 48, 12)),
+      heightMap: png('/s/farm_h.png', heights),
+      normalMap: png('/s/farm_n.png', randomImage(r, 48, 48)),
     },
   };
+  return { files, assets: { ...textures, spritesheets }, sources: atlasSourcesOf({ textures, spritesheets }) };
 }
 
 /** The store of a canvas (its premultiplied pixels) or an image's bytes, hashed. */

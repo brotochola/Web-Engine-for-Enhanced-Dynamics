@@ -28,8 +28,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 /** Runs in the Pixi worker: the drawn frames' counts, then each one's areas. */
 async function hullsInWorker({ frames }) {
   const px = self.pixiRenderer;
-  const textures = px?.assets?.flatTextures;
-  if (!textures || !textures.length) return { error: 'no textures in the Pixi worker' };
+  const atlas = px?.assets?.atlas;
+  if (!atlas) return { error: 'no atlas in the Pixi worker' };
   // The drawn textureIds, counted over `frames` render frames (the queue the renderer reads).
   const counts = new Map();
   let seen = 0;
@@ -143,34 +143,19 @@ async function hullsInWorker({ frames }) {
     return out;
   };
 
-  // Each source's pixels once.
-  const pixelsOf = new Map();
-  const pixels = (src) => {
-    if (pixelsOf.has(src)) return pixelsOf.get(src);
-    const res = src.resource;
-    let data = null;
-    try {
-      const c = new OffscreenCanvas(src.pixelWidth || src.width, src.pixelHeight || src.height);
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(res, 0, 0);
-      data = { w: c.width, data: g.getImageData(0, 0, c.width, c.height).data };
-    } catch {
-      data = null;
-    }
-    pixelsOf.set(src, data);
-    return data;
-  };
+  // Each page's pixels once.
+  const pixels = px.assets.atlasSource.resource.map((page) => {
+    const g = new OffscreenCanvas(page.width, page.height).getContext('2d', { willReadFrequently: true });
+    g.drawImage(page, 0, 0);
+    return { w: page.width, data: g.getImageData(0, 0, page.width, page.height).data };
+  });
 
   const rows = [];
   for (const [tid, count] of counts) {
-    const t = textures[tid];
-    if (!t || !t.source || !t.frame) continue;
-    const img = pixels(t.source);
-    if (!img) continue;
-    const fx = Math.round(t.frame.x);
-    const fy = Math.round(t.frame.y);
-    const fw = Math.round(t.frame.width);
-    const fh = Math.round(t.frame.height);
+    if (tid >= atlas.textureCount) continue;
+    const frame = atlas.textureFrame[tid];
+    const img = pixels[atlas.page[frame]];
+    const [fx, fy, fw, fh] = atlas.rect.subarray(frame * 4, frame * 4 + 4);
     if (fw <= 0 || fh <= 0) continue;
     let covered = 0;
     let solid = 0;
@@ -206,7 +191,7 @@ async function hullsInWorker({ frames }) {
       a8 = 0;
       a6 = 0;
     }
-    rows.push({ tid, label: String(t.label || t.source.label || ''), count, w: fw, h: fh, rect, covered, solid, hull: hullA, k8: a8, k6: a6 });
+    rows.push({ tid, label: atlas.fullFrameName(frame), count, w: fw, h: fh, rect, covered, solid, hull: hullA, k8: a8, k6: a6 });
   }
   return { frames: seen, distinct: rows.length, rows };
 }

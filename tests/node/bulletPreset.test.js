@@ -8,6 +8,7 @@ import { Layer } from '../../src/core/layer.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // E-541: a bullet from a preset (BulletPool.define once, spawnPreset per shot) is the bullet spawn() writes from the
 // preset's keys and the shot's: every column, the facing's three forms, layers, a missing texture. The shot's
@@ -29,7 +30,8 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  SpriteSheetRegistry.spritesheets.set('bigAtlas', { animations: { bullet: { index: 3 }, tracer: { index: 5 } } });
+  // bullet is animation 3 and tracer 5 of the atlas.
+  installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, bullet: 1, sand: 1, tracer: 1 } });
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(ENTITIES)), ENTITIES);
   for (let e = 0; e < ENTITIES; e++) Transform.entityType[e] = (e * 3) % 7;
 }
@@ -58,6 +60,8 @@ const LOOKS = [
 
 test('a preset spawn writes every column spawn() writes from the same keys', () => {
   setupPool(8);
+  // Both sides read the textures from the atlas: without one they would agree on 0.
+  assert.deepEqual([SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'bullet'), SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'tracer')], [3, 5]);
   const restore = quietConsole();
   try {
     const ids = LOOKS.map((look) => BulletPool.define(look));

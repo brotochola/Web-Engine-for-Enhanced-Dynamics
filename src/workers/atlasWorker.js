@@ -1,83 +1,67 @@
 // SST-5: the atlas worker, a short-lived module worker the page starts while a scene loads (src/core/assetWorkerClient.js)
 // so the atlas's pixel work leaves the page's main thread. It answers one message a job:
-//   { id, job, ...args } → { id, ok: true, result, marks, background } or { id, ok: false, error, marks }
+//   { id, job, ...args } → { id, early } (none or more), then { id, ok: true, result, marks, background } or
+//   { id, ok: false, error, marks }
 // where `marks` are its SST-0 load marks (the page files them under the worker 'atlas'), and `background` says it still
 // works for that job after answering (SST-6: the atlas cache's write), then posts { id, backgroundDone: true, marks }.
 // Its imports stay few (no utils.js, no GameObject): a module worker evaluates its whole graph before its first message.
 
-import { decalTextureBuffers } from '../core/atlas/atlasFrames.js';
-import { completeBakedPixels } from '../core/atlas/bakedPixels.js';
+import { decalTextureBuffers, decalTexturesOfImages } from '../core/atlas/atlasFrames.js';
 import { packAtlas } from '../core/atlas/atlasPackJob.js';
+import { AtlasTables } from '../core/atlas/atlasTables.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 
 const makeCanvas = (w, h) => new OffscreenCanvas(w, h);
 
 /**
- * The jobs, by name. Each takes the message and returns { result, transfer, background? }.
- * @type {Record<string, (msg: object) => Promise<{ result: object, transfer: Transferable[], background?: Promise<void> | null }>>}
+ * The jobs, by name. Each takes the message and returns { result, transfer, background? }; `early` posts what it knows
+ * before it is done.
+ * @type {Record<string, (msg: object, early: (value: object) => void) => Promise<{ result: object, transfer: Transferable[],
+ *   background?: Promise<void> | null }>>}
  */
 const JOBS = {
   /**
-   * A baked atlas's pixels for the page (SST-5 step 4), from its pages' PNGs, decoded here: the built-ins it lacks drawn
-   * in (then the completed page is the renderer's bitmap of it), its decal textures, and the texels a bake from before
-   * H-EDGE lacks.
-   * msg: { pngs: Blob[], json: { frames, animations, meta }, decals: boolean,
-   *   builtins: Array<{ name, image: ImageBitmap, unshaded }>, padding: number }
+   * A baked atlas's decal textures, read from its pictures.
+   * msg: { images: Blob[], atlas: object (AtlasTables' data) }
    */
-  async bakedPixels(msg) {
-    const images = await Promise.all(msg.pngs.map((png) => createImageBitmap(png)));
-    loadMark('atlas worker decoded');
-    const builtins = msg.builtins || [];
-    const read = await completeBakedPixels({
-      images, json: msg.json, decals: msg.decals === true, builtins, padding: msg.padding, makeCanvas,
-    });
+  async decals(msg) {
+    const images = await Promise.all(msg.images.map((image) => createImageBitmap(image)));
+    const result = decalTexturesOfImages(images, new AtlasTables(msg.atlas), makeCanvas);
     for (const image of images) image.close();
-    for (const b of builtins) b.image.close?.();
     loadMark('atlas worker read');
-    const transfer = read.decals ? decalTextureBuffers(read.decals.textures) : [];
-    if (read.bitmap) transfer.push(read.bitmap);
-    return { result: read, transfer };
+    return { result, transfer: decalTextureBuffers(result) };
   },
 
   /**
-   * A packed atlas: from the atlas cache (SST-6), else every source fetched and decoded here, read back, packed and
-   * drawn (SST-5 steps 1-2, atlasBuild.js), the decal textures read from it, the renderer's bitmaps made; a miss writes
-   * its cache entry after answering.
-   * msg: { assets (URLs absolute), options (buildBigAtlas's, sceneHeightScaleY a number),
-   *   builtins: Array<{ name, image: ImageBitmap, unshaded }>, cache: { enabled, bundle } | null,
-   *   withMapsTexels: boolean (the twin page's texels too: the bake) }
+   * A scene's atlas: from the atlas cache (SST-6), else its characters compiled and its sources fetched, decoded, packed and
+   * drawn here (SST-5 steps 1-2), the decal textures read from it, the renderer's bitmaps made; a miss writes its cache
+   * entry after answering. Early: the piece characters' tables.
+   * msg: atlasPackJob.js packAtlas's, every URL absolute, the built-ins as ImageBitmaps
    */
-  async pack(msg) {
-    const { result, background } = await packAtlas({
-      assets: msg.assets, options: msg.options, builtins: msg.builtins || [], cache: msg.cache || null, makeCanvas,
-    });
-    for (const b of msg.builtins || []) b.image.close?.();
-    for (const sheet of Object.values(msg.assets?.spritesheets || {})) sheet?.img?.close?.();
+  async pack(msg, early) {
+    const { sources, options, builtins, cache } = msg;
+    const { result, background } = await packAtlas({ sources, options, builtins, cache, makeCanvas }, early);
+    for (const b of builtins) b.image.close?.();
     loadMark('atlas worker bitmaps');
     const transfer = [...result.imageBitmaps];
     if (result.mapsBitmap) transfer.push(result.mapsBitmap);
-    if (result.decals) transfer.push(...decalTextureBuffers(result.decals.textures));
-    if (msg.withMapsTexels && result.mapsTexels) {
-      // A cache write still needs its own: the page gets a copy then.
-      if (background) result.mapsTexels = result.mapsTexels.slice();
-      transfer.push(result.mapsTexels.buffer);
-    } else {
-      result.mapsTexels = null;
-    }
-    return { result, transfer, background };
+    if (result.decals) transfer.push(...decalTextureBuffers(result.decals));
+    return { result: { ...result, atlas: result.atlas.data }, transfer, background };
   },
 };
 
 /**
  * Run one job message: what the worker posts back, what it transfers, and the work it goes on with after (null when
  * none).
+ * @param {object} msg
+ * @param {(message: object) => void} [post] posts a message before the last one
  * @returns {Promise<{ message: object, transfer: Transferable[], background: Promise<void> | null }>}
  */
-export async function runAtlasJob(msg) {
+export async function runAtlasJob(msg, post = () => {}) {
   const job = JOBS[msg?.job];
   try {
     if (!job) throw new Error(`atlas worker: no job "${msg?.job}"`);
-    const { result, transfer, background = null } = await job(msg);
+    const { result, transfer, background = null } = await job(msg, (early) => post({ id: msg.id, early }));
     return { message: { id: msg.id, ok: true, result, marks: takeLoadMarks(), background: background !== null }, transfer, background };
   } catch (error) {
     return {
@@ -94,7 +78,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
   // Jobs posted while the module loaded wait in the worker's queue until this is set. A module that fails to load fires
   // the Worker's error event on the page instead, which then does the job itself.
   self.onmessage = async (e) => {
-    const { message, transfer, background } = await runAtlasJob(e.data);
+    const { message, transfer, background } = await runAtlasJob(e.data, (early) => self.postMessage(early));
     self.postMessage(message, transfer);
     if (background) {
       await background;

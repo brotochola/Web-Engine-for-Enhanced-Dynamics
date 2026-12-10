@@ -55,7 +55,8 @@ test('characters of one generator: every array in one shared buffer, the equal o
   assets[1].places[0] += 1000;
   before[1] = drawn(assets[1]);
 
-  const buffer = sharePieceTables(assets);
+  sharePieceTables(assets);
+  const { buffer } = assets[0].places;
   assert.ok(buffer instanceof SharedArrayBuffer);
   for (const asset of assets) {
     for (const view of Object.values(asset)) if (ArrayBuffer.isView(view)) assert.equal(view.buffer, buffer);
@@ -91,4 +92,4 @@ test('a worker gets references: a clone of the registry keeps the one buffer and
   AdobeAnimRegistry.clearForSceneUnload();
 });
 
-test('no characters: nothing to share', () => assert.equal(sharePieceTables([]), null));
+test('no characters: nothing to share', () => assert.doesNotThrow(() => sharePieceTables([])));

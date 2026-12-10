@@ -1,99 +1,70 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ATLAS_FRAME_IDS_MAX, AdobeAnimCompiler } from '../../src/util/adobeAnimCompiler.js';
+import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { ATLAS_FRAME_IDS_MAX, COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from '../../src/core/atlas/frameIds.js';
 import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
+import { putPiecesLast } from '../../src/core/atlas/atlasBuild.js';
+import { resolvePieceTextures } from '../../src/core/pieceAssets.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { atlasJson, installAtlasJson } from '../helpers/atlas.mjs';
 
-// A piece's texture id is a global frame id of 20 bits (B3: frameIds.js ATLAS_FRAME_IDS_MAX, 2^20 - 1 frames): past it
-// a character would draw another's pieces, so finalizeTextureIds (which gives the ids) refuses the atlas.
+// A piece's texture id is a global frame id of 20 bits (B3: frameIds.js ATLAS_FRAME_IDS_MAX, 2^20 - 1 frames): past it a
+// character would draw another's pieces and a sprite another frame, so such an atlas does not load.
 
-/**
- * A registry stand-in: a big atlas whose animations hold `frames[name]` frames each, and a proxy sheet per entry of
- * `sheets` (name -> the animation names it put there, as SpriteSheetRegistry's proxies keep them).
- */
-function registry(frames, sheets) {
+/** An atlas of sheets whose animations show `sheets[sheet][animation]` frames each, all of them one picture. */
+function atlasOf(sheets) {
   const animations = {};
-  const indexToName = {};
-  let index = 0;
-  for (const [name, frameCount] of Object.entries(frames)) {
-    animations[name] = { index, frameCount, frames: [] };
-    indexToName[index++] = name;
+  const proxySheets = {};
+  for (const [sheet, counts] of Object.entries(sheets)) {
+    proxySheets[sheet] = { animations: {} };
+    Object.entries(counts).forEach(([name, count], index) => {
+      animations[`${sheet}_${name}`] = new Array(count).fill('one');
+      proxySheets[sheet].animations[name] = { index, prefixedName: `${sheet}_${name}` };
+    });
   }
-  const spritesheets = new Map([['bigAtlas', { animations, indexToName, totalAnimations: index }]]);
-  for (const [sheet, names] of Object.entries(sheets)) {
-    spritesheets.set(sheet, { isProxy: true, animations: Object.fromEntries(names.map((n) => [n, { prefixedName: `${sheet}_${n}` }])) });
-  }
-  return {
-    spritesheets,
-    getBigAtlasAnimName: (sheet, anim) => spritesheets.get(sheet)?.animations?.[anim]?.prefixedName ?? null,
-  };
+  return atlasTablesOf({ frames: { one: { frame: { x: 0, y: 0, w: 1, h: 1 } } }, animations, meta: { proxySheets } });
 }
 
-const asset = (names) => ({ pieceSpriteNames: names, pieceTextureId: new Uint32Array(names.length) });
+/** The texture ids of a character's pieces, by their pictures' names. */
+function piecesOf(atlas, name, sprites) {
+  const character = { pieceTextureId: new Uint32Array(sprites.length) };
+  resolvePieceTextures({ characters: { [name]: character }, spriteNames: { [name]: sprites } }, atlas);
+  return [...character.pieceTextureId];
+}
 
 test('a big atlas of 1 048 575 frames gives each piece the first frame of its sprite', () => {
-  const reg = registry({ hero_head: 1000000, hero_body: 48574, hero_hand: 1 }, { hero: ['head', 'body', 'hand'] });
+  const atlas = atlasOf({ hero: { head: 1000000, body: 48574, hand: 1 } });
   // 1 000 000 + 48 574 + 1 = 1 048 575 frames: ids 0 to 1 048 574, past 16 bits
-  const out = asset(['head', 'body', 'hand']);
-  AdobeAnimCompiler.finalizeTextureIds(out, 'hero', reg);
-  assert.deepEqual([...out.pieceTextureId], [0, 1000000, 1048574]);
+  assert.doesNotThrow(() => assertAtlasFrameIds(atlas));
+  assert.deepEqual(piecesOf(atlas, 'hero', ['head', 'body', 'hand']), [0, 1000000, 1048574]);
   assert.equal(ATLAS_FRAME_IDS_MAX, 2 ** 20 - 1, 'the last id + 1 fits 20 bits');
 });
 
 test('a big atlas of 1 048 576 frames or more is a load error: how many, and which sheets hold them', () => {
-  const reg = registry(
-    { crowd_a: 1000000, crowd_b: 43040, hero_head: 5000, hero_body: 536 },
-    { crowd: ['a', 'b'], hero: ['head', 'body'] },
-  );
-  assert.throws(() => AdobeAnimCompiler.finalizeTextureIds(asset(['head']), 'hero', reg), (e) => {
+  const atlas = atlasOf({ crowd: { a: 1000000, b: 43040 }, hero: { head: 5000, body: 536 } });
+  const refused = (e) => {
     assert.match(e.message, /the atlas holds 1048576 frames \(crowd: 1043040, hero: 5536\)/);
-    assert.match(e.message, /more than the 1048575 a frame id of 20 bits names/);
-    assert.match(e.message, /another frame's pieces/);
+    assert.match(e.message, /more than the 1048575 a frame id of 20 bits names: a sprite would draw another frame/);
     return true;
-  });
+  };
+  assert.throws(() => assertAtlasFrameIds(atlas), refused);
+  assert.throws(() => SpriteSheetRegistry.installAtlas(atlas), refused, 'a scene\'s atlas is checked as it is installed');
+  SpriteSheetRegistry.clearForSceneUnload();
 });
 
 test('an animation of no frames takes no id: the pieces after it are the textures the renderer numbers', () => {
-  const reg = registry({ s_a: 2, s_empty: 0, s_b: 3, s_c: 1 }, { s: ['a', 'empty', 'b', 'c'] });
-  reg.buildFrameDimensionArrays = () => null;
-  reg.spritesheetNames = [];
-  const { animationFrameStart } = buildTextureMetadata(reg);
-  const out = asset(['a', 'b', 'c']);
-  AdobeAnimCompiler.finalizeTextureIds(out, 's', reg);
-  assert.deepEqual([...out.pieceTextureId], [0, 2, 5]);
-  assert.deepEqual([...out.pieceTextureId], [0, 2, 3].map((animation) => animationFrameStart[animation]));
-});
-
-// The same id on the sprite side: a scene without a piece character wrapped it too.
-test('registering a big atlas of 1 048 576 frames is a load error naming the sheets, whatever the scene draws', async () => {
-  const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
-  const frames = (n) => Array.from({ length: n }, (_, i) => `f${i}`);
-  const json = (crowd, hero) => ({
-    frames: {},
-    animations: { crowd_walk: frames(crowd), hero_idle: frames(hero) },
-    meta: { proxySheets: {
-      crowd: { isProxy: true, animations: { walk: { prefixedName: 'crowd_walk' } } },
-      hero: { isProxy: true, animations: { idle: { prefixedName: 'hero_idle' } } },
-    } },
-  });
-  try {
-    assert.doesNotThrow(() => SpriteSheetRegistry.register('bigAtlas', json(1043040, 5535)), '1 048 575 frames');
-    assert.throws(() => SpriteSheetRegistry.register('bigAtlas', json(1043040, 5536)), (e) => {
-      assert.match(e.message, /the atlas holds 1048576 frames \(crowd: 1043040, hero: 5536\)/);
-      assert.match(e.message, /more than the 1048575 a frame id of 20 bits names: a sprite would draw another frame/);
-      return true;
-    });
-    // Another sheet's own registration is not the atlas.
-    assert.doesNotThrow(() => SpriteSheetRegistry.register('lpc', json(1043040, 5536)));
-  } finally {
-    SpriteSheetRegistry.spritesheets.clear();
-  }
+  const atlas = atlasOf({ s: { a: 2, empty: 0, b: 3, c: 1 } });
+  assert.deepEqual(piecesOf(atlas, 's', ['a', 'b', 'c']), [0, 2, 5]);
+  SpriteSheetRegistry.installAtlas(atlas);
+  const { animationFrameStart } = buildTextureMetadata();
+  assert.deepEqual([0, 2, 3].map((animation) => animationFrameStart[animation]), [0, 2, 5]);
+  SpriteSheetRegistry.clearForSceneUnload();
 });
 
 // B3: past 16 bits only a character's pieces. The components' texture columns (decorations, bullets, particles, meshes,
 // LiquidFun) name an animation by its index in 16 bits, so the atlas puts the pieces' animations after every other one.
-test('the atlas puts a piece character\'s animations after every other one, the built-ins too, each group in order', async () => {
-  const { putPiecesLast } = await import('../../src/core/atlas/atlasBuild.js');
+test('the atlas puts a piece character\'s animations after every other one, the built-ins too, each group in order', () => {
   const animations = { trees_oak: ['o'], w01_p0: ['a'], w01_p1: ['b'], rati_p0: ['c'], props_lamp: ['l'], _white: ['_white'] };
   const proxySheets = {
     trees: { animations: { oak: { prefixedName: 'trees_oak' } } },
@@ -107,36 +78,37 @@ test('the atlas puts a piece character\'s animations after every other one, the 
   assert.deepEqual(Object.keys(animations), ['trees_oak', 'props_lamp', '_white', 'w01_p0', 'w01_p1', 'rati_p0'], 'no piece sheet: as it was');
 });
 
-test('every animation but the pieces\' fits the 16-bit texture columns, or the atlas does not load', async () => {
-  const { assertColumnAnimations, COLUMN_ANIMATION_INDEX_MAX } = await import('../../src/core/atlas/frameIds.js');
-  assert.equal(COLUMN_ANIMATION_INDEX_MAX, 0xfffe, '0xffff is a mesh\'s MESH_NO_TEXTURE');
+/** An atlas of `own` animations of no sheet (a0, a1…), then a piece character's `pieces`, then `after`. */
+function wideJson(own, pieces, after = []) {
   const animations = {};
-  for (let i = 0; i <= COLUMN_ANIMATION_INDEX_MAX; i++) animations[`s_${i}`] = [`f${i}`];
-  const pieces = new Set();
-  for (let i = 0; i < 70000; i++) {
-    animations[`w01_${i}`] = [`p${i}`];
-    pieces.add(`w01_${i}`);
-  }
-  assert.doesNotThrow(() => assertColumnAnimations({ animations }, pieces), '65 535 sheet animations, then 70 000 pieces');
-  animations._white = ['_white'];
-  assert.throws(() => assertColumnAnimations({ animations }, pieces), /bigAtlas animation 135535 \("_white"\) is past the 65534/);
+  for (let i = 0; i < own; i++) animations[`a${i}`] = 1;
+  const json = atlasJson({ animations, sheets: { w01: { pieces: true, animations: Object.fromEntries(Array.from({ length: pieces }, (_, i) => [`p${i}`, 1])) } } });
+  for (const name of after) json.animations[name] = [name];
+  for (const [name] of Object.values(json.animations)) json.frames[name] = { frame: { x: 0, y: 0, w: 1, h: 1 } };
+  return json;
+}
+
+test('every animation but the pieces\' fits the 16-bit texture columns, or the atlas does not load', () => {
+  assert.equal(COLUMN_ANIMATION_INDEX_MAX, 0xfffe, '0xffff is a mesh\'s MESH_NO_TEXTURE');
+  assert.doesNotThrow(() => assertColumnAnimations(atlasTablesOf(wideJson(0xffff, 70000))), '65 535 animations, then 70 000 pieces');
+  assert.throws(
+    () => assertColumnAnimations(atlasTablesOf(wideJson(0xffff, 70000, ['_white']))),
+    /bigAtlas animation 135535 \("_white"\) is past the 65534/,
+  );
 });
 
-test('a piece named as a component\'s texture past the 16-bit column resolves to none, with a warning', async () => {
-  const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
-  const animations = {};
-  for (let i = 0; i < 0xffff + 2; i++) animations[`a${i}`] = { index: i, frameCount: 1, frames: [`f${i}`] };
+test('a piece named as a component\'s texture past the 16-bit column resolves to none, with a warning', () => {
   const warn = console.warn;
   const said = [];
   console.warn = (m) => said.push(m);
   try {
-    SpriteSheetRegistry.spritesheets.set('bigAtlas', { name: 'bigAtlas', animations, indexToName: {}, totalAnimations: 0xffff + 2 });
-    assert.equal(SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'a65534'), 65534);
-    assert.equal(SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'a65535'), undefined);
-    assert.equal(SpriteSheetRegistry.getTextureId('a65536'), 0);
+    installAtlasJson(wideJson(65534, 3));
+    assert.equal(SpriteSheetRegistry.getTextureId('w01_p0'), 65534);
+    assert.equal(SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'w01_p1'), undefined);
+    assert.equal(SpriteSheetRegistry.getTextureId('w01_p2'), 0);
     assert.equal(said.length, 2);
   } finally {
     console.warn = warn;
-    SpriteSheetRegistry.spritesheets.clear();
+    SpriteSheetRegistry.clearForSceneUnload();
   }
 });

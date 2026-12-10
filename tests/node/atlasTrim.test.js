@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { getTrimBoundsInPixels } from '../../src/core/atlas/atlasBuild.js';
 import { getTrimBoundsFromCanvas } from '../reference/atlasTrim.mjs';
 
 function rng(seed) {
@@ -46,7 +46,7 @@ function frameContext(data, w, h, fx, fy, fw, fh) {
   };
 }
 
-/** Rows [ry, ry + rh) and columns [rx, rx + rw) of the sheet, as _readImagePixels returns them. */
+/** Rows [ry, ry + rh) and columns [rx, rx + rw) of the sheet, as readImagePixels returns them. */
 function region(data, w, rx, ry, rw, rh) {
   const out = new Uint8ClampedArray(rw * rh * 4);
   for (let y = 0; y < rh; y++) out.set(data.subarray(((ry + y) * w + rx) * 4, ((ry + y) * w + rx + rw) * 4), y * rw * 4);
@@ -71,7 +71,7 @@ test("a frame's trim from the sheet's pixels, read once, is the trim of the fram
       const fy = ry + ((r() * (h - ry)) | 0);
       const threshold = f % 3 === 0 ? 0 : (r() * 200) | 0;
       const want = getTrimBoundsFromCanvas(frameContext(data, w, h, fx, fy, fw, fh), fw, fh, threshold);
-      const got = SpriteSheetRegistry._getTrimBoundsInPixels(pixels, fx, fy, fw, fh, threshold);
+      const got = getTrimBoundsInPixels(pixels, fx, fy, fw, fh, threshold);
       assert.deepEqual(got, want, `seed ${seed} frame ${f} at ${fx},${fy} ${fw}x${fh} threshold ${threshold}`);
     }
   }
@@ -83,8 +83,8 @@ test('an all-transparent frame trims to nothing, and an opaque one keeps its siz
   const data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 4; x < 8; x++) data[(y * w + x) * 4 + 3] = 255;
   const pixels = region(data, w, 0, 0, w, h);
-  assert.equal(SpriteSheetRegistry._getTrimBoundsInPixels(pixels, 0, 0, 4, 4, 0), null);
-  assert.deepEqual(SpriteSheetRegistry._getTrimBoundsInPixels(pixels, 4, 0, 4, 4, 0), { x: 0, y: 0, width: 4, height: 4 });
+  assert.equal(getTrimBoundsInPixels(pixels, 0, 0, 4, 4, 0), null);
+  assert.deepEqual(getTrimBoundsInPixels(pixels, 4, 0, 4, 4, 0), { x: 0, y: 0, width: 4, height: 4 });
   // Half past the sheet's edge: only the part on it counts.
-  assert.deepEqual(SpriteSheetRegistry._getTrimBoundsInPixels(pixels, 6, 2, 4, 4, 0), { x: 0, y: 0, width: 2, height: 2 });
+  assert.deepEqual(getTrimBoundsInPixels(pixels, 6, 2, 4, 4, 0), { x: 0, y: 0, width: 2, height: 2 });
 });

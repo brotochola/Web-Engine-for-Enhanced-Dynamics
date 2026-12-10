@@ -14,6 +14,7 @@ import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { LightOccluder } from '../../src/components/lightOccluder.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import {
   CAST_KIND,
   ShadowCaster,
@@ -244,11 +245,9 @@ test('a spawn drops the wall of the slot\'s last entity, and a restored save bri
 
 test('type with nothing set says what the sheet casts: heightMap for a render that casts its solid, else sprite', () => {
   SpriteRenderer.initializeArrays(new SharedArrayBuffer(SpriteRenderer.getBufferSize(ENTITIES)), ENTITIES);
-  SpriteSheetRegistry.clearForSceneUnload();
   try {
-    // Scene._installBigAtlas marks castsSolid on the proxy of a sheet that casts its solid (sheetCastsSolid).
-    SpriteSheetRegistry.registerProxy('barn', { isProxy: true, targetSheet: 'bigAtlas', prefix: 'barn_', castsSolid: true });
-    SpriteSheetRegistry.registerProxy('civil', { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil_' });
+    // Scene._installBigAtlas marks castsSolid on a sheet that casts its solid (sheetCastsSolid).
+    installAtlas({ sheets: { barn: { animations: {} }, civil: { animations: {} } } }, { barn: { castsSolid: true } });
     SpriteRenderer.spritesheetId[1] = SpriteSheetRegistry.getSpritesheetId('barn');
     SpriteRenderer.spritesheetId[2] = SpriteSheetRegistry.getSpritesheetId('civil');
     SpriteRenderer.spritesheetId[3] = 0;

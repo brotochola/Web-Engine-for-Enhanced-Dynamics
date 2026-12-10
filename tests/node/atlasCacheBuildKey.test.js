@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { packScene, withFetch } from './startupAtlasFixtures.mjs';
+import { packScene, readBytes, withFetch } from './startupAtlasFixtures.mjs';
 
 // The atlas cache keys a bundle's atlas by its build (the hash of the sources it was built from, which buildBundle.js
 // hands webpack's DefinePlugin as __WEED_BUILD_INPUTS__): two bundles of one engine version built from different code
@@ -18,7 +18,7 @@ async function cacheModule(build, tag) {
 }
 
 test('a bundle\'s atlas key holds its build: two builds of one version miss each other', async () => {
-  const { files, assets } = packScene(3);
+  const { files, sources } = packScene(3);
   // One at a time: each module reads the global as it is evaluated.
   const a = await cacheModule('aaaa1111', 'a');
   const a2 = await cacheModule('aaaa1111', 'a2');
@@ -28,7 +28,7 @@ test('a bundle\'s atlas key holds its build: two builds of one version miss each
   const options = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true };
   const builtins = [{ name: '_lightGradient', unshaded: false }];
   await withFetch(files, async () => {
-    const keyOf = (m) => m.atlasCacheKey({ assets, options, builtins, bundle: true, version: '1.0.0' }).then((k) => k.key);
+    const keyOf = (m) => m.atlasCacheKey({ sources, options, builtins, bundle: true, read: readBytes, version: '1.0.0' }).then((k) => k.key);
     const [ka, ka2, kb, kn, ke] = await Promise.all([keyOf(a), keyOf(a2), keyOf(b), keyOf(none), keyOf(empty)]);
     assert.equal(ka, ka2, 'the same build: the same key');
     assert.notEqual(ka, kb, 'another build of the same version: another key');

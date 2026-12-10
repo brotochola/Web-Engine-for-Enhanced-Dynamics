@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { MAPS_HEIGHTS, MAPS_TWIN, packMapsTable } from '../../src/render/mapsTable.js';
+import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -101,19 +102,21 @@ function assertEachOnce(batch, shader, label, heightFrames) {
   return draws;
 }
 
+/** The maps table of an atlas of one 8 × 8 frame a windows entry, at (1, 1) of its page. */
+function mapsTable(windows) {
+  const names = windows.map((_, k) => `f${k}`);
+  return packMapsTable(atlasTablesOf({
+    frames: Object.fromEntries(names.map((name, k) => [name, { frame: { x: 1, y: 1, w: 8, h: 8 }, ...(windows[k] ? { maps: windows[k] } : {}) }])),
+    animations: { all: names },
+  }));
+}
+
 test('the maps table counts the frames with heights', () => {
-  const t = packMapsTable([
-    { frame: { x: 0, y: 0 }, weedMaps: { x: 4, y: 2, heights: true } },
-    { frame: { x: 0, y: 0 }, weedMaps: { x: 2, y: 6, relief: true } },
-    { frame: { x: 0, y: 0 } },
-    null,
-  ]);
+  const t = mapsTable([{ x: 4, y: 2, heights: true }, { x: 2, y: 6, relief: true }, null]);
   assert.equal(t.heights, 1);
-  assert.equal(t.data[2], MAPS_TWIN | MAPS_HEIGHTS);
-  assert.equal(packMapsTable([{ frame: { x: 0, y: 0 }, weedMaps: { x: 1, y: 1 } }, { frame: { x: 0, y: 0 } }]).heights, 0);
-  assert.equal(packMapsTable([]).heights, 0);
-  // A bake from before E-496 reads every frame at its atlas texel, with heights.
-  assert.equal(packMapsTable([{ frame: { x: 5, y: 5 } }, { frame: { x: 9, y: 9 } }], true).heights, 2);
+  assert.deepEqual(Array.from(t.data.subarray(0, 3)), [3, 1, MAPS_TWIN | MAPS_HEIGHTS], 'its window from its place in the atlas, its marks');
+  assert.equal(mapsTable([{ x: 1, y: 1 }, null]).heights, 0);
+  assert.equal(packMapsTable(null).heights, 0, 'no atlas');
 });
 
 for (const useWebGpu of [false, true]) {

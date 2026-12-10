@@ -20,10 +20,8 @@ import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js'
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
   EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS, emitTextureTablesLayout,
-  sheetStateSpan,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
-
 
 /** wasm/preRenderEmit.c's column table, slot for slot. */
 export const EMIT_SLOTS = [
@@ -383,9 +381,8 @@ function assetTablesBytes(asset, L, laid) {
 }
 
 /**
- * The bytes of tables the emit kernel needs for these compiled assets (the `compiledAssets` of Scene.prepareAdobeAnimateAssets,
- * Adobe Animate characters and .lpc ones, before finalizeTextureIds gives them their texture ids): what writeEmitAdobeAssets
- * lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
+ * The bytes of tables the emit kernel needs for a scene's piece characters (Adobe Animate and .lpc ones, before the atlas
+ * gives them their texture ids): what writeEmitAdobeAssets lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
  * @param {Record<string, object> | Array<object>} compiledAssets
  * @returns {number}
  */
@@ -735,7 +732,7 @@ const TEXTURE_SLOTS = ['tSheetSpans', 'tSheetMap', 'tSheets', 'tFrameCount', 'tF
 /**
  * DX-ONEPATH decision 2: the texture metadata as the kernel's tables (wasmMemoryMap.js emitTextureTablesLayout) in the
  * `bytes` bytes at `byte` of `buffer`: each sheet's span of the sheet map, the sheet map (proxyToGlobalAnim[sheet][state],
- * -1 in its holes), the frame count and first frame of each global animation, the frame sizes.
+ * -1 in a hole), the frame count and first frame of each global animation, the frame sizes.
  * @returns {Record<string, number>|null} the table's values for TEXTURE_SLOTS, or null when the metadata does not fit
  *   the region or has a hole the kernel cannot hold
  */
@@ -758,17 +755,11 @@ export function placeEmitTextureTables(buffer, byte, bytes, meta) {
   const proxy = meta.proxyToGlobalAnim || {};
   let at = 0;
   for (let sheet = 0; sheet < T.sheets; sheet++) {
-    const states = proxy[sheet];
-    const span = sheetStateSpan(states);
+    const states = proxy[sheet] || [];
     spans[2 * sheet] = at;
-    spans[2 * sheet + 1] = span;
-    for (const [stateKey, g] of Object.entries(states || {})) {
-      const state = Number(stateKey);
-      if (!Number.isInteger(state) || state < 0) continue;
-      if (!Number.isInteger(g) || g < 0) return null;
-      map[at + state] = g;
-    }
-    at += span;
+    spans[2 * sheet + 1] = states.length;
+    for (let state = 0; state < states.length; state++) if (states[state] !== undefined) map[at + state] = states[state];
+    at += states.length;
   }
   new Int32Array(buffer, base + T.frameCountByte, T.animations).set(counts);
   new Int32Array(buffer, base + T.frameStartByte, T.animations).set(starts);

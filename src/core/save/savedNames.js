@@ -124,10 +124,10 @@ function layerMaskOf(names, missing) {
  * SpriteSheetRegistry.bigAtlasSpriteKey).
  */
 function spriteIdOf([sheet, animation], missing) {
-  const index = SpriteSheetRegistry.getAnimationData(sheet, animation)?.index;
+  const index = SpriteSheetRegistry._animationIndexOf(sheet, animation);
   const sheetId = SpriteSheetRegistry.getSpritesheetId(sheet);
   let id = -1;
-  if (index !== undefined) {
+  if (index >= 0) {
     if (sheet === 'bigAtlas') id = SpriteSheetRegistry.bigAtlasSpriteKey(index);
     else if (sheetId !== 0) id = sheetId * SPRITE_KEY_STATES + index;
   }

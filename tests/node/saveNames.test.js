@@ -19,6 +19,7 @@ import { ShadowCaster, casterFrameIdOf, casterFrameNameOf } from '../../src/comp
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { applySavePayloadToScene, captureSavePayload, decodeSave, encodeSave } from '../../src/core/save/saveGame.js';
 import { remapNames } from '../../src/core/save/savedNames.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // A save holds characters, clips, actions, layers, sprites, textures and FSM states as their place in the list the game
 // declares them in. The owner, 2026-12-10: a save has to survive a game update that reorders those lists, which loaded
@@ -56,37 +57,16 @@ const BUILT_IN = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 const namesToIds = (names) => Object.fromEntries(names.map((name, k) => [name, k]));
 const reversed = (list) => list.slice().reverse();
 
-/** bigAtlas with these animations: { name: how many frames }, the frames listed in the same order. */
-function atlasJson(animations) {
-  const json = { frames: {}, animations: {}, meta: {} };
-  for (const [name, count] of Object.entries(animations)) {
-    const frames = Array.from({ length: count }, (_, k) => (count === 1 ? name : `${name}_${k}`));
-    for (const frame of frames) json.frames[frame] = { frame: { x: 0, y: 0, w: 8, h: 8 } };
-    json.animations[name] = frames;
-  }
-  return json;
-}
-
-/** One version of the game: each list as it declares it. */
+/**
+ * One version of the game: each list as it declares it. `atlas`: the atlas's own animations, { name: how many frames };
+ * `sheets`: each sheet's animations, one frame each.
+ */
 function install({ atlas, sheets, characters, layers, states }) {
-  SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
   DirectionalSprite._tables = [];
-  const json = atlasJson(atlas);
-  for (const [sheet, names] of Object.entries(sheets)) {
-    SpriteSheetRegistry.registerProxy(sheet, {
-      isProxy: true,
-      targetSheet: 'bigAtlas',
-      prefix: `${sheet}_`,
-      animations: Object.fromEntries(names.map((name, index) => [name, { index, frameCount: 1, prefixedName: `${sheet}_${name}` }])),
-      indexToName: { ...names },
-      directions: buildDirectionTable(sheet, undefined, names, []),
-    });
-  }
-  SpriteSheetRegistry.register('bigAtlas', json);
-  const animations = Object.keys(atlas);
-  SpriteSheetRegistry.setDecalFrameMapping(
-    Object.fromEntries(Object.keys(json.frames).map((frame, k) => [frame, animations.length + k])),
+  installAtlas(
+    { animations: atlas, sheets: Object.fromEntries(Object.entries(sheets).map(([sheet, names]) => [sheet, { animations: Object.fromEntries(names.map((name) => [name, 1])) }])) },
+    Object.fromEntries(Object.entries(sheets).map(([sheet, names]) => [sheet, { directions: buildDirectionTable(sheet, undefined, names, []) }])),
   );
 
   AdobeAnimRegistry.clearForSceneUnload();
@@ -106,7 +86,7 @@ function install({ atlas, sheets, characters, layers, states }) {
   MoodFSM._linkStates();
 }
 
-const ATLAS = { _empty: 1, brick: 1, fire: 3, dog_walk_left: 1, dog_walk_right: 1, dog_sit_left: 1, dog_sit_right: 1, dog_bark: 1, sand: 1 };
+const ATLAS = { _empty: 1, brick: 1, fire: 3, sand: 1 };
 const DOG = ['walk_left', 'walk_right', 'sit_left', 'sit_right', 'bark'];
 const CLIPS = ['idle_down', 'walk_down', 'hurt_down'];
 const ACTIONS = ['idle', 'walk', 'hurt'];

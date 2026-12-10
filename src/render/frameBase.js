@@ -175,43 +175,6 @@ export function frameSolidRect(pixels, fx, fy, w, h) {
 }
 
 /**
- * H-EDGE (E-448): a baked atlas's frames' `base.texels` and `base.solidTexels`, which a bake from before H-EDGE (or E-448) did
- * not write (Predator's: every frame read as FRAME_UNSCANNED, so neither DX-DEPTH's edge pass nor the opaque pass knew
- * one binary). Each frame without them gets frameAlphaKinds and frameSolidTexels of its rectangle in the atlas, read by
- * `readPixels` (called once a page, DX-ONEPATH step 5, only when a frame on it is missing: { data, x: 0, y: 0, width,
- * height }). A sheet with maps may glow, which only its twin page told before DX-UNSHADED, so an atlas with maps
- * (meta.maps) is left as it is. Returns the frames filled.
- * @param {{ frames?: Record<string, { frame?: { x: number, y: number, w: number, h: number }, page?: number, base?: object }>,
- *   meta?: { maps?: boolean } }} json
- * @param {(page: number) => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } | null} readPixels
- * @returns {number}
- */
-export function fillFrameTexels(json, readPixels) {
-  const frames = json?.frames;
-  if (!frames || json.meta?.maps === true) return 0;
-  const missing = Object.values(frames).filter((f) => f && f.frame
-    && (typeof f.base?.texels !== 'number' || typeof f.base?.solidTexels !== 'number'));
-  if (missing.length === 0) return 0;
-  // DX-ONEPATH step 5: each frame read on its page (readPixels(page), each page read once).
-  const read = [];
-  let filled = 0;
-  for (const f of missing) {
-    const page = f.page | 0;
-    if (read[page] === undefined) read[page] = readPixels(page) || null;
-    const pixels = read[page];
-    if (!pixels) continue;
-    const r = f.frame;
-    const texels = typeof f.base?.texels === 'number' ? f.base.texels : frameAlphaKinds(pixels, r.x, r.y, r.w, r.h);
-    f.base = { ...(f.base || {}), texels, solidTexels: frameSolidTexels(pixels, r.x, r.y, r.w, r.h) };
-    // E-576: its largest solid rectangle (WebGPU's inner draw), read with them.
-    const rect = frameSolidRect(pixels, r.x, r.y, r.w, r.h);
-    if (rect !== null) f.base.solidRect = rect;
-    filled++;
-  }
-  return filled;
-}
-
-/**
  * The base of a picture of one view, from its alpha: the lowest opaque row, the centre of what stands on it and the
  * ellipse's radii on the floor. A trunk (a narrow run 14 to 32 rows above the lowest row, under half as wide as what
  * spreads at the bottom) is round; feet are an ellipse 0.6 as deep as wide.
@@ -472,62 +435,6 @@ export function lutBaseFloats(base, out, at, artFloor = 0) {
     out[at] = base.cx + 1;
     out[at + 1] = base.ry >= base.rx ? -base.rx : base.rx;
   }
-}
-
-/**
- * The floorScaleY a sheet's renders were drawn with (its first frame's base.artFloor; 0: none of its own): pre-render turns
- * their sun on that floor.
- * @param {{ animations?: object, frames?: object } | null | undefined} json the big atlas's
- * @param {{ animations?: Record<string, { prefixedName?: string }> } | null | undefined} proxy the sheet's proxy entry
- * @returns {number}
- */
-export function sheetArtFloor(json, proxy) {
-  for (const a of Object.values(proxy?.animations || {})) {
-    const first = json?.animations?.[a?.prefixedName]?.[0];
-    const base = first !== undefined ? json?.frames?.[first]?.base : undefined;
-    if (base && base.artFloor > 0) return base.artFloor;
-  }
-  return 0;
-}
-
-/**
- * Whether a sheet of the big atlas casts its solid: a frame of it stands on a contact (a render with height maps, its
- * base measured by _paintMapsPage) and the sheet does not cast its card (shadowCast.sun 'sprite'). Such a sheet's shadow
- * is built from the frame the camera sees (the columns), so it keeps that frame in the sun rows instead of the one the
- * sun sees.
- * @param {{ animations?: object, frames?: object } | null | undefined} json the big atlas's
- * @param {{ animations?: Record<string, { prefixedName?: string }> } | null | undefined} proxy the sheet's proxy entry
- * @returns {boolean}
- */
-export function sheetCastsSolid(json, proxy) {
-  return someFirstBase(json, proxy, true);
-}
-
-/**
- * N-203: whether a sheet of the big atlas stands on a contact (a render with height maps), whatever its json says the sun
- * casts. Left to its sheet, such a sheet casts its solid for the lamps (sunShadowMap.js compactKeyedColumnRows: a render's frame
- * casts columns for them even when the sun takes its card), so the lamps' rows keep the frame the camera sees.
- * @param {{ animations?: object, frames?: object } | null | undefined} json the big atlas's
- * @param {{ animations?: Record<string, { prefixedName?: string }> } | null | undefined} proxy the sheet's proxy entry
- * @returns {boolean}
- */
-export function sheetStandsOnContact(json, proxy) {
-  return someFirstBase(json, proxy, false);
-}
-
-/** Whether the first frame of one of the sheet's animations stands on a contact (and, with `solid`, casts no card). */
-function someFirstBase(json, proxy, solid) {
-  const anims = json?.animations;
-  const frames = json?.frames;
-  if (!anims || !frames || !proxy?.animations) return false;
-  for (const a of Object.values(proxy.animations)) {
-    const list = anims[a?.prefixedName];
-    const first = list && list[0];
-    const base = first !== undefined ? frames[first]?.base : undefined;
-    // N-412: a render with no height map stands on a contact for its card alone: it casts no solid for any light.
-    if (base && base.contact >= 0 && base.mapless !== true && !(solid && base.card === true)) return true;
-  }
-  return false;
 }
 
 /** The vertices a footprint keeps (the light bench's own cap): the footprint texture's rows hold no more. */

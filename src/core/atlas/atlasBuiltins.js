@@ -1,7 +1,6 @@
 // The atlas's built-in textures: small canvases the engine draws itself (the empty pixel, the light gradients, the
-// metaball, the bullet trail, the white square and circles), in every atlas whatever the scene declares. createBigAtlas
-// packs them; a baked atlas from before one of them gets the ones it lacks at load (bakedAtlas.js, placeBuiltins), so a
-// bake never goes stale when the engine adds a built-in. Drawn on the page (they need utils.js's canvases, which a worker
+// metaball, the bullet trail, the white square and circles), in every atlas whatever the scene declares. A baked atlas from
+// before one of them does not load (bakedAtlas.js). Drawn on the page (they need utils.js's canvases, which a worker
 // does not import), handed to the atlas worker as ImageBitmaps.
 
 import {
@@ -83,32 +82,18 @@ function drawBuiltin(name) {
 
 /**
  * The built-ins, drawn: { name, canvas, unshaded? } in BUILTIN_TEXTURES's order.
- * @param {{ unshadedGlows?: boolean, only?: Iterable<string> }} [opts] unshadedGlows: the glows are unshaded (configDefaults.js
- *   unshadedGlowsOf); only: draw these alone
+ * @param {{ unshadedGlows?: boolean }} [opts] unshadedGlows: the glows are unshaded (configDefaults.js unshadedGlowsOf)
  * @returns {Array<{ name: string, canvas: HTMLCanvasElement | OffscreenCanvas, unshaded?: boolean }>}
  */
-export function drawBuiltinTextures({ unshadedGlows = false, only = null } = {}) {
-  const wanted = only ? new Set(only) : null;
-  const out = [];
-  for (const b of BUILTIN_TEXTURES) {
-    if (wanted && !wanted.has(b.name)) continue;
-    const entry = { name: b.name, canvas: drawBuiltin(b.name) };
-    if (b.glow) entry.unshaded = unshadedGlows === true;
-    out.push(entry);
-  }
-  return out;
+export function drawBuiltinTextures({ unshadedGlows = false } = {}) {
+  return BUILTIN_TEXTURES.map(({ name, glow }) => ({ name, canvas: drawBuiltin(name), ...(glow ? { unshaded: unshadedGlows === true } : {}) }));
 }
 
 /**
- * The built-ins an atlas's json lacks (a bake from before they came), in BUILTIN_TEXTURES's order. `_empty` is never
- * one: index 0 of every atlas since the first bake.
- * @param {{ animations?: Record<string, unknown>, frames?: Record<string, unknown> }} json
+ * The built-ins an atlas lacks: none in one this engine's version packed.
+ * @param {import('./atlasTables.js').AtlasTables} atlas
  * @returns {string[]}
  */
-export function missingBuiltins(json) {
-  const animations = json?.animations || {};
-  const frames = json?.frames || {};
-  return BUILTIN_TEXTURES
-    .filter((b) => b.name !== '_empty' && !(b.name in animations) && !(b.name in frames))
-    .map((b) => b.name);
+export function missingBuiltins(atlas) {
+  return BUILTIN_TEXTURES.map((b) => b.name).filter((name) => atlas.animationOf(name) < 0);
 }

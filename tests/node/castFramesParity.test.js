@@ -438,7 +438,7 @@ function makeScene(seed, n) {
   let global = 0;
   let offset = 0;
   for (const id of tableIds) {
-    const map = {};
+    const map = [];
     const locals = sources[id].anim.length;
     for (let a = 0; a < locals; a++) {
       if (r() < 0.06) continue;
@@ -1077,7 +1077,7 @@ async function scanScenes(seeds, frames, adjust = null) {
       loadScanFrame(s, sm, makeQueue(s, 1500));
       const turn = SUN_TURNS[(seed + frame) % SUN_TURNS.length];
       // A new proxy map now and then (the slots and both frame tables rebuilt, the region's tables written again).
-      const proxy = frame === 5 ? JSON.parse(JSON.stringify(s.proxy)) : s.proxy;
+      const proxy = frame === 5 ? structuredClone(s.proxy) : s.proxy;
       refPrepareSunFrames(refTables, proxy, s.starts, s.counts, refShift, refShiftTurn, turn);
       m.prepareSunFrames(newTables, proxy, s.starts, s.counts, newShift, newShiftTurn, turn);
       m.syncKeyedSunTables(sm.b.keyedSun, newTables);
@@ -1417,7 +1417,7 @@ async function lampKernelScenes(seeds, framesPer, adjust = null, odd = true) {
       if (!odd) lights.push(...makeLights(s.r, n).slice(0, LIGHTS - lights.length));
       const lightCount = odd && frame === 3 ? 8 : lights.length;
       const invG = frame & 1 ? 1 / 0.7364 : 1;
-      const proxy = frame === 2 ? JSON.parse(JSON.stringify(s.proxy)) : s.proxy;
+      const proxy = frame === 2 ? structuredClone(s.proxy) : s.proxy;
       const { rows, lightIdx } = stampRows(s, lights, invG, stampN);
       if (odd) oddStampRows(s.r, rows, stampN);
       const cols = lampCols(lm.mem, variant);

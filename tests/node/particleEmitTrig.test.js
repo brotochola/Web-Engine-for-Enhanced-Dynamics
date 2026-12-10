@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { seededRandom } from '../../src/util/utils.js';
 import { LegacyParticleEmitter } from '../helpers/legacyParticleEmitter.mjs';
 
@@ -27,8 +27,7 @@ function setup() {
     P.initialize(POOL);
     P.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
   }
-  SpriteSheetRegistry.clearForSceneUnload();
-  SpriteSheetRegistry.register('bigAtlas', { animations: { spark: ['spark'] } });
+  installAtlas({ animations: { spark: 1 } });
 }
 
 /** The columns one emit of `cfg` in `mode` writes on fresh columns, from `seed`. */

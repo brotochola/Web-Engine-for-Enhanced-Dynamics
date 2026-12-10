@@ -428,8 +428,8 @@ export class PredatorScene extends WEED.Scene {
     // ?light3d=1 packs its atlas on load: the baked one has no farm renders and no maps.
     ...(LIGHT3D ? {} : {
       bigAtlas: {
-        json: '/demos/img/baked/PredatorScene/bigAtlas.json',
-        png: '/demos/img/baked/PredatorScene/bigAtlas.png',
+        data: '/demos/img/baked/PredatorScene/bigAtlas.bin',
+        image: '/demos/img/baked/PredatorScene/bigAtlas.webp',
       },
     }),
     textures: {

@@ -1,8 +1,8 @@
 // SST-5: the page's side of the asset workers, short-lived module workers that take a scene's asset work off the page's
 // main thread while it loads (src/workers/atlasWorker.js, …): start one, post it jobs, take its answers and its load
 // marks. A job message is { id, job, ...args }; the answer { id, ok: true, result, marks,
-// background } or { id, ok: false, error, marks }; a job that goes on after answering (background: true: a cache write)
-// posts { id, backgroundDone: true, marks } when it is done. A page that cannot run one (no module workers, no
+// background } or { id, ok: false, error, marks }, after { id, early } for what it knows before it is done; a job that goes
+// on after answering (background: true: a cache write) posts { id, backgroundDone: true, marks } when it is done. A page that cannot run one (no module workers, no
 // OffscreenCanvas, a bundle built without it, a module that fails to load) gets null or an AssetWorkerUnavailable error,
 // and does the job on its own thread: the same code, the same result.
 
@@ -19,7 +19,7 @@ export class AssetWorker {
   /** @param {Worker} worker */
   constructor(worker) {
     this.worker = worker;
-    /** @type {Map<number, { resolve: Function, reject: Function }>} */
+    /** @type {Map<number, { resolve: Function, reject: Function, onEarly: Function }>} */
     this.pending = new Map();
     this.nextId = 1;
     /** Why it stopped answering (it did not load), or null. */
@@ -53,6 +53,10 @@ export class AssetWorker {
     if (data?.background) this.background.add(data.id);
     const job = this.pending.get(data?.id);
     if (!job) return;
+    if (data.early !== undefined) {
+      job.onEarly(data.early);
+      return;
+    }
     this.pending.delete(data.id);
     if (data.ok) job.resolve(data.result);
     else {
@@ -80,12 +84,13 @@ export class AssetWorker {
    * @param {string} job
    * @param {object} args
    * @param {Transferable[]} [transfer]
+   * @param {(early: any) => void} [onEarly] gets what the job tells before it is done
    */
-  run(job, args, transfer = []) {
+  run(job, args, transfer = [], onEarly = () => {}) {
     if (this.failed) return Promise.reject(this.failed);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, onEarly });
       try {
         this.worker.postMessage({ ...args, id, job }, transfer);
       } catch (error) {
@@ -154,12 +159,13 @@ export async function startAssetWorker(script, opts = {}) {
  * @param {object} args
  * @param {Transferable[]} transfer
  * @param {() => Promise<T> | T} here the same job on this thread
+ * @param {(early: any) => void} [onEarly] gets what the worker's job tells before it is done
  * @returns {Promise<T>}
  */
-export async function runJobOrHere(worker, job, args, transfer, here) {
+export async function runJobOrHere(worker, job, args, transfer, here, onEarly) {
   if (worker) {
     try {
-      return await worker.run(job, args, transfer);
+      return await worker.run(job, args, transfer, onEarly);
     } catch (error) {
       if (!(error instanceof AssetWorkerUnavailable)) throw error;
     }

@@ -48,7 +48,9 @@ import {
   faceFragmentGlsl, faceGbufFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
   faceUnshadedMaskFragment, gbufAttributeGlsl, gbufAttributeWgsl, unshadedMaskVertex,
 } from './faceMap.js';
-import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
+import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, foreignArtFloor, lutBaseFloats } from './frameBase.js';
+import { FRAME_FLAGS } from '../core/atlas/atlasTables.js';
+import { cameraFloorScaleY } from '../util/cameraView.js';
 import {
   OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH_PAST, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
   OPAQUE_MAX_ROWS, OPAQUE_RECT_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_SLOT_FLOATS, opaqueFragment, opaqueFragmentWgsl,
@@ -264,91 +266,69 @@ export function textureLutLayout(count, maxRows = TEX_LUT_MAX_ROWS, flags = 1) {
   return { perRow, width, height: Math.ceil(n / perRow) };
 }
 
-function writeLutSlot(lut, base, tex) {
-  if (typeof tex.updateUvs === 'function') tex.updateUvs();
-  const orig = tex.orig;
-  const origW = (orig && orig.width) || tex.width || 0;
-  const origH = (orig && orig.height) || tex.height || 0;
-  const uvs = tex.uvs;
-  const trim = tex.trim;
-  // Guard: Pixi sometimes leaves raw frame pixels in uvs before source size is known
-  const srcW = tex.source?.width || tex.frame?.width || 1;
-  const srcH = tex.source?.height || tex.frame?.height || 1;
-  let u0 = uvs.x0;
-  let v0 = uvs.y0;
-  let u1 = uvs.x2;
-  let v1 = uvs.y2;
-  if (u1 > 1.5 || v1 > 1.5 || u0 > 1.5 || v0 > 1.5) {
-    u0 = uvs.x0 / srcW;
-    v0 = uvs.y0 / srcH;
-    u1 = uvs.x2 / srcW;
-    v1 = uvs.y2 / srcH;
-  }
-  lut[base] = origW;
-  lut[base + 1] = origH;
-  lut[base + 2] = u0;
-  lut[base + 3] = v0;
-  lut[base + 4] = u1;
-  lut[base + 5] = v1;
-  if (trim) {
-    lut[base + 6] = trim.x;
-    lut[base + 7] = trim.y;
-    lut[base + 8] = trim.width;
-    lut[base + 9] = trim.height;
-  } else {
-    lut[base + 6] = 0;
-    lut[base + 7] = 0;
-    lut[base + 8] = origW;
-    lut[base + 9] = origH;
-  }
-  // DX-SHADOW3D: where the frame stands (set by the Pixi worker from the atlas's json), else [0, 0].
-  lutBaseFloats(tex.weedBase, lut, base + 10, tex.weedArtFloor);
-  // DX-SHADOW3D: a render's footprint row (the Pixi worker's footprint texture), + 1, in its base's spare float, negative
-  // for a render that casts its card for the sun (frameBase.js lutBaseFloats), the art floor's code kept in the fraction.
-  if (tex.weedFootSlot >= 0 && lut[base + 10] < 0) {
-    const y = lut[base + 11];
-    const fraction = y === -0.5 ? 0 : Math.abs(y);
-    lut[base + 11] = (y < 0 ? -1 : 1) * (tex.weedFootSlot + 1 + fraction);
-  }
-}
-
-/** E-448: a texture's frame's solid texels (alpha 255: its json base's `solidTexels`), 0 when its scan did not count them. */
-function frameSolid(tex) {
-  const n = tex && tex.weedBase ? tex.weedBase.solidTexels : undefined;
-  return typeof n === 'number' && n > 0 ? n : 0;
+/** The floats of one textureId that draws `w` x `h` px whole, from a picture of its own. */
+function writeWhiteSlot(lut, w, h) {
+  lut.set([w, h, 0, 0, 1, 1, 0, 0, w, h]);
 }
 
 /**
- * E-576: a texture's frame's largest solid rectangle (its json base's `solidRect`, frameBase.js frameSolidRect: texels
- * from the frame's corner) into `out` at `at` in the frame's 0..1, and its area past the inner draw's half-texel insets
- * (opaquePass.js opaqueInnerWgsl), in texels; 0 (and `out` left at 0) without one, or with one that does not fit the frame
- * as the atlas packed it (its table's UVs span the frame's rectangle unturned).
- * @param {object} tex
- * @param {Float32Array} out
- * @param {number} at
+ * The floats of the textureId that shows `frame`, at `at`: its size before its trim, its rectangle in the atlas (0..1), where
+ * the packed picture lies in it, and where it stands.
+ * @param {import('../core/atlas/atlasTables.js').AtlasTables} atlas
+ * @param {{ config: object, sceneFloor: number }} scene
+ */
+function writeLutSlot(lut, at, atlas, frame, { config, sceneFloor }) {
+  const { rect, source, size } = atlas;
+  const r = frame * 4;
+  const x = rect[r] / size.w;
+  const y = rect[r + 1] / size.h;
+  const w = rect[r + 2];
+  const h = rect[r + 3];
+  lut[at] = source[r + 2];
+  lut[at + 1] = source[r + 3];
+  lut[at + 2] = x;
+  lut[at + 3] = y;
+  lut[at + 4] = x + w / size.w;
+  lut[at + 5] = y + h / size.h;
+  lut[at + 6] = source[r];
+  lut[at + 7] = source[r + 1];
+  lut[at + 8] = w;
+  lut[at + 9] = h;
+  // DX-SHADOW3D: where the frame stands, else [0, 0]. A render drawn for another camera than the scene's: the floor its
+  // card's shadow is worked out on.
+  const base = atlas.standingBase(frame);
+  if (base === null) return;
+  lutBaseFloats(base, lut, at + 10, foreignArtFloor(base.artFloor, config, sceneFloor));
+  // A render's footprint row (its footprints' texture), + 1, in its base's spare float, negative for a render that casts its
+  // card for the sun (frameBase.js lutBaseFloats), the art floor's code kept in the fraction.
+  const footprintRow = atlas.footprintRowOf(frame);
+  if (footprintRow >= 0 && lut[at + 10] < 0) {
+    const kept = lut[at + 11];
+    const fraction = kept === -0.5 ? 0 : Math.abs(kept);
+    lut[at + 11] = (kept < 0 ? -1 : 1) * (footprintRow + 1 + fraction);
+  }
+}
+
+/**
+ * E-576: a frame's largest solid rectangle (texels from its corner, frameBase.js frameSolidRect) into `out` at `at` in the
+ * frame's 0..1, and its area past the inner draw's half-texel insets (opaquePass.js opaqueInnerWgsl), in texels; 0 (and
+ * `out` left at 0) without one, or with one that does not fit the frame as the atlas packed it.
  * @returns {number}
  */
-function frameSolidRectInto(tex, out, at) {
-  const r = tex && tex.weedBase ? tex.weedBase.solidRect : undefined;
-  if (!Array.isArray(r) || r.length !== 4 || tex.rotate) return 0;
-  const fw = tex.frame?.width || 0;
-  const fh = tex.frame?.height || 0;
-  const x = +r[0];
-  const y = +r[1];
-  const w = +r[2];
-  const h = +r[3];
-  if (!(fw > 0 && fh > 0 && w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= fw && y + h <= fh)) return 0;
+function writeSolidRect({ rect, solidRect }, frame, out, at) {
+  const r = frame * 4;
+  const fw = rect[r + 2];
+  const fh = rect[r + 3];
+  const x = solidRect[r];
+  const y = solidRect[r + 1];
+  const w = solidRect[r + 2];
+  const h = solidRect[r + 3];
+  if (!(w > 0 && h > 0 && x + w <= fw && y + h <= fh)) return 0;
   out[at] = x / fw;
   out[at + 1] = y / fh;
   out[at + 2] = w / fw;
   out[at + 3] = h / fh;
   return (w - 1) * (h - 1);
-}
-
-/** H-EDGE: what a texture's frame's texels hold (frameBase.js FRAME_*: its json base's `texels`, else FRAME_UNSCANNED). */
-function frameTexels(tex) {
-  const t = tex && tex.weedBase ? tex.weedBase.texels : undefined;
-  return typeof t === 'number' ? t & 255 : FRAME_UNSCANNED;
 }
 
 /**
@@ -393,36 +373,34 @@ export function textureLutSolidRects(lut) {
   return (lut && LUT_RECTS.get(lut)) || null;
 }
 
-/** The CPU LUT of `flatTextures`: TEX_LUT_FLOATS a textureId, one slot at least; H-EDGE's texels beside it (textureLutTexels). */
-export function buildTextureLut(flatTextures, fallbackTexture) {
-  const n = flatTextures?.length || 0;
-  const lut = new Float32Array(Math.max(1, n) * TEX_LUT_FLOATS);
-  const texels = new Uint8Array(Math.max(1, n)).fill(FRAME_UNSCANNED);
-  const solid = new Float32Array(Math.max(1, n));
-  const rects = new Float32Array(Math.max(1, n) * OPAQUE_RECT_FLOATS);
-  const rectArea = new Float32Array(Math.max(1, n));
-  const fb = fallbackTexture || Texture.WHITE;
-  for (let i = 0; i < n; i++) {
-    const tex = flatTextures[i];
-    if (!tex) {
-      console.warn(
-        `[InstancedSpriteBatch] flatTextures[${i}] missing; LUT slot falls back to WHITE`
-      );
-      writeLutSlot(lut, i * TEX_LUT_FLOATS, fb);
-    } else {
-      writeLutSlot(lut, i * TEX_LUT_FLOATS, tex);
-      texels[i] = frameTexels(tex);
-      solid[i] = frameSolid(tex);
-      rectArea[i] = frameSolidRectInto(tex, rects, i * OPAQUE_RECT_FLOATS);
-    }
+/**
+ * The CPU LUT of an atlas's textures: TEX_LUT_FLOATS a textureId, one slot at least; H-EDGE's texels beside it
+ * (textureLutTexels).
+ * @param {import('../core/atlas/atlasTables.js').AtlasTables | null} atlas null: one white slot
+ * @param {object} [config] the scene's (its camera's floor: foreignArtFloor)
+ */
+export function buildTextureLut(atlas, config = {}) {
+  const count = atlas === null ? 0 : atlas.textureCount;
+  const n = Math.max(1, count);
+  const lut = new Float32Array(n * TEX_LUT_FLOATS);
+  const texels = new Uint8Array(n).fill(FRAME_UNSCANNED);
+  const solid = new Float32Array(n);
+  const rects = new Float32Array(n * OPAQUE_RECT_FLOATS);
+  const area = new Float32Array(n);
+  const scene = { config, sceneFloor: cameraFloorScaleY(config) };
+  for (let t = 0; t < count; t++) {
+    const frame = atlas.textureFrame[t];
+    writeLutSlot(lut, t * TEX_LUT_FLOATS, atlas, frame, scene);
+    if (!atlas.has(frame, FRAME_FLAGS.SCANNED)) continue;
+    // What the frame's texels hold (frameBase.js FRAME_*), and how many are solid (E-448).
+    texels[t] = atlas.texels[frame];
+    solid[t] = atlas.solidTexels[frame];
+    area[t] = writeSolidRect(atlas, frame, rects, t * OPAQUE_RECT_FLOATS);
   }
-  if (n === 0) {
-    console.warn('[InstancedSpriteBatch] flatTextures empty; LUT falls back to WHITE');
-    writeLutSlot(lut, 0, fb);
-  }
+  if (count === 0) writeWhiteSlot(lut, 1, 1);
   LUT_TEXELS.set(lut, texels);
   LUT_SOLID.set(lut, solid);
-  LUT_RECTS.set(lut, { rects, area: rectArea });
+  LUT_RECTS.set(lut, { rects, area });
   return lut;
 }
 
@@ -2470,7 +2448,6 @@ export class InstancedSpriteBatch {
    * @param {number} [opts.worldHeight=1]
    * @param {Float32Array|null} [opts.texLut] - unused (LUT is a vertex texture); kept for callers
    * @param {number} [opts.texLutCount=0]
-   * @param {Array|null} [opts.textures]
    * @param {Uint8Array|null} [opts.type] - render queue type (filter)
    * @param {number} [opts.includeType=-1] - only pack this type (e.g. 3 = light glow)
    * @param {number} [opts.excludeType0=-1]

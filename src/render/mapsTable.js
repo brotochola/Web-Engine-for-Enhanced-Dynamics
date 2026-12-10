@@ -9,9 +9,8 @@
  * Every frame has its own window, also where several share a rectangle of the twin (the sheets that name the same map
  * files: their trims differ). The texture table's layout stays as every other reader has it (textureLutPerRow).
  *
- * The atlas's json gives each frame with maps its window (`frames[name].maps`: { x, y, heights?, relief? }, the twin
- * page's texel of the frame's top left), and each frame of an unshaded sheet `frames[name].unshaded`. A baked atlas from before E-496 gives none: its twin page has the atlas's size
- * and rectangles, so every frame reads at its atlas texel (offset 0), as it always did.
+ * The atlas's tables give each frame with maps its window (atlasTables.js mapsAt, the twin page's texel of the frame's top
+ * left) and every frame these marks (flags).
  */
 
 /** The frame has a window in the twin page (its texels say where it has a map: twinTexel.js twinPresent). */
@@ -25,6 +24,7 @@ export const MAPS_HEIGHTS = 2;
 export const MAPS_RELIEF = 4;
 /** DX-UNSHADED: its sheet is unshaded (no light touches its pixels): a mark without a window. */
 export const MAPS_UNSHADED = 8;
+const MAPS_MARKS = MAPS_TWIN | MAPS_HEIGHTS | MAPS_RELIEF | MAPS_UNSHADED;
 
 /** Texels of zeros around each rectangle of the twin page: 1 for the Sobel's taps, 2 and even for E-497's half resolution. */
 export const TWIN_PAD = 2;
@@ -46,48 +46,26 @@ export function mapsTableLayout(count, maxRows = MAPS_TABLE_MAX_ROWS) {
 }
 
 /**
- * A frame's marks and offset from what the atlas's json said of it (a texture's `weedMaps`, its `frame` rectangle).
- * @param {{ x: number, y: number, heights?: boolean } | null | undefined} maps the frame's window, or nothing
- * @param {{ x: number, y: number } | null | undefined} frame its rectangle in the atlas
- * @param {Float32Array} out
- * @param {number} at the texel's first float
- * @param {boolean} [atlasLayout] a twin page with the atlas's layout (a bake from before E-496): every frame at offset 0
- * @param {boolean} [unshaded] DX-UNSHADED: the frame's sheet is unshaded
- */
-export function writeMapsTexel(maps, frame, out, at, atlasLayout = false, unshaded = false) {
-  out[at] = 0;
-  out[at + 1] = 0;
-  out[at + 2] = unshaded ? MAPS_UNSHADED : 0;
-  out[at + 3] = 0;
-  if (maps && frame && Number.isFinite(maps.x) && Number.isFinite(maps.y)) {
-    out[at] = maps.x - frame.x;
-    out[at + 1] = maps.y - frame.y;
-    out[at + 2] += MAPS_TWIN | (maps.heights === true ? MAPS_HEIGHTS : 0) | (maps.relief === true ? MAPS_RELIEF : 0);
-  } else if (atlasLayout) {
-    out[at + 2] += MAPS_TWIN | MAPS_HEIGHTS;
-  }
-}
-
-/**
- * The table's texels for `textures` (flatTextures: a Pixi texture a textureId, with `weedMaps` and `weedUnshaded` from the
- * atlas's json and its `frame`), at the layout mapsTableLayout gives; the slots past them stay 0.
- * @param {Array<{ weedMaps?: object, weedUnshaded?: boolean, frame?: { x: number, y: number } } | null>} textures
- * @param {boolean} [atlasLayout] the twin page has the atlas's layout (writeMapsTexel)
+ * The table's texels for an atlas's textures, at the layout mapsTableLayout gives; the slots past them stay 0.
+ * @param {import('../core/atlas/atlasTables.js').AtlasTables | null} atlas null: a table of nothing
  * @returns {{ data: Float32Array, width: number, height: number, mapped: number, heights: number }} mapped: the textureIds
  *   with a window; heights: those marked MAPS_HEIGHTS (E-500: with none, no instance's frame has heights)
  */
-export function packMapsTable(textures, atlasLayout = false) {
-  const n = textures ? textures.length : 0;
+export function packMapsTable(atlas) {
+  const n = atlas === null ? 0 : atlas.textureCount;
   const { width, height } = mapsTableLayout(n);
   const data = new Float32Array(width * height * 4);
   let mapped = 0;
   let heights = 0;
-  for (let i = 0; i < n; i++) {
-    const t = textures[i];
-    if (!t) continue;
-    writeMapsTexel(t.weedMaps, t.frame, data, i * 4, atlasLayout, t.weedUnshaded === true);
-    const marks = data[i * 4 + 2];
-    if ((marks & MAPS_TWIN) !== 0) mapped++;
+  for (let t = 0; t < n; t++) {
+    const frame = atlas.textureFrame[t];
+    const marks = atlas.flags[frame] & MAPS_MARKS;
+    if (marks === 0) continue;
+    data[t * 4 + 2] = marks;
+    if ((marks & MAPS_TWIN) === 0) continue;
+    data[t * 4] = atlas.mapsAt[frame * 2] - atlas.rect[frame * 4];
+    data[t * 4 + 1] = atlas.mapsAt[frame * 2 + 1] - atlas.rect[frame * 4 + 1];
+    mapped++;
     if ((marks & MAPS_HEIGHTS) !== 0) heights++;
   }
   return { data, width, height, mapped, heights };

@@ -91,7 +91,7 @@ test('the demo\'s own Adobe character is under every limit', () => {
   const scene = {
     totalEntityCount: 12,
     registeredClasses: [{ class: Dancer, count: 12, components: [AdobeAnimComponent] }],
-    _preparedAdobeAssets: { compiledAssets: { willian: willian() } },
+    _pieceCharacters: { willian: willian() },
   };
   assert.doesNotThrow(() => assertSceneLoadLimits(scene));
 });

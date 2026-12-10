@@ -23,6 +23,7 @@ import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
 import { bindStaticSceneryGen, bindStaticTypes, staticSceneryGen } from '../../src/core/staticScenery.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { GBUF_FLAGS } from '../../src/render/gbufWord.js';
@@ -75,40 +76,27 @@ const UNNOTED_TYPE = CLASSES.length + 1;
 
 const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'idle_up', 'idle_left', 'idle_down', 'idle_right', 'die'];
 
-/** The atlas, two animated sheets and a directional one, as a scene installs them. */
+/** The atlas, an animated sheet, a pair of sheets and a directional one, as a scene installs them. */
 function installSheets() {
-  SpriteSheetRegistry.clearForSceneUnload();
-  const animations = {};
+  const textures = {};
   const frames = {};
   for (let k = 0; k < 600; k++) {
-    animations[`a${k}`] = [`a${k}`];
-    frames[`a${k}`] = { frame: { x: 0, y: 0, w: k + 1, h: 2 } };
+    textures[`a${k}`] = 1;
+    frames[`a${k}`] = { w: k + 1, h: 2 };
   }
-  animations.civil_hurt = ['civil_hurt_0', 'civil_hurt_1', 'civil_hurt_2'];
-  for (let k = 0; k < 3; k++) {
-    animations[`civil_hurt_${k}`] = [`civil_hurt_${k}`];
-    frames[`civil_hurt_${k}`] = { frame: { x: 0, y: 0, w: 10 + k, h: 7 } };
-  }
-  const json = { animations, frames, meta: { proxySheets: { walker: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'walker_', animations: {}, indexToName: {} } } } };
-  const proxies = { ...json.meta.proxySheets };
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(proxies)) SpriteSheetRegistry.registerProxy(name, proxy);
-
-  SpriteSheetRegistry.register('pairA', {
-    animations: { n: ['pa0'], s: ['pa1'], e: ['pa2'] },
-    frames: { pa0: { frame: { w: 8, h: 4 } }, pa1: { frame: { w: 30, h: 40 } }, pa2: { frame: { w: 2, h: 2 } } },
-  });
-  SpriteSheetRegistry.register('pairB', { animations: { s: ['pb0'], n: ['pb1'] } });
-
-  const indexToName = {};
-  const anims = {};
-  LPC.forEach((n, k) => {
-    indexToName[k] = n;
-    anims[n] = { originalName: n, index: k };
-  });
-  const directions = buildDirectionTable('civilDir', undefined, LPC);
-  SpriteSheetRegistry.registerProxy('civilDir', { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civilDir_', animations: anims, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set('civilDir', new Map());
+  for (let k = 0; k < 3; k++) frames[`civil_hurt_${k}`] = { w: 10 + k, h: 7 };
+  Object.assign(frames, { pairA_n: { w: 8, h: 4 }, pairA_s: { w: 30, h: 40 }, pairA_e: { w: 2, h: 2 } });
+  installAtlas({
+    animations: textures,
+    frames,
+    sheets: {
+      civil: { animations: { hurt: 3 } },
+      walker: { animations: {} },
+      pairA: { animations: { n: 1, s: 1, e: 1 } },
+      pairB: { animations: { s: 1, n: 1 } },
+      civilDir: { animations: Object.fromEntries(LPC.map((n) => [n, 1])) },
+    },
+  }, { civilDir: { directions: buildDirectionTable('civilDir', undefined, LPC) } });
   DirectionalSprite._tables = [];
   GameObject._globalAnimationCache = Object.create(null);
   GameObject._animIndexBySheet = [];
@@ -546,8 +534,7 @@ test('resetSpriteLookups: a new atlas numbers its sprites again', () => {
   Transform.entityType[i] = typeOf.get(SpriteOnly);
   SpriteRenderer.setSprite(i, 'a10');
   assert.equal(SpriteRenderer.animationState[i], 10);
-  SpriteSheetRegistry.clearForSceneUnload();
-  SpriteSheetRegistry.register('bigAtlas', { animations: { other: ['o'], a10: ['x'] } });
+  installAtlas({ animations: { other: 1, a10: 1 } });
   SpriteRenderer.setAnimationState(i, 0);
   SpriteRenderer.setSprite(i, 'a10');
   assert.equal(SpriteRenderer.animationState[i], 10, 'kept from the last atlas until reset');

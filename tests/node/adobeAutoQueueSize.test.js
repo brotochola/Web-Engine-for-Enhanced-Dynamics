@@ -1,6 +1,6 @@
 // N-73: the main render queue's auto size counts Adobe Animate pieces. The scene sizes the queue (reserveBox2dBlock,
 // createSharedBuffers) long before AdobeAnimRegistry fills (after the atlas), so it reads the assets init compiled
-// (Scene._preparedAdobeAssets); with neither, a character got one row and its pieces ran out of queue.
+// (Scene._pieceCharacters); with neither, a character got one row and its pieces ran out of queue.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ function willian() {
 class Character {}
 class Prop {}
 
-function scene(prepared) {
+function scene(characters) {
   return {
     totalEntityCount: 1010,
     registeredClasses: [
@@ -32,7 +32,7 @@ function scene(prepared) {
       { class: Prop, count: 1000, components: [SpriteRenderer] },
     ],
     config: { renderer: {}, lighting: { enabled: false } },
-    _preparedAdobeAssets: prepared,
+    _pieceCharacters: characters,
   };
 }
 
@@ -43,8 +43,8 @@ test('the auto size counts the pieces of the assets init compiled', () => {
   for (const c of asset.framePieceCount) if (c > most) most = c;
   assert.ok(most > 1, `the demo character draws ${most} pieces in its largest frame`);
 
-  assert.equal(computeAutoMaxVisibleRenderables(scene(null)), 1010, 'with nothing compiled yet: one row a character');
-  const s = scene({ compiledAssets: { willian: asset }, spritesheetConfigs: {} });
+  assert.equal(computeAutoMaxVisibleRenderables(scene({})), 1010, 'with nothing compiled yet: one row a character');
+  const s = scene({ willian: asset });
   assert.equal(computeAutoMaxVisibleRenderables(s), 1010 + 10 * (most - 1), 'every piece of the largest frame');
   resolveMaxVisibleRenderables(s);
   assert.equal(s.config.renderer.maxVisibleRenderables, 1010 + 10 * (most - 1), 'the size the scene keeps');

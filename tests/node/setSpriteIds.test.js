@@ -6,63 +6,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry, pieceAnimationNames, SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { noteEntityType, clearEntityTypes } from '../../src/core/entityTypes.js';
 import { Scene } from '../../src/core/scene.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
-/** A bigAtlas of `n` single-frame animations a0 … a{n-1}, frame k being (k + 1) px wide. */
-function atlasJson(n) {
+/** bigAtlas's own animations: `n` single-frame ones a0 … a{n-1}, frame k being (k + 1) px wide. */
+function ownAnimations(n) {
   const animations = {};
   const frames = {};
   for (let k = 0; k < n; k++) {
-    animations[`a${k}`] = [`a${k}`];
-    frames[`a${k}`] = { frame: { x: 0, y: 0, w: k + 1, h: 2 } };
+    animations[`a${k}`] = 1;
+    frames[`a${k}`] = { w: k + 1, h: 2 };
   }
-  return { animations, frames, meta: { proxySheets: { walker: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'walker_', animations: {}, indexToName: {} } } } };
-}
-
-/** atlasJson(n) whose walker sheet holds a{first} … a{last}: a piece character's pieces (its proxy sheet of its name). */
-function piecesAtlasJson(n, first, last) {
-  const json = atlasJson(n);
-  const walker = json.meta.proxySheets.walker;
-  for (let g = first; g <= last; g++) {
-    walker.animations[`p${g}`] = { originalName: `p${g}`, prefixedName: `a${g}`, index: g - first };
-    walker.indexToName[g - first] = `p${g}`;
-  }
-  return json;
+  return { animations, frames };
 }
 
 /**
- * atlasJson(n), a spritesheet's still whose one frame has another name than its animation (props' barrel), and an .lpc
- * character's sheet last, as pieceSheetJson and putPiecesLast lay it: a one-frame animation a rectangle (r0, r1) and each
- * part an animation whose frame is its rectangle's (two parts on r0).
+ * ownAnimations(n) and a piece character's sheet 'walker' after them (pieces come last, B3): `count` pieces p0 …, the one
+ * at index i being the atlas's animation n + i, its frame (n + i + 1) px wide.
  */
-function partsAtlasJson(n) {
-  const json = atlasJson(n);
-  const sheet = (name, anims) => {
-    const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: {}, indexToName: {} };
-    Object.entries(anims).forEach(([anim, frames], k) => {
-      json.animations[`${name}_${anim}`] = frames.map((f) => `${name}_${f}`);
-      for (const f of frames) json.frames[`${name}_${f}`] = { frame: { x: 0, y: 0, w: 5, h: 6 } };
-      proxy.animations[anim] = { originalName: anim, prefixedName: `${name}_${anim}`, index: k };
-      proxy.indexToName[k] = anim;
-    });
-    json.meta.proxySheets[name] = proxy;
-  };
-  sheet('props', { barrel: ['barrel_0'] });
-  sheet('rati', { r0: ['r0'], r1: ['r1'], part_head: ['r0'], part_torso: ['r1'], part_left_head: ['r0'] });
-  return json;
+function piecesAtlas(n, count) {
+  const { animations, frames } = ownAnimations(n);
+  const pieces = {};
+  for (let i = 0; i < count; i++) {
+    pieces[`p${i}`] = 1;
+    frames[`walker_p${i}`] = { w: n + i + 1, h: 2 };
+  }
+  return { animations, frames, sheets: { walker: { animations: pieces, pieces: true } } };
 }
 
-/** The registry as Scene._installBigAtlas leaves it: bigAtlas, then its proxy sheets. */
-function install(json) {
-  SpriteSheetRegistry.clearForSceneUnload();
+/**
+ * ownAnimations(n), a spritesheet's still whose one frame has another name than its animation (props' barrel), and an .lpc
+ * character's sheet last, as pieceSheetJson and putPiecesLast lay it: a one-frame animation a rectangle (r0, r1) and each
+ * part an animation whose frame is its rectangle's (two parts on r0). `pieces`: the sheets are a piece character's, which
+ * may lie past bigAtlas's 65 535 states.
+ */
+function partsAtlas(n, pieces) {
+  const { animations, frames } = ownAnimations(n);
+  const sheets = {
+    props: { animations: { barrel: ['props_barrel_0'] }, pieces },
+    rati: { animations: { r0: ['rati_r0'], r1: ['rati_r1'], part_head: ['rati_r0'], part_torso: ['rati_r1'], part_left_head: ['rati_r0'] }, pieces },
+  };
+  for (const name of ['props_barrel_0', 'rati_r0', 'rati_r1']) frames[name] = { w: 5, h: 6 };
+  return { animations, frames, sheets };
+}
+
+/** The registry as Scene._installBigAtlas leaves it: bigAtlas, then its sheets. */
+function install(spec) {
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(json.meta.proxySheets)) SpriteSheetRegistry.registerProxy(name, proxy);
+  installAtlas(spec);
 }
 
 /** setSprite on entity 0 of a registered type with a SpriteRenderer (E-533: SpriteRenderer's work by index). */
@@ -91,7 +87,7 @@ function withHouse(run) {
 }
 
 test('setSprite stores bigAtlas and the animation\'s own index past 255: no chunk sheet', () => {
-  install(atlasJson(1100));
+  install({ ...ownAnimations(1100), sheets: { walker: { animations: {} } } });
   assert.deepEqual([...SpriteSheetRegistry.spritesheetNames], ['', 'bigAtlas', 'walker'], 'no bigAtlas@k');
   withHouse((set) => {
     assert.deepEqual(set('a10'), ['bigAtlas', 10]);
@@ -105,22 +101,19 @@ test('setSprite stores bigAtlas and the animation\'s own index past 255: no chun
   assert.deepEqual(SpriteSheetRegistry.frameSizeOf(atlas, 1067), { w: 1068, h: 2 });
 });
 
-test('the piece names: a piece asset\'s sheet\'s animations, none without the asset or its sheet', () => {
-  const json = piecesAtlasJson(1100, 256, 899);
-  const pieces = pieceAnimationNames(json.meta.proxySheets, { walker: {} });
-  assert.equal(pieces.size, 644);
-  assert.ok(pieces.has('a256') && pieces.has('a899') && !pieces.has('a900'));
-  assert.equal(pieceAnimationNames(json.meta.proxySheets, {}).size, 0, 'no piece assets: no pieces');
-  assert.equal(pieceAnimationNames(json.meta.proxySheets, { other: {} }).size, 0, 'an asset without a sheet: none');
+test('the piece sheets: only a sheet marked as a piece character\'s may hold animations past bigAtlas\'s 65 535 states', () => {
+  install(partsAtlas(SPRITE_STATE_NONE, true));
+  assert.equal(SpriteSheetRegistry.atlas.animationCount, SPRITE_STATE_NONE + 6, 'the sheets\' animations come after the atlas\'s own');
+  assert.throws(() => install(partsAtlas(SPRITE_STATE_NONE, false)), /past the 65534 a decoration's/, 'a sheet that is not a piece character\'s: refused');
+  assert.throws(() => install(ownAnimations(SPRITE_STATE_NONE + 1)), /bigAtlas animation 65535 \("a65535"\)/, 'bigAtlas\'s own: refused');
 });
 
-// An atlas past bigAtlas's 65 535 states: 70 000 animations, the walker's pieces the last 5 000 but one (a69999 is in
-// no sheet: an animation the column checks would have refused, here to see the -1).
+// An atlas past bigAtlas's 65 535 states: 69 999 animations, the walker's pieces the last 4 999 (p0 is the atlas's 65 000th).
 const PAST = 70000;
 const FIRST_PIECE = 65000;
 
 test('past bigAtlas\'s first 65 535 animations a piece is its character\'s sheet and its index there', () => {
-  install(piecesAtlasJson(PAST, FIRST_PIECE, PAST - 2));
+  install(piecesAtlas(FIRST_PIECE, PAST - 1 - FIRST_PIECE));
   const atlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
   const walker = SpriteSheetRegistry.getSpritesheetId('walker');
   assert.ok(atlas > 0 && walker > 0);
@@ -130,32 +123,23 @@ test('past bigAtlas\'s first 65 535 animations a piece is its character\'s sheet
   assert.equal(key(SPRITE_STATE_NONE - 1), atlas * 65536 + 65534, 'bigAtlas\'s last state');
   assert.equal(key(SPRITE_STATE_NONE), walker * 65536 + (65535 - FIRST_PIECE), 'past it: the walker\'s');
   assert.equal(key(PAST - 2), walker * 65536 + (PAST - 2 - FIRST_PIECE));
-  assert.equal(key(PAST - 1), -1, 'past bigAtlas\'s states and in no sheet');
+  assert.equal(key(PAST - 1), -1, 'past the atlas\'s animations');
   withHouse((set) => {
-    assert.deepEqual(set('a65535'), ['walker', 535]);
-    assert.deepEqual(set('a65534'), ['bigAtlas', 65534]);
-    const errors = [];
-    const error = console.error;
-    console.error = (...args) => errors.push(args.join(' '));
-    try {
-      assert.deepEqual(set('a69999'), ['bigAtlas', 65534], 'refused: the entity keeps its sprite');
-    } finally {
-      console.error = error;
-    }
-    assert.match(errors.join('\n'), /"a69999" has no sheet id: .*past bigAtlas's first 65535 animations and no sheet lists it/);
+    assert.deepEqual(set('walker_p535'), ['walker', 535]);
+    assert.deepEqual(set('walker_p534'), ['bigAtlas', 65534]);
   });
   // The texture metadata: bigAtlas's states end at the u16's; the walker's map its pieces back, frame sizes through them.
   const meta = Scene.prototype.buildTextureMetadata.call({});
-  assert.equal(Object.keys(meta.proxyToGlobalAnim[atlas]).length, SPRITE_STATE_NONE);
+  assert.equal(meta.proxyToGlobalAnim[atlas].length, SPRITE_STATE_NONE);
   assert.equal(meta.proxyToGlobalAnim[walker][535], 65535);
   assert.deepEqual(SpriteSheetRegistry.frameSizeOf(walker, 535), { w: 65536, h: 2 });
   // A new registration (a worker's) drops the map: the keys follow the sheets registered.
-  install(atlasJson(PAST));
+  install(ownAnimations(1100));
   assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(SPRITE_STATE_NONE), -1, 'no piece sheet now');
 });
 
 test('setSprite(sheet, animation) of a one-frame animation stores the animation itself: an .lpc part by its own', () => {
-  install(partsAtlasJson(1100));
+  install(partsAtlas(1100, false));
   const g = (name) => SpriteSheetRegistry.getAnimationData('bigAtlas', name).index;
   withHouse((set) => {
     // Its frame is its rectangle's sprite (rati_r0, another animation): the part is stored, so its names are the part's.
@@ -167,7 +151,7 @@ test('setSprite(sheet, animation) of a one-frame animation stores the animation 
     assert.deepEqual(set('props', 'barrel'), ['bigAtlas', g('props_barrel')], 'a still whose frame has another name');
   });
   // Past bigAtlas's first 65 535 animations: by the part's sheet and the part's own index there.
-  install(partsAtlasJson(PAST));
+  install(partsAtlas(SPRITE_STATE_NONE, true));
   withHouse((set) => {
     assert.deepEqual(set('rati', 'part_head'), ['rati', 2]);
     assert.deepEqual(set('rati', 'part_left_head'), ['rati', 4]);

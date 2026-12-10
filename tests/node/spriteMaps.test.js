@@ -11,6 +11,7 @@ import {
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED, TWIN_PAD, mapsTableLayout, packMapsTable } from '../../src/render/mapsTable.js';
 import { twinPresent } from '../../src/render/twinTexel.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const close = (a, b, eps = 0.02) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -223,29 +224,32 @@ test('sheets with the same map files share one rectangle of the twin page, each 
 
 // E-496: the maps table, a texel a textureId: the window's offset from the frame's atlas rectangle, and its marks.
 test('the maps table gives each frame its window\'s offset and marks, nothing to a frame without maps', () => {
-  const textures = [
-    { frame: { x: 10, y: 3 }, weedMaps: { x: 4, y: 2, heights: true } },
-    { frame: { x: 1, y: 8 }, weedMaps: { x: 2, y: 6 } },
-    { frame: { x: 0, y: 0 } },
-    null,
-  ];
-  const t = packMapsTable(textures);
+  // The maps table of an atlas of these frames (json entries), one animation of them all: a texture each.
+  const tableOf = (entries) => {
+    const names = entries.map((_, k) => `f${k}`);
+    return packMapsTable(installAtlas({ animations: { all: names }, frames: Object.fromEntries(names.map((name, k) => [name, entries[k]])) }));
+  };
+  const at = (x, y, rest) => ({ frame: { x, y, w: 8, h: 8 }, ...rest });
+  const t = tableOf([
+    at(10, 3, { maps: { x: 4, y: 2, heights: true } }),
+    at(1, 8, { maps: { x: 2, y: 6 } }),
+    at(0, 0),
+    at(0, 0),
+  ]);
   assert.deepEqual([t.width, t.height], [1, 4]);
   assert.equal(t.mapped, 2);
   assert.deepEqual(Array.from(t.data.subarray(0, 4)), [-6, -1, MAPS_TWIN | MAPS_HEIGHTS, 0]);
   assert.deepEqual(Array.from(t.data.subarray(4, 8)), [1, -2, MAPS_TWIN, 0]);
   assert.deepEqual(Array.from(t.data.subarray(8, 16)), [0, 0, 0, 0, 0, 0, 0, 0]);
-  // A bake from before E-496: its twin page is the atlas's layout, every frame read at offset 0.
-  const old = packMapsTable([{ frame: { x: 5, y: 5 } }], true);
-  assert.deepEqual(Array.from(old.data), [0, 0, MAPS_TWIN | MAPS_HEIGHTS, 0]);
   // DX-UNSHADED: an unshaded sheet's frame is marked without a window (no twin page for it), or beside its window.
-  const u = packMapsTable([{ frame: { x: 3, y: 3 }, weedUnshaded: true }, { frame: { x: 3, y: 3 }, weedMaps: { x: 9, y: 9 }, weedUnshaded: true }]);
+  const u = tableOf([at(3, 3, { unshaded: true }), at(3, 3, { maps: { x: 9, y: 9 }, unshaded: true })]);
   assert.deepEqual(Array.from(u.data.subarray(0, 4)), [0, 0, MAPS_UNSHADED, 0]);
   assert.deepEqual(Array.from(u.data.subarray(4, 8)), [6, 6, MAPS_UNSHADED | MAPS_TWIN, 0]);
   assert.equal(u.mapped, 1, 'only the window counts as mapped');
   // N-111's fold: past the most rows, each row holds several.
   assert.deepEqual(mapsTableLayout(5000, 2048), { width: 3, height: 1667 });
   assert.deepEqual(mapsTableLayout(0), { width: 1, height: 1 });
+  assert.equal(packMapsTable(null).mapped, 0, 'no atlas');
 });
 
 // DX-RELIEF: a greyscale relief map gives the normals (a Sobel of how far the shape bulges) and goes where heights go,
@@ -266,7 +270,7 @@ test('a relief map gives normals from its bulge and is marked relief, not height
   const t = frameTwinTexels({ color: image(2, 1, () => [0, 0, 0, 255]).data, height: null, normal: null, relief: image(2, 1, () => [128, 0, 0, 255]).data, w: 2, h: 1 });
   assert.notEqual(t, null, 'a relief map alone is a map');
   assert.equal(RELIEF_STRENGTH > 0, true);
-  const table = packMapsTable([{ frame: { x: 0, y: 0 }, weedMaps: { x: 2, y: 2, relief: true } }]);
+  const table = packMapsTable(installAtlas({ animations: { one: ['f0'] }, frames: { f0: { frame: { x: 0, y: 0, w: 8, h: 8 }, maps: { x: 2, y: 2, relief: true } } } }));
   assert.equal(table.data[2], MAPS_TWIN | MAPS_RELIEF, 'relief, not heights');
 });
 
@@ -299,8 +303,8 @@ test('a sheet drawn for another camera has its heights scaled to the scene\'s, i
   assert.ok(Math.abs(z(scaled, 2) - 64 * k) < 1 / HEIGHT_UNITS, `${z(scaled, 2)}`);
   const lean = (t) => Math.abs(decodeOctahedral(t[6], t[7])[0]);
   assert.ok(lean(scaled) < lean(plain), 'the Sobel sees the scaled heights');
-  // Every worker finds a sheet's art camera on its proxy, by name or id.
-  SpriteSheetRegistry.registerProxy('autoRojo', { isProxy: true, prefix: 'autoRojo_', animations: {}, indexToName: {}, artCamera: art });
+  // Every worker finds a sheet's art camera on the sheet, by name or id.
+  installAtlas({ sheets: { autoRojo: { animations: {}, artCamera: art } } });
   assert.deepEqual(SpriteSheetRegistry.artCameraOf('autoRojo'), art);
   assert.deepEqual(SpriteSheetRegistry.artCameraOf(SpriteSheetRegistry.getSpritesheetId('autoRojo')), art);
   assert.equal(SpriteSheetRegistry.artCameraOf('nothing-here'), null);

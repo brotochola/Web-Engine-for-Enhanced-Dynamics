@@ -24,31 +24,28 @@ import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteR
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { noteEntityType, clearEntityTypes } from '../../src/core/entityTypes.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
 /** The texture sprites (bigAtlas's own animations) and the sheet's animations: a scene's atlas, as Scene installs it. */
 const TEXTURES = 64;
 const SHEET_ANIMATIONS = ['idle_down', 'walk_down', 'walk_left', 'walk_right', 'walk_up', 'hurt', 'shoot', 'run'];
 
-function installAtlas() {
+function installSceneAtlas() {
   SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
   const animations = {};
   const frames = {};
   for (let k = 0; k < TEXTURES; k++) {
-    animations[`tex${k}`] = [`tex${k}`];
-    frames[`tex${k}`] = { frame: { x: 0, y: 0, w: 8 + k, h: 8 } };
+    animations[`tex${k}`] = 1;
+    frames[`tex${k}`] = { w: 8 + k, h: 8 };
   }
-  const civil = { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil_', animations: {}, indexToName: {} };
-  SHEET_ANIMATIONS.forEach((name, k) => {
-    const prefixed = `civil_${name}`;
-    animations[prefixed] = [`${prefixed}_0`, `${prefixed}_1`, `${prefixed}_2`];
-    for (let f = 0; f < 3; f++) frames[`${prefixed}_${f}`] = { frame: { x: 0, y: 0, w: 16, h: 32 } };
-    civil.animations[name] = { originalName: name, prefixedName: prefixed, index: k };
-    civil.indexToName[k] = name;
-  });
-  SpriteSheetRegistry.register('bigAtlas', { animations, frames, meta: {} });
-  SpriteSheetRegistry.registerProxy('civil', civil);
+  const civil = {};
+  for (const name of SHEET_ANIMATIONS) {
+    civil[name] = 3;
+    for (let f = 0; f < 3; f++) frames[`civil_${name}_${f}`] = { w: 16, h: 32 };
+  }
+  installAtlas({ animations, sheets: { civil: { animations: civil } }, frames });
 }
 
 class Walker extends GameObject {
@@ -62,7 +59,7 @@ function setup(n) {
   GameObject._assignComponentClassMap(Walker);
   GameObject.classByType[1] = Walker;
   noteEntityType(1, Walker);
-  installAtlas();
+  installSceneAtlas();
   const entities = [];
   const error = console.error;
   console.error = () => {};

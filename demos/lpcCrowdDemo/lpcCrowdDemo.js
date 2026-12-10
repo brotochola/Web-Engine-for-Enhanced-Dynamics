@@ -7,17 +7,17 @@
 //   F or "Fit"           the whole crowd in view
 //   H                    hide the panel
 //   ?people=<n>          how many at the start (default 10 000)
-//   ?characters=<n>      load only the first n characters (default all): packs an atlas of its own, quick with few
-//   ?baked=0             pack the atlas on the spot (over a minute) instead of loading the baked one (baked/)
+//   ?characters=<n>      load only the first n characters (default all): packs an atlas of its own
+//   ?baked=0             pack the atlas on the spot from the .lpc files instead of loading the baked one (baked/)
 //   ?backend=webgpu      the renderer's backend (default webgl)
 //
 // How it is built:
 //   - The panel (main thread, lpcCrowdPanel.js) writes the count it wants into CrowdSettings.target.
 //   - The CrowdDirector (one entity, pinned to logic worker 0, so CrowdSettings has one writer) spawns or despawns people
 //     towards it, a few thousand a frame, and writes how many are alive into CrowdSettings.alive.
-//   - 47 characters are about 65 000 pieces: packing them into the atlas took 73 s of a 77 s load on this PC (the engine's
-//     packer; the atlas cache leaves .lpc characters out, so every load paid it). So the atlas comes baked (BAKED). A
-//     loading screen (crowdLoading.js) says what the load is doing until the first frame is drawn.
+//   - 47 characters are 54 MB of .lpc files and about 65 000 pieces, which many have in common. The baked atlas (BAKED) has
+//     each piece and each animation table once: 12 MB, and none of the .lpc files is downloaded. A loading screen
+//     (crowdLoading.js) says what the load is doing until the first frame is drawn.
 //   - Each CrowdPerson keeps its state in the CrowdPersonState component (shared memory: its tick may run on any logic
 //     worker), and picks a new action when the one it plays is over.
 import WEED from '/src/index.js';
@@ -44,10 +44,9 @@ export const CHARACTERS = [
 const LOADED = CHARACTERS.slice(0, Math.min(Math.max(parseInt(param('characters') ?? '', 10) || CHARACTERS.length, 1), CHARACTERS.length));
 
 /**
- * All the characters' pieces packed beforehand into one atlas (baked/), loaded instead of packing them, which takes over a
- * minute. A load of fewer characters (?characters=) packs its own (it is quick), and so does ?baked=0: after changing
- * an .lpc, until it is baked again (demos/tests/lpcCrowdDemo.test.js fails while the bake is older than the .lpc files):
- *   node scripts/bakeBigAtlas.mjs --scene /demos/lpcCrowdDemo/lpcCrowdDemo.js --export LpcCrowdDemo --out demos/lpcCrowdDemo/baked --via worker
+ * All the characters' pieces packed beforehand into one atlas (baked/), loaded instead of their .lpc files. A load of fewer
+ * characters (?characters=) packs its own, and so does ?baked=0: after changing an .lpc, until it is baked again (demos/tests/lpcCrowdDemo.test.js fails while the bake is older than the .lpc files):
+ *   node scripts/bakeBigAtlas.mjs --scene /demos/lpcCrowdDemo/lpcCrowdDemo.js --export LpcCrowdDemo --out demos/lpcCrowdDemo/baked
  */
 const BAKED = LOADED.length === CHARACTERS.length && param('baked') !== '0';
 
@@ -348,7 +347,7 @@ export class LpcCrowdDemo extends Scene {
       { url: `/demos/img/lpc/${name}.lpc`, excludedActions: UNPLAYED_ACTIONS },
     ])),
     textures: { grass: '/demos/lightBenchScene/assets/pasto.png' },
-    ...(BAKED ? { bigAtlas: { json: '/demos/lpcCrowdDemo/baked/bigAtlas.json', png: '/demos/lpcCrowdDemo/baked/bigAtlas.png' } } : {}),
+    ...(BAKED ? { bigAtlas: { data: '/demos/lpcCrowdDemo/baked/bigAtlas.bin', image: '/demos/lpcCrowdDemo/baked/bigAtlas.webp' } } : {}),
   };
 
   _panel = null;

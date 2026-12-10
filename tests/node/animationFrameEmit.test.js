@@ -23,50 +23,22 @@ import { clockNow, clockTime } from '../../src/util/animationClock.js';
 import { isAnimRecord } from '../../src/render/animRecord.js';
 import { animRecordTexture } from '../reference/animRecord.mjs';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const N = 16;
 const DIRECTIONS = ['walk_up', 'walk_left', 'walk_down', 'walk_right'];
 const KEY_CHANGED = 0x80000000;
 
-/** An atlas as atlasBuild.js lays it out (a texture, then each sheet's animations prefixed with its name). */
-function atlasJson() {
-  const animations = {};
-  const frames = {};
-  const proxySheets = {};
-  const frame = (name) => {
-    frames[name] = { frame: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 } };
-  };
-  // A texture, and the built-ins pre-render looks up by name.
-  for (const name of ['rock1', '_bulletTrail', '_lightHalo', '_whiteCircle']) {
-    animations[name] = [name];
-    frame(name);
-  }
-  const sheet = (name, anims) => {
-    const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: {}, indexToName: {} };
-    Object.entries(anims).forEach(([anim, count], k) => {
-      const prefixedName = `${name}_${anim}`;
-      animations[prefixedName] = Array.from({ length: count }, (_, f) => `${prefixedName}_${f}`);
-      for (const f of animations[prefixedName]) frame(f);
-      proxy.animations[anim] = { originalName: anim, prefixedName, index: k };
-      proxy.indexToName[k] = anim;
-    });
-    proxySheets[name] = proxy;
-  };
-  sheet('civil1', { walk_down: 6, hurt: 4, portrait: 1 });
-  sheet('walker', Object.fromEntries(DIRECTIONS.map((n) => [n, 5])));
-  return { animations, frames, meta: { proxySheets } };
-}
-
+/** An atlas as atlasBuild.js lays it out: a texture and the built-ins pre-render looks up by name, then each sheet's animations. */
 function install() {
-  const json = atlasJson();
-  SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(json.meta.proxySheets)) {
-    const copy = { ...proxy };
-    if (name === 'walker') copy.directions = buildDirectionTable('walker', undefined, DIRECTIONS);
-    SpriteSheetRegistry.registerProxy(name, copy);
-  }
+  installAtlas({
+    animations: { rock1: 1, _bulletTrail: 1, _lightHalo: 1, _whiteCircle: 1 },
+    sheets: {
+      civil1: { animations: { walk_down: 6, hurt: 4, portrait: 1 } },
+      walker: { animations: Object.fromEntries(DIRECTIONS.map((n) => [n, 5])) },
+    },
+  }, { walker: { directions: buildDirectionTable('walker', undefined, DIRECTIONS) } });
   DirectionalSprite._tables = [];
 }
 

@@ -39,6 +39,7 @@ import { Transform } from '../../src/components/transform.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { HAS_SPRITE } from '../../src/core/entityTypes.js';
 import { Layer } from '../../src/core/layer.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
@@ -162,16 +163,10 @@ function bind() {
   SpriteRenderer.animationRate.fill(DEFAULT_ANIMATION_RATE);
 }
 
+/** An atlas of this one sheet, its animations of one frame each; the sheet's id. */
 function sheet(name, animations) {
-  const indexToName = {};
-  const anims = {};
-  animations.forEach((n, k) => {
-    indexToName[k] = n;
-    anims[n] = { originalName: n, index: k };
-  });
   const directions = buildDirectionTable(name, undefined, animations, []);
-  SpriteSheetRegistry.registerProxy(name, { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: anims, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set(name, new Map());
+  installAtlas({ sheets: { [name]: { animations: Object.fromEntries(animations.map((n) => [n, 1])) } } }, { [name]: { directions } });
   return SpriteSheetRegistry.getSpritesheetId(name);
 }
 
@@ -217,25 +212,22 @@ test('setAnimation restarts the clock for another animation, not for the same on
   assert.equal(unitsOf(0, 2500), 0);
 });
 
-test("the registry's frame counts: a proxy's from its bigAtlas animation, 0 unknown, looked up again when sheets change", () => {
-  SpriteSheetRegistry.register('bigAtlas', { animations: { hero_run: ['a', 'b', 'c'], rock: ['rock'] } });
-  const bigAtlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
-  const proxy = (frames) => {
-    SpriteSheetRegistry.registerProxy('hero', {
-      isProxy: true, targetSheet: 'bigAtlas', prefix: 'hero_', indexToName: { 0: 'run', 1: 'gone' },
-      animations: { run: { originalName: 'run', prefixedName: frames, index: 0 }, gone: { originalName: 'gone', prefixedName: 'hero_gone', index: 1 } },
-    });
+test("the registry's frame counts: a sheet's from its atlas animation, 0 unknown, looked up again when the atlas changes", () => {
+  const atlas = (runFrames) => {
+    installAtlas({ animations: { rock: 1 }, sheets: { hero: { animations: { run: runFrames } } } });
     return SpriteSheetRegistry.getSpritesheetId('hero');
   };
-  const hero = proxy('hero_run');
+  const hero = atlas(3);
+  const bigAtlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
   assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 3);
   assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 3, 'from the table');
-  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 1), 0, 'no such bigAtlas animation');
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 1), 0, 'past its animations');
   assert.equal(SpriteSheetRegistry.frameCountOf(hero, 7), 0, 'no such animation');
   assert.equal(SpriteSheetRegistry.frameCountOf(0, 0), 0, 'no sheet');
-  assert.equal(SpriteSheetRegistry.frameCountOf(bigAtlas, 1), 1, 'bigAtlas itself');
-  proxy('rock');
-  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 1, 'the sheet changed: looked up again');
+  assert.equal(SpriteSheetRegistry.frameCountOf(bigAtlas, 0), 1, 'bigAtlas itself: its first animation, rock');
+  assert.equal(SpriteSheetRegistry.frameCountOf(bigAtlas, 1), 3, "and the sheet's, under its full name");
+  atlas(1);
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 1, 'the atlas changed: looked up again');
 });
 
 test('a speed change re-anchors where the animation is, keeps a rate within 1/64, and 0 freezes it', () => {

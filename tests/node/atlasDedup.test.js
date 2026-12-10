@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { atlasComposeList, buildBigAtlas, mipAlignedSide } from '../../src/core/atlas/atlasBuild.js';
 import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { hashTexels, markSharedPictures, texelWords } from '../../src/core/atlas/atlasDedup.js';
+import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { packAtlas } from '../../src/core/atlas/atlasPackJob.js';
+import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
 import {
   MemCacheStorage, MemCanvas, MemImage, decalHashes, hashBytes, hashJson, memPng, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
@@ -365,19 +367,19 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
   const files = {
     '/a.json': JSON.stringify(a.json), '/a.png': memPng(a.image), '/b.json': JSON.stringify(b.json), '/b.png': memPng(b.image),
   };
-  const assets = { spritesheets: { a: { json: '/a.json', png: '/a.png' }, b: { json: '/b.json', png: '/b.png' } } };
+  const sources = atlasSourcesOf({ spritesheets: { a: { json: '/a.json', png: '/a.png' }, b: { json: '/b.json', png: '/b.png' } } });
   const storage = new MemCacheStorage();
   // The built-ins drawn as the page draws them (inside withMemCanvas: they need a canvas).
   const builtinsNow = () => drawBuiltinTextures({ unshadedGlows: false }).map((d) => ({ name: d.name, image: d.canvas, unshaded: d.unshaded }));
   const run = () => packAtlas({
-    assets,
+    sources,
     options: { ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
     builtins: builtinsNow(),
     cache: { enabled: true, bundle: true },
     makeCanvas: (w, h) => new MemCanvas(w, h),
     cacheEnv: { storage, origin: 'http://game.test' },
     cacheKeyOptions: { version: '1.0.0' },
-  });
+  }, () => {});
   const pixelsOf = (bitmap) => {
     const c = new MemCanvas(bitmap.width, bitmap.height);
     const ctx = c.getContext('2d');
@@ -388,11 +390,12 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
     const miss = await run();
     assert.equal(miss.result.cache, 'miss');
     await miss.background;
-    const frames = miss.result.json.frames;
+    const json = atlasJsonOf(miss.result.atlas);
+    const { frames } = json;
     assert.equal(rectKey(frames.b_idle), rectKey(frames.a_idle), 'the packed atlas shares the hero\'s rectangle');
     const hit = await run();
     assert.equal(hit.result.cache, 'hit');
-    assert.equal(JSON.stringify(hit.result.json), JSON.stringify(miss.result.json), 'the same json, shared rectangles and all');
+    assert.deepEqual(atlasJsonOf(hit.result.atlas), json, 'the same tables, shared rectangles and all');
     assert.equal(pixelsOf(hit.result.imageBitmaps[0]), pixelsOf(miss.result.imageBitmaps[0]), 'the same texels');
     assert.deepEqual(decalHashes(hit.result.decals), decalHashes(miss.result.decals), 'the same decal textures');
   }));
