@@ -11410,7 +11410,7 @@
     {
       "id": "E-204",
       "title": "Fill rate, step 0: GPU time, overdraw and mipmaps zoomed out",
-      "status": "open",
+      "status": "answered",
       "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
       "date": "2026-11-10",
       "result": "",
@@ -11433,7 +11433,8 @@
         "R-1428",
         "R-1700",
         "R-2033",
-        "R-2034"
+        "R-2034",
+        "R-2370"
       ]
     },
     {
@@ -50812,6 +50813,15 @@
         "6010edf0",
         "d06c3e5e"
       ]
+    },
+    {
+      "id": "R-2370",
+      "date": "2026-12-10",
+      "time": "03:17",
+      "timeFrom": "recorded",
+      "title": "Answered by the rows that came after it: mip levels kept, the passes timed, overdraw taken by the opaque pass",
+      "verdict": "answered",
+      "text": "Closed as answered: what this row asked for is on the record. GPU time per draw on both GPUs is R-2174, the people's share\nand their mip levels R-2275, mip levels by default R-2034 (Predator's people -30 % at zoom 0.3, R-2033), the mip filter\nE-595, the light loop's tiles E-205, the overdraw of opaque sprites E-448 (front to back with early depth). Nothing here is\nleft to measure that another row does not hold: E-523 and E-524 keep the tile-based GPUs."
     }
   ],
   "leads": [
