@@ -21,7 +21,8 @@ sprite. A hat taken off one person and put on another in the same tick kept the 
 caster's feet and head cast nothing and its shadow started off the ground (N-547). Sparks that fade past zero glowed
 again. And sixteen tables of floats were declared without a precision, which GLSL reads as the lowest there is: no
 desktop cares, a phone may (N-550). The capture tool now compares what a frame is put together from, target by target,
-not only the picture at the end (M14).
+not only the picture at the end: over nine lit scenes the two backends differ in isolated texels, at most a few hundred a
+frame (M14).
 
 **A lamp as large as the world casts like a lamp.** Its shadow tile spread its texels over its whole reach, so a moon
 drew shadows in blocks fifty pixels wide. The tile covers the floor in view now, at +1 % of the light pass (E-593).
@@ -62,6 +63,11 @@ was baked again (N-559).
 kept its slot for good, so after as many misses as bullets nobody could shoot. On a canvas shown at half its size the mouse
 pointed elsewhere. A key held across a scene change was pressed again in the next one. A map with its tileset in a file of
 its own, which is how Tiled saves it, had no tiles. Thirty-odd fixes, each with its test (N-559).
+
+**Then I profiled the twenty-seven demos, and two were paying for nothing.** Characters made of pieces were the last of
+pre-render's crowds walked in JavaScript: in C, twenty thousand of them take a fifth off the worker's frame (E-598). And
+in Buenos Aires, at dawn, each street light that went off changed a picture for another of the same size, and for that the
+engine sorted every still thing of the city again (N-560).
 
 **Box2D was blind to angles.** The module is built with `-ffast-math`, and Box2D rounds an angle to whole turns by
 adding a huge constant and taking it away again. The compiler saw that the two cancel, so every angle that went in came
