@@ -191,7 +191,9 @@ Engine prefix (`ENGINE_FRAME_PREFIX_FLOATS = 16`), then memcpy `shader.uniforms`
 | 12–13  | prevCameraX, prevCameraY                                              |
 | 14     | prevZoom                                                              |
 | 15     | particleCount (packed LiquidFun particles this frame)                |
-| 16+    | reserved look uniforms, then scene uniforms (map order, WGSL-aligned) |
+| 16+    | the scene's uniforms (map order, WGSL-aligned)                        |
+
+The look's reserved uniforms (below) are in the look shader's `CustomUniforms` only: a compute pass reads the same values from the prefix (`frame.time`, `frame.zoom`, `frame.canvasW`).
 
 First frame copies current camera into prev so shift is 0. Ubo size is 16-byte aligned. SAB offsets follow WGSL uniform alignment (vec2 → 2 floats, vec3/vec4 → 4), so the generated struct matches byte-for-byte.
 
