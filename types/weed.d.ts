@@ -2352,7 +2352,10 @@ export declare class GameEngine {
   constructor(config?: GameEngineConfig);
   /** The scenes the debug overlay's Scene tab offers, one button each; any time, before or after the overlay loads. */
   registerScenes(scenes: DebugSceneEntry[]): void;
-  /** data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. */
+  /**
+   * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. Resolves once the scene
+   * runs (false: another load was under way); rejects when the scene or one of its workers fails before that.
+   */
   loadScene(source: string | typeof Scene, options?: { data?: unknown; onProgress?: (done: number, total: number, stage: string) => void; restorePayload?: object; restoreSlot?: string; export?: string; scriptUrl?: string }): Promise<boolean>;
   readonly presenting: boolean;
   setPresenting(on: boolean): void;

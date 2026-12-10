@@ -730,10 +730,13 @@ class Scene extends SceneCore {
     // before it reports ready, so it is set by preload() and create(); null before.
     this.gpu = null;
 
-    // Initialization promise
-    this.readyPromise = new Promise((resolve) => {
+    // Every worker is ready, or one failed before it was (_workerFailed). init awaits it last: a failure before that is
+    // no unhandled rejection.
+    this.readyPromise = new Promise((resolve, reject) => {
       this.resolveReady = resolve;
+      this._rejectReady = reject;
     });
+    this.readyPromise.catch(() => {});
 
     // Auto-register Flash if lighting is enabled
     const maxFlashes = this.config.lighting.maxFlashes;
@@ -2399,8 +2402,7 @@ class Scene extends SceneCore {
         `❌ FATAL ERROR in [${workerName}] worker:\n${title}\n${message}\n${stack || ''}`
       );
 
-      // Show a visible error message on the page
-      this._showFatalErrorMessage(workerName, title, message);
+      this._workerFailed(workerName, title, message);
     } else if (e.data.msg === SCENE_SEND_MSG) {
       this._deliverMessage(e.data.data);
     } else if (e.data.msg === 'entityError' || e.data.msg === 'entityErrorCount') {
@@ -2698,6 +2700,17 @@ class Scene extends SceneCore {
         'dedicated GPU too, the system\'s graphics settings can give the browser that one (Windows: Settings > System > ' +
         'Display > Graphics). scene.gpu tells the game which GPU it got.',
     );
+  }
+
+  /**
+   * A worker failed: shown on the page. One that was not ready yet never will be, so the load ends there and loadScene
+   * rejects: the game can tell its player, or load another scene.
+   */
+  _workerFailed(workerName, title, message) {
+    this._showFatalErrorMessage(workerName, title, message);
+    if (!this.workerReadyStates[workerName]) {
+      this._rejectReady(new Error(`WeedJS: the ${workerName} worker failed before the scene started. ${title}: ${message}`));
+    }
   }
 
   handleWorkerReady(workerName) {

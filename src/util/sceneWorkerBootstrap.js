@@ -178,47 +178,28 @@ function ensurePhysicsWorker(scene, useInlineWorkers, cacheBust) {
   }
   if (!scene.workers.physics) {
     scene.workers.physics = createPhysicsWorker(useInlineWorkers, cacheBust, scene.config.physics);
-    attachPhysicsErrorHandler(scene);
+    scene.workers.physics.onerror = workerErrorHandler(scene, 'physics');
   }
   // Main-side label for step waiters and logs; the worker's own name is set above.
   scene.workers.physics.name = 'physics';
 }
 
-const earlyErrorHandler = (workerName) => (e) => {
+/**
+ * A worker's error event: to the console, and one that comes before the worker is ready fails the load. It is all that
+ * reaches the page of a module that did not load (an event with no message) or a script that threw as it loaded (the Box2D
+ * glue's, when its memory cannot be made): no message of the worker's does.
+ */
+const workerErrorHandler = (scene, workerName) => (e) => {
   console.error(
-    `❌ EARLY ERROR in ${workerName} worker (module load failed):\n`,
+    `❌ ERROR in ${workerName} worker:\n`,
     `Message: ${e.message}\n`,
     `File: ${e.filename}:${e.lineno}:${e.colno}`,
     e
   );
+  if (!scene.workerReadyStates[workerName]) {
+    scene._workerFailed(workerName, 'Worker failed to start', e.message || 'a module of it did not load');
+  }
 };
-
-function attachPhysicsErrorHandler(scene) {
-  // The glue's pre-js throws while the script loads when Box2D's memory cannot be made (a size
-  // out of range, or more than the browser will reserve). That happens before onmessage is
-  // attached, so the error event is the only way it reaches the page: show it.
-  const logPhysicsError = earlyErrorHandler('physics');
-  scene.workers.physics.onerror = (e) => {
-    logPhysicsError(e);
-    scene._showFatalErrorMessage('physics', 'Physics worker failed to start', e.message || String(e));
-  };
-}
-
-function attachEarlyWorkerErrorHandlers(scene) {
-  scene.workers.renderer.onerror = earlyErrorHandler('renderer');
-  scene.workers.particle.onerror = earlyErrorHandler('particle');
-  for (let i = 0; i < scene.workers.preRenderWorkers.length; i++) {
-    scene.workers.preRenderWorkers[i].onerror = earlyErrorHandler(scene.workers.preRenderWorkers[i].name);
-  }
-
-  for (let i = 0; i < scene.numberOfSpatialWorkers; i++) {
-    scene.workers.spatialWorkers[i].onerror = earlyErrorHandler(`spatial${i}`);
-  }
-  for (let i = 0; i < scene.workers.logicWorkers.length; i++) {
-    scene.workers.logicWorkers[i].onerror = earlyErrorHandler(`logic${i}`);
-  }
-  for (const worker of scene.workers.customWorkers || []) worker.onerror = earlyErrorHandler(worker.name);
-}
 
 function injectLoadedShaderSources(scene) {
   if (!scene._loadedShaderSources || !scene.config.layers) return;
@@ -900,14 +881,7 @@ function attachSceneWorkerRuntimeHandlers(scene) {
       scene.handleMessageFromWorker(e);
     };
 
-    worker.onerror = (e) => {
-      console.error(
-        `❌ ERROR in ${worker.name} worker:\n`,
-        `Message: ${e.message}\n`,
-        `File: ${e.filename}:${e.lineno}:${e.colno}`,
-        e
-      );
-    };
+    worker.onerror = workerErrorHandler(scene, worker.name);
   }
   debugWorkerLog('[Scene] ✅ Message handlers set up');
 }
@@ -943,11 +917,7 @@ export async function reserveBox2dBlock(scene) {
   const { useInlineWorkers, cacheBust } = await workerMode();
   const worker = createPhysicsWorker(useInlineWorkers, cacheBust, scene.config.physics, plan.pages);
   worker.name = 'physics';
-  // The glue's pre-js throws while the script loads when the memory cannot be made; nothing else listens yet.
-  worker.onerror = (e) => {
-    console.error('❌ EARLY ERROR in physics worker (module load failed):', e.message, e);
-    scene._showFatalErrorMessage('physics', 'Physics worker failed to start', e.message || String(e));
-  };
+  worker.onerror = workerErrorHandler(scene, 'physics');
   scene.workers.physics = worker;
   loadMark('physics made');
   scene.box2dBlock = box2dBlockParts(await requestBox2dBlock(worker, plan.bytes), plan);
@@ -1105,9 +1075,9 @@ export async function bootSceneWorkers(scene) {
   if (fetchedTexts) loadMark('scripts fetched');
   if (useInlineWorkers) debugWorkerLog('[Scene] Using inline workers (single-file bundle mode)');
   createSceneWorkerInstances(scene, createSceneWorkerFactory(useInlineWorkers, cacheBust));
-  attachEarlyWorkerErrorHandlers(scene);
   const workers = bootedWorkers(scene);
   for (const worker of workers) {
+    worker.onerror = workerErrorHandler(scene, worker.name);
     worker.onmessage = (e) => {
       scene.handleMessageFromWorker(e);
     };

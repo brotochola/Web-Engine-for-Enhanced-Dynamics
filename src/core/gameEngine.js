@@ -412,7 +412,8 @@ class GameEngine {
    *   params: what WEED.params reads on every thread, instead of the page's query.
    *   onProgress(done, total, stage): the same calls as Scene.onLoadProgress, for a
    *   loading screen the caller owns.
-   * @returns {boolean} - true if scene change accepted, false if busy
+   * @returns {Promise<boolean>} true once the scene runs, false if another load was under way; rejects when the scene or one
+   *   of its workers fails before that
    */
   async loadScene(source, options = {}) {
     // The page is about to reload into an isolated one: nothing after this call should run.
@@ -525,6 +526,9 @@ class GameEngine {
         }
         this._createCanvas();
       }
+
+      // What a scene that failed left on the page (Scene._showFatalErrorMessage).
+      document.getElementById('fatal-error-overlay')?.remove();
 
       // Create and initialize new scene
       debugWorkerLog(`📥 Loading scene: ${SceneClass.name}`);

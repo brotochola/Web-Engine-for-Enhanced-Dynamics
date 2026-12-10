@@ -121,6 +121,8 @@ Do **not** branch on `_restorePayload` inside `create()`. Use `createNewGame` / 
 
 `game.loadScene(url, { data })` hands parameters to the scene (level number, a menu choice): `this.data`, also the argument of `preload`, `create` and `createNewGame`. It lives on the main thread; entities get what they need through `spawnConfig` or a `SharedResource`. `scene.loadGame(slot)` remounts with the same `data`.
 
+**When a load fails.** The promise of `loadScene` rejects when the scene or one of its workers fails before the scene runs (a sheet that is not there, a `create` that throws), and the engine can load another: `try { await game.loadScene(level); } catch (error) { await game.loadScene(menu); }`. The red notice on the page goes with the next load.
+
 **Loading screen.** `onLoadProgress(done, total, stage)` runs on the main thread once per finished boot step: `audio`, `scripts`, `buffers`, `adobe`, `atlas`, `tilemaps`, `flowfields`, `shaders`, `sounds` (the asset steps finish in any order), `workers`, `world` (last, right before the first frame). Drive an HTML bar from it; when the menu owns the bar, pass the same callback as `loadScene(url, { onProgress })`. A throw in it is logged and loading goes on.
 
 ```javascript
