@@ -116,7 +116,7 @@ One mask. Layer config picks the pipeline.
 ```javascript
 this.setLayer('fire'); // crate sprite stays entities; collider packed into fire
 LiquidFun.emit({ layers: ['oil', 'fire'] }); // density splat + compute SSBO
-ParticleEmitter.emit({ layer: 'fire' }); // same compute SSBO (aesthetic CPU fuel)
+ParticleEmitter.emit({ x, y, layer: 'fire' }); // same compute SSBO (aesthetic CPU fuel)
 ```
 
 `setFeedBits(byte)` / `getFeedBits()` stay as opaque shader flags on the collider. Not membership.

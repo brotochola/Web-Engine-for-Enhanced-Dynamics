@@ -128,7 +128,9 @@ onLoadProgress(done, total, stage) {
   bar.style.width = `${(100 * done) / total}%`;
   label.textContent = stage;
 }
-``` Full save API: [`docs/guide/SAVE_GAME.md`](./SAVE_GAME.md).
+```
+
+Full save API: [`docs/guide/SAVE_GAME.md`](./SAVE_GAME.md).
 
 ### Prebaked bigAtlas
 
@@ -992,6 +994,7 @@ Messages are events. What changes every frame (a position others follow, the sco
 ```javascript
 // 1. Events that add up: one atomic add from any thread, read and cleared by the target
 static sharedResources = [[Hits, { damage: { type: Int32Array, length: ENTITY_COUNT, mailbox: true } }]];
+
 Hits.damage.add(10, hero); // many senders, many threads, at once
 const damage = Hits.damage.exchange(0, this.index); // the hero, in its tick
 // a push: fixed point in integers (Math.round(dx * 1000)), divided back by the reader
@@ -1923,7 +1926,7 @@ WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sp
 // Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
 this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
-onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance
+// In the entity: onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance
 //   → after the last cycle, on the entity's logic worker before the ticks; slot is what Tween.to returned, already free.
 //   Not after Tween.cancel or a despawn (a despawn cancels the entity's tweens); once for an xy + paint pair; never for toZoom.
 WEED.Tween.toZoom(0.5, 400, WEED.PARTICLE_EASE.QUAD_OUT);
@@ -1999,9 +2002,11 @@ WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, -30, aimX * 800, aimY 
 const all = Query.query([WEED.Transform, WEED.Collider]); // all matching slots, active or inactive
 const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // active precomputed query
 const customActive = Query.queryActiveEntitiesSlow([WEED.Transform, WEED.SpriteRenderer]); // explicit slow path
+```
 
 Built-in single-component entity queries are precomputed by the engine. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by logic0: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
 
+```javascript
 // Public utility helpers intentionally exposed on WEED
 WEED.rng()
 WEED.randomColor({ min: 0x333333, max: 0xffffff })

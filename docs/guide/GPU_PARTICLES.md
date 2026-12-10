@@ -115,7 +115,7 @@ layers: {
   smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 120000, sortWithEntities: true },
 },
 
-ParticleEmitter.emitGpu({ layer: 'smoke', sortY: this.y /* the chimney's foot */, ... });
+ParticleEmitter.emitGpu({ layer: 'smoke', x: this.x, y: this.y, sortY: this.y /* the chimney's foot */ });
 ```
 
 A group sorts as a whole: its key is a CPU particle's on row `sortY`, so it lands after the entities on that row and before the ones below it. One column of smoke is one item. A wide emit that should cross in front of and behind things is several calls.

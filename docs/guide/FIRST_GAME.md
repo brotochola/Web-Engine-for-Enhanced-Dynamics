@@ -212,7 +212,9 @@ onMessage(damage) {
   CoinRushScene.send({ event: 'hp', hp: this.health.hp });
   // …at 0: CoinRushScene.send({ event: 'died' }) and despawn
 }
+```
 
+```js
 // in the scene
 onMessage(data) {
   if (data.event === 'hp') {
