@@ -27,6 +27,14 @@ In the next release (since v0.18.0):
 - **A decoration that changes owner takes the new owner's light** at once (N-542).
 - **The grab takes the entity drawn nearest the cursor**, so of two at different heights it is the one under the hand.
 - **`onDirectionChanged` is not called with `null`** for an `.lpc` character whose file did not load.
+- **On WebGL, what WebGPU drew already** (N-550): a spark that fades past 0 with a BACK ease stays dark; a layer's
+  `rgba8unorm` picture keeps its colours when updated after a resize; and the engine's float tables (lights, poses,
+  texture table) ask for full precision, which a phone's GPU may not have given them.
+- **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
+  hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
+  `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
+  and its sisters, `Layer.ENTITIES` and the like (`Layer.entities`), `Query.bindWorker`. Code only the types accepted
+  stops compiling; it threw when run.
 - **No warnings for the directions a game excludes** (N-549): `excludeAnimations` with a `directions` count left one
   warning per direction.
 

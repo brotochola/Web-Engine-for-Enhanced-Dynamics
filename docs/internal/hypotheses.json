@@ -28836,6 +28836,25 @@
       "result": "",
       "statusText": "Found 2026-12-10 by the shader comparison of N-550 (faceMap.frag.glsl, faceMap.js, pixelDepth.js against renderer.mipmapBias, default -1); both backends alike; not seen in a picture.",
       "next": "The owner decides: the cuts with the colour's bias make the edges agree zoomed out and change the picture a little on both backends. First a capture of a lit crowd at zoom 0.4 with and without, to see whether anyone would notice."
+    },
+    {
+      "id": "N-553",
+      "kind": "bug",
+      "area": "docs",
+      "status": "kept-hygiene",
+      "date": "2026-12-10",
+      "title": "types/weed.d.ts lacked what a game can call (LiquidFun, Ray, Box2d, Layer, SoundManager) and declared Layer methods the engine lost; guide examples that did not run as written",
+      "aliases": [
+        "types drift",
+        "guide examples"
+      ],
+      "refs": [],
+      "records": [
+        "R-2381"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 type-checking every js example of the guide against the types: 74 findings; 28 members undeclared in the gated classes and one declared method gone.",
+      "next": ""
     }
   ],
   "records": [
@@ -51074,6 +51093,21 @@
       "text": "Fixed. The programs that draw a batch's rows beside the colour ones (the edge twins, the opaque pass's two, the mark) are one list now (InstancedSpriteBatch._passShaders) that the three setters walk, so a new one cannot miss one of them. The test replaces the atlas, the texture table and the clip table of a keyed batch and asks every program it holds; without the inner one in the list it names _opInnerRowShader's four stale bindings. Not reproduced on screen: at load the old tables hold the same texels; the one that breaks is a clip table that grows after the batch is made, which destroys the one before it.",
       "commits": [
         "fe4cdb75"
+      ]
+    },
+    {
+      "id": "R-2381",
+      "date": "2026-12-10",
+      "time": "04:04",
+      "timeFrom": "recorded",
+      "title": "The types and the guide's examples are checked against the engine",
+      "verdict": "kept-hygiene",
+      "text": "Fixed. Every js example of docs/guide and the README (231 fragments) is type-checked against types/weed.d.ts by scripts/checkGuideExamples.mjs, part of npm run check:types, and parsed and name-checked in the node suite (tests/node/guideExamples.test.js): 74 findings on the types and guide as they were, 0 now. The drift check also gates Collider, SpriteRenderer, LiquidFun, Box2d, Ray and Query, and fails on a declared method the engine lost: 29 gaps, 0 now. Layer's declared background methods and upper-case names did not exist at run time; its real ones were not declared. Still report-only (checkTypesDrift.mjs --all): Layer, SoundManager, RigidBody, Tween and Camera, whose engine helpers carry no underscore. Open questions: QuerySystem and TileMapLayer are declared as classes and not exported.",
+      "commits": [
+        "5c144ad4",
+        "80837a3d",
+        "04affb2d",
+        "888a55b9"
       ]
     }
   ],
