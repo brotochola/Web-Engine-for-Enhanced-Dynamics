@@ -289,7 +289,9 @@ function compileSampler(T, at, value, def) {
  */
 const MAX_LIFE_MS = 65000;
 
+/** `ms` as those columns take it. Under 1 ms is 1 (a negative one would wrap to 65 s, a fraction be no end), but 0. */
 function columnMs(ms) {
+  if (ms < 1 && ms !== 0) return 1;
   return ms > MAX_LIFE_MS && ms !== Infinity ? MAX_LIFE_MS : ms;
 }
 
@@ -389,6 +391,11 @@ function compileEmit(T, o, cfg, mode) {
   compileSampler(T, o + R.LIFE, cfg.lifespan, 1000);
   T[o + R.LIFE + 1] = columnMs(T[o + R.LIFE + 1]);
   T[o + R.LIFE + 2] = columnMs(T[o + R.LIFE + 2]);
+  if (T[o + R.LIFE] !== 0) {
+    // A range that starts at 0 would draw some lives under 1 ms, 0 in the column: no end.
+    T[o + R.LIFE + 1] = Math.max(1, T[o + R.LIFE + 1]);
+    T[o + R.LIFE + 2] = Math.max(1, T[o + R.LIFE + 2]);
+  }
   T[o + R.GRAVITY] = cfg.gravity ?? (flat ? 0 : 0.15);
 
   const scale = cfg.scale;

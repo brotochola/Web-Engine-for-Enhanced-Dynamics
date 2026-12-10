@@ -125,3 +125,25 @@ test('a spinning particle starts from the facing it was given', { concurrency: f
     s.restore();
   }
 });
+
+test('a lifespan under 1 ms ends at the first step: a negative one, and what a range draws near 0', { concurrency: false }, async () => {
+  const s = await setup();
+  try {
+    // Negative wrapped in the Uint16 column to about 65 s; under 1 ms it was 0 there, which is a life without an end.
+    for (const lifespan of [-100, -0.5, 0.4, { min: 0, max: 2 }, { min: -200, max: 20 }, { min: -5, max: 0 }]) {
+      ParticleEmitter.emitFlat({ count: 48, x: 0, y: 0, lifespan });
+      assert.equal(s.active().length, 48);
+      for (let t = 0; t < 50; t += 10) s.step(10);
+      assert.equal(s.active().length, 0, `lifespan ${JSON.stringify(lifespan)}: alive after 50 ms`);
+    }
+    // Infinity, and 0, stay a life without an end.
+    for (const lifespan of [Infinity, 0]) {
+      ParticleEmitter.emitFlat({ count: 1, x: 0, y: 0, lifespan });
+      for (let t = 0; t < 70000; t += 50) s.step(50);
+      assert.equal(s.active().length, 1, `lifespan ${lifespan}`);
+      ParticleComponent.active[s.active()[0]] = 0;
+    }
+  } finally {
+    s.restore();
+  }
+});
