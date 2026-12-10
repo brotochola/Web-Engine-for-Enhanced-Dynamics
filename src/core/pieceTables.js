@@ -8,20 +8,11 @@
 //   pieceTextureId, pieceAnchor   by piece: its global frame id; the anchor's x, y as fractions of the picture
 //   places                        by placement, PLACE_FLOATS each
 
+import { hashWords } from '../util/hash.js';
 import { shareTree } from '../util/typedTree.js';
 
 /** A placement's floats: the pivot's x and y, the turn's cosine and sine, the scales, the alpha. */
 export const PLACE_FLOATS = 7;
-
-const FNV_SEED = 0x811c9dc5 | 0;
-const FNV_PRIME = 0x01000193;
-
-/** The hash of `n` 32-bit words from `at` (equal words, equal hash). */
-function hashWords(words, at, n) {
-  let h = FNV_SEED;
-  for (let i = at; i < at + n; i++) h = Math.imul(h ^ words[i], FNV_PRIME) ^ (h >>> 15);
-  return h;
-}
 
 /** Distinct placements in the order they first appear. */
 export class PlaceTable {
@@ -125,11 +116,7 @@ export class PieceLayers {
   closeRun(start) {
     const n = this.count - start;
     if (n === 0) return start;
-    let hash = FNV_SEED;
-    for (let p = start; p < start + n; p++) {
-      hash = Math.imul(hash ^ this._layerPiece[p], FNV_PRIME) ^ (hash >>> 15);
-      hash = Math.imul(hash ^ this._layerPlace[p], FNV_PRIME) ^ (hash >>> 15);
-    }
+    const hash = hashWords(this._layerPlace, start, n, hashWords(this._layerPiece, start, n));
     const alike = this._runs.get(hash);
     if (alike === undefined) this._runs.set(hash, [start]);
     else {

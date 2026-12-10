@@ -2,6 +2,7 @@
 // it declares them. With a bake (assets.bigAtlas) the same declaration is the bake's list of sources, and none is fetched.
 
 import { resolvedAssetUrl } from '../../util/fetchAsset.js';
+import { fnv1a32 } from '../../util/hash.js';
 
 /** The files an entry of each kind names: a URL, or an object with the URL as its `png` (a height map, a relief map). */
 const SHEET_FILES = ['json', 'png', 'normalMap', 'heightMap', 'reliefMap'];
@@ -63,8 +64,5 @@ export function characterFiles({ LpcCharacters, AdobeAnimateAnimations }) {
  * @param {ReturnType<typeof atlasSourcesOf>} sources
  */
 export function declarationHash(sources) {
-  const text = JSON.stringify(withSourceUrls(sources, (url) => url.replace(/[?#].*/, '').replace(/.*\//, '')));
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16);
+  return fnv1a32(JSON.stringify(withSourceUrls(sources, (url) => url.replace(/[?#].*/, '').replace(/.*\//, '')))).toString(16);
 }

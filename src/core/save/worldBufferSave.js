@@ -15,7 +15,7 @@ import { Time } from '../timeScale.js';
 import { Tween, TWEEN_KIND_ZOOM } from '../tween.js';
 import { TWEEN_RECORD_FIELDS, tweenFieldValue } from './tweenRecord.js';
 import { Transform } from '../../components/transform.js';
-import { fnv1a32 } from './schemaHash.js';
+import { fnv1a32 } from '../../util/hash.js';
 
 function copyInto(dst, src, n) {
   const count = n | 0;

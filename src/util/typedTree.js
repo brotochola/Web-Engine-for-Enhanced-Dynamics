@@ -7,6 +7,8 @@
 // the JSON, zeros to 8 bytes, the block. In the JSON a view is { "$": [type, byte, length] }, and an object or list that the
 // tree holds in several places is written once and is { "=": its place in the JSON's `repeated` }.
 
+import { hashBytes } from './hash.js';
+
 const TYPES = Object.fromEntries(
   [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array]
     .map((type) => [type.name, type]),
@@ -16,12 +18,6 @@ const HEADER_BYTES = 8;
 const aligned = (bytes) => Math.ceil(bytes / 8) * 8;
 const isTree = (value) => value !== null && typeof value === 'object';
 const bytesOf = (view) => new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-
-function hashBytes(bytes) {
-  let h = 0x811c9dc5 | 0;
-  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
-  return h;
-}
 
 function equalBytes(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;

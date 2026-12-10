@@ -13,7 +13,7 @@ import { Joint } from '../joint.js';
 import { entityIdNone } from '../../util/entityIdWidth.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from './binarySaveCodec.js';
 import { collectNames } from './savedNames.js';
-import { fnv1a32 } from './schemaHash.js';
+import { fnv1a32 } from '../../util/hash.js';
 import { packSpawnPins } from './spawnPins.js';
 import {
   packSharedResources,

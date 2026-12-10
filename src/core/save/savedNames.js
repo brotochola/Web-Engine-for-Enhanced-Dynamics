@@ -17,7 +17,7 @@ import { SpriteSheetRegistry, SPRITE_KEY_STATES, SPRITE_STATE_NONE } from '../sp
 import { DirectionalSprite, MODE_GROUP, MODE_PINNED } from '../../components/directionalSprite.js';
 import { MESH_NO_TEXTURE } from '../../components/meshRenderer.js';
 import { casterFrameIdOf, casterFrameNameOf } from '../../components/shadowCaster.js';
-import { fnv1a32 } from './schemaHash.js';
+import { fnv1a32 } from '../../util/hash.js';
 
 /** An id of two numbers is the first × PART + the second (both u16; a state's first is its FSM's name hashed, u32). */
 const PART = 65536;
