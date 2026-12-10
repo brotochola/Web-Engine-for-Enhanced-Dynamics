@@ -2089,8 +2089,8 @@ export declare class GameObject {
   onScreenExit(): void;
   static onScreenExit?(entityIndex: number): void;
   /**
-   * A BulletPool bullet hit this entity: the damage, where, the shooter (-1 when the bullet had none) and its entity
-   * type. Runs on a logic worker, at the start of its frame.
+   * A BulletPool bullet hit this entity: the damage, where, the shooter (-1 when the bullet had none, or it died since
+   * the shot) and its entity type. Runs on a logic worker, at the start of its frame.
    */
   onGotShot(damage: number, hitX: number, hitY: number, ownerId: number, shooterEntityType: number): void;
   static onGotShot?(
@@ -5781,6 +5781,7 @@ export declare class BulletComponent extends Component {
     bulletRotS: typeof Float32Array;
     damage: typeof Float32Array;
     ownerId: typeof Uint16Array;
+    ownerLife: typeof Uint16Array;
     shooterEntityType: typeof Uint8Array;
     textureId: typeof Uint16Array;
     scale: typeof Float32Array;
@@ -5808,6 +5809,8 @@ export declare class BulletComponent extends Component {
   static bulletRotS: Float32Array;
   static damage: Float32Array;
   static ownerId: Uint16Array;
+  /** The shooter's life at the shot (Transform.life's low 16 bits). */
+  static ownerLife: Uint16Array;
   static shooterEntityType: Uint8Array;
   static textureId: Uint16Array;
   static scale: Float32Array;

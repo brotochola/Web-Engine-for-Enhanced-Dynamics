@@ -67,7 +67,7 @@ export class BulletPool extends SharedAtomicPool {
    * @param {number} config.vx - Velocity X
    * @param {number} config.vy - Velocity Y
    * @param {number} config.damage - Damage on hit
-   * @param {number} config.ownerId - Shooter entity index (excluded from raycast)
+   * @param {number} config.ownerId - Shooter entity index (its own bullets pass through it while it lives)
    * @param {number} config.shooterEntityType - Entity type ID for team/friendly fire
    * @param {string} [config.texture] - Texture name (default "bullet")
    * @param {number} [config.scale=1] - Scale
@@ -276,6 +276,7 @@ export class BulletPool extends SharedAtomicPool {
     const speed = BulletComponent.speed;
     const damage = BulletComponent.damage;
     const ownerId = BulletComponent.ownerId;
+    const ownerLife = BulletComponent.ownerLife;
     const shooterEntityType = BulletComponent.shooterEntityType;
     const textureId = BulletComponent.textureId;
     const scale = BulletComponent.scale;
@@ -309,6 +310,9 @@ export class BulletPool extends SharedAtomicPool {
     vy[i] = pvy;
     damage[i] = f[4];
     ownerId[i] = f[5];
+    const lives = Transform.life;
+    const owner = ownerId[i];
+    ownerLife[i] = lives && owner < lives.length ? lives[owner] : 0;
     shooterEntityType[i] = f[6];
 
     scale[i] = f[8];
@@ -397,6 +401,8 @@ export class BulletPool extends SharedAtomicPool {
   /**
    * Advance every active bullet one step: integrate, raycast prev→next, write
    * impacts, despawn on hit. A bullet that starts inside a collider hits it there. Writes activeData[0] = live count.
+   * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
+   * (util/impactRing.js's publishImpacts takes them).
    *
    * @param {number} dtRatio
    * @param {Uint16Array|Uint32Array} activeData [count, index, ...], at the pool's slot width (E-129: u32 past 65 535)
@@ -430,6 +436,8 @@ export class BulletPool extends SharedAtomicPool {
     const bulletRotS = bc.bulletRotS;
     const damage = bc.damage;
     const ownerId = bc.ownerId;
+    const ownerLife = bc.ownerLife;
+    const lives = Transform.life;
     const shooterEntityType = bc.shooterEntityType;
     const speed = opts && Object.prototype.hasOwnProperty.call(opts, 'speed') ? opts.speed : bc.speed;
     const excludeSet = opts && opts.excludeSet != null ? opts.excludeSet : null;
@@ -467,7 +475,9 @@ export class BulletPool extends SharedAtomicPool {
       }
 
       if (len > 1e-6) {
+        // A shooter that died is left out no more: its slot may be another entity's by now.
         let exclude = ownerId[i];
+        if (exclude < lives.length && (lives[exclude] & 0xffff) !== ownerLife[i]) exclude = -1;
         if (excludeSet) {
           excludeSet.clear();
           excludeSet.add(ownerId[i]);
@@ -486,7 +496,7 @@ export class BulletPool extends SharedAtomicPool {
             impactData[base + 2] = hitX;
             impactData[base + 3] = hitY;
             impactData[base + 4] = ownerId[i];
-            impactData[base + 5] = shooterEntityType[i];
+            impactData[base + 5] = shooterEntityType[i] + ownerLife[i] * 256;
             impactWrite++;
           }
           active[i] = 0;
@@ -568,7 +578,10 @@ export class BulletPool extends SharedAtomicPool {
     y[i] = py + dy;
     const len = bc.speed[i] * dt;
     if (len > 1e-6) {
-      const hit = Ray._linecastBullet(px, py, bc.bulletRotC[i], bc.bulletRotS[i], len, bc.ownerId[i]);
+      const lives = Transform.life;
+      let exclude = bc.ownerId[i];
+      if (exclude < lives.length && (lives[exclude] & 0xffff) !== bc.ownerLife[i]) exclude = -1;
+      const hit = Ray._linecastBullet(px, py, bc.bulletRotC[i], bc.bulletRotS[i], len, exclude);
       if (hit.blocked && hit.entityIndex >= 0) {
         const t = Math.min(hit.distance / len, 1);
         const n = res[1];
@@ -579,7 +592,7 @@ export class BulletPool extends SharedAtomicPool {
           impacts[base + 2] = px + dx * t;
           impacts[base + 3] = py + dy * t;
           impacts[base + 4] = bc.ownerId[i];
-          impacts[base + 5] = bc.shooterEntityType[i];
+          impacts[base + 5] = bc.shooterEntityType[i] + bc.ownerLife[i] * 256;
           res[1] = n + 1;
         }
         bc.active[i] = 0;

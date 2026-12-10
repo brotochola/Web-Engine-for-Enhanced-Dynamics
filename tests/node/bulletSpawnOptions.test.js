@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BulletComponent } from '../../src/components/bulletComponent.js';
+import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Layer } from '../../src/core/layer.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
@@ -29,6 +30,7 @@ function referenceSpawn(i, config, warned) {
   bc.vy[i] = config.vy;
   bc.damage[i] = config.damage;
   bc.ownerId[i] = config.ownerId;
+  bc.ownerLife[i] = Transform.life[config.ownerId] ?? 0;
   bc.shooterEntityType[i] = config.shooterEntityType ?? 0;
   let texId = 0;
   if (config.texture) {

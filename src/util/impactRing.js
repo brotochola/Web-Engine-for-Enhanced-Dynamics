@@ -13,7 +13,8 @@
 // many particle frames behind loses nothing; one further behind loses the oldest, and says so.
 //
 // The life (Transform.life, moved by a despawn) is the one the entity had when it was hit: a logic worker skips an impact
-// on one that died since, whose slot may have another entity by then.
+// on one that died since, whose slot may have another entity by then. The shooter's own life travels the same way from
+// the shot to the tick's impact: a shooter that died since is told as none (-1), its type kept.
 
 import { entityIdNone } from './entityIdWidth.js';
 
@@ -47,9 +48,9 @@ export function bindImpactRing(buffer, maxImpactsPerFrame) {
 }
 
 /**
- * The writer: `n` impacts of `src` (IMPACT_FLOATS floats each, from index 0; the shooter's type alone in the last) after
- * the ring's last, each with its entity's life of `lives` (Transform.life), then published. More than the ring holds
- * keeps the last of them.
+ * The writer: `n` impacts of `src` (IMPACT_FLOATS floats each, from index 0; the last the shooter's type with its life
+ * at the shot above it) after the ring's last, each with its entity's life of `lives` (Transform.life), then published.
+ * More than the ring holds keeps the last of them.
  */
 export function publishImpacts(ring, src, n, lives) {
   if (!(n > 0)) return;
@@ -63,9 +64,12 @@ export function publishImpacts(ring, src, n, lives) {
     d[o + 1] = src[s + 1];
     d[o + 2] = src[s + 2];
     d[o + 3] = src[s + 3];
-    // A bullet of no entity's (ownerId -1): its unsigned column holds "none", which onGotShot must not hear as an id.
-    d[o + 4] = src[s + 4] >= entityIdNone ? -1 : src[s + 4];
-    d[o + 5] = src[s + 5] + (lives[src[s] | 0] & 0xffff) * 256;
+    // A bullet of no entity's (ownerId -1): its unsigned column holds "none", which onGotShot must not hear as an id;
+    // nor the id of a shooter that died, whose slot may be another entity's.
+    const owner = src[s + 4];
+    const typeAndLife = src[s + 5] | 0;
+    d[o + 4] = owner >= entityIdNone || (lives[owner] & 0xffff) !== typeAndLife >>> 8 ? -1 : owner;
+    d[o + 5] = (typeAndLife & 0xff) + (lives[src[s] | 0] & 0xffff) * 256;
   }
   Atomics.store(ring.header, 0, (at + n) | 0);
 }

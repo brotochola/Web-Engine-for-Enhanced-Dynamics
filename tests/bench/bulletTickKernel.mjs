@@ -30,9 +30,9 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     ['bPrevX', Float32Array, bullets], ['bPrevY', Float32Array, bullets], ['bVx', Float32Array, bullets],
     ['bVy', Float32Array, bullets], ['bSpeed', Float32Array, bullets], ['bRotC', Float32Array, bullets],
     ['bRotS', Float32Array, bullets], ['bDamage', Float32Array, bullets], ['bOwner', Ids, bullets],
-    ['bShooter', Uint8Array, bullets],
+    ['bShooter', Uint8Array, bullets], ['bOwnerLife', Uint16Array, bullets],
     ['tActive', Uint8Array, entities], ['tX', Float32Array, entities], ['tY', Float32Array, entities],
-    ['tRotC', Float32Array, entities], ['tRotS', Float32Array, entities],
+    ['tRotC', Float32Array, entities], ['tRotS', Float32Array, entities], ['tLife', Int32Array, entities],
     ['cActive', Uint8Array, entities], ['cShape', Uint8Array, entities], ['cLayer', Uint8Array, entities],
     ['cOffX', Float32Array, entities], ['cOffY', Float32Array, entities], ['cRadius', Float32Array, entities],
     ['cWidth', Float32Array, entities], ['cHeight', Float32Array, entities], ['cPolyCount', Uint8Array, entities],
@@ -72,11 +72,13 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     bc.damage = v.bDamage;
     bc.ownerId = v.bOwner;
     bc.shooterEntityType = v.bShooter;
+    bc.ownerLife = v.bOwnerLife;
     Transform.active = v.tActive;
     Transform.x = v.tX;
     Transform.y = v.tY;
     Transform.rotC = v.tRotC;
     Transform.rotS = v.tRotS;
+    Transform.life = v.tLife;
     Collider.active = v.cActive;
     Collider.shapeType = v.cShape;
     Collider.collisionLayer = v.cLayer;

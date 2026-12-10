@@ -17,8 +17,9 @@ export const BULLET_TICK_VARIANT = 'bullet_tick_lean';
 /** wasm/bulletTick.c's column table, slot for slot. */
 export const BULLET_TICK_SLOTS = [
   'bActive', 'bX', 'bY', 'bPrevX', 'bPrevY', 'bVx', 'bVy', 'bSpeed', 'bRotC', 'bRotS', 'bDamage', 'bOwner', 'bShooter',
+  'bOwnerLife',
   'oActive', 'oImpacts', 'oReturned', 'results',
-  'tActive', 'tX', 'tY', 'tRotC', 'tRotS',
+  'tActive', 'tX', 'tY', 'tRotC', 'tRotS', 'tLife',
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny',
   'gGrid', 'gStamp', 'gGen',
@@ -98,6 +99,7 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.bDamage, bc.damage, true, buffer);
   ok &= putColumn(t, SLOT.bOwner, bc.ownerId, true, buffer);
   ok &= putColumn(t, SLOT.bShooter, bc.shooterEntityType, true, buffer);
+  ok &= putColumn(t, SLOT.bOwnerLife, bc.ownerLife, true, buffer);
   const Ids = b.wideIds ? Uint32Array : Uint16Array;
   if (!(bc.ownerId instanceof Ids)) ok = 0;
   ok &= putColumn(t, SLOT.tActive, Transform.active, true, buffer);
@@ -105,6 +107,7 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.tY, Transform.y, true, buffer);
   ok &= putColumn(t, SLOT.tRotC, Transform.rotC, false, buffer);
   ok &= putColumn(t, SLOT.tRotS, Transform.rotS, false, buffer);
+  ok &= putColumn(t, SLOT.tLife, Transform.life, true, buffer);
   ok &= putColumn(t, SLOT.cActive, Collider.active, true, buffer);
   ok &= putColumn(t, SLOT.cShape, Collider.shapeType, true, buffer);
   ok &= putColumn(t, SLOT.cLayer, Collider.collisionLayer, true, buffer);

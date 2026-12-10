@@ -35,6 +35,7 @@ function fill(w, seed, { odd = false } = {}, SIZE = SIZE_16) {
     v.tY[e] = y;
     v.tRotC[e] = Math.cos(a);
     v.tRotS[e] = Math.sin(a);
+    v.tLife[e] = (rng() * 200000) | 0;
     v.cActive[e] = rng() < 0.97 ? 1 : 0;
     v.cLayer[e] = (rng() * 8) | 0;
     v.cOffX[e] = rng() < 0.2 ? [0, -0, NaN][(rng() * 3) | 0] : (rng() - 0.5) * 6;
@@ -95,6 +96,8 @@ function fill(w, seed, { odd = false } = {}, SIZE = SIZE_16) {
     v.bDamage[i] = 1 + rng() * 20;
     v.bOwner[i] = (rng() * SIZE.entities) | 0;
     v.bShooter[i] = (rng() * 6) | 0;
+    // One shooter in four died since the shot.
+    v.bOwnerLife[i] = v.tLife[v.bOwner[i]] + (rng() < 0.25 ? 1 : 0);
   }
 }
 

@@ -3282,7 +3282,7 @@ export class GameObject {
    * @param {number} damage - Damage amount
    * @param {number} hitX - Impact X in world space
    * @param {number} hitY - Impact Y in world space
-   * @param {number} ownerId - Shooter entity index
+   * @param {number} ownerId - Shooter entity index, or -1: the bullet had none, or it died since the shot
    * @param {number} shooterEntityType - Shooter's entity type (for team/friendly fire)
    */
   onGotShot(damage, hitX, hitY, ownerId, shooterEntityType) {

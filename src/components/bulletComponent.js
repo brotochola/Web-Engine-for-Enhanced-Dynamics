@@ -27,6 +27,8 @@ export class BulletComponent extends Component {
 
     damage: Float32Array,
     ownerId: Uint16Array, // the shooter: rebound to EntityIdArray (u32 when entityIdWidth is 32)
+    /** The shooter's life at the shot (the low 16 bits of Transform.life): once it moved, the slot is another's. */
+    ownerLife: Uint16Array,
     shooterEntityType: Uint8Array,
 
     textureId: Uint16Array,

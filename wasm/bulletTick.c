@@ -16,11 +16,12 @@
 
 enum {
   B_ACTIVE, B_X, B_Y, B_PREV_X, B_PREV_Y, B_VX, B_VY, B_SPEED, B_ROT_C, B_ROT_S, B_DAMAGE, B_OWNER, B_SHOOTER,
+  B_OWNER_LIFE, /* u16: the owner's life (T_LIFE's low 16 bits) at the shot */
   O_ACTIVE,    /* the active list, u16 (u32 with wideSlots): [0] the count, then the bullets that stay */
-  O_IMPACTS,   /* f32 × 6 per impact: entity, damage, x, y, owner, shooter type */
+  O_IMPACTS,   /* f32 × 6 per impact: entity, damage, x, y, owner, shooter type + 256 × the owner's life */
   O_RETURNED,  /* u32: the bullets that hit, in the walk's order, for returnToPool */
   R_RESULTS,   /* i32: [0] the active list's next slot, [1] impacts written, [2] their cap, [3] returned */
-  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S,
+  T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S, T_LIFE,
   C_ACTIVE, C_SHAPE, C_LAYER, C_OFF_X, C_OFF_Y, C_RADIUS, C_WIDTH, C_HEIGHT,
   C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY,
   G_GRID,      /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
@@ -55,6 +56,7 @@ INLINE double js_max(double a, double b) {
 typedef struct {
   uint32_t *t;
   const uint8_t *tActive;
+  const int32_t *life;
   const float *x, *y, *rotC, *rotS;
   const uint8_t *cActive, *cShape, *cLayer;
   const float *offX, *offY, *radius, *width, *height;
@@ -200,8 +202,8 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
 
 /* _traverseGrid with _checkCellEntities: the closest hit's entity (-1 for none, -2 when the JS must cast) and its
    distance in *dist. */
-INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, double *dist, const int hoist, const int wideIds,
-                    const int stamps) {
+INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t excludeLife, double *dist,
+                    const int hoist, const int wideIds, const int stamps) {
   uint32_t gen = 0;
   if (stamps) {
     gen = w->t[G_GEN] + 1;
@@ -259,7 +261,8 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, double *
           if (w->stamp[e] == gen) continue;
           w->stamp[e] = gen;
         }
-        if ((int32_t)e == excludeA) continue;
+        /* The shooter, unless it died since: its slot may be another entity's by now. */
+        if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) continue;
         if (!w->tActive[e]) continue;
         if (!w->cActive[e]) continue;
         if (!((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask)) continue;
@@ -313,6 +316,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   /* Read where the 16-bit tick always read it, so that tick compiles as it did. */
 #define OWNER(i) (wideIds ? owner32[i] : (uint32_t)owner16[i])
   const uint8_t *shooter = PTR(const uint8_t, B_SHOOTER);
+  const uint16_t *ownerLife = PTR(const uint16_t, B_OWNER_LIFE);
   uint16_t *activeOut16 = PTR(uint16_t, O_ACTIVE);
   uint32_t *activeOut32 = PTR(uint32_t, O_ACTIVE);
   float *impacts = PTR(float, O_IMPACTS);
@@ -321,6 +325,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   world_t w;
   w.t = t;
   w.tActive = PTR(const uint8_t, T_ACTIVE);
+  w.life = PTR(const int32_t, T_LIFE);
   w.x = PTR(const float, T_X);
   w.y = PTR(const float, T_Y);
   w.rotC = PTR(const float, T_ROT_C);
@@ -368,7 +373,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
         r.invX = rdx != 0 ? 1 / rdx : INF;
         r.invY = rdy != 0 ? 1 / rdy : INF;
       }
-      hit = cast(&w, &r, (int32_t)OWNER(i), &distance, hoist, wideIds, stamps);
+      hit = cast(&w, &r, (int32_t)OWNER(i), ownerLife[i], &distance, hoist, wideIds, stamps);
       if (hit == -2) {
         res[0] = activeWrite;
         res[1] = impactWrite;
@@ -389,7 +394,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
         o[2] = (float)(px + dx * tt);
         o[3] = (float)(py + dy * tt);
         o[4] = (float)OWNER(i);
-        o[5] = (float)shooter[i];
+        o[5] = (float)(shooter[i] + ((uint32_t)ownerLife[i] << 8));
         impactWrite++;
       }
       active[i] = 0;
