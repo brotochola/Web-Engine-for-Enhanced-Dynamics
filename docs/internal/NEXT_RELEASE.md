@@ -96,6 +96,37 @@ In the next release (since v0.18.0):
   with no paths.
 - **A ray that starts far outside the world reaches what is in it** (N-555); it answered no hit, and a line of sight from
   there was clear through a wall.
+- **An entity with a body keeps the angle it spawns at** (N-557). `Crate.spawn({ x, y, rotation: 0.7 })` stood at 0 as
+  soon as physics made its body, and so did a turn given in `onSpawned`, since v0.15.0: the Box2D module read every
+  angle it was given as 0 (its build's fast arithmetic cancelled the constant Box2D rounds an angle with).
+- **A slider slides along its `axisAngle`, through both anchors** (N-557). `Joint.addPrismatic` always went along x, for
+  the same reason, and left out `localAnchorBX/BY`: its limits were measured from wherever B stood when the joint was
+  last made. They are now the distance between the two anchors along the axis, which turns with A. With
+  `worldAnchorX/Y` a slider starts at 0, as before; with no anchors, B's centre slides on the line through A's.
+  `addPrismatic`, `forceThreshold` and `torqueThreshold` are in the types.
+- **`Joint.update` changes the live joint** (N-558): a limit, a motor, a length or a spring. It destroyed the joint and
+  made it again, at every call, so a wheel driven each frame lost its impulses each frame. The same values again do
+  nothing, and let the bodies sleep. Anchors and `axisAngle` still make the joint again.
+- **A joint that breaks gives its slot back** (N-558). Each one took a slot of `physics.maxJoints` for good, and
+  `Joint.hasBetween` and `getJointCount` went on counting it.
+- **The camera** (N-559). A save taken after a shake no longer plays the shake again at every load, and one loaded in a
+  bigger window stays inside the world. `Camera.setFree` pans at one speed on every display (it was 2.4 times as fast at
+  144 Hz) and along the screen in a turned view. `Camera.maxZoom`, the smoothing and the free camera's options do not
+  pass to the next scene.
+- **Sprites and facing** (N-559). An animation of one frame played once ends, so `onAnimationEnd` is called.
+  `setAnimation` plays after a one-frame `setSprite`. `setSpritesheet` on a directional sprite goes on with the animation
+  asked for, by its name. `bakeWorldTileToLocal` keeps the crop for any anchor.
+- **Adobe Animate and `.lpc` characters** (N-559). A nested symbol exported as single frame or play once no longer runs
+  as a loop. A piece scaled to nothing is not drawn at its full size, and a layer that ends before its timeline shows
+  nothing after it. `setAsset` with a scale keeps `flipX`. A looping `.lpc` action told to play once finishes its pass.
+  A character or a clip that does not exist is said once, with the names there are.
+- **Tweens and the sun** (N-559). A tween of `x` and `y` moves a static body and static scenery with the entity.
+  Cancelling entity 0's tweens leaves the camera's zoom. A day cycle as long as the real day keeps the clock.
+- **LiquidFun** (N-559). Two workers that emit at once no longer take each other's tint, lifespan or user data.
+  `createParticle`'s `tint` paints the sprite, and black is black. A group that is split or extracted keeps its light.
+- **Layers and GPU particles** (N-559). With `Camera.setAngle` a layer keeps its parallax. A tilemap's `cache: false` works
+  in `config.layers`. An `i32` uniform reaches a compute layer as an integer. GPU particles that turn or overshoot are
+  not cut at the edge of the screen.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
