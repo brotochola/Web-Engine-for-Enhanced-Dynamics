@@ -60,7 +60,7 @@ test('an entity without a body queues nothing; with no ring bound a body queues 
   });
 });
 
-test('set x and set y move the static scenery counter for a static entity only', () => {
+test('set x, set y and setPosition move the static scenery counter for a static entity only', () => {
   withWorld(() => {
     Transform.entityType[2] = STATIC_TYPE;
     const prop = entity(2, { SpriteRenderer: true });
@@ -68,10 +68,14 @@ test('set x and set y move the static scenery counter for a static entity only',
     const g0 = staticSceneryGen();
     walker.x = 1;
     walker.y = 2;
+    walker.setPosition(3, 4);
     assert.equal(staticSceneryGen(), g0, 'a moving type does not move it');
     prop.x = 1;
     prop.y = 2;
     assert.equal(staticSceneryGen(), g0 + 2);
+    prop.setPosition(3, 4);
+    Transform.setPosition(2, 5, 6);
+    assert.equal(staticSceneryGen(), g0 + 4, 'setPosition too: pre-render culled the prop where it was');
   });
 });
 

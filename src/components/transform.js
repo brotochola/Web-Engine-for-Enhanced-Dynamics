@@ -578,8 +578,7 @@ function childPoseWrittenAt(i) {
 }
 
 /**
- * setPosition's work, x and y in SETTER_ARGS. Unlike set x and set y, it leaves the static scenery counter alone and
- * refuses a child's write before it writes.
+ * setPosition's work, x and y in SETTER_ARGS. Unlike set x and set y, it refuses a child's write before it writes.
  * @param {number} i - entity index
  * @param {number} bits - its component bits
  */
@@ -594,6 +593,7 @@ export function positionAt(i, bits) {
   }
   T.x[i] = x;
   T.y[i] = y;
+  staticSceneryChangedAt(i);
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueuePoseOf(i);
 }
 

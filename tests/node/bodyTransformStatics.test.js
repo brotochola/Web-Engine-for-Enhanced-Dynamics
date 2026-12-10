@@ -227,7 +227,7 @@ test('Transform.setPosition: what setPosition writes and sends, every kind, chil
       ring: false,
     });
   }
-  assert.equal(twin('setPosition', 'prop', null, (e) => e.setPosition(1, 2), (i) => Transform.setPosition(i, 1, 2)).scenery, 0);
+  assert.equal(twin('setPosition', 'prop', null, (e) => e.setPosition(1, 2), (i) => Transform.setPosition(i, 1, 2)).scenery, 1, 'pre-render bins the prop again');
 });
 
 test('Transform.setRotation: what set rotation writes and sends (cos and sin of the double given), every kind', () => {
