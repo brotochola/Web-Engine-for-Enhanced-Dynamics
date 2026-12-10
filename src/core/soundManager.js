@@ -197,6 +197,11 @@ export class SoundManager {
     }
     try {
       await this._audioCtx.audioWorklet.addModule(processorUrl);
+    } catch (err) {
+      // A context with no mixer would pass for a working one in every later scene.
+      this._audioCtx?.close().catch(() => {});
+      this._audioCtx = null;
+      throw err;
     } finally {
       // The module is compiled at this point; the blob URL is no longer needed.
       if (embedded) URL.revokeObjectURL(processorUrl);
@@ -1394,10 +1399,13 @@ export class SoundManager {
       return;
     }
 
+    // An unload or a scene change while this decodes hands the id to another sound: its entry is then another one.
+    const entry = this._assetById.get(id);
     try {
       // DX-GUARDS C6: a 404 used to reach decodeAudioData ("Unable to decode audio data").
       const { body: arrayBuffer } = await fetchAssetRead(srcUrl, 'sound', (r) => r.arrayBuffer());
       const decoded = await this._audioCtx.decodeAudioData(arrayBuffer);
+      if (this._assetById.get(id) !== entry) return;
 
       const channels = [];
       for (let c = 0; c < decoded.numberOfChannels; c++) {
@@ -1412,7 +1420,7 @@ export class SoundManager {
       });
       this._readyAsset(id, decoded);
     } catch (err) {
-      this._failAsset(id, err);
+      if (this._assetById.get(id) === entry) this._failAsset(id, err);
       throw err;
     }
   }
