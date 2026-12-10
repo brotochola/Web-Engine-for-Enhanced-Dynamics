@@ -85,3 +85,41 @@ test('a map saved as Tiled writes it compressed or infinite says how to save it,
     /tilemap "city".*[Ii]nfinite/,
   );
 });
+
+test('a map a tilemap layer draws wrong says what to change; its queries stand', () => {
+  const tiled = (change) => {
+    const map = {
+      orientation: 'orthogonal', width: 2, height: 1, tilewidth: 16, tileheight: 16,
+      tilesets: [{ firstgid: 1, columns: 4, margin: 0, spacing: 0 }],
+      layers: [{ type: 'tilelayer', name: 'ground', data: [3, 0x80000000 + 9] }],
+    };
+    change(map);
+    return map;
+  };
+  const said = [];
+  const warn = console.warn;
+  console.warn = (text) => said.push(String(text));
+  try {
+    for (const [change, text] of [
+      [() => {}, null],
+      [(m) => { delete m.orientation; }, null],
+      [(m) => { m.tilesets.push({ firstgid: 10, columns: 4 }); }, null], // a second tileset no tile uses
+      [(m) => { m.tilesets.push({ firstgid: 9, columns: 4 }); }, /2 tilesets/],
+      [(m) => { m.tilesets[0].spacing = 1; }, /margin or spacing/],
+      [(m) => { m.tilesets[0].margin = 2; }, /margin or spacing/],
+      [(m) => { m.orientation = 'isometric'; }, /isometric/],
+    ]) {
+      said.length = 0;
+      TileMap.initializeFromLoaded({ city: { data: tiled(change) } });
+      assert.equal(TileMap.get('city').getTileId(1, 1, 'ground'), 3);
+      assert.equal(said.length, text ? 1 : 0, `${text}: ${said}`);
+      if (text) {
+        assert.match(said[0], text);
+        assert.match(said[0], /tilemap "city"/);
+      }
+    }
+  } finally {
+    console.warn = warn;
+    TileMap.reset();
+  }
+});

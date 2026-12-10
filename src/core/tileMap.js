@@ -33,6 +33,23 @@ export function tiledFromBytes(bytes, what, url) {
 }
 
 /**
+ * What of a Tiled map the tilemap layer does not draw as Tiled does (it takes square rows of tiles from the first
+ * tileset's picture, tile against tile), or null. The queries read the map as it is either way.
+ * @param {object} tiledData
+ * @param {object[]} tileLayers
+ * @returns {string|null}
+ */
+function drawnWrong({ orientation, tilesets = [] }, tileLayers) {
+    if (orientation && orientation !== 'orthogonal') return `it is ${orientation}, and only orthogonal maps are drawn`;
+    if (tilesets[0]?.margin || tilesets[0]?.spacing) return 'its tileset has a margin or spacing between tiles: export the picture without them';
+    const second = tilesets[1]?.firstgid;
+    if (second && tileLayers.some((layer) => layer.data.some((gid) => (gid & 0x1fffffff) >= second))) {
+        return `its tiles come from ${tilesets.length} tilesets, and only the first one's are drawn: put them in one picture`;
+    }
+    return null;
+}
+
+/**
  * A single tile layer within a TileMap.
  * Backed by an Int32Array view into a SharedArrayBuffer.
  */
@@ -337,6 +354,9 @@ export class TileMap {
             if (!layer.data || layer.data.length === 0) continue;
             tileLayers.push(layer);
         }
+
+        const wrong = drawnWrong(tiledData, tileLayers);
+        if (wrong !== null) console.warn(`WeedJS: the floor of tilemap "${tilemapId}" comes out wrong: ${wrong}`);
 
         const tilesPerLayer = mapWidth * mapHeight;
         const sab = new SharedArrayBuffer(tileLayers.length * tilesPerLayer * 4);
