@@ -427,10 +427,11 @@ export class Grid {
     const maxResults = results.length;
     const radiusSq = radius * radius;
 
-    // Get grid bounds to check
+    // Get grid bounds to check. The centre's cell kept inside the grid, as an entity outside the world is listed in the
+    // border cell nearest to it (the neighbour search does the same).
     const cellRadius = Math.ceil(radius * Grid.invCellSize);
-    const centerCol = (x * Grid.invCellSize) | 0;
-    const centerRow = (y * Grid.invCellSize) | 0;
+    const centerCol = Math.min(Grid.gridWidth - 1, Math.max(0, (x * Grid.invCellSize) | 0));
+    const centerRow = Math.min(Grid.gridHeight - 1, Math.max(0, (y * Grid.invCellSize) | 0));
 
     const startCol = Math.max(0, centerCol - cellRadius);
     const endCol = Math.min(Grid.gridWidth - 1, centerCol + cellRadius);

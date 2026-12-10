@@ -116,3 +116,12 @@ test('Grid.getCellIndex: a point outside the world has no cell, on every side', 
     assert.equal(Grid.getCellIndex(x, y), -1, `(${x}, ${y})`);
   }
 });
+
+test('Grid.getEntitiesInRadius finds an entity outside the world, in the border cell that lists it', () => {
+  world([[300, 300, 20, 20]]);
+  Transform.x[0] = -400;
+  const row = 2;
+  assert.ok(Grid.addEntityToCell(row * COLS, 0));
+  assert.equal(Grid.getEntitiesInRadius(-420, 300, 50).count, 1);
+  assert.equal(Grid.getEntitiesInRadius(-300, 300, 50).count, 0);
+});
