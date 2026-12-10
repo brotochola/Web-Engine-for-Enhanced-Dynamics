@@ -119,11 +119,14 @@ In the next release (since v0.18.0):
 - **Adobe Animate and `.lpc` characters** (N-559). A nested symbol exported as single frame or play once no longer runs
   as a loop. A piece scaled to nothing is not drawn at its full size, and a layer that ends before its timeline shows
   nothing after it. `setAsset` with a scale keeps `flipX`. A looping `.lpc` action told to play once finishes its pass.
-  A character or a clip that does not exist is said once, with the names there are.
-- **Tweens and the sun** (N-559). A tween of `x` and `y` moves a static body and static scenery with the entity.
+  A character or a clip that does not exist is said once, with the names there are. The colour effect Advanced fades a
+  piece as Alpha does, and an animation of no frames in the atlas no longer shifts the pieces after it by one picture.
+- **Tweens, static scenery and the sun** (N-559). A tween of `x` and `y` moves a static body and static scenery with the
+  entity, and `setPosition` on static scenery (`static isStatic`) draws it where it went.
   Cancelling entity 0's tweens leaves the camera's zoom. A day cycle as long as the real day keeps the clock.
 - **LiquidFun** (N-559). Two workers that emit at once no longer take each other's tint, lifespan or user data.
   `createParticle`'s `tint` paints the sprite, and black is black. A group that is split or extracted keeps its light.
+- **State machines** (N-559). A state class used by two FSMs is said by name: its `this.fsm` can be only one of them.
 - **Layers and GPU particles** (N-559). With `Camera.setAngle` a layer keeps its parallax. A tilemap's `cache: false` works
   in `config.layers`. An `i32` uniform reaches a compute layer as an integer. GPU particles that turn or overshoot are
   not cut at the edge of the screen.
