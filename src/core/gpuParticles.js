@@ -211,6 +211,11 @@ function setCenterY(v) {
   }
 }
 
+/** Whether an ease leaves 0..1 on the way. */
+function overshoots(ease) {
+  return ease === PARTICLE_EASE.BACK_IN || ease === PARTICLE_EASE.BACK_OUT || ease === PARTICLE_EASE.BACK_INOUT;
+}
+
 /**
  * Min and max over [0, T] frames of the position from TRAVEL = [p0, v0, a, d, T, 1 - exp(-d T)], into EXTENT: the ends, and the
  * turning point when it is inside.
@@ -579,7 +584,11 @@ export class GpuParticles {
     easeBase |= OP_EASE[OP.ROT] << PARTICLE_EASE_SHIFT.ROT;
     if (spins) easeBase |= OP_EASE[OP.SPIN] << PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY;
     const easeBits = easeBase >>> 0;
-    const halfSize = CALL[HALF];
+    // The box holds the sprite as it is drawn: turned, a corner reaches its half diagonal; a BACK ease takes a scale a
+    // tenth of the way past either end (a fifth of the larger one, from -s to s).
+    let halfSize = CALL[HALF];
+    if (spins || (cfg.rotation !== undefined && cfg.rotation !== null && cfg.rotation !== 0)) halfSize *= Math.SQRT2;
+    if (overshoots(OP_EASE[OP.SCALE_X]) || (scaleXY && overshoots(OP_EASE[OP.SCALE_Y]))) halfSize *= 1.21;
     // DX-WORLD3D 1e: a heighted particle is drawn its z (px of height) times the camera's heightScaleY higher.
     const heightScaleY = +info.heightScaleY;
 

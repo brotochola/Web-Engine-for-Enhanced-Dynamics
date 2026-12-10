@@ -309,6 +309,42 @@ test('group bounds hold every particle over its whole life', { concurrency: fals
   }
 });
 
+test('group bounds hold the whole sprite when it is turned, when it spins and when a BACK ease takes its scale past its end', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const { BACK_IN, BACK_OUT, BACK_INOUT } = PARTICLE_EASE;
+    const still = { layer: 'smoke', x: 100, y: 50, lifespan: 1000 };
+    const cases = {
+      turned: { ...still, rotation: 45, scale: 4 },
+      spinning: { ...still, angularVelocity: 0.36, scale: 4 },
+      'grows with BACK_OUT': { ...still, scale: { from: 0, to: 5, ease: BACK_OUT } },
+      'shrinks and flips with BACK_INOUT': { ...still, scaleX: { from: 3, to: -3, ease: BACK_INOUT }, scaleY: 1 },
+      'grows with BACK_IN on y alone': { ...still, scaleX: 1, scaleY: { from: 5, to: 0, ease: BACK_IN }, rotation: { from: 0, to: 90 } },
+    };
+    const r = ring(0);
+    const half = 32; // a frame of no known size: 64 px a side
+    const out = {};
+    for (const [name, cfg] of Object.entries(cases)) {
+      const first = r.header[GPU_RING.PUBLISHED];
+      assert.equal(ParticleEmitter.emitGpu(cfg), 1);
+      // Its own box: the group may hold the calls before it, so each is emitted far from the rest in time.
+      const g = r.groups.slice((((r.header[GPU_RING.GROUPS] - 1) & (r.groupCapacity - 1)) * GPU_GROUP_WORDS));
+      for (let age = 0; age < 1000; age += 5) {
+        evaluateGpuParticle(r.records, (first & (r.capacity - 1)) * GPU_RECORD_FLOATS, r.records[(first & (r.capacity - 1)) * GPU_RECORD_FLOATS + GPU_REC.BIRTH] + age, out);
+        const c = Math.abs(Math.cos(out.rotation));
+        const s = Math.abs(Math.sin(out.rotation));
+        const w = half * (c * Math.abs(out.scaleX) + s * Math.abs(out.scaleY));
+        const h = half * (s * Math.abs(out.scaleX) + c * Math.abs(out.scaleY));
+        assert.ok(out.x - w >= g[GPU_GROUP.MIN_X_F] - 1e-3 && out.x + w <= g[GPU_GROUP.MAX_X_F] + 1e-3, `${name} at ${age} ms: ${w} px each side of ${out.x} in ${g[GPU_GROUP.MIN_X_F]}..${g[GPU_GROUP.MAX_X_F]}`);
+        assert.ok(out.y - h >= g[GPU_GROUP.MIN_Y_F] - 1e-3 && out.y + h <= g[GPU_GROUP.MAX_Y_F] + 1e-3, `${name} at ${age} ms: ${h} px above and below ${out.y} in ${g[GPU_GROUP.MIN_Y_F]}..${g[GPU_GROUP.MAX_Y_F]}`);
+      }
+      GpuParticles.layerOf('smoke').rings[0].joinUntil[0] = -Infinity;
+    }
+  } finally {
+    restore();
+  }
+});
+
 test('on a tilted camera the group bounds hold every heighted particle where the shader draws it', { concurrency: false }, () => {
   const heightScaleY = 0.5;
   const restore = setup(undefined, { heightScaleY });
