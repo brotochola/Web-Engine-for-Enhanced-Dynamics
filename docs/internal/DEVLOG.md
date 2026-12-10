@@ -23,8 +23,14 @@ an object. `setDirection` is gone. Particles' z points up. `worldToScreen` takes
 (`NEXT_RELEASE.md`, "In v0.18.0") have each item.
 
 **The release's own checks caught one thing.** The debug bundle's guard test still looked for the particle warning as
-it was worded before z pointed up. Only the bundle tests read that text, so the everyday suite never saw it. The
-measure:all against v0.17.0 runs on GitHub's machines once the version is on npm.
+it was worded before z pointed up. Only the bundle tests read that text, so the everyday suite never saw it.
+
+**What the third axis costs, measured the next morning.** measure:all ran both versions on GitHub's machines. The
+production bundle is a third smaller (2398 to 1591 KB). The renderer takes 12 to 23 % less in the particle stress
+scene on Linux. Pre-render takes 5 to 13 % more in bunnyMark and balls, under 0.1 ms, because it now reads a height
+for each sprite. Physics and spatial show no change that two machines agree on. Two kernels came out 90 % slower, and
+that was the ruler: the new benches do not speak to the old engine, whose particles fell the other way and were dead
+on arrival.
 
 ## Wednesday 9 December 2026 (night) — A Hundred Thousand People, and an Atlas That Packs the Same Twice
 

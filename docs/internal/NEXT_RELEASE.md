@@ -29,6 +29,21 @@ owner's light again.
 - `Flash`'s `z` is a height, no longer a screen lift.
 - `Camera.worldToScreen` takes `z` third, so `out` is the fourth argument.
 
+**Measured against v0.17.0** (measure:all on GitHub's machines, 2026-12-10; each worker's own ms a frame, nothing drawn;
+Linux x64 / Linux ARM / Windows x64; - is better). The whole of it: `measures/2026-12-10-measure-v0-17-0-v0-18-0.json`.
+
+| | v0.17.0 | v0.18.0 | |
+|---|---|---|---|
+| production bundle (ESM) | 2398 KB (gzip 1372) | 1591 KB (gzip 1194) | -33.7 % (gzip -13.0 %) |
+| particles stress, renderer | 1.29 / 0.90 / 1.55 ms | 1.12 / 0.71 / 1.61 ms | -12 / -23 / 0 % |
+| littleCity, logic | 2.51 / 1.15 / 2.75 ms | 2.43 / 1.09 / 2.58 ms | -3 / -4 / -5 % |
+| bunnyMark, pre-render | 1.02 / 0.80 / 1.60 ms | 1.10 / 0.87 / 1.68 ms | +8 / +8 / +9 % |
+| balls, pre-render | 0.39 / 0.24 / 0.49 ms | 0.46 / 0.26 / 0.54 ms | +11 / +13 / +5 % |
+| Predator, logic | 0.39 / 0.26 / 0.58 ms | 0.42 / 0.28 / 0.58 ms | +11 / +10 / +3 % |
+
+Pre-render pays for reading each sprite's height, also in a scene where nothing leaves the floor (N-536). Physics and
+spatial: no change that two machines agree on.
+
 - Sprite sheets whose frames lie on half pixels (a TexturePacker export at a scale: `x: 0.5, w: 62.5`) load again. In
   v0.17.0 the bigAtlas failed on them ("Failed to generate BigAtlas: offset is out of bounds") and the scene never
   started; such frames now keep their own rectangle, as in v0.16.0, instead of sharing one with an equal picture (N-520).
