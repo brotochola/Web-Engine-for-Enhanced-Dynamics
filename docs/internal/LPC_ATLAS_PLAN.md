@@ -91,7 +91,22 @@ sends it compiled) with its own memory. Parity with the JavaScript, which moves 
 
 The packer's ceiling is the 0.6 s the pack takes now; a kernel that does not win with its copies does not stay.
 
-## Final table
+## Results
 
-`loadWaterfall` and `atlasBuildProbe`, three runs a side: LPC Crowd baked and with `?baked=0` (first and second visit), lit (the
-maps page's size), Predator and littleCity baked; then Predator and LPC Crowd playing, to see that no frame got dearer.
+`loadWaterfall.mjs`, three runs a side, medians to the first draw, installed Chrome on the GTX 1650, served from the same
+machine; before is main at 984b56cb (N-539's packer already in), after is `opt/lpc-atlas` at 631d1eb1.
+
+| Scene | Before | After |
+| --- | --- | --- |
+| LPC Crowd, baked: downloaded | 96.5 MB, 49 files | 11.8 MB, 2 files |
+| LPC Crowd, baked: first visit / second | 8.06 / 7.76 s | 2.21 / 2.10 s |
+| LPC Crowd, `?baked=0`: first visit / second | 10.83 / 10.65 s | 6.85 / 2.53 s |
+| LPC Crowd, baked: the page's process / the GPU's (one run) | 2 877 / 794 MB | 2 203 / 878 MB |
+| LPC Crowd, `?baked=0`: the page's process / the GPU's (one run) | 2 894 / 875 MB | 2 190 / 875 MB |
+| The 47 characters' normal maps, lit | 62.9 MB | 6.8 MB at 15 degrees |
+| Predator, baked: first visit / second | 1.88 / 1.82 s | 1.92 / 1.88 s |
+| Little City, baked: first visit / second | 2.34 / 2.22 s | 1.90 / 1.89 s |
+
+The baked crowd was 7.6 s from navigation in the morning's table and 87 s packed, with the packer of that day.
+
+Still to run: Predator and LPC Crowd playing, before against after, to see that no frame got dearer.
