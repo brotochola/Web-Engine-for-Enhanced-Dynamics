@@ -60,7 +60,7 @@ export function packAtlasRects(Packer, data, count = data.count) {
     const r = packer.insert(data.sizes[2 * i], data.sizes[2 * i + 1]);
     placed[2 * i] = r ? r.x : -1;
     placed[2 * i + 1] = r ? r.y : -1;
-    if (packer.freeRects.length > peak) peak = packer.freeRects.length;
+    if (packer.freeCount > peak) peak = packer.freeCount;
   }
   return { placed, peak };
 }
