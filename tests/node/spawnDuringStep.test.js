@@ -1,7 +1,10 @@
 // A spawn into the slot of an entity that just died, while a physics step runs: Box2D still has the dead one's body
 // and ends the step by writing its pose and velocity, over the columns the spawn wrote and the new body is made from.
 // The new enemy came to life where the last one died, with its velocity. Here: the real spawn and despawn, on the
-// shipped Box2D's memory, and physics' own sync of a slot and its SET_TRANSFORM handler (weedjsPost.js), as shipped.
+// shipped Box2D's memory, and physics' own sync of a slot and its command handlers (weedjsPost.js), as shipped.
+//
+// And a spawn between the two reads a step begins with, the bodies to make and then the commands: the impulse its
+// onSpawned gave was read with no body to take it, and the rocket hung where it spawned.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,6 +25,15 @@ import {
 
 const N = 4;
 const BODY_DYNAMIC = 1;
+
+class Platform extends GameObject {
+  static components = [RigidBody, Collider];
+  onSpawned() {
+    this.collider.radius = 1;
+    this.rigidBody.kinematic = true;
+    this.moveKinematicTo(this.x + 30, this.y);
+  }
+}
 
 let throwIt = false;
 class Enemy extends GameObject {
@@ -64,7 +76,10 @@ function physicsOf(scene, logic) {
   const none = () => {};
   const env = {
     BODY_DIRTY,
-    views: { entityActive: Transform.active, rbActive: RigidBody.active, colActive: Collider.active },
+    views: {
+      entityActive: Transform.active, rbActive: RigidBody.active, colActive: Collider.active, rbKinematic: RigidBody.kinematic,
+      rbStatic: RigidBody.static,
+    },
     hasBody: new Uint8Array(N),
     createFailed: new Uint8Array(N),
     bodyGeneration: new Int32Array(scene.buffers.bodyGeneration),
@@ -79,6 +94,7 @@ function physicsOf(scene, logic) {
         RigidBody.vx[i], RigidBody.vy[i], RigidBody.angularVelocity[i], 0, 0, 1, 0xffffffff, 0, 0, i,
       ) === i,
     bodySetTransformFn: fn('body_set_transform'),
+    bodyApplyLinearImpulseCenterFn: fn('body_apply_linear_impulse_center'),
     bodySetAwakeFn: null,
     isFixedRotation: () => false,
     markTeleportMoved: none,
@@ -92,7 +108,12 @@ function physicsOf(scene, logic) {
     const { ${Object.keys(env).join(', ')} } = env;
     let bornEntity = new Int32Array(8), bornSlot = new Int32Array(${N}), bornCount = 0, bornRingMark = 0;
     ${slice('function syncBodySlot(i, flags) {', 'function syncBodies(entityCount) {')}
+    ${slice('// body-impulse-start', '// body-impulse-end')}
+    ${slice('// kinematic-targets-start', '// kinematic-targets-end')}
     return {
+      applyImpulse: applyImpulseToBody,
+      moveKinematic: noteKinematicTarget,
+      targets: () => Array.from(kinematicTargets.subarray(0, kinematicTargetCount)),
       begin(mark) { bornCount = 0; bornRingMark = mark; },
       syncBodySlot,
       ${slice('setTransform(entity, x, y, rotC, rotS, position) {', '    setVelocity(entity')}
@@ -104,16 +125,20 @@ function physicsOf(scene, logic) {
   const handlers = {
     setTransform: host.setTransform,
     setVelocity: (e, vx, vy) => env.hasBody[e] && fn('body_set_linear_velocity')(e, vx, vy),
-    applyImpulse: (e, ix, iy) => env.hasBody[e] && fn('body_apply_linear_impulse_center')(e, ix, iy, 1),
+    applyImpulse: host.applyImpulse,
+    moveKinematic: host.moveKinematic,
     setAngularVelocity: (e, w) => env.hasBody[e] && fn('body_set_angular_velocity')(e, w),
   };
   return {
-    sync() {
+    targets: host.targets,
+    /** A step begins: its bodies, then (after what `between` does on logic meanwhile) its commands. */
+    sync(between = null) {
       host.begin(commandRingWritePosition(i32));
       for (let i = 0; i < N; i++) {
         const flags = Atomics.exchange(dirtyFlags, i, 0);
         if (flags !== 0) host.syncBodySlot(i, flags);
       }
+      if (between !== null) between();
       return drainCommandRing(i32, f32, handlers, Transform.life);
     },
     step: () => fn('step_world')(worldId, 1 / 60, 4),
@@ -160,6 +185,42 @@ test('an enemy spawned while the step moves the last one of its slot lives where
     assert.equal(y, 650);
   } finally {
     throwIt = false;
+    bindCommandRing(null);
+  }
+});
+
+test('an impulse given in onSpawned reaches a body whose spawn came after the step looked for new bodies', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: Enemy, pool: N, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+  const physics = physicsOf(scene, logic);
+  throwIt = true;
+  try {
+    let i = -1;
+    physics.sync(() => {
+      i = spawnEnemy(1000, 700);
+    });
+    physics.step();
+    physics.sync();
+    physics.step();
+    const [x, y, , vx] = stateOf(i);
+    assert.ok(vx > 0, `thrown right: ${vx}`);
+    assert.ok(x > 1000);
+    assert.equal(y, 650, 'from where onSpawned put it');
+  } finally {
+    throwIt = false;
+    bindCommandRing(null);
+  }
+});
+
+test('a platform sent on its way in onSpawned goes, when its spawn came after the step looked for new bodies', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: Platform, pool: N, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+  const physics = physicsOf(scene, logic);
+  try {
+    let i = -1;
+    physics.sync(() => {
+      i = GameObject._spawnAt(Platform, { x: 10, y: 20 }, -1, false);
+    });
+    assert.deepEqual(physics.targets(), [i]);
+  } finally {
     bindCommandRing(null);
   }
 });

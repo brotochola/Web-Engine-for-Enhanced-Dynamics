@@ -201,11 +201,11 @@ test('the physics host runs Box2D impulses: centre without a point, at the point
   assert.ok(s > 0 && e > s, 'impulse handlers not found in weedjsPost.js');
   const calls = [];
   const make = new Function(
-    'hasBody', 'isFixedRotation', 'bodyApplyLinearImpulseFn', 'bodyApplyLinearImpulseCenterFn', 'bodyApplyAngularImpulseFn',
+    'bodyForCommand', 'isFixedRotation', 'bodyApplyLinearImpulseFn', 'bodyApplyLinearImpulseCenterFn', 'bodyApplyAngularImpulseFn',
     `${src.slice(s, e)}\nreturn { applyImpulseToBody, applyAngularImpulseToBody };`,
   );
   const h = make(
-    Uint8Array.of(0, 1, 1),
+    (i) => i !== 0,
     (i) => i === 2,
     (...a) => calls.push(['point', ...a]),
     (...a) => calls.push(['centre', ...a]),

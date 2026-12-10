@@ -1964,6 +1964,17 @@
     return k < bornCount && bornEntity[k] === e;
   }
 
+  /**
+   * Whether entity e has a body for a command that no column holds (an impulse, a kinematic target, a sleep). One spawned since
+   * this step's sync has none yet: it is made here, or the command its onSpawned sent would be lost.
+   */
+  function bodyForCommand(e) {
+    if (hasBody[e]) return true;
+    if (!(e < bodyDirtyFlags.length) || (Atomics.load(bodyDirtyFlags, e) & BODY_DIRTY.LIFECYCLE) === 0) return false;
+    syncBodySlot(e, Atomics.exchange(bodyDirtyFlags, e, 0));
+    return hasBody[e] === 1;
+  }
+
   function syncBodies(entityCount) {
     if (!bodyDirtyFlags || !bodyDirtyWords) {
       throw new Error('[weedjs-box2d] body dirty sync buffers required');
@@ -2261,13 +2272,13 @@
   // body-impulse-start
   /** APPLY_IMPULSE: Box2D's own impulse; a point (both finite) also turns the body about its centre of mass. */
   function applyImpulseToBody(entity, ix, iy, px, py) {
-    if (!hasBody[entity]) return;
+    if (!bodyForCommand(entity)) return;
     if (px === px && py === py) bodyApplyLinearImpulseFn(entity, ix, iy, px, py, 1);
     else bodyApplyLinearImpulseCenterFn(entity, ix, iy, 1);
   }
 
   function applyAngularImpulseToBody(entity, impulse) {
-    if (!hasBody[entity] || isFixedRotation(entity)) return;
+    if (!bodyForCommand(entity) || isFixedRotation(entity)) return;
     bodyApplyAngularImpulseFn(entity, impulse, 1);
   }
   // body-impulse-end
@@ -2316,7 +2327,7 @@
   function noteKinematicTarget(entity, x, y, c, s) {
     const bodies = hasBody;
     const kinematic = views.rbKinematic;
-    if (bodies === null || !(entity < bodies.length) || bodies[entity] === 0) return;
+    if (bodies === null || !(entity < bodies.length) || !bodyForCommand(entity)) return;
     if (kinematic === null || kinematic[entity] === 0 || views.rbStatic[entity] !== 0) return;
     const n = bodies.length;
     if (kinematicTargetMark.length !== n) {
@@ -2467,7 +2478,7 @@
       bodySetSleepThresholdFn(entity, threshold);
     },
     setAwake(entity, flag) {
-      if (!hasBody[entity] || !bodySetAwakeFn) return;
+      if (!bodySetAwakeFn || !bodyForCommand(entity)) return;
       bodySetAwakeFn(entity, flag ? 1 : 0);
     },
     setLiquidFunEmit(packed, spacing, strength, tintBits, viscousScale) {

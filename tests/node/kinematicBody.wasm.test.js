@@ -97,6 +97,7 @@ function loadTargets(w, bodies, kinematic) {
   const teleported = [];
   const env = {
     hasBody: bodies,
+    bodyForCommand: (i) => bodies[i] === 1,
     views: { ...w.views, rbKinematic: kinematic, rbStatic: new Uint8Array(bodies.length), fixedRotation: new Uint8Array(bodies.length) },
     bodySetTransformFn: w.fn('body_set_transform'),
     bodySetLinearVelocityFn: w.fn('body_set_linear_velocity'),
@@ -105,7 +106,7 @@ function loadTargets(w, bodies, kinematic) {
   };
   const block = new Function(
     'env',
-    `const { hasBody, views, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn, markTeleportMoved } = env;
+    `const { hasBody, bodyForCommand, views, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn, markTeleportMoved } = env;
     ${src.slice(s, e)}
     return { noteKinematicTarget, driveKinematicTargets, stopKinematicTargets };`,
   )(env);
