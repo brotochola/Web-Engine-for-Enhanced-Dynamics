@@ -992,6 +992,11 @@
     if (driveCount > 0) driveKinematicChildren(T);
   }
 
+  /** Children to place, or a link made or cleared since the last walk. */
+  function childLinksLive() {
+    return linkWords !== null && (childCount > 0 || Atomics.load(linkWords, 0) !== childVersion);
+  }
+
   /** After the step, before publishPose: every body-less child where its parent is. */
   function writeChildPoses() {
     const words = linkWords;
@@ -4329,7 +4334,8 @@
    * ray, AABB and overlap queries missed it, and the spatial grid's movers path missed its teleports. This does what a
    * step does around stepping, with no step: the bodies, commands and joints synced, then the queries answered. When
    * any of them changed something, the previous pose (nothing moves while paused), the children, the pose and the moved
-   * list go out. The moved list holds the teleports only: no body moved by itself.
+   * list go out. The moved list holds the teleports only: no body moved by itself. With an entity tree they go out on
+   * every paused frame: a body-less parent that logic moved or despawned is no change of Box2D's.
    * @returns {number} the body changes, commands and joint changes made
    */
   function weedjsSyncPaused() {
@@ -4344,7 +4350,7 @@
     serviceLiquidFunExtract();
     // DX-KINEMATIC: no time passes: a kinematic body's target places it (a teleport the moved list carries).
     driveKinematicTargets(0);
-    if (changes === 0 && pendingTeleportCount === 0) return 0;
+    if (changes === 0 && pendingTeleportCount === 0 && !childLinksLive()) return 0;
     // No time passes: a kinematic child is placed where its parent puts it (a teleported parent's moved it).
     prepareChildLinks(0);
     snapshotPrevPose(entityCount);

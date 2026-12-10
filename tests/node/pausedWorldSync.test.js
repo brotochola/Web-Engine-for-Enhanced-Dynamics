@@ -70,7 +70,7 @@ test("the host's frame loop syncs the paused world when the scaled dt is 0", () 
   assert.match(post, /globalThis\.weedjsSyncPaused = weedjsSyncPaused;/);
 });
 
-/** weedjsSyncPaused as shipped; `changes` gives what syncBodies, drainCommands and syncJoints return. */
+/** weedjsSyncPaused as shipped; `changes` gives what syncBodies, drainCommands, syncJoints and childLinksLive return. */
 function pausedSync(changes, teleportsInDrain = []) {
   const calls = [];
   const N = 16;
@@ -100,6 +100,7 @@ function pausedSync(changes, teleportsInDrain = []) {
     function serviceLiquidFunQuery() { calls.push('lf query'); }
     function serviceLiquidFunExtract() { calls.push('lf extract'); }
     function driveKinematicTargets(T) { calls.push('kinematic targets ' + T); }
+    function childLinksLive() { return changes.links === true; }
     function prepareChildLinks(T) { calls.push('child links ' + T); }
     function snapshotPrevPose(n) { calls.push('prev pose ' + n); }
     function writeChildPoses() { calls.push('children'); }

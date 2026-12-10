@@ -53,7 +53,8 @@ function block(src, name) {
 
 /**
  * weedjsPost's child-links block as shipped, on the given physics views; Box2D's body setters record what they are sent
- * (`sent`), and `hasBody` / `pendingTeleportBits` stand for the host's.
+ * (`sent`), and `hasBody` / `pendingTeleportBits` stand for the host's. And its paused frame (weedjsSyncPaused), with
+ * nothing to sync in Box2D and nobody asking it anything.
  */
 function physicsChildLinks(views) {
   const sent = [];
@@ -71,8 +72,18 @@ function physicsChildLinks(views) {
     'env',
     `const { views, hasBody, pendingTeleportBits, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn,
       markTeleportMoved, console } = env;
+    const none = () => 0;
+    const [syncBodies, drainCommands, syncJoints, driveKinematicTargets, snapshotPrevPose, maybePublishPose] = Array(6).fill(none);
+    const [serviceQueryAabb, serviceOverlapCircle, serviceRayCast, serviceCastRayAll] = Array(4).fill(none);
+    const [serviceLiquidFunQuery, serviceLiquidFunExtract] = Array(2).fill(none);
+    const world = {};
+    const hostEntityCount = ${N};
+    let pendingTeleportCount = 0;
+    const pendingTeleportList = [];
     ${block(post, 'child-links')}
+    ${block(post, 'paused-sync')}
     return {
+      weedjsSyncPaused,
       useChildLinks,
       prepareChildLinks,
       writeChildPoses,
@@ -1109,4 +1120,21 @@ test('a saved tree loads as a tree: a body-less root, two levels under it, and a
   assertFollows(nA, nRoot, 20, 0);
   assertFollows(nB, nA, 0, 15);
   assert.equal(Transform.links[LINK_ORPHAN_HEAD] - Transform.links[LINK_ORPHAN_TAIL], 0, 'no orphan');
+});
+
+test('at a time scale of 0 the children of a body-less parent still follow it, and go when it despawns', () => {
+  const { physics } = world();
+  const sign = Sign.spawn({ x: 100, y: 100 });
+  const lamp = Light.spawn({ parent: sign, localX: 10 });
+  physics.writeChildPoses();
+  // A hitstop: logic still runs, and Box2D has nothing to sync (neither has a body).
+  sign.x = 300;
+  physics.weedjsSyncPaused();
+  assertFollows(lamp.index, sign.index, 10, 0);
+  sign.despawn();
+  physics.weedjsSyncPaused();
+  logic._drainOrphanedChildren();
+  assert.equal(Transform.active[lamp.index], 0);
+  physics.weedjsSyncPaused();
+  assert.equal(Transform.links[LINK_LIST_COUNT], 0, 'pre-render has no child to compose');
 });
