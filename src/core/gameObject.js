@@ -3868,8 +3868,11 @@ export class GameObject {
       if (spawnConfig && spawnConfig._saveRestore) {
         // N-186: the save writes the columns directly; the sprite's counters follow what they now hold.
         const spriteUsers = has.SpriteRenderer ? SpriteRenderer.usersOfRow(i) : 0;
+        const colliderLayers = has.Collider && Collider.layerMask ? Collider.layerMask[i] : 0;
         applyEntitySaveRestore(i, EntityClass, spawnConfig._saveRestore);
         if (has.SpriteRenderer) SpriteRenderer.recountRow(i, spriteUsers);
+        // And the compute layers' lists of bodies follow the collider's mask.
+        if (has.Collider && Collider.layerMask) syncColliderFeed(i, colliderLayers, Collider.layerMask[i]);
         // DX-CASTER: the wall follows the kinds the save brought back (its columns are internal, so not in the save).
         if (has.ShadowCaster) restoreCasterWall(i);
       }
