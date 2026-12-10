@@ -14,12 +14,16 @@ const { teardownSceneSharedState } = await import('../../src/util/sceneSharedBuf
 class Health extends Component { static ARRAY_SCHEMA = { hp: Float32Array }; }
 class Armor extends Component { static ARRAY_SCHEMA = { plates: Float32Array }; }
 class Fuel extends Component { static ARRAY_SCHEMA = { litres: Float32Array }; }
+/** A kind of Health: its own component, with an id of its own. */
+class Shield extends Health { static ARRAY_SCHEMA = { hp: Float32Array, power: Float32Array }; }
 class Soldier extends GameObject { static components = [Health]; }
 class Tank extends GameObject { static components = [Armor]; }
 class Truck extends GameObject { static components = [Fuel, Health]; }
+class Guard extends GameObject { static components = [Shield]; }
 
 const config = { worldWidth: 2000, worldHeight: 2000 };
 class LevelOne extends Scene { static config = config; static entities = [[Soldier, 3]]; }
+class LevelThree extends Scene { static config = config; static entities = [[Soldier, 3], [Guard, 2]]; }
 class LevelTwo extends Scene { static config = config; static entities = [[Tank, 4], [Truck, 5]]; }
 
 /** What Query.query answers in the scene, by entity index. */
@@ -50,6 +54,14 @@ test('each scene numbers its own components: a query in the second level finds o
   assert.deepEqual(query(Health), indicesOf(two, Truck));
   assert.deepEqual(query(Armor), indicesOf(two, Tank));
   teardownSceneSharedState(two);
+});
+
+test('a component that extends another has an id of its own', () => {
+  const three = new LevelThree({});
+  const query = queryIn(three);
+  assert.deepEqual(query(Shield), indicesOf(three, Guard));
+  assert.deepEqual(query(Health), indicesOf(three, Soldier));
+  teardownSceneSharedState(three);
 });
 
 test('a query for a component no entity of the scene has finds nothing, not everything', () => {

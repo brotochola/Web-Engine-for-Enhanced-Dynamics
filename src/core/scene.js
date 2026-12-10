@@ -784,7 +784,8 @@ class Scene extends SceneCore {
     if (!this.componentPools[componentName]) {
       this.componentPools[componentName] = { ComponentClass };
     }
-    if (ComponentClass.componentId == null || typeof ComponentClass.componentId !== 'number') {
+    // Its own: a component that extends another one reads its parent's id.
+    if (!Object.hasOwn(ComponentClass, 'componentId') || typeof ComponentClass.componentId !== 'number') {
       ComponentClass.componentId = this.nextComponentId++;
     }
   }
