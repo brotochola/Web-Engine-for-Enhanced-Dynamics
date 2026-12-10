@@ -3451,7 +3451,16 @@ export class GameObject {
     // onSpawned is a method, which runs on it; spawnIndex makes none otherwise.
     const plan = typePlanOf(EntityClass);
     const methodOnSpawned = plan.methodOnSpawned;
-    const instance = wantInstance || methodOnSpawned ? GameObject._instanceOf(EntityClass, i) : null;
+    let instance = null;
+    try {
+      if (wantInstance || methodOnSpawned) instance = GameObject._instanceOf(EntityClass, i);
+    } catch (error) {
+      // Its constructor threw. GameObject's own ran before it and listed the half-made instance, which the slot's next
+      // spawn would take.
+      GameObject.instances[i] = EntityClass.instances[i - EntityClass.startIndex] = null;
+      GameObject._undoSpawn(EntityClass, i);
+      throw error;
+    }
     if ((wantInstance || methodOnSpawned) && !instance) {
       console.error(`No instance found at index ${i} for ${EntityClass.name}`);
       return fail;
@@ -3872,8 +3881,9 @@ export class GameObject {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
       }
-      // A throw out of the spawn (outside a worker): its life ends, and the children its onSpawned linked are orphans.
-      if (!spawnSetUp) Transform.endLife(i);
+      // A throw out of the spawn (a game's setter, its FSM's first onEnter; outside a worker its onSpawned too): undone,
+      // and the slot goes back. The children its onSpawned linked are orphans.
+      if (!spawnSetUp) GameObject._undoSpawn(EntityClass, i);
     }
 
     // Initialize tick decimation countdown (if staggeredUpdates enabled)

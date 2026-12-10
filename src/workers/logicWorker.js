@@ -4360,10 +4360,15 @@ class LogicWorker extends AbstractWorker {
       );
       return;
     }
-    if (GameObject._spawnAt(EntityClass, cfg, entityIndex, false) < 0) {
-      // The pusher reserved the index (an empty pool is reported there), so a
-      // null here is onSpawned despawning its own entity: a choice, not an error.
-      debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${EntityClass.name}[${entityIndex}] spawn did not complete`);
+    try {
+      if (GameObject._spawnAt(EntityClass, cfg, entityIndex, false) < 0) {
+        // The pusher reserved the index (an empty pool is reported there), so a
+        // null here is onSpawned despawning its own entity: a choice, not an error.
+        debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${EntityClass.name}[${entityIndex}] spawn did not complete`);
+      }
+    } catch (error) {
+      // Told here: out of the drain it would leave the command on the ring, and every frame would stop at it again.
+      this._entityThrew(error, entityIndex, 'spawn');
     }
   }
 
