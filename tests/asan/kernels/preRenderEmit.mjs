@@ -816,7 +816,7 @@ function pieceCase(S, o) {
     const frames = ctx.quick ? Math.min(o.frames ?? 14, 9) : o.frames ?? 14;
     const capacity = o.capacity ?? maxItems;
     const r = rng(o.seed ?? 0x9137);
-    const pose = { x: worker._renderablePx, y: worker._renderablePy, rc: worker._renderableRotC, rs: worker._renderableRotS, z: worker.renderQueueZ };
+    const pose = { x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ };
     const BOTH = [1, 8];
     const TURNS = [2, 9];
     let rows = 0;
