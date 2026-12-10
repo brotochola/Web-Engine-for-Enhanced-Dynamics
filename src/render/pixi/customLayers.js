@@ -791,10 +791,11 @@ export class PixiCustomLayers {
             meshRev === (skip.lastMeshRevision | 0) &&
             outsetRev === (skip.lastOutsetEpoch | 0) &&
             (moved & MESH_FILL_PRESENCE_MOVED) === 0;
-          const paintMoved = !!(
-            views.paintEpoch &&
-            (views.paintEpoch[0] | 0) !== (skip.lastPaintEpoch | 0)
-          );
+          // The paint's epoch and its dirty rows before the rows are read, as the generations below (B24): a write that
+          // lands during the pack then moves the epoch again, and the next frame draws it.
+          const paintRev = views.paintEpoch ? (views.paintEpoch[0] | 0) : 0;
+          clearMeshFillPaintDirty(views);
+          const paintMoved = paintRev !== (skip.lastPaintEpoch | 0);
           const vertsMoved = vertEpoch !== (skip.lastVertEpoch >>> 0);
           this.worker.meshLayers.ensureVertGenScratch(skip, views);
           let full = !topologyStable;
@@ -905,10 +906,9 @@ export class PixiCustomLayers {
           }
           skip.lastRevision = rev;
           skip.lastMeshRevision = meshRev;
-          skip.lastPaintEpoch = views.paintEpoch ? (views.paintEpoch[0] | 0) : 0;
+          skip.lastPaintEpoch = paintRev;
           skip.lastOutsetEpoch = outsetRev;
           skip.lastVertEpoch = vertEpoch;
-          clearMeshFillPaintDirty(views);
           // An edit on another layer draws nothing new here: an RT layer keeps the picture it has.
           packedThisFrame = !noRowMoved;
         }

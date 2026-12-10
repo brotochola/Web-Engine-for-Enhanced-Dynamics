@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import { Collider } from '../../src/components/collider.js';
+import { Layer } from '../../src/core/layer.js';
 import { buildMeshLayerScene } from '../helpers/meshLayerScene.mjs';
 
 async function quietly(fn) {
@@ -60,4 +61,18 @@ test('entity.setLayer takes its mesh to the other layer', () => {
   assert.equal(rowsOf('ground', a).length, 0);
   assert.equal(after(() => a.setLayer('ground')).length, 2);
   assert.equal(rowsOf('roof', a).length, 0);
+});
+
+test('a write that lands while Pixi packs the layer is drawn the next frame', () => {
+  const batch = scene.px.customLayers.byId[Layer.get('ground').id].fillBatch;
+  const upload = batch.upload;
+  // A logic worker's last write of a flash, after Pixi read the rows and before its frame ends.
+  batch.upload = function (count) {
+    delete batch.upload;
+    const sent = upload.call(this, count);
+    a.tint = 0xffffff;
+    return sent;
+  };
+  for (const row of after(() => (a.tint = 0x123456))) assert.equal((row.tint & 0xffffff) >>> 0, 0x123456);
+  for (const row of after(() => {})) assert.equal((row.tint & 0xffffff) >>> 0, 0xffffff);
 });
