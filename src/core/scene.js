@@ -3488,8 +3488,9 @@ class Scene extends SceneCore {
 
   /** @internal What Enemy.despawn runs on the page: logic0 despawns the index. */
   _despawnFromPage(entityIndex) {
-    if (isSpawnCommandRingBound() && tryPushDespawn(entityIndex)) return;
-    this.workers.logicWorkers?.[0]?.postMessage({ msg: 'despawn', entityIndex });
+    const generation = Messages.generationOf(entityIndex);
+    if (isSpawnCommandRingBound() && tryPushDespawn(entityIndex, generation)) return;
+    this.workers.logicWorkers?.[0]?.postMessage({ msg: 'despawn', entityIndex, generation });
   }
 
   /** @internal What Enemy.despawnAll runs on the page: logic0 handles it. */

@@ -12,7 +12,8 @@
  *                   is i32 so a later Uint32 pool does not change the protocol.
  *   4–5 x, y as f32
  *   6 owner       — the spawn's resolved forceProcessOnLogicWorker (−1 = none),
- *                   so a pin passed in the config survives the trip
+ *                   so a pin passed in the config survives the trip; a despawn's
+ *                   is its entity's generation when it was sent (−1 = not given)
  *   7 pad
  *
  * Only spawns whose owner is logic0 (or none) ride the ring: logic0 drains it,
@@ -120,8 +121,9 @@ export function tryPushSpawn(typeId, entityIndex, x, y, owner = -1) {
   return tryPush(SPAWN_CMD_KIND.SPAWN, typeId, entityIndex, x, y, owner);
 }
 
-export function tryPushDespawn(entityIndex) {
-  return tryPush(SPAWN_CMD_KIND.DESPAWN, 0, entityIndex, 0, 0, -1);
+/** @param {number} [generation] the entity's, as it is now (Messages.generationOf) */
+export function tryPushDespawn(entityIndex, generation = -1) {
+  return tryPush(SPAWN_CMD_KIND.DESPAWN, 0, entityIndex, 0, 0, generation);
 }
 
 /**

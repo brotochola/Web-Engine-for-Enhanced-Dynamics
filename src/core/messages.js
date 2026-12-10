@@ -11,6 +11,7 @@
 // N-507: a message to an entity whose spawn is not set up yet (the page's spawn, a custom worker's, one pinned to
 // another logic worker) waits for it. Each index's generation tells its slot's state by its value mod 4:
 //   0 free   1 reserved (taken from the pool, not set up yet)   2 live (set up: Transform.active)
+//   3 called off (despawned while reserved: callOffSpawn; the logic worker that was to set it up frees it)
 // reserveGeneration (the thread that takes the index), activateGeneration (the logic worker that sets it up, after
 // Transform.active) and releaseGeneration (a despawn, a spawn undone) move it to the next value of the state, so a stamp
 // names one life of its slot. A sender stamps a reserved target with MESSAGE_STAMP_PENDING on top of its generation: no
@@ -51,8 +52,8 @@ export const MESSAGE_STAMP_PENDING = 0x10000;
 export const MESSAGE_HOLD_FRAMES = 60;
 
 /**
- * N-507: what the sender stamps: the target's generation, with MESSAGE_STAMP_PENDING when it is reserved (odd: 1 mod 4,
- * the only odd state).
+ * N-507: what the sender stamps: the target's generation, with MESSAGE_STAMP_PENDING when it is not set up (odd: reserved,
+ * or called off, whose messages go when its slot is freed).
  */
 function stampOf(gen) {
   return gen | ((gen & 1) << 16);
@@ -284,14 +285,48 @@ export class Messages {
   /**
    * N-507: entity `index` is set up (Transform.active was just written): reserved becomes live (2 mod 4), the same life.
    * From free (an index placed without a reservation: a hot restore) it moves to the next life's live value.
+   * @returns {boolean} false: another thread called the spawn off just before. It is live now, and the caller despawns it
    */
   static activateGeneration(index) {
     const gen = this.spawnGen;
-    if (index < gen.length) {
-      const g = gen[index];
-      const state = g & 3;
-      if (state !== 2) gen[index] = state === 1 ? g + 1 : state === 0 ? g + 2 : g + 3;
-    }
+    if (index >= gen.length) return true;
+    const g = gen[index];
+    const state = g & 3;
+    if (state === 1 && Atomics.compareExchange(gen, index, g, g + 1) === g) return true;
+    if (state === 0) gen[index] = g + 2;
+    else if (state !== 2) gen[index] = (g & ~3) + 2;
+    return state === 0 || state === 2;
+  }
+
+  /**
+   * A despawn of entity `index` before its setup (the two go by different roads): its spawn is called off. The logic
+   * worker that was to set it up finds it so, and frees the slot.
+   * @returns {boolean} false when it is not reserved: free, or set up since
+   */
+  static callOffSpawn(index) {
+    const gen = this.spawnGen;
+    if (index >= gen.length) return false;
+    const g = gen[index];
+    return (g & 3) === 1 && Atomics.compareExchange(gen, index, g, g + 2) === g;
+  }
+
+  /** Entity `index`'s spawn was called off before its setup (callOffSpawn). */
+  static isCalledOff(index) {
+    const gen = this.spawnGen;
+    return index < gen.length && (gen[index] & 3) === 3;
+  }
+
+  /** What a despawn sent to logic0 carries: entity `index`'s generation now, -1 where none are kept. */
+  static generationOf(index) {
+    const gen = this.spawnGen;
+    return index < gen.length ? gen[index] : -1;
+  }
+
+  /** The life of entity `index` that had generation `gen` (generationOf) ended since. */
+  static lifeOver(index, gen) {
+    if (!(gen >= 0)) return false;
+    const now = this.spawnGen[index];
+    return now !== gen && !((gen & 3) === 1 && now === gen + 1);
   }
 
   /**

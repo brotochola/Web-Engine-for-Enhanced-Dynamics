@@ -265,8 +265,9 @@ class CustomWorkerHost extends AbstractWorker {
 
   /** Enemy.despawn(i) / this.despawn() here: logic0 despawns it. */
   despawnRemote(entityIndex) {
-    if (isSpawnCommandRingBound() && tryPushDespawn(entityIndex)) return;
-    this.sendDataToWorker('logic0', { msg: 'despawn', entityIndex });
+    const generation = Messages.generationOf(entityIndex);
+    if (isSpawnCommandRingBound() && tryPushDespawn(entityIndex, generation)) return;
+    this.sendDataToWorker('logic0', { msg: 'despawn', entityIndex, generation });
   }
 
   /** Enemy.despawnAll() here: logic0 runs it. */

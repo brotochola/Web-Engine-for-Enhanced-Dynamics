@@ -2931,7 +2931,9 @@ export class GameObject {
     // 0 = inactive: during spawn, onSpawned may reject before activate.
     const activeState = Atomics.compareExchange(Transform.active, i, 1, ACTIVE_DESPAWNING);
     if (activeState !== 1) {
-      if (activeState === 0 && !abortSpawnHere(i) && instance !== null) instance._spawnAborted = true;
+      if (activeState !== 0 || abortSpawnHere(i) || Messages.callOffSpawn(i)) return;
+      if (Transform.active[i] === 1) GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
+      else if (instance !== null) instance._spawnAborted = true;
       return;
     }
 
@@ -2984,7 +2986,7 @@ export class GameObject {
    * inside its own onSpawned. On the page it is sent to logic0 and runs there.
    * @param {number|GameObject} entity
    * @returns {boolean} false when nothing was despawned or sent: not an entity
-   *   of this class, or (in a worker) not alive
+   *   of this class, or (in a worker) not alive nor being spawned
    */
   static despawn(entity) {
     const i = typeof entity === 'number' ? entity : entity != null ? entity.index : -1;
@@ -3013,9 +3015,12 @@ export class GameObject {
     if (Transform.active[i] !== 1) {
       // E-528: in its own spawn on this worker (an onSpawned that despawns its entity by index: a static one has no
       // `this`), the spawn is called off, as this.despawn() calls it off.
-      if (Transform.active[i] !== 0 || !isSpawningHere(i)) return false;
+      if (Transform.active[i] !== 0) return false;
       // E-534: the spawning stack keeps the flag, by index: no instance made to carry it.
-      return abortSpawnHere(i);
+      if (isSpawningHere(i)) return abortSpawnHere(i);
+      // Taken from the pool and not set up yet (the page's spawn, one handed to another worker).
+      if (Messages.callOffSpawn(i)) return true;
+      if (Transform.active[i] !== 1) return false; // else set up between the two reads
     }
     // E-528: the instance despawns the entity when there is one, or when an onDespawned method needs one; a type
     // whose onDespawned is static, or that has none, makes none.
@@ -3392,6 +3397,10 @@ export class GameObject {
       // Use pre-assigned index from main thread (already acquired atomically there)
       // Skip freeList operations - index was already removed from freeList
       i = preAssignedIndex;
+      if (Messages.isCalledOff(i)) {
+        GameObject._undoSpawn(EntityClass, i); // despawned before it got here
+        return fail;
+      }
     } else {
       // ATOMIC SPAWN: Any worker can spawn directly using atomic free list operations
       if (!EntityClass.freeList || !EntityClass.freeListTop) {
@@ -3846,19 +3855,11 @@ export class GameObject {
       }
     }
 
-    if (abortedHere || (instance !== null && instance._spawnAborted)) {
+    if (abortedHere || (instance !== null && instance._spawnAborted) || Messages.isCalledOff(i)) {
       // E-487: the marks its window kept go out now, as its window's end sent them.
       releaseSpawnMarks(i);
       if (instance !== null) instance._spawnAborted = false;
-      // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which physics finds
-      // and logic0 despawns.
-      GameObject._releaseSlotResources(i);
-      // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.
-      GameObject._deactivateSlotComponents(i);
-      GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
-      if (EntityClass.freeList && EntityClass.freeListTop) {
-        pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
-      }
+      GameObject._undoSpawn(EntityClass, i);
       return fail;
     }
 
@@ -3872,7 +3873,7 @@ export class GameObject {
     Transform.active[i] = 1;
     // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
     // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).
-    Messages.activateGeneration(i);
+    const stillWanted = Messages.activateGeneration(i);
     // DX-PARENTTREE: a child linked in its spawn keeps its link only with no body or a kinematic one.
     checkSpawnedChild(i);
     // A ShadowCaster's volume given in onSpawned draws with the entity's MeshRenderer row, its own or the volume's.
@@ -3899,7 +3900,29 @@ export class GameObject {
       logicWorker.queueSpawnListUpdate(i, EntityClass.entityType, EntityClass);
     }
 
+    if (!stillWanted) {
+      GameObject._despawnAt(EntityClass, i, GameObject._instanceOf(EntityClass, i));
+      return fail;
+    }
     return wantInstance ? instance : i;
+  }
+
+  /**
+   * Entity i's spawn ends before it was alive (called off in its onSpawned, or despawned before its setup): no
+   * onDespawned, and the slot free again.
+   * @param {Function} EntityClass
+   * @param {number} i
+   */
+  static _undoSpawn(EntityClass, i) {
+    // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which physics finds
+    // and logic0 despawns.
+    GameObject._releaseSlotResources(i);
+    // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.
+    GameObject._deactivateSlotComponents(i);
+    GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+    if (EntityClass.freeList && EntityClass.freeListTop) {
+      pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
+    }
   }
 
   /**

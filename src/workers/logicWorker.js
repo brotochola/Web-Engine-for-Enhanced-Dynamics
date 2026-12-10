@@ -4067,7 +4067,7 @@ class LogicWorker extends AbstractWorker {
 
       case 'despawn': {
         if (this.workerIndex !== 0) break;
-        this._mainThreadDespawn(data.entityIndex);
+        this._mainThreadDespawn(data.entityIndex, data.generation);
         break;
       }
 
@@ -4323,7 +4323,7 @@ class LogicWorker extends AbstractWorker {
   /** One ring command (drainSpawnCommands' visitor): a despawn, or a spawn set up at its reserved index. */
   _visitSpawnCommand(kind, typeId, entityIndex, x, y, owner) {
     if (kind === SPAWN_CMD_KIND.DESPAWN) {
-      this._mainThreadDespawn(entityIndex);
+      this._mainThreadDespawn(entityIndex, owner);
       return;
     }
     const extras = this._pendingDrainExtras;
@@ -4354,8 +4354,11 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  _mainThreadDespawn(entityIndex) {
+  /** A despawn from the page or a custom worker, for the entity that had `generation` when it was sent. */
+  _mainThreadDespawn(entityIndex, generation) {
     if (entityIndex < 0 || entityIndex >= this.globalEntityCount) return;
+    // That entity ended meanwhile, and the slot may have another.
+    if (Messages.lifeOver(entityIndex, generation)) return;
     // The static despawn picks the form: the instance's when there is one or an onDespawned method needs one, else
     // none made (a type whose onDespawned is static, or that has none).
     GameObject.despawn(entityIndex);
