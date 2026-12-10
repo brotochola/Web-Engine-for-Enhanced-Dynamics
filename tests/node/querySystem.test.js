@@ -559,7 +559,7 @@ test('a fresh classes literal gets the same query mask without the string key', 
   const warn = console.warn;
   console.warn = () => {};
   try {
-    assert.equal(querySystem._generateQueryMask([QueryTestComponentA, Late]), 1n << 0n);
+    assert.equal(querySystem._generateQueryMask([QueryTestComponentA, Late]), (1n << 0n) | (1n << 64n), 'a bit no type has');
   } finally {
     console.warn = warn;
   }

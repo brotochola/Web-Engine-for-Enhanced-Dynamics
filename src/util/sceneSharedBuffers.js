@@ -1616,6 +1616,9 @@ export function teardownSceneSharedState(scene) {
   scene.keyboard = {};
   Keyboard.initialize(null, null);
 
+  // A game's component class outlives the scene; its id does not: the next scene numbers its own from 0.
+  for (const pool of Object.values(scene.componentPools || {})) pool.ComponentClass.componentId = null;
+
   for (const registration of scene.registeredClasses) {
     const EntityClass = registration.class;
     if (EntityClass.instances) EntityClass.instances = [];

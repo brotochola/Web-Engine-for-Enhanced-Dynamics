@@ -696,8 +696,10 @@ export class QuerySystem {
     const trieHit = maskFromTrie(this.queryMaskByTrie, componentClasses);
     if (trieHit !== undefined) return trieHit;
 
-    // Extract and validate component IDs (cheap number operations)
+    // Extract and validate component IDs (cheap number operations). A component without one is in no entity type of this
+    // scene: it takes the bit past every id, so the query finds nothing (left out, it found every entity with the rest).
     const ids = [];
+    let allKnown = true;
     for (const ComponentClass of componentClasses) {
       const componentId = ComponentClass.componentId;
       if (componentId == null || typeof componentId !== 'number') {
@@ -705,6 +707,8 @@ export class QuerySystem {
           ComponentClass,
           `[QuerySystem] Component ${ComponentClass?.name || 'unknown'} has no componentId (got: ${componentId}). Was it registered?`
         );
+        ids.push(MAX_COMPONENTS);
+        allKnown = false;
         continue;
       }
       if (componentId >= MAX_COMPONENTS) {
@@ -712,6 +716,8 @@ export class QuerySystem {
           ComponentClass,
           `[QuerySystem] Component ${ComponentClass.name} has componentId ${componentId} >= MAX_COMPONENTS (${MAX_COMPONENTS})`
         );
+        ids.push(MAX_COMPONENTS);
+        allKnown = false;
         continue;
       }
       ids.push(componentId);
@@ -725,7 +731,7 @@ export class QuerySystem {
     const cached = this.queryMaskCache.get(cacheKey);
     if (cached !== undefined) {
       this.queryMaskByClasses.set(componentClasses, cached);
-      if (ids.length === componentClasses.length) maskIntoTrie(this.queryMaskByTrie, componentClasses, cached);
+      if (allKnown) maskIntoTrie(this.queryMaskByTrie, componentClasses, cached);
       return cached;
     }
 
@@ -738,7 +744,7 @@ export class QuerySystem {
     // Cache and return
     this.queryMaskCache.set(cacheKey, mask);
     this.queryMaskByClasses.set(componentClasses, mask);
-    if (ids.length === componentClasses.length) maskIntoTrie(this.queryMaskByTrie, componentClasses, mask);
+    if (allKnown) maskIntoTrie(this.queryMaskByTrie, componentClasses, mask);
     return mask;
   }
 
