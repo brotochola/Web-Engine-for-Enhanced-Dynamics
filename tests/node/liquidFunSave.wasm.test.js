@@ -1,13 +1,17 @@
 /**
- * A LiquidFun particle with a lifespan, saved and loaded: it dies when it would have, and a fading one goes on from the
- * alpha it had. A save held no lifespans, so such a particle lived for ever after a load, opaque. The host's own save
- * code (weedjsPost.js, physicsApi.js) over the shipped WASM, through the whole file format, into another world.
+ * The liquid saved and loaded: the host's own save code (weedjsPost.js, physicsApi.js) over the shipped WASM, through
+ * the whole file format, into another world.
+ *
+ * - A particle with a lifespan dies when it would have, and a fading one goes on from the alpha it had. A save held no
+ *   lifespans, so such a particle lived for ever after a load, opaque.
+ * - A save of a liquid world with no particles left clears the liquid the loading scene's create() made. It wrote no
+ *   section, so the load left that liquid.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
-import { packLiquidFunSnapshot, unpackLiquidFunSnapshot } from '../../src/core/save/liquidFunSave.js';
+import { packLiquidFunSnapshot } from '../../src/core/save/liquidFunSave.js';
 import { SAVE_MAGIC, encodeSave, decodeSave } from '../../src/core/save/entitySaveSnapshot.js';
 
 const read = (path) => readFileSync(new URL(`../../src/box2d/${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -23,6 +27,15 @@ const saveCode = `${functionText('weedjsSnapshotLiquidFun')}\n${functionText('we
 
 const STEP = 1 / 60;
 
+/** The host's save code on a world. */
+const makeHost = new Function('world', `
+  let liquidFunFading = false;
+  const liquidFunViews = null, liquidFunGroupsViews = null, hostEntityCount = 0;
+  const syncBodies = () => {}, drainCommands = () => {};
+  ${saveCode}
+  return { snapshot: weedjsSnapshotLiquidFun, restore: weedjsRestoreLiquidFun, fading: () => liquidFunFading };
+`);
+
 /** A liquid world without gravity, and the host's save code on it. */
 function makeWorld() {
   const { memory, fn } = instantiateBox2dWasm([], { pages: 1024 });
@@ -33,13 +46,7 @@ function makeWorld() {
   const world = new PhysicsWorld(0, 0, { lengthUnitsPerMeter: 100, numberOfPhysicsWorkers: 1 });
   world.bindBuffers(16, 0);
   world.createParticleSystem(10, 1000);
-  const host = new Function('world', `
-    let liquidFunFading = false;
-    const liquidFunViews = null, liquidFunGroupsViews = null, hostEntityCount = 0;
-    const syncBodies = () => {}, drainCommands = () => {};
-    ${saveCode}
-    return { snapshot: weedjsSnapshotLiquidFun, restore: weedjsRestoreLiquidFun, fading: () => liquidFunFading };
-  `)(world);
+  const host = makeHost(world);
   /** A 60 px box of particles at x, `life` seconds long (0: for ever), of colour `color`. */
   const box = (x, color, life = 0, fade = 0) => world.createParticleGroupBox(
     x, 0, 30, 30, 0, 0, 0.5, life, life, fade, 1, 0, 0, 0, 0, 0, 0, color,
@@ -56,13 +63,13 @@ function makeWorld() {
   return { world, host, box, look };
 }
 
-/** What a load hands the host: the snapshot packed, written to a file, read and unpacked. */
+/** What a load hands the host: the snapshot packed, written to a file and read. */
 async function throughTheFile(snapshot) {
   const file = await encodeSave({
     magic: SAVE_MAGIC, sceneName: 'Liquid', camera: null, sun: null, entities: [], joints: [],
     liquidFun: packLiquidFunSnapshot(snapshot),
   });
-  return unpackLiquidFunSnapshot((await decodeSave(file)).liquidFun);
+  return (await decodeSave(file)).liquidFun;
 }
 
 const FOREVER = 0xff0000ff;
@@ -108,4 +115,31 @@ test('particles without a lifespan stay after a load, and none is taken for a fa
   assert.equal(loaded.host.fading(), false);
   for (let s = 0; s < 300; s++) loaded.world.step(STEP, 4);
   assert.deepEqual(loaded.look(), { ff0000ff: { count: saved.count, alpha: 1 } });
+});
+
+test('a save of a world whose liquid is all gone leaves none after the load, whatever create() made', async () => {
+  const played = makeWorld();
+  played.box(0, OPAQUE, 0.1);
+  for (let s = 0; s < 10; s++) played.world.step(STEP, 4);
+  assert.deepEqual(played.look(), {}, 'every particle has died');
+  const saved = await throughTheFile(played.host.snapshot());
+  assert.equal(saved.count, 0);
+
+  const loaded = makeWorld();
+  loaded.box(0, FOREVER);
+  loaded.box(200, FADING, 1, 1);
+  assert.ok(loaded.world.getParticleCount() > 20);
+  assert.deepEqual(loaded.host.restore(saved), { ok: true, count: 0 });
+  assert.deepEqual(loaded.look(), {});
+  assert.equal(loaded.host.fading(), false);
+  for (let s = 0; s < 5; s++) loaded.world.step(STEP, 4);
+  assert.deepEqual(loaded.look(), {});
+  loaded.box(0, OPAQUE);
+  loaded.world.step(STEP, 4);
+  assert.ok(loaded.look().ff00ff00.count > 10, 'and the world takes new liquid');
+});
+
+test('no physics world: no liquid section', async () => {
+  assert.equal(makeHost(null).snapshot(), null);
+  assert.equal(await throughTheFile(null), null);
 });

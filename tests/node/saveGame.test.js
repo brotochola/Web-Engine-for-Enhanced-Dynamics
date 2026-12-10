@@ -195,9 +195,7 @@ test('joints + entityIndex binary roundtrip', () => {
 });
 
 test('liquidFun typed-array pack + binary roundtrip', async () => {
-  const { packLiquidFunSnapshot, unpackLiquidFunSnapshot } = await import(
-    '../../src/core/save/liquidFunSave.js'
-  );
+  const { packLiquidFunSnapshot } = await import('../../src/core/save/liquidFunSave.js');
   const snap = {
     count: 2,
     radius: 8,
@@ -244,12 +242,6 @@ test('liquidFun typed-array pack + binary roundtrip', async () => {
   snap.groupsLightIntensity[7] = 5000;
   const packed = packLiquidFunSnapshot(snap);
   assert.ok(packed.x instanceof Float32Array);
-  const unpacked = unpackLiquidFunSnapshot(packed);
-  assert.equal(unpacked.count, 2);
-  assert.deepEqual([...unpacked.x], [1, 3]);
-  assert.deepEqual([...unpacked.y], [2, 4]);
-  assert.deepEqual([...unpacked.vx], [...new Float32Array([0.1, 0.3])]);
-  assert.deepEqual([...unpacked.vy], [...new Float32Array([0.2, 0.4])]);
 
   const payload = samplePayload({
     entities: [],

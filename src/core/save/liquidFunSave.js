@@ -3,11 +3,11 @@
 /**
  * Pass through a live physics snapshot as a logical liquidFun payload (typed arrays).
  * @param {object|null} snap from weedjsSnapshotLiquidFun
+ * @returns {object|null} null: no liquid world, write no section. A world without particles is kept: a load of it then
+ * clears the liquid create() made.
  */
 export function packLiquidFunSnapshot(snap) {
-  if (!snap || !(snap.count > 0)) {
-    return null;
-  }
+  if (!snap) return null;
   return {
     count: snap.count | 0,
     radius: snap.radius,
@@ -28,34 +28,6 @@ export function packLiquidFunSnapshot(snap) {
     render: snap.render || null,
     groupsLightIntensity: snap.groupsLightIntensity || null,
   };
-}
-
-/**
- * Normalize liquidFun blob for weedjsRestoreLiquidFun (already typed arrays after binary decode).
- * @param {object|null} blob
- */
-export function unpackLiquidFunSnapshot(blob) {
-  if (!blob || !(blob.count > 0)) {
-    return {
-      count: 0,
-      x: new Float32Array(0),
-      y: new Float32Array(0),
-      vx: new Float32Array(0),
-      vy: new Float32Array(0),
-      flags: new Uint32Array(0),
-      userData: null,
-      color: null,
-      remainingLife: new Float32Array(0),
-      totalLife: new Float32Array(0),
-      groupIndex: null,
-      restOffset: null,
-      groups: null,
-      pairs: null,
-      render: null,
-      groupsLightIntensity: null,
-    };
-  }
-  return blob;
 }
 
 let _lfRequestSeq = 1;
@@ -100,7 +72,7 @@ function askPhysicsWorker(physicsWorker, message, replyMsg, timeoutMs, timeoutTe
 /**
  * Send a liquidFun blob to the physics worker for restore: a copy, so the caller's payload can be loaded again.
  * @param {Worker} physicsWorker
- * @param {object} payload unpacked snapshot (typed arrays)
+ * @param {object} payload packLiquidFunSnapshot's, or the decoded one
  * @param {number} [timeoutMs]
  */
 export function requestLiquidFunRestore(physicsWorker, payload, timeoutMs = 5000) {

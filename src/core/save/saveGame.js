@@ -14,7 +14,6 @@ import {
 import { SaveStore } from './saveStore.js';
 import {
   packLiquidFunSnapshot,
-  unpackLiquidFunSnapshot,
   requestLiquidFunSnapshot,
   requestLiquidFunRestore,
 } from './liquidFunSave.js';
@@ -331,8 +330,7 @@ export function applySavePayloadToScene(scene, payload, options = {}) {
     if (camera) applyCameraGlobals(camera);
     if (payload.liquidFun && scene.workers?.physics) {
       try {
-        const unpacked = unpackLiquidFunSnapshot(payload.liquidFun);
-        await requestLiquidFunRestore(scene.workers.physics, unpacked);
+        await requestLiquidFunRestore(scene.workers.physics, payload.liquidFun);
       } catch (err) {
         console.warn('[SaveGame] LiquidFun restore failed:', err);
       }

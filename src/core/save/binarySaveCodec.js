@@ -913,7 +913,8 @@ export function encodeBinarySaveBody(payload) {
   pushSection(sections, SECTION.SUN, (w) => writeSun(w, payload.sun));
   pushSection(sections, SECTION.ENTITIES, (w) => writeEntities(w, payload.entities));
   pushSection(sections, SECTION.JOINTS, (w) => writeJoints(w, payload.joints));
-  if (payload.liquidFun && (payload.liquidFun.count | 0) > 0) {
+  // Present with no particles too (as CHAINS below): a load then clears the liquid create() made.
+  if (payload.liquidFun) {
     pushSection(sections, SECTION.LIQUIDFUN, (w) => writeLiquidFun(w, payload.liquidFun));
   }
   if (payload.decals?.tiles?.length) {

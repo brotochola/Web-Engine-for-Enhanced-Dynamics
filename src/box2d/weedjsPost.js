@@ -4439,13 +4439,8 @@
 
 
   function weedjsSnapshotLiquidFun() {
-    if (!world || typeof world.snapshotParticles !== "function") {
-      return { count: 0, radius: 0, maxCount: 0, x: null, y: null, vx: null, vy: null, flags: null, render: null, groups: null, pairs: null };
-    }
-    const snap = world.snapshotParticles();
-    if (!snap) {
-      return { count: 0, radius: 0, maxCount: 0, x: null, y: null, vx: null, vy: null, flags: null, render: null, groups: null, pairs: null };
-    }
+    const snap = world ? world.snapshotParticles() : null;
+    if (!snap) return null;
     const n = snap.count | 0;
     let render = null;
     if (liquidFunViews && n > 0) {

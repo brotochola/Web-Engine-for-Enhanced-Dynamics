@@ -138,7 +138,7 @@ ENTITIES, per type: the type's name, the count n, n u32 indices, then each compo
 
 Tags 8 to 11 and 14 were the forms format 5 replaced; no later save has them, and they are not reused. Every section added since TWEENS2 starts with a layout byte: a record change bumps it instead of needing a new tag, and a layout other than the build's reads as an absent section (with a warning). A shared resource whose schema fingerprint (name, then each field name, type, length and atomic flag in layout order) differs from the bound class is skipped: raw bytes cannot be applied best-effort, and two schemas can share a byte size.
 
-CHAINS, FIXTURES and MESHES are written whenever that pool is bound, even with no records: on load, a present section clears geometry the saved entities did not have, while an absent one (a pool that was unbound) leaves whatever `onSpawned` built. Other empty optional sections are omitted. A load keeps tweens on entities the save does not own (`create()` runs again on a load); it replaces zoom tweens and tweens on restored or despawned entities. There is no JSON payload and no base64 on the wire.
+CHAINS, FIXTURES and MESHES are written whenever that pool is bound, even with no records: on load, a present section clears geometry the saved entities did not have, while an absent one (a pool that was unbound) leaves whatever `onSpawned` built. LIQUIDFUN is written whenever the scene has LiquidFun, even with no particles: on load the saved liquid replaces what `create()` emitted, down to none. Other empty optional sections are omitted. A load keeps tweens on entities the save does not own (`create()` runs again on a load); it replaces zoom tweens and tweens on restored or despawned entities. There is no JSON payload and no base64 on the wire.
 
 Helpers: `SaveStore.put/get/list/listForScene/remove`, `downloadSave`, `parseUploadedFile`.
 
@@ -226,7 +226,7 @@ Logical payload (after decode) includes:
 
 - `entities[]` — one table per entity type: `typeName`, `indices` (a Uint32Array of the entities' indices when saved, which joints, entity-id fields and camera follow are remapped from) and `components[]`, each with its `name`, `fingerprint` and `fields[]` (`name`, `length` elements per entity, `entityId`, and `values`, a typed array of the field's own kind). Plain data: a table crosses `postMessage` as it is, and its arrays are transferable
 - `joints[]` — full SoA dump via `Joint.serializeActive()`, recreated after entity spawn
-- `liquidFun` — optional typed-array snapshot from the physics worker
+- `liquidFun` — typed-array snapshot from the physics worker; `null` when the scene has no LiquidFun
 - `decals` — optional sparse DECALS tilemap (`tiles[]` with `fmt: 'deflate'|'raw'` + `bytes: Uint8Array`)
 
 A load copies what it sends to the workers, so the payload stays whole: a checkpoint kept in memory can be loaded as many times as the game likes.
