@@ -179,7 +179,7 @@ export class Ray {
    * @param {number} yFrom - Ray start Y
    * @param {number} xTo - Ray end X
    * @param {number} yTo - Ray end Y
-   * @param {number} maxDist - Maximum ray distance (optional)
+   * @param {number} maxDist - How far it looks: the ray stops there (optional)
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @returns {number} Entity index or -1
    */
@@ -256,20 +256,16 @@ export class Ray {
     // Calculate ray direction and length
     const dx = xTo - xFrom;
     const dy = yTo - yFrom;
-    const distSq = dx * dx + dy * dy; // OPTIMIZED: Calculate distSq first for early exit check
+    const distSq = dx * dx + dy * dy;
+    if (distSq === 0) return -1;
 
-    // Early exit if ray is too short or too long (avoid sqrt if possible)
-    if (distSq === 0 || (maxDist !== INF && distSq > maxDist * maxDist)) {
-      return -1;
-    }
-
-    // Calculate length only if we pass the early exit (OPTIMIZED: avoid sqrt in early exit path)
     const rayLength = Math.sqrt(distSq);
 
     // Normalize direction
     const dirX = dx / rayLength;
     const dirY = dy / rayLength;
-    const capped = maxDist !== INF && maxDist < rayLength ? maxDist : rayLength;
+    // A ray longer than maxDist stops there.
+    const capped = maxDist < rayLength ? maxDist : rayLength;
     ray[RAY_DIR_X] = dirX;
     ray[RAY_DIR_Y] = dirY;
     ray[RAY_LEN] = capped;
@@ -297,7 +293,7 @@ export class Ray {
    * @param {number} yFrom - Ray start Y
    * @param {number} xTo - Ray end X
    * @param {number} yTo - Ray end Y
-   * @param {number} maxDist - Maximum ray distance (optional)
+   * @param {number} maxDist - The longest ray it casts (optional): a longer one is a miss, not cut as cast's is
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @param {Object} [out] - Optional stable output object. Defaults to a borrowed static object.
    * @param {number} [excludeEntity=-1] - Entity index to ignore (shooter).
@@ -676,7 +672,7 @@ export class Ray {
    * @param {number} yFrom - Ray start Y
    * @param {number} xTo - Ray end X
    * @param {number} yTo - Ray end Y
-   * @param {number} maxDist - Maximum ray distance (optional)
+   * @param {number} maxDist - How far it looks: the ray stops there (optional)
    * @param {number} maxHits - Maximum number of hits to return (default: 10)
    * @param {number} mask - Collision layer bitmask (default 0xFFFFFFFF = hit all layers)
    * @param {Array} [out] - Optional stable output array. Defaults to a borrowed static array.
@@ -717,8 +713,8 @@ export class Ray {
     const ray = RAY;
     const xFrom = ray[RAY_X];
     const yFrom = ray[RAY_Y];
-    const xTo = ray[RAY_TO_X];
-    const yTo = ray[RAY_TO_Y];
+    let xTo = ray[RAY_TO_X];
+    let yTo = ray[RAY_TO_Y];
     const maxDist = ray[RAY_MAX];
     const outHits = out || Ray._tempHitsArray;
     Ray._tempAllHitsCount = 0;
@@ -729,14 +725,19 @@ export class Ray {
     const dy = yTo - yFrom;
     const distSq = dx * dx + dy * dy;
 
-    if (distSq === 0 || (maxDist !== INF && distSq > maxDist * maxDist)) {
+    if (distSq === 0 || maxDist <= 0) {
       outHits.length = 0;
       return outHits;
     }
 
-    const rayLength = Math.sqrt(distSq);
+    let rayLength = Math.sqrt(distSq);
     const dirX = dx / rayLength;
     const dirY = dy / rayLength;
+    if (maxDist < rayLength) {
+      rayLength = maxDist;
+      xTo = xFrom + dirX * maxDist;
+      yTo = yFrom + dirY * maxDist;
+    }
     const hitCap = maxHits > 0 ? maxHits : 1;
     if (Ray._topEntity.length < hitCap) {
       Ray._topEntity = new Int32Array(hitCap);

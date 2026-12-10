@@ -7,8 +7,8 @@ import { Grid } from '../../src/core/grid.js';
 import { Ray } from '../../src/core/ray.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
 
-// The rays of a game whose walls and spawns sit on round numbers: one that starts exactly on a cell's edge, and one
-// along a wall's side.
+// The rays of a game whose walls and spawns sit on round numbers: one that starts exactly on a cell's edge, one along a
+// wall's side, and maxDist as the guide gives it (cast and castAll stop the ray there, castWithInfo refuses a longer one).
 
 const CELL = 128;
 const COLS = 8;
@@ -71,4 +71,15 @@ test('castAll: a ray along a wall\'s side gives no hit with a NaN distance', () 
   world([[200, 300, 40, 40], [200, 420, 60, 40]]);
   const hits = Ray.castAll(180, 100, 180, 500);
   assert.deepEqual(hits.map((h) => [h.entityIndex, h.distance]), [[1, 300]]);
+});
+
+test('maxDist: cast and castAll look as far as it, castWithInfo refuses a longer ray', () => {
+  world([[200, 64, 20, 20], [600, 64, 20, 20]]);
+  const far = [10, 64, 900, 64];
+  assert.equal(Ray.cast(...far, 300), 0, 'the box 180 px away, on a ray to a point 890 px away');
+  assert.equal(Ray.cast(...far, 100), -1, 'nothing within 100 px');
+  assert.deepEqual(Ray.castAll(...far, 300).map((h) => h.entityIndex), [0], 'not the one past it');
+  assert.deepEqual(Ray.castAll(...far, 1000).map((h) => h.entityIndex), [0, 1]);
+  assert.equal(Ray.castWithInfo(...far, 300).hit, false);
+  assert.equal(Ray.castWithInfo(...far, 900).entityIndex, 0);
 });
