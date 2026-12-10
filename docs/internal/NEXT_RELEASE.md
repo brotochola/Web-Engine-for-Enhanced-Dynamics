@@ -7,6 +7,21 @@ In the next release (since v0.18.0):
 
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **On WebGL the shadows of small casters are whole** (N-547). Since the atlas has mip levels (v0.16.0) the shadow maps cut
+  a caster by a blurred level of its picture there, so a person's feet, head or thin legs could cast nothing and the
+  shadow started off the feet. They read the full picture now, as WebGPU always did.
+- **A lamp whose shadows reach past the screen casts sharp ones** (E-593). Its shadow tile spreads its texels over the
+  floor in view, not over its whole reach: a moon or a floodlight with a radius of thousands of px drew shadows in blocks
+  some 50 px wide and people cast none. Lamps whose reach ends in view look as they did.
+- **A lit scene loads 29 whole `.lpc` characters and more** (N-540): with their normal maps v0.18.0 stopped at load
+  ("does not fit"). The maps' page grows up to 8 192 px a side and equal normal maps share their place, so the 47 of the
+  LPC Crowd demo fit; past the GPU's own limit the load says what to leave out.
+- **A fixed `lighting.lampShadowTile` that does not fit shrinks**, with one warning: with 1024 and the 20 lamps of the
+  default `maxShadowCastingLights`, the ninth lamp on read another's shadows.
+- **The grab takes the entity drawn nearest the cursor**, so of two at different heights it is the one under the hand.
+- **`onDirectionChanged` is not called with `null`** for an `.lpc` character whose file did not load.
+- **No warnings for the directions a game excludes** (N-549): `excludeAnimations` with a `directions` count left one
+  warning per direction.
 
 In v0.18.0 (since v0.17.0):
 
