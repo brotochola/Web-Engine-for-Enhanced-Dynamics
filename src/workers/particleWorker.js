@@ -1572,7 +1572,8 @@ class ParticleWorker extends AbstractWorker {
   }
 
   /**
-   * Tick all active bullets: move, raycast prev→next, write impacts, despawn on hit.
+   * Tick all active bullets: move, raycast prev→next, write impacts, despawn on hit, or once a bullet can hit nothing
+   * any more (gone from the world and from the screen).
    * Builds activeBulletsData and visibleBulletsData. Logic workers poll impactBuffer at frame start.
    */
   tickAllBullets(deltaTime, dtRatio) {
@@ -1624,15 +1625,30 @@ class ParticleWorker extends AbstractWorker {
     const minY = cameraBounds.minY;
     const maxY = cameraBounds.maxY;
 
+    // Where a bullet's ray ends: the grid's edge (whole cells, so it can reach past the world's) or the world's.
+    const endX = Math.max(this.config.worldWidth, Grid.gridWidth * Grid.cellSize);
+    const endY = Math.max(this.config.worldHeight, Grid.gridHeight * Grid.cellSize);
+    const vx = BulletComponent.vx;
+    const vy = BulletComponent.vy;
+
     let visibleCount = 0;
     for (let idx = 0; idx < activeCount; idx++) {
       const i = activeData[1 + idx];
-      const sx = x[i] * camZoom - camOffX;
-      const sy = y[i] * camZoom - camOffY;
+      const bx = x[i];
+      const by = y[i];
+      const sx = bx * camZoom - camOffX;
+      const sy = by * camZoom - camOffY;
       const onScreen = sx > minX && sx < maxX && sy > minY && sy < maxY;
       isItOnScreen[i] = onScreen ? 1 : 0;
       if (onScreen) {
         visibleData[1 + visibleCount++] = i;
+      } else if (
+        (bx < 0 && vx[i] < 0) || (bx > endX && vx[i] > 0) || (by < 0 && vy[i] < 0) || (by > endY && vy[i] > 0) ||
+        bx !== bx || by !== by
+      ) {
+        // Nothing to hit and nothing to see from here on: a miss kept its slot for good, until the pool ran out. (The
+        // last two: a bullet at NaN, a direction normalised from 0, 0.)
+        BulletPool.despawn(i);
       }
     }
     visibleData[0] = visibleCount;
