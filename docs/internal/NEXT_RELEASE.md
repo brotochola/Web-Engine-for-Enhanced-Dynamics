@@ -18,6 +18,13 @@ In the next release (since v0.18.0):
   LPC Crowd demo fit; past the GPU's own limit the load says what to leave out.
 - **A fixed `lighting.lampShadowTile` that does not fit shrinks**, with one warning: with 1024 and the 20 lamps of the
   default `maxShadowCastingLights`, the ninth lamp on read another's shadows.
+- **What flies keeps its shadow at the screen's edge** (N-541): an entity with a `Transform.z` past the view's side casts
+  as long as its shadow lands in view; it popped off before, and an `.lpc` or Adobe character in the air vanished when
+  its floor point left the screen.
+- **With the camera straight down or from the side (pitch 90 or 0), height is right in the light and the meshes** (N-543,
+  N-544): what flies is lit at its height, not as the floor under it, and a mesh stays on its sprite instead of z px over
+  it (with the lighting off, at any pitch).
+- **A decoration that changes owner takes the new owner's light** at once (N-542).
 - **The grab takes the entity drawn nearest the cursor**, so of two at different heights it is the one under the hand.
 - **`onDirectionChanged` is not called with `null`** for an `.lpc` character whose file did not load.
 - **No warnings for the directions a game excludes** (N-549): `excludeAnimations` with a `directions` count left one

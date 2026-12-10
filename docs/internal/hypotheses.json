@@ -28618,7 +28618,7 @@
       "id": "N-541",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A flyer's shadow pops off while it lands in view: the cull counts the raised sprite and its floor point, not where the sun's shadow lands (z times up to shadowMaxLengthRatio away)",
       "aliases": [
@@ -28626,7 +28626,9 @@
         "z cull shadow"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2375"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 reviewing v0.18.0, proved on the real pre-render worker: at 45 degrees of sun an entity at z 400 and 200 px past the left edge sends no caster row, its shadow belongs 200 px inside.",
       "next": ""
@@ -28635,7 +28637,7 @@
       "id": "N-542",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A decoration slot reused for another owner keeps the old owner's id in the G-buffer: deco_key does not compare the owner, which is in the statics since N-505",
       "aliases": [
@@ -28643,7 +28645,9 @@
         "hat keeps old owner"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2376"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 reviewing v0.18.0, proved on the real preRenderEmit.wasm: the owner changes and the row is not marked.",
       "next": ""
@@ -28652,14 +28656,16 @@
       "id": "N-543",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "Under a flat camera (pitch 90 or 0) a flyer is lit as if it stood on the floor: its height reaches the G-buffer times heightScaleY, which is 0",
       "aliases": [
         "flat camera z light"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2377"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 reviewing v0.18.0: a drone at z 150 over a 60 px building is drawn in the building's shadow; the guide says its pixels take light at their own height plus z.",
       "next": ""
@@ -28668,14 +28674,16 @@
       "id": "N-544",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "Under a flat camera a mesh is drawn z px higher than its sprite: the mesh batches take heightScaleY 1 where the camera has 0",
       "aliases": [
         "flat camera mesh lift"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2378"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 reviewing v0.18.0: at z 40 under pitch 90 the sprite is lifted 0 px and its mesh 40.",
       "next": ""
@@ -50935,6 +50943,56 @@
       "text": "Closed (a2005423). particlePresetAlloc.test.js failed 6 of 6 runs on Node 24 (0.237 to 0.250 bytes a shot from SoundManager._writeSlotListed, the one failure on record) and 0 on Node 22. The engine does not allocate there once optimized: Node 24 turns Maglev on, so the function reaches TurboFan at shot 40 096 instead of 11 148 and boxes doubles for some 16 shots near shot 29 090, inside the 10 000 the test counts. The driver now runs with --no-maglev and warms up until 1000 shots allocate nothing (at most 60 000). Same bound; an allocation planted in _writeSlotListed, every shot or one in 512, still fails by its name.",
       "commits": [
         "a2005423"
+      ]
+    },
+    {
+      "id": "R-2375",
+      "date": "2026-12-10",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "A flyer past the view's side keeps the shadow that lands in view",
+      "verdict": "kept",
+      "text": "Fixed (dbe9f975, f91e16bf). The render queue's rows make the caster rows, and the collect culled a sprite with a Transform.z by its floor point and by where it is drawn, so a flyer past the view's margin sent no caster and its shadow popped off in the middle of the screen (z 400 at x -200, the sun at 45 degrees: it lands at x 200). Pre-render asks once a frame whether any entity has a z, and then two walks of their own keep a caster off the floor whose landing, the sun's or the farthest any lamp can throw (never past z R / h, nor R), meets the view. The .lpc and Adobe characters' cull takes the lift and the landing too: at pitch 47 one at z 400 was missing while its feet stood below the screen. With nothing in the air the collect calls what it called: engine.wasm's 100 earlier functions are the same instruction for instruction (wasm-dis); +5.7 KB for the new ones. Tests on the real worker against the shadow maps' own landings: 1 200 sun and 300 lamp shadows, straight and turned cameras.",
+      "commits": [
+        "dbe9f975",
+        "f91e16bf"
+      ]
+    },
+    {
+      "id": "R-2376",
+      "date": "2026-12-10",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "A decoration slot's new owner reaches the G-buffer",
+      "verdict": "kept",
+      "text": "Fixed (d3cbc5ad; 9e08994a for the second place). Since N-505 (a decoration lit as its owner) a decoration's statics hold its owner's id, and only marked rows send their statics; the record the mark compares did not have the owner. The pool gives the last freed slot first, so the same hat taken off one entity and put on another in one tick kept the first owner's id in the G-buffer until another static changed. The owner joins the record's tint word. A custom layer's batch, which writes the same shared statics, now gets the owner column too: an owned decoration it sent took id 0.",
+      "commits": [
+        "d3cbc5ad",
+        "9e08994a"
+      ]
+    },
+    {
+      "id": "R-2377",
+      "date": "2026-12-10",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Under a flat camera a flyer is lit at its height",
+      "verdict": "kept",
+      "text": "Fixed (bc4dde34). The G-buffer takes a row's height back from its lift on the screen, z x heightScaleY, which is 0 under pitch 90 (straight down) and pitch 0 (from the side): a drone 150 px up was lit as the floor under it, inside any building's shadow. The lift is z x 2^-40 there, too little to move a vertex, enough to read z from, in GLSL and WGSL alike. A row on the floor takes the texel it did.",
+      "commits": [
+        "bc4dde34"
+      ]
+    },
+    {
+      "id": "R-2378",
+      "date": "2026-12-10",
+      "time": "03:46",
+      "timeFrom": "recorded",
+      "title": "Under a flat camera a mesh stays on its sprite",
+      "verdict": "kept",
+      "text": "Fixed (2207f03e). The mesh pose table took a heightScaleY of 0 as 1, so under pitch 90 or 0 a mesh on an entity at z 40 was drawn 40 px above its sprite. The scale also came from the lighting's setup, so with the lighting off it was 1 at any pitch: at pitch 47 a mesh rose 40 px where its sprite rises 27. It takes the camera's own scale now, 0 included, except on a sunProjected layer, whose lift is a height to cast from.",
+      "commits": [
+        "2207f03e"
       ]
     }
   ],
