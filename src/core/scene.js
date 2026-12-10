@@ -3307,12 +3307,15 @@ class Scene extends SceneCore {
     const workers = this.getAllWorkers();
     if (!workers.length) return Promise.resolve();
     const id = (this._barrierSeq = (this._barrierSeq | 0) + 1);
+    // A call still waiting was posted before this one: what answers this one answers it.
+    const earlier = this._barrier;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this._barrier?.id !== id) return;
         console.warn(`[Scene] pauseAndSettle: ${this._barrier.left} worker(s) did not answer`);
+        const barrier = this._barrier;
         this._barrier = null;
-        resolve();
+        barrier.resolve();
       }, timeoutMs);
       this._barrier = {
         id,
@@ -3320,6 +3323,7 @@ class Scene extends SceneCore {
         resolve: () => {
           clearTimeout(timer);
           resolve();
+          earlier?.resolve();
         },
       };
       for (const worker of workers) worker.postMessage({ msg: 'barrier', id });

@@ -127,3 +127,10 @@ test('a manual-step scene is not paused or resumed by a save', async () => {
   }
   assert.deepEqual(log, []);
 });
+
+test('two pauseAndSettle() at once both resolve', async () => {
+  const { scene } = fakeScene([1, 5]);
+  const settled = Promise.all([scene.pauseAndSettle(), scene.pauseAndSettle()]).then(() => 'settled');
+  const late = new Promise((r) => setTimeout(r, 300, 'the first never did'));
+  assert.equal(await Promise.race([settled, late]), 'settled');
+});
