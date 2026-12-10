@@ -15,7 +15,9 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
 - **Hot loops:** don't merge copies through a shared helper or add a loop-invariant branch inside
   them; that cost 10–30 % (review R8). Send the rare case to its own copied loop instead
   (E-41, E-51, E-52 do this). Keep hot callees under TurboFan's 460-byte inline limit when they
-  take or return doubles (a non-inlined call boxes them: E-59).
+  take or return doubles (a non-inlined call boxes them: E-59). Before a release and after touching
+  one, `node tests/bench/functionSizes.mjs --vs <rev>` (12 s, no browser) lists what crossed the limit since `rev`
+  (N-548: the facing pass went over it in v0.18.0 and no suite said so).
 - **No doubles across a call TurboFan may leave out.** Inlining is transitive and has a budget
   (920 bytecode bytes per function), so splitting a callee into small integer-argument functions
   only moves the boxed call deeper. On a hot path, write the doubles into a module `Float64Array`
