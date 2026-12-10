@@ -274,6 +274,11 @@ export const ASSETS_DEFAULTS = Object.freeze({
   trimAlphaThreshold: 0,
   /** Padding between packed sprites (prevents texture bleeding) */
   atlasPadding: 2,
+  /**
+   * E-603: frames that draw one part of their characters (an .lpc's pieces) with normals that differ by this mean angle
+   * or less, in degrees, keep one normal map; 0: only identical maps are shared
+   */
+  shareNormalsWithinDegrees: 15,
   /** SST-6: a packed atlas kept in Cache Storage by a hash of its inputs, loaded from there next time; false packs each load */
   atlasCache: true,
 });

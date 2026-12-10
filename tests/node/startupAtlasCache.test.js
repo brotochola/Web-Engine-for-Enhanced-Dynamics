@@ -56,7 +56,7 @@ test('the key\'s text: the format, version, code, assets, resolved options and s
   assert.equal(text.version, '9');
   assert.equal(text.code, 'c0de');
   assert.deepEqual(text.options, {
-    maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0,
+    maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, shareNormalsWithinDegrees: 15,
     sceneHeightScaleY: null, sceneFloorScaleY: null, builtins: [['_lightGlow', true]],
   });
   assert.deepEqual(atlasCacheSources({ b: '/b.png', a: '/a.png', spritesheets: { s: { json: '/s.json', png: '/s.png', heightMap: { png: '/h.png', maxHeight: 2 }, reliefMap: '/r.png' } } }),

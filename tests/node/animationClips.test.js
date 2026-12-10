@@ -138,6 +138,13 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
   assert.equal(names.length, a.rectSprites.length);
   assert.ok(names.length < layers / 2, `${names.length} distinct rects for ${layers} layers`);
   for (const s of new Set(a.pieceSpriteNames)) assert.ok(sheet.frames[s] && sheet.animations[s][0] === s, s);
+  // E-603: with the document's pieces, each frame says the first piece that draws its rect and where it lies in the cell.
+  assert.ok(Object.values(sheet.frames).every((f) => f.part === undefined));
+  const withParts = pieceSheetJson(a, doc.meta.size, doc.pieces);
+  for (const [s, f] of Object.entries(withParts.frames)) {
+    const [first, piece] = Object.entries(doc.pieces).find(([, p]) => p.rect.join() === [f.frame.x, f.frame.y, f.frame.w, f.frame.h].join());
+    assert.deepEqual(f.part, { name: first, x: piece.at[0], y: piece.at[1] }, s);
+  }
 });
 
 test('lpcPieceAsset: events as bits a step, points a frame, the frame rule through the timing rows', async () => {

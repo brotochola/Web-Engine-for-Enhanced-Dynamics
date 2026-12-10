@@ -21,6 +21,7 @@ import { makeCanvas2d, readImagePixels } from './canvas2d.js';
 import { decalTexturesFrom, exportedFrame } from './atlasFrames.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
 import { inferPrism, prismMapsFor } from './prismInference.js';
+import { shareNormalsAngle } from './sharedNormals.js';
 import { paintMapsPage, twinFormatFor, twinPageIn } from './twinPage.js';
 
 export { paintMapsPage, twinFormatFor };
@@ -245,6 +246,8 @@ const INF_SIDE = Infinity;
  * @param {number} options.atlasPadding - Padding between sprites (default: 2)
  * @param {boolean} options.trimImages - Trim transparent pixels from individual images (default: true)
  * @param {number} options.trimAlphaThreshold - Alpha threshold for trimming (default: 0)
+ * @param {number} [options.shareNormalsWithinDegrees] - E-603: frames of one part whose normals differ by this mean angle
+ *   or less keep one normal map (sharedNormals.js; default: 15; 0: identical maps only)
  * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
  *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
@@ -274,6 +277,7 @@ export async function buildBigAtlas(
     atlasPadding = ASSETS_DEFAULTS.atlasPadding,
     trimImages = ASSETS_DEFAULTS.trimImages,
     trimAlphaThreshold = ASSETS_DEFAULTS.trimAlphaThreshold,
+    shareNormalsWithinDegrees = ASSETS_DEFAULTS.shareNormalsWithinDegrees,
     keepMapsTexels = false,
     sceneHeightScaleY = NaN,
     sceneFloorScaleY = NaN,
@@ -281,6 +285,8 @@ export async function buildBigAtlas(
     decals = false,
     mapsCanvas: wantMapsCanvas = true,
   } = options;
+
+  const normalsWithin = shareNormalsAngle(shareNormalsWithinDegrees);
 
   debugWorkerLog('🎨 Creating BigAtlas from assets...');
   if (trimImages) {
@@ -551,6 +557,8 @@ export async function buildBigAtlas(
               // E-496: the frame's rectangle in its sheet, untrimmed: sheets naming the same map files share the twin's
               // rectangle of a frame at the same place (_paintMapsPage).
               frameRect: frame,
+              // E-603: the part it draws, by which frames alike share a normal map (pieceSheetJson; null: none said).
+              part: frameData.part ?? null,
               // The sheet's pixels the trim read (null without a trim): the twin page cuts the frame's colour from them
               // instead of reading the sheet back again.
               sheetPixels: maps ? sheetPixels : null,
@@ -776,7 +784,7 @@ export async function buildBigAtlas(
   const format = twinFormatFor(imagesToPack);
   loadMark('atlas maps');
   const twinPacked = format !== 'heightAndNormal';
-  const twinA = paintMapsPage(imagesToPack, maxWidth, maxHeight, keepMapsTexels || twinPacked || !wantMapsCanvas, wantMapsCanvas && !twinPacked);
+  const twinA = paintMapsPage(imagesToPack, maxWidth, maxHeight, keepMapsTexels || twinPacked || !wantMapsCanvas, wantMapsCanvas && !twinPacked, normalsWithin);
   // E-497: the page in its format (the windows stay in full-resolution texels; the shaders read through the format).
   const twin = twinA !== null && twinPacked ? twinPageIn(twinA, format, keepMapsTexels || !wantMapsCanvas, wantMapsCanvas) : twinA;
   const mapsCanvas = twin !== null ? twin.canvas : null;
