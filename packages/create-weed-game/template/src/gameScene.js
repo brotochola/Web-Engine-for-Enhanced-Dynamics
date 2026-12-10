@@ -35,7 +35,7 @@ class Player extends GameObject {
       const len = Math.sqrt(ax * ax + ay * ay);
       const kick = 900 * this.rigidBody.mass; // an impulse: mass × change of speed (px/s)
       this.applyImpulse((ax / len) * kick, (ay / len) * kick);
-      this.emit('dash'); // to the scene, on the page
+      Scene.send({ event: 'dash' }); // to the scene, on the page: its onMessage
     }
   }
 }
@@ -75,15 +75,18 @@ export class GameScene extends Scene {
   // Runs for a new game and for a loaded save. The scene runs on the page.
   create() {
     this.dashes = 0;
-    this.on('dash', () => {
-      this.dashes++;
-      this.showHud();
-    });
     const t = 20;
     Wall.spawn({ x: WORLD_W / 2, y: t / 2, w: WORLD_W, h: t });
     Wall.spawn({ x: WORLD_W / 2, y: WORLD_H - t / 2, w: WORLD_W, h: t });
     Wall.spawn({ x: t / 2, y: WORLD_H / 2, w: t, h: WORLD_H });
     Wall.spawn({ x: WORLD_W - t / 2, y: WORLD_H / 2, w: t, h: WORLD_H });
+    this.showHud();
+  }
+
+  // What the entities send: they run on workers and cannot touch the page.
+  onMessage({ event }) {
+    if (event !== 'dash') return;
+    this.dashes++;
     this.showHud();
   }
 

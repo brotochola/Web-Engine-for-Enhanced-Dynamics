@@ -262,3 +262,51 @@ test('the template scene registers cleanly and compiles for blob workers', async
   assert.deepEqual(warnings, []);
   new Function('exports', 'WEED', transformBlobScript(fs.readFileSync(file, 'utf8'), 'http://x/gameScene.js'));
 });
+
+// The template is the first code a newcomer reads, and nothing ran it: it called scene.on and entity.emit for two releases
+// after they were gone, and the new game stopped at its loading line. Its scene and its player run here on the engine's
+// classes, with the world and the keys played by the test.
+test('the template scene runs: create, a dash the player sends, a save and its load', async () => {
+  const { default: WEED } = await import('../../src/index.js');
+  globalThis.WEED = WEED;
+  const { GameScene } = await import(pathToFileURL(path.join(TEMPLATE, 'src/gameScene.js')).href);
+  const [Player, Wall] = GameScene.entities.map(([C]) => C);
+  const spawned = [];
+  const texts = {};
+  const kept = { send: Object.getOwnPropertyDescriptor(WEED.Scene, 'send'), isDown: WEED.Keyboard.isDown, isPressed: WEED.Keyboard.isPressed, document: globalThis.document };
+  const scene = Object.create(GameScene.prototype);
+  try {
+    Player.spawn = (c) => spawned.push(['player', c]);
+    Wall.spawn = (c) => spawned.push(['wall', c]);
+    globalThis.document = { getElementById: (id) => ({ set textContent(text) { texts[id] = text; } }) };
+    // A send arrives as a copy, in the scene's onMessage.
+    WEED.Scene.send = (data) => { scene.onMessage(structuredClone(data)); return true; };
+    WEED.Keyboard.isDown = (key) => key === 'd';
+    WEED.Keyboard.isPressed = (key) => key === 'space';
+
+    scene.create();
+    scene.createNewGame();
+    assert.deepEqual(spawned.map(([what]) => what), ['wall', 'wall', 'wall', 'wall', 'player']);
+    assert.match(texts.hud, /dashes: 0$/);
+
+    const pushes = [];
+    const player = { __proto__: Player.prototype, addAcceleration: (x, y) => pushes.push([x, y]), applyImpulse: (x, y) => pushes.push([x, y]) };
+    Object.defineProperty(player, 'rigidBody', { value: { mass: 2 } });
+    player.tick();
+    assert.deepEqual(pushes, [[2400, 0], [1800, 0]], 'it accelerates right, and the dash pushes the same way');
+    assert.match(texts.hud, /dashes: 1$/);
+
+    const custom = structuredClone(scene.onSaveGame());
+    scene.create();
+    assert.match(texts.hud, /dashes: 0$/);
+    scene.onLoadGame({ custom });
+    assert.match(texts.hud, /dashes: 1$/);
+  } finally {
+    delete Player.spawn;
+    delete Wall.spawn;
+    if (kept.send) Object.defineProperty(WEED.Scene, 'send', kept.send);
+    WEED.Keyboard.isDown = kept.isDown;
+    WEED.Keyboard.isPressed = kept.isPressed;
+    globalThis.document = kept.document;
+  }
+});
