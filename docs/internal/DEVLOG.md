@@ -52,6 +52,17 @@ identity, and anything sent by index must say which life it was for. The third f
 load because it was taken after an explosion, and two workers pouring water at once that swapped each other's colours
 (N-555, N-556, N-559).
 
+**Explosions jumped, and it was the exporter's scissors.** TexturePacker cuts the empty border off each frame and writes
+where the piece had been. The engine read where the piece was in the sheet and not where it had been in the picture, so
+every frame was centred on what was left of it: an explosion moved up to 73 pixels between two of its own frames. Nobody
+had said a word, because fire and smoke move anyway. Frames are drawn in their place now, and Predator's prebaked atlas
+was baked again (N-559).
+
+**A last hunt, where a player's hands are.** A window resized while the game is paused went black. A bullet that missed
+kept its slot for good, so after as many misses as bullets nobody could shoot. On a canvas shown at half its size the mouse
+pointed elsewhere. A key held across a scene change was pressed again in the next one. A map with its tileset in a file of
+its own, which is how Tiled saves it, had no tiles. Thirty-odd fixes, each with its test (N-559).
+
 **Box2D was blind to angles.** The module is built with `-ffast-math`, and Box2D rounds an angle to whole turns by
 adding a huge constant and taking it away again. The compiler saw that the two cancel, so every angle that went in came
 out as zero. It had been so for months without a trace: the engine sent a body's turn again by another road right after making
