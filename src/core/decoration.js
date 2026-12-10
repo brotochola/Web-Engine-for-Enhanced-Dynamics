@@ -639,8 +639,16 @@ function skewAt(i) {
 /** sway = on (a boolean), on a decoration that is not sheared. */
 function swayAt(i, on) {
   DecorationComponent.sway[i] = on ? SWAY_LOOP : SWAY_OFF;
-  if (!on) DecorationComponent.swayPhase[i] = 0;
-  else DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
+  if (on) {
+    DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
+    return;
+  }
+  DecorationComponent.swayPhase[i] = 0;
+  // Nobody writes the facing of one that does not sway, so it would stay at the angle of its last swayed frame. An
+  // attached one is composed again every frame.
+  if (DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return;
+  DecorationComponent.rotC[i] = DecorationComponent.baseRotC[i];
+  DecorationComponent.rotS[i] = DecorationComponent.baseRotS[i];
 }
 
 /** impulseSway: amplitude and frequency in SETTER_ARGS[0] and [1] (float32, as their columns hold them). */
