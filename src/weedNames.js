@@ -54,7 +54,7 @@ export { LpcAnimComponent } from './components/lpcAnimComponent.js';
 export { ParticleComponent } from './components/particleComponent.js';
 export { DecorationComponent } from './components/decorationComponent.js';
 export { LightEmitter } from './components/lightEmitter.js';
-export { CAST_KIND, ShadowCaster } from './components/shadowCaster.js';
+export { CAST_KIND, CAST_VIEW, ShadowCaster } from './components/shadowCaster.js';
 export { DirectionalSprite, FACING_FROM } from './components/directionalSprite.js';
 export { DIRECTION_NAMES } from './core/spriteDirections.js';
 export { FlashComponent } from './components/flashComponent.js';

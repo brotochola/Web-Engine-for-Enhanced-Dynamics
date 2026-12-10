@@ -3,6 +3,11 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.18.0):
+
+- **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
+  column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+
 In v0.18.0 (since v0.17.0):
 
 **In short.** New: height above the floor (`Transform.z` and `localZ`): sprites, meshes, particles, flashes and lights

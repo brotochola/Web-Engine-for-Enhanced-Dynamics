@@ -741,6 +741,7 @@ export interface QuerySystemPrecomputeComponentMap {
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;
   CAST_KIND: typeof CAST_KIND;
+  CAST_VIEW: typeof CAST_VIEW;
   DirectionalSprite: typeof DirectionalSprite;
   FACING_FROM: typeof FACING_FROM;
   DIRECTION_NAMES: typeof DIRECTION_NAMES;
@@ -5337,6 +5338,13 @@ export declare class DirectionalSprite extends Component {
  */
 export declare const CAST_KIND: Readonly<{ AUTO: 0; SPRITE: 1; HEIGHT_MAP: 2; BOX: 3; HULL: 4; WALL: 5; NONE: 6; LATHE: 7 }>;
 
+/**
+ * The values of the column ShadowCaster.view, two bits a light kind: `view & 3` the sun's, `(view >> 2) & 3` the lamps'.
+ * FROM_LIGHT is setSprite's `view: 'fromLight'` (the side that light sees), FROM_CAMERA `'fromCamera'` (the side drawn),
+ * AUTO, what a spawn sets, `'auto'`.
+ */
+export declare const CAST_VIEW: Readonly<{ AUTO: 0; FROM_LIGHT: 1; FROM_CAMERA: 2 }>;
+
 /** What {@link ShadowCaster.type} reads. */
 export type ShadowCastType = 'sprite' | 'heightMap' | 'lathe' | 'box' | 'hull' | 'wall' | 'none';
 
@@ -5576,7 +5584,7 @@ export declare class ShadowCaster extends Component {
   static lampKind: Uint8Array;
   /** The card's orientation: 0 facing the light, 1 along the object (`orient: 'fixed'`). */
   static orient: Uint8Array;
-  /** setSprite's view: bits 0-1 the sun's, 2-3 the lamps' (0 'auto', 1 'fromLight', 2 'fromCamera'); 0 at spawn. */
+  /** setSprite's view, a {@link CAST_VIEW} a light kind: bits 0-1 the sun's, 2-3 the lamps'; 0 (AUTO, both) at spawn. */
   static view: Uint8Array;
   /** 0 to 1, the light it takes out; 1 at spawn. */
   static opacity: Float32Array;
@@ -6389,6 +6397,7 @@ export interface WeedNamespace extends WeedEnums {
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;
   CAST_KIND: typeof CAST_KIND;
+  CAST_VIEW: typeof CAST_VIEW;
   DirectionalSprite: typeof DirectionalSprite;
   FACING_FROM: typeof FACING_FROM;
   DIRECTION_NAMES: typeof DIRECTION_NAMES;
