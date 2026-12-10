@@ -364,24 +364,19 @@ export function faceMapWgsl(source, { gbuf = false, unshaded = false, unshadedMa
 fn mainFragFace(in: VertexOut) -> @location(0) vec4<f32> {
   return weedFace(in);
 }
-${gbuf ? faceIdsEntryWgsl({ unshaded }) : ''}`;
+${gbuf ? faceIdsEntryWgsl() : ''}`;
 }
 
 /**
  * DX-GBUF: the ids map's texel and its helper (idsTexel, the one pass's entry's), the one pass's entry (MRT) and the
  * unshaded pass's (faceUnshadedFragment's), in a face module with words.
  */
-const faceIdsEntryWgsl = ({ unshaded }) => `
+const faceIdsEntryWgsl = () => `
 // DX-UNSHADED: 1 for an unshaded pixel (faceMap.js UNSHADED_OF_GLSL), 0 for any other.
 fn unshadedOf(gbuf: vec2<f32>, win: vec4<f32>) -> f32 {
   return select(0.0, 1.0, ((u32(gbuf.x + 0.5) >> 21u) & 1u) != 0u || twinUnshaded(win));
 }
-${FACE_IDS_ENTRY_WGSL.replace(
-    '  if (t.a * in.vColor.a < 0.5) { discard; }\n  return idsTexel(',
-    unshaded
-      ? '  if (t.a * in.vColor.a < 0.5) { discard; }\n  if (unshadedOf(in.vGbuf, in.vMapsWin) > 0.0) { discard; }\n  return idsTexel('
-      : '  if (t.a * in.vColor.a < 0.5) { discard; }\n  return idsTexel(',
-  )}
+${FACE_IDS_ENTRY_WGSL}
 // DX-UNSHADED (faceUnshadedFragment): an unshaded pixel's colour, any other black with its alpha.
 @fragment
 fn mainFragUnshaded(in: VertexOut) -> @location(0) vec4<f32> {
@@ -397,7 +392,7 @@ fn mainFragUnshadedMask(in: VertexOut) -> @location(0) vec4<f32> {
 }
 `;
 
-/** The ids entry and the one pass's (faceIdsEntryWgsl adds the unshaded discard and the unshaded entry). */
+/** The ids entry and the one pass's (faceIdsEntryWgsl adds the unshaded entries). */
 const FACE_IDS_ENTRY_WGSL = `
 // DX-GBUF: the ids map's texel of a word (faceMap.js IDS_TEXEL_GLSL).
 fn idsTexel(gbuf: vec2<f32>, isRender: bool, cover: f32) -> vec4<f32> {
