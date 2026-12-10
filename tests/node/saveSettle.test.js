@@ -22,7 +22,7 @@ function fakeScene(replyDelays) {
   const log = [];
   const scene = {
     state: { pause: false },
-    _pauses: 0,
+    _runsAfterSave: null,
     config: {},
     _barrier: null,
     _barrierSeq: 0,
@@ -142,6 +142,7 @@ async function savesOf(scene, during) {
   for (const worker of scene.workers.list) {
     const post = worker.postMessage;
     let idle = scene.state.pause;
+    let stopping = 0;
     if (!idle) running++;
     const setIdle = (now) => {
       if (now !== idle) running += now ? -1 : 1;
@@ -149,8 +150,11 @@ async function savesOf(scene, during) {
     };
     worker.postMessage = (m) => {
       post(m);
-      if (m.msg === 'pause') setTimeout(setIdle, 3, true); // the frame it is in ends first
-      if (m.msg === 'resume') setIdle(false);
+      if (m.msg === 'pause') stopping = setTimeout(setIdle, 3, true); // the frame it is in ends first
+      if (m.msg === 'resume') {
+        clearTimeout(stopping);
+        setIdle(false);
+      }
     };
   }
   const idleAtRead = [];
@@ -209,5 +213,21 @@ test('a save for a restart keeps the world stopped and says whether the game was
       assert.equal(payload.wasPaused, pausedByPlayer);
       assert.equal(s.state.pause, true);
     });
+  }
+});
+
+test('a game resumed while it saves runs again once the world is read, not before', async () => {
+  for (const pausedBefore of [false, true]) {
+    const { scene, log } = fakeScene([6, 8]);
+    const idle = await savesOf(scene, async (s, save) => {
+      if (pausedBefore) s.pause();
+      const saved = save('menu');
+      await new Promise((r) => setTimeout(r, 2)); // the save waits for the workers
+      s.resume(); // the player closes the menu
+      await saved;
+    });
+    assert.deepEqual([...new Set(idle)], [true], 'the world was read while a worker ran');
+    assert.equal(scene.state.pause, false, 'the game runs');
+    assert.equal(log.filter((l) => l === '0:resume').length, 1, 'one resume');
   }
 });

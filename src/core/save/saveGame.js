@@ -176,10 +176,12 @@ async function captureStoppedWorld(scene, options) {
   // manual-step scene is already stopped between steps (resume would start it).
   // A game that just paused is settled too: its workers may still be in a frame.
   const settle = !scene.config?.manualStep && typeof scene.pauseAndSettle === 'function';
-  const wasPaused = scene.state?.pause === true;
-  const settled = settle ? scene.pauseAndSettle() : null;
-  const pauses = scene._pauses; // one more at the end: the game paused meanwhile
-  await settled;
+  let runs = scene.state?.pause !== true;
+  if (settle) {
+    const settled = scene.pauseAndSettle();
+    scene._runsAfterSave = runs; // the player may still pause or resume until the end
+    await settled;
+  }
   loadMark('save settled');
   let payload;
   let liquidFun = null;
@@ -212,10 +214,14 @@ async function captureStoppedWorld(scene, options) {
     payload = buildSavePayload(scene, globals, { allEntities: options.allEntities === true });
     loadMark('save built');
   } finally {
-    if (settle && !wasPaused && scene._pauses === pauses && options.staysPaused !== true) scene.resume();
+    if (settle) {
+      runs = scene._runsAfterSave;
+      scene._runsAfterSave = null;
+      if (runs && options.staysPaused !== true) scene.resume();
+    }
   }
   // Nobody stores that one: whether the game was paused, for whoever starts it again (a GPU loss).
-  if (options.staysPaused === true) payload.wasPaused = wasPaused || scene._pauses !== pauses;
+  if (options.staysPaused === true) payload.wasPaused = !runs;
   return payload;
 }
 

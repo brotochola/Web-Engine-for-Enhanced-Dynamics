@@ -367,8 +367,8 @@ class Scene extends SceneCore {
     this.state = {
       pause: false,
     };
-    /** The pause() calls so far: a save tells by it that the game paused while it read the world. */
-    this._pauses = 0;
+    /** Whether the game runs once the save reading the stopped world ends (pause and resume say it meanwhile), or null. */
+    this._runsAfterSave = null;
 
     // Apply all default config values
     this._applyConfigDefaults();
@@ -3286,7 +3286,7 @@ class Scene extends SceneCore {
   pause() {
     this.state.pause = true;
     Time._stopSimClock();
-    this._pauses++;
+    if (this._runsAfterSave !== null) this._runsAfterSave = false;
     this._postToRunning('pause');
   }
 
@@ -3336,6 +3336,10 @@ class Scene extends SceneCore {
   }
 
   resume() {
+    if (this._runsAfterSave !== null) {
+      this._runsAfterSave = true; // a save reads the world: it resumes at its end
+      return;
+    }
     this.state.pause = false;
     this.lastFrameTime = performance.now();
     this._postToRunning('resume');
