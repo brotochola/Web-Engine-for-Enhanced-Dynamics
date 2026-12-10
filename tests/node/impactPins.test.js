@@ -19,6 +19,7 @@ async function ringWorker() {
   // E-528: an impact reads its target's entity type (a static onGotShot); every target here is type 0, with none.
   // Room for every target id the tests shoot (up to 50): an id past the columns reads no type, and hears nothing.
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(64)), 64);
+  Transform.active.fill(1);
   const buffer = new SharedArrayBuffer(impactRingBytes(MAX_IMPACTS));
   const ring = bindImpactRing(buffer, MAX_IMPACTS);
   worker._impactRing = bindImpactRing(buffer, MAX_IMPACTS);
@@ -110,4 +111,25 @@ test('the ring wraps, and a worker further behind than it holds runs the newest 
   } finally {
     console.warn = warn;
   }
+});
+
+test('a shotgun\'s pellets in one frame: the one that kills is the last the target hears', async () => {
+  const { worker, ring } = await ringWorker();
+  let hp = 25;
+  let kills = 0;
+  worker.workerIndex = 0;
+  worker.totalLogicWorkers = 1;
+  worker.gotShotMethodByType[0] = 1;
+  worker.gameObjects = [];
+  worker.gameObjects[4] = {
+    onGotShot(damage) {
+      hp -= damage;
+      if (hp > 0) return;
+      kills++;
+      Transform.active[4] = 0; // its despawn
+    },
+  };
+  particleFrame(ring, [4, 4, 4, 4, 4, 4]);
+  worker._pollImpacts();
+  assert.equal(kills, 1);
 });

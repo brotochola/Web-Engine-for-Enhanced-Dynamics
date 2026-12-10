@@ -2363,6 +2363,7 @@ class LogicWorker extends AbstractWorker {
     const gameObjects = this.gameObjects;
     const pins = GameObject.forceProcessOnLogicWorker;
     const entityType = Transform.entityType;
+    const active = Transform.active;
     const staticShot = this.staticHooks.onGotShot;
     const shotMethod = this.gotShotMethodByType;
 
@@ -2371,6 +2372,8 @@ class LogicWorker extends AbstractWorker {
       const targetId = impactData[base] | 0;
       const pin = pins !== null ? pins[targetId] : -1;
       if (pin >= 0 ? pin !== myIndex : targetId % totalWorkers !== myIndex) continue;
+      // It died since it was hit, of the pellet before this one as a rule: the dead are not shot.
+      if (active[targetId] !== 1) continue;
 
       const damage = impactData[base + 1];
       const hitX = impactData[base + 2];
