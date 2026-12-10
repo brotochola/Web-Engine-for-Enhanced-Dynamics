@@ -33,6 +33,28 @@ In the next release (since v0.18.0):
 - **A worker that cannot start ends the load** (N-554): `loadScene` rejects, naming the worker and the reason, the notice
   shows on the page, and the engine takes another scene. Before, the promise stayed pending for good and every other
   scene was refused; only physics showed a notice.
+- **Rays and bullets hit what they cross** (N-555). A turned box is hit where it stands (it was tested as if it were
+  straight). A ray or bullet that starts on a grid cell's edge and goes left or up no longer passes through walls and
+  entities. `Ray.cast` and `Ray.castAll` with a target farther than `maxDist` look as far as `maxDist`, as the guide
+  says (they answered no hit); `castWithInfo` still refuses a longer ray.
+- **Particles live the time they are given** (N-555): a 500 ms life lasted 533 ms at 60 Hz and 580 at 144, and in slow
+  motion none ended. Effects tuned by eye end a little sooner. A `lifespan` or `fadeOnTheFloor` past 65 s is held there
+  (70 000 ms lasted 4.5 s), a spinning particle starts from the facing it was given, and a hitstop no longer lands the
+  ones that bounce.
+- **Queries read each scene's own components** (N-555): in a second scene `Query.query([Health])` could return entities
+  of another component. A query for a component no entity of the scene has finds nothing (it was left out of the query,
+  so `[Armor]` returned everyone). A component that extends another one has its own id and its own columns.
+- **A* paths longer than `navigation.maxPathLength` start at the agent** (N-555); they held the cells nearest the target,
+  and the agent walked straight to the first of those, through the walls. An unreachable target is searched once.
+- **Keys are let go when the window loses the focus** (N-555), through `onKeyUp`, and a key pressed before Shift is let
+  go under the name it went down with.
+- **A Tiled map saved as base64, or infinite, is refused** (N-555) with the setting to change; it gave a wrong or empty
+  floor with nothing in the console.
+- **Also fixed** (N-555): a respawned entity saw the neighbours of the one that had its slot; a decoration spawned while
+  the frame ran could stay invisible until the camera moved; a one-shot animation could show its last frame first; a
+  sound still loading at a scene change took another sound's place; no sound until a page reload after the mixer failed
+  to load once; the wheel turned during a pause jumped the camera's zoom at the resume; `Grid.getCellIndex` gives -1
+  just left of and above the world, and `Grid.getEntitiesInRadius` works from outside it.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
