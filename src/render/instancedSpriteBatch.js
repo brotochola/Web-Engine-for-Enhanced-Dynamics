@@ -59,7 +59,7 @@ import {
   pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl,
 } from './pixelDepth.js';
 import {
-  GBUF_STATICS_MARK, POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
+  FLAT_POSE_LIFT, GBUF_STATICS_MARK, POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
   spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl, staticsTextureHeight,
 } from './spriteIndexed.js';
 import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
@@ -727,8 +727,8 @@ export class InstancedSpriteBatch {
     this._poseBlock = this.split ? poseBlockFloats(this.capacity) : 0;
     this._poseTexRows = this._poseBlock / POSE_ROW_FLOATS;
     // DX-WORLD3D 1b: a row's lift is its z times this, as an f32 (the pose diff multiplies two f32s; Math.fround of their
-    // double product is the same word: 48 bits of product round once).
-    this._poseLift = Math.fround(Number(heightScaleY) || 0);
+    // double product is the same word: 48 bits of product round once). N-532: under a flat camera FLAT_POSE_LIFT.
+    this._poseLift = Math.fround(Number(heightScaleY) || FLAT_POSE_LIFT);
     // DX-ONEPATH step 2: a follower that reads its owner's pose texture or buffer (keyShare.poses: the same queue, the same
     // block), and so keeps none of its own.
     this._keyPosesShared = keyOwner !== null && keyShare.poses === true && keyOwner._poseBlock === this._poseBlock;

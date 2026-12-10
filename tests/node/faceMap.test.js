@@ -395,7 +395,8 @@ test('a sprite\'s normals mirror with a negative scale and turn with its rotatio
 test('a frame without heights takes its surface\'s height in the G-buffer, depth and the columns; with no height shown it lies on the floor', async () => {
   const frag = faceFragmentGlsl(shader('faceMap.frag.glsl'), { gbuf: true });
   assert.match(frag, /float zw = twinHeights\(vMapsWin\) \? zm \* vMapScale\s*: \(\(flags & 4u\) == 0u && uFaceSpace\.x > 0\.0 \? max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x : 0\.0\);/);
-  assert.match(frag, /if \(\(flags & 4u\) == 0u && uFaceSpace\.x > 0\.0\) \{\s*finalColor = faceTexel\(vec2\(254\.0 \/ 255\.0\), max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x, false\);/, 'a sprite without maps too');
+  // (N-532: but one in the air, a card at its z: flatCameraHeight.test.js reads what these lines give.)
+  assert.match(frag, /if \(\(flags & 4u\) == 0u && \(uFaceSpace\.x > 0\.0 \|\| vRenderLift\.y > 0\.0\)\) \{\s*finalColor = faceTexel\(vec2\(254\.0 \/ 255\.0\), uFaceSpace\.x > 0\.0 \? max\(vFootY - vWorld\.y, 0\.0\) \/ uFaceSpace\.x : 0\.0, false\);/, 'a sprite without maps too');
   // N-482: a row of no entity without maps (a decoration, a particle) is no face, its height over its foot (the light pass
   // lights it as the floor there), where the camera shows height. Its foot is the line the painter sorts it at, pixel
   // depth's (its y plus its depth foot code, decoded as DEPTH_FOOT_GLSL decodes it), after the card's foot; a foot in the
@@ -415,10 +416,10 @@ test('a frame without heights takes its surface\'s height in the G-buffer, depth
   for (const name of ['instancedSprite.wgsl']) {
     const w = faceMapWgsl(shader(name), { gbuf: true });
     assert.match(w, /else if \(\(flags & 4u\) == 0u && uniforms\.uFaceSpace\.x > 0\.0\) \{ zw = max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x; \}/, name);
-    assert.match(w, /if \(\(flags & 4u\) == 0u && uniforms\.uFaceSpace\.x > 0\.0\) \{\s*return faceTexel\([^,]+, max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x \+ in\.vRenderLift\.y, false\);/, `${name}: without maps too`);
+    assert.match(w, /if \(\(flags & 4u\) == 0u && \(uniforms\.uFaceSpace\.x > 0\.0 \|\| in\.vRenderLift\.y > 0\.0\)\) \{\s*let rise = select\(0\.0, max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x, uniforms\.uFaceSpace\.x > 0\.0\);\s*return faceTexel\([^,]+, rise \+ in\.vRenderLift\.y, false\);/, `${name}: without maps too`);
     assert.match(w, /\} else if \(noFace && !twinHas\(in\.vMapsWin\) && uniforms\.uFaceSpace\.x > 0\.0\) \{\n\s*z = max\(in\.vFootY - in\.vWorld\.y, 0\.0\) \/ uniforms\.uFaceSpace\.x;\n\s*\}\n(?:\s*\/\/[^\n]*\n)*\s*z \+= in\.vRenderLift\.y;\n\s*return faceTexel\(oct, z, false\);/, `${name}: N-482`);
     // DX-WORLD3D 1c: every face texel of the G-buffer rises by the instance's z (faceMap.js vRenderLift), in both languages.
-    assert.equal(w.split('in.vRenderLift.y').length - 1, 4, `${name}: each of the four texels`);
+    assert.equal(w.match(/\+=? in\.vRenderLift\.y/g).length, 4, `${name}: each of the four texels`);
     assert.equal(w.split('/ uniforms.uFaceSpace.x').length - 1, 3, `${name}: no other card height that divides by heightScaleY`);
     assert.ok(!faceMapWgsl(shader(name), { gbuf: false }).includes('in.vFootY - in.vWorld.y'), `${name}: without words, as it was`);
   }

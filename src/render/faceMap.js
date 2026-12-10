@@ -595,9 +595,11 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
       n = turnNormal(n, in.vNormalTurn);
       return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw + in.vRenderLift.y, true);
     }
-    // OL-4: where the camera shows no height (heightScaleY 0) nothing stands: the sprite lies on the floor.
-    if ((flags & 4u) == 0u && uniforms.uFaceSpace.x > 0.0) {
-      return faceTexel(${flat}, max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x + in.vRenderLift.y, false);
+    // OL-4: where the camera shows no height (heightScaleY 0) nothing stands: the sprite lies on the floor, or (N-532) in
+    // the air is a card at its z.
+    if ((flags & 4u) == 0u && (uniforms.uFaceSpace.x > 0.0 || in.vRenderLift.y > 0.0)) {
+      let rise = select(0.0, max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x, uniforms.uFaceSpace.x > 0.0);
+      return faceTexel(${flat}, rise + in.vRenderLift.y, false);
     }
     return ${cover};
   }

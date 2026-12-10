@@ -135,8 +135,9 @@ void main() {
         finalColor = faceTexel(octEncode(vec3(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);
         return;
       }
-      if ((flags & 4u) == 0u && uFaceSpace.x > 0.0) {
-        finalColor = faceTexel(vec2(254.0 / 255.0), max(vFootY - vWorld.y, 0.0) / uFaceSpace.x, false);
+      // N-532: where the camera shows no height, an entity in the air is a card at its z; on the floor it lies on it.
+      if ((flags & 4u) == 0u && (uFaceSpace.x > 0.0 || vRenderLift.y > 0.0)) {
+        finalColor = faceTexel(vec2(254.0 / 255.0), uFaceSpace.x > 0.0 ? max(vFootY - vWorld.y, 0.0) / uFaceSpace.x : 0.0, false);
         return;
       }
       finalColor = vec4(0.0);

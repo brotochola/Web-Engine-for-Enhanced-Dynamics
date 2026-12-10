@@ -854,14 +854,21 @@ const PIECE_SUN_WGSL =
 const CLIP_GLSL = '  vec3 clip = mvp * vec3(world, 1.0);\n';
 const CLIP_WGSL = '  let clip = mvp * vec3<f32>(world, 1.0);\n';
 
+/**
+ * N-532: what a px of z lifts a row by where the camera shows no height (heightScaleY 0: seen straight down, or from the
+ * side). Too little to move a vertex (2^-40 px), and the G-buffer's programs still read the row's z from it.
+ */
+export const FLAT_POSE_LIFT = 2 ** -40;
+
 /** DX-WORLD3D 1b: CLIP_GLSL raised by the lift of the row weedPr (after spriteIndexedVertex's pose fetch). */
 function liftedClipGlsl(source, poseBlock, what) {
   let out = replaceOnce(source, CLIP_GLSL,
     `  vec3 clip = mvp * vec3(world.x, world.y - weedPose(weedPr + ${4 * poseBlock}), 1.0);\n`, what);
-  // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z, its lift over heightScaleY (faceMap.js vRenderLift).
+  // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z, its lift over heightScaleY (faceMap.js vRenderLift),
+  // or over FLAT_POSE_LIFT where that is 0.
   if (out.includes(GBUF_LIFT_GLSL)) {
     out = replaceOnce(out, GBUF_LIFT_GLSL,
-      `  vRenderLift = vec2(0.0, uFaceSpace.x > 0.0 ? weedPose(weedPr + ${4 * poseBlock}) / uFaceSpace.x : 0.0);\n`, what);
+      `  vRenderLift = vec2(0.0, weedPose(weedPr + ${4 * poseBlock}) / max(uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
   }
   return out;
 }
@@ -880,7 +887,7 @@ export function liftedClipWgsl(source, block, what) {
   // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z (liftedClipGlsl).
   if (out.includes(GBUF_LIFT_WGSL)) {
     out = replaceOnce(out, GBUF_LIFT_WGSL,
-      `  out.vRenderLift = vec2<f32>(0.0, select(0.0, uPoses[weedPr + ${4 * block}u] / uniforms.uFaceSpace.x, uniforms.uFaceSpace.x > 0.0));\n`, what);
+      `  out.vRenderLift = vec2<f32>(0.0, uPoses[weedPr + ${4 * block}u] / max(uniforms.uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
   }
   return out;
 }
