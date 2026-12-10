@@ -246,15 +246,9 @@ class GameEngine {
       held.clear();
     };
 
-    this._wheelHandler = (e) => {
-      e.preventDefault();
-      Mouse.addWheel(e.deltaY);
-    };
-
     window.addEventListener('keydown', this._keydownHandler);
     window.addEventListener('keyup', this._keyupHandler);
     window.addEventListener('blur', this._blurHandler);
-    window.addEventListener('wheel', this._wheelHandler, { passive: false });
 
     if (this.preventContextMenu) {
       this._contextmenuHandler = (e) => e.preventDefault();
@@ -361,6 +355,8 @@ class GameEngine {
     this.canvas.addEventListener('pointerup', (e) => { stampInput(); Mouse.pointerUp(e, camera()); });
     this.canvas.addEventListener('pointercancel', (e) => Mouse.pointerCancel(e, camera()));
     this.canvas.addEventListener('pointerleave', (e) => Mouse.pointerLeave(e));
+    // Over the game only: a list or a chat in the page's own HTML scrolls with it.
+    this.canvas.addEventListener('wheel', (e) => { e.preventDefault(); Mouse.addWheel(e.deltaY); }, { passive: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -809,7 +805,6 @@ class GameEngine {
     window.removeEventListener('keydown', this._keydownHandler);
     window.removeEventListener('keyup', this._keyupHandler);
     window.removeEventListener('blur', this._blurHandler);
-    window.removeEventListener('wheel', this._wheelHandler);
     if (this._contextmenuHandler) {
       window.removeEventListener('contextmenu', this._contextmenuHandler);
     }

@@ -1907,6 +1907,7 @@ if (Mouse.count >= 2) {
 
 // The wheel: what it turned for this frame (deltaY, 0 when still), in Scene.update and in a tick.
 // Scene.update sees it first: Mouse.wheel = 0 there keeps it from the ticks.
+// Over the canvas only: the page's own HTML (an inventory, a chat) keeps its scroll.
 if (Mouse.wheel !== 0) { ... }
 
 // Movement deltas: x - Mouse.prevX, or xAt(i) - prevXAt(i).

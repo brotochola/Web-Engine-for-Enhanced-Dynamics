@@ -118,3 +118,16 @@ test('a container selector that matches nothing throws', async () => {
     assert.throws(() => new GameEngine({ container: '#missing' }), /config\.container '#missing' matches no element/);
   });
 });
+
+test('the engine takes the wheel over its canvas only: the HTML of the page keeps its scroll', async () => {
+  const page = fakePage();
+  const heard = { window: [], canvas: [] };
+  page.globals.window.addEventListener = (type) => heard.window.push(type);
+  const element = page.globals.document.createElement;
+  page.globals.document.createElement = (tag) => Object.assign(element(tag), {
+    addEventListener: (type, fn, options) => { if (tag === 'canvas') heard.canvas.push([type, options?.passive]); },
+  });
+  await onPage(page, () => new GameEngine({ debug: false }));
+  assert.ok(!heard.window.includes('wheel'));
+  assert.ok(heard.canvas.some(([type, passive]) => type === 'wheel' && passive === false));
+});
