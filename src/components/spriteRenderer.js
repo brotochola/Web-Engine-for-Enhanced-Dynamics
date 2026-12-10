@@ -1228,13 +1228,16 @@ export function setAnimationSpeedAt(i, bits) {
 
 /**
  * DX-GPUANIM: entity i's animation clock starts again now (src/util/animationClock.js): frame 0 now, or frame 0 held while
- * its rate is 0. N-490: a still of a longer animation plays again, at its animationSpeed's rate.
+ * its rate is 0. N-490: a still of a longer animation plays again, at its animationSpeed's rate, and a sprite of one frame
+ * (isAnimated 0) is animated from now.
  * @param {number} i
  */
 export function startAnimationAt(i) {
-  if (SpriteRenderer.isAnimated[i] === SPRITE_STILL) {
+  if (SpriteRenderer.isAnimated[i] !== 1) {
+    if (SpriteRenderer.isAnimated[i] === SPRITE_STILL) {
+      SpriteRenderer.animationRate[i] = clockRate(SpriteRenderer.animationSpeed[i]);
+    }
     SpriteRenderer.isAnimated[i] = 1;
-    SpriteRenderer.animationRate[i] = clockRate(SpriteRenderer.animationSpeed[i]);
   }
   SpriteRenderer.animationStart[i] = SpriteRenderer.animationRate[i] > 0 ? clockNow() : 0;
   SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;

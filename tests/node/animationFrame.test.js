@@ -331,6 +331,20 @@ test('N-490: a still of a longer animation keeps its frame whatever the clock an
   assert.equal(frameOf(e), expectedFrame(t2 + 1000, t2, rate, 5, true), 'a second in, at its speed');
 });
 
+test('setAnimation after a sprite of one frame plays, as after a still of a longer animation', () => {
+  clockAt(40000);
+  const e = spawn(Prop);
+  e.setSprite('civil1', 'portrait');
+  assert.equal(SpriteRenderer.isAnimated[e.index], 0);
+  // The sprite's sheet is bigAtlas, whose animations carry their sheet's name.
+  e.setAnimation('civil1_walk_down');
+  const rate = clockRate(DEFAULT_ANIMATION_SPEED);
+  for (const dt of TIMES) {
+    clockAt(40000 + dt);
+    assert.equal(frameOf(e), expectedFrame(40000 + dt, 40000, rate, 6, true), `${dt} ms`);
+  }
+});
+
 test('N-490: setSprite refuses a frame the animation does not have, and the sprite stays', () => {
   clockAt(100);
   const e = spawn(Prop);
