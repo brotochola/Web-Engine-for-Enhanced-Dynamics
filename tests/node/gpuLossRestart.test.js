@@ -11,6 +11,7 @@ function fakeEngine() {
   const fatal = [];
   const loads = [];
   const scene = Object.assign(new LostScene(), {
+    state: { pause: false },
     sceneScriptUrl: 'http://x/scene.js',
     data: { level: 3 },
     _showFatalErrorMessage: (worker, title) => fatal.push(title),
@@ -34,6 +35,30 @@ function fakeEngine() {
 }
 
 const settle = () => new Promise((r) => setImmediate(r));
+
+test('a game that was paused when the GPU went comes back paused, unless it was resumed meanwhile', async () => {
+  for (const resumed of [false, true]) {
+    const { engine, scene } = fakeEngine();
+    const next = { state: { pause: false }, pause() { this.state.pause = true; }, resume() { this.state.pause = false; } };
+    engine.pause = GameEngine.prototype.pause;
+    engine.resume = GameEngine.prototype.resume;
+    engine.loadScene = async () => {
+      engine.currentScene = next;
+      if (resumed) engine.resume(); // the player's click on the pause menu, while it loads
+    };
+    scene.state.pause = true;
+    engine._onGpuLost(scene, 'webgpu');
+    await settle();
+    assert.equal(next.state.pause, !resumed);
+  }
+  const { engine, scene } = fakeEngine();
+  const next = { state: { pause: false }, pause: () => assert.fail('it was running') };
+  engine.pause = GameEngine.prototype.pause;
+  engine.loadScene = async () => { engine.currentScene = next; };
+  engine._onGpuLost(scene, 'webgpu');
+  await settle();
+  assert.equal(next.state.pause, false);
+});
 
 test('a lost WebGPU device restarts the scene at once, from a save that says every entity is back', async () => {
   const { engine, scene, loads, fatal } = fakeEngine();
