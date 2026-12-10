@@ -1,5 +1,5 @@
 // What a load makes of Transform's columns that mean something to the scene they load into: the angle, which a save
-// holds as rotC and rotS only. The world is the save kernel's (tests/helpers/saveWorld.mjs): a real logic worker as
+// holds as rotC and rotS only, and the type id, the class's place in the scene's `static entities`. The world is the save kernel's (tests/helpers/saveWorld.mjs): a real logic worker as
 // logic0, the shipped capture, codec and load.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,3 +40,25 @@ for (const reload of [false, true]) {
     }
   });
 }
+
+test('a save loads into a scene whose entity list changed: each entity is still of its class', async () => {
+  class Crate extends GameObject {
+    static serializable = true;
+  }
+  class Enemy extends GameObject {
+    static serializable = true;
+  }
+  class Tree extends GameObject {}
+  const before = await buildSaveWorld([{ class: Crate, pool: 4, live: 2 }, { class: Enemy, pool: 4, live: 2 }], opts);
+  const payload = await saved(before.scene);
+
+  // The game's update put trees first: every class after them has another type id.
+  const after = await buildSaveWorld([Tree, Crate, Enemy].map((C) => ({ class: C, pool: 4, live: 0 })), opts);
+  assert.equal((await applySavePayloadToScene(after.scene, payload)).restored, 4);
+  for (const C of [Crate, Enemy]) {
+    for (const i of liveIndicesOf(C)) {
+      assert.equal(GameObject.is(i, C), true, `${C.name} ${i} is a ${GameObject.classByType[Transform.entityType[i]]?.name}`);
+    }
+    assert.equal(C.despawn(liveIndicesOf(C)[0]), true);
+  }
+});

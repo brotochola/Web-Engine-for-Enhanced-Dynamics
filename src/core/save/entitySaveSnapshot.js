@@ -464,6 +464,11 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
 
   // Ensure entity stays active after restore overwrite
   if (Transform.active) Transform.active[entityIndex] = 1;
+  // Its class's type id in this scene: the saved one is the class's place in the `static entities` of the scene that
+  // saved, which a game's update or a hot reload that adds, drops or moves a class changes.
+  if (Transform.entityType && EntityClass.entityType !== undefined) {
+    Transform.entityType[entityIndex] = EntityClass.entityType;
+  }
   // The saved facing is rotC and rotS: the angle they hold is what makes the body (createBodyForEntity), what the game's
   // `rotation +=` goes on from and what a child adds to.
   if (Transform.rotation && Transform.rotC && Transform.rotS) {
