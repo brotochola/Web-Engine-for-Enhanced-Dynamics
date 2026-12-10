@@ -214,7 +214,8 @@ class GameEngine {
 
   _setupWindowListeners() {
     // The keys held: the physical key (code) to the name it went down with. Let go under another Shift, 1 is called !.
-    const held = new Map();
+    // The next scene starts with them (loadScene).
+    const held = (this._heldKeys = new Map());
     this._keydownHandler = (e) => {
       if (e.key === undefined) return; // the one Chrome sends when it fills in a form
       stampInput();
@@ -234,7 +235,8 @@ class GameEngine {
       if (e.key === undefined) return;
       stampInput();
       const key = held.get(e.code) || e.key.toLowerCase();
-      held.delete(e.code);
+      // Every key of that name: Windows sends one keyup for the two Shifts.
+      for (const [code, name] of held) if (name === key) held.delete(code);
       this.currentScene?.onKeyUp(key);
     };
 
@@ -548,6 +550,8 @@ class GameEngine {
       debugWorkerLog(`📥 Loading scene: ${SceneClass.name}`);
       this.currentScene = new SceneClass(this);
       this._gpuLostInLoad = null;
+      // Not onKeyDown: a key held since the last scene is down, not pressed.
+      for (const key of this._heldKeys.values()) this.currentScene.keyboard[key] = true;
       this.currentScene.sceneScriptUrl = sceneScriptUrl;
       this.currentScene._inlineScriptTexts = inlineScript ? { [inlineScript.url]: inlineScript.text } : null;
       this.currentScene.data = options.data === undefined ? null : options.data;

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GameEngine } from '../../src/core/gameEngine.js';
+import { Keyboard } from '../../src/core/keyboard.js';
+import { Scene } from '../../src/core/scene.js';
 
 // GameEngine keeps arrows, space and Tab from scrolling the page (preventDefaultKeys). It did so for a key typed
 // into a field too: a game's own HTML input took no space, no arrow and no Tab. A field's keys are the field's now;
@@ -95,4 +97,53 @@ test('GameEngine: the keydown Chrome sends when it fills in a form has no key, a
     fire('keyup', undefined, undefined);
     assert.deepEqual([...down], []);
   });
+});
+
+test('GameEngine: a key held while the scene changes is down in the next one, and its repeat is no press', async () => {
+  const windowListeners = new Map();
+  globalThis.window = { addEventListener: (type, fn) => windowListeners.set(type, fn) };
+  globalThis.document = { addEventListener() {}, getElementById: () => null, getElementsByTagName: () => [] };
+  try {
+    class Level extends Scene {
+      /** The load's keyboard part, as initializeSharedBuffers does it. */
+      async init() {
+        this.views.input = new Int32Array(this.inputBufferSize * 2);
+        this.updateKeyboardBuffer();
+        Keyboard.initialize(this.views.input, this.keyMap);
+      }
+      async destroy() {
+        this.views.input = null;
+      }
+    }
+    const engine = Object.assign(Object.create(GameEngine.prototype), {
+      _isolation: Promise.resolve('ok'), state: GameEngine.states.READY, transitionCooldown: 0, _presenting: true,
+      _loadDebugUI() {}, _createCanvas() {},
+    });
+    engine._setupWindowListeners();
+    const fire = (type, key, code, repeat = false) =>
+      windowListeners.get(type)({ key, code, repeat, shiftKey: false, target: null, preventDefault() {} });
+
+    await engine.loadScene(Level);
+    fire('keydown', 'd', 'KeyD');
+    fire('keydown', 'w', 'KeyW');
+    // Windows sends one keyup for the two Shifts, when the last one goes up.
+    fire('keydown', 'Shift', 'ShiftLeft');
+    fire('keydown', 'Shift', 'ShiftRight');
+    fire('keyup', 'Shift', 'ShiftRight');
+    const loading = engine.loadScene(Level);
+    fire('keyup', 'w', 'KeyW');
+    await loading;
+    assert.equal(Keyboard.isDown('shift'), false);
+    assert.equal(Keyboard.isDown('d'), true, 'D was never let go');
+    assert.equal(Keyboard.isDown('w'), false, 'W was, while it loaded');
+    fire('keydown', 'd', 'KeyD', true);
+    Keyboard.updateEdgeFlags();
+    assert.equal(Keyboard.isPressed('d'), false, 'the repeat of a held key is no press');
+    fire('keyup', 'd', 'KeyD');
+    assert.equal(Keyboard.isDown('d'), false);
+  } finally {
+    Keyboard.initialize(null, null);
+    delete globalThis.window;
+    delete globalThis.document;
+  }
 });

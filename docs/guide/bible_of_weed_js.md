@@ -2925,7 +2925,7 @@ Smoke test: `node tests/bench/sceneCycleSmoke.mjs` (Playwright, heap + static le
 
 ## GameEngine Browser Hardening
 
-The engine automatically handles fullscreen web game boilerplate. Keyboard listeners are owned by `GameEngine` and forwarded to the active scene (`onKeyDown`, `onKeyUp`). When the window loses the focus, every held key is let go. Pointer and wheel listeners write `Mouse` directly: the cursor, a pen, and up to four contacts. Gamepad state is **poll-based**: `Scene.updateInternal` calls `Gamepad.poll()` each frame (no DOM stream). Listeners survive scene transitions — no gap between scenes.
+The engine automatically handles fullscreen web game boilerplate. Keyboard listeners are owned by `GameEngine` and forwarded to the active scene (`onKeyDown`, `onKeyUp`). When the window loses the focus, every held key is let go. Pointer and wheel listeners write `Mouse` directly: the cursor, a pen, and up to four contacts. Gamepad state is **poll-based**: `Scene.updateInternal` calls `Gamepad.poll()` each frame (no DOM stream). Listeners survive scene transitions — no gap between scenes: a key held while the scene changes is down in the next one, without a new press.
 
 ```javascript
 const game = new GameEngine({
