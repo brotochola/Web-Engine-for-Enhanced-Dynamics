@@ -148,3 +148,16 @@ test('emitAlongLine places count samples between the endpoints', () => {
     cleanup();
   }
 });
+
+test('emitAlongLine with a count of 0 emits nothing, and its with* overrides go with it', () => {
+  const cleanup = setupPool(16);
+  try {
+    const line = { x0: 0, y0: 0, x1: 100, y1: 0, texture: '_whiteCircle', lifespan: 1000, scale: 2, gravity: 0 };
+    assert.equal(ParticleEmitter.withScaleFactor(3).emitAlongLine({ ...line, count: 0 }), 0);
+    assert.equal(ParticleComponent.active.indexOf(1), -1);
+    assert.equal(ParticleEmitter.emitAlongLine({ ...line, count: 1 }), 1);
+    assert.equal(ParticleComponent.scaleX[ParticleComponent.active.indexOf(1)], 2, 'the factor went with the empty line');
+  } finally {
+    cleanup();
+  }
+});

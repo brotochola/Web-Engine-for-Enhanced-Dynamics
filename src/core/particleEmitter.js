@@ -1069,7 +1069,7 @@ export class ParticleEmitter extends SharedAtomicPool {
    * @param {number} config.y0
    * @param {number} config.x1
    * @param {number} config.y1
-   * @param {number|{min:number,max:number}} [config.count=8] - sample count along line
+   * @param {number|{min:number,max:number}} [config.count=8] - samples along the line; 0 is none
    * @returns {number}
    */
   static emitAlongLine(config) {
@@ -1077,7 +1077,11 @@ export class ParticleEmitter extends SharedAtomicPool {
     const y0 = config.y0;
     const x1 = config.x1;
     const y1 = config.y1;
-    const n = Math.max(1, Math.round(randomRange(config.count ?? 8, 8)));
+    const n = Math.round(randomRange(config.count ?? 8, 8));
+    if (!(n > 0)) {
+      clearEmitArgs(); // the with* overrides were this emit's
+      return 0;
+    }
     const dx = x1 - x0;
     const dy = y1 - y0;
     // The with* overrides hold for every sample of the line: each sample's emit clears them.

@@ -367,7 +367,7 @@ export class Decal {
     const apply = stampLocalApply;
     if (!apply && !this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
-    const count = Math.max(1, Math.round(randomRange(countField, 1)));
+    const count = Math.round(randomRange(countField, 1));
     const blendMode = blendModeField ?? 0;
     // rotC / rotS, both given, as they are; else rotation, upright exactly (1, 0) (the kernel's upright loop) at 0.
     let rotC = 1;
@@ -408,7 +408,7 @@ export class Decal {
     const apply = stampLocalApply;
     if (!apply && !this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
-    const count = Math.max(1, Math.round(randomRange(countField, 1)));
+    const count = Math.round(randomRange(countField, 1));
     // rotC / rotS read as a plain stamp's are (a number, NaN when not given), so both bodies take the same turn.
     const givenC = +(rotCField ?? NaN);
     const givenS = +(rotSField ?? NaN);

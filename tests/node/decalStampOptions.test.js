@@ -45,7 +45,8 @@ function referenceTextureId(config) {
 function referenceStamp(config, apply) {
   if (!config) return 0;
   const textureId = referenceTextureId(config);
-  const count = Math.max(1, Math.round(randomRange(config.count, 1)));
+  // A count of 0 was one stamp then; it is none since (a spatter that draws { min: 0, max: 3 }).
+  const count = Math.round(randomRange(config.count, 1));
   let n = 0;
   for (let i = 0; i < count; i++) {
     let scaleX;
@@ -111,6 +112,7 @@ const CASES = [
   { texture: 'blood', x: 1, y: 2, count: 2.6 },
   { texture: 'blood', x: 1, y: 2, count: 0 },
   { texture: 'blood', x: 1, y: 2, count: { min: 2, max: 5 } },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, count: 0 },
   { texture: 'blood', x: { min: 0, max: 100 }, y: 2 },
   { texture: 'blood', x: 1, y: 2, tint: { min: 0x000000, max: 0xffffff } },
   { texture: 'blood', x: 1, y: 2, alpha: { from: 0.2, to: 1 }, scale: { min: 0.5, max: 2 }, count: 2 },
@@ -154,6 +156,7 @@ test('every stamp handed to apply, and the count returned, match the stamp befor
       assert.deepEqual(got, want, `stamps for ${JSON.stringify(config)}`);
     }
     assert.equal(Decal.stamp(null), 0);
+    assert.equal(Decal.stamp({ texture: 'blood', x: 1, y: 2, count: 0 }), 0, 'a count of 0 stamps nothing');
   } finally {
     globalThis.rng = savedRng;
     Decal.bindStampApply(null);
