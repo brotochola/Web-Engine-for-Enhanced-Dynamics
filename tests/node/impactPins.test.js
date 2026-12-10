@@ -6,6 +6,7 @@ import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
+import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
 
 // N-129: processImpacts sent each impact to the logic worker targetId % workers, where ticks and collision callbacks
@@ -138,6 +139,32 @@ test('a shotgun\'s pellets in one frame: the one that kills is the last the targ
   particleFrame(ring, [4, 4, 4, 4, 4, 4]);
   worker._pollImpacts();
   assert.equal(kills, 1);
+});
+
+test('a bullet with no shooter: onGotShot hears -1, not an entity, at either id width', async () => {
+  for (const [width, Ids] of [[16, Uint16Array], [32, Uint32Array]]) {
+    bindEntityIdWidth(width);
+    try {
+      const { worker, ring } = await ringWorker();
+      const owners = [];
+      worker.workerIndex = 0;
+      worker.totalLogicWorkers = 1;
+      worker.gotShotMethodByType[0] = 1;
+      worker.gameObjects = [];
+      worker.gameObjects[4] = { onGotShot: (damage, hitX, hitY, ownerId) => owners.push(ownerId) };
+      // ownerId's column as BulletPool fills it, then the tick's record: -1 (a turret that is not an entity), and the
+      // highest id of a 16-bit scene, which is somebody.
+      const column = new Ids([-1, 65534]);
+      const src = new Float32Array(2 * IMPACT_FLOATS);
+      src.set([4, 1, 0, 0, column[0], 0]);
+      src.set([4, 1, 0, 0, column[1], 0], IMPACT_FLOATS);
+      publishImpacts(ring, src, 2, Transform.life);
+      worker._pollImpacts();
+      assert.deepEqual(owners, [-1, 65534], `${width}-bit ids`);
+    } finally {
+      bindEntityIdWidth(16);
+    }
+  }
 });
 
 test('an asteroid that splits when it dies: the pellets left hit neither piece, in its slot or not', async () => {

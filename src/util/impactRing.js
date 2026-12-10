@@ -15,6 +15,8 @@
 // The life (Transform.life, moved by a despawn) is the one the entity had when it was hit: a logic worker skips an impact
 // on one that died since, whose slot may have another entity by then.
 
+import { entityIdNone } from './entityIdWidth.js';
+
 export const IMPACT_FLOATS = 6;
 const HEADER_BYTES = 64;
 const RING_FRAMES = 8;
@@ -61,7 +63,8 @@ export function publishImpacts(ring, src, n, lives) {
     d[o + 1] = src[s + 1];
     d[o + 2] = src[s + 2];
     d[o + 3] = src[s + 3];
-    d[o + 4] = src[s + 4];
+    // A bullet of no entity's (ownerId -1): its unsigned column holds "none", which onGotShot must not hear as an id.
+    d[o + 4] = src[s + 4] >= entityIdNone ? -1 : src[s + 4];
     d[o + 5] = src[s + 5] + (lives[src[s] | 0] & 0xffff) * 256;
   }
   Atomics.store(ring.header, 0, (at + n) | 0);
