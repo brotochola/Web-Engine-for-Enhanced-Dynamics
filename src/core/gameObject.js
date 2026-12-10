@@ -3496,17 +3496,23 @@ export class GameObject {
       spawnConfig._hotRestore !== true
     ) {
       Messages.noteHandedOff(i);
-      const handedOff =
-        (forcedLogicWorker === 0 &&
-          isXyOnlySpawnConfig(spawnConfig) &&
-          isSpawnCommandRingBound() &&
-          tryPushSpawn(EntityClass.entityType | 0, i, spawnConfig.x ?? 0, spawnConfig.y ?? 0, 0)) ||
-        logicWorkerCtx.sendDataToWorker(`logic${forcedLogicWorker}`, {
-          msg: 'spawn',
-          className: EntityClass.name,
-          spawnConfig: postableSpawnConfig(spawnConfig),
-          entityIndex: i,
-        });
+      let handedOff = false;
+      try {
+        handedOff =
+          (forcedLogicWorker === 0 &&
+            isXyOnlySpawnConfig(spawnConfig) &&
+            isSpawnCommandRingBound() &&
+            tryPushSpawn(EntityClass.entityType | 0, i, spawnConfig.x ?? 0, spawnConfig.y ?? 0, 0)) ||
+          logicWorkerCtx.sendDataToWorker(`logic${forcedLogicWorker}`, {
+            msg: 'spawn',
+            className: EntityClass.name,
+            spawnConfig: postableSpawnConfig(spawnConfig),
+            entityIndex: i,
+          });
+      } catch (error) {
+        GameObject._returnReservedSlot(EntityClass, i); // its config does not clone
+        throw error;
+      }
       if (handedOff) return wantInstance ? instance : i;
     }
 
@@ -3974,6 +3980,16 @@ export class GameObject {
     if (EntityClass.freeList && EntityClass.freeListTop) {
       pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
     }
+  }
+
+  /**
+   * Slot i, taken from its pool and not set up, whose spawn could not be sent to the thread that sets it up (the page's,
+   * a custom worker's, a pinned class's): back to the pool, on any thread. Nothing of the entity was written but its pin.
+   */
+  static _returnReservedSlot(EntityClass, i) {
+    GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+    Messages.releaseGeneration(i);
+    pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
   }
 
   /**

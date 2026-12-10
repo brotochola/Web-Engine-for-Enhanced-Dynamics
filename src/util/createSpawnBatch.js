@@ -37,6 +37,30 @@ export function postableSpawnConfig(config) {
   return typeof parent === 'object' && parent !== null ? { ...config, parent: parent.index } : config;
 }
 
+/**
+ * create()'s spawns post their configs in one message, at its end: when one does not clone (a function in it), the
+ * browser's error names neither the spawn nor the key. This one does.
+ * @param {Error} error - what the post threw
+ * @param {Array<{ className: string, spawnConfig: object }>} extras
+ * @returns {Error} `error` itself when it is not about a config
+ */
+export function namedCloneError(error, extras) {
+  if (error?.name !== 'DataCloneError') return error;
+  for (const { className, spawnConfig } of extras) {
+    for (const key in spawnConfig) {
+      try {
+        structuredClone(spawnConfig[key]);
+      } catch {
+        return new Error(
+          `WeedJS: ${className}.spawn() in create(): its config's ${key} cannot be sent to the logic worker (${error.message})`,
+          { cause: error },
+        );
+      }
+    }
+  }
+  return error;
+}
+
 export function createCreateSpawnQueue(initialCap = 256) {
   const cap = initialCap | 0 || 256;
   return {

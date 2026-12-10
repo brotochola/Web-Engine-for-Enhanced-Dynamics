@@ -254,12 +254,17 @@ class CustomWorkerHost extends AbstractWorker {
     ) {
       return index;
     }
-    this.sendDataToWorker(`logic${owner >= 0 ? owner : 0}`, {
-      msg: 'spawn',
-      className: EntityClass.name,
-      spawnConfig: postableSpawnConfig(spawnConfig),
-      entityIndex: index,
-    });
+    try {
+      this.sendDataToWorker(`logic${owner >= 0 ? owner : 0}`, {
+        msg: 'spawn',
+        className: EntityClass.name,
+        spawnConfig: postableSpawnConfig(spawnConfig),
+        entityIndex: index,
+      });
+    } catch (error) {
+      GameObject._returnReservedSlot(EntityClass, index); // its config does not clone
+      throw error;
+    }
     return index;
   }
 

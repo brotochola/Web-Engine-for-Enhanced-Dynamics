@@ -176,7 +176,7 @@ import {
 } from '../render/rendererBackend.js';
 import { gpuLimitsForScene, probeGpuLimits } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
-import { isXyOnlySpawnConfig, postableSpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
+import { isXyOnlySpawnConfig, namedCloneError, postableSpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
 import { definesHook } from './entityHooks.js';
 import { unknownConfigKeys, unknownConfigKeyText } from '../util/configKeys.js';
@@ -3396,11 +3396,15 @@ class Scene extends SceneCore {
         }
       }),
     );
-    await this._awaitSpawnAck(0, {
-      msg: 'drainSpawnCommands',
-      extras: extras.length ? extras : undefined,
-      listUpdates: listUpdates.length ? listUpdates : undefined,
-    });
+    try {
+      await this._awaitSpawnAck(0, {
+        msg: 'drainSpawnCommands',
+        extras: extras.length ? extras : undefined,
+        listUpdates: listUpdates.length ? listUpdates : undefined,
+      });
+    } catch (error) {
+      throw namedCloneError(error, extras);
+    }
   }
 
   /** Post to a logic worker and wait for its spawn ack; resolves with the reply. */
@@ -3477,7 +3481,12 @@ class Scene extends SceneCore {
     const workerIndex = owner >= 0 ? owner : 0;
     const target = this.workers.logicWorkers?.[workerIndex];
     if (target) {
-      target.postMessage({ msg: 'spawn', className: EntityClass.name, spawnConfig: postableSpawnConfig(spawnConfig), entityIndex });
+      try {
+        target.postMessage({ msg: 'spawn', className: EntityClass.name, spawnConfig: postableSpawnConfig(spawnConfig), entityIndex });
+      } catch (error) {
+        GameObject._returnReservedSlot(EntityClass, entityIndex); // its config does not clone
+        throw error;
+      }
       if (this._spawnBatchOpen) {
         if (workerIndex === 0) this._createLogic0Spawns++;
         else this._createOwnerSpawns.add(workerIndex);
