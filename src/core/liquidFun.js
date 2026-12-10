@@ -350,8 +350,10 @@ export class LiquidFun {
     };
   }
 
+  /** Live particles; 0 in a scene without LiquidFun. */
   static getParticleCount() {
-    return _particleViews.count[0]
+    const views = LiquidFun.getViews();
+    return views ? views.count[0] : 0;
   }
 
   /**

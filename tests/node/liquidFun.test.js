@@ -801,6 +801,17 @@ test('logic worker binds LiquidFun HEAP pose on box2dReady and liquidFunHeap', (
   assert.equal(base.split('LiquidFun.bindHeapPose(this._liquidFunHeapPayload(data.liquidFunHeap))').length - 1, 2);
 });
 
+test('getParticleCount answers before physics is up and in a scene without LiquidFun', () => {
+  LiquidFun.unbindSabs();
+  assert.equal(LiquidFun.getParticleCount(), 0);
+  const render = new SharedArrayBuffer(liquidFunRenderByteSize(4));
+  LiquidFun.bindSabs({ render, maxCount: 4 });
+  assert.equal(LiquidFun.getParticleCount(), 0);
+  bindLiquidFunRender(render, 4).count[0] = 3;
+  assert.equal(LiquidFun.getParticleCount(), 3);
+  LiquidFun.unbindSabs();
+});
+
 test('bindSabs after bindHeapPose keeps HEAP userData and groupIndex', () => {
   const n = 4;
   const giOff = 16;
