@@ -1381,8 +1381,8 @@ export function buildVisibilityPolygonsJs(pre, out) {
                     }
                     continue;
                 }
-                const occX = wx + ox;
-                const occY = wy + oy;
+                const occX = wx + c * ox - s * oy;
+                const occY = wy + s * ox + c * oy;
                 const dx = occX - lx;
                 const dy = occY - ly;
                 let reach = 0;
@@ -1409,8 +1409,8 @@ export function buildVisibilityPolygonsJs(pre, out) {
                     const r = colRadius[nIdx];
                     if (!(r > 0)) continue;
                     kind[occCount] = OCC_CIRCLE;
-                    cX[occCount] = wx + ox;
-                    cY[occCount] = wy + oy;
+                    cX[occCount] = occX;
+                    cY[occCount] = occY;
                     cR[occCount] = r;
                     vertStart[occCount] = 0;
                     vertCountArr[occCount] = 0;

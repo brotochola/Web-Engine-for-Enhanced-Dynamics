@@ -118,8 +118,12 @@ uint32_t rebuild_rows(uint32_t tableByte, double invCellSize) {
     double halfH = 0.0;
     const uint8_t shape = shapeType[i];
     if (hasCollider && shape == SHAPE_CIRCLE) {
-      posX = (double)x[i] + or0(offsetX[i]);
-      posY = (double)y[i] + or0(offsetY[i]);
+      const double ox = or0(offsetX[i]);
+      const double oy = or0(offsetY[i]);
+      const double c = rotC[i];
+      const double s = rotS[i];
+      posX = (double)x[i] + c * ox - s * oy;
+      posY = (double)y[i] + s * ox + c * oy;
       halfW = or0(radius[i]);
       halfH = halfW;
     } else if (hasCollider) {

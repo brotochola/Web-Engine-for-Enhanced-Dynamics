@@ -40,8 +40,8 @@ export const _cellRangeResult = { minCol: 0, maxCol: 0, minRow: 0, maxRow: 0 };
  * Get collider bounds (position and half-extents) for an entity
  * ZERO ALLOCATION - mutates result object
  *
- * Circle / AABB Box: offset added axis-aligned.
- * Polygon: offset rotated; half-extents = AABB of transformed local verts (+ skin radius).
+ * The offset is in the body's frame, so it turns with it, whatever the shape (Box2D makes the shape at that local point).
+ * Polygon: half-extents = AABB of transformed local verts (+ skin radius).
  *
  * @param {number} idx - Entity index
  * @param {Object} result - Result object to mutate {posX, posY, halfW, halfH}
@@ -75,8 +75,10 @@ export function getColliderBounds(idx, result) {
   }
 
   if (shape === SHAPE_CIRCLE) {
-    result.posX = tx + ox;
-    result.posY = ty + oy;
+    const c = rotC ? rotC[idx] : 1;
+    const s = rotS ? rotS[idx] : 0;
+    result.posX = tx + c * ox - s * oy;
+    result.posY = ty + s * ox + c * oy;
     const r = Collider.radius[idx] || 0;
     result.halfW = r;
     result.halfH = r;
@@ -176,20 +178,18 @@ export function pointInCollider(idx, x, y) {
 
   if (shape === SHAPE_CHAIN) return ChainPoints.pointNear(idx, x, y);
 
-  if (shape === SHAPE_CIRCLE) {
-    const r = Collider.radius[idx] || 0;
-    if (!(r > 0)) return false;
-    const dx = x - (tx + ox);
-    const dy = y - (ty + oy);
-    return dx * dx + dy * dy <= r * r;
-  }
-
   const c = Transform.rotC ? Transform.rotC[idx] : 1;
   const s = Transform.rotS ? Transform.rotS[idx] : 0;
   const originX = tx + c * ox - s * oy;
   const originY = ty + s * ox + c * oy;
   const wx = x - originX;
   const wy = y - originY;
+
+  if (shape === SHAPE_CIRCLE) {
+    const r = Collider.radius[idx] || 0;
+    return r > 0 && wx * wx + wy * wy <= r * r;
+  }
+
   const lx = c * wx + s * wy;
   const ly = -s * wx + c * wy;
 

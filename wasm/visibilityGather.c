@@ -281,8 +281,11 @@ INLINE int32_t gather(uint32_t table, uint32_t light, double lx, double ly, doub
       put_event(&k, events++, EV_SOLID, i, -1, p);
       continue;
     }
-    const double dx = (p.x + ox) - lx;
-    const double dy = (p.y + oy) - ly;
+    /* Its place: the offset turns with its body. */
+    const double occX = p.x + p.c * ox - p.s * oy;
+    const double occY = p.y + p.s * ox + p.c * oy;
+    const double dx = occX - lx;
+    const double dy = occY - ly;
     double reach;
     if (shape == SHAPE_CIRCLE) {
       reach = or0(k.radius[i]);
@@ -298,8 +301,8 @@ INLINE int32_t gather(uint32_t table, uint32_t light, double lx, double ly, doub
       const float r = k.radius[i];
       if (!(r > 0.0f)) continue;
       k.kind[occ] = OCC_CIRCLE;
-      k.cx[occ] = (float)(p.x + ox);
-      k.cy[occ] = (float)(p.y + oy);
+      k.cx[occ] = (float)occX;
+      k.cy[occ] = (float)occY;
       k.cr[occ] = r;
       k.vertStart[occ] = 0;
       k.vertCount[occ] = 0;

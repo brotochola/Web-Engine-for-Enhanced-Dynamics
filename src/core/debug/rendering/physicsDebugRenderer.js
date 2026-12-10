@@ -303,16 +303,9 @@ export class PhysicsDebugRenderer {
       const c = usePose && poseRotC ? poseRotC[i] : (Transform.rotC ? Transform.rotC[i] : 1);
       const s = usePose && poseRotS ? poseRotS[i] : (Transform.rotS ? Transform.rotS[i] : 0);
 
-      // Rotate offset for Box and Polygon (Circle keeps axis-aligned offset)
-      let posX;
-      let posY;
-      if (shape === ShapeType.Circle) {
-        posX = entityX + ox;
-        posY = entityY + oy;
-      } else {
-        posX = entityX + c * ox - s * oy;
-        posY = entityY + s * ox + c * oy;
-      }
+      // The offset turns with the body, as Box2D's shape does.
+      const posX = entityX + c * ox - s * oy;
+      const posY = entityY + s * ox + c * oy;
 
       const sx = (posX - camera.x) * zoom;
       const sy = (posY - camera.y) * zoom;
@@ -692,15 +685,8 @@ export class PhysicsDebugRenderer {
       const c = usePose && poseRotC ? poseRotC[i] : (Transform.rotC ? Transform.rotC[i] : 1);
       const s = usePose && poseRotS ? poseRotS[i] : (Transform.rotS ? Transform.rotS[i] : 0);
 
-      let posX;
-      let posY;
-      if (shape === ShapeType.Circle) {
-        posX = entityX + ox;
-        posY = entityY + oy;
-      } else {
-        posX = entityX + c * ox - s * oy;
-        posY = entityY + s * ox + c * oy;
-      }
+      const posX = entityX + c * ox - s * oy;
+      const posY = entityY + s * ox + c * oy;
       const sx = (posX - camera.x) * zoom;
       const sy = (posY - camera.y) * zoom;
 
@@ -1081,20 +1067,13 @@ export class PhysicsDebugRenderer {
       const ox = Collider.offsetX[selectedIdx] || 0;
       const oy = Collider.offsetY[selectedIdx] || 0;
       const shape = Collider.shapeType[selectedIdx];
-      let posX;
-      let posY;
-      if (shape === ShapeType.Circle) {
-        posX = pos.x + ox;
-        posY = pos.y + oy;
-      } else {
-        posX = pos.x + c * ox - s * oy;
-        posY = pos.y + s * ox + c * oy;
-        if (shape === ShapeType.Polygon || shape === ShapeType.Chain) {
-          const lcx = Collider.polyCentroidX ? Collider.polyCentroidX[selectedIdx] : 0;
-          const lcy = Collider.polyCentroidY ? Collider.polyCentroidY[selectedIdx] : 0;
-          posX += c * lcx - s * lcy;
-          posY += s * lcx + c * lcy;
-        }
+      let posX = pos.x + c * ox - s * oy;
+      let posY = pos.y + s * ox + c * oy;
+      if (shape === ShapeType.Polygon || shape === ShapeType.Chain) {
+        const lcx = Collider.polyCentroidX ? Collider.polyCentroidX[selectedIdx] : 0;
+        const lcy = Collider.polyCentroidY ? Collider.polyCentroidY[selectedIdx] : 0;
+        posX += c * lcx - s * lcy;
+        posY += s * lcx + c * lcy;
       }
       const sx = (posX - camera.x) * zoom;
       const sy = (posY - camera.y) * zoom;

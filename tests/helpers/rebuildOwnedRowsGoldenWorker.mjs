@@ -66,6 +66,11 @@ for (let i = 0; i < N; i++) {
     Collider.polyCount[i] = 0;
     if (Collider.fixtureCount) Collider.fixtureCount[i] = 0;
   }
+  if (Collider.active[i] && Collider.shapeType[i] === ShapeType.Circle) {
+    // On an unturned body: the goldens are from when a circle's offset did not turn with it (colliderOffsetTurned.test.js).
+    Transform.rotC[i] = 1;
+    Transform.rotS[i] = 0;
+  }
   SpriteRenderer.active[i] = kd === 5 || kd === 4 ? 0 : 1;
   RigidBody.active[i] = rnd() < 0.5 ? 1 : 0;
   vx[i] = rnd() < 0.7 ? (rnd() - 0.5) * 8 : 0;

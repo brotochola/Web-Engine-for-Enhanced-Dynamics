@@ -138,8 +138,9 @@ function place(i) {
 function setKind(i) {
   const kind = kindOf(i);
   const a = rng() * Math.PI * 2;
-  Transform.rotC[i] = kind === 6 || kind === 7 || kind === 8 ? Math.cos(a) : 1;
-  Transform.rotS[i] = kind === 6 || kind === 7 || kind === 8 ? Math.sin(a) : 0;
+  const turned = kind === 6 || kind === 7 || kind === 8 || i % 3 === 0;
+  Transform.rotC[i] = turned ? Math.cos(a) : 1;
+  Transform.rotS[i] = turned ? Math.sin(a) : 0;
   Collider.offsetX[i] = i % 37 === 0 ? NaN : i % 41 === 0 ? -0 : (rng() - 0.5) * 8;
   Collider.offsetY[i] = i % 43 === 0 ? -0 : (rng() - 0.5) * 8;
   Collider.radius[i] = 2 + rng() * 12;

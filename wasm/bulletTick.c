@@ -112,8 +112,17 @@ INLINE double ray_polygon(const ray_t *r, double polyX, double polyY, double cs,
 INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, double maxDist, const int hoist) {
   const uint32_t shape = w->cShape[e];
   if (shape == SHAPE_CIRCLE) {
-    const double circleX = (double)w->x[e] + or0(w->offX[e]);
-    const double circleY = (double)w->y[e] + or0(w->offY[e]);
+    const double ox = or0(w->offX[e]);
+    const double oy = or0(w->offY[e]);
+    double circleX = (double)w->x[e] + ox;
+    double circleY = (double)w->y[e] + oy;
+    if ((ox != 0 || oy != 0) && w->rotC) {
+      /* The offset turns with the body (Ray._circleRayDistance). */
+      const double c = w->rotC[e];
+      const double s = w->rotS[e];
+      circleX = (double)w->x[e] + c * ox - s * oy;
+      circleY = (double)w->y[e] + s * ox + c * oy;
+    }
     const double radius = w->radius[e];
     const double toX = circleX - r->x;
     const double toY = circleY - r->y;

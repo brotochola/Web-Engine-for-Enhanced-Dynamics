@@ -1092,8 +1092,17 @@ export class Ray {
     const dirX = ray[RAY_DIR_X];
     const dirY = ray[RAY_DIR_Y];
     const maxDist = ray[RAY_SHAPE_MAX];
-    const circleX = Transform.x[entityIndex] + (Collider.offsetX[entityIndex] || 0);
-    const circleY = Transform.y[entityIndex] + (Collider.offsetY[entityIndex] || 0);
+    const ox = Collider.offsetX[entityIndex] || 0;
+    const oy = Collider.offsetY[entityIndex] || 0;
+    let circleX = Transform.x[entityIndex] + ox;
+    let circleY = Transform.y[entityIndex] + oy;
+    if ((ox !== 0 || oy !== 0) && Transform.rotC) {
+      // The offset turns with the body, as Box2D's shape does.
+      const c = Transform.rotC[entityIndex];
+      const s = Transform.rotS[entityIndex];
+      circleX = Transform.x[entityIndex] + c * ox - s * oy;
+      circleY = Transform.y[entityIndex] + s * ox + c * oy;
+    }
     const radius = Collider.radius[entityIndex];
     SHAPE_DIST[0] = -1;
 

@@ -912,8 +912,16 @@ class SpatialWorker extends AbstractWorker {
         let halfH = 0;
         if (colliderActive[i] && shapeType[i] === SHAPE_CIRCLE) {
           // Same math as getColliderBounds' circle branch, without the call.
-          posX = x[i] + (offsetX[i] || 0);
-          posY = y[i] + (offsetY[i] || 0);
+          const ox = offsetX[i] || 0;
+          const oy = offsetY[i] || 0;
+          posX = x[i] + ox;
+          posY = y[i] + oy;
+          if (ox !== 0 || oy !== 0) {
+            const c = rotC ? rotC[i] : 1;
+            const sn = rotS ? rotS[i] : 0;
+            posX = x[i] + c * ox - sn * oy;
+            posY = y[i] + sn * ox + c * oy;
+          }
           halfW = radius[i] || 0;
           halfH = halfW;
         } else if (colliderActive[i] && shapeType[i] === SHAPE_BOX) {
@@ -1339,8 +1347,16 @@ class SpatialWorker extends AbstractWorker {
       let halfH = 0;
       if (colliderActive[i] && shapeType[i] === SHAPE_CIRCLE) {
         // Same math as getColliderBounds' circle branch, without the call.
-        posX = x[i] + (offsetX[i] || 0);
-        posY = y[i] + (offsetY[i] || 0);
+        const ox = offsetX[i] || 0;
+        const oy = offsetY[i] || 0;
+        posX = x[i] + ox;
+        posY = y[i] + oy;
+        if (ox !== 0 || oy !== 0) {
+          const c = rotC ? rotC[i] : 1;
+          const sn = rotS ? rotS[i] : 0;
+          posX = x[i] + c * ox - sn * oy;
+          posY = y[i] + sn * ox + c * oy;
+        }
         halfW = radius[i] || 0;
         halfH = halfW;
       } else if (colliderActive[i] && shapeType[i] === SHAPE_BOX) {
@@ -1512,8 +1528,16 @@ class SpatialWorker extends AbstractWorker {
         let halfW = 0;
         let halfH = 0;
         if (shapeType[i] === SHAPE_CIRCLE) {
-          posX = x[i] + (offsetX[i] || 0);
-          posY = y[i] + (offsetY[i] || 0);
+          const ox = offsetX[i] || 0;
+          const oy = offsetY[i] || 0;
+          posX = x[i] + ox;
+          posY = y[i] + oy;
+          if (ox !== 0 || oy !== 0) {
+            const c = rotC ? rotC[i] : 1;
+            const sn = rotS ? rotS[i] : 0;
+            posX = x[i] + c * ox - sn * oy;
+            posY = y[i] + sn * ox + c * oy;
+          }
           halfW = radius[i] || 0;
           halfH = halfW;
         } else if (shapeType[i] === SHAPE_BOX) {
@@ -1730,8 +1754,16 @@ class SpatialWorker extends AbstractWorker {
         let halfH = 0;
         let binned = true;
         if (colliderActive[i] && shapeType[i] === SHAPE_CIRCLE) {
-          posX = x[i] + (offsetX[i] || 0);
-          posY = y[i] + (offsetY[i] || 0);
+          const ox = offsetX[i] || 0;
+          const oy = offsetY[i] || 0;
+          posX = x[i] + ox;
+          posY = y[i] + oy;
+          if (ox !== 0 || oy !== 0) {
+            const c = rotC ? rotC[i] : 1;
+            const sn = rotS ? rotS[i] : 0;
+            posX = x[i] + c * ox - sn * oy;
+            posY = y[i] + sn * ox + c * oy;
+          }
           halfW = radius[i] || 0;
           halfH = halfW;
         } else if (colliderActive[i] && shapeType[i] === SHAPE_BOX) {

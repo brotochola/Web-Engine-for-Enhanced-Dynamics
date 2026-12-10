@@ -246,6 +246,8 @@ export async function setupRebuildKernel(opts = {}) {
 function rebuildVariant(worker, skip) {
   const x = Transform.x;
   const y = Transform.y;
+  const rotC = Transform.rotC;
+  const rotS = Transform.rotS;
   const offsetX = Collider.offsetX;
   const offsetY = Collider.offsetY;
   const shapeType = Collider.shapeType;
@@ -287,7 +289,9 @@ function rebuildVariant(worker, skip) {
     let halfW = 0;
     let halfH = 0;
     if (colliderActive[i] && shapeType[i] === SHAPE_CIRCLE) {
-      posY = y[i] + (offsetY[i] || 0);
+      const ox = offsetX[i] || 0;
+      const oy = offsetY[i] || 0;
+      posY = ox !== 0 || oy !== 0 ? y[i] + rotS[i] * ox + rotC[i] * oy : y[i] + oy;
       halfH = radius[i] || 0;
       if (skip) {
         if (posY !== posY) continue;
@@ -301,7 +305,7 @@ function rebuildVariant(worker, skip) {
         for (let row = lo; !mine && row <= hi; row++) mine = rowOwnership[row] === workerId;
         if (!mine) continue;
       }
-      posX = x[i] + (offsetX[i] || 0);
+      posX = ox !== 0 || oy !== 0 ? x[i] + rotC[i] * ox - rotS[i] * oy : x[i] + ox;
       halfW = halfH;
     } else if (colliderActive[i]) {
       getColliderBounds(i, _boundsResult);
