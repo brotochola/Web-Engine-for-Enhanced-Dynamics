@@ -24,6 +24,7 @@ import { COLLIDER_FILL_FLOATS, MESH_UV_VERT_FLOATS } from '../../src/render/coll
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 import { LAYER_KIND, WASM_DEFAULTS } from '../../src/util/configDefaults.js';
+import { cameraHeightScaleY } from '../../src/util/cameraView.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { createWeedPosePayload, initWeedPoseDefaults } from '../../src/box2d/box2dHotFields.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -626,4 +627,47 @@ test('a MESH layer without MeshGeometry fills its collider shapes in arrays of i
   assert.equal(cl.meshRegion, null, 'no regions');
   assert.ok(!(cl.fillBatch.rows.buffer instanceof SharedArrayBuffer), 'rows of its own');
   assert.equal(px.meshLayers.cornersWasm, null, 'no kernel');
+});
+
+// N-532: the mesh of an entity in the air is drawn as high as its sprite, z x the camera's heightScaleY: not raised at all
+// by a camera that shows no height (pitch 90 or 0), and raised by the same ratio with the lighting off. A sunProjected
+// layer's z is a height its volumes cast from, so a flat camera keeps it.
+test('a mesh in the air is raised as its sprite is under any camera; a sunProjected layer keeps its height', async () => {
+  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+  // The sunProjected layer draws into a texture: no renderer here.
+  px._submitRender = () => {};
+  for (const camera of [{ pitch: 90 }, { pitch: 0 }, { pitch: 47 }, undefined]) {
+    const scene = await quietly(() => buildScene(undefined, {
+      drawn: { kind: LAYER_KIND.MESH, zIndex: 2 },
+      volumes: { kind: LAYER_KIND.MESH, zIndex: 3, sunProjected: true },
+    }));
+    scene.config.camera = camera;
+    await quietly(() => initPixi(px, scene));
+    const drawn = px.customLayers.byId[Layer.get('drawn').id];
+    const volumes = px.customLayers.byId[Layer.get('volumes').id];
+    // Entities 0 to 3: a UV mesh and a plain one (the fill batch), both in the air; the same UV mesh on the floor; a volume.
+    const layers = [drawn, drawn, drawn, volumes];
+    const heights = [40, 40, 0, 40];
+    for (let i = 0; i < N; i++) {
+      MeshRenderer.active[i] = i < 4 ? 1 : 0;
+      if (i >= 4) continue;
+      MeshRenderer.layerMask[i] = 1 << layers[i].layerId;
+      Transform.x[i] = 100 + i * 80;
+      Transform.rotC[i] = 1;
+      Transform.z[i] = heights[i];
+      const mr = new MeshRenderer(i);
+      if (i === 1) mr.setMesh([0, -10, 10, 10, -10, 10]);
+      else mr.setPlane(40, 30, 1, 1);
+      if (i === 3) mr.setHeights([0, 0, 20, 20]);
+    }
+    await quietly(() => px.customLayers.update());
+    const what = JSON.stringify(camera);
+    // writeMeshPoseTable's lifts: after the poses' rows, entity i's at float i (N entities: one row of poses).
+    const lift = (batch, i) => batch.poseTable[1024 + i];
+    const sprite = Math.fround(40 * cameraHeightScaleY(scene.config));
+    assert.equal(lift(drawn.uvFillBatch, 0), sprite, `${what}: a UV mesh`);
+    assert.equal(lift(drawn.fillBatch, 1), sprite, `${what}: a plain one`);
+    assert.equal(lift(drawn.uvFillBatch, 2), 0, `${what}: on the floor`);
+    assert.equal(lift(volumes.uvFillBatch, 3), sprite || 40, `${what}: a volume's height`);
+  }
 });

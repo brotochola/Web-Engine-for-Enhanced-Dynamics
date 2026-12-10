@@ -725,6 +725,7 @@ export class PixiCustomLayers {
       } else if (cl.fillBatch) {
         const views = this.worker._ensureColliderFillViews();
         views.outU32 = cl.fillBatch.rowsU32;
+        views.sunProjected = cl.sunProjected;
         let skip = this.fillSkip[cl.layerId];
         if (!skip) {
           skip = this.fillSkip[cl.layerId] = {

@@ -293,10 +293,14 @@ function meshZColumn(views, n) {
   return _zeroZ;
 }
 
-/** The camera's screen px per px of height, which turns a z into the lift the pose table holds. */
+/**
+ * The camera's screen px per px of height, which turns a z into the lift the pose table holds. N-532: where the camera
+ * shows no height (0: straight down, or from the side) a mesh is not raised, as its sprite is not; a sunProjected layer's
+ * lift is a height its volumes cast from, which the layer and the maps take 1 to 1 there.
+ */
 function meshHeightScale(views) {
   const hs = views.heightScaleY;
-  return hs > 0 ? +hs : 1;
+  return hs > 0 ? +hs : hs === 0 && !views.sunProjected ? 0 : 1;
 }
 
 const MESH_LIVE_POSE_SLACK_SQ = 48 * 48;
