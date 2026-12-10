@@ -40,6 +40,7 @@ const MODULE_URL = typeof __WEED_BUILD_INPUTS__ === 'string' ? '' : import.meta.
 export const ATLAS_CODE_MODULES = Object.freeze([
   './atlasBuild.js',
   './atlasDedup.js',
+  './twinPage.js',
   './atlasBuiltins.js',
   './maxRectsPacker.js',
   './canvas2d.js',

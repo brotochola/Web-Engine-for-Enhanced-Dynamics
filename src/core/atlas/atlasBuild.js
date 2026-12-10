@@ -6,14 +6,10 @@
 // number, and nothing here registers anything (the page registers the json's ids: SpriteSheetRegistry.
 // registerPackedAtlasIds).
 
+import { RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, readArtCamera } from '../../render/spriteMaps.js';
 import {
-  RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, maskTwinTexels, opaqueMask, readArtCamera, readHeights,
-  twinPageInFormat,
-} from '../../render/spriteMaps.js';
-import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
-import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections, measureHeightPerRow,
-  measureLowestContact, measureStandingBase, readFootprint,
+  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections,
+  measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
 import { LATHE_PROFILE_FLOATS, measureLatheProfile } from '../../render/latheProfile.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
@@ -21,10 +17,13 @@ import { debugWorkerLog } from '../../util/debugLog.js';
 import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetchAsset.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
-import { makeCanvas2d } from './canvas2d.js';
-import { cutPixels, decalTexturesFrom, exportedFrame } from './atlasFrames.js';
+import { makeCanvas2d, readImagePixels } from './canvas2d.js';
+import { decalTexturesFrom, exportedFrame } from './atlasFrames.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
 import { inferPrism, prismMapsFor } from './prismInference.js';
+import { paintMapsPage, twinFormatFor, twinPageIn } from './twinPage.js';
+
+export { paintMapsPage, twinFormatFor };
 
 /**
  * Put the atlas inputs back in the order the scene declares its assets. Loads
@@ -939,231 +938,6 @@ export function drawComposeList(ctx, list) {
 }
 
 /**
- * DX-MAPS: the atlas's twin page (spriteMaps.js). E-496: it holds the frames with maps alone, not the atlas's whole size:
- * each frame's heights and normals in a rectangle of the page, which frames of sheets naming the same map files share
- * (the same map pixels, at the same place of their sheets: the untrimmed frameRect), the union of their trims, each
- * frame's window in it its own trim (d.mapsAt, its top left in the page). The opaque pixels a shared rectangle holds maps
- * for are those of every frame in it (a frame's own colour still decides what it draws). The rectangles are TWIN_PAD
- * texels apart from each other and from the page's edges, at even texels and with even sizes (the Sobel's taps read
- * zeros past them; E-497's half resolution splits no rectangle). Each sheet's colour and maps are read back once, each
- * frame cut out of them in memory.
- * @param {Array<object>} imagesToPack the atlas's frames (createBigAtlas), placed (`rect`)
- * @param {number} maxWidth the page's width (the atlas's largest; more when the maps do not fit it: placeMapRects)
- * @param {number} maxHeight
- * @param {boolean} [keep] also return the texels as they are (`texels`: the bake, and the packed page's bitmap; its 2D
- *   canvas keeps premultiplied alpha, which loses a height under a low A)
- * @param {boolean} [withCanvas] the page as a 2D canvas too (default: true); false (with keep) leaves canvas null
- * @returns {{ canvas: HTMLCanvasElement|OffscreenCanvas|null, texels: Uint8ClampedArray|null, width: number, height: number }
- *   | null} null when no sheet has maps
- */
-export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, withCanvas = true) {
-  const withMaps = imagesToPack.filter((d) => d.maps && d.rect && d.sourceRect);
-  if (withMaps.length === 0) return null;
-  const read = new Map();
-  const pixelsOf = (img) => {
-    if (!img) return null;
-    let px = read.get(img);
-    if (px === undefined) read.set(img, (px = readImagePixels(img)));
-    return px;
-  };
-  // A rectangle of read pixels, a row at a time; outside them transparent.
-  const cut = (px, sr) => cutPixels(px, sr.x, sr.y, sr.w, sr.h);
-  // A frame's colour: from the pixels its sheet's trim read (they hold every frame it keeps), else its sheet read back.
-  const colourPixelsOf = (d) => d.sheetPixels || pixelsOf(d.sourceImg);
-  // A sheet's maps say which files they are (_loadSpritesheet's key); maps without one are their own.
-  const ids = new Map();
-  const keyOf = (maps) => {
-    if (typeof maps.key === 'string') return maps.key;
-    let id = ids.get(maps);
-    if (id === undefined) ids.set(maps, (id = `#${ids.size}`));
-    return id;
-  };
-  const groups = new Map();
-  const colours = new Map();
-  for (const d of withMaps) {
-    const sr = d.sourceRect;
-    const w = sr.w | 0;
-    const h = sr.h | 0;
-    if (w <= 0 || h <= 0 || w !== d.rect.width || h !== d.rect.height) continue;
-    const tx = d.sourceX | 0;
-    const ty = d.sourceY | 0;
-    const fr = d.frameRect || { x: sr.x - tx, y: sr.y - ty, w: d.sourceWidth | 0, h: d.sourceHeight | 0 };
-    const key = `${keyOf(d.maps)}|${fr.x},${fr.y},${fr.w},${fr.h}`;
-    let g = groups.get(key);
-    if (g === undefined) {
-      g = { members: [], fr, maps: d.maps, x0: tx, y0: ty, x1: tx + w, y1: ty + h, texels: null, host: null, x: 0, y: 0 };
-      groups.set(key, g);
-    }
-    g.members.push(d);
-    if (tx < g.x0) g.x0 = tx;
-    if (ty < g.y0) g.y0 = ty;
-    if (tx + w > g.x1) g.x1 = tx + w;
-    if (ty + h > g.y1) g.y1 = ty + h;
-  }
-  const placed = [];
-  // N-540: the rectangles placed, by their texels' hash: one that holds the same texels takes its place (characters whose
-  // bodies are the same drawings, as the colour atlas shares them). 29 whole .lpc characters did not fit 4096 x 4096.
-  const byTexels = new Map();
-  for (const g of groups.values()) {
-    const gw = g.x1 - g.x0;
-    const gh = g.y1 - g.y0;
-    // The union of its frames' opaque pixels, in the rectangle's own texels.
-    const opaque = new Uint8Array(gw * gh);
-    for (const d of g.members) {
-      const sr = d.sourceRect;
-      const color = cut(colourPixelsOf(d), sr);
-      colours.set(d, color);
-      const mask = opaqueMask(color, sr.w, sr.h);
-      const ox = (d.sourceX | 0) - g.x0;
-      const oy = (d.sourceY | 0) - g.y0;
-      for (let y = 0; y < sr.h; y++) {
-        for (let x = 0; x < sr.w; x++) if (mask[y * sr.w + x] !== 0) opaque[(oy + y) * gw + ox + x] = 1;
-      }
-    }
-    const src = { x: g.fr.x + g.x0, y: g.fr.y + g.y0, w: gw, h: gh };
-    g.texels = maskTwinTexels({
-      opaque,
-      height: g.maps.heightImg ? cut(pixelsOf(g.maps.heightImg), src) : null,
-      normal: g.maps.normalImg ? cut(pixelsOf(g.maps.normalImg), src) : null,
-      relief: g.maps.reliefImg ? cut(pixelsOf(g.maps.reliefImg), src) : null,
-      w: gw,
-      h: gh,
-      maxHeight: g.maps.maxHeight,
-      reliefStrength: g.maps.reliefStrength,
-      heightScale: g.maps.heightScale ?? 1,
-    });
-    if (g.texels === null) continue;
-    const words = texelWords({ data: g.texels });
-    const key = `${gw}x${gh}:${hashTexels(words, gw, 0, 0, gw, gh)}`;
-    const alike = byTexels.get(key);
-    g.host = alike?.find((h) => sameTexels(texelWords({ data: h.texels }), gw, 0, 0, words, gw, 0, 0, gw, gh)) ?? null;
-    if (g.host !== null) {
-      g.texels = null;
-      continue;
-    }
-    if (alike) alike.push(g);
-    else byTexels.set(key, [g]);
-    placed.push(g);
-  }
-  // DX-SHADOW3D: a render stands on its contact nearest the light (frameBase.js), in its untrimmed frame's rows: its own
-  // colour's opaque pixels, its own trim of the heights.
-  for (const g of groups.values()) {
-    if (!g.maps.heightImg) continue;
-    for (const d of g.members) {
-      if (!d.renderDirections && d.prism !== true) continue;
-      const sr = d.sourceRect;
-      const opaque = opaqueMask(colours.get(d), sr.w, sr.h);
-      const heights = readHeights(cut(pixelsOf(g.maps.heightImg), sr), sr.w, sr.h, g.maps.maxHeight);
-      const k = g.maps.heightScale ?? 1;
-      if (k !== 1) for (let p = 0; p < heights.length; p++) heights[p] *= k;
-      const isOpaque = (i, j) => opaque[j * sr.w + i] !== 0;
-      const heightAt = (i, j) => heights[j * sr.w + i];
-      const lowest = measureLowestContact(isOpaque, heightAt, sr.w, sr.h);
-      // N-297: and how much of its picture is height, for the card it casts (frameBase.js measureHeightPerRow).
-      if (lowest !== null) {
-        d.base = { contact: lowest + (d.sourceY | 0) + d.exportedY, heightPerRow: measureHeightPerRow(isOpaque, heightAt, sr.w, sr.h, lowest) };
-      }
-    }
-  }
-  if (placed.length === 0) return null;
-  const { right, bottom } = placeMapRects(placed, maxWidth, maxHeight);
-  const width = evenTexels(right + TWIN_PAD);
-  const height = evenTexels(bottom + TWIN_PAD);
-  const page = withCanvas || !keep ? makeCanvas2d(width, height) : null;
-  const ctx = page !== null ? page.getContext('2d', { willReadFrequently: true }) : null;
-  const texels = keep ? new Uint8ClampedArray(width * height * 4) : null;
-  for (const g of placed) {
-    const gw = g.x1 - g.x0;
-    const gh = g.y1 - g.y0;
-    if (ctx !== null) ctx.putImageData(new ImageData(g.texels, gw, gh), g.x, g.y);
-    if (texels !== null) {
-      for (let y = 0; y < gh; y++) texels.set(g.texels.subarray(y * gw * 4, (y + 1) * gw * 4), ((g.y + y) * width + g.x) * 4);
-    }
-  }
-  for (const g of groups.values()) {
-    const at = g.host ?? (g.texels !== null ? g : null);
-    if (at === null) continue;
-    for (const d of g.members) d.mapsAt = { x: at.x + (d.sourceX | 0) - g.x0, y: at.y + (d.sourceY | 0) - g.y0 };
-  }
-  return { canvas: page, texels, width, height };
-}
-
-/** The twin page's largest side: what every WebGPU device and nearly every WebGL2 one hold (scene.js asks the GPU past 4096). */
-const TWIN_MAX_SIDE = 8192;
-
-/**
- * Places the twin page's rectangles (`x`, `y` of each), largest side first, in a page of the atlas's largest size, or
- * N-540: while they do not fit it, in one twice as large by its shorter side: the colour atlas takes another page when it
- * is full, and the twin, one page, refused the scene (29 whole lit .lpc characters).
- * @param {Array<{ x0: number, y0: number, x1: number, y1: number, x: number, y: number }>} rects
- * @returns {{ right: number, bottom: number }} the room they took
- */
-function placeMapRects(rects, maxWidth, maxHeight) {
-  rects.sort((a, b) => Math.max(b.x1 - b.x0, b.y1 - b.y0) - Math.max(a.x1 - a.x0, a.y1 - a.y0));
-  let area = 0;
-  for (const g of rects) area += (evenTexels(g.x1 - g.x0) + 2 * TWIN_PAD) * (evenTexels(g.y1 - g.y0) + 2 * TWIN_PAD);
-  for (let w = maxWidth, h = maxHeight; ; w > h ? (h *= 2) : (w *= 2)) {
-    // What its area alone does not hold is not tried: a pack of 50 000 rectangles takes many seconds.
-    const took = area <= w * h ? packMapRects(rects, w, h) : null;
-    if (took !== null) return took;
-    if (Math.min(w, h) * 2 > TWIN_MAX_SIDE) {
-      throw new Error(`The height and normal maps do not fit in one ${w}x${h} page: fewer sheets with maps, or smaller ones (a .lpc character's excludedActions leave actions out).`);
-    }
-  }
-}
-
-/** One try of placeMapRects, in a page of `w` x `h`: null when a rectangle finds no room. */
-function packMapRects(rects, w, h) {
-  const packer = new MaxRectsPacker(w, h, TWIN_PAD);
-  let right = 0;
-  let bottom = 0;
-  for (const g of rects) {
-    const r = packer.insert(evenTexels(g.x1 - g.x0), evenTexels(g.y1 - g.y0));
-    if (!r) return null;
-    g.x = r.x;
-    g.y = r.y;
-    if (r.x + r.width > right) right = r.x + r.width;
-    if (r.y + r.height > bottom) bottom = r.y + r.height;
-  }
-  return { right, bottom };
-}
-
-/**
- * E-519: whether a frame's maps fit 'normalOnly' (a normal map alone).
- * @param {{ heightImg?: unknown, reliefImg?: unknown, normalImg?: unknown }} maps
- */
-const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reliefImg;
-
-/**
- * E-519: the twin page's format for an atlas, by the maps the sheets bring: 'normalOnly' where every frame with maps fits
- * it (a normal map alone: the same picture as heightAndNormal, half the memory, the same GPU time), else
- * 'heightAndNormal'.
- */
-export function twinFormatFor(imagesToPack) {
-  let any = false;
-  for (const d of imagesToPack) {
-    if (!d.maps) continue;
-    if (!normalsAlone(d.maps)) return 'heightAndNormal';
-    any = true;
-  }
-  return any ? 'normalOnly' : 'heightAndNormal';
-}
-
-/**
- * E-497: a heightAndNormal twin page (_paintMapsPage's, with its texels) in another format, its canvas and (`keep`)
- * texels.
- */
-export function twinPageIn(twin, format, keep, withCanvas = true) {
-  const page = twinPageInFormat(twin.texels, twin.width, twin.height, format);
-  let canvas = null;
-  if (withCanvas || !keep) {
-    canvas = makeCanvas2d(page.width, page.height);
-    canvas.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(page.texels, page.width, page.height), 0, 0);
-  }
-  return { canvas, texels: keep ? page.texels : null, width: page.width, height: page.height };
-}
-
-/**
  * H-EDGE: each packed frame's `base.texels` in the atlas's json (frameBase.js FRAME_SOFT, FRAME_HALF, FRAME_GLOW), for
  * the texture table (instancedSpriteBatch.js buildTextureLut): its alphas as the scans found them (d.texels: the frame's
  * drawn rectangle of its sheet, or its image), and FRAME_GLOW when its sheet is unshaded (d.glow: DX-UNSHADED, the
@@ -1292,29 +1066,6 @@ export function getTrimBounds(img, alphaThreshold = 0) {
  * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent
  * @returns {{x: number, y: number, width: number, height: number} | null}
  */
-/**
- * An image's RGBA pixels in a rectangle, clamped to the image, read back once: { data, x, y, width, height }, where
- * data holds the rows of the clamped rectangle.
- */
-export function readImagePixels(img, rx = 0, ry = 0, rw = img.width, rh = img.height) {
-  // DX-PRISM: maps made at build (prismMapsFor) come as pixels already read, a region of their sheet: cutPixels reads
-  // any rectangle of it, outside it transparent.
-  if (isReadPixels(img)) return img;
-  const x = Math.max(0, Math.floor(rx));
-  const y = Math.max(0, Math.floor(ry));
-  const width = Math.max(1, Math.min(img.width, Math.ceil(rx + rw)) - x);
-  const height = Math.max(1, Math.min(img.height, Math.ceil(ry + rh)) - y);
-  const canvas = makeCanvas2d(width, height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
-  return { data: ctx.getImageData(0, 0, width, height).data, x, y, width, height };
-}
-
-/** Whether `img` is pixels already read ({ data, x, y, width, height }, readImagePixels' shape), not an image. */
-function isReadPixels(img) {
-  return img.data instanceof Uint8ClampedArray && typeof img.x === 'number' && typeof img.y === 'number';
-}
-
 /**
  * DX-PRISM: what an isometric sheet (`isometricPrism: true`) needs to have its frames' prisms inferred: the twin buffers
  * its maps are written into (prismMapsFor, over the pixels read), those buffers as the sheet's maps, and the camera its

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { twinPickLevels } from '../../src/render/twinLevels.js';
 import { TWIN_MAX_LEVEL } from '../../src/render/twinTexel.js';
 import { HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
-import { paintMapsPage } from '../../src/core/atlas/atlasBuild.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 /** A w x h RGBA page from a function of (x, y) giving a texel's four bytes. */
