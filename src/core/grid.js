@@ -222,13 +222,12 @@ export class Grid {
    * @returns {number} Cell index, or -1 if out of bounds
    */
   static getCellIndex(x, y) {
+    // Before the truncation, which takes a point up to a cell left of or above the world (and NaN) to row or column 0.
+    if (!(x >= 0 && y >= 0)) return -1;
     const col = (x * Grid.invCellSize) | 0;
     const row = (y * Grid.invCellSize) | 0;
 
-    if (col < 0 || col >= Grid.gridWidth || row < 0 || row >= Grid.gridHeight) {
-      return -1;
-    }
-
+    if (col >= Grid.gridWidth || row >= Grid.gridHeight) return -1;
     return row * Grid.gridWidth + col;
   }
 

@@ -106,3 +106,13 @@ test('maxDist: cast and castAll look as far as it, castWithInfo refuses a longer
   assert.equal(Ray.castWithInfo(...far, 300).hit, false);
   assert.equal(Ray.castWithInfo(...far, 900).entityIndex, 0);
 });
+
+test('Grid.getCellIndex: a point outside the world has no cell, on every side', () => {
+  world([]);
+  const size = COLS * CELL;
+  assert.equal(Grid.getCellIndex(10, 10), 0);
+  assert.equal(Grid.getCellIndex(size - 1, size - 1), COLS * COLS - 1);
+  for (const [x, y] of [[-5, 10], [10, -5], [-500, 10], [size, 10], [10, size], [NaN, 10]]) {
+    assert.equal(Grid.getCellIndex(x, y), -1, `(${x}, ${y})`);
+  }
+});
