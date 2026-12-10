@@ -396,7 +396,7 @@ export class BulletPool extends SharedAtomicPool {
 
   /**
    * Advance every active bullet one step: integrate, raycast prev→next, write
-   * impacts, despawn on hit. Writes activeData[0] = live count.
+   * impacts, despawn on hit. A bullet that starts inside a collider hits it there. Writes activeData[0] = live count.
    *
    * @param {number} dtRatio
    * @param {Uint16Array|Uint32Array} activeData [count, index, ...], at the pool's slot width (E-129: u32 past 65 535)
@@ -473,7 +473,7 @@ export class BulletPool extends SharedAtomicPool {
           excludeSet.add(ownerId[i]);
           exclude = excludeSet;
         }
-        const hit = Ray.linecastDir(px, py, bulletRotC[i], bulletRotS[i], len, exclude);
+        const hit = Ray._linecastBullet(px, py, bulletRotC[i], bulletRotS[i], len, exclude);
         if (hit.blocked && hit.entityIndex >= 0) {
           const t = Math.min(hit.distance / len, 1);
           const hitX = px + dx * t;
@@ -568,7 +568,7 @@ export class BulletPool extends SharedAtomicPool {
     y[i] = py + dy;
     const len = bc.speed[i] * dt;
     if (len > 1e-6) {
-      const hit = Ray.linecastDir(px, py, bc.bulletRotC[i], bc.bulletRotS[i], len, bc.ownerId[i]);
+      const hit = Ray._linecastBullet(px, py, bc.bulletRotC[i], bc.bulletRotS[i], len, bc.ownerId[i]);
       if (hit.blocked && hit.entityIndex >= 0) {
         const t = Math.min(hit.distance / len, 1);
         const n = res[1];

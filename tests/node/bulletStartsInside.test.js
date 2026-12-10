@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { bindBullets, bulletWorld } from '../bench/bulletTickKernel.mjs';
+import { BulletPool } from '../../src/core/bulletPool.js';
+import { Ray } from '../../src/core/ray.js';
+
+// A bullet whose step starts inside a collider hits it where it is: a muzzle that reaches into an enemy at arm's length.
+// It flew out of a circle's other side, and through a box longer than its step. In the JS tick and in the kernel; a
+// game's own ray still leaves the shape it starts in.
+
+const SIZE = { bullets: 4, entities: 3, cols: 8, rows: 8, cellSize: 128, perCell: 8, impacts: 4 };
+const CIRCLE = 1;
+const BOX = 0;
+const TARGET = 1;
+const X = 300;
+const Y = 300;
+
+/** A world with one target at (X, Y) and bullet 0 at (x, y) flying along (c, s) at 600 px/s: 10 px a step. */
+function world(target, [x, y, c = 1, s = 0], owner = 0) {
+  const w = bulletWorld(SIZE);
+  const v = w.views;
+  v.tActive[TARGET] = v.cActive[TARGET] = 1;
+  v.tX[TARGET] = X;
+  v.tY[TARGET] = Y;
+  const turn = target.turn ?? 0;
+  v.tRotC[TARGET] = Math.cos(turn);
+  v.tRotS[TARGET] = Math.sin(turn);
+  v.cShape[TARGET] = target.shape;
+  v.cRadius[TARGET] = target.radius ?? 0;
+  v.cWidth[TARGET] = target.width ?? 0;
+  v.cHeight[TARGET] = target.height ?? 0;
+  v.cOffX[TARGET] = target.offsetX ?? 0;
+  w.insert(TARGET, X, Y, 90);
+  v.bActive[0] = 1;
+  v.bX[0] = x;
+  v.bY[0] = y;
+  v.bRotC[0] = c;
+  v.bRotS[0] = s;
+  v.bSpeed[0] = 600;
+  v.bVx[0] = c * 600;
+  v.bVy[0] = s * 600;
+  v.bDamage[0] = 3;
+  v.bOwner[0] = owner;
+  return w;
+}
+
+/** One tick by the JS and one by the kernel, from the same start: the impact each wrote, or null. */
+async function shoot(target, from, owner) {
+  const realReturn = BulletPool.returnToPool;
+  BulletPool.returnToPool = () => {};
+  try {
+    const results = [];
+    for (const kernel of [false, true]) {
+      const w = world(target, from, owner);
+      BulletPool._wasm = kernel ? await bindBullets(w) : null;
+      const header = new Int32Array(2);
+      const impacts = new Float32Array(SIZE.impacts * 6);
+      BulletPool.tick(1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts);
+      results.push(header[0] === 0 ? null : [impacts[0], impacts[2], impacts[3]]);
+    }
+    assert.deepEqual(results[1], results[0], 'the kernel does as the JS');
+    return results[0];
+  } finally {
+    BulletPool.returnToPool = realReturn;
+    BulletPool._wasm = null;
+  }
+}
+
+test('a bullet that starts inside a circle hits it there, whichever side of the centre it is on', async () => {
+  const circle = { shape: CIRCLE, radius: 20 };
+  assert.deepEqual(await shoot(circle, [X - 5, Y]), [TARGET, X - 5, Y], 'before the centre');
+  assert.deepEqual(await shoot(circle, [X + 5, Y]), [TARGET, X + 5, Y], 'past the centre');
+  assert.deepEqual(await shoot({ ...circle, offsetX: 30 }, [X + 35, Y]), [TARGET, X + 35, Y], 'a circle off its entity');
+  assert.equal(await shoot(circle, [X + 21, Y]), null, 'one that starts past it, flying away, does not');
+  assert.deepEqual(await shoot(circle, [X - 25, Y]), [TARGET, X - 20, Y], 'one from outside hits its edge, as before');
+});
+
+test('a bullet that starts inside a box hits it there, however far the other side is', async () => {
+  const box = { shape: BOX, width: 100, height: 40 };
+  assert.deepEqual(await shoot(box, [X - 40, Y]), [TARGET, X - 40, Y], 'the far side is past the step');
+  assert.deepEqual(await shoot(box, [X + 45, Y]), [TARGET, X + 45, Y], 'the far side is within the step');
+  assert.deepEqual(await shoot({ ...box, turn: Math.PI / 2 }, [X, Y + 40]), [TARGET, X, Y + 40], 'a turned box');
+  assert.equal(await shoot({ ...box, turn: Math.PI / 2 }, [X + 40, Y]), null, 'beside the turned box');
+  assert.equal(await shoot(box, [X - 80, Y - 20]), null, 'along the line of an edge, before the box');
+});
+
+test('a bullet still leaves its own shooter alone', async () => {
+  assert.equal(await shoot({ shape: CIRCLE, radius: 20 }, [X, Y], TARGET), null);
+});
+
+test("a game's ray leaves the circle it starts in, and meets the far side of a box", () => {
+  world({ shape: CIRCLE, radius: 20 }, [X, Y]);
+  assert.equal(Ray.linecastDir(X, Y, 1, 0, 50).blocked, false);
+  world({ shape: BOX, width: 60, height: 40 }, [X, Y]);
+  const hit = Ray.linecastDir(X, Y, 1, 0, 50);
+  assert.deepEqual([hit.entityIndex, hit.distance], [TARGET, 30]);
+});

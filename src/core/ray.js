@@ -18,7 +18,7 @@ import { ChainPoints } from './chainPoints.js';
 // The public methods do the same at the game's boundary (E-90): each writes its doubles into RAY and
 // calls a body that takes integers and objects, and is small enough to inline into the game code
 // that calls it. Not inlined, every double argument of a call from game code was a heap number.
-const RAY = new Float64Array(9);
+const RAY = new Float64Array(10);
 const RAY_X = 0;
 const RAY_Y = 1;
 const RAY_DIR_X = 2; // unit direction
@@ -28,6 +28,10 @@ const RAY_TO_X = 5; // where the traversal stops
 const RAY_TO_Y = 6;
 const RAY_MAX = 7; // _traverseGrid: farthest hit kept; _checkCellEntities: the closest hit so far
 const RAY_SHAPE_MAX = 8; // the bound of one shape test
+// What a circle or a box that holds the ray's start answers: -1 (a ray leaves the circle it starts in, and meets the
+// box's far side), or 0 for a bullet, which hits it where it is (_linecastBullet).
+const RAY_INSIDE = 9;
+RAY[RAY_INSIDE] = -1;
 // Infinity for the branches that almost never run (an axis-aligned ray). The global `Infinity` in a
 // branch that never ran is a load without feedback, and TurboFan then boxed the double the other
 // branch computed into the same variable: four heap numbers per traversal (tMaxX, tDeltaX, ...).
@@ -465,6 +469,18 @@ export class Ray {
     return Ray.collectDetailedStats
       ? Ray._linecastDirTimed(excludeEntities, mask | 0, out)
       : Ray._linecastDirImpl(excludeEntities, mask | 0, out);
+  }
+
+  /**
+   * linecastDir for a bullet's step: a collider that holds its start is hit there, at distance 0. A muzzle reaches into
+   * an enemy at arm's length, and the bullet flew out of its other side.
+   * @private
+   */
+  static _linecastBullet(x1, y1, dirX, dirY, rayLength, excludeEntities) {
+    RAY[RAY_INSIDE] = 0;
+    const result = Ray.linecastDir(x1, y1, dirX, dirY, rayLength, excludeEntities);
+    RAY[RAY_INSIDE] = -1;
+    return result;
   }
 
   static _linecastDirTimed(excludeEntities, mask, out) {
@@ -1163,20 +1179,23 @@ export class Ray {
     const maxPossibleDist = maxDist + radius;
     if (distToCircleSq > maxPossibleDist * maxPossibleDist) return;
 
+    const radiusSq = radius * radius;
     const projection = toCircleX * dirX + toCircleY * dirY;
-    if (projection < 0) return;
+    if (projection < 0) {
+      if (distToCircleSq < radiusSq) SHAPE_DIST[0] = ray[RAY_INSIDE];
+      return;
+    }
 
     const closestX = rayX + dirX * projection;
     const closestY = rayY + dirY * projection;
     const distX = circleX - closestX;
     const distY = circleY - closestY;
     const distSq = distX * distX + distY * distY;
-    const radiusSq = radius * radius;
     if (distSq > radiusSq) return;
 
     const distance = projection - Math.sqrt(radiusSq - distSq);
-    if (distance > maxDist || distance < 0) return;
-    SHAPE_DIST[0] = distance;
+    if (distance > maxDist) return;
+    SHAPE_DIST[0] = distance < 0 ? ray[RAY_INSIDE] : distance;
   }
 
   /**
@@ -1239,7 +1258,8 @@ export class Ray {
     const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
     if (tmax < 0 || tmin > tmax) return;
 
-    const distance = tmin >= 0 ? tmin : tmax;
+    // NaN (a ray along an edge) is neither: a miss.
+    const distance = tmin >= 0 ? tmin : tmin < 0 && ray[RAY_INSIDE] === 0 ? 0 : tmax;
     if (distance > maxDist || distance < 0) return;
     SHAPE_DIST[0] = distance;
   }

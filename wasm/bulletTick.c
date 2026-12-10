@@ -1,5 +1,5 @@
-/* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) with its Ray.linecastDir
-   (src/core/ray.js: _traverseGrid, _checkCellEntities, the circle, box and single-polygon tests) in one call per
+/* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) with its Ray._linecastBullet
+   (src/core/ray.js: a ray that hits the shape it starts in, at distance 0; _traverseGrid, _checkCellEntities, the circle, box and single-polygon tests) in one call per
    frame. Each live bullet moves, casts its step through the spatial grid against the colliders there, and either
    hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays (the
    active list). Every column is a byte offset into one shared memory, from the table: Phase 4 lays the bullets,
@@ -129,18 +129,18 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
     const double distSq0 = toX * toX + toY * toY;
     const double maxPossible = maxDist + radius;
     if (distSq0 > maxPossible * maxPossible) return -1;
+    const double radiusSq = radius * radius;
     const double projection = toX * r->dx + toY * r->dy;
-    if (projection < 0) return -1;
+    if (projection < 0) return distSq0 < radiusSq ? 0 : -1;
     const double closestX = r->x + r->dx * projection;
     const double closestY = r->y + r->dy * projection;
     const double distX = circleX - closestX;
     const double distY = circleY - closestY;
     const double distSq = distX * distX + distY * distY;
-    const double radiusSq = radius * radius;
     if (distSq > radiusSq) return -1;
     const double distance = projection - __builtin_sqrt(radiusSq - distSq);
-    if (distance > maxDist || distance < 0) return -1;
-    return distance;
+    if (distance > maxDist) return -1;
+    return distance < 0 ? 0 : distance;
   }
   if (shape == SHAPE_BOX) {
     double rx = r->x, ry = r->y, dx = r->dx, dy = r->dy;
@@ -176,9 +176,10 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
     const double tmin = js_max(js_min(t1, t2), js_min(t3, t4));
     const double tmax = js_min(js_max(t1, t2), js_max(t3, t4));
     if (tmax < 0 || tmin > tmax) return -1;
-    const double distance = tmin >= 0 ? tmin : tmax;
-    if (distance > maxDist || distance < 0) return -1;
-    return distance;
+    if (tmin < 0) return 0;
+    /* NaN (a ray along an edge) is returned, and is no hit. */
+    if (tmin > maxDist) return -1;
+    return tmin;
   }
   if (shape == SHAPE_POLYGON) {
     if (w->fixtureCount && w->fixtureCount[e] > 0) return -2;
