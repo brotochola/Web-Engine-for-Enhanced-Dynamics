@@ -135,6 +135,31 @@ In the next release (since v0.18.0):
   up to 73 pixels from one frame to the next. Anchors and sizes are the untrimmed frame's now, so **a game that moved
   such a sprite by hand to hide it has to take that out**, and a prebaked atlas (`assets.bigAtlas`) has to be baked
   again. A sheet with `rotated` frames, which the engine does not turn back, is said by name.
+- **Pausing and saving** (N-559). A resize while the game is paused redraws the picture (the canvas stayed black on WebGL
+  and squeezed on WebGPU). `pause()` and `resume()` while the scene loads are obeyed. A save stops the world every time,
+  two saves at once do not cut each other, and a `pause()` or `resume()` during one takes effect at its end. A game paused when
+  the GPU was lost comes back paused.
+- **Keyboard, mouse and gamepad** (N-559). On a canvas shown at another size than it draws, the pointer is where the picture
+  says. A key or a button held while the scene changes is down in the next one, not pressed again. Custom workers get
+  the mouse's presses, releases and movement. A body tossed with `Grab` leaves at the hand's
+  speed on any display, not only at 60 Hz. A page that forbids the gamepad, and the keydown Chrome sends when it fills in a form,
+  no longer stop the game.
+- **The page's `Scene.update`** (N-559). An error in it is told once and the game goes on, as it does in a worker; it
+  stopped the page's loop. Its `deltaTime` is 0 to 100 ms, and the first one no longer counts the load.
+- **Ticks and state machines** (N-559). A `tickInterval` past 256 is kept on pinned entities and with
+  `CameraInOutListener` (they took it modulo 256). `tickInterval = 0` stops a class's `tickAll` too. Without
+  `logic.staggeredUpdates` the time in a state is real time, not multiplied by the class's `tickInterval`.
+  `Query.queryActiveEntities` with a component no entity has answers an empty list; it threw.
+- **Bullets** (N-559). One that leaves the world without a hit gives its slot back: after `bullet.maxBullets` misses
+  nobody could shoot. `onGotShot` hears `ownerId` -1 for a bullet with no shooter, not some entity's id.
+- **Particles and decals of one frame of a sheet are drawn** (N-559): `spritesheet` with `animation` and `frame`, or a
+  frame's name, in a particle, a GPU particle or a mesh drew nothing. A flipped particle lands flipped on the floor, and
+  `Decal.stamp` takes a negative scale. A `lifespan` of NaN ends at once.
+- **Meshes** (N-559). `tint`, `alpha`, `setTileWorld` and `setLayer` of an entity reach its mesh on the screen, and a mesh
+  that fills its collider follows the collider's new size, shape and offset.
+- **Tilemaps** (N-559). A map whose tileset is a file of its own (Tiled's default) draws its tiles. An isometric map, a
+  tileset with margins or a second tileset, which come out wrong, say so in the console. `getTileIdAt` and `hasTileAt` take
+  a fraction as the tile it falls on.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
