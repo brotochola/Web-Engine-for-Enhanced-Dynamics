@@ -29,12 +29,13 @@ function registry(frames, sheets) {
   };
 }
 
-const asset = (names) => ({ pieceSpriteNames: names });
+const asset = (names) => ({ pieceSpriteNames: names, pieceTextureId: new Uint32Array(names.length) });
 
 test('a big atlas of 1 048 575 frames gives each piece the first frame of its sprite', () => {
   const reg = registry({ hero_head: 1000000, hero_body: 48574, hero_hand: 1 }, { hero: ['head', 'body', 'hand'] });
   // 1 000 000 + 48 574 + 1 = 1 048 575 frames: ids 0 to 1 048 574, past 16 bits
-  const out = AdobeAnimCompiler.finalizeTextureIds(asset(['head', 'body', 'hand']), 'hero', reg);
+  const out = asset(['head', 'body', 'hand']);
+  AdobeAnimCompiler.finalizeTextureIds(out, 'hero', reg);
   assert.deepEqual([...out.pieceTextureId], [0, 1000000, 1048574]);
   assert.equal(ATLAS_FRAME_IDS_MAX, 2 ** 20 - 1, 'the last id + 1 fits 20 bits');
 });
@@ -57,7 +58,8 @@ test('an animation of no frames takes no id: the pieces after it are the texture
   reg.buildFrameDimensionArrays = () => null;
   reg.spritesheetNames = [];
   const { animationFrameStart } = buildTextureMetadata(reg);
-  const out = AdobeAnimCompiler.finalizeTextureIds(asset(['a', 'b', 'c']), 's', reg);
+  const out = asset(['a', 'b', 'c']);
+  AdobeAnimCompiler.finalizeTextureIds(out, 's', reg);
   assert.deepEqual([...out.pieceTextureId], [0, 2, 5]);
   assert.deepEqual([...out.pieceTextureId], [0, 2, 3].map((animation) => animationFrameStart[animation]));
 });

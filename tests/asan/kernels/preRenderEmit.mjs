@@ -19,6 +19,7 @@
  * sprite and back, roots out of the queue for a frame, clips out of range, with no layers or of more than 255, GPU pieces
  * switched on and off between frames.
  */
+import { pieceTablesOf } from '../../helpers/pieceLayers.mjs';
 import { relocateTree } from '../asanCases.mjs';
 
 const N = 700;
@@ -638,7 +639,6 @@ const PNOW = 100000;
 function uniformAsset(clips) {
   const counts = clips.flat();
   const pieces = counts.reduce((a, b) => a + b, 0);
-  const column = (value) => Float32Array.from({ length: pieces }, (_, p) => value(p));
   let frame = 0;
   let piece = 0;
   return {
@@ -649,15 +649,7 @@ function uniformAsset(clips) {
     assetBoundsMinX: -50, assetBoundsMinY: -100, assetBoundsMaxX: 50, assetBoundsMaxY: 0,
     framePieceStart: Uint32Array.from(counts, (n) => (piece += n) - n),
     framePieceCount: Uint16Array.from(counts),
-    pieceTextureId: new Uint16Array(pieces),
-    pieceX: column((p) => p * 3),
-    pieceY: column((p) => -p),
-    pieceRotation: column(() => 0),
-    pieceScaleX: column(() => 1),
-    pieceScaleY: column(() => 1),
-    pieceAlpha: column(() => 1),
-    pieceAnchorX: column(() => 0.5),
-    pieceAnchorY: column(() => 0.5),
+    ...pieceTablesOf(pieces, (p) => ({ x: p * 3, y: -p })),
   };
 }
 

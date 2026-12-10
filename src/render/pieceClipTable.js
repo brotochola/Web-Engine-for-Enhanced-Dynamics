@@ -9,15 +9,16 @@
 //                       clip's action row | its direction << PIECE_CLIP_DIRECTION_SHIFT (0 for any other clip)
 //                   [2] the pivot box as f32 bits: minX, minY, maxX, maxY (the root's anchor picks the pivot in it;
 //                       zeros for a clip with a timing row, whose layers are placed from its ground)
-//   then a block an asset:
+//   then the side rows of each placement table (E-601: the scene's characters share one, pieceTables.js), and a block an
+//   asset:
+//   side rows     two texels a GENERAL placement: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
 //   action rows   DX-LPCFACING FC-3, a `.lpc` asset's: one texel an action, the global clip it plays facing each of
 //                   LpcAnimComponent's LPC_FACING directions (right, down, left, up; PIECE_CLIP_NONE for one it
 //                   lacks), from which the shadow programs cast the direction that faces each light
 //   steps         two a texel: the step's first layer, its layer count | PIECE_STEP_VIEW_FROM_CAMERA |
 //                   PIECE_STEP_TURNED_POSE | its ground code << 16 (steps that reuse a frame share its layers; the code is
 //                   PIECE_GROUND_NONE, PIECE_GROUND_ZERO for a turned pose or a tilt's cosine, pieceStepGroundCodes)
-//   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
-//   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
+//   LUT           eight u16 a texel: the step within its clip that each q-long slot shows (assets with the same LUT: once)
 //   layers        one texel each: [0] texture id (20 bits) | alpha u8 << 20 | form << 28 | PIECE_LAYER_GENERAL
 //                   [1] compact: Px | Py << 16, i16 in 1/16 px; GENERAL: its side row's texel
 //                   [2], [3] the layer's anchor as f32 bits (the pivot in its frame is anchor * the frame's size)
@@ -32,6 +33,7 @@
 
 import { ANIM_CLIP_MAX } from './animRecord.js';
 import { CLIP_TIMING_WORDS, CLIP_UNIFORM, FRAME_VIEW_FROM_CAMERA } from '../core/animationClips.js';
+import { PLACE_FLOATS } from '../core/pieceTables.js';
 
 export const PIECE_CLIP_TEXELS = 3;
 /** A layer texel's word 0: the layer has a side row. */
@@ -222,58 +224,64 @@ const fitsPosition = (v) => {
   return Number.isInteger(u) && u >= -32768 && u <= 32767;
 };
 
-/** Each layer of an asset: A, P, alpha, and whether it fits the compact form. */
-function readLayers(asset) {
-  const n = layerCount(asset);
-  const out = new Array(n);
-  for (let p = 0; p < n; p++) {
-    const c = asset.pieceRotC ? asset.pieceRotC[p] : Math.cos(asset.pieceRotation[p]);
-    const s = asset.pieceRotS ? asset.pieceRotS[p] : Math.sin(asset.pieceRotation[p]);
-    const sx = asset.pieceScaleX[p];
-    const sy = asset.pieceScaleY[p];
+/**
+ * Each placement of a table as the layers hold it: A, P and alpha, whether they fit the compact form, and the texel of its
+ * side row when they do not (from `texel` on).
+ */
+function readPlacements(places, texel) {
+  const rows = [];
+  let side = texel;
+  for (let at = 0; at < places.length; at += PLACE_FLOATS) {
+    const [x, y, c, s, sx, sy, alpha] = places.subarray(at, at + PLACE_FLOATS);
     const a = [Math.fround(c * sx), Math.fround(-s * sy), Math.fround(s * sx), Math.fround(c * sy)];
-    const x = asset.pieceX[p];
-    const y = asset.pieceY[p];
-    const alpha = Math.fround(asset.pieceAlpha[p]);
     const alpha8 = Math.min(Math.max(Math.round(alpha * 255), 0), 255);
     const form = layerForm(a[0], a[1], a[2], a[3]);
     const compact = form >= 0 && fitsPosition(x) && fitsPosition(y) && Math.fround(alpha8 / 255) === alpha;
-    out[p] = { a, x, y, alpha, alpha8, form, compact };
+    rows.push({ a, x, y, alpha, alpha8, form, compact, side: compact ? 0 : side });
+    if (!compact) side += SIDE_TEXELS;
   }
-  return out;
+  return { rows, end: side };
 }
 
 /**
  * The size of the piece sections of `assets` placed from texel `at`, and what writing them needs.
  * @param {ArrayLike<object|null|undefined>} assets by asset id
  * @param {number} at the sections' first texel
- * @returns {{ clips: number, end: number, blocks: object[] }} the clips (at most ANIM_CLIP_MAX + 1) and one past the
- *   sections' last texel
+ * @returns {{ clips: number, end: number, placements: Map<Float32Array, object[]>, blocks: object[] }} the clips (at most
+ *   ANIM_CLIP_MAX + 1), one past the sections' last texel, and each placement table's rows (readPlacements)
  */
 export function planPieceSections(assets, at) {
   const { base, clips: given } = pieceClipBases(assets);
   const clips = Math.min(given, ANIM_CLIP_MAX + 1);
   const blocks = [];
+  const placements = new Map();
+  const lutTexels = new Map();
   let texel = at + clips * PIECE_CLIP_TEXELS;
   for (let id = 0; id < base.length; id++) {
     if (base[id] < 0 || base[id] >= clips) continue;
     const asset = assets[id];
-    const layers = readLayers(asset);
+    const layers = layerCount(asset);
+    if (layers > 0 && !placements.has(asset.places)) {
+      const { rows, end } = readPlacements(asset.places, texel);
+      placements.set(asset.places, rows);
+      texel = end;
+    }
     const steps = asset.framePieceCount?.length ?? 0;
     const block = { asset, base: base[id], layers, steps };
     block.stepTexel = texel;
     texel += Math.ceil(steps / STEPS_PER_TEXEL);
-    block.lutTexel = texel;
-    texel += Math.ceil((asset.lut?.length ?? 0) / SLOTS_PER_TEXEL);
-    block.sideTexel = texel;
-    for (const layer of layers) if (!layer.compact) texel += SIDE_TEXELS;
+    if (asset.lut && !lutTexels.has(asset.lut)) {
+      lutTexels.set(asset.lut, texel);
+      texel += Math.ceil(asset.lut.length / SLOTS_PER_TEXEL);
+    }
+    block.lutTexel = lutTexels.get(asset.lut) ?? texel;
     block.layerTexel = texel;
-    texel += layers.length;
+    texel += layers;
     block.actionTexel = texel;
     texel += asset.lpcActionClips ? asset.lpcActionClips.length >> 2 : 0;
     blocks.push(block);
   }
-  return { clips, end: clips > 0 ? texel : at, blocks };
+  return { clips, end: clips > 0 ? texel : at, placements, blocks };
 }
 
 /**
@@ -284,6 +292,7 @@ export function planPieceSections(assets, at) {
  */
 export function writePieceSections(data, at, plan) {
   const slots = new Uint16Array(data.buffer, data.byteOffset, data.length * 2);
+  for (const rows of plan.placements.values()) for (const row of rows) if (!row.compact) writeSideRow(data, row);
   for (const block of plan.blocks) {
     const { asset, layers, steps } = block;
     const clips = Math.min(asset.clipFrameCount.length, plan.clips - block.base);
@@ -323,29 +332,33 @@ export function writePieceSections(data, at, plan) {
       data[word + 1] = (count | fromCamera | (turned[s] ? PIECE_STEP_TURNED_POSE : 0) | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
     }
     if (asset.lut) slots.set(asset.lut, block.lutTexel * SLOTS_PER_TEXEL);
-    let side = block.sideTexel;
-    for (let p = 0; p < layers.length; p++) {
-      const layer = layers[p];
+    const placements = plan.placements.get(asset.places);
+    for (let p = 0; p < layers; p++) {
+      const place = placements[asset.layerPlace[p]];
+      const piece = asset.layerPiece[p];
       const word = (block.layerTexel + p) * TEXEL_WORDS;
-      const texture = asset.pieceTextureId[p] & PIECE_LAYER_TEXTURE;
-      if (layer.compact) {
-        data[word] = texture | (layer.alpha8 << PIECE_LAYER_ALPHA_SHIFT) | (layer.form << PIECE_LAYER_FORM_SHIFT);
-        data[word + 1] = ((layer.x * PIECE_POSITION_SCALE) & 0xffff) | ((layer.y * PIECE_POSITION_SCALE) << 16);
+      const texture = asset.pieceTextureId[piece] & PIECE_LAYER_TEXTURE;
+      if (place.compact) {
+        data[word] = texture | (place.alpha8 << PIECE_LAYER_ALPHA_SHIFT) | (place.form << PIECE_LAYER_FORM_SHIFT);
+        data[word + 1] = ((place.x * PIECE_POSITION_SCALE) & 0xffff) | ((place.y * PIECE_POSITION_SCALE) << 16);
       } else {
         data[word] = texture | PIECE_LAYER_GENERAL;
-        data[word + 1] = side;
-        const sw = side * TEXEL_WORDS;
-        for (let k = 0; k < 4; k++) data[sw + k] = f32Bits(layer.a[k]);
-        data[sw + 4] = f32Bits(layer.x);
-        data[sw + 5] = f32Bits(layer.y);
-        data[sw + 6] = f32Bits(layer.alpha);
-        side += SIDE_TEXELS;
+        data[word + 1] = place.side;
       }
-      data[word + 2] = f32Bits(asset.pieceAnchorX[p]);
-      data[word + 3] = f32Bits(asset.pieceAnchorY[p]);
+      data[word + 2] = f32Bits(asset.pieceAnchor[piece * 2]);
+      data[word + 3] = f32Bits(asset.pieceAnchor[piece * 2 + 1]);
     }
     writeActionRows(data, at, block, clips);
   }
+}
+
+/** A GENERAL placement's side row. */
+function writeSideRow(data, { side, a, x, y, alpha }) {
+  const word = side * TEXEL_WORDS;
+  for (let k = 0; k < 4; k++) data[word + k] = f32Bits(a[k]);
+  data[word + 4] = f32Bits(x);
+  data[word + 5] = f32Bits(y);
+  data[word + 6] = f32Bits(alpha);
 }
 
 /**

@@ -1,6 +1,8 @@
 /** What AdobeAnimCompiler makes of an Animate export: which frame of a nested symbol shows, at what size, and when. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+import { layerOf } from '../helpers/pieceLayers.mjs';
 import { AdobeAnimCompiler } from '../../src/util/adobeAnimCompiler.js';
 
 const at = (x = 0, scale = 1) => ({
@@ -32,8 +34,8 @@ function play(layers, symbols = {}) {
   return Array.from({ length: c.clipFrameCount[0] }, (_, f) => {
     const start = c.framePieceStart[f];
     return Array.from({ length: c.framePieceCount[f] }, (_, p) => {
-      const scale = c.pieceScaleX[start + p];
-      return c.pieceSpriteNames[start + p] + (scale === 1 ? '' : `*${scale}`);
+      const { sprite: name, scaleX } = layerOf(c, start + p);
+      return name + (scaleX === 1 ? '' : `*${scaleX}`);
     }).join('+');
   });
 }
@@ -67,10 +69,10 @@ test('a one-frame timeline goes on while the symbol in it plays, and a layer tha
 });
 
 test('a piece fades with the colour effects Alpha and Advanced', () => {
-  const faded = (color) => AdobeAnimCompiler.compile('hero', {
+  const faded = (color) => layerOf(AdobeAnimCompiler.compile('hero', {
     ANIMATION: { SYMBOL_name: 'main', TIMELINE: { LAYERS: [layer([1, symbol('hand', { color })])] } },
     SYMBOL_DICTIONARY: { Symbols: [{ SYMBOL_name: 'hand', TIMELINE: { LAYERS: [layer([1, sprite('a')])] } }] },
-  }, { ATLAS: { SPRITES: [{ SPRITE: { name: 'a', x: 0, y: 0, w: 10, h: 10 } }] } }).pieceAlpha[0];
+  }, { ATLAS: { SPRITES: [{ SPRITE: { name: 'a', x: 0, y: 0, w: 10, h: 10 } }] } }), 0).alpha;
   assert.equal(faded({ mode: 'Alpha', alphaMultiplier: 0.5 }), 0.5);
   assert.equal(faded({ mode: 'Advanced', RedMultiplier: 1, greenMultiplier: 1, blueMultiplier: 1, alphaMultiplier: 0.25, redOffset: 0 }), 0.25);
   assert.equal(faded({ mode: 'Brightness', brightness: 0.5 }), 1);

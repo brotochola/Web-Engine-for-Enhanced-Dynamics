@@ -187,6 +187,7 @@ import { ErrorReporter } from '../util/errorReport.js';
 import { fetchAssetJson, fetchAssetRead } from '../util/fetchAsset.js';
 import { decodeLpc } from './lpcFile.js';
 import { lpcPieceAsset, pieceSheetJson } from './animationClips.js';
+import { sharePieceTables } from './pieceTables.js';
 import { duplicateEntityClassText, warnEntityClassMistakes } from '../util/classGuards.js';
 import { darkLightingText, smallWorldText } from '../util/sceneGuards.js';
 import { checkFirstInstance, setDevChecks } from './debug/devChecks.js';
@@ -1871,6 +1872,7 @@ class Scene extends SceneCore {
       spritesheetConfigs[loaded.assetName] = loaded.sheet;
       compiledAssets[loaded.assetName] = loaded.asset;
     }
+    sharePieceTables(Object.values(compiledAssets));
     return { compiledAssets, spritesheetConfigs };
   }
 
@@ -1878,16 +1880,14 @@ class Scene extends SceneCore {
     AdobeAnimRegistry.clearForSceneUnload();
     this.loadedAdobeAnimateAssets = {};
 
-    for (const [assetName, compiledAsset] of Object.entries(compiledAssets)) {
-      const finalized = AdobeAnimCompiler.finalizeTextureIds(
-        compiledAsset,
-        assetName,
-        SpriteSheetRegistry
-      );
-      const assetId = AdobeAnimRegistry.register(assetName, finalized);
+    const assets = Object.entries(compiledAssets);
+    const frameStarts = assets.length > 0 ? AdobeAnimCompiler.atlasFrameStarts(SpriteSheetRegistry) : null;
+    for (const [assetName, asset] of assets) {
+      AdobeAnimCompiler.finalizeTextureIds(asset, assetName, SpriteSheetRegistry, frameStarts);
+      const assetId = AdobeAnimRegistry.register(assetName, asset);
       this.loadedAdobeAnimateAssets[assetName] = {
         id: assetId,
-        clipNames: finalized.clipNames,
+        clipNames: asset.clipNames,
       };
     }
   }

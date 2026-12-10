@@ -36,6 +36,7 @@ import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
+import { pieceTablesOf } from '../helpers/pieceLayers.mjs';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -96,40 +97,38 @@ function textureMetadata() {
 }
 
 /**
- * An asset shaped as AdobeAnimCompiler shapes one, from `clips` ([frames, frame rate] each). prebaked false
- * leaves pieceRotC/pieceRotS out (the JS then takes Math.cos/Math.sin of pieceRotation); shortBounds gives the
+ * An asset shaped as AdobeAnimCompiler shapes one, from `clips` ([frames, frame rate] each). shortBounds gives the
  * clip bounds two entries fewer than the clips (the last clips fall back to the asset bounds).
  */
-function synthAsset(name, seed, clips, { prebaked = true, shortBounds = false } = {}) {
+function synthAsset(name, seed, clips, { shortBounds = false } = {}) {
   const r = rng(seed);
   const clipFrameStart = [];
   const framePieceStart = [];
   const framePieceCount = [];
-  const p = { x: [], y: [], sx: [], sy: [], rot: [], alpha: [], ax: [], ay: [], tex: [] };
+  const layers = [];
   clips.forEach(([frames]) => {
     clipFrameStart.push(framePieceStart.length);
     for (let f = 0; f < frames; f++) {
       const n = f % 5 === 3 ? 0 : 1 + Math.floor(r() * 9);
-      framePieceStart.push(p.x.length);
+      framePieceStart.push(layers.length);
       framePieceCount.push(n);
       // Every third frame its pieces on one line: on an unturned root they tie for the feet (the last one wins).
       const line = f % 3 === 1 ? (r() - 0.8) * 300 : null;
       for (let k = 0; k < n; k++) {
-        p.x.push((r() - 0.5) * 200);
-        p.y.push(line !== null ? line : (r() - 0.8) * 300);
-        p.sx.push(r() < 0.1 ? -(0.5 + r()) : 0.5 + r());
-        p.sy.push(0.5 + r());
-        p.rot.push((r() - 0.5) * 6);
-        p.alpha.push(r());
-        p.ax.push(r());
-        p.ay.push(r());
-        p.tex.push(1 + Math.floor(r() * 500));
+        const x = (r() - 0.5) * 200;
+        const y = line !== null ? line : (r() - 0.8) * 300;
+        const scaleX = r() < 0.1 ? -(0.5 + r()) : 0.5 + r();
+        const scaleY = 0.5 + r();
+        const turn = (r() - 0.5) * 6;
+        layers.push({
+          x, y, scaleX, scaleY, rotC: Math.cos(turn), rotS: Math.sin(turn), alpha: r(), anchorX: r(), anchorY: r(), texture: 1 + Math.floor(r() * 500),
+        });
       }
     }
   });
   const bounds = clips.length - (shortBounds ? 2 : 0);
   const rand = (n, lo, hi) => Float32Array.from({ length: n }, () => lo + r() * (hi - lo));
-  const asset = {
+  return {
     name,
     clipNames: clips.map((_, k) => `clip${k}`),
     clipNameToId: Object.fromEntries(clips.map((_, k) => [`clip${k}`, k])),
@@ -147,21 +146,8 @@ function synthAsset(name, seed, clips, { prebaked = true, shortBounds = false } 
     clipBoundsMaxY: rand(bounds, 0, 30),
     framePieceStart: Uint32Array.from(framePieceStart),
     framePieceCount: Uint16Array.from(framePieceCount),
-    pieceTextureId: Uint16Array.from(p.tex),
-    pieceX: Float32Array.from(p.x),
-    pieceY: Float32Array.from(p.y),
-    pieceRotation: Float32Array.from(p.rot),
-    pieceScaleX: Float32Array.from(p.sx),
-    pieceScaleY: Float32Array.from(p.sy),
-    pieceAlpha: Float32Array.from(p.alpha),
-    pieceAnchorX: Float32Array.from(p.ax),
-    pieceAnchorY: Float32Array.from(p.ay),
+    ...pieceTablesOf(layers.length, (p) => layers[p]),
   };
-  if (prebaked) {
-    asset.pieceRotC = Float32Array.from(p.rot, Math.cos);
-    asset.pieceRotS = Float32Array.from(p.rot, Math.sin);
-  }
-  return asset;
 }
 
 let willianAsset = null;
@@ -181,14 +167,14 @@ for (let q = 0; q < lpcAsset.pieceTextureId.length; q++) lpcAsset.pieceTextureId
 let lpcId = 0;
 
 /**
- * The registry the cases use: ids 1, 2 synthetic (prebaked, not), 3 the demo's, 4 synthetic with plain arrays (when
+ * The registry the cases use: ids 1, 2 synthetic, 3 the demo's, 4 synthetic with plain arrays (when
  * asked), then the .lpc character.
  */
 function registerAssets({ plain = false } = {}) {
   AdobeAnimRegistry.clearForSceneUnload();
   const clips = [[12, 24], [1, 30], [0, 24], [5, 0], [7, 12.5], [9, 60]];
-  AdobeAnimRegistry.register('synthA', synthAsset('synthA', 11, clips, { prebaked: true, shortBounds: true }));
-  AdobeAnimRegistry.register('synthB', synthAsset('synthB', 22, clips, { prebaked: false }));
+  AdobeAnimRegistry.register('synthA', synthAsset('synthA', 11, clips, { shortBounds: true }));
+  AdobeAnimRegistry.register('synthB', synthAsset('synthB', 22, clips));
   AdobeAnimRegistry.register('willian', willian());
   if (plain) {
     // Plain arrays, as an asset built by hand might hold: the JS reads them as doubles, the tables take them as

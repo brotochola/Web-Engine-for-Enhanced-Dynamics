@@ -1069,16 +1069,14 @@ export interface AdobeAnimSerializedClip {
   clipBoundsHalfH?: number[];
   framePieceStart?: number[];
   framePieceCount?: number[];
-  pieceTextureId?: number[];
-  pieceX?: number[];
-  pieceY?: number[];
-  pieceRotation?: number[];
-  pieceScaleX?: number[];
-  pieceScaleY?: number[];
-  pieceAlpha?: number[];
-  pieceAnchorX?: number[];
-  pieceAnchorY?: number[];
-  pieceInnerZ?: number[];
+  /** By layer (a frame's run: framePieceStart, framePieceCount): its piece and its placement. */
+  layerPiece?: Uint16Array | Uint32Array;
+  layerPlace?: Uint16Array | Uint32Array;
+  /** By piece: its frame in the big atlas, and the point it turns about (x, y as fractions of its picture). */
+  pieceTextureId?: Uint32Array;
+  pieceAnchor?: Float32Array;
+  /** By placement, 7 each: x, y, the turn's cosine and sine, scaleX, scaleY, alpha. One table for the scene's characters. */
+  places?: Float32Array;
 }
 
 export interface AdobeAnimSerializedBundle {

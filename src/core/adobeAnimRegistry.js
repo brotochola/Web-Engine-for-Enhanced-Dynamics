@@ -140,18 +140,12 @@ export class AdobeAnimRegistry {
         clipBoundsHalfH: asset.clipBoundsHalfH,
         framePieceStart: asset.framePieceStart,
         framePieceCount: asset.framePieceCount,
+        // E-601: views of one SharedArrayBuffer (pieceTables.js), as every typed array here.
+        layerPiece: asset.layerPiece,
+        layerPlace: asset.layerPlace,
         pieceTextureId: asset.pieceTextureId,
-        pieceX: asset.pieceX,
-        pieceY: asset.pieceY,
-        pieceRotation: asset.pieceRotation,
-        pieceRotC: asset.pieceRotC,
-        pieceRotS: asset.pieceRotS,
-        pieceScaleX: asset.pieceScaleX,
-        pieceScaleY: asset.pieceScaleY,
-        pieceAlpha: asset.pieceAlpha,
-        pieceAnchorX: asset.pieceAnchorX,
-        pieceAnchorY: asset.pieceAnchorY,
-        pieceInnerZ: asset.pieceInnerZ,
+        pieceAnchor: asset.pieceAnchor,
+        places: asset.places,
       };
       // DX-GPUANIM phase 5: a .lpc character's (animationClips.js lpcPieceAsset): its clips' timing rows and LUT, its
       // actions, its frames' events, points, tilts, turns and shadow views.
