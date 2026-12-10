@@ -283,6 +283,16 @@ function compileSampler(T, at, value, def) {
   }
 }
 
+/**
+ * The most ms a particle's life and floor fade hold: Uint16 columns, less the longest frame (100 ms at Time.scale 4), so
+ * the count cannot wrap past the end. Infinity stays (0 in the column: no end).
+ */
+const MAX_LIFE_MS = 65000;
+
+function columnMs(ms) {
+  return ms > MAX_LIFE_MS && ms !== Infinity ? MAX_LIFE_MS : ms;
+}
+
 /** resolveParticleOp(value, def) as the op at T[at]. */
 function compileOp(T, at, value, def) {
   if (value !== undefined && value !== null && typeof value !== 'number' && isFromToObject(value)) {
@@ -377,6 +387,8 @@ function compileEmit(T, o, cfg, mode) {
   compileSampler(T, o + R.VY, cfg.vy, 0);
   compileSampler(T, o + R.VZ, cfg.vz, 0);
   compileSampler(T, o + R.LIFE, cfg.lifespan, 1000);
+  T[o + R.LIFE + 1] = columnMs(T[o + R.LIFE + 1]);
+  T[o + R.LIFE + 2] = columnMs(T[o + R.LIFE + 2]);
   T[o + R.GRAVITY] = cfg.gravity ?? (flat ? 0 : 0.15);
 
   const scale = cfg.scale;
@@ -414,7 +426,7 @@ function compileEmit(T, o, cfg, mode) {
   T[o + R.FACE] = cfg.faceDirection ? 1 : 0;
   T[o + R.FLIP_X] = cfg.flipX ? 1 : 0;
   T[o + R.FLIP_Y] = cfg.flipY ? 1 : 0;
-  T[o + R.FADE] = flat ? 0 : cfg.fadeOnTheFloor ?? 0;
+  T[o + R.FADE] = flat ? 0 : columnMs(cfg.fadeOnTheFloor ?? 0);
   T[o + R.STAY] = !flat && cfg.stayOnTheFloor ? 1 : 0;
   T[o + R.DESPAWN] = !flat && cfg.despawnOnGroundContact ? 1 : 0;
   // Floor bounces: heighted particles only (emitFlat has no floor).
@@ -589,6 +601,8 @@ function writeBatch(batch, got) {
   const roC = roFixed ? Math.cos(roFromRad) : 1;
   const roS = roFixed ? Math.sin(roFromRad) : 0;
   const spinSet = T[R.SPIN_SET];
+  // The integrator turns a spinning particle from rotFrom, so a facing given as a direction goes there as its angle.
+  const csRad = spinSet !== 0 && rotMode === ROT_CS ? Math.atan2(csS, csC) : 0;
   const sp = R.SPIN;
   const spTween = T[sp + OP_TWEEN];
   const spFk = T[sp + OP_FROM], spFlo = T[sp + OP_FROM + 1], spFspan = T[sp + OP_FROM + 2] - spFlo;
@@ -811,9 +825,11 @@ function writeBatch(batch, got) {
     if (rotMode === ROT_CS) {
       rotCArr[i] = csC;
       rotSArr[i] = csS;
+      rFrom = csRad;
     } else if (rotMode === ROT_FACE) {
       rotCArr[i] = faceC;
       rotSArr[i] = faceS;
+      if (spinSet !== 0) rFrom = Math.atan2(faceS, faceC);
     } else if (roFixed) {
       rFrom = roFromRad;
       rTo = roToRad;

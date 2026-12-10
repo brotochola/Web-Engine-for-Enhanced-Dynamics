@@ -93,6 +93,14 @@ const TWEEN_COLUMNS = new Set(['easeId', 'alphaFrom', 'alphaTo', 'scaleXFrom', '
   'tintTo', 'rotFrom', 'rotTo', 'angularVelFrom', 'angularVelTo', 'easeIds']);
 const untweened = (columns, i) => columns.tweenMask[i] === 0 && columns.hasAngularVel[i] === 0;
 
+/**
+ * A spinning particle given its facing as rotC and rotS turns from that facing: rotFrom holds its angle, where the old
+ * emit wrote 0 and the first step turned it to 0 degrees (particleLifeClock.test.js).
+ */
+function spinsFromFacing(old, now, i) {
+  return old.rotFrom[i] === 0 && now.hasAngularVel[i] === 1 && Math.abs(now.rotFrom[i] - Math.atan2(now.rotS[i], now.rotC[i])) < 1e-6;
+}
+
 function assertSame(a, b, label) {
   assert.equal(b.returned, a.returned, `${label}: particles spawned`);
   for (const key of COLUMNS) {
@@ -103,6 +111,7 @@ function assertSame(a, b, label) {
     for (let i = 0; i < x.length; i++) {
       if (Object.is(x[i], y[i])) continue;
       if (tween && untweened(a.columns, i)) continue;
+      if (key === 'rotFrom' && spinsFromFacing(a.columns, b.columns, i)) continue;
       if (trig && Math.abs(x[i] - y[i]) <= TRIG_ULPS * ulp32(x[i], y[i])) continue;
       assert.fail(`${label}: ${key}[${i}] ${y[i]} where the old emit wrote ${x[i]}`);
     }

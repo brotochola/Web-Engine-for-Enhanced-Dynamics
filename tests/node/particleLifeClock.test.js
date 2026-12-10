@@ -82,3 +82,46 @@ test('a hitstop (dt 0) leaves a particle as it was: one touching the floor still
     s.restore();
   }
 });
+
+test('a lifespan past the column\'s 65 seconds is held there, not wrapped to a short one', { concurrency: false }, async () => {
+  const s = await setup();
+  try {
+    ParticleEmitter.emitFlat({ count: 1, x: 0, y: 0, lifespan: 70000 });
+    ParticleEmitter.emitFlat({ count: 8, x: 0, y: 0, lifespan: { min: 66000, max: 90000 } });
+    ParticleEmitter.emit({ count: 1, x: 0, y: 0, z: 1, lifespan: 100, fadeOnTheFloor: 70000 });
+    const list = s.active();
+    assert.equal(list.length, 10);
+    for (const i of list) {
+      const ms = ParticleComponent.fadeOnTheFloor[i] || ParticleComponent.lifespan[i];
+      assert.ok(ms >= 60000, `held at ${ms} ms`);
+    }
+    // And it ends: at 60 Hz its life does not step over the column's end.
+    for (let t = 0; t < 66000; t += 16.67) s.step(16.67);
+    assert.equal(s.active().length, 0);
+  } finally {
+    s.restore();
+  }
+});
+
+test('a spinning particle starts from the facing it was given', { concurrency: false }, async () => {
+  const s = await setup();
+  try {
+    const cases = [
+      ['rotation', { rotation: 90 }],
+      ['rotC and rotS', { rotC: 0, rotS: 1 }],
+      ['faceDirection and dirX, dirY', { dirX: 0, dirY: 1, speed: 1, faceDirection: true }],
+      ['faceDirection and angleXY', { angleXY: 90, speed: 1, faceDirection: true }],
+    ];
+    for (const [name, cfg] of cases) {
+      ParticleEmitter.emitFlat({ count: 1, x: 0, y: 0, lifespan: 1000, angularVelocity: 0.1, ...cfg }); // deg per ms
+      const [i] = s.active();
+      s.step(10);
+      const deg = (Math.atan2(ParticleComponent.rotS[i], ParticleComponent.rotC[i]) * 180) / Math.PI;
+      assert.ok(Math.abs(deg - 91) < 0.01, `${name}: ${deg.toFixed(2)} degrees after 1 degree from 90`);
+      ParticleComponent.active[i] = 0;
+      ParticleEmitter.returnToPool(i);
+    }
+  } finally {
+    s.restore();
+  }
+});
