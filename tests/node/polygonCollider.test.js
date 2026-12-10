@@ -57,3 +57,28 @@ test('Collider.makePolygon rejects bad count and accepts triangle', () => {
   assert.equal(Collider.shapeType[1], ShapeType.Polygon);
   assert.ok(RigidBody.mass[1] > 0);
 });
+
+test('makePolygon: an outline closed by its first point is the open one, and one refused leaves the polygon there was', () => {
+  initComponents();
+  const held = (i) => {
+    const at = Collider.polyBase(i);
+    const row = (column) => Array.from(column.subarray(at, at + Collider.polyCount[i]));
+    return [row(Collider.polyVertexX), row(Collider.polyVertexY), row(Collider.polyNormalX), row(Collider.polyNormalY), Collider.width[i], Collider.height[i], Collider.polyCentroidX[i], RigidBody.mass[i]];
+  };
+  assert.equal(Collider.makePolygon(1, [0, 0, 10, 0, 10, 10, 0, 10]), true);
+  assert.equal(Collider.makePolygon(2, [0, 0, 10, 0, 10, 10, 0, 10, 0, 0]), true, 'closed');
+  assert.equal(Collider.polyCount[2], 4);
+  assert.deepEqual(held(2), held(1));
+
+  const before = held(1);
+  const refused = [
+    [5, 5, 30, 5, 30, 5, 30, 40], // a point twice in a row
+    [0, 0, 0, 10, 10, 10, 10, 0], // clockwise
+    [1e9, 0, 1e9 + 1, 0, 1e9 + 1, 50, 1e9, 50], // the same points once in the float columns
+    [0, 0, 10, 0, Number.NaN, 10],
+  ];
+  for (const points of refused) {
+    assert.equal(Collider.makePolygon(1, points), false, String(points));
+    assert.deepEqual(held(1), before, `${points}: the square is as it was`);
+  }
+});

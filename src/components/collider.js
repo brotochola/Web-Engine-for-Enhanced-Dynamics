@@ -116,24 +116,30 @@ class Collider extends Component {
    * @returns {boolean}
    */
   static makePolygon(index, points) {
-    const flat = [];
+    const flat = []; // as the float columns will hold them
     if (points && typeof points[0] === 'number') {
       for (let i = 0; i + 1 < points.length; i += 2) {
-        flat.push(points[i], points[i + 1]);
+        flat.push(Math.fround(points[i]), Math.fround(points[i + 1]));
       }
     } else if (points && points.length) {
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
-        flat.push(p.x, p.y);
+        flat.push(Math.fround(p.x), Math.fround(p.y));
       }
     }
-    const count = (flat.length / 2) | 0;
+    let count = (flat.length / 2) | 0;
+    // An outline closed by its first point again, as map formats write it: that point once.
+    if (count > 3 && flat[0] === flat[count * 2 - 2] && flat[1] === flat[count * 2 - 1]) count--;
     if (count < 3 || count > MAX_POLYGON_VERTICES) return false;
 
-    // Signed area (shoelace); require positive CCW area
+    // Signed area (shoelace); require positive CCW area, and edges with a length. Nothing is written before: a
+    // polygon refused leaves the collider the one it has.
     let twiceArea = 0;
     for (let i = 0; i < count; i++) {
       const j = i + 1 < count ? i + 1 : 0;
+      const ex = flat[j * 2] - flat[i * 2];
+      const ey = flat[j * 2 + 1] - flat[i * 2 + 1];
+      if (!(ex * ex + ey * ey > 1e-24)) return false;
       twiceArea += flat[i * 2] * flat[j * 2 + 1] - flat[j * 2] * flat[i * 2 + 1];
     }
     if (!(twiceArea > 1e-8)) return false;
@@ -176,9 +182,7 @@ class Collider extends Component {
       // Outward normal (right of edge for CCW winding)
       let nnx = ey;
       let nny = -ex;
-      const len = Math.sqrt(nnx * nnx + nny * nny);
-      if (!(len > 1e-12)) return false;
-      const inv = 1 / len;
+      const inv = 1 / Math.sqrt(nnx * nnx + nny * nny);
       nx[base + i] = nnx * inv;
       ny[base + i] = nny * inv;
     }
