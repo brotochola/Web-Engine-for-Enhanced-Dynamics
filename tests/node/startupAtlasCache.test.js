@@ -59,7 +59,7 @@ test('the key\'s text: the format, version, code, sources, resolved options and 
   assert.equal(text.version, '9');
   assert.equal(text.code, 'c0de');
   assert.deepEqual(text.options, {
-    maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0,
+    maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, shareNormalsWithinDegrees: 15,
     sceneHeightScaleY: null, sceneFloorScaleY: null, lit: false, builtins: [['_lightGlow', true]],
   });
   const sources = atlasSourcesOf({

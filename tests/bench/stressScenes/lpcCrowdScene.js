@@ -24,6 +24,8 @@
 //                of its clock
 //   ?lit=1       lit and still: a fixed low sun and 4 lamps cast every character's shadow (each root a ShadowCaster) over
 //                a grass floor; implies ?still=1, and ?characters defaults to 60 instead of 2000 (lighting is off without it)
+//   ?shareNormals=<degrees>  with ?lit=1: assets.shareNormalsWithinDegrees, the mean angle within which the characters
+//                share their normal maps (default: the engine's; 0: identical maps only)
 //   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
 //                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
 import WEED from '/src/index.js';
@@ -46,6 +48,8 @@ const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 1
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
 /** ?page=: the pages' largest side, without a filler (0: ?atlas='s, or the default). */
 const PAGE_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('page') ?? '', 10) || 0, 0), 16384);
+/** ?shareNormals=: assets.shareNormalsWithinDegrees (NaN: the engine's default). */
+const SHARE_NORMALS = parseFloat(WEED.params?.get('shareNormals') ?? '');
 /** ?baked=1: where this variety's bake is (out of git). */
 const BAKED = WEED.params?.get('baked') === '1';
 const BAKED_DIR = `${LPC_GENERATED_DIR}/baked/v${VARIETY}${ATLAS_SIDE > 0 ? `-a${ATLAS_SIDE}` : ''}${LIT ? '-lit' : ''}`;
@@ -77,7 +81,7 @@ const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
-    variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0, casterWays: CASTER_WAYS ? 1 : 0,
+    variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0, shareNormals: SHARE_NORMALS >= 0 ? SHARE_NORMALS : 'default', casterWays: CASTER_WAYS ? 1 : 0,
   },
 };
 
@@ -89,11 +93,14 @@ export class LpcCrowdScene extends Scene {
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
-    ...(PAGE_SIDE > 0
-      ? { assets: { maxAtlasWidth: PAGE_SIDE, maxAtlasHeight: PAGE_SIDE } }
-      : ATLAS_SIDE > 0
-        ? { assets: { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE } }
-        : VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
+    assets: {
+      ...(PAGE_SIDE > 0
+        ? { maxAtlasWidth: PAGE_SIDE, maxAtlasHeight: PAGE_SIDE }
+        : ATLAS_SIDE > 0
+          ? { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE }
+          : VARIETY > 1 ? { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } : {}),
+      ...(SHARE_NORMALS >= 0 ? { shareNormalsWithinDegrees: SHARE_NORMALS } : {}),
+    },
     ...(LIT
       ? {
           // The floor the shadows fall on (the light pass multiplies it).

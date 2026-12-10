@@ -558,6 +558,14 @@ export type SceneConfig = Record<string, unknown> & {
     /** The atlas's largest height in px (default 4096). */
     maxAtlasHeight?: number;
     /**
+     * Normal maps that are alike, kept once (default 15). Frames that draw the same part of their characters (the pieces of
+     * two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their normals is at most this many
+     * degrees; what the shared map lacks under a frame is filled with the frame's own normals. A higher angle takes less
+     * video memory and lights each character a little more by another's shape; 0 shares identical maps only. 0 to 180: any
+     * other value fails the load.
+     */
+    shareNormalsWithinDegrees?: number;
+    /**
      * SST-6: a packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
      */
@@ -1119,6 +1127,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
   maxAtlasWidth?: number;
   maxAtlasHeight?: number;
   atlasPadding?: number;
+  /** `config.assets.shareNormalsWithinDegrees`. */
+  shareNormalsWithinDegrees?: number;
   trimImages?: boolean;
   trimAlphaThreshold?: number;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */

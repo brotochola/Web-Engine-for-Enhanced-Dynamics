@@ -30,7 +30,7 @@ import { hasOnce } from './shaderEdit.js';
  * E-596: the deepest level of the twin page pixel depth reads (a quarter of the page's side; twinLevels.js makes the
  * chain). 2 because the page's layout keeps every level-2 texel inside one window: the windows' rectangles sit at even
  * texels with even sides, TWIN_PAD on each side (the packer's padding: 2 x TWIN_PAD = 4 texels between two), and the
- * page's sides are even with TWIN_PAD past the last one (atlasBuild.js paintMapsPage). So a level-1 or level-2 block
+ * page's sides are even with TWIN_PAD past the last one (core/atlas/twinPage.js paintMapsPage). So a level-1 or level-2 block
  * (2 or 4 texels a side, at multiples of its side) never holds texels of two windows, and every texel of a window is in a
  * whole level-2 block. A level-3 block could take a neighbour's heights at a window's border, and a side halved past an
  * odd length drops its last texels (twinPickLevels). (heightAndNormal's texels: pixel depth reads heights alone at a

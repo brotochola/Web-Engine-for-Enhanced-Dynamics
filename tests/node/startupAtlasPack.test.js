@@ -5,9 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
-import { atlasComposeList, drawComposeList, paintMapsPage, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
+import { atlasComposeList, drawComposeList, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
 import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { atlasSourcesOf, withSourceUrls } from '../../src/core/atlas/atlasSources.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { loadPackedAtlas } from '../../src/core/atlas/packedAtlas.js';
 import { AssetWorker } from '../../src/core/assetWorkerClient.js';

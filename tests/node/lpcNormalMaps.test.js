@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { twinPageTexel } from '../../src/render/spriteMaps.js';
 import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
 
@@ -93,4 +94,30 @@ test('normal maps past one page of the atlas take a larger one, each frame its o
       assert.ok(Math.abs(Math.abs(at.normal[1]) - Math.abs(ny)) < 0.08, `${name}: ${at.normal} against ${ny}`);
     }
   }
+});
+
+// The page is as large as its windows need, not spread over the atlas's largest: the 47 characters of LPC Crowd took
+// 4096 x 3836 texels of video memory for windows of three quarters of that.
+test('the twin page is sized to its windows, whatever the atlas may grow to', () => {
+  let room = 0;
+  const frames = Array.from({ length: 400 }, (_, k) => {
+    const w = 6 + (k * 7) % 15;
+    const h = 5 + (k * 11) % 17;
+    room += (w + (w & 1) + 4) * (h + (h & 1) + 4);
+    // Every frame a normal of its own, or they would share.
+    const image = (rgba) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => rgba[i & 3]), x: 0, y: 0, width: w, height: h });
+    const rect = { x: 0, y: 0, w, h };
+    return {
+      sourceImg: image([9, 9, 9, 255]), sourceRect: rect, frameRect: rect, sourceX: 0, sourceY: 0, rect: { x: 0, y: 0, width: w, height: h },
+      maps: { heightImg: null, normalImg: image([60 + (k % 20) * 7, 60 + Math.floor(k / 20) * 7, 220, 255]), reliefImg: null, maxHeight: 0 },
+    };
+  });
+  const page = paintMapsPage(frames, 4096, 4096, true, false);
+  assert.equal(new Set(frames.map((d) => `${d.mapsAt.x},${d.mapsAt.y}`)).size, 400);
+  assert.ok(page.width * page.height < 1.15 * room, `${page.width} x ${page.height} for ${room} texels`);
+  // A long one still gets a page that holds it.
+  const long = { x: 0, y: 0, w: 300, h: 2 };
+  const pixels = { data: new Uint8ClampedArray(300 * 2 * 4).fill(255), x: 0, y: 0, width: 300, height: 2 };
+  const alone = paintMapsPage([{ ...frames[0], sourceImg: pixels, sourceRect: long, frameRect: long, rect: { x: 0, y: 0, width: 300, height: 2 }, maps: { ...frames[0].maps, normalImg: pixels } }], 4096, 4096, true, false);
+  assert.deepEqual([alone.width, alone.height], [304, 6]);
 });

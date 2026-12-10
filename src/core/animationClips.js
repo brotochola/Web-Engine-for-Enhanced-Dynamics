@@ -471,21 +471,32 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
 /**
  * The sprite sheet JSON of a piece asset's atlas (AdobeAnimCompiler.buildAtlasSpritesheetJson's shape): one frame and
  * one 1-frame animation per distinct piece rect, untrimmed (the atlas trims them; anchors stay against the full rect).
+ * E-603: with the document's pieces each frame says its `part`, { name, x, y }: the piece it draws and where its corner
+ * lies in the drawing's cell, by which the atlas lays the same part of two characters over each other (sharedNormals.js).
+ * A rect that several pieces draw takes the first.
  * @param {{ rectSprites: { name: string, rect: number[] }[] }} asset
  * @param {{ w: number, h: number }} size the atlas image's size
+ * @param {Record<string, { rect: number[], at: number[] }>} [pieces] the document's
  * @returns {object}
  */
-export function pieceSheetJson(asset, size) {
+export function pieceSheetJson(asset, size, pieces = {}) {
   const frames = {};
   const animations = {};
+  const parts = new Map();
+  for (const [name, { rect, at }] of Object.entries(pieces)) {
+    const key = rect.join();
+    if (!parts.has(key)) parts.set(key, { name, x: at[0], y: at[1] });
+  }
   for (const { name, rect } of asset.rectSprites) {
     const [x, y, w, h] = rect;
+    const part = parts.get(rect.join());
     frames[name] = {
       frame: { x, y, w, h },
       rotated: false,
       trimmed: false,
       spriteSourceSize: { x: 0, y: 0, w, h },
       sourceSize: { w, h },
+      ...(part !== undefined ? { part } : {}),
     };
     animations[name] = [name];
   }

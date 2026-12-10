@@ -43,6 +43,8 @@ const MODULE_URL = typeof __WEED_BUILD_INPUTS__ === 'string' ? '' : import.meta.
 export const ATLAS_CODE_MODULES = Object.freeze([
   './atlasBuild.js',
   './atlasDedup.js',
+  './twinPage.js',
+  './sharedNormals.js',
   './atlasBuiltins.js',
   './maxRectsPacker.js',
   './canvas2d.js',
@@ -92,6 +94,7 @@ export function atlasCacheOptions(options = {}, builtins = []) {
     atlasPadding: pick('atlasPadding'),
     trimImages: pick('trimImages'),
     trimAlphaThreshold: pick('trimAlphaThreshold'),
+    shareNormalsWithinDegrees: pick('shareNormalsWithinDegrees'),
     sceneHeightScaleY: Number.isFinite(h) ? h : null,
     sceneFloorScaleY: Number.isFinite(f) ? f : null,
     lit: options.lit === true,

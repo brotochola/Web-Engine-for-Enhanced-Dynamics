@@ -43,7 +43,7 @@ async function loadLpc(assetName, entry, { lit, read }) {
   return {
     asset,
     sheet: {
-      jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }),
+      jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }, lpc.doc.pieces),
       img,
       pieces: true,
       maps: normalImg !== null ? lpcNormalMaps(normalImg, url) : null,

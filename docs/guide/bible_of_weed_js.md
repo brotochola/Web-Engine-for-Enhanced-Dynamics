@@ -267,6 +267,18 @@ lamps' and the sun's light by its own normals, turned and mirrored with the laye
 goes dark in front. The file's height map is not used: it is relief out of each piece's card, not height above the
 floor.
 
+Characters of one body have nearly the same normals under the same piece, so a scene with many keeps them once: two
+characters' maps of one piece become one when the mean angle between their normals is at most
+`assets.shareNormalsWithinDegrees` of the scene's config (15 by default), and what the shared map lacks under a piece
+(longer hair, a wider skirt) is filled with that piece's own normals. The normal maps of the 47 characters in
+`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 10 degrees and 7 at 15.
+
+```javascript
+static config = {
+  assets: { shareNormalsWithinDegrees: 10 }, // closer to each character's own maps, more video memory; 0: only identical maps
+};
+```
+
 A character faces as a `DirectionalSprite` does ("Sprites drawn from several directions"): `setAsset` starts it facing the camera; `facing`, `lookAt` and `facingFrom` (`'manual'`, `'velocity'`, `'rotation'`) say where it looks, `turnMargin` keeps it from flickering on a border, and it draws the nearest of its four directions. `play(action)` plays in the direction it faces. A turn keeps the action's phase, and a direction the action lacks keeps the clip it draws. `direction` reads the one drawn (`'up'`, `'left'`, `'down'`, `'right'`) and `onDirectionChanged` hears it change. A class lists `LpcAnimComponent` or `DirectionalSprite`, not both. With a `ShadowCaster`, each light casts the direction that faces it: the sun the side it sees, each lamp its own, with the same frame of the action, so a lamp at a person's side casts their profile. A frame the `.lpc` marks `"shadow": { "view": "fromCamera" }` (a body lying on the floor, whose other directions are drawings of a body lying another way) casts the direction drawn, for every light; `shadowCaster.setSprite({ view })` chooses for the entity ("How each asset casts").
 
 ```javascript

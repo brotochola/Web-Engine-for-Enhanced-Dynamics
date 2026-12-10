@@ -1,6 +1,6 @@
 /**
  * DX-MAPS: a sheet's height and normal maps, packed into the atlas's twin page. E-496: the twin page holds only the frames
- * with maps, each in a window of its own (spriteSheetRegistry.js _paintMapsPage), and the maps table (mapsTable.js) says
+ * with maps, each in a window of its own (core/atlas/twinPage.js paintMapsPage), and the maps table (mapsTable.js) says
  * where each frame's window is: a shader reads a frame's twin texel at its atlas texel plus that window's offset
  * (twinTexel.js). Sheets that name the same map files share one rectangle of it.
  *
@@ -30,7 +30,7 @@ export const HEIGHT_MAX = 65535 / HEIGHT_UNITS;
 export const OUTLINE_STEP = 3;
 /** DX-RELIEF: how far a relief map's white bulges (px) when its sheet does not say (`reliefMap: { png, strength }`). */
 export const RELIEF_STRENGTH = 8;
-/** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; atlasBuild's twinFormatFor picks). */
+/** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; core/atlas/twinPage.js twinFormatFor picks). */
 export const TWIN_FORMATS = Object.freeze(['heightAndNormal', 'normalOnly']);
 
 /**
@@ -307,7 +307,7 @@ export function maskTwinTexels({
 /**
  * E-497: a heightAndNormal twin page (RGBA8: height R·256 + G, the octahedral normal in B, A) in another format
  * (twinTexel.js says each): E-519's 'normalOnly' the octahedral normals alone, two to an RGBA8 texel (x even in R, G; x odd in
- * B, A; 0, 0: no map), the page half as wide. 'heightAndNormal' as it is. The page's width and height are even (spriteSheetRegistry.js _paintMapsPage), so no
+ * B, A; 0, 0: no map), the page half as wide. 'heightAndNormal' as it is. The page's width and height are even (core/atlas/twinPage.js paintMapsPage), so no
  * packing splits a rectangle.
  * @param {Uint8ClampedArray} texels heightAndNormal, width·height·4
  * @param {number} width
