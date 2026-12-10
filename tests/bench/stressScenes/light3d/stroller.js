@@ -16,12 +16,13 @@ export class StrollState extends Component {
  * A person (the light bench's LPC, with its height and normal maps) strolling slow curves over a VIEW_W × VIEW_H world, in
  * the direction it walks (DirectionalSprite facingFrom 'velocity', from its pose: it has no body). It bounces off the
  * world's edges instead of coming back on the other side, so it never jumps (a jump would turn it round for a frame) and
- * the crowd in view stays the same.
+ * the crowd in view stays the same. `still`: it stands at the walk's first frame, facing `heading` (for captures); asked
+ * for here, because a logic worker sets up what the page spawns, over anything the page writes to it meanwhile.
  */
 export class Stroller extends GameObject {
   static components = [DirectionalSprite, StrollState];
 
-  onSpawned({ x = 0, y = 0, heading = 0, turn = 0.2, pace = 30, scale = 1, sheet = 'civil7' } = {}) {
+  onSpawned({ x = 0, y = 0, heading = 0, turn = 0.2, pace = 30, scale = 1, sheet = 'civil7', still = false } = {}) {
     this.setSpritesheet(sheet);
     this.setScale(scale * sheetScale(sheet));
     anchorOn(this, sheet);
@@ -29,12 +30,13 @@ export class Stroller extends GameObject {
     this.y = y;
     const s = this.strollState;
     s.heading = heading;
-    s.turn = turn;
-    s.speed = pace;
-    this.directionalSprite.facingFrom = 'velocity';
+    s.turn = still ? 0 : turn;
+    s.speed = still ? 0 : pace;
+    this.directionalSprite.facingFrom = still ? 'manual' : 'velocity';
+    if (still) this.directionalSprite.facing = heading;
     this.setAnimation('walk');
     // The steps about as fast as the feet move.
-    this.setAnimationSpeed(0.08 + pace * 0.003);
+    this.setAnimationSpeed(still ? 0 : 0.08 + pace * 0.003);
   }
 
   tick(dtRatio, deltaTime) {
