@@ -60,6 +60,11 @@ export function writeFacingFrom(C, i, source, owner) {
   // E-363: the source it already has (Predator's FSM sets 'velocity' again in each state's onEnter): nothing to
   // resolve, and the position delta keeps running (a reset stalled a facing from positions for a frame).
   if (C.facingFrom[i] === k) return false;
+  // Where it looks now, in the column (written at its last turn) and not as the old source's vector: a manual facing
+  // starts from it, and so does one by velocity that stands.
+  C.facing[i] = facingOf(C, i);
+  C.aimX[i] = 0;
+  C.aimY[i] = 0;
   C.facingFrom[i] = k;
   C.lastX[i] = Transform.x[i];
   C.lastY[i] = Transform.y[i];

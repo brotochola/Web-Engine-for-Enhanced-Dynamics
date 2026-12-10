@@ -219,6 +219,32 @@ test('velocity: a body faces where it moves and keeps the facing when it stops; 
   assert.equal(DirectionalSprite.directionIndex[1], 1, 'moved 10 px south between two resolves');
 });
 
+test('facingFrom back to manual: it looks where it looked, not where its last turn left it', () => {
+  const ds = entity(0, sheet('civil', LPC), { from: FACING_FROM.VELOCITY });
+  RigidBody.active[0] = 1;
+  DirectionalSprite.setGroup(0, 'walk');
+  RigidBody.vx[0] = 30;
+  DirectionalSprite.resolve(0);
+  // 40 degrees of turn within the direction drawn: no turn of the sprite.
+  RigidBody.vx[0] = 30 * Math.cos(40 * DEG);
+  RigidBody.vy[0] = 30 * Math.sin(40 * DEG);
+  DirectionalSprite.resolve(0);
+  assert.equal(ds.direction, 'right');
+  assert.ok(Math.abs(ds.facing - 40 * DEG) < 1e-5);
+  ds.facingFrom = 'manual';
+  assert.ok(Math.abs(ds.facing - 40 * DEG) < 1e-5, `facing ${ds.facing / DEG} degrees`);
+  assert.equal(ds.direction, 'right');
+
+  // And by velocity again, standing: where it was made to look, not the way it moved before.
+  RigidBody.vx[0] = 0;
+  RigidBody.vy[0] = 0;
+  ds.lookAt(Transform.x[0], Transform.y[0] - 50);
+  ds.facingFrom = 'velocity';
+  DirectionalSprite.resolve(0);
+  assert.equal(ds.direction, 'up');
+  assert.ok(Math.abs(ds.facing + 90 * DEG) < 1e-5, `facing ${ds.facing / DEG} degrees`);
+});
+
 test('E-363: a setter given what the entity has changes nothing: the pose delta keeps running, the frame stays', () => {
   const id = sheet('civil', LPC);
   // Facing from the pose (no body): an FSM's onEnter setting 'velocity' again must not restart the delta.
