@@ -701,6 +701,16 @@ export const ENGINE_FEATURES = [
     primary: ['logic0_STEP_MS'],
     load: [],
   },
+  // The atlas's kernel runs while a scene loads, in no worker's STEP_MS: its whole gate is atlasBuildProbe.mjs.
+  {
+    id: 'atlasPack',
+    name: 'Atlas packer',
+    module: 'src/core/atlas/maxRectsPacker.js',
+    kernel: { script: 'tests/bench/atlasPackMicrobench.mjs', opsKey: 'packsPerSec' },
+    scene: null,
+    primary: [],
+    load: [],
+  },
   // DX-MESSAGES: the entity message inbox, sent and drained through Messages (one script, a row per case). Its scene is
   // messageStormScene (?kind=fast), timed by runPredatorAbab --scene: it is no scoreboard row.
   ...[

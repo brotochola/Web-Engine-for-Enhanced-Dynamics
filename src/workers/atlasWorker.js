@@ -3,9 +3,11 @@
 //   { id, job, ...args } → { id, ok: true, result, marks, background } or { id, ok: false, error, marks }
 // where `marks` are its SST-0 load marks (the page files them under the worker 'atlas'), and `background` says it still
 // works for that job after answering (SST-6: the atlas cache's write), then posts { id, backgroundDone: true, marks }.
+// Before its jobs comes { engineWasm }: engine.wasm, compiled on the page, for the atlas's kernels (atlasKernels.js).
 // Its imports stay few (no utils.js, no GameObject): a module worker evaluates its whole graph before its first message.
 
 import { decalTextureBuffers } from '../core/atlas/atlasFrames.js';
+import { atlasKernelsFrom, takeAtlasKernels } from '../core/atlas/atlasKernels.js';
 import { completeBakedPixels } from '../core/atlas/bakedPixels.js';
 import { packAtlas } from '../core/atlas/atlasPackJob.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
@@ -28,6 +30,7 @@ const JOBS = {
     const images = await Promise.all(msg.pngs.map((png) => createImageBitmap(png)));
     loadMark('atlas worker decoded');
     const builtins = msg.builtins || [];
+    if (builtins.length > 0) await takeAtlasKernels(); // the packer, until this worker ends
     const read = await completeBakedPixels({
       images, json: msg.json, decals: msg.decals === true, builtins, padding: msg.padding, makeCanvas,
     });
@@ -93,7 +96,13 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
   loadMark('atlas worker modules');
   // Jobs posted while the module loaded wait in the worker's queue until this is set. A module that fails to load fires
   // the Worker's error event on the page instead, which then does the job itself.
+  let takeEngineWasm;
+  atlasKernelsFrom(new Promise((resolve) => { takeEngineWasm = resolve; }));
   self.onmessage = async (e) => {
+    if (e.data.engineWasm !== undefined) {
+      takeEngineWasm(e.data.engineWasm);
+      return;
+    }
     const { message, transfer, background } = await runAtlasJob(e.data);
     self.postMessage(message, transfer);
     if (background) {

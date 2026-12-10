@@ -11,11 +11,16 @@ import { resolveFloorScaleY, resolveHeightScaleY } from '../../util/cameraView.j
 import { loadMark } from '../../util/loadMarks.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
+import { compileEngineWasm } from '../../util/sceneWorkerBootstrap.js';
 import { SpriteSheetRegistry } from '../spriteSheetRegistry.js';
 import { drawBuiltinTextures } from './atlasBuiltins.js';
+import { atlasKernelsFrom } from './atlasKernels.js';
 import { runJobOrHere } from '../assetWorkerClient.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { packAtlas } from './atlasPackJob.js';
+
+// A pack on this thread (no worker, the inspector, the bake) takes the kernels from the page's compile of engine.wasm.
+atlasKernelsFrom(compileEngineWasm);
 
 /**
  * The atlas's assets as the worker gets them: every URL resolved against the page, an Adobe sheet's decoded image as an

@@ -20,6 +20,7 @@ import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetchAsset.js';
 import { loadMark } from '../../util/loadMarks.js';
+import { releaseAtlasKernels, takeAtlasKernels } from './atlasKernels.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { cutPixels, decalTexturesFrom, exportedFrame } from './atlasFrames.js';
@@ -107,7 +108,8 @@ const PACK_REFILL_START = 1.25;
  *   frames' bounding box in `pages`)
  */
 export function packAtlasImages(images, maxWidth, maxHeight, padding) {
-  const first = placeAtlasImages(images, maxWidth, maxHeight, padding);
+  const sizes = sizesOf(images);
+  const first = placeAtlasImages(sizes, maxWidth, maxHeight, padding);
   if (first.failed >= 0) return placeAtlasPages(images, maxWidth, maxHeight, padding);
   let area = 0;
   let widest = 0;
@@ -122,7 +124,7 @@ export function packAtlasImages(images, maxWidth, maxHeight, padding) {
   for (;;) {
     const w = Math.min(maxWidth, Math.max(side, widest + padding));
     const h = Math.min(maxHeight, Math.max(side, tallest + padding));
-    const next = placeAtlasImages(images, w, h, padding);
+    const next = placeAtlasImages(sizes, w, h, padding);
     if (next.failed < 0) return next.width * next.height < first.width * first.height ? next : first;
     if (w === maxWidth && h === maxHeight) return first;
     side = Math.ceil(side * 1.05);
@@ -151,25 +153,39 @@ export function mipAlignedSide(used, max) {
   return aligned <= max ? aligned : Math.max(used, max);
 }
 
-/**
- * Every image into a binW × binH bin, in order: the rectangles (page 0) and their bounding box, or the first that did not
- * fit.
- */
-function placeAtlasImages(images, binW, binH, padding) {
-  const packer = new MaxRectsPacker(binW, binH, padding);
-  const rects = new Array(images.length);
-  let width = 0;
-  let height = 0;
+/** Each image's width and height, as MaxRectsPacker.insertAll takes them. */
+function sizesOf(images) {
+  const sizes = new Float64Array(images.length * 2);
   for (let k = 0; k < images.length; k++) {
-    const d = images[k];
-    const rect = packer.insert(d.width, d.height);
-    if (!rect) return { rects, width, height, failed: k, pages: [{ width, height }] };
-    rect.page = 0;
-    rects[k] = rect;
-    if (rect.x + rect.width > width) width = rect.x + rect.width;
-    if (rect.y + rect.height > height) height = rect.y + rect.height;
+    sizes[2 * k] = images[k].width;
+    sizes[2 * k + 1] = images[k].height;
   }
-  return { rects, width, height, failed: -1, pages: [{ width, height }] };
+  return sizes;
+}
+
+/**
+ * Every image (its width and height in `sizes`) into a binW × binH bin, in order: the rectangles (page 0) and their
+ * bounding box, or the first that did not fit.
+ */
+function placeAtlasImages(sizes, binW, binH, padding) {
+  const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizes, true);
+  const rects = new Array(sizes.length >> 1);
+  const page = { width: 0, height: 0 };
+  let failed = -1;
+  for (let k = 0; k < rects.length && failed < 0; k++) {
+    if (corners[2 * k] < 0) failed = k;
+    else rects[k] = rectOnPage(corners, k, sizes[2 * k], sizes[2 * k + 1], 0, page);
+  }
+  return { rects, width: page.width, height: page.height, failed, pages: [page] };
+}
+
+/** The k-th corner's rectangle, of page `p`, whose bounding box (`page`) grows to hold it. */
+function rectOnPage(corners, k, width, height, p, page) {
+  const x = corners[2 * k];
+  const y = corners[2 * k + 1];
+  if (x + width > page.width) page.width = x + width;
+  if (y + height > page.height) page.height = y + height;
+  return { x, y, width, height, page: p };
 }
 
 /**
@@ -180,60 +196,35 @@ function placeAtlasImages(images, binW, binH, padding) {
 export const ATLAS_MAX_PAGES = 256;
 
 /**
- * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits (a page that refused an
- * image at least as wide and as tall is not asked again: its free space only shrinks), a new page when none holds it.
+ * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits, a new page when none holds
+ * it. A page at a time: what one leaves goes to the next, in the same order.
  * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
  *   height: number, pages: Array<{ width: number, height: number }> }}
  */
 export function placeAtlasPages(images, binW, binH, padding) {
   const pages = [];
   const rects = new Array(images.length);
-  for (let k = 0; k < images.length; k++) {
-    const d = images[k];
-    let rect = null;
-    for (let p = 0; p < pages.length && rect === null; p++) {
-      const page = pages[p];
-      if (d.width >= page.refusedW && d.height >= page.refusedH) continue;
-      rect = page.packer.insert(d.width, d.height);
-      if (rect === null) {
-        // The smallest refusal kept: what it refused, anything as large is refused too.
-        if (d.width * d.height < page.refusedW * page.refusedH) {
-          page.refusedW = d.width;
-          page.refusedH = d.height;
-        }
-      } else {
-        rect.page = p;
-      }
+  for (let left = images.map((_, k) => k); left.length > 0;) {
+    if (pages.length === ATLAS_MAX_PAGES) {
+      throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
     }
-    if (rect === null) {
-      const page = { packer: new MaxRectsPacker(binW, binH, padding), width: 0, height: 0, refusedW: INF_SIDE, refusedH: INF_SIDE };
-      rect = page.packer.insert(d.width, d.height);
-      if (rect === null) {
-        throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
-          '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
-      }
-      rect.page = pages.length;
-      pages.push(page);
-      if (pages.length > ATLAS_MAX_PAGES) {
-        throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
-      }
+    const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizesOf(left.map((k) => images[k])));
+    if (corners[0] < 0) {
+      const d = images[left[0]];
+      throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
+        '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
     }
-    rects[k] = rect;
-    const page = pages[rect.page];
-    if (rect.x + rect.width > page.width) page.width = rect.x + rect.width;
-    if (rect.y + rect.height > page.height) page.height = rect.y + rect.height;
+    const page = { width: 0, height: 0 };
+    left = left.filter((k, i) => {
+      if (corners[2 * i] < 0) return true;
+      rects[k] = rectOnPage(corners, i, images[k].width, images[k].height, pages.length, page);
+      return false;
+    });
+    pages.push(page);
   }
-  let width = 0;
-  let height = 0;
-  for (const page of pages) {
-    if (page.width > width) width = page.width;
-    if (page.height > height) height = page.height;
-  }
-  return { rects, width, height, pages: pages.map((page) => ({ width: page.width, height: page.height })) };
+  const widest = (side) => pages.reduce((most, page) => Math.max(most, page[side]), 0);
+  return { rects, width: widest('width'), height: widest('height'), pages };
 }
-
-/** A refusal's side before any (placeAtlasPages): larger than any image. */
-const INF_SIDE = Infinity;
 
 /**
  * Create a unified BigAtlas from individual images and spritesheets
@@ -264,10 +255,16 @@ const INF_SIDE = Infinity;
  *   mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null, json: object, proxySheets: object,
  *   individualTextures: string[], decals: { textures: object, frameNameToId: object } | null }>}
  */
-export async function buildBigAtlas(
-  assetsConfig,
-  options = {}
-) {
+export async function buildBigAtlas(assetsConfig, options = {}) {
+  await takeAtlasKernels();
+  try {
+    return await buildWithKernels(assetsConfig, options);
+  } finally {
+    releaseAtlasKernels();
+  }
+}
+
+async function buildWithKernels(assetsConfig, options) {
   // Merge with defaults
   const {
     maxAtlasWidth = ASSETS_DEFAULTS.maxAtlasWidth,

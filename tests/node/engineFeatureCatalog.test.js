@@ -70,6 +70,7 @@ const REQUIRED = [
   'unshaded',
   'tweenPool',
   'despawnLists',
+  'atlasPack',
   'messageRing1',
   'messageRing4',
   'messageRing16',

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { HEIGHT_UNITS, frameTwinTexels } from '../../src/render/spriteMaps.js';
+import '../helpers/atlasKernels.mjs';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import {
   FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, fillFrameTexels,

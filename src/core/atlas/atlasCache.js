@@ -51,6 +51,8 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   '../../render/latheProfile.js',
   '../../render/mapsTable.js',
   '../../util/utils.js',
+  // The kernel that packs (the source files above call them).
+  '../../wasm/engine.wasm',
 ]);
 
 /** Fields of a spritesheet config that name files the atlas reads. */

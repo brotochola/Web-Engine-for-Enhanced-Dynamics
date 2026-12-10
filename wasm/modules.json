@@ -31,7 +31,8 @@
         "wasm/visibilitySweep.c",
         "wasm/solidSegments.c",
         "wasm/visibilityGather.c",
-        "wasm/decalPremultiply.c"
+        "wasm/decalPremultiply.c",
+        "wasm/atlasPack.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -118,7 +119,10 @@
         "gather_light_u32",
         "gather_light_cone",
         "gather_light_cone_u32",
-        "premultiply_simd"
+        "premultiply_simd",
+        "atlas_open",
+        "atlas_place",
+        "atlas_pack"
       ],
       "maxMemoryPages": 32768
     },
@@ -367,6 +371,19 @@
         "bullet_tick_lean_ids32",
         "bullet_tick_lean_slots32",
         "bullet_tick_lean_u32"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "atlasPack",
+      "source": "wasm/atlasPack.c",
+      "output": "tests/fixtures/wasm/atlasPack.wasm",
+      "exports": [
+        "atlas_open",
+        "atlas_place",
+        "atlas_pack"
       ],
       "maxMemoryPages": 32768,
       "test": true,

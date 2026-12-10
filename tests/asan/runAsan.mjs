@@ -30,7 +30,7 @@ import { asanResults, buildAsanKernel, repoRoot, revHash } from './asanBuild.mjs
 import { describeReport, reportKey, symbolizeStack, AsanSession } from './asanSession.mjs';
 import { importerFor, revisionRoot } from './asanCases.mjs';
 
-const KERNELS = ['shadowStamp', 'gpuPack', 'preRenderCollect', 'preRenderEmit'];
+const KERNELS = ['shadowStamp', 'gpuPack', 'preRenderCollect', 'preRenderEmit', 'atlasPack'];
 
 function parseArgs(argv) {
   const out = { kernels: [], rev: null, quick: false, verbose: false, list: false };

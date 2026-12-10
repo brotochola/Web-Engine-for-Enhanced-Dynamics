@@ -8,6 +8,7 @@ import {
   HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, heightMapObjectProblem, normalsFromHeight,
   readHeights,
 } from '../../src/render/spriteMaps.js';
+import '../helpers/atlasKernels.mjs';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED, TWIN_PAD, mapsTableLayout, packMapsTable } from '../../src/render/mapsTable.js';
 import { twinPresent } from '../../src/render/twinTexel.js';
