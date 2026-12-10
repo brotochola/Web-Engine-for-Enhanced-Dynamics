@@ -5,10 +5,14 @@
  */
 import { hasOnce, replaceOnce } from './shaderEdit.js';
 
-/** The premultiplied outputs the additive variant replaces: the sprite's (its alpha in `a`) and the GPU particles'. */
+/**
+ * The premultiplied outputs the additive variant replaces, and what each becomes: the sprite's (its alpha in `a`, below 0
+ * on an additive row) and the GPU particles' (theirs goes below 0 where a BACK ease passes its end: dark, not lit again).
+ */
 const SPRITE_PMA_OUT = '  float ia = abs(vColor.a);\n  float a = vColor.a < 0.0 ? 0.0 : t.a * ia;\n  finalColor = vec4(t.rgb * vColor.rgb * ia, a);\n';
+const SPRITE_ADDITIVE_OUT = '  finalColor = vec4(t.rgb * vColor.rgb * abs(vColor.a), 0.0);\n';
 const PARTICLE_PMA_OUT = '  finalColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a);\n';
-const ADDITIVE_OUT = '  finalColor = vec4(t.rgb * vColor.rgb * abs(vColor.a), 0.0);\n';
+const PARTICLE_ADDITIVE_OUT = '  finalColor = vec4(t.rgb * vColor.rgb * vColor.a, 0.0);\n';
 
 /**
  * The additive (glow) fragment: the same premultiplied colour with alpha 0, so an ADD blend adds the colour and leaves
@@ -17,6 +21,6 @@ const ADDITIVE_OUT = '  finalColor = vec4(t.rgb * vColor.rgb * abs(vColor.a), 0.
  * @returns {string}
  */
 export function additiveFragGlsl(frag) {
-  const from = hasOnce(frag, SPRITE_PMA_OUT) ? SPRITE_PMA_OUT : PARTICLE_PMA_OUT;
-  return replaceOnce(frag, from, ADDITIVE_OUT, 'the additive variant of a sprite or particle fragment shader');
+  const sprite = hasOnce(frag, SPRITE_PMA_OUT);
+  return replaceOnce(frag, sprite ? SPRITE_PMA_OUT : PARTICLE_PMA_OUT, sprite ? SPRITE_ADDITIVE_OUT : PARTICLE_ADDITIVE_OUT, 'the additive variant of a sprite or particle fragment shader');
 }
