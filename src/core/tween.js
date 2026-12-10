@@ -262,12 +262,7 @@ export class Tween {
    */
   static toZoom(zoom, ms, ease, options) {
     refuseOnComplete(options, 'toZoom');
-    const easeId = resolveEaseId(ease);
-    if (!(ms > 0)) {
-      Camera.targetZoom = +zoom;
-      return -1;
-    }
-    return this._start(KIND_ZOOM, 0, { zoom: +zoom }, ms, easeId, options, false);
+    return this._start(KIND_ZOOM, 0, { zoom: +zoom }, ms, resolveEaseId(ease), options, false);
   }
 
   /**

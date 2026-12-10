@@ -39,3 +39,18 @@ test('Tween.cancel with the zoom kind cancels the zoom, whatever the entity', ()
   assert.equal(Tween.active[fade], 1);
   Tween.unbind();
 });
+
+test('Tween.toZoom with 0 ms waits for its delay, as Tween.to does', () => {
+  setup();
+  const slot = Tween.toZoom(2, 0, undefined, { delay: 100 });
+  assert.equal(Camera.targetZoom, 1, 'not before the delay');
+  assert.ok(slot >= 0);
+  Tween.tick(99);
+  assert.equal(Camera.targetZoom, 1);
+  Tween.tick(2);
+  assert.equal(Camera.targetZoom, 2);
+  // And with no delay at all it is applied at the call.
+  assert.equal(Tween.toZoom(3, 0), -1);
+  assert.equal(Camera.targetZoom, 3);
+  Tween.unbind();
+});
