@@ -28586,6 +28586,127 @@
       "result": "",
       "statusText": "Seen 2026-12-09 building the LPC Crowd demo (headless Chrome on this PC, all 47 characters of demos/img/lpc): 77 s from navigation to the first frame, 73 s of it the atlas worker's pack of 65 304 piece frames (MaxRects). atlasCacheSources returns null for any sheet that comes decoded (config.img or config.jsonData), which every .lpc and Adobe sheet does, so the atlas cache never stores those atlases. The owner said to leave the engine as it was then (2026-12-09); the demo bakes its atlas instead (5d6d4c6b: 8.5 s loads), which a scene with fewer characters does not need.",
       "next": "Ask the owner first. Two independent fixes: (1) the atlas cache keys a decoded sheet by the file it came from (an .lpc's url, an Adobe asset's files) instead of leaving the atlas out, so the second load reads the cache; (2) a packer that scales to tens of thousands of small rectangles (MaxRects grows about with the square of the count): measure the pack alone with atlasBuildProbe on the crowd first."
+    },
+    {
+      "id": "N-540",
+      "kind": "bug",
+      "area": "atlas",
+      "status": "kept-hygiene",
+      "date": "2026-12-10",
+      "title": "A lit scene with 29 or more whole .lpc characters does not load: their normal maps (N-519, v0.18.0) do not fit the twin page, which is one page of the atlas's largest size",
+      "aliases": [
+        "twin page does not fit",
+        "maps page 4096"
+      ],
+      "refs": [],
+      "records": [
+        "R-2368"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.17.0..v0.18.0 (an agent's read, proved with the real buildBigAtlas: 28 characters fit, 29 throw).",
+      "next": ""
+    },
+    {
+      "id": "N-541",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "A flyer's shadow pops off while it lands in view: the cull counts the raised sprite and its floor point, not where the sun's shadow lands (z times up to shadowMaxLengthRatio away)",
+      "aliases": [
+        "flyer shadow culled",
+        "z cull shadow"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.18.0, proved on the real pre-render worker: at 45 degrees of sun an entity at z 400 and 200 px past the left edge sends no caster row, its shadow belongs 200 px inside.",
+      "next": ""
+    },
+    {
+      "id": "N-542",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "A decoration slot reused for another owner keeps the old owner's id in the G-buffer: deco_key does not compare the owner, which is in the statics since N-505",
+      "aliases": [
+        "decoration owner stale",
+        "hat keeps old owner"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.18.0, proved on the real preRenderEmit.wasm: the owner changes and the row is not marked.",
+      "next": ""
+    },
+    {
+      "id": "N-543",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "Under a flat camera (pitch 90 or 0) a flyer is lit as if it stood on the floor: its height reaches the G-buffer times heightScaleY, which is 0",
+      "aliases": [
+        "flat camera z light"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.18.0: a drone at z 150 over a 60 px building is drawn in the building's shadow; the guide says its pixels take light at their own height plus z.",
+      "next": ""
+    },
+    {
+      "id": "N-544",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "Under a flat camera a mesh is drawn z px higher than its sprite: the mesh batches take heightScaleY 1 where the camera has 0",
+      "aliases": [
+        "flat camera mesh lift"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.18.0: at z 40 under pitch 90 the sprite is lifted 0 px and its mesh 40.",
+      "next": ""
+    },
+    {
+      "id": "N-545",
+      "kind": "bug",
+      "area": "core",
+      "status": "kept-hygiene",
+      "date": "2026-12-10",
+      "title": "Four small faults of v0.18.0's z and facing: the grab takes the entity whose floor point is nearest, a character that did not load calls onDirectionChanged with null, the debug view drops a high lathe's lines, the guide has the particles' old sign of z",
+      "aliases": [
+        "grab z",
+        "onDirectionChanged null"
+      ],
+      "refs": [],
+      "records": [
+        "R-2369"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 reviewing v0.18.0's core half.",
+      "next": ""
+    },
+    {
+      "id": "N-546",
+      "kind": "bug",
+      "area": "save",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "A v0.17.0 save loads into v0.18.0 half right: LpcAnimComponent lost its direction column and the .lpc asset ids follow declaration order, but the save format stayed 10",
+      "aliases": [
+        "save format 11",
+        "v0.17 save"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 reading the save code (not run): it loads with a drift warning, the character faces what onSpawned set, and a saved assetId can name another character.",
+      "next": "The owner's call: format 11 refuses v0.17.0's saves, as the one-format rule says, and refuses v0.18.0's too, which are laid out as today's. Leaving it at 10 keeps v0.18.0's and loads v0.17.0's wrong."
     }
   ],
   "records": [
@@ -50663,6 +50784,33 @@
       "text": "entityMessages failed 100 of 100 runs on Linux ARM (R-2332) because it expected logic1's message before the page's, posted on\ntwo MessagePorts, which have no order between them. The test now compares this worker's own message first and the other two by\ntarget. The engine assumes no such order: Messages.bindPorts pushes each arrival into one queue, drained once a frame, and a\nreceiver is told who a message is for, not when it was sent against another sender's. Checked on this PC (x64), where the test\npasses before and after; the next measure:all runs it on ARM.",
       "commits": [
         "fe190e4b"
+      ]
+    },
+    {
+      "id": "R-2368",
+      "date": "2026-12-10",
+      "time": "03:13",
+      "timeFrom": "recorded",
+      "title": "The maps' page grows past the atlas's largest size, and equal rectangles share a place",
+      "verdict": "kept-hygiene",
+      "text": "The colour atlas takes another page when one is full; the twin page (height and normal maps) is one, and N-519 gave every\nlit .lpc sheet a normal map. paintMapsPage now tries the atlas's largest size, then doubles the shorter side up to 8 192\n(what its area alone cannot hold is not tried: a failed pack of 50 000 rectangles takes many seconds), and two frames whose\nmap texels are the same share a rectangle (14 500 of the 65 757 of demos/img/lpc's 47 characters). scene.js asks the GPU\nwhen the page passes 4 096 and says what to do where it cannot hold it. Measured in Node with the real buildBigAtlas: 47\ncharacters, every action, lit: threw, now 6 182 x 4 096 texels; 10 % less memory than without the sharing and 67 s against\n81 s of pack. Not drawn in a browser yet. Node suite 4 290 of 4 290.",
+      "commits": [
+        "a19216af"
+      ]
+    },
+    {
+      "id": "R-2369",
+      "date": "2026-12-10",
+      "time": "03:13",
+      "timeFrom": "recorded",
+      "title": "Four small faults of v0.18.0's z and facing fixed",
+      "verdict": "kept-hygiene",
+      "text": "Fixed, a commit each: the grab ranks its hits by where they are drawn (0ae46965, its test fails on the old code),\nLpcAnimComponent resolves no facing without an asset (c014a0fd), the 3D-world debug view counts a lathe's lift in its cull\n(6010edf0), COMMON_MISTAKES says a heighted particle needs z above 0 (d06c3e5e).",
+      "commits": [
+        "0ae46965",
+        "c014a0fd",
+        "6010edf0",
+        "d06c3e5e"
       ]
     }
   ],
