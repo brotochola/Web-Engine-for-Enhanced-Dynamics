@@ -11,7 +11,8 @@
 // tiles and dirty flags as the JS, the tile count the JS loop reaches, and no byte written outside the
 // kernel's tiles, flags and column map. The upright batches carry no turn (cosine 1, sine 0); the turned ones mix in
 // stamps turned at random angles and at the edge turns (a half turn and quarter turns given exactly, a NaN cosine, a
-// zero vector, a sine of 1e-7), against stampRotatedToTileBuffers.
+// zero vector, a sine of 1e-7), against stampRotatedToTileBuffers, which is a mirrored stamp's reference too (a negative
+// scale: the upright stamp drew nothing).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -267,7 +268,7 @@ async function runConfigs(seed, flags, turnShare = 0) {
   const texList = textures(r);
   const seen = {
     vectorNormal: 0, vectorMultiply: 0, scalar: 0, outside: 0, multiTile: 0, pastColumn: 0, pastRow: 0, scalarPastColumn: 0,
-    changed: 0, tiles: 0,
+    changed: 0, tiles: 0, mirroredTiles: 0,
   };
   if (turnShare > 0) {
     seen.turned = 0;
@@ -313,7 +314,8 @@ async function runConfigs(seed, flags, turnShare = 0) {
           decalsTilesY: cfg.tilesY,
           decalsResolution: cfg.resolution,
         };
-        const upright = rotC === 1 && rotS === 0;
+        const mirrored = st.scaleX < 0 || st.scaleY < 0;
+        const upright = rotC === 1 && rotS === 0 && !mirrored;
         if (upright) stampToTileBuffers(params);
         const f = s * (STAMP_BYTES / 8);
         const u = s * (STAMP_BYTES / 4);
@@ -332,8 +334,11 @@ async function runConfigs(seed, flags, turnShare = 0) {
         if (!upright) {
           const tiles = stampRotatedToTileBuffers(params);
           expected += tiles;
-          seen.turned++;
-          seen.turnedTiles += tiles;
+          if (mirrored) seen.mirroredTiles += tiles;
+          else {
+            seen.turned++;
+            seen.turnedTiles += tiles;
+          }
           continue;
         }
         const reached = walk(st, tex, cfg, k.tilePixels);
@@ -371,6 +376,7 @@ test('the kernel stamps what stampToTileBuffers stamps, bit for bit', async (t) 
   const seen = await runConfigs(0xdeca1, 0);
   for (const [key, n] of Object.entries(seen)) assert.ok(n > 0, `the batches reach ${key}`);
   assert.ok(seen.vectorNormal > 1000 && seen.vectorMultiply > 1000, 'most stamps take the vector loop');
+  assert.ok(seen.mirroredTiles > 100, `mirrored stamps reach tiles (${seen.mirroredTiles})`);
   t.diagnostic(JSON.stringify(seen));
 });
 

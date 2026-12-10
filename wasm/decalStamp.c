@@ -18,10 +18,11 @@
    stores clamp) takes the scalar loop, which is the JS line for line. Returns the tiles stamped (one per
    stamp and tile whose clip region is valid: the dirty-flag stores).
 
-   A turned stamp (its record's rotC, rotS not exactly 1, 0) goes to stamp_rotated instead, its own loop: every
-   tile pixel whose centre falls inside the turned texture, sampled nearest by turning the centre back, with
-   the scalar loop's blend (tests/reference/decalStamp.mjs stampRotatedToTileBuffers, operation for
-   operation). An upright stamp never reaches it, so it stamps what it stamped before, bit for bit. */
+   A turned stamp (its record's rotC, rotS not exactly 1, 0), or a mirrored one (a negative scale), goes to
+   stamp_rotated instead, its own loop: every tile pixel whose centre falls inside the turned texture, sampled
+   nearest by turning the centre back, with the scalar loop's blend (tests/reference/decalStamp.mjs
+   stampRotatedToTileBuffers, operation for operation). An upright stamp never reaches it, so it stamps what it
+   stamped before, bit for bit. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
@@ -518,7 +519,8 @@ uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double res
 
   for (uint32_t k = 0; k < count; k++) {
     const Stamp *s = rec + k;
-    if (!(s->rotS == 0.0f && s->rotC == 1.0f)) {
+    /* Mirrored too (a negative scale): the loop below walks a picture from its left and top edges, rightwards and down. */
+    if (!(s->rotS == 0.0f && s->rotC == 1.0f) || s->scaleX < 0.0 || s->scaleY < 0.0) {
       stamped += stamp_rotated(s, tiles, dirty, tilesX, tilesY, tilePixels, tileSize, worldToPixel, scalarOnly);
       continue;
     }

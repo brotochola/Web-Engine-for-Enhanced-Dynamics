@@ -1720,6 +1720,9 @@ class ParticleWorker extends AbstractWorker {
     // Its turn as it is drawn, so a particle that lands turned stays turned on the floor.
     const particleRotC = ParticleComponent.rotC;
     const particleRotS = ParticleComponent.rotS;
+    // And flipped if it was: the scale's sign, as preRenderEmit.c draws it.
+    const particleFlipX = ParticleComponent.flipX;
+    const particleFlipY = ParticleComponent.flipY;
     const textures = this.decalTextures;
     const f64 = b.f64;
     const u32 = b.u32;
@@ -1742,8 +1745,8 @@ class ParticleWorker extends AbstractWorker {
           const u = k * 18;
           f64[f] = particleX[p];
           f64[f + 1] = particleY[p];
-          f64[f + 2] = particleScaleX[p];
-          f64[f + 3] = particleScaleY[p];
+          f64[f + 2] = particleFlipX[p] ? -particleScaleX[p] : particleScaleX[p];
+          f64[f + 3] = particleFlipY[p] ? -particleScaleY[p] : particleScaleY[p];
           f64[f + 4] = particleAlpha[p];
           u32[u + 10] = particleTint[p];
           u32[u + 11] = particleBlendMode[p] === 1 ? 1 : 0;

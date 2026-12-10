@@ -3,7 +3,7 @@
 // flags of the tiles it touched; the tiles and the flags must come out byte for byte as the JS stamp the engine
 // shipped (tests/reference/decalStamp.mjs) leaves them, frame after frame, including a frame with more stamps than
 // one flush holds. A texture the memory does not hold is skipped, with one warning. About a third of the stamps turn
-// (stampRotatedToTileBuffers is their reference).
+// (stampRotatedToTileBuffers is their reference), and so does the reference of a mirrored one, a seventh of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -82,8 +82,8 @@ function frameStamps(seed, n) {
       num((rng() * 1.1 - 0.05) * WORLD_W),
       num((rng() * 1.1 - 0.05) * WORLD_H),
       ((rng() * 0xffffff) | 0) >>> 0,
-      num(0.3 + rng() * 2),
-      num(0.3 + rng() * 2),
+      num(0.3 + rng() * 2) * (i % 7 === 0 ? -1 : 1),
+      num(0.3 + rng() * 2) * (i % 21 === 0 ? -1 : 1),
       rng() < 0.02 ? LOOSE : BLOOD,
       num(rng() < 0.05 ? 1 : 0.2 + rng() * 0.8),
       i % 3 === 0 ? 1 : 0,
@@ -99,7 +99,7 @@ const FRAMES = [frameStamps(1, 300), frameStamps(2, DECAL_MAX_STAMPS + 500), fra
 function stampReference(worker, worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) {
   const texture = worker.decalTextures[textureId];
   if (!texture || texture.wasmByte < 0) return;
-  (rotC === 1 && rotS === 0 ? stampToTileBuffers : stampRotatedToTileBuffers)({
+  (rotC === 1 && rotS === 0 && scaleX > 0 && scaleY > 0 ? stampToTileBuffers : stampRotatedToTileBuffers)({
     rotC,
     rotS,
     worldX,
