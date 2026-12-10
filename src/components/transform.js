@@ -24,7 +24,7 @@ import {
   HAS_COLLIDER as HAS_COLLIDERImport,
   typeBitsOf as typeBitsOfImport,
 } from '../core/entityTypes.js';
-import { setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
+import { isStaticScenery, setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { isSpawningBodiless as isSpawningBodilessImport } from '../core/spawningHere.js';
 import {
   enqueueSetRotCS as enqueueSetRotCSImport,
@@ -556,6 +556,11 @@ export function poseMovedAt(i, bits) {
   // The two rarer cases in functions of their own: a caller's inlining budget pays for the common path only.
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) bodyPoseMovedAt(i);
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
+}
+
+/** Whether entity i's move is more than its columns: a body to send to Box2D, a static scenery row to bin again. */
+export function hasPoseWork(i) {
+  return (componentBitsAt(i) & BODY_BITS) !== 0 || isStaticScenery(i);
 }
 
 /**

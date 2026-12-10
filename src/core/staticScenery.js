@@ -49,6 +49,11 @@ export function staticSceneryChanged() {
   if (gen !== null) Atomics.add(gen, 0, 1);
 }
 
+/** Whether entity `i`'s type declares isStatic. */
+export function isStaticScenery(i) {
+  return staticTypes[Transform.entityType[i]] === 1;
+}
+
 /** The same, when entity `i` is static scenery. */
 export function staticSceneryChangedAt(i) {
   if (anyStatic && gen !== null && staticTypes[Transform.entityType[i]] === 1) Atomics.add(gen, 0, 1);

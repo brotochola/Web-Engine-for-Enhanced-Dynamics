@@ -6,7 +6,7 @@
 
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
-import { Transform } from '../components/transform.js';
+import { Transform, componentBitsAt, hasPoseWork, poseMovedAt } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { Camera } from './camera.js';
 import { applyParticleEase, lerpRgb, resolveEaseId } from '../util/particleTween.js';
@@ -38,6 +38,8 @@ const PAINT_SCALEY = 4;
 const PAINT_TINT = 8;
 const XY_X = 1;
 const XY_Y = 2;
+/** The move is more than Transform's columns (a static body, static scenery: hasPoseWork): tick does set x's work too. */
+const XY_POSE_WORK = 4;
 
 /** repeat = this: run again forever. */
 export const TWEEN_REPEAT_FOREVER = 0xffff;
@@ -365,7 +367,7 @@ export class Tween {
       this.from0[slot] = Camera.targetZoom || Camera.zoom || 1;
       this.to0[slot] = +props.zoom;
     } else if (kind === KIND_XY) {
-      let mask = 0;
+      let mask = Transform.entityType && hasPoseWork(entityIndex) ? XY_POSE_WORK : 0;
       const x = Transform.x ? Transform.x[entityIndex] : 0;
       const y = Transform.y ? Transform.y[entityIndex] : 0;
       if (props.x !== undefined) {
@@ -431,6 +433,7 @@ export class Tween {
     if (kind === KIND_XY) {
       if (props.x !== undefined && Transform.x) Transform.x[entityIndex] = +props.x;
       if (props.y !== undefined && Transform.y) Transform.y[entityIndex] = +props.y;
+      if (Transform.entityType) poseMovedAt(entityIndex, componentBitsAt(entityIndex));
       return;
     }
     let mask = 0;
@@ -570,6 +573,7 @@ export class Tween {
       if ((mask & XY_Y) && Transform.y) {
         Transform.y[ent] = this.from1[slot] + (this.to1[slot] - this.from1[slot]) * eased;
       }
+      if (mask & XY_POSE_WORK) poseMovedAt(ent, componentBitsAt(ent));
       return;
     }
     // The same writes as _writePaint, inline: calling it from the tick cost
