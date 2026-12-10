@@ -46,3 +46,9 @@ test('a graphic exported as "singleframe" holds its frame, and a "playonce" stop
   assert.deepEqual(play([layer([5, symbol('poses', { loop: 'playonce' })])], poses), ['a', 'b', 'c', 'c', 'c']);
   assert.deepEqual(play([layer([5, symbol('poses', { loop: 'loop', firstFrame: 1 })])], poses), ['b', 'c', 'a', 'b', 'c']);
 });
+
+test('a piece scaled to nothing is drawn at no size, not at its full one', () => {
+  assert.deepEqual(play([layer([1, sprite('a', at(0, 0))], [1, sprite('a', at(0, 0.5))], [1, sprite('a')])]), ['a*0', 'a*0.5', 'a']);
+  const shrunk = { hand: [layer([1, sprite('a')])] };
+  assert.deepEqual(play([layer([1, symbol('hand', { DecomposedMatrix: at(0, 0) })])], shrunk), ['a*0']);
+});
