@@ -28728,7 +28728,7 @@
       "id": "N-547",
       "kind": "bug",
       "area": "render",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "On WebGL the sun's and the lamps' shadow maps read a mip level of the atlas, so a small caster's thin and round ends lose their shadow; WebGPU reads level 0",
       "aliases": [
@@ -28737,7 +28737,9 @@
         "shadow starts off the feet"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2382"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 comparing E-593's pictures: the walkers' lamp shadows started off their feet and ended short on WebGL only. Since the atlas has mip levels by default (E-204, 2026-11-26).",
       "next": ""
@@ -28854,6 +28856,23 @@
       ],
       "result": "",
       "statusText": "Found 2026-12-10 type-checking every js example of the guide against the types: 74 findings; 28 members undeclared in the gated classes and one declared method gone.",
+      "next": ""
+    },
+    {
+      "id": "N-554",
+      "kind": "bug",
+      "area": "core",
+      "status": "running",
+      "date": "2026-12-10",
+      "title": "A worker that fails before it is ready leaves loadScene pending for good and the engine refusing every other scene; only physics says it on the page",
+      "aliases": [
+        "loadScene never ends",
+        "worker failed to start"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10: a soak's reload hung while the sources changed under it. Scene.init waited for every worker's ready message and nothing ended the wait when one could not come.",
       "next": ""
     }
   ],
@@ -51108,6 +51127,18 @@
         "80837a3d",
         "04affb2d",
         "888a55b9"
+      ]
+    },
+    {
+      "id": "R-2382",
+      "date": "2026-12-10",
+      "time": "04:13",
+      "timeFrom": "recorded",
+      "title": "WebGL's shadow maps read the atlas at level 0: small casters cast whole",
+      "verdict": "kept",
+      "text": "Fixed (7b454c86). Since the atlas has mip levels (v0.16.0) the GLSL of the sun's and the lamps' shadow maps read it with texture(), so the GPU picked a level by the caster's size in the map; the WGSL reads level 0. A caster small in its map lost what a blurred alpha brings under the cut: a person's feet, head or thin legs, a small ball's far side, and the shadow began off the feet. The GLSL reads textureLod(..., 0.0) now, as the WGSL does (tests/node/mipmapBias.test.js holds both to it). Captures against the commit before, WebGL, GTX 1650: dxCaptureScene at 10 h 51 px, at 22 h 0 (no small caster), lampShadowStressScene 3 170 px (at most 12 levels), lightGalleryScene 1 082 (at most 20), all on the ends of shadows, which are longer and whole. Cost in Predator, A B B A (the recorder's GPU draws): the sun's map on the Radeon by day 0.186 -> 0.252 ms, 0.8 % of the frame; the lamps' map, the night and the GTX 1650 level. WebGPU unchanged.",
+      "commits": [
+        "7b454c86"
       ]
     }
   ],
