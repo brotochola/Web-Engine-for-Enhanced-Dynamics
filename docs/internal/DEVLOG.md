@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Thursday 10 December 2026 (afternoon) — Thirty-Four Questions
+
+**I had thirty-four questions waiting and understood almost none.** They were written for someone with the whole backlog in
+their head. I asked for each one again, plainly, with what they would do, and answered in ten minutes. Most were the
+same story: the engine did something nobody had decided.
+
+**A game should open on its menu with the world behind it.** Pausing in `create()` gave a black screen. The three
+workers that make the picture each drew one frame at the same instant, before any of them had what the next one
+needed. Now they take one more step, in order, with no time passed. And what you press during the pause stays in the pause: the click
+on "Play" no longer fires the gun.
+
+**A bullet fired with the muzzle inside the enemy went out the other side.** At arm's length nobody could be shot. It
+hits now, and the bullet's own test costs the same: 2.80 ms a frame before, 2.78 after, for forty thousand. A bullet
+whose shooter died no longer passes through whoever was born in that slot, nor blames them.
+
+**The 0,0 of Animate is where an Adobe character stands.** I asked whether it was, they said yes, and while writing it in the
+guide they found it was only true for the first animation. The engine kept the first one's anchor as a fraction of its box and used
+it for the next, which has another box: sixteen pixels of jump between two clips of the blue character. Now it is
+true for all of them (N-538).
+
+**Starting a game is a page, not a package.** This morning's fix was for a template nobody could install, because it was never
+published. I did not want a package. START.md has three files to copy and one command, and the engine comes
+from the CDN. The same script that walked the template walks the page: it takes the code out of the document, plays
+it in a browser, saves it while it runs and puts it online on a host with no headers.
+
 ## Thursday 10 December 2026 (before dawn) — The Day After a Release: Reading What I Shipped
 
 **I wanted to trust v0.18.0.** A release that gives the world a third axis touches every pass, and the tests only ask

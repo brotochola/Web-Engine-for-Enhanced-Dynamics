@@ -555,7 +555,8 @@ fallback).
 - **`GET /__weed/list?dir=…&ext=.scene.json`:** a read-only list for the scene-file
   picker, under the same path rules.
 - Both live in **one module**, `server/devRoutes.mjs`, used by `server/node_server.js`
-  now and by the `create-weed-game` template's `scripts/dev.mjs` later (ED-30).
+  now and by a game's own server later (ED-30; START.md's `server.mjs` since the
+  `create-weed-game` template went, 2026-12-10).
 - **Hot reload:** the editor calls `HotReload.ignoreOnce(path, 2000)` before writing.
   The SSE event for that path is dropped, because the editor has already applied the
   change.
@@ -890,8 +891,8 @@ and it is still there.
     `game.min.js`, `assets/`, `_headers`;
   - a headless smoke load of the result, on the pattern of
     `scripts/smokeBundleBrowser.mjs`, including one fast swap between two scene files.
-- [ ] **ED-33** `create-weed-game` template: the editor, and export in place of today's
-  copy-only `build.mjs`.
+- [ ] **ED-33** The editor and its export for a game started with `docs/guide/START.md` (it
+  was the `create-weed-game` template's, removed 2026-12-10).
 
 ---
 

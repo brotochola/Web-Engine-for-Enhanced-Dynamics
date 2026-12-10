@@ -164,8 +164,10 @@ In the next release (since v0.18.0):
 - **Tilemaps** (N-559). A map whose tileset is a file of its own (Tiled's default) draws its tiles. An isometric map, a
   tileset with margins or a second tileset, which come out wrong, say so in the console. `getTileIdAt` and `hasTileAt` take
   a fraction as the tile it falls on.
-- **A game made by `create-weed-game` starts again** (N-562). Its template still sent the messages of before v0.17.0, so a new
-  game threw at its first scene and stayed at its loading line.
+- **A new game by copy and paste:** docs/guide/START.md has three files to save in an empty folder and one command,
+  `node server.mjs`. The page takes the engine from the CDN, saving the game puts the new code into the running one, and the
+  same files go online. `npm create weed-game` was never published and its package is gone.
+- **Coin Rush's side walls hold their whole height:** the player could leave the world through their lower half.
 - **A particle high in the air is drawn while it is in the view** (N-561), not while its floor point is: the top of a smoke
   column whose foot is under the screen went missing. One high over the top of the screen is no longer queued.
 - **`meshRenderer.setPolygon` and `collider.makePolygon` take an outline closed by its first point again**, as map and vector
@@ -188,6 +190,33 @@ In the next release (since v0.18.0):
   stops compiling; it threw when run.
 - **No warnings for the directions a game excludes** (N-549): `excludeAnimations` with a `directions` count left one
   warning per direction.
+- **A game that opens paused shows its world** behind its menu: `pause()` in `create()` gave a black screen, or the floor
+  alone, until `resume()`. Custom workers wait too: they ran one tick, with the messages sent to them, before the pause.
+- **What is pressed during a pause is not seen on resume**: a key, a button or a gamepad button that went down while the
+  game was paused counted as pressed in its first frame, so a click on the menu's button also fired.
+- **The wheel over the page's own HTML scrolls it** (an inventory, a chat), and no longer zooms the game: the engine listens
+  on the canvas alone.
+- **Muted stays muted** until `SoundManager.setMuted(false)`: `setMasterVolume` and the next scene's own mix levels brought
+  the sound back.
+- **A bullet born inside a body hits it**: fired with the muzzle in the enemy, it went out the other side with no hit. The
+  shooter's own body is left out, as before. `Ray.cast` and the rest still do not see what they start inside of.
+- **A dead shooter's bullets hit the entity that takes its slot**, and `onGotShot` gives `ownerId` -1 for them: the new
+  entity could not be hurt, and was told as the one who shot. New column `BulletComponent.ownerLife`.
+- **Tiled's layer groups load**: the tile layers inside a group were skipped. They come in the order Tiled draws them,
+  hidden or faded with their groups.
+- **`count: 0` is none**: `Decal.stamp` and `ParticleEmitter.emitAlongLine` took it as one.
+- **`Layer` uniforms take typed arrays**: a `Float32Array` was ignored without a word and the uniform stayed as it was.
+- **An `.lpc` action the character lacks is told once**, with the list of the ones it has; a mistyped name did nothing.
+- **`sway = true` after `sway = false` gives a decoration the sway it was spawned with**: one spawned with `swaySkew` came
+  back turning. New column `DecorationComponent.swaySkew`.
+- **`GrabSystem` grabs on the press**: with the button already down, it picked up whatever the pointer passed over.
+- **`setWall` takes no options**: `shape` was in the types and nothing read it. A game that passes it still runs; in
+  TypeScript it stops compiling.
+- **An Adobe character stands on its 0,0 in every clip** (N-538): with no `anchorX` / `anchorY` given, the anchor worked out
+  for its first clip was kept for the others, and a change of clip moved it, up to 16 px in the demos. A game that made up
+  for it with positions by clip has to take them out. The guide has a section on Adobe characters.
+- **In the types** `QuerySystem` and `TileMapLayer` are interfaces (the package exports no such classes, so importing them
+  gave undefined), and an Adobe `setAsset` takes `layerMask`, not `layerId`, which it never read.
 
 In v0.18.0 (since v0.17.0):
 
