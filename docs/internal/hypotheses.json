@@ -29009,10 +29009,68 @@
       ],
       "refs": [],
       "records": [
-        "R-2392"
+        "R-2392",
+        "R-2399"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
+      "next": ""
+    },
+    {
+      "id": "E-598",
+      "kind": "hypothesis",
+      "area": "preRender",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "Characters made of pieces (Adobe Animate, .lpc) culled and collected in C, as the sprites are",
+      "aliases": [
+        "collect_roots",
+        "piece roots walk",
+        "_collectPieceRoots"
+      ],
+      "refs": [],
+      "records": [
+        "R-2397"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 in the sweep of the demos: the JS loop over the characters was the largest share of pre-render's own work in adobeAnimateScene.",
+      "next": ""
+    },
+    {
+      "id": "N-560",
+      "kind": "bug",
+      "area": "preRender",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A static sprite given a picture of the same size makes pre-render bin every static sprite of the world again",
+      "aliases": [
+        "static scenery rebuild",
+        "StaticSceneryGrid.build",
+        "staticSceneryChangedAt"
+      ],
+      "refs": [],
+      "records": [
+        "R-2398"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 in the sweep: in buenosAiresScene at its dawn, 26 ms of each second of pre-render and 5 MB/s of garbage were the grid's build.",
+      "next": ""
+    },
+    {
+      "id": "N-561",
+      "kind": "bug",
+      "area": "particle",
+      "status": "running",
+      "date": "2026-12-10",
+      "title": "A particle high in the air is culled by its floor point: the top of a smoke column whose foot is under the screen is missing",
+      "aliases": [
+        "particle height cull",
+        "build_lists lift"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 by the hunt over particles and bullets, seen on the real worker: at z 300 with its foot at y 700 on a 600 px screen it is drawn at y 400, and was not in the visible list.",
       "next": ""
     }
   ],
@@ -51488,6 +51546,76 @@
       "title": "willian's shadow still starts at the clip's pivot, on both backends",
       "verdict": "answered",
       "text": "Checked on main 0b52a902: N-530 and N-531 did not move it. adobePieceCaptureScene ?lit=1&characters=1&zoom=1.6, one willian\nbetween the two lamps, WebGL on the GTX 1650 and WebGPU: the shadow starts about 30 screen px under the shoes and to their\nleft, with lit grass between the two, on both backends (1 572 pixels differ between them, by 10 at most). The shadow's ground\nis the clip's pivot, and willian's clip has its pivot away from the feet; the shadow is right for that pivot.\n\nIt needs the owner's call: the .lpc format says its ground (the feet), an Adobe clip says nothing. The cheap fix is a ground of\nthe asset's own (feet, in clip px) beside its anchor, read where the caster takes the pivot; a default measured from the\nfirst frame's lowest pixel would move shadows that are right today."
+    },
+    {
+      "id": "R-2397",
+      "date": "2026-12-10",
+      "time": "07:59",
+      "timeFrom": "recorded",
+      "title": "The characters of pieces are collected in C",
+      "verdict": "kept",
+      "text": "**Pre-render's loop over the characters made of pieces (Adobe Animate, .lpc) runs in C: the cull, the collect and the pose, on the table the sprites' walk of the frame already wrote. adobeAnimateScene: pre-render 0.542 -> 0.441 ms a frame, -18.3 %, cheaper in 6 pairs of 6.**\n\nadobeAnimateScene, 20 000 characters, its default camera, headed on the GTX 1650, 6 pairs ABBA, STEP_MS less WAIT_MS; every other worker level. That sitting ran before the last refinement (no extent computed for a pivot in view). The final kernel alone in Node, 20 000 characters: all on screen 1.18 -> 0.42 ms, 1 % of them on screen 0.27 -> 0.18 ms.\n\nThe baseline is under the 6 ms the protocol asks of a primary worker; kept on 6 of 6 and the kernel's own times. Parity: the JS loop is tests/reference/preRenderRootsJs.mjs, and pieceRootsCollectWasm.test.js compares the collectors bit for bit in 11 cases. ASan clean.",
+      "commits": [
+        "a53595ab"
+      ]
+    },
+    {
+      "id": "R-2398",
+      "date": "2026-12-10",
+      "time": "07:59",
+      "timeFrom": "recorded",
+      "title": "The static scenery is binned again only when an extent or an anchor changes",
+      "verdict": "kept",
+      "text": "**SpriteRenderer.updateBounds and setAnchor moved the static scenery counter on every call, so a house that turned its lit picture on made pre-render count and sort every static sprite of the world. The counter moves now only when the half extent or the anchor changes.**\n\nFound in the sweep: buenosAiresScene traced at its dawn, where the lights go off a few at a time: 26 ms of each second of pre-render in StaticSceneryGrid.build (a tenth of what it does outside its waits) and 5 MB/s of garbage, nearly all the worker's. The caller was found by reading, not traced. The gain in the scene was not measured: it exists only while static pictures change.\n\nTest: spriteRendererStatics.test.js counts the steps of the counter for each setter.",
+      "commits": [
+        "1462e7d6"
+      ]
+    },
+    {
+      "id": "R-2399",
+      "date": "2026-12-10",
+      "time": "07:59",
+      "timeFrom": "recorded",
+      "title": "The fourth round: 35 fixes over pause, input, ticks, bullets, particles, meshes and tilemaps",
+      "verdict": "kept",
+      "text": "**The fourth round: pause and saves, the page's loop, keyboard, mouse and gamepad, ticks and FSMs, custom workers, bullets, particles and decals, meshes and Tiled maps: 35 fixes by two agents, one commit each, each seen failing on the real code first and each with a node test.**\n\nThe largest: a bullet that missed never gave its slot back, so after bullet.maxBullets misses nobody could shoot; a Tiled map whose tileset is a file of its own (Tiled's default) drew nothing; a particle of one frame of a sheet drew nothing; an entity's tint, alpha and layer did not reach its mesh on the screen; on a canvas shown at another size than it draws, the pointer was in the wrong place; a throw in Scene.update stopped the page's loop.\n\nOne kernel changed (decalStamp.c, the flipped stamps); no shader. No frame timing was taken for the round: its hot-path additions are a compare or a load each, by reading.\n\nLeft for the owner: ShadowCaster.setWall's shape 'sprite' is ignored; count 0 in emitAlongLine and Decal.stamp; Grab on press or while held; messages to a custom worker while paused; the picture of a game that opens paused.",
+      "commits": [
+        "dc4f5c1a",
+        "e389f5aa",
+        "7635fc7f",
+        "c44bdb2f",
+        "8ecfeffb",
+        "a8d3928d",
+        "ce5a73ca",
+        "551b3b1c",
+        "a3227406",
+        "9be38c11",
+        "b6443f7f",
+        "4d91dfc9",
+        "0a95b481",
+        "bbc700a0",
+        "fdd7ce3b",
+        "7b8db0f5",
+        "ac619620",
+        "a234a7ba",
+        "86682a2b",
+        "5e99e35b",
+        "e9e96f55",
+        "3f1c8d68",
+        "42892f7e",
+        "7c4108cf",
+        "6d75509f",
+        "7a724156",
+        "c84d7a62",
+        "4b6060fd",
+        "4211f3ad",
+        "4205770f",
+        "29604b6c",
+        "e613105c",
+        "fa9ea4db",
+        "1a7ce9ad",
+        "8fd85d19"
+      ]
     }
   ],
   "leads": [
