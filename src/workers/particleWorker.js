@@ -1514,7 +1514,9 @@ class ParticleWorker extends AbstractWorker {
    * this frame. Otherwise the test's inputs are kept for the next frame and it runs.
    */
   _decorationScreenHolds() {
-    const listEpoch = DecorationPool.listEpoch();
+    // The count the snapshot was copied at, not the pool's now: a decoration a logic worker spawned in between is in
+    // the next copy, and that frame must test it.
+    const listEpoch = this._decoSnapshotEpoch;
     const moveEpoch = DecorationPool.moveEpoch();
     if (listEpoch < 0 || moveEpoch < 0 || !this.cameraData) return false;
     const b = this._decorationCameraBounds();

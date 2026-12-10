@@ -23,6 +23,7 @@ const VIEW_H = 1080;
 async function setup(n) {
   const { worker } = await setupSwayKernel({ n, listCounters: true });
   worker._decoSnapshotEpoch = -1;
+  worker._decoPrevKnown = false; // the module's one worker, from the test before
   worker.refreshActiveDecorationSnapshot();
   if (!worker.cameraData) worker.cameraData = new Float32Array(16);
   const gridWidth = Math.ceil(WORLD_W / CELL);
@@ -164,4 +165,26 @@ test('E-335: the grid walk writes the full test\'s visible list and flags throug
   frame(cx, cy);
   check(worker, 'parent moved away');
   for (const i of spawned.slice(10)) assert.equal(D.isItOnScreen[i], 0, `attached ${i} left with its parent`);
+});
+
+test('a decoration a logic worker spawns in the middle of the particle frame shows the next frame, with the camera still', async () => {
+  const { worker, frame } = await setup(4000);
+  const cx = (WORLD_W - VIEW_W) / 2;
+  const cy = (WORLD_H - VIEW_H) / 2;
+  DecorationPool.despawn(worker._activeDecorationSnapshot[0]); // room in the pool
+  frame(cx, cy);
+  frame(cx, cy);
+  // After the frame copied the list and before its screen test.
+  const resolve = worker.resolveAttachedDecorations;
+  let spawned = -1;
+  worker.resolveAttachedDecorations = function (dt) {
+    spawned = DecorationPool.spawn({ x: cx + 400, y: cy + 400 });
+    worker.resolveAttachedDecorations = resolve;
+    return resolve.call(this, dt);
+  };
+  frame(cx, cy);
+  assert.ok(spawned >= 0);
+  frame(cx, cy);
+  check(worker, 'the frame after');
+  assert.equal(D.isItOnScreen[spawned], 1, 'drawn');
 });
