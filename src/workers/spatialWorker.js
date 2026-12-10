@@ -201,9 +201,9 @@ class SpatialWorker extends AbstractWorker {
     // Top 12 bits = frame counter, low 20 bits = entityA (packSpatialPairStamp in tests/reference/spatialGather.mjs). Avoids fill() every frame.
     this.processedMarker = null; // Int32Array
     this._processedFrameCounter = 0;
-    // E-268: per entity, the frame (mod 254) this worker last kept its row clear; see _findNeighbors.
-    this._clearHeld = new Uint8Array(0);
-    this._clearHeldFrame = 1;
+    // Per entity, the frame (1 to 255) of this worker's last search that had it; see _findNeighbors.
+    this._lastScan = new Uint8Array(0);
+    this._scanFrame = 1;
     // E-274: per cell, the count this worker last wrote into the shared grid (COUNT_UNWRITTEN before its first rebuild).
     this._writtenCounts = new Uint16Array(0);
     // Local cell counts for race-free grid rebuilding
@@ -456,7 +456,7 @@ class SpatialWorker extends AbstractWorker {
     // and a Uint32Array element read back as unsigned never equalled it, so the dedup failed for
     // half of every frame cycle and candidates in several cells were appended once per cell.
     this.processedMarker = new Int32Array(this.globalEntityCount);
-    this._clearHeld = new Uint8Array(this.globalEntityCount);
+    this._lastScan = new Uint8Array(this.globalEntityCount);
 
     // Initialize local cell counts array for race-free grid rebuilding
     this._localCellCounts = new Uint8Array(this.totalCells);
@@ -2151,17 +2151,18 @@ class SpatialWorker extends AbstractWorker {
     }
     const stampFrame = this._processedFrameCounter;
 
-    // E-268: only the worker that owns an entity publishes its row, so a row this worker kept clear the frame before
-    // is still clear: the read of its head (a cache line per entity, rows ~2 KB apart) is needed only for an entity
-    // that just arrived or came back. Every 254 frames every head is read once more.
-    let clearFrame = this._clearHeldFrame + 1;
-    if (clearFrame > 255) {
-      this._clearHeld.fill(0);
-      clearFrame = 2;
+    // Which entities this worker had in its search the frame before too. Only the worker that owns an entity publishes
+    // its row, so what it left there stands (E-268: a row kept clear is still clear, without a read of its head, a cache
+    // line per entity, rows ~2 KB apart); one that just arrived or came back may have been another worker's meanwhile.
+    let scanFrame = this._scanFrame + 1;
+    if (scanFrame > 255) {
+      const lastScan = this._lastScan;
+      for (let e = 0; e < lastScan.length; e++) lastScan[e] = lastScan[e] === 255 ? 1 : 0;
+      scanFrame = 2;
     }
-    this._clearHeldFrame = clearFrame;
+    this._scanFrame = scanFrame;
 
-    const rebuilds = this._scanOwnedEntities(poseGen, logicStep, clearFrame);
+    const rebuilds = this._scanOwnedEntities(poseGen, logicStep, scanFrame);
 
     this.neighborsRebuiltThisFrame += rebuilds;
     if (rebuilds) {
@@ -2203,10 +2204,10 @@ class SpatialWorker extends AbstractWorker {
    * function landed here (the ASUS: "prepare for OSR" 84 times in 8 s of Predator once the next loop was split).
    * @param {number} poseGen this frame's pose generation (E-136)
    * @param {number} logicStep logic frames since the last search (E-200)
-   * @param {number} clearFrame this frame's clear stamp (E-268)
+   * @param {number} scanFrame this frame's stamp in _lastScan
    * @returns {number} the rows listed in g.rebuild for the gather
    */
-  _scanOwnedEntities(poseGen, logicStep, clearFrame) {
+  _scanOwnedEntities(poseGen, logicStep, scanFrame) {
     const visualRange = Collider.visualRange;
     const active = Transform.active;
     // SST-21: a list for every entity with a visualRange (that is what it is for: its code reads its neighbours), and
@@ -2238,8 +2239,8 @@ class SpatialWorker extends AbstractWorker {
     const skinFrac = this._neighborReuseSkin;
     const typedPeriods = this._typedNeighborPeriods;
     const typedNow = this._typedNeighborNow;
-    const clearHeld = this._clearHeld;
-    const clearHeldBefore = clearFrame - 1;
+    const lastScan = this._lastScan;
+    const scanBefore = scanFrame - 1;
     let rebuilds = 0;
     const ownedList = this._ownedEntityList;
     const ownedCount = this._ownedEntityCount;
@@ -2253,6 +2254,8 @@ class SpatialWorker extends AbstractWorker {
       const myHalfExtent = entityPosData[baseIdxA + 2];
 
       this.entitiesProcessedThisFrame++;
+      const wasHere = lastScan[entityA] === scanBefore;
+      lastScan[entityA] = scanFrame;
 
       let myVisualRange = visualRange[entityA];
       // DX-LIGHTAPI: a light searches its own reach (shadowRange, or its radius) past its offset from the entity, so
@@ -2275,18 +2278,21 @@ class SpatialWorker extends AbstractWorker {
         if (rowPoseGen[entityA] !== POSE_GEN_NONE) {
           neighborData[entityA * stride] = 0;
           rowPoseGen[entityA] = POSE_GEN_NONE;
+          // Nor may its schedule or its skin keep the list when the range is back: the row is empty, and the list old.
+          candCountOf[entityA] = 0;
+          reuseInitialized[entityA] = 0;
           this._clearRowAggregates(entityA);
-        } else if (sharedRows && clearHeld[entityA] !== clearHeldBefore && neighborData[entityA * stride] !== 0) {
+        } else if (sharedRows && !wasHere && neighborData[entityA * stride] !== 0) {
           neighborData[entityA * stride] = 0;
           this._clearRowAggregates(entityA);
         }
-        clearHeld[entityA] = clearFrame;
         continue;
       }
 
-      // The slot is another entity's since its list was built: neither its schedule nor its skin may keep it.
+      // The slot is another entity's since its list was built, or the entity was out of this worker's search: the list
+      // did not age there, and the worker that had it wrote its own over it. Neither its schedule nor its skin may keep it.
       const life = slotLife[entityA];
-      if (listLife[entityA] !== life) {
+      if (!wasHere || listLife[entityA] !== life) {
         listLife[entityA] = life;
         candCountOf[entityA] = 0;
         reuseInitialized[entityA] = 0;

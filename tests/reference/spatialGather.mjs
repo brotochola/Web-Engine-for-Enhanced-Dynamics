@@ -151,6 +151,8 @@ class SpatialJsMethods {
       processedMarker.fill(0);
     }
     const stampFrame = this._processedFrameCounter;
+    const lastScan = this._jsLastScan;
+    const scanFrame = ++this._jsScanFrame;
 
     const maxRow = gridHeight - 1;
 
@@ -171,6 +173,12 @@ class SpatialJsMethods {
 
       this.entitiesProcessedThisFrame++;
 
+      // As the engine's scan: a list this worker did not have in its search the frame before is dropped.
+      if (lastScan[entityA] !== scanFrame - 1) {
+        candCountOf[entityA] = 0;
+        this._entityReuseInitialized[entityA] = 0;
+      }
+
       const stampedA = packSpatialPairStamp(stampFrame, entityA);
       const myVisualRange = visualRange[entityA];
       const neighborOffset = entityA * stride;
@@ -179,6 +187,7 @@ class SpatialJsMethods {
         neighborData[neighborOffset] = 0;
         continue;
       }
+      lastScan[entityA] = scanFrame;
 
       const skin = myVisualRange * skinFrac;
       const searchRange = myVisualRange + 2 * skin;
@@ -324,9 +333,13 @@ export function spatialJsClass(Base, { publish = 'js' } = {}) {
       this._cellIndexArray = Uint16Array;
       this._cellNeighborCache = new Map();
       this._maxNeighborCacheEntries = 8192;
+      // Per entity, the last search of this worker that had it, with a range.
+      this._jsLastScan = new Uint32Array(0);
+      this._jsScanFrame = 0;
     }
 
     _findNeighbors() {
+      if (this._jsLastScan.length === 0) this._jsLastScan = new Uint32Array(this.globalEntityCount);
       if (this.totalCells > 65535 && this._cellIndexArray !== Uint32Array) this._cellIndexArray = Uint32Array;
       this.findNeighborsForOwnedEntities();
     }

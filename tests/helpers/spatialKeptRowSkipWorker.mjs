@@ -51,11 +51,13 @@ const k = await setupSpatialKernel({
             [
               {
                 method: '_scanOwnedEntities',
-                edits: [
+                edits:
                   mutant === 'noClear'
-                    ? ['rowPoseGen[entityA] = POSE_GEN_NONE;', '']
-                    : ['} else if (sharedRows && ', '} else if (false && '],
-                ],
+                    ? [
+                        ['rowPoseGen[entityA] = POSE_GEN_NONE;', ''],
+                        ['candCountOf[entityA] = 0;\n          reuseInitialized[entityA] = 0;\n          this._clear', 'this._clear'],
+                      ]
+                    : [['} else if (sharedRows && ', '} else if (false && ']],
               },
             ],
             { ...SCOPE, POSE_GEN_NONE: 1 },
