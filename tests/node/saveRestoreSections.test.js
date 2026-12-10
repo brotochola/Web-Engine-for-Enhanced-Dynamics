@@ -120,6 +120,30 @@ test('a load keeps tweens on entities the save does not own', () => {
 
 // The real save path, not a hand-built payload: buildSavePayload must survive unbound
 // pools (pack returns null) and keep a bound pool's empty list so the section is written.
+test('a load with more tweens than the pool has room for still counts the ones it placed, so a despawn cancels them', () => {
+  const prevActive = Transform.active;
+  const { warn } = console;
+  console.warn = () => {};
+  try {
+    tweens(2, 16);
+    Tween.entityTweens = new Int32Array(16);
+    for (const i of [1, 2, 3]) Transform.active[i] = 1;
+    const fade = (entity) => ({
+      kind: TWEEN_KIND_PAINT, ease: 0, mask: 1, entity, duration: 100, elapsed: 40,
+      from0: 0.25, to0: 1, from1: 0, to1: 0, from2: 0, to2: 0, from3: 0, to3: 0, tintFrom: 0, tintTo: 0,
+    });
+    applyTweens([fade(1), fade(2), fade(3)], (old) => old, [1, 2, 3].map((i) => ({ old: i, neu: i })));
+    assert.deepEqual(Array.from(Tween.active), [1, 1]);
+    Tween.cancelForDespawn(1);
+    assert.deepEqual(Array.from(Tween.active), [0, 1], "the slot's next entity does not fade");
+  } finally {
+    console.warn = warn;
+    Transform.active = prevActive;
+    Tween.entityTweens = new Int32Array(0);
+    Tween.active = null;
+  }
+});
+
 test('buildSavePayload with every geometry pool unbound does not throw and writes no section', async () => {
   const { buildSavePayload } = await import('../../src/core/save/entitySaveSnapshot.js');
   const { ColliderFixture } = await import('../../src/core/colliderFixture.js');

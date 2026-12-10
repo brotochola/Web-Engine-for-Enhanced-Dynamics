@@ -339,7 +339,7 @@ export function applyTweens(slots, mapGet, restored) {
     while (slot < n && Tween.active[slot] !== 0) slot++;
     if (slot >= n) {
       console.warn('[SaveGame] tween restore dropped slots: pool is smaller than the save');
-      return;
+      break;
     }
     for (let f = 0; f < TWEEN_RECORD_FIELDS.length; f++) {
       const name = TWEEN_RECORD_FIELDS[f][0];
