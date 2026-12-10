@@ -2849,9 +2849,10 @@ export class GameObject {
 
   /**
    * Every component's active flag off, and the per-slot state a recycled slot
-   * must not show: a sprite collect→emit would draw, a light, a flash. despawn
-   * and despawnAll both call this after _releaseSlotResources (they had each
-   * kept their own copy). Arrays a realm does not bind are skipped.
+   * must not show: a sprite collect→emit would draw, a light, a flash. despawn,
+   * despawnAll and a spawn called off in onSpawned call this after
+   * _releaseSlotResources (they had each kept their own copy). Arrays a realm
+   * does not bind are skipped.
    * @param {number} i
    */
   static _deactivateSlotComponents(i) {
@@ -2871,6 +2872,7 @@ export class GameObject {
     }
     if (MeshRenderer.active) MeshRenderer.active[i] = 0;
     if (AdobeAnimComponent.active) AdobeAnimComponent.active[i] = 0;
+    if (LpcAnimComponent.active) LpcAnimComponent.active[i] = 0;
     if (LightEmitter.active) {
       LightEmitter.active[i] = 0;
       resetLightEmitterRow(i);
@@ -3851,16 +3853,8 @@ export class GameObject {
       // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which physics finds
       // and logic0 despawns.
       GameObject._releaseSlotResources(i);
-      Transform.active[i] = 0;
-      // N-507: the life ends here: messages sent to it while it was being set up are dropped.
-      Messages.releaseGeneration(i);
-      if (has.RigidBody) {
-        RigidBody.active[i] = 0;
-        RigidBody.sleeping[i] = 0;
-      }
-      if (has.Collider) Collider.active[i] = 0;
-      if (has.MeshRenderer) MeshRenderer.active[i] = 0;
-      if (has.SpriteRenderer) SpriteRenderer.active[i] = 0;
+      // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.
+      GameObject._deactivateSlotComponents(i);
       GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
       if (EntityClass.freeList && EntityClass.freeListTop) {
         pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
