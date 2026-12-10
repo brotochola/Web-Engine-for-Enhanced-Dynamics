@@ -21,7 +21,7 @@ function loadCreate() {
   assert.ok(start >= 0 && end > start, 'the create block is missing in weedjsPost.js');
   return new Function('env', `
     const { want, i, createBodyForEntity, hasBody, createFailed, seenBodyGeneration, generation, addDenseBody,
-      views, bodySetSleepThresholdFn, bodyDirtyFlags, bodyDirtyWords, bodyDirtyHalves, BODY_DIRTY, console } = env;
+      views, bodySetSleepThresholdFn, bodySetTransformFn, isFixedRotation, bodyDirtyFlags, bodyDirtyWords, bodyDirtyHalves, BODY_DIRTY, console } = env;
     let have = env.have;
     let created = false;
     let changes = 0;
@@ -35,6 +35,7 @@ function env(create) {
   const words = new Int32Array(new SharedArrayBuffer(Math.ceil(N / 32) * 4));
   const warnings = [];
   const dense = [];
+  const turns = [];
   return {
     want: 1,
     have: 0,
@@ -51,8 +52,14 @@ function env(create) {
       colActive: new Uint8Array(N).fill(1),
       sleepThreshold: null,
       px: null,
+      x: new Float32Array(N),
+      y: new Float32Array(N),
+      rotC: new Float32Array(N).fill(1),
+      rotS: new Float32Array(N),
     },
     bodySetSleepThresholdFn: () => {},
+    bodySetTransformFn: (...pose) => turns.push(pose),
+    isFixedRotation: () => false,
     bodyDirtyFlags: new Int32Array(new SharedArrayBuffer(N * 4)),
     bodyDirtyWords: words,
     bodyDirtyHalves: new Uint16Array(words.buffer),
@@ -60,6 +67,7 @@ function env(create) {
     console: { warn: (...a) => warnings.push(a) },
     warnings,
     dense,
+    turns,
   };
 }
 
@@ -105,4 +113,26 @@ test('a create that succeeds keeps the body', () => {
   assert.equal(e.seenBodyGeneration[21], 3);
   assert.deepEqual(e.dense, [21]);
   assert.equal(e.warnings.length, 0);
+  assert.equal(e.turns.length, 0, 'an unturned body is made where it stands');
+});
+
+test('a body made turned takes the cosine and sine the entity had before the create', () => {
+  const run = loadCreate();
+  const e = env((i) => {
+    e.views.rotC[i] = 0.5; // what Box2D's own approximation would leave
+    e.views.rotS[i] = 0.5;
+    return true;
+  });
+  e.views.x[21] = 10;
+  e.views.y[21] = 20;
+  e.views.rotC[21] = 0;
+  e.views.rotS[21] = -1;
+  run(e);
+  assert.deepEqual(e.turns, [[21, 10, 20, 0, -1]]);
+  e.turns.length = 0;
+  e.views.rotC[21] = 0;
+  e.views.rotS[21] = -1;
+  e.isFixedRotation = () => true;
+  run(e);
+  assert.equal(e.turns.length, 0, 'a body of fixed rotation stays unturned');
 });
