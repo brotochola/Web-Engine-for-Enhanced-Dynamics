@@ -435,11 +435,11 @@ function vertexDepthBodyGlsl(gbuf) {
  * its colour.
  *
  * Only where a texel of the atlas covers at most WHOLE_PIXEL_TEXEL_PX px of the screen (the uv's rate, read at the top of
- * the shader in uniform control flow): a linear atlas's edge is then a ramp of a px or two, the line the light got wrong.
+ * the shader in uniform control flow): a linear atlas's edge is then a ramp of a few px, the line the light got wrong.
  * A texture drawn much larger (a 4 px white square stretched into a room's floor: faceLight) has a wide soft edge, which
- * drawn whole lost half its fade.
+ * drawn whole lost half its fade. N-510: 8, not 4: a person seen at zoom 5 to 8 kept that thin lit line.
  */
-export const WHOLE_PIXEL_TEXEL_PX = 4;
+export const WHOLE_PIXEL_TEXEL_PX = 8;
 const SPRITE_OUT_GLSL = '  finalColor = vec4(t.rgb * vColor.rgb * ia, a);\n';
 const WHOLE_RATE_GLSL = '  // N-480: the atlas texels a screen px here (pixelDepth.js WHOLE_PIXEL_TEXEL_PX), before any discard.\n'
   + '  vec2 weedTexelRate = fwidth(weedUv() * vec2(textureSize(uTexture, 0)));\n';

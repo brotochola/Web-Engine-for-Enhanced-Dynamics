@@ -90,12 +90,12 @@ test('N-480: the opaque pass draws each pixel whole, the edge pass blends, in bo
   const frag = shader('instancedSprite.frag.glsl');
   const whole = 'finalColor = vec4(finalColor.rgb * (abs(vColor.a) / finalColor.a), abs(vColor.a));';
   const rate = 'vec2 weedTexelRate = fwidth(weedUv() * vec2(textureSize(uTexture, 0)));';
-  assert.equal(WHOLE_PIXEL_TEXEL_PX, 4);
+  assert.equal(WHOLE_PIXEL_TEXEL_PX, 8);
   for (const gbuf of [false, true]) {
     for (const faces of [false, true]) {
       const opaque = pixelDepthFragment(frag, { gbuf, faces });
       assert.ok(opaque.indexOf(whole) > opaque.indexOf('finalColor = vec4(t.rgb * vColor.rgb * ia, a);'), 'after the colour');
-      assert.match(opaque, /if \(finalColor\.a > 0\.0 && max\(weedTexelRate\.x, weedTexelRate\.y\) >= 0\.2500\) \{/);
+      assert.match(opaque, /if \(finalColor\.a > 0\.0 && max\(weedTexelRate\.x, weedTexelRate\.y\) >= 0\.1250\) \{/);
       // The rate first in main, before the depth body's discards (derivatives in uniform control flow).
       const main = opaque.indexOf('void main() {');
       assert.ok(opaque.indexOf(rate) > main && opaque.indexOf(rate) < opaque.indexOf('discard;', main), 'the rate first');
@@ -110,7 +110,7 @@ test('N-480: the opaque pass draws each pixel whole, the edge pass blends, in bo
     const w = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true, faces: cull === 'flat', cull });
     assert.match(w, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = weedWholePixel\(mainFragColor\(in\), in\);/);
     assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = mainFragColor\(in\);/);
-    assert.match(w, /let rate = fwidth\(weedUv\([^)]*\) \* vec2<f32>\(textureDimensions\(uTexture\)\)\);\n  if \(c\.a <= 0\.0 \|\| max\(rate\.x, rate\.y\) < 0\.2500\) \{ return c; \}/);
+    assert.match(w, /let rate = fwidth\(weedUv\([^)]*\) \* vec2<f32>\(textureDimensions\(uTexture\)\)\);\n  if \(c\.a <= 0\.0 \|\| max\(rate\.x, rate\.y\) < 0\.1250\) \{ return c; \}/);
   }
   // The arithmetic (both languages'): a premultiplied edge pixel of texture alpha t and tint alpha k comes out the
   // texture's colour at alpha k; an additive one (alpha 0) as it was.
