@@ -1123,32 +1123,6 @@ export interface BigAtlasJsonMeta {
   unshaded?: boolean;
 }
 
-export interface SpriteSheetCreateBigAtlasOptions {
-  maxAtlasWidth?: number;
-  maxAtlasHeight?: number;
-  atlasPadding?: number;
-  /** `config.assets.shareNormalsWithinDegrees`. */
-  shareNormalsWithinDegrees?: number;
-  trimImages?: boolean;
-  trimAlphaThreshold?: number;
-  /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
-  keepMapsTexels?: boolean;
-  /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
-  camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
-  /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
-  unshadedGlows?: boolean;
-}
-
-export interface BigAtlasCreateResult {
-  /** The atlas's pages, a canvas each (DX-ONEPATH step 5: json.meta.pages). */
-  canvases: Array<HTMLCanvasElement | OffscreenCanvas>;
-  /** DX-MAPS: the twin page (the sheets' height and normal maps), or null when no sheet has maps. */
-  mapsCanvas?: HTMLCanvasElement | OffscreenCanvas | null;
-  /** The twin page's texels as they are, with `keepMapsTexels`; else null. */
-  mapsTexels?: Uint8ClampedArray | null;
-  json: BigAtlasJson;
-}
-
 /**
  * A baked atlas, from `npm run bake:atlas`. The scene fetches these files (and the other pages and the maps that `data`
  * names beside it) and none of the textures, spritesheets and characters declared with it: those are what it was baked
@@ -4059,11 +4033,6 @@ export interface TileMapLayer {
   hasTileAt(tileX: number, tileY: number): boolean;
 }
 
-export interface SpriteFrameDimensions {
-  w: number;
-  h: number;
-}
-
 export interface SpriteAnimationData {
   /** Its index in its sheet. */
   index: number;
@@ -4142,13 +4111,8 @@ export declare class SpriteSheetRegistry {
   static getAnimationData(sheetName: string, animName: string): SpriteAnimationData | undefined;
   static getAnimationNames(sheetName: string): string[];
   static hasAnimation(sheetName: string, animName: string): boolean;
-  static getFrameDimensions(sheetName: string, animName: string): SpriteFrameDimensions | null;
   /** First-frame size in px, cached by number (no allocation on a repeat call). */
   static frameSizeOf(spritesheetId: number, animIndex: number): { w: number; h: number } | null;
-  static getFrameDimensionsById(
-    spritesheetId: number,
-    animIndex: number
-  ): SpriteFrameDimensions | null;
   static serialize(): Record<string, unknown>;
   static deserialize(serialized: Record<string, unknown> | null | undefined): void;
   static clearForSceneUnload(): void;
@@ -4162,10 +4126,6 @@ export declare class SpriteSheetRegistry {
    * or id, on every worker; null when it has none (the scene's own).
    */
   static artCameraOf(sheet: string | number): { floorScaleY: number; heightScaleY: number } | null;
-  static createBigAtlas(
-    assetsConfig: Record<string, unknown>,
-    options?: SpriteSheetCreateBigAtlasOptions
-  ): Promise<BigAtlasCreateResult>;
   static getFrameName(sheetName: string, animName: string, frameIndex?: number): string | null;
   static getBigAtlasAnimName(sheetName: string, animName: string): string | null;
   static getAnimationFrameCount(sheetName: string, animName: string): number;

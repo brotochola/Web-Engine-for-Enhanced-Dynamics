@@ -2,19 +2,15 @@
 // store for it. Names are looked up at setup; the game loop uses the numbers. The sheets' animations, frames and sizes are
 // the atlas's tables (atlas/atlasTables.js), which every worker reads in the same shared memory.
 
-import { resolveFloorScaleY, resolveHeightScaleY } from '../util/cameraView.js';
-import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from './atlas/frameIds.js';
 import { AtlasTables } from './atlas/atlasTables.js';
-import { buildBigAtlas } from './atlas/atlasBuild.js';
 
 /**
  * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
  * (DX-ONEPATH decision 2, the owner's of 2026-12-06): bigAtlas and the animation's own index for bigAtlas's first
- * SPRITE_STATE_NONE animations, which hold every animation but a piece character's pieces (those come last: atlasBuild.js
- * putPiecesLast, B3); a piece past them, its character's sheet and the piece's index there: SpriteSheetRegistry.
- * bigAtlasSpriteKey.
+ * SPRITE_STATE_NONE animations, which hold every animation but a piece character's pieces (those come last: atlasBuild.js,
+ * B3); a piece past them, its character's sheet and the piece's index there: SpriteSheetRegistry.bigAtlasSpriteKey.
  */
 
 /** A character's piece named as a texture: past the components' 16-bit columns, so none (warned once a name). */
@@ -277,23 +273,12 @@ class SpriteSheetRegistry {
     const key = spritesheetId * 65536 + (animIndex | 0);
     let dims = this._frameSizeCache.get(key);
     if (dims === undefined) {
-      dims = this.getFrameDimensionsById(spritesheetId, animIndex);
-      if (!dims) return null;
+      const g = this._animationShown(spritesheetId, animIndex);
+      dims = g < 0 ? null : this.atlas.firstFrameSize(g);
+      if (dims === null) return null;
       this._frameSizeCache.set(key, dims);
     }
     return dims;
-  }
-
-  /** frameSizeOf without its cache: a new object a call. */
-  static getFrameDimensionsById(spritesheetId, animIndex) {
-    const g = this._animationShown(spritesheetId, animIndex);
-    return g < 0 ? null : this.atlas.firstFrameSize(g);
-  }
-
-  /** The size of the first frame of a sheet's animation before its trim, or null. */
-  static getFrameDimensions(sheetName, animName) {
-    const g = this._atlasAnimation(sheetName, animName);
-    return g < 0 ? null : this.atlas.firstFrameSize(g);
   }
 
   /** The names of the sheets. */
@@ -500,39 +485,6 @@ class SpriteSheetRegistry {
       return null;
     }
     return this.spritesheetNames[id] || null;
-  }
-
-  /**
-   * Create a unified BigAtlas from individual images and spritesheets, on this thread (the bake; a page without the atlas
-   * worker): atlasBuild.js buildBigAtlas with the built-ins drawn here and the scene camera's heightScaleY.
-   *
-   * @param {Object} assetsConfig - Asset configuration: images by name, plus { spritesheets }
-   * @param {Object} options - Packing options from config.assets (buildBigAtlas's), and:
-   * @param {object} [options.camera] - DX-MAPCAMERA: the scene's camera (config.camera)
-   * @param {boolean} [options.unshadedGlows] - DX-GLOWRADIUS: the glows' frames unshaded (configDefaults.js unshadedGlowsOf)
-   * @returns {Promise<Object>} - buildBigAtlas's { canvases (a page each), mapsCanvas, mapsTexels, mapsSize, json, proxySheets, decals }
-   *
-   * @example
-   * const bigAtlas = await SpriteSheetRegistry.createBigAtlas({
-   *   bg: "/img/bg.jpg",
-   *   bunny: "/img/bunny.png",
-   *   spritesheets: {
-   *     person: { json: "/img/person.json", png: "/img/person.png" },
-   *     lpc: { json: "/img/lpc.json", png: "/img/lpc.png" }
-   *   }
-   * }, config.assets);
-   */
-  static async createBigAtlas(assetsConfig, options = {}) {
-    const { camera = null, unshadedGlows = false, ...rest } = options;
-    const builtins = drawBuiltinTextures({ unshadedGlows }).map((b) => ({ ...b, image: b.canvas }));
-    return buildBigAtlas(assetsConfig, {
-      ...rest,
-      // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
-      sceneHeightScaleY: camera ? resolveHeightScaleY(camera) : NaN,
-      // DX-PRISM: the floor an isometric sheet without an artCamera was drawn on.
-      sceneFloorScaleY: camera ? resolveFloorScaleY(camera) : NaN,
-      builtins,
-    });
   }
 
   // --- Texture ids ---

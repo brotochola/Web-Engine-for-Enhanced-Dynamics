@@ -9,6 +9,7 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // DX 3.2. A sprite was sized with setScale(width / textureWidth, …), so the
 // game had to know the texture was 8 px wide, and the collider was sized again
@@ -23,7 +24,6 @@ function setup() {
   for (const C of [Transform, SpriteRenderer, Collider, RigidBody]) {
     C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(N)), N);
   }
-  SpriteSheetRegistry._frameSizeCache.clear();
   for (let i = 0; i < N; i++) {
     SpriteRenderer.active[i] = 1;
     SpriteRenderer.spritesheetId[i] = SHEET;
@@ -36,17 +36,14 @@ function setup() {
   }
 }
 
+/** An atlas whose sheet SHEET has animations 0 to ANIM, the last of a frame of w x h. */
 function withFrame(w, h, fn) {
-  const real = SpriteSheetRegistry.getFrameDimensionsById;
-  let calls = 0;
-  SpriteSheetRegistry.getFrameDimensionsById = (sheet, anim) => {
-    calls++;
-    return sheet === SHEET && anim === ANIM ? { w, h } : null;
-  };
+  const names = Array.from({ length: ANIM + 1 }, (_, k) => `a${k}`);
+  installAtlas({ sheets: { hero: { animations: Object.fromEntries(names.map((name) => [name, 1])) } }, frames: { [`hero_a${ANIM}`]: { w, h } } });
   try {
-    fn(() => calls);
+    fn();
   } finally {
-    SpriteSheetRegistry.getFrameDimensionsById = real;
+    SpriteSheetRegistry.clearForSceneUnload();
   }
 }
 
@@ -69,19 +66,16 @@ test('setDisplaySize scales to world px; without a height it keeps the aspect', 
   });
 });
 
-test('frameSizeOf caches a known size by number and does not cache an unknown one', () => {
+test('frameSizeOf: a known size is the same object each time (no garbage a call), an unknown one null', () => {
   setup();
-  withFrame(8, 4, (calls) => {
-    const a = SpriteSheetRegistry.frameSizeOf(SHEET, ANIM);
-    const b = SpriteSheetRegistry.frameSizeOf(SHEET, ANIM);
-    assert.equal(a, b);
-    assert.deepEqual(a, { w: 8, h: 4 });
-    assert.equal(calls(), 1);
+  withFrame(8, 4, () => {
+    const size = SpriteSheetRegistry.frameSizeOf(SHEET, ANIM);
+    assert.deepEqual(size, { w: 8, h: 4 });
+    assert.equal(SpriteSheetRegistry.frameSizeOf(SHEET, ANIM), size);
     assert.equal(SpriteSheetRegistry.frameSizeOf(SHEET, ANIM + 1), null);
-    assert.equal(SpriteSheetRegistry.frameSizeOf(SHEET, ANIM + 1), null);
-    assert.equal(calls(), 3, 'unknown sizes are asked again: a sheet may register later');
     assert.equal(SpriteSheetRegistry.frameSizeOf(0, ANIM), null, 'sheet 0 is no sprite');
   });
+  withFrame(6, 3, () => assert.deepEqual(SpriteSheetRegistry.frameSizeOf(SHEET, ANIM), { w: 6, h: 3 }, 'another scene\'s atlas'));
 });
 
 test('setDisplaySize without a sprite warns once per class and changes nothing', () => {
