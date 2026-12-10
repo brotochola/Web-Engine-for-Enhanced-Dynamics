@@ -2954,7 +2954,7 @@ export class GameObject {
     // 0 = inactive: during spawn, onSpawned may reject before activate.
     const activeState = Atomics.compareExchange(Transform.active, i, 1, ACTIVE_DESPAWNING);
     if (activeState !== 1) {
-      if (activeState !== 0 || abortSpawnHere(i) || Messages.callOffSpawn(i)) return;
+      if (activeState !== 0 || abortSpawnHere(i) || Messages.callOffHandedOff(i)) return;
       if (Transform.active[i] === 1) GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
       else if (instance !== null) instance._spawnAborted = true;
       return;
@@ -3041,8 +3041,8 @@ export class GameObject {
       if (Transform.active[i] !== 0) return false;
       // E-534: the spawning stack keeps the flag, by index: no instance made to carry it.
       if (isSpawningHere(i)) return abortSpawnHere(i);
-      // Taken from the pool and not set up yet (the page's spawn, one handed to another worker).
-      if (Messages.callOffSpawn(i)) return true;
+      // Handed to another worker and not set up yet there.
+      if (Messages.callOffHandedOff(i)) return true;
       if (Transform.active[i] !== 1) return false; // else set up between the two reads
     }
     // E-528: the instance despawns the entity when there is one, or when an onDespawned method needs one; a type
@@ -3495,6 +3495,7 @@ export class GameObject {
       typeof logicWorkerCtx.sendDataToWorker === 'function' &&
       spawnConfig._hotRestore !== true
     ) {
+      Messages.noteHandedOff(i);
       const handedOff =
         (forcedLogicWorker === 0 &&
           isXyOnlySpawnConfig(spawnConfig) &&

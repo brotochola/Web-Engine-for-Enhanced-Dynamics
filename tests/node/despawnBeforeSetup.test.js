@@ -127,6 +127,21 @@ test('a despawn that arrives after its entity died does not take the slot\'s nex
   assert.equal(Transform.active[i], 1, 'live when the late despawn came');
 });
 
+test('two entities despawn the same one in a frame, and the page spawns into its slot between them: the new one lives', async () => {
+  class Enemy extends GameObject {}
+  const w = await worldOf(Enemy);
+  const i = w.spawnFromPage({ hp: 1 });
+  w.deliver(0);
+  assert.equal(Enemy.despawn(i), true, "one tower's shot");
+  const next = w.spawnFromPage({ hp: 2 });
+  assert.equal(next, i, 'the slot, taken again');
+  assert.equal(Enemy.despawn(i), false, "the other tower's, whose list still has it");
+  GameObject._instanceOf(Enemy, i).despawn(); // and by its instance
+  w.deliver(0);
+  assert.equal(Transform.active[next], 1);
+  assert.equal(freeSlots(Enemy), POOL - 1);
+});
+
 test('called off in the moment it goes live: despawned there, once', async () => {
   const told = [];
   class Crate extends GameObject {

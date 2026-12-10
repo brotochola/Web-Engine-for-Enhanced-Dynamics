@@ -4380,6 +4380,7 @@ class LogicWorker extends AbstractWorker {
     if (entityIndex < 0 || entityIndex >= this.globalEntityCount) return;
     // That entity ended meanwhile, and the slot may have another.
     if (Messages.lifeOver(entityIndex, generation)) return;
+    if (Messages.callOffSpawn(entityIndex)) return; // not set up yet
     // The static despawn picks the form: the instance's when there is one or an onDespawned method needs one, else
     // none made (a type whose onDespawned is static, or that has none).
     GameObject.despawn(entityIndex);

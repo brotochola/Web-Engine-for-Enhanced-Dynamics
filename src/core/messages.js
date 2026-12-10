@@ -102,6 +102,8 @@ export class Messages {
   static inboxF64 = [];
   /** Per-entity spawn generation (Uint16); bumped on every despawn. */
   static spawnGen = new Uint16Array(0);
+  /** Per entity, the generation of the spawn this logic worker last handed to another one; empty until its first. */
+  static handedOff = new Uint16Array(0);
   /** The consumer's arrays, one per record length (drainMessages): this realm's. */
   static views = createMessageViews();
   /** GameObject.forceProcessOnLogicWorker (Int16, −1 = not pinned), set with it. */
@@ -254,6 +256,7 @@ export class Messages {
     this.inboxI32 = [];
     this.inboxF64 = [];
     this.spawnGen = new Uint16Array(0);
+    this.handedOff = new Uint16Array(0);
     this.views = createMessageViews();
     this.listeners = false;
     this._warnedUnbound = false;
@@ -308,6 +311,25 @@ export class Messages {
     if (index >= gen.length) return false;
     const g = gen[index];
     return (g & 3) === 1 && Atomics.compareExchange(gen, index, g, g + 2) === g;
+  }
+
+  /**
+   * This logic worker is about to hand entity `index`'s spawn to the one it is pinned to: until it is set up there, a
+   * despawn of it here calls it off (callOffHandedOff).
+   */
+  static noteHandedOff(index) {
+    const gen = this.spawnGen;
+    if (this.handedOff.length !== gen.length) this.handedOff = new Uint16Array(gen.length);
+    if (index < gen.length) this.handedOff[index] = gen[index];
+  }
+
+  /**
+   * callOffSpawn for a despawn by a logic worker's own code, which names an index and no life: only of a spawn this
+   * worker handed off. Any other spawn under way in that slot is the next entity's, and the despawn is a second one of
+   * the last (two entities that kill the same one in a frame).
+   */
+  static callOffHandedOff(index) {
+    return index < this.handedOff.length && this.handedOff[index] === this.spawnGen[index] && this.callOffSpawn(index);
   }
 
   /** Entity `index`'s spawn was called off before its setup (callOffSpawn). */
