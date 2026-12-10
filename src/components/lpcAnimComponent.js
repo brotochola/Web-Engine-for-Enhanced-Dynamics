@@ -491,6 +491,9 @@ function setAssetAt(i, assetName, action, options) {
   // A fresh start: another action than any it played, so play starts it at its first frame.
   C.actionId[i] = 0xffff;
   C.playing[i] = o.playing === false ? 0 : 1;
+  // Its first clip, for an action it does not have: the clip the last character played is another one's here.
+  C.clipId[i] = 0;
+  startClipAt(i, 0);
   // DX-LPCFACING (the owner, 2026-12-09): a character starts facing the camera; the game writes facing after.
   resetFacing(C, i);
   // A name that is no loaded asset (its file failed): no directions to face, and no onDirectionChanged to call.

@@ -57,6 +57,17 @@ beforeEach(() => {
   registerAssets();
 });
 
+test('.lpc: setAsset with an action the character does not have shows its first clip, not the last character\'s number', () => {
+  const C = LpcAnimComponent;
+  C.setAsset(1, 'quad', 'hurt');
+  const hurt = C.clipId[1];
+  assert.notEqual(hurt, 0);
+  Time._setSimNow(5000);
+  C.setAsset(1, 'quad', 'swim');
+  assert.equal(C.clipId[1], 0);
+  assert.equal(C.animationStart[1], 5000, 'from its first step');
+});
+
 test('setAsset with a scale keeps the flip the entity has', () => {
   for (const { C, bit, asset, clips } of KINDS) {
     setFlipAt(1, bit, true, true);
