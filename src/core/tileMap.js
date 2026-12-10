@@ -322,10 +322,17 @@ export class TileMap {
             tileHeight: ts.tileheight || tileHeight,
         }));
 
+        if (tiledData.infinite) {
+            throw new Error(`WeedJS: tilemap "${tilemapId}" is an infinite map: turn "Infinite" off in Tiled's map properties and save it again`);
+        }
         const tileLayers = [];
         for (let i = 0; i < tiledData.layers.length; i++) {
             const layer = tiledData.layers[i];
             if (layer.type !== 'tilelayer') continue;
+            if (typeof layer.data === 'string') {
+                throw new Error(`WeedJS: tilemap "${tilemapId}" layer "${layer.name}" is saved as ${layer.encoding || 'text'}`
+                    + `${layer.compression ? ` (${layer.compression})` : ''}: set the map's Tile Layer Format to CSV in Tiled and save it again`);
+            }
             if (!layer.data || layer.data.length === 0) continue;
             tileLayers.push(layer);
         }

@@ -56,3 +56,21 @@ test('worldToTile floors, so a point left of or above the map gets a negative ti
   assert.deepEqual(map.worldToTile(-0.5, -16.5, out), { tileX: -1, tileY: -2 });
   assert.deepEqual(map.worldToTile(31.9, 16, out), { tileX: 1, tileY: 1 });
 });
+
+test('a map saved as Tiled writes it compressed or infinite says how to save it, not a wrong floor', () => {
+  const tiled = (layer, extra = {}) => ({
+    width: 2, height: 1, tilewidth: 16, tileheight: 16, tilesets: [],
+    layers: [{ type: 'tilelayer', name: 'ground', ...layer }], ...extra,
+  });
+  assert.deepEqual([...new Int32Array(TileMap.buffersFromTiled(tiled({ data: [3, 4] }), 'city', 0).sab)], [3, 4]);
+  // A base64 string's characters were read as the tiles: "AQAAAAIAAAA=" a floor of empty cells.
+  assert.throws(
+    () => TileMap.buffersFromTiled(tiled({ data: 'AQAAAAIAAAA=', encoding: 'base64' }), 'city', 0),
+    /tilemap "city" layer "ground".*CSV/,
+  );
+  // An infinite map keeps its tiles in chunks: the layer was left out without a word.
+  assert.throws(
+    () => TileMap.buffersFromTiled(tiled({ chunks: [{ data: [3, 4], x: 0, y: 0, width: 2, height: 1 }] }, { infinite: true }), 'city', 0),
+    /tilemap "city".*[Ii]nfinite/,
+  );
+});
