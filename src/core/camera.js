@@ -1057,7 +1057,7 @@ export class Camera {
   }
 
   /**
-   * Enable/disable free-cam (WASD/arrows pan + wheel zoom).
+   * Enable/disable free-cam (WASD/arrows pan + wheel zoom). It starts where the camera is; centerOn moves it.
    * Scene calls updateFree() each frame while enabled.
    * @param {boolean} enabled
    * @param {{panSpeed?: number, zoomSensitivity?: number, smoothing?: number, arrows?: boolean, maxZoom?: number}} [options]
@@ -1072,16 +1072,8 @@ export class Camera {
     if (options.arrows != null) this._freeArrows = !!options.arrows;
     if (options.maxZoom != null) this._freeMaxZoom = options.maxZoom;
 
-    if (enabled && !wasFree) {
-      const existing = this.getFollowTarget();
-      if (existing) {
-        this._freeFollowX = existing.x;
-        this._freeFollowY = existing.y;
-      } else {
-        this._freeFollowX = this.centerX;
-        this._freeFollowY = this.centerY;
-      }
-    }
+    // Not from the follow target: it reads 0, 0 until something follows, and a centerOn leaves it where it was.
+    if (enabled && !wasFree) this.setFreeTarget(this.centerX, this.centerY);
 
     if (!enabled) {
       this._freeZoomPaused = false;
@@ -1293,6 +1285,8 @@ export class Camera {
    */
   static centerOn(targetX, targetY) {
     if (!this._data) return;
+    // A free camera stays there, instead of easing back to the point it had.
+    if (this._free) this.setFreeTarget(targetX, targetY);
     this._followWriteBegin();
     try {
       this._clearFollowEntityStamp();

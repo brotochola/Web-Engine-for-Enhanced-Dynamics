@@ -3210,7 +3210,7 @@ export declare class Camera {
   static set rotation(radians: number);
   static setAngle(radians: number): void;
   static setRotation(radians: number): void;
-  /** Free-cam: WASD (and arrows when enabled) pan, wheel zoom. */
+  /** Free-cam: WASD (and arrows when enabled) pan, wheel zoom. It starts where the camera is; `centerOn` moves it. */
   static setFree(
     enabled: boolean,
     options?: { panSpeed?: number; zoomSensitivity?: number; smoothing?: number; arrows?: boolean; maxZoom?: number }

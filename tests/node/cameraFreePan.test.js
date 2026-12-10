@@ -68,3 +68,24 @@ test('the wheel does not push a turned free camera off the world\'s edge', () =>
   assert.ok(Math.abs(Camera.centerX) < 1 && Math.abs(Camera.centerY) < 1, `the view jumped to ${Camera.centerX}, ${Camera.centerY}`);
   Camera.setFree(false);
 });
+
+// The follow target reads 0, 0 until something follows: a scene that centered its camera and then freed it opened on the
+// world's corner (proceduralTreeScene), and a centerOn on a free camera was undone by its next frames.
+test('a free camera starts where the camera is, and centerOn moves it for good', () => {
+  const data = new Float32Array(Camera.FLOAT_COUNT);
+  data[Camera.IDX_ZOOM] = 1;
+  Camera.initialize(data, 800, 600);
+  Camera.setWorldBounds(4000, 4000);
+  Keyboard.initialize(new Int32Array(16), KEYS);
+  Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+  const centerAfter = (frames) => {
+    for (let f = 0; f < frames; f++) Camera.updateFree(1);
+    return [Math.round(Camera.centerX), Math.round(Camera.centerY)];
+  };
+  Camera.centerOn(1500, 2000);
+  Camera.setFree(true);
+  assert.deepEqual(centerAfter(60), [1500, 2000], 'centered, then freed');
+  Camera.centerOn(900, 1200);
+  assert.deepEqual(centerAfter(60), [900, 1200], 'centered while free');
+  Camera.setFree(false);
+});
