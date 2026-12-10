@@ -271,7 +271,7 @@ export class Tween {
   }
 
   /**
-   * Cancel active tweens on an entity.
+   * Cancel active tweens on an entity. The zoom is the camera's, not an entity's: only TWEEN_KIND_ZOOM cancels it.
    * @param {number} entityIndex
    * @param {number} [kind]
    */
@@ -281,9 +281,12 @@ export class Tween {
     const ent = entityIndex | 0;
     for (let i = 0; i < this.capacity; i++) {
       if (active[i] !== SLOT_LIVE) continue;
-      if (this.entity[i] === ent && (kind === null || this.kind[i] === kind)) {
-        this._free(i);
-      }
+      const slotKind = this.kind[i];
+      // A zoom's slot holds entity 0, which is an entity too.
+      const hit = slotKind === KIND_ZOOM
+        ? kind === KIND_ZOOM
+        : this.entity[i] === ent && (kind === null || slotKind === kind);
+      if (hit) this._free(i);
     }
   }
 
