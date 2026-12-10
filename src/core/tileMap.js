@@ -318,7 +318,7 @@ export class TileMap {
         const tileHeight = tiledData.tileheight;
         const tilesets = (tiledData.tilesets || []).map(ts => ({
             firstgid: ts.firstgid || 1,
-            columns: ts.columns || 1,
+            columns: ts.columns || 0, // 0: the tileset is a file of its own (its .tsx has them), see loadTilemaps
             tileWidth: ts.tilewidth || tileWidth,
             tileHeight: ts.tileheight || tileHeight,
         }));

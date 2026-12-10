@@ -22,7 +22,7 @@ function initializeFromLoadedReference(loadedTilemaps) {
     const tileWidth = tiledData.tilewidth;
     const tileHeight = tiledData.tileheight;
     const tilesets = (tiledData.tilesets || []).map((ts) => ({
-      firstgid: ts.firstgid || 1, columns: ts.columns || 1, tileWidth: ts.tilewidth || tileWidth, tileHeight: ts.tileheight || tileHeight,
+      firstgid: ts.firstgid || 1, columns: ts.columns || 0, tileWidth: ts.tilewidth || tileWidth, tileHeight: ts.tileheight || tileHeight,
     }));
     const tileLayers = tiledData.layers.filter((l) => l.type === 'tilelayer' && l.data && l.data.length > 0);
     const tilesPerLayer = mapWidth * mapHeight;
@@ -162,5 +162,21 @@ test('loadTilemaps: the same TileMaps through the worker, on the page, and when 
   } finally {
     globalThis.createImageBitmap = savedBitmap;
     console.error = savedError;
+  }
+});
+
+test('a tileset kept in a file of its own (Tiled\'s default) takes its columns from the picture, not 1', async () => {
+  const map = tiledMap(9);
+  map.tilesets = [{ firstgid: 1, source: 'city.tsx' }];
+  const files = { '/m/own.json': JSON.stringify(map), '/m/tiles.png': new Blob(['png']) };
+  const savedBitmap = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async () => ({ width: 8 * 32 + 5, height: 12 * 16 });
+  try {
+    await withFetch(files, () => loadTilemaps({ own: { json: '/m/own.json', png: '/m/tiles.png' } }, { startWorker: async () => null }));
+    assert.equal(TileMap.get('own').tilesets[0].columns, 8);
+    assert.equal(TileMap.getSerializableData().metadata.own.tilesets[0].columns, 8, 'what the renderer gets');
+  } finally {
+    globalThis.createImageBitmap = savedBitmap;
+    TileMap.reset();
   }
 });

@@ -54,6 +54,10 @@ export async function loadTilemaps(tilemaps, { startWorker = (script) => startAs
         }),
         createImageBitmap(tileset.body),
       ]);
+      // Tiled keeps a tileset in a file of its own by default, and the map then only names it: its columns are the
+      // picture's. (Taken as 1, every tile past the first row's first came from outside the picture.)
+      const drawn = built.meta.tilesets[0];
+      if (drawn && !drawn.columns) drawn.columns = Math.floor(tilesetBitmap.width / built.meta.tileWidth) || 1;
       // DX-FLOORNORMALS: the tileset's normals at its texels, a tile the map's tile size (the size its cells draw).
       let normalPage = null;
       if (normalMap || heightMap) {
