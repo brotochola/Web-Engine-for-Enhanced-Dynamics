@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
-import { Transform } from '../../src/components/transform.js';
+import { Transform, LINK_COUNT } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { captureSavePayload, applySavePayloadToScene, encodeSave, decodeSave } from '../../src/core/save/saveGame.js';
@@ -61,4 +61,44 @@ test('a save loads into a scene whose entity list changed: each entity is still 
     }
     assert.equal(C.despawn(liveIndicesOf(C)[0]), true);
   }
+});
+
+test('a load counts each link once, whatever the onSpawned of a restored child linked or undid', async () => {
+  let loading = false;
+  class Hub extends GameObject {
+    static serializable = true;
+  }
+  class Lamp extends GameObject {
+    static serializable = true;
+    onSpawned() {
+      const [hub] = liveIndicesOf(Hub);
+      if (hub !== undefined) this.transform.parent = hub; // what a lamp does when it is new
+    }
+  }
+  class Spark extends GameObject {
+    static serializable = true;
+    onSpawned() {
+      if (loading) this.despawn();
+    }
+  }
+  const { scene } = await buildSaveWorld([Hub, Lamp, Spark].map((C) => ({ class: C, pool: 4, live: 0 })), opts);
+  const { logicWorker } = globalThis.self;
+  const spawn = (C, config) => GameObject._spawnAt(C, config, -1, false);
+  const links = () => Atomics.load(Transform.links, LINK_COUNT);
+  const hub = spawn(Hub, { x: 50, y: 50 });
+  logicWorker.processListUpdates();
+  for (let k = 0; k < 2; k++) spawn(Lamp, {});
+  for (let k = 0; k < 3; k++) spawn(Spark, { parent: hub });
+  logicWorker.processListUpdates();
+  assert.equal(links(), 5);
+
+  const payload = await saved(scene);
+  loading = true;
+  const result = await applySavePayloadToScene(scene, payload);
+  assert.equal(result.failed, 3, 'the sparks called themselves off');
+  const lamps = liveIndicesOf(Lamp);
+  assert.deepEqual(lamps.map((i) => Transform.parent[i]), lamps.map(() => liveIndicesOf(Hub)[0]));
+  assert.equal(links(), 2, 'two lamps');
+  for (const i of lamps) Lamp.despawn(i);
+  assert.equal(links(), 0);
 });

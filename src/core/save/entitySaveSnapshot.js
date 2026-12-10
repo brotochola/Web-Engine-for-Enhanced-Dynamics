@@ -460,7 +460,11 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
     plan = new EntityRestorePlan(EntityClass, saveRestore.table);
     plan.row = saveRestore.row | 0;
   }
+  // The save says whom it follows: what its onSpawned linked goes, and the saved parent is written with its new index,
+  // and linked (counted), once every entity is placed (remapIds, relinkRestoredChild).
+  Transform.clearLink(entityIndex);
   plan.apply(entityIndex);
+  Transform.parent[entityIndex] = entityIdNone;
 
   // Ensure entity stays active after restore overwrite
   if (Transform.active) Transform.active[entityIndex] = 1;
