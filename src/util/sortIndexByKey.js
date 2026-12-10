@@ -69,6 +69,8 @@ export function zSortBand(worldHeight) {
  * Coarse key is zIndex. With ySort, Y (already round(y)*128 + innerZ) sits inside the band.
  * Without ySort the key is the integer. Larger is in front.
  * ponytail: zIndex is int16. A Y past ±worldHeight overlaps the next band.
+ * The queue holds the key as a float32: under 2^31 (zIndex 5589 in a world 3000 px high, 1676 in one of 10 000) every
+ * pixel row of a band has its own, past it neighbouring rows tie; at zIndex 0 innerZ is exact up to 131 071 px from y 0.
  */
 export function orderSortKey(yKey, zIndex, ySort, band) {
   const z = zIndex | 0;
