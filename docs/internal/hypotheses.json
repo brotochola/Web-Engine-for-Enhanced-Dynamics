@@ -27969,7 +27969,7 @@
       "id": "N-510",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-07",
       "title": "A caster's own shadow leaves a lit rim on the floor round its outline, about one light texel wide (4 canvas px at lighting.resolution 0.25): the owner wants none, or, where a rim cannot be avoided, a dark one inside the sprite's edge instead of a lit one outside it",
       "aliases": [
@@ -27979,7 +27979,9 @@
         "inward dark halo"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2387"
+      ],
       "result": "",
       "statusText": "Seen by the owner 2026-12-07 on n492FeetScene's captures (a lying rati at 500 %): \"hay un halo sin sombra alrededor de los personajes. Si es inevitable tener un halo quisiera q sea inwards, y q haya un halo oscuro hacia adentro del sprite\". Not measured. Suspects, none confirmed: the light computed at a quarter of the canvas (lighting.resolution 0.25) and shown through DX-LIGHTEDGES's floor/entity split (lightEdges.js), the sun's map at shadowResolution 0.5, and the soft edge of lighting.shadowSamples (5 by default). Part of what N-492 shows as a foot off its shadow may be this rim.",
       "next": "Three captures that change only the scene's config (lighting.resolution 1, lighting.shadowResolution 1, lighting.shadowSamples 1) on n492FeetScene (branch fix/n492) to find which makes the rim; then the doubtful texel at the floor/entity edge takes the floor's shade, so a rim, if any, falls inside the sprite. Pictures to the owner before and after. Browser only in a slot agreed with the merging session."
@@ -28472,7 +28474,7 @@
       "id": "N-535",
       "kind": "js",
       "area": "spatial",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-09",
       "title": "The spatial worker's latched grid rebuild allocates 379 KB/s in buenosairesscene's play with the clock running (Math.fround called as a builtin: it runs unoptimized)",
       "aliases": [
@@ -28481,7 +28483,9 @@
         "spatial fround builtin"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2388"
+      ],
       "statusText": "Found 2026-12-09 in the world3d plan's final heap pass (buenosAiresScene, default hour 17.5 and dayMinutes 8, 40 s warm-up, window about 19:30 to 20:00 of the scene): one spatial worker allocated 379 KB/s in _rebuildOwnedRowsLatched (6 470 B a frame) plus 51 KB/s in Math.fround called from it, which only unoptimized code calls as a builtin. N-158 round 5 (R-2188) had the barrio at 22 KB/s with the clock stopped at 22 h; in Predator by night it is 93 KB/s. Not world3d's code (spatialWorker.js is main's). Suspect: lights and windows turning on by the hour change the active list, so the latched rebuild (a copy of rebuildOwnedRows, E-126) runs on frames where it otherwise would not, and often enough to run unoptimized but not enough for TurboFan.",
       "next": "Confirm: a heap pass in buenosairesscene with the clock running across 18-20 h against one with the clock stopped at 20 h, and a deopt and --trace-opt read of _rebuildOwnedRowsLatched. If it is the cold copy, warm or split it (the bounds' loop in its own method, as N-245 did for _findNeighbors) so it runs optimized; spatial's STEP_MS is below the floor there, so this is GC hygiene."
     },
@@ -28749,7 +28753,7 @@
       "id": "N-548",
       "kind": "speed",
       "area": "logic",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "Predator's logic is 10 to 20 % slower in v0.18.0 than in v0.17.0 on GitHub's Linux machines (0.39 -> 0.42 ms from src, 0.40 -> 0.46 from the bundle), Predator crowd's 3 to 11 %",
       "aliases": [
@@ -28760,7 +28764,8 @@
         "measures/2026-12-10-measure-v0-17-0-v0-18-0.json"
       ],
       "records": [
-        "R-2372"
+        "R-2372",
+        "R-2389"
       ],
       "result": "",
       "statusText": "Seen 2026-12-10 in measure-v0-17-0-v0-18-0. Predator: +11.2 % (limit 10.4) on Linux x64 and +9.7 % (7.2) on Linux ARM from src, +19.8 % (14.0) and +18.5 % (10.1) from the bundle, 4 VMs of 4 in the bundle rows. Predator crowd: +2.9 and +6.2 % from src, +7.8 and +11.1 % from the bundle. Windows from src: +2.9 % (5.5), no change. The scene is not the same on both sides: world3d (3c7f1227) changed ten of its files (effectPresets, barrel, explosion, fire, house, lootable and more). world3d's own measure had already read Predator crowd's logic +6 to +7 % (R-2356). It is 0.03 to 0.06 ms a frame in Predator and 0.1 to 0.8 ms in the crowd.",
@@ -28877,6 +28882,87 @@
       "result": "",
       "statusText": "Found 2026-12-10: a soak's reload hung while the sources changed under it. Scene.init waited for every worker's ready message and nothing ended the wait when one could not come.",
       "next": ""
+    },
+    {
+      "id": "N-555",
+      "kind": "bug",
+      "area": "core",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A bug hunt over navigation, spatial, rays, CPU particles, audio, input, tile maps and clocks: what a game sees wrong",
+      "aliases": [
+        "world hunt",
+        "bug hunt 2026-12-10",
+        "ray cell edge",
+        "turned box ray",
+        "maxPathLength",
+        "component id across scenes"
+      ],
+      "refs": [],
+      "records": [
+        "R-2385"
+      ],
+      "result": "",
+      "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
+      "next": ""
+    },
+    {
+      "id": "N-557",
+      "kind": "bug",
+      "area": "physics",
+      "status": "running",
+      "date": "2026-12-10",
+      "title": "Every angle passed to the Box2D module became 0: a slider always slid along x, whatever its axisAngle",
+      "aliases": [
+        "b2UnwindAngle",
+        "addPrismatic axisAngle",
+        "-ffast-math rounding constant",
+        "prismatic axis",
+        "box2d angles"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 in the logic hunt. -ffast-math cancels the constant b2UnwindAngle rounds with; a second bug behind it made the slider's axis turn with its bodies.",
+      "next": ""
+    },
+    {
+      "id": "N-556",
+      "kind": "bug",
+      "area": "logic",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A bug hunt over spawns, despawns, loads, parents and body commands: what is sent for an entity that died reaches the next one in its slot",
+      "aliases": [
+        "logic hunt",
+        "slot reuse",
+        "despawnAll loses the new wave",
+        "load loses angles"
+      ],
+      "refs": [],
+      "records": [
+        "R-2386"
+      ],
+      "result": "",
+      "statusText": "Read 2026-12-10 after v0.18.0, each bug reproduced in node first.",
+      "next": ""
+    },
+    {
+      "id": "E-597",
+      "kind": "speed",
+      "area": "logic",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "The facing pass is about half of Predator crowd's logic and reads about 14 columns an entity: a pass that skips the entities whose velocity and facing did not change, or fewer columns",
+      "aliases": [
+        "facing pass memory",
+        "resolveFacing columns"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
+      "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene."
     }
   ],
   "records": [
@@ -51164,6 +51250,116 @@
       "title": "The lamps' map at level 0 costs the same (+0.1 %, 4 pairs)",
       "verdict": "kept",
       "text": "**N-547: the lamps' map costs the same with the GLSL casters read at level 0: 0.662 against 0.663 ms (+0.1 %).**\n\ngpuPassAbab, webgl, GTX 1650 (installed Chrome), lampMap with 48 lamps and tiles of 256, 4 pairs ABBA, B faster in 2 of 4 (A 0.658 to 0.666, B 0.662 to 0.665). It completes R-2382, which had only the sun's map (Radeon, day: 0.186 -> 0.252 ms, 0.8 % of the frame)."
+    },
+    {
+      "id": "R-2385",
+      "date": "2026-12-10",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "27 fixes: rays, spatial, navigation, particles, queries, clocks, audio, input and Tiled maps",
+      "verdict": "kept",
+      "text": "**A bug hunt over the code no review had read tonight: navigation, spatial, rays, CPU particles, audio, input, tile maps and clocks. 21 fixes, each with a node test that failed without it (the GLSL and WGSL copies of the animation clock aside: drawn on both backends instead).**\n\nWhat a game saw before:\n\n- Rays and bullets: one that starts on a grid cell's edge and goes left or up missed what stood in the cells it crossed; a turned box was tested as if it were straight; `Ray.cast` and `castAll` with a target past `maxDist` answered no hit.\n- Navigation: a path longer than maxPathLength (128) held the cells nearest the target, so the agent walked straight to them through walls; pending requests were never forgotten; an unreachable target was searched every frame; the path queue's table filled with marks and every new pair probed all of it.\n- Spatial: a respawned slot kept the neighbours of the entity before it for up to a refresh period (15 frames in Predator); `Grid.getCellIndex` gave the border cell just left of or above the world; `Grid.getEntitiesInRadius` found nothing from outside it.\n- Queries and components: a game's component kept its id across scenes, so a query could match another component; a query for a component no entity has returned everyone; a component that extends another shared its id and its columns.\n- Particles: a 500 ms life lasted 533 ms at 60 Hz and 580 at 144, none ended under 1 ms a frame; a spin started from 0 degrees whatever the facing; lives past 65 535 ms wrapped; a hitstop landed the bouncing ones; a decoration spawned while the frame ran stayed invisible until the camera moved.\n- Clocks, audio, input: a one-shot animation started by a logic worker could show its last frame first; a sound decoded after a scene change took another's id; a mixer that failed to load once left no sound until a page reload; a stolen voice could start midway; a key held through Alt+Tab, or pressed before Shift, stayed down; the wheel turned in a pause arrived at the resume; a base64 or infinite Tiled map gave a wrong floor in silence.\n\nCost, node kernels, 4 rounds alternating, the whole branch: bullets at 40 000 live, 10 frames, 25.5 / 24.3 / 26.6 / 24.9 -> 26.8 / 25.5 / 26.8 / 28.9 ms (about +6 %, 0.15 ms a frame); at 4 000 live a tie; spatial with 16 500 entities and 3 workers a tie. No scene was run for it.\n\n**Second round, 6 more.** A circle collider's offset stayed on the world's axes when its body turned, in rays, bullets and queries (Box2D turns it); a neighbour list outlived its entity's time out of the search, and a spawned entity started with the last one's list; a particle life under 1 ms ended after 65 s or never; a navigation.cellSize with a fraction lost it; a ray that starts far outside the world found nothing in it. The offset's fix first took the circle test from 372 to 513 bytes of bytecode, past the 460 V8 inlines (linecast in the Predator crowd kernel 44.3 -> 54.7 ms); with the turn in a function of its own it is 402 and 42.0 ms. `tests/bench/functionSizes.mjs` (new, 12 s, no browser) lists what crossed the limit, and `hotCalleeSize.test.js` holds it.",
+      "commits": [
+        "895e4db2",
+        "81dd1e51",
+        "0435c1ea",
+        "e4591b83",
+        "dc4b1bce",
+        "5b7211ac",
+        "f82a95c0",
+        "63c80a47",
+        "08fb98e4",
+        "7098dce0",
+        "37c3d7fd",
+        "74f869a0",
+        "5f310399",
+        "b9d62943",
+        "a8a10f33",
+        "8ab9e2f8",
+        "206e09dc",
+        "d8b47bdc",
+        "efd3c5e9",
+        "bd39c5f3",
+        "d3f8b32d",
+        "d99ef6e7",
+        "981be2c4",
+        "728581ee",
+        "1391055a",
+        "23436d32",
+        "c576527b",
+        "c8891ac4"
+      ]
+    },
+    {
+      "id": "R-2386",
+      "date": "2026-12-10",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "25 fixes: spawns, despawns, loads, parents and slots taken again",
+      "verdict": "kept",
+      "text": "**A bug hunt over logic and physics since v0.16.0: 19 bugs reproduced in node on the real code (the shipped Box2D WASM among it) and fixed, one commit each, each with a test that failed without it.** Most come from a slot taken again within a frame while something sent for its last entity is still on its way, or from a load.\n\n- A slot taken again: an entity spawned while a physics step ran was born where the dead one was, moving as it did (since v0.15.0, SST-20: spawned at 1000,700, its body was at 53,0 with vx 60); the dead one's velocity, impulse or kinematic target reached the new body; Grab dragged the new one; onScreenEnter was not told; onGotShot ran on the dead, once per pellet left.\n- Despawns: despawnAll remade the whole free list, so a slot taken and not set up yet was given twice; from another thread it took the wave spawned right after it, or missed the one spawned right before; a despawn that arrived before its spawn's setup was lost and the entity lived for good; an onDespawned that threw left it drawn and solid for good; a spawn called off in onSpawned left its tweens, light, caster and flash on the slot.\n- Loads: angles came back 0; type ids were the saved scene's order; parent links and tweens were miscounted; what onDespawned spawned while the world was cleared stayed, and so did a custom worker's create() wave.\n- Others: a body-less parent's children stayed behind at Time.scale 0; pins from several threads lost counts; spawn({ parent: this }) across workers cloned the parent whole.\n\nWhat is left: for up to a frame `this.x` and the picture may still show the dead one's place.\n\n**Second round, 6 more.** A spawn that throws gave no slot back, and one from the page stopped logic0 for good; a spawn whose config does not clone lost its slot too, and the error named nothing; a load left the compute layers' lists empty; a bullet's hit reached the entity spawned in the slot of the one it hit; an impulse given in onSpawned was lost when physics read it before it made the body; a second despawn of a dead entity called off the page's spawn into its slot.\n\nStill there: a bullet's owner is only an index (a fix needs a new column, the owner's call), and a late second despawn still ends an entity already alive in the slot.",
+      "commits": [
+        "3d12c13b",
+        "c3edebd9",
+        "525fe13f",
+        "9296d0a3",
+        "4db7584b",
+        "c788458e",
+        "6d2ad8ed",
+        "6667f40b",
+        "66c596ac",
+        "4c749513",
+        "08ba8ab1",
+        "fae203ef",
+        "3600c7d2",
+        "0b69943f",
+        "594dd312",
+        "30566c8f",
+        "e5ead554",
+        "df1ab7e6",
+        "bb26a846",
+        "f9da7447",
+        "6aba323a",
+        "22b01dab",
+        "2bb4435e",
+        "59d22b8a",
+        "34e4ace9"
+      ]
+    },
+    {
+      "id": "R-2387",
+      "date": "2026-12-10",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "A light's edge follows the sprite's outline in flat views: the lit rim beside a sprite over its own shadow is gone",
+      "verdict": "kept",
+      "text": "**The light is drawn at `lighting.resolution` (0.25) and was stretched as a plain texture wherever the entities write neither depth (an oblique camera) nor the walls' stencil mark: the floor beside a sprite over its own shadow took the sprite's light, 2 to 4 px wide.**\n\nNow the G-buffer's ids texel holds in its alpha how much of it the sprite covers (0.5 to 1), the light pass copies it, and one quad in the light's place (lightEdges.js, the 'Mixed' variants) gives the floor its own light up to the outline and starts the sprite's inside it: what is uncertain is a little dark inside the sprite, as the owner asked. Oblique views and walls keep the stencil, 0 px different. A second commit draws an opaque pixel whole up to 8 screen px an atlas texel (was 4), which takes off the 1 px line an oblique view still had at zoom 5 to 8.\n\ncasterRimScene (new), shaded floor's mean light at 1, 2, 3 px from the outline, WebGL on the GTX 1650: 93 78 74 -> 65 66 66 (the light at the canvas's size: 60 60 61; the lit floor 178). The Radeon 93 77 74 -> 64 65 66; WebGPU the same on each.\n\nGPU cost, plain Predator (13 500 sprites, 1920 x 1080, WebGL, 5 runs a side, medians): the light's quad 0.30 -> 0.49 ms on the GTX 1650, the frame 2.78 -> 2.96 ms (its clock was lower in the fixed runs); on the Radeon 0.33 -> 0.54 ms, the frame 3.51 -> 3.51. Tried first: N-299's stencil mark in every flat view, the same picture for 1.3 to 2.2 ms a frame.\n\nWorse than before: the outermost leaves of a lit tree are darker, and the gaps in its foliage get slightly larger dark edges. With a nearest atlas seen large some lit specks of one pixel stay. Not checked: sprites scaled up, and fast movers with a light's updateInterval of 2 or more.",
+      "commits": [
+        "21af2ebf",
+        "94c3969e",
+        "5bad6490"
+      ]
+    },
+    {
+      "id": "R-2388",
+      "date": "2026-12-10",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "Not seen again in two runs: 9 to 12 KB/s a spatial worker",
+      "verdict": "answered",
+      "text": "**Not seen again.** Two runs of buenosAiresScene's play (40 s warm-up, 12 s sampled, clock running) allocate 9 to 12 KB/s in each spatial worker, and `_rebuildOwnedRowsLatched` is not in the list. The 379 KB/s was read once; a window where the function still ran unoptimized would explain it (Math.fround called as a builtin makes a heap number), but that was not checked."
+    },
+    {
+      "id": "R-2389",
+      "date": "2026-12-10",
+      "time": "06:29",
+      "timeFrom": "recorded",
+      "title": "The facing pass inlines again: -7 % a kept direction, -8 % one the game writes, two ties",
+      "verdict": "kept",
+      "text": "**The pass that turns entities to face their velocity inlines into the components again.** v0.18.0's anchor work had taken its inner function past the 460 bytes of bytecode V8 inlines, so every entity paid a call.\n\nClean node kernel (the pass alone, a process per case, 8 alternating pairs, median ns an entity, main -> fix): a kept direction 33.2 -> 30.8 (8 of 8 pairs), one the game writes 107.8 -> 98.7 (7 of 8), a turning one 35.0 -> 34.8 (5 of 8), rotation 57.6 -> 58.1 (2 of 8). The last two are ties.\n\nPredator crowd, CPU traces, 4 pairs with other work on the PC: the pass 115 -> 97 ms/s over both logic workers. Logic is not that scene's critical path, so no frame rate is claimed. The first figures (-25 % and -21 %) came from a bench that subtracts another case, and its runs spread from 10 to 33 ns: dropped.",
+      "commits": [
+        "08bb62ce"
+      ]
     }
   ],
   "leads": [
