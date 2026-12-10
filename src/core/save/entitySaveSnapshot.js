@@ -464,6 +464,11 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
 
   // Ensure entity stays active after restore overwrite
   if (Transform.active) Transform.active[entityIndex] = 1;
+  // The saved facing is rotC and rotS: the angle they hold is what makes the body (createBodyForEntity), what the game's
+  // `rotation +=` goes on from and what a child adds to.
+  if (Transform.rotation && Transform.rotC && Transform.rotS) {
+    Transform.rotation[entityIndex] = Math.atan2(Transform.rotS[entityIndex], Transform.rotC[entityIndex]);
+  }
 
   if (RigidBody.active?.[entityIndex] || Collider.active?.[entityIndex]) {
     markBodyDirty(entityIndex, BODY_DIRTY.LIFECYCLE | BODY_DIRTY.GEOMETRY | BODY_DIRTY.DAMPING);
