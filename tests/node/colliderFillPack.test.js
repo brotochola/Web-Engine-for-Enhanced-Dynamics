@@ -400,7 +400,7 @@ test('colliderFill.wgsl samples the atlas in uniform control flow', () => {
   const wgsl = readEngineShader('colliderFill.wgsl');
   const frag = wgsl.slice(wgsl.indexOf('fn mainFrag'));
   const sampleAt = frag.indexOf('weedRepeat(');
-  const branchAt = frag.indexOf('vHasTex');
+  const branchAt = frag.indexOf('in.vHasTex');
   assert.ok(sampleAt >= 0, 'mainFrag samples uTexture');
   assert.ok(branchAt < 0 || sampleAt < branchAt, 'the read (its derivatives) must precede any vHasTex branch');
 });
