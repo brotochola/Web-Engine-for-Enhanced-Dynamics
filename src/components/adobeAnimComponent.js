@@ -27,8 +27,11 @@ export class AdobeAnimComponent extends Component {
     animationEndSeen: Uint32Array,
     scaleX: Float32Array,
     scaleY: Float32Array,
+    // Where the clip's box (its bounds over all its frames) sits on the entity's point, in fractions of it. One nobody
+    // set is the clip's own 0,0, worked out again for each clip: every clip has a box of its own.
     anchorX: Float32Array,
     anchorY: Float32Array,
+    anchorIsOrigin: Uint8Array, // bit 0 anchorX, bit 1 anchorY: nobody set it
     rotC: Float32Array,
     rotS: Float32Array,
     alpha: Float32Array,
@@ -61,17 +64,11 @@ export class AdobeAnimComponent extends Component {
     const width = maxX - minX;
     const height = maxY - minY;
 
-    let anchorX = this.anchorX[entityIndex];
-    let anchorY = this.anchorY[entityIndex];
-
-    if (!Number.isFinite(anchorX)) {
-      anchorX = width !== 0 ? (-minX) / width : 0;
-      this.anchorX[entityIndex] = anchorX;
-    }
-    if (!Number.isFinite(anchorY)) {
-      anchorY = height !== 0 ? (-minY) / height : 0;
-      this.anchorY[entityIndex] = anchorY;
-    }
+    const isOrigin = this.anchorIsOrigin[entityIndex];
+    if (isOrigin & 1) this.anchorX[entityIndex] = width !== 0 ? -minX / width : 0;
+    if (isOrigin & 2) this.anchorY[entityIndex] = height !== 0 ? -minY / height : 0;
+    const anchorX = this.anchorX[entityIndex];
+    const anchorY = this.anchorY[entityIndex];
 
     const pivotX = minX + width * anchorX;
     const pivotY = minY + height * anchorY;
@@ -188,7 +185,7 @@ export class AdobeAnimComponent extends Component {
     return AdobeAnimComponent.anchorX[this.index];
   }
   set anchorX(value) {
-    AdobeAnimComponent.anchorX[this.index] = value;
+    setAnchorXAt(this.index, value);
     AdobeAnimComponent.applyClipBounds(this.index);
   }
 
@@ -196,7 +193,7 @@ export class AdobeAnimComponent extends Component {
     return AdobeAnimComponent.anchorY[this.index];
   }
   set anchorY(value) {
-    AdobeAnimComponent.anchorY[this.index] = value;
+    setAnchorYAt(this.index, value);
     AdobeAnimComponent.applyClipBounds(this.index);
   }
 
@@ -343,6 +340,16 @@ function gotoFrameAt(i, frameNum, playing) {
   startClipAt(i, clampedFrame - 1);
 }
 
+function setAnchorXAt(i, value) {
+  AdobeAnimComponent.anchorX[i] = value;
+  AdobeAnimComponent.anchorIsOrigin[i] &= ~1;
+}
+
+function setAnchorYAt(i, value) {
+  AdobeAnimComponent.anchorY[i] = value;
+  AdobeAnimComponent.anchorIsOrigin[i] &= ~2;
+}
+
 /** play: clip `clipName` of entity i's asset from its start. */
 function playAt(i, clipName, loop) {
   const assetId = AdobeAnimComponent.assetId[i];
@@ -364,10 +371,8 @@ function setAssetAt(i, assetName, clipName, options) {
   // A flip is the scale's sign in the column (flipX, setFlip): an option's scale keeps the one the entity has.
   if (o.scaleX != null) AdobeAnimComponent.scaleX[i] = AdobeAnimComponent.flip[i] & 1 ? -o.scaleX : o.scaleX;
   if (o.scaleY != null) AdobeAnimComponent.scaleY[i] = AdobeAnimComponent.flip[i] & 2 ? -o.scaleY : o.scaleY;
-  AdobeAnimComponent.anchorX[i] =
-    o.anchorX ?? (Number.isFinite(AdobeAnimComponent.anchorX[i]) ? AdobeAnimComponent.anchorX[i] : Number.NaN);
-  AdobeAnimComponent.anchorY[i] =
-    o.anchorY ?? (Number.isFinite(AdobeAnimComponent.anchorY[i]) ? AdobeAnimComponent.anchorY[i] : Number.NaN);
+  if (o.anchorX != null) setAnchorXAt(i, o.anchorX);
+  if (o.anchorY != null) setAnchorYAt(i, o.anchorY);
   {
     const a = o.rotation;
     if (a != null) {

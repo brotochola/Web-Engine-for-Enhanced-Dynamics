@@ -4983,7 +4983,12 @@ export interface AdobeAnimSetAssetOptions {
   playing?: boolean;
   scaleX?: number;
   scaleY?: number;
+  /**
+   * Where the clip's box (all it draws over its frames) sits on the entity's point: 0 its left edge, 1 its right.
+   * Left out, the clip's own 0,0 in Animate, in every clip; one set is kept for every clip.
+   */
   anchorX?: number;
+  /** As anchorX: 0 the box's top edge, 1 its bottom. */
   anchorY?: number;
   rotation?: number;
   alpha?: number;

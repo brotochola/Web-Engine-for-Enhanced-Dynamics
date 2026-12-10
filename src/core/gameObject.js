@@ -3721,8 +3721,9 @@ export class GameObject {
       AdobeAnimComponent.scaleX[i] = 1;
       AdobeAnimComponent.scaleY[i] = 1;
       AdobeAnimComponent.flip[i] = 0;
-      AdobeAnimComponent.anchorX[i] = Number.NaN;
-      AdobeAnimComponent.anchorY[i] = Number.NaN;
+      AdobeAnimComponent.anchorX[i] = 0;
+      AdobeAnimComponent.anchorY[i] = 0;
+      AdobeAnimComponent.anchorIsOrigin[i] = 3;
       AdobeAnimComponent.rotC[i] = 1;
       AdobeAnimComponent.rotS[i] = 0;
       AdobeAnimComponent.alpha[i] = 1;

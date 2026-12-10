@@ -277,6 +277,37 @@ class Walker extends GameObject {
 }
 ```
 
+### Characters from Adobe Animate (`AdobeAnimateAnimations`)
+
+Animate's "Generate Texture Atlas" writes three files; list them in `static assets.AdobeAnimateAnimations` and play the clips with `AdobeAnimComponent`:
+
+```javascript
+static assets = {
+  AdobeAnimateAnimations: {
+    hero: {
+      atlas: '/img/hero/spritemap1.json',
+      animation: '/img/hero/Animation.json',
+      png: '/img/hero/spritemap1.png',
+    },
+  },
+};
+
+class Hero extends GameObject {
+  static components = [AdobeAnimComponent, ShadowCaster];
+  onSpawned() {
+    this.adobeAnimComponent.setAsset('hero', 'idle'); // its clips are the symbols of the Animate file, by name
+  }
+}
+```
+
+The entity's `x`, `y` falls on the 0,0 of the clip, the registration point of its symbol in Animate, in every clip it plays. That point is where the character stands: what is in front is decided there, and its shadow starts there. So in Animate put the 0,0 between the feet, in every symbol the game plays. For art drawn about another point (the middle of the body), set where the feet are instead:
+
+```javascript
+this.adobeAnimComponent.setAsset('hero', 'idle', { anchorX: 0.454, anchorY: 0.941 });
+```
+
+`anchorX` and `anchorY` are fractions of the clip's box (all it draws over all its frames): 0, 0 its top left corner, 1, 1 its bottom right. One you set is kept for every clip, and each clip has a box of its own, so clips of different shapes want an `anchorX` and `anchorY` each, or the 0,0 in the feet.
+
 ---
 
 ## Entity Model

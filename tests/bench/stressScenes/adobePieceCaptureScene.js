@@ -41,6 +41,9 @@ const SCALES = [[1, 1], [-1, 1], [1, -1], [-1.3, -1.3], [1.6, 0.8], [0.7, 1.4], 
 const TURNS = [0, 0.35, -0.8, Math.PI, 1.9];
 const ALPHAS = [1, 1, 0.55];
 
+/** The anchors that put the feet on the entity's point, where the shadow starts: blue_character's 0,0 is there. */
+const FEET = { willian: { anchorX: 0.454, anchorY: 0.941 }, blue_character: {} };
+
 export const stressSceneConfig = {
   requested: { characters: COUNT, backend: BACKEND, keyed: KEYED ? 1 : 0, lit: LIT ? 1 : 0, zoom: ZOOM, casterWays: CASTER_WAYS ? 1 : 0 },
 };
@@ -74,8 +77,7 @@ class HeldAdobeCharacter extends GameObject {
       loop: true,
       scaleX: spawnConfig.scaleX,
       scaleY: spawnConfig.scaleY,
-      anchorX: 0.5,
-      anchorY: 1,
+      ...FEET[spawnConfig.asset],
       alpha: spawnConfig.alpha,
       tint: 0xffffff,
     });
