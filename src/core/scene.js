@@ -181,6 +181,7 @@ import { warnMissingListenerTags } from '../util/listenerTags.js';
 import { definesHook } from './entityHooks.js';
 import { unknownConfigKeys, unknownConfigKeyText } from '../util/configKeys.js';
 import { warnOnce } from '../util/dxWarn.js';
+import { ErrorReporter } from '../util/errorReport.js';
 import { fetchAssetJson, fetchAssetRead } from '../util/fetchAsset.js';
 import { decodeLpc } from './lpcFile.js';
 import { lpcPieceAsset, pieceSheetJson } from './animationClips.js';
@@ -398,6 +399,8 @@ class Scene extends SceneCore {
     this._drawnCam = null;
     /** Game-code errors from workers: key → { phase, className, entityIndex, message, counts: Map<worker, n> }. */
     this._entityErrors = new Map();
+    /** @type {ErrorReporter | null} made by the first throw of update() */
+    this._errorReporter = null;
     /** True when a registered type defines onMessage or onTweenEnd (its record rides them): the inboxes exist. */
     this._needsMessageInboxes = false;
     /** DX-MESSAGES: a registered type defines onMessage, so send and sendFast deliver (and send's ports exist). */
@@ -2591,6 +2594,12 @@ class Scene extends SceneCore {
     return out;
   }
 
+  /** update() threw: told once and then counted, as a worker does with an entity's throw, and the frame goes on. */
+  _updateThrew(error) {
+    this._errorReporter ??= new ErrorReporter((data) => this._onEntityError(data), 'page');
+    this._errorReporter.report(error, 'update', this.constructor.name);
+  }
+
   /** Debug builds only: a small list in the corner, not the fatal overlay. */
   _renderEntityErrors() {
     if (typeof document === 'undefined' || !this.game || !this.game.debugEnabled) return;
@@ -3150,7 +3159,11 @@ class Scene extends SceneCore {
     Gamepad.updateEdgeFlags();
 
     // Call user's update hook
-    this.update(dtRatio, simMs, performance.now(), this.mainFrameNumber);
+    try {
+      this.update(dtRatio, simMs, performance.now(), this.mainFrameNumber);
+    } catch (error) {
+      this._updateThrew(error);
+    }
 
     GrabSystem.update(this, deltaTime);
 

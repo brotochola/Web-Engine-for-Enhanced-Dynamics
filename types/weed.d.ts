@@ -2801,8 +2801,8 @@ export declare class Scene {
   pauseAndSettle(timeoutMs?: number): Promise<void>;
   get numberOfPreRenderWorkers(): number;
   /**
-   * Game-code errors from workers this scene, one row per distinct (class, phase, message).
-   * The worker printed the first one; repeats are counted here.
+   * Game-code errors this scene, from the workers and from the scene's own update(), one row per distinct
+   * (class, phase, message). The first one is in the console; repeats are counted here.
    */
   getEntityErrors(): Array<{
     phase: string;

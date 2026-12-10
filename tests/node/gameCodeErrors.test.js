@@ -127,3 +127,38 @@ test('the scene adds up one error’s counts from every logic worker, whose repo
   const [row] = scene.getEntityErrors();
   assert.equal(row.count, 80, 'logic0’s 50 and logic1’s 30, not the last one alone');
 });
+
+test('a throw in the scene’s update() is told once, and the page’s loop goes on', async () => {
+  const { Scene } = await import('../../src/core/scene.js');
+  let frames = 0;
+  class Level extends Scene {
+    update() {
+      frames++;
+      if (frames <= 2) throw new Error('no player yet');
+    }
+  }
+  const scene = new Level({});
+  let due = null;
+  globalThis.requestAnimationFrame = (fn) => { due = fn; return 1; };
+  const vsync = () => {
+    const fn = due;
+    due = null;
+    fn?.(performance.now());
+  };
+  silenced(() => {
+    scene.startMainLoop();
+    for (let k = 0; k < 4; k++) {
+      try {
+        vsync();
+      } catch {
+        // an uncaught error of the page
+      }
+    }
+  });
+  assert.equal(frames, 4, 'the first throw stopped the loop for good');
+  const [row, ...more] = scene.getEntityErrors();
+  assert.equal(more.length, 0);
+  assert.equal(row.className, 'Level');
+  assert.equal(row.phase, 'update');
+  assert.equal(row.message, 'no player yet');
+});
