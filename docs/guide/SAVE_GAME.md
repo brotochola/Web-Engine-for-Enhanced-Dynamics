@@ -97,7 +97,7 @@ Save code lives under `src/core/save/`:
 
 ## Wire format (`SAVE_FORMAT_VERSION = 11`)
 
-`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
+`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans and viscous scales, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
 
 Outer file (little-endian):
 
