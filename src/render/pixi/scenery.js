@@ -463,15 +463,19 @@ export class PixiScenery {
     if (!tm?.pages) return;
     for (let i = 0; i < tm.pages.length; i++) {
       const entry = tm.pages[i];
+      // A Pixi mesh leaves its geometry and its shader to whoever made them.
+      const { geometry, shader } = entry.mesh;
       // DX-FLOORNORMALS: the page's relief mesh (its geometry is the page mesh's).
       if (entry.normalMesh) {
+        const normalShader = entry.normalMesh.shader;
         if (entry.normalMesh.parent) entry.normalMesh.parent.removeChild(entry.normalMesh);
         entry.normalMesh.destroy(false);
+        normalShader.destroy(false);
       }
-      if (entry.mesh) {
-        if (entry.mesh.parent) entry.mesh.parent.removeChild(entry.mesh);
-        entry.mesh.destroy();
-      }
+      if (entry.mesh.parent) entry.mesh.parent.removeChild(entry.mesh);
+      entry.mesh.destroy();
+      geometry.destroy(true);
+      shader.destroy(false);
       if (entry.gidSource && typeof entry.gidSource.destroy === 'function') {
         entry.gidSource.destroy();
       }

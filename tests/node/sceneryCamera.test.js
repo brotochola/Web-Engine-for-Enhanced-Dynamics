@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PixiScenery } from '../../src/render/pixi/scenery.js';
-import { Container, Matrix } from '../../src/vendor/pixi.min.js';
+import { Container, Geometry, Matrix, Mesh, Shader, TextureSource } from '../../src/vendor/pixi.min.js';
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
@@ -45,4 +45,33 @@ test('a turned view shows each scenery layer as the unturned one does, turned ab
       });
     }
   }
+});
+
+test('a tilemap that goes takes its pages\' geometry, shaders and tile textures with it', () => {
+  const scenery = new PixiScenery({ canvasWidth: CANVAS_W, canvasHeight: CANVAS_H });
+  const gone = [];
+  const told = (name, thing) => {
+    thing.on('destroy', () => gone.push(name));
+    return thing;
+  };
+  const page = () => {
+    const geometry = told('geometry', new Geometry({ attributes: { aPosition: new Float32Array(8) }, indexBuffer: new Uint32Array(6) }));
+    const shader = () => told('shader', new Shader({ glProgram: {}, resources: {} }));
+    const mesh = new Mesh({ geometry, shader: shader() });
+    const normalMesh = new Mesh({ geometry, shader: shader() });
+    return { mesh, normalMesh, gidSource: told('gids', new TextureSource({ width: 1, height: 1 })), buffers: geometry.buffers.slice() };
+  };
+  const pages = [page(), page()];
+  const container = new Container();
+  for (const { mesh, normalMesh } of pages) container.addChild(mesh, normalMesh);
+  const buffers = pages.flatMap((p) => p.buffers);
+  for (const buffer of buffers) buffer.on('destroy', () => gone.push('buffer'));
+  scenery._destroyTilemapPages({ pages, normalContainer: null });
+  const count = (name) => gone.filter((g) => g === name).length;
+  assert.deepEqual(
+    { geometry: count('geometry'), shader: count('shader'), gids: count('gids'), buffer: count('buffer') },
+    { geometry: 2, shader: 4, gids: 2, buffer: buffers.length },
+  );
+  assert.equal(container.children.length, 0);
+  assert.equal(pages.length, 0);
 });
