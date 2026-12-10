@@ -141,7 +141,8 @@ In the next release (since v0.18.0):
   the GPU was lost comes back paused.
 - **Keyboard, mouse and gamepad** (N-559). On a canvas shown at another size than it draws, the pointer is where the picture
   says. A key or a button held while the scene changes is down in the next one, not pressed again. Custom workers get
-  the mouse's presses, releases and movement. A body tossed with `Grab` leaves at the hand's
+  the mouse's presses, releases and movement, and every notch of the wheel reaches a tick or a custom worker once (a frame
+  that came late lost some). A body tossed with `Grab` leaves at the hand's
   speed on any display, not only at 60 Hz. A page that forbids the gamepad, and the keydown Chrome sends when it fills in a form,
   no longer stop the game.
 - **The page's `Scene.update`** (N-559). An error in it is told once and the game goes on, as it does in a worker; it
@@ -154,12 +155,17 @@ In the next release (since v0.18.0):
   nobody could shoot. `onGotShot` hears `ownerId` -1 for a bullet with no shooter, not some entity's id.
 - **Particles and decals of one frame of a sheet are drawn** (N-559): `spritesheet` with `animation` and `frame`, or a
   frame's name, in a particle, a GPU particle or a mesh drew nothing. A flipped particle lands flipped on the floor, and
-  `Decal.stamp` takes a negative scale. A `lifespan` of NaN ends at once.
+  `Decal.stamp` takes a negative scale. One with an alpha past 1 lands in its own colour, not a brighter one. A `lifespan` of
+  NaN ends at once.
 - **Meshes** (N-559). `tint`, `alpha`, `setTileWorld` and `setLayer` of an entity reach its mesh on the screen, and a mesh
   that fills its collider follows the collider's new size, shape and offset.
 - **Tilemaps** (N-559). A map whose tileset is a file of its own (Tiled's default) draws its tiles. An isometric map, a
   tileset with margins or a second tileset, which come out wrong, say so in the console. `getTileIdAt` and `hasTileAt` take
   a fraction as the tile it falls on.
+- **Characters made of pieces cost pre-render less** (E-598): their cull and collect run in C. The Adobe Animate demo, 6
+  pairs on a GTX 1650: pre-render 0.54 to 0.44 ms a frame.
+- **A static sprite that changes to a picture of the same size costs nothing more** (N-560): a house that turned its lit
+  window on made pre-render bin every static sprite of the world again.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
