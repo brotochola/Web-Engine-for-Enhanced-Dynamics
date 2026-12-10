@@ -21,6 +21,8 @@ An entity is included in a save only if:
 2. It is active (`Transform.active[i] === 1` / type active list)
 3. Its class has no `static shouldSaveEntity(entityIndex)`, or that returns true for it
 
+A child that its parent's `onSpawned` creates (a tank's turret, [Transform.parent](./bible_of_weed_js.md)) does not get the flag. A load spawns the parent, whose `onSpawned` creates the child again: with the child in the save too, each save and load adds one more. Mark the parent alone and let it set its children up, or mark both and create the child outside `onSpawned` (in `createNewGame()`).
+
 `shouldSaveEntity` is for a class whose entities are only partly worth saving. The terrain
 demos save their loose, dynamic chunks and rebuild the static rock from the saved grid:
 
