@@ -2,7 +2,7 @@
  * DX-ONEPATH step 5: the bigAtlas as one texture array, a layer a page. Every program that reads the atlas binds the
  * array (a GLSL `sampler2DArray`, a WGSL `texture_2d_array`) and reads a frame on its page: the texture table keeps the
  * page over the frame's trim x (instancedSpriteBatch.js TEX_LUT_PAGE_STRIDE), the vertex shaders take it out and pass it
- * on in vTileInv.z (weedAt / weedPage, shaderChunks.js). One bind and one draw whatever the pages.
+ * on in vRepeat.z (weedAt / weedPage, shaderChunks.js). One bind and one draw whatever the pages.
  *
  * The pages are uploaded as Pixi uploads the one picture it had (premultiplied on the way, the same levels made after):
  * an upload method of our own (ATLAS_PAGES_UPLOAD) in each renderer's texture system, over the pages' bitmaps.

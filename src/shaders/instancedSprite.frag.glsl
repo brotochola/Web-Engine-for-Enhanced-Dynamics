@@ -4,8 +4,8 @@ in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec3 vTileInv;
-in vec2 vTileOff;
+in vec3 vRepeat;
+in vec2 vPlace;
 uniform lowp sampler2DArray uTexture;
 out vec4 finalColor;
 

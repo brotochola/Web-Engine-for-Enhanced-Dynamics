@@ -116,7 +116,7 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     // The guard and the depth past the row's own come last, after everything the vertex writes.
     const guard = inner.indexOf('out.position.z = out.position.z + 1.19209290e-7;');
     const collapse = inner.indexOf('if (!weedInner) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }');
-    assert.ok(guard > inner.indexOf('out.vTileOff = aInstTileOff;') && collapse > guard, `${name}: the guard last`);
+    assert.ok(guard > inner.indexOf('out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);') && collapse > guard, `${name}: the guard last`);
     assert.ok(inner.indexOf('return out;\n}', collapse) - collapse < 80, `${name}: then mainVert returns`);
     assert.match(inner, /all\(aInstTileInv == vec2<f32>\(0\.0\)\) && out\.vColor\.a >= 1\.0/);
     // Without a bias the read stays under level 0 by half a level at (texels a pixel)^2 <= 0.5.

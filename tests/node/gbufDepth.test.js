@@ -117,7 +117,7 @@ test('N-266: with pixel depth the unshaded pass is the colour pass\'s two passes
   assert.doesNotMatch(faceUnshadedFragment(), /discard/);
   // The opaque one: the solid texels that are not unshaded, black, writing the depth after the cut.
   const opaque = gbufDepthFragment(faceUnshadedFragment({ depth: true }));
-  const cut = opaque.indexOf('  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n');
+  const cut = opaque.indexOf('  if (texture(uTexture, vec3(uv, vRepeat.z)).a * vColor.a < 0.5) discard;\n');
   const write = opaque.indexOf('  gl_FragDepth = weedGbufDepth(uv);\n');
   const notUnshaded = opaque.indexOf('  if (unshadedOf(vGbuf) > 0.0) discard;\n');
   assert.ok(cut > 0 && write > cut && notUnshaded > write);

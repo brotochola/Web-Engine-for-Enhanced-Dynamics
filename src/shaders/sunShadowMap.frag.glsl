@@ -4,8 +4,8 @@ in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec3 vTileInv;
-in vec2 vTileOff;
+in vec3 vRepeat;
+in vec2 vPlace;
 in float vSunZ;
 flat in float vSunId;
 uniform lowp sampler2DArray uTexture;
@@ -21,7 +21,7 @@ out vec4 finalColor;
 void main() {
   // The atlas's level 0, as the WGSL reads it: a smaller mip level blends a thin leg or a round end under the cut, and
   // the caster's shadow lost them.
-  if (textureLod(uTexture, vec3(mix(vAtlasUV.xy, vAtlasUV.zw, vLocal), vTileInv.z), 0.0).a < 0.5) discard;
+  if (textureLod(uTexture, vec3(mix(vAtlasUV.xy, vAtlasUV.zw, vLocal), vRepeat.z), 0.0).a < 0.5) discard;
   float h = clamp(vSunZ / 512.0, 0.0, 1.0);
   // N-192: one height step at least (sunShadowMap.js SUN_MAP_MIN_Z): the light pass shades a floor point under a texel
   // above 0, and a caster's base (its height under half a step) rounded to an empty texel's 0, leaving the floor lit there.

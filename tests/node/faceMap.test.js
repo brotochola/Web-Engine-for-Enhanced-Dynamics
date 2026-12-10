@@ -125,7 +125,7 @@ test('the face map is made from every sprite vertex shader the batch uses', () =
   }
   const indexed = spriteIndexedVertex(faceMapVertex(shader('instancedSprite.vert.glsl')));
   assert.match(indexed, /vFaceZ = float\(faceHeight & \d+u\) \/ [\d.]+ \+ faceDz;/);
-  assert.throws(() => faceMapVertex('void main() {\n}\n'), /vTileOff/);
+  assert.throws(() => faceMapVertex('void main() {\n}\n'), /vPlace/);
   for (const name of ['instancedSprite.wgsl']) {
     const w = faceMapWgsl(shader(name));
     assert.match(w, /fn mainFragFace/, name);
@@ -278,7 +278,7 @@ test('the G-buffer in one pass (MRT) writes the face texel at location 0 and the
   assert.match(frag, /layout\(location = 0\) out vec4 finalColor;/);
   assert.match(frag, /layout\(location = 1\) out vec4 finalIds;/);
   // N-510: the ids texel's alpha is how much of the texel the sprite covers, never under the first byte over one half.
-  assert.match(frag, /float cover = texture\(uTexture, vec3\(uv, vTileInv\.z\)\)\.a \* vColor\.a;\n {2}if \(cover < 0\.5\) discard;\n {2}\/\/ weed:depth\n {2}finalIds = idsTexel\(vGbuf, vRenderLift\.x > 0\.5, cover\);/);
+  assert.match(frag, /float cover = texture\(uTexture, vec3\(uv, vRepeat\.z\)\)\.a \* vColor\.a;\n {2}if \(cover < 0\.5\) discard;\n {2}\/\/ weed:depth\n {2}finalIds = idsTexel\(vGbuf, vRenderLift\.x > 0\.5, cover\);/);
   assert.match(frag, /max\(cover, 128\.0 \/ 255\.0\)\);\n\}/);
   assert.doesNotMatch(frag, /#if/);
   const wgsl = faceMapWgsl(shader('instancedSprite.wgsl'), { gbuf: true });

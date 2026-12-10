@@ -43,8 +43,7 @@ test('vertex shader uses aInstRotCS without cos/sin of angle', () => {
   assert.doesNotMatch(wgsl, /aInstAlphaCut/);
   assert.match(wgsl, /aInstTileInv/);
   assert.match(wgsl, /aInstTileOff/);
-  assert.match(wgsl, /fract\(vWorld\.x \* vTileInv\.x \+ vTileOff\.x\)/);
-  assert.match(wgsl, /fract\(vLocal\.x \* \(-vTileInv\.x\) \+ vTileOff\.x\)/);
+  assert.match(wgsl, /out\.vPlace = weedPlace\(out\.vLocal, out\.vWorld, aInstTileInv, aInstTileOff\);/);
   assert.match(wgsl, /uTileWorld: vec4<f32>/);
   assert.match(wgsl, /select\(world, world \* uniforms\.uTileWorld\.z \+ uniforms\.uTileWorld\.xy, uniforms\.uTileWorld\.w > 0\.5\)/);
   assert.match(src, /this\._tileWorld = new Float32Array\(4\)/);

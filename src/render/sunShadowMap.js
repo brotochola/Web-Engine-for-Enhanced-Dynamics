@@ -476,8 +476,8 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   vColor = vec4(1.0, castOpacity, 1.0, 1.0);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = vec3(aInstTileInv, aInstPage);
-  vTileOff = aInstTileOff;
+  vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
   vSunZ = mix(zA, z, aCell.z);
   gl_Position.z = 1.0 - 2.0 * clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
 }
@@ -544,7 +544,7 @@ ${MAP_TEXEL_WGSL}
 // which its vertices write.
 @fragment
 fn mainFragMap(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vTileInv), 0.0);
+  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vRepeat), 0.0);
   if (t.a < 0.5) { discard; }
   // N-192: one height step at least (SUN_MAP_MIN_Z), so a covered texel never reads as an empty one.
   return weedMapTexel(max(in.vSunZ, ${SUN_MAP_MIN_Z_WGSL}), in.vSunId, in.vColor.g);
@@ -557,7 +557,7 @@ fn mainFragMap(in: VertexOut) -> @location(0) vec4<f32> {
  * @param {string} source instancedSpriteShadow.wgsl
  */
 export function sunMapWgsl(source) {
-  const struct = '  @location(5) vTileOff: vec2<f32>,\n';
+  const struct = '  @location(5) vPlace: vec2<f32>,\n';
   const card = '    // weed:sunCard\n';
   const out = '    // weed:sunOut\n';
   const color = '  out.vColor = vec4<f32>(0.0, 0.0, 0.0, alpha);\n';
@@ -595,7 +595,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   // E-395: mainVert's first statement (a keyed source, spriteIndexedWgsl, puts its lets before it).
   const body = '  var out: VertexOut;\n';
   const after = '  // weed:afterAnchor\n';
-  const end = '  out.vTileOff = aInstTileOff;\n  return out;\n}\n';
+  const end = '  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);\n  return out;\n}\n';
   requireMarks(card, [quad, body, after], 'the sun shadow map columns need the sprite shadow WGSL');
   const from = card.indexOf(after);
   const to = card.indexOf(end, from);
@@ -659,8 +659,8 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   out.vColor = vec4<f32>(1.0, castOpacity, 1.0, 1.0);
   out.vWorld = world;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
-  out.vTileOff = aInstTileOff;
+  out.vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);
   out.vSunZ = mix(zA, z, aCell.z);
   out.position.z = 1.0 - clamp(out.vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
   return out;

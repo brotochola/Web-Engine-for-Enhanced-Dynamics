@@ -8,12 +8,10 @@
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) vColor: vec4<f32>,
-  @location(1) vLocal: vec2<f32>,
-  @location(2) vWorld: vec2<f32>,
-  @location(3) vAtlasUV: vec4<f32>,
-  @location(4) vTileInv: vec3<f32>, // z: the frame's page of the atlas (atlasPages.js)
-  @location(5) vTileOff: vec2<f32>,
-  @location(6) vHasTex: f32,
+  @location(1) vAtlasUV: vec4<f32>,
+  @location(2) vRepeat: vec3<f32>, // xy: 1 on an axis whose texture repeats; z: the frame's page of the atlas (atlasPages.js)
+  @location(3) vPlace: vec2<f32>,
+  @location(4) vHasTex: f32,
 }
 
 // #include weedUv.wgsl
@@ -72,9 +70,6 @@ fn mainVert(
   let instA = f32((tintBits >> 24u) & 255u) / 255.0;
   out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);
   out.vColor = vec4<f32>(rgb, instA * localUniforms.uColor.a); // the layer's alpha
-  out.vLocal = local;
-  out.vWorld = world;
-  out.vTileOff = aInstTileOff;
 
   let tid = i32(aInstTexId + 0.5);
   let lutSize = textureDimensions(uTexLut);
@@ -96,18 +91,16 @@ fn mainVert(
   }
   out.vAtlasUV = atlasUV;
   out.vHasTex = hasTex;
-  if (hasTex > 0.5 && aInstTileInv.x == 0.0 && orig.x > 0.0) {
-    out.vTileInv = vec3<f32>(1.0 / orig, page);
-  } else {
-    out.vTileInv = vec3<f32>(aInstTileInv, page);
-  }
+  let tileInv = select(aInstTileInv, 1.0 / orig, hasTex > 0.5 && aInstTileInv.x == 0.0 && orig.x > 0.0);
+  out.vRepeat = weedRepeats(tileInv, page);
+  out.vPlace = weedPlace(local, world, tileInv, aInstTileOff);
   return out;
 }
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
   // Sample first: WGSL forbids a derivative after a non-uniform vHasTex branch.
-  let t = weedRepeat(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
+  let t = weedRepeat(in.vAtlasUV, in.vRepeat, in.vPlace);
   let useTex = in.vHasTex >= 0.5;
   let a = select(in.vColor.a, t.a * in.vColor.a, useTex);
   let rgb = select(in.vColor.rgb * in.vColor.a, t.rgb * in.vColor.rgb * in.vColor.a, useTex);

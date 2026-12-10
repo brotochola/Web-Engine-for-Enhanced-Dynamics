@@ -20,8 +20,10 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
-out vec2 vTileOff;
+out vec3 vRepeat; // xy: 1 on an axis whose texture repeats; z: the frame's page of the atlas (atlasPages.js)
+out vec2 vPlace;
+
+// #include weedPlace.glsl
 
 void main() {
   int tid = int(aInstTexId + 0.5);
@@ -86,6 +88,6 @@ void main() {
   vColor = vec4(rgb, instA * uColor.a * weedAddSign);
   vWorld = uTileWorld.w > 0.5 ? world * uTileWorld.z + uTileWorld.xy : world;
   vAtlasUV = aInstUV;
-  vTileInv = vec3(aInstTileInv, aInstPage);
-  vTileOff = aInstTileOff;
+  vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
 }

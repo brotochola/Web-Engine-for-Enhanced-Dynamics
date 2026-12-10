@@ -304,7 +304,7 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   assert.ok(!/aQuad \* aInstTrim/.test(inner), 'no corner on the whole quad');
   // The depth past the row's and the guard come last, after everything main writes.
   const depth = inner.indexOf('gl_Position.z += 2.3841858e-7;');
-  assert.ok(depth > inner.indexOf('vTileOff = aInstTileOff;'));
+  assert.ok(depth > inner.indexOf('vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);'));
   const collapse = inner.indexOf('  if (!weedInner) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
   assert.ok(collapse > depth && inner.indexOf('}', collapse) === inner.lastIndexOf('}'), 'main ends after it');
   assert.match(inner, /aInstTileInv == vec2\(0\.0\) && vColor\.a >= 1\.0 && weedLevel0;/);

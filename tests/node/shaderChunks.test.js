@@ -45,6 +45,20 @@ test('the JS-written WGSL programs start with the same groups header (after thei
   for (const program of programs) assert.ok(program.replace(/^(enable [\w, ]+;\n+)+/, '').startsWith(`${PIXI_GROUPS_WGSL}\n`));
 });
 
+test('E-600: the fragment of a sprite asks nothing about its tiling: the vertex gives it the place and which axes repeat', () => {
+  for (const name of ['instancedSprite.frag.glsl', 'instancedSprite.wgsl']) {
+    const source = readEngineShader(name);
+    const at = source.indexOf(name.endsWith('.wgsl') ? 'fn weedUv(' : 'vec2 weedUv(');
+    const body = source.slice(source.indexOf('{', at), source.indexOf('}', at));
+    assert.match(body, /vPlace - floor\(vPlace\) \* vRepeat\.xy/, name);
+    assert.doesNotMatch(body, /if |fract|select|vWorld|vLocal/, name);
+  }
+  for (const name of ['instancedSprite.vert.glsl', 'instancedSprite.wgsl', 'instancedSpriteShadow.vert.glsl', 'instancedSpriteShadow.wgsl',
+    'colliderFill.vert.glsl', 'colliderFill.wgsl']) {
+    assert.match(readEngineShader(name), /vPlace = weedPlace\(/, name);
+  }
+});
+
 test('a source without includes comes back as it is; an unknown chunk throws a WeedJS error', () => {
   const plain = '@vertex fn main() {}\n// #included is not an include\n';
   assert.equal(withShaderChunks(plain), plain);

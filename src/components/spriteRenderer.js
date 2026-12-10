@@ -1161,7 +1161,7 @@ export function bakeWorldTileToLocalAt(i, bits) {
     const py = M.repeatY[i];
     if (px > 0 || py > 0) {
       M.tileMode[i] = SPRITE_TILE_MODE.LOCAL;
-      // A mesh's local px count from the body's position (colliderFill's vLocal), so there is no half width to take off.
+      // A mesh's local px count from the body's position (colliderFill's local), so there is no half width to take off.
       if (px > 0) M.tileOffsetU[i] = bakedOffset(Transform.x[i], px, 0, M.tileOffsetU[i]);
       if (py > 0) M.tileOffsetV[i] = bakedOffset(Transform.y[i], py, 0, M.tileOffsetV[i]);
       markMeshPaint(i);

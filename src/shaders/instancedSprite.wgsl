@@ -14,8 +14,8 @@ struct VertexOut {
   @location(1) vColor: vec4<f32>,
   @location(2) vWorld: vec2<f32>,
   @location(3) vAtlasUV: vec4<f32>,
-  @location(4) vTileInv: vec3<f32>, // z: the frame's page of the atlas (atlasPages.js)
-  @location(5) vTileOff: vec2<f32>,
+  @location(4) vRepeat: vec3<f32>, // xy: 1 on an axis whose texture repeats; z: the frame's page of the atlas (atlasPages.js)
+  @location(5) vPlace: vec2<f32>,
 }
 
 // #include weedUv.wgsl
@@ -94,14 +94,14 @@ fn mainVert(
   out.vColor = vec4<f32>(rgb, instA * localUniforms.uColor.a * weedAddSign); // the layer's alpha
   out.vWorld = select(world, world * uniforms.uTileWorld.z + uniforms.uTileWorld.xy, uniforms.uTileWorld.w > 0.5);
   out.vAtlasUV = aInstUV;
-  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
-  out.vTileOff = aInstTileOff;
+  out.vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);
   return out;
 }
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat));
   // N-418: a negative alpha is an additive frame's: its colour added, alpha 0.
   let ia = abs(in.vColor.a);
   let a = select(t.a * ia, 0.0, in.vColor.a < 0.0);
@@ -110,6 +110,6 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn mainFragAdd(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat));
   return vec4<f32>(t.rgb * in.vColor.rgb * abs(in.vColor.a), 0.0);
 }

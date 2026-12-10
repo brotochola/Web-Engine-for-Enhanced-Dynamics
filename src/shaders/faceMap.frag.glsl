@@ -4,8 +4,8 @@ in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec3 vTileInv;
-in vec2 vTileOff;
+in vec3 vRepeat;
+in vec2 vPlace;
 flat in vec2 vFaceOct;
 in float vFaceZ;
 // N-194: the sprite's |scale y|: its twin's heights (frame px) times this are its world heights.
@@ -85,7 +85,7 @@ vec3 heightNormal(ivec2 c, float z) {
 // (x along the screen, y across the floor towards the camera, z up), and the twin's height.
 void main() {
   vec2 uv = weedUv();
-  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;
+  if (texture(uTexture, vec3(uv, vRepeat.z)).a * vColor.a < 0.5) discard;
   // DX-UNSHADED: a pixel of an unshaded sheet (the maps table's mark), face or not. With the unshaded pass (UNSHADED) it
   // writes nothing here, and what is behind it is lit; without, (1/255, 0) in the face map, which the light pass lights
   // fully.

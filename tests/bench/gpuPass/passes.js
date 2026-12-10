@@ -116,7 +116,7 @@ struct WeedMrtOut {
 @fragment
 fn mainFragMrt(in: VertexOut) -> WeedMrtOut {
   var o: WeedMrtOut;
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace));
   o.color = vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, t.a * in.vColor.a);
   let g = weedFaceGbuf(in);
   o.gbuf = select(vec4<f32>(0.0), g, t.a * in.vColor.a >= 0.5);

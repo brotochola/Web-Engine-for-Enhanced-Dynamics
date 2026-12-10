@@ -16,12 +16,12 @@ uniform highp sampler2D uTexLut;
 uniform highp sampler2D uPoseTable;
 
 out vec4 vColor;
-out vec2 vLocal;
-out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
-out vec2 vTileOff;
+out vec3 vRepeat; // xy: 1 on an axis whose texture repeats; z: the frame's page of the atlas (atlasPages.js)
+out vec2 vPlace;
 out float vHasTex;
+
+// #include weedPlace.glsl
 
 void main() {
   // The corner: 0, 1, 2 in each instance of 3 vertices.
@@ -88,13 +88,8 @@ void main() {
     vHasTex = 0.0;
   }
 
-  vLocal = local;
-  vWorld = world;
   vAtlasUV = atlasUV;
-  vTileOff = aInstTileOff;
-  if (vHasTex > 0.5 && aInstTileInv.x == 0.0 && orig.x > 0.0) {
-    vTileInv = vec3(1.0 / orig, page);
-  } else {
-    vTileInv = vec3(aInstTileInv, page);
-  }
+  vec2 tileInv = vHasTex > 0.5 && aInstTileInv.x == 0.0 && orig.x > 0.0 ? 1.0 / orig : aInstTileInv;
+  vRepeat = weedRepeats(tileInv, page);
+  vPlace = weedPlace(local, world, tileInv, aInstTileOff);
 }

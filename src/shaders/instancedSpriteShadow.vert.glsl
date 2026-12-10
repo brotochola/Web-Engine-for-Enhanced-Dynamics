@@ -33,8 +33,8 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
-out vec2 vTileOff;
+out vec3 vRepeat; // xy: 1 on an axis whose texture repeats; z: the frame's page of the atlas (atlasPages.js)
+out vec2 vPlace;
 
 // A render drawn for another camera than the scene's (frameBase.js ART_FLOOR_CODES): how tall its floor is drawn against the
 // scene's, from its base's second float (1: the scene's own).
@@ -42,6 +42,8 @@ float artFloorRatio(float y, float groundInvScaleY) {
   float code = floor(fract(abs(y)) * 2048.0 + 0.5);
   return code > 0.5 && code < 1023.5 ? code / 512.0 * groundInvScaleY : 1.0;
 }
+
+// #include weedPlace.glsl
 
 void main() {
   float height = aInstShadow.x;
@@ -74,8 +76,8 @@ void main() {
     vLocal = aQuad;
     vWorld = aInstXY;
     vAtlasUV = aInstUV;
-    vTileInv = vec3(aInstTileInv, aInstPage);
-    vTileOff = aInstTileOff;
+    vRepeat = weedRepeats(aInstTileInv, aInstPage);
+    vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
     return;
   }
 
@@ -111,8 +113,8 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = vec3(aInstTileInv, aInstPage);
-      vTileOff = aInstTileOff;
+      vRepeat = weedRepeats(aInstTileInv, aInstPage);
+      vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
       return;
     }
     float invDist = inversesqrt(distSq);
@@ -132,8 +134,8 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = vec3(aInstTileInv, aInstPage);
-      vTileOff = aInstTileOff;
+      vRepeat = weedRepeats(aInstTileInv, aInstPage);
+      vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
       return;
     }
     vec2 local = (content - anchor * aInstSize) * vec2(aInstScale.x, sy);
@@ -263,6 +265,6 @@ void main() {
   vColor = vec4(0.0, 0.0, 0.0, alpha);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = vec3(aInstTileInv, aInstPage);
-  vTileOff = aInstTileOff;
+  vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
 }

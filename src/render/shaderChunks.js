@@ -25,40 +25,54 @@ struct LocalUniforms {
 @group(1) @binding(0) var<uniform> localUniforms: LocalUniforms;`;
 
 /**
- * A sprite pixel's atlas UV (GLSL 300, from the varyings): its place in the frame, or a tiled place, world-anchored
- * where vTileInv is positive and local where it is negative. DX-ONEPATH step 5: weedAt, the atlas read's coordinate:
- * that UV on the frame's page (vTileInv.z, atlasPages.js).
+ * E-600: where a corner of a quad lies in its texture, worked out in the vertex shader for both axes: its place in the
+ * frame (0..1), or, where the texture repeats, the repeats counted from the world's origin (tileInv positive) or from
+ * the quad's corner (negative). weedRepeats says which axes repeat (1 or 0), with the frame's page of the atlas
+ * (atlasPages.js) beside them. The fragment is left with a floor: nearly no sprite repeats its texture, and the colour
+ * pass spent a fifth of its time asking each pixel.
  */
-export const WEED_UV_GLSL = `vec2 weedUv() {
-  vec2 t = vLocal;
-  if (vTileInv.x > 0.0) t.x = fract(vWorld.x * vTileInv.x + vTileOff.x);
-  else if (vTileInv.x < 0.0) t.x = fract(vLocal.x * (-vTileInv.x) + vTileOff.x);
-  if (vTileInv.y > 0.0) t.y = fract(vWorld.y * vTileInv.y + vTileOff.y);
-  else if (vTileInv.y < 0.0) t.y = fract(vLocal.y * (-vTileInv.y) + vTileOff.y);
-  return mix(vAtlasUV.xy, vAtlasUV.zw, t);
+const WEED_PLACE_GLSL = `vec2 weedPlace(vec2 local, vec2 world, vec2 tileInv, vec2 tileOff) {
+  vec2 tiled = mix(-local, world, greaterThan(tileInv, vec2(0.0))) * tileInv + tileOff;
+  return mix(local, tiled, notEqual(tileInv, vec2(0.0)));
 }
-vec3 weedAt() {
-  return vec3(weedUv(), vTileInv.z);
-}`;
-
-/** WEED_UV_GLSL's WGSL twin, the varyings passed in; weedPage, the frame's page (the atlas read's array index). */
-export const WEED_UV_WGSL = `fn weedUv(vLocal: vec2<f32>, vWorld: vec2<f32>, vAtlasUV: vec4<f32>, vTileInv: vec3<f32>, vTileOff: vec2<f32>) -> vec2<f32> {
-  var t = vLocal;
-  if (vTileInv.x > 0.0) { t.x = fract(vWorld.x * vTileInv.x + vTileOff.x); }
-  else if (vTileInv.x < 0.0) { t.x = fract(vLocal.x * (-vTileInv.x) + vTileOff.x); }
-  if (vTileInv.y > 0.0) { t.y = fract(vWorld.y * vTileInv.y + vTileOff.y); }
-  else if (vTileInv.y < 0.0) { t.y = fract(vLocal.y * (-vTileInv.y) + vTileOff.y); }
-  return mix(vAtlasUV.xy, vAtlasUV.zw, t);
-}
-fn weedPage(vTileInv: vec3<f32>) -> i32 {
-  return i32(vTileInv.z + 0.5);
+vec3 weedRepeats(vec2 tileInv, float page) {
+  return vec3(vec2(notEqual(tileInv, vec2(0.0))), page);
 }`;
 
 /**
- * N-563: the atlas read of a fill whose texture repeats, with the mip level of the place before fract. The GPU takes a
- * level from how far apart the coordinates of neighbouring pixels are, and fract jumps a whole frame at each repeat's
- * edge: texture() drew a line of the smallest levels there, the mean colour of the frame and its neighbours. The offset
- * and the sign of vTileInv do not change a level. WEED_GRAD is 2 to the renderer's mipmapBias (mipmapBias.js).
+ * A sprite pixel's atlas UV (GLSL 300, from the varyings weedPlace and weedRepeats fill): its place in the frame, the
+ * whole repeats taken off. DX-ONEPATH step 5: weedAt, the atlas read's coordinate: that UV on the frame's page.
+ */
+export const WEED_UV_GLSL = `vec2 weedUv() {
+  return mix(vAtlasUV.xy, vAtlasUV.zw, vPlace - floor(vPlace) * vRepeat.xy);
+}
+vec3 weedAt() {
+  return vec3(weedUv(), vRepeat.z);
+}`;
+
+/**
+ * WEED_PLACE_GLSL's and WEED_UV_GLSL's WGSL twins, the varyings passed in; weedPage, the frame's page (the atlas read's
+ * array index).
+ */
+export const WEED_UV_WGSL = `fn weedPlace(local: vec2<f32>, world: vec2<f32>, tileInv: vec2<f32>, tileOff: vec2<f32>) -> vec2<f32> {
+  let tiled = select(-local, world, tileInv > vec2<f32>(0.0)) * tileInv + tileOff;
+  return select(local, tiled, tileInv != vec2<f32>(0.0));
+}
+fn weedRepeats(tileInv: vec2<f32>, page: f32) -> vec3<f32> {
+  return vec3<f32>(select(vec2<f32>(0.0), vec2<f32>(1.0), tileInv != vec2<f32>(0.0)), page);
+}
+fn weedUv(vAtlasUV: vec4<f32>, vRepeat: vec3<f32>, vPlace: vec2<f32>) -> vec2<f32> {
+  return mix(vAtlasUV.xy, vAtlasUV.zw, vPlace - floor(vPlace) * vRepeat.xy);
+}
+fn weedPage(vRepeat: vec3<f32>) -> i32 {
+  return i32(vRepeat.z + 0.5);
+}`;
+
+/**
+ * N-563: the atlas read of a fill whose texture repeats, with the mip level of the place before the repeats come off.
+ * The GPU takes a level from how far apart the coordinates of neighbouring pixels are, and a place jumps a whole frame
+ * at each repeat's edge: texture() drew a line of the smallest levels there, the mean colour of the frame and its
+ * neighbours. WEED_GRAD is 2 to the renderer's mipmapBias (mipmapBias.js).
  *
  * And the read stops half a texel of the coarser of the two levels it blends short of the frame's edge (`edge`: a
  * texel there spans up to twice `texels`, the level-0 texels a pixel covers), or the filter reached past the frame's
@@ -66,37 +80,33 @@ fn weedPage(vTileInv: vec3<f32>) -> i32 {
  */
 const WEED_REPEAT_GLSL = `const float WEED_GRAD = 1.0;
 vec4 weedRepeat() {
-  vec2 inv = vTileInv.xy;
-  vec2 place = mix(mix(vLocal, vLocal * inv, lessThan(inv, vec2(0.0))), vWorld * inv, greaterThan(inv, vec2(0.0)));
   vec2 frame = vAtlasUV.zw - vAtlasUV.xy;
-  vec2 gx = dFdx(place) * frame * WEED_GRAD;
-  vec2 gy = dFdy(place) * frame * WEED_GRAD;
+  vec2 gx = dFdx(vPlace) * frame * WEED_GRAD;
+  vec2 gy = dFdy(vPlace) * frame * WEED_GRAD;
   vec2 size = vec2(textureSize(uTexture, 0).xy);
   float texels = max(length(gx * size), length(gy * size));
   vec2 edge = min(vec2(max(texels, 0.5)) / size, abs(frame) * 0.5);
   vec2 uv = clamp(weedUv(), min(vAtlasUV.xy, vAtlasUV.zw) + edge, max(vAtlasUV.xy, vAtlasUV.zw) - edge);
-  return textureGrad(uTexture, vec3(uv, vTileInv.z), gx, gy);
+  return textureGrad(uTexture, vec3(uv, vRepeat.z), gx, gy);
 }`;
 
 /** WEED_REPEAT_GLSL's WGSL twin, the varyings passed in. */
 const WEED_REPEAT_WGSL = `const WEED_GRAD: f32 = 1.0;
-fn weedRepeat(vLocal: vec2<f32>, vWorld: vec2<f32>, vAtlasUV: vec4<f32>, vTileInv: vec3<f32>, vTileOff: vec2<f32>) -> vec4<f32> {
-  let inv = vTileInv.xy;
-  let place = select(select(vLocal, vLocal * inv, inv < vec2<f32>(0.0)), vWorld * inv, inv > vec2<f32>(0.0));
+fn weedRepeat(vAtlasUV: vec4<f32>, vRepeat: vec3<f32>, vPlace: vec2<f32>) -> vec4<f32> {
   let frame = vAtlasUV.zw - vAtlasUV.xy;
-  let gx = dpdx(place) * frame * WEED_GRAD;
-  let gy = dpdy(place) * frame * WEED_GRAD;
+  let gx = dpdx(vPlace) * frame * WEED_GRAD;
+  let gy = dpdy(vPlace) * frame * WEED_GRAD;
   let size = vec2<f32>(textureDimensions(uTexture));
   let texels = max(length(gx * size), length(gy * size));
   let edge = min(vec2<f32>(max(texels, 0.5)) / size, abs(frame) * 0.5);
-  let uv = clamp(weedUv(vLocal, vWorld, vAtlasUV, vTileInv, vTileOff), min(vAtlasUV.xy, vAtlasUV.zw) + edge,
-    max(vAtlasUV.xy, vAtlasUV.zw) - edge);
-  return textureSampleGrad(uTexture, uSampler, uv, weedPage(vTileInv), gx, gy);
+  let uv = clamp(weedUv(vAtlasUV, vRepeat, vPlace), min(vAtlasUV.xy, vAtlasUV.zw) + edge, max(vAtlasUV.xy, vAtlasUV.zw) - edge);
+  return textureSampleGrad(uTexture, uSampler, uv, weedPage(vRepeat), gx, gy);
 }`;
 
 /** The chunks a shader file can include, by the name its include line gives. */
 const SHADER_CHUNKS = {
   'pixiGroups.wgsl': PIXI_GROUPS_WGSL,
+  'weedPlace.glsl': WEED_PLACE_GLSL,
   'weedUv.glsl': WEED_UV_GLSL,
   'weedUv.wgsl': WEED_UV_WGSL,
   'weedRepeat.glsl': WEED_REPEAT_GLSL,

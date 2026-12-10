@@ -28,7 +28,7 @@ test('E-204: every atlas colour read of the engine shaders gets the mip bias, GL
   applyMipmapBias(shaders, -1);
   assert.match(shaders.spriteFrag, /texture\(uTexture, weedAt\(\), -1\.000\)/);
   for (const key of ['sprite', 'shadow', 'meshUvFill']) {
-    assert.match(shaders[key], /textureSampleBias\(uTexture, uSampler, (weedUv|meshUv)\([^()]*\), weedPage\(in\.vTileInv\), -1\.000\)/, key);
+    assert.match(shaders[key], /textureSampleBias\(uTexture, uSampler, (weedUv|meshUv)\([^()]*\), weedPage\(in\.(?:vRepeat|vTileInv)\), -1\.000\)/, key);
     assert.doesNotMatch(shaders[key], /textureSample\(uTexture, uSampler, (weedUv|meshUv)/, key);
   }
   for (const key of ['spriteFrag', 'meshUvFillFrag']) {
@@ -62,15 +62,14 @@ test('the sun\'s and the lamps\' shadow maps cut their casters by the atlas\'s l
   }
 });
 
-test('N-563: a fill whose texture repeats takes its mip level from the place before fract, GLSL and WGSL', () => {
+test('N-563: a fill whose texture repeats takes its mip level from the place before the repeats come off, GLSL and WGSL', () => {
   for (const name of ['colliderFill.frag.glsl', 'colliderFill.wgsl']) {
     const source = read(name);
     // No read whose level the GPU takes from the wrapped coordinate: it draws a line at every repeat's edge.
     assert.doesNotMatch(source, /texture\(uTexture|textureSample\(uTexture/, name);
     const body = source.slice(source.indexOf('weedRepeat('));
     assert.match(body, /(textureGrad|textureSampleGrad)\(uTexture/, name);
-    const place = body.slice(0, body.search(/textureGrad|textureSampleGrad/));
-    assert.match(place, /vWorld \* inv/, name);
-    assert.doesNotMatch(place, /fract/, name);
+    const gradients = body.match(/(?:dFd[xy]|dpd[xy])\([^)]*\)/g);
+    assert.deepEqual(gradients.map((g) => g.slice(5)), ['vPlace)', 'vPlace)'], name);
   }
 });

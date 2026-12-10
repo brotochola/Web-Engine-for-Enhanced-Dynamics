@@ -341,8 +341,8 @@ export const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (
     vLocal = aQuad;
     vWorld = aInstXY;
     vAtlasUV = aInstUV;
-    vTileInv = vec3(aInstTileInv, aInstPage);
-    vTileOff = aInstTileOff;
+    vRepeat = weedRepeats(aInstTileInv, aInstPage);
+    vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
     return;
   }
 `;
@@ -369,8 +369,8 @@ function lampOutBodyGlsl(land, w, quad) {
   vLocal = ${quad};
   vWorld = aInstXY;
   vAtlasUV = aInstUV;
-  vTileInv = vec3(aInstTileInv, aInstPage);
-  vTileOff = aInstTileOff;
+  vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  vPlace = weedPlace(vLocal, vWorld, aInstTileInv, aInstTileOff);
 `;
 }
 const LAMP_OUT_BODY_GLSL = lampOutBodyGlsl('land', 'w', 'lampQuad');
@@ -641,7 +641,7 @@ ${MAP_TEXEL_WGSL}
 fn mainFragLamp(in: VertexOut) -> @location(0) vec4<f32> {
   let tuv = in.vTileUvW.xy / in.vTileUvW.z;
   if (tuv.x < 0.0 || tuv.y < 0.0 || tuv.x >= 1.0 || tuv.y >= 1.0) { discard; }
-  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vTileInv), 0.0);
+  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vRepeat), 0.0);
   if (t.a < 0.5) { discard; }
   // N-211: the point's place along its lamp's ray (lampRayDepth), in the texel's 8 bits as weedMapTexel scales a height.
   return weedMapTexel(${LAMP_MAP_ZMAX}.0 / (1.0 + abs(in.vLampE - in.vSunZ) / max(in.vLampE, 1e-3)), in.vSunId, in.vColor.g);
@@ -678,8 +678,8 @@ function lampOutBodyWgsl(land, w, quad) {
   out.vLocal = ${quad};
   out.vWorld = aInstXY;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
-  out.vTileOff = aInstTileOff;
+  out.vRepeat = weedRepeats(aInstTileInv, aInstPage);
+  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);
   return out;
 `;
 }
@@ -757,9 +757,9 @@ ${LAMP_OUT_BODY_WGSL}  }
 
 /** The WGSL source split around mainVert's body: its head to the anchor (lamp outputs and binding in), and its rest. */
 export function lampPartsWgsl(source, what) {
-  const struct = '  @location(5) vTileOff: vec2<f32>,\n';
+  const struct = '  @location(5) vPlace: vec2<f32>,\n';
   const after = '  // weed:afterAnchor\n';
-  const end = '  out.vTileOff = aInstTileOff;\n  return out;\n}\n';
+  const end = '  out.vPlace = weedPlace(out.vLocal, out.vWorld, aInstTileInv, aInstTileOff);\n  return out;\n}\n';
   const binding = '@group(2) @binding(3) var<uniform> uniforms: ShadowUniforms;\n';
   requireMarks(source, [struct, after, binding], `${what} needs the sprite shadow WGSL`);
   const from = source.indexOf(after);
