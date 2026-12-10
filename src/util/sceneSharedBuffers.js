@@ -278,7 +278,7 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   }
 
   if (config.logic.staggeredUpdates) {
-    buffers.nextTickData = new SharedArrayBuffer(totalEntityCount);
+    buffers.nextTickData = new SharedArrayBuffer(totalEntityCount * 2);
   }
 
   // onScreenEnter / onScreenExit: whether each entity was on screen when a logic worker last looked. Shared, because the

@@ -14,7 +14,7 @@ class Holder extends GameObject {}
 Holder.components = [SpriteRenderer];
 
 /**
- * @param {{ entities?: number, particles?: number, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
+ * @param {{ entities?: number, staggeredUpdates?: boolean, particles?: number, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
  *   swayBuckets?: number, world?: [number, number], cellSize?: number }} [opts]
  */
 export function buildPoolScene(opts = {}) {
@@ -40,7 +40,7 @@ export function buildPoolScene(opts = {}) {
         physics: { maxJoints: 0 },
         spatial: { cellSize: opts.cellSize ?? 128, maxNeighbors: 8, maxEntitiesPerCell: 8, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
         lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0 },
-        logic: { staggeredUpdates: false },
+        logic: { staggeredUpdates: opts.staggeredUpdates === true },
         debug: { maxDebugDrawEntries: 1 },
         navigation: { enabled: false },
         renderer: { maxVisibleRenderables: 0 },

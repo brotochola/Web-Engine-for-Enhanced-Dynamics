@@ -962,7 +962,7 @@ export class GameObject {
   // Layout: [count, entityIdx0, entityIdx1, ...]
   static activeEntitiesData = null;
 
-  // Tick decimation countdown (Uint8Array, one byte per entity)
+  // Tick decimation countdown (Uint16Array: a byte wrapped tickInterval 300, five seconds, to 44 frames)
   // Decremented each frame; entity ticks when it reaches 0, then resets to tickInterval
   static nextTick = null;
 
@@ -1152,7 +1152,7 @@ export class GameObject {
 
     // Initialize tick decimation buffer if provided (staggeredUpdates enabled)
     if (nextTickBuffer) {
-      this.nextTick = new Uint8Array(nextTickBuffer);
+      this.nextTick = new Uint16Array(nextTickBuffer);
     }
 
     this.forceProcessOnLogicWorker = forceProcessOnLogicWorkerBuffer
