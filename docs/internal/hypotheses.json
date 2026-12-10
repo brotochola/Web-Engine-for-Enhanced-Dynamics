@@ -28587,7 +28587,7 @@
       "id": "N-539",
       "kind": "speed",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-09",
       "title": "A bigAtlas of many .lpc characters takes over a minute to pack, and every load pays it: the LPC Crowd demo's 47 characters packed in 73 s of a 77 s load, and the atlas cache leaves decoded sheets (.lpc, Adobe) out",
       "aliases": [
@@ -28597,9 +28597,10 @@
       ],
       "refs": [],
       "records": [
-        "R-2422"
+        "R-2422",
+        "R-2423"
       ],
-      "result": "The pack 78.2 s to 0.61 s (LPC Crowd, Chrome), byte-identical; the load without a bake 92 to 11 s. Left: the atlas cache for .lpc and Adobe sheets.",
+      "result": "LPC Crowd without a bake: 10.83 -> 5.46 s the first visit, 10.65 -> 2.46 s the second; the pack itself 78 -> 0.2 s",
       "statusText": "Seen 2026-12-09 building the LPC Crowd demo (headless Chrome on this PC, all 47 characters of demos/img/lpc): 77 s from navigation to the first frame, 73 s of it the atlas worker's pack of 65 304 piece frames (MaxRects). atlasCacheSources returns null for any sheet that comes decoded (config.img or config.jsonData), which every .lpc and Adobe sheet does, so the atlas cache never stores those atlases. The owner said to leave the engine as it was then (2026-12-09); the demo bakes its atlas instead (5d6d4c6b: 8.5 s loads), which a scene with fewer characters does not need.",
       "next": "Left: the atlas cache takes .lpc and Adobe files, keyed by their bytes, in the new bake's format (docs/internal/LPC_ATLAS_PLAN.md, step 2)."
     },
@@ -29197,7 +29198,7 @@
       "id": "N-566",
       "kind": "dx",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A scene with a baked bigAtlas loads only the bake: the loose sheets, textures and characters declared beside it are the sources of the bake and are not fetched",
       "aliases": [
@@ -29205,8 +29206,10 @@
         "bigAtlas downloads twice"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2424"
+      ],
+      "result": "LPC Crowd 96.5 MB in 49 files -> 11.4 MB in 2, first draw 8.06 -> 2.13 s",
       "statusText": "The owner, 2026-12-10: a scene uses the baked atlas or the loose files, never both. The LPC Crowd demo downloads about 100 MB: its bake (46.6 MB) and the 47 .lpc files (54 MB) it needs for their animations. docs/internal/LPC_ATLAS_PLAN.md, step 2.",
       "next": "Step 2 of the plan: the compiled characters go in the bake."
     },
@@ -29214,7 +29217,7 @@
       "id": "N-567",
       "kind": "dx",
       "area": "atlas",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A bake is a lossless WebP and one versioned binary (frames, names, compiled characters, maps) instead of a PNG and a 28 MB JSON",
       "aliases": [
@@ -29222,8 +29225,10 @@
         "bake webp"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2425"
+      ],
+      "result": "The crowd's 28 MB JSON is a 3.47 MB .bin, its 18.5 MB PNG an 8.07 MB WebP; the same picture",
       "statusText": "Approved 2026-12-10, with assets.bigAtlas as { data, image }. LPC Crowd: PNG 18.5 MB and JSON 28 MB; the same pixels as lossless WebP 4.9 MB, the tables without repeats 1.7 MB gzipped. A bake of another version does not load. docs/internal/LPC_ATLAS_PLAN.md, step 2.",
       "next": "Step 2 of the plan."
     },
@@ -29231,7 +29236,7 @@
       "id": "E-601",
       "kind": "speed",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The piece animation tables without repeats and once in shared memory: a placement table for the scene, a piece table a character, two indexes a layer, instead of about 37 MB cloned to every worker",
       "aliases": [
@@ -29239,8 +29244,10 @@
         "lpc shared tables"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2426"
+      ],
+      "result": "LPC Crowd's tables 37.4 MB a thread -> 7.1 MB once; the GPU's clip table 14.8 -> 10.5 MB",
       "statusText": "LPC Crowd, counted 2026-12-10: 656 422 layers hold 1 023 distinct placements, and the timings, events and steps are equal in the 47 characters. By simulation 36.9 MB become about 8.5, held once instead of once a thread. docs/internal/LPC_ATLAS_PLAN.md, step 1.",
       "next": "Step 1 of the plan."
     },
@@ -29248,7 +29255,7 @@
       "id": "E-602",
       "kind": "speed",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The page, the sprite registry and the renderer read the atlas from its columns instead of 65 000 objects by name cloned to every worker",
       "aliases": [
@@ -29256,8 +29263,10 @@
         "atlas columns"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2427"
+      ],
+      "result": "The crowd's page process 2 877 -> 2 203 MB; the cold pack 3 912 -> 3 127 ms with the review",
       "statusText": "LPC Crowd's baked load, 2026-12-10: the assets are in at about 3.6 s, the init is sent at 5.5 and the workers start at 7.2. SpriteSheetRegistry.serialize clones every animation, frame size and proxy sheet to each worker. docs/internal/LPC_ATLAS_PLAN.md, step 2.",
       "next": "A CPU profile of that load first, a thread each: it says how much of the 3.6 s these objects are."
     },
@@ -29265,7 +29274,7 @@
       "id": "E-603",
       "kind": "dx",
       "area": "render",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "Normal maps that are alike within an angle are kept once: the same part of two .lpc characters reads one window of the twin page",
       "aliases": [
@@ -29273,8 +29282,10 @@
         "shareNormalsWithinDegrees"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2428"
+      ],
+      "result": "The 47 characters' normal maps, lit: 62.9 -> 6.8 MB of video memory at 15 degrees, the owner's choice",
       "statusText": "The owner, 2026-12-10: a tolerance, so maps alike enough are stored once. Simulated on the 47 characters (same body, same part, aligned): 15 degrees keep 17 % of the 16.05 Mtexels with 7.4 degrees mean error; 10 degrees keep 34 %. docs/internal/LPC_ATLAS_PLAN.md, step 3.",
       "next": "Step 3 of the plan; the owner picks the angle on captures of the lit crowd."
     },
@@ -29282,15 +29293,17 @@
       "id": "E-604",
       "kind": "wasm",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The atlas packer (MaxRects) in C/WebAssembly",
       "aliases": [
         "maxrects wasm"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2429"
+      ],
+      "result": "56 368 rectangles in 78-89 ms instead of 359-418 (Chrome), the same placements",
       "statusText": "The owner asked for it on 2026-12-10. N-539's packer takes 0.6 s of LPC Crowd's packed load (0.2-0.4 expected here), so 0.6 s is its ceiling. docs/internal/LPC_ATLAS_PLAN.md, step 4.",
       "next": "Step 4 of the plan: parity with the JavaScript, then Chrome."
     },
@@ -29298,7 +29311,7 @@
       "id": "E-605",
       "kind": "wasm",
       "area": "load",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The atlas worker's pixel loops (trim, hash, compare, masks) as SIMD kernels",
       "aliases": [
@@ -29306,8 +29319,10 @@
         "atlas hash simd"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2430"
+      ],
+      "result": "The crowd's frame scans 466 -> 104 ms, the same values",
       "statusText": "LPC Crowd's packed load spends about 1.6 s reading, trimming and hashing its sources and 0.4 s finding shared pictures (atlasBuildProbe, 2026-12-10). How much of it is JavaScript and how much the canvas's read-back is not known. docs/internal/LPC_ATLAS_PLAN.md, step 4.",
       "next": "A CPU profile of the atlas worker first; a kernel counts its copy into wasm memory."
     },
@@ -52249,6 +52264,102 @@
         "94644909",
         "5b7ff5f9",
         "df67d44b"
+      ]
+    },
+    {
+      "id": "R-2423",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "The atlas cache takes .lpc and Adobe files: the crowd's second visit without a bake packs nothing",
+      "verdict": "kept",
+      "text": "Second half: the atlas cache keeps the same binary and takes .lpc and Adobe files, keyed by their bytes. LPC Crowd with ?baked=0: 10.83 -> 5.46 s the first visit, 10.65 -> 2.46 the second (GTX 1650, Chrome, localhost, medians of 3). Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2424",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "A scene with a baked atlas downloads only the bake",
+      "verdict": "kept",
+      "text": "LPC Crowd, baked: 96.5 MB in 49 files -> 11.4 MB in 2; first draw 8.06 -> 2.13 s the first visit, 7.76 -> 2.11 the second (GTX 1650, Chrome, localhost, medians of 3). Little City 2.34 -> 1.90 s, Predator 1.88 -> 1.92 (a tie). A test checks that a baked scene asks for no loose file. Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2425",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "The bake as a lossless WebP and a versioned binary",
+      "verdict": "kept",
+      "text": "A bake is a lossless WebP and a versioned .bin (typed columns, gzip): the crowd's 28 MB JSON is 3.47 MB (3.93 before the review took out names nobody read), its 18.5 MB PNG 8.07 MB of WebP. Opaque pixels are exact; Chrome's decoder may differ by one step of 255 on see-through texels, under what a premultiplied texture holds. An older bake does not load: the error names the command. 0 px apart between baked and packed captures. Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2426",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "The piece tables without repeats, once in shared memory",
+      "verdict": "kept",
+      "text": "LPC Crowd, 47 characters: 656 422 layers and 1 023 distinct placements. The tables went from 37.4 MB cloned to every thread to 7.1 MB once, in one SharedArrayBuffer; the GPU clip table from 14.8 to 10.5 MB, made in 79 ms instead of 328; the emit's tables from 1 823 to 82 KB. A test reads every clip, step and layer from both forms and finds the same values; the captures are equal to the pixel. Playing, the whole atlas work against main: LPC Crowd pre-render 2.73 -> 2.15 ms and logic 0.82 -> 0.67 (4 pairs of 4, both under the 6 ms floor, so a guard and not a claim), Predator within 0.07 ms in every worker over 8 pairs. Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2427",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "The atlas read from its columns, and the builder without its description by name",
+      "verdict": "kept",
+      "text": "The page, the registry and the renderer read the atlas's columns in shared memory; nothing by name is cloned to a worker. The crowd's page process went from 2 877 to 2 203 MB (one run). The review (10 December) also took the description by name out of the builder: atlasBuild.js 1 190 -> 146 lines, 24 packed scenes and the three bakes equal frame by frame; the cold pack with it (atlasBuildProbe, 4 runs a side): the crowd 3 912 -> 3 127 ms, Little City 1 553 -> 1 427, Buenos Aires 925 -> 860. Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2428",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "Normal maps of the same part shared within 15 degrees",
+      "verdict": "kept",
+      "text": "Same-named parts whose normals differ by a mean angle of 15 degrees or less read one window; the texels it lacks are filled with the part's own. Lit, the 47 characters' normal maps take 6.8 MB of video memory instead of 62.9 (10 degrees: 16.5; 0: 50.2, identical ones only). Mean angle over what is shared 8.1 degrees, p95 23; a lit character pixel moves 1.0 of 255 by day and 1.5 by night. The owner approved 15 (assets.shareNormalsWithinDegrees). Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2429",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "The atlas packer in C",
+      "verdict": "kept",
+      "text": "wasm/atlasPack.c: 56 368 rectangles of the crowd in 78-89 ms the first run against 359-418 in JavaScript (Chrome); the pack phase of the load 936 -> 221 ms. The same placements, rectangle by rectangle. engine.wasm +8 KB, bundle +6.1 KB (gzip +4.5) with E-605. Kept.",
+      "commits": [
+        "b8327517"
+      ]
+    },
+    {
+      "id": "R-2430",
+      "date": "2026-12-10",
+      "time": "17:36",
+      "timeFrom": "recorded",
+      "title": "Trim, alphas, solid rectangle and hash of a frame in one C pass",
+      "verdict": "kept",
+      "text": "wasm/atlasFrameScan.c (trim, alphas, solid rectangle and hash in one pass): the crowd's frame scans 466 -> 104 ms. With E-604, the crowd's cold build 4 603 -> 3 205 ms and Buenos Aires's 1 062 -> 966. The same values as the JavaScript, kept in tests/reference. Kept.",
+      "commits": [
+        "b8327517"
       ]
     }
   ],
