@@ -7,9 +7,11 @@
  *   node scripts/checkTypesDrift.mjs            # fails on a missing declaration
  *   node scripts/checkTypesDrift.mjs --all      # also list classes that only report
  *
- * Gated (exit 1 when the runtime has a public member the .d.ts lacks):
- * GameObject, Scene, GameEngine, and the keys of the WEED namespace. Public =
- * not starting with "_". Declared but not at runtime is reported as stale.
+ * Gated (exit 1 when the runtime has a public member the .d.ts lacks, or the
+ * .d.ts declares a method the runtime lost): the classes in GATED, and the keys
+ * of the WEED namespace. Public = not starting with "_". The others in
+ * REPORTED only list their gaps (with --all). Engine helpers that have no
+ * underscore are listed in INTERNAL.
  * No TypeScript dependency: the class blocks are read with a brace counter.
  */
 import fs from 'node:fs';
@@ -91,8 +93,11 @@ function runtimeMembers(Cls) {
 const idx = await import(pathToFileURL(path.join(root, 'src/index.js')).href);
 const WEED = idx.default;
 
-const GATED = ['GameObject', 'Scene', 'GameEngine'];
-/** Public by name, engine plumbing in fact: not part of the game-facing types. */
+const GATED = ['GameObject', 'Scene', 'GameEngine', 'Collider', 'SpriteRenderer', 'LiquidFun', 'Box2d', 'Ray', 'Query'];
+/**
+ * Public by name, engine plumbing in fact: not part of the game-facing types. A name under a class holds for the
+ * classes that extend it (every component has Component's).
+ */
 const INTERNAL = new Set([
   'GameObject.bindToEntitySlot',
   'GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT',
@@ -105,23 +110,49 @@ const INTERNAL = new Set([
   'GameObject.nextTick',
   'Scene.ensureOptionalComponentPools',
   'Scene.killWorkers',
+  'Component.clearArrays',
+  'Component.getBufferSize',
+  'Collider.MAX_POLYGON_VERTICES',
+  'Collider.polyBase',
+  'Collider.polygonArea',
+  'Collider.polygonInertia',
+  'Collider.setPolygonShape',
+  'SpriteRenderer.bakeLocalOffsetFromWorld',
+  'SpriteRenderer.fract01',
+  'SpriteRenderer.packTileOffset01',
+  'SpriteRenderer.unpackTileOffset01',
+  'SpriteRenderer.recountRow',
+  'SpriteRenderer.usersOfRow',
+  'SpriteRenderer.zIndexUsers',
 ]);
-const REPORTED = ['RigidBody', 'Collider', 'SpriteRenderer', 'Tween', 'Camera', 'Layer', 'Query', 'SoundManager'];
+// Layer and SoundManager hold every member a game uses, but each has a dozen or two engine helpers without an
+// underscore: gated, the exceptions above would be longer than what they guard. The rest are not typed yet.
+const REPORTED = ['RigidBody', 'Tween', 'Camera', 'Layer', 'SoundManager'];
+
+/** `Collider`, `Component`: the class and what it extends in the .d.ts, nearest first. */
+function chainOf(name) {
+  const chain = [];
+  for (let n = name; n; n = new RegExp(`export (?:declare )?class ${n}\\s+extends\\s+(\\w+)`).exec(dts)?.[1]) chain.push(n);
+  return chain;
+}
 
 let missingCount = 0;
 const lines = [];
 for (const name of [...GATED, ...(showAll ? REPORTED : [])]) {
-  const Cls = WEED[name];
-  const body = blockOf('class', name);
-  const decl = declaredMembers(body);
-  const run = runtimeMembers(Cls);
-  const isInternal = (k) => INTERNAL.has(`${name}.${k}`);
+  const run = runtimeMembers(WEED[name]);
+  const chain = chainOf(name);
+  const decl = { inst: new Set(), stat: new Set(), methods: new Set() };
+  for (const c of chain) {
+    const d = declaredMembers(blockOf('class', c));
+    for (const kind of Object.keys(decl)) for (const k of d[kind]) decl[kind].add(k);
+  }
+  const isInternal = (k) => chain.some((c) => INTERNAL.has(`${c}.${k}`));
   const missing = [...run.inst].filter((k) => !decl.inst.has(k) && !decl.stat.has(k) && !isInternal(k));
   const missingStatic = [...run.stat].filter((k) => !decl.stat.has(k) && !decl.inst.has(k) && !isInternal(k));
   // Fields and component accessors are made at runtime, so only declared methods can be stale.
   const stale = [...decl.methods].filter((k) => k !== 'constructor' && !run.inst.has(k) && !run.stat.has(k));
   const gated = GATED.includes(name);
-  if (gated) missingCount += missing.length + missingStatic.length;
+  if (gated) missingCount += missing.length + missingStatic.length + stale.length;
   if (missing.length || missingStatic.length || stale.length) {
     lines.push(`${name}${gated ? '' : ' (report only)'}:`);
     if (missing.length) lines.push(`  missing in .d.ts: ${missing.sort().join(', ')}`);
@@ -142,5 +173,5 @@ if (missingCount > 0) {
   console.error(`\ntypes drift: ${missingCount} public runtime member(s) not declared in types/weed.d.ts`);
   process.exitCode = 1;
 } else {
-  console.log('types drift: GameObject, Scene, GameEngine, WEED and config.wasm are declared');
+  console.log(`types drift: ${GATED.join(', ')} and the WEED namespace are declared`);
 }

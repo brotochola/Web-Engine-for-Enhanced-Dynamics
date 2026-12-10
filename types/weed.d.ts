@@ -24,7 +24,16 @@ export {
 
 // --- Config / enums (from ConfigDefaults.js) ---
 
-export const ShapeType: Readonly<{ Box: 0; Circle: 1; Polygon: 2 }>;
+export const ShapeType: Readonly<{
+  Box: 0;
+  Circle: 1;
+  Polygon: 2;
+  Chain: 3;
+  BOX: 0;
+  CIRCLE: 1;
+  POLYGON: 2;
+  CHAIN: 3;
+}>;
 export const MAX_POLYGON_VERTICES: 8;
 export const Box2dBodyType: Readonly<Record<string, number>>;
 export const STATE_CHANNELS: Readonly<Record<string, number>>;
@@ -1012,6 +1021,18 @@ export interface SoundManagerSlotSABConfig {
   maxSlots: number;
 }
 
+/** A mixer bus from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
+export interface AudioChannel {
+  readonly name: string;
+  /** 0..1. */
+  volume: number;
+  /** -1..1. */
+  pan: number;
+  muted: boolean;
+  /** The bus compressor's linear gain; 1 = not cutting. */
+  readonly reduction: number;
+}
+
 export interface AdobeAnimClipBounds {
   minX: number;
   minY: number;
@@ -1251,7 +1272,8 @@ export interface SceneAssetsManifest {
    * "Static flowfields".
    */
   flowfields?: Record<string, string>;
-  shaders?: Record<string, string>;
+  /** name → the file's URL, or `{ webgl, webgpu }`: the file for each renderer backend (the scene's backend must have its entry). */
+  shaders?: Record<string, string | { webgl?: string; webgpu?: string }>;
   /**
    * N-312: the scene's own files (a level, a map, a binary table it reads itself), fetched with the other assets and
    * handed over as `scene.files` before preload(): name → URL (its bytes, an ArrayBuffer), or
@@ -1717,21 +1739,30 @@ export interface JointActiveEntry {
 
 export declare const VERSION: string;
 
+/** The typed array class of a component column. */
+export type ComponentColumnType =
+  | typeof Float32Array
+  | typeof Float64Array
+  | typeof Int8Array
+  | typeof Int16Array
+  | typeof Int32Array
+  | typeof Uint8Array
+  | typeof Uint16Array
+  | typeof Uint32Array;
+
+/**
+ * An `ARRAY_SCHEMA` entry: the typed array class, or `{ type, length }` for a strided column (`length` values per entity);
+ * `entityId: true` marks a field a save remaps through its restore id map.
+ */
+export type ComponentColumn = ComponentColumnType | { type: ComponentColumnType; length?: number; entityId?: boolean };
+
 export declare class Component {
   static sharedBuffer: SharedArrayBuffer | null;
   /** Where the component's block starts in `sharedBuffer` (0 for a buffer of its own). */
   static sharedBufferByte: number;
   static globalEntityCount: number;
   static componentId: number | null;
-  static ARRAY_SCHEMA: Record<
-    string,
-    | typeof Float32Array
-    | typeof Int32Array
-    | typeof Int16Array
-    | typeof Uint8Array
-    | typeof Uint16Array
-    | typeof Uint32Array
-  >;
+  static ARRAY_SCHEMA: Record<string, ComponentColumn>;
   index: number;
   owner?: GameObject;
   /** `byteOffset`: the block's start in `buffer`, a multiple of 8 (default 0). */
@@ -1903,6 +1934,7 @@ export declare class GameObject {
   get meshRenderer(): MeshRenderer | null;
   get adobeAnimComponent(): AdobeAnimComponent | null;
   get lpcAnimComponent(): LpcAnimComponent | null;
+  get directionalSprite(): DirectionalSprite | null;
   get lightEmitter(): LightEmitter | null;
   get flashComponent(): FlashComponent | null;
   get shadowCaster(): ShadowCaster | null;
@@ -2406,11 +2438,6 @@ export declare class Query {
   static reset(): unknown;
   static ensureSystem(): QuerySystem;
   static bindSystem(system: QuerySystem): void;
-  static bindWorker(fns: {
-    query: (componentClasses: ReadonlyArray<typeof Component>) => Uint16Array;
-    queryActiveEntities: (componentClasses: ReadonlyArray<typeof Component>) => Uint16Array;
-    queryActiveEntitiesSlow: (componentClasses: ReadonlyArray<typeof Component>) => Uint16Array;
-  }): void;
   static buildQueries(registeredClasses: SceneRegisteredClassEntry[]): void;
   static definePrecomputedQueries(
     componentClasses: QuerySystemPrecomputeComponentMap,
@@ -2423,7 +2450,32 @@ export declare class Query {
   static getPrecomputedQueryCount(): number;
   static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
   static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
+  /** Logic frame that last published this precomputed active query. -1 if unknown. */
+  static queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
   static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
+}
+
+/** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits`. */
+export interface Box2dFilter {
+  categoryBits?: number;
+  maskBits?: number;
+}
+
+/** What `Box2d.castRayClosest` fills: `hit` is false on a miss (then `entityIndex` is -1); `fraction` is along the displacement. */
+export interface Box2dRayHit {
+  hit: boolean;
+  entityIndex: number;
+  fraction: number;
+  hitX: number;
+  hitY: number;
+}
+
+/** One shape a `Box2d.castRayAll` ray crossed. */
+export interface Box2dRayAllHit {
+  entityIndex: number;
+  fraction: number;
+  hitX: number;
+  hitY: number;
 }
 
 export declare class Box2d {
@@ -2432,68 +2484,33 @@ export declare class Box2d {
   static physicsWorkerAbsent: boolean;
   static beginFrame(): void;
   static consumeStats(): { ms: number; count: number };
-  static queryAABB(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    out?: unknown,
-    filter?: unknown,
-  ): unknown;
-  static queryAABBAsync(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    out?: unknown,
-    filter?: unknown,
-  ): Promise<unknown>;
-  static overlapCircle(
-    cx: number,
-    cy: number,
-    radius: number,
-    out?: unknown,
-    filter?: unknown,
-  ): unknown;
-  static overlapCircleAsync(
-    cx: number,
-    cy: number,
-    radius: number,
-    out?: unknown,
-    filter?: unknown,
-  ): Promise<unknown>;
-  static castRayClosest(
-    ox: number,
-    oy: number,
-    dx: number,
-    dy: number,
-    out?: unknown,
-    filter?: unknown,
-  ): unknown;
+  /** Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`). */
+  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): number;
+  static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
+  static overlapCircle(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): number;
+  static overlapCircleAsync(cx: number, cy: number, radius: number, out: Int32Array, filter?: Box2dFilter): Promise<number>;
+  /** `dx, dy` is a displacement, not a point. Returns `out` (or a new object). */
+  static castRayClosest(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayHit | null, filter?: Box2dFilter): Box2dRayHit;
   static castRayClosestAsync(
     ox: number,
     oy: number,
     dx: number,
     dy: number,
-    out?: unknown,
-    filter?: unknown,
-  ): Promise<unknown>;
-  static castRayAll(
-    ox: number,
-    oy: number,
-    dx: number,
-    dy: number,
-    out?: unknown,
-    filter?: unknown,
-  ): unknown;
+    out?: Box2dRayHit | null,
+    filter?: Box2dFilter,
+  ): Promise<Box2dRayHit>;
+  /** `count` rays (at most 4096) in one round trip: `rays` is interleaved ox, oy, dx, dy; `entities[i]` gets the hit id or -1. Returns how many were cast. */
+  static castRayClosestBatch(count: number, rays: ArrayLike<number>, entities: Int32Array, filter?: Box2dFilter): number;
+  /** Fills `out` (or a new array) with one entry per shape crossed; entries already in `out` are reused. */
+  static castRayAll(ox: number, oy: number, dx: number, dy: number, out?: Box2dRayAllHit[] | null, filter?: Box2dFilter): Box2dRayAllHit[];
   static castRayAllAsync(
     ox: number,
     oy: number,
     dx: number,
     dy: number,
-    out?: unknown,
-    filter?: unknown,
-  ): Promise<unknown>;
+    out?: Box2dRayAllHit[] | null,
+    filter?: Box2dFilter,
+  ): Promise<Box2dRayAllHit[]>;
   static explode(
     optsOrX:
       | {
@@ -2565,7 +2582,13 @@ export declare class Scene {
    * `(number | typeof Player)[][]` rather than tuples (TypeScript users can write `as const`).
    */
   static entities: ReadonlyArray<SceneEntityDefinitionTuple | ReadonlyArray<typeof GameObject | number>>;
-  static sharedResources: Array<[typeof SharedResource, Record<string, unknown>]>;
+  /**
+   * `[[GameState, { score: { type: Int32Array, mailbox: true } }]]`: each class with its schema. Plain arrays are accepted
+   * too, as for `entities`.
+   */
+  static sharedResources: ReadonlyArray<
+    [typeof SharedResource, Record<string, unknown>] | ReadonlyArray<typeof SharedResource | Record<string, unknown>>
+  >;
   /**
    * DX-CUSTOMWORKER: the game's own workers, `[Class]` or `[Class, { count, fixedFps, noLimitFPS }]` rows, at most 8
    * copies in all.
@@ -3221,10 +3244,18 @@ export declare class Noise2D {
 }
 
 export declare class Ray {
-  /** Aliases of {@link ShapeType} (Box=0, Circle=1, Polygon=2). */
+  /** Aliases of {@link ShapeType} (Box=0, Circle=1, Polygon=2, Chain=3). */
   static readonly SHAPE_BOX: number;
   static readonly SHAPE_CIRCLE: number;
   static readonly SHAPE_POLYGON: number;
+  static readonly SHAPE_CHAIN: number;
+  /** Warn when castDir / linecastDir get a direction that is not a unit vector (set from `config.debug.assertRotCSUnit`). */
+  static assertRotCSUnit: boolean;
+  /** Engine timing, set from `config.debug.collectDetailedStats`: the outermost call of each frame is counted. */
+  static collectDetailedStats: boolean;
+  static beginFrame(): void;
+  /** A borrowed `{ ms, count }`: read it before the next call. */
+  static consumeStats(): { ms: number; count: number };
 
   static cast(
     xFrom: number,
@@ -3241,7 +3272,8 @@ export declare class Ray {
     yTo: number,
     maxDist?: number,
     mask?: number,
-    out?: RayHitInfo | null
+    out?: RayHitInfo | null,
+    excludeEntity?: number
   ): RayHitInfo;
   static castAll(
     xFrom: number,
@@ -3259,6 +3291,19 @@ export declare class Ray {
     x2: number,
     y2: number,
     excludeEntities?: Set<number> | number[] | null,
+    mask?: number,
+    out?: RayLinecastResult | null
+  ): RayLinecastResult;
+  /** Like {@link Ray.cast}, with a unit direction and a finite `maxDist` > 0 (skips a square root); -1 when `maxDist` is not finite or is 0. */
+  static castDir(x: number, y: number, dirX: number, dirY: number, maxDist: number, mask?: number): number;
+  /** Like {@link Ray.linecast}, with a unit direction and a length (skips a square root); `excludeEntities` may also be one entity index. */
+  static linecastDir(
+    x1: number,
+    y1: number,
+    dirX: number,
+    dirY: number,
+    rayLength: number,
+    excludeEntities?: Set<number> | number[] | number | null,
     mask?: number,
     out?: RayLinecastResult | null
   ): RayLinecastResult;
@@ -3805,8 +3850,6 @@ export declare class Layer {
   readonly name: string;
   /** Set during `_register`; built-in layers are `true`. */
   readonly _builtIn: boolean;
-  /** e.g. `background`, `world`, `screenRT`. */
-  readonly _layerType: string;
 
   constructor(id: number, name: string);
 
@@ -3850,8 +3893,13 @@ export declare class Layer {
   get containerBlendModeId(): number;
   get hasRenderQueue(): boolean;
   get builtIn(): boolean;
-  get layerType(): string;
+  /** What the layer holds now: a {@link LAYER_KIND}. Setting a scenery picture changes it. */
+  get kind(): string;
   get densitySource(): LayerDensitySource;
+  /** A compute layer's source ({@link LAYER_COMPUTE_SOURCE}), or null. */
+  get computeSource(): number | string | null;
+  /** A compute layer's pass list and module names (read-only mirror of its config), or null. */
+  get compute(): Readonly<Record<string, unknown>> | null;
   get splat(): {
     radius: number;
     falloff: LayerSplatFalloff;
@@ -3863,8 +3911,19 @@ export declare class Layer {
   getUniform(name: string): number | Float32Array | undefined;
   setSplatRadius(worldPx: number): this;
 
-  setStaticBackground(textureId: string): void;
-  setCoverBackground(
+  /**
+   * Copy a rectangle of a picture from a shared array into the layer's texture (`shader.textures` or `compute.textures`),
+   * no x, y, width, height for the whole picture. Joins a copy the renderer has not taken yet. `bytes` is a field of a
+   * SharedResource the game just edited.
+   */
+  updateTexture(name: string, bytes: ArrayBufferView, x?: number, y?: number, width?: number, height?: number): this;
+  /** Copy a shared array into the layer's named compute buffer; no offset and count for the whole buffer. */
+  updateBuffer(name: string, bytes: ArrayBufferView, offset?: number, count?: number): this;
+
+  /** Scenery layers (`kind` cover, static, tiling, tilemap): a world-stretched picture that does not tile. */
+  setStatic(textureId: string, opts?: number | { parallax?: number | { x?: number; y?: number } }): void;
+  /** A picture that fills the viewport, with optional pan and zoom parallax. */
+  setCover(
     textureOrOpts:
       | string
       | {
@@ -3875,7 +3934,11 @@ export declare class Layer {
           zoomParallax?: number;
         }
   ): void;
-  setTilingBackground(textureId: string, tileScale?: number): void;
+  /** A repeating picture; the second argument is the tile scale, or the options. */
+  setTiling(
+    textureId: string,
+    tileScaleOrOpts?: number | { tileScale?: number; parallax?: number | { x?: number; y?: number } }
+  ): void;
   /** Tiled map as native GPU GID pages. Resolves after the pixi worker uploads pages. */
   setTilemap(
     tilemapId: string,
@@ -3887,19 +3950,21 @@ export declare class Layer {
       cache?: boolean;
     }
   ): Promise<void>;
-  setTilemapBackground(tilemapId: string, options?: Record<string, unknown>): Promise<void>;
-  clearBackground(): void;
+  /** Remove the scenery picture. */
+  clear(): void;
 
   static readonly MAX_LAYERS: 16;
-  static ENTITIES_ID: number;
+  static entitiesId: number;
   static count: number;
   static initialized: boolean;
 
-  static get BACKGROUND(): Layer;
-  static get DECALS(): Layer;
-  static get CASTED_SHADOWS(): Layer;
-  static get ENTITIES(): Layer;
-  static get LIGHTING(): Layer;
+  /** The built-in layers by name; a scene's own layers are the dynamic names below. */
+  static get decals(): Layer;
+  static get castedShadows(): Layer;
+  static get entities(): Layer;
+  static get lighting(): Layer;
+  /** A layer the scene declared in `config.layers`, by its name (set at init; `Layer.water`). Not typed more closely: a name can be any. */
+  static [layerName: string]: any;
 
   static get(name: string): Layer | null;
   static getById(id: number): Layer | null;
@@ -3924,7 +3989,6 @@ export declare class Layer {
   static getSerializableData(): LayerSerializableData;
   static initializeFromBuffers(data: LayerWorkerInitBuffers | null | undefined): void;
   static reset(): void;
-  static resolveBackgroundReady(layerId: number, requestId: number | null | undefined): void;
 }
 
 export declare class TileMapLayer {
@@ -4012,6 +4076,11 @@ export declare class TileMap {
 
   static count: number;
   static initialized: boolean;
+  /**
+   * A tilemap of the scene's `assets.tilemaps`, by its name (`TileMap.myTilemap`), and each of its layers the same way on it
+   * (`TileMap.myTilemap.walls`), for hot loops. A name that clashes with a member is skipped: use {@link TileMap.get}.
+   */
+  static [tilemapName: string]: any;
   static get(name: string): TileMap | null;
   static getById(id: number): TileMap | null;
   static getAll(): TileMap[];
@@ -4153,6 +4222,17 @@ export declare class SoundManager {
   static getMasterVolume(): number;
   static setMuted(muted: boolean): void;
   static isMuted(): boolean;
+  /** Bus handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
+  static channel(name: string): AudioChannel;
+  /** The declared bus names, in declaration order. */
+  static listChannels(): string[];
+  /** The master compressor's linear gain written by the worklet; 1 = not cutting. */
+  static getMasterReduction(): number;
+  /** Zero the count of sounds dropped by a full bus (`getMetrics().dropped`). */
+  static clearDropped(): void;
+  /** Full teardown for engine shutdown (a scene switch uses {@link SoundManager.reset} and keeps the AudioContext). */
+  static dispose(): Promise<void>;
+  static getChannelSAB(): SharedArrayBuffer | null;
 }
 
 export interface SaveMeta {
@@ -4448,6 +4528,8 @@ export declare class Collider extends Component {
     collisionMask: typeof Uint32Array;
     collisionGroupIndex: typeof Int32Array;
     friction: typeof Float32Array;
+    restitution: typeof Float32Array;
+    enableHitEvents: typeof Uint8Array;
     visualRange: typeof Float32Array;
   };
   static active: Uint8Array;
@@ -4462,7 +4544,18 @@ export declare class Collider extends Component {
   static collisionMask: Uint32Array;
   static collisionGroupIndex: Int32Array;
   static friction: Float32Array;
+  static restitution: Float32Array;
+  static enableHitEvents: Uint8Array;
   static visualRange: Float32Array;
+  /** Bounce, 0 and up (Box2D restitution). */
+  get restitution(): number;
+  set restitution(value: number);
+  /**
+   * A shape's hard-impact events (CollisionListener's `onCollisionHit`). A change on a live entity makes the body again,
+   * keeping its velocity.
+   */
+  get enableHitEvents(): boolean;
+  set enableHitEvents(value: boolean | number);
   get radius(): number;
   set radius(value: number);
   get width(): number;
@@ -4491,6 +4584,13 @@ export declare class Collider extends Component {
     polygonCount: number,
   ): boolean;
   static clearFixtures(index: number): void;
+  /**
+   * One Box2D chain on the entity's body; `xy` is local interleaved x, y and stays the caller's. Open: the first and last
+   * points are ghosts; loop: every edge collides. `count` is the vertex count (half of `xy.length` when left out). False
+   * on a failure, warned once per cause.
+   */
+  static setChain(index: number, xy: ArrayLike<number>, count?: number | null, loop?: boolean): boolean;
+  static clearChain(index: number): void;
   // E-533: the setters by index (the instance's setters call these): for code that holds an index, not an entity.
   static setActive(index: number, on: boolean | number): void;
   static setShapeType(index: number, shapeType: number): void;
@@ -4521,6 +4621,9 @@ export declare class Collider extends Component {
     polygonCount: number,
   ): boolean;
   clearFixtures(): void;
+  /** {@link Collider.setChain} on this entity. */
+  setChain(xy: ArrayLike<number>, count?: number | null, loop?: boolean): boolean;
+  clearChain(): void;
   get fixtureCount(): number;
   /**
    * Size to the sprite as drawn (frame × scale): a box gets width/height, a circle
@@ -4675,6 +4778,7 @@ export declare class SpriteRenderer extends Component {
     layerMask: typeof Uint16Array;
     renderVisible: typeof Uint8Array;
     isItOnScreen: typeof Uint8Array;
+    zIndex: typeof Int16Array;
     renderDirty: typeof Uint8Array;
     keyedDirty: typeof Uint8Array;
     screenX: typeof Float32Array;
@@ -4729,6 +4833,8 @@ export declare class SpriteRenderer extends Component {
   static layerMask: Uint16Array;
   static renderVisible: Uint8Array;
   static isItOnScreen: Uint8Array;
+  /** Draw order inside the layer, larger in front; 0 with ySort off is emit order. Write it as `spriteRenderer.zIndex`: the sort runs while any sprite has one. */
+  static zIndex: Int16Array;
   static renderDirty: Uint8Array;
   /** E-177: the statics the GPU draws changed since pre-render's emit last marked them for the keyed frames (1). */
   static keyedDirty: Uint8Array;
@@ -5682,7 +5788,7 @@ export declare class BulletComponent extends Component {
 export interface FSM extends ComponentFields<(typeof FSM)['ARRAY_SCHEMA']> {}
 export interface Transform extends ComponentFields<(typeof Transform)['ARRAY_SCHEMA']> {}
 export interface RigidBody extends ComponentFields<(typeof RigidBody)['ARRAY_SCHEMA']> {}
-export interface Collider extends ComponentFields<(typeof Collider)['ARRAY_SCHEMA']> {}
+export interface Collider extends ComponentFields<Omit<(typeof Collider)['ARRAY_SCHEMA'], 'enableHitEvents'>> {}
 export interface MeshRenderer extends ComponentFields<(typeof MeshRenderer)['ARRAY_SCHEMA']> {}
 export interface SpriteRenderer extends ComponentFields<(typeof SpriteRenderer)['ARRAY_SCHEMA']> {}
 export interface AdobeAnimComponent extends ComponentFields<(typeof AdobeAnimComponent)['ARRAY_SCHEMA']> {}
@@ -5940,6 +6046,9 @@ export const LIQUIDFUN_FLAGS: Readonly<{
   SPRING: number;
   BARRIER: number;
   STATIC_PRESSURE: number;
+  COLOR_MIXING: number;
+  REPULSIVE: number;
+  REACTIVE: number;
 }>;
 
 export const LIQUIDFUN_GROUP_FLAGS: Readonly<{
@@ -6006,6 +6115,29 @@ export declare class LiquidFun {
   static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out?: unknown): Promise<unknown>;
   static rayCast(x1: number, y1: number, x2: number, y2: number, out?: unknown): unknown;
   static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out?: unknown): Promise<unknown>;
+  /** Packed user-data bits on one particle. */
+  static setUserData(index: number, bits: number): void;
+  /** Fire-and-forget: add `add` to the low 8 bits of each of the first `count` indices (clamped at 255). One ring slot; overwrites a pending list not yet drained. False when nothing was queued. */
+  static addUserData(indices: ArrayLike<number>, count: number, add: number): boolean;
+  /** Fire-and-forget: write the same bits on each of the first `count` indices. One ring slot. False when nothing was queued. */
+  static setUserDataList(indices: ArrayLike<number>, count: number, bits: number): boolean;
+  /** Packed RGBA (0xAARRGGBB) on one particle. */
+  static setColor(index: number, rgba: number): void;
+  /** Particle flags ({@link LIQUIDFUN_FLAGS} bits). */
+  static setFlags(index: number, bits: number): void;
+  static setViscousScale(index: number, scale: number): void;
+  /** {@link LIQUIDFUN_GROUP_FLAGS} bits of one group. */
+  static setGroupFlags(groupId: number, flags: number): void;
+  /** Destroy one particle. */
+  static destroyParticle(index: number): void;
+  /** Spawn a single particle through the command ring. `color` is 0xAARRGGBB; `tint` is 0xRRGGBB. */
+  static createParticle(options?: { x: number; y: number; vx?: number; vy?: number; flags?: number; userData?: number; color?: number; tint?: number }): void;
+  /**
+   * Pull live members out of a group into a new group; the indices are invalid after. On a logic worker it waits for physics;
+   * on the main thread use {@link LiquidFun.extractAsync}. Returns the new group id, or -1.
+   */
+  static extract(groupId: number, indices: ArrayLike<number>, count: number, opts?: { groupFlags?: number }): number;
+  static extractAsync(groupId: number, indices: ArrayLike<number>, count: number, opts?: { groupFlags?: number }): Promise<number>;
 }
 
 export declare const DECORATION_Y_SORT_SCALE: number;
@@ -6017,6 +6149,9 @@ export declare const PARTICLE_SORT_BIAS: number;
 export declare const SWAY_OFF: 0;
 export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
+export declare const SWAY_LOOP_SKEW: 3;
+/** The "no parent" id for the scene's entity id width. */
+export declare function decorationNoParent(): number;
 
 export declare class DecorationPool extends SharedAtomicPool {
   static poolName: string;
@@ -6291,7 +6426,7 @@ export declare class Joint extends SharedAtomicPool {
 
 export declare class Flash extends GameObject {
   static scriptUrl: null;
-  static readonly components: ReadonlyArray<typeof LightEmitter | typeof FlashComponent>;
+  static components: Array<typeof LightEmitter | typeof FlashComponent>;
   static maxFlashes: number;
   static initialized: boolean;
   get lightEmitter(): LightEmitter;
