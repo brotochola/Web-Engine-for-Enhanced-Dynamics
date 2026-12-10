@@ -86,7 +86,6 @@ export class PixiAssets {
     this.animationFrameCount = null;
     /** By texture id (an animation, then each single frame): its first textureId (textureMetadata.js textureIdStarts). */
     this.textureIdStart = new Int32Array(0);
-    this.atlasUnshaded = false;
     this.atlasMapsSource = null; // DX-MAPS: the atlas's twin page (src/render/spriteMaps.js), when a sheet has maps
     /**
      * SST-19: the atlas's pictures the page posted before the init ('atlasBitmaps'), their sources made and uploaded once the
@@ -107,8 +106,6 @@ export class PixiAssets {
     if (atlas === null || (early === null && !pictures?.imageBitmaps)) return;
     this.atlas = atlas;
     this.atlasSource = early?.source ?? this._atlasSourceOf(early?.imageBitmaps ?? pictures.imageBitmaps);
-    // DX-UNSHADED: a sheet of the atlas is unshaded.
-    this.atlasUnshaded = atlas.unshaded;
     // E-497: the twin page's format, before any reader's program is made.
     setTwinFormat(atlas.mapsFormat);
     // DX-MAPS: the atlas's twin page (heights and normals), data: nearest, no premultiplied alpha, E-596's point-sampled

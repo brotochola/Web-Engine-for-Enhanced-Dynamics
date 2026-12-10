@@ -3,12 +3,9 @@
 
 import { atlasKernel } from './atlasKernels.js';
 
-// The kernel's record (wasm/atlasPack.c Packer), in 32-bit words from RECORD_BYTE: what this file writes, then what the
-// kernel does (the small and the large free rectangles there are).
+// The kernel's record (wasm/atlasPack.c Packer), in 32-bit words from RECORD_BYTE: what this file writes, then the kernel's.
 const RECORD_BYTE = 64;
 const RECORD_WORDS = 27;
-const SMALL_COUNT = 19;
-const LARGE_COUNT = 20;
 /** Small free rectangles are listed by exact size up to this side, and by place in squares this wide. */
 const SMALL_SIDE = 64;
 /** How many frames a call places: V8 goes on to its optimized code between calls, never inside one. */
@@ -52,12 +49,6 @@ export class MaxRectsPacker {
     this._taken = [];
     /** How many free rectangles of each kind its bin has room for. */
     this._room = LEAST_ROOM;
-  }
-
-  /** How many free rectangles there are. */
-  get freeCount() {
-    const words = new Uint32Array(this._enter().memory.buffer, RECORD_BYTE, RECORD_WORDS);
-    return words[SMALL_COUNT] + words[LARGE_COUNT];
   }
 
   /** @returns {{ x: number, y: number, width: number, height: number } | null} null: it fits nowhere */
@@ -106,7 +97,7 @@ export class MaxRectsPacker {
   }
 
   /** The kernel with its bin in the memory, and room for a list of `coming` rectangles: they leave about a fourth as many free. */
-  _enter(coming = 0) {
+  _enter(coming) {
     const kernel = atlasKernel('packer');
     if (kernel.holds !== this || this._room < coming) this._open(Math.max(this._room, coming));
     return kernel;
