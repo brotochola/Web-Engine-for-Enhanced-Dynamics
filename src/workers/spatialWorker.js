@@ -2293,6 +2293,7 @@ class SpatialWorker extends AbstractWorker {
       // did not age there, and the worker that had it wrote its own over it. Neither its schedule nor its skin may keep it.
       const life = slotLife[entityA];
       if (!wasHere || listLife[entityA] !== life) {
+        if (listLife[entityA] !== life) this._poseSpawned(entityA);
         listLife[entityA] = life;
         candCountOf[entityA] = 0;
         reuseInitialized[entityA] = 0;
@@ -2339,6 +2340,26 @@ class SpatialWorker extends AbstractWorker {
     }
 
     return rebuilds;
+  }
+
+  /**
+   * The search's pose for an entity spawned in a slot that had another: where it is now. A grid rewritten for what moved
+   * (_rebuildMovedRows) still has the slot where that one died, if the two came in one tick: the active list is the same,
+   * and physics lists the new body a step or two later. Its cells change then; its neighbours are its own from now.
+   */
+  _poseSpawned(e) {
+    if (Collider.active[e] === 0) return; // without a collider the rewrite looks at the position itself
+    const r = getColliderBounds(e, _boundsResult);
+    const poses = this.entityPosData;
+    const at = e * 4;
+    const x = poses[at];
+    const y = poses[at + 1];
+    const half = poses[at + 2];
+    poses[at] = r.posX;
+    poses[at + 1] = r.posY;
+    poses[at + 2] = r.halfW > r.halfH ? r.halfW : r.halfH;
+    // E-136: the rows that have it are filtered again.
+    if (poses[at] !== x || poses[at + 1] !== y || poses[at + 2] !== half) this._poseChanged = true;
   }
 
   /**
