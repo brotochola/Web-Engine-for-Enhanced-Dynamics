@@ -2442,7 +2442,8 @@ export interface QueryPrecomputedDefinition {
   resultOffset: number;
 }
 
-export declare class QuerySystem {
+/** The type of `scene.querySystem`: the package exports no such class, so it is no value to import. */
+export interface QuerySystem {
   entityMetadata: QueryEntityMetadataEntry[];
   queryToTypeMask: Map<bigint, bigint>;
   precomputedQueries: QueryPrecomputedDefinition[];
@@ -4031,7 +4032,8 @@ export declare class Layer {
   static reset(): void;
 }
 
-export declare class TileMapLayer {
+/** The type of a tilemap's layers (getLayer, getLayers): the package exports no such class, so it is no value to import. */
+export interface TileMapLayer {
   readonly name: string;
   readonly data: Int32Array;
   readonly mapWidth: number;
@@ -4987,7 +4989,7 @@ export interface AdobeAnimSetAssetOptions {
   alpha?: number;
   tint?: number;
   visible?: boolean;
-  layerId?: number;
+  layerMask?: number;
 }
 
 export declare class AdobeAnimComponent extends Component {
