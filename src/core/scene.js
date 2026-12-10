@@ -3283,8 +3283,8 @@ class Scene extends SceneCore {
 
   pause() {
     this.state.pause = true;
-    this._pauses++;
     Time._stopSimClock();
+    this._pauses++;
     this._postToRunning('pause');
   }
 
