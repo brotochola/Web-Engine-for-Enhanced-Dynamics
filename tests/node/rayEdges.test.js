@@ -8,7 +8,8 @@ import { Ray } from '../../src/core/ray.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
 
 // The rays of a game whose walls and spawns sit on round numbers: one that starts exactly on a cell's edge, one along a
-// wall's side, and maxDist as the guide gives it (cast and castAll stop the ray there, castWithInfo refuses a longer one).
+// wall's side, one through a turned wall, and maxDist as the guide gives it (cast and castAll stop the ray there,
+// castWithInfo refuses a longer one).
 
 const CELL = 128;
 const COLS = 8;
@@ -65,6 +66,28 @@ test('a ray that starts on a cell\'s edge and goes left or up crosses the cells 
   // A line of sight between two entities, the first of them on the edge.
   world([[480, 440, 20, 20], [512, 400, 4, 4], [412, 525, 4, 4]]);
   assert.equal(Ray.hasLineOfSight(1, 2), false);
+});
+
+test('a turned box is hit where it stands, its offset turned with it', () => {
+  // A 100 x 10 wall, its centre 20 px off the entity, turned a quarter: 10 wide and 100 tall at (320, 340).
+  world([[320, 320, 100, 100]]);
+  Collider.height[0] = 10;
+  Collider.offsetX[0] = 20;
+  Transform.rotC = Float32Array.of(0);
+  Transform.rotS = Float32Array.of(1);
+  try {
+    const through = Ray.castWithInfo(260, 380, 380, 380);
+    assert.equal(through.hit, true);
+    assert.equal(through.distance, 55);
+    assert.equal(Ray.cast(345, 260, 345, 380), -1, 'beside it, where it would be unturned');
+    // An eighth about its own centre: hit at its upper left end, and not in the corner of its bounds under that end.
+    Collider.offsetX[0] = 0;
+    Transform.rotC[0] = Transform.rotS[0] = Math.SQRT1_2;
+    assert.equal(Ray.cast(290, 260, 290, 380), 0);
+    assert.equal(Ray.cast(290, 310, 290, 380), -1);
+  } finally {
+    Transform.rotC = Transform.rotS = undefined;
+  }
 });
 
 test('castAll: a ray along a wall\'s side gives no hit with a NaN distance', () => {

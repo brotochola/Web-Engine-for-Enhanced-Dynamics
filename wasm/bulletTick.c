@@ -134,6 +134,24 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
     return distance;
   }
   if (shape == SHAPE_BOX) {
+    double rx = r->x, ry = r->y, dx = r->dx, dy = r->dy;
+    double invDirX = hoist ? r->invX : (dx != 0 ? 1 / dx : INF);
+    double invDirY = hoist ? r->invY : (dy != 0 ? 1 / dy : INF);
+    const double c = w->rotC ? (double)w->rotC[e] : 1;
+    if (c != 1) {
+      /* A turned box: the ray turned back about the entity (Ray._boxRayDistance). */
+      const double s = w->rotS[e];
+      const double x = w->x[e];
+      const double y = w->y[e];
+      const double relX = rx - x;
+      const double relY = ry - y;
+      rx = x + c * relX + s * relY;
+      ry = y + c * relY - s * relX;
+      dx = c * r->dx + s * r->dy;
+      dy = c * r->dy - s * r->dx;
+      invDirX = dx != 0 ? 1 / dx : INF;
+      invDirY = dy != 0 ? 1 / dy : INF;
+    }
     const double boxX = (double)w->x[e] + or0(w->offX[e]);
     const double boxY = (double)w->y[e] + or0(w->offY[e]);
     const double halfW = (double)w->width[e] * 0.5;
@@ -142,12 +160,10 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
     const double maxX = boxX + halfW;
     const double minY = boxY - halfH;
     const double maxY = boxY + halfH;
-    const double invDirX = hoist ? r->invX : (r->dx != 0 ? 1 / r->dx : INF);
-    const double invDirY = hoist ? r->invY : (r->dy != 0 ? 1 / r->dy : INF);
-    const double t1 = (minX - r->x) * invDirX;
-    const double t2 = (maxX - r->x) * invDirX;
-    const double t3 = (minY - r->y) * invDirY;
-    const double t4 = (maxY - r->y) * invDirY;
+    const double t1 = (minX - rx) * invDirX;
+    const double t2 = (maxX - rx) * invDirX;
+    const double t3 = (minY - ry) * invDirY;
+    const double t4 = (maxY - ry) * invDirY;
     const double tmin = js_max(js_min(t1, t2), js_min(t3, t4));
     const double tmax = js_min(js_max(t1, t2), js_max(t3, t4));
     if (tmax < 0 || tmin > tmax) return -1;

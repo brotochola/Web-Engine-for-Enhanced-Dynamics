@@ -1120,17 +1120,31 @@ export class Ray {
   }
 
   /**
-   * _shapeRayDistance for an axis-aligned box: rayBoxIntersect (util/utils.js) on the ray in RAY,
-   * copied for the same reason as _circleRayDistance.
+   * _shapeRayDistance for a box: rayBoxIntersect (util/utils.js) on the ray in RAY, copied for the same reason as
+   * _circleRayDistance. A turned box (and its offset) turns with its body in the physics and in the grid: the ray is
+   * turned back about the entity instead, where the box is straight, and its distances are the same.
    * @private
    */
   static _boxRayDistance(entityIndex) {
     const ray = RAY;
-    const rayX = ray[RAY_X];
-    const rayY = ray[RAY_Y];
-    const dirX = ray[RAY_DIR_X];
-    const dirY = ray[RAY_DIR_Y];
+    let rayX = ray[RAY_X];
+    let rayY = ray[RAY_Y];
+    let dirX = ray[RAY_DIR_X];
+    let dirY = ray[RAY_DIR_Y];
     const maxDist = ray[RAY_SHAPE_MAX];
+    const c = Transform.rotC ? Transform.rotC[entityIndex] : 1;
+    if (c !== 1) {
+      const s = Transform.rotS[entityIndex];
+      const x = Transform.x[entityIndex];
+      const y = Transform.y[entityIndex];
+      const relX = rayX - x;
+      const relY = rayY - y;
+      rayX = x + c * relX + s * relY;
+      rayY = y + c * relY - s * relX;
+      const worldDirX = dirX;
+      dirX = c * worldDirX + s * dirY;
+      dirY = c * dirY - s * worldDirX;
+    }
     const boxX = Transform.x[entityIndex] + (Collider.offsetX[entityIndex] || 0);
     const boxY = Transform.y[entityIndex] + (Collider.offsetY[entityIndex] || 0);
     const halfW = Collider.width[entityIndex] * 0.5;
