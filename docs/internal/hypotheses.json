@@ -29019,7 +29019,8 @@
         "R-2399",
         "R-2405",
         "R-2414",
-        "R-2416"
+        "R-2416",
+        "R-2418"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -29116,11 +29117,12 @@
       "refs": [],
       "records": [
         "R-2402",
-        "R-2410"
+        "R-2410",
+        "R-2417"
       ],
-      "result": "",
-      "statusText": "Found 2026-12-10 in the procedural tree's ground and drawn on both backends in tests/bench/checks/textureRepeatScene.js. The collider fills are fixed; the sprites wait: the same read in their shader costs +68 % of the colour pass on the GTX 1650's WebGPU and +14 % on the Radeon's WebGL.",
-      "next": "The sprites, through E-599's level from the vertex shader, or a program of their own for the rows that repeat a texture."
+      "result": "Gone on fills and sprites, WebGL and WebGPU; scenes with no pattern byte for byte the same. Left: the light's line beside an empty part of the atlas.",
+      "statusText": "Found 2026-12-10 in the procedural tree's ground and drawn on both backends in tests/bench/checks/textureRepeatScene.js. The collider fills and the sprites are fixed (R-2402, R-2417). What is left is a dark line of light at the repeats of a small tile beside an empty part of the atlas, in lit oblique scenes with walls.",
+      "next": "The owner decides whether the light's line goes too: it takes second programs for the G-buffer (tried, they work), which on WebGL stop the game once for 0.2 to 0.3 s the first time a pattern shows in such a scene."
     },
     {
       "id": "N-564",
@@ -51945,6 +51947,30 @@
         "94dd6a22",
         "c2cf4cb3"
       ]
+    },
+    {
+      "id": "R-2417",
+      "date": "2026-12-10",
+      "time": "13:34",
+      "timeFrom": "recorded",
+      "title": "The sprites' lines are gone: programs of their own for the frames that repeat a texture",
+      "verdict": "mixed",
+      "text": "The owner preferred the picture without lines and left the how to us. Sprites that repeat a texture draw with programs of\ntheir own (src/render/repeatPrograms.js), chosen per batch and per frame by the queue's new `repeats` column (89f1ea28). The\nline at zoom 0.83 (how far a pixel column at a repeat stands out from its neighbours) goes from 30.3 to 13.3 on both\nbackends; the collider fill gives 12.9 and the picture's own mean is 14.6. Scenes with no pattern are byte for byte the same.\n\nCost in the frames that hold one, colour pass, gpuPassBench, 2 000 sprites at 1920 x 1080, 4 alternating pairs:\n\n| | GTX 1650 WebGL | GTX 1650 WebGPU | Radeon WebGL | Radeon WebGPU |\n|---|---|---|---|---|\n| colour | 0.872 → 0.894 ms (+2.6 %) | 0.860 → 1.480 ms (+72.0 %) | 1.668 → 1.666 ms (-0.1 %) | 1.687 → 1.752 ms (+3.9 %) |\n| with pixel depth | 1.742 → 2.140 ms (+22.8 %) | 2.023 → 2.495 ms (+23.3 %) | 3.173 → 3.872 ms (+22.0 %) | 4.035 → 4.500 ms (+11.5 %) |\n\nCompiled on the driver's threads the first time a pattern comes into view, one program a frame: no frame over 17.1 ms on the\nGTX 1650, against 1.6 s (WebGL) and about 1 s (WebGPU) when compiled on the spot. The old line stays until they are ready\n(0.3 s).\n\n**Left:** the G-buffer's cover still misses a texel at each repeat beside an empty part of the atlas, and the light draws a\nline there in a lit oblique scene with walls (textureRepeatScene ?lit=1&empty=1: 5 040 pixels, up to 57 of 255). Second\nprograms for it work, but ANGLE compiles a program of two targets again at its first draw, on the GPU process's thread:\n209 to 340 ms of the game stopped, once, on WebGL. WebGPU has no such stop.",
+      "commits": [
+        "f50e9442",
+        "89f1ea28",
+        "bb3ac774",
+        "0d8f3126"
+      ]
+    },
+    {
+      "id": "R-2418",
+      "date": "2026-12-10",
+      "time": "13:42",
+      "timeFrom": "recorded",
+      "title": "Predator's battle changed with the bullets: 7 % more people alive, so it does not compare across that commit",
+      "verdict": "note",
+      "text": "Bullets that hit what they start inside (e04120dd) change Predator's battle, and so the load of every scene run on it.\n\nWho hits whom in the first 8 s, before (7a620548) and after: soldier on soldier 32 372 → 8 746 impacts, soldier on civilian\n7 351 → 8 313. A shot at arm's length used to fly through the civilian in front of the muzzle and into the squad behind him;\nnow it stops in him. Civilians near the squad fall sooner and the volley ends sooner: 41 400 → 18 000 impacts in 6 s, two runs a\nside. Twenty seconds in, 5 893 soldiers are alive, not 4 811, and 9 418 civilians, not 9 464: 7 % more people.\n\n**Before comparing Predator across this commit** (the release's measure:all against v0.18.0, the scoreboard): the two sides do\nnot carry the same load, so a difference of a few per cent there is the battle's, not the engine's. Compare the engine with\nscenes that do not shoot, or with both sides on this demo.\n\nThe opening volley passes 512 impacts in one particle frame, which the demo's `bullet.maxImpactsPerFrame` dropped with a\nwarning: 1024 now."
     }
   ],
   "leads": [
