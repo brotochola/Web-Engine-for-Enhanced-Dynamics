@@ -709,8 +709,6 @@ export function buildSavePayload(scene, globals = {}, options = {}) {
   if (spawnPins) payload.spawnPins = spawnPins;
   if (globals.liquidFun !== undefined) {
     payload.liquidFun = globals.liquidFun;
-  } else if (scene._liquidFunSaveSnapshot) {
-    payload.liquidFun = scene._liquidFunSaveSnapshot;
   }
   if (globals.decals !== undefined) {
     payload.decals = globals.decals;
