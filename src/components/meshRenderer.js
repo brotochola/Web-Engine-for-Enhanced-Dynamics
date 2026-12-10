@@ -102,8 +102,14 @@ function markPaint(i) {
   bumpPaintEpoch();
 }
 
-/** This entity's row needs packing again: a column the row reads changed. */
+/**
+ * This entity's rows need painting again: a column they read changed (its tint, alpha, texture, tiling). Every writer of
+ * those columns calls it: Pixi looks at the paint epoch alone, and a row marked dirty without it stays as it was.
+ */
 export const markMeshPaint = markPaint;
+
+/** The MESH layers need packing again: which rows a layer holds changed (an entity's layer). */
+export const markMeshRows = bumpOutsetEpoch;
 
 /** MeshGeometry holds one mesh an entity, and while its ShadowCaster holds a volume it is the volume's (DX-VOLUME). */
 function heldByVolume(i) {

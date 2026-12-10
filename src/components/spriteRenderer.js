@@ -24,7 +24,7 @@ import { AdobeAnimComponent as AdobeAnimComponentImport } from './adobeAnimCompo
 // In this module's import cycle (each imports this one, or a module that does): read where they are used, never at load.
 // LpcAnimComponent since it faces on the facing core (DX-LPCFACING), whose RigidBody imports Collider, which imports this.
 import { LpcAnimComponent } from './lpcAnimComponent.js';
-import { MeshRenderer } from './meshRenderer.js';
+import { MeshRenderer, markMeshPaint } from './meshRenderer.js';
 import { VolumeShadowCaster } from './volumeShadowCaster.js';
 import { DirectionalSprite } from './directionalSprite.js';
 import { LightEmitter } from './lightEmitter.js';
@@ -908,7 +908,7 @@ function otherAlphaAt(i, bits) {
   if ((bits & HAS_LPC) !== 0) LpcAnimComponent.alpha[i] = a;
   if (meshRowFollows(bits) && MeshRenderer.alpha[i] !== a) {
     MeshRenderer.alpha[i] = a;
-    MeshRenderer.renderDirty[i] = 1;
+    markMeshPaint(i);
   }
 }
 
@@ -926,7 +926,7 @@ export function tintAt(i, bits, value) {
   if ((bits & HAS_LPC) !== 0) LpcAnimComponent.tint[i] = value;
   if ((bits & HAS_MESH) !== 0 && MeshRenderer.tint[i] !== value >>> 0) {
     MeshRenderer.tint[i] = value >>> 0;
-    MeshRenderer.renderDirty[i] = 1;
+    markMeshPaint(i);
   }
 }
 
@@ -942,7 +942,7 @@ export function visibleAt(i, bits, value) {
   if ((bits & HAS_LPC) !== 0) LpcAnimComponent.renderVisible[i] = v;
   if (meshRowFollows(bits) && MeshRenderer.renderVisible[i] !== v) {
     MeshRenderer.renderVisible[i] = v;
-    MeshRenderer.renderDirty[i] = 1;
+    markMeshPaint(i);
   }
 }
 
@@ -1097,7 +1097,7 @@ function tileAt(i, bits, mode, periodX, periodY, u0, v0) {
     MeshRenderer.tileMode[i] = mode;
     MeshRenderer.tileOffsetU[i] = packTileOffset01(u0);
     MeshRenderer.tileOffsetV[i] = packTileOffset01(v0);
-    MeshRenderer.renderDirty[i] = 1;
+    markMeshPaint(i);
   }
 }
 
@@ -1118,7 +1118,7 @@ export function clearTileAt(i, bits) {
     MeshRenderer.tileMode[i] = SPRITE_TILE_MODE.STRETCH;
     MeshRenderer.tileOffsetU[i] = 0;
     MeshRenderer.tileOffsetV[i] = 0;
-    MeshRenderer.renderDirty[i] = 1;
+    markMeshPaint(i);
   }
 }
 
@@ -1161,7 +1161,7 @@ export function bakeWorldTileToLocalAt(i, bits) {
       // A mesh's local px count from the body's position (colliderFill's vLocal), so there is no half width to take off.
       if (px > 0) M.tileOffsetU[i] = bakedOffset(Transform.x[i], px, 0, M.tileOffsetU[i]);
       if (py > 0) M.tileOffsetV[i] = bakedOffset(Transform.y[i], py, 0, M.tileOffsetV[i]);
-      M.renderDirty[i] = 1;
+      markMeshPaint(i);
     }
   }
 }

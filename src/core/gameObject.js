@@ -63,7 +63,7 @@ import {
   setAnimationAt,
   setSpriteAt,
 } from '../components/spriteRenderer.js';
-import { MeshRenderer, MESH_NO_TEXTURE } from '../components/meshRenderer.js';
+import { MeshRenderer, MESH_NO_TEXTURE, markMeshRows } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
@@ -176,7 +176,7 @@ function applyLayerMaskAt(i, has, mask) {
     const meshMask = has.ShadowCaster ? m | (MeshRenderer.layerMask[i] & VolumeShadowCaster.layerBit()) : m;
     if (MeshRenderer.layerMask[i] !== meshMask) {
       MeshRenderer.layerMask[i] = meshMask;
-      MeshRenderer.renderDirty[i] = 1;
+      markMeshRows();
     }
   }
   if (has.Collider && Collider.layerMask) {

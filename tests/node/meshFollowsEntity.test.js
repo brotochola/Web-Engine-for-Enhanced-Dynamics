@@ -1,0 +1,63 @@
+// What a game sets on an entity reaches its mesh on the screen the next frame, with nothing else moving: Pixi packs a
+// MESH layer again only when an epoch or a pose says so, and the entity's own setters (entity.tint, entity.alpha,
+// setTileWorld, setLayer) wrote the mesh's columns without saying it. A flash on a wall's mesh never showed, and the
+// next meshRenderer.tint of that frame did not either.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { MeshRenderer } from '../../src/components/meshRenderer.js';
+import { Collider } from '../../src/components/collider.js';
+import { buildMeshLayerScene } from '../helpers/meshLayerScene.mjs';
+
+async function quietly(fn) {
+  const saved = { log: console.log, warn: console.warn, info: console.info, debug: console.debug };
+  console.log = console.warn = console.info = console.debug = () => {};
+  try {
+    return await fn();
+  } finally {
+    Object.assign(console, saved);
+  }
+}
+
+const scene = await quietly(() => buildMeshLayerScene({ count: 3, layers: ['ground', 'roof'] }));
+const [a, b] = scene.entities;
+for (const e of scene.entities) Collider.setSize(e.index, 40, 20);
+
+const rowsOf = (layer, e) => scene.rows(layer).filter((row) => row.entity === e.index);
+
+/** `write`, then Pixi's frame: entity e's rows on `layer`. */
+function after(write, e = a, layer = 'ground') {
+  write();
+  scene.frame();
+  return rowsOf(layer, e);
+}
+
+scene.frame();
+
+test('entity.tint and entity.alpha recolour its mesh', () => {
+  assert.equal(rowsOf('ground', a).length, 2, 'a box is two triangles');
+  for (const row of after(() => (a.tint = 0xff0000))) assert.equal((row.tint & 0xffffff) >>> 0, 0xff0000);
+  for (const row of after(() => (a.alpha = 0))) assert.equal(row.tint >>> 24, 0);
+  for (const row of after(() => (a.alpha = 1))) assert.equal(row.tint >>> 24, 255);
+  // The entity's setter, then the component's, in one frame.
+  const both = after(() => {
+    b.tint = 0x00ff00;
+    MeshRenderer.setTint(b.index, 0x0000ff);
+  }, b);
+  for (const row of both) assert.equal((row.tint & 0xffffff) >>> 0, 0x0000ff);
+});
+
+test('entity.setTileWorld and clearTile retile its mesh', () => {
+  // Only a textured mesh tiles.
+  const stretched = after(() => MeshRenderer.setTextureId(a.index, 1))[0].tile;
+  const tiled = after(() => a.setTileWorld(32))[0].tile;
+  assert.notDeepEqual(tiled, stretched);
+  assert.deepEqual(after(() => a.clearTile())[0].tile, stretched);
+});
+
+test('entity.setLayer takes its mesh to the other layer', () => {
+  assert.equal(after(() => a.setLayer('roof'), a, 'roof').length, 2);
+  assert.equal(rowsOf('ground', a).length, 0);
+  assert.equal(after(() => a.setLayer('ground')).length, 2);
+  assert.equal(rowsOf('roof', a).length, 0);
+});
