@@ -240,12 +240,10 @@ export class SoundManager {
     Atomics.store(this._i32, 0, maxSlots);
   }
 
-  /** A scene's mix gain and master volume (each clamped to [0, 1]), unmuted. */
+  /** A scene's mix gain and master volume (each clamped to [0, 1]). A mute is the player's: it outlives the scene. */
   static _setLevels(mixGain, masterVolume) {
-    this._f32[this.HEADER_MIX_GAIN] = Math.max(0, Math.min(1, mixGain));
-    this._f32[this.HEADER_MASTER_VOL] = Math.max(0, Math.min(1, masterVolume));
-    this._savedMasterVolume = this._f32[this.HEADER_MASTER_VOL];
-    this._muted = false;
+    this.setMixGain(mixGain);
+    this.setMasterVolume(masterVolume);
   }
 
   static _ensureLevelsSab() {

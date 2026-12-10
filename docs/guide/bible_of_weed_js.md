@@ -2033,7 +2033,7 @@ WEED.SoundManager.play('engine', 1, 1, 1, 1);               // loop=1
 WEED.SoundManager.play('explosion', 1, 1, 1, 0, 0, x, y);  // spatial (worldX, worldY)
 WEED.SoundManager.stop('engine');
 WEED.SoundManager.setMasterVolume(0.7);
-WEED.SoundManager.setMuted(true);
+WEED.SoundManager.setMuted(true);                           // until setMuted(false): the next scene stays muted
 // Scene switches call SoundManager.reset() and keep the AudioContext alive.
 // GameEngine.destroy() calls SoundManager.dispose() and closes audio fully.
 ```

@@ -299,3 +299,15 @@ test('E-46: a voice stopped from the host frees its place on a full bus', { conc
   assert.equal(Atomics.load(SoundManager._i32, SoundManager.HEADER_DROPPED), 0);
   assert.equal(SoundManager.getActiveSlotCount(), 2);
 });
+
+test('a mute outlives the scene: the next one starts muted, at its own volume once it is lifted', { concurrency: false }, () => {
+  boot();
+  SoundManager.setMuted(true);
+  SoundManager._makeSlotSab(8);
+  SoundManager._setLevels(0.5, 0.8);
+  assert.equal(SoundManager.isMuted(), true);
+  assert.equal(SoundManager._f32[SoundManager.HEADER_MASTER_VOL], 0);
+  SoundManager.setMuted(false);
+  assert.equal(SoundManager._f32[SoundManager.HEADER_MASTER_VOL], Math.fround(0.8));
+  assert.equal(SoundManager._f32[SoundManager.HEADER_MIX_GAIN], 0.5);
+});
