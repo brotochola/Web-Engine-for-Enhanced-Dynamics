@@ -29018,7 +29018,8 @@
         "R-2392",
         "R-2399",
         "R-2405",
-        "R-2414"
+        "R-2414",
+        "R-2416"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -51926,6 +51927,23 @@
         "ca355e44",
         "4d85c1e5",
         "f403a2e2"
+      ]
+    },
+    {
+      "id": "R-2416",
+      "date": "2026-12-10",
+      "time": "13:17",
+      "timeFrom": "recorded",
+      "title": "Saves keep the liquid's lifespans and viscosity, the spawn pins, and load more than once",
+      "verdict": "kept",
+      "text": "What a player's save still lost, done while format 11 is not released (the version stays 11):\n\n- **LiquidFun lifespans** (8fa18c63, fork 4d2c696): the seconds each particle has left and its whole life. After a load they\n  lived for ever.\n- **Spawn pins** (4d4f8568): the logic worker a spawn's config gave an entity, in a section of its own (SPAWN_PINS, 23).\n- **One payload loads N times** (a226a34e): the liquid goes to the physics worker as a copy, not as a transfer.\n- **No liquid means none** (165bcc0c): LIQUIDFUN is written with 0 particles, so a load clears what create() emitted.\n- **Viscous scale by particle** (94dd6a22): an optional column, one byte when every particle is at 1.\n- The old-save branches of weedjsRestoreLiquidFun are gone (c2cf4cb3).\n\nHeadless Chrome, the same scene before and after: loads 2 and 3 of one payload 81 → 162 particles; a save with no liquid\n81 → 0; seven particles at scale 5 after a load 0 → 7. Both builds (SIMD and no-SIMD) pass the real-WASM tests.\n\nOpen: a game whose components changed still loads an older save \"as it can\", with a warning; layers and the Adobe and `.lpc`\nassets are saved by number, so an update that reorders them loads another one.",
+      "commits": [
+        "8fa18c63",
+        "4d4f8568",
+        "a226a34e",
+        "165bcc0c",
+        "94dd6a22",
+        "c2cf4cb3"
       ]
     }
   ],
