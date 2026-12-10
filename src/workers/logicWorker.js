@@ -3794,6 +3794,9 @@ class LogicWorker extends AbstractWorker {
     let restored = 0;
     let failed = 0;
 
+    // The spawns still in the ring (a custom worker's create(), which the page's flush does not wait for) are from
+    // before the load: set up here, they go with the rest; left there, they came on frame 1 beside the saved ones.
+    this._drainSpawnCommandRing();
     // Until a round finds none: an onDespawned may spawn into a class cleared before its own (a coin where an enemy
     // falls), and what it spawned stayed in the loaded world, on a saved entity's index too.
     for (let round = 0, gone = 1; gone > 0 && round < RESTORE_CLEAR_ROUNDS; round++) {
