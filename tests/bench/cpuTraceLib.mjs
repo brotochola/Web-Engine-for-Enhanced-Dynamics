@@ -45,7 +45,8 @@ export function urlCategory(url) {
   return 'other';
 }
 
-function parseLine(raw) {
+/** A trace line's event, or null (the file's first and last lines hold more than one). */
+export function parseLine(raw) {
   let s = raw.trim();
   if (!s || s[0] !== '{' || s.startsWith('{"traceEvents"')) return null;
   if (s.endsWith(',')) s = s.slice(0, -1);
