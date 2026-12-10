@@ -28575,7 +28575,8 @@
         "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
       ],
       "records": [
-        "R-2364"
+        "R-2364",
+        "R-2396"
       ],
       "result": "",
       "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): R-2219's open note. An Adobe root's ground is its clip pivot (the .lpc format's ground is the feet). The owner's call: a per-asset ground, or scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor).",
@@ -28901,7 +28902,8 @@
       "refs": [],
       "records": [
         "R-2385",
-        "R-2393"
+        "R-2393",
+        "R-2394"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -28923,7 +28925,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2390"
+        "R-2390",
+        "R-2395"
       ],
       "result": "",
       "statusText": "Found 2026-12-10 in the logic hunt. -ffast-math cancels the constant b2UnwindAngle rounds with; a second bug behind it made the slider's axis turn with its bodies.",
@@ -28944,7 +28947,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2386"
+        "R-2386",
+        "R-2394"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each bug reproduced in node first.",
@@ -51457,6 +51461,33 @@
       "commits": [
         "fd6a1015"
       ]
+    },
+    {
+      "id": "R-2394",
+      "date": "2026-12-10",
+      "time": "07:38",
+      "timeFrom": "recorded",
+      "title": "The spawn path after the night's fixes: 75 ns an entity on spawnStormScene",
+      "verdict": "note",
+      "text": "What the night's fixes of the spawn path cost, on spawnStormScene (4 000 entities despawned and spawned a frame, one logic\nworker, colliders without a rigid body), 06ae9dde (before the hunts) against ed30c10e, STEP_MS less WAIT_MS, headed on the\nGTX 1650, ABBA.\n\n- 4 pairs, 8 s: logic0 5.041 -> 5.899 ms, +20.5 %, cheaper in 0 of 4 (+23.9, +17.0, +40.4, +1.8).\n- 8 pairs, 8 s: logic0 6.344 -> 6.468 ms, median of the pairs +5.9 %, cheaper in 1 of 8. This is the number to keep: the\n  first sitting's pairs were four times as far apart.\n- Without the new clear of the slot's neighbours (Grid._clearNeighbors): +1.6 % against with it, 2 of 4; 06ae9dde against\n  that variant +1.0 %, 2 of 4. Not one suspect but many: the neighbours' clear, the generation's compare-exchange, the\n  called-off test, the try blocks round the constructor and onDespawned.\n- The spawnPath kernel (a sprite, no collider) reads the two trees level.\n\nAbout 0.3 ms for 4 000 spawns and 4 000 despawns, 75 ns for the pair. A scene with 100 spawns a frame pays under 0.01 ms. The\nother workers are level. Each of those lines stops a bug that was shown on the real code (N-555, N-556), so it stays; the\nsuspects are written here for whoever needs the storm faster."
+    },
+    {
+      "id": "R-2395",
+      "date": "2026-12-10",
+      "time": "07:38",
+      "timeFrom": "recorded",
+      "title": "The new Box2D module: LiquidFun level, only scenes with bodies spawned turned change",
+      "verdict": "note",
+      "text": "The new Box2D module (b2UnwindAngle with rint), measured: 8c6ce5ba before, ed30c10e after.\n\n- Speed, LiquidFun's two gates, headed on the GTX 1650, ABBA, 4 pairs: liquidFunStress ?water=1.5 physics 7.271 -> 7.326 ms\n  (+1.7 %, cheaper in 1 of 4); liquidFunBodyCouple 6.773 -> 6.751 ms (-0.6 %, 3 of 4). Level.\n- Lockstep pictures (test:visual, the same frames): balls, water, particles, liquidFunStress and compoundvis are the same to\n  the pixel; vispoly differs in 4 px. oriented differs in 2 530 px and the LiquidFun demo in 79 090. The bisect puts both on\n  the module's commit (3f3a47f6), the only one of the four steps that changes either picture. Both scenes have bodies spawned at\n  an angle, whose body is made turned now instead of flat; the demo's boxes tumble on two such ramps, so they end elsewhere.\n  The scenes with nothing turned are unchanged, so the integrator is the same.\n- The no-SIMD build of the fork (421 122 bytes): the 264 tests that load Box2D give 262 passes, the same two failures as the\n  SIMD build in that worktree (both need node_modules, which it does not have)."
+    },
+    {
+      "id": "R-2396",
+      "date": "2026-12-10",
+      "time": "07:38",
+      "timeFrom": "recorded",
+      "title": "willian's shadow still starts at the clip's pivot, on both backends",
+      "verdict": "answered",
+      "text": "Checked on main 0b52a902: N-530 and N-531 did not move it. adobePieceCaptureScene ?lit=1&characters=1&zoom=1.6, one willian\nbetween the two lamps, WebGL on the GTX 1650 and WebGPU: the shadow starts about 30 screen px under the shoes and to their\nleft, with lit grass between the two, on both backends (1 572 pixels differ between them, by 10 at most). The shadow's ground\nis the clip's pivot, and willian's clip has its pivot away from the feet; the shadow is right for that pivot.\n\nIt needs the owner's call: the .lpc format says its ground (the feet), an Adobe clip says nothing. The cheap fix is a ground of\nthe asset's own (feet, in clip px) beside its anchor, read where the caster takes the pivot; a default measured from the\nfirst frame's lowest pixel would move shadows that are right today."
     }
   ],
   "leads": [
