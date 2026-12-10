@@ -52,3 +52,16 @@ test('a piece scaled to nothing is drawn at no size, not at its full one', () =>
   const shrunk = { hand: [layer([1, sprite('a')])] };
   assert.deepEqual(play([layer([1, symbol('hand', { DecomposedMatrix: at(0, 0) })])], shrunk), ['a*0']);
 });
+
+test('a layer that ends before its timeline shows nothing after it', () => {
+  // A flash of two frames over a body of four.
+  assert.deepEqual(play([layer([2, sprite('b')]), layer([4, sprite('body')])]), ['body+b', 'body+b', 'body', 'body']);
+  const nested = { hit: [layer([2, sprite('b')]), layer([4, sprite('body')])] };
+  assert.deepEqual(play([layer([4, symbol('hit')])], nested), ['body+b', 'body+b', 'body', 'body']);
+});
+
+test('a one-frame timeline goes on while the symbol in it plays, and a layer that had ended stays ended', () => {
+  assert.deepEqual(play([layer([1, symbol('poses')])], poses), ['a', 'b', 'c']);
+  // Two frames of timeline, three of the symbol: the third is the timeline's last, held.
+  assert.deepEqual(play([layer([1, sprite('body')]), layer([2, symbol('poses')])], poses), ['a+body', 'b', 'c']);
+});

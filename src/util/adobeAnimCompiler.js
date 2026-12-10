@@ -58,6 +58,7 @@ function getSymbolVisualDuration(symbolName, symbolsByName, cache, visiting = ne
   return maxDuration;
 }
 
+/** The keyframe a layer shows at `frameIndex` of its timeline; null once the layer has ended, as Animate draws it. */
 function getFrameAtIndex(frames, frameIndex) {
   if (!frames || frames.length === 0) return null;
   let cursor = 0;
@@ -69,7 +70,7 @@ function getFrameAtIndex(frames, frameIndex) {
     }
     cursor += duration;
   }
-  return frames[frames.length - 1] || null;
+  return null;
 }
 
 const IDENTITY_AFFINE = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
@@ -388,11 +389,13 @@ function appendCompositeRootFrame(
   pieces,
   nextOrderRef
 ) {
+  // Past its own end (a symbol in it plays longer) a timeline holds its last frame.
+  const heldFrame = Math.min(localFrame, getTimelineDurationFrames(rootLayers) - 1);
   for (let layerIndex = rootLayers.length - 1; layerIndex >= 0; layerIndex--) {
     const rootFrames = rootLayers[layerIndex]?.Frames || [];
     if (rootFrames.length === 0) continue;
 
-    const rootFrame = getFrameAtIndex(rootFrames, localFrame);
+    const rootFrame = getFrameAtIndex(rootFrames, heldFrame);
     if (!rootFrame) continue;
 
     const elements = rootFrame.elements || [];
@@ -418,10 +421,11 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
   const symbolDurationCache = flattenSymbolFrame._durationCache || (flattenSymbolFrame._durationCache = new Map());
   const symbolDuration = getSymbolVisualDuration(symbolName, symbolsByName, symbolDurationCache);
   const localFrameIndex = symbolDuration > 0 ? frameIndex % symbolDuration : 0;
+  const heldFrame = Math.min(localFrameIndex, getTimelineDurationFrames(layers) - 1); // as appendCompositeRootFrame
 
   for (let layerIndex = layers.length - 1; layerIndex >= 0; layerIndex--) {
     const layer = layers[layerIndex];
-    const frame = getFrameAtIndex(layer?.Frames || [], localFrameIndex);
+    const frame = getFrameAtIndex(layer?.Frames || [], heldFrame);
     const elements = frame?.elements || [];
     const frameStart = frame?.index || 0;
     const relativeFrame = localFrameIndex - frameStart;
