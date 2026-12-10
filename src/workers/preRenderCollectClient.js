@@ -7,6 +7,7 @@
 // E-520: collect_decorations walks the visible decorations as collectVisibleDecorations' loops did, on a copy of the
 // particle worker's published list in the memory (DecorationComponent is among the emit's blocks); an attached or masked
 // decoration is handed back to the JS.
+// E-598: collect_roots walks the characters of pieces (AdobeAnimComponent, then LpcAnimComponent), in the sprites' table.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { COLLECT_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
@@ -39,7 +40,7 @@ const SLOT = Object.fromEntries(COLLECT_SLOTS.map((name, k) => [name, k]));
 export async function bindPreRenderCollect(memory, collect) {
   const k = await loadWasmKernel('preRenderCollect', engineWasmUrl, memory,
     ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'any_nonzero',
-      'collect_decorations']);
+      'collect_decorations', 'collect_roots']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, collect.tableByte, COLLECT_SLOTS.length);
   table[SLOT.listU32] = 1;
@@ -53,6 +54,7 @@ export async function bindPreRenderCollect(memory, collect) {
     collectSpritesTurnedAloft: k.collect_sprites_turned_aloft,
     anyNonzero: k.any_nonzero,
     collectDecorations: k.collect_decorations,
+    collectRoots: k.collect_roots,
     // E-520: the visible decorations' copy, viewed at both slot widths (room for `decorations` ids).
     decoList16: new Uint16Array(buffer, decorations > 0 ? collect.decoListByte : 0, decorations > 0 ? decorations : 0),
     decoList32: new Uint32Array(buffer, decorations > 0 ? collect.decoListByte : 0, decorations > 0 ? decorations : 0),
@@ -160,6 +162,27 @@ export function writeCollectList(b, ids, n = ids ? ids.length : 0, published = f
   }
   b.table[SLOT.list] = 0;
   return 0;
+}
+
+/**
+ * E-598: collect_roots' columns for this frame: those of `C` (AdobeAnimComponent or LpcAnimComponent) in the sprites' slots,
+ * whose walk is over, in the table whose Transform, poses and collector writeCollectColumns wrote. False when one is outside
+ * the memory.
+ * @param {Awaited<ReturnType<typeof bindPreRenderCollect>>} b
+ * @returns {boolean}
+ */
+export function writeRootColumns(b, C) {
+  const t = b.table;
+  const buffer = b.buffer;
+  let ok = 1;
+  ok &= putColumn(t, SLOT.sActive, C.active, true, buffer);
+  ok &= putColumn(t, SLOT.sVisible, C.renderVisible, true, buffer);
+  ok &= putColumn(t, SLOT.sHalfW, C.boundsHalfW, true, buffer);
+  ok &= putColumn(t, SLOT.sHalfH, C.boundsHalfH, true, buffer);
+  ok &= putColumn(t, SLOT.sScaleX, C.scaleX, true, buffer);
+  ok &= putColumn(t, SLOT.sScaleY, C.scaleY, true, buffer);
+  ok &= putColumn(t, SLOT.sMask, C.layerMask, false, buffer);
+  return ok === 1;
 }
 
 /**

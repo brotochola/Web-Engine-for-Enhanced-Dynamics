@@ -9,6 +9,7 @@
  * generations) and the sort line's (scale, own facing, last texture, the frame sizes) are laid too: `useBodies`
  * and `useSortY` point the worker at them, as its pose latch and Y-sort do.
  */
+import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Collider } from '../../src/components/collider.js';
@@ -42,6 +43,9 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
     ['oZ', Float32Array, maxItems],
     ['results', Int32Array, 4], ['table', Uint32Array, COLLECT_TABLE_SLOTS],
+    // A piece component's columns (rootComponent), after the rest, whose places the sprites' bench times.
+    ['rActive', Uint8Array, n], ['rVisible', Uint8Array, n], ['rHalfW', Float32Array, n], ['rHalfH', Float32Array, n],
+    ['rScaleX', Float32Array, n], ['rScaleY', Float32Array, n], ['rMask', Uint16Array, n],
   ];
   let top = 64;
   const offsets = {};
@@ -89,6 +93,14 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, tableByte: offsets.table, resultsByte: offsets.results } };
+}
+
+/** AdobeAnimComponent with the columns the roots' collect reads on that memory. */
+export function rootComponent({ views: v }) {
+  return Object.assign(AdobeAnimComponent, {
+    active: v.rActive, renderVisible: v.rVisible, boundsHalfW: v.rHalfW, boundsHalfH: v.rHalfH,
+    scaleX: v.rScaleX, scaleY: v.rScaleY, layerMask: v.rMask,
+  });
 }
 
 /** The worker's collect kernel on that memory, as its init binds it from the render-queue layout. */

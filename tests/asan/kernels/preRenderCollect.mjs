@@ -9,7 +9,9 @@
  * turned camera, masked sprites, a full collector, the query's list, no mask or visual range columns, bodies latched,
  * interpolated and first published, Y-sort with frames handed back, with bodies, with the list, full, on halves, before
  * the texture tables), and edge cases: one entity, a collector exactly as long as the sprites queued and one row
- * shorter, a list of one id (the last entity), last textures at the frame sizes' end and past it, one frame size.
+ * shorter, a list of one id (the last entity), last textures at the frame sizes' end and past it, one frame size. After
+ * each case's sprites, the piece roots' walk (collect_roots) over every entity, last first, on the same columns
+ * (SpriteRenderer has each one the roots' component has).
  */
 import { bytesOf, firstDifference, rng } from '../asanCases.mjs';
 
@@ -322,6 +324,7 @@ function collectCase(S, c, k) {
       const shipped = {
         collectSprites: kernel.collectSprites, collectSpritesTurned: kernel.collectSpritesTurned,
         collectSpritesAloft: kernel.collectSpritesAloft, collectSpritesTurnedAloft: kernel.collectSpritesTurnedAloft,
+        collectRoots: kernel.collectRoots,
       };
       let asanCalls = 0;
       const counted = (fn) => (...a) => {
@@ -332,7 +335,9 @@ function collectCase(S, c, k) {
         collectSprites: counted(session.fn('collect_sprites')), collectSpritesTurned: counted(session.fn('collect_sprites_turned')),
         collectSpritesAloft: counted(session.fn('collect_sprites_aloft')),
         collectSpritesTurnedAloft: counted(session.fn('collect_sprites_turned_aloft')),
+        collectRoots: counted(session.fn('collect_roots')),
       };
+      const roots = Uint16Array.from({ length: n }, (_, i) => n - 1 - i);
       const v = m.views;
       const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ];
       const run = (fns) => {
@@ -345,6 +350,7 @@ function collectCase(S, c, k) {
         Object.assign(kernel, fns);
         pre._collectWasm = kernel;
         pre.collectVisibleEntities();
+        pre._collectPieceRoots(S.SpriteRenderer, roots);
         pre._collectWasm = null;
         const col = pre._customLayerCollectors[fx];
         return {
@@ -378,7 +384,7 @@ export default {
   name: 'preRenderCollect',
   sources: ['wasm/preRenderCollect.c'],
   headers: ['wasm/anyBits.h'],
-  exports: ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft'],
+  exports: ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'collect_roots'],
 
   async groups(ctx) {
     const S = await imports(ctx);

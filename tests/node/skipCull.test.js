@@ -40,7 +40,9 @@ test('entity collect uses a per-frame skipCull branch; default still AABBs; B sk
   // branch, and that neither reads it from `this` inside the loop - is asserted
   // directly below instead of by counting a string that an optimisation removed.
   assert.equal(body.match(skipIf)?.length ?? 0, 0);
-  assert.equal(adobeBody.match(skipIf)?.length ?? 0, 1);
+  // The piece roots' walk is the kernel's too (E-598): pieceRootsCollectWasm.test.js.
+  assert.equal(adobeBody.match(skipIf)?.length ?? 0, 0);
+  assert.match(adobeBody, /this\.skipCull \? 1 : 0/);
   // The entity collect is preRenderCollect.wasm's walk (W4b): skipCull is an argument of the straight walk, and the
   // turned camera's copy (E-51) runs only with the cull on; turnedCameraCull.test.js checks what the copy keeps.
   assert.match(body, /this\.skipCull \? 1 : 0/);

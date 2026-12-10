@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, collectMemory, rootComponent } from '../bench/preRenderCollectKernel.mjs';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
@@ -74,7 +74,7 @@ async function scene({ camera = undefined, zoom = 1, rot = 0 } = {}) {
     v.y[i] = y;
     v.z[i] = z;
   };
-  return { pre, v, collect, put };
+  return { pre, m, v, collect, put };
 }
 
 /** The shadows' shift a px of height in world px on the screen, as the sun's map lands them. */
@@ -154,16 +154,18 @@ test('every flyer whose sun shadow falls in the view is collected: any sun, a fo
   assert.ok(kept > 500 && past > 50, `${kept} shadows fell in the view, ${past} of flyers out of it`);
 });
 
-// The characters of layers (.lpc, Adobe Animate) have a cull of their own, in JS, which knew no height at all: one in the
+// The characters of layers (.lpc, Adobe Animate) have a cull of their own, which knew no height at all: one in the
 // air went as its floor point left the view, though it is drawn z x heightScaleY higher, and its shadow with it.
 test('a character of layers in the air is collected where it is drawn and where its shadow lands', async () => {
-  const { pre, v, put } = await scene({ camera: { pitch: 47 } });
-  const column = (value) => new Float32Array(N).fill(value);
-  const C = {
-    active: new Uint8Array(N).fill(1), renderVisible: new Uint8Array(N).fill(1), boundsHalfW: column(30), boundsHalfH: column(60),
-    scaleX: column(1), scaleY: column(1),
-  };
-  const ids = [0, 1, 2, 3, 4];
+  const { pre, m, v, put, collect } = await scene({ camera: { pitch: 47 } });
+  const C = rootComponent(m);
+  C.active.fill(1);
+  C.renderVisible.fill(1);
+  C.boundsHalfW.fill(30);
+  C.boundsHalfH.fill(60);
+  C.scaleX.fill(1);
+  C.scaleY.fill(1);
+  const ids = Uint16Array.of(0, 1, 2, 3, 4);
   Sun.enabled = true;
   Sun.elevation = 45;
   Sun.angle = 180;
@@ -173,9 +175,8 @@ test('a character of layers in the air is collected where it is drawn and where 
   put(3, -850, 360, 900); // past the left edge, its shadow at x 50
   put(4, -850, 360, 900); // the same, casting nothing
   v.casts[4] = 0;
-  pre._findFlyers();
-  pre.calculateCameraBounds();
-  pre._renderableCount = 0;
+  v.sActive.fill(0);
+  assert.deepEqual(collect(), []);
   pre._collectPieceRoots(C, ids);
   assert.deepEqual(Array.from(v.oIndex.subarray(0, pre._renderableCount)), [0, 2, 3]);
 });

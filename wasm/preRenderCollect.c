@@ -17,7 +17,8 @@
    something has a z and casts, so that the others' carries no test for it.
    E-520: collect_decorations is collectVisibleDecorations' loop the same way, for the decorations with no parent that go
    to the main collector alone (a barrio's house faces: R-1360 found their cost is the count of pieces, and the JS collect
-   was ~40 ns a decoration); an attached one, or one a custom layer takes, is handed back. */
+   was ~40 ns a decoration); an attached one, or one a custom layer takes, is handed back.
+   E-598: collect_roots is _collectPieceRoots' loop: the characters of pieces (Adobe Animate and .lpc), one row each. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 #include "anyBits.h"
@@ -471,6 +472,71 @@ uint32_t collect_sprites_turned_aloft(uint32_t table, uint32_t from, uint32_t co
   return walk_turned(table, from, count, maxItems, keyYd, zoom, offX, offY, halfCw, halfCh, rc, rs, limW, limH, alpha,
                      sortK, liftK, (int)(mode & MODE_BODIES), (int)(mode & MODE_SORT_Y), 1,
                      (land_t){sunX, sunY, lampK, lampReach});
+}
+
+/* E-598: the characters of pieces (type 6, one row a root) of one component, from list position `from` to `count`: its
+   columns are in the S_* slots (writeRootColumns), Transform's, the poses' and the collector's where the sprites' walk of
+   this frame left them. On screen: by the circle round the pivot that holds its clip's bounds at any rotation, at the larger
+   scale; a character in the air as far again as it is drawn up (lift, world px a px of z) or, where it casts, as its shadow
+   may land (_shadowShift: sunK by the sun, lampK by a lamp and never past lampReach). Its key is its pose's row
+   (_storeEntitySortY), in every scene: its pieces take it. Few components have it and no mode is a test a row can feel, so
+   there is one copy. results[1] counts the characters drawn. Returns `count`, or the position of one whose layer mask has a
+   bit of `elsewhere` (the sprite-queue layers but the entities'), which collectRenderable queues. */
+__attribute__((export_name("collect_roots")))
+uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, uint32_t skipCull, double zoom,
+                       double offX, double offY, double minX, double maxX, double minY, double maxY, uint32_t mode,
+                       double alpha, double sortK, double lift, double sunK, double lampK, double lampReach,
+                       uint32_t elsewhere) {
+  const cols_t k = columns(table);
+  const int bodies = (int)(mode & MODE_BODIES);
+  const v128_t lo = wasm_f64x2_make(minX, minY);
+  const v128_t hi = wasm_f64x2_make(maxX, maxY);
+  int32_t *res = k.res;
+  uint32_t differs = 0;
+  uint32_t stop = count;
+  for (uint32_t idx = from; idx < count; idx++) {
+    const uint32_t i = ENTITY(idx);
+    if (!k.tActive[i] || !k.sActive[i] || !k.sVisible[i]) continue;
+    const double z = k.z[i];
+    const double px = (double)k.x[i] * zoom - offX;
+    const double py = (double)k.y[i] * zoom - offY;
+    /* A pose in the view needs no extent. */
+    if (!skipCull && !near_box(lo, hi, px, py, 0.0)) {
+      const double hw = k.halfW[i];
+      const double hh = k.halfH[i];
+      const double sx = __builtin_fabs((double)k.scaleX[i]);
+      const double sy = __builtin_fabs((double)k.scaleY[i]);
+      double extent = __builtin_sqrt(hw * hw + hh * hh) * (sx > sy ? sx : sy) * zoom;
+      if (z != 0.0) {
+        const double up = __builtin_fabs(z);
+        double shift = 0.0;
+        if (k.casts && k.casts[i]) {
+          const double lamp = __builtin_wasm_min_f64(up * lampK, lampReach);
+          shift = __builtin_wasm_max_f64(up * sunK, lamp);
+        }
+        extent += __builtin_wasm_max_f64(up * lift, shift) * zoom;
+      }
+      if (!near_box(lo, hi, px, py, extent)) continue;
+    }
+    if (k.sMask && ((uint32_t)k.sMask[i] & elsewhere) != 0u) {
+      stop = idx;
+      break;
+    }
+    const int32_t n = res[0];
+    if ((uint32_t)n < maxItems) {
+      const pose_t p = display_pose(&k, i, bodies, alpha);
+      put_pose(&k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, (float)z, &differs);
+      k.oY[n] = (float)(js_round(p.y) * sortK);
+      k.oType[n] = 6;
+      k.oIndex[n] = (int32_t)i;
+      res[0] = n + 1;
+    } else {
+      res[2] = 1;
+    }
+    res[1]++;
+  }
+  res[3] |= (int32_t)(differs != 0u);
+  return stop;
 }
 
 /* E-520: the decoration collect's columns (collect_decorations): the visible list's copy, DecorationComponent's columns

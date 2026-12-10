@@ -98,7 +98,7 @@ import {
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
-import { bindPreRenderCollect, writeCollectColumns, writeCollectList, writeDecorationCollect } from './preRenderCollectClient.js';
+import { bindPreRenderCollect, writeCollectColumns, writeCollectList, writeDecorationCollect, writeRootColumns } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
@@ -1089,6 +1089,8 @@ class PreRenderWorker extends AbstractWorker {
         /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
         this._castAloft = false;
         this._land = new Float64Array(4);
+        // Whether this frame's sprite walk wrote the collect kernel's table, which the piece roots' walk goes on with.
+        this._collectTableWritten = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
         /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
@@ -2586,6 +2588,7 @@ class PreRenderWorker extends AbstractWorker {
      */
     collectVisibleEntities() {
         this._collectSame = false;
+        this._collectTableWritten = false;
         if (this.globalEntityCount === 0 || !SpriteRenderer.active || !this.cameraData || !this.renderQueueEnabled) return;
         if (this._collectWasm === null) {
             this._collectRefused('the render-queue memory has no collect regions');
@@ -2595,6 +2598,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRefused('a column it reads is outside the render-queue memory');
             return;
         }
+        this._collectTableWritten = true;
         this._collectVisibleEntitiesWasm();
     }
 
@@ -2825,67 +2829,50 @@ class PreRenderWorker extends AbstractWorker {
         if (LpcAnimComponent.active) this._collectPieceRoots(LpcAnimComponent, this._frameLpcEntities);
     }
 
-    /** A piece component's visible roots (C: AdobeAnimComponent or LpcAnimComponent; entities: its active ones). */
+    /**
+     * A piece component's visible roots (C: AdobeAnimComponent or LpcAnimComponent; entities: its active ones), in
+     * preRenderCollect.wasm (E-598: collect_roots, on the table the sprites' walk of this frame wrote). The kernel hands back
+     * the roots a custom layer takes, and collectRenderable queues them at their place in the walk. The JS loop it replaced
+     * is tests/reference/preRenderRootsJs.mjs.
+     */
     _collectPieceRoots(C, entities) {
-        const cameraBounds = this._cameraBounds;
-
-        const x = Transform.x;
-        const y = Transform.y;
-        const active = Transform.active;
-        const adobeActive = C.active;
-        const renderVisible = C.renderVisible;
-        const halfW = C.boundsHalfW;
-        const halfH = C.boundsHalfH;
-        const scaleX = C.scaleX;
-        const scaleY = C.scaleY;
-        const z = Transform.z;
-        const casts = ShadowCaster.active;
-        const lift = cameraHeightScaleY(this.config);
-
-        const camZoom = cameraBounds.zoom;
-        const cameraOffsetX = cameraBounds.cameraOffsetX;
-        const cameraOffsetY = cameraBounds.cameraOffsetY;
-        const screenMinX = cameraBounds.minX;
-        const screenMaxX = cameraBounds.maxX;
-        const screenMinY = cameraBounds.minY;
-        const screenMaxY = cameraBounds.maxY;
-
-        const adobeEntities = entities;
-        if (!adobeEntities || adobeEntities.length === 0) return;
-
-        for (let idx = 0; idx < adobeEntities.length; idx++) {
-            const i = adobeEntities[idx];
-            if (!active[i] || !adobeActive[i]) continue;
-
-            if (!this.skipCull) {
-                const sx = x[i] * camZoom - cameraOffsetX;
-                const sy = y[i] * camZoom - cameraOffsetY;
-
-                // The bounds' radius round the pivot (any rotation) at the larger scale, on screen.
-                const hw = halfW[i];
-                const hh = halfH[i];
-                const sx0 = Math.abs(scaleX[i]);
-                const sy0 = Math.abs(scaleY[i]);
-                let extent = Math.sqrt(hw * hw + hh * hh) * (sx0 > sy0 ? sx0 : sy0) * camZoom;
-                if (z[i] !== 0) {
-                    // In the air: as far again as it is drawn up, or as its shadow may land (a sprite's: collectVisibleEntities).
-                    const up = Math.abs(z[i]);
-                    extent += Math.max(up * lift, casts && casts[i] ? this._shadowShift(up) : 0) * camZoom;
-                }
-                const onScreen =
-                    sx >= screenMinX - extent &&
-                    sx <= screenMaxX + extent &&
-                    sy >= screenMinY - extent &&
-                    sy <= screenMaxY + extent;
-
-                if (!onScreen) continue;
-            }
-
-            if (renderVisible[i]) {
-                this.collectRenderable(6, i);
-                this.visibleEntitiesCount++;
-            }
+        const b = this._collectWasm;
+        const count = entities ? entities.length : 0;
+        if (count === 0 || !this._collectTableWritten) return;
+        if (!writeRootColumns(b, C)) {
+            this._collectRefused(`a column of ${C.name} is outside the render-queue memory`);
+            return;
         }
+        writeCollectList(b, entities, count, true);
+        const cb = this._cameraBounds;
+        const aloft = this._castAloft;
+        const land = this._land;
+        const sunK = aloft ? Math.sqrt(land[0] * land[0] + land[1] * land[1]) : 0;
+        const lampK = aloft ? land[2] : 0;
+        const lampReach = aloft ? land[3] : 0;
+        const lift = cameraHeightScaleY(this.config);
+        // The sprite-queue layers that take a root elsewhere than the main collector (collectRenderable).
+        const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+        const res = b.results;
+        res[0] = this._renderableCount;
+        res[1] = 0;
+        res[2] = 0;
+        let handedBack = 0;
+        let from = 0;
+        for (;;) {
+            const stop = b.collectRoots(b.tableByte, from, count, this.renderQueueMaxItems, this.skipCull ? 1 : 0, cb.zoom,
+                cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, b.mode, this._poseAlpha, Y_SORT_K,
+                lift, sunK, lampK, lampReach, elsewhere);
+            if (stop >= count) break;
+            this._renderableCount = res[0];
+            this.collectRenderable(6, entities[stop]);
+            res[0] = this._renderableCount;
+            handedBack++;
+            from = stop + 1;
+        }
+        this._renderableCount = res[0];
+        if (res[2] !== 0) this._collectorFull();
+        this.visibleEntitiesCount += handedBack + res[1];
     }
 
     /**
