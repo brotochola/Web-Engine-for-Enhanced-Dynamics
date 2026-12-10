@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { buildDirectionTable, detectDirectionGroups, pickDirection } from '../../src/core/spriteDirections.js';
 import { DirectionalSprite, FACING_FROM, NO_DIRECTION } from '../../src/components/directionalSprite.js';
-import { SpriteRenderer, setSpritesheetAt } from '../../src/components/spriteRenderer.js';
+import { SpriteRenderer, setSpriteAt, setSpritesheetAt } from '../../src/components/spriteRenderer.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -370,6 +370,18 @@ test('setSpritesheet: the animation asked for goes on by its name, with the dire
   DirectionalSprite.setGroup(0, 'slash');
   setSpritesheetAt(0, bits, 'knight');
   assert.equal(animOf(0), 'idle_left');
+});
+
+test('setSprite after a pinned animation: the sprite stays, the pin does not come back on the next pass', () => {
+  SpriteSheetRegistry.register('bigAtlas', { animations: { rock: ['rock'], corpse: ['corpse'] } });
+  const civil = sheet('civil', LPC);
+  entity(0, civil);
+  DirectionalSprite.pin(0, LPC.indexOf('die'));
+  assert.equal(animOf(0), 'die');
+  setSpriteAt(0, bitsOfFlags({ SpriteRenderer: true, DirectionalSprite: true }), 'corpse');
+  assert.equal(animOf(0), 'corpse');
+  DirectionalSprite.resolve(0); // as the logic worker does after the ticks
+  assert.equal(animOf(0), 'corpse');
 });
 
 test('setSpritesheet: the mirror of a flipped side does not stay on a sheet that flips none', () => {

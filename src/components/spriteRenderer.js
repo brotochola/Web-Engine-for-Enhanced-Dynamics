@@ -1605,5 +1605,6 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
     }
     SpriteRenderer.isAnimated[i] = 0;
   }
+  if ((bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.unpin(i);
   setAnimationStateAt(i, bits, state);
 }

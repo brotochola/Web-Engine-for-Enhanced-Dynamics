@@ -247,6 +247,11 @@ export class DirectionalSprite extends Component {
     DirectionalSprite.resolve(i);
   }
 
+  /** setSprite: a sprite of bigAtlas is drawn now, so there is no pinned animation for resolve to put back each frame. */
+  static unpin(i) {
+    if (DirectionalSprite.mode[i] === MODE_PINNED) DirectionalSprite.mode[i] = MODE_NONE;
+  }
+
   /**
    * setSpritesheet, the new sheet's id written: entity i goes on with the animation it asked for, by its name in sheet
    * `oldSheetId` (another sheet numbers its animations and its directions its own way); one the new sheet lacks gives its
