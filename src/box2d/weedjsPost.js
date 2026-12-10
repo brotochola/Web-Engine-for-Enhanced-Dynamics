@@ -1872,6 +1872,7 @@
         ? 1
         : 0;
     let have = hasBody[i];
+    let replaced = false;
     const generation = bodyGeneration
       ? Atomics.load(bodyGeneration, i)
       : 0;
@@ -1889,6 +1890,7 @@
       hasBody[i] = 0;
       createFailed[i] = 0;
       have = 0;
+      replaced = true;
       removeDenseBody(i);
       changes++;
     }
@@ -1925,7 +1927,9 @@
       // SpawnStorm warned 470 times a second here, and the warning was ~23 % of its physics.
     }
     // body-create-end
-    if (created) noteBorn(i);
+    // In the place of another: the last step may have written that one's pose over the columns after a setter's write,
+    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion).
+    if (created && !replaced) noteBorn(i);
     // LIFECYCLE alone = create/destroy above. Extra bits (GEOMETRY / BODY_TYPE /
     // FILTER / …) still need property sync — including the create frame.
     // Spawn swallows markBodyDirty inside withBodyDirtyDeferred, then bumps

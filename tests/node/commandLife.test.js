@@ -71,7 +71,8 @@ test("a dead entity's velocity, impulse and kinematic target do not reach the ne
     Lift.despawn(first);
     assert.equal(GameObject._spawnAt(Lift, { x: 0, y: 0 }, -1, false), first, 'the same slot');
     GameObject._instanceOf(Lift, first).moveKinematicTo(10, 0);
-    assert.deepEqual(drain(), [['impulse', first, 7, 0], ['target', first, 10, 0]], "only the new one's own");
+    // (Its start at rest is told too: the last one's body is still there.)
+    assert.deepEqual(drain(), [['velocity', first, 0, 0], ['impulse', first, 7, 0], ['target', first, 10, 0]], "only the new one's own");
 
     teardownSceneSharedState(scene);
     assert.equal(isCommandRingBound(), false, "the scene's end lets go of the ring, and of Transform.life with it");

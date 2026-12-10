@@ -25,9 +25,17 @@ import {
   bodyKinematicAt,
   moveKinematicAt,
   awakeAt,
+  sendSpawnedMotion,
 } from '../components/rigidBody.js';
 import { poseMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
-import { enterSpawnHere, leaveSpawnHere, isSpawningHere, abortSpawnHere, innermostSpawnAborted } from './spawningHere.js';
+import {
+  enterSpawnHere,
+  leaveSpawnHere,
+  isSpawningHere,
+  abortSpawnHere,
+  innermostSpawnAborted,
+  spawnOverBodyHere,
+} from './spawningHere.js';
 import { Collider } from '../components/collider.js';
 import {
   SpriteRenderer,
@@ -3492,6 +3500,10 @@ export class GameObject {
     // Check _hasComponents which is set in constructor based on entity's component list
     // The class's flags: its instance's (on its prototype), or the class's own with no instance (E-534).
     const has = instance !== null ? instance._hasComponents : plan.has;
+    // Physics has not read the despawn of the slot's last entity: that one's body is still there (sendSpawnedMotion).
+    // Not in a load, whose world does not step.
+    const overLastBody =
+      has.RigidBody && Transform.life[i] !== 0 && !spawnConfig._saveRestore && bodyLifecyclePending(i);
 
     if (has.RigidBody) {
       RigidBody.active[i] = 1;
@@ -3803,6 +3815,12 @@ export class GameObject {
       // DX-PARENT: linked after the other keys (an x or y key is not a write to a child) and before onSpawned, which
       // finds the entity where its parent puts it.
       if (linkKeys) applySpawnLink(i, spawnConfig);
+
+      // Before onSpawned, whose impulses add to it.
+      if (overLastBody) {
+        if (spawnSlot) spawnOverBodyHere();
+        sendSpawnedMotion(i);
+      }
 
       // A hot reload puts the entity back as it was: its saved components already
       // hold what onSpawned did, and onSpawned again would spawn children twice.

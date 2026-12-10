@@ -25,7 +25,7 @@ import {
   typeBitsOf as typeBitsOfImport,
 } from '../core/entityTypes.js';
 import { setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
-import { isSpawningHere as isSpawningHereImport } from '../core/spawningHere.js';
+import { isSpawningBodiless as isSpawningBodilessImport } from '../core/spawningHere.js';
 import {
   enqueueSetRotCS as enqueueSetRotCSImport,
   enqueueSetTransform as enqueueSetTransformImport,
@@ -40,7 +40,7 @@ const HAS_BODY = HAS_BODYImport;
 const HAS_COLLIDER = HAS_COLLIDERImport;
 const typeBitsOf = typeBitsOfImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
-const isSpawningHere = isSpawningHereImport;
+const isSpawningBodiless = isSpawningBodilessImport;
 const enqueueSetRotCS = enqueueSetRotCSImport;
 const enqueueSetTransform = enqueueSetTransformImport;
 const isCommandRingBound = isCommandRingBoundImport;
@@ -528,7 +528,7 @@ export function componentBitsAt(i) {
 }
 
 /** A body moved by a position setter: its SET_TRANSFORM from the columns just written (the ring stores float32). */
-function enqueuePoseOf(i) {
+export function enqueuePoseOf(i) {
   const T = TransformClass;
   enqueueSetTransform(i, T.x[i], T.y[i], T.rotC ? T.rotC[i] : 1, T.rotS ? T.rotS[i] : 0);
 }
@@ -558,9 +558,12 @@ export function poseMovedAt(i, bits) {
   else if (isLinkedChild(i)) childPoseWrittenAt(i);
 }
 
-/** A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it). */
+/**
+ * A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it), in a
+ * slot with no body of its last entity (sendSpawnedMotion).
+ */
 function bodyPoseMovedAt(i) {
-  if (!isSpawningHere(i)) enqueuePoseOf(i);
+  if (!isSpawningBodiless(i)) enqueuePoseOf(i);
 }
 
 /** A pose setter wrote child i's column: its pose put back from its parent, and the warning. */

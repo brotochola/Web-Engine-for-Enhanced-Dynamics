@@ -7,6 +7,8 @@
 const spawning = new Int32Array(32);
 /** Per entry: a despawn called that spawn off (E-534: by index, where the flag lived on the instance). */
 const aborted = new Uint8Array(32);
+/** Per entry: physics still has the body of the slot's last entity (gameObject.js, sendSpawnedMotion). */
+const overBody = new Uint8Array(32);
 let depth = 0;
 
 /**
@@ -18,8 +20,20 @@ export function enterSpawnHere(i) {
   if (depth >= spawning.length) return false;
   spawning[depth] = i;
   aborted[depth] = 0;
+  overBody[depth] = 0;
   depth++;
   return true;
+}
+
+/** The innermost spawn here is over the body of the slot's last entity: its pose setters tell physics. */
+export function spawnOverBodyHere() {
+  overBody[depth - 1] = 1;
+}
+
+/** Whether entity i is in its spawn on this worker, with no body in its slot: its own is made after, from the columns. */
+export function isSpawningBodiless(i) {
+  for (let k = depth - 1; k >= 0; k--) if (spawning[k] === i) return overBody[k] === 0;
+  return false;
 }
 
 /** The innermost spawn listed by enterSpawnHere ended (it returned true). */

@@ -6,7 +6,7 @@
 import { Component } from '../core/component.js';
 import { Collider } from './collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
-import { Transform as TransformImport, componentBitsAt as componentBitsAtImport, LINK_COUNT } from './transform.js';
+import { Transform as TransformImport, componentBitsAt as componentBitsAtImport, enqueuePoseOf, LINK_COUNT } from './transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { updateMassFromCircle, updateMassFromBox } from '../util/utils.js';
 import { ShapeType } from '../util/configDefaults.js';
@@ -708,6 +708,20 @@ export function velocityAt(i, bits) {
   B.vx[i] = vx;
   B.vy[i] = vy;
   if (isCommandRingBound()) enqueueSetVelocity(i, vx, vy);
+}
+
+/**
+ * Entity i spawns in a slot whose last body Box2D still has: a step running now ends by writing that body's pose and
+ * velocity over the columns this entity's body is made from. So they go to physics as commands too, which it applies
+ * to the new body (weedjsPost.js syncBodySlot), and so do the setters' until the spawn ends (spawningHere.js).
+ * @param {number} i
+ */
+export function sendSpawnedMotion(i) {
+  if (!isCommandRingBound()) return;
+  const B = RigidBodyClass;
+  enqueuePoseOf(i);
+  enqueueSetVelocity(i, B.vx[i], B.vy[i]);
+  enqueueSetAngularVelocity(i, B.angularVelocity[i]);
 }
 
 /** addVelocity's work, dvx and dvy in SETTER_ARGS64 (the sum of the column and the double given). */
