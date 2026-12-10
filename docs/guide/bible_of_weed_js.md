@@ -160,6 +160,8 @@ The bake takes the scene's `.lpc` characters (`assets.LpcCharacters`) and Adobe 
 
 An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
 
+A sheet exported with trimming (TexturePacker's `spriteSourceSize` and `sourceSize`: the transparent border cut off each frame) draws every frame where it was cut from, so `setAnchor` and the sprite's size are those of the frame before trimming. Export sheets without rotation: a frame with `rotated: true` is drawn turned, and the engine says so once per sheet.
+
 ### Sprites seen small: the atlas's mip filter (`renderer.atlasMipmapFilter`)
 
 With mip levels (`renderer.mipmaps`, on by default with a linear atlas) a sprite drawn smaller than its picture reads a smaller copy of the atlas. `renderer.atlasMipmapFilter` says how, for the whole atlas: every sprite, particle and fill, and the static, cover and tiling layers made from its frames.

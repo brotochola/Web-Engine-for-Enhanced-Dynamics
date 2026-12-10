@@ -130,6 +130,11 @@ In the next release (since v0.18.0):
 - **Layers and GPU particles** (N-559). With `Camera.setAngle` a layer keeps its parallax. A tilemap's `cache: false` works
   in `config.layers`. An `i32` uniform reaches a compute layer as an integer. GPU particles that turn or overshoot are
   not cut at the edge of the screen.
+- **Sheets exported with trimming draw each frame in its place** (N-559). The engine read where the cut frame was in the
+  sheet and not where it had been in the picture, so each frame was centred on what was left of it: an explosion jumped
+  up to 73 pixels from one frame to the next. Anchors and sizes are the untrimmed frame's now, so **a game that moved
+  such a sprite by hand to hide it has to take that out**, and a prebaked atlas (`assets.bigAtlas`) has to be baked
+  again. A sheet with `rotated` frames, which the engine does not turn back, is said by name.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
