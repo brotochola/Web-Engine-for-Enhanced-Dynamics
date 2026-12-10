@@ -38,6 +38,7 @@ const CELL_HIT_DIST = new Float64Array(1);
 const TRAVERSE_HIT = new Int32Array(2);
 const TRAVERSE_DIST = new Float64Array(1);
 const SHAPE_DIST = new Float64Array(1);
+const CIRCLE_CENTER = new Float64Array(2);
 // The grid cell a ray from outside the grid enters it in (_enterGrid).
 const ENTRY_CELL = new Int32Array(2);
 
@@ -1146,16 +1147,12 @@ export class Ray {
     const dirX = ray[RAY_DIR_X];
     const dirY = ray[RAY_DIR_Y];
     const maxDist = ray[RAY_SHAPE_MAX];
-    const ox = Collider.offsetX[entityIndex] || 0;
-    const oy = Collider.offsetY[entityIndex] || 0;
-    let circleX = Transform.x[entityIndex] + ox;
-    let circleY = Transform.y[entityIndex] + oy;
-    if ((ox !== 0 || oy !== 0) && Transform.rotC) {
-      // The offset turns with the body, as Box2D's shape does.
-      const c = Transform.rotC[entityIndex];
-      const s = Transform.rotS[entityIndex];
-      circleX = Transform.x[entityIndex] + c * ox - s * oy;
-      circleY = Transform.y[entityIndex] + s * ox + c * oy;
+    let circleX = Transform.x[entityIndex];
+    let circleY = Transform.y[entityIndex];
+    if (Collider.offsetX[entityIndex] || Collider.offsetY[entityIndex]) {
+      Ray._offsetCircleCenter(entityIndex);
+      circleX = CIRCLE_CENTER[0];
+      circleY = CIRCLE_CENTER[1];
     }
     const radius = Collider.radius[entityIndex];
     SHAPE_DIST[0] = -1;
@@ -1180,6 +1177,20 @@ export class Ray {
     const distance = projection - Math.sqrt(radiusSq - distSq);
     if (distance > maxDist || distance < 0) return;
     SHAPE_DIST[0] = distance;
+  }
+
+  /**
+   * The centre of a circle with an offset, into CIRCLE_CENTER: the offset turns with the body, as Box2D's shape does.
+   * Apart from _circleRayDistance, which it would take past the 460 bytes TurboFan inlines (most circles have none).
+   * @private
+   */
+  static _offsetCircleCenter(entityIndex) {
+    const ox = Collider.offsetX[entityIndex] || 0;
+    const oy = Collider.offsetY[entityIndex] || 0;
+    const c = Transform.rotC ? Transform.rotC[entityIndex] : 1;
+    const s = Transform.rotS ? Transform.rotS[entityIndex] : 0;
+    CIRCLE_CENTER[0] = Transform.x[entityIndex] + c * ox - s * oy;
+    CIRCLE_CENTER[1] = Transform.y[entityIndex] + s * ox + c * oy;
   }
 
   /**
