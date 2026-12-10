@@ -26211,7 +26211,8 @@
         "R-2020",
         "R-2024",
         "R-2031",
-        "R-2316"
+        "R-2316",
+        "R-2372"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -28060,7 +28061,8 @@
       "result": "Fixed in f7b5e89c (merge c70263cb): the case evaluates the shipped child-links block with childKind; raceStressShippedCases.test.js runs it in the Node suite. CI's race jobs not yet rerun (the owner submits race-n516.json).",
       "records": [
         "R-2322",
-        "R-2333"
+        "R-2333",
+        "R-2372"
       ]
     },
     {
@@ -28075,7 +28077,8 @@
       "records": [
         "R-2323",
         "R-2332",
-        "R-2367"
+        "R-2367",
+        "R-2372"
       ]
     },
     {
@@ -28500,7 +28503,8 @@
       "records": [
         "R-2356",
         "R-2362",
-        "R-2363"
+        "R-2363",
+        "R-2372"
       ],
       "statusText": "measure:all of world3d's merge (774a7516 against aa85c671, 2026-12-09) and the same pair on this PC: sprite-heavy scenes pay 5 to 15 % in pre-render and about as much in the renderer, with no entity off the floor. bunnyMark pre-render 0.99 > 1.08 ms (Linux x64, +10.6 %), 1.36 > 1.46 (Windows x64), 1.50 > 1.71 on this PC (GTX 1650 window); its renderer 0.93 > 1.03 (+13.4 %), 1.56 > 1.77 here. Predator and Predator crowd move under 3 %. Kernels: preRenderCollectWasm -12 % on every machine (turned -22 %, predator -5 %; here bunny -17 %), decorationCollect -5 %, colliderFillPack -4 %. The owner kept it (2026-12-09: \"estos son buenos tiempos! lo q subio es muy poco\"): parked.",
       "next": "Nothing left to build unless the owner reopens it. Suspect 1 is in (b2303e7d). Suspect 2 would need the engine to know that no entity has a z without a scan each frame (a per-type \"has z\" bit kept by the code that writes Transform.z), and then a copied walk without the z loads: its kernel ceiling is −5 to −9 % (R-2363), a few percent of pre-render at best. Suspect 3 (decorationCollect, colliderFillPack) is smaller still.",
@@ -28727,6 +28731,27 @@
       "result": "",
       "statusText": "Found 2026-12-10 comparing E-593's pictures: the walkers' lamp shadows started off their feet and ended short on WebGL only. Since the atlas has mip levels by default (E-204, 2026-11-26).",
       "next": ""
+    },
+    {
+      "id": "N-548",
+      "kind": "speed",
+      "area": "logic",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "Predator's logic is 10 to 20 % slower in v0.18.0 than in v0.17.0 on GitHub's Linux machines (0.39 -> 0.42 ms from src, 0.40 -> 0.46 from the bundle), Predator crowd's 3 to 11 %",
+      "aliases": [
+        "predator logic v0.18.0",
+        "predator crowd logic slower"
+      ],
+      "refs": [
+        "measures/2026-12-10-measure-v0-17-0-v0-18-0.json"
+      ],
+      "records": [
+        "R-2372"
+      ],
+      "result": "",
+      "statusText": "Seen 2026-12-10 in measure-v0-17-0-v0-18-0. Predator: +11.2 % (limit 10.4) on Linux x64 and +9.7 % (7.2) on Linux ARM from src, +19.8 % (14.0) and +18.5 % (10.1) from the bundle, 4 VMs of 4 in the bundle rows. Predator crowd: +2.9 and +6.2 % from src, +7.8 and +11.1 % from the bundle. Windows from src: +2.9 % (5.5), no change. The scene is not the same on both sides: world3d (3c7f1227) changed ten of its files (effectPresets, barrel, explosion, fire, house, lootable and more). world3d's own measure had already read Predator crowd's logic +6 to +7 % (R-2356). It is 0.03 to 0.06 ms a frame in Predator and 0.1 to 0.8 ms in the crowd.",
+      "next": "Small: below the owner's bar unless the crowd is being worked on. First tell the scene from the engine: v0.18.0's engine with both versions of demos/predatorScene, Predator crowd's logic on this PC, 4 pairs. If it is the engine, a logic worker trace of both tags."
     }
   ],
   "records": [
@@ -50853,6 +50878,18 @@
       "commits": [
         "0c8cef3c",
         "6cab5d30"
+      ]
+    },
+    {
+      "id": "R-2372",
+      "date": "2026-12-10",
+      "time": "03:25",
+      "timeFrom": "recorded",
+      "title": "measure:all of v0.18.0 against v0.17.0 on GitHub, kept: bundle a third smaller, kernels' median level, particles' renderer faster, pre-render +5 to +13 % in sprite scenes (N-536), Predator's logic +10 % (N-548)",
+      "verdict": "note",
+      "text": "measure:all of v0.18.0 against v0.17.0 on GitHub (measure-v0-17-0-v0-18-0, 81 jobs, all with a result in 65 min, 72 VMs: Linux x64, Linux ARM, Windows x64, 4 VMs each; kept as docs/internal/measures/2026-12-10-measure-v0-17-0-v0-18-0.json, raw in D:/weed-measures). Run from a checkout of the tag, so the health jobs ran v0.18.0's own suites; each side's bundles came from npm.\n\n- Exact: production ESM bundle 2 398 -> 1 591 KB raw (-33.7 %), 1 372 -> 1 194 KB gzipped (-13.0 %); debug bundle -27.8 %; engine.wasm +3.2 %; src lines +2.2 %; engine tests 3 897 -> 4 026.\n- Kernels (124 on both): the median of all -0.1 to 0.0 % on every machine. Faster on all three: setter +16 to +22 %. Slower on all three: preRenderCollectWasm -11 to -13 %, decorationCollect -4 to -6 %, colliderFillPack -3 to -4 %, all of them world3d's cost, known and kept by the owner (N-536).\n- Three kernels marked \"other results\" are not losses: particleIntegrateWasm -90 %, preRenderEmitAdobe -87 %, preRenderEmitBullet -9 %. The sweep runs b's kernel files against a's src. v0.18.0's particle bench spawns at z > 0, which in v0.17.0 is below the floor, so its particles despawned at once; the two emit benches pass renderQueueZ, an argument v0.17.0 does not have, so every argument after it is one place off. Each version's own bench on its own src, on this PC (4 rounds alternating, other sessions running, spread up to 2x): medians -10 %, +6 %, -4 %: no loss that can be read.\n- Scenes without drawing (STEP_MS less WAIT_MS, from src; Linux x64 / Linux ARM / Windows x64). Faster: particles' renderer -12 / -23 / 0 %, littleCity's logic -3 / -4 / -5 %, decals' renderer from the bundle -4 / -3 / -7 %. Slower: pre-render in sprite-heavy scenes, bunnyMark +8 / +8 / +9 %, balls +11 / +13 / +5 %, boids +3 / +15 / +1 % (N-536, under 0.2 ms); Predator's logic +11 / +10 / +3 % (0.39 -> 0.42 ms) and from the bundle +20 / +19 %, Predator crowd's logic +3 / +6 % and from the bundle +8 / +11 % (N-548: its scene changed too). Not read: Windows' bundle rows and every row marked few or other frames.\n- Health: node suite 4 284/4 288 with one fail on Linux x64 and on Linux ARM (entityMessages, the order between two ports: N-517, fixed after the tag in fe190e4b), no fail on Windows x64 and Windows ARM; demos 199/199 everywhere. Race stress ran again on Linux x64, Linux ARM and Windows ARM (N-516's fix holds): no bad read in any engine case. Demo smoke on Linux: 44 of 44 booted; 8 logged something, 6 of them the software WebGPU device running out of memory or being lost, predatorScene a bullet cap at 0.5 fps, isometricPrismScene directions its sheet leaves out.",
+      "commits": [
+        "8c4ee4f5"
       ]
     }
   ],
