@@ -485,3 +485,27 @@ test('E-46: a one-shot voice that ends on the audio thread bumps the release cou
   mix();
   assert.equal(Atomics.load(chI, 6), 1);
 });
+
+test('a voice stolen while it is mixed leaves the new sound\'s cursor alone', { concurrency: false }, () => {
+  const { p, i32, f32 } = makeProcessor({ slots: 1 });
+  // The host takes the slot (a full bus, a louder sound) while the audio thread is at the tenth sample of the old one.
+  let stolen = false;
+  const oldSound = { length: 48000 };
+  for (let i = 0; i < 48000; i++) oldSound[i] = 0;
+  Object.defineProperty(oldSound, 20010, {
+    get() {
+      if (!stolen) claimSlot(i32, 0, { audioId: 2, loop: 0 });
+      stolen = true;
+      return 0;
+    },
+  });
+  installAsset(p, 1, [oldSound]);
+  installAsset(p, 2, [new Float32Array(1000).fill(0.5)]);
+  const b = claimSlot(i32, 0, { audioId: 1, loop: 0, cursor: 20000 });
+
+  runOnce({ p, i32, frames: 128 });
+  assert.equal(stolen, true);
+  assert.equal(f32[b + 6], 0, 'the new sound starts at its beginning');
+  const out = runOnce({ p, i32, frames: 128 });
+  assert.ok(out[0][0] !== 0, 'and it is heard');
+});

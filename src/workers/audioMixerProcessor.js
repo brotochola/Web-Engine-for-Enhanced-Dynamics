@@ -117,7 +117,8 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
   var len = asset.len;
   var ch0 = ch[0];
   var ch1 = asset.nCh > 1 ? ch[1] : null;
-  var cursor = f32[b + 6];
+  var start = f32[b + 6];
+  var cursor = start;
   if (!(cursor >= 0)) cursor = 0;
   else if (loop && cursor >= len) cursor %= len;
   var ended = false;
@@ -151,7 +152,8 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
     cursor += pitch;
   }
   if (!ended && loop && cursor >= len) cursor %= len;
-  if (!ended) f32[b + 6] = cursor;
+  // A slot the host stole for another sound while this one was mixed keeps the cursor the host wrote.
+  if (!ended && f32[b + 6] === start) f32[b + 6] = cursor;
 }
 // AudioWorkletGlobalScope: performance missing in some browsers
 var now = typeof performance !== 'undefined' && performance.now
