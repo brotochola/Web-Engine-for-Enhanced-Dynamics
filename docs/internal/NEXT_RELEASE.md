@@ -71,6 +71,12 @@ In the next release (since v0.18.0):
 - **At `Time.scale` 0 the children of a parent without a body follow it**, and go when it despawns (N-556).
 - **`spawn({ parent: this })` across workers** works when the parent has a function in a field (N-556); it threw and lost
   the slot.
+- **No lit rim round a sprite over its own shadow** (N-510). The light is drawn at a quarter of the canvas
+  (`lighting.resolution`), and in a top-down or plain 2D view it was stretched over the picture: the shaded floor beside a
+  person took the person's light, two to four pixels wide. Now the floor keeps its own light up to the outline, and what is
+  uncertain falls inside the sprite, a little dark. Leaves at the very edge of a lit tree are darker than before. It costs
+  about 0.2 ms of GPU a frame in Predator (GTX 1650, 1080p); `lighting.lightEdges: false` stretches the light as before. In
+  oblique views a sprite seen at zoom 5 to 8 loses the thin line it still had.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
