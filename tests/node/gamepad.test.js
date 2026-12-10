@@ -137,6 +137,21 @@ test('disconnect clears axes/buttons but leaves press counters', () => {
   Gamepad.initialize(null);
 });
 
+test('a button held while the scene changes is down in the next one, not pressed', () => {
+  withGamepads([makeFakePad({ buttons: { 9: 1 } })], () => {
+    Gamepad.initialize(new SharedArrayBuffer(Gamepad.BUFFER_SIZE));
+    Gamepad.poll();
+    Gamepad.updateEdgeFlags();
+    Gamepad.initialize(null); // the menu's scene goes: its Start loaded the next one
+    Gamepad.initialize(new SharedArrayBuffer(Gamepad.BUFFER_SIZE));
+    Gamepad.poll();
+    Gamepad.updateEdgeFlags();
+    assert.equal(Gamepad.isStartDown, true);
+    assert.equal(Gamepad.isStartPressed, false, 'the Start that left the menu paused the game');
+  });
+  Gamepad.initialize(null);
+});
+
 test('poll is no-op without navigator.getGamepads', () => {
   const buffer = new Float32Array(Gamepad.MAX_PADS * Gamepad.STRIDE);
   Gamepad.initialize(buffer);

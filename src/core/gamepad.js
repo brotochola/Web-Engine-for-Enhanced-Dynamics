@@ -89,6 +89,8 @@ export class Gamepad {
     }
     // E-248: each pad's rows are all zero (a new buffer); poll writes an absent pad's zeros once, not every frame.
     this._padCleared = new Uint8Array(this.MAX_PADS).fill(1);
+    // On the page: a button still held from the last scene is down here, not pressed (counted before the sync below).
+    this.poll();
 
     const count = this.MAX_PADS * this.BUTTONS_PER_PAD;
     this._lastPressCounts = new Float32Array(count);
