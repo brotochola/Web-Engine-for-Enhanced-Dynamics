@@ -302,8 +302,8 @@ export class PixiLampMap {
 
   /**
    * DX-SHADOW3D (F7), E-551: this frame's lamps' map layout, an atlas of a square tile a stamp light (lampTileLayout), for
-   * the most lights the queue's stamps can go to; planned in readTiles, before the light data is packed (the decision
-   * _ensureMap made until E-551), and made by _ensureMap.
+   * the most lights the queue's stamps can go to, at the fixed side or the largest one whose rows fit 4096 texels; planned
+   * in readTiles, before the light data is packed (the decision _ensureMap made until E-551), and made by _ensureMap.
    * @param {object|null} gpu this frame's GPU queue (its caps: the most stamp lights)
    * @param {number} count this frame's tiles
    */
@@ -326,7 +326,20 @@ export class PixiLampMap {
         this.settleFrames = 0;
       }
     }
-    const layout = lampTileLayout(lights, size, 4096);
+    let layout = lampTileLayout(lights, size, 4096);
+    // A tile's rect rides in its lamp's tag with 8 bits a corner (lampRectCode): rows past 4096 texels would read other
+    // tiles, so the side shrinks until every row fits.
+    while (layout.height > 4096 && size > LAMP_RECT_UNIT) {
+      size -= LAMP_RECT_UNIT;
+      layout = lampTileLayout(lights, size, 4096);
+    }
+    if (size !== this.worker._lampTileSize) {
+      console.warn(
+        `WeedJS: lighting.lampShadowTile ${this.worker._lampTileSize} does not fit ${lights} lamps in a 4096 x 4096 map: their tiles take ${size} texels a side (a lower lighting.maxShadowCastingLights allows larger ones)`
+      );
+      // Kept at once, map made or not: the next frame starts from it.
+      this.worker._lampTileSize = size;
+    }
     this.planLights = lights;
     this.planSize = size;
     this.planPerRow = layout.perRow;

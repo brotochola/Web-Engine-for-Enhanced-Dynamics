@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 
 import { loadWorker, cloneWorker } from '../bench/workerHarness.mjs';
 import { LAMP_MAP_SETTLE_FRAMES } from '../../src/render/pixi/lampMap.js';
+import { lampRectCode } from '../../src/render/lampShadowMap.js';
 import { LAMP_TILE_ROWS } from '../../src/render/lampVolumeCache.js';
 
 async function lampMap() {
@@ -74,4 +75,41 @@ test('E-551: lamps of different reaches take tiles of their own sides', async ()
   map._planLayout({ caps: { maxStampLights: 64 } }, 2);
   // At shadowResolution 0.5: 400 px want 250 texels (256), 1000 want 625 (640).
   assert.deepEqual([map.tileRects[2], map.tileRects[5]], [256, 640]);
+});
+
+test('a fixed lampShadowTile too large for the lamps shrinks until each rect fits its tag, and says so once', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const { map } = await lampMap();
+  const px = map.worker;
+  px._lampTileAuto = false;
+  px._lampTileSize = 1024;
+  // The default maxShadowCastingLights: at 1024 texels, two tiles a row, the ninth started at y 4096, past its 8 bits.
+  const gpu = { caps: { maxStampLights: 20 } };
+  for (let frame = 0; frame < 3; frame++) {
+    map._planLayout(gpu, 20);
+    // A frame that plans and makes no map (no stamp drawn) does not say it again either.
+    if (frame > 0) assert.equal(map._ensureMap(gpu), true);
+    const seen = new Set();
+    for (let i = 0; i < 20; i++) {
+      const [x0, y0, side] = map.tileRects.subarray(i * 3, i * 3 + 3);
+      const code = lampRectCode(x0, y0, side);
+      assert.deepEqual([(code & 255) * 16, ((code >> 8) & 255) * 16, (code >> 16) * 16], [x0, y0, side], `tile ${i}'s rect`);
+      seen.add(code);
+    }
+    assert.equal(seen.size, 20, 'each tile its own');
+  }
+  assert.deepEqual([map.mapWidth, map.mapHeight, px._lampTileSize], [3456, 4032, 576], 'the largest side whose rows fit 4096');
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], /lampShadowTile.*1024.*20.*576/);
+});
+
+test('a fixed lampShadowTile that fits is kept as asked', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const { map } = await lampMap();
+  map.worker._lampTileAuto = false;
+  map.worker._lampTileSize = 512;
+  const gpu = { caps: { maxStampLights: 32 } };
+  map._planLayout(gpu, 32);
+  assert.deepEqual([map.planWidth, map.planHeight, map.planSize], [4096, 4096, 512]);
+  assert.equal(warned.mock.callCount(), 0);
 });

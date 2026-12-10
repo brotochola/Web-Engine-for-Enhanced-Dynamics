@@ -362,8 +362,9 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   maxPolygonVertices?: number;
   /**
-   * Texels a side of a lamp's tile in the lamps' map, 32 to 1024, the same for every lamp; 'auto' (the default): each lamp's
-   * own, by how far its shadows reach and `shadowResolution`. A tile spans twice that reach.
+   * Texels a side of a lamp's tile in the lamps' map, 32 to 1024, the same for every lamp (less, with a warning, when
+   * `maxShadowCastingLights` tiles of it do not fit a 4096 x 4096 map); 'auto' (the default): each lamp's own, by how far
+   * its shadows reach and `shadowResolution`. A tile spans twice that reach.
    */
   lampShadowTile?: number | 'auto';
   /**

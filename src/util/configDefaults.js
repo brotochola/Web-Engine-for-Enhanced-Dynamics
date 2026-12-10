@@ -788,10 +788,11 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   /** With lighting.walls: the most vertices of a light's visibility polygon (what its sweep of the walls leaves). */
   maxPolygonVertices: 128,
   /**
-   * DX-SHADOW3D (F7): a lamp's tile in the lamps' shadow map, texels a side (32 to 1024, every lamp's), or 'auto' (N-196,
-   * E-551): each lamp's own by its reach and shadowResolution, at most 2 floor px a texel at resolution 1, from 64 to the side
-   * the widest casting lamp would take (a power of two, to 1024), while the map stays within 4096 x 2048 texels. A tile spans
-   * twice its lamp's reach.
+   * DX-SHADOW3D (F7): a lamp's tile in the lamps' shadow map, texels a side (32 to 1024, every lamp's; smaller, with a
+   * warning, when maxShadowCastingLights of them do not fit a 4096 x 4096 map), or 'auto' (N-196, E-551): each lamp's own
+   * by its reach and shadowResolution, at most 2 floor px a texel at resolution 1, from 64 to the side the widest casting
+   * lamp would take (a power of two, to 1024), while the map stays within 4096 x 2048 texels. A tile spans twice its lamp's
+   * reach.
    */
   lampShadowTile: 'auto',
   /**
