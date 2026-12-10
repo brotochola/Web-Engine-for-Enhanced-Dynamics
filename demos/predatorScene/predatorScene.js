@@ -226,7 +226,7 @@ export class PredatorScene extends WEED.Scene {
 
     bullet: {
       maxBullets: 2048,
-      maxImpactsPerFrame: 512,
+      maxImpactsPerFrame: 1024, // the opening volley, at arm's length, passes 512
     },
     audio: {
       maxSlots: 2048,
