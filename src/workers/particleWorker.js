@@ -479,9 +479,17 @@ class PathRequestQueue {
     this.head = (this.head + 1) % this.capacity;
     this.count--;
 
-    const slot = this._findSlot(key, fromCell, toCell);
+    let slot = this._findSlot(key, fromCell, toCell);
     if (slot >= 0 && this.hashState[slot] === OCCUPIED_SLOT) {
       this.hashState[slot] = TOMBSTONE_SLOT;
+      // Tombstones with nothing after them hold no probe chain: empty again, or they fill the table for good and
+      // every new pair probes all of it.
+      if (this.hashState[(slot + 1) & this.hashMask] === EMPTY_SLOT) {
+        while (this.hashState[slot] === TOMBSTONE_SLOT) {
+          this.hashState[slot] = EMPTY_SLOT;
+          slot = (slot - 1) & this.hashMask;
+        }
+      }
     }
 
     out.key = key;
