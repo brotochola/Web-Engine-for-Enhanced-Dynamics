@@ -281,7 +281,7 @@ ${normalWgsl()}${rowWgsl()}`;
  * E-496: the maps table in GLSL 300 (its uniform and twinWindow): textureId tid's texel (mapsTable.js), zeros past it.
  */
 export const MAPS_TABLE_GLSL = `// E-496: the maps table (mapsTable.js): a frame's window in the twin page and its marks, a texel a textureId.
-uniform sampler2D uMapsLut;
+uniform highp sampler2D uMapsLut;
 vec4 twinWindow(int tid) {
   ivec2 size = textureSize(uMapsLut, 0);
   return tid >= 0 && tid < size.x * size.y ? texelFetch(uMapsLut, ivec2(tid % size.x, tid / size.x), 0) : vec4(0.0);

@@ -12,8 +12,8 @@ uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform vec4 uColor; // the mesh's group color, premultiplied: its alpha is the layer's
-uniform sampler2D uTexLut;
-uniform sampler2D uPoseTable;
+uniform highp sampler2D uTexLut;
+uniform highp sampler2D uPoseTable;
 
 out vec4 vColor;
 out vec2 vLocal;

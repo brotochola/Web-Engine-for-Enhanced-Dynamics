@@ -15,7 +15,7 @@ in vec4 aInstLight;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
-uniform sampler2D uTexLut;
+uniform highp sampler2D uTexLut;
 uniform vec4 uTileWorld;
 uniform vec4 uSun;
 uniform vec4 uLight;

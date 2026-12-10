@@ -316,7 +316,7 @@ const MAPPED_GLSL = 'uniform sampler2D uMaps;\n';
  * DX-SHADOW3D: the column programs' footprint lookup (GLSL): the northmost floor y (floor px around the anchor) where
  * footprint row `slot`'s boundary crosses x, 1e9 when it does not (frameBase.js footprintNorthY, writeFootprintRow).
  */
-export const FOOTPRINT_GLSL = `uniform sampler2D uFoot;
+export const FOOTPRINT_GLSL = `uniform highp sampler2D uFoot;
 float footprintNorth(int slot, float x) {
   int count = int(texelFetch(uFoot, ivec2(0, slot), 0).x + 0.5);
   float ym = 1e9;

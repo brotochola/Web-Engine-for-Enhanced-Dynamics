@@ -197,7 +197,7 @@ const CUT_BIT = `${CASTER_WAY_LATHE_ALPHA >>> 0}u`;
 
 // lathePoint and the alpha cut's varyings in GLSL, before the cards' main (their uniforms in scope: uSunK, uGroundInvScaleY).
 const LATHE_GLSL = `// DX-LATHE: the frames' profiles (latheProfile.js), a row a texture id, LATHE_TEXELS texels each, wrapped in groups.
-uniform sampler2D uLathe;
+uniform highp sampler2D uLathe;
 out vec2 vCutQ;
 flat out vec4 vCutUV;
 flat out float vCutPage;

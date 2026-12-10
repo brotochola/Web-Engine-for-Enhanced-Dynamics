@@ -293,7 +293,7 @@ fn lampPanoUv(v: vec2<f32>, reach: f32) -> vec2<f32> {
 `;
 
 // DX-GBUF: the caster's entity goes on with its height (sunShadowMap.js CASTER_ID_GLSL), kept by the map's depth test.
-const LAMP_DECL_GLSL = `out float vSunZ;\nout vec3 vTileUvW;\nflat out float vSunId;\nflat out float vLampE;\nuniform sampler2D uLampTiles;\n${CASTER_ID_GLSL}${LAMP_PANO_GLSL}`;
+const LAMP_DECL_GLSL = `out float vSunZ;\nout vec3 vTileUvW;\nflat out float vSunId;\nflat out float vLampE;\nuniform highp sampler2D uLampTiles;\n${CASTER_ID_GLSL}${LAMP_PANO_GLSL}`;
 
 /**
  * DX-LAMPPANO: a caster's three rows in a half (GLSL and WGSL alike): from `zLo` and `zHi`, the heights its picture or

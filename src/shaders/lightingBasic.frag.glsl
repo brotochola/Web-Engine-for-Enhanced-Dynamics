@@ -13,7 +13,7 @@ uniform vec2 uViewport;
 uniform vec2 uFullCanvasSize;
 uniform vec2 uCameraRot;
 
-uniform sampler2D uLightData;
+uniform highp sampler2D uLightData;
 // DX-SPOT: the first uConeCount lights are cones, with a third row (direction on the floor times the cosine of its tilt, cos
 // of the half aperture, 1 / the soft edge's width, negative where the cone leans up); they loop apart, so a point light runs the loop it always ran.
 uniform float uConeCount;
@@ -97,7 +97,7 @@ bool ownTexel(vec4 m, float selfId) {
 // OL-4: the walls' rows (lampWallRow.js), a row a lamp with walls in its reach: its visibility polygon as the sweep left
 // it. Texel 0: the vertex count, the first vertex's angle, the lamp's floor point; then the directions' index, four a
 // texel; from WALL_VERT0 the vertices (their offset to the lamp, their angle, the code of the edge that starts there).
-uniform sampler2D uWallRows;
+uniform highp sampler2D uWallRows;
 // lighting.wallDepth (px the light enters a wall from the edge it reaches; 0: its own sprite, whole) and
 // lighting.lightBehindWalls (the share of a lamp's light a wall's shadow keeps).
 uniform vec4 uWalls;

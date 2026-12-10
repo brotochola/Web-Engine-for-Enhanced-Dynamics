@@ -139,7 +139,7 @@ export function volumeLampVertex(source) {
     "// DX-SHADOW3D (F7): uLampVolume: the list's first entry, tiles a row, a tile's texels, 1 / groundScaleY; uLampTiles:\n" +
     "// the tiles' lamps (row 0), their owners (row 1: the entity whose own volume casts nothing for the lamp) and the\n" +
     "// draws' lists (row 2, E-508: an instance's tile and the half tile it draws into).\n" +
-    'uniform vec4 uLampVolume;\nuniform sampler2D uLampTiles;\n' + LAMP_PANO_GLSL;
+    'uniform vec4 uLampVolume;\nuniform highp sampler2D uLampTiles;\n' + LAMP_PANO_GLSL;
   const out = after(source, 'out vec2 vMeshUV;\n', decl, what);
   return after(out, POSITION_GLSL, LAMP_GLSL, what);
 }
@@ -435,7 +435,7 @@ uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform vec4 uLampVolume;
-uniform sampler2D uLampTiles;
+uniform highp sampler2D uLampTiles;
 out vec2 vSrc;
 void main() {
   vec4 e = texelFetch(uLampTiles, ivec2(int(uLampVolume.x + 0.5) + gl_InstanceID, 2), 0);
