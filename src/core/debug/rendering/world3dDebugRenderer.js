@@ -351,8 +351,10 @@ export class World3dDebugRenderer {
       const reach = (frame.sizeW * (scaleX < 0 ? -scaleX : scaleX) + frame.sizeH * (scaleY < 0 ? -scaleY : scaleY)) * zoom;
       const sx = (p[0] - camX) * zoom;
       const sy = (p[1] - camY) * zoom;
+      // Its shadow falls from its floor point and its profile is drawn z higher: either in view keeps it.
+      const lift = Math.max(0, Transform.z[i]) * view[VIEW_HEIGHT_SCALE_Y] * zoom;
       const margin = reach + CULL_MARGIN_PX;
-      if (sx < -margin || sx > width + margin || sy < -margin || sy > height + margin) continue;
+      if (sx < -margin || sx > width + margin || sy < -margin || sy - lift > height + margin) continue;
       const ownAnchorX = own > 0 ? ShadowCaster.textureAnchorX[i] : NaN;
       const ownAnchorY = own > 0 ? ShadowCaster.textureAnchorY[i] : NaN;
       a[LATHE_POSE_X] = p[0];
