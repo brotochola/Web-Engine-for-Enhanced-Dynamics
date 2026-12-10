@@ -200,6 +200,8 @@ import {
 
 /** The main thread's frame ends for stampStep (N-158: in a Float64Array, not as arguments). */
 const MAIN_STAMP = new Float64Array(2);
+/** A worker's step with no time passed (_drawPausedStart): nothing moves. Above 0, which a step reads as a usual frame. */
+const NO_TIME_MS = 1e-6;
 
 /** `wasm` keys a scene set that are not switches, already warned about (once per key per page). */
 const warnedWasmKeys = new Set();
@@ -2789,8 +2791,24 @@ class Scene extends SceneCore {
     }
     this._workersWait = false;
     // create() paused the game (it opens on a menu): the workers stop after the start, as the main loop did.
-    if (this.state.pause) this._postToRunning('pause');
+    if (this.state.pause) {
+      this._postToRunning('pause');
+      this._drawPausedStart().catch(() => {}); // a worker that does not answer: the picture waits for resume()
+    }
     debugWorkerLog(`[Scene] ✅ All start messages sent`);
+  }
+
+  /**
+   * A game that opens paused (on a menu) shows its world behind it: one more frame, with no time passed, of the workers
+   * that make the picture, one after another. The frame each ran before the pause came with the others', before any had
+   * what the next one draws, and only the floor was seen until resume().
+   */
+  async _drawPausedStart() {
+    const { particle, preRenderWorkers, renderer } = this.workers;
+    for (const group of [[particle], preRenderWorkers, [renderer]]) {
+      if (!this.state.pause) return;
+      await this._stepWorkerGroup(group, NO_TIME_MS);
+    }
   }
 
   /**

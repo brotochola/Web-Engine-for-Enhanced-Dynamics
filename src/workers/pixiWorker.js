@@ -3182,7 +3182,8 @@ class PixiRenderer extends AbstractWorker {
 
   afterManualStep() {
     const app = this.pixiApp;
-    if (app?.ticker) {
+    // Resumed while the step was on its way (Scene._drawPausedStart): its ticker runs.
+    if (app?.ticker && this.isPaused) {
       app.ticker.autoStart = false;
       app.ticker.stop();
     }

@@ -45,6 +45,36 @@ test('a pause() while the scene loads holds when its workers start; resume() run
   assert.equal(vsync(), 0);
 });
 
+test('a game that opens paused draws its world once: particles, then pre-render, then the renderer, each after the last one answered', async () => {
+  const scene = new Scene({});
+  const log = [];
+  const answers = [];
+  const worker = (name) => ({
+    name,
+    postMessage(message) {
+      log.push(`${name} ${message.msg}`);
+      if (message.msg === 'step') {
+        assert.ok(message.deltaTime > 0 && message.deltaTime < 1e-3, 'no time passes');
+        answers.push(() => scene.handleMessageFromWorker({ data: { msg: 'stepDone', id: message.id }, currentTarget: { name } }));
+      }
+    },
+  });
+  scene.workers = { logicWorkers: [worker('logic0')], particle: worker('particle'), preRenderWorkers: [worker('pre0'), worker('pre1')], renderer: worker('renderer') };
+  scene.pause();
+  scene.startAllWorkers();
+  const started = log.splice(0);
+  assert.equal(started.filter((l) => l.endsWith(' start')).length, 5);
+  assert.deepEqual(started.slice(-1), ['particle step']);
+  const answer = async () => {
+    for (const a of answers.splice(0)) a();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return log.splice(0);
+  };
+  assert.deepEqual(await answer(), ['pre0 step', 'pre1 step']);
+  assert.deepEqual(await answer(), ['renderer step']);
+  assert.deepEqual(await answer(), []);
+});
+
 test('a resume() while the scene loads starts no worker before the world is made, nor a second loop after', async () => {
   const { scene, vsync } = await loadingScene();
   scene.pause();
