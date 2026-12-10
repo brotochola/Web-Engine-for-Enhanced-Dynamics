@@ -42,6 +42,7 @@ function fakeScene(replyDelays) {
   scene.pause = Scene.prototype.pause;
   scene.resume = Scene.prototype.resume;
   scene.pauseAndSettle = Scene.prototype.pauseAndSettle;
+  scene._postToRunning = Scene.prototype._postToRunning;
   return { scene, log };
 }
 

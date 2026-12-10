@@ -465,6 +465,8 @@ class Scene extends SceneCore {
     this._warnedNotInScene = new Set();
 
     // Worker synchronization
+    /** True until startAllWorkers (in a manualStep scene, always): the workers are paused already. */
+    this._workersWait = true;
     this.workerReadyStates = {
       physics: false,
       renderer: false,
@@ -2767,6 +2769,9 @@ class Scene extends SceneCore {
         worker.postMessage({ msg: 'start' });
       }
     }
+    this._workersWait = false;
+    // create() paused the game (it opens on a menu): the workers stop after the start, as the main loop did.
+    if (this.state.pause) this._postToRunning('pause');
     debugWorkerLog(`[Scene] ✅ All start messages sent`);
   }
 
@@ -3264,11 +3269,16 @@ class Scene extends SceneCore {
   pause() {
     this.state.pause = true;
     Time._stopSimClock();
-    const allWorkers = this.getAllWorkers();
+    this._postToRunning('pause');
+  }
 
-    allWorkers.forEach((worker) => {
-      if (worker) worker.postMessage({ msg: 'pause' });
-    });
+  /**
+   * 'pause' or 'resume' to every worker that has started. While the scene loads they wait, paused, for 'start', which
+   * comes with the pause the scene was left in (startAllWorkers): a 'resume' before it would start a loop of its own.
+   */
+  _postToRunning(msg) {
+    if (this._workersWait) return;
+    for (const worker of this.getAllWorkers()) worker.postMessage({ msg });
   }
 
   /**
@@ -3306,11 +3316,7 @@ class Scene extends SceneCore {
   resume() {
     this.state.pause = false;
     this.lastFrameTime = performance.now();
-    const allWorkers = this.getAllWorkers();
-
-    allWorkers.forEach((worker) => {
-      if (worker) worker.postMessage({ msg: 'resume' });
-    });
+    this._postToRunning('resume');
   }
 
   setPresenting(on) {
