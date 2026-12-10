@@ -64,8 +64,9 @@ export class GrabSystem {
 
   /**
    * @param {import('./scene.js').Scene} scene
+   * @param {number} [frameMs] - The frame's wall time: the toss is the hand's speed in px/s.
    */
-  static update(scene) {
+  static update(scene, frameMs = 1000 / 60) {
     if (!scene) return;
     if (Mouse.isDebugToolActive && this._dragIdx == null) return;
     if (this._dragIdx == null && !scene._anyGrabType) return;
@@ -81,7 +82,7 @@ export class GrabSystem {
       return;
     }
 
-    this._hold(scene);
+    this._hold(frameMs);
   }
 
   static _isDraggedAlive() {
@@ -135,12 +136,14 @@ export class GrabSystem {
     this._tossOmega = 0;
   }
 
-  static _hold(scene) {
+  static _hold(frameMs) {
     const i = this._dragIdx;
     const mx = Mouse.x;
     const my = Mouse.y;
-    this._tossVx = (mx - this._prevMouseX) * 60;
-    this._tossVy = (my - this._prevMouseY) * 60;
+    // The frame after resume() can be 0 ms long, or a little less.
+    const framesPerSecond = 1000 / Math.max(frameMs, 2);
+    this._tossVx = (mx - this._prevMouseX) * framesPerSecond;
+    this._tossVy = (my - this._prevMouseY) * framesPerSecond;
     const rx = mx + this._dragOffX - Transform.x[i];
     const ry = my + this._dragOffY - Transform.y[i];
     this._tossOmega = ((rx * this._tossVy - ry * this._tossVx) * 0.00005) / 60;

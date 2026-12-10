@@ -217,6 +217,30 @@ test('dynamic RB+Collider: release writes vx/vy', () => {
   assert.equal(RigidBody.vy[0], 0);
 });
 
+test("the toss has the hand's speed in px/s at any display rate", () => {
+  for (const hz of [30, 60, 144]) {
+    initSoA();
+    GrabSystem.reset();
+    Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+    bindCommandRing(createCommandRingSab(8));
+    boxAt(0, 0, 0, 40, 40);
+    RigidBody.active[0] = 1;
+    const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) });
+    const frameMs = 1000 / hz;
+    Mouse.x = 0;
+    Mouse.y = 0;
+    Mouse.isButton0Down = true;
+    GrabSystem.update(scene, frameMs);
+    for (let f = 1; f <= 5; f++) {
+      Mouse.x = (600 * f) / hz; // a hand at 600 px/s
+      GrabSystem.update(scene, frameMs);
+    }
+    Mouse.isButton0Down = false;
+    GrabSystem.update(scene, frameMs);
+    assert.ok(Math.abs(RigidBody.vx[0] - 600) < 1, `${hz} Hz: tossed at ${RigidBody.vx[0]} px/s`);
+  }
+});
+
 test("a grabbed entity that died is let go: the next entity in its slot neither follows the cursor nor is tossed", () => {
   initSoA();
   Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));

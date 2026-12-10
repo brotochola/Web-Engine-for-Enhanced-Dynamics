@@ -3152,7 +3152,7 @@ class Scene extends SceneCore {
     // Call user's update hook
     this.update(dtRatio, simMs, performance.now(), this.mainFrameNumber);
 
-    GrabSystem.update(this);
+    GrabSystem.update(this, deltaTime);
 
     // Free-cam after scene.update so scenes can setFreeTarget / pauseFreeZoom first
     Camera.updateFree(wallRatio);
