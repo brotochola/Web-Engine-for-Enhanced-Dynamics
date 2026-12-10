@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { benchWindowArgs } from './benchWindow.mjs';
+import { attachWorkers } from './workerCdp.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -114,37 +115,11 @@ try {
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   const cdp = await page.context().newCDPSession(page);
 
-  // Dedicated workers have no Playwright CDP session; reach them through the
-  // page's auto-attach and Target.sendMessageToTarget.
-  let nextId = 1;
-  const pending = new Map();
-  const sessions = new Map();
-  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
-    const m = JSON.parse(message);
-    const p = m.id && pending.get(m.id);
-    if (!p) return;
-    pending.delete(m.id);
-    if (m.error) p.reject(new Error(m.error.message));
-    else p.resolve(m.result);
-  });
+  const { sessions, sendTo: sendToWorker } = await attachWorkers(cdp, (url) => wanted.some((w) => url.includes(w)));
   // `main-thread` in --workers: the page's own thread too (the scene's loop, input), through the page's session.
   const MAIN = 'main-thread';
-  const sendTo = (sessionId, method, params = {}) => {
-    if (sessionId === MAIN) return cdp.send(method, params);
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) }).catch(reject);
-    });
-  };
-  cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
-    if (targetInfo.type === 'worker' && wanted.some((w) => targetInfo.url.includes(w))) {
-      sessions.set(sessionId, targetInfo.url.split('/').pop().split('?')[0]);
-    }
-  });
-  // A worker that ends (a short-lived helper) detaches; sampling it again would throw.
-  cdp.on('Target.detachedFromTarget', ({ sessionId }) => sessions.delete(sessionId));
-  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+  const sendTo = (sessionId, method, params = {}) =>
+    sessionId === MAIN ? cdp.send(method, params) : sendToWorker(sessionId, method, params);
 
   const qs = ['src=1'];
   if (typeof args.query === 'string') qs.push(args.query.replace(/^\?/, ''));

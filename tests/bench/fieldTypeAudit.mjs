@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { loadWorker } from './workerHarness.mjs';
+import { attachWorkers } from './workerCdp.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -106,28 +107,7 @@ try {
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   const cdp = await page.context().newCDPSession(page);
 
-  let nextId = 1;
-  const pending = new Map();
-  const sessions = new Map();
-  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
-    const m = JSON.parse(message);
-    const p = m.id && pending.get(m.id);
-    if (!p) return;
-    pending.delete(m.id);
-    if (m.error) p.reject(new Error(m.error.message));
-    else p.resolve(m.result);
-  });
-  const sendTo = (sessionId, method, params = {}) => {
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) }).catch(reject);
-    });
-  };
-  cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
-    if (targetInfo.type === 'worker') sessions.set(sessionId, targetInfo.url.split('/').pop().split('?')[0]);
-  });
-  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+  const { sessions, sendTo } = await attachWorkers(cdp);
 
   const qs = ['src=1'];
   if (typeof args.query === 'string') qs.push(args.query.replace(/^\?/, ''));
