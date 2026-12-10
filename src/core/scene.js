@@ -49,7 +49,8 @@ import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { Grab } from '../components/grab.js';
 import { SpriteSheetRegistry, pieceAnimationNames } from './spriteSheetRegistry.js';
-import { assertColumnAnimations } from './atlas/frameIds.js';
+import { COLUMN_ANIMATION_INDEX_MAX, assertColumnAnimations } from './atlas/frameIds.js';
+import { frameTextureIds } from './atlas/atlasFrames.js';
 import { artFloorRatio, foreignArtFloor, sheetArtFloor, sheetCastsSolid, sheetStandsOnContact } from '../render/frameBase.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
 import { AdobeAnimCompiler } from '../util/adobeAnimCompiler.js';
@@ -1981,6 +1982,9 @@ class Scene extends SceneCore {
 
     if (this.config.particle.decals && decals) {
       this.decalTextureData = this._useDecalTextures(decals);
+    } else {
+      // Particles and meshes name single frames too.
+      SpriteSheetRegistry.setDecalFrameMapping(frameTextureIds(json, COLUMN_ANIMATION_INDEX_MAX));
     }
 
     if (typeof window !== 'undefined') {

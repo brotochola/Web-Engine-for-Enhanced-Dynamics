@@ -12,6 +12,9 @@
 
 import { GpuParticles } from '../../core/gpuParticles.js';
 import { SpriteSheetRegistry } from '../../core/spriteSheetRegistry.js';
+import { frameTextureIds } from '../../core/atlas/atlasFrames.js';
+import { COLUMN_ANIMATION_INDEX_MAX } from '../../core/atlas/frameIds.js';
+import { textureIdStarts } from '../../core/atlas/textureMetadata.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { ImageSource, Rectangle, Texture, TextureSource } from '../../vendor/pixi.min.js';
@@ -89,6 +92,7 @@ export class PixiAssets {
     this.flatTextures = [];           // PIXI.Texture[] indexed by globalTextureId
     this.animationFrameStart = [];    // Starting index in flatTextures for each animation
     this.animationFrameCount = [];    // Number of frames per animation
+    this.textureIdStart = [];         // animationFrameStart, then each single frame's index (textureMetadata.js textureIdStarts)
     this.atlasUnshaded = false;
     this.atlasMapsSource = null; // DX-MAPS: the atlas's twin page (src/render/spriteMaps.js), when a sheet has maps
     /**
@@ -281,6 +285,9 @@ export class PixiAssets {
               this.flatTextures.push(frames[f]);
             }
           }
+
+          const frameIds = frameTextureIds(jsonData, COLUMN_ANIMATION_INDEX_MAX);
+          this.textureIdStart = textureIdStarts(this.animationFrameStart, Object.values(jsonData.animations || {}), frameIds, -1);
 
           debugWorkerLog(`✅ Built flat texture array: ${this.flatTextures.length} textures, ${animNames.length} animations`);
           loadMark('atlas textures');
@@ -842,13 +849,13 @@ export class PixiAssets {
   }
 
   /**
-   * GPU particles store a texture as CPU particles do, an animation index; their vertex shader maps it to the
-   * atlas lookup's id through this table (animationFrameStart, 0 = the white circle, as the emit kernel does).
+   * GPU particles store a texture as CPU particles do, an animation's index or a frame's id; their vertex shader maps it
+   * to the atlas lookup's id through this table (textureIdStart, 0 = the white circle, as the emit kernel does).
    */
   rebuildGpuAnimStartLookup() {
     if (!GpuParticles.layers.some(Boolean)) return;
     const white = this.animationFrameStart?.[SpriteSheetRegistry.getTextureId('_whiteCircle')] ?? 0;
-    const packed = packAnimStartLookup(this.animationFrameStart || [], white);
+    const packed = packAnimStartLookup(this.textureIdStart, white);
     this.gpuAnimStartRgba = packed.data;
     this.gpuAnimStartWidth = packed.width;
     this.gpuAnimStartHeight = packed.height;

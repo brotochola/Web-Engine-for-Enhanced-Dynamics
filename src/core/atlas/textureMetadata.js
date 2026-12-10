@@ -3,9 +3,37 @@
 // step, built from the registry once bigAtlas and its proxies are registered.
 
 import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../spriteSheetRegistry.js';
+import { COLUMN_ANIMATION_INDEX_MAX } from './frameIds.js';
+
+/** The queue's id of no texture (preRenderEmit.c INVALID_TEXTURE). */
+const INVALID_TEXTURE_ID = 0xffffff;
 
 /**
- * Build texture metadata for the render queue system.
+ * The first texture of every id a texture column can hold: the animations' (`starts`), then past them each single frame's
+ * (`ids`, by name: atlasFrames.js frameTextureIds), its own place in the list of every animation's frames; `none` for a
+ * frame no animation shows. An atlas with more animations than a column's ids (a crowd's pieces) names no frame.
+ * @param {number[]} starts animationFrameStart
+ * @param {string[][]} frameNames each animation's frames, in the same order
+ * @param {Record<string, number> | null} ids
+ * @param {number} none
+ * @returns {number[]} a new list
+ */
+export function textureIdStarts(starts, frameNames, ids, none) {
+  const out = starts.slice();
+  if (!ids || starts.length > COLUMN_ANIMATION_INDEX_MAX) return out;
+  const at = new Map();
+  for (let a = 0; a < starts.length; a++) {
+    const frames = frameNames[a];
+    for (let f = 0; f < frames.length; f++) if (!at.has(frames[f])) at.set(frames[f], starts[a] + f);
+  }
+  for (const [name, id] of Object.entries(ids)) if (id <= COLUMN_ANIMATION_INDEX_MAX) out[id] = at.get(name) ?? none;
+  return out;
+}
+
+/**
+ * Build texture metadata for the render queue system. animationFrameStart and animationFrameCount go on past the
+ * animations with the single frames' ids (textureIdStarts), one frame each, so whatever draws a texture column's id
+ * draws a frame's too.
  * @param {typeof SpriteSheetRegistry} [registry]
  * @returns {{ animationFrameStart: number[], animationFrameCount: number[], proxyToGlobalAnim: object,
  *   animationNameToIndex: Record<string, number>, totalFrames: number, frameWidth?: Uint16Array, frameHeight?: Uint16Array } | null}
@@ -81,8 +109,12 @@ export function buildTextureMetadata(registry = SpriteSheetRegistry) {
     animationNameToIndex[animName] = animIdx;
   }
 
+  const frameNames = animationFrameStart.map((_, animIdx) => bigAtlas.animations[bigAtlas.indexToName[animIdx]]?.frames || []);
+  const textureStarts = textureIdStarts(animationFrameStart, frameNames, registry.decalFrameNameToId, INVALID_TEXTURE_ID);
+  while (animationFrameCount.length < textureStarts.length) animationFrameCount.push(1);
+
   return {
-    animationFrameStart,
+    animationFrameStart: textureStarts,
     animationFrameCount,
     proxyToGlobalAnim,
     animationNameToIndex,

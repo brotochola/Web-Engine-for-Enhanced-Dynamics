@@ -46,9 +46,29 @@ export function exportedFrame({ frame, spriteSourceSize: at, sourceSize: size })
 }
 
 /**
+ * The textureId of each single frame of an atlas, by its name: past its A animations' (0 … A − 1), A, A + 1, … in the
+ * json's order. What a decal, a particle or a mesh that names a frame holds (SpriteSheetRegistry.getTextureId).
+ * @param {{ frames?: Record<string, object>, animations?: Record<string, string[]> }} json
+ * @param {number} [last] the last id to give: a component's column holds COLUMN_ANIMATION_INDEX_MAX (frameIds.js), a decal any
+ * @returns {Record<string, number>}
+ */
+export function frameTextureIds(json, last = Infinity) {
+  const frames = json.frames || {};
+  const ids = {};
+  let id = Object.keys(json.animations || {}).length;
+  if (id > last) return ids;
+  for (const name of Object.keys(frames)) {
+    if (!frames[name]) continue;
+    ids[name] = id++;
+    if (id > last) break;
+  }
+  return ids;
+}
+
+/**
  * The decal textures of an atlas, by textureId: ids 0 … A − 1 each animation's
- * first frame (an animation without frames, or whose first frame is not in the json, has none), then ids A, A + 1, … every
- * frame in the json's order. Each frame is read once: an animation's id shares its first frame's pixels (the same
+ * first frame (an animation without frames, or whose first frame is not in the json, has none), then every single frame's
+ * (frameTextureIds). Each frame is read once: an animation's id shares its first frame's pixels (the same
  * ArrayBuffer under both ids; nothing writes them, and a structured clone keeps one copy).
  * @param {{ frames: Record<string, { frame: { x: number, y: number, w: number, h: number }, page?: number }>, animations: Record<string, string[]> }} json
  * @param {(x: number, y: number, w: number, h: number, page: number) => Uint8ClampedArray} readRect the atlas's pixels in a
@@ -60,7 +80,7 @@ export function decalTexturesFrom(json, readRect) {
   const animations = json.animations || {};
   const animationNames = Object.keys(animations);
   const textures = {};
-  const frameNameToId = {};
+  const frameNameToId = frameTextureIds(json);
   /** @type {Map<string, ArrayBuffer>} */
   const read = new Map();
   const pixelsOf = (name, frame, page) => {
@@ -71,14 +91,9 @@ export function decalTexturesFrom(json, readRect) {
     }
     return rgba;
   };
-  let frameTextureId = animationNames.length;
-  for (const frameName of Object.keys(frames)) {
-    const frameData = frames[frameName];
-    if (!frameData) continue;
-    const frame = frameData.frame;
-    textures[frameTextureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameName, frame, frameData.page) };
-    frameNameToId[frameName] = frameTextureId;
-    frameTextureId++;
+  for (const [frameName, frameTextureId] of Object.entries(frameNameToId)) {
+    const { frame, page } = frames[frameName];
+    textures[frameTextureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameName, frame, page) };
   }
   for (let textureId = 0; textureId < animationNames.length; textureId++) {
     const frameList = animations[animationNames[textureId]];

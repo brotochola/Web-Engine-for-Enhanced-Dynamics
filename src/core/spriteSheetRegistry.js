@@ -105,8 +105,7 @@ class SpriteSheetRegistry {
   static _spriteNamesAtlasAnimations = [];
   static _spriteNamesById = [];
 
-  // Decal frame name → textureId mapping for stamping specific frames
-  // Set by Scene._useDecalTextures (the atlas build's decals), used by ParticleEmitter
+  // Frame name → textureId mapping for single frames (particles, meshes, decals), set by Scene._installBigAtlas
   static decalFrameNameToId = null; // Map<string, number>
 
   /**
@@ -1121,12 +1120,9 @@ class SpriteSheetRegistry {
   // These methods convert human-readable names to those IDs.
   //
   // ID RANGES:
-  // - 0 to (totalAnimations-1): Animation indices - work for BOTH particles AND decals
-  // - totalAnimations and above: Individual frame IDs - work ONLY for decal stamping
-  //
-  // WHY THE DISTINCTION?
-  // - Animated particles need animation indices (pixi_worker plays the animation)
-  // - Decals can use specific frames (stamped once, no animation needed)
+  // - 0 to (totalAnimations-1): Animation indices
+  // - totalAnimations and above: Individual frame IDs (atlas/atlasFrames.js frameTextureIds); what draws an ID finds its
+  //   picture in a table that goes on past the animations with them (atlas/textureMetadata.js textureIdStarts)
   // ═══════════════════════════════════════════════════════════════════════════
 
   /**
@@ -1135,9 +1131,9 @@ class SpriteSheetRegistry {
    *
    * RESOLUTION ORDER:
    * 1. Check if it's a bigAtlas animation name (e.g., "blood", "civil1_hurt")
-   *    → Returns animation index (works for particles AND decals)
+   *    → Returns animation index (drawn as its first frame)
    * 2. Check if it's a specific frame name (e.g., "civil1_hurt_5")
-   *    → Returns frame-specific ID (works ONLY for decals)
+   *    → Returns the frame's own ID
    *
    * @param {string} textureName - Texture identifier. Can be:
    *   - Animation name: "blood", "smoke" (static textures)
@@ -1154,8 +1150,8 @@ class SpriteSheetRegistry {
    * getTextureId("civil1_hurt")     // -> animation index for "civil1_hurt"
    *
    * @example
-   * // Specific frame (for decals only!)
-   * getTextureId("civil1_hurt_5")   // -> frame-specific ID (decal stamping only)
+   * // Specific frame
+   * getTextureId("civil1_hurt_5")   // -> that frame's ID
    */
   static getTextureId(textureName) {
     const bigAtlas = this.spritesheets.get('bigAtlas');
@@ -1168,7 +1164,6 @@ class SpriteSheetRegistry {
     }
 
     // Priority 2: Check specific frame names
-    // Frame IDs only work for decal stamping (not animated particles)
     if (this.decalFrameNameToId && this.decalFrameNameToId[textureName] !== undefined) {
       return this.decalFrameNameToId[textureName];
     }

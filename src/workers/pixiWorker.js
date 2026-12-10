@@ -1134,7 +1134,7 @@ class PixiRenderer extends AbstractWorker {
     // N-138: a mesh whose sprite was drawn this frame takes its sprite's pose.
     v.queueFrame = this._meshPoseLists.length !== 0 && this.lastReadFrame > 0 ? this.lastReadFrame : -1;
     v.entityCount = MeshRenderer.active ? MeshRenderer.active.length : 0;
-    v.animationFrameStart = this.assets.animationFrameStart;
+    v.animationFrameStart = this.assets.textureIdStart;
     if (this._poseX) {
       v.x = this._poseX;
       v.y = this._poseY;

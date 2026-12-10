@@ -246,7 +246,7 @@ Zenithal curve knobs are scene-level only (like FOV). Per-burst look uses emit f
 
 ## Textures
 
-A `texture` name, a list of up to 8 names (one picked per particle: `texture: ['muzzle1', 'muzzle2']`), or `spritesheet` + `animation` + `frame`. Resolved via `SpriteSheetRegistry` into `textureId`, once per emit (a preset's too: an atlas loaded later is found).
+A `texture` name, a list of up to 8 names (one picked per particle: `texture: ['muzzle1', 'muzzle2']`), or `spritesheet` + `animation` + `frame` (that frame of the animation, the first without one; a frame's own name works as a `texture` too). Resolved via `SpriteSheetRegistry` into `textureId`, once per emit (a preset's too: an atlas loaded later is found).
 
 ## Pipeline
 
