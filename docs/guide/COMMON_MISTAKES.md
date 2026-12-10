@@ -47,7 +47,7 @@ A few mistakes are not warned about: the engine does the right thing instead. Th
 
 | Mistake | What happened | What the engine says |
 | --- | --- | --- |
-| `ParticleEmitter.emit({ angleXY, speed })` (or `vx`, `vy`, `vz`) with `z` unset or 0 or more | A heighted particle at `z >= 0` is on the floor, and lands on its first step: it never moves | Give `z` a value below 0, or use `emitFlat`. (Run time.) |
+| `ParticleEmitter.emit({ angleXY, speed })` (or `vx`, `vy`, `vz`) with `z` unset, 0 or less | A heighted particle at `z <= 0` is on the floor, and lands on its first step: it never moves | Give `z` a value above 0, or use `emitFlat`. (Run time.) |
 | `animation` or `frame` without `spritesheet`, or a `spritesheet` without `animation` | Ignored: the particles draw the texture (texture id 0 without one) | Add what is missing. (Run time.) |
 
 ## Input
