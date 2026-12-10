@@ -1,6 +1,6 @@
 # Coming from Unity, Godot or Phaser
 
-WeedJS uses ideas you already know (entities, components, scenes, physics callbacks), but it runs your game on several threads at once. That one difference explains most of what looks unfamiliar. This page shows where your code runs, then maps the names you know to the WeedJS ones. To start a project, run `npm create weed-game my-game`. For a first game, see [FIRST_GAME.md](./FIRST_GAME.md).
+WeedJS uses ideas you already know (entities, components, scenes, physics callbacks), but it runs your game on several threads at once. That one difference explains most of what looks unfamiliar. This page shows where your code runs, then maps the names you know to the WeedJS ones. To start a game, copy the files of [START.md](./START.md). For a first game, see [FIRST_GAME.md](./FIRST_GAME.md).
 
 ## Where your code runs
 

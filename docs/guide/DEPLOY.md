@@ -7,7 +7,7 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-If your host can send them, set them (see [Hosts](#hosts)). If it cannot, WeedJS can do it for you: put **`weed-sw.js`**, which ships with the engine, next to your `index.html` (see [Without headers](#without-headers-weed-swjs)). Games made with `create-weed-game` already do: `npm run build` copies it.
+If your host can send them, set them (see [Hosts](#hosts)). If it cannot, WeedJS can do it for you: put **`weed-sw.js`**, which ships with the engine, next to your `index.html` (see [Without headers](#without-headers-weed-swjs)). What else to upload: [What to upload](#what-to-upload).
 
 When the page is not isolated, the scene does not start and the page shows an error that says why (no HTTPS, a private window, a missing `weed-sw.js`, …). To check a deployed page, open DevTools and type `crossOriginIsolated` in the console: it must print `true`.
 
@@ -17,7 +17,7 @@ When the page is not isolated, the scene does not start and the page shows an er
 
 `weed-sw.js` is a small service worker. It adds the two headers to your page and to the engine's worker scripts as the browser loads them, and leaves every other request alone. The browser treats them exactly like headers from the server.
 
-- **Where:** next to your `index.html`, on your own site (a service worker cannot come from a CDN). With npm, copy `node_modules/@weed.js/engine/dist/weed-sw.js`; `create-weed-game`'s `npm run build` does it for you. With the CDN build, download `weed-sw.js` from the same version's `dist/` folder and upload it with your game.
+- **Where:** next to your `index.html`, on your own site (a service worker cannot come from a CDN). With npm, copy `node_modules/@weed.js/engine/dist/weed-sw.js`. With the CDN build, write a `weed-sw.js` of one line, which loads the same version's: `importScripts('https://cdn.jsdelivr.net/npm/@weed.js/engine@<version>/dist/weed-sw.js');`.
 - **First visit:** the engine registers it before anything else loads, waits until it is active, and reloads the page once; the screen stays black meanwhile. Later visits load once. Measured in Chrome with the bundle, the first frame comes about 0.13 s later than with real headers on the first visit, and no later on the visits after it. Once the game runs, its frame times are the same.
 - **Headers already there:** if the page is isolated (your host sends the headers, or `npm run dev`), the engine does nothing: no service worker is registered.
 - **Its folder:** a service worker covers the folder it sits in and everything below it. Next to `index.html` covers the game. Worker scripts loaded by URL count too: if you serve the engine's source (`src/`) rather than a bundle, its workers load from `/src/`, so the engine looks for `weed-sw.js` at your site's root instead.
@@ -164,6 +164,15 @@ create() {
 - Develop with the debug build (`@weed.js/engine/debug`, or `weed.bundle*.min.js` on the CDN): debug panel, `DebugDraw`, overlays.
 - Ship the production build (`@weed.js/engine`, or `weed.prod.bundle*.min.js`): same gameplay API, no debug code.
 - Pin an exact engine version on the CDN (`@weed.js/engine@<version>/…`).
+
+## What to upload
+
+WeedJS needs no build step and no bundler: your `index.html`, your scripts and your assets go up as they are.
+
+- **The engine from the CDN** (a game started with [START.md](./START.md)): change `weed.bundle.esm.min.js` to `weed.prod.bundle.esm.min.js` in `index.html`, and add the one-line `weed-sw.js` of [Without headers](#without-headers-weed-swjs). `server.mjs` stays home.
+- **The engine from npm:** do not upload `node_modules`. Copy two files out of `node_modules/@weed.js/engine/dist/` next to your `index.html`, `weed.prod.bundle.esm.min.js` and `weed-sw.js`, and import `./weed.prod.bundle.esm.min.js` in the page you upload.
+- **With a bundler:** your scene files have to reach the browser as they are ([Loading scenes](../../README.md#loading-scenes) says how with Vite).
+- **A host that reads a `_headers` file** (Netlify, Cloudflare Pages) sends the headers itself: add that file, and `weed-sw.js` has nothing to do.
 
 ## Checklist
 

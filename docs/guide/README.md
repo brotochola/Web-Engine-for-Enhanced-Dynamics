@@ -4,10 +4,11 @@ These notes are for someone writing a game on the engine. Specs live here. The m
 
 ## Start here
 
-A new project: `npm create weed-game my-game`, then `npm install` and `npm run dev` in it.
+A new game: [`START.md`](./START.md), three files to copy into an empty folder and one command.
 
 | File | Use it for |
 | --- | --- |
+| [`START.md`](./START.md) | A new game by copy and paste: the page, the game, its server, and how to put it online |
 | [`FIRST_GAME.md`](./FIRST_GAME.md) | A complete small game in 13 steps (runnable: [`first-game/`](./first-game/)) |
 | [`COMING_FROM.md`](./COMING_FROM.md) | Unity / Godot / Phaser names for WeedJS concepts, and where your code runs |
 | [`bible_of_weed_js.md`](./bible_of_weed_js.md) | Scene contract, entity lifecycle, tags, collision, layers, audio, common limits |

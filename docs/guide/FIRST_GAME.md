@@ -17,11 +17,11 @@ If you know Unity, Godot or Phaser, keep [COMING_FROM.md](./COMING_FROM.md) open
 </script>
 ```
 
-- The page must be served with the two isolation headers (`npm run dev` sends them; for hosting see [DEPLOY.md](./DEPLOY.md)).
-- A browser resolves `'@weed.js/engine/debug'` only with a bundler or an import map. `npm create weed-game my-game` sets up the page with an import map, a dev server and a build, and you can put this game in its `src/`.
+- The page must be served with the two isolation headers (`npm run dev` and START.md's server send them; for hosting see [DEPLOY.md](./DEPLOY.md)).
+- A browser resolves `'@weed.js/engine/debug'` only with a bundler or an import map. The folder of [START.md](./START.md) needs neither: its page takes the engine from the CDN, and it has its own server. Put this game's code in its `game.js`.
 - `debug: true` gives the debug panel and clearer warnings; ship the production build later.
 - `loadScene` takes the URL of the scene module (workers load the same file) and `data` for the scene.
-- `hotReload: true`: with `npm run dev`, saving the scene file puts the new code into the running game, with no reload ([SAVE_GAME.md](./SAVE_GAME.md#hot-reload-debug)).
+- `hotReload: true`: with `npm run dev` or START.md's server, saving the scene file puts the new code into the running game, with no reload ([SAVE_GAME.md](./SAVE_GAME.md#hot-reload-debug)).
 
 ## 2. The scene
 

@@ -2,24 +2,23 @@
 //
 // The one place the version changes; commits leave it alone. In order, stopping at the first failure:
 //  1. checks: on main, a clean tree, not behind origin/main, logged in to npm;
-//  2. the new version into package.json, package-lock.json and src/version.js, and the
-//     create-weed-game template's engine range (^x.y.z), so a new game asks for the engine just
-//     published;
-//  3. the 3 bundles (make_bundle), then every check: check:dist, the embed and browser smokes, the
-//     node tests against the bundles, and the node suite;
+//  2. the new version into package.json, package-lock.json and src/version.js, and into the engine's
+//     addresses in docs/guide/START.md, so a new game loads the engine just published;
+//  3. the 3 bundles (make_bundle), then every check: check:dist, the embed and browser smokes, the walk
+//     over START.md, the node tests against the bundles, and the node suite;
 //  4. one commit, "release vX.Y.Z", with exactly those files, and the tag vX.Y.Z (dist/ is built, never committed:
 //     N-164; npm publish packs it as built);
 //  5. npm publish, then git push of main and the tag.
 // Before step 4 nothing is committed: `git checkout -- package.json package-lock.json src/version.js
-// packages/create-weed-game/template/package.json` undoes a failed run.
+// docs/guide/START.md` undoes a failed run.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { START_PAGE, engineVersions, pinEngine } from './startPage.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TEMPLATE_PACKAGE = 'packages/create-weed-game/template/package.json';
 
 const args = process.argv.slice(2);
 const otpAt = args.indexOf('--otp');
@@ -82,7 +81,7 @@ function main() {
   if (!npmUser) fail('not logged in to npm: run npm login');
   console.log(`release: ${pkg.name} ${pkg.version} -> ${version}, publishing as ${npmUser}`);
 
-  // 2. the version, and the template's engine range
+  // 2. the version, and the engine's addresses in START.md
   pkg.version = version;
   fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   const lockPath = path.join(root, 'package-lock.json');
@@ -91,11 +90,10 @@ function main() {
   lock.packages[''].version = version;
   fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
   step('src/version.js', process.execPath, ['scripts/syncVersion.js']);
-  const templatePath = path.join(root, TEMPLATE_PACKAGE);
-  const template = fs.readFileSync(templatePath, 'utf8');
-  const pinned = template.replace(/("@weed\.js\/engine":\s*")[^"]*(")/, `$1^${version}$2`);
-  if (pinned === template && !template.includes(`"^${version}"`)) fail(`no @weed.js/engine range in ${TEMPLATE_PACKAGE}`);
-  fs.writeFileSync(templatePath, pinned);
+  const startPath = path.join(root, START_PAGE);
+  const startPage = fs.readFileSync(startPath, 'utf8');
+  if (!engineVersions(startPage).length) fail(`no address of the engine in ${START_PAGE}`);
+  fs.writeFileSync(startPath, pinEngine(startPage, version));
 
   // 3. the bundles, and every check
   step('build the bundles', 'npm', ['run', 'make_bundle']);
@@ -104,11 +102,12 @@ function main() {
   step('setter bytecode in the bundles (N-234)', process.execPath, ['scripts/checkBundleSetters.mjs']);
   step('bundle embed smoke', process.execPath, ['scripts/smokeBundleEmbed.mjs']);
   step('bundle browser smoke', process.execPath, ['scripts/smokeBundleBrowser.mjs']);
+  step('START.md, walked on the bundles', process.execPath, ['scripts/smokeNewGame.mjs']);
   step('node tests on the bundles', 'npm', ['run', 'test:node:bundle']);
   step('node suite', 'npm', ['run', 'test:node']);
 
   // 4. commit and tag
-  step('stage the release', 'git', ['add', 'package.json', 'package-lock.json', 'src/version.js', TEMPLATE_PACKAGE]);
+  step('stage the release', 'git', ['add', 'package.json', 'package-lock.json', 'src/version.js', START_PAGE]);
   // The pre-commit hook bumps the patch on every commit; the release commit carries the release version as is.
   process.env.WEED_RELEASE = '1';
   step('commit', 'git', ['commit', '-m', `release v${version}`]);

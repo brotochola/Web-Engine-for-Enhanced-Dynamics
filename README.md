@@ -107,7 +107,7 @@ npm run dev
 
 Open `http://localhost:8000/demos/`, or use the port printed by the server if `8000` is already in use.
 
-New here? Build [Coin Rush](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/FIRST_GAME.md), a small complete game (`http://localhost:8000/docs/guide/first-game/` runs the finished one), and keep [Coming from Unity, Godot or Phaser](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMING_FROM.md) open beside it.
+New here? [Start a game by copy and paste](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/START.md): three files and one command, without cloning this repository. Then build [Coin Rush](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/FIRST_GAME.md), a small complete game (`http://localhost:8000/docs/guide/first-game/` runs the finished one), and keep [Coming from Unity, Godot or Phaser](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMING_FROM.md) open beside it.
 
 `SharedArrayBuffer` needs cross-origin isolation (COOP/COEP). Same headers unlock Box2D’s pthread pool. The included `npm run dev` server already sends them.
 
@@ -135,14 +135,7 @@ The same picker also has Adobe Animate playback, tilemap navigation, ray casting
 
 ### Start a new game
 
-```bash
-npm create weed-game my-game
-cd my-game
-npm install
-npm run dev
-```
-
-You get a page, one scene with a player and walls, and an HTML HUD, with no bundler. `npm run dev` serves it with the two headers `SharedArrayBuffer` needs, and saving a script puts the new code into the running game. `npm run build` writes `dist/` with the production engine.
+[START.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/START.md): copy three files into an empty folder and run `node server.mjs`. You get a player to move and 300 balls to push, with no bundler and no `npm install`. Its server sends the two headers `SharedArrayBuffer` needs, and saving the game's file puts the new code into the running game.
 
 ### Add it to a project
 
@@ -401,6 +394,7 @@ Docs live in the GitHub repo, not in the npm tarball. Start with the [docs index
 
 | File                                                                                                                                  | Contents                                                        |
 | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [docs/guide/START.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/START.md)                                 | A new game by copy and paste: three files, one command          |
 | [docs/guide/FIRST_GAME.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/FIRST_GAME.md)                       | Your first game, step by step (Coin Rush)                       |
 | [docs/guide/COMING_FROM.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMING_FROM.md)                     | Unity / Godot / Phaser concept map                              |
 | [docs/guide/bible_of_weed_js.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/bible_of_weed_js.md)         | Practical quick reference and engine contracts                  |
