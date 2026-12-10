@@ -90,8 +90,10 @@ async function censusOf(send) {
 /** The page's census and every worker's: { page: {...}, 'pixiWorker.js': {...}, 'logicWorker.js#2': {...} }. */
 async function census(cdp, workers) {
   const out = {};
+  const page = await censusOf((m, p) => cdp.send(m, p));
+  // After its collection: a readout that sets textContent leaves a text node a time until then.
   const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
-  out[PAGE] = { ...(await censusOf((m, p) => cdp.send(m, p))), listeners: metrics.JSEventListeners, domNodes: metrics.Nodes };
+  out[PAGE] = { ...page, listeners: metrics.JSEventListeners, domNodes: metrics.Nodes };
   // Each worker is an isolate of its own: all at once, or a census takes 20 s of forced collections.
   const names = new Map();
   for (const [sessionId, file] of workers.sessions) {
