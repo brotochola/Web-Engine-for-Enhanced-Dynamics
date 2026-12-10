@@ -3095,7 +3095,8 @@ class Scene extends SceneCore {
       }
 
       if (!this.state.pause) {
-        const deltaTime = currentTime - this.lastFrameTime;
+        // 0..100 ms, as a worker's frame (updateFrameTiming): a hidden tab has no frames, and the time away is not played.
+        const deltaTime = Math.max(0, Math.min(100, currentTime - this.lastFrameTime));
         this.lastFrameTime = currentTime;
 
         // The shared sim clock (Time.simNowMs) moves once a frame, at this frame's wall time; pause() stops it.
@@ -3133,6 +3134,7 @@ class Scene extends SceneCore {
       this.animationFrameId = requestAnimationFrame(loop);
     };
 
+    this.lastFrameTime = performance.now(); // the load is no frame
     this.animationFrameId = requestAnimationFrame(loop);
   }
 
