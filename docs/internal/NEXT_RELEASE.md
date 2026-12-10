@@ -55,6 +55,22 @@ In the next release (since v0.18.0):
   sound still loading at a scene change took another sound's place; no sound until a page reload after the mixer failed
   to load once; the wheel turned during a pause jumped the camera's zoom at the resume; `Grid.getCellIndex` gives -1
   just left of and above the world, and `Grid.getEntitiesInRadius` works from outside it.
+- **What was sent for an entity that died no longer reaches the one that takes its slot** (N-556). The new one was born
+  where the dead one was, moving as it did, when a physics step was running; it took the velocity, knockback or
+  kinematic target still on its way to physics; Grab dragged it; `onScreenEnter` was not called for it; `onGotShot` ran
+  on an entity already dead, once per pellet left.
+- **`despawn` and `despawnAll` mean the entities that are there when they are called** (N-556). `Enemy.despawnAll()`
+  followed by `Enemy.spawn(...)` from another worker or the page lost the new wave, or gave a living entity's slot away.
+  A despawn right after the spawn, before its setup, was lost and the entity lived for good; it calls the spawn off
+  now: no `onSpawned`, no `onDespawned`. Entities the logic workers spawn after the page's `despawnAll()` stay alive.
+- **An `onDespawned` that throws is reported and the entity goes all the same** (N-556); it stayed drawn and solid for
+  good.
+- **A load brings the world back whole** (N-556): every entity's angle (ramps and crates came back flat), its class when
+  `static entities` changed order, parents and tweens counted right, and nothing left of the world it replaces: no coins
+  dropped by the entities it clears, no second wave from a custom worker's `create()`.
+- **At `Time.scale` 0 the children of a parent without a body follow it**, and go when it despawns (N-556).
+- **`spawn({ parent: this })` across workers** works when the parent has a function in a field (N-556); it threw and lost
+  the slot.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
