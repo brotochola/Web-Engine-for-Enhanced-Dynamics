@@ -5,8 +5,8 @@
  * kept copy's texel under the same world point, (q - centre) · uShift.z + centre + uShift.xy (the zoom's ratio about the
  * target's centre, then the camera's move on the screen in light texels), the edge's texel where that falls outside it.
  * With the zoom held (ratio 1) that is the texel a whole number of texels further. Whole texels with no filter: a texel's
- * alpha says what it lit (lightingSource's EDGES: 0 the floor, 1 an entity) and the light's edges (lightEdges.js) read it as
- * it is; a filtered copy would blur it.
+ * alpha says what it lit (lightingSource's EDGES: 0 the floor, over a half an entity) and the light's edges (lightEdges.js)
+ * read it as it is; a filtered copy would blur it.
  *
  * A quad over the whole target in clip space (as the light pass's), its texel by the fragment's own position: the same
  * texel in both targets on either backend, both being render targets of one size (row 0 is the screen's top in both, as

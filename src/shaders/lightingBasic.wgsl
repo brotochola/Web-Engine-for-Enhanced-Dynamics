@@ -723,12 +723,17 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
     // DX-GBUF: the pixel's entity and whether it shades itself (a pixel of no entity does, as every height did before).
     var selfId = 0.0;
     var selfOn = true;
+    // N-510: how much of the texel it covers, over one half, for the light's edges (lightEdges.js).
+    var cover = 1.0;
 // #if IDS
     let ids = textureLoad(uFaceIds, faceAt, 0);
     selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5);
     selfOn = selfId < 0.5 || (floor(ids.b * 255.0 + 0.5) % 2.0) > 0.5;
+// #if EDGES
+    cover = ids.a;
+// #endif EDGES
 // #endif IDS
-    return vec4<f32>(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3<f32>(1.0)), ditherAt), 1.0);
+    return vec4<f32>(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3<f32>(1.0)), ditherAt), cover);
   }
   // N-482: a decoration's pixel is lit as the floor at its foot (lightingBasic.frag.glsl says why).
   fragWorld.y += faceHeight(face) * uniforms.uFaceLight.x;

@@ -395,7 +395,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * moves more than one level). Default false: on an Intel HD 620 it cost about 4 % of the drawn frames.
    */
   dither?: boolean;
-  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth, or in a flat view with walls mark the stencil (default true). */
+  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges, so a sprite over its own shadow has no lit rim on the floor round it (default true). */
   lightEdges?: boolean;
   /**
    * DX-SELFSHADOW: faces and sprites with height maps shade themselves and each other from the sun (steps towards it over

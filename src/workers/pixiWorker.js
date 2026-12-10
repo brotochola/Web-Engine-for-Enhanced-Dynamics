@@ -2793,7 +2793,9 @@ class PixiRenderer extends AbstractWorker {
       : renderer?.state?.blendModesMap?.[LIGHT_EDGES_DUAL_BLEND] !== undefined;
     // N-299: the entities marked the stencil themselves (a flat view: InstancedSpriteBatch.markHost): no mark quad.
     const entityMark = this.entitiesBatch?.stencilMarkOn === true;
-    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark };
+    // N-510: the entities wrote neither depth nor stencil: both lights in one quad, mixed by the light's alpha.
+    const mixed = !entityMark && this.entitiesBatch?.pixelDepthOn !== true;
+    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark, mixed };
   }
 
   /**

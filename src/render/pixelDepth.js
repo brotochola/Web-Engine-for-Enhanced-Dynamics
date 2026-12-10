@@ -869,7 +869,7 @@ float weedGbufDepth(vec2 uv) {
 }
 
 `;
-  // N-266: the unshaded pass's edge fragment has its own cut, and a marker where the depth goes.
+  // N-266, N-510: the unshaded pass's edge fragment and the one pass have their own cut, and a marker where the depth goes.
   const at = source.includes(cut) ? cut : '  // weed:depth\n';
   return gbufOnce(source.replace(main, () => depth + main), at, '  gl_FragDepth = weedGbufDepth(uv);\n', 'its alpha cut');
 }

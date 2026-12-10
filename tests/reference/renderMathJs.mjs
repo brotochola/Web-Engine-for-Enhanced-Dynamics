@@ -88,6 +88,26 @@ export function edgeLightAt(texels, width, height, u, v, kind) {
   return out;
 }
 
+/**
+ * N-510: JS twin of the mixed variants' edgeLight: the light at a canvas point whose kind nothing on the canvas says, a
+ * texel's alpha being how much of it the entity covers (0 the floor, else 0.5 to 1). That alpha, sharpened by the four
+ * points 1.5 texels round it, gives the entity's share: none up to `from` (lightEdges.js mixedShareFrom), all of it 0.4
+ * further. The plain stretch where the four texels are all the floor's or all an entity's.
+ */
+export function mixedLightAt(texels, width, height, u, v, from = 0.5) {
+  const stretched = (of, x = u, y = v) => edgeLightAt(of.map((t, i) => (i % 4 === 3 ? 0 : t)), width, height, x, y, 0);
+  const alphas = texels.map((_, i) => texels[i | 3]);
+  const cover = stretched(alphas)[0];
+  const kinds = texels.map((_, i) => (texels[i | 3] >= 0.5 ? 1 : 0));
+  if (cover < 0.002 || cover > 1 - 0.002 || stretched(kinds)[0] > 1 - 1e-5) return stretched(texels);
+  let around = 0;
+  for (const dx of [-1.5, 1.5]) for (const dy of [-1.5, 1.5]) around += stretched(alphas, u + dx / width, v + dy / height)[0] / 4;
+  const share = Math.min(1, Math.max(0, (cover + 2 * (cover - around) - from) / 0.4));
+  const floor = edgeLightAt(texels, width, height, u, v, 0);
+  const entity = edgeLightAt(texels, width, height, u, v, 1);
+  return floor.map((f, c) => f + (entity[c] - f) * share);
+}
+
 /** Read back a packed light (for tests / debug). Writes into `out` and returns it. */
 export function readLightDataTexel(data, maxLights, lightIndex, out = {}) {
   const i0 = lightIndex * 4;

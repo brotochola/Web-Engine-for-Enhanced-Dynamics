@@ -9,7 +9,8 @@
  * - faceRT (faceMap.js), RGBA8 at the light pass's size: R, G the normal, octahedral, bytes 1..253 ((0, 0) no face,
  *   (1, 0) an unshaded pixel, (254, 254) a pixel lit as drawn); B·256 + A the height, 15 bits in eighths of a px, the top
  *   bit (FACE_K_BIT) a sprite's own normal.
- * - faceIdsRT (DX-GBUF): R·256 + G the entity id (0 none), B bit 0 the pixel shades itself (FACE_IDS_SELF).
+ * - faceIdsRT (DX-GBUF): R·256 + G the entity id (0 none), B bit 0 the pixel shades itself (FACE_IDS_SELF), A how much of
+ *   the texel the sprite covers (N-510: 0 none, else 0.5 to 1).
  * - lightingRT, unshadedRT: colours, shown as drawn.
  * - sunMapRT, lampMapRT: heights in R (the sun's map spans SUN_MAP_ZMAX px), shown as a ramp.
  *

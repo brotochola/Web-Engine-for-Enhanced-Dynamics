@@ -827,7 +827,8 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * light. false shows it stretched as a plain texture. OL-14: with lighting.walls and an oblique camera it is what turns
    * pixel depth on (a lit wall in front of its own shadow has that rim), so false leaves pixel depth off there too. N-299:
    * with walls where the entities write no depth (a flat view), they mark the canvas's stencil in a draw of their own
-   * instead (no draw's order changes), and the edges read that.
+   * instead (no draw's order changes), and the edges read that. N-510: a flat view without walls tells the two apart by
+   * what the light itself lit.
    */
   lightEdges: true,
   /**

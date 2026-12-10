@@ -751,12 +751,17 @@ void main() {
     // DX-GBUF: the pixel's entity and whether it shades itself (a pixel of no entity does, as every height did before).
     float selfId = 0.0;
     bool selfOn = true;
+    // N-510: how much of the texel it covers, over one half, for the light's edges (lightEdges.js).
+    float cover = 1.0;
 // #if IDS
     vec4 ids = textureLod(uFaceIds, faceAt, 0.0);
     selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5);
     selfOn = selfId < 0.5 || mod(floor(ids.b * 255.0 + 0.5), 2.0) > 0.5;
+// #if EDGES
+    cover = ids.a;
+// #endif EDGES
 // #endif IDS
-    finalColor = vec4(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3(1.0)), ditherAt), 1.0);
+    finalColor = vec4(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3(1.0)), ditherAt), cover);
     return;
   }
   // N-482: a decoration's pixel (no face; its height over its foot in the height code, faceMap.frag.glsl) is lit as the

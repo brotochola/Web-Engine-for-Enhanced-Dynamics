@@ -79,16 +79,22 @@ export const FACE_Z_MAX_CODE = FACE_K_BIT - 1;
 export const FACE_IDS_SELF = 1;
 
 /**
+ * N-510: the least cover an ids texel holds in its alpha, of 255: the first over one half, so the light's alpha, which the
+ * light pass copies from it (EDGES), still says an entity lit the texel (lightEdges.js tells the kinds at 0.5).
+ */
+const IDS_COVER_MIN = 128;
+
+/**
  * The ids map's texel of a word (GLSL 300, after weedUv's alpha test): the entity's id and its flags. A word's own
  * selfShadow (gbufWord.js bits 22-23: 0 the asset's way, 1 on, 2 off) decides FACE_IDS_SELF, the asset's way being a
- * render's (its frame's base a contact: `render`).
+ * render's (its frame's base a contact: `render`). N-510: its alpha is how much of the texel the sprite covers (`cover`).
  */
-const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender) {
+const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender, float cover) {
   uint word = uint(gbuf.x + 0.5);
   uint id = word & 65535u;
   uint selfMode = (word >> 22u) & 3u;
   bool selfOn = id != 0u && (selfMode == 1u || (selfMode == 0u && isRender));
-  return vec4(float(id >> 8u) / 255.0, float(id & 255u) / 255.0, selfOn ? ${FACE_IDS_SELF}.0 / 255.0 : 0.0, 1.0);
+  return vec4(float(id >> 8u) / 255.0, float(id & 255u) / 255.0, selfOn ? ${FACE_IDS_SELF}.0 / 255.0 : 0.0, max(cover, ${IDS_COVER_MIN}.0 / 255.0));
 }`;
 
 /**
@@ -215,13 +221,14 @@ export function faceGbufFragment(faceFrag, { unshaded = false, floorCover = fals
   const src = faceFragmentGlsl(faceFrag, { gbuf: true, unshaded, floorCover });
   const out = 'out vec4 finalColor;\n';
   const cut = '  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n';
+  const measuredCut = '  float cover = texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a;\n  if (cover < 0.5) discard;\n  // weed:depth\n';
   requireMarks(src, [out, cut], `the G-buffer's one pass needs faceMap.frag.glsl`);
   return src
     .replace(
       out,
       () => `layout(location = 0) out vec4 finalColor;\nlayout(location = 1) out vec4 finalIds;\n\n${IDS_TEXEL_GLSL}\n`,
     )
-    .replace(cut, () => `${cut}  finalIds = idsTexel(vGbuf, vRenderLift.x > 0.5);\n`);
+    .replace(cut, () => `${measuredCut}  finalIds = idsTexel(vGbuf, vRenderLift.x > 0.5, cover);\n`);
 }
 
 /** The words' input of a sprite WGSL's mainVert (DX-GBUF, gbufWord.js): a free location, read or not. */
@@ -393,12 +400,12 @@ fn mainFragUnshadedMask(in: VertexOut) -> @location(0) vec4<f32> {
 /** The ids entry and the one pass's (faceIdsEntryWgsl adds the unshaded discard and the unshaded entry). */
 const FACE_IDS_ENTRY_WGSL = `
 // DX-GBUF: the ids map's texel of a word (faceMap.js IDS_TEXEL_GLSL).
-fn idsTexel(gbuf: vec2<f32>, isRender: bool) -> vec4<f32> {
+fn idsTexel(gbuf: vec2<f32>, isRender: bool, cover: f32) -> vec4<f32> {
   let word = u32(gbuf.x + 0.5);
   let id = word & 65535u;
   let selfMode = (word >> 22u) & 3u;
   let selfOn = id != 0u && (selfMode == 1u || (selfMode == 0u && isRender));
-  return vec4<f32>(f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0, select(0.0, ${FACE_IDS_SELF}.0 / 255.0, selfOn), 1.0);
+  return vec4<f32>(f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0, select(0.0, ${FACE_IDS_SELF}.0 / 255.0, selfOn), max(cover, ${IDS_COVER_MIN}.0 / 255.0));
 }
 
 // DX-GBUF (MRT): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
@@ -411,7 +418,7 @@ struct WeedGbufOut {
 fn mainFragGbuf(in: VertexOut) -> WeedGbufOut {
   var o: WeedGbufOut;
   o.face = weedFace(in);
-  o.ids = idsTexel(in.vGbuf, in.vRenderLift.x > 0.5);
+  o.ids = idsTexel(in.vGbuf, in.vRenderLift.x > 0.5, faceCover);
   return o;
 }
 `;
@@ -642,6 +649,9 @@ fn turnNormal(n: vec3<f32>, t: vec4<f32>) -> vec3<f32> {
   return vec3<f32>(f.x * t.x + f.y * t.y, f.y * t.x - f.x * t.y, n.z);
 }
 ${FACE_GBUF_HELPERS_WGSL}
+// N-510: how much of the pixel the sprite covers, left by weedFace for the ids map's alpha (idsTexel).
+var<private> faceCover: f32;
+
 // DX-FACES (faceMap.frag.glsl): what this pixel is, in painter order, or a discard where the sprite is not opaque.
 fn weedFace(in: VertexOut) -> vec4<f32> {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
@@ -649,6 +659,7 @@ fn weedFace(in: VertexOut) -> vec4<f32> {
   let tc = twinCoord(uv, in.vMapsWin);
   let m = twinTexel(uv, in.vMapsWin);
   if (t.a * in.vColor.a < 0.5) { discard; }
+  faceCover = t.a * in.vColor.a;
   // DX-UNSHADED: a pixel of an unshaded sheet, face or not: (1/255, 0) in the face map, or nothing (unshaded: the unshaded
   // pass draws it).
   if (twinUnshaded(in.vMapsWin)) {
@@ -688,11 +699,11 @@ export function shaderWithFlag(source, name, on) {
  * sun map), SELFSHADOW (DX-SELFSHADOW, inside FACES), LAMPMAP (DX-SHADOW3D's lamps' map) and IDS (DX-GBUF's entity ids
  * map, with FACES: a pixel's self-shadow counts its own heights, and its own entity's shadow in the maps is skipped), in
  * the GLSL and the WGSL alike. DX-PIXELSHADOW: PIXELART / !PIXELART (lighting.pixelArt: each world pixel shaded whole at
- * its centre, the maps read with one tap). DX-LIGHTEDGES: EDGES / !EDGES (the floor's texels leave alpha 0, the rest 1,
- * for lightEdges.js; without it every texel's alpha is 1). N-277: DITHER / !DITHER (lighting.dither: half an 8-bit step of
- * noise on the light's output; without it, the light as it is). OL-4: WALLS (lighting.walls: each lamp's light times what
- * its row of the walls' texture lets through, src/render/visibility/lampWallRow.js; with FACES and IDS, since a wall's own
- * pixels are told by their id).
+ * its centre, the maps read with one tap). DX-LIGHTEDGES: EDGES / !EDGES (the floor's texels leave alpha 0, an entity's
+ * how much of the texel it covers, 0.5 to 1 (N-510), for lightEdges.js; without it every texel's alpha is 1). N-277:
+ * DITHER / !DITHER (lighting.dither: half an 8-bit step of noise on the light's output; without it, the light as it is).
+ * OL-4: WALLS (lighting.walls: each lamp's light times what its row of the walls' texture lets through,
+ * src/render/visibility/lampWallRow.js; with FACES and IDS, since a wall's own pixels are told by their id).
  * lighting.shadowSamples: the shadow maps' taps a point averages, 1 to 9 of the 3 x 3 texels around it (pixelArt takes 1),
  * kept by SHADOW_TAP_CENTER and the pairs SHADOW_TAPS_X, _Y, _DIAGONAL and _ANTIDIAGONAL, with SHADOW_TAP_WEIGHT written
  * as 1 over their count (shadowTapsOf says which taps each count takes). E-423: SELFSHADOW_DDA / !SELFSHADOW_DDA

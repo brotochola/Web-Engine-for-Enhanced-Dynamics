@@ -277,11 +277,16 @@ test('the G-buffer in one pass (MRT) writes the face texel at location 0 and the
   const frag = faceGbufFragment(shader('faceMap.frag.glsl'));
   assert.match(frag, /layout\(location = 0\) out vec4 finalColor;/);
   assert.match(frag, /layout\(location = 1\) out vec4 finalIds;/);
-  assert.match(frag, /finalIds = idsTexel\(vGbuf, vRenderLift\.x > 0\.5\);/);
+  // N-510: the ids texel's alpha is how much of the texel the sprite covers, never under the first byte over one half.
+  assert.match(frag, /float cover = texture\(uTexture, vec3\(uv, vTileInv\.z\)\)\.a \* vColor\.a;\n {2}if \(cover < 0\.5\) discard;\n {2}\/\/ weed:depth\n {2}finalIds = idsTexel\(vGbuf, vRenderLift\.x > 0\.5, cover\);/);
+  assert.match(frag, /max\(cover, 128\.0 \/ 255\.0\)\);\n\}/);
   assert.doesNotMatch(frag, /#if/);
   const wgsl = faceMapWgsl(shader('instancedSprite.wgsl'), { gbuf: true });
   assert.match(wgsl, /fn mainFragGbuf\(in: VertexOut\) -> WeedGbufOut/);
   assert.match(wgsl, /@location\(1\) ids: vec4<f32>,/);
+  assert.match(wgsl, /if \(t\.a \* in\.vColor\.a < 0\.5\) \{ discard; \}\n {2}faceCover = t\.a \* in\.vColor\.a;/);
+  assert.match(wgsl, /o\.ids = idsTexel\(in\.vGbuf, in\.vRenderLift\.x > 0\.5, faceCover\);/);
+  assert.match(wgsl, /max\(cover, 128\.0 \/ 255\.0\)\);\n\}/);
 });
 
 // E-457: the unshaded mask draws only the instances that can be unshaded (their word's unshaded bit, or their frame's sheet's

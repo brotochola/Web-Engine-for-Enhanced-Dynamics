@@ -57,7 +57,7 @@ import {
 import { lightingSource } from '../faceMap.js';
 import { gbufEntityId } from '../gbufWord.js';
 import { rtPixelScale, rtPixelSize } from '../gpuShadowCasters.js';
-import { lightEdgesHost, lightEdgesQuad, rgbOnlyHost, showUnshadedEdges, unshadedEdgesHost } from '../lightEdges.js';
+import { bindEdgeTargets, lightEdgesHost, lightEdgesQuad, mixedShareFrom, rgbOnlyHost, showUnshadedEdges, unshadedEdgesHost } from '../lightEdges.js';
 import {
   LightTiles,
   TILE_CAM_COS,
@@ -412,10 +412,11 @@ export class PixiLighting {
       lightingResources.uFloorNormals = PIXI.Texture.EMPTY.source;
     }
     // DX-LIGHTEDGES: the light at a share of the canvas over entities that write depth (pixel depth), or N-299 mark the
-    // stencil in a draw of their own (a flat view with walls), is shown without crossing the floor's edges;
-    // lighting.lightEdges false stretches it as a plain texture.
+    // stencil in a draw of their own (a flat view with walls), is shown without crossing the floor's edges. N-510: so is
+    // any light the G-buffer tells the two apart in (facesOn), by its own alpha. lighting.lightEdges false stretches it as
+    // a plain texture.
     const entities = this.worker.entitiesBatch;
-    this.lightEdgesOn = this.worker.lightingResolution < 1 && !!(entities?.pixelDepthOn || entities?.stencilMarkOn)
+    this.lightEdgesOn = this.worker.lightingResolution < 1 && !!(entities?.pixelDepthOn || entities?.stencilMarkOn || facesOn)
       && this.worker.config?.lighting?.lightEdges !== false;
     const lightingSrc = lightingSource(this.worker._engineShaders?.lightingFrag || '', {
       faces: facesOn,
@@ -526,6 +527,7 @@ export class PixiLighting {
     // Update camera uniforms (vec2 types)
     this._stampLightCamera(uniformGroup.uniforms, cameraX, cameraY, zoom);
     this.applyLightingViewport(this.worker.canvasWidth, this.worker.canvasHeight);
+    this._shareEdges(zoom);
 
     const lightData = this.lightDataFloats;
     const maxLights = this.worker.maxLights;
@@ -1626,22 +1628,18 @@ export class PixiLighting {
    * resize replaces the targets (_replaceRT destroys the bind groups still listening on the old ones), the new ones after.
    */
   bindLightEdges(light, unshaded) {
-    if (this.lightEdges !== null) {
-      const meshes = this.lightEdges.meshes;
-      for (let i = 0; i < meshes.length; i++) {
-        const res = meshes[i].shader.resources;
-        if (res.uLight !== light) res.uLight = light;
-      }
-    }
-    if (this.unshadedEdges !== null) {
-      const meshes = this.unshadedEdges.meshes;
-      for (let i = 0; i < meshes.length; i++) {
-        const res = meshes[i].shader.resources;
-        if (res.uLight !== light) res.uLight = light;
-        if (res.uUnshaded !== unshaded) res.uUnshaded = unshaded;
-        if (this.worker._useWebGpu && res.uUnshadedSampler !== unshaded.style) res.uUnshadedSampler = unshaded.style;
-      }
-    }
+    if (this.lightEdges !== null) bindEdgeTargets(this.lightEdges.meshes, light, unshaded);
+    if (this.unshadedEdges !== null) bindEdgeTargets(this.unshadedEdges.meshes, light, unshaded);
+  }
+
+  /** N-510: where the entities' light starts at an outline, at this zoom (lightEdges.js mixedShareFrom). */
+  _shareEdges(zoom) {
+    const share = this.lightEdges !== null ? this.lightEdges.share : null;
+    if (share === null) return;
+    const from = mixedShareFrom(zoom * this.worker.lightingResolution);
+    if (share.uniforms.uShareFrom === from) return;
+    share.uniforms.uShareFrom = from;
+    share.update();
   }
 
   /** DX-LIGHTEDGES: the hosts off the stage and destroyed (a light pass made again, or a teardown). */
@@ -1651,6 +1649,7 @@ export class PixiLighting {
     if (this.lightEdges !== null) {
       this.lightEdges.host.removeFromParent();
       this.lightEdges.host.destroy({ children: true });
+      this.lightEdges.share?.buffer?.destroy();
       this.lightEdges = null;
     }
     this.unshadedEdges = null;

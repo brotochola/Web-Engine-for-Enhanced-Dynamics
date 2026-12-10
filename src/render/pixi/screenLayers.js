@@ -263,7 +263,7 @@ export class PixiScreenLayers {
     const edges = this.worker.lighting?.lightEdges;
     if (this.sceneDepth !== this.sceneRT && entities !== null
       && ((this.worker._useWebGpu && entities.pixelDepthOn) || entities.stencilMarkOn === true
-        || (edges !== null && edges !== undefined))) {
+        || (edges && entities.pixelDepthOn))) {
       this.worker._ensureTargetDepth(this.sceneRT);
       this.sceneDepth = this.sceneRT;
     }

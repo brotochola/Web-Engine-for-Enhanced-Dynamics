@@ -7,14 +7,15 @@ import assert from 'node:assert/strict';
 
 import {
   ENTITY_MARK_ENTRY, LIGHT_EDGES_DUAL_BLEND, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH,
-  entityMarkGlsl, entityMarkWgsl, lightEdgesGlsl, lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, rgbOnlyHost,
+  entityMarkGlsl, entityMarkWgsl, bindEdgeTargets, lightEdgesGlsl, lightEdgesGpuProgram, lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, mixedShareFrom, rgbOnlyHost,
   showUnshadedEdges, unshadedEdgesHost, wallEdgesWanted,
 } from '../../src/render/lightEdges.js';
 import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
+import { PixiLighting } from '../../src/render/pixi/lighting.js';
 import {
   RenderStep, STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF,
 } from '../../src/render/renderStep.js';
-import { edgeLightAt } from '../reference/renderMathJs.mjs';
+import { edgeLightAt, mixedLightAt } from '../reference/renderMathJs.mjs';
 import { lightingSource } from '../../src/render/faceMap.js';
 import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, State, TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -79,6 +80,75 @@ test("N-481: a floor pixel whose four texels are all the entity's takes the floo
   }
 });
 
+test("N-510: where nothing on the canvas tells the entities from the floor, a shaded floor keeps its light up to the outline and the sprite is lit inside it", () => {
+  const dark = [0.1, LIGHT_EDGES_FLOOR];
+  const solid = [0.9, LIGHT_EDGES_ENTITY];
+  const wide = row(dark, dark, dark, solid, solid, solid);
+  // A position in texels from the left edge: 2.5 the last floor texel's centre, 3.5 the first entity's.
+  const at = (texels, n, x) => +mixedLightAt(texels, n, 1, x / n, 0.5)[0].toFixed(5);
+  for (const x of [1, 2.5, 2.7, 2.9, 3]) assert.equal(at(wide, 6, x), 0.1, `the shaded floor at ${x}: none of the sprite's light`);
+  assert.ok(edgeLightAt(wide.map((v, i) => (i % 4 === 3 ? 0 : v)), 6, 1, 2.9 / 6, 0.5, 0)[0] > 0.4, 'which the plain stretch gave it');
+  const inside = [3.02, 3.06, 3.1].map((x) => at(wide, 6, x));
+  assert.ok(inside[0] > 0.1 && inside[0] < inside[1] && inside[1] < inside[2] && inside[2] < 0.9, `a little dark inside the outline: ${inside}`);
+  for (const x of [3.25, 3.5, 4, 5.5]) assert.equal(at(wide, 6, x), 0.9, `the sprite at ${x}`);
+  // A soft texel (the sprite's antialiased outline) holds less of the sprite's light than a solid one.
+  assert.ok(at(row(dark, dark, dark, [0.9, 0.6], solid, solid), 6, 3.1) < inside[2]);
+  // One texel wide (a small sprite, a branch), it keeps its own light over its whole width: the surroundings sharpen it.
+  const thin = row(dark, dark, dark, solid, dark, dark);
+  for (const x of [3.02, 3.5, 3.98]) assert.equal(at(thin, 6, x), 0.9);
+  assert.equal(at(thin, 6, 2.5), 0.1);
+  // One kind alone round the pixel: the plain stretch, soft texels or not.
+  assert.equal(at(row([0.2, 0], [0.6, 0]), 2, 1), 0.4);
+  assert.equal(at(row([0.2, 1], [0.6, 1]), 2, 1), 0.4);
+  assert.equal(at(row([0.2, 0.6], [0.6, 0.6]), 2, 1), 0.4);
+});
+
+test("N-510: a sprite drawn large has a soft outline (a linear atlas) or one a little off the light's (a nearest one): the sprite's light starts half an atlas texel further in", () => {
+  assert.equal(mixedShareFrom(0), 0.5);
+  // Zoom 2 and 5 over a light at a quarter of the canvas: an atlas texel is 0.5 and 1.25 light texels.
+  assert.equal(mixedShareFrom(0.5), 0.75);
+  assert.equal(mixedShareFrom(1.25), 1);
+  const dark = [0.1, LIGHT_EDGES_FLOOR];
+  const solid = [0.9, LIGHT_EDGES_ENTITY];
+  const wide = row(dark, dark, dark, solid, solid, solid);
+  const at = (x, from) => +mixedLightAt(wide, 6, 1, x / 6, 0.5, from)[0].toFixed(5);
+  assert.equal(at(3.1, 0.5), 0.7);
+  for (const x of [3, 3.1, 3.15]) assert.equal(at(x, mixedShareFrom(1.25)), 0.1, `the soft outline at ${x}`);
+  assert.ok(at(3.3, mixedShareFrom(1.25)) > 0.5);
+  assert.equal(at(3.5, mixedShareFrom(1.25)), 0.9, 'the sprite inside it');
+});
+
+test("N-510: the light's system hands the mixed host that start at the frame's zoom, and only when it changes", () => {
+  let updates = 0;
+  const share = { uniforms: { uShareFrom: 0.5 }, update: () => { updates++; } };
+  const lighting = { worker: { lightingResolution: 0.25 }, lightEdges: { share } };
+  const at = (zoom) => { PixiLighting.prototype._shareEdges.call(lighting, zoom); return [share.uniforms.uShareFrom, updates]; };
+  assert.deepEqual(at(2), [0.75, 1]);
+  assert.deepEqual(at(2), [0.75, 1]);
+  assert.deepEqual(at(5), [1, 2]);
+  // The stencil's hosts have none, nor has a stretched light.
+  for (const lightEdges of [{ share: null }, null]) PixiLighting.prototype._shareEdges.call({ worker: lighting.worker, lightEdges }, 2);
+});
+
+test("N-510: the mixed variants read the light stretched first, and the four texels and their surroundings only at an outline, in both languages", () => {
+  for (const kind of ['lightMixed', 'unshadedMixed', 'lightUnshadedMixed']) {
+    const glsl = lightEdgesGlsl(kind).fragment;
+    const wgsl = lightEdgesWgsl(kind);
+    assert.match(glsl, /vec4 stretched = textureLod\(uLight, uv, 0\.0\);\n {2}if \(stretched\.a < 0\.002 \|\| stretched\.a > 1\.0 - 0\.002\) return stretched\.rgb;\n {2}ivec2 size/, kind);
+    assert.match(wgsl, /let stretched = textureSampleLevel\(uLight, uLightSampler, uv, 0\.0\);\n {2}if \(stretched\.a < 0\.002 \|\| stretched\.a > 1\.0 - 0\.002\) \{\n {4}return stretched\.rgb;\n {2}\}\n {2}let size/, kind);
+    for (const [source, read] of [[glsl, 'texelFetch(uLight'], [wgsl, 'textureLoad(uLight']]) {
+      assert.equal(source.split(read).length - 1, 4, kind);
+      assert.match(source, /share = clamp\(\(stretched\.a \* 3\.0 - around \* 0\.5 - (edgeShare\.)?uShareFrom\) \* 2\.5, 0\.0, 1\.0\);/, kind);
+    }
+    assert.equal(lightEdgesGpuProgram(GpuProgram, kind).layout[2].uLightSampler, 3, kind);
+    assert.match(wgsl, /@group\(2\) @binding\(3\) var uLightSampler: sampler;/, kind);
+    assert.equal(lightEdgesGpuProgram(GpuProgram, kind).layout[2].edgeShare, 4, kind);
+    assert.match(wgsl, /@group\(2\) @binding\(4\) var<uniform> edgeShare: EdgeShare;/, kind);
+    assert.match(glsl, /uniform float uShareFrom;/, kind);
+  }
+  assert.equal(lightEdgesGpuProgram(GpuProgram, 'lightFloor').layout[2].uLightSampler, undefined);
+});
+
 test('each variant bakes its kind and the mark its depth, in both languages, with balanced text', () => {
   const balanced = (s, label) => {
     for (const [o, c] of [['(', ')'], ['{', '}'], ['[', ']']]) {
@@ -115,8 +185,19 @@ test("the light pass's EDGES: the floor's texels leave alpha 0 with it, 1 withou
   assert.doesNotMatch(lightingSource(glsl, flags), /finalColor = vec4\(totalLight, 0\.0\);/);
   assert.match(lightingSource(wgsl, { ...flags, edges: true }), /return vec4<f32>\(totalLight, 0\.0\);/);
   assert.match(lightingSource(wgsl, flags), /return vec4<f32>\(mix\(vec3<f32>\(1\.0\), totalLight, localUniforms\.uColor\.a\), 1\.0\);/);
-  // A face's texel keeps alpha 1 either way (its light dithered, N-277).
-  assert.match(lightingSource(glsl, { ...flags, edges: true }), /finalColor = vec4\(weedDither\(min\(faceLight\(fragWorld, face, selfId, selfOn\), vec3\(1\.0\)\), ditherAt\), 1\.0\);/);
+  // N-510: an entity's texel keeps the ids map's alpha (how much of the texel it covers) with the edges, 1 without them or
+  // without the ids map.
+  for (const [source, entity] of [
+    [glsl, /finalColor = vec4\(weedDither\(min\(faceLight\(fragWorld, face, selfId, selfOn\), vec3\(1\.0\)\), ditherAt\), cover\);/],
+    [wgsl, /return vec4<f32>\(weedDither\(min\(faceLight\(fragWorld, face, selfId, selfOn\), vec3<f32>\(1\.0\)\), ditherAt\), cover\);/],
+  ]) {
+    const own = /cover = ids\.a;/;
+    assert.match(lightingSource(source, { ...flags, edges: true }), entity);
+    assert.match(lightingSource(source, { ...flags, edges: true }), own);
+    assert.doesNotMatch(lightingSource(source, flags), own);
+    assert.doesNotMatch(lightingSource(source, { ...flags, ids: false, edges: true }), own);
+    assert.match(source, /(float|var) cover = 1\.0;/);
+  }
 });
 
 test("OL-14: walls ask for the entities' depth where the light is under the canvas's size and its edges are on", () => {
@@ -143,8 +224,8 @@ test("a light splat's host draws it in RGB alone: Pixi's colour mask is 14 on We
 });
 
 /** The hosts on both backends' programs (no GPU: Pixi's objects only), over a 4 x 4 light and an 8 x 8 unshaded target. */
-function edgeHosts(useWebGpu, dualSource) {
-  const env = { useWebGpu, GlProgram, GpuProgram, dualSource };
+function edgeHosts(useWebGpu, dualSource, mixed = false) {
+  const env = { useWebGpu, GlProgram, GpuProgram, dualSource, mixed };
   const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
   const light = new TextureSource({ width: 4, height: 4 });
   const unshaded = new TextureSource({ width: 8, height: 8 });
@@ -275,6 +356,57 @@ test("E-575: the twins' programs: two outputs at location 0 (src0 the unshaded c
   state.blendMode = LIGHT_EDGES_DUAL_BLEND;
   assert.equal(state.blend, true);
   assert.notEqual(state._blendModeId, 0);
+});
+
+test('N-510: the mixed hosts: one quad each, no stencil, and with dual-source blending the twin in its place, both backends', () => {
+  for (const useWebGpu of [false, true]) {
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    const { lightHost, unshadedHost } = edgeHosts(useWebGpu, true, true);
+    const light = (twin) => [
+      `lightMixed depth false multiply${twin ? ' (hidden)' : ''}`,
+      `lightUnshadedMixed depth false ${LIGHT_EDGES_DUAL_BLEND}${twin ? '' : ' (hidden)'}`,
+    ];
+    // The twin's blend reset, the one step of the host, touches neither stencil nor colour mask.
+    const steps = () => lightHost.host.children.filter((c) => c instanceof RenderStep).map((c) => c.label);
+    assert.deepEqual(steps(), ['weed-dual-blend-reset'], label);
+    // One set of uniforms for every mesh of the two hosts.
+    assert.ok(lightHost.share !== null);
+    for (const mesh of [...lightHost.meshes, ...unshadedHost.meshes]) assert.equal(mesh.shader.resources.edgeShare, lightHost.share, label);
+    const drawn = () => hostSteps({ children: lightHost.host.children.filter((c) => !(c instanceof RenderStep)) });
+    assert.deepEqual(drawn(), light(false), label);
+    assert.deepEqual(hostSteps(unshadedHost.host), ['unshadedMixed depth false add'], label);
+    showUnshadedEdges(lightHost, unshadedHost, true, true);
+    assert.deepEqual(drawn(), light(true), label);
+    assert.equal(unshadedHost.host.visible, false, label);
+    showUnshadedEdges(lightHost, unshadedHost, true, false);
+    assert.deepEqual(drawn(), light(false), label);
+    assert.equal(unshadedHost.host.visible, true, label);
+    // Without dual-source blending no twin: the unshaded layer is its host.
+    const plain = edgeHosts(useWebGpu, false, true);
+    showUnshadedEdges(plain.lightHost, plain.unshadedHost, true, true);
+    assert.ok(plain.lightHost.meshes[0].visible && plain.unshadedHost.host.visible, label);
+  }
+});
+
+test('a resize binds the new targets, with the samplers WebGPU binds apart, on every mesh that reads them, both backends', () => {
+  for (const useWebGpu of [false, true]) {
+    for (const mixed of [false, true]) {
+      const { lightHost, unshadedHost } = edgeHosts(useWebGpu, true, mixed);
+      const light = new TextureSource({ width: 5, height: 5 });
+      const unshaded = new TextureSource({ width: 10, height: 10 });
+      bindEdgeTargets(lightHost.meshes, light, unshaded);
+      bindEdgeTargets(unshadedHost.meshes, light, unshaded);
+      const label = `${useWebGpu ? 'WebGPU' : 'WebGL'}${mixed ? ', mixed' : ''}`;
+      for (const mesh of [...lightHost.meshes, ...unshadedHost.meshes]) {
+        const res = mesh.shader.resources;
+        assert.equal(res.uLight, light, label);
+        assert.equal(res.uLightSampler, useWebGpu && mixed ? light.style : undefined, label);
+        const added = unshadedHost.meshes.includes(mesh);
+        assert.equal(res.uUnshaded, added ? unshaded : undefined, label);
+        assert.equal(res.uUnshadedSampler, added && useWebGpu ? unshaded.style : undefined, label);
+      }
+    }
+  }
 });
 
 test("N-299: where the entities marked the stencil themselves, the hosts draw no mark quad and take the floor where the stencil is 0, both backends", () => {
