@@ -129,6 +129,17 @@ test('a wrong spec names each mistake and keeps the rest', () => {
   assert.match(problems.join('\n'), /directions\.idle: an object of directions/);
 });
 
+test('N-549: a direction whose animation the game left out (excludeAnimations) is left out in silence; a typo is still told', () => {
+  const problems = [];
+  const barn = buildDirectionTable('barn', { stand: { count: 4, anims: 's{i}' } }, ['s1'], problems, 0, ['s0', 's2']);
+  assert.deepEqual(barn.names, ['1']);
+  assert.deepEqual(problems, ['assets.spritesheets.barn.directions.stand: no animation "s3"']);
+  const named = [];
+  const walk = buildDirectionTable('civil', { walk: { up: 'walk_up', down: 'walk_down' } }, ['walk_up'], named, 0, ['walk_down']);
+  assert.deepEqual(walk.names, ['up']);
+  assert.deepEqual(named, []);
+});
+
 test('DX-ONEPATH decision 1: a sheet of 300 directions draws its 300th; past 65 535 is a problem; decision 2: an animation past 255 is not', () => {
   // Every 1.2° from east, four animations around: the direction column (a u16) holds 299.
   const ring = {};

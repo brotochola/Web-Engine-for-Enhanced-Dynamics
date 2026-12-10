@@ -67,11 +67,15 @@ function angleName(deg, given) {
   return String(Math.round(w * 1000) / 1000);
 }
 
+/** The index of an animation the game left out (excludeAnimations): its direction is left out too, without a warning. */
+const EXCLUDED = -2;
+
 /**
  * One group's entries, [{ deg, name, anim, flip }], from its spec.
  * @param {string} group
  * @param {object} spec
- * @param {(name: string) => number} animIndexOf the sheet's index of an animation, -1 when there is none
+ * @param {(name: string) => number} animIndexOf the sheet's index of an animation, -1 when there is none, EXCLUDED when
+ *   the game left it out
  * @param {string[]} problems
  */
 function groupEntries(sheetName, group, spec, animIndexOf, problems) {
@@ -89,7 +93,7 @@ function groupEntries(sheetName, group, spec, animIndexOf, problems) {
       const name = spec.anims.replace(/\{i\}/g, String(i));
       const anim = animIndexOf(name);
       if (anim < 0) {
-        problems.push(`${where}: no animation "${name}"`);
+        if (anim !== EXCLUDED) problems.push(`${where}: no animation "${name}"`);
         continue;
       }
       out.push({ deg: start + (sign * i * 360) / count, name: String(i), anim, flip: 0 });
@@ -111,7 +115,7 @@ function groupEntries(sheetName, group, spec, animIndexOf, problems) {
     }
     const anim = animIndexOf(animName);
     if (anim < 0) {
-      problems.push(`${where}.${key}: no animation "${animName}"`);
+      if (anim !== EXCLUDED) problems.push(`${where}.${key}: no animation "${animName}"`);
       continue;
     }
     const named = directionNameAngle(key) === directionNameAngle(key) ? DIRECTION_NAMES[directionNameAngle(key) / 45] : undefined;
@@ -166,16 +170,18 @@ export function detectDirectionGroups(animationNames) {
  * @param {string[]} [problems] what was wrong in the spec, as sentences
  * @param {number} [artFloorScaleY] how tall the floor it was drawn on is drawn (its artCamera's floorScaleY), where the
  *   spec's angles are that floor's; none: they are the world's
+ * @param {string[]} [excluded] the sheet's animations the game left out (excludeAnimations)
  * @returns {null | { count: number, angles: number[], names: string[], uniform: boolean, start: number, step: number,
  *   groups: string[], anim: number[], flip: number[], hasFlip: boolean, groupOfAnim: number[],
  *   floor?: { scaleY: number, angles: number[], uniform: boolean, start: number } }}
  */
-export function buildDirectionTable(sheetName, spec, animationNames, problems = [], artFloorScaleY = 0) {
+export function buildDirectionTable(sheetName, spec, animationNames, problems = [], artFloorScaleY = 0, excluded = []) {
   if (spec === false) return null;
   const index = new Map(animationNames.map((n, k) => [n, k]));
   const animIndexOf = (name) => {
     const k = index.get(name);
-    return k === undefined ? -1 : k;
+    if (k !== undefined) return k;
+    return excluded.includes(name) ? EXCLUDED : -1;
   };
   let groupSpecs;
   if (spec && typeof spec === 'object') groupSpecs = spec;
