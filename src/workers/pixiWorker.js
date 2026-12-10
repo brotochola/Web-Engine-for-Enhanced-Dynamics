@@ -3195,7 +3195,10 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
     this._presenting = true;
-    if (this.isPaused) return;
+    if (this.isPaused) {
+      this._redrawPaused();
+      return;
+    }
     if (this.usesCustomScheduler) this.pixiApp?.ticker?.start();
     else this.scheduleNextFrame();
   }
@@ -3601,6 +3604,18 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   onResize(width, height) {
     if (stashResizeWhileHidden(this, width, height)) return;
     this._applyResize(width, height);
+    this._redrawPaused();
+  }
+
+  /**
+   * A paused game's last frame, drawn again, whole and with no time passed: a resize clears a WebGL canvas and leaves a
+   * WebGPU one its old picture, squeezed (one that came while the tab was hidden is applied as it comes back). A running
+   * game draws at its next frame.
+   */
+  _redrawPaused() {
+    if (!this.isPaused || this.lastReadFrame === 0) return;
+    this.lastFrameTime = performance.now();
+    this._runFrame(true);
   }
 
   _applyResize(width, height) {
