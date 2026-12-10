@@ -3604,6 +3604,9 @@ export class GameObject {
       if (Collider.fixtureCount) Collider.fixtureCount[i] = 0;
     }
 
+    // The list its last entity had (a light's are its walls) stands until the spatial worker searches for this one.
+    if (has.Collider || has.LightEmitter) Grid._clearNeighbors(i);
+
     if (has.LightEmitter) {
       LightEmitter.active[i] = 1;
       resetLightEmitterRow(i);

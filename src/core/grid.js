@@ -382,6 +382,19 @@ export class Grid {
   }
 
   /**
+   * A slot's neighbours: none, in its list and in its aggregates. For a spawn: until the spatial worker has searched
+   * for the new entity, the slot holds what its last one saw.
+   * @param {number} entityId
+   */
+  static _clearNeighbors(entityId) {
+    if (Grid._neighborData) Grid._neighborData[entityId * Grid._stride] = 0;
+    const A = NeighborAggregates;
+    if (A.separationCount.length !== 0) A.separationCount[entityId] = 0;
+    if (A.cohesionCount.length !== 0) A.cohesionCount[entityId] = 0;
+    if (A.nearestCount.length !== 0) A.nearestCount[entityId] = 0;
+  }
+
+  /**
    * Set neighbor data at index k
    * @param {number} entityId - Entity index
    * @param {number} k - Neighbor index
