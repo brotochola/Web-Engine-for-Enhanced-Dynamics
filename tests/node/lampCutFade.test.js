@@ -12,7 +12,7 @@ import {
   computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps, GPU_HDR_STAMP, GPU_HDR_STAMP_LIGHTS,
 } from '../../src/render/gpuQueueLayout.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { lampRectCode } from '../../src/render/lampShadowMap.js';
+import { LAMP_SPAN_SPARE, lampRectCode, lampSpan, lampSpanStep } from '../../src/render/lampShadowMap.js';
 
 const N = 4;
 const MAX_LIGHTS = 4;
@@ -131,4 +131,62 @@ test('N-212: a light that loses its tile goes back to fade 1', async () => {
   assert.equal(px.lighting.lampTileOf[1], -1);
   assert.equal(px.lighting.lampFadeOf[1], 1);
   assert.equal(px.lighting.lampFadeOf[0], 0.75);
+});
+
+test('E-593: a lamp\'s tile spans its reach by steps of 1 / sqrt(2), the smallest that holds the farthest floor in view', () => {
+  assert.equal(lampSpanStep(400, 900, 0), 0, 'a reach that ends within the view is whole');
+  assert.equal(lampSpan(400, 0), 400);
+  assert.equal(lampSpanStep(0, 900, 0), 0);
+  assert.equal(lampSpanStep(400, NaN, 0), 0, 'no camera yet');
+  for (const reach of [1300, 2400, 20000]) {
+    const step = lampSpanStep(reach, 900, 0);
+    const span = lampSpan(reach, step);
+    assert.ok(span >= 900 * LAMP_SPAN_SPARE - 1e-9, `reach ${reach}: the span ${span} holds the view with its spare`);
+    assert.ok(span < 900 * LAMP_SPAN_SPARE * Math.SQRT2 + 1e-9 || step === 0, `reach ${reach}: and no more than a step past it`);
+  }
+  // A camera that moves a little back and forth over an edge keeps the step; one that needs more floor takes it at once.
+  const step = lampSpanStep(2400, 900, 0);
+  const edge = lampSpan(2400, step);
+  assert.equal(lampSpanStep(2400, edge - 1, step), step, 'still holds it: kept');
+  assert.equal(lampSpanStep(2400, edge + 1, step), step - 1, 'no longer: a wider one at once');
+  assert.equal(lampSpanStep(2400, edge - 1, step - 1), step - 1, 'just within the smaller one: not yet');
+  assert.equal(lampSpanStep(2400, edge / LAMP_SPAN_SPARE - 1, step - 1), step, 'with its spare: taken');
+});
+
+test('E-593: a lamp whose reach is much wider than the view spans the floor in view, and its fourth row says by how much', async () => {
+  world();
+  LightEmitter.radius[1] = 20000;
+  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+  px.canvasWidth = 800;
+  px.canvasHeight = 600;
+  px._renderZoom = 1;
+  px._renderCameraX = 0;
+  px._renderCameraY = 0;
+  px._groundInvScaleY = 1;
+  const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
+  const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
+  gpu.stampLightIds.set([1, 0]);
+  gpu.stampLightFade.set([0.5, 1]);
+  gpu.header[GPU_HDR_STAMP_LIGHTS] = 2;
+  gpu.header[GPU_HDR_STAMP] = 1;
+  px._gpuQueueRead = gpu;
+  px.lampMap._uploadTiles = () => {};
+  px.lampMap.readTiles();
+  const step = px.lighting.lampSpanOf[1];
+  const span = px.lampMap.tileData[3];
+  assert.ok(step > 0);
+  assert.equal(span, Math.fround(lampSpan(20000, step)));
+  // The farthest corner of the view from the lamp at (300, 300).
+  assert.ok(span > Math.hypot(500, 300) && span < 1500, `the span ${span}`);
+  assert.equal(px.lampMap.tileData[7], 400, 'the lamp whose reach ends within the view: its reach');
+  assert.equal(px.lighting.lampSpanOf[0], 0);
+
+  px.lighting.lampShadowAlpha = 1;
+  const data = new Float32Array(lightDataTextureFloatCount(MAX_LIGHTS));
+  px.lighting.packLightData(2, [{ entityId: 0 }, { entityId: 1 }], new Float32Array(2).fill(-2), 0, data,
+    MAX_LIGHTS * 4, MAX_LIGHTS * 8, 1, null);
+  const row3 = MAX_LIGHTS * 12;
+  assert.equal(data[row3], 1, 'a whole reach: its fade alone');
+  assert.equal(data[row3 + 4], 0.5 + 2 * step, 'its fade plus twice its step');
+  assert.equal(data[row3 + 5], -20000, 'the shadows still end at the reach');
 });

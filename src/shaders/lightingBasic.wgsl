@@ -278,6 +278,13 @@ fn lampPanoUv(v: vec2<f32>, reach: f32) -> vec2<f32> {
   return vec2<f32>(0.5) + v * (0.5 * (0.80 + 0.20 * (1.0 - reach / r)) / r);
 }
 
+// E-593: the fade at the cut and the floor px the lamp's tile spans, from its fourth row (lightingBasic.frag.glsl says how).
+fn lampFadeSpan(cut: vec4<f32>) -> vec2<f32> {
+  let step = floor(0.5 * cut.x);
+  let reach = abs(cut.y);
+  return vec2<f32>(cut.x - 2.0 * step, select(reach, reach * exp2(-0.5 * step), step > 0.0));
+}
+
 // One tap: a point is shaded under a caster nearer the lamp on its ray than `bound` (N-211: lightingBasic.frag.glsl).
 fn lampTap(c: vec2<i32>, lo: vec2<i32>, hi: vec2<i32>, bound: f32, selfId: f32) -> f32 {
   let m = textureLoad(uLampMap, clamp(c, lo, hi), 0);
@@ -294,12 +301,13 @@ fn lampVisibility(p: vec3<f32>, l: vec2<f32>, e: f32, tag: f32, selfId: f32, li:
   let fromLamp = p.xy - l;
   let farSq = dot(fromLamp, fromLamp);
   if (farSq >= reach * reach) { return 1.0; }
-  let fade = select(cut.x, cut.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0), cut.y > 0.0);
+  let fadeSpan = lampFadeSpan(cut);
+  let fade = select(fadeSpan.x, fadeSpan.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0), cut.y > 0.0);
   if (fade <= 0.0) { return 1.0; }
   // DX-LAMPPANO: a point higher than the lamp reads the ceiling's half, landing as its mirror (2E - z) does.
   let upper = p.z > e;
   let room = max(abs(e - p.z), e / 64.0);
-  let uv = lampPanoUv(fromLamp * (e / room), reach);
+  let uv = lampPanoUv(fromLamp * (e / room), fadeSpan.y);
   let rect = lampRect(tag);
   let size = rect.z;
   let lo = vec2<i32>(rect.x + select(0, size, upper), rect.y);
@@ -345,10 +353,11 @@ fn lampVisibilityFloor(p: vec2<f32>, l: vec2<f32>, e: f32, tag: f32, li: i32) ->
   let fromLamp = p - l;
   let farSq = dot(fromLamp, fromLamp);
   if (farSq >= reach * reach) { return 1.0; }
-  let fade = select(cut.x, cut.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0), cut.y > 0.0);
+  let fadeSpan = lampFadeSpan(cut);
+  let fade = select(fadeSpan.x, fadeSpan.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0), cut.y > 0.0);
   if (fade <= 0.0) { return 1.0; }
-  // Within the reach: lampPanoUv's linear part.
-  let uv = vec2<f32>(0.5) + fromLamp * (0.40 / reach);
+  // Within the span (every floor point in view): lampPanoUv's linear part.
+  let uv = vec2<f32>(0.5) + fromLamp * (0.40 / fadeSpan.y);
   let rect = lampRect(tag);
   let size = rect.z;
   let lo = vec2<i32>(rect.x, rect.y);

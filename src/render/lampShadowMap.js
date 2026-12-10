@@ -149,6 +149,32 @@ export function autoLampTileSize(maxReach, resolution, tiles, maxSide = 4096) {
   }
 }
 
+/** E-593: the spare a tile's span keeps past the farthest floor in view before it takes a smaller step (lampSpanStep). */
+export const LAMP_SPAN_SPARE = 1.15;
+
+/**
+ * E-593: the steps a lamp's tile spans less floor than its reach by: it spans reach / 2^(step / 2) (lampSpan) round the
+ * lamp, the smallest step's span that holds `need`, the farthest floor point in view. A lamp whose reach ends within the
+ * view keeps its whole reach (step 0). A step too deep for `need` is left at once; a deeper one is taken only with
+ * LAMP_SPAN_SPARE to spare, so a camera that moves back and forth over an edge does not draw the tile at two sizes in turn.
+ * @param {number} reach the lamp's shadows' reach (floor px)
+ * @param {number} need floor px from the lamp
+ * @param {number} last the lamp's step last frame
+ * @returns {number} 0 to 30
+ */
+export function lampSpanStep(reach, need, last) {
+  if (!(reach > need) || !(need > 0)) return 0;
+  const most = Math.min(30, Math.floor(2 * Math.log2(reach / need)));
+  if (last >= most) return most;
+  const spared = Math.min(30, Math.floor(2 * Math.log2(reach / (need * LAMP_SPAN_SPARE))));
+  return spared > last ? spared : last;
+}
+
+/** E-593: the floor px round the lamp its tile spans at a step (lampSpanStep); the light pass's twin is lampCut. */
+export function lampSpan(reach, step) {
+  return step === 0 ? reach : reach * Math.pow(2, -0.5 * step);
+}
+
 /** E-551: packLampTiles' result: the atlas's width and height the tiles take, texels. */
 export const LAMP_PACK_SIZE = new Int32Array(2);
 
@@ -212,7 +238,8 @@ export function lampCasts(tile, elevation, reach) {
 
 /**
  * The lamps' tile data texel of tile `t` (RGBA32F, one texel a tile in row 0, uLampTiles): the lamp's floor point (y
- * over groundScaleY), its height and its reach (floor px); a tile that casts nothing has 0 reach.
+ * over groundScaleY), its height and the floor px round it the tile spans (its reach, or less of it: lampSpan); a tile
+ * that casts nothing spans 0.
  * @param {Float32Array} out
  * @param {number} t
  */

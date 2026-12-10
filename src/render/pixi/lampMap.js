@@ -32,6 +32,8 @@ import {
   lampMapWgsl,
   lampGridRects,
   lampRectCode,
+  lampSpan,
+  lampSpanStep,
   lampTileLayout,
   lampTileSide,
   packLampTiles,
@@ -61,6 +63,7 @@ import {
 import { glProgramFrom } from '../webgl/glProgram.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
+import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { mapDepthState } from './shadowMaps.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
@@ -102,7 +105,8 @@ export class PixiLampMap {
     // This frame's volumes' entries in order (_drawVolumes), and how many.
     this.volumeActive = [];
     this.volumeActiveCount = 0;
-    /** N-196: this frame's widest casting lamp's reach (floor px; a double from the start). */
+    /** N-196: the most floor px a casting lamp's tile spans round it this frame (E-593: its reach, or less; a double from
+     * the start). */
     this.maxReach = 0.5;
     this.tilesPerRow = 1;
     // E-551: this frame's planned layout (_planLayout, in readTiles): the tiles, a half's side, the grid and the atlas's size.
@@ -175,6 +179,8 @@ export class PixiLampMap {
     if (this.worker.lighting.lampFadeOf.length !== entities) this.worker.lighting.lampFadeOf = new Float32Array(entities).fill(1);
     const of = this.worker.lighting.lampTileOf;
     const fadeOf = this.worker.lighting.lampFadeOf;
+    if (this.worker.lighting.lampSpanOf.length !== entities) this.worker.lighting.lampSpanOf = new Uint8Array(entities);
+    const spanOf = this.worker.lighting.lampSpanOf;
     // N-212: pre-render's fades beside the ids (a queue without them: none fade).
     const fades = gpu && gpu.stampLightFade && gpu.stampLightFade.length >= n ? gpu.stampLightFade : null;
     const last = this.tileIds;
@@ -192,6 +198,17 @@ export class PixiLampMap {
     // E-389: the texture's width; row 1 holds each tile's owner, row 2 the volumes' draws' lists (E-508).
     const width = data.length / (4 * LAMP_TILE_ROWS);
     const groundInvY = this.worker._groundInvScaleY || 1;
+    // E-593: the view's centre and the floor px from it to its farthest corner, with what the light pass may read past it
+    // (LIGHT_FOLLOW_MAX_PX, a camera that moved since the maps were drawn): a circle, so a turned camera changes nothing.
+    const zoom = this.worker._renderZoom || 1;
+    const halfW = this.worker.canvasWidth / (2 * zoom);
+    const halfH = this.worker.canvasHeight / (2 * zoom);
+    const viewX = this.worker._renderCameraX + halfW;
+    const viewY = (this.worker._renderCameraY + halfH) * groundInvY;
+    const margin = LIGHT_FOLLOW_MAX_PX / zoom;
+    const farX = halfW + margin;
+    const farY = (halfH + margin) * groundInvY;
+    const viewFar = Math.sqrt(farX * farX + farY * farY);
     let maxReach = 0.5;
     const worldX = Transform.x;
     const worldY = Transform.y;
@@ -217,9 +234,18 @@ export class PixiLampMap {
       const radius = LightEmitter.radius[id];
       const shadowRange = LightEmitter.shadowRange[id];
       const reach = shadowRange > 0 && shadowRange < radius ? shadowRange : radius;
-      writeLampTile(data, t, x, y, elevation, reach);
+      // E-593: past the farthest floor in view nothing reads the tile, so it spans no more of the reach than that.
+      let span = reach;
+      if (id < spanOf.length) {
+        const dx = x - viewX;
+        const dy = y - viewY;
+        const step = lampSpanStep(reach, Math.sqrt(dx * dx + dy * dy) + viewFar, spanOf[id]);
+        spanOf[id] = step;
+        span = lampSpan(reach, step);
+      }
+      writeLampTile(data, t, x, y, elevation, span);
       writeLampTileOwner(data, width, t, id);
-      if (elevation > 0 && reach > maxReach) maxReach = reach;
+      if (elevation > 0 && span > maxReach) maxReach = span;
     }
     this.maxReach = maxReach;
     // E-551: the layout planned before the light data is packed, so the rects the light pass reads from the tags

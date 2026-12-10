@@ -148,6 +148,8 @@ export class PixiLighting {
     this.lampTileOf = new Int16Array(0);
     /** N-212: each lamp's map shadow fade at the cut, by entity (1 inside it), read with its tile (_readLampTiles). */
     this.lampFadeOf = new Float32Array(0);
+    /** E-593: entity -> the step its tile spans less than its reach by (lampShadowMap.js lampSpanStep; 0 its whole reach). */
+    this.lampSpanOf = new Uint8Array(0);
     // lighting.lampShadowAlpha: how much of a lamp's light its shadows take out (a double from the start: it holds a
     // fraction; set when the light pass is made).
     this.lampShadowAlpha = NaN;
@@ -749,6 +751,7 @@ export class PixiLighting {
     const rectCodes = this.lampRectCodes;
     // N-212: and its fourth row's x its map shadow's fade at the cut (1 for any other light).
     const fadeOf = this.lampFadeOf;
+    const spanOf = this.lampSpanOf;
     // lighting.lampShadowAlpha (1 before the light pass is made).
     const shadowAlpha = this.lampShadowAlpha >= 0 ? this.lampShadowAlpha : 1;
     const row3 = row2 + row2 - row1;
@@ -820,7 +823,9 @@ export class PixiLighting {
           // from it (lightingBasic lampOwner). N-189: it rode in the tag, -(tile + 1 + 256 · id), which held 256 tiles.
           if (ids) lightData[i3 + 3] = gbufEntityId(entityIndex);
           // N-212: its fade at the cut, times lighting.lampShadowAlpha: how much of its light its shadows take out.
-          lightData[i3] = (entityIndex < fadeOf.length ? fadeOf[entityIndex] : 1) * shadowAlpha;
+          // E-593: plus twice the step its tile spans less than its reach by (lampSpanStep; the fade is 1 at most).
+          lightData[i3] = (entityIndex < fadeOf.length ? fadeOf[entityIndex] : 1) * shadowAlpha
+            + 2 * (entityIndex < spanOf.length ? spanOf[entityIndex] : 0);
           // E-510: how far its shadows reach, the span of its tile: its shadowRange where that is under its radius
           // (positive: its shadows fade out over the last fifth), minus its radius otherwise (E-409: the light pass reads
           // it instead of taking 10 sqrt(I' - h²) at every pixel).

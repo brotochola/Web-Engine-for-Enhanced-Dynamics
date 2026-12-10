@@ -262,6 +262,14 @@ vec2 lampPanoUv(vec2 v, float reach) {
   return vec2(0.5) + v * (0.5 * (0.80 + 0.20 * (1.0 - reach / r)) / r);
 }
 
+// E-593: a lamp's fourth row's x is its shadows' fade at the cut plus twice the step its tile spans less than its reach by
+// (lampShadowMap.js lampSpanStep): x the fade, y the floor px round the lamp the tile spans (lampSpan).
+vec2 lampFadeSpan(vec4 cut) {
+  float step = floor(0.5 * cut.x);
+  float reach = abs(cut.y);
+  return vec2(cut.x - 2.0 * step, step > 0.0 ? reach * exp2(-0.5 * step) : reach);
+}
+
 // One tap: a point is shaded under a caster nearer the lamp on its ray than `bound` (N-211: a texel keeps the place along
 // the ray, lampShadowMap.js lampRayDepth: more is nearer; an empty texel, 0, holds none).
 float lampTap(vec2 cell, vec2 uv, float h, vec2 toAtlas, float bound, float selfId) {
@@ -275,21 +283,22 @@ float lampTap(vec2 cell, vec2 uv, float h, vec2 toAtlas, float bound, float self
 // for a point the lamp's map covers).
 float lampVisibility(vec3 p, vec2 l, float e, float tag, float selfId, int li) {
   if (tag >= 0.0 || e <= 0.0) return 1.0;
-  // E-510: the fourth row: the fade at the cut (x) and how far its shadows reach (y), the span of its tile: a shadowRange
-  // under its radius, positive, over whose last fifth they fade out; minus its radius otherwise (E-409: packed once a
-  // light, not 10 sqrt(I' - h²) at every pixel).
+  // E-510: the fourth row: the fade at the cut (x, with its tile's span: lampFadeSpan) and how far its shadows reach (y): a
+  // shadowRange under its radius, positive, over whose last fifth they fade out; minus its radius otherwise (E-409: packed
+  // once a light, not 10 sqrt(I' - h²) at every pixel).
   vec4 cut = texelFetch(uLightData, ivec2(li, 3), 0);
   float reach = abs(cut.y);
   // DX-LAMPPANO: past the reach on the floor the lamp casts nothing (past its radius it gives no light), nothing to read.
   vec2 fromLamp = p.xy - l;
   float farSq = dot(fromLamp, fromLamp);
   if (farSq >= reach * reach) return 1.0;
-  float fade = cut.y > 0.0 ? cut.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0) : cut.x;
+  vec2 fadeSpan = lampFadeSpan(cut);
+  float fade = cut.y > 0.0 ? fadeSpan.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0) : fadeSpan.x;
   if (fade <= 0.0) return 1.0;
   // DX-LAMPPANO: a point higher than the lamp reads the ceiling's half, landing as its mirror (2E - z) does.
   bool upper = p.z > e;
   float room = max(abs(e - p.z), e / 64.0);
-  vec2 uv = lampPanoUv(fromLamp * (e / room), reach);
+  vec2 uv = lampPanoUv(fromLamp * (e / room), fadeSpan.y);
   vec3 rect = lampRect(tag);
   vec2 cell = vec2(rect.x / rect.z + (upper ? 1.0 : 0.0), rect.y / rect.z);
   vec2 toAtlas = vec2(rect.z) / uLampAtlas.zw;
@@ -337,10 +346,11 @@ float lampVisibilityFloor(vec2 p, vec2 l, float e, float tag, int li) {
   vec2 fromLamp = p - l;
   float farSq = dot(fromLamp, fromLamp);
   if (farSq >= reach * reach) return 1.0;
-  float fade = cut.y > 0.0 ? cut.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0) : cut.x;
+  vec2 fadeSpan = lampFadeSpan(cut);
+  float fade = cut.y > 0.0 ? fadeSpan.x * clamp(5.0 * (1.0 - sqrt(farSq) / reach), 0.0, 1.0) : fadeSpan.x;
   if (fade <= 0.0) return 1.0;
-  // Within the reach: lampPanoUv's linear part.
-  vec2 uv = vec2(0.5) + fromLamp * (0.40 / reach);
+  // Within the span (every floor point in view): lampPanoUv's linear part.
+  vec2 uv = vec2(0.5) + fromLamp * (0.40 / fadeSpan.y);
   vec3 rect = lampRect(tag);
   vec2 cell = vec2(rect.x / rect.z, rect.y / rect.z);
   vec2 toAtlas = vec2(rect.z) / uLampAtlas.zw;
