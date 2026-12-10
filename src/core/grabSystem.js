@@ -105,7 +105,8 @@ export class GrabSystem {
         if (isExplicitStatic(i)) continue;
         if (!hitsGrabTarget(i, mx, my)) continue;
         const dx = Transform.x[i] - mx;
-        const dy = Transform.y[i] - my;
+        // From where it is drawn, as the hit was tested: z raises it over its floor point.
+        const dy = Transform.y[i] - Transform.z[i] * Camera._heightScaleY - my;
         const d2 = dx * dx + dy * dy;
         if (d2 < bestDist) {
           bestDist = d2;

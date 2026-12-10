@@ -263,6 +263,21 @@ test('an entity above the floor is grabbed where it is drawn, not at its floor p
     };
     assert.equal(at(-50), 0, 'drawn 50 px up: grabbed there');
     assert.equal(at(0), null, 'its floor point is 50 px under the box (20 px half height)');
+
+    // Two under the cursor: the nearer as drawn, not by its floor point (0 is drawn at the cursor, 1 stands 15 px off).
+    initSoA();
+    Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+    boxAt(0, 0, 0, 40, 40);
+    boxAt(1, 0, -35, 40, 40);
+    RigidBody.active[0] = RigidBody.active[1] = 1;
+    Transform.z[0] = 100;
+    Mouse.y = -50;
+    Mouse.isButton0Down = true;
+    const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }), 1: makeView(1, { RigidBody: true, Collider: true }) });
+    bindActive(GrabBox, [0, 1]);
+    GrabSystem.update(scene);
+    assert.equal(GrabSystem._dragIdx, 0);
+    GrabSystem.reset();
   } finally {
     Camera.initialize(null, 0, 0, 0);
   }
