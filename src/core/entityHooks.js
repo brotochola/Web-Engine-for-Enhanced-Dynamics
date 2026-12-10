@@ -119,7 +119,7 @@ export const ENTITY_HOOKS = Object.freeze([
     ],
     gate: null,
     runs: 'on a logic worker, at the start of its frame',
-    summary: 'A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type.',
+    summary: 'A BulletPool bullet hit this entity: the damage, where, the shooter (-1 when the bullet had none) and its entity type.',
     presenceReadOnce: true,
   },
   {

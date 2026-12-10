@@ -2086,8 +2086,8 @@ export declare class GameObject {
   onScreenExit(): void;
   static onScreenExit?(entityIndex: number): void;
   /**
-   * A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type. Runs on a logic worker, at
-   * the start of its frame.
+   * A BulletPool bullet hit this entity: the damage, where, the shooter (-1 when the bullet had none) and its entity
+   * type. Runs on a logic worker, at the start of its frame.
    */
   onGotShot(damage: number, hitX: number, hitY: number, ownerId: number, shooterEntityType: number): void;
   static onGotShot?(
