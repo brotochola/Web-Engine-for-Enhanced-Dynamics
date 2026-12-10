@@ -3031,6 +3031,7 @@ export declare class Mouse {
 
   static get isPresent(): boolean;
   static set isPresent(value: boolean);
+  /** What the wheel turned for this frame (deltaY, down is positive). A worker gets it at the end of the page's frame. */
   static get wheel(): number;
   static set wheel(value: number);
   static get prevWheel(): number;

@@ -1905,6 +1905,10 @@ if (Mouse.count >= 2) {
 }
 // Canvas pixels of a contact: Mouse.canvasXAt(i), Mouse.canvasYAt(i).
 
+// The wheel: what it turned for this frame (deltaY, 0 when still), in Scene.update and in a tick.
+// Scene.update sees it first: Mouse.wheel = 0 there keeps it from the ticks.
+if (Mouse.wheel !== 0) { ... }
+
 // Movement deltas: x - Mouse.prevX, or xAt(i) - prevXAt(i).
 // Prev values are snapshotted at end of frame on the main thread and every
 // logic worker via Mouse.snapshotPreviousFrame().

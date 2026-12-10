@@ -3181,7 +3181,7 @@ class Scene extends SceneCore {
     Sun.publish();
 
     // Reset per-frame input state (after update so devs can read it)
-    Mouse.wheel = 0;
+    Mouse._publishWheel();
     Mouse.snapshotPreviousFrame();
   }
 

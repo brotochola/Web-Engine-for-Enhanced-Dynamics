@@ -10,7 +10,7 @@ import { viewScreenToWorld } from '../util/viewBounds.js';
  * SharedArrayBuffer layout (36 Float32 values, 144 bytes):
  *   Header:
  *     [0] isPresent
- *     [1] wheel
+ *     [1] wheel: the sum of what the page's frames published, never cleared
  *     [2] btn1        [3] btn2
  *     [4] press1      [5] rel1
  *     [6] press2      [7] rel2
@@ -24,7 +24,8 @@ import { viewScreenToWorld } from '../util/viewBounds.js';
  * Middle and right buttons belong to the cursor, not to a finger.
  *
  * Edge detection uses SAB counters. Each realm keeps the last counter it
- * saw. updateEdgeFlags() latches stable booleans for the frame.
+ * saw. updateEdgeFlags() latches stable booleans for the frame, and adds to
+ * wheel what the sum grew since the realm's last one.
  * snapshotPreviousFrame() copies each slot's world position at frame end.
  *
  * NOT an entity. For a spatial query, use Grid.getEntitiesInRadius(Mouse.x, Mouse.y, radius).
@@ -93,6 +94,8 @@ export class Mouse {
   static _prevCYs = new Float32Array(this.MAX);
   static _prevPinchA = -1;
   static _prevPinchB = -1;
+  static _wheel = 0; // this frame's: on the page its events, elsewhere what the page published since the last one
+  static _lastWheelSum = 0;
   static _prevWheel = 0;
   static _pinchPair = new Int32Array(2);
 
@@ -117,6 +120,8 @@ export class Mouse {
       this._downPressed[i] = 0;
       this._downReleased[i] = 0;
     }
+    this._wheel = 0;
+    this._lastWheelSum = d[this._WHEEL] || 0;
     this._lastPress1 = d[this._PRESS1] || 0;
     this._lastRelease1 = d[this._REL1] || 0;
     this._lastPress2 = d[this._PRESS2] || 0;
@@ -134,17 +139,17 @@ export class Mouse {
 
   /**
    * Clear contact state and the pointer-id table.
-   * Press counters stay so a realm does not see a false edge.
+   * Press counters and the wheel's sum stay so a realm does not see a false edge.
    */
   static reset() {
     const d = this._data;
     if (d) {
       d[this._PRESENT] = 0;
-      d[this._WHEEL] = 0;
       d[this._BTN1] = 0;
       d[this._BTN2] = 0;
       for (let i = 0; i < this.MAX; i++) d[this._slot(i) + this._DOWN] = 0;
     }
+    this._wheel = 0;
     this._ids.fill(-1);
     this._mouseOwnsSlot0 = false;
   }
@@ -280,18 +285,22 @@ export class Mouse {
     if (this._data) this._data[this._PRESENT] = value ? 1 : 0;
   }
 
-  static get wheel() {
-    return this._data ? this._data[this._WHEEL] : 0;
-  }
-  static set wheel(value) {
-    if (this._data) this._data[this._WHEEL] = value;
-  }
+  static get wheel() { return this._wheel; }
+  static set wheel(value) { this._wheel = value; }
 
   static get prevWheel() { return this._prevWheel; }
 
   /** @param {number} deltaY */
   static addWheel(deltaY) {
-    if (this._data) this._data[this._WHEEL] += deltaY;
+    if (this._data) this._wheel += deltaY;
+  }
+
+  /** The page's frame is over: what is left of its wheel goes to the other threads, each of which reads it once. */
+  static _publishWheel() {
+    const d = this._data;
+    if (!d || !this._wheel) return;
+    d[this._WHEEL] += this._wheel;
+    this._lastWheelSum = d[this._WHEEL];
   }
 
   // ============================================
@@ -362,6 +371,12 @@ export class Mouse {
       lastR[i] = r;
     }
 
+    const wheelSum = d[this._WHEEL];
+    if (wheelSum !== this._lastWheelSum) {
+      this._wheel += wheelSum - this._lastWheelSum;
+      this._lastWheelSum = wheelSum;
+    }
+
     this._button1JustPressed = d[this._PRESS1] !== this._lastPress1;
     this._button1JustReleased = d[this._REL1] !== this._lastRelease1;
     this._button2JustPressed = d[this._PRESS2] !== this._lastPress2;
@@ -389,7 +404,8 @@ export class Mouse {
       this._prevPinchA = -1;
       this._prevPinchB = -1;
     }
-    this._prevWheel = d[this._WHEEL] || 0;
+    this._prevWheel = this._wheel;
+    this._wheel = 0;
   }
 
   // ============================================
