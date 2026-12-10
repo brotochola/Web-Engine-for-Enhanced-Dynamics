@@ -113,7 +113,7 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 
 1. **(Logic 0 only)** Process `listUpdates` from other logic workers (despawns first, then spawns)
 2. **(Logic 0 only)** Process spawn/despawn messages from main thread
-3. Process impacts from `impactBuffer` — gated on batch `seq` (`Atomics.load` on header `[1]`); each batch is handled exactly once even when logic and particle workers run at different frame rates (see `MEMORY_STRUCTURE.md`)
+3. Process impacts from `impactBuffer`: a ring read from where this worker stopped up to the published count, so each impact is handled once even when logic and particle workers run at different frame rates (see `MEMORY_STRUCTURE.md`)
 4. Dispatch collision callbacks (`onCollisionEnter`, `onCollisionStay`, `onCollisionExit`) and populate `frameCollisions` for `isCollidingWith()`
 5. Run `tick(dtRatio)` on owned entity partition
 6. Handle on-screen enter/exit callbacks
@@ -137,7 +137,7 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 | ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------- |
 | All component SABs       | Read/**Write**                       | Entity state (positions, velocities, custom components)                                |
 | Contact ring (`contactSab`) | Read                              | Box2D begin/end + sensor events (private cursor per logic worker)                      |
-| `impactBuffer`           | Read                                 | From particle — `[count, seq, …]`; process when `seq` changes                          |
+| `impactBuffer`           | Read                                 | From particle: a ring of impacts after a count of the published ones                   |
 | `activeEntitiesData`     | Read/**Write** (logic 0)             | Logic 0 maintains the global active list                                               |
 | `perTypeActiveLists`     | Read/**Write** (logic 0)             | Per-type active lists                                                                  |
 | `nextTickData`           | Read/**Write**                       | Tick decimation countdown per entity                                                   |
@@ -178,7 +178,7 @@ The multitasker. Handles particles, bullets, decals, navigation computation, vis
 
 1. Update particle simulation (lifetime; flat = XY only; heighted = gravity / ground / floor flags — see `docs/guide/PARTICLES.md`)
 2. Stamp decals onto tile buffers
-3. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; publishes `count` then bumps batch `seq` via Atomics so logic workers never double-process a batch)
+3. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
 4. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
 5. Build compact active + visible lists for particles, decorations, bullets
 6. Compute cell sleeping flags
@@ -198,7 +198,7 @@ The multitasker. Handles particles, bullets, decals, navigation computation, vis
 | `visibleDecorationsData`       | **Write**      | Visible decoration index list                                      |
 | `activeBulletsData`            | **Write**      | Active bullet index list                                           |
 | `visibleBulletsData`           | **Write**      | Visible bullet index list                                          |
-| `impactBuffer`                 | **Write**      | `[count, seq, targetId, damage, hitX, hitY, ownerId, shooterType, ...]` |
+| `impactBuffer`                 | **Write**      | A ring of `[targetId, damage, hitX, hitY, ownerId, shooterType + life]` |
 | `cellSleepingBuffer`           | **Write**      | Per-cell sleeping state                                            |
 | `decalsTilesRGBA`               | **Write**      | Decal pixel data                                                   |
 | `decalsTilesDirty`              | **Write**      | Dirty tile flags                                                   |
@@ -617,7 +617,7 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
 ## Performance Notes
 
 - Workers are asynchronous. There's no global frame barrier. Each worker runs at its own pace.
-- Atomics are used where workers share mutable coordination state: render-queue double buffer (pre_render ↔ pixi), physics pose publish (`poseSync`: physics ↔ pre_render; particle latches without consume), Treiber free-list heads (`atomicFreeList.js`), `impactBuffer` batch `seq`, NavGrid slot `status` publication, layer alpha/uniform dirty flags, audio slot CAS, query snapshot versioning, and assorted stats/debug fields. Most component SABs rely on single-writer ownership instead of per-field atomics.
+- Atomics are used where workers share mutable coordination state: render-queue double buffer (pre_render ↔ pixi), physics pose publish (`poseSync`: physics ↔ pre_render; particle latches without consume), Treiber free-list heads (`atomicFreeList.js`), `impactBuffer` count, NavGrid slot `status` publication, layer alpha/uniform dirty flags, audio slot CAS, query snapshot versioning, and assorted stats/debug fields. Most component SABs rely on single-writer ownership instead of per-field atomics.
 - Single-writer ownership eliminates the need for locks on frame-critical data.
 - If your game stutters, check `frameRateData` in debug UI to find which worker is the bottleneck.
 - A play claim is still a CAS on the slot. The per-bus voice list takes a short spinlock first. The worklet reads the SAB at hardware sample rate with zero postMessage overhead per frame. If you see `droppedCount` rising, check the bus cap first. Each bus plays at most `maxVoices` at once (the default `main` bus: 32). At the cap a louder play replaces that bus's quietest voice and a quieter one is dropped. Raise `audio.channels.<bus>.maxVoices`. Raise `audio.maxSlots` (default 128, shared by all buses) only when the total of live voices reaches it, or `stop()` looping sounds.

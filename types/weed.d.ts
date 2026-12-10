@@ -1642,6 +1642,9 @@ export interface BulletSpawnConfig {
   tint?: number;
   rotation?: number;
   spriteRotation?: number;
+  /** The sprite's turn as its cosine and sine, instead of spriteRotation. */
+  spriteRotC?: number;
+  spriteRotS?: number;
   anchorX?: number;
   anchorY?: number;
   offsetY?: number;
@@ -2678,9 +2681,9 @@ export declare class Scene {
   get hasParticles(): boolean;
   get maxParticles(): number;
   get hasDecorations(): boolean;
-  get maxDecorations(): boolean;
+  get maxDecorations(): number;
   get hasBullets(): boolean;
-  get maxBullets(): boolean;
+  get maxBullets(): number;
   get needsParticleWorker(): boolean;
   get shadowsEnabled(): boolean;
   get maxShadowCastingLights(): number;

@@ -139,7 +139,7 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 | `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Particle worker                  | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
 | `attachedDecorationIndices`    | `totalEntityCount * maxAttachedDecorationsPerEntity * slotBytes` | `addDecoration`, despawns | Logic workers |
-| `activeBulletsData`            | `(1 + maxBullets) * slotBytes`     | Logic worker                     | Pre_render                    |
+| `activeBulletsData`            | `(1 + maxBullets) * slotBytes`     | Particle worker                  | Pre_render                    |
 | `visibleBulletsData`           | `(1 + maxBullets) * slotBytes`     | Particle worker                  | Pre_render                    |
 
 ---
@@ -154,11 +154,11 @@ Box2D still writes begin/end into WASM HEAP buffers each step. Nested `weedjsPos
 
 | Property         | Value                                                                         |
 | ---------------- | ----------------------------------------------------------------------------- |
-| **Size**         | `8 + maxImpactsPerFrame * 24` bytes. Default 64 impacts = ~1.5 KB             |
+| **Size**         | `64 + slots * 24` bytes; `slots` holds 8 frames of `maxImpactsPerFrame`, a power of two, 256 at least. Default 64 impacts = 512 slots, ~12 KB |
 | **Stride**       | 24 bytes (6 floats): `[targetId, damage, hitX, hitY, ownerId, shooterType + 256 * (the target's life & 0xffff)]`; an impact on a life that ended is skipped |
-| **Layout**       | `[count: Int32, seq: Int32, impact0[6]: Float32, impact1[6]: Float32, ...]`   |
-| **Typed arrays** | `Int32Array` (count + batch sequence), `Float32Array` (impact data at byte 8) |
-| **Sync**         | Particle worker bumps `seq` (Atomics) after each batch; logic workers process a batch only when `seq` changes, so impacts are never double-processed across differing frame rates |
+| **Layout**       | A ring (`src/util/impactRing.js`): a 64-byte header whose word 0 counts the impacts ever published, then the records |
+| **Typed arrays** | `Int32Array` (the header), `Float32Array` (the records, at byte 64)           |
+| **Sync**         | The particle worker writes a frame's impacts after the last ones, then publishes the count (Atomics); each logic worker reads from where it stopped up to the count, so each impact is handled once whatever the two frame rates. One more than the ring behind loses the oldest, and warns |
 
 | Writer          | Reader        |
 | --------------- | ------------- |
