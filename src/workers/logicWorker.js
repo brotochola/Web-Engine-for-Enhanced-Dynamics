@@ -237,6 +237,8 @@ const LIST_UPDATE_MAX_BATCHES = 64;
 const LIST_UPDATE_MAX_BATCH_PENDING = 2048;
 /** N-327: how long a load waits for a worker that took a pinned class's spawns to answer its barrier. */
 const RESTORE_BARRIER_MS = 10000;
+/** The rounds of despawnAll a load clears the world with: an entity whose onDespawned spawns another of itself ends there. */
+const RESTORE_CLEAR_ROUNDS = 8;
 
 /** N-507: what becomes of a message stamped while its target was reserved (_pendingFate). */
 const FATE_DROP = 0;
@@ -3792,9 +3794,14 @@ class LogicWorker extends AbstractWorker {
     let restored = 0;
     let failed = 0;
 
-    for (let i = 0; i < serializableClassNames.length; i++) {
-      const EntityClass = self[serializableClassNames[i]];
-      if (EntityClass) GameObject.despawnAll.call(EntityClass);
+    // Until a round finds none: an onDespawned may spawn into a class cleared before its own (a coin where an enemy
+    // falls), and what it spawned stayed in the loaded world, on a saved entity's index too.
+    for (let round = 0, gone = 1; gone > 0 && round < RESTORE_CLEAR_ROUNDS; round++) {
+      gone = 0;
+      for (let i = 0; i < serializableClassNames.length; i++) {
+        const EntityClass = self[serializableClassNames[i]];
+        if (EntityClass) gone += GameObject.despawnAll.call(EntityClass) | 0;
+      }
     }
 
     if (typeof Joint.clearAllActive === 'function') {
