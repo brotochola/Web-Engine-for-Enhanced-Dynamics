@@ -7,6 +7,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { CameraInOutListener } from '../../src/components/cameraInOutListener.js';
 import { Camera } from '../../src/core/camera.js';
+import { Joint } from '../../src/core/joint.js';
 import { CollisionListener } from '../../src/components/collisionListener.js';
 import { JointBreakListener } from '../../src/components/jointBreakListener.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
@@ -129,12 +130,20 @@ test('a type with only static hooks gets each one with its index first and its c
 
   heard = [];
   lw._onHitRingEvent(2, 3, 0, 0, 10, 20, 0.5, 0.25, 50);
-  lw._onJointBreakRingEvent(9, 4, 5, 0, 0);
+  Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(16, PER_TYPE)), 16, PER_TYPE);
+  const freeJoints = new Uint16Array(new SharedArrayBuffer(16 * 2));
+  const freeJointsTop = new Int32Array(new SharedArrayBuffer(8));
+  resetFreeList(freeJointsTop, freeJoints, 16, 1);
+  Joint.initialize(16);
+  Joint.initializeFreeList(freeJoints.buffer, freeJointsTop.buffer);
+  const joint = Joint.addWeld({ entityA: 4, entityB: 5 });
+  lw._onJointBreakRingEvent(joint, 4, 5, 0, 0, Joint.revision[joint]);
+  assert.equal(Joint.active[joint], 0, 'the broken joint left the pool');
   assert.deepEqual(heard, [
     ['onCollisionHit', Coin, 2, 3, 10, 20, 0.5, 0.25, 50],
     ['onCollisionHit', Coin, 3, 2, 10, 20, -0.5, -0.25, 50],
-    ['onJointBreak', Coin, 4, 9, 4, 5],
-    ['onJointBreak', Coin, 5, 9, 4, 5],
+    ['onJointBreak', Coin, 4, joint, 4, 5],
+    ['onJointBreak', Coin, 5, joint, 4, 5],
   ]);
 
   heard = [];
