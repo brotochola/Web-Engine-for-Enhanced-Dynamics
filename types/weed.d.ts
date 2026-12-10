@@ -5223,6 +5223,7 @@ export declare class DecorationComponent extends Component {
     anchorY: typeof Float32Array;
     isItOnScreen: typeof Uint8Array;
     sway: typeof Uint8Array;
+    swaySkew: typeof Uint8Array;
     swayAmplitude: typeof Float32Array;
     swayFrequency: typeof Float32Array;
     swayPhase: typeof Float32Array;
@@ -5258,6 +5259,8 @@ export declare class DecorationComponent extends Component {
   static anchorY: Float32Array;
   static isItOnScreen: Uint8Array;
   static sway: Uint8Array;
+  /** 1 = spawned with swaySkew: its sway shears. */
+  static swaySkew: Uint8Array;
   static swayAmplitude: Float32Array;
   static swayFrequency: Float32Array;
   static swayPhase: Float32Array;
@@ -6341,6 +6344,7 @@ export declare class Decoration {
   set skewY(v: number);
   /** Both shears (a shear stops its sway); (0, 0) draws it unturned, and its rotation can be set again. */
   setSkew(skewX: number, skewY: number): void;
+  /** Whether it sways. Turned on again, it sways as it was spawned (turning, or shearing with `swaySkew`). */
   get sway(): boolean;
   set sway(v: boolean);
   get swayAmplitude(): number;

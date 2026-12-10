@@ -11,7 +11,7 @@ import { Transform } from '../../src/components/transform.js';
 import { Decoration } from '../../src/core/decoration.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { GameObject } from '../../src/core/gameObject.js';
-import { SKEW_C_MIN, SKEW_C_SPAN, skewMarkerC, SWAY_LOOP, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
+import { SKEW_C_MIN, SKEW_C_SPAN, skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
 import { setupAttachedSway } from '../bench/attachedSwayMicrobench.mjs';
 import { setupDecorationCollect } from '../bench/decorationCollectMicrobench.mjs';
 import { setupSwayKernel, swayDecorationsWasm } from '../bench/decorationSwayWasmMicrobench.mjs';
@@ -236,4 +236,18 @@ test('the collect copies a sheared facing to the queue, and the shader reads it 
   assert.ok(Math.abs(p40[0] - 10) < 1e-6 && Math.abs(p40[1] - (-20 - 0.4 * 10)) < 1e-5, `40: ${p40}`);
   const p41 = drawn(pre._collectRotC[rowOf(41)], pre._collectRotS[rowOf(41)], 10, -20);
   assert.ok(Math.abs(p41[0] - (10 - 0.6 * 20)) < 1e-5 && Math.abs(p41[1] + 20) < 1e-6, `41: ${p41}`);
+});
+
+test('sway turned off and on again is the sway it was spawned with: turning, or shearing', () => {
+  buildPoolScene({ decorations: 8, maxAttached: 2 });
+  for (const [config, mode] of [[{ sway: true }, SWAY_LOOP], [{ swaySkew: true }, SWAY_LOOP_SKEW], [{}, SWAY_LOOP]]) {
+    const i = Decoration.spawn({ x: 10, y: 20, ...config });
+    const label = JSON.stringify(config);
+    for (const set of [(on) => { Decoration.get(i).sway = on; }, (on) => Decoration.setSway(i, on)]) {
+      set(false);
+      assert.equal(D.sway[i], SWAY_OFF, label);
+      set(true);
+      assert.equal(D.sway[i], mode, label);
+    }
+  }
 });

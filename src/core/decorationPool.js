@@ -651,6 +651,7 @@ export class DecorationPool extends SharedAtomicPool {
     decorationTextureId[i] = textureId;
 
     // Sway animation. Buckets > 1: store the grid frequency the particle worker already uses.
+    DecorationComponent.swaySkew[i] = config.swaySkew ? 1 : 0;
     sway[i] = sheared ? 0 : config.swaySkew ? SWAY_LOOP_SKEW : config.sway ? SWAY_LOOP : 0;
     swayAmplitude[i] = config.swayAmplitude ?? 0.025;
     {

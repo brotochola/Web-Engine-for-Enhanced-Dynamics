@@ -39,6 +39,7 @@ export class DecorationComponent extends Component {
     // === Sway Animation ===
     // sway: 0 = off, 1 = continuous loop, 2 = one-shot impulse, 3 = loop shear
     sway: Uint8Array,
+    swaySkew: Uint8Array, // 1 = it sways by shearing (spawned with swaySkew): what sway = true turns back on
     swayAmplitude: Float32Array, // Rotation amplitude in radians (e.g., 0.025 ≈ 1.4°)
     swayFrequency: Float32Array, // Speed multiplier (1.0 = normal, 0.5 = slow, 2.0 = fast)
     swayPhase: Float32Array, // Impulse progress in radians [0, π); unused for loop

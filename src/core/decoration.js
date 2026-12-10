@@ -7,7 +7,7 @@ import { DecorationSpatial } from './decorationSpatial.js';
 import { DecorationPool, decorationNoParent } from './decorationPool.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { decodeFaceHeight, decodeFaceNormal, encodeFaceHeight, encodeFaceNormal } from '../render/faceMap.js';
-import { SWAY_OFF, SWAY_LOOP, SWAY_IMPULSE, skewMarkerC } from '../util/decorationSway.js';
+import { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE, skewMarkerC } from '../util/decorationSway.js';
 
 export { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE } from '../util/decorationSway.js';
 
@@ -636,9 +636,9 @@ function skewAt(i) {
   }
 }
 
-/** sway = on (a boolean), on a decoration that is not sheared. */
+/** sway = on (a boolean), on a decoration that is not sheared: turning, or shearing if it was spawned with swaySkew. */
 function swayAt(i, on) {
-  DecorationComponent.sway[i] = on ? SWAY_LOOP : SWAY_OFF;
+  DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
   if (on) {
     DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
     return;
