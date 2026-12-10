@@ -2,8 +2,9 @@
 // of the preset fronts (particlePresetFronts.test.js, run with --print-bytecode) and the bytes the shot allocates
 // once V8 has optimized it (particlePresetAlloc.test.js: it prints one JSON line).
 //
-//   node tests/helpers/particlePresetDriver.mjs --alloc [--form preset|literal] [--warm N] [--ops N]
+//   node tests/helpers/particlePresetDriver.mjs --alloc [--form preset|literal] [--warm N] [--settle N] [--ops N]
 //
+// --settle N: after the warm-up, up to N shots more, until a window of them allocates nothing in the engine.
 // --form preset: the shot from presets (define once, emitPreset / spawnPreset and the with* overrides per shot).
 // --form literal: the same shot from literal configs, emit({...}) / spawnIndex({...}), as the control: the method sees
 // what a call allocates.
@@ -255,14 +256,12 @@ function step() {
 const warm = Number(argOf('warm', 3000));
 for (let k = 0; k < warm; k++) step();
 
-if (process.argv.includes('--alloc')) {
-  // V8's sampling heap profiler over the measured shots, every 32 bytes on average, counting the objects GCs already
-  // collected (heap counters miss what a scavenge took in between): the bytes allocated in the engine's frames and the
-  // driver's, by site. The profiler's own messages run in node: frames, not counted.
-  const ops = Number(argOf('ops', 20000));
-  const session = new inspector.Session();
-  session.connect();
-  await session.post('HeapProfiler.enable');
+/**
+ * The bytes `ops` shots allocate in the engine's frames and the driver's, by site. V8's sampling heap profiler, every
+ * 32 bytes on average, counting the objects GCs already collected (heap counters miss what a scavenge took in
+ * between). The profiler's own messages run in node: frames, not counted.
+ */
+async function bytesBySite(session, ops) {
   await session.post('HeapProfiler.startSampling', {
     samplingInterval: 32,
     includeObjectsCollectedByMajorGC: true,
@@ -270,19 +269,36 @@ if (process.argv.includes('--alloc')) {
   });
   for (let k = 0; k < ops; k++) step();
   const { profile } = await session.post('HeapProfiler.stopSampling');
-  session.disconnect();
   const sites = new Map();
-  let bytes = 0;
   const walk = (node) => {
     const f = node.callFrame;
     if (node.selfSize > 0 && /\/(src|tests)\//.test(f.url)) {
       const site = `${f.functionName || '(anonymous)'} ${f.url.replace(/^.*\/(src|tests)\//, '$1/')}:${f.lineNumber + 1}`;
       sites.set(site, (sites.get(site) || 0) + node.selfSize);
-      bytes += node.selfSize;
     }
     for (const child of node.children || []) walk(child);
   };
   walk(profile.head);
+  return sites;
+}
+
+if (process.argv.includes('--alloc')) {
+  const SETTLE_WINDOW = 1000;
+  const ops = Number(argOf('ops', 20000));
+  const settle = Number(argOf('settle', 0));
+  const session = new inspector.Session();
+  session.connect();
+  await session.post('HeapProfiler.enable');
+  let settled = 0;
+  while (settled < settle) {
+    const sites = await bytesBySite(session, SETTLE_WINDOW);
+    settled += SETTLE_WINDOW;
+    if (![...sites.keys()].some((site) => site.includes(' src/'))) break;
+  }
+  const sites = await bytesBySite(session, ops);
+  session.disconnect();
+  let bytes = 0;
+  for (const b of sites.values()) bytes += b;
   const top = [...sites].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([site, b]) => ({ site, bytesPerOp: b / ops }));
-  console.log(JSON.stringify({ form: literal ? 'literal' : 'preset', ops, bytes, bytesPerOp: bytes / ops, top, sink }));
+  console.log(JSON.stringify({ form: literal ? 'literal' : 'preset', warmed: warm + settled, ops, bytes, bytesPerOp: bytes / ops, top, sink }));
 }
