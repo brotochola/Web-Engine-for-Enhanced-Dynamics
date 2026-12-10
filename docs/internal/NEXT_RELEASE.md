@@ -30,6 +30,9 @@ In the next release (since v0.18.0):
 - **On WebGL, what WebGPU drew already** (N-550): a spark that fades past 0 with a BACK ease stays dark; a layer's
   `rgba8unorm` picture keeps its colours when updated after a resize; and the engine's float tables (lights, poses,
   texture table) ask for full precision, which a phone's GPU may not have given them.
+- **A worker that cannot start ends the load** (N-554): `loadScene` rejects, naming the worker and the reason, the notice
+  shows on the page, and the engine takes another scene. Before, the promise stayed pending for good and every other
+  scene was refused; only physics showed a notice.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`

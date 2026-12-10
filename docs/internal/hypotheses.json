@@ -28738,7 +28738,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2382"
+        "R-2382",
+        "R-2384"
       ],
       "result": "",
       "statusText": "Found 2026-12-10 comparing E-593's pictures: the walkers' lamp shadows started off their feet and ended short on WebGL only. Since the atlas has mip levels by default (E-204, 2026-11-26).",
@@ -28862,7 +28863,7 @@
       "id": "N-554",
       "kind": "bug",
       "area": "core",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A worker that fails before it is ready leaves loadScene pending for good and the engine refusing every other scene; only physics says it on the page",
       "aliases": [
@@ -28870,7 +28871,9 @@
         "worker failed to start"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2383"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10: a soak's reload hung while the sources changed under it. Scene.init waited for every worker's ready message and nothing ended the wait when one could not come.",
       "next": ""
@@ -51140,6 +51143,27 @@
       "commits": [
         "7b454c86"
       ]
+    },
+    {
+      "id": "R-2383",
+      "date": "2026-12-10",
+      "time": "04:37",
+      "timeFrom": "recorded",
+      "title": "A worker that fails before it is ready ends the load: loadScene rejects in 1 to 1.6 s and the engine takes another scene",
+      "verdict": "kept",
+      "text": "**N-554: a worker that fails before it is ready ends the load: `loadScene` rejects and says which worker and why, the notice is on the page, and the engine takes another scene.**\n\nFound 2026-12-10 when a soak run hung in its reload phase. Before, `readyPromise` could only resolve: a worker whose module did not load, or that threw while it started, left `loadScene` pending for good and the engine in TRANSITIONING, where it refuses every other scene. Only the physics worker put a notice on the page.\n\nChrome, ballsScene with one worker's file blocked, then a second load without the block (2026-12-10, main 47e0190f against f1c5d27e):\n\n| blocked | before | after |\n| --- | --- | --- |\n| spatialWorker.js | still waiting after 20 s, no notice, the next scene refused | rejected in 1.1 s, notice, the next scene loads |\n| logicWorker.js | the same | rejected in 1.4 s, the same |\n| pixiWorker.js | the same | rejected in 1.0 s, the same |\n| box2dWorkerEntry.js | still waiting after 20 s, notice, the next scene refused | rejected in 1.6 s, the same |\n| an image (already right) | rejected in 1.4 s, the next scene loads | the same |\n| nothing | loaded in 1.7 s | loaded in 1.4 s |\n\nOne handler for every worker (`workerErrorHandler`, sceneWorkerBootstrap.js) where each had its own; a worker that fails after it was ready shows the notice and the scene goes on, as before. Types and the guide (\"When a load fails\") say it. Test: tests/node/workerFailsLoad.test.js.",
+      "commits": [
+        "f3a2cede"
+      ]
+    },
+    {
+      "id": "R-2384",
+      "date": "2026-12-10",
+      "time": "04:37",
+      "timeFrom": "recorded",
+      "title": "The lamps' map at level 0 costs the same (+0.1 %, 4 pairs)",
+      "verdict": "kept",
+      "text": "**N-547: the lamps' map costs the same with the GLSL casters read at level 0: 0.662 against 0.663 ms (+0.1 %).**\n\ngpuPassAbab, webgl, GTX 1650 (installed Chrome), lampMap with 48 lamps and tiles of 256, 4 pairs ABBA, B faster in 2 of 4 (A 0.658 to 0.666, B 0.662 to 0.665). It completes R-2382, which had only the sun's map (Radeon, day: 0.186 -> 0.252 ms, 0.8 % of the frame)."
     }
   ],
   "leads": [
