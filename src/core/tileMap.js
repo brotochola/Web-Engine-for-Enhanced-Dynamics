@@ -79,13 +79,14 @@ class TileMapLayer {
 
     /**
      * Get tile GID at tile grid coordinates.
-     * @param {number} tileX
+     * @param {number} tileX - a fraction is the tile it falls on
      * @param {number} tileY
-     * @returns {number} Raw tile GID. 0 = empty.
+     * @returns {number} Raw tile GID. 0 = empty, and outside the map (NaN too).
      */
     getTileIdAt(tileX, tileY) {
-        if (tileX < 0 || tileX >= this.mapWidth || tileY < 0 || tileY >= this.mapHeight) return 0;
-        return this.data[tileY * this.mapWidth + tileX];
+        // Inside, or nothing: NaN passes a test of what is outside, and then read undefined, "a tile" to hasTileAt.
+        if (!(tileX >= 0 && tileX < this.mapWidth && tileY >= 0 && tileY < this.mapHeight)) return 0;
+        return this.data[(tileY | 0) * this.mapWidth + (tileX | 0)];
     }
 
     /**

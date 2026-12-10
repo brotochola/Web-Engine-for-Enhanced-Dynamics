@@ -42,6 +42,17 @@ test('a point outside the map holds no tile, the first tile column and row inclu
   assert.equal(map.getAllTileIds(17, 16).ground, 6);
 });
 
+test('a tile coordinate that is not a whole number on the map is the tile it falls on, or none', () => {
+  const ground = load(16, 16).getLayer('ground');
+  for (const [x, y] of [[-1, 0], [0, -0.5], [4, 0], [0, 3], [NaN, 0], [0, NaN], [undefined, 0], [Infinity, 0]]) {
+    assert.equal(ground.getTileIdAt(x, y), 0, `getTileIdAt(${x}, ${y})`);
+    assert.equal(ground.hasTileAt(x, y), false, `hasTileAt(${x}, ${y}): nothing there`);
+  }
+  // x / tileWidth not rounded: the tile that holds the point, as getTileId has it.
+  assert.equal(ground.getTileIdAt(1.5, 2.25), ground.getTileId(24, 36));
+  assert.equal(ground.getTileIdAt(3.99, 2.99), 12);
+});
+
 test('a tile size that is not a power of two still answers the last tile and nothing past it', () => {
   const map = load(49, 49);
   const right = 4 * 49;
