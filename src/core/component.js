@@ -149,8 +149,9 @@ export class Component {
   static _createInstanceProperties() {
     const ComponentClass = this;
 
-    // Skip if already created (avoid duplicate property definitions)
-    if (ComponentClass.prototype._propertiesCreated) return;
+    // Skip if already created (avoid duplicate property definitions). This class's own: the accessors a class that
+    // extends another component inherits read and write its parent's columns.
+    if (Object.hasOwn(ComponentClass.prototype, '_propertiesCreated')) return;
 
     Object.entries(ComponentClass.ARRAY_SCHEMA).forEach(([name, typeOrSpec]) => {
       const { length } = ComponentClass._schemaEntry(typeOrSpec);

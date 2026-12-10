@@ -10,6 +10,7 @@ const { teardownSceneSharedState } = await import('../../src/util/sceneSharedBuf
 
 // A component's id is its bit in the query masks, given out from 0 by each scene. A game's classes live longer than a
 // scene: one that kept its id in the next level shared it with whatever component that level numbered the same.
+// One that extends another is a component apart too: its own id, its own columns.
 
 class Health extends Component { static ARRAY_SCHEMA = { hp: Float32Array }; }
 class Armor extends Component { static ARRAY_SCHEMA = { plates: Float32Array }; }
@@ -62,6 +63,18 @@ test('a component that extends another has an id of its own', () => {
   assert.deepEqual(query(Shield), indicesOf(three, Guard));
   assert.deepEqual(query(Health), indicesOf(three, Soldier));
   teardownSceneSharedState(three);
+});
+
+test('a component that extends another writes its own columns', () => {
+  for (const C of [Health, Shield]) C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(2)), 2);
+  const shield = new Shield(1);
+  shield.hp = 30;
+  shield.power = 7;
+  assert.deepEqual([Shield.hp[1], Shield.power[1]], [30, 7]);
+  assert.equal(Health.hp[1], 0);
+  Health.hp[1] = 99;
+  assert.equal(shield.hp, 30);
+  for (const C of [Health, Shield]) C.clearArrays();
 });
 
 test('a query for a component no entity of the scene has finds nothing, not everything', () => {
