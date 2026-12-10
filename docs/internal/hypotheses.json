@@ -28563,7 +28563,7 @@
       "id": "N-538",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-09",
       "title": "An Adobe Animate character casts from its clip pivot, not its feet: willian at anchor (0.5, 1) has its shadow start about 73 px right of and 25 px below its feet (screen px at scale 0.5)",
       "aliases": [
@@ -28576,9 +28576,10 @@
       ],
       "records": [
         "R-2364",
-        "R-2396"
+        "R-2396",
+        "R-2412"
       ],
-      "result": "",
+      "result": "No ground to add: with no anchor the entity's point is the clip's 0,0 and the shadow starts there. Fixed: it held for the first clip only (16 px of jump between two clips of the blue character). In the guide.",
       "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): R-2219's open note. An Adobe root's ground is its clip pivot (the .lpc format's ground is the feet). The owner's call: a per-asset ground, or scenes anchoring at the feet. Not re-checked since N-530 and N-531 (a card's foot from its anchor).",
       "next": "Check whether N-530/N-531 already move an Adobe root's ground (adobePieceCaptureScene ?lit=1, willian under the sun); if not, the owner picks the fix."
     },
@@ -28837,15 +28838,17 @@
       "id": "N-552",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "dropped",
       "date": "2026-12-10",
       "title": "The alpha cuts read the atlas without the mip bias the colour reads use, so zoomed out a sprite's edge differs by about a texel between the G-buffer, the unshaded pass or the pixel depth and its colour",
       "aliases": [
         "mipmapBias alpha cut"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2413"
+      ],
+      "result": "The edges differ by about a texel, only zoomed out; the owner closed it as it is.",
       "statusText": "Found 2026-12-10 by the shader comparison of N-550 (faceMap.frag.glsl, faceMap.js, pixelDepth.js against renderer.mipmapBias, default -1); both backends alike; not seen in a picture.",
       "next": "The owner decides: the cuts with the colour's bias make the edges agree zoomed out and change the picture a little on both backends. First a capture of a lit crowd at zoom 0.4 with and without, to see whether anyone would notice."
     },
@@ -29014,7 +29017,8 @@
       "records": [
         "R-2392",
         "R-2399",
-        "R-2405"
+        "R-2405",
+        "R-2414"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -29093,9 +29097,10 @@
       ],
       "refs": [],
       "records": [
-        "R-2401"
+        "R-2401",
+        "R-2415"
       ],
-      "result": "",
+      "result": "The template is replaced by docs/guide/START.md, which a browser walks on every build of the bundles.",
       "statusText": "Found 2026-12-10 by playing the road of a newcomer on the bundles (create, dev, save, build, preview). The package is not on npm, so only games made from the repository were born broken.",
       "next": ""
     },
@@ -51859,6 +51864,69 @@
       "title": "Format 11: earlier saves are refused",
       "verdict": "kept-hygiene",
       "text": "The owner, 2026-12-10: no support for old formats, no fallbacks. `SAVE_FORMAT_VERSION` is 11 (e1241f5c), so a save of v0.17.0 or\nv0.18.0 throws at load with the version it has. Node suite 4577 of 4577, demos 199 of 199. Not settled: a save whose\ngame changed its components still loads best-effort with a warning, and layers, Adobe and .lpc assets are saved by id."
+    },
+    {
+      "id": "R-2412",
+      "date": "2026-12-10",
+      "time": "13:04",
+      "timeFrom": "recorded",
+      "title": "The anchor is the 0,0 of Animate, as the owner asked, and now in every clip",
+      "verdict": "kept",
+      "text": "The owner asked whether the anchor can simply be moved, and whether it is the 0,0 of the Animate animation. It can, and it\nis: with no `anchorX` / `anchorY` in `setAsset` the entity's point falls on the clip's 0,0, and the shadow starts there. So\nthere is no ground to add to the format. An animation whose 0,0 is between the feet is right with no setting; willian's is\nat the middle of the body, and the demo anchors it at the feet (0.454, 0.941).\n\n**A fault found while writing it down: the 0,0 held only for the first clip.** The anchor is a fraction of the clip's box\nand each clip has its own box. The first clip's fractions were stored and used for the next ones. The blue character of the\ndemos: 16 px sideways and 12 down from its standing clip to idle, 14 and 12 to running. Now the column `anchorIsOrigin` says which\naxes nobody set, and `applyClipBounds` works those out again for each clip (tests/node/adobeAnchorOrigin.test.js). An anchor\nthe game sets is kept, as before.\n\nThe capture scene (adobePieceCaptureScene) anchored willian at (0.5, 1), the bottom middle of the box: that is where the\n\"shadow off the feet\" of R-2364 and R-2396 came from. It takes (0.454, 0.941) now. The guide has a section, \"Characters from\nAdobe Animate\".",
+      "commits": [
+        "ae23ef68"
+      ]
+    },
+    {
+      "id": "R-2413",
+      "date": "2026-12-10",
+      "time": "13:04",
+      "timeFrom": "recorded",
+      "title": "Closed with no change: nobody can see it",
+      "verdict": "dropped",
+      "text": "The owner agreed with the advice: leave it. The edges differ by about a texel, only zoomed out, and nobody has seen it in a\npicture; the cuts with the colour's bias would change the picture on both backends for nothing anyone asked for."
+    },
+    {
+      "id": "R-2414",
+      "date": "2026-12-10",
+      "time": "13:04",
+      "timeFrom": "recorded",
+      "title": "The owner's answers to the review's open questions: 14 fixes over pause, bullets, input and silent cases",
+      "verdict": "kept",
+      "text": "The owner's answers to the questions the review rounds had left open, done on main (both suites green: 4604 and 199):\n\n- **Pause** (66e5086a, bde51ea9, 515fe746): a game that opens paused draws its world (the particle, pre-render and render\n  workers take one more step in order, with no time passed); custom workers start paused; what is pressed during the pause is\n  not seen on resume. Checked in a browser: still while paused, moving after resume, on WebGPU and WebGL.\n- **Bullets** (e04120dd, 8400b779): one born inside a collider hits it there; one whose shooter died leaves nobody out and\n  says ownerId -1. Kernel, 40 000 live bullets: 2.80 ms a frame before, 2.78 after. Rays are unchanged: a ray that hit the\n  shape it starts in would hit its own caster, and Ray.cast, castDir and castAll have no way to leave it out (open, new API).\n- **Input and sound** (1d50bd98, 749f3ab8, 1d38b91c): the wheel is listened to on the canvas alone, muted stays muted, the\n  grab takes a body on the press.\n- **Silent cases** (18c1d7e6, 497c9bf6, 62b82117, 40567416, ad9b6146, a655dcae): Tiled's groups load, a count of 0 is none,\n  layer uniforms take typed arrays, an `.lpc` action that is not there warns, sway turned on again is the one spawned with,\n  setWall's dead option is gone.\n- **Types, demo, guide** (94e80bc6, ae37e8b1, 413d89a9): QuerySystem and TileMapLayer are interfaces; the Adobe demo's crowd stands\n  about the camera (`?adobeCrowd=corner` is the old start, for the benches); large zIndex numbers, dead neighbours and\n  children that onSpawned creates are in the guide.",
+      "commits": [
+        "515fe746",
+        "749f3ab8",
+        "1d50bd98",
+        "e04120dd",
+        "8400b779",
+        "18c1d7e6",
+        "497c9bf6",
+        "62b82117",
+        "40567416",
+        "ad9b6146",
+        "66e5086a",
+        "bde51ea9",
+        "1d38b91c",
+        "a655dcae",
+        "ae37e8b1",
+        "94e80bc6",
+        "413d89a9"
+      ]
+    },
+    {
+      "id": "R-2415",
+      "date": "2026-12-10",
+      "time": "13:04",
+      "timeFrom": "recorded",
+      "title": "No package: START.md, three files to copy and one command",
+      "verdict": "kept",
+      "text": "The owner does not want a package: a page that says how to start, to copy and paste. docs/guide/START.md (4d85c1e5) has three\nfiles (index.html with the engine from the CDN at a fixed version, game.js, server.mjs with the two headers and the hot\nreload) and one command, `node server.mjs`; then what to change first and how to put it online. packages/create-weed-game\nis removed (f403a2e2); npm never had it.\n\nscripts/smokeNewGame.mjs walks the page: it takes the code out of START.md by the file names, runs the command and plays in\nheadless Chromium (keys, walls, a save while it runs, 1500 balls, online on a host without headers, the engine from npm,\nCoin Rush in the same folder): 23 checks pass on the published 0.18.0 bundles and on the local ones. On the real CDN the\ngame started in 1.3 s. The release moves the page's engine version and walks it on the new bundles.\n\nFound on the way (ca355e44): Coin Rush's side walls covered the upper half of the world only, since a sprite's default\nanchor is its foot.",
+      "commits": [
+        "ca355e44",
+        "4d85c1e5",
+        "f403a2e2"
+      ]
     }
   ],
   "leads": [
