@@ -17,6 +17,7 @@ struct VertexOut {
 }
 
 // #include weedUv.wgsl
+// #include weedRepeat.wgsl
 
 @vertex
 fn mainVert(
@@ -105,8 +106,8 @@ fn mainVert(
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
-  // Sample first: WGSL forbids textureSample after a non-uniform vHasTex branch.
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
+  // Sample first: WGSL forbids a derivative after a non-uniform vHasTex branch.
+  let t = weedRepeat(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
   let useTex = in.vHasTex >= 0.5;
   let a = select(in.vColor.a, t.a * in.vColor.a, useTex);
   let rgb = select(in.vColor.rgb * in.vColor.a, t.rgb * in.vColor.rgb * in.vColor.a, useTex);

@@ -399,10 +399,10 @@ test('colliderFill.wgsl samples the atlas in uniform control flow', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const wgsl = readEngineShader('colliderFill.wgsl');
   const frag = wgsl.slice(wgsl.indexOf('fn mainFrag'));
-  const sampleAt = frag.indexOf('textureSample');
+  const sampleAt = frag.indexOf('weedRepeat(');
   const branchAt = frag.indexOf('vHasTex');
   assert.ok(sampleAt >= 0, 'mainFrag samples uTexture');
-  assert.ok(branchAt < 0 || sampleAt < branchAt, 'textureSample must precede any vHasTex branch');
+  assert.ok(branchAt < 0 || sampleAt < branchAt, 'the read (its derivatives) must precede any vHasTex branch');
 });
 
 test('MESH look path is one RT, no fillSpace / SCREEN bake', () => {

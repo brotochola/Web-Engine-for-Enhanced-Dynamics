@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 import { lampMapFragment, lampMapWgsl } from '../../src/render/lampShadowMap.js';
 import { applyMipmapBias, mipmapBiasSource } from '../../src/render/mipmapBias.js';
+import { withShaderChunks } from '../../src/render/shaderChunks.js';
 import { sunMapWgsl } from '../../src/render/sunShadowMap.js';
 
 const SHADERS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/shaders');
-const read = (name) => fs.readFileSync(path.join(SHADERS, name), 'utf8');
+const read = (name) => withShaderChunks(fs.readFileSync(path.join(SHADERS, name), 'utf8'));
 
 test('E-204: every atlas colour read of the engine shaders gets the mip bias, GLSL and WGSL', () => {
   const shaders = {
@@ -26,13 +27,16 @@ test('E-204: every atlas colour read of the engine shaders gets the mip bias, GL
   const vert = shaders.spriteVert;
   applyMipmapBias(shaders, -1);
   assert.match(shaders.spriteFrag, /texture\(uTexture, weedAt\(\), -1\.000\)/);
-  for (const key of ['sprite', 'shadow', 'colliderFill', 'meshUvFill']) {
+  for (const key of ['sprite', 'shadow', 'meshUvFill']) {
     assert.match(shaders[key], /textureSampleBias\(uTexture, uSampler, (weedUv|meshUv)\([^()]*\), weedPage\(in\.vTileInv\), -1\.000\)/, key);
     assert.doesNotMatch(shaders[key], /textureSample\(uTexture, uSampler, (weedUv|meshUv)/, key);
   }
-  for (const key of ['spriteFrag', 'colliderFillFrag', 'meshUvFillFrag']) {
+  for (const key of ['spriteFrag', 'meshUvFillFrag']) {
     assert.doesNotMatch(shaders[key], /texture\(uTexture, weedAt\(\)\)/, key);
   }
+  // A repeated texture (a collider's fill) is read by gradients: the bias scales them.
+  assert.match(shaders.colliderFillFrag, /const float WEED_GRAD = 0\.500;/);
+  assert.match(shaders.colliderFill, /const WEED_GRAD: f32 = 0\.500;/);
   assert.equal(shaders.spriteVert, vert);
   assert.equal(shaders.notASource, 3);
 });
@@ -55,5 +59,18 @@ test('the sun\'s and the lamps\' shadow maps cut their casters by the atlas\'s l
   for (const [name, source] of [['mainFragMap', sunMapWgsl(shadow)], ['mainFragLamp', lampMapWgsl(shadow)]]) {
     const fragment = source.slice(source.indexOf(`fn ${name}(`));
     assert.match(fragment, /textureSampleLevel\(uTexture, uSampler, .*, 0\.0\);/, name);
+  }
+});
+
+test('N-563: a fill whose texture repeats takes its mip level from the place before fract, GLSL and WGSL', () => {
+  for (const name of ['colliderFill.frag.glsl', 'colliderFill.wgsl']) {
+    const source = read(name);
+    // No read whose level the GPU takes from the wrapped coordinate: it draws a line at every repeat's edge.
+    assert.doesNotMatch(source, /texture\(uTexture|textureSample\(uTexture/, name);
+    const body = source.slice(source.indexOf('weedRepeat('));
+    assert.match(body, /(textureGrad|textureSampleGrad)\(uTexture/, name);
+    const place = body.slice(0, body.search(/textureGrad|textureSampleGrad/));
+    assert.match(place, /vWorld \* inv/, name);
+    assert.doesNotMatch(place, /fract/, name);
   }
 });

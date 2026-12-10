@@ -13,13 +13,16 @@ const GLSL_READ = /texture\(uTexture, weedAt\(\)\)/g;
 /** The WGSL one: textureSample over weedUv's or meshUv's arguments (no parentheses inside them) on weedPage's page. */
 const WGSL_READ = /textureSample\(uTexture, uSampler, ((?:weedUv|meshUv)\([^()]*\)), (weedPage\([^()]*\))\)/g;
 
+/** A repeated texture's read takes its gradients times this constant (shaderChunks.js weedRepeat), GLSL and WGSL. */
+const GRAD_SCALE = /const (float WEED_GRAD|WEED_GRAD: f32) = 1\.0;/g;
+
 /**
- * The bias as a float literal both languages read.
- * @param {number} bias
+ * A number as a float literal both languages read.
+ * @param {number} value
  * @returns {string}
  */
-function biasLiteral(bias) {
-  return bias.toFixed(3);
+function floatLiteral(value) {
+  return value.toFixed(3);
 }
 
 /**
@@ -29,10 +32,11 @@ function biasLiteral(bias) {
  * @returns {string}
  */
 export function mipmapBiasSource(source, bias) {
-  const b = biasLiteral(bias);
+  const b = floatLiteral(bias);
   return source
     .replace(GLSL_READ, () => `texture(uTexture, weedAt(), ${b})`)
-    .replace(WGSL_READ, (_, uv, page) => `textureSampleBias(uTexture, uSampler, ${uv}, ${page}, ${b})`);
+    .replace(WGSL_READ, (_, uv, page) => `textureSampleBias(uTexture, uSampler, ${uv}, ${page}, ${b})`)
+    .replace(GRAD_SCALE, (_, name) => `const ${name} = ${floatLiteral(2 ** bias)};`);
 }
 
 /**
