@@ -4,42 +4,23 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-12-07)
+## Current priorities (as of 2026-12-10)
 
-The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..16`, also shown at the top of
-[`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
-order unless the owner asks for something specific:
+The work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (also at the top of
+[`hypotheses.html`](./hypotheses.html)'s Backlog view). The queue of 2026-11-30 (its four stages) is done and shipped in
+v0.16.0 to v0.18.0. What is open, by who it waits for:
 
-1. **Etapa 1 — Immediate close-out (done):** `E-591` (Box2D narrow-phase read-ahead: physics -3.4 % and -4.8 % in
-   Predator's opening fight, R-2274, merged fd310b78), `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
-   rows expand, e.g. Adobe Animate, R-2264) and `N-479` (`ParticleEmitter` skips untweened sparks' tween columns,
-   R-2266), both merged in d00119ca.
-2. **Etapa 2 — Approved GPU / lighting wins (done):** `DX-LIGHTTICK` kept (`lighting.updateInterval`: at 2 the light's
-   GPU passes -35 to -38 % on the Radeon iGPU, the renderer's step -5 to -38 %, R-2277, merged 080e8c01), `E-400`
-   answered (the people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth,
-   R-2276).
-   Then, by the owner's call of 2026-12-06, done and merged on 2026-12-07: `DX-MESSAGES` (one way to message anything:
-   `send` and `sendFast`, R-2283), `DX-CUSTOMWORKER` (a game's own workers, R-2284) and `E-596` (the twin page with a
-   point-sampled mip chain, R-2285); `E-594` dropped (R-2281). From the owner's answers of 2026-12-07 (R-2286):
-   `N-507` (a `send` right after a spawn held until the entity is active) merged (R-2287); `N-508` merged (R-2302: the
-   scene's config live at run time, `Scene.config.lighting.updateInterval` and `Scene.config.lighting.sun.*`, load-only
-   keys throw; Predator and the barrio at 2); `E-595` (a nearest mip filter): the per-sheet version was neutral for
-   Predator's people (R-2303) and is dropped; by the owner's call (R-2307) one scene config key for the whole atlas,
-   `renderer.atlasMipmapFilter`, live, merged (R-2309); Predator stays trilinear.
-3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` merged (R-2288: a floor in relief, shown in the Floor
-   Relief demo, not in the barrio or Predator); `N-512` (a worldRect layer without textures drew black) and `N-511`
-   (relief for a tiling floor and a single picture floor) merged with the demo's every way (R-2306); open from it:
-   `N-513` (a static floor not stretched to the world) and `N-514` (a trimmed tiling picture with relief maps should fail
-   at load). `DX-PARENTTREE` with `DX-KINEMATIC` merged (R-2308: `transform.parent` trees of any depth, kinematic
-   bodies, the Parent Trees demo).
-   `DX-CURBS` and `DX-BARRIOSTREETS` parked by the owner until he says (R-2300).
-4. **Etapa 4 — Release & repo hygiene:** `N-164` kept (R-2310: `dist/` is built, never committed; Vercel, the Pages
-   workflow and the release build it) and `N-165` kept (R-2311: the history cleaned of `dist/`, `node_modules/`,
-   `js_docs/` and old captures, a fresh clone 724 → 321 MB; old clones must re-clone; backups in `D:/weed-backups/`).
-   `N-511`'s 8-bit height map key renamed `{ png, maxHeight }` (R-2312). Next: the owner cuts v0.17.0 from
-   [`NEXT_RELEASE.md`](./NEXT_RELEASE.md) (`npm run release -- minor`), then a pause. After it: `N-515` (the engine reads
-   LPC frames' tilt in place of `groundY`, rati.lpc re-exported) and the preventive checks from
-   [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
+1. **Work anyone can pick:** `DX-LPC4` (rank 1: `.lpc` version 4 is merged, the owner looks at the moved frames);
+   `N-548` (Predator's logic 0.03 ms a frame slower in v0.18.0); `N-535` (the spatial worker's grid rebuild allocating
+   with the clock running, seen once); `N-521` and `N-528` (Pixi's keyed pack when every row moves); `E-378` (what the
+   pixel depth costs the colour pass); `N-491` (a copy of Predator with `.lpc` characters).
+2. **The owner decides first:** `N-546` (whether a v0.17.0 save is refused), `N-538` (where an Adobe character's ground
+   is), `N-537` (the 47 `.lpc` files exported again with their shadow marks), `N-492` (a standing card's shadow starts off
+   one foot), `N-514` (a trimmed tiling floor with relief maps), `N-539` (packing a crowd's atlas, and caching it), `N-552`
+   (the alpha cuts without the mip bias), `N-503` (one camera model for particles), `DX-ONEBUNDLE` (which bundle files).
+3. **A device we do not have here:** `E-524` and `E-523` (a tile-based phone GPU), `M18` (Apple GPUs, a phone).
+4. **Every release:** measure:all against the one before it (`DX-MEASURES`), the notes of
+   [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it.
 
 **Explicitly deferred (do not start unasked):** `E-563` (lighting worker; `DX-LIGHTTICK` is measured now, R-2277: the owner decides),
 `N-256` `PW-11`/`PW-12` (backend seam & `preRenderWorker.js` split), `N-303` remaining cold cleanups (`CR-17`/`CR-39`),
