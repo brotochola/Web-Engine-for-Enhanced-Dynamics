@@ -216,6 +216,7 @@ class GameEngine {
     // The keys held: the physical key (code) to the name it went down with. Let go under another Shift, 1 is called !.
     const held = new Map();
     this._keydownHandler = (e) => {
+      if (e.key === undefined) return; // the one Chrome sends when it fills in a form
       stampInput();
       const key = (e.repeat && held.get(e.code)) || e.key.toLowerCase();
       // Not in a field: a space, an arrow or Tab typed there is the field's.
@@ -230,6 +231,7 @@ class GameEngine {
     };
 
     this._keyupHandler = (e) => {
+      if (e.key === undefined) return;
       stampInput();
       const key = held.get(e.code) || e.key.toLowerCase();
       held.delete(e.code);

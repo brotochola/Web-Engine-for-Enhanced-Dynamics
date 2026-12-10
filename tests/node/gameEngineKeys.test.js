@@ -88,3 +88,11 @@ test('GameEngine: a key let go under another Shift is the one that was pressed',
     assert.deepEqual(presses, ['1', 'shift', '1'], 'the second 1 is a press of its own');
   });
 });
+
+test('GameEngine: the keydown Chrome sends when it fills in a form has no key, and throws nothing', () => {
+  keysOfAWindow(({ fire, down }) => {
+    fire('keydown', undefined, undefined);
+    fire('keyup', undefined, undefined);
+    assert.deepEqual([...down], []);
+  });
+});
