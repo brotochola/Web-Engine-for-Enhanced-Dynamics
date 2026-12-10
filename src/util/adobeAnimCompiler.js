@@ -104,7 +104,7 @@ function resolveInstanceFrameIndex(symbolInstance, relativeFrame, symbolDuration
 function getElementAlpha(element) {
   if (!element) return 1;
   const color = element.color;
-  if (color?.mode === 'Alpha' && color.alphaMultiplier != null) return color.alphaMultiplier;
+  if (color?.alphaMultiplier != null) return color.alphaMultiplier; // the modes Alpha and Advanced
   if (color?.a != null) return color.a;
   if (element.Alpha?.a != null) return element.Alpha.a;
   if (element.ColorTransform?.alphaMultiplier != null) return element.ColorTransform.alphaMultiplier;

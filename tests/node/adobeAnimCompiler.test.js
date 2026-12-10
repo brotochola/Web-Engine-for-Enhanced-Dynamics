@@ -65,3 +65,13 @@ test('a one-frame timeline goes on while the symbol in it plays, and a layer tha
   // Two frames of timeline, three of the symbol: the third is the timeline's last, held.
   assert.deepEqual(play([layer([1, sprite('body')]), layer([2, symbol('poses')])], poses), ['a+body', 'b', 'c']);
 });
+
+test('a piece fades with the colour effects Alpha and Advanced', () => {
+  const faded = (color) => AdobeAnimCompiler.compile('hero', {
+    ANIMATION: { SYMBOL_name: 'main', TIMELINE: { LAYERS: [layer([1, symbol('hand', { color })])] } },
+    SYMBOL_DICTIONARY: { Symbols: [{ SYMBOL_name: 'hand', TIMELINE: { LAYERS: [layer([1, sprite('a')])] } }] },
+  }, { ATLAS: { SPRITES: [{ SPRITE: { name: 'a', x: 0, y: 0, w: 10, h: 10 } }] } }).pieceAlpha[0];
+  assert.equal(faded({ mode: 'Alpha', alphaMultiplier: 0.5 }), 0.5);
+  assert.equal(faded({ mode: 'Advanced', RedMultiplier: 1, greenMultiplier: 1, blueMultiplier: 1, alphaMultiplier: 0.25, redOffset: 0 }), 0.25);
+  assert.equal(faded({ mode: 'Brightness', brightness: 0.5 }), 1);
+});
