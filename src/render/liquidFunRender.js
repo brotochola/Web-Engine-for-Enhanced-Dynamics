@@ -22,7 +22,7 @@ export function liquidFunRenderByteSize(maxCount) {
   off = (off + 3) & ~3; // baseAlpha needs f32 align (2 bytes when n odd)
   off += n * 4;
   off += n * 2; // layerMask
-  return (off + 3) & ~3;
+  return ((off + 3) & ~3) + 4; // reorders
 }
 
 export function bindLiquidFunRender(sab, maxCount, byte = 0) {
@@ -59,6 +59,10 @@ export function bindLiquidFunRender(sab, maxCount, byte = 0) {
   const baseAlpha = new Float32Array(sab, off, n);
   off += n * 4;
   const layerMask = new Uint16Array(sab, off, n);
+  off += n * 2;
+  // Counts the steps after which a particle was at another index (a compaction, a join, an extraction, a split): what a
+  // reader kept by index from before one is another particle's.
+  const reorders = new Int32Array(sab, at + ((off - at + 3) & ~3), 1);
   return {
     count,
     staticsEpoch,
@@ -75,6 +79,7 @@ export function bindLiquidFunRender(sab, maxCount, byte = 0) {
     textureId,
     baseAlpha,
     layerMask,
+    reorders,
     maxCount: n,
   };
 }

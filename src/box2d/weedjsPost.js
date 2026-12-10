@@ -3224,6 +3224,7 @@
   function followLiquidFunReorder() {
     if (!world || !liquidFunViews || typeof world.particleReordered !== 'function') return;
     if (!world.particleReordered()) return;
+    if (liquidFunViews.reorders) Atomics.add(liquidFunViews.reorders, 0, 1);
     const n = Math.min(world.getParticleCount() | 0, liquidFunMaxCount | 0);
     const off = typeof world.getParticleOriginByteOffset === 'function' ? world.getParticleOriginByteOffset() | 0 : 0;
     if (off && n > 0 && typeof Module !== 'undefined' && Module.HEAP32) {

@@ -286,6 +286,8 @@
     var baseAlpha = new Float32Array(sab, off, n);
     off += n * 4;
     var layerMask = new Uint16Array(sab, off, n);
+    off += n * 2;
+    var reorders = new Int32Array(sab, at + ((off - at + 3) & ~3), 1);
     return {
       count: count,
       staticsEpoch: staticsEpoch,
@@ -302,6 +304,7 @@
       textureId: textureId,
       baseAlpha: baseAlpha,
       layerMask: layerMask,
+      reorders: reorders,
     };
   }
 

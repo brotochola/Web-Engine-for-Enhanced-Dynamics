@@ -842,6 +842,8 @@ class PreRenderWorker extends AbstractWorker {
         this._prevLfX = null;
         this._prevLfY = null;
         this._prevLfCount = 0;
+        /** LiquidFun's reorders (liquidFunRender.js) at the last snapshot: after one, an index is another particle's. */
+        this._lfReorders = 0;
         this._lfSnapX = null;
         this._lfSnapY = null;
         this._lfSnapCount = 0;
@@ -3432,7 +3434,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * On each new physics publish: `_prevLf*` is the previous snapshot;
      * then snapshot current HEAP x/y for the next transition.
-     * Shrinking count (zombie compaction) clears prev (index reshuffle).
+     * Particles at other indices (a compaction: with as many born as died, the count does not say so) clear prev.
      */
     _latchLiquidFunPrevPose() {
         const lf = this.liquidFun;
@@ -3453,10 +3455,12 @@ class PreRenderWorker extends AbstractWorker {
             this._prevLfY = new Float32Array(maxN);
         }
 
-        const shrinking = n < (this._lfSnapCount | 0);
+        const reorders = Atomics.load(lf.reorders, 0);
+        const moved = n < (this._lfSnapCount | 0) || reorders !== this._lfReorders;
+        this._lfReorders = reorders;
         this._lfPoseReadyFrame = ready;
 
-        if (shrinking || n <= 0 || !this._lfSnapValid) {
+        if (moved || n <= 0 || !this._lfSnapValid) {
             this._prevLfCount = 0;
         } else {
             this._prevLfX.set(this._lfSnapX.subarray(0, this._lfSnapCount));
