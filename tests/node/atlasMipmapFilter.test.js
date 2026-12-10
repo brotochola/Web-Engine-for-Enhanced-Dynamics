@@ -18,7 +18,7 @@ import { liveSceneConfig } from '../../src/core/sceneConfig.js';
 import { RendererControl } from '../../src/core/rendererControl.js';
 import { atlasPagesSource } from '../../src/render/atlasPages.js';
 import { RENDERER_DEFAULTS } from '../../src/util/configDefaults.js';
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
 
 /** The scenery's copies of atlas frames draw the frame on an OffscreenCanvas, which Node lacks: a stand-in. */
 globalThis.OffscreenCanvas ??= class {

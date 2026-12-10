@@ -3,14 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { ATLAS_VIEW } from '../../src/render/atlasPages.js';
 import {
   buildTextureLut, packTextureLutRgba, textureLutLayout, TEX_LUT_FLOATS, TEX_LUT_PAGE_STRIDE, TEX_LUT_RGBA_WIDTH,
 } from '../../src/render/instancedSpriteBatch.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { installAtlasJson } from '../helpers/atlas.mjs';
+import { atlasTablesOf, installAtlasJson } from '../helpers/atlas.mjs';
 
 globalThis.OffscreenCanvas ??= class {
   getContext() {

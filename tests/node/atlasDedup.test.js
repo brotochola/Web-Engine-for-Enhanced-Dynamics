@@ -3,14 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { atlasComposeList, buildBigAtlas, mipAlignedSide } from '../../src/core/atlas/atlasBuild.js';
-import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { hashTexels, markSharedPictures, texelWords } from '../../src/core/atlas/atlasDedup.js';
 import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { packAtlas } from '../../src/core/atlas/atlasPackJob.js';
+import { mipAlignedSide } from '../../src/core/atlas/atlasPlacement.js';
 import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
+import { packedFrame } from '../helpers/atlas.mjs';
 import {
-  MemCacheStorage, MemCanvas, MemImage, decalHashes, hashBytes, hashJson, memPng, rng, withFetch, withMemCanvas,
+  MemCacheStorage, MemCanvas, MemImage, builtinsDrawn, decalHashes, hashBytes, hashJson, memPng, packByName, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 1024, maxAtlasHeight: 1024, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
@@ -88,7 +88,7 @@ function framesBox(json) {
 }
 
 async function build(files, assets, options = OPTIONS) {
-  return withMemCanvas(() => withFetch(files, () => buildBigAtlas(assets, { ...options, builtins: [] })));
+  return withMemCanvas(() => withFetch(files, () => packByName(assets, options)));
 }
 
 test('two sheets showing a picture share one rectangle; every frame keeps its json entry, its trim offset and size', async () => {
@@ -118,7 +118,7 @@ test('two sheets showing a picture share one rectangle; every frame keeps its js
   assert.deepEqual(frames.b_sword.spriteSourceSize, { x: 0, y: 10, w: 9, h: 6 });
   for (const f of Object.values(frames)) assert.deepEqual(f.sourceSize, { w: 20, h: 24 });
   // Animations and their order are as they were.
-  assert.deepEqual(Object.keys(packed.json.animations), ['_empty', 'a_idle', 'a_sword', 'a_own', 'b_idle', 'b_again', 'b_own', 'b_sword']);
+  assert.deepEqual(Object.keys(packed.json.animations), ['a_idle', 'a_sword', 'a_own', 'b_idle', 'b_again', 'b_own', 'b_sword']);
   // Every frame shows its picture.
   const px = framePixels(packed);
   for (const name of ['a_idle', 'b_idle', 'b_again']) assert.equal(px[name], canvasTexels(hero), name);
@@ -127,7 +127,7 @@ test('two sheets showing a picture share one rectangle; every frame keeps its js
   assert.equal(px.b_own, canvasTexels(own[1]));
 });
 
-test('the atlas is smaller, and each picture is drawn once (no compose draw for a frame that takes another\'s rectangle)', async () => {
+test('the atlas is smaller, and each picture is drawn once (a frame that takes another\'s rectangle draws nothing)', async () => {
   const r = rng(5);
   const pics = Array.from({ length: 8 }, (_, i) => picture(r, 20 + i, 30 - i));
   const cells = pics.map((pic, i) => ({ name: `f${i}`, pic }));
@@ -152,15 +152,6 @@ test('the atlas is smaller, and each picture is drawn once (no compose draw for 
   assert.ok(area(shared) < area(apart), `the shared atlas ${area(shared)} texels, the unshared ${area(apart)}`);
   const px = framePixels(apart);
   for (let i = 0; i < 8; i++) assert.notEqual(px[`near_f${i}`], px[`one_f${i}`]);
-});
-
-test('aliases emit no compose draw', () => {
-  const src = {};
-  const canon = { sourceImg: src, sourceRect: { x: 0, y: 0, w: 4, h: 4 }, rect: { x: 2, y: 2, width: 4, height: 4 }, aliasOf: null };
-  const alias = { sourceImg: src, sourceRect: { x: 8, y: 0, w: 4, h: 4 }, rect: canon.rect, aliasOf: canon };
-  const list = atlasComposeList([canon, alias], 8, 8);
-  assert.equal(list.draws.length, 7, 'one draw');
-  assert.deepEqual([...list.draws], [0, 0, 0, 4, 4, 2, 2]);
 });
 
 test('trimming off: frames with the same texels share a rectangle the same way', async () => {
@@ -275,10 +266,7 @@ test('markSharedPictures: an equal hash with other bytes (a collision) is never 
   const r = rng(61);
   const p = picture(r, 6, 5);
   const q = picture(r, 6, 5);
-  const img = (pic) => pic;
-  const entry = (pic, hash, url = null) => ({
-    sourceImg: img(pic), sourceRect: null, width: pic.width, height: pic.height, sourceUrl: url, texelHash: hash, aliasOf: null, maps: null,
-  });
+  const entry = (pic, hash) => packedFrame({ sourceImg: pic, texelHash: hash });
   // Four sources: p, q (another picture, the same forced hash), a copy of p, a copy of q.
   const entries = [entry(p, 7), entry(q, 7), entry(new MemImage(6, 5, p.data.slice()), 7), entry(new MemImage(6, 5, q.data.slice()), 7)];
   const read = (src, x, y, w, h) => ({ data: src.data.slice(), x: 0, y: 0, width: src.width, height: src.height });
@@ -297,9 +285,7 @@ test('markSharedPictures: frames off whole pixels are never shared, and their co
   // bichosScene on v0.17.0: 'offset is out of bounds' copying a 12.5 × 3 frame at x 0.5 (13 texels a row into 12.5).
   const r = rng(67);
   const p = picture(r, 14, 4);
-  const half = (pic) => ({
-    sourceImg: pic, sourceRect: { x: 0.5, y: 0.5, w: 12.5, h: 3 }, width: 12.5, height: 3, sourceUrl: null, texelHash: 9, aliasOf: null, maps: null,
-  });
+  const half = (pic) => packedFrame({ sourceImg: pic, sourceRect: { x: 0.5, y: 0.5, w: 12.5, h: 3 }, texelHash: 9 });
   const entries = [half(p), half(new MemImage(14, 4, p.data.slice())), half(new MemImage(14, 4, p.data.slice()))];
   const read = (src) => ({ data: src.data.slice(), x: 0, y: 0, width: src.width, height: src.height });
   assert.deepEqual(markSharedPictures(entries, read), { aliases: 0, pictures: 0, texels: 0 });
@@ -335,9 +321,6 @@ test('a scene without a repeated picture: the json and the texels as before', as
   // DX-ONEPATH step 5: one page, the atlas's size, listed beside the golden's meta.
   const { pages, ...meta } = packed.json.meta;
   assert.deepEqual(pages, [packed.json.meta.size]);
-  // DX-LATHE: each frame carries its lathe profile since; without them the json is the golden's before.
-  const withoutLathes = Object.fromEntries(Object.entries(packed.json.frames).map(([name, { lathe, ...rest }]) => [name, rest]));
-  assert.equal(hashJson({ ...packed.json, frames: withoutLathes, meta: { ...meta, size: box } }), GOLDEN.jsonBeforeLathes);
   assert.equal(hashJson({ ...packed.json, meta: { ...meta, size: box } }), GOLDEN.json);
   const W = packed.canvases[0].width;
   const store = packed.canvases[0].store;
@@ -353,11 +336,10 @@ test('a scene without a repeated picture: the json and the texels as before', as
 });
 
 /**
- * Read from 2fb5d820's buildBigAtlas, this test's scene (with this fixture's canvas). N-530: the json's loose textures
- * carry their measured base since (cad90512 without it, the texels the same). DX-LATHE: every frame carries its lathe
- * profile since (jsonBeforeLathes without them, the texels the same).
+ * This test's scene (with this fixture's canvas): the texels as 2fb5d820's buildBigAtlas drew them, the json as 064e53b2's
+ * tables told it (atlasJson.js) before they were written without one.
  */
-const GOLDEN = { json: '498a820e', jsonBeforeLathes: 'd6deda9a', texels: '9075aabb' };
+const GOLDEN = { json: '1e6f5e83', texels: '9075aabb' };
 
 test('the atlas cache: an atlas whose frames share rectangles comes back from a hit the same', async () => {
   const r = rng(113);
@@ -369,12 +351,10 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
   };
   const sources = atlasSourcesOf({ spritesheets: { a: { json: '/a.json', png: '/a.png' }, b: { json: '/b.json', png: '/b.png' } } });
   const storage = new MemCacheStorage();
-  // The built-ins drawn as the page draws them (inside withMemCanvas: they need a canvas).
-  const builtinsNow = () => drawBuiltinTextures({ unshadedGlows: false }).map((d) => ({ name: d.name, image: d.canvas, unshaded: d.unshaded }));
   const run = () => packAtlas({
     sources,
-    options: { ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
-    builtins: builtinsNow(),
+    options: { ...OPTIONS, decals: true },
+    builtins: builtinsDrawn(),
     cache: { enabled: true, bundle: true },
     makeCanvas: (w, h) => new MemCanvas(w, h),
     cacheEnv: { storage, origin: 'http://game.test' },

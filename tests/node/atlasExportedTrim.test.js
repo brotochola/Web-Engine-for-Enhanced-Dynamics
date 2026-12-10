@@ -3,13 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
 import { exportedFrame } from '../../src/core/atlas/atlasFrames.js';
-import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
+import { MemImage, packByName, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 const W = 40;
 const H = 48;
-const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, builtins: [] };
+const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 /** Where each frame's picture lies in its 40 × 48 frame: a figure that steps about. */
 const PICTURES = [{ x: 12, y: 8, w: 14, h: 40 }, { x: 3, y: 20, w: 30, h: 22 }, { x: 0, y: 0, w: 40, h: 48 }];
 
@@ -30,7 +29,7 @@ function sheet(trimmed) {
   return { img: image, jsonData: { frames, animations: { walk: ['f0', 'f1', 'f2'] } } };
 }
 
-const pack = (hero) => withMemCanvas(() => buildBigAtlas({ spritesheets: { hero } }, OPTIONS));
+const pack = (hero) => withMemCanvas(() => packByName({ spritesheets: { hero } }, OPTIONS));
 
 test('a sheet exported trimmed packs as the sheet it was trimmed from', async () => {
   const whole = await pack(sheet(false));

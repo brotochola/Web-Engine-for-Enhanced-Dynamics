@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { MAPS_HEIGHTS, MAPS_TWIN, packMapsTable } from '../../src/render/mapsTable.js';
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.

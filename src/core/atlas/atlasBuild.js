@@ -1,1186 +1,146 @@
-// SST-5: the packed atlas built from the scene's images and spritesheets (createBigAtlas's body, moved out of
-// spriteSheetRegistry.js): fetch and decode every source, read each sheet's pixels once (trim, standing base, texels),
-// order by declaration, pack, draw, the twin page, the json. It runs in the atlas worker (src/workers/atlasWorker.js) and,
-// where there is none, on the page (SpriteSheetRegistry.createBigAtlas, the bake). Its imports stay few (no utils.js, no
-// GameObject): the built-in textures come drawn by the page (atlasBuiltins.js), the scene camera's heightScaleY as a
-// number, and nothing here registers anything (the page does: SpriteSheetRegistry.installAtlas).
+// SST-5: an atlas packed from a scene's textures and spritesheets: their frames read (sourceFrames.js), equal pictures kept
+// once (atlasDedup.js), placed (atlasPlacement.js) and drawn, the height and normal maps' page beside them (twinPage.js), and
+// the tables that say what is where (packedTables.js). It runs in the atlas worker (src/workers/atlasWorker.js) and, where
+// there is none, on the page. Its imports stay few (no utils.js, no GameObject): the built-in textures come drawn by the page
+// (atlasBuiltins.js), the scene camera's scales as numbers, and nothing here registers anything (SpriteSheetRegistry.installAtlas).
 
-import { RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, readArtCamera } from '../../render/spriteMaps.js';
-import {
-  FRAME_GLOW, isRenderDirections, measureStandingBase, readFootprint,
-} from '../../render/frameBase.js';
-import { LATHE_PROFILE_FLOATS, measureLatheProfile } from '../../render/latheProfile.js';
+import { twinPageInFormat } from '../../render/spriteMaps.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
-import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetchAsset.js';
 import { loadMark } from '../../util/loadMarks.js';
+import { markSharedPictures } from './atlasDedup.js';
+import { AtlasSheet, builtinFrame } from './packedFrame.js';
+import { decalTexturesOfPages } from './atlasFrames.js';
 import { releaseAtlasKernels, takeAtlasKernels } from './atlasKernels.js';
-import { MaxRectsPacker } from './maxRectsPacker.js';
-import { scanFrames } from './frameScan.js';
+import { mipAlignedSide, packAtlasImages } from './atlasPlacement.js';
 import { makeCanvas2d, readImagePixels } from './canvas2d.js';
-import { decalTexturesOfPages, exportedFrame } from './atlasFrames.js';
-import { atlasTablesOf } from './atlasTables.js';
-import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
-import { inferPrism, prismMapsFor } from './prismInference.js';
+import { packedTables } from './packedTables.js';
 import { shareNormalsAngle } from './sharedNormals.js';
-import { paintMapsPage, twinFormatFor, twinPageIn } from './twinPage.js';
+import { readSheet, readTexture } from './sourceFrames.js';
+import { paintMapsPage, twinFormatFor } from './twinPage.js';
+
+const DEFAULTS = { ...ASSETS_DEFAULTS, sceneHeightScaleY: NaN, sceneFloorScaleY: NaN, builtins: [], decals: false };
 
 /**
- * Put the atlas inputs back in the order the scene declares its assets. Loads
- * finish in network order, but animation indices and spritesheet ids come from
- * insertion order and are stored in components (saves, hot reload): a load in a
- * different order would make a saved id name another sheet. Built-ins (_empty
- * first) and anything undeclared keep their place after the declared assets.
- * Sorts are stable, so a sheet's frames and animations keep their own order.
- * @param {object} assetsConfig images by name, plus { spritesheets }
- * @param {Array<{ name: string }>} imagesToPack sorted in place
- * @param {Record<string, string[]>} animations reordered in place
- * @param {Record<string, object>} proxySheets reordered in place
- */
-export function orderAtlasByDeclaration(assetsConfig, imagesToPack, animations, proxySheets) {
-  const declaredImages = Object.keys(assetsConfig).filter(
-    (name) => name !== 'spritesheets' && typeof assetsConfig[name] === 'string',
-  );
-  const declaredSheets = Object.keys(assetsConfig.spritesheets || {});
-  const imageRank = new Map(declaredImages.map((name, i) => [name, i]));
-  // Longest prefix first, so "car_red_" wins over "car_".
-  const sheetsByPrefix = declaredSheets
-    .map((name, i) => ({ prefix: `${name}_`, rank: declaredImages.length + i }))
-    .sort((a, b) => b.prefix.length - a.prefix.length);
-  const rankOf = (name) => {
-    if (name === '_empty') return -1;
-    if (imageRank.has(name)) return imageRank.get(name);
-    for (const sheet of sheetsByPrefix) if (name.startsWith(sheet.prefix)) return sheet.rank;
-    return Number.MAX_SAFE_INTEGER;
-  };
-  imagesToPack.sort((a, b) => rankOf(a.name) - rankOf(b.name));
-  reorderKeys(animations, Object.keys(animations).sort((a, b) => rankOf(a) - rankOf(b)));
-  reorderKeys(proxySheets, declaredSheets);
-}
-
-/**
- * B3: a piece character's animations (a compiled .lpc or Adobe asset's sheet, marked `pieces`: drawn by global frame id)
- * after every other one, the built-ins too, so the components' 16-bit texture columns, which name an animation by its
- * index (decorations, bullets, particles, meshes, LiquidFun), hold every animation they can name (frameIds.js
- * assertColumnAnimations), whatever the number of characters. Each group keeps its order.
- * @param {Record<string, object>|undefined} spritesheets the atlas's sheet configs
- * @param {Record<string, string[]>} animations reordered in place
- * @param {Record<string, { animations?: Record<string, { prefixedName?: string }> }>} proxySheets
- */
-export function putPiecesLast(spritesheets, animations, proxySheets) {
-  const pieceNames = new Set();
-  for (const [sheetName, config] of Object.entries(spritesheets || {})) {
-    if (!config || !config.pieces) continue;
-    for (const a of Object.values(proxySheets[sheetName]?.animations || {})) if (a && a.prefixedName) pieceNames.add(a.prefixedName);
-  }
-  if (pieceNames.size > 0) reorderKeys(animations, Object.keys(animations).filter((name) => !pieceNames.has(name)));
-}
-
-/** Rebuild obj's key order: keys in `order` first (missing ones skipped), then the rest. */
-function reorderKeys(obj, order) {
-  const copy = { ...obj };
-  for (const key of Object.keys(obj)) delete obj[key];
-  for (const key of order) if (key in copy && !(key in obj)) obj[key] = copy[key];
-  for (const key of Object.keys(copy)) if (!(key in obj)) obj[key] = copy[key];
-}
-
-/** Below this share of its bounding box filled by its frames (with their padding), an atlas is packed again (packAtlasImages). */
-const PACK_REFILL_FILL = 0.7;
-/** The second bin's first size: a square of this many times the frames' padded area. */
-const PACK_REFILL_START = 1.25;
-
-/**
- * Places the atlas's images, in their order (largest first), with MaxRectsPacker: in the maxWidth × maxHeight bin; and,
- * when the atlas that gives is under PACK_REFILL_FILL full (many small frames, which the packer spreads over a large bin:
- * a .lpc character's 1 395 pieces came out 714 × 2 028 px, 45 % full), again in a square bin sized to them
- * (PACK_REFILL_START times their padded area, grown 5 % until all fit, within the maximum). The one with fewer texels is
- * kept. An atlas packed well the first time (the Buenos Aires demo's, 83 %) is packed once, as before.
- * DX-ONEPATH step 5: images that do not all fit the bin go on pages, each a maxWidth × maxHeight bin (placeAtlasPages:
- * each image on the first page it fits, a new page when none holds it), the layers of one texture array.
- * @param {Array<{ name: string, width: number, height: number }>} images
- * @param {number} maxWidth a page's
- * @param {number} maxHeight
- * @param {number} padding
- * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
- *   height: number, pages: Array<{ width: number, height: number }> }} width and height: the largest page's (each page's
- *   frames' bounding box in `pages`)
- */
-export function packAtlasImages(images, maxWidth, maxHeight, padding) {
-  const sizes = sizesOf(images);
-  const first = placeAtlasImages(sizes, maxWidth, maxHeight, padding);
-  if (first.failed >= 0) return placeAtlasPages(images, maxWidth, maxHeight, padding);
-  let area = 0;
-  let widest = 0;
-  let tallest = 0;
-  for (const d of images) {
-    area += (d.width + padding) * (d.height + padding);
-    if (d.width > widest) widest = d.width;
-    if (d.height > tallest) tallest = d.height;
-  }
-  if (area >= PACK_REFILL_FILL * first.width * first.height) return first;
-  let side = Math.ceil(Math.sqrt(area * PACK_REFILL_START));
-  for (;;) {
-    const w = Math.min(maxWidth, Math.max(side, widest + padding));
-    const h = Math.min(maxHeight, Math.max(side, tallest + padding));
-    const next = placeAtlasImages(sizes, w, h, padding);
-    if (next.failed < 0) return next.width * next.height < first.width * first.height ? next : first;
-    if (w === maxWidth && h === maxHeight) return first;
-    side = Math.ceil(side * 1.05);
-  }
-}
-
-/**
- * N-488: an atlas's sides are multiples of this (2^6, past its frames' bounding box, transparent), so the GPU's mip
- * levels 1-6 halve it exactly: each texel of a level is the mean of the four under it in the level above, at the same
- * place, wherever a frame sits. With a side that is not (an odd height, say), generateMipmap's floor(size / 2) levels,
- * read through coordinates normalised by the atlas's size, drift against the frames by up to a texel of the level above
- * (most at the far side of the atlas), and a sprite drawn smaller than its frame changed when the atlas only grew a row
- * (light3dCompare ?still=1 at 630 619 px).
- */
-export const ATLAS_MIP_ALIGN = 64;
-
-/**
- * N-488: an atlas side of `used` texels (its frames' bounding box) rounded up to ATLAS_MIP_ALIGN, within `max` (a
- * maximum that is not a multiple of it gives the maximum itself).
- * @param {number} used
- * @param {number} max
- * @returns {number}
- */
-export function mipAlignedSide(used, max) {
-  const aligned = Math.ceil(Math.max(1, used) / ATLAS_MIP_ALIGN) * ATLAS_MIP_ALIGN;
-  return aligned <= max ? aligned : Math.max(used, max);
-}
-
-/** Each image's width and height, as MaxRectsPacker.insertAll takes them. */
-function sizesOf(images) {
-  const sizes = new Float64Array(images.length * 2);
-  for (let k = 0; k < images.length; k++) {
-    sizes[2 * k] = images[k].width;
-    sizes[2 * k + 1] = images[k].height;
-  }
-  return sizes;
-}
-
-/**
- * Every image (its width and height in `sizes`) into a binW × binH bin, in order: the rectangles (page 0) and their
- * bounding box, or the first that did not fit.
- */
-function placeAtlasImages(sizes, binW, binH, padding) {
-  const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizes, true);
-  const rects = new Array(sizes.length >> 1);
-  const page = { width: 0, height: 0 };
-  let failed = -1;
-  for (let k = 0; k < rects.length && failed < 0; k++) {
-    if (corners[2 * k] < 0) failed = k;
-    else rects[k] = rectOnPage(corners, k, sizes[2 * k], sizes[2 * k + 1], 0, page);
-  }
-  return { rects, width: page.width, height: page.height, failed, pages: [page] };
-}
-
-/** The k-th corner's rectangle, of page `p`, whose bounding box (`page`) grows to hold it. */
-function rectOnPage(corners, k, width, height, p, page) {
-  const x = corners[2 * k];
-  const y = corners[2 * k + 1];
-  if (x + width > page.width) page.width = x + width;
-  if (y + height > page.height) page.height = y + height;
-  return { x, y, width, height, page: p };
-}
-
-/**
- * DX-ONEPATH step 5: the most pages an atlas has: the layers a texture array is sure to hold (WebGL 2's least
- * MAX_ARRAY_TEXTURE_LAYERS, WebGPU's default maxTextureArrayLayers), and what the texture table's page keeps exactly
- * (instancedSpriteBatch.js TEX_LUT_PAGE_STRIDE).
- */
-export const ATLAS_MAX_PAGES = 256;
-
-/**
- * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits, a new page when none holds
- * it. A page at a time: what one leaves goes to the next, in the same order.
- * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
- *   height: number, pages: Array<{ width: number, height: number }> }}
- */
-export function placeAtlasPages(images, binW, binH, padding) {
-  const pages = [];
-  const rects = new Array(images.length);
-  for (let left = images.map((_, k) => k); left.length > 0;) {
-    if (pages.length === ATLAS_MAX_PAGES) {
-      throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
-    }
-    const corners = new MaxRectsPacker(binW, binH, padding).insertAll(sizesOf(left.map((k) => images[k])));
-    if (corners[0] < 0) {
-      const d = images[left[0]];
-      throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
-        '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
-    }
-    const page = { width: 0, height: 0 };
-    left = left.filter((k, i) => {
-      if (corners[2 * i] < 0) return true;
-      rects[k] = rectOnPage(corners, i, images[k].width, images[k].height, pages.length, page);
-      return false;
-    });
-    pages.push(page);
-  }
-  const widest = (side) => pages.reduce((most, page) => Math.max(most, page[side]), 0);
-  return { rects, width: widest('width'), height: widest('height'), pages };
-}
-
-/**
- * Create a unified BigAtlas from individual images and spritesheets
- * This combines all textures into a single atlas for optimal rendering performance
- *
- * @param {Object} assetsConfig - Asset configuration
- * @param {Object} options - Packing options from config.assets
- * @param {number} options.maxAtlasWidth - Maximum atlas width (default: 4096)
- * @param {number} options.maxAtlasHeight - Maximum atlas height (default: 4096)
- * @param {number} options.atlasPadding - Padding between sprites (default: 2)
- * @param {boolean} options.trimImages - Trim transparent pixels from individual images (default: true)
- * @param {number} options.trimAlphaThreshold - Alpha threshold for trimming (default: 0)
- * @param {number} [options.shareNormalsWithinDegrees] - E-603: frames of one part whose normals differ by this mean angle
- *   or less keep one normal map (sharedNormals.js; default: 15; 0: identical maps only)
- * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
- *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
+ * Pack an atlas.
+ * @param {object} assets textures by name, plus { spritesheets }
+ * @param {object} [options] config.assets's keys (each one's default: ASSETS_DEFAULTS), and:
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
  *   resolveHeightScaleY of config.camera): a sheet drawn for another camera (its artCamera) has its heights scaled to it
  *   (spriteMaps.js artCameraHeightScale); NaN (no camera), none is
  * @param {number} [options.sceneFloorScaleY] - DX-PRISM: the scene camera's floorScaleY (resolveFloorScaleY), the floor an
  *   isometric sheet without an artCamera was drawn on; NaN (no camera): its prisms are not inferred
- * @param {Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean,
- *   }>} options.builtins - the built-in textures (atlasBuiltins.js drawBuiltinTextures, as canvases
- *   or their ImageBitmaps), in their order; their unshaded marks are DX-GLOWRADIUS's unshadedGlows
- * @param {boolean} [options.decals] - also read every frame's pixels for the decal textures (atlasFrames.js
- *   decalTexturesOfPages), from the atlas drawn here
- * @param {boolean} [options.mapsCanvas] - the twin page as a 2D canvas too (default: true); false returns its texels alone
- *   (with keepMapsTexels), as the renderer's bitmap is made from them
- * @returns {Promise<{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsCanvas: HTMLCanvasElement | OffscreenCanvas | null,
- *   mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null, atlas: import('./atlasTables.js').AtlasTables,
- *   json: object, decals: Record<number, object> | null }>} atlas: what the engine reads; json: the same described by name
- *   (TexturePacker's fields), which the tests read
+ * @param {Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean }>}
+ *   [options.builtins] the built-in textures (atlasBuiltins.js drawBuiltinTextures, as canvases or their ImageBitmaps), in
+ *   their order
+ * @param {boolean} [options.decals] also read every frame's pixels for the decal textures (atlasFrames.js)
+ * @returns {Promise<{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsTexels: Uint8ClampedArray | null,
+ *   atlas: import('./atlasTables.js').AtlasTables, decals: Record<number, object> | null }>} canvases: a page each
+ *   (DX-ONEPATH step 5); mapsTexels: the twin page's (atlas.mapsSize), null when no sheet has maps
  */
-export async function buildBigAtlas(assetsConfig, options = {}) {
+export async function buildBigAtlas(assets, options = {}) {
+  const given = Object.entries(options).filter(([, value]) => value !== undefined);
   await takeAtlasKernels();
   try {
-    return await buildWithKernels(assetsConfig, options);
+    return await buildWithKernels(assets, { ...DEFAULTS, ...Object.fromEntries(given) });
   } finally {
     releaseAtlasKernels();
   }
 }
 
-async function buildWithKernels(assetsConfig, options) {
-  // Merge with defaults
-  const {
-    maxAtlasWidth = ASSETS_DEFAULTS.maxAtlasWidth,
-    maxAtlasHeight = ASSETS_DEFAULTS.maxAtlasHeight,
-    atlasPadding = ASSETS_DEFAULTS.atlasPadding,
-    trimImages = ASSETS_DEFAULTS.trimImages,
-    trimAlphaThreshold = ASSETS_DEFAULTS.trimAlphaThreshold,
-    shareNormalsWithinDegrees = ASSETS_DEFAULTS.shareNormalsWithinDegrees,
-    keepMapsTexels = false,
-    sceneHeightScaleY = NaN,
-    sceneFloorScaleY = NaN,
-    builtins = [],
-    decals = false,
-    mapsCanvas: wantMapsCanvas = true,
-  } = options;
-
-  const normalsWithin = shareNormalsAngle(shareNormalsWithinDegrees);
-
-  debugWorkerLog('🎨 Creating BigAtlas from assets...');
-  if (trimImages) {
-    debugWorkerLog(`  📐 Trimming enabled (alpha threshold: ${trimAlphaThreshold})`);
-  }
-
-  const maxWidth = maxAtlasWidth;
-  const maxHeight = maxAtlasHeight;
-  const padding = atlasPadding;
-
-  const frames = {};
-  const animations = {
-    _empty: ['_empty'],
-  };
-  const imagesToPack = [];
-  const proxySheets = {}; // Track proxy sheet metadata
-
-  // Load individual images (these become single-frame "animations")
-  const individualImagePromises = [];
-  for (const [name, url] of Object.entries(assetsConfig)) {
-    if (name === 'spritesheets' || typeof url !== 'string') continue;
-
-    individualImagePromises.push(
-      loadImage(url).then((img) => {
-        let sourceImg = img;
-        let width = img.width;
-        let height = img.height;
-        let trimInfo = null;
-        let trimResult = null;
-        // DX-ATLASDEDUP: its texels' hash (atlasDedup.js), from the pixels the trim read; -1 (fully transparent): none.
-        let texelHash = -1;
-
-        // Apply trimming to individual images (not spritesheet frames)
-        if (trimImages) {
-          trimResult = trimImage(img, trimAlphaThreshold);
-          if (trimResult) {
-            const b = trimResult.bounds;
-            texelHash = b.hash;
-            if (trimResult.wasTrimmed) {
-              sourceImg = trimResult.canvas;
-              width = trimResult.bounds.width;
-              height = trimResult.bounds.height;
-              trimInfo = trimResult.bounds;
-              debugWorkerLog(
-                `  ✅ Loaded image: ${name} (${img.width}x${img.height} → ${width}x${height} trimmed)`
-              );
-            } else {
-              debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
-            }
-          } else {
-            // Fully transparent image - still add it but warn
-            console.warn(`  ⚠️ Image "${name}" is fully transparent`);
-          }
-        } else {
-          debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
-          texelHash = scanFrames(readImagePixels(img), [{ x: 0, y: 0, w: img.width, h: img.height }], -1)[0].hash;
-        }
-        // N-530: its base, measured as a sheet frame's is (frameBase.js), over the part drawn (the trimmed rectangle, which
-        // its anchor is a fraction of): a light's card stands on the base's edge towards the light, and baseRadius corrects
-        // it. Without a trim's pixels (trimImages false, a transparent image) none: the card stands on its lowest row.
-        const base = trimResult ? standingBaseOf(trimResult.pixels, trimResult.bounds) : null;
-        // DX-LATHE: its lathe profile, from the same pixels and base.
-        const lathe = trimResult ? latheProfileOf(rectOpaque(trimResult.pixels, trimResult.bounds.x, trimResult.bounds.y), trimResult.bounds.width, trimResult.bounds.height, base) : null;
-
-        imagesToPack.push({
-          name: name,
-          sourceImg: sourceImg,     // Trimmed canvas or original image
-          sourceRect: null,         // null = use entire source
-          width: width,
-          height: height,
-          // For trimmed images, sourceSize = trimmed size (anchors relative to visible content)
-          sourceX: 0,
-          sourceY: 0,
-          sourceWidth: width,
-          sourceHeight: height,
-          isSpritesheetFrame: false,
-          trimInfo: trimInfo,       // Store trim info for debugging
-          // H-EDGE: what its alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the trim's scan; E-448: its solid
-          // texels.
-          texels: trimImages && trimResult ? trimResult.bounds.kinds : undefined,
-          solidTexels: trimImages && trimResult ? trimResult.bounds.solidTexels : undefined,
-          // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
-          solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
-          // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its file, its texels' hash, the frame whose rectangle it takes.
-          sourceUrl: url,
-          texelHash,
-          aliasOf: null,
-          // N-530: where it stands (DX-SHADOW3D's base, as a sheet frame's).
-          base,
-          lathe,
-        });
-
-        // Create a single-frame "animation" for this image
-        animations[name] = [name];
-      })
-    );
-  }
-
-  // Load spritesheets
-  const spritesheetPromises = [];
-  if (assetsConfig.spritesheets) {
-    for (const [sheetName, config] of Object.entries(assetsConfig.spritesheets)) {
-      spritesheetPromises.push(
-        loadSpritesheet(sheetName, config).then((sheetData) => {
-          const { img, jsonData, unshaded = false, artCamera = null } = sheetData;
-          let maps = sheetData.maps;
-          const excluded = config.excludeAnimations || [];
-
-          // 1. Determine which animations and frames are actually needed
-          const requiredFrames = new Set();
-          const animationsToProcess = [];
-
-          if (jsonData.animations) {
-            for (const [animName, frameList] of Object.entries(jsonData.animations)) {
-              if (excluded.includes(animName)) continue;
-              animationsToProcess.push({ animName, frameList });
-              for (const f of frameList) requiredFrames.add(f);
-            }
-          } else {
-            // If no animations defined, keep all frames
-            for (const f of Object.keys(jsonData.frames)) requiredFrames.add(f);
-          }
-
-          // Create proxy sheet entry with its own index space
-          proxySheets[sheetName] = {
-            isProxy: true,
-            targetSheet: 'bigAtlas',
-            prefix: `${sheetName}_`,
-            animations: {},
-            indexToName: {},
-          };
-          // DX-DIRSPRITE: the directions its json declares (an exporter writes them); the scene builds the table.
-          const jsonDirections = jsonData.directions ?? jsonData.meta?.directions;
-          if (jsonDirections !== undefined) proxySheets[sheetName].directionsSpec = jsonDirections;
-          // B3: a character's sheet, whose animations a texture column need not name.
-          if (config.pieces) proxySheets[sheetName].pieces = true;
-          // DX-MAPCAMERA: the camera its pictures and maps were drawn for, on its proxy (every worker gets the proxies:
-          // SpriteSheetRegistry.artCameraOf), and its heights scaled to the scene's camera.
-          if (artCamera !== null) {
-            proxySheets[sheetName].artCamera = { floorScaleY: artCamera.floorScaleY, heightScaleY: artCamera.heightScaleY };
-            const k = maps ? artCameraHeightScale(artCamera, sceneHeightScaleY) : 1;
-            if (k !== 1) {
-              maps.heightScale = k;
-              maps.key += `|${k}`;
-            }
-          }
-
-          // The sheet's pixels under the frames it keeps, read back once: each frame's trim is found in them, and a trimmed
-          // frame is drawn into the atlas straight from the sheet, through its trimmed rectangle. A readback and a canvas a
-          // frame cost 0.6 s of main thread for the Buenos Aires demo's 4 386 frames.
-          // DX-ATLASDEDUP: with trimming off the same read is made for the frames' hashes alone (hashPixels).
-          let sheetPixels = null;
-          const kept = [];
-          let rx0 = Infinity, ry0 = Infinity, rx1 = -Infinity, ry1 = -Infinity;
-          for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
-            if (!requiredFrames.has(frameName)) continue;
-            const fr = frameData.frame;
-            kept.push(fr);
-            if (fr.x < rx0) rx0 = fr.x;
-            if (fr.y < ry0) ry0 = fr.y;
-            if (fr.x + fr.w > rx1) rx1 = fr.x + fr.w;
-            if (fr.y + fr.h > ry1) ry1 = fr.y + fr.h;
-          }
-          const read = rx1 > rx0 ? readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0) : null;
-          if (trimImages) sheetPixels = read;
-          // Each frame's trim, alphas, solid texels and hash, in `kept`'s order.
-          const scans = read !== null ? scanFrames(read, kept, trimImages ? trimAlphaThreshold : -1) : [];
-          let keptOrdinal = -1;
-
-          // DX-PRISM: an isometric sheet's frames read as the prisms they show (prismInference.js): their height and normal
-          // maps made here, in the same region as the pixels read, then taken as a sheet's own maps are (paintMapsPage).
-          const prism = config.isometricPrism === true
-            ? prismSheet(sheetName, read, maps, artCamera, sceneFloorScaleY, sceneHeightScaleY)
-            : null;
-          if (prism !== null) maps = prism.maps;
-
-          // DX-ATLASDEDUP: each frame's texels hashed (atlasDedup.js); two frames of this sheet on one rectangle, or whose
-          // texels are equal (compared here, the pixels in hand), share it. A sheet with maps leaves the compare to
-          // markSharedPictures, which compares the maps too. A frame past the sheet's edge, or off whole pixels (N-520), is
-          // not hashed.
-          const hashPixels = read;
-          const words = hashPixels !== null ? texelWords(hashPixels) : null;
-          const sheetUrl = typeof config.png === 'string' ? config.png : null;
-          const onRect = new Map();
-          const byHash = new Map();
-
-          // Stats for logging
-          let trimmedCount = 0;
-          let savedPixels = 0;
-          let rotatedFrame = null;
-
-          // DX-SHADOW3D: each frame's footprint (floor px around its anchor), when the sheet's json has them: a render's
-          // solid sweeps its cells north to it (sunShadowMap.js), as the light bench's heightmap did.
-          const footprints = jsonData.meta?.footprints ?? jsonData.meta?.light3d?.footprints ?? null;
-          // How its renders cast the sun's shadow: 'sprite', their card (the frame the sun sees); else their solid.
-          const sunCard = (jsonData.meta?.shadowCast?.sun ?? jsonData.meta?.light3d?.cast?.sun) === 'sprite';
-          let frameOrdinal = -1;
-
-          // 2. Extract and optionally trim each frame
-          for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
-            frameOrdinal++;
-            if (!requiredFrames.has(frameName)) continue;
-            const scan = scans[++keptOrdinal] ?? null;
-
-            const prefixedName = `${sheetName}_${frameName}`;
-            const frame = frameData.frame;
-            const originalW = frame.w;
-            const originalH = frame.h;
-            const whole = exportedFrame(frameData);
-            if (frameData.rotated === true) rotatedFrame = frameName;
-
-            // Default: no trimming
-            let packedWidth = originalW;
-            let packedHeight = originalH;
-            let trimOffsetX = 0;
-            let trimOffsetY = 0;
-            let trimmed = false;
-
-            // DX-SHADOW3D: where the frame stands (frameBase.js), from the pixels the trim reads anyway.
-            let base = null;
-            // DX-LATHE: its lathe profile, from the same alpha test (a character's pieces cast their card: none).
-            let lathe = null;
-            if (sheetPixels) {
-              const drawn = rectOpaque(sheetPixels, frame.x, frame.y);
-              const opaque = whole.w === originalW && whole.h === originalH ? drawn : exportedOpaque(drawn, whole, originalW, originalH);
-              base = measureStandingBase(opaque, whole.w, whole.h);
-              if (!config.pieces) lathe = latheProfileOf(opaque, whole.w, whole.h, base);
-            }
-
-            const trimBounds = sheetPixels ? scan.trim : null;
-            if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
-              packedWidth = trimBounds.width;
-              packedHeight = trimBounds.height;
-              trimOffsetX = trimBounds.x;
-              trimOffsetY = trimBounds.y;
-              trimmed = true;
-              trimmedCount++;
-              savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
-            }
-
-            // DX-PRISM: its prism around the anchor it is drawn on (its pivot, else the sprites' default, 0.5, 1).
-            let prismFootprint = null;
-            if (prism !== null) {
-              prism.spec.anchorX = ((frameData.pivot ? frameData.pivot.x : 0.5) * whole.w - whole.x) / originalW;
-              prism.spec.anchorY = ((frameData.pivot ? frameData.pivot.y : 1) * whole.h - whole.y) / originalH;
-              const shown = inferPrism(read, frame, trimBounds, prism.spec, prism.pixels);
-              if (shown !== null) prismFootprint = shown.footprint;
-            }
-
-            const entry = {
-              name: prefixedName,
-              // A frame is drawn from the sheet: the trimmed part of it, when it was trimmed
-              sourceImg: img,
-              sourceRect: trimmed
-                ? { x: frame.x + trimOffsetX, y: frame.y + trimOffsetY, w: packedWidth, h: packedHeight }
-                : frame,
-              width: packedWidth,
-              height: packedHeight,
-              // PixiJS trim metadata: offset within original frame
-              sourceX: trimOffsetX,
-              sourceY: trimOffsetY,
-              // The frame it was exported from (for anchor calculations), and where its sheet's rectangle lies in it.
-              sourceWidth: whole.w,
-              sourceHeight: whole.h,
-              exportedX: whole.x,
-              exportedY: whole.y,
-              pivot: frameData.pivot,
-              isSpritesheetFrame: true,
-              isTrimmed: trimmed,
-              // DX-MAPS: the sheet's height and normal maps (one object per sheet), read through the same sourceRect.
-              maps,
-              // E-496: the frame's rectangle in its sheet, untrimmed: sheets naming the same map files share the twin's
-              // rectangle of a frame at the same place (paintMapsPage).
-              frameRect: frame,
-              // E-603: the part it draws, by which frames alike share a normal map (pieceSheetJson; null: none said).
-              part: frameData.part ?? null,
-              // The sheet's pixels the trim read (null without a trim): the twin page cuts the frame's colour from them
-              // instead of reading the sheet back again.
-              sheetPixels: maps ? sheetPixels : null,
-              // DX-UNSHADED: no light touches the sheet's pixels (its json frame's `unshaded`, the maps table's mark);
-              // H-EDGE: its frames may draw their solid pixels in DX-DEPTH's edge pass (FRAME_GLOW).
-              unshaded,
-              glow: unshaded,
-              // DX-SHADOW3D: its base in its own pixels (untrimmed); a render's lowest contact replaces it (paintMapsPage).
-              base,
-              lathe,
-              // H-EDGE: what the drawn part's alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the pixels the trim read.
-              texels: sheetPixels ? scan.kinds : undefined,
-              // E-448: its solid texels, which the opaque pass's cover counts.
-              solidTexels: sheetPixels ? scan.solidTexels : undefined,
-              // E-576: its largest solid rectangle, the inner draw's (opaquePass.js opaqueInnerWgsl).
-              solidRect: sheetPixels ? scan.solidRect : undefined,
-              footprint: prismFootprint ?? (Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null),
-              // DX-PRISM: a prism was inferred: it stands on its contact as a render does (paintMapsPage).
-              prism: prismFootprint !== null,
-              sunCard,
-              renderDirections: isRenderDirections(config.directions ?? jsonDirections),
-              // The floor its picture was drawn on (its art camera's floorScaleY; 0: the scene's own).
-              artFloor: artCamera !== null ? artCamera.floorScaleY : 0,
-              // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its sheet's file, its texels' hash, the frame whose
-              // rectangle it takes.
-              sourceUrl: sheetUrl,
-              texelHash: -1,
-              aliasOf: null,
-            };
-            const sx = frame.x + trimOffsetX;
-            const sy = frame.y + trimOffsetY;
-            if (words !== null && packedWidth > 0 && packedHeight > 0 && onWholePixels(sx, sy, packedWidth, packedHeight)
-              && insideRegion(hashPixels, sx, sy, packedWidth, packedHeight)) {
-              const rectKey = `${sx},${sy},${packedWidth},${packedHeight}`;
-              const same = onRect.get(rectKey);
-              if (same !== undefined) {
-                entry.texelHash = same.texelHash;
-                entry.aliasOf = same;
-              } else {
-                onRect.set(rectKey, entry);
-                const ox = sx - hashPixels.x;
-                const oy = sy - hashPixels.y;
-                entry.texelHash = scan.hash;
-                if (!maps) {
-                  const key = `${packedWidth}x${packedHeight}:${entry.texelHash}`;
-                  const list = byHash.get(key);
-                  if (list === undefined) byHash.set(key, [entry]);
-                  else {
-                    for (const c of list) {
-                      const cx = c.sourceRect.x - hashPixels.x;
-                      const cy = c.sourceRect.y - hashPixels.y;
-                      if (sameTexels(words, hashPixels.width, cx, cy, words, hashPixels.width, ox, oy, packedWidth, packedHeight)) {
-                        entry.aliasOf = c;
-                        break;
-                      }
-                    }
-                    if (entry.aliasOf === null) list.push(entry);
-                  }
-                }
-              }
-            }
-            imagesToPack.push(entry);
-          }
-
-          if (rotatedFrame !== null) {
-            console.warn(`[assets] "${sheetName}": ${rotatedFrame} lies turned in the sheet (rotated: true), and frames are drawn as they lie. Export it without rotation.`);
-          }
-
-          // 3. Map included animations with prefixed names
-          let proxyIndex = 0;
-          for (const { animName, frameList } of animationsToProcess) {
-            const prefixedAnimName = `${sheetName}_${animName}`;
-            animations[prefixedAnimName] = frameList.map((f) => `${sheetName}_${f}`);
-
-            proxySheets[sheetName].animations[animName] = {
-              originalName: animName,
-              prefixedName: prefixedAnimName,
-              index: proxyIndex,
-            };
-            proxySheets[sheetName].indexToName[proxyIndex] = animName;
-            proxyIndex++;
-          }
-
-          const totalFrames = requiredFrames.size;
-          const savedKB = Math.round(savedPixels * 4 / 1024); // 4 bytes per pixel (RGBA)
-          if (trimImages && trimmedCount > 0) {
-            debugWorkerLog(
-              `  ✅ Loaded spritesheet: ${sheetName} (${totalFrames} frames, ${trimmedCount} trimmed, ~${savedKB}KB saved)`
-            );
-          } else {
-            debugWorkerLog(
-              `  ✅ Loaded spritesheet: ${sheetName} (${totalFrames}/${Object.keys(jsonData.frames).length
-              } frames, ${animationsToProcess.length} animations)`
-            );
-          }
-        })
-      );
-    }
-  }
-
-  // Wait for all assets to load
-  await Promise.all([...individualImagePromises, ...spritesheetPromises]);
-  // SST-0: every source fetched, decoded and read back (trim, base, texels).
+async function buildWithKernels(assets, options) {
+  const { maxAtlasWidth, maxAtlasHeight, atlasPadding } = options;
+  const normalsWithin = shareNormalsAngle(options.shareNormalsWithinDegrees);
+  const { sheets, frames, animations, textures } = await readSources(assets, options);
+  // SST-0: every source fetched, decoded and read back.
   loadMark('atlas sources');
 
-  // Loads finish in network order; ids and indices must not (see orderAtlasByDeclaration).
-  orderAtlasByDeclaration(assetsConfig, imagesToPack, animations, proxySheets);
+  // Each picture's first frame is the one packed, the others take its rectangle.
+  const shared = markSharedPictures(frames, readImagePixels);
+  // Largest first, which packs better.
+  frames.sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height));
+  const pictures = frames.filter((frame) => frame.aliasOf === null);
 
-  // The built-in textures (atlasBuiltins.js), after the scene's assets: _empty is animation index 0, so an accidental
-  // textureId 0 draws nothing; DX-GLOWRADIUS: the glows unshaded where the halos join the entities (unshadedGlows).
-  const builtinEntry = (b) => ({
-    name: b.name,
-    ...(b.unshaded !== undefined ? { unshaded: b.unshaded } : {}),
-    sourceImg: b.image,
-    sourceRect: null,
-    width: b.image.width,
-    height: b.image.height,
-    sourceX: 0,
-    sourceY: 0,
-    sourceWidth: b.image.width,
-    sourceHeight: b.image.height,
-    isSpritesheetFrame: false,
-    sourceUrl: null,
-    texelHash: -1,
-    aliasOf: null,
-  });
-  for (const b of builtins) {
-    imagesToPack.push(builtinEntry(b));
-    if (b.name !== '_empty') animations[b.name] = [b.name];
-  }
-  putPiecesLast(assetsConfig.spritesheets, animations, proxySheets);
-
-  // DX-ATLASDEDUP: frames that show the same picture (atlasDedup.js), grouped in declaration order: each group's first is
-  // packed and drawn, the others take its rectangle.
-  const shared = markSharedPictures(imagesToPack, readImagePixels);
-  if (shared.aliases > 0) {
-    debugWorkerLog(`  🧩 Shared pictures: ${shared.aliases} frames show ${shared.pictures} pictures other frames show, ~${Math.round(shared.texels * 4 / 1024)}KB saved`);
-  }
-
-  // Sort images by size (largest first) for better packing
-  imagesToPack.sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height));
-  const packing = shared.aliases > 0 ? imagesToPack.filter((d) => d.aliasOf === null) : imagesToPack;
-
-  // No need to wait for intermediate images anymore!
-  // We now store references to source images and draw directly to final atlas.
-
-  debugWorkerLog(`🎨 Packing ${packing.length} images into atlas...`);
   loadMark('atlas pack');
+  const placed = packAtlasImages(pictures, maxAtlasWidth, maxAtlasHeight, atlasPadding);
+  pictures.forEach((frame, k) => { frame.rect = placed.rects[k]; });
+  for (const frame of frames) if (frame.aliasOf !== null) frame.rect = frame.aliasOf.rect;
+  // N-488: its sides at multiples of ATLAS_MIP_ALIGN, so its mip levels do not depend on its size. Each page's own; the
+  // texture array's are the largest page's (every frame's UV is over them).
+  const aligned = ({ width, height }) => ({ w: mipAlignedSide(width, maxAtlasWidth), h: mipAlignedSide(height, maxAtlasHeight) });
+  const size = aligned(placed);
+  const pages = placed.pages.map(aligned);
 
-  // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
-  const placement = packAtlasImages(packing, maxWidth, maxHeight, padding);
-  // N-488: its sides at multiples of ATLAS_MIP_ALIGN, so its mip levels do not depend on its size. DX-ONEPATH step 5:
-  // each page's own; the texture array's are the largest page's (every frame's UV is over them).
-  const pageSizes = placement.pages.map((p) => ({ w: mipAlignedSide(p.width, maxWidth), h: mipAlignedSide(p.height, maxHeight) }));
-  const actualWidth = mipAlignedSide(placement.width, maxWidth);
-  const actualHeight = mipAlignedSide(placement.height, maxHeight);
-  let totalTrimmed = 0;
-  let totalPixelsSaved = 0;
-  for (let k = 0; k < packing.length; k++) packing[k].rect = placement.rects[k];
-
-  for (let k = 0; k < imagesToPack.length; k++) {
-    const imgData = imagesToPack[k];
-    // An alias's rectangle is its group's first frame's (its own trim offset, sizes and pivot below).
-    const rect = imgData.aliasOf !== null ? imgData.aliasOf.rect : imgData.rect;
-
-    // Determine if this frame was trimmed (packed size differs from original size)
-    const isTrimmed = imgData.width !== imgData.sourceWidth || imgData.height !== imgData.sourceHeight;
-    if (isTrimmed) {
-      totalTrimmed++;
-      totalPixelsSaved += (imgData.sourceWidth * imgData.sourceHeight) - (imgData.width * imgData.height);
-    }
-
-    frames[imgData.name] = {
-      frame: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
-      // DX-ONEPATH step 5: its page (the texture array's layer), written past the first.
-      ...(rect.page > 0 ? { page: rect.page } : {}),
-      rotated: false,
-      trimmed: isTrimmed,
-      spriteSourceSize: {
-        x: imgData.sourceX + (imgData.exportedX || 0),
-        y: imgData.sourceY + (imgData.exportedY || 0),
-        w: imgData.width,
-        h: imgData.height,
-      },
-      sourceSize: { w: imgData.sourceWidth, h: imgData.sourceHeight },
-    };
-
-    if (imgData.pivot) {
-      frames[imgData.name].pivot = imgData.pivot;
-    }
-
-    imgData.rect = rect;
-  }
-
-  // An atlas past 4096 a side is only possible when the scene raised maxAtlasWidth/Height past it (the packer stays
-  // within them): its own choice, which the keys' docs (ASSETS_DEFAULTS) explain. It warned on every load, so a demo
-  // mode packing 8190 px (Predator ?light3d=1) started with a warning.
-
-  // The atlas's pixels: each frame drawn from its source at its rectangle (composeList: what a renderer composing the
-  // atlas on the GPU draws). willReadFrequently: the decal textures read it back.
   loadMark('atlas draw');
-  const canvases = [];
-  const contexts = [];
-  for (let p = 0; p < pageSizes.length; p++) {
-    const { w, h } = pageSizes[p];
-    const compose = atlasComposeList(imagesToPack, w, h, p);
-    const canvas = makeCanvas2d(w, h);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.clearRect(0, 0, w, h);
-    drawComposeList(ctx, compose);
-    canvases.push(canvas);
-    contexts.push(ctx);
-  }
+  const contexts = pages.map((page, p) => drawPage(page, pictures.filter((frame) => frame.rect.page === p)));
 
-  // DX-MAPS: the twin page, when a sheet has maps; the bake asks for its texels too (keepMapsTexels). E-496: the page
-  // holds the frames with maps alone, each frame's window in its json frame (`maps`), its size in meta.mapsSize.
-  const format = twinFormatFor(imagesToPack);
   loadMark('atlas maps');
-  const twinPacked = format !== 'heightAndNormal';
-  const twinA = paintMapsPage(imagesToPack, maxWidth, maxHeight, keepMapsTexels || twinPacked || !wantMapsCanvas, wantMapsCanvas && !twinPacked, normalsWithin);
+  const mapsFormat = twinFormatFor(frames);
+  const whole = paintMapsPage(frames, maxAtlasWidth, maxAtlasHeight, normalsWithin);
   // E-497: the page in its format (the windows stay in full-resolution texels; the shaders read through the format).
-  const twin = twinA !== null && twinPacked ? twinPageIn(twinA, format, keepMapsTexels || !wantMapsCanvas, wantMapsCanvas) : twinA;
-  const mapsCanvas = twin !== null ? twin.canvas : null;
-  const mapsTexels = twin !== null ? twin.texels : null;
-  if (twin !== null) {
-    for (const d of imagesToPack) {
-      if (!d.mapsAt || !frames[d.name]) continue;
-      // Its marks: heights (a height map), relief (DX-RELIEF: a relief map and no height map).
-      const at = { x: d.mapsAt.x, y: d.mapsAt.y };
-      if (d.maps.heightImg) at.heights = true;
-      else if (d.maps.reliefImg) at.relief = true;
-      frames[d.name].maps = at;
-    }
-  }
-  // DX-UNSHADED: an unshaded sheet's frames say so in their json frame (the maps table's mark), without a twin page.
-  for (const d of imagesToPack) {
-    if (d.unshaded === true && frames[d.name]) frames[d.name].unshaded = true;
-  }
-  // DX-SHADOW3D: each frame's base travels with its rectangle (the Pixi worker writes it into the texture table).
-  for (const d of imagesToPack) {
-    const b = d.base;
-    if (!b || !frames[d.name]) continue;
-    // N-412: a render with no height map (its frames drawn from many directions, a light shown the frame it sees) stands
-    // on its lowest opaque row, that far from its anchor towards the light, as a render with one stands on its contact;
-    // measured as a picture of one view, its card stood that far towards the camera, and a barn's or a car's shadow
-    // came out below it. It casts its card for every light (no heights to build columns from).
-    if (b.contact === undefined && d.renderDirections && !d.maps?.heightImg) {
-      frames[d.name].base = { contact: b.bottom - 0.5, heightPerRow: -1, card: true, mapless: true };
-      if (d.artFloor > 0) frames[d.name].base.artFloor = d.artFloor;
-      continue;
-    }
-    frames[d.name].base = b.contact >= 0
-      ? (d.sunCard ? { contact: b.contact, heightPerRow: b.heightPerRow, card: true } : { contact: b.contact, heightPerRow: b.heightPerRow })
-      : { cx: b.cx, rx: b.rx, ry: b.ry };
-    // A render's card is worked out on the floor its picture was drawn on (the Pixi worker's texture table, pre-render's turn).
-    if (b.contact >= 0 && d.artFloor > 0) frames[d.name].base.artFloor = d.artFloor;
-    // A render with its footprint casts its solid swept north to it (the Pixi worker's footprint texture).
-    if (b.contact >= 0 && d.footprint) frames[d.name].footprint = d.footprint;
-  }
-  // DX-LATHE: each frame's lathe profile (latheProfile.js), to half a px: the Pixi worker writes it by texture id.
-  for (const d of imagesToPack) {
-    if (d.lathe && frames[d.name]) frames[d.name].lathe = Array.from(d.lathe, (v) => Math.round(v * 2) / 2);
-  }
-  // H-EDGE: what each frame's texels hold, in its base too (the texture table keeps them a frame).
-  markFrameTexels(frames, imagesToPack);
+  const twin = whole !== null ? twinPageInFormat(whole.texels, whole.width, whole.height, mapsFormat) : null;
 
-  // The individual textures' names, which the page registers as spritesheet ids (setSpritesheet("ball") works for a
-  // static texture).
-  const individualTextures = [];
-  for (const [name, url] of Object.entries(assetsConfig)) {
-    if (name === 'spritesheets' || typeof url !== 'string') continue;
-    individualTextures.push(name);
-  }
-
-  const atlasJson = {
-    frames: frames,
-    animations: animations,
-    meta: {
-      image: 'bigAtlas.png',
-      format: 'RGBA8888',
-      // The texture array's size; DX-ONEPATH step 5: each page's (its picture's) in `pages`, a frame's page in its frame.
-      size: { w: actualWidth, h: actualHeight },
-      pages: pageSizes.map((p) => ({ w: p.w, h: p.h })),
-      scale: 1,
-      proxySheets,
-      individualTextures,
-      maps: twin !== null,
-      // E-496: the twin page's own size (each frame's window in it: its json frame's `maps`).
-      ...(twin !== null ? { mapsSize: { w: twin.width, h: twin.height } } : {}),
-      // E-497: the twin page's format, when it is not heightAndNormal (the renderer's setTwinFormat).
-      ...(twin !== null && format !== 'heightAndNormal' ? { mapsFormat: format } : {}),
-      // DX-UNSHADED: a sheet is unshaded (assets or its json's meta.unshaded): the Pixi worker runs the unshaded pass.
-      unshaded: imagesToPack.some((d) => d.unshaded === true),
-    },
-  };
-
-  // Log creation summary with trim stats
-  const frameCount = Object.keys(frames).length;
-  const animCount = Object.keys(animations).length;
-  const savedKB = Math.round(totalPixelsSaved * 4 / 1024); // 4 bytes per RGBA pixel
-
-  const pagesText = pageSizes.length > 1 ? ` (${pageSizes.length} pages)` : '';
-  if (trimImages && totalTrimmed > 0) {
-    debugWorkerLog(
-      `✅ BigAtlas created: ${actualWidth}x${actualHeight}${pagesText} with ${frameCount} frames (${packing.length} pictures), ${animCount} animations\n` +
-      `   📐 Trimming: ${totalTrimmed}/${frameCount} frames trimmed, ~${savedKB}KB saved`
-    );
-  } else {
-    debugWorkerLog(
-      `✅ BigAtlas created: ${actualWidth}x${actualHeight}${pagesText} with ${frameCount} frames, ${animCount} animations`
-    );
-  }
-  // The decal textures, from the pages drawn here: every frame read once, from its own page.
-  const atlas = atlasTablesOf(atlasJson);
-  const decalTextures = decals ? decalTexturesOfPages(atlas, contexts) : null;
-  loadMark('atlas built');
-
-  return {
-    // DX-ONEPATH step 5: a canvas a page, in page order.
-    canvases,
-    mapsCanvas,
-    mapsTexels: twin !== null ? mapsTexels : null,
+  const atlas = packedTables({
+    sheets,
+    animations,
+    size,
+    pages,
     mapsSize: twin !== null ? { w: twin.width, h: twin.height } : null,
-    atlas,
-    json: atlasJson,
-    decals: decalTextures,
-  };
-}
-
-/**
- * The draws that compose a packed atlas, in pack order: each placed frame's source (an image, a sheet, a canvas or their
- * ImageBitmap) and the rectangle of it drawn at the frame's rectangle, at 1:1; a frame that takes another's rectangle
- * (DX-ATLASDEDUP, `aliasOf`) none. The CPU path draws them into a 2D canvas
- * (drawComposeList); a renderer composing the atlas on the GPU draws the same list into an empty texture of
- * width × height (each source uploaded once, each draw a copy of its rectangle).
- * @param {Array<{ rect?: { x: number, y: number, width: number, height: number }, sourceImg: object,
- *   sourceRect: { x: number, y: number, w: number, h: number } | null, aliasOf?: object | null }>} imagesToPack
- * @param {number} width
- * @param {number} height
- * @param {number} [page] DX-ONEPATH step 5: the page whose frames are drawn (a rect's `page`, 0 without one)
- * @returns {{ width: number, height: number, sources: object[], draws: Int32Array }} draws: 7 ints a draw, (source index,
- *   sx, sy, w, h, dx, dy)
- */
-export function atlasComposeList(imagesToPack, width, height, page = 0) {
-  const sources = [];
-  const index = new Map();
-  const draws = [];
-  for (const d of imagesToPack) {
-    // DX-ATLASDEDUP: an alias's picture is drawn by its group's first frame.
-    if (!d.rect || d.aliasOf || (d.rect.page | 0) !== page) continue;
-    let i = index.get(d.sourceImg);
-    if (i === undefined) {
-      i = sources.length;
-      sources.push(d.sourceImg);
-      index.set(d.sourceImg, i);
-    }
-    const sr = d.sourceRect;
-    draws.push(i, sr ? sr.x : 0, sr ? sr.y : 0, d.rect.width, d.rect.height, d.rect.x, d.rect.y);
-  }
-  return { width, height, sources, draws: Int32Array.from(draws) };
-}
-
-/**
- * Draw a compose list into a 2D context, as createBigAtlas drew the atlas before SST-5: a sheet's frame through its
- * source rectangle, an image or canvas whole.
- * @param {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D} ctx
- * @param {ReturnType<typeof atlasComposeList>} list
- */
-export function drawComposeList(ctx, list) {
-  const { sources, draws } = list;
-  for (let k = 0; k < draws.length; k += 7) {
-    const img = sources[draws[k]];
-    const w = draws[k + 3];
-    const h = draws[k + 4];
-    ctx.drawImage(img, draws[k + 1], draws[k + 2], w, h, draws[k + 5], draws[k + 6], w, h);
-  }
-}
-
-/**
- * H-EDGE: each packed frame's `base.texels` in the atlas's json (frameBase.js FRAME_SOFT, FRAME_HALF, FRAME_GLOW), for
- * the texture table (instancedSpriteBatch.js buildTextureLut): its alphas as the scans found them (d.texels: the frame's
- * drawn rectangle of its sheet, or its image), and FRAME_GLOW when its sheet is unshaded (d.glow: DX-UNSHADED, the
- * sheet's mark). A frame no scan read keeps no key (FRAME_UNSCANNED in the table).
- * @param {Record<string, { base?: object }>} frames the atlas's json frames
- * @param {Array<{ name: string, texels?: number, glow?: boolean }>} imagesToPack
- */
-export function markFrameTexels(frames, imagesToPack) {
-  for (const d of imagesToPack) {
-    const f = frames[d.name];
-    if (!f || typeof d.texels !== 'number') continue;
-    f.base = { ...(f.base || {}), texels: d.texels | (d.glow === true ? FRAME_GLOW : 0) };
-    // E-448: its solid texels (alpha 255), which the opaque pass's cover counts.
-    if (typeof d.solidTexels === 'number') f.base.solidTexels = d.solidTexels;
-    // E-576: its largest solid rectangle (texels from the drawn part's corner), WebGPU's inner draw's.
-    if (Array.isArray(d.solidRect)) f.base.solidRect = d.solidRect;
-  }
-}
-
-/**
- * Helper: Load an image from URL
- * @private
- */
-export async function loadImage(url) {
-  // Workers (and some environments) have no HTMLImageElement — use fetch + ImageBitmap.
-  if (typeof Image === 'undefined') {
-    const { body } = await fetchAssetRead(url, 'image', (r) => r.blob());
-    return createImageBitmap(body);
-  }
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    // DX-GUARDS C6: an <img> error carries no status; the error names the URL and asks the server for it.
-    img.onerror = () => imageLoadError(url).then(reject);
-    img.src = url;
+    mapsFormat: twin !== null ? mapsFormat : 'heightAndNormal',
+    individualTextures: textures,
   });
+  const decals = options.decals ? decalTexturesOfPages(atlas, contexts) : null;
+  loadMark('atlas built');
+  debugWorkerLog(`✅ BigAtlas: ${size.w}x${size.h}, ${pages.length} pages, ${atlas.animationCount} animations, ${frames.length} frames `
+    + `of ${pictures.length} pictures (~${Math.round(shared.texels * 4 / 1024)} KB shared)`);
+  return { canvases: contexts.map((context) => context.canvas), mapsTexels: twin !== null ? twin.texels : null, atlas, decals };
 }
 
-/** The trim's reused canvas (getTrimBounds). */
-let trimCanvas = null;
-let trimCtx = null;
-
 /**
- * Helper: Find the tight bounding box of non-transparent pixels in an image
- * Returns its { x, y, width, height } with the rest of its scan (frameScan.js) and its pixels, or null if fully transparent
- * @private
- * @param {HTMLImageElement|HTMLCanvasElement} img - Image to analyze
- * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent (0-255)
+ * The sources read: the atlas's sheets (its own first: the scene's textures and the built-ins), their frames and their
+ * animations. All in the order the scene declares them, whatever the order the loads end in: components store their numbers
+ * (saves, hot reload).
+ * @returns {Promise<{ sheets: AtlasSheet[], frames: import('./packedFrame.js').AtlasFrame[],
+ *   animations: import('./packedFrame.js').AtlasAnimation[], textures: string[] }>}
  */
-export function getTrimBounds(img, alphaThreshold = 0) {
-  // Draw image to canvas to read pixel data
-  const w = img.width;
-  const h = img.height;
-  if (w === 0 || h === 0) return null;
-
-  // Reuse trim canvas if available
-  if (!trimCanvas) {
-    trimCanvas = makeCanvas2d(w, h);
-    trimCtx = trimCanvas.getContext('2d', { willReadFrequently: true });
-  }
-  const canvas = trimCanvas;
-  const ctx = trimCtx;
-
-  // Resize if needed
-  if (canvas.width < w || canvas.height < h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0);
-
-  const pixels = { data: ctx.getImageData(0, 0, w, h).data, x: 0, y: 0, width: w, height: h };
-  const { trim, ...scan } = scanFrames(pixels, [{ x: 0, y: 0, w, h }], alphaThreshold)[0];
-  // pixels: the whole image's, for its base and lathe (trimImage hands them on, not kept).
-  return trim === null ? null : { ...trim, ...scan, pixels };
-}
-
-/**
-/**
- * DX-PRISM: what an isometric sheet (`isometricPrism: true`) needs to have its frames' prisms inferred: the twin buffers
- * its maps are written into (prismMapsFor, over the pixels read), those buffers as the sheet's maps, and the camera its
- * art was drawn for (its artCamera, else the scene's), whose anchor each frame fills in. Null, warned, when it cannot be:
- * the sheet brings maps of its own (they win), or there is no camera to read the picture with.
- */
-function prismSheet(sheetName, read, ownMaps, artCamera, sceneFloorScaleY, sceneHeightScaleY) {
-  if (ownMaps) {
-    console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism is left out, the sheet's own height and normal maps are used`);
-    return null;
-  }
-  const floorScaleY = artCamera !== null ? artCamera.floorScaleY : sceneFloorScaleY;
-  const heightScaleY = artCamera !== null ? artCamera.heightScaleY : sceneHeightScaleY;
-  if (!(floorScaleY > 0) || !(heightScaleY > 0)) {
-    console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism needs a camera that shows height (config.camera, or the sheet's artCamera)`);
-    return null;
-  }
-  if (read === null) return null;
-  const pixels = prismMapsFor(read);
-  return {
-    pixels,
-    // Its own key: no other sheet shares these maps' rectangles (paintMapsPage, E-496). The heights are px of height of
-    // the art's camera, scaled to the scene's as a sheet's own maps are (artCameraHeightScale).
-    maps: {
-      heightImg: pixels.heights, normalImg: pixels.normals, reliefImg: null, maxHeight: 0, key: `prism|${sheetName}`,
-      heightScale: artCamera !== null ? artCameraHeightScale(artCamera, sceneHeightScaleY) : 1,
-    },
-    spec: { anchorX: 0.5, anchorY: 1, floorScaleY, heightScaleY },
-  };
-}
-
-/**
- * N-530: a loose texture's standing base (frameBase.js measureStandingBase, as a sheet frame's), over a rectangle of the
- * pixels a trim read (alpha above 127 opaque, as a frame's): in that rectangle's own px, the frame the texture draws.
- * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels
- * @param {{ x: number, y: number, width: number, height: number }} rect in the image's px
- * @returns {{ bottom: number, cx: number, rx: number, ry: number } | null}
- */
-export function standingBaseOf(pixels, rect) {
-  return measureStandingBase(rectOpaque(pixels, rect.x, rect.y), rect.width, rect.height);
-}
-
-/**
- * The alpha test a frame's base and lathe are measured with: pixel (x0 + i, y0 + j) of the image, in the pixels a trim
- * read, opaque above 127 (outside them, clear).
- * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels
- * @param {number} x0 the frame's left in the image's px
- * @param {number} y0 its top
- * @returns {(i: number, j: number) => boolean}
- */
-function rectOpaque(pixels, x0, y0) {
-  const { data, x: px, y: py, width: pw, height: ph } = pixels;
-  // Whole pixels: a frame off them (N-520) read another channel of the pixel.
-  const left = Math.floor(x0 - px);
-  const top = Math.floor(y0 - py);
-  return (i, j) => {
-    const x = left + i;
-    const y = top + j;
-    return x >= 0 && y >= 0 && x < pw && y < ph && data[(y * pw + x) * 4 + 3] > 127;
-  };
-}
-
-/** The same test over the frame the picture was exported from (atlasFrames.js exportedFrame): clear round the picture. */
-function exportedOpaque(opaque, whole, w, h) {
-  const x0 = Math.round(whole.x);
-  const y0 = Math.round(whole.y);
-  return (i, j) => i >= x0 && j >= y0 && i < x0 + w && j < y0 + h && opaque(i - x0, j - y0);
-}
-
-/**
- * DX-LATHE: a frame's lathe profile (latheProfile.js measureLatheProfile) from its alpha test and base, or null for one
- * that has none (empty, no base).
- * @param {(i: number, j: number) => boolean} opaque
- * @param {number} w the frame's untrimmed size
- * @param {number} h
- * @param {{ bottom: number, ry: number } | null} base
- * @returns {Float32Array | null}
- */
-function latheProfileOf(opaque, w, h, base) {
-  if (!base) return null;
-  const out = new Float32Array(LATHE_PROFILE_FLOATS);
-  measureLatheProfile(opaque, w, h, base, out);
-  return out[0] > 1.5 ? out : null;
-}
-
-/**
- * Helper: Trim transparent pixels from an image
- * Returns a new canvas with trimmed content and the trim bounds
- * @private
- * @param {HTMLImageElement|HTMLCanvasElement} img - Image to trim
- * @param {number} alphaThreshold - Pixels with alpha <= this are trimmed
- * @returns {{canvas: HTMLCanvasElement, bounds: {x, y, width, height}, wasTrimmed: boolean,
- *   pixels: { data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} | null} pixels: the image's,
- *   as the trim read them
- */
-export function trimImage(img, alphaThreshold = 0) {
-  const read = getTrimBounds(img, alphaThreshold);
-  if (!read) return null; // Fully transparent
-  // DX-ATLASDEDUP: the pixels the trim read go beside the bounds (the atlas keeps the bounds; the pixels are hashed and
-  // let go).
-  const { pixels, ...bounds } = read;
-
-  // If no trimming needed (bounds = full image), return original
-  if (bounds.x === 0 && bounds.y === 0 &&
-    bounds.width === img.width && bounds.height === img.height) {
-    return { canvas: img, bounds, wasTrimmed: false, pixels };
-  }
-
-  // Create trimmed canvas
-  const trimmedCanvas = makeCanvas2d(bounds.width, bounds.height);
-  const trimmedCtx = trimmedCanvas.getContext('2d');
-
-  trimmedCtx.drawImage(
-    img,
-    bounds.x, bounds.y, bounds.width, bounds.height,
-    0, 0, bounds.width, bounds.height
-  );
-
-  return { canvas: trimmedCanvas, bounds, wasTrimmed: true, pixels };
-}
-
-/**
- * Helper: Load a spritesheet (JSON + PNG)
- * @private
- */
-export async function loadSpritesheet(name, config) {
-  if (config.jsonData && config.img) {
-    // N-519: a decoded sheet brings its maps already made (an .lpc character's normal map: pieceAssets.js).
-    return { img: config.img, jsonData: config.jsonData, maps: config.maps ?? null };
-  }
-
-  if (!config.json || !config.png) {
-    throw new Error(`Invalid spritesheet config for "${name}": missing json or png`);
-  }
-
-  const heightSpec = config.heightMap;
-  // A heightMap written as { png, maxHeight } fails the sheet before anything loads (a plain URL is WeedJS's 16 bits).
-  if (heightSpec && typeof heightSpec === 'object') {
-    const problem = heightMapObjectProblem(heightSpec);
-    if (problem !== null) throw new Error(`WeedJS: assets.spritesheets.${name}.${problem}`);
-  }
-  // DX-GUARDS C6: a 404 used to reach .json() and read "Unexpected token '<'".
-  const heightUrl = typeof heightSpec === 'string' ? heightSpec : heightSpec?.png;
-  // DX-RELIEF: a greyscale relief map, `{ png, strength }` (or its url): its normals, its surface's height.
-  const reliefSpec = config.reliefMap;
-  const reliefUrl = typeof reliefSpec === 'string' ? reliefSpec : reliefSpec?.png;
-  const [jsonData, img, heightImg, normalImg, reliefImg] = await Promise.all([
-    fetchAssetJson(config.json, `spritesheet "${name}" JSON`),
-    loadImage(config.png),
-    // DX-MAPS: the sheet's twins, same frames in the same places.
-    heightUrl ? loadImage(heightUrl) : null,
-    config.normalMap ? loadImage(config.normalMap) : null,
-    reliefUrl ? loadImage(reliefUrl) : null,
+async function readSources({ spritesheets = {}, ...rest }, options) {
+  const own = new AtlasSheet(0, '');
+  const sheets = Object.entries(spritesheets).map(([name, config], i) => new AtlasSheet(i + 1, name, config.pieces === true));
+  const textures = Object.keys(rest).filter((name) => typeof rest[name] === 'string');
+  const [pictures] = await Promise.all([
+    Promise.all(textures.map((name) => readTexture(own, name, rest[name], options))),
+    ...sheets.map((sheet) => readSheet(sheet, spritesheets[sheet.name], options)),
   ]);
-  // DX-UNSHADED: a sheet no light touches (its assets config or its json's meta): a mark a frame in the maps table, no
-  // twin page.
-  const unshaded = config.unshaded === true || jsonData?.meta?.unshaded === true;
-  const maxHeight = Number(heightSpec?.maxHeight) > 0 ? Number(heightSpec.maxHeight) : 0;
-  const reliefStrength = Number(reliefSpec?.strength) > 0 ? Number(reliefSpec.strength) : RELIEF_STRENGTH;
-  // E-496: which map files these are: sheets with the same key share the twin page's rectangles (paintMapsPage).
-  const key = JSON.stringify([heightUrl || '', config.normalMap || '', maxHeight, reliefUrl || '', reliefUrl ? reliefStrength : 0]);
-  const maps = heightImg || normalImg || reliefImg ? { heightImg, normalImg, reliefImg, maxHeight, reliefStrength, key, heightScale: 1 } : null;
-  // DX-MAPCAMERA: the camera its art was drawn for: its assets entry's, else its json's (createBigAtlas scales to it).
-  const artCamera = readArtCamera(config.artCamera) ?? readArtCamera(jsonData?.meta?.artCamera);
-  return { img, jsonData, maps, unshaded, artCamera };
+  const builtins = options.builtins.map((builtin) => builtinFrame(own, builtin));
+  // _empty is the atlas's first animation, so an accidental texture id 0 draws nothing.
+  const first = [...builtins.filter(({ name }) => name === '_empty'), ...pictures];
+  const last = builtins.filter(({ name }) => name !== '_empty');
+  for (const frame of [...first, ...last]) own.addPicture(frame);
+  const animationsOf = (some) => some.flatMap((sheet) => sheet.animations);
+  return {
+    sheets: [own, ...sheets],
+    frames: [...pictures, ...sheets.flatMap((sheet) => sheet.frames), ...builtins],
+    // B3: a piece character's after every other one, the built-ins too: they are drawn by global frame id, and the
+    // components' 16-bit texture columns, which name an animation by its index, then hold every one they can name
+    // (frameIds.js assertColumnAnimations), whatever the number of characters.
+    animations: [
+      ...own.animations.slice(0, first.length),
+      ...animationsOf(sheets.filter((sheet) => !sheet.pieces)),
+      ...own.animations.slice(first.length),
+      ...animationsOf(sheets.filter((sheet) => sheet.pieces)),
+    ],
+    textures,
+  };
+}
+
+/** A page of the atlas: each picture drawn from its source at its rectangle. Its context, which the decal textures read back. */
+function drawPage({ w, h }, pictures) {
+  const context = makeCanvas2d(w, h).getContext('2d', { willReadFrequently: true });
+  for (const { sourceImg, sourceRect, rect } of pictures) {
+    // Whole pixels: a sheet exported scaled puts frames on halves (N-520).
+    const width = Math.trunc(rect.width);
+    const height = Math.trunc(rect.height);
+    context.drawImage(sourceImg, Math.trunc(sourceRect.x), Math.trunc(sourceRect.y), width, height, rect.x, rect.y, width, height);
+  }
+  return context;
 }

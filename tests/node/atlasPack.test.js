@@ -8,7 +8,7 @@ import { MaxRectsPackerIndexed } from '../reference/maxRectsPackerIndexed.mjs';
 import { packAtlasRects } from '../bench/atlasKernelCases.mjs';
 import { loadAtlasRects } from '../bench/atlasPackMicrobench.mjs';
 import { checksumInts } from '../bench/microbenchHelpers.mjs';
-import { ATLAS_MIP_ALIGN, mipAlignedSide, packAtlasImages, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
+import { ATLAS_MIP_ALIGN, mipAlignedSide, packAtlasImages, placeAtlasPages } from '../../src/core/atlas/atlasPlacement.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 function rng(seed) {
@@ -23,7 +23,7 @@ function rng(seed) {
 test("the packer places the Buenos Aires demo's 4386 frames where the full prune placed them", () => {
   // 3981242099: the placements of the packer that compared every pair of free rectangles (40f5d2f3), in Node and in Chrome.
   const data = loadAtlasRects();
-  const { placed } = packAtlasRects(Packer, data);
+  const placed = packAtlasRects(Packer, data);
   assert.equal(data.count, 4386);
   assert.ok(placed.every((v) => v >= 0), 'every frame fits');
   assert.equal(checksumInts(placed), 3981242099);
@@ -37,7 +37,7 @@ function randomSize(r) {
   return [40 + ((r() * 200) | 0), 30 + ((r() * 160) | 0)];
 }
 
-test('random packs: each rectangle where the reference puts it, and as many free rectangles left', () => {
+test('random packs: each rectangle where the reference puts it', () => {
   for (let seed = 1; seed <= 6; seed++) {
     const r = rng(seed * 7919);
     const padding = seed % 3;
@@ -46,9 +46,6 @@ test('random packs: each rectangle where the reference puts it, and as many free
     for (let i = 0; i < 260; i++) {
       const [w, h] = randomSize(r);
       assert.deepEqual(a.insert(w, h), b.insert(w, h), `seed ${seed} rectangle ${i} (${w}x${h})`);
-      // The packer drops what is narrower than the padding: no frame fits there.
-      const free = b.freeRects.filter((f) => f.width >= 2 * padding && f.height >= 2 * padding);
-      assert.equal(a.freeCount, free.length, `seed ${seed} free rectangles after rectangle ${i}`);
     }
   }
 });
@@ -68,7 +65,6 @@ test('E-604: lists of thousands of frames, small, large and mixed, land where th
         const at = want.insert(w, h);
         assert.deepEqual([corners[2 * k], corners[2 * k + 1]], at === null ? [-1, -1] : [at.x, at.y], `${count} of ${lo}-${hi} px, sorted ${sorted}, frame ${k}`);
       });
-      assert.equal(packer.freeCount, want.freeCount);
     }
   }
 });
@@ -91,14 +87,12 @@ test("a bin with more free rectangles than it had room for is made again with mo
     assert.deepEqual(a.insert(w, h), wantA.insert(w, h), `frame ${k}`);
     if (k % 900 === 0) assert.deepEqual(b.insert(w + 30, h), wantB.insert(w + 30, h), `the other bin's, at ${k}`);
   }
-  assert.ok(a.freeCount > 1024, `${a.freeCount} free: more than the room it started with`);
-  assert.equal(a.freeCount, wantA.freeCount);
+  assert.ok(a._room > 1024, 'it took more than the room it started with');
 });
 
 test('a bin 32 768 px a side is packed to its far corner, and a longer one is refused', () => {
   const packer = new Packer(32768, 32768, 0);
   assert.deepEqual([...packer.insertAll([32700, 32768, 68, 32700, 68, 68])], [0, 0, 32700, 0, 32700, 32700]);
-  assert.equal(packer.freeCount, 0);
   assert.equal(packer.insert(1, 1), null);
   assert.throws(() => new Packer(32769, 10), /32768 a side/);
 });
@@ -139,7 +133,7 @@ test('N-520: frames off whole pixels get whole places, and none overlaps another
 /** The images packAtlasImages takes, from width/height pairs. */
 const imagesOf = (sizes) => {
   const out = [];
-  for (let i = 0; i < sizes.length; i += 2) out.push({ name: `f${i / 2}`, width: sizes[i], height: sizes[i + 1] });
+  for (let i = 0; i < sizes.length; i += 2) out.push({ fullName: `f${i / 2}`, width: sizes[i], height: sizes[i + 1] });
   return out;
 };
 

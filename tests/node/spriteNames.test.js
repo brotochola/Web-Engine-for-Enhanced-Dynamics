@@ -42,7 +42,7 @@ const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'hurt'];
 /**
  * An atlas as atlasBuild.js lays it out: textures (one-frame animations of their own name), the built-in _white, then
  * each spritesheet's animations prefixed with its name (`civil1_walk_down`), and a piece asset's (pieceSheetJson: a
- * one-frame animation a rectangle, and each part an animation whose frame is its rectangle's) last (putPiecesLast).
+ * one-frame animation a rectangle, and each part an animation whose frame is its rectangle's) last.
  * `filler` more textures before the pieces push them past bigAtlas's first 65 535 animations.
  */
 function atlasSpec(filler = 0) {

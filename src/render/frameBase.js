@@ -41,21 +41,9 @@ export const FRAME_UNSCANNED = 8;
  * (the edge pass's plain cull, the opaque passes). The gradients and circles are left unscanned (their edges are soft).
  */
 export const BUILTIN_FRAME_TEXELS = Object.freeze({
-  _empty: Object.freeze({ texels: 0, solidTexels: 0 }),
-  _white: Object.freeze({ texels: 0, solidTexels: 64, solidRect: Object.freeze([0, 0, 8, 8]) }),
+  _empty: Object.freeze({ kinds: 0, solidTexels: 0 }),
+  _white: Object.freeze({ kinds: 0, solidTexels: 64, solidRect: Object.freeze([0, 0, 8, 8]) }),
 });
-
-/**
- * E-378: a frame's base with its texels where the atlas has none for it and it is a built-in that BUILTIN_FRAME_TEXELS
- * knows (its json base otherwise, or undefined).
- * @param {string} name the frame's name in the atlas
- * @param {object|undefined} base its json base
- * @returns {object|undefined}
- */
-export function frameBaseWithBuiltinTexels(name, base) {
-  if (typeof base?.texels === 'number' || !Object.hasOwn(BUILTIN_FRAME_TEXELS, name)) return base;
-  return { ...(base || {}), ...BUILTIN_FRAME_TEXELS[name] };
-}
 
 /**
  * H-EDGE: the texture table's soft-or-glow bit (instancedSpriteBatch.js packTextureLutRgba), set for a frame that has a

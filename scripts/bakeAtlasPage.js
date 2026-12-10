@@ -72,7 +72,7 @@ export async function bakeScene({ sceneModule, sceneExport, upload }) {
   const started = performance.now();
   const packed = await buildAtlas({
     sources,
-    options: { ...atlasPackOptions(config), decals: false, keepMapsTexels: true },
+    options: { ...atlasPackOptions(config), decals: false },
     builtins: atlasBuiltinsOf(config),
   });
   const packMs = performance.now() - started;

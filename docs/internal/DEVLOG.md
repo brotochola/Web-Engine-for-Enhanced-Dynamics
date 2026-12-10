@@ -14,14 +14,14 @@ noticed. A scene loads its bake or its files now, never both.
 
 **The bake's description weighed more than its picture.** 27 MB of JSON that named each of 65 000 frames, parsed on the page
 and then copied whole to every worker. It is a binary file now, columns of numbers that are read where they land, in
-memory every thread shares. A name is looked up the first time somebody asks for it. The picture is a WebP, half of the PNG and the
-same pixels.
+memory every thread shares. A name is looked up the first time somebody asks for it. The picture is a WebP, half of the PNG, and
+every pixel that shows is the same.
 
 **Forty-seven characters were forty-seven copies of one skeleton.** 656 422 layers, and 1 023 different places to put
 one. Every character brought its own tables and every worker its own clone: 37 MB a thread. They are in memory once, 7 MB
 for everybody, whether the scene is baked or not. The `.lpc` itself stays whole, so anyone can take one and use it alone.
 
-**96 MB to 12, and 8.1 seconds to 2.2.** Without the bake it was 87 seconds that same morning: the packer compared every
+**96 MB to 11, and 8.1 seconds to 2.2.** Without the bake it was 87 seconds that same morning: the packer compared every
 free rectangle with every other one. It looks them up by size and by place now, in C, and places 56 000 pictures in a fifth of
 a second. The second visit does not pack at all.
 

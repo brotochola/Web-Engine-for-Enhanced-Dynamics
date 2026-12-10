@@ -43,7 +43,7 @@ export async function run({ atlas = null, rows = 54, reps = 7, js = false } = {}
     pack[side] = await runs(() => packAtlasRects(side === 'c' ? MaxRectsPacker : MaxRectsPackerIndexed, rects), reps);
     scan[side] = await runs(() => (side === 'c' ? scanFrames : scanFramesReference)(pixels, frames, 0), reps);
   }
-  const same = String(pack.c.value.placed) === String(pack.js.value.placed) && JSON.stringify(scan.c.value) === JSON.stringify(scan.js.value);
+  const same = String(pack.c.value) === String(pack.js.value) && JSON.stringify(scan.c.value) === JSON.stringify(scan.js.value);
   const times = ({ firstMs, medianMs }) => ({ firstMs, medianMs });
   return {
     compileMs: compile.ms, instantiateBothMs: bind.ms, same,

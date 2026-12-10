@@ -24,7 +24,7 @@ function lpcCharacterEntry(assetName, entry) {
 
 /**
  * N-519: an .lpc character's maps for the atlas's twin page, in the shape a sheet's loaded maps take
- * (atlasBuild.js loadSpritesheet): its normal map alone. The .lpc's normals are the card's (x along the piece, y up it, z
+ * (sourceFrames.js loadSpritesheet): its normal map alone. The .lpc's normals are the card's (x along the piece, y up it, z
  * towards the camera), the frame's camera space a sheet's normal map holds; each layer's turn and flip turn them where
  * the G-buffer writes them. The relief (how far a pixel bulges out of its card) stays out: it is no height above the
  * floor. `key` is the file, so two entries of one file share the twin's rectangles.
@@ -70,8 +70,8 @@ function runtimePart({ pieceSpriteNames, rectSprites, partSprites, frameNames, .
 }
 
 /**
- * Load a scene's piece characters, the .lpc ones as declared, then the Adobe ones: the atlas ranks sheets by this order
- * (orderAtlasByDeclaration) and their ids follow it, so N-524 none depends on which load ends first. One that fails is
+ * Load a scene's piece characters, the .lpc ones as declared, then the Adobe ones: the atlas numbers its sheets in this order
+ * and their ids follow it, so N-524 none depends on which load ends first. One that fails is
  * reported and left out.
  * @param {{ LpcCharacters: object, AdobeAnimateAnimations: object }} sources
  * @param {{ lit: boolean, read: (url: string, what: string) => Promise<ArrayBuffer> }} opts lit: their normal maps too

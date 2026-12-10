@@ -11,6 +11,7 @@ import { missingBuiltins } from './atlasBuiltins.js';
 import { decalTexturesOfImages } from './atlasFrames.js';
 import { declarationHash } from './atlasSources.js';
 import { canvasOf, makeCanvas2d } from './canvas2d.js';
+import { dataBitmap } from './packedBitmaps.js';
 
 /**
  * A file named beside another asset: `name` in the folder of `url` (its query and hash left out). An absolute URL or a
@@ -53,9 +54,6 @@ export function bitmapTexels(bitmap) {
 }
 
 const fetchBlob = async (url, what) => (await fetchAssetRead(url, what, (r) => r.blob())).body;
-
-/** The twin page's bitmap: data, not colour, so no premultiplied alpha and no colour space. */
-const decodeMaps = (blob) => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 
 /** The data file, read and checked. */
 async function atlasFile(url, sceneName) {
@@ -103,7 +101,7 @@ export async function loadBakedAtlas(bake, sources, { sceneName, decals, worker,
   const decalTextures = decals
     ? runJobOrHere(worker, 'decals', { images: blobs, atlas: atlas.data }, [], async () => decalTexturesOfImages(await decoded, atlas, makeCanvas2d))
     : null;
-  const [imageBitmaps, mapsBitmap] = await Promise.all([decoded, mapsBlob === null ? null : decodeMaps(mapsBlob)]);
+  const [imageBitmaps, mapsBitmap] = await Promise.all([decoded, mapsBlob === null ? null : dataBitmap(mapsBlob)]);
   loadMark('atlas decoded');
   return {
     atlas,
@@ -113,6 +111,6 @@ export async function loadBakedAtlas(bake, sources, { sceneName, decals, worker,
     decals: await decalTextures,
     // The inspector and the download, on demand: the bake's pictures decoded again.
     inspect: () => Promise.all(blobs.map((blob) => canvasOf(blob))),
-    inspectMaps: async () => (mapsBlob === null ? null : bitmapTexels(await decodeMaps(mapsBlob))),
+    inspectMaps: async () => (mapsBlob === null ? null : bitmapTexels(await dataBitmap(mapsBlob))),
   };
 }

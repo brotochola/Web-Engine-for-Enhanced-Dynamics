@@ -1,5 +1,5 @@
 // N-524: loadPieceAssets fills its sheet and character maps in declaration order, whatever order the loads finish in. The
-// atlas ranks sheets by that key order (orderAtlasByDeclaration) and the characters' ids follow it, so a network order made
+// atlas ranks sheets by that key order (atlasBuild.js readSources) and the characters' ids follow it, so a network order made
 // LPC Blast's atlas come out 3328 x 3328 in one load and 3008 x 4096 in another.
 import test from 'node:test';
 import assert from 'node:assert/strict';

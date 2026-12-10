@@ -8,7 +8,7 @@ import {
 } from '../../src/render/latheProfile.js';
 import { FOOTPRINT_TEXELS, measureStandingBase } from '../../src/render/frameBase.js';
 
-/** A w x h picture as an opaque mask, its alpha test (atlasBuild's closure over the sheet's alpha) and its rows' spans. */
+/** A w x h picture as an opaque mask, its alpha test (sourceFrames.js's closure over the sheet's alpha) and its rows' spans. */
 function picture(w, h, paint) {
   const mask = new Uint8Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (paint(i + 0.5, j + 0.5)) mask[j * w + i] = 1;

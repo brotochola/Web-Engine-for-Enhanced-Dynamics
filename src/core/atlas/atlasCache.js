@@ -42,6 +42,10 @@ const MODULE_URL = typeof __WEED_BUILD_INPUTS__ === 'string' ? '' : import.meta.
  */
 export const ATLAS_CODE_MODULES = Object.freeze([
   './atlasBuild.js',
+  './sourceFrames.js',
+  './packedFrame.js',
+  './atlasPlacement.js',
+  './packedTables.js',
   './atlasDedup.js',
   './twinPage.js',
   './sharedNormals.js',
@@ -82,7 +86,7 @@ export async function sha256Hex(data) {
 }
 
 /**
- * The packer's options as they decide the atlas, every default resolved (atlasBuild.js buildBigAtlas's), the built-ins'
+ * The packer's options as they decide the atlas, every default resolved (atlasBuild.js buildBigAtlas), the built-ins'
  * unshaded marks, the scene camera's heightScaleY, whether the characters bring their normal maps.
  * @param {object} options buildBigAtlas's options, and `lit` (pieceAssets.js)
  * @param {Array<{ name: string, unshaded?: boolean }>} builtins

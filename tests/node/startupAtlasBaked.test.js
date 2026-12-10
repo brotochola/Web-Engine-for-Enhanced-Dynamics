@@ -9,7 +9,7 @@ import { cutPixels, decalTextureBuffers, decalTexturesFrom } from '../../src/cor
 import { ATLAS_FILE_VERSION, encodeAtlasFile } from '../../src/core/atlas/atlasFile.js';
 import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { atlasSourcesOf, declarationHash } from '../../src/core/atlas/atlasSources.js';
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { BUILTIN_TEXTURES, missingBuiltins } from '../../src/core/atlas/atlasBuiltins.js';
 import { loadBakedAtlas, siblingAssetUrl } from '../../src/core/atlas/bakedAtlas.js';
 import { AssetWorker, runJobOrHere } from '../../src/core/assetWorkerClient.js';

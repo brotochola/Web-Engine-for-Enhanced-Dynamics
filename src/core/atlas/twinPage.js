@@ -3,12 +3,12 @@
 // are placed and painted, and each frame learns where its window is (d.mapsAt). atlasBuild.js calls it once the atlas's
 // own rectangles are placed.
 
-import { maskTwinTexels, opaqueMask, readHeights, twinPageInFormat } from '../../render/spriteMaps.js';
+import { maskTwinTexels, opaqueMask, readHeights } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import { measureHeightPerRow, measureLowestContact } from '../../render/frameBase.js';
 import { hashTexels, sameTexels, texelWords } from './atlasDedup.js';
 import { cutPixels } from './atlasFrames.js';
-import { makeCanvas2d, readImagePixels } from './canvas2d.js';
+import { readImagePixels } from './canvas2d.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { shareAlikeNormals, windowRoom } from './sharedNormals.js';
 
@@ -19,35 +19,29 @@ import { shareAlikeNormals, windowRoom } from './sharedNormals.js';
  * frame's window in it its own trim (d.mapsAt, its top left in the page). The opaque pixels a shared rectangle holds maps
  * for are those of every frame in it (a frame's own colour still decides what it draws). The rectangles are TWIN_PAD
  * texels apart from each other and from the page's edges, at even texels and with even sizes (the Sobel's taps read
- * zeros past them; E-497's half resolution splits no rectangle). Each sheet's colour and maps are read back once, each
- * frame cut out of them in memory.
- * @param {Array<object>} imagesToPack the atlas's frames (createBigAtlas), placed (`rect`)
+ * zeros past them; E-497's half resolution splits no rectangle). Each map is read back once (a sheet's colour was:
+ * `sheetPixels`), each frame cut out of it in memory.
+ * @param {import('./packedFrame.js').AtlasFrame[]} frames the atlas's, placed (`rect`)
  * @param {number} maxWidth the page's width (the atlas's largest; more when the maps do not fit it: placeMapRects)
  * @param {number} maxHeight
- * @param {boolean} [keep] also return the texels as they are (`texels`: the bake, and the packed page's bitmap; its 2D
- *   canvas keeps premultiplied alpha, which loses a height under a low A)
- * @param {boolean} [withCanvas] the page as a 2D canvas too (default: true); false (with keep) leaves canvas null
  * @param {number} [shareNormalsWithinDegrees] E-603: frames of one part (`part`: { name, x, y }, its name and where the
  *   untrimmed frame's corner lies in its space) with normals alone share a window when their normals differ by this mean
  *   angle or less (sharedNormals.js); 0 (the default here), only windows whose texels are the same
- * @returns {{ canvas: HTMLCanvasElement|OffscreenCanvas|null, texels: Uint8ClampedArray|null, width: number, height: number }
- *   | null} null when no sheet has maps
+ * @returns {{ texels: Uint8ClampedArray, width: number, height: number } | null} null when no sheet has maps. Texels, not a
+ *   2D canvas: premultiplied alpha loses a height under a low A
  */
-export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, withCanvas = true, shareNormalsWithinDegrees = 0) {
-  const withMaps = imagesToPack.filter((d) => d.maps && d.rect && d.sourceRect);
+export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinDegrees = 0) {
+  const withMaps = frames.filter((d) => d.maps);
   if (withMaps.length === 0) return null;
   const read = new Map();
   const pixelsOf = (img) => {
-    if (!img) return null;
     let px = read.get(img);
     if (px === undefined) read.set(img, (px = readImagePixels(img)));
     return px;
   };
   // A rectangle of read pixels, a row at a time; outside them transparent.
   const cut = (px, sr) => cutPixels(px, sr.x, sr.y, sr.w, sr.h);
-  // A frame's colour: from the pixels its sheet's trim read (they hold every frame it keeps), else its sheet read back.
-  const colourPixelsOf = (d) => d.sheetPixels || pixelsOf(d.sourceImg);
-  // A sheet's maps say which files they are (atlasBuild.js loadSpritesheet's key); maps without one are their own.
+  // A sheet's maps say which files they are (sourceFrames.js loadSpritesheet's key); maps without one are their own.
   const ids = new Map();
   const keyOf = (maps) => {
     if (typeof maps.key === 'string') return maps.key;
@@ -64,7 +58,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     if (w <= 0 || h <= 0 || w !== d.rect.width || h !== d.rect.height) continue;
     const tx = d.sourceX | 0;
     const ty = d.sourceY | 0;
-    const fr = d.frameRect || { x: sr.x - tx, y: sr.y - ty, w: d.sourceWidth | 0, h: d.sourceHeight | 0 };
+    const fr = d.frameRect;
     const key = `${keyOf(d.maps)}|${fr.x},${fr.y},${fr.w},${fr.h}`;
     let g = groups.get(key);
     if (g === undefined) {
@@ -88,7 +82,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     const opaque = new Uint8Array(gw * gh);
     for (const d of g.members) {
       const sr = d.sourceRect;
-      const color = cut(colourPixelsOf(d), sr);
+      const color = cut(d.sheetPixels, sr);
       colours.set(d, color);
       const mask = opaqueMask(color, sr.w, sr.h);
       const ox = (d.sourceX | 0) - g.x0;
@@ -127,7 +121,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
   for (const g of groups.values()) {
     if (!g.maps.heightImg) continue;
     for (const d of g.members) {
-      if (!d.renderDirections && d.prism !== true) continue;
+      if (!d.renderDirections && !d.prism) continue;
       const sr = d.sourceRect;
       const opaque = opaqueMask(colours.get(d), sr.w, sr.h);
       const heights = readHeights(cut(pixelsOf(g.maps.heightImg), sr), sr.w, sr.h, g.maps.maxHeight);
@@ -148,15 +142,10 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
   const { right, bottom } = placeMapRects(placed, maxWidth, maxHeight);
   const width = evenTexels(right + TWIN_PAD);
   const height = evenTexels(bottom + TWIN_PAD);
-  const page = withCanvas || !keep ? makeCanvas2d(width, height) : null;
-  const ctx = page !== null ? page.getContext('2d', { willReadFrequently: true }) : null;
-  const texels = keep ? new Uint8ClampedArray(width * height * 4) : null;
-  const pageWords = texels !== null ? new Uint32Array(texels.buffer) : null;
+  const texels = new Uint8ClampedArray(width * height * 4);
+  const pageWords = new Uint32Array(texels.buffer);
   for (const w of placed) {
-    if (ctx !== null) ctx.putImageData(new ImageData(new Uint8ClampedArray(w.words.buffer), w.w, w.h), w.x, w.y);
-    if (pageWords !== null) {
-      for (let y = 0; y < w.h; y++) pageWords.set(w.words.subarray(y * w.w, (y + 1) * w.w), (w.y + y) * width + w.x);
-    }
+    for (let y = 0; y < w.h; y++) pageWords.set(w.words.subarray(y * w.w, (y + 1) * w.w), (w.y + y) * width + w.x);
   }
   for (const g of groups.values()) {
     if (g.window === null) continue;
@@ -166,7 +155,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     const y = at.y + g.window.cornerY - at.top - g.y0;
     for (const d of g.members) d.mapsAt = { x: x + (d.sourceX | 0), y: y + (d.sourceY | 0) };
   }
-  return { canvas: page, texels, width, height };
+  return { texels, width, height };
 }
 
 /** The part a frame says it draws, when it says a name and a whole pixel (a sheet's json is anybody's); else null. */
@@ -247,26 +236,12 @@ const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reli
  * it (a normal map alone: the same picture as heightAndNormal, half the memory, the same GPU time), else
  * 'heightAndNormal'.
  */
-export function twinFormatFor(imagesToPack) {
+export function twinFormatFor(frames) {
   let any = false;
-  for (const d of imagesToPack) {
+  for (const d of frames) {
     if (!d.maps) continue;
     if (!normalsAlone(d.maps)) return 'heightAndNormal';
     any = true;
   }
   return any ? 'normalOnly' : 'heightAndNormal';
-}
-
-/**
- * E-497: a heightAndNormal twin page (paintMapsPage's, with its texels) in another format, its canvas and (`keep`)
- * texels.
- */
-export function twinPageIn(twin, format, keep, withCanvas = true) {
-  const page = twinPageInFormat(twin.texels, twin.width, twin.height, format);
-  let canvas = null;
-  if (withCanvas || !keep) {
-    canvas = makeCanvas2d(page.width, page.height);
-    canvas.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(page.texels, page.width, page.height), 0, 0);
-  }
-  return { canvas, texels: keep ? page.texels : null, width: page.width, height: page.height };
 }

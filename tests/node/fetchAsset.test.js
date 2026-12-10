@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loadImage, loadSpritesheet } from '../../src/core/atlas/atlasBuild.js';
+import { loadImage, loadSpritesheet } from '../../src/core/atlas/sourceFrames.js';
 import { fetchAsset, fetchAssetJson, fetchAssetRead } from '../../src/util/fetchAsset.js';
 
 const PAGE = '<!doctype html><html><body>Not Found</body></html>';

@@ -19,7 +19,7 @@ import {
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
-const packOptions = (extra = {}) => ({ ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true, ...extra });
+const packOptions = (extra = {}) => ({ ...OPTIONS, decals: true, ...extra });
 
 /** The fetch withFetch installed, for the key's hashing (a bundle's key: no code to fetch). */
 const keyOf = (sources, { options = packOptions(), builtins = [{ name: '_lightGradient', unshaded: false }], version = '1.0.0' } = {}) =>

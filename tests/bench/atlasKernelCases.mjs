@@ -18,17 +18,17 @@ export async function rectsOfBakedAtlas(bytes, rects = Infinity) {
   return { width: 8192, height: 8192, padding: 2, sizes, count: sizes.length >> 1 };
 }
 
-/** Packs `data` with `Packer`; returns placements [x, y, …] (-1 where a rectangle did not fit) and how many free rectangles are left. */
+/** Packs `data` with `Packer`; returns the x, y of each (-1 where a rectangle did not fit). */
 export function packAtlasRects(Packer, data, count = data.count) {
   const packer = new Packer(data.width, data.height, data.padding);
   const sizes = data.sizes.slice(0, 2 * count);
-  if (typeof packer.insertAll === 'function') return { placed: packer.insertAll(sizes), free: packer.freeCount };
+  if (typeof packer.insertAll === 'function') return packer.insertAll(sizes);
   const placed = new Int32Array(2 * count).fill(-1);
   for (let i = 0; i < 2 * count; i += 2) {
     const r = packer.insert(sizes[i], sizes[i + 1]);
     if (r !== null) placed.set([r.x, r.y], i);
   }
-  return { placed, free: packer.freeCount };
+  return placed;
 }
 
 /**

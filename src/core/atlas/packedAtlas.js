@@ -29,8 +29,6 @@ export function atlasPackOptions({ assets = {}, camera = null, lighting, particl
   return {
     ...assets,
     ...limits,
-    // DX-MAPS: the twin page's bitmap is made from its texels as computed, not from a canvas.
-    mapsCanvas: false,
     // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
     sceneHeightScaleY: camera ? resolveHeightScaleY(camera) : NaN,
     // DX-PRISM: and its floorScaleY, the floor an isometric sheet without an artCamera was drawn on.
@@ -92,7 +90,7 @@ export async function loadPackedAtlas(sources, config, { worker, limits, onChara
   loadMark(packed.cache === 'hit' ? 'atlas from cache' : 'atlas packed');
   if (packed.cache === 'hit') debugWorkerLog('[Scene] bigAtlas loaded from the atlas cache');
   // The inspector and the download, on demand: the atlas packed again on this thread (a debug view: lazy is allowed).
-  const again = () => buildAtlas({ sources, options: { ...options, decals: false, keepMapsTexels: true }, builtins });
+  const again = () => buildAtlas({ sources, options: { ...options, decals: false }, builtins });
   return {
     atlas: new AtlasTables(packed.atlas),
     characters,
@@ -102,8 +100,8 @@ export async function loadPackedAtlas(sources, config, { worker, limits, onChara
     inspect: async () => (await again()).canvases,
     // DBG-6: the twin page's texels for the inspector's maps modes (null: no sheet has maps).
     inspectMaps: async () => {
-      const { mapsTexels, mapsSize } = await again();
-      return mapsTexels ? { texels: mapsTexels, width: mapsSize.w, height: mapsSize.h } : null;
+      const { mapsTexels, atlas } = await again();
+      return mapsTexels !== null ? { texels: mapsTexels, width: atlas.mapsSize.w, height: atlas.mapsSize.h } : null;
     },
   };
 }

@@ -4,6 +4,9 @@
 // old decal readback, a fake atlas worker and fetch. Shared by the startupAtlas* tests (not a test file: no `.test.js`).
 
 import '../helpers/atlasKernels.mjs';
+import { buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
+import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
+import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 
@@ -435,3 +438,12 @@ export class MemCacheStorage {
     return [...(this.caches.get(name)?.keys() || [])];
   }
 }
+
+/** An atlas packed on this thread (atlasBuild.js), its tables told by name beside them (`json`: atlasJson.js). */
+export async function packByName(assets, options) {
+  const packed = await buildBigAtlas(assets, options);
+  return { ...packed, json: atlasJsonOf(packed.atlas) };
+}
+
+/** The engine's own textures as the atlas takes them, drawn here: inside withMemCanvas, they need a canvas. */
+export const builtinsDrawn = (unshadedGlows = false) => drawBuiltinTextures({ unshadedGlows }).map(({ name, canvas, unshaded }) => ({ name, image: canvas, unshaded }));

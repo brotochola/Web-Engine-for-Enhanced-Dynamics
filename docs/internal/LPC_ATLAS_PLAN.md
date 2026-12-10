@@ -62,7 +62,7 @@ Decided by: a test that reads every clip, step and layer from both forms and fin
 - `src/core/atlas/atlasFile.js`, on the model of `staticFlowfieldFile.js`: magic, version, aligned sections, gzip inside. A column
   a frame field, the names in one text block, step 1's tables with their texture ids resolved, and a small JSON head for what has
   no fixed length (sheets' animations, direction tables, footprints, lathe profiles, parts).
-- The pictures as lossless WebP (4.9 MB against 18.5, the same pixels); a page past 16 383 px a side as PNG. The maps page is
+- The pictures as lossless WebP (half of the PNG; every pixel that shows is the same); a page past 16 383 px a side as PNG. The maps page is
   data: it never passes a premultiplying canvas.
 - The page, `SpriteSheetRegistry` and the renderer read the columns; a character's pieces no longer travel as objects by name,
   and their names are looked up on first use (E-602).
@@ -91,6 +91,19 @@ sends it compiled) with its own memory. Parity with the JavaScript, which moves 
 
 The packer's ceiling is the 0.6 s the pack takes now; a kernel that does not win with its copies does not stay.
 
+### 5. A review of it all (the owner, 10 December: dead code, two ways of one thing, repeated code, garbage)
+
+- The builder described the atlas by name (65 304 frames, several passes over them) and then turned that into the columns.
+  `packedTables.js` writes the columns from the packer's own frames and animations (`packedFrame.js`); `atlasBuild.js` went from
+  1 190 lines to 146, with the files read in `sourceFrames.js` and the placing in `atlasPlacement.js`.
+- The `.bin` (version 2) no longer carries every animation's full name, which nobody read: the crowd's went from 3.93 to 3.47 MB.
+- A name asked for while playing (`getTextureId`, the decals) is looked up once; it made strings a call.
+- Gone: the twin page's 2D canvas, the draw list for a renderer that never came, the sorting of frames by the start of their
+  names, a second way to pack an atlas (`SpriteSheetRegistry.createBigAtlas`) and to ask a frame's size.
+
+Decided by: 24 packed test scenes and the three bakes, told by name (frames, animations, order), their pixels, maps and decals:
+all as before.
+
 ## Results
 
 `loadWaterfall.mjs`, three runs a side, medians to the first draw, installed Chrome on the GTX 1650, served from the same
@@ -98,7 +111,7 @@ machine; before is main at 984b56cb (N-539's packer already in), after is `opt/l
 
 | Scene | Before | After |
 | --- | --- | --- |
-| LPC Crowd, baked: downloaded | 96.5 MB, 49 files | 11.8 MB, 2 files |
+| LPC Crowd, baked: downloaded | 96.5 MB, 49 files | 11.4 MB, 2 files |
 | LPC Crowd, baked: first visit / second | 8.06 / 7.76 s | 2.21 / 2.10 s |
 | LPC Crowd, `?baked=0`: first visit / second | 10.83 / 10.65 s | 6.85 / 2.53 s |
 | LPC Crowd, baked: the page's process / the GPU's (one run) | 2 877 / 794 MB | 2 203 / 878 MB |

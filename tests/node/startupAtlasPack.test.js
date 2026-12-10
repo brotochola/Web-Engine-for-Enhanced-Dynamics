@@ -1,29 +1,25 @@
 // SST-5 steps 1-2: the packed atlas built in the atlas worker (src/workers/atlasWorker.js 'pack') is the atlas the page
-// packed on its own thread (SpriteSheetRegistry.createBigAtlas): the same tables, the same pixels, the same twin page and
+// packs on its own thread (atlasBuild.js): the same tables, the same pixels, the same twin page and
 // the same decal textures; the page's loader gets it through the worker, on its own thread, or when the worker fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
-import { atlasComposeList, drawComposeList, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
-import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
+import { placeAtlasPages } from '../../src/core/atlas/atlasPlacement.js';
 import { atlasSourcesOf, withSourceUrls } from '../../src/core/atlas/atlasSources.js';
-import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { loadPackedAtlas } from '../../src/core/atlas/packedAtlas.js';
 import { AssetWorker } from '../../src/core/assetWorkerClient.js';
 import { runAtlasJob } from '../../src/workers/atlasWorker.js';
 import {
-  MemCanvas, blobImage, decalHashes, extractDecalTexturesReference, fakeWorker, hashBytes, hashPixels, packScene, rng,
-  withFetch, withMemCanvas,
+  builtinsDrawn, decalHashes, extractDecalTexturesReference, fakeWorker, hashBytes, packByName, packScene, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
 const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 
-/** The page's pack (createBigAtlas, on this thread) and its decal textures as the page read them before SST-5. */
+/** The page's pack (on this thread) and its decal textures as the page read them before SST-5. */
 async function pagePack(assets, { unshadedGlows }) {
-  const packed = await SpriteSheetRegistry.createBigAtlas(assets, { ...OPTIONS, keepMapsTexels: true, unshadedGlows, camera: null });
-  return { packed, decals: extractDecalTexturesReference(packed.canvases, atlasJsonOf(packed.atlas)) };
+  const packed = await packByName(assets, { ...OPTIONS, builtins: builtinsDrawn(unshadedGlows) });
+  return { packed, decals: extractDecalTexturesReference(packed.canvases, packed.json) };
 }
 
 test('the worker\'s pack job: the page\'s tables, pixels, twin page and decal textures', async () => {
@@ -38,7 +34,7 @@ test('the worker\'s pack job: the page\'s tables, pixels, twin page and decal te
           id: 3,
           job: 'pack',
           sources,
-          options: { ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
+          options: { ...OPTIONS, decals: true },
           builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
         });
         assert.equal(message.ok, true, message.error?.message);
@@ -90,7 +86,7 @@ test('DX-ONEPATH step 5: an atlas past its largest page packs several, each fram
   const small = { ...OPTIONS, maxAtlasWidth: 256, maxAtlasHeight: 256 };
   const big = { ...OPTIONS, maxAtlasWidth: 1024, maxAtlasHeight: 1024 };
   await withMemCanvas(() => withFetch(files, async () => {
-    const pack = (options) => SpriteSheetRegistry.createBigAtlas(assets, { ...options, keepMapsTexels: true, unshadedGlows: false, camera: null });
+    const pack = (options) => packByName(assets, { ...options, builtins: builtinsDrawn() });
     const one = await pack(big);
     const paged = await pack(small);
     assert.equal(one.json.meta.pages.length, 1, 'one page while the atlas fits it');
@@ -145,7 +141,7 @@ test('DX-ONEPATH step 5: an atlas past its largest page packs several, each fram
       id: 4,
       job: 'pack',
       sources,
-      options: { ...small, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
+      options: { ...small, decals: true },
       builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
     });
     assert.equal(message.ok, true, message.error?.message);
@@ -155,7 +151,7 @@ test('DX-ONEPATH step 5: an atlas past its largest page packs several, each fram
       assert.equal(hashBytes(message.result.imageBitmaps[p].data), hashBytes(paged.canvases[p].transferToImageBitmap().data), `page ${p}'s pixels`);
     }
     // Decal textures read each frame on its page.
-    const decals = extractDecalTexturesReference(one.canvases, atlasJsonOf(one.atlas));
+    const decals = extractDecalTexturesReference(one.canvases, one.json);
     assert.deepEqual(decalHashes(message.result.decals), decalHashes(decals), 'the decal textures one page gives');
   }));
 });
@@ -165,49 +161,6 @@ test('DX-ONEPATH step 5: a picture larger than a page is an error, not a page of
   const placed = placeAtlasPages([{ ...image(40, 40) }, { ...image(40, 40) }, { ...image(40, 40) }], 64, 64, 0);
   assert.equal(placed.pages.length, 3, 'one 40 px picture a 64 px page');
   assert.throws(() => placeAtlasPages([{ ...image(80, 10) }], 64, 64, 0), /cannot hold/);
-});
-
-test('the compose list draws the atlas the old loop drew', () => {
-  const r = rng(3);
-  const sheet = blobImage(r, 40, 30, 20);
-  const image = blobImage(r, 10, 6, 3);
-  const frames = [
-    { sourceImg: sheet, sourceRect: { x: 3, y: 2, w: 10, h: 7 }, rect: { x: 0, y: 0, width: 10, height: 7 } },
-    { sourceImg: sheet, sourceRect: { x: 20, y: 10, w: 15, h: 12 }, rect: { x: 12, y: 0, width: 15, height: 12 } },
-    { sourceImg: image, sourceRect: null, rect: { x: 0, y: 14, width: 10, height: 6 } },
-    { sourceImg: image, sourceRect: null },
-  ];
-  const old = new MemCanvas(40, 30);
-  const octx = old.getContext('2d');
-  for (const d of frames) {
-    if (!d.rect) continue;
-    if (d.sourceRect) octx.drawImage(d.sourceImg, d.sourceRect.x, d.sourceRect.y, d.sourceRect.w, d.sourceRect.h, d.rect.x, d.rect.y, d.rect.width, d.rect.height);
-    else octx.drawImage(d.sourceImg, d.rect.x, d.rect.y, d.rect.width, d.rect.height);
-  }
-  const list = atlasComposeList(frames, 40, 30);
-  assert.equal(list.sources.length, 2, 'each source once');
-  assert.equal(list.draws.length, 3 * 7, 'a draw a placed frame');
-  const neu = new MemCanvas(40, 30);
-  drawComposeList(neu.getContext('2d'), list);
-  assert.equal(hashPixels(neu), hashPixels(old));
-});
-
-test('the twin page without its canvas: the same texels', () => {
-  const r = rng(11);
-  const heights = blobImage(r, 8, 4, 4);
-  const sheet = blobImage(r, 8, 4, 4);
-  for (let p = 0; p < 32; p++) sheet.data[p * 4 + 3] = 255;
-  const frame = () => [{
-    sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 8, h: 4 }, frameRect: { x: 0, y: 0, w: 8, h: 4 }, rect: { x: 0, y: 0, width: 8, height: 4 },
-    maps: { heightImg: heights, normalImg: null, maxHeight: 0, key: 'k' },
-  }];
-  return withMemCanvas(() => {
-    const withCanvas = paintMapsPage(frame(), 64, 64, true);
-    const without = paintMapsPage(frame(), 64, 64, true, false);
-    assert.ok(withCanvas.canvas);
-    assert.equal(without.canvas, null);
-    assert.equal(hashBytes(without.texels), hashBytes(withCanvas.texels));
-  });
 });
 
 test('withSourceUrls: every file URL of the sources changed, the rest as it is', () => {

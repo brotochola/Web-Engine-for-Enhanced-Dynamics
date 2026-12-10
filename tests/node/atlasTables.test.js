@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 
 import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { ATLAS_FILE_VERSION, decodeAtlasFile, encodeAtlasFile } from '../../src/core/atlas/atlasFile.js';
-import { AtlasTables, atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { AtlasTables } from '../../src/core/atlas/atlasTables.js';
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { sharePieceTables } from '../../src/core/pieceTables.js';
-import { FOOTPRINT_TEXELS } from '../../src/render/frameBase.js';
+import { FOOTPRINT_TEXELS, FRAME_GLOW, FRAME_SOFT } from '../../src/render/frameBase.js';
 import { LATHE_PROFILE_FLOATS } from '../../src/render/latheProfile.js';
 import { decodeTree, encodeTree, shareTree, treeFileVersion } from '../../src/util/typedTree.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 /** A frame's whole json entry, as the packer writes it. */
@@ -24,7 +25,7 @@ function packedJson() {
     frames: {
       _empty: entry(0, 0, 1, 1, { base: { texels: 0, solidTexels: 0 } }),
       rock: entry(2, 0, 20, 10, { base: { cx: 10, rx: 4, ry: 2.5, texels: 1, solidTexels: 90, solidRect: [1, 1, 9, 10] } }),
-      _lightHalo: entry(0, 12, 8, 8, { unshaded: true, base: { texels: 1, solidTexels: 0 } }),
+      _lightHalo: entry(0, 12, 8, 8, { unshaded: true, base: { texels: FRAME_SOFT | FRAME_GLOW, solidTexels: 0 } }),
       car_0: entry(30, 0, 12, 8, {
         trimmed: true, spriteSourceSize: { x: 2, y: 3, w: 12, h: 8 }, sourceSize: { w: 16, h: 16 }, maps: { x: 40, y: 6, heights: true },
         base: { contact: 7.5, heightPerRow: 0.25, artFloor: 0.5, card: true, texels: 0, solidTexels: 96, solidRect: [0, 0, 12, 8] },
@@ -35,7 +36,7 @@ function packedJson() {
       hero_head: entry(10, 4, 5, 5, { page: 1, lathe: Array.from({ length: LATHE_PROFILE_FLOATS }, (_, k) => k / 2) }),
     },
     animations: {
-      _empty: ['_empty'], rock: ['rock'], car_drive: ['car_0', 'car_1'], car_none: [], car_red_drive: ['car_red_0'], _lightHalo: ['_lightHalo'], hero_head: ['hero_head'],
+      _empty: ['_empty'], rock: ['rock'], car_none: [], car_drive: ['car_0', 'car_1'], car_red_drive: ['car_red_0'], _lightHalo: ['_lightHalo'], hero_head: ['hero_head'],
     },
     meta: {
       format: 'RGBA8888', size: { w: 64, h: 32 }, pages: [{ w: 64, h: 32 }, { w: 32, h: 32 }], scale: 1,
@@ -48,12 +49,12 @@ function packedJson() {
         car_red: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'car_red_', animations: { drive: { index: 0, prefixedName: 'car_red_drive' } }, indexToName: { 0: 'drive' } },
         hero: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'hero_', animations: { head: { index: 0, prefixedName: 'hero_head' } }, indexToName: { 0: 'head' }, pieces: true },
       },
-      individualTextures: ['rock'], maps: true, mapsSize: { w: 80, h: 20 }, mapsFormat: 'normalOnly', unshaded: false,
+      individualTextures: ['rock'], maps: true, mapsSize: { w: 80, h: 20 }, mapsFormat: 'normalOnly', unshaded: true,
     },
   };
 }
 
-test('the packer\'s json as tables and back: every frame, animation and sheet as it was', () => {
+test('an atlas as tables and told by name, and back: every frame, animation and sheet as it was', () => {
   const json = packedJson();
   const atlas = atlasTablesOf(json);
   assert.deepEqual(atlasJsonOf(atlas), json);

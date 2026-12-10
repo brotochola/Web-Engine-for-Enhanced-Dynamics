@@ -32,7 +32,7 @@ test('a packer goes on in the next kernels from where it was', async () => {
   assert.throws(() => packer.insert(40, 40), /kernel is not there/);
   await takeAtlasKernels();
   assert.deepEqual(packer.insert(40, 40), { x: 60, y: 0, width: 40, height: 40 });
-  assert.equal(packer.freeCount, 0);
+  assert.equal(packer.insert(1, 1), null);
   releaseAtlasKernels();
 });
 

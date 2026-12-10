@@ -41,7 +41,7 @@ function piecesAtlas(n, count) {
 
 /**
  * ownAnimations(n), a spritesheet's still whose one frame has another name than its animation (props' barrel), and an .lpc
- * character's sheet last, as pieceSheetJson and putPiecesLast lay it: a one-frame animation a rectangle (r0, r1) and each
+ * character's sheet last, as the atlas lays it: a one-frame animation a rectangle (r0, r1) and each
  * part an animation whose frame is its rectangle's (two parts on r0). `pieces`: the sheets are a piece character's, which
  * may lie past bigAtlas's 65 535 states.
  */

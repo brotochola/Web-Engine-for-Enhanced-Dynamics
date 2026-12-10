@@ -10,7 +10,7 @@ import { buildBigAtlas } from './atlasBuild.js';
 import { atlasCacheHere, atlasCacheKey, atlasCacheSlot, readAtlasCacheSlot, writeAtlasCache } from './atlasCache.js';
 import { decalTexturesOfImages } from './atlasFrames.js';
 import { characterFiles } from './atlasSources.js';
-import { packedBitmaps } from './packedBitmaps.js';
+import { mapsBitmapOf, pageBitmaps } from './packedBitmaps.js';
 
 /** A 2D canvas's PNG, its pixels as they are now (both encoders copy the bitmap when called, then encode in parallel). */
 function pngOf(canvas) {
@@ -58,12 +58,9 @@ export async function buildAtlas({ sources, options, builtins, read = fileReader
  * texels (data), the decal textures read from the decoded atlas as the pack reads them from its canvases.
  */
 async function picturesOf({ atlas, pngs, maps }, decals, makeCanvas) {
-  const size = atlas.mapsSize;
   const [imageBitmaps, mapsBitmap] = await Promise.all([
     Promise.all(pngs.map((png) => createImageBitmap(png))),
-    maps && size
-      ? createImageBitmap(new ImageData(maps, size.w, size.h), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-      : null,
+    mapsBitmapOf(maps, atlas.mapsSize),
   ]);
   loadMark('atlas cache decoded');
   return { imageBitmaps, mapsBitmap, decals: decals ? decalTexturesOfImages(imageBitmaps, atlas, makeCanvas) : null };
@@ -89,7 +86,7 @@ function dropPictures(pictures) {
  *   makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas,
  *   cacheEnv?: { storage: CacheStorage, origin: string } | null,
  *   cacheKeyOptions?: object,
- * }} p sources: resolved (atlasSources.js withSourceUrls); options: buildAtlas's (mapsCanvas false, decals); cache.bundle: the
+ * }} p sources: resolved (atlasSources.js withSourceUrls); options: buildAtlas's; cache.bundle: the
  *   code is a bundle's (the engine's version names it); cacheEnv, cacheKeyOptions: tests give their own Cache Storage, fetch
  *   and version
  * @param {(characters: Record<string, object>) => void} onCharacters gets the piece characters as soon as they are known,
@@ -129,12 +126,13 @@ export async function packAtlas({ sources, options, builtins, cache, makeCanvas,
       entry = null;
     }
   }
-  const packed = await buildAtlas({ sources, options: { ...options, keepMapsTexels: true }, builtins, read }, onCharacters);
+  const packed = await buildAtlas({ sources, options, builtins, read }, onCharacters);
   // An atlas that lacks a character is not kept: the next load would miss it without a word.
   if (packed.failed > 0) entry = null;
   const pngs = entry ? packed.canvases.map(pngOf) : null;
   const { atlas, characters, mapsTexels: maps, decals } = packed;
-  const result = { atlas, ...(await packedBitmaps(packed)), decals, cache: entry ? 'miss' : 'off' };
+  const [imageBitmaps, mapsBitmap] = await Promise.all([pageBitmaps(packed.canvases), mapsBitmapOf(maps, atlas.mapsSize)]);
+  const result = { atlas, imageBitmaps, mapsBitmap, decals, cache: entry ? 'miss' : 'off' };
   const background = entry
     ? (async () => {
       await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { atlas, characters, pngs: await Promise.all(pngs), maps });

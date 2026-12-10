@@ -7,7 +7,7 @@ import { AtlasTables } from './atlasTables.js';
 
 const KIND = 'WEBA';
 /** Bump it when the tables, or what reads them, change. */
-export const ATLAS_FILE_VERSION = 1;
+export const ATLAS_FILE_VERSION = 2;
 
 export const BAKE_AGAIN = 'Bake it again (npm run bake:atlas -- --scene <scene module> --export <its class> --out <folder>).';
 

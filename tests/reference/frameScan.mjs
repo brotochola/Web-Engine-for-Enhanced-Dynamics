@@ -3,7 +3,10 @@
 // side. The engine does not use them.
 
 import { FRAME_HALF, FRAME_SOFT } from '../../src/render/frameBase.js';
-import { hashTexels, insideRegion, texelWords } from '../../src/core/atlas/atlasDedup.js';
+import { hashTexels, texelWords } from '../../src/core/atlas/atlasDedup.js';
+
+/** Whether the w × h rectangle at (x, y) of an image lies inside the pixels read of it. */
+const insideRegion = (pixels, x, y, w, h) => x >= pixels.x && y >= pixels.y && x + w <= pixels.x + pixels.width && y + h <= pixels.y + pixels.height;
 
 /**
  * H-EDGE: FRAME_SOFT and FRAME_HALF for a frame's rectangle of an image's pixels (canvas2d.js readImagePixels:

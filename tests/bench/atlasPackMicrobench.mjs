@@ -1,7 +1,7 @@
 /**
  * Kernel: the atlas packer (wasm/atlasPack.c through MaxRectsPacker, the shipped class) on the
  * rectangles the Buenos Aires demo's load gives it (tests/fixtures/atlasRects.buenosAires.json: 4 386 frames into
- * 8192 × 4096, in createBigAtlas's order). One op = one whole pack. Checksum: FNV-1a over every placed x and y, so a pack
+ * 8192 × 4096, in the atlas's order). One op = one whole pack. Checksum: FNV-1a over every placed x and y, so a pack
  * that places anything elsewhere reads differently.
  *
  *   node tests/bench/atlasPackMicrobench.mjs [--rects N] [--atlas path] [--whole] [--js] [--reps 3] [--output path]
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import '../helpers/atlasKernels.mjs';
 import { packAtlasRects, rectsOfBakedAtlas } from './atlasKernelCases.mjs';
 import { checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
-import { packAtlasImages } from '../../src/core/atlas/atlasBuild.js';
+import { packAtlasImages } from '../../src/core/atlas/atlasPlacement.js';
 import { MaxRectsPacker } from '../../src/core/atlas/maxRectsPacker.js';
 import { MaxRectsPackerIndexed } from '../reference/maxRectsPackerIndexed.mjs';
 
@@ -37,7 +37,7 @@ function packWholeAtlas(data) {
   const images = [];
   for (let i = 0; i < data.count; i++) images.push({ name: `f${i}`, width: data.sizes[2 * i], height: data.sizes[2 * i + 1] });
   const { rects } = packAtlasImages(images, data.width, data.height, data.padding);
-  return { placed: Int32Array.from(rects.flatMap((r) => [r.x, r.y])), free: 0 };
+  return Int32Array.from(rects.flatMap((r) => [r.x, r.y]));
 }
 
 if (isCli(import.meta.url)) {
@@ -45,13 +45,13 @@ if (isCli(import.meta.url)) {
   const data = args.atlas ? await rectsOfBakedAtlas(new Uint8Array(fs.readFileSync(args.atlas)).buffer, args.rects) : loadAtlasRects(args.rects);
   const Packer = args.js ? MaxRectsPackerIndexed : MaxRectsPacker;
   warmNormalCompile(() => packAtlasRects(Packer, data, Math.min(200, data.count)), 30);
-  let last = null;
+  let placed = null;
   const result = timeIt(`atlas pack (${data.count} rects${args.whole ? ', whole' : ''}${args.js ? ', JavaScript' : ''})`, () => {
-    last = args.whole ? packWholeAtlas(data) : packAtlasRects(Packer, data);
+    placed = args.whole ? packWholeAtlas(data) : packAtlasRects(Packer, data);
   }, { reps: args.reps ?? 3, warmup: args.warmup ?? 1 });
-  const checksum = checksumInts(last.placed);
-  const misses = last.placed.filter((v) => v < 0).length / 2;
-  console.log(`checksum ${checksum}  free rects left ${last.free}  not placed ${misses}  ${(result.ms).toFixed(1)} ms a pack`);
+  const checksum = checksumInts(placed);
+  const misses = placed.filter((v) => v < 0).length / 2;
+  console.log(`checksum ${checksum}  not placed ${misses}  ${(result.ms).toFixed(1)} ms a pack`);
   if (args.output) {
     writeReport(args.output, {
       kernel: 'atlasPack',
@@ -59,7 +59,6 @@ if (isCli(import.meta.url)) {
       msPerPack: result.ms,
       packsPerSec: result.opsPerSec,
       checksum,
-      freeRectsLeft: last.free,
       notPlaced: misses,
     });
   }

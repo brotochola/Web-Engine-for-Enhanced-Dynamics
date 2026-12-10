@@ -1,19 +1,16 @@
 // E-602: what the engine knows of a packed atlas, as columns: where each frame lies, what it was cut from, how it stands, and
 // which frames each animation and sheet has. One SharedArrayBuffer (util/typedTree.js) that the page, the workers and the
-// renderer read in place; a baked atlas's file and the atlas cache hold the same columns (atlasFile.js). Nothing is kept
-// by name: a name is looked up the first time someone asks for it.
+// renderer read in place; a baked atlas's file and the atlas cache hold the same columns (atlasFile.js). The packer writes
+// them (packedTables.js). Nothing is kept by name: a name is looked up the first time someone asks for it.
 //
 // Three numberings, each a dense range from 0:
 //   frame      a picture of the atlas, the sheetless ones first, then each sheet's
 //   animation  in the order components name them (frameIds.js), a piece character's last
 //   texture    a frame of an animation, the animations' frames one after the other: what the render queue draws
 // Sheet 0 is the atlas itself, whose animations are all of them under their full names; sheet s > 0 is the scene's, its
-// animations numbered from 0 under their own names. A sheet's full names are `<sheet>_<name>`.
+// animations, which are together in the atlas, numbered from 0 under their own names. A sheet's full names are `<sheet>_<name>`.
 
-import { FOOTPRINT_TEXELS, frameBaseWithBuiltinTexels, writeFootprintRow } from '../../render/frameBase.js';
-import { LATHE_PROFILE_FLOATS } from '../../render/latheProfile.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED } from '../../render/mapsTable.js';
-import { shareTree } from '../../util/typedTree.js';
 
 /** A frame's marks (`flags`): the maps table's own (mapsTable.js MAPS_*) in the low bits, then how it stands and is read. */
 export const FRAME_FLAGS = Object.freeze({
@@ -98,10 +95,10 @@ export class AtlasTables {
     this.animationName = data.animationName;
     // By texture: its frame.
     this.textureFrame = data.textureFrame;
-    // By sheet (0: the atlas's own): where its frames and its list of animations start, one more at the end.
+    // By sheet (0: the atlas itself): its first frame (one more at the end), its first animation, and how many it has.
     this.sheetFrameStart = data.sheetFrameStart;
-    this.sheetAnimationStart = data.sheetAnimationStart;
-    this.sheetAnimations = data.sheetAnimations;
+    this.sheetFirstAnimation = data.sheetFirstAnimation;
+    this.sheetAnimationCount = data.sheetAnimationCount;
 
     this.frameCount = this.page.length;
     this.animationCount = this.animationSheet.length;
@@ -115,8 +112,9 @@ export class AtlasTables {
     /** @type {Array<Map<string, number> | undefined>} each sheet's animations and frames by their names there, made on its first lookup */
     this._animationsOfSheet = [];
     this._framesOfSheet = [];
-    /** @type {Map<string, number>} the atlas's animations asked for by full name */
+    /** @type {Map<string, number>} the animations and the frames asked for by full name, the ones there are not too */
     this._animationsAsked = new Map();
+    this._framesAsked = new Map();
   }
 
   _name(index) {
@@ -133,13 +131,12 @@ export class AtlasTables {
   // --- A sheet's animations (sheet 0: the atlas's) ---
 
   animationsIn(sheet) {
-    return sheet === 0 ? this.animationCount : this.sheetAnimationStart[sheet + 1] - this.sheetAnimationStart[sheet];
+    return this.sheetAnimationCount[sheet];
   }
 
   /** The atlas's animation that a sheet's is, -1 past the sheet's. */
   globalOf(sheet, index) {
-    if (!(index >= 0 && index < this.animationsIn(sheet))) return -1;
-    return sheet === 0 ? index : this.sheetAnimations[this.sheetAnimationStart[sheet] + index];
+    return index >= 0 && index < this.sheetAnimationCount[sheet] ? this.sheetFirstAnimation[sheet] + index : -1;
   }
 
   nameIn(sheet, index) {
@@ -176,9 +173,7 @@ export class AtlasTables {
   }
 
   indexInItsSheet(animation) {
-    const sheet = this.animationSheet[animation];
-    if (sheet === 0) return animation;
-    return this.sheetAnimations.indexOf(animation, this.sheetAnimationStart[sheet]) - this.sheetAnimationStart[sheet];
+    return animation - this.sheetFirstAnimation[this.animationSheet[animation]];
   }
 
   // --- Full names ---
@@ -197,16 +192,22 @@ export class AtlasTables {
 
   /** The atlas's animation of this full name, -1 for none. */
   animationOf(name) {
-    let g = this._animationsAsked.get(name);
-    if (g !== undefined) return g;
-    g = this._ownAnimations().get(name) ?? this._inItsSheet(name, (sheet, rest) => this.globalOf(sheet, this.indexIn(sheet, rest)));
-    if (g >= 0) this._animationsAsked.set(name, g);
-    return g;
+    let animation = this._animationsAsked.get(name);
+    if (animation === undefined) {
+      animation = this._ownAnimations().get(name) ?? this._inItsSheet(name, (sheet, rest) => this.globalOf(sheet, this.indexIn(sheet, rest)));
+      this._animationsAsked.set(name, animation);
+    }
+    return animation;
   }
 
   /** The frame of this full name, -1 for none. */
   frameOf(name) {
-    return this._framesIn(0).get(name) ?? this._inItsSheet(name, (sheet, rest) => this._framesIn(sheet).get(rest) ?? -1);
+    let frame = this._framesAsked.get(name);
+    if (frame === undefined) {
+      frame = this._framesIn(0).get(name) ?? this._inItsSheet(name, (sheet, rest) => this._framesIn(sheet).get(rest) ?? -1);
+      this._framesAsked.set(name, frame);
+    }
+    return frame;
   }
 
   /** `find` of a full name's sheet and the rest of it, for each sheet whose name it starts with: the first found, or -1. */
@@ -315,165 +316,4 @@ export class AtlasTables {
     });
     return floor;
   }
-}
-
-/** Distinct strings in the order they come, and the text they are kept as. */
-class NameList {
-  constructor() {
-    this._indexes = new Map();
-  }
-
-  indexOf(name) {
-    if (!this._indexes.has(name)) this._indexes.set(name, this._indexes.size);
-    return this._indexes.get(name);
-  }
-
-  text() {
-    return new TextEncoder().encode([...this._indexes.keys()].join('\0'));
-  }
-}
-
-/**
- * The atlas's frames as the tables number them: by sheet, each sheet's in its animations' order, then the ones no animation shows.
- * @returns {{ names: string[], sheetStart: Uint32Array, rest: string[] }} full names; each one's name in its sheet
- */
-function orderedFrames(json, sheets) {
-  const sheetOfName = new Map(sheets.map((name, i) => [name, i + 1]));
-  const sheetOfFrame = (name) => {
-    let sheet = 0;
-    for (let at = name.indexOf('_'); at >= 0; at = name.indexOf('_', at + 1)) sheet = sheetOfName.get(name.slice(0, at)) ?? sheet;
-    return sheet;
-  };
-  const bySheet = Array.from({ length: sheets.length + 1 }, () => []);
-  const seen = new Set();
-  const add = (name) => {
-    if (seen.has(name) || !json.frames[name]) return;
-    seen.add(name);
-    bySheet[sheetOfFrame(name)].push(name);
-  };
-  for (const list of Object.values(json.animations)) for (const name of list) add(name);
-  for (const name of Object.keys(json.frames)) add(name);
-  const sheetStart = new Uint32Array(sheets.length + 2);
-  bySheet.forEach((names, s) => { sheetStart[s + 1] = sheetStart[s] + names.length; });
-  return {
-    names: bySheet.flat(),
-    sheetStart,
-    rest: bySheet.flatMap((names, s) => names.map((name) => (s === 0 ? name : name.slice(sheets[s - 1].length + 1)))),
-  };
-}
-
-/** What a frame's json entry says, into the columns at frame f. */
-function writeFrame(c, f, name, entry) {
-  const { frame, spriteSourceSize: at, sourceSize: size } = entry;
-  c.rect.set([frame.x, frame.y, frame.w, frame.h], f * 4);
-  c.source.set([at?.x ?? 0, at?.y ?? 0, size?.w ?? frame.w, size?.h ?? frame.h], f * 4);
-  c.page[f] = entry.page ?? 0;
-  let flags = entry.unshaded === true ? F.UNSHADED : 0;
-  if (entry.maps) {
-    c.mapsAt.set([entry.maps.x, entry.maps.y], f * 2);
-    flags |= F.TWIN | (entry.maps.heights === true ? F.HEIGHTS : 0) | (entry.maps.relief === true ? F.RELIEF : 0);
-  }
-  const base = frameBaseWithBuiltinTexels(name, entry.base);
-  if (base?.contact >= 0) {
-    c.base.set([base.contact, base.heightPerRow, base.artFloor ?? 0], f * 3);
-    flags |= F.CONTACT | (base.card === true ? F.CARD : 0) | (base.mapless === true ? F.MAPLESS : 0);
-  } else if (base?.cx !== undefined) {
-    c.base.set([base.cx, base.rx, base.ry], f * 3);
-    flags |= F.ELLIPSE;
-  }
-  if (typeof base?.texels === 'number') {
-    c.texels[f] = base.texels;
-    c.solidTexels[f] = base.solidTexels ?? 0;
-    c.solidRect.set(base.solidRect ?? [0, 0, 0, 0], f * 4);
-    flags |= F.SCANNED;
-  }
-  c.flags[f] = flags;
-}
-
-/**
- * A packed atlas's description (atlasBuild.js's json: frames and animations by name, meta) as its tables.
- * @param {{ frames: Record<string, object>, animations: Record<string, string[]>, meta: object }} json
- * @returns {AtlasTables}
- */
-export function atlasTablesOf(json) {
-  const { meta = {} } = json;
-  const sheetEntries = Object.entries(meta.proxySheets ?? {});
-  const sheetNames = sheetEntries.map(([name]) => name);
-  const names = new NameList();
-  const { names: frames, sheetStart, rest } = orderedFrames({ frames: json.frames ?? {}, animations: json.animations }, sheetNames);
-  const n = frames.length;
-  const columns = {
-    rect: new Float32Array(n * 4),
-    source: new Float32Array(n * 4),
-    page: new Uint8Array(n),
-    flags: new Uint16Array(n),
-    base: new Float32Array(n * 3),
-    texels: new Uint8Array(n),
-    solidTexels: new Uint32Array(n),
-    solidRect: new Uint16Array(n * 4),
-    mapsAt: new Uint16Array(n * 2),
-    frameName: Uint32Array.from(rest, (name) => names.indexOf(name)),
-  };
-  const footprints = [];
-  const lathes = [];
-  frames.forEach((name, f) => {
-    const entry = json.frames[name];
-    writeFrame(columns, f, name, entry);
-    if (entry.footprint) footprints.push([f, entry.footprint]);
-    if (entry.lathe?.length === LATHE_PROFILE_FLOATS) lathes.push([f, entry.lathe]);
-  });
-  const footprintRows = new Float32Array(footprints.length * FOOTPRINT_TEXELS * 4);
-  footprints.forEach(([, polygon], row) => writeFootprintRow(footprintRows, row, polygon));
-
-  const animations = Object.entries(json.animations);
-  const animationByName = new Map(animations.map(([name], g) => [name, g]));
-  const animationSheet = new Uint16Array(animations.length);
-  const animationName = Uint32Array.from(animations, ([name]) => names.indexOf(name));
-  const sheetAnimationStart = new Uint32Array(sheetNames.length + 2);
-  const sheetAnimations = [];
-  sheetEntries.forEach(([, sheet], i) => {
-    const inOrder = Object.entries(sheet.animations ?? {}).sort(([, a], [, b]) => a.index - b.index);
-    for (const [name, { prefixedName }] of inOrder) {
-      const g = animationByName.get(prefixedName);
-      sheetAnimations.push(g);
-      animationSheet[g] = i + 1;
-      animationName[g] = names.indexOf(name);
-    }
-    sheetAnimationStart[i + 2] = sheetAnimations.length;
-  });
-  const animationStart = new Uint32Array(animations.length + 1);
-  const frameByName = new Map(frames.map((name, f) => [name, f]));
-  const textureFrame = [];
-  animations.forEach(([, list], g) => {
-    for (const name of list) textureFrame.push(frameByName.get(name) ?? 0);
-    animationStart[g + 1] = textureFrame.length;
-  });
-
-  return new AtlasTables(shareTree({
-    size: meta.size ?? { w: 1, h: 1 },
-    pages: (meta.pages ?? [meta.size ?? { w: 1, h: 1 }]).map(({ w, h }) => ({ w, h })),
-    mapsSize: meta.mapsSize ?? null,
-    mapsFormat: meta.mapsFormat ?? 'heightAndNormal',
-    unshaded: meta.unshaded === true,
-    individualTextures: meta.individualTextures ?? [],
-    sheets: sheetEntries.map(([name, { pieces, directionsSpec, artCamera }]) => ({
-      name,
-      pieces: pieces === true,
-      ...(directionsSpec ? { directions: directionsSpec } : {}),
-      ...(artCamera ? { artCamera } : {}),
-    })),
-    ...columns,
-    footprintFrame: Uint32Array.from(footprints, ([f]) => f),
-    footprintRows,
-    latheFrame: Uint32Array.from(lathes, ([f]) => f),
-    latheRows: Float32Array.from(lathes.flatMap(([, profile]) => profile)),
-    animationStart,
-    animationSheet,
-    animationName,
-    textureFrame: Uint32Array.from(textureFrame),
-    sheetFrameStart: sheetStart,
-    sheetAnimationStart,
-    sheetAnimations: Uint32Array.from(sheetAnimations),
-    names: names.text(),
-  }));
 }

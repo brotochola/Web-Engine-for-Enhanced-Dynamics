@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
 import { ATLAS_FRAME_IDS_MAX, COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from '../../src/core/atlas/frameIds.js';
 import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
-import { putPiecesLast } from '../../src/core/atlas/atlasBuild.js';
 import { resolvePieceTextures } from '../../src/core/pieceAssets.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
-import { atlasJson, installAtlasJson } from '../helpers/atlas.mjs';
+import { atlasJson, atlasTablesOf, installAtlasJson } from '../helpers/atlas.mjs';
 
 // A piece's texture id is a global frame id of 20 bits (B3: frameIds.js ATLAS_FRAME_IDS_MAX, 2^20 - 1 frames): past it a
 // character would draw another's pieces and a sprite another frame, so such an atlas does not load.
@@ -60,22 +58,6 @@ test('an animation of no frames takes no id: the pieces after it are the texture
   const { animationFrameStart } = buildTextureMetadata();
   assert.deepEqual([0, 2, 3].map((animation) => animationFrameStart[animation]), [0, 2, 5]);
   SpriteSheetRegistry.clearForSceneUnload();
-});
-
-// B3: past 16 bits only a character's pieces. The components' texture columns (decorations, bullets, particles, meshes,
-// LiquidFun) name an animation by its index in 16 bits, so the atlas puts the pieces' animations after every other one.
-test('the atlas puts a piece character\'s animations after every other one, the built-ins too, each group in order', () => {
-  const animations = { trees_oak: ['o'], w01_p0: ['a'], w01_p1: ['b'], rati_p0: ['c'], props_lamp: ['l'], _white: ['_white'] };
-  const proxySheets = {
-    trees: { animations: { oak: { prefixedName: 'trees_oak' } } },
-    w01: { animations: { p0: { prefixedName: 'w01_p0' }, p1: { prefixedName: 'w01_p1' } } },
-    rati: { animations: { p0: { prefixedName: 'rati_p0' } } },
-    props: { animations: { lamp: { prefixedName: 'props_lamp' } } },
-  };
-  putPiecesLast({ trees: {}, w01: { pieces: true }, rati: { pieces: true }, props: {} }, animations, proxySheets);
-  assert.deepEqual(Object.keys(animations), ['trees_oak', 'props_lamp', '_white', 'w01_p0', 'w01_p1', 'rati_p0']);
-  putPiecesLast({ trees: {} }, animations, proxySheets);
-  assert.deepEqual(Object.keys(animations), ['trees_oak', 'props_lamp', '_white', 'w01_p0', 'w01_p1', 'rati_p0'], 'no piece sheet: as it was');
 });
 
 /** An atlas of `own` animations of no sheet (a0, a1…), then a piece character's `pieces`, then `after`. */

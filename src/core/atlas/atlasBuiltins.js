@@ -14,8 +14,7 @@ import {
 } from '../../util/utils.js';
 
 /**
- * Every built-in, in the order createBigAtlas adds them (their animations follow the scene's assets in it, _empty
- * first). `glow`: unshaded where the halos join the entities (DX-GLOWRADIUS's unshadedGlows).
+ * Every built-in, in the order the atlas holds them (their animations follow the scene's own, _empty's first). `glow`: unshaded where the halos join the entities (DX-GLOWRADIUS's unshadedGlows).
  * @type {ReadonlyArray<{ name: string, glow?: boolean }>}
  */
 export const BUILTIN_TEXTURES = Object.freeze([

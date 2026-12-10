@@ -7,14 +7,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
+import { BUILTIN_FRAME_TEXELS } from '../../src/render/frameBase.js';
 import { frameSolidRect } from '../reference/frameScan.mjs';
 import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
-import { markFrameTexels } from '../../src/core/atlas/atlasBuild.js';
-import { atlasTablesOf } from '../../src/core/atlas/atlasTables.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
@@ -68,21 +67,11 @@ test('a frame\'s largest solid rectangle: as large as any, every texel in it sol
   assert.deepEqual(frameSolidRect(sheet, 108, 54, 4, 4), [0, 0, 1, 1], 'past the pixels read: transparent');
   assert.equal(frameSolidRect(sheet, 100, 50, 3, 6), null, 'no solid texel');
   // The atlas's own white square is solid to its edges.
-  assert.deepEqual(frameBaseWithBuiltinTexels('_white', undefined).solidRect, [0, 0, 8, 8]);
+  assert.deepEqual(BUILTIN_FRAME_TEXELS._white.solidRect, [0, 0, 8, 8]);
   assert.equal(BUILTIN_FRAME_TEXELS._empty.solidRect, undefined);
 });
 
-test('the json base keeps the scan\'s rectangle, and the texture table keeps it beside the LUT in the frame\'s 0..1', () => {
-  const frames = { a: {}, b: {}, c: {} };
-  markFrameTexels(frames, [
-    { name: 'a', texels: 0, solidTexels: 12, solidRect: [1, 0, 3, 4] },
-    { name: 'b', texels: 0, solidTexels: 0 },
-    { name: 'c', solidRect: [0, 0, 2, 2] },
-  ]);
-  assert.deepEqual(frames.a.base, { texels: 0, solidTexels: 12, solidRect: [1, 0, 3, 4] });
-  assert.deepEqual(frames.b.base, { texels: 0, solidTexels: 0 });
-  assert.equal(frames.c.base, undefined, 'a frame no scan read keeps no key');
-
+test('the texture table keeps the scan\'s rectangle beside the LUT, in the frame\'s 0..1', () => {
   const frame = { x: 0, y: 0, w: 8, h: 4 };
   const lut = buildTextureLut(atlasTablesOf({
     frames: {

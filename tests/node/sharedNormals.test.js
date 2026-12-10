@@ -2,10 +2,10 @@
 // paintMapsPage makes): who joins whom, the texels a joined window lacks, and what a frame reads in the end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
 import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { twinPageTexel } from '../../src/render/spriteMaps.js';
-import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
+import { packedFrame } from '../helpers/atlas.mjs';
+import { MemImage, packByName, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 const DEG = Math.PI / 180;
 const OPAQUE = 255;
@@ -43,18 +43,17 @@ function frameOf(name, part, box, normalAt, mapImage = 'normalImg') {
   }
   const image = (data) => ({ data, x: 0, y: 0, width: box.w, height: box.h });
   const maps = { heightImg: null, normalImg: null, reliefImg: null, maxHeight: 0, key: name, heightScale: 1, [mapImage]: image(normal) };
-  return {
+  return packedFrame({
     name, maps, box, normalAt,
     part: part === null ? null : { name: part, x: box.x, y: box.y },
-    sourceImg: image(colour), sheetPixels: image(colour),
+    sourceImg: image(colour),
     frameRect: { x: 0, y: 0, w: box.w, h: box.h },
     sourceRect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     sourceX: x0, sourceY: y0, sourceWidth: box.w, sourceHeight: box.h,
-    rect: { x: 0, y: 0, width: x1 - x0, height: y1 - y0 },
-  };
+  });
 }
 
-const paint = (frames, degrees) => paintMapsPage(frames, 256, 256, true, false, degrees);
+const paint = (frames, degrees) => paintMapsPage(frames, 256, 256, degrees);
 
 /** The frame's opaque pixels, each with its own normal and the one its window holds: the mean angle and the worst. */
 function read(page, d) {
@@ -208,8 +207,8 @@ function partSheets(degrees) {
   return spritesheets;
 }
 
-const build = (spritesheets, options) => withMemCanvas(() => buildBigAtlas(
-  { spritesheets }, { maxAtlasWidth: 64, maxAtlasHeight: 64, keepMapsTexels: true, builtins: [], ...options },
+const build = (spritesheets, options) => withMemCanvas(() => packByName(
+  { spritesheets }, { maxAtlasWidth: 64, maxAtlasHeight: 64, ...options },
 ));
 
 test('assets.shareNormalsWithinDegrees: 15 by default, 0 keeps every map that is not the same', async () => {

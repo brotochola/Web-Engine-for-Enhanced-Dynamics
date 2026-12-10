@@ -6,6 +6,7 @@ import { twinPickLevels } from '../../src/render/twinLevels.js';
 import { TWIN_MAX_LEVEL } from '../../src/render/twinTexel.js';
 import { HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
 import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
+import { packedFrame } from '../helpers/atlas.mjs';
 import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 /** A w x h RGBA page from a function of (x, y) giving a texel's four bytes. */
@@ -52,7 +53,7 @@ test('an odd side: the last block takes the texels it has', () => {
   assert.deepEqual(texel(lv, 1, 0, 0), [0, 0, 0, 0], 'level 1 texel 0 is the block of texels 0 and 1');
 });
 
-// TWIN_MAX_LEVEL's reason, on the real page (atlasBuild.js paintMapsPage): frames of many sizes, each with map files of its
+// TWIN_MAX_LEVEL's reason, on the real page (twinPage.js paintMapsPage): frames of many sizes, each with map files of its
 // own (a rectangle each) and its own height, all opaque. Every texel of every window, read as twinRawAt reads it (c >> l
 // on level l), is in its level and holds a height of its own window, on every level pixel depth reads.
 test('every level pixel depth reads keeps each window\'s texels its own: the page\'s gaps and even sides', async () => {
@@ -63,12 +64,9 @@ test('every level pixel depth reads keeps each window\'s texels its own: the pag
       const colour = new MemImage(w, h, new Uint8ClampedArray(w * h * 4).fill(255));
       const heights = new MemImage(w, h);
       for (let p = 0; p < w * h; p++) heights.data.set([z >> 8, z & 255, 0, 255], p * 4);
-      return {
-        sourceImg: colour, sourceRect: { x: 0, y: 0, w, h }, frameRect: { x: 0, y: 0, w, h }, rect: { x: 0, y: 0, width: w, height: h },
-        maps: { heightImg: heights, normalImg: null, maxHeight: 0 },
-      };
+      return packedFrame({ sourceImg: colour, maps: { heightImg: heights, normalImg: null, maxHeight: 0 } });
     });
-    const twin = paintMapsPage(frames, 64, 64, true, false);
+    const twin = paintMapsPage(frames, 64, 64);
     const lv = twinPickLevels(new Uint8Array(twin.texels.buffer), twin.width, twin.height);
     const heightAt = (l, x, y) => {
       const o = (y * lv.widths[l] + x) * 4;

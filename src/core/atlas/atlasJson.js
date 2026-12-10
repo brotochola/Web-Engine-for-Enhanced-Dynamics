@@ -1,11 +1,11 @@
-// The atlas's tables (atlasTables.js) described by name, as the builder writes them (atlasBuild.js's json: TexturePacker's
-// fields and the engine's own): what the debug views read and the inspector downloads. Made when one of them asks.
+// The atlas's tables (atlasTables.js) described by name (TexturePacker's fields and the engine's own): what the debug views
+// read and the inspector downloads. Made when one of them asks.
 
 import { FOOTPRINT_TEXELS } from '../../render/frameBase.js';
 import { LATHE_PROFILE_FLOATS } from '../../render/latheProfile.js';
 import { FRAME_FLAGS as F } from './atlasTables.js';
 
-/** A frame's base as the builder writes it, or null for a frame with none. */
+/** A frame's base (frameBase.js) and what its texels hold, or null for a frame with neither. */
 function baseOf(atlas, f) {
   const { artFloor, card, mapless, ...base } = atlas.standingBase(f) ?? {};
   if (artFloor > 0) base.artFloor = artFloor;
