@@ -39,7 +39,29 @@ The inference on the Isometric Prisms demo's three pictures, their outlines take
 `cornerHouse` the bay that juts out in front is repeated behind. Exact pieces are worth their cost on an outline somebody
 knows (a render's, one corrected by hand), less on an inferred one.
 
-## Proposed API (the owner's OK before merging)
+## A long house, and where its lowest point falls
+
+The owner asked whether a house of 10 x 3 m works, whose lowest point is not in the middle of the picture. It does: the
+front corner is the lowest column wherever it is, and each side is walked from there to its own end. Checked on 2026-12-10 in
+Node with the inference as it is, on clean silhouettes (no eaves) drawn at 30 px a metre with walls of 3 m, for the 2:1
+camera and the barn's:
+
+| Turned | Lowest point, % of the width | Area read | Worst corner | Height read |
+| --- | --- | --- | --- | --- |
+| 5° to 75° (six angles) | 48 to 92 | 95 to 99 % | 0.04 to 0.16 m | 3.00 to 3.10 m |
+| 2° | 87 to 90 | 84 % | 0.46 to 0.48 m | 3.23 to 3.41 m |
+| 0° (the long wall to the camera) | - | no prism | - | - |
+| 90° (the short wall to the camera) | 10 | 25 % | 7.5 m | 4.39 to 5.41 m |
+
+## Front-on pictures (N-571)
+
+The last two rows are a defect of DX-PRISM, and the light has it today. Seen front-on, the silhouette is a rectangle: the
+columns that give the wall's height hold the roof's depth too, and nothing in the outline tells one from the other. At 0° the
+frame gets no prism; at 90° it gets a wrong one, silently. No reading of the alpha can fix it. Proposed: when the bottom
+contour is level or nearly so, infer nothing and warn, naming the frame and the way out (a footprint and a height written in
+the sheet's json).
+
+## The API
 
 ```js
 this.setSpritesheet('cornerHouse');
@@ -78,7 +100,7 @@ again in `onDirectionChanged`, as `demos/buenosAiresScene/cars.js` does with its
 footprint cannot be turned by the body's angle. The guide says so.
 
 Decided by: tests on the three pictures above and a car (mirrored, scaled, drawn on another anchor, winding both ways), each
-compared with the outline worked out by hand; a test that a body stops at the drawn wall. Then in the Isometric Prisms demo:
+compared with the outline worked out by hand; the 10 x 3 m house at several angles; a test that a body stops at the drawn wall. Then in the Isometric Prisms demo:
 the buildings get their colliders, something walks around them, and the physics debug view is filmed over the pictures. It
 runs at spawn, off the hot path: no speed sitting.
 
@@ -103,7 +125,7 @@ save it with the sheet, so the light and the collider read the corrected one. Th
 polygon collider's vertices (its ED-20), but not for compound pieces.
 
 A footprint written in the sheet's json has to win over the inferred one: today the inferred one wins in `atlasBuild.js`.
-That change is worth having without the editor: it lets anybody correct a back by hand.
+The owner agreed. That change is worth having without the editor: it lets anybody correct a back by hand.
 
 ## Step 5. The camera's angle read from the picture (N-570)
 
@@ -123,11 +145,11 @@ number read. It says nothing about a round plan or one without a square corner.
 ## Order
 
 Step 1 waits for the atlas's columns. Step 2 follows it, and the two are useful by themselves. Steps 3, 4 and 5 are
-independent of each other; 3 and 4 need 2, 5 needs nothing.
+independent of each other; 3 and 4 need 2, 5 needs nothing. The front-on warning needs nothing either.
 
-## Open questions for the owner
+## Decided by the owner (2026-12-10)
 
-1. The name and the option: `fitToFootprint()`, `{ concave: true }`.
-2. Which use comes first: pictures loaded straight into a game (steps 1 to 3) or the editor (step 4)? The plan assumes the
-   first.
-3. A footprint written by hand in the json wins over the inferred one (step 4): yes?
+1. The API as proposed: `fitToFootprint()` and `{ concave: true }`.
+2. Pictures loaded straight into a game come first (steps 1 to 3), the visual editor after (step 4).
+3. A footprint written by hand in the json wins over the inferred one.
+4. Nothing starts until he says so.
