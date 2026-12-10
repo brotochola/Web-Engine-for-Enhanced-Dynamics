@@ -319,6 +319,19 @@ test("a type with its own tickAll is left alone; it can call FSM.tickAll, or one
   }
 });
 
+test("tickInterval 0 stops a type's tickAll, its parent's too, as it stops a tick()", { concurrency: false }, async () => {
+  class FrozenHerd extends Herd {
+    static tickInterval = 0;
+  }
+  try {
+    const lw = await setup([Herd, FrozenHerd]);
+    frame(lw, 1, 1);
+    assert.deepEqual(log.map((e) => e.entry), [['tickAll', PER_TYPE]], "the herd's alone");
+  } finally {
+    restore();
+  }
+});
+
 test('E-532: a type whose tickAll calls FSM.tickAll makes no instance for its FSMs either', { concurrency: false }, async () => {
   try {
     const lw = await setup([Pack]);

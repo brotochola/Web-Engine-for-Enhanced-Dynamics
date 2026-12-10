@@ -903,12 +903,12 @@ export class GameObject {
   }
 
   /**
-   * Own static tickAll(list, count, dtRatio). Do not also override tick()
-   * if the type should use this path.
+   * Own static tickAll(list, count, dtRatio), and tickInterval not 0 (which stops it as it stops tick()). Do not also
+   * override tick() if the type should use this path.
    */
   static typeHasTickAll(EntityClass) {
     const Type = EntityClass || this;
-    return typeof Type.tickAll === 'function';
+    return typeof Type.tickAll === 'function' && (Type.tickInterval | 0) !== 0;
   }
 
   /**
