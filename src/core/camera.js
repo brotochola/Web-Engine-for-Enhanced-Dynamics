@@ -1122,8 +1122,12 @@ export class Camera {
     if (Keyboard.s || (arrows && Keyboard.arrowdown)) panY += panStep;
     if (Keyboard.a || (arrows && Keyboard.arrowleft)) panX -= panStep;
     if (Keyboard.d || (arrows && Keyboard.arrowright)) panX += panStep;
-    this._freeFollowX += panX;
-    this._freeFollowY += panY;
+    // Along the screen's axes: in a turned view they are not the world's.
+    const rot = this.rotation;
+    const c = rot ? Math.cos(rot) : 1;
+    const s = rot ? Math.sin(rot) : 0;
+    this._freeFollowX += c * panX + s * panY;
+    this._freeFollowY += c * panY - s * panX;
 
     if (this._worldWidth !== Infinity) {
       this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
@@ -1213,8 +1217,10 @@ export class Camera {
       this._clearFollowEntityStamp();
       this._data[3] = this._freeFollowX;
       this._data[4] = this._freeFollowY;
-      this._data[1] = Math.max(0, Math.min(newX, maxX));
-      this._data[2] = Math.max(0, Math.min(newY, maxY));
+      // A turned view is not held to the world's edges, as in _applyFollow.
+      const turned = this.rotation !== 0;
+      this._data[1] = turned ? newX : Math.max(0, Math.min(newX, maxX));
+      this._data[2] = turned ? newY : Math.max(0, Math.min(newY, maxY));
       this._data[0] = z1;
     } finally {
       this._followWriteEnd();

@@ -38,3 +38,33 @@ test('a free camera pans as far in a second at 144 Hz as at 60', () => {
   assert.ok(Math.abs(second(144) - at60) < 10, `${second(144)} px at 144 Hz, ${at60} at 60`);
   Camera.setFree(false);
 });
+
+test('a free camera pans along the screen when the view is turned', () => {
+  const held = freeCamera(1000, 1000, 0.7);
+  const at = { x: 0, y: 0 };
+  for (const [key, sx, sy] of [['d', 1, 0], ['a', -1, 0], ['s', 0, 1], ['w', 0, -1]]) {
+    const before = { x: Camera.centerX, y: Camera.centerY };
+    held[KEYS[key]] = 1;
+    Camera.updateFree(1);
+    held[KEYS[key]] = 0;
+    // Where the old center is drawn now: it moved away from the key's side by panSpeed px, straight.
+    Camera.worldToScreen(before.x, before.y, 0, at);
+    assert.ok(Math.abs(at.x - (400 - sx * 10)) < 0.01 && Math.abs(at.y - (300 - sy * 10)) < 0.01,
+      `${key}: the old center is at ${at.x}, ${at.y}`);
+  }
+  Camera.setFree(false);
+});
+
+test('the wheel does not push a turned free camera off the world\'s edge', () => {
+  freeCamera(0, 0, Math.PI / 2);
+  assert.deepEqual([Math.round(Camera.centerX), Math.round(Camera.centerY)], [0, 0]);
+  Mouse.wheel = -100;
+  Mouse.isPresent = true;
+  Mouse.x = 0;
+  Mouse.y = 0;
+  Camera.updateFree(1);
+  Mouse.wheel = 0;
+  assert.ok(Camera.zoom > 1);
+  assert.ok(Math.abs(Camera.centerX) < 1 && Math.abs(Camera.centerY) < 1, `the view jumped to ${Camera.centerX}, ${Camera.centerY}`);
+  Camera.setFree(false);
+});
