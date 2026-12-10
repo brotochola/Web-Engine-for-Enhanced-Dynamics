@@ -2324,6 +2324,7 @@ class PixiRenderer extends AbstractWorker {
           sendAll: this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI,
           gbufFlags: owner.gbuf && SpriteRenderer.gbufFlags ? SpriteRenderer.gbufFlags : null,
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
+          gbufOwner: owner.gbuf ? DecorationComponent.owner || null : null,
         },
       },
       arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)

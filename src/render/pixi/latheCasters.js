@@ -67,6 +67,11 @@ export class PixiLatheCasters {
     return slot.host;
   }
 
+  /** The lamps' program, which binds the tiles' texture (lampMap.js _pointTilePrograms); null before the first lathe. */
+  get lampShader() {
+    return this._lamp !== null ? this._lamp.shader : null;
+  }
+
   /** The profiles' texture for every lathe program, after the atlas made a new one (assets.js _buildLatheTexture). */
   pointLathePrograms() {
     const source = this.worker.assets.latheSourceOrEmpty();

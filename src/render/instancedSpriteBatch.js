@@ -591,7 +591,7 @@ export class InstancedSpriteBatch {
    *   the table of their own, or with `tail` the end of the owner's slot range (the glows: the entities' queue rows that
    *   the owner's list leaves out). `poses`: it reads the owner's pose texture (the same queue's rows) and uploads none of
    *   its own. `sendAll`: the owner's frames are pre-render's (packGpuSprites 'preRender'), whose pack
-   *   keeps no held words, so this one sends every marked and keyless row too. `gbufFlags`, `gbufSelf`: the columns the
+   *   keeps no held words, so this one sends every marked and keyless row too. `gbufFlags`, `gbufSelf`, `gbufOwner`: the columns the
    *   owner's statics take each slot's G-buffer word from (null: none), so a key's statics are the same bytes from every
    *   batch. Needs `split`, `statics` (the owner's helper), `gpuPack` and `data` in the render-queue memory; no options of
    *   the owner's alone (pixel depth, G-buffer words, the opaque pass)
@@ -834,6 +834,7 @@ export class InstancedSpriteBatch {
     if (followerGbuf) {
       this._keyedPack.gbufFlags = keyShare.gbufFlags;
       this._keyedPack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
+      this._keyedPack.gbufOwner = keyShare.gbufOwner instanceof Uint32Array ? keyShare.gbufOwner : NO_GBUF_U32;
     }
     // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold. A
     // follower's are its owner's, as they are.

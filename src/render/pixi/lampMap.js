@@ -304,8 +304,8 @@ export class PixiLampMap {
   }
 
   /**
-   * DX-SHADOW3D (F7): every program that binds the tiles' lamps (uLampTiles) on the current source: the lamps' map's cards
-   * and columns, and each volumes' layer's mesh.
+   * DX-SHADOW3D (F7): every program that binds the tiles' lamps (uLampTiles) on the current source: the lamps' map's cards,
+   * columns and lathes, and each volumes' layer's mesh.
    */
   _pointTilePrograms() {
     const source = this.tileSource;
@@ -315,6 +315,7 @@ export class PixiLampMap {
       this.keyedMeshCeil && this.keyedMeshCeil.shader,
       columns && columns.shader,
       columns && columns.shaderCeil,
+      this.worker.latheCasters && this.worker.latheCasters.lampShader,
     ];
     for (let i = 0; i < this.volumeEntries.length; i++) {
       shaders.push(this.volumeEntries[i].mesh.shader, this.volumeEntries[i].paintMesh.shader);

@@ -13,6 +13,8 @@ import {
 } from '../../src/render/latheShadowMap.js';
 import { LATHE_PROFILE_FLOATS, LATHE_RINGS, measureLatheProfile } from '../../src/render/latheProfile.js';
 import { measureStandingBase } from '../../src/render/frameBase.js';
+import { PixiLampMap } from '../../src/render/pixi/lampMap.js';
+import { PixiLatheCasters } from '../../src/render/pixi/latheCasters.js';
 import { VOLUME_MAP_FRAGMENT, sunMapTerms, volumeShiftFromTerms } from '../../src/render/sunShadowMap.js';
 import { VOLUME_LAMP_FRAGMENT } from '../../src/render/volumeShadowMap.js';
 import {
@@ -298,4 +300,29 @@ test('the WebGPU programs bind the keyed rows\' statics, the profiles at LATHE_B
     assert.deepEqual(declared, p.gpuLayout[2].map((b) => b.binding).sort((a, b) => a - b));
   }
   assert.equal(made[1].layout[2].uLampTiles, 6);
+});
+
+// The tiles' texture is made again when it must hold more lamps, the old one destroyed: every program that binds it moves to
+// the new one first (lampMap.js _pointTilePrograms), the lathes' included.
+test('the lamp program of the lathes follows the tiles texture to the one that replaces it', () => {
+  const worker = {
+    _useWebGpu: true,
+    _engineShaders: { shadowWgsl: readEngineShader('instancedSpriteShadow.wgsl') },
+    pixiApp: { renderer: null },
+    assets: { latheSourceOrEmpty: () => null },
+    entitiesBatch: { keyed: true, makeKeyedRowsShader: (program, resources) => ({ resources }) },
+    shadowMaps: null,
+  };
+  worker.latheCasters = new PixiLatheCasters(worker);
+  worker.lampMap = new PixiLampMap(worker);
+  worker.lampMap.uniforms = {};
+  worker.lampMap._uploadTiles();
+  const first = worker.lampMap.tileSource;
+  const { shader } = worker.latheCasters._passFor(1, { resources: {}, geometry: () => ({ attributes: {} }) });
+  assert.equal(shader.resources.uLampTiles, first);
+  worker.lampMap.tileData = new Float32Array(worker.lampMap.tileData.length * 8);
+  worker.lampMap._uploadTiles();
+  assert.notEqual(worker.lampMap.tileSource, first, 'a wider texture');
+  assert.ok(first.destroyed, 'the old one destroyed');
+  assert.equal(shader.resources.uLampTiles, worker.lampMap.tileSource);
 });

@@ -9,12 +9,16 @@ import assert from 'node:assert/strict';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
+import { DecorationComponent } from '../../src/components/decorationComponent.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { Matrix } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { gbufWord } from '../../src/render/gbufWord.js';
+import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { makePackContext } from '../../src/render/gpuQueueLayout.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
@@ -32,7 +36,8 @@ const KEY_NONE = 0xffffffff;
 class Thing extends GameObject {}
 Thing.components = [RigidBody, Collider, SpriteRenderer];
 
-function scene() {
+/** `gbuf`: with shadows (so the G-buffer), shadow casters and a pool of decorations. */
+function scene({ gbuf = false } = {}) {
   Query.reset();
   const s = {
     totalEntityCount: 64,
@@ -43,6 +48,7 @@ function scene() {
       RigidBody: { ComponentClass: RigidBody },
       Collider: { ComponentClass: Collider },
       SpriteRenderer: { ComponentClass: SpriteRenderer },
+      ...(gbuf ? { ShadowCaster: { ComponentClass: ShadowCaster } } : {}),
     },
     config: {
       worldWidth: 4000,
@@ -50,11 +56,11 @@ function scene() {
       canvasWidth: 800,
       canvasHeight: 600,
       particle: { maxParticles: 0 },
-      decoration: { maxDecorations: 0 },
+      decoration: { maxDecorations: gbuf ? 32 : 0 },
       bullet: { maxBullets: 0 },
       physics: { maxJoints: 0 },
       spatial: { cellSize: 100, maxNeighbors: 8, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
-      lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0 },
+      lighting: { enabled: gbuf, maxLights: 10, shadows: gbuf, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -257,4 +263,35 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
     }
     assert.ok(worst < 1e-3, `turn ${turn}: every sprite within ${worst.toFixed(6)} px of the screen pack's place`);
   }
+});
+
+// N-505: a decoration's G-buffer word is its owner's. A custom layer may hold decorations too, and its batch writes the
+// words of the keys it sends into the statics the entities batch reads: without the owners it wrote theirs as 0.
+test('the batch of a custom layer writes the owner of a decoration into the shared statics, as the entities batch does', async () => {
+  const s = scene({ gbuf: true });
+  const { px } = await initPixi(s);
+  assert.ok(px.entitiesBatch.gbuf, 'the G-buffer is on');
+  const cl = layerNamed(px, 'fx');
+  for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+  const words = new Map();
+  px._scatterStaticsGpu = (source, updates, count) => {
+    const floats = new Float32Array(updates.buffer, updates.byteOffset, updates.length);
+    for (let u = 0; u < count; u++) {
+      const at = u * GPU_KEYED_ROW_WORDS;
+      words.set(updates[at + GPU_KEYED_KEY_WORD], floats[at + 11]);
+    }
+  };
+  const entities = s.totalEntityCount;
+  SpriteRenderer.gbufFlags[42] = 5;
+  // The column holds an owner as its entity + 1, 0 for none.
+  DecorationComponent.owner[7] = 43;
+  fillLayer(cl.readRef, 3, 0x505);
+  [42, entities + 7, entities + 8].forEach((key, i) => { cl.readRef.key[i] = (key | 0x80000000) >>> 0; });
+  px.customLayers.list = [cl];
+  px.lastReadFrame = 1;
+  px._submitRender = () => true;
+  px.customLayers.update();
+  assert.equal(words.get(42), gbufWord(42, 5, 0), 'an entity: its own');
+  assert.equal(words.get(entities + 7), gbufWord(42, 0, 0), 'a decoration of entity 42: its id');
+  assert.equal(words.get(entities + 8), 0, 'a decoration of no entity');
 });
