@@ -2896,6 +2896,26 @@ export class GameObject {
   }
 
   /**
+   * EntityClass's entity i: its onDespawned. E-528: the static form (the entity's index, `this` the class) wins over the
+   * method, which runs on `instance` (null: none made). In a worker one that throws is reported and the despawn goes on,
+   * as a spawn does past its onSpawned: stopped there the entity stayed drawn and solid, never ticked again, and no
+   * later despawn could take it.
+   * @param {Function} EntityClass
+   * @param {number} i
+   * @param {GameObject|null} instance
+   */
+  static _tellDespawned(EntityClass, i, instance) {
+    const onDespawned = EntityClass.onDespawned;
+    try {
+      if (typeof onDespawned === 'function') onDespawned.call(EntityClass, i);
+      else if (instance !== null && instance.onDespawned) instance.onDespawned();
+    } catch (error) {
+      if (!currentLogicWorker()) throw error;
+      reportWorkerError(error, 'onDespawned', EntityClass.name, i);
+    }
+  }
+
+  /**
    * The despawn of EntityClass's entity i on this thread (despawn(), static despawn). E-528: `instance` is its instance
    * here, or null: a type whose onDespawned is static (or that has none) needs none to despawn.
    * @param {Function} EntityClass
@@ -2922,10 +2942,7 @@ export class GameObject {
     // ========================================
     // LIFECYCLE: Call onDespawned() BEFORE deactivating
     // This allows cleanup, saving state, triggering effects, etc.
-    // E-528: its static form (the entity's index, `this` the class) wins over the method.
-    const onDespawned = EntityClass.onDespawned;
-    if (typeof onDespawned === 'function') onDespawned.call(EntityClass, i);
-    else if (instance !== null && instance.onDespawned) instance.onDespawned();
+    GameObject._tellDespawned(EntityClass, i, instance);
 
     GameObject._releaseSlotResources(i);
     GameObject._deactivateSlotComponents(i);
@@ -3974,10 +3991,9 @@ export class GameObject {
     const endIndex = (EntityClass.endIndex !== undefined)
       ? EntityClass.endIndex
       : (startIndex + EntityClass.poolSize);
-    // E-528: onDespawned's static form (no instance), else the method on the instance; a type with neither makes none.
-    const onDespawned = EntityClass.onDespawned;
-    const staticDespawned = typeof onDespawned === 'function' ? onDespawned : null;
-    const despawnedMethod = staticDespawned === null && definesMethodBelow(EntityClass, GameObject, 'onDespawned');
+    // E-528: only an onDespawned method needs an instance made.
+    const despawnedMethod =
+      typeof EntityClass.onDespawned !== 'function' && definesMethodBelow(EntityClass, GameObject, 'onDespawned');
 
     // Phase 1: Collect all active indices and call lifecycle hooks
     // Using Set for O(1) lookup in batch removal methods
@@ -3996,13 +4012,9 @@ export class GameObject {
           !!(RigidBody.active?.[i] || Collider.active?.[i]);
 
         // Call lifecycle hook (same as individual despawn)
-        if (staticDespawned !== null) {
-          staticDespawned.call(EntityClass, i);
-        } else {
-          const made = EntityClass.instances[i - startIndex];
-          const instance = made !== undefined && made !== null ? made : despawnedMethod ? GameObject._instanceOf(EntityClass, i) : null;
-          if (instance?.onDespawned) instance.onDespawned();
-        }
+        const made = EntityClass.instances[i - startIndex] ?? null;
+        const instance = made === null && despawnedMethod ? GameObject._instanceOf(EntityClass, i) : made;
+        GameObject._tellDespawned(EntityClass, i, instance);
 
         GameObject._releaseSlotResources(i);
         indicesToDespawn.add(i);
