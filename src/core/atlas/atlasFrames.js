@@ -33,6 +33,19 @@ export function cutPixels(pixels, x, y, w, h) {
 }
 
 /**
+ * The frame a sheet's picture was cut from, when its exporter trimmed it (TexturePacker's trimmed, spriteSourceSize and
+ * sourceSize): its size, and where the picture lies in it. The picture itself when it was not trimmed.
+ * @param {{ frame: { w: number, h: number }, spriteSourceSize?: { x: number, y: number }, sourceSize?: { w: number, h: number } }} frameData
+ * @returns {{ x: number, y: number, w: number, h: number }}
+ */
+export function exportedFrame({ frame, spriteSourceSize: at, sourceSize: size }) {
+  if (!at || !size || !(at.x >= 0 && at.y >= 0 && size.w >= at.x + frame.w && size.h >= at.y + frame.h)) {
+    return { x: 0, y: 0, w: frame.w, h: frame.h };
+  }
+  return { x: at.x, y: at.y, w: size.w, h: size.h };
+}
+
+/**
  * The decal textures of an atlas, by textureId: ids 0 … A − 1 each animation's
  * first frame (an animation without frames, or whose first frame is not in the json, has none), then ids A, A + 1, … every
  * frame in the json's order. Each frame is read once: an animation's id shares its first frame's pixels (the same

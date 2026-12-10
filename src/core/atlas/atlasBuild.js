@@ -22,7 +22,7 @@ import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetch
 import { loadMark } from '../../util/loadMarks.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
-import { cutPixels, decalTexturesFrom } from './atlasFrames.js';
+import { cutPixels, decalTexturesFrom, exportedFrame } from './atlasFrames.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
 import { inferPrism, prismMapsFor } from './prismInference.js';
 
@@ -464,6 +464,7 @@ export async function buildBigAtlas(
           // Stats for logging
           let trimmedCount = 0;
           let savedPixels = 0;
+          let rotatedFrame = null;
 
           // DX-SHADOW3D: each frame's footprint (floor px around its anchor), when the sheet's json has them: a render's
           // solid sweeps its cells north to it (sunShadowMap.js), as the light bench's heightmap did.
@@ -481,6 +482,8 @@ export async function buildBigAtlas(
             const frame = frameData.frame;
             const originalW = frame.w;
             const originalH = frame.h;
+            const whole = exportedFrame(frameData);
+            if (frameData.rotated === true) rotatedFrame = frameName;
 
             // Default: no trimming
             let packedWidth = originalW;
@@ -494,9 +497,10 @@ export async function buildBigAtlas(
             // DX-LATHE: its lathe profile, from the same alpha test (a character's pieces cast their card: none).
             let lathe = null;
             if (sheetPixels) {
-              const opaque = rectOpaque(sheetPixels, frame.x, frame.y);
-              base = measureStandingBase(opaque, originalW, originalH);
-              if (!config.pieces) lathe = latheProfileOf(opaque, originalW, originalH, base);
+              const drawn = rectOpaque(sheetPixels, frame.x, frame.y);
+              const opaque = whole.w === originalW && whole.h === originalH ? drawn : exportedOpaque(drawn, whole, originalW, originalH);
+              base = measureStandingBase(opaque, whole.w, whole.h);
+              if (!config.pieces) lathe = latheProfileOf(opaque, whole.w, whole.h, base);
             }
 
             let trimBounds = null;
@@ -517,8 +521,8 @@ export async function buildBigAtlas(
             // DX-PRISM: its prism around the anchor it is drawn on (its pivot, else the sprites' default, 0.5, 1).
             let prismFootprint = null;
             if (prism !== null) {
-              prism.spec.anchorX = frameData.pivot ? frameData.pivot.x : 0.5;
-              prism.spec.anchorY = frameData.pivot ? frameData.pivot.y : 1;
+              prism.spec.anchorX = ((frameData.pivot ? frameData.pivot.x : 0.5) * whole.w - whole.x) / originalW;
+              prism.spec.anchorY = ((frameData.pivot ? frameData.pivot.y : 1) * whole.h - whole.y) / originalH;
               const shown = inferPrism(read, frame, trimBounds, prism.spec, prism.pixels);
               if (shown !== null) prismFootprint = shown.footprint;
             }
@@ -535,8 +539,11 @@ export async function buildBigAtlas(
               // PixiJS trim metadata: offset within original frame
               sourceX: trimOffsetX,
               sourceY: trimOffsetY,
-              sourceWidth: originalW,   // Original frame size (for anchor calculations)
-              sourceHeight: originalH,
+              // The frame it was exported from (for anchor calculations), and where its sheet's rectangle lies in it.
+              sourceWidth: whole.w,
+              sourceHeight: whole.h,
+              exportedX: whole.x,
+              exportedY: whole.y,
               pivot: frameData.pivot,
               isSpritesheetFrame: true,
               isTrimmed: trimmed,
@@ -613,6 +620,10 @@ export async function buildBigAtlas(
               }
             }
             imagesToPack.push(entry);
+          }
+
+          if (rotatedFrame !== null) {
+            console.warn(`[assets] "${sheetName}": ${rotatedFrame} lies turned in the sheet (rotated: true), and frames are drawn as they lie. Export it without rotation.`);
           }
 
           // 3. Map included animations with prefixed names
@@ -726,8 +737,8 @@ export async function buildBigAtlas(
       rotated: false,
       trimmed: isTrimmed,
       spriteSourceSize: {
-        x: imgData.sourceX,
-        y: imgData.sourceY,
+        x: imgData.sourceX + (imgData.exportedX || 0),
+        y: imgData.sourceY + (imgData.exportedY || 0),
         w: imgData.width,
         h: imgData.height,
       },
@@ -1050,7 +1061,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
       const lowest = measureLowestContact(isOpaque, heightAt, sr.w, sr.h);
       // N-297: and how much of its picture is height, for the card it casts (frameBase.js measureHeightPerRow).
       if (lowest !== null) {
-        d.base = { contact: lowest + (d.sourceY | 0), heightPerRow: measureHeightPerRow(isOpaque, heightAt, sr.w, sr.h, lowest) };
+        d.base = { contact: lowest + (d.sourceY | 0) + d.exportedY, heightPerRow: measureHeightPerRow(isOpaque, heightAt, sr.w, sr.h, lowest) };
       }
     }
   }
@@ -1386,11 +1397,21 @@ export function standingBaseOf(pixels, rect) {
  */
 function rectOpaque(pixels, x0, y0) {
   const { data, x: px, y: py, width: pw, height: ph } = pixels;
+  // Whole pixels: a frame off them (N-520) read another channel of the pixel.
+  const left = Math.floor(x0 - px);
+  const top = Math.floor(y0 - py);
   return (i, j) => {
-    const x = x0 + i - px;
-    const y = y0 + j - py;
+    const x = left + i;
+    const y = top + j;
     return x >= 0 && y >= 0 && x < pw && y < ph && data[(y * pw + x) * 4 + 3] > 127;
   };
+}
+
+/** The same test over the frame the picture was exported from (atlasFrames.js exportedFrame): clear round the picture. */
+function exportedOpaque(opaque, whole, w, h) {
+  const x0 = Math.round(whole.x);
+  const y0 = Math.round(whole.y);
+  return (i, j) => i >= x0 && j >= y0 && i < x0 + w && j < y0 + h && opaque(i - x0, j - y0);
 }
 
 /**
