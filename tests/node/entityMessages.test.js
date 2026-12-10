@@ -140,10 +140,10 @@ test('send: a target on this logic worker gets a copy queued here; one on anothe
     ports.page[0].postMessage({ msg: 'somethingElse' });
     await portsDeliver(() => atLogic1.length >= 1 && Messages.queue.length >= 3);
     assert.deepEqual(atLogic1, [{ msg: SEND_ENVELOPE, target: 5, gen: 4, data: { quest: 'rescue', reward: 0 } }]);
-    assert.deepEqual(
-      Messages.queue.map((e) => [e.target, e.data]),
-      [[4, { quest: 'rescue', reward: 50 }], [6, [1, 2]], [2, 'from the page']]
-    );
+    const [own, ...arrived] = Messages.queue.map((e) => [e.target, e.data]);
+    assert.deepEqual(own, [4, { quest: 'rescue', reward: 50 }], 'its own first: queued at the call');
+    // Two ports deliver in no order between them (Linux ARM: the page's first, N-517), so by target.
+    assert.deepEqual(arrived.sort((a, b) => a[0] - b[0]), [[2, 'from the page'], [6, [1, 2]]]);
   } finally {
     Messages.unbind();
     closeAll(ports);
