@@ -430,13 +430,16 @@ function clipLoops(asset, clip) {
   return !!T && (T[clip * 6 + 1] & 0x10000) !== 0;
 }
 
-/** N-523: play() or setAsset() named an action the scene left out of the character (excludedActions): once an action. */
-function warnExcluded(asset, action) {
-  if (!asset.lpcExcludedActions || !asset.lpcExcludedActions.includes(action)) return;
+/** play() or setAsset() named an action the character does not have (a name mistyped, or left out by excludedActions): once an action. */
+function warnNoAction(asset, action) {
+  const excluded = asset.lpcExcludedActions ? asset.lpcExcludedActions.includes(action) : false;
+  const why = excluded
+    ? 'was loaded without it (its excludedActions in assets.LpcCharacters)'
+    : `has no such action (it has: ${Object.keys(asset.lpcActionIndex ?? {}).join(', ') || 'none, it is not a .lpc character'})`;
   warnOnce(
     `LpcAnimComponent:${asset.name}:${action}`,
-    'lpc-excludedActions',
-    `LpcAnimComponent.play('${action}'): "${asset.name}" was loaded without it (its excludedActions in assets.LpcCharacters), so it keeps playing what it played.`,
+    'lpc-no-action',
+    `LpcAnimComponent.play('${action}'): "${asset.name}" ${why}, so it keeps playing what it played.`,
   );
 }
 
@@ -445,7 +448,7 @@ function playAt(i, action, loop) {
   if (asset === null) return;
   const a = asset.lpcActionIndex ? asset.lpcActionIndex[action] : undefined;
   if (a === undefined) {
-    warnExcluded(asset, action);
+    warnNoAction(asset, action);
     return;
   }
   const d = drawnDirection(i);

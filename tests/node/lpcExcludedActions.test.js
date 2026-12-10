@@ -1,5 +1,5 @@
 // N-523: a .lpc character loaded without some actions (assets.LpcCharacters' excludedActions). LpcAnimComponent.play()
-// of a left-out action warns once and the character keeps playing what it played; an action it never had stays silent.
+// of a left-out action warns once and the character keeps playing what it played; so does one of a name it never had.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -26,7 +26,7 @@ function registerMini() {
   AdobeAnimRegistry.deserialize(AdobeAnimRegistry.serialize());
 }
 
-test('play() of an action left out warns once by its name and keeps the action that plays', () => {
+test('play() of an action left out, or that it never had, warns once by its name and keeps the action that plays', () => {
   for (const C of [Transform, LpcAnimComponent]) C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(N)), N);
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   Time._setSimNow(1000);
@@ -45,9 +45,12 @@ test('play() of an action left out warns once by its name and keeps the action t
     assert.match(said[0], /'shoot'/);
     assert.match(said[0], /excludedActions/);
     assert.equal(LpcAnimComponent.clipId[1], walk, 'still walking');
-    // An action the file never had: no word (as before).
-    LpcAnimComponent.play(1, 'dance');
-    assert.equal(said.length, 1);
+    // A name mistyped: the actions it has, so the typo shows.
+    LpcAnimComponent.play(1, 'wlak');
+    LpcAnimComponent.play(1, 'wlak');
+    assert.equal(said.length, 2, said.join(' / '));
+    assert.match(said[1], /'wlak'.*"mini" has no such action \(it has: idle, walk\)/);
+    assert.equal(LpcAnimComponent.clipId[1], walk, 'still walking');
   } finally {
     console.warn = warn;
   }
