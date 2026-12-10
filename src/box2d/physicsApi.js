@@ -20,7 +20,7 @@ function createPhysicsApi(Module) {
   const overlapCircleFn = wrap("overlap_circle");
   const castRayClosestFn = wrap("cast_ray_closest");
   const castRayAllFn = wrap("cast_ray_all");
-  const createPrismaticJoint = wrap("create_prismatic_joint");
+  const createPrismaticJointLocal = wrap("create_prismatic_joint_local");
   const createDistanceJointLocal = wrap("create_distance_joint_local");
   const createRevoluteJointLocal = wrap("create_revolute_joint_local");
   const createWeldJointLocal = wrap("create_weld_joint_local");
@@ -447,64 +447,34 @@ function createPhysicsApi(Module) {
       );
     }
 
-    createPrismaticJoint(options = {}) {
+    /** A slider along body A's axisAngle, through its anchor; the two keep the turn they have between them now. */
+    createPrismaticJointLocal(options = {}) {
       const slotA = options.bodyA?.slot;
       const slotB = options.bodyB?.slot;
       if (slotA === undefined || slotB === undefined) {
-        throw new Error("createPrismaticJoint requires bodyA and bodyB");
+        throw new Error("createPrismaticJointLocal requires bodyA and bodyB");
       }
 
-      const maxForce = options.maxMotorForce !== undefined ? options.maxMotorForce : (options.maxMotorTorque ?? 0);
-      const handle = createPrismaticJoint(
+      const handle = createPrismaticJointLocal(
         this.worldId,
         slotA,
         slotB,
-        options.anchorX ?? 0,
-        options.anchorY ?? 0,
+        options.localAnchorAX ?? 0,
+        options.localAnchorAY ?? 0,
+        options.localAnchorBX ?? 0,
+        options.localAnchorBY ?? 0,
         options.axisAngle ?? 0,
         options.enableLimit ? 1 : 0,
         options.lowerTranslation ?? 0,
         options.upperTranslation ?? 0,
         options.enableMotor ? 1 : 0,
         options.motorSpeed ?? 0,
-        maxForce,
+        options.maxMotorForce ?? 0,
       );
       if (handle < 0) {
-        throw new Error("createPrismaticJoint failed");
+        throw new Error("createPrismaticJointLocal failed");
       }
       return new JointHandle(this, handle);
-    }
-
-    /**
-     * Local-anchor prismatic. WASM only has a world-anchor create, so this
-     * turns body A's pose plus localAnchorA into that anchor and adds A's
-     * rotation to axisAngle. Body pose defaults to the origin.
-     */
-    createPrismaticJointLocal(options = {}) {
-      const ax = options.localAnchorAX ?? 0;
-      const ay = options.localAnchorAY ?? 0;
-      const c = options.bodyRotC ?? 1;
-      const s = options.bodyRotS ?? 0;
-      const bx = options.bodyX ?? 0;
-      const by = options.bodyY ?? 0;
-      const anchorX = bx + ax * c - ay * s;
-      const anchorY = by + ax * s + ay * c;
-      let axis = options.axisAngle ?? 0;
-      if (s !== 0 || c !== 1) axis += Math.atan2(s, c);
-      return this.createPrismaticJoint({
-        bodyA: options.bodyA,
-        bodyB: options.bodyB,
-        anchorX,
-        anchorY,
-        axisAngle: axis,
-        enableLimit: options.enableLimit,
-        lowerTranslation: options.lowerTranslation,
-        upperTranslation: options.upperTranslation,
-        enableMotor: options.enableMotor,
-        motorSpeed: options.motorSpeed,
-        maxMotorForce: options.maxMotorForce,
-        maxMotorTorque: options.maxMotorTorque,
-      });
     }
 
     createDistanceJointLocal(options = {}) {

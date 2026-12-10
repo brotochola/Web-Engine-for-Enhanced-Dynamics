@@ -1897,8 +1897,13 @@
 
     // body-create-start
     if (want && !have) {
+      const rotC = views.rotC[i];
+      const rotS = views.rotS[i];
       if (createBodyForEntity(i)) {
         hasBody[i] = 1;
+        // Box2D's own cosine and sine of an angle are up to 0.0017 rad off, and a body made again each frame (a collider
+        // that is dug) would turn by itself: the entity's exact ones go in.
+        if (rotS !== 0 && !isFixedRotation(i)) bodySetTransformFn(i, views.x[i], views.y[i], rotC, rotS);
         createFailed[i] = 0;
         seenBodyGeneration[i] = generation;
         addDenseBody(i);
@@ -2102,10 +2107,6 @@
     enableMotor: false,
     motorSpeed: 0,
     maxMotorTorque: 0,
-    bodyX: 0,
-    bodyY: 0,
-    bodyRotC: 1,
-    bodyRotS: 0,
     axisAngle: 0,
     lowerTranslation: 0,
     upperTranslation: 0,
@@ -2154,11 +2155,6 @@
         opts.maxMotorTorque = jv.maxMotorTorque[idx];
         handleObj = world.createRevoluteJointLocal(opts);
       } else if (t === JOINT_TYPE.PRISMATIC) {
-        const pose = views;
-        opts.bodyX = pose && pose.x ? pose.x[a] : 0;
-        opts.bodyY = pose && pose.y ? pose.y[a] : 0;
-        opts.bodyRotC = pose && pose.rotC ? pose.rotC[a] : 1;
-        opts.bodyRotS = pose && pose.rotS ? pose.rotS[a] : 0;
         opts.axisAngle = jv.linearHertz[idx];
         opts.enableLimit = jv.enableLimit[idx] !== 0;
         opts.lowerTranslation = jv.lowerAngle[idx];

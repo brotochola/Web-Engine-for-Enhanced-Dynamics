@@ -1,14 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
 import { Joint } from '../../src/core/joint.js';
 import { JOINT_TYPE } from '../../src/box2d/box2dConstants.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
-
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 function boot(maxJoints = 8) {
   Joint.reset();
@@ -66,12 +61,4 @@ test('prismatic fields alias the revolute and weld columns', () => {
   Joint.remove(idx2);
 
   Joint.reset();
-});
-
-test('physics host creates a prismatic joint through createPrismaticJointLocal', () => {
-  const host = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
-  const api = readFileSync(join(root, 'src/box2d/physicsApi.js'), 'utf8');
-  assert.match(host, /world\.createPrismaticJointLocal\(/);
-  assert.match(api, /createPrismaticJointLocal\(options = \{\}\)/);
-  assert.match(api, /return this\.createPrismaticJoint\(/);
 });

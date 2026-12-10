@@ -78,7 +78,7 @@ function physicsOf(scene, logic) {
     BODY_DIRTY,
     views: {
       entityActive: Transform.active, rbActive: RigidBody.active, colActive: Collider.active, rbKinematic: RigidBody.kinematic,
-      rbStatic: RigidBody.static,
+      rbStatic: RigidBody.static, x: Transform.x, y: Transform.y, rotC: Transform.rotC, rotS: Transform.rotS,
     },
     hasBody: new Uint8Array(N),
     createFailed: new Uint8Array(N),
@@ -238,6 +238,28 @@ test('a spawn sends physics its pose only over a body that is still there', asyn
     Enemy.despawn(i);
     assert.equal(spawnEnemy(90, 0), i);
     assert.equal(physics.sync(), 3, 'its pose, its velocity, its turn');
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+test('an entity spawned turned keeps its turn: its body is made at it', async () => {
+  const { scene, logic } = await buildSaveWorld([{ class: Enemy, pool: N, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+  const physics = physicsOf(scene, logic);
+  try {
+    const turned = GameObject._spawnAt(Enemy, { x: 50, y: 0, rotation: 0.7 }, -1, false);
+    const turnedAfter = spawnEnemy(100, 0);
+    GameObject._instanceOf(Enemy, turnedAfter).rotation = -2;
+    // Its body made again at every step, as a collider that changes does: it does not creep.
+    for (let k = 0; k < 50; k++) {
+      physics.sync();
+      physics.step();
+      Atomics.add(new Int32Array(scene.buffers.bodyGeneration), turned, 1);
+      Atomics.or(new Int32Array(scene.buffers.bodyDirtyFlags), turned, BODY_DIRTY.LIFECYCLE);
+    }
+    const angleOf = (i) => Math.atan2(Transform.rotS[i], Transform.rotC[i]);
+    assert.ok(Math.abs(angleOf(turned) - 0.7) < 1e-5, `spawned at 0.7, stands at ${angleOf(turned)}`);
+    assert.ok(Math.abs(angleOf(turnedAfter) + 2) < 1e-5, `turned to -2, stands at ${angleOf(turnedAfter)}`);
   } finally {
     bindCommandRing(null);
   }
