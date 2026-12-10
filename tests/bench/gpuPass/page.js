@@ -16,7 +16,8 @@
  *   r16f, r32f, rgba16f; rgba8)  mapDepth (the maps' depth buffer: 24, as Pixi's depth-stencil, or 16)  night (1: no sun term)  intBits (WebGPU i32 uniforms: 'exact', as the vendored
  *   Pixi writes them, or 'float', a float's bits: then an i32 uniform reads huge)  samples (12)  targetMs (25)  maxK (512)  warmupMs (300)  hangMs (10000)  capacity (0)
  *   floorScaleY, heightScaleY (the light bench's camera: 0.736, 0.752)  lightTile (E-205: the light passes' tiles, px of
- *   their target: 16, src/render/lightTiles.js LIGHT_TILE_PX)
+ *   their target: 16, src/render/lightTiles.js LIGHT_TILE_PX)  repeats (1: the sprites' passes in the programs of a frame
+ *   that holds a repeated texture, src/render/repeatPrograms.js; 0)
  */
 
 import { createGlBackend } from './glBackend.js';
@@ -74,6 +75,7 @@ export function readParams(search) {
     floorScaleY: Math.min(1, Math.max(0.05, num('floorScaleY', 0.7364193217154872))),
     heightScaleY: Math.min(2, Math.max(0, num('heightScaleY', 0.7516549042792687))),
     lightTile: int('lightTile', 16, 4),
+    repeats: q.get('repeats') === '1',
   };
 }
 

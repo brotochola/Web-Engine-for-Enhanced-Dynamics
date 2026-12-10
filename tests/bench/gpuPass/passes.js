@@ -39,6 +39,7 @@ import {
 } from '../../../src/render/lightTiles.js';
 import { projection } from './scenery.js';
 import { withShaderChunks } from '../../../src/render/shaderChunks.js';
+import { repeatReadsGlsl, repeatReadsWgsl } from '../../../src/render/repeatPrograms.js';
 
 const SHADER_FILES = {
   spriteVert: 'instancedSprite.vert.glsl',
@@ -588,5 +589,12 @@ export function buildFrame(p, sh, sc, backend) {
       clear: [0, 0, 0, 1],
     },
   }));
+  // N-563: the sprites' passes in the programs of a frame that holds a repeated texture.
+  if (p.repeats) {
+    for (const { spec } of Object.values(passes)) {
+      if (spec?.glsl) spec.glsl.fragment = repeatReadsGlsl(spec.glsl.fragment) ?? spec.glsl.fragment;
+      if (spec?.wgsl) spec.wgsl.code = repeatReadsWgsl(spec.wgsl.code) ?? spec.wgsl.code;
+    }
+  }
   return { textures, passes };
 }
