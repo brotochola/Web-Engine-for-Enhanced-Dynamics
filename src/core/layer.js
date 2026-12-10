@@ -110,6 +110,15 @@ export function reservedLookUniformFloatCount() {
 /** Panel hint keys carried into metadata (LayersPanel widgets). */
 const UNIFORM_HINT_KEYS = ['min', 'max', 'step', 'label', 'tip', 'negate', 'widget'];
 
+/** A uniform's value (a number, an array or a typed array) into its floats, up to its size. */
+function writeUniform(floats, { offset, size }, value) {
+    if (typeof value === 'number') {
+        floats[offset] = value;
+    } else if (value != null) {
+        for (let i = 0; i < size && i < value.length; i++) floats[offset + i] = value[i];
+    }
+}
+
 function isAllCapsName(name) {
     return typeof name === 'string' && name.length > 1 && name === name.toUpperCase() && /[A-Z]/.test(name);
 }
@@ -361,7 +370,7 @@ export class Layer {
     /**
      * Write a shader uniform on this layer (any thread; dirty flag for pixi).
      * @param {string} name
-     * @param {number|number[]} value
+     * @param {number|ArrayLike<number>} value a number, or an array or typed array for a vector or matrix
      * @returns {Layer}
      */
     setUniform(name, value) {
@@ -370,14 +379,7 @@ export class Layer {
         const entry = map[name];
         if (!entry) return this;
 
-        const floats = Layer._uniformFloats[this.id];
-        if (typeof value === 'number') {
-            floats[entry.offset] = value;
-        } else if (Array.isArray(value)) {
-            for (let i = 0; i < entry.size && i < value.length; i++) {
-                floats[entry.offset + i] = value[i];
-            }
-        }
+        writeUniform(Layer._uniformFloats[this.id], entry, value);
         Atomics.store(Layer._uniformDirty[this.id], 0, 1);
         return this;
     }
@@ -1657,14 +1659,7 @@ export class Layer {
 
         // Write initial values
         for (const [name, def] of Object.entries(uniformsConfig)) {
-            const entry = map[name];
-            if (typeof def.value === 'number') {
-                floats[entry.offset] = def.value;
-            } else if (Array.isArray(def.value)) {
-                for (let i = 0; i < def.value.length && i < entry.size; i++) {
-                    floats[entry.offset + i] = def.value[i];
-                }
-            }
+            writeUniform(floats, map[name], def.value);
         }
 
         this._uniformSABs[layerId] = sab;

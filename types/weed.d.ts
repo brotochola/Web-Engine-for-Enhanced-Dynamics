@@ -3674,7 +3674,7 @@ export declare class Sun {
 /** Uniform definition in scene `config.layers.<name>.shader.uniforms`. */
 export interface LayerUniformDef {
   type?: 'f32' | 'i32' | 'vec2<f32>' | 'vec3<f32>' | 'vec4<f32>' | string;
-  value?: number | number[];
+  value?: number | ArrayLike<number>;
   /** LayersPanel: with `max`, renders a slider (f32 only). */
   min?: number;
   /** LayersPanel: with `min`, renders a slider (f32 only). */
@@ -3947,7 +3947,7 @@ export declare class Layer {
     intensity: number;
   } | null;
 
-  setUniform(name: string, value: number | number[]): this;
+  setUniform(name: string, value: number | ArrayLike<number>): this;
   getUniform(name: string): number | Float32Array | undefined;
   setSplatRadius(worldPx: number): this;
 

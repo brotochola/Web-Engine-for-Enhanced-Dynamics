@@ -301,3 +301,28 @@ test('densitySource string alias liquidFun still normalizes to int enum', () => 
     Layer.reset();
   }
 });
+
+test('a vector uniform takes an array or a typed array, as its first value and in setUniform', () => {
+  try {
+    Layer.reset();
+    Layer.initializeFromConfig({
+      water: {
+        zIndex: 4,
+        maxItems: 10,
+        shader: {
+          fragment: 'liquid',
+          uniforms: { uColor: { value: new Float32Array([0.25, 0.5, 0.75]), type: 'vec3<f32>' }, uFrom: { value: [1, 2], type: 'vec2<f32>' } },
+        },
+      },
+    }, BUILT_IN_LAYERS, true);
+    const water = Layer.get('water');
+    assert.deepEqual(Array.from(water.getUniform('uColor')), [0.25, 0.5, 0.75]);
+    assert.deepEqual(Array.from(water.getUniform('uFrom')), [1, 2]);
+    water.setUniform('uColor', new Float64Array([1, 0.5, 0, 9]));
+    water.setUniform('uFrom', [3, 4]);
+    assert.deepEqual(Array.from(water.getUniform('uColor')), [1, 0.5, 0], 'as many as it holds');
+    assert.deepEqual(Array.from(water.getUniform('uFrom')), [3, 4]);
+  } finally {
+    Layer.reset();
+  }
+});
