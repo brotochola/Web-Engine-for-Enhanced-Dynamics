@@ -1100,10 +1100,7 @@ function createPhysicsApi(Module) {
     restoreParticleGroupsAndPairs(payload) {
       if (!payload) return 0;
       const n = getParticleCount() | 0;
-      const groupIndex = payload.groupIndex instanceof Int32Array ? payload.groupIndex : new Int32Array(payload.groupIndex || []);
-      const restOffset = payload.restOffset instanceof Float32Array ? payload.restOffset : new Float32Array(payload.restOffset || []);
-      const groups = payload.groups || null;
-      const pairs = payload.pairs || null;
+      const { groupIndex, restOffset, groups, pairs } = payload;
       const slotCount = groups ? (groups.slotCount | 0) : 0;
       const pairCount = pairs ? (pairs.count | 0) : 0;
 

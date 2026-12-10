@@ -4501,15 +4501,9 @@
     }
     drainCommands();
     const n = payload.count | 0;
-    const x = payload.x instanceof Float32Array ? payload.x : new Float32Array(payload.x || []);
-    const y = payload.y instanceof Float32Array ? payload.y : new Float32Array(payload.y || []);
-    const vx = payload.vx instanceof Float32Array ? payload.vx : new Float32Array(payload.vx || []);
-    const vy = payload.vy instanceof Float32Array ? payload.vy : new Float32Array(payload.vy || []);
-    const flags = payload.flags instanceof Uint32Array ? payload.flags : new Uint32Array(payload.flags || []);
-    const userData = payload.userData instanceof Uint32Array ? payload.userData : payload.userData ? new Uint32Array(payload.userData) : null;
-    const color = payload.color instanceof Uint32Array ? payload.color : payload.color ? new Uint32Array(payload.color) : null;
     const r = world.restoreParticles(
-      n, x, y, vx, vy, flags, userData, color, payload.remainingLife, payload.totalLife, payload.viscousScale,
+      n, payload.x, payload.y, payload.vx, payload.vy, payload.flags, payload.userData, payload.color,
+      payload.remainingLife, payload.totalLife, payload.viscousScale,
     );
     if (r < 0) return { ok: false, reason: "wasm", code: r };
     // E-194: a restored particle that fades changes its alpha every step, as one just emitted does.
@@ -4542,41 +4536,17 @@
 
     if (liquidFunViews) {
       if (liquidFunViews.count) liquidFunViews.count[0] = n;
-      const render = payload.render || null;
-      if (render && n > 0) {
-        if (liquidFunViews.tint && render.tint) liquidFunViews.tint.set(render.tint.subarray ? render.tint.subarray(0, n) : render.tint, 0);
-        if (liquidFunViews.textureId && render.textureId) liquidFunViews.textureId.set(render.textureId.subarray ? render.textureId.subarray(0, n) : render.textureId, 0);
-        if (liquidFunViews.scaleX && render.scaleX) liquidFunViews.scaleX.set(render.scaleX.subarray ? render.scaleX.subarray(0, n) : render.scaleX, 0);
-        if (liquidFunViews.scaleY && render.scaleY) liquidFunViews.scaleY.set(render.scaleY.subarray ? render.scaleY.subarray(0, n) : render.scaleY, 0);
-        const alphaSrc = render.alpha || render.baseAlpha;
-        if (alphaSrc) {
-          if (liquidFunViews.baseAlpha) liquidFunViews.baseAlpha.set(alphaSrc.subarray ? alphaSrc.subarray(0, n) : alphaSrc, 0);
-          if (liquidFunViews.alpha) liquidFunViews.alpha.set(alphaSrc.subarray ? alphaSrc.subarray(0, n) : alphaSrc, 0);
-        }
-        if (liquidFunViews.rotC && render.rotC) liquidFunViews.rotC.set(render.rotC.subarray ? render.rotC.subarray(0, n) : render.rotC, 0);
-        if (liquidFunViews.rotS && render.rotS) liquidFunViews.rotS.set(render.rotS.subarray ? render.rotS.subarray(0, n) : render.rotS, 0);
-        if (liquidFunViews.layerMask) {
-          if (render.layerMask) {
-            liquidFunViews.layerMask.set(
-              render.layerMask.subarray ? render.layerMask.subarray(0, n) : render.layerMask,
-              0,
-            );
-          } else {
-            liquidFunViews.layerMask.fill(0);
-            const layerId = render.layerId;
-            const feed = render.feedLayerId;
-            if (layerId || feed) {
-              for (let i = 0; i < n; i++) {
-                let m = 0;
-                const lid = layerId ? layerId[i] | 0 : 0;
-                if (lid > 0 && lid < 16) m |= 1 << lid;
-                const fid = feed ? feed[i] | 0 : 255;
-                if (fid !== 255 && fid >= 0 && fid < 16) m |= 1 << fid;
-                liquidFunViews.layerMask[i] = m;
-              }
-            }
-          }
-        }
+      const render = payload.render;
+      if (render) {
+        liquidFunViews.tint.set(render.tint);
+        liquidFunViews.textureId.set(render.textureId);
+        liquidFunViews.scaleX.set(render.scaleX);
+        liquidFunViews.scaleY.set(render.scaleY);
+        liquidFunViews.baseAlpha.set(render.alpha);
+        liquidFunViews.alpha.set(render.alpha);
+        liquidFunViews.rotC.set(render.rotC);
+        liquidFunViews.rotS.set(render.rotS);
+        liquidFunViews.layerMask.set(render.layerMask);
       }
       liquidFunPaintedHighWater = Math.max(liquidFunPaintedHighWater | 0, n);
       if (typeof publishLiquidFunHeap === "function") publishLiquidFunHeap();

@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 import { packLiquidFunSnapshot } from '../../src/core/save/liquidFunSave.js';
+import { bindLiquidFunRender, liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 import { SAVE_MAGIC, encodeSave, decodeSave } from '../../src/core/save/entitySaveSnapshot.js';
 
 const read = (path) => readFileSync(new URL(`../../src/box2d/${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -29,11 +30,11 @@ const saveCode = `${functionText('weedjsSnapshotLiquidFun')}\n${functionText('we
 
 const STEP = 1 / 60;
 
-/** The host's save code on a world. */
-const makeHost = new Function('world', `
-  let liquidFunFading = false;
-  const liquidFunViews = null, liquidFunGroupsViews = null, hostEntityCount = 0;
-  const syncBodies = () => {}, drainCommands = () => {};
+/** The host's save code on a world, with the particles' render columns or without. */
+const makeHost = new Function('world', 'liquidFunViews = null', `
+  let liquidFunFading = false, liquidFunPaintedHighWater = 0;
+  const liquidFunGroupsViews = null, hostEntityCount = 0;
+  const syncBodies = () => {}, drainCommands = () => {}, bumpLiquidFunStatics = () => {};
   ${saveCode}
   return { snapshot: weedjsSnapshotLiquidFun, restore: weedjsRestoreLiquidFun, fading: () => liquidFunFading };
 `);
@@ -144,6 +145,24 @@ test('each particle keeps its own viscous scale, and its group keeps the one it 
   assert.equal(plainSave.viscousScale, null, 'all at the default: no column in the save');
   loaded.host.restore(plainSave);
   assert.deepEqual(loaded.scales(), new Array(loose).fill(1), 'and a load of it takes every particle back to it');
+});
+
+test('each particle is drawn after the load as it was painted', async () => {
+  const COLUMNS = ['tint', 'textureId', 'scaleX', 'scaleY', 'baseAlpha', 'rotC', 'rotS', 'layerMask'];
+  const makeViews = () => bindLiquidFunRender(new SharedArrayBuffer(liquidFunRenderByteSize(1000)), 1000);
+  const played = makeWorld();
+  played.box(0, FOREVER);
+  const painted = makeViews();
+  COLUMNS.forEach((name, k) => painted[name].forEach((_, i, column) => { column[i] = (i % 50) * (k + 1) + 1; }));
+  const saved = await throughTheFile(makeHost(played.world, painted).snapshot());
+
+  const loaded = makeWorld();
+  const views = makeViews();
+  assert.equal(makeHost(loaded.world, views).restore(saved).ok, true);
+  assert.equal(views.count[0], saved.count);
+  for (const name of COLUMNS) {
+    assert.deepEqual(views[name].slice(0, saved.count), painted[name].slice(0, saved.count), name);
+  }
 });
 
 test('a save of a world whose liquid is all gone leaves none after the load, whatever create() made', async () => {
