@@ -135,13 +135,16 @@ test('a play-once sprite animation ends on the logic worker, drawn or not, once 
   assert.deepEqual(heard, ['1:hurt'], 'idle: 2 frames, 166.7 ms');
   scanAt(w, 9200);
   assert.deepEqual(heard, ['1:hurt', '1:idle']);
-  // A one-frame animation and a sprite without animation never end, nor a frozen clock.
+  // A one-frame animation ends when its frame is over, as a clip of Adobe's does; a frozen clock never does.
   Time._setSimNow(10000);
   setAnimationAt(1, HAS_SPRITE, 'pose', false);
   setAnimationAt(2, HAS_SPRITE, 'hurt', false);
   speed(2, 0);
-  scanAt(w, 20000);
+  scanAt(w, 10080);
   assert.deepEqual(heard, ['1:hurt', '1:idle']);
+  scanAt(w, 10084);
+  scanAt(w, 20000);
+  assert.deepEqual(heard, ['1:hurt', '1:idle', '1:pose']);
 });
 
 test('a speed change moves the end; an end already told stays told', async () => {

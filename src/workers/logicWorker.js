@@ -2973,7 +2973,7 @@ class LogicWorker extends AbstractWorker {
     if (told === start + 1) return;
     const state = SpriteRenderer.animationState[e];
     const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
-    if (frames <= 1 || clockUnits(now, start, rate) < frames) return;
+    if (frames <= 0 || clockUnits(now, start, rate) < frames) return;
     if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
     this._deliverAnimationEnd(e, 0, state);
   }
