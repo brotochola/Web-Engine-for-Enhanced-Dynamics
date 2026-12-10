@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.18.227",
+  "version": "0.18.228",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -48,7 +48,7 @@
     "test:demos": "node --test --test-concurrency=4 demos/tests/*.test.js",
     "test:node:bundle": "node scripts/runNodeTestsOnBundle.mjs",
     "test:node:bundle:build": "npm run make_bundle && npm run test:node:bundle",
-    "test:bundle": "node scripts/smokeBundleEmbed.mjs && node scripts/smokeBundleBrowser.mjs",
+    "test:bundle": "node scripts/smokeBundleEmbed.mjs && node scripts/smokeBundleBrowser.mjs && node scripts/smokeNewGame.mjs",
     "test:bundle:build": "npm run make_bundle && npm run test:bundle",
     "measure:all": "node scripts/measureAll.mjs",
     "test:all": "npm run test:node && npm run test:browser",
