@@ -27,6 +27,7 @@ class Wall extends GameObject {
     this.x = x;
     this.y = y;
     this.setSprite('_white');
+    this.setAnchor(0.5, 0.5); // x and y are its middle, not its foot
     this.setDisplaySize(w, h);
     this.setTint(0x37474f);
     this.collider.fitToSprite(); // a box the size of the sprite
