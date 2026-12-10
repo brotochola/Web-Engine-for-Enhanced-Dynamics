@@ -3,6 +3,7 @@
 // E-80). installParticleJs puts them on a worker booted on the particle memory (the only way it boots now), for the
 // parity tests: the JS side runs on the same memory, lists and columns as the kernels.
 import { ParticleComponent } from '../../src/components/particleComponent.js';
+import { cameraHeightScaleY } from '../../src/util/cameraView.js';
 import {
   buildActiveAndVisibleListBuffers,
   buildActiveAndVisibleListBuffersTurned,
@@ -62,6 +63,7 @@ export function installParticleJs(worker, { integrate = true, lists = true } = {
           this.canvasWidth,
           this.canvasHeight,
           this.cullingRatio,
+          cameraHeightScaleY(this.config),
         )
         : buildActiveAndVisibleListBuffers(
           ParticleComponent,
@@ -71,6 +73,7 @@ export function installParticleJs(worker, { integrate = true, lists = true } = {
           visibleData,
           expectedActive,
           cameraBounds,
+          cameraHeightScaleY(this.config),
         );
       this.activeParticleCount = activeCount;
     };

@@ -64,6 +64,7 @@ function populate(r) {
       pc.x[i] = r() * 5000 - 500;
       pc.y[i] = r() * 4000 - 500;
     }
+    pc.z[i] = r() < 0.5 ? 0 : r() * 900 - 100;
   }
 }
 
@@ -77,18 +78,19 @@ function plant(r, cam, count, off) {
     const side = Math.floor(r() * 4);
     const sign = r() < 0.5 ? -1 : 1;
     const along = r();
+    const up = pc.z[i] * cam.heightScaleY * z;
     if (!cam.rotation) {
       const sx = side === 0 ? b.minX : side === 1 ? b.maxX : b.minX + along * (b.maxX - b.minX);
       const sy = side === 2 ? b.minY : side === 3 ? b.maxY : b.minY + along * (b.maxY - b.minY);
       const dx = side < 2 ? sign * off : 0;
       const dy = side >= 2 ? sign * off : 0;
       pc.x[i] = (sx + dx + b.cameraOffsetX) / z;
-      pc.y[i] = (sy + dy + b.cameraOffsetY) / z;
+      pc.y[i] = (sy + dy + up + b.cameraOffsetY) / z;
     } else {
       const u = side === 0 ? -cam.limW : side === 1 ? cam.limW : (along * 2 - 1) * cam.limW;
       const v = side === 2 ? -cam.limH : side === 3 ? cam.limH : (along * 2 - 1) * cam.limH;
       const uu = u + (side < 2 ? sign * off : 0);
-      const vv = v + (side >= 2 ? sign * off : 0);
+      const vv = v + (side >= 2 ? sign * off : 0) + up;
       // (u, v) = R (dx, dy) with R = [rc -rs; rs rc]: back by R's transpose.
       const dx = cam.rc * uu + cam.rs * vv;
       const dy = -cam.rs * uu + cam.rc * vv;
@@ -100,7 +102,7 @@ function plant(r, cam, count, off) {
 
 function build(k, cam) {
   pc.isItOnScreen.fill(0);
-  buildParticleListsWasm(k, N, cam.bounds, cam.rotation, cam.w, cam.h, cam.cull);
+  buildParticleListsWasm(k, N, cam.bounds, cam.rotation, cam.w, cam.h, cam.cull, cam.heightScaleY);
   return snapshotLists(activeData, visibleData, pc.isItOnScreen, N);
 }
 
@@ -115,7 +117,7 @@ test('float32 list builds give the shipped lists, flags only changing within a f
     let near = 0;
     let slack = 0;
     for (let i = 0; i < N; i++) {
-      const s = pc.active[i] ? listFlipSlack(pc.x[i], pc.y[i], cam) : null;
+      const s = pc.active[i] ? listFlipSlack(pc.x[i], pc.y[i], pc.z[i], cam) : null;
       if (s) {
         near++;
         slack = Math.max(slack, s.slack);
@@ -126,7 +128,7 @@ test('float32 list builds give the shipped lists, flags only changing within a f
     for (const v of Object.keys(LISTS_F32_EXPORTS)) {
       const stats = { flips: 0, worst: 0 };
       outs[v] = build(kernels[v], cam);
-      assert.equal(compareListBuilds(ref, outs[v], pc.x, pc.y, cam, stats), null, `${name} ${v}`);
+      assert.equal(compareListBuilds(ref, outs[v], pc.x, pc.y, pc.z, cam, stats), null, `${name} ${v}`);
       assert.ok(stats.flips <= near, `${name} ${v}: ${stats.flips} flips, ${near} particles near an edge`);
       if (v === 'wasm-f32x4') {
         flips += stats.flips;
@@ -147,8 +149,8 @@ test('the comparison catches a camera offset 0.01 px off', async () => {
   const shifted = { ...cam, bounds: { ...cam.bounds, cameraOffsetX: cam.bounds.cameraOffsetX + 0.01 } };
   for (const v of Object.keys(LISTS_F32_EXPORTS)) {
     pc.isItOnScreen.fill(0);
-    buildParticleListsWasm(kernels[v], N, shifted.bounds, 0, cam.w, cam.h, cam.cull);
+    buildParticleListsWasm(kernels[v], N, shifted.bounds, 0, cam.w, cam.h, cam.cull, cam.heightScaleY);
     const got = snapshotLists(activeData, visibleData, pc.isItOnScreen, N);
-    assert.match(String(compareListBuilds(ref, got, pc.x, pc.y, cam)), /no edge within the slack/, v);
+    assert.match(String(compareListBuilds(ref, got, pc.x, pc.y, pc.z, cam)), /no edge within the slack/, v);
   }
 });

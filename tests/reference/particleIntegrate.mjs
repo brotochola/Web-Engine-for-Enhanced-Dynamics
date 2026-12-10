@@ -4,6 +4,7 @@
 // integrate's semantic tests; the engine does not use it (tests/reference/particleWorkerJs.mjs puts it on a worker).
 
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { CAMERA_TYPES } from '../../src/util/configDefaults.js';
 import {
   PARTICLE_TWEEN,
   applyParticleEase,
@@ -365,12 +366,18 @@ export function buildActiveAndVisibleListBuffers(
   visibleData,
   expectedActive,
   cameraBounds,
+  heightScaleY,
 ) {
   const active = pc.active;
   const x = pc.x;
   const y = pc.y;
+  const z = pc.z;
+  const { flat, viewMode } = pc;
+  // A flat particle, and a zenithal one (its height is its scale), are drawn at their floor point.
+  const rise = (k) => (flat[k] || viewMode[k] === CAMERA_TYPES.ZENITHAL ? 0 : z[k]);
   const isItOnScreen = pc.isItOnScreen;
   const camZoom = cameraBounds.zoom;
+  const lift = heightScaleY * camZoom;
   const camOffX = cameraBounds.cameraOffsetX;
   const camOffY = cameraBounds.cameraOffsetY;
   const camMinX = cameraBounds.minX;
@@ -388,7 +395,7 @@ export function buildActiveAndVisibleListBuffers(
       activeCount++;
 
       const screenX = x[i] * camZoom - camOffX;
-      const screenY = y[i] * camZoom - camOffY;
+      const screenY = y[i] * camZoom - camOffY - rise(i) * lift;
       const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
       if (onScreen) {
         isItOnScreen[i] = 1;
@@ -406,7 +413,7 @@ export function buildActiveAndVisibleListBuffers(
       activeCount++;
 
       const screenX = x[i + 1] * camZoom - camOffX;
-      const screenY = y[i + 1] * camZoom - camOffY;
+      const screenY = y[i + 1] * camZoom - camOffY - rise(i + 1) * lift;
       const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
       if (onScreen) {
         isItOnScreen[i + 1] = 1;
@@ -424,7 +431,7 @@ export function buildActiveAndVisibleListBuffers(
       activeCount++;
 
       const screenX = x[i + 2] * camZoom - camOffX;
-      const screenY = y[i + 2] * camZoom - camOffY;
+      const screenY = y[i + 2] * camZoom - camOffY - rise(i + 2) * lift;
       const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
       if (onScreen) {
         isItOnScreen[i + 2] = 1;
@@ -442,7 +449,7 @@ export function buildActiveAndVisibleListBuffers(
       activeCount++;
 
       const screenX = x[i + 3] * camZoom - camOffX;
-      const screenY = y[i + 3] * camZoom - camOffY;
+      const screenY = y[i + 3] * camZoom - camOffY - rise(i + 3) * lift;
       const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
       if (onScreen) {
         isItOnScreen[i + 3] = 1;
@@ -462,7 +469,7 @@ export function buildActiveAndVisibleListBuffers(
     activeCount++;
 
     const screenX = x[i] * camZoom - camOffX;
-    const screenY = y[i] * camZoom - camOffY;
+    const screenY = y[i] * camZoom - camOffY - rise(i) * lift;
     const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
 
     if (onScreen) {
@@ -503,12 +510,18 @@ export function buildActiveAndVisibleListBuffersTurned(
   canvasWidth,
   canvasHeight,
   cullingRatio,
+  heightScaleY,
 ) {
   const active = pc.active;
   const x = pc.x;
   const y = pc.y;
+  const z = pc.z;
+  const { flat, viewMode } = pc;
+  // A flat particle, and a zenithal one (its height is its scale), are drawn at their floor point.
+  const rise = (k) => (flat[k] || viewMode[k] === CAMERA_TYPES.ZENITHAL ? 0 : z[k]);
   const isItOnScreen = pc.isItOnScreen;
   const camZoom = cameraBounds.zoom;
+  const lift = heightScaleY * camZoom;
   const camOffX = cameraBounds.cameraOffsetX;
   const camOffY = cameraBounds.cameraOffsetY;
   const rc = Math.cos(rotation);
@@ -531,7 +544,7 @@ export function buildActiveAndVisibleListBuffersTurned(
     const dx = x[i] * camZoom - camOffX - halfCw;
     const dy = y[i] * camZoom - camOffY - halfCh;
     const u = rc * dx - rs * dy;
-    const v = rs * dx + rc * dy;
+    const v = rs * dx + rc * dy - rise(i) * lift;
     // Branchless: a turned view's box mixes on- and off-screen particles, and
     // the branch mispredicted (kernel 616 -> 438 µs on 65k). The index always
     // goes to the next slot and stays only if the particle counts.

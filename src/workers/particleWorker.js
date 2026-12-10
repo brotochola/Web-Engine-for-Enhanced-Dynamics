@@ -52,6 +52,7 @@ import {
   _boundsResult as _boundsResultImport,
   _cellRangeResult as _cellRangeResultImport,
 } from '../util/colliderUtils.js';
+import { cameraHeightScaleY } from '../util/cameraView.js';
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -1152,6 +1153,7 @@ class ParticleWorker extends AbstractWorker {
       this.canvasWidth,
       this.canvasHeight,
       this.cullingRatio,
+      cameraHeightScaleY(this.config),
     );
     if (active >= 0) publishList(this.activeParticlesCtl, active);
     if (copy >= 0) publishList(this.visibleParticlesCtl, copy);

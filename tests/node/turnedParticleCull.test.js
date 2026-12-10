@@ -14,7 +14,8 @@ import { installParticleJs } from '../reference/particleWorkerJs.mjs';
 // they filled maxVisibleRenderables before on-screen particles got in. The
 // turned path tests each particle in view space. Visible: exactly the particles
 // whose turned screen position is within the canvas plus the culling margin, as
-// viewWorldToScreen puts them. On plain arrays, through the JS list build (tests/reference, put on the worker): the
+// viewWorldToScreen puts them, each as high over its floor point as its z lifts it: one in the air was tested at its
+// floor point, so the top of a smoke column rising into the view from under it was missing. On plain arrays, through the JS list build (tests/reference, put on the worker): the
 // kernel the worker ships builds the same lists (particleListsWasm.test.js).
 
 const N = 4000;
@@ -39,11 +40,15 @@ async function particleWorker(zoom, rot, seed) {
   ParticleComponent.active = new Uint8Array(N);
   ParticleComponent.x = new Float32Array(N);
   ParticleComponent.y = new Float32Array(N);
+  ParticleComponent.z = new Float32Array(N);
+  ParticleComponent.flat = new Uint8Array(N);
+  ParticleComponent.viewMode = new Uint8Array(N);
   ParticleComponent.isItOnScreen = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     ParticleComponent.active[i] = i % 7 === 3 ? 0 : 1;
     ParticleComponent.x[i] = -1500 + rng() * 4000;
     ParticleComponent.y[i] = -1500 + rng() * 3000;
+    ParticleComponent.z[i] = i % 2 ? rng() * 600 : 0;
   }
   par.maxParticles = N;
   installParticleJs(par, { integrate: false });
@@ -73,6 +78,7 @@ function inView(zoom, rot, eps) {
   for (let i = 0; i < N; i++) {
     if (!ParticleComponent.active[i]) continue;
     viewWorldToScreen(120, -80, zoom, rot, W, H, ParticleComponent.x[i], ParticleComponent.y[i], out);
+    out.y -= ParticleComponent.z[i] * zoom;
     if (out.x > -mx - eps && out.x < W + mx + eps && out.y > -my - eps && out.y < H + my + eps) keep.add(i);
   }
   return keep;
@@ -107,7 +113,7 @@ test('at 45 degrees the turned view keeps far fewer than the box around it', asy
   for (let i = 0; i < N; i++) {
     if (!ParticleComponent.active[i]) continue;
     const sx = ParticleComponent.x[i] * bounds.zoom - bounds.cameraOffsetX;
-    const sy = ParticleComponent.y[i] * bounds.zoom - bounds.cameraOffsetY;
+    const sy = (ParticleComponent.y[i] - ParticleComponent.z[i]) * bounds.zoom - bounds.cameraOffsetY;
     if (sx > bounds.minX && sx < bounds.maxX && sy > bounds.minY && sy < bounds.maxY) inBox++;
   }
   assert.ok(turned > 0);
@@ -122,7 +128,7 @@ test('rotation 0 keeps the screen box', async () => {
   for (let i = 0; i < N; i++) {
     if (!ParticleComponent.active[i]) continue;
     const sx = ParticleComponent.x[i] * bounds.zoom - bounds.cameraOffsetX;
-    const sy = ParticleComponent.y[i] * bounds.zoom - bounds.cameraOffsetY;
+    const sy = (ParticleComponent.y[i] - ParticleComponent.z[i]) * bounds.zoom - bounds.cameraOffsetY;
     if (sx > bounds.minX && sx < bounds.maxX && sy > bounds.minY && sy < bounds.maxY) want.push(i);
   }
   assert.deepEqual(visibleList(par), want);

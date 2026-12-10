@@ -452,6 +452,7 @@ for (const [key, easeOf] of [
     null,
     targetActive,
     _camBounds,
+    1,
   );
 
   activeArr.fill(0);

@@ -17,6 +17,7 @@ import {
   buildActiveAndVisibleListBuffersTurned,
   buildActiveListBuffers,
 } from '../reference/particleIntegrate.mjs';
+import { CAMERA_TYPES } from '../../src/util/configDefaults.js';
 import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { buildActiveParticleListWasm, buildParticleListsWasm } from '../../src/workers/particleListsClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
@@ -51,6 +52,9 @@ function binding(build, buildTurned, buildActive, activeByte, visibleByte) {
     activeByte: pc.active.byteOffset,
     xByte: pc.x.byteOffset,
     yByte: pc.y.byteOffset,
+    zByte: pc.z.byteOffset,
+    flatByte: pc.flat.byteOffset,
+    viewByte: pc.viewMode.byteOffset,
     onScreenByte: pc.isItOnScreen.byteOffset,
     activeListByte: activeByte,
     visibleListByte: visibleByte,
@@ -68,6 +72,9 @@ const CAMERAS = {
   backwards: caseCamera(0.45, 800, 600, -1.1),
 };
 
+/** The height each particle is drawn up by: none for a flat or a zenithal one. */
+const rises = new Float32Array(N);
+
 /** Full, empty and partial blocks; positions over the world and past it, and a few odd values. */
 function populate(r) {
   for (let b = 0; b < N; b += 16) {
@@ -83,6 +90,12 @@ function populate(r) {
       pc.x[i] = r() * 5000 - 500;
       pc.y[i] = r() * 4000 - 500;
     }
+    pc.z[i] = r() < 0.5 ? 0 : r() * 900 - 100;
+    // Whole blocks that rise, and blocks with a flat or a zenithal particle among them.
+    const odd = (i >> 4) % 3 === 0 && r() < 0.3;
+    pc.flat[i] = odd && r() < 0.5 ? 1 : 0;
+    pc.viewMode[i] = odd ? CAMERA_TYPES.ZENITHAL : CAMERA_TYPES.TOPDOWN;
+    rises[i] = odd ? 0 : pc.z[i];
   }
 }
 
@@ -94,16 +107,16 @@ function jsBuild(n, cam) {
   pc.isItOnScreen.fill(0);
   const b = cam.bounds;
   if (cam.rotation) {
-    buildActiveAndVisibleListBuffersTurned(pc, n, localIndices, jsActive, jsVisible, n, b, cam.rotation, cam.w, cam.h, cam.cull);
+    buildActiveAndVisibleListBuffersTurned(pc, n, localIndices, jsActive, jsVisible, n, b, cam.rotation, cam.w, cam.h, cam.cull, cam.heightScaleY);
   } else {
-    buildActiveAndVisibleListBuffers(pc, n, localIndices, jsActive, jsVisible, n, b);
+    buildActiveAndVisibleListBuffers(pc, n, localIndices, jsActive, jsVisible, n, b, cam.heightScaleY);
   }
   return snapshotLists(jsActive, jsVisible, pc.isItOnScreen, n);
 }
 
 function wasmBuild(b, n, cam, act, vis) {
   pc.isItOnScreen.fill(0);
-  buildParticleListsWasm(b, n, cam.bounds, cam.rotation, cam.w, cam.h, cam.cull);
+  buildParticleListsWasm(b, n, cam.bounds, cam.rotation, cam.w, cam.h, cam.cull, cam.heightScaleY);
   return snapshotLists(act, vis, pc.isItOnScreen, n);
 }
 
@@ -129,7 +142,7 @@ test('the u32 list builds give the JS lists past 65 535 slots, and the float32 o
     assert.ok(js.active[js.active.length - 1] > 65535 && js.visible[0] > 0, `${name}: the lists reach past 65 535`);
     const f32 = wasmBuild(wideF32, N, cam, active32, visible32);
     const stats = { flips: 0, worst: 0 };
-    assert.equal(compareListBuilds(js, f32, pc.x, pc.y, cam, stats), null, `${name}: the float32 u32 build`);
+    assert.equal(compareListBuilds(js, f32, pc.x, pc.y, rises, cam, stats), null, `${name}: the float32 u32 build`);
   }
   // No camera yet: the active list alone, the visible count 0.
   visible32[0] = 7;

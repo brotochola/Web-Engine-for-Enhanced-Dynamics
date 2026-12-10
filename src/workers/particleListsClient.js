@@ -39,6 +39,9 @@ export async function bindParticleLists(memory, layout, pc, { f32 = false } = {}
     activeByte: pc.active.byteOffset,
     xByte: pc.x.byteOffset,
     yByte: pc.y.byteOffset,
+    zByte: pc.z.byteOffset,
+    flatByte: pc.flat.byteOffset,
+    viewByte: pc.viewMode.byteOffset,
     onScreenByte: pc.isItOnScreen.byteOffset,
     activeListByte: layout.activeListByte,
     visibleListByte: layout.visibleListByte,
@@ -48,25 +51,30 @@ export async function bindParticleLists(memory, layout, pc, { f32 = false } = {}
 /**
  * buildActiveAndVisibleListBuffers (rotation 0) or its turned loop through the kernel, over the
  * first `maxParticles` slots. The turned loop's terms are computed as JS computes them.
+ * Each particle is tested where it is drawn: a px of its height z lifts it `heightScaleY` (the camera's) world px,
+ * unless it is flat or zenithal.
  * @returns {number} the active count
  */
-export function buildParticleListsWasm(b, maxParticles, cameraBounds, rotation, canvasWidth, canvasHeight, cullingRatio) {
+export function buildParticleListsWasm(b, maxParticles, cameraBounds, rotation, canvasWidth, canvasHeight, cullingRatio, heightScaleY) {
   const camZoom = cameraBounds.zoom;
+  const lift = heightScaleY * camZoom;
   if (!rotation) {
     return b.build(
-      b.activeByte, b.xByte, b.yByte, b.onScreenByte, maxParticles, b.activeListByte, b.visibleListByte,
+      b.activeByte, b.xByte, b.yByte, b.zByte, b.flatByte, b.viewByte, b.onScreenByte, maxParticles,
+      b.activeListByte, b.visibleListByte,
       camZoom, cameraBounds.cameraOffsetX, cameraBounds.cameraOffsetY,
-      cameraBounds.minX, cameraBounds.maxX, cameraBounds.minY, cameraBounds.maxY,
+      cameraBounds.minX, cameraBounds.maxX, cameraBounds.minY, cameraBounds.maxY, lift,
     );
   }
   const halfCw = canvasWidth * 0.5;
   const halfCh = canvasHeight * 0.5;
   const marginScale = camZoom < 1 ? camZoom : 1;
   return b.buildTurned(
-    b.activeByte, b.xByte, b.yByte, b.onScreenByte, maxParticles, b.activeListByte, b.visibleListByte,
+    b.activeByte, b.xByte, b.yByte, b.zByte, b.flatByte, b.viewByte, b.onScreenByte, maxParticles,
+    b.activeListByte, b.visibleListByte,
     camZoom, cameraBounds.cameraOffsetX, cameraBounds.cameraOffsetY, halfCw, halfCh,
     Math.cos(rotation), Math.sin(rotation),
-    halfCw + canvasWidth * cullingRatio * marginScale, halfCh + canvasHeight * cullingRatio * marginScale,
+    halfCw + canvasWidth * cullingRatio * marginScale, halfCh + canvasHeight * cullingRatio * marginScale, lift,
   );
 }
 

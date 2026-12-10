@@ -84,11 +84,13 @@ const F32_STEP = 2 ** -24; // half a float32 step, relative
  * then match the shipped kernel's), else { dist, slack } for the nearest such edge. `cam` is a case's
  * camera (caseCamera): bounds, rotation, rc, rs, limW, limH, and the canvas size w, h.
  */
-export function listFlipSlack(x, y, cam) {
+export function listFlipSlack(x, y, height, cam) {
   const b = cam.bounds;
   const z = b.zoom;
   const xz = x * z;
   const yz = y * z;
+  const up = height * cam.heightScaleY * z;
+  const eUp = 2 * F32_STEP * Math.abs(up);
   let best = null;
   const near = (coord, edge, err) => {
     const dist = Math.abs(coord - edge);
@@ -98,9 +100,10 @@ export function listFlipSlack(x, y, cam) {
   };
   if (!cam.rotation) {
     const sx = xz - b.cameraOffsetX;
-    const sy = yz - b.cameraOffsetY;
+    const floorY = yz - b.cameraOffsetY;
+    const sy = floorY - up;
     const ex = F32_STEP * (2 * Math.abs(xz) + Math.abs(b.cameraOffsetX) + Math.abs(sx));
-    const ey = F32_STEP * (2 * Math.abs(yz) + Math.abs(b.cameraOffsetY) + Math.abs(sy));
+    const ey = F32_STEP * (2 * Math.abs(yz) + Math.abs(b.cameraOffsetY) + Math.abs(floorY) + Math.abs(sy)) + eUp;
     near(sx, b.minX, ex);
     near(sx, b.maxX, ex);
     near(sy, b.minY, ey);
@@ -112,12 +115,13 @@ export function listFlipSlack(x, y, cam) {
   const dx = xz - b.cameraOffsetX - halfCw;
   const dy = yz - b.cameraOffsetY - halfCh;
   const u = cam.rc * dx - cam.rs * dy;
-  const v = cam.rs * dx + cam.rc * dy;
+  const floorV = cam.rs * dx + cam.rc * dy;
+  const v = floorV - up;
   const edx = F32_STEP * (3 * Math.abs(xz) + 2 * Math.abs(b.cameraOffsetX) + Math.abs(halfCw) + Math.abs(dx));
   const edy = F32_STEP * (3 * Math.abs(yz) + 2 * Math.abs(b.cameraOffsetY) + Math.abs(halfCh) + Math.abs(dy));
   const terms = 2 * F32_STEP * (Math.abs(cam.rc * dx) + Math.abs(cam.rs * dy) + Math.abs(cam.rs * dx) + Math.abs(cam.rc * dy));
   const eu = Math.abs(cam.rc) * edx + Math.abs(cam.rs) * edy + terms + F32_STEP * Math.abs(u);
-  const ev = Math.abs(cam.rs) * edx + Math.abs(cam.rc) * edy + terms + F32_STEP * Math.abs(v);
+  const ev = Math.abs(cam.rs) * edx + Math.abs(cam.rc) * edy + terms + eUp + F32_STEP * (Math.abs(floorV) + Math.abs(v));
   near(u, -cam.limW, eu);
   near(u, cam.limW, eu);
   near(v, -cam.limH, ev);
@@ -140,7 +144,7 @@ export function snapshotLists(activeData, visibleData, on, n) {
  * as a share of the slack in stats.worst); the visible list the live flags in active-list order. Returns
  * the first difference, or null.
  */
-export function compareListBuilds(ref, got, x, y, cam, stats = { flips: 0, worst: 0 }) {
+export function compareListBuilds(ref, got, x, y, z, cam, stats = { flips: 0, worst: 0 }) {
   if (ref.active.length !== got.active.length) return `active count: shipped ${ref.active[0]}, variant ${got.active[0]}`;
   for (let k = 1; k < ref.active.length; k++) {
     if (ref.active[k] !== got.active[k]) return `active[${k}]: shipped ${ref.active[k]}, variant ${got.active[k]}`;
@@ -150,8 +154,8 @@ export function compareListBuilds(ref, got, x, y, cam, stats = { flips: 0, worst
   for (let i = 0; i < ref.on.length; i++) {
     if (ref.on[i] === got.on[i]) continue;
     if (!live[i]) return `isItOnScreen[${i}] of a dead slot: shipped ${ref.on[i]}, variant ${got.on[i]}`;
-    const near = listFlipSlack(x[i], y[i], cam);
-    if (!near) return `isItOnScreen[${i}] at (${x[i]}, ${y[i]}): shipped ${ref.on[i]}, variant ${got.on[i]}, no edge within the slack`;
+    const near = listFlipSlack(x[i], y[i], z[i], cam);
+    if (!near) return `isItOnScreen[${i}] at (${x[i]}, ${y[i]}), ${z[i]} high: shipped ${ref.on[i]}, variant ${got.on[i]}, no edge within the slack`;
     stats.flips++;
     if (near.dist / near.slack > stats.worst) stats.worst = near.dist / near.slack;
   }
@@ -236,6 +240,7 @@ export function caseCamera(zoom, centerX, centerY, rotation, w = W, h = H, cull 
     w,
     h,
     cull,
+    heightScaleY: 1,
   };
 }
 
@@ -271,10 +276,10 @@ async function main() {
   const lists = kernels ? kernels[variant] : null;
   const build = (n, cam, k = lists) => {
     const b = cam.bounds;
-    if (k) return buildParticleListsWasm(k, n, b, cam.rotation, W, H, CULL);
+    if (k) return buildParticleListsWasm(k, n, b, cam.rotation, W, H, CULL, cam.heightScaleY);
     return cam.rotation
-      ? buildActiveAndVisibleListBuffersTurned(pc, n, indices, activeData, visibleData, n, b, cam.rotation, W, H, CULL).activeCount
-      : buildActiveAndVisibleListBuffers(pc, n, indices, activeData, visibleData, n, b).activeCount;
+      ? buildActiveAndVisibleListBuffersTurned(pc, n, indices, activeData, visibleData, n, b, cam.rotation, W, H, CULL, cam.heightScaleY).activeCount
+      : buildActiveAndVisibleListBuffers(pc, n, indices, activeData, visibleData, n, b, cam.heightScaleY).activeCount;
   };
   let violation = null;
   const flipStats = { flips: 0, worst: 0 };
@@ -308,7 +313,7 @@ async function main() {
       const ref = snapshotLists(activeData, visibleData, pc.isItOnScreen, c.n);
       pc.isItOnScreen.fill(0);
       activeCount = build(c.n, c.camera);
-      const bad = compareListBuilds(ref, snapshotLists(activeData, visibleData, pc.isItOnScreen, c.n), pc.x, pc.y, c.camera, flipStats);
+      const bad = compareListBuilds(ref, snapshotLists(activeData, visibleData, pc.isItOnScreen, c.n), pc.x, pc.y, pc.z, c.camera, flipStats);
       if (bad && !violation) violation = `tolerance: ${name}: ${bad}`;
     } else {
       activeCount = build(c.n, c.camera);
