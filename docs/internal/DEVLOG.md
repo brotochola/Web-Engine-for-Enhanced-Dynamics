@@ -26,6 +26,15 @@ guide they found it was only true for the first animation. The engine kept the f
 it for the next, which has another box: sixteen pixels of jump between two clips of the blue character. Now it is
 true for all of them (N-538).
 
+**The line at every repeat is gone from the sprites too.** Curing it for everyone cost up to two thirds of the colour pass on one
+setup. So the frames that hold a repeated texture draw with programs of their own, and every other frame with the ones it
+had, byte for byte. They compile on the driver's threads the first time a pattern comes into view; done at once, they
+froze the game for a second and a half. One line is left, the light's, in a corner few scenes have (N-563).
+
+**A checkpoint can be loaded twice.** A save kept in memory lost its water the second time, drops with a lifespan came back
+immortal, and a save of a dry world got the rain of `create()`. The save format was still mine to change until the next
+release, so all of it went in at once.
+
 **Starting a game is a page, not a package.** This morning's fix was for a template nobody could install, because it was never
 published. I did not want a package. START.md has three files to copy and one command, and the engine comes
 from the CDN. The same script that walked the template walks the page: it takes the code out of the document, plays

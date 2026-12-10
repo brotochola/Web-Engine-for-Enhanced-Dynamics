@@ -181,9 +181,11 @@ In the next release (since v0.18.0):
   formats write it, and a polygon `makePolygon` refuses leaves the collider the one it had (it kept half of the new one).
 - **A free camera starts where the camera is** (N-564): `Camera.setFree(true)` after a `centerOn` flew to the world's corner
   unless the game also called `setFreeTarget`. And `centerOn` on a free camera stays: it was eased back.
-- **A repeated texture has no line at its repeats** on a collider's fill (N-563: terrain, floors, planets with
-  `setTileWorld` or `setTileLocal`). Since the atlas has mip levels (v0.16.0) each repeat's edge drew one or two pixels
-  of the texture's mean colour.
+- **A repeated texture has no line at its repeats** (N-563), on sprites and on a collider's fill with `setTileWorld` or
+  `setTileLocal`. Since the atlas has mip levels (v0.16.0) each repeat's edge drew one or two pixels of the texture's mean
+  colour. While such a sprite is on screen the sprites' colour costs the GPU more: 0 to 4 %, but 72 % on a GTX 1650 with
+  WebGPU, and 12 to 23 % with pixel depth. Scenes with none pay nothing. In a lit oblique scene with walls the light can
+  still draw a line at the repeats of a small tile loaded with mostly transparent sheets.
 - **Characters made of pieces cost pre-render less** (E-598): their cull and collect run in C. The Adobe Animate demo, 6
   pairs on a GTX 1650: pre-render 0.54 to 0.44 ms a frame.
 - **Sprites cost the GPU less a pixel** (E-600): the colour pass of sprites that cover the screen takes 15 to 27 % less (GTX
