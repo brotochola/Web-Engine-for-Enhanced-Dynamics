@@ -28781,6 +28781,61 @@
       "result": "",
       "statusText": "Seen 2026-12-10 in v0.18.0's measure:all (the demo smoke on Linux): isometricPrismScene loads the light bench's barn with 31 of its 32 directions excluded and logs a warning for each (groupEntries, src/core/spriteDirections.js). Nothing is drawn wrong. The demo cannot avoid it with directions of its own: config.directions also decides whether the sheet counts as a render of many directions (isRenderDirections, src/core/atlas/atlasBuild.js), which decides how it casts by default.",
       "next": "Give groupEntries the sheet's excludeAnimations and skip those names without a warning; a name that is neither in the sheet nor excluded still warns. A Node test for both."
+    },
+    {
+      "id": "N-550",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "Three places where WebGL drew something its WGSL twin does not: a shared byte picture premultiplied on update, additive GPU particles lit again by an alpha below 0, float tables read through lowp samplers",
+      "aliases": [
+        "shader twins",
+        "lowp sampler2D",
+        "webgl webgpu drift"
+      ],
+      "refs": [],
+      "records": [
+        "R-2379"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 comparing every GLSL program against its WGSL twin by reading (src/shaders and the strings of src/render), with the engine's patches applied.",
+      "next": ""
+    },
+    {
+      "id": "N-551",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "The opaque pass's inner program is not told of a new atlas, texture table or clip table: a clip table that grows leaves it bound to the destroyed one",
+      "aliases": [
+        "opInnerRowShader",
+        "setAnimClips"
+      ],
+      "refs": [],
+      "records": [
+        "R-2380"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 by the shader comparison of N-550, read in the code on both backends: setAtlasSource, setLutSource and setAnimClips each listed the pass programs by hand, and E-577's inner one joined none of the lists.",
+      "next": ""
+    },
+    {
+      "id": "N-552",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "The alpha cuts read the atlas without the mip bias the colour reads use, so zoomed out a sprite's edge differs by about a texel between the G-buffer, the unshaded pass or the pixel depth and its colour",
+      "aliases": [
+        "mipmapBias alpha cut"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 by the shader comparison of N-550 (faceMap.frag.glsl, faceMap.js, pixelDepth.js against renderer.mipmapBias, default -1); both backends alike; not seen in a picture.",
+      "next": "The owner decides: the cuts with the colour's bias make the edges agree zoomed out and change the picture a little on both backends. First a capture of a lit crowd at zoom 0.4 with and without, to see whether anyone would notice."
     }
   ],
   "records": [
@@ -50993,6 +51048,32 @@
       "text": "Fixed (2207f03e). The mesh pose table took a heightScaleY of 0 as 1, so under pitch 90 or 0 a mesh on an entity at z 40 was drawn 40 px above its sprite. The scale also came from the lighting's setup, so with the lighting off it was 1 at any pitch: at pitch 47 a mesh rose 40 px where its sprite rises 27. It takes the camera's own scale now, 0 included, except on a sunProjected layer, whose lift is a height to cast from.",
       "commits": [
         "2207f03e"
+      ]
+    },
+    {
+      "id": "R-2379",
+      "date": "2026-12-10",
+      "time": "03:55",
+      "timeFrom": "recorded",
+      "title": "WebGL draws what WebGPU does: byte pictures, additive particles, float tables",
+      "verdict": "kept",
+      "text": "Fixed, one commit each, each with a node test that failed before. (1) bbc183f4: a worldRect layer's rgba8unorm picture updated with Layer.updateTexture had its colour multiplied by its alpha on WebGL (black where the alpha byte is 0) once Pixi had made or resized a render target, since Pixi leaves UNPACK_PREMULTIPLY_ALPHA_WEBGL on and this upload alone did not set it; lit scenes hid it. (2) b7ee45b5: a spark fading from 1 to 0 with a BACK ease ends below 0, and the GLSL additive variant took the sprites' abs of the alpha, so it glowed again at up to a tenth of its light; the WGSL has no abs. (3) b76bcf64: sixteen RGBA32F tables (texture table, lights, lamp tiles, walls' rows, poses, maps table, footprints, lathes, particles' animation starts) were plain sampler2D, which GLSL ES 3.00 makes lowp whatever \"precision highp float\" says: a phone's GPU may read them at 16 bits, where an x of 5003 is 5004 and page x 65536 + trim is infinity. Desktop GPUs ignore the qualifier. tests/node/floatTablePrecision.test.js scans src for any without it. No other difference a player could see was found between the twins; the lamps' tap (textureLod against textureLoad) can take a neighbouring texel in 0.14 % of taps, left alone. No speed claim.",
+      "commits": [
+        "bbc183f4",
+        "b7ee45b5",
+        "b76bcf64"
+      ]
+    },
+    {
+      "id": "R-2380",
+      "date": "2026-12-10",
+      "time": "03:55",
+      "timeFrom": "recorded",
+      "title": "The opaque pass's inner program follows a replaced table",
+      "verdict": "kept",
+      "text": "Fixed. The programs that draw a batch's rows beside the colour ones (the edge twins, the opaque pass's two, the mark) are one list now (InstancedSpriteBatch._passShaders) that the three setters walk, so a new one cannot miss one of them. The test replaces the atlas, the texture table and the clip table of a keyed batch and asks every program it holds; without the inner one in the list it names _opInnerRowShader's four stale bindings. Not reproduced on screen: at load the old tables hold the same texels; the one that breaks is a clip table that grows after the batch is made, which destroys the one before it.",
+      "commits": [
+        "fe4cdb75"
       ]
     }
   ],
