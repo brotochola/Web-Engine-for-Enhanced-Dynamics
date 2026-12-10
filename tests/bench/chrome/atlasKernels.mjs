@@ -3,7 +3,7 @@
 // on its way) and the median of the next ones, the copies into the kernel's memory in all of them. The JavaScript's first
 // run is a cold one too: a load packs once.
 //   MSYS_NO_PATHCONV=1 node tests/bench/chromeKernel.mjs --module /tests/bench/chrome/atlasKernels.mjs \
-//     [--args '{"atlas":"/demos/lpcCrowdDemo/baked/bigAtlas.json","rows":54,"reps":7}']
+//     [--args '{"atlas":"/demos/lpcCrowdDemo/baked/bigAtlas.bin","rows":54,"reps":7}']
 // Each reading is of a fresh page: the first run is cold once. `js: true` runs the JavaScript first, `false` the kernels.
 import { characterSheet, packAtlasRects, rectsOfBakedAtlas } from '../atlasKernelCases.mjs';
 import { atlasKernelsFrom, takeAtlasKernels } from '/src/core/atlas/atlasKernels.js';
@@ -11,8 +11,6 @@ import { scanFrames } from '/src/core/atlas/frameScan.js';
 import { MaxRectsPacker } from '/src/core/atlas/maxRectsPacker.js';
 import { MaxRectsPackerIndexed } from '/tests/reference/maxRectsPackerIndexed.mjs';
 import { scanFramesReference } from '/tests/reference/frameScan.mjs';
-
-const readJson = async (url) => (await fetch(url)).json();
 
 async function time(work) {
   const t0 = performance.now();
@@ -30,7 +28,9 @@ async function runs(work, reps) {
 }
 
 export async function run({ atlas = null, rows = 54, reps = 7, js = false } = {}) {
-  const rects = atlas === null ? await readJson('/tests/fixtures/atlasRects.buenosAires.json') : rectsOfBakedAtlas(await readJson(atlas));
+  const rects = atlas === null
+    ? await (await fetch('/tests/fixtures/atlasRects.buenosAires.json')).json()
+    : await rectsOfBakedAtlas(await (await fetch(atlas)).arrayBuffer());
   rects.count ??= rects.sizes.length >> 1;
   const { pixels, frames } = characterSheet(rows);
   const compile = await time(() => WebAssembly.compileStreaming(fetch('/src/wasm/engine.wasm')));

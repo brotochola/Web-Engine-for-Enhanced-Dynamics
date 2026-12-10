@@ -1,12 +1,12 @@
 /**
- * Kernel: the atlas packer (wasm/atlasPack.c through SpriteSheetRegistry.MaxRectsPacker, the shipped class) on the
+ * Kernel: the atlas packer (wasm/atlasPack.c through MaxRectsPacker, the shipped class) on the
  * rectangles the Buenos Aires demo's load gives it (tests/fixtures/atlasRects.buenosAires.json: 4 386 frames into
  * 8192 × 4096, in createBigAtlas's order). One op = one whole pack. Checksum: FNV-1a over every placed x and y, so a pack
  * that places anything elsewhere reads differently.
  *
  *   node tests/bench/atlasPackMicrobench.mjs [--rects N] [--atlas path] [--whole] [--js] [--reps 3] [--output path]
  *
- * --atlas: the distinct rectangles of a baked atlas's json instead (demos/lpcCrowdDemo/baked/bigAtlas.json: 47 .lpc
+ * --atlas: the distinct rectangles of a baked atlas instead (demos/lpcCrowdDemo/baked/bigAtlas.bin: 47 .lpc
  * characters, 56 368 of them, N-539), largest side first, into 8192 × 8192. --whole: packAtlasImages, as the load calls it
  * (the maximum bin, then the bins sized to the frames), not one bin. --js: the packer in JavaScript the kernel replaced
  * (tests/reference/maxRectsPackerIndexed.mjs), after short packs that make its methods a normal compile. In Chrome:
@@ -42,7 +42,7 @@ function packWholeAtlas(data) {
 
 if (isCli(import.meta.url)) {
   const args = parseArgs();
-  const data = args.atlas ? rectsOfBakedAtlas(JSON.parse(fs.readFileSync(args.atlas, 'utf8')), args.rects) : loadAtlasRects(args.rects);
+  const data = args.atlas ? await rectsOfBakedAtlas(new Uint8Array(fs.readFileSync(args.atlas)).buffer, args.rects) : loadAtlasRects(args.rects);
   const Packer = args.js ? MaxRectsPackerIndexed : MaxRectsPacker;
   warmNormalCompile(() => packAtlasRects(Packer, data, Math.min(200, data.count)), 30);
   let last = null;

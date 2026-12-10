@@ -1,12 +1,20 @@
 // What the benches of the atlas's two kernels time, in Node (atlasPackMicrobench.mjs, atlasFrameScanMicrobench.mjs) and in
 // Chrome (chrome/atlasKernels.mjs): a pack of an atlas's rectangles, and a sheet of characters to scan. Browser-safe.
+import { decodeAtlasFile } from '../../src/core/atlas/atlasFile.js';
 import { mulberry32 } from './benchMath.js';
 
-/** A baked atlas's distinct rectangles in the order the pack places them (largest side first), for an 8192 px page. */
-export function rectsOfBakedAtlas(json, rects = Infinity) {
+/**
+ * A baked atlas's distinct rectangles in the order the pack places them (largest side first), for an 8192 px page.
+ * @param {ArrayBuffer} bytes its bigAtlas.bin
+ */
+export async function rectsOfBakedAtlas(bytes, rects = Infinity) {
+  const { atlas } = await decodeAtlasFile(bytes, 'the atlas');
   const seen = new Map();
-  for (const { frame, page = 0 } of Object.values(json.frames)) seen.set(`${page},${frame.x},${frame.y}`, frame);
-  const sizes = [...seen.values()].sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h)).slice(0, rects).flatMap((r) => [r.w, r.h]);
+  for (let frame = 0; frame < atlas.frameCount; frame++) {
+    const [x, y, w, h] = atlas.rect.subarray(frame * 4, frame * 4 + 4);
+    seen.set(`${atlas.page[frame]},${x},${y}`, [w, h]);
+  }
+  const sizes = [...seen.values()].sort((a, b) => Math.max(...b) - Math.max(...a)).slice(0, rects).flat();
   return { width: 8192, height: 8192, padding: 2, sizes, count: sizes.length >> 1 };
 }
 
