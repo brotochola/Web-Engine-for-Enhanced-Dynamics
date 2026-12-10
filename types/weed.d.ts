@@ -3181,10 +3181,12 @@ export declare class Camera {
 
   static setWorldBounds(width: number, height: number): void;
 
+  /** The follow's ease, 0 to 1 (0.1). Each thread has its own: set it where the follow runs. */
   static get smoothing(): number;
   static set smoothing(value: number);
 
   static get minZoom(): number;
+  /** The largest zoom (50). Each thread has its own: set it where the zoom is set and where the follow runs. */
   static get maxZoom(): number;
   static set maxZoom(value: number);
 
