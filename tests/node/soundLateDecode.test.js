@@ -51,6 +51,8 @@ async function boot(t) {
   for (const [name, value] of Object.entries({
     AudioContext: StubContext, AudioWorkletNode: StubNode, window: globalThis, document: { addEventListener() {}, removeEventListener() {} },
     fetch: (url) => new Promise((resolve) => waiting.set(String(url), resolve)),
+    // The mixer's module as a bundle carries it: run on a bundle (test:node:bundle), this file has no module beside it.
+    WEED: { AudioWorkletSource: '// the mixer' },
   })) {
     before[name] = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
