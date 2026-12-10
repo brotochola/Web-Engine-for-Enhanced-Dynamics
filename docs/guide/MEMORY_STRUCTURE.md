@@ -461,7 +461,7 @@ All navigation state lives in one SAB. Size comes from `NavGrid.calculateSABSize
 
 | Section             | Size                                            | Contents                                                                                                     |
 | ------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **Header**          | 32 bytes (8 × Uint32)                           | `version`, `gridWidth`, `gridHeight`, `cellSize`, `totalCells`, `maxFlowfields`, `maxPaths`, `maxPathLength` |
+| **Header**          | 32 bytes (8 × Uint32, `cellSize` a Float32)    | `version`, `gridWidth`, `gridHeight`, `cellSize`, `totalCells`, `maxFlowfields`, `maxPaths`, `maxPathLength` |
 | **Walkability**     | `totalCells` bytes                              | 1 byte/cell (0 = blocked, 1+ = walkable)                                                                     |
 | **Flowfield slots** | `maxFlowfields * (12 + ceil(totalCells*2/4)*4)` | Per slot: `[targetCell, lastUsedFrame, status]` header + 2 bytes/cell direction data (4-byte aligned)        |
 | **Path slots**      | `maxPaths * (20 + maxPathLength*4)`             | Per slot: `[fromCell, toCell, lastUsedFrame, length, status]` header + `Uint32` cell indices                 |

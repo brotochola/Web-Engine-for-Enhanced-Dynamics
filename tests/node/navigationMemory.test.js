@@ -46,3 +46,20 @@ test('the navigation memory holds the nav buffer at byte 0 and the flowfield scr
   assert.equal(NavGrid.getGridInfo().totalCells, cells);
   assert.equal(createNavigationMemory(navBytes, 0), null, 'no grid, no memory');
 });
+
+test('a cell size with a fraction keeps it: the grid covers the world to its last pixel', () => {
+  // As the scene makes it (sceneSharedBuffers.js): the cells are counted with the size as configured.
+  const world = 10000;
+  for (const cellSize of [33.9, 0.5, 64]) {
+    const navigation = { cellSize, maxFlowfields: 2, maxPaths: 2, maxPathLength: 16 };
+    const width = Math.ceil(world / cellSize);
+    const buffer = new SharedArrayBuffer(NavGrid.calculateSABSize(navigation, width, 4));
+    NavGrid.writeHeader(buffer, navigation, width, 4);
+    NavGrid.initialize(buffer, { worldWidth: world, worldHeight: cellSize * 4 });
+    assert.ok(Math.abs(NavGrid.getGridInfo().cellSize - cellSize) < 1e-5);
+    assert.equal(NavGrid.getCellAt(world - 0.1, 0), width - 1, `cells of ${cellSize} px: the world's last pixel`);
+    const centre = { x: 0, y: 0 };
+    NavGrid.getCellCenter(width >> 1, centre);
+    assert.ok(Math.abs(centre.x - ((width >> 1) + 0.5) * cellSize) < 0.01);
+  }
+});

@@ -30,7 +30,7 @@
 //   - version (u32)      : Incremented on invalidation
 //   - gridWidth (u32)    : Grid width in cells
 //   - gridHeight (u32)   : Grid height in cells
-//   - cellSize (u32)     : Pixels per cell
+//   - cellSize (f32)     : Pixels per cell (may have a fraction)
 //   - totalCells (u32)   : gridWidth * gridHeight
 //   - maxFlowfields (u32): Number of flowfield slots
 //   - maxPaths (u32)     : Number of A* path slots
@@ -303,7 +303,7 @@ export class NavGrid {
     this._version = this._headerView[0];
     this._gridWidth = this._headerView[1];
     this._gridHeight = this._headerView[2];
-    this._cellSize = this._headerView[3];
+    this._cellSize = this._headerCellSize(sab)[0];
     this._totalCells = this._headerView[4];
     this._maxFlowfields = this._headerView[5];
     this._maxPaths = this._headerView[6];
@@ -785,6 +785,11 @@ export class NavGrid {
   // Mutation / Rebuild (NOT hot path - only particle worker)
   // =========================================================
 
+  /** The header's cell size: a float32 among its integers (a Uint32 cut 33.9 px to 33, and the grid fell short of the world). */
+  static _headerCellSize(sab) {
+    return new Float32Array(sab, 12, 1);
+  }
+
   /**
    * Write header to SAB (called by Scene during setup)
    * @param {SharedArrayBuffer} sab - The SAB to write to
@@ -797,7 +802,7 @@ export class NavGrid {
     header[0] = 1; // version
     header[1] = gridWidth;
     header[2] = gridHeight;
-    header[3] = config.cellSize;
+    this._headerCellSize(sab)[0] = config.cellSize;
     header[4] = gridWidth * gridHeight; // totalCells
     header[5] = config.maxFlowfields;
     header[6] = config.maxPaths;
