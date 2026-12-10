@@ -937,7 +937,7 @@ export function drawComposeList(ctx, list) {
  * zeros past them; E-497's half resolution splits no rectangle). Each sheet's colour and maps are read back once, each
  * frame cut out of them in memory.
  * @param {Array<object>} imagesToPack the atlas's frames (createBigAtlas), placed (`rect`)
- * @param {number} maxWidth the page's largest width (the atlas's)
+ * @param {number} maxWidth the page's width (the atlas's largest; more when the maps do not fit it: placeMapRects)
  * @param {number} maxHeight
  * @param {boolean} [keep] also return the texels as they are (`texels`: the bake, and the packed page's bitmap; its 2D
  *   canvas keeps premultiplied alpha, which loses a height under a low A)
@@ -980,7 +980,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     const key = `${keyOf(d.maps)}|${fr.x},${fr.y},${fr.w},${fr.h}`;
     let g = groups.get(key);
     if (g === undefined) {
-      g = { members: [], fr, maps: d.maps, x0: tx, y0: ty, x1: tx + w, y1: ty + h, texels: null, x: 0, y: 0 };
+      g = { members: [], fr, maps: d.maps, x0: tx, y0: ty, x1: tx + w, y1: ty + h, texels: null, host: null, x: 0, y: 0 };
       groups.set(key, g);
     }
     g.members.push(d);
@@ -990,6 +990,9 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     if (ty + h > g.y1) g.y1 = ty + h;
   }
   const placed = [];
+  // N-540: the rectangles placed, by their texels' hash: one that holds the same texels takes its place (characters whose
+  // bodies are the same drawings, as the colour atlas shares them). 29 whole .lpc characters did not fit 4096 x 4096.
+  const byTexels = new Map();
   for (const g of groups.values()) {
     const gw = g.x1 - g.x0;
     const gh = g.y1 - g.y0;
@@ -1018,7 +1021,18 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
       reliefStrength: g.maps.reliefStrength,
       heightScale: g.maps.heightScale ?? 1,
     });
-    if (g.texels !== null) placed.push(g);
+    if (g.texels === null) continue;
+    const words = texelWords({ data: g.texels });
+    const key = `${gw}x${gh}:${hashTexels(words, gw, 0, 0, gw, gh)}`;
+    const alike = byTexels.get(key);
+    g.host = alike?.find((h) => sameTexels(texelWords({ data: h.texels }), gw, 0, 0, words, gw, 0, 0, gw, gh)) ?? null;
+    if (g.host !== null) {
+      g.texels = null;
+      continue;
+    }
+    if (alike) alike.push(g);
+    else byTexels.set(key, [g]);
+    placed.push(g);
   }
   // DX-SHADOW3D: a render stands on its contact nearest the light (frameBase.js), in its untrimmed frame's rows: its own
   // colour's opaque pixels, its own trim of the heights.
@@ -1041,18 +1055,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     }
   }
   if (placed.length === 0) return null;
-  placed.sort((a, b) => Math.max(b.x1 - b.x0, b.y1 - b.y0) - Math.max(a.x1 - a.x0, a.y1 - a.y0));
-  const packer = new MaxRectsPacker(maxWidth, maxHeight, TWIN_PAD);
-  let right = 0;
-  let bottom = 0;
-  for (const g of placed) {
-    const r = packer.insert(evenTexels(g.x1 - g.x0), evenTexels(g.y1 - g.y0), 'best-short-side');
-    if (!r) throw new Error(`The twin page (height and normal maps) does not fit in ${maxWidth}x${maxHeight}: raise maxAtlasWidth/maxAtlasHeight.`);
-    g.x = r.x;
-    g.y = r.y;
-    if (r.x + r.width > right) right = r.x + r.width;
-    if (r.y + r.height > bottom) bottom = r.y + r.height;
-  }
+  const { right, bottom } = placeMapRects(placed, maxWidth, maxHeight);
   const width = evenTexels(right + TWIN_PAD);
   const height = evenTexels(bottom + TWIN_PAD);
   const page = withCanvas || !keep ? makeCanvas2d(width, height) : null;
@@ -1065,9 +1068,53 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
     if (texels !== null) {
       for (let y = 0; y < gh; y++) texels.set(g.texels.subarray(y * gw * 4, (y + 1) * gw * 4), ((g.y + y) * width + g.x) * 4);
     }
-    for (const d of g.members) d.mapsAt = { x: g.x + (d.sourceX | 0) - g.x0, y: g.y + (d.sourceY | 0) - g.y0 };
+  }
+  for (const g of groups.values()) {
+    const at = g.host ?? (g.texels !== null ? g : null);
+    if (at === null) continue;
+    for (const d of g.members) d.mapsAt = { x: at.x + (d.sourceX | 0) - g.x0, y: at.y + (d.sourceY | 0) - g.y0 };
   }
   return { canvas: page, texels, width, height };
+}
+
+/** The twin page's largest side: what every WebGPU device and nearly every WebGL2 one hold (scene.js asks the GPU past 4096). */
+const TWIN_MAX_SIDE = 8192;
+
+/**
+ * Places the twin page's rectangles (`x`, `y` of each), largest side first, in a page of the atlas's largest size, or
+ * N-540: while they do not fit it, in one twice as large by its shorter side: the colour atlas takes another page when it
+ * is full, and the twin, one page, refused the scene (29 whole lit .lpc characters).
+ * @param {Array<{ x0: number, y0: number, x1: number, y1: number, x: number, y: number }>} rects
+ * @returns {{ right: number, bottom: number }} the room they took
+ */
+function placeMapRects(rects, maxWidth, maxHeight) {
+  rects.sort((a, b) => Math.max(b.x1 - b.x0, b.y1 - b.y0) - Math.max(a.x1 - a.x0, a.y1 - a.y0));
+  let area = 0;
+  for (const g of rects) area += (evenTexels(g.x1 - g.x0) + 2 * TWIN_PAD) * (evenTexels(g.y1 - g.y0) + 2 * TWIN_PAD);
+  for (let w = maxWidth, h = maxHeight; ; w > h ? (h *= 2) : (w *= 2)) {
+    // What its area alone does not hold is not tried: a pack of 50 000 rectangles takes many seconds.
+    const took = area <= w * h ? packMapRects(rects, w, h) : null;
+    if (took !== null) return took;
+    if (Math.min(w, h) * 2 > TWIN_MAX_SIDE) {
+      throw new Error(`The height and normal maps do not fit in one ${w}x${h} page: fewer sheets with maps, or smaller ones (a .lpc character's excludedActions leave actions out).`);
+    }
+  }
+}
+
+/** One try of placeMapRects, in a page of `w` x `h`: null when a rectangle finds no room. */
+function packMapRects(rects, w, h) {
+  const packer = new MaxRectsPacker(w, h, TWIN_PAD);
+  let right = 0;
+  let bottom = 0;
+  for (const g of rects) {
+    const r = packer.insert(evenTexels(g.x1 - g.x0), evenTexels(g.y1 - g.y0));
+    if (!r) return null;
+    g.x = r.x;
+    g.y = r.y;
+    if (r.x + r.width > right) right = r.x + r.width;
+    if (r.y + r.height > bottom) bottom = r.y + r.height;
+  }
+  return { right, bottom };
 }
 
 /**

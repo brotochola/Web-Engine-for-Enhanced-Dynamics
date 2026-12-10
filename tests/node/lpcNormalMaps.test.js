@@ -63,3 +63,34 @@ test('without its normal map (lights off, or a file with none) the pieces make n
   assert.equal(packed.mapsTexels, null);
   assert.equal(packed.json.frames.w_a.maps, undefined);
 });
+
+// N-540: the colour atlas takes another page when one is full; the twin page is one, and 29 whole lit characters stopped
+// the scene's load ("does not fit in 4096x4096").
+test('normal maps past one page of the atlas take a larger one, each frame its own normals', async () => {
+  const spritesheets = {};
+  const faces = {};
+  for (let k = 0; k < 8; k++) {
+    // Every sheet's normals its own, or the sheets would share their rectangles.
+    const { img, normalImg } = pieceImages([230, 100 + k * 6, 128], [25, 100 + k * 6, 128]);
+    const { jsonData } = pieceSheet(false);
+    spritesheets[`s${k}`] = {
+      jsonData, img, pieces: true,
+      maps: { heightImg: null, normalImg, reliefImg: null, maxHeight: 0, key: `["lpc","/${k}.lpc"]`, heightScale: 1 },
+    };
+    faces[`s${k}`] = (100 + k * 6 - 128) / 127;
+  }
+  // 16 rectangles of 4 x 4, 4 texels apart: four fit a page of 16 x 16.
+  const opts = { maxAtlasWidth: 16, maxAtlasHeight: 16, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, keepMapsTexels: true, builtins: [] };
+  const packed = await withMemCanvas(() => buildBigAtlas({ spritesheets }, opts));
+  const { w, h } = packed.mapsSize;
+  // 'normalOnly' holds two texels of the page in one.
+  assert.ok(w * 2 > 16 || h > 16, `a page of ${w * 2} x ${h}`);
+  for (const [sheet, ny] of Object.entries(faces)) {
+    for (const [name, sign] of [[`${sheet}_a`, 1], [`${sheet}_b`, -1]]) {
+      const { maps, frame } = packed.json.frames[name];
+      const at = twinPageTexel(packed.mapsTexels, w, h, maps.x + (frame.w >> 1), maps.y + (frame.h >> 1), 'normalOnly');
+      assert.ok(at.present && at.normal[0] * sign > 0.6, `${name} faces its own way`);
+      assert.ok(Math.abs(Math.abs(at.normal[1]) - Math.abs(ny)) < 0.08, `${name}: ${at.normal} against ${ny}`);
+    }
+  }
+});

@@ -199,9 +199,10 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     assert.equal(fq.mapsAt.y, fp.mapsAt.y);
     const present = (x, y) => twinPresent(twin.texels, (y * twin.width + x) * 4);
     for (let x = 0; x < 6; x++) assert.equal(present(fp.mapsAt.x + x, fp.mapsAt.y), true, `the union of their opaque pixels, column ${x}`);
-    // Other files: rectangles of their own.
+    // Other files, and N-540 other texels (4 px high): rectangles of their own.
+    const higher = image(6, 2, () => [0, 4 * HEIGHT_UNITS, 0, 255]);
     const fp2 = { ...fp, mapsAt: undefined };
-    const fq2 = { ...fq, maps: shared('other'), mapsAt: undefined };
+    const fq2 = { ...fq, maps: { ...shared('other'), heightImg: higher }, mapsAt: undefined };
     const apart = SpriteSheetRegistry._paintMapsPage([fp2, fq2], 64, 64, true);
     assert.ok(apart.width * apart.height > twin.width * twin.height, 'two rectangles take more room than one');
     const sameRect = fq2.mapsAt.x - fp2.mapsAt.x === 2 && fq2.mapsAt.y === fp2.mapsAt.y;
@@ -210,6 +211,13 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     const at = (x, y) => (y * apart.width + x) * 4;
     assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x, fq2.mapsAt.y)), true);
     assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x - 1, fq2.mapsAt.y)), false, 'padding before it');
+    // N-540: other files that hold the same texels under the same opaque pixels take the first one's rectangle.
+    const fp3 = { ...fp, mapsAt: undefined };
+    const fp4 = { ...fp, maps: shared('other'), mapsAt: undefined };
+    const alike = SpriteSheetRegistry._paintMapsPage([fp3, fp4], 64, 64, true);
+    assert.deepEqual(fp4.mapsAt, fp3.mapsAt);
+    const alone = SpriteSheetRegistry._paintMapsPage([{ ...fp, mapsAt: undefined }], 64, 64, true);
+    assert.deepEqual([alike.width, alike.height], [alone.width, alone.height]);
   });
 });
 

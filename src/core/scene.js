@@ -2020,12 +2020,13 @@ class Scene extends SceneCore {
         padding: this.config.assets?.atlasPadding ?? ASSETS_DEFAULTS.atlasPadding,
       });
       // DX-ONEPATH step 5: a bake's pages are what it baked; a GPU whose textures are smaller cannot hold them.
-      const gpuSide = await this._gpuSideUnderAtlas(atlas.json);
+      const gpuSide = await this._gpuSideUnder(atlas.json.meta?.size);
       if (gpuSide > 0) {
         const { w, h } = atlas.json.meta.size;
         throw new Error(`${this.constructor.name}: its baked bigAtlas's pages are ${w}x${h} px, past this GPU's largest texture ` +
           `(${gpuSide} px). Bake it with assets.maxAtlasWidth and maxAtlasHeight at most ${gpuSide}.`);
       }
+      await this._refuseMapsPastGpu(atlas.json);
       return atlas;
     } finally {
       this._finishAssetWorker('atlas', worker);
@@ -2033,19 +2034,28 @@ class Scene extends SceneCore {
   }
 
   /**
-   * DX-ONEPATH step 5: the GPU's largest texture side when the atlas's pages pass it, else 0. The GPU is asked only for
+   * DX-ONEPATH step 5: the GPU's largest texture side when a page of this size passes it, else 0. The GPU is asked only for
    * pages past the side every GPU of the scene's backend holds (rendererBackend.js textureSideMax: 4 096 on WebGL, 8 192
    * on WebGPU), so a scene whose atlas fits it starts without the question.
-   * @param {{ meta?: { size?: { w: number, h: number } } }} json the atlas's
+   * @param {{ w: number, h: number } | null | undefined} size its pages' (the atlas's json's meta.size), or the twin page's
+   *   (meta.mapsSize, N-540: one page, so past the atlas's largest side when its maps need it)
    * @returns {Promise<number>}
    */
-  async _gpuSideUnderAtlas(json) {
-    const size = json?.meta?.size;
+  async _gpuSideUnder(size) {
     const side = Math.max(size?.w || 0, size?.h || 0);
     if (side <= textureSideMax(this.config, null)) return 0;
     const limits = this.gpuLimits ?? await probeGpuLimits(normalizeRendererBackend(this.config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU);
     const max = limits?.maxTextureSize || 0;
     return max > 0 && side > max ? max : 0;
+  }
+
+  /** N-540: the height and normal maps are one page; a GPU that cannot hold it cannot draw the scene. */
+  async _refuseMapsPastGpu(json) {
+    const maps = json.meta?.mapsSize;
+    const gpuSide = await this._gpuSideUnder(maps);
+    if (gpuSide === 0) return;
+    throw new Error(`${this.constructor.name}: its sheets' height and normal maps take a ${maps.w}x${maps.h} px page, past this GPU's ` +
+      `largest texture (${gpuSide} px): fewer sheets with maps, or smaller ones (a .lpc character's excludedActions leave actions out).`);
   }
 
   /**
@@ -2065,7 +2075,8 @@ class Scene extends SceneCore {
       });
       const atlas = await pack(options);
       // DX-ONEPATH step 5: pages within the GPU's largest texture: past it, packed again on pages of its side.
-      const gpuSide = await this._gpuSideUnderAtlas(atlas.json);
+      await this._refuseMapsPastGpu(atlas.json);
+      const gpuSide = await this._gpuSideUnder(atlas.json.meta?.size);
       if (gpuSide === 0) return atlas;
       for (const bitmap of atlas.imageBitmaps || []) bitmap?.close?.();
       atlas.mapsBitmap?.close?.();
