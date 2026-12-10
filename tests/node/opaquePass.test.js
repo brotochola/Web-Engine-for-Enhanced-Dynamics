@@ -271,6 +271,28 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
   assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
 });
 
+// A table made again (the clip table grew, an atlas loaded again) has the one before it destroyed: a program left on that
+// one draws from a freed texture.
+test('every program of a keyed batch follows a new atlas, texture table and clip table', async () => {
+  const source = (label) => new TextureSource({ width: 4, height: 4, label });
+  const { batch } = await keyedBatch({ animClips: source('clips') }, 'followers');
+  const programs = Object.entries(batch).filter(([, v]) => v?.resources?.uTexLut !== undefined || v?.resources?.uTexture !== undefined);
+  const names = programs.map(([name]) => name);
+  for (const name of ['_rowShader', '_opRowShader', '_opInnerRowShader']) assert.ok(names.includes(name), `${name} in ${names}`);
+  const atlas = source('atlas 2');
+  const lut = source('texture table 2');
+  const clips = source('clips 2');
+  batch.setAtlasSource(atlas);
+  batch.setLutSource(lut);
+  batch.setAnimClips(clips);
+  // Names, not textures, in the failure: printing two of Pixi's takes minutes.
+  const stale = programs.flatMap(([name, { resources: r }]) => [
+    r.uTexture !== atlas && `${name} uTexture`, r.uSampler !== atlas.style && `${name} uSampler`,
+    r.uTexLut !== lut && `${name} uTexLut`, r.uAnimClips !== clips && `${name} uAnimClips`,
+  ].filter(Boolean));
+  assert.deepEqual(stale, []);
+});
+
 test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the frames\' solid rectangles', async () => {
   const rowsVertex = (vert) => opaqueRowVertex(spriteIndexedVertex(vert, { poseBlock: 1024 }), true);
   const source = rowsVertex(shaders.spriteVert);

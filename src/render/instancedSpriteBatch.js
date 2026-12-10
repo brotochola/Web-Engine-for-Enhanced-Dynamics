@@ -2295,6 +2295,12 @@ export class InstancedSpriteBatch {
     return null;
   }
 
+  /** The programs that draw the batch's rows beside the colour ones: the edge twins, the opaque pass's two and the mark. */
+  _passShaders() {
+    return [this._edgeRowShader, this._opRowShader, this._opInnerRowShader, this._vdepthRowShader, this._markRowShader]
+      .filter((shader) => shader !== null);
+  }
+
   setAtlasSource(source) {
     if (!source) return;
     this._resources.uTexture = source;
@@ -2307,11 +2313,9 @@ export class InstancedSpriteBatch {
       this._rowShader.resources.uTexture = source;
       this._rowShader.resources.uSampler = source.style;
     }
-    for (const edge of [this._edgeRowShader, this._opRowShader, this._vdepthRowShader, this._markRowShader]) {
-      if (edge !== null) {
-        edge.resources.uTexture = source;
-        edge.resources.uSampler = source.style;
-      }
+    for (const pass of this._passShaders()) {
+      pass.resources.uTexture = source;
+      pass.resources.uSampler = source.style;
     }
     const aux = this._auxShaders();
     for (let i = 0; i < aux.length; i++) {
@@ -2327,9 +2331,7 @@ export class InstancedSpriteBatch {
     const aux = this._auxShaders();
     for (let i = 0; i < aux.length; i++) aux[i].resources.uTexLut = source;
     if (this._rowShader !== null) this._rowShader.resources.uTexLut = source;
-    for (const edge of [this._edgeRowShader, this._opRowShader, this._vdepthRowShader, this._markRowShader]) {
-      if (edge !== null) edge.resources.uTexLut = source;
-    }
+    for (const pass of this._passShaders()) pass.resources.uTexLut = source;
   }
 
   /**
@@ -3489,8 +3491,7 @@ export class InstancedSpriteBatch {
     if (!source || source === this._animClips) return;
     this._animClips = source;
     this._animRes = this._animClock ? { uAnimClips: source, animClock: this._animClock } : { uAnimClips: source };
-    const list = [this.shader, this._rowShader, this._edgeRowShader, this._vdepthRowShader, this._markRowShader,
-      this._opRowShader, ...this._keyedRowsShaders];
+    const list = [this.shader, this._rowShader, ...this._passShaders(), ...this._keyedRowsShaders];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];
       if (sh && sh.resources.uAnimClips !== undefined) sh.resources.uAnimClips = source;
