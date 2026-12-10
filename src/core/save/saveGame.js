@@ -19,8 +19,6 @@ import {
   requestLiquidFunRestore,
 } from './liquidFunSave.js';
 import { Decal } from '../decal.js';
-import { GameObject } from '../gameObject.js';
-import { Transform } from '../../components/transform.js';
 import { VERSION } from '../../version.js';
 import { loadMark } from '../../util/loadMarks.js';
 import {
@@ -41,23 +39,6 @@ export { SaveStore, buildSavePayload, encodeSave, decodeSave, savedEntityCount }
  * @param {object} scene
  * @returns {Promise<{ perWorker: Array<Array<[number, object]>> }|null>}
  */
-/**
- * Entities pinned to a logic worker (forceProcessOnLogicWorker), as [index, worker]
- * pairs. Hot reload puts each back on its worker.
- * @returns {Array<[number, number]>}
- */
-export function readForcedWorkers() {
-  const forced = GameObject.forceProcessOnLogicWorker;
-  const active = Transform.active;
-  const out = [];
-  if (!forced || !active) return out;
-  const n = Math.min(forced.length, active.length);
-  for (let i = 0; i < n; i++) {
-    if (active[i] === 1 && forced[i] >= 0) out.push([i, forced[i]]);
-  }
-  return out;
-}
-
 export function requestInstanceFields(scene) {
   const workers = scene.workers?.logicWorkers || [];
   if (workers.length === 0) return Promise.resolve(null);
@@ -207,8 +188,7 @@ async function captureStoppedWorld(scene, options) {
     if (liquidFun) globals.liquidFun = liquidFun;
     if (decals) globals.decals = decals;
     if (options.instanceFields === true) {
-      const fields = await requestInstanceFields(scene);
-      globals.instanceFields = { perWorker: fields ? fields.perWorker : [], forced: readForcedWorkers() };
+      globals.instanceFields = await requestInstanceFields(scene);
       loadMark('save instance fields');
     }
     payload = buildSavePayload(scene, globals, { allEntities: options.allEntities === true });
@@ -322,8 +302,7 @@ export function applySavePayloadToScene(scene, payload, options = {}) {
     serializableClassNames,
     entities,
     exactIndices: allTypes,
-    // [index, worker] pins from a hot reload save; absent: classes and configs decide.
-    forcedWorkers: allTypes && payload.instanceFields ? payload.instanceFields.forced || [] : null,
+    spawnPins: payload.spawnPins ?? null,
     joints: payload.joints || [],
     // null = section absent (that pool was unbound): the worker leaves onSpawned geometry alone.
     chains: payload.chains ?? null,

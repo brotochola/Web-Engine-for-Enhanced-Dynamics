@@ -46,6 +46,7 @@ import { Camera } from '../core/camera.js';
 import { Tween } from '../core/tween.js';
 import { applyChains, applyFixtures, applyMeshes, applyTweens } from '../core/save/worldBufferSave.js';
 import { EntityRestorePlan, rowRestore } from '../core/save/entitySaveSnapshot.js';
+import { spawnPinsByIndex } from '../core/save/spawnPins.js';
 
 import { CameraInOutListener, noteScreenVisibility } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
@@ -56,6 +57,7 @@ import { clockNow, clockUnits } from '../util/animationClock.js';
 
 import { AbstractWorker } from './abstractWorker.js';
 import {
+  classLogicWorker,
   logicBlockRange,
   logicWorkerThatShouldTick,
   resolveForceProcessOnLogicWorker,
@@ -235,7 +237,7 @@ const FOREIGN_SWEEP_FRAMES = 30;
  */
 const LIST_UPDATE_MAX_BATCHES = 64;
 const LIST_UPDATE_MAX_BATCH_PENDING = 2048;
-/** N-327: how long a load waits for a worker that took a pinned class's spawns to answer its barrier. */
+/** N-327: how long a load waits for a worker that took pinned spawns to answer its barrier. */
 const RESTORE_BARRIER_MS = 10000;
 /** The rounds of despawnAll a load clears the world with: an entity whose onDespawned spawns another of itself ends there. */
 const RESTORE_CLEAR_ROUNDS = 8;
@@ -3773,7 +3775,7 @@ class LogicWorker extends AbstractWorker {
    * E-539: the entities come as one table per type (entitySaveSnapshot.js); each type's EntityRestorePlan matches its
    * saved columns to the live ones once for this load, and each spawn writes its row through it.
    *
-   * N-327: the message runs the two halves with a barrier between them when a pinned class's spawns went to another
+   * N-327: the message runs the two halves with a barrier between them when pinned spawns went to another
    * worker (_restoreSpawn, _restoreBarrier, _restoreFinish); this composition runs them back to back.
    * @param {object} data restoreSave message
    * @returns {object}
@@ -3793,7 +3795,7 @@ class LogicWorker extends AbstractWorker {
       serializableClassNames = [],
       entities = [],
       exactIndices = false,
-      forcedWorkers = null,
+      spawnPins = null,
       joints = [],
       chains = [],
       fixtures = [],
@@ -3821,8 +3823,7 @@ class LogicWorker extends AbstractWorker {
     }
 
     const ownIndex = exactIndices ? this._takeSavedIndices(entities) : null;
-    // Hot reload: each entity goes back to the logic worker it was pinned to (or none).
-    const pinned = forcedWorkers ? new Map(forcedWorkers) : null;
+    const pins = spawnPinsByIndex(spawnPins);
     const missingClass = new Map(); // one warning per type, not per entity
     const noRoom = new Map();
 
@@ -3852,31 +3853,25 @@ class LogicWorker extends AbstractWorker {
       }
       const plan = new EntityRestorePlan(EntityClass, table);
       plans.push(plan);
-      // A spawn handed to the logic worker its class is pinned to is set up there, later: it carries its own row (a
-      // plain copy), not this load's plan. A hot restore spawns every entity here.
-      const owner = exactIndices
-        ? -1
-        : resolveForceProcessOnLogicWorker(
-          typeof EntityClass.forceProcessOnLogicWorker === 'number' ? EntityClass.forceProcessOnLogicWorker : -1,
-          this.totalLogicWorkers,
-        );
-      const handOff = owner >= 0 && owner !== this.workerIndex;
-      if (handOff && count > 0) handedTo.add(owner);
+      const ofClass = classLogicWorker(EntityClass, this.totalLogicWorkers);
       const xs = plan.x;
       const ys = plan.y;
       for (let r = 0; r < count; r++) {
         const old = indices[r];
         plan.row = r;
+        // A spawn handed to the logic worker it is pinned to is set up there, later: it carries its own row (a plain
+        // copy), not this load's plan. A hot restore spawns every entity here.
+        const pin = pins.get(old);
+        const owner = pin === undefined ? ofClass : resolveForceProcessOnLogicWorker(pin, this.totalLogicWorkers);
+        const handOff = !exactIndices && owner >= 0 && owner !== this.workerIndex;
+        if (handOff) handedTo.add(owner);
         const spawnConfig = {
           x: xs !== null ? xs[r] : 0,
           y: ys !== null ? ys[r] : 0,
           _saveRestore: handOff ? rowRestore(table, r) : plan,
           _hotRestore: exactIndices, // no onSpawned: the entity comes back as it was
         };
-        if (pinned !== null) {
-          const worker = pinned.get(old);
-          spawnConfig.forceProcessOnLogicWorker = worker === undefined ? -1 : worker;
-        }
+        if (pin !== undefined) spawnConfig.forceProcessOnLogicWorker = pin;
         let at = -1;
         if (ownIndex !== null && ownIndex.delete(old)) at = old;
         // E-534: by index (no instance made for a restored entity; it is made on its first use).
@@ -4149,7 +4144,7 @@ class LogicWorker extends AbstractWorker {
           self.postMessage(failed(err));
           break;
         }
-        // N-327: the workers a pinned class's spawns went to write their rows first (the world is paused meanwhile).
+        // N-327: the workers pinned spawns went to write their rows first (the world is paused meanwhile).
         const finish = () => {
           let reply;
           try {

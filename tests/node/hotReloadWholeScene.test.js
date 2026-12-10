@@ -188,21 +188,7 @@ test('a hot reload save ignores shouldSaveEntity (a player save keeps using it)'
   assert.equal(typesOf(collectSerializableEntities(scene, { allEntities: true })).has(C.name), true);
 });
 
-test('readForcedWorkers lists the active entities pinned to a logic worker', async () => {
-  const { readForcedWorkers } = await import('../../src/core/save/saveGame.js');
-  const N = 4;
-  Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
-  const prev = GameObject.forceProcessOnLogicWorker;
-  GameObject.forceProcessOnLogicWorker = Int16Array.from([1, -1, 0, 1]);
-  Transform.active.set([1, 1, 1, 0]);
-  try {
-    assert.deepEqual(readForcedWorkers(), [[0, 1], [2, 0]]);
-  } finally {
-    GameObject.forceProcessOnLogicWorker = prev;
-  }
-});
-
-test('a hot restore pins each entity to its saved worker; unpinned ones are unpinned', async () => {
+test('a hot restore pins each entity to its saved worker; the rest go where their class puts them', async () => {
   const worker = await loadWorker('logicWorker.js', 'logicWorker');
   worker.workerIndex = 0;
   class Manager {
@@ -219,8 +205,8 @@ test('a hot restore pins each entity to its saved worker; unpinned ones are unpi
   worker.processListUpdates = () => {};
   try {
     const entities = [entityTable('Manager', [0, 1])];
-    worker._restoreSave({ serializableClassNames: ['Manager'], entities, exactIndices: true, forcedWorkers: [[0, 1]] });
-    assert.deepEqual(configs.map((c) => c.forceProcessOnLogicWorker), [1, -1]);
+    worker._restoreSave({ serializableClassNames: ['Manager'], entities, exactIndices: true, spawnPins: { indices: Uint32Array.of(0), workers: Int32Array.of(1) } });
+    assert.deepEqual(configs.map((c) => c.forceProcessOnLogicWorker), [1, undefined]);
     configs.length = 0;
     worker._restoreSave({ serializableClassNames: ['Manager'], entities, exactIndices: true });
     assert.deepEqual(configs.map((c) => c.forceProcessOnLogicWorker), [undefined, undefined], 'no pins saved: classes decide');

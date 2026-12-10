@@ -22,6 +22,20 @@ export function resolveForceProcessOnLogicWorker(requestedWorkerIndex, logicWork
 }
 
 /**
+ * The logic worker a class pins its entities to (its static forceProcessOnLogicWorker), or −1.
+ * @param {Function} EntityClass
+ * @param {number} logicWorkerCount
+ * @returns {number}
+ */
+export function classLogicWorker(EntityClass, logicWorkerCount) {
+  const pin = EntityClass.forceProcessOnLogicWorker; // GameObject's own is the array of every entity's pin
+  return resolveForceProcessOnLogicWorker(
+    typeof pin === 'number' ? pin : FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
+    logicWorkerCount,
+  );
+}
+
+/**
  * Which logic worker should tick this active-list slot.
  * If this entity has a forced worker, that worker ticks it; otherwise
  * worker `activeListSlot % logicWorkerCount` ticks it.

@@ -47,6 +47,8 @@ static ARRAY_SCHEMA = {
 
 `entityIdNone` (`0xffff` / `0xffffffff`) stays empty. `0` is a real entity. An id whose entity was not in the save becomes `entityIdNone`. Camera follow uses the same map (`0` means no follow, otherwise `entityIndex + 1`). Joints already remapped this way, and so is `Transform.parent`: a restored child is linked again to its restored parent at its saved offsets, so a tree of any depth comes back as a tree (a kinematic child too: `RigidBody.kinematic` is saved); one whose parent was not in the save stays where it is, with a warning.
 
+An entity whose spawn pinned it to a logic worker (`forceProcessOnLogicWorker` in the spawn config) is pinned to it again after a load, and `onSpawned` runs there; one whose spawn undid its class's pin (`-1`) stays unpinned. A class's own pin (`static forceProcessOnLogicWorker`) is not saved: the class gives it again. On a page with fewer logic workers the pin is taken as a spawn's is, `pin % workers`, and with one worker nothing is pinned. For the same reason a save made with one logic worker has no spawn pins: loaded on a page with more, those entities go where their class puts them.
+
 After restore, the physics host marks the Box2D body dirty when **either** `RigidBody` or `Collider` is active on the entity (RigidBody-only / Collider-only / both). See [PHYSICS.md, composition](./PHYSICS.md#rigidbody--collider-composition).
 
 ## Scene lifecycle (new game vs load)
@@ -95,7 +97,7 @@ Save code lives under `src/core/save/`:
 
 ## Wire format (`SAVE_FORMAT_VERSION = 11`)
 
-`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
+`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
 
 Outer file (little-endian):
 
@@ -130,6 +132,7 @@ repeat:
 | 18 | FIXTURES2 | u8 layout, then extra convex pieces for saved entities |
 | 19 | MESHES2 | u8 layout, then custom mesh verts, optional UVs, optional indices |
 | 22 | SPRITE_NAMES | u8 layout, u32 count, then per sprite the saved rows show its u16 sheet id, u16 animation index, sheet name and animation name |
+| 23 | SPAWN_PINS | u8 layout, then the entities a spawn config pinned: their indices (u32[]) and each one's logic worker (i32[], -1 for none) |
 
 ENTITIES, per type: the type's name, the count n, n u32 indices, then each component's name, u32 schema fingerprint and fields; each field's name, u8 kind (Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float32 or Float64), u16 elements per entity, u8 flags (1: entity ids) and its n × length values. Every array's bytes are as in memory, starting 8-byte aligned from the section's start, so a decode makes views of them, not copies.
 
@@ -197,7 +200,7 @@ The page reloads with the scene's state when the change cannot go into the runni
 
 The console says why: `[WeedJS] hot reload: Wall: onMessage() was added; reloading the page with the scene's state`. The engine saves the running scene to a reserved slot, reloads the page, and the next `loadScene` of the same scene restores it once (with the same `data`), then deletes the slot. That reload keeps the whole scene, not only what a player's save keeps:
 
-- **Every entity**, serializable or not, and `shouldSaveEntity` is not asked. Each goes back to its own index, with its components, its joints, chains, fixtures and meshes, and the logic worker it was pinned to.
+- **Every entity**, serializable or not, and `shouldSaveEntity` is not asked. Each goes back to its own index, with its components, its joints, chains, fixtures and meshes, and the logic worker its spawn pinned it to (an edited `static forceProcessOnLogicWorker` applies to every entity of the class).
 - **`onSpawned` does not run again**: the entity is not spawning, it continues.
 - **Plain JS fields on instances** come back too, each logic worker getting its own copies: numbers, strings, booleans, null, arrays, plain objects and typed arrays. Functions and class instances do not; create those in the constructor.
 - The scene's own state comes back through `onSaveGame` / `onLoadGame` as in any save. `onLoadGame(payload)` sees `payload.allEntitiesRestored === true` (and `payload.restartReason === 'hotReload'`): every entity is already back, so do not spawn entities there again.

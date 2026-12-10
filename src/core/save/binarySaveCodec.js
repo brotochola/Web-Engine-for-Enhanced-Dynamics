@@ -29,6 +29,8 @@ export const SECTION = Object.freeze({
   INSTANCE_FIELDS: 21,
   /** u8 layout, u32 count, then per sprite the saved u16 sheet id and u16 animation index and the two names (format 10). */
   SPRITE_NAMES: 22,
+  /** u8 layout, then the entities a spawn's config pinned: their indices and each one's logic worker (spawnPins.js). */
+  SPAWN_PINS: 23,
 });
 
 /** 2: repeat, doneMsg, flags (DX 4.2). 3: doneMsg gone with Tween.to's onComplete (DX-TWEENEND). */
@@ -835,6 +837,16 @@ function readSpriteNames(r) {
   return out;
 }
 
+function writeSpawnPins(w, pins) {
+  w.u8(SECTION_LAYOUT);
+  writeTyped(w, pins.indices);
+  writeTyped(w, pins.workers);
+}
+
+function readSpawnPins(r) {
+  return { indices: readTyped(r), workers: readTyped(r) };
+}
+
 // TIME: the scale (f32), then the sim clock's time (f64, N-329); NaN for either one the save did not have.
 function writeTime(w, scale, simNowMs) {
   w.f32(scale == null ? NaN : +scale);
@@ -939,6 +951,9 @@ export function encodeBinarySaveBody(payload) {
   if (payload.spriteNames?.length) {
     pushSection(sections, SECTION.SPRITE_NAMES, (w) => writeSpriteNames(w, payload.spriteNames));
   }
+  if (payload.spawnPins) {
+    pushSection(sections, SECTION.SPAWN_PINS, (w) => writeSpawnPins(w, payload.spawnPins));
+  }
 
   const out = new Writer();
   out.u16(sections.length);
@@ -1008,5 +1023,7 @@ export function decodeBinarySaveBody(bytes) {
     instanceFields: readVersioned(map, SECTION.INSTANCE_FIELDS, 'instance fields', readCustom),
     // Absent: no saved row shows a sprite.
     spriteNames: readVersioned(map, SECTION.SPRITE_NAMES, 'sprite name', readSpriteNames),
+    // Absent: every saved entity goes where its class puts it.
+    spawnPins: readVersioned(map, SECTION.SPAWN_PINS, 'spawn pin', readSpawnPins),
   };
 }
