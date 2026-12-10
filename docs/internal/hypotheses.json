@@ -29060,7 +29060,7 @@
       "id": "N-561",
       "kind": "bug",
       "area": "particle",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "A particle high in the air is culled by its floor point: the top of a smoke column whose foot is under the screen is missing",
       "aliases": [
@@ -29068,9 +29068,30 @@
         "build_lists lift"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2400"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 by the hunt over particles and bullets, seen on the real worker: at z 300 with its foot at y 700 on a 600 px screen it is drawn at y 400, and was not in the visible list.",
+      "next": ""
+    },
+    {
+      "id": "N-562",
+      "kind": "bug",
+      "area": "tools",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A game made by create-weed-game stops at its loading line: the template still calls scene.on and entity.emit, gone since v0.17.0",
+      "aliases": [
+        "new game template broken",
+        "this.on is not a function"
+      ],
+      "refs": [],
+      "records": [
+        "R-2401"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 by playing the road of a newcomer on the bundles (create, dev, save, build, preview). The package is not on npm, so only games made from the repository were born broken.",
       "next": ""
     }
   ],
@@ -51615,6 +51636,31 @@
         "fa9ea4db",
         "1a7ce9ad",
         "8fd85d19"
+      ]
+    },
+    {
+      "id": "R-2400",
+      "date": "2026-12-10",
+      "time": "08:14",
+      "timeFrom": "recorded",
+      "title": "A particle in the air is kept while it is drawn in the view",
+      "verdict": "kept",
+      "text": "**The lists of visible particles test where a particle is drawn (its floor point less its height), not its floor point: the top of a smoke column whose foot is under the screen stays, and one over the top of the screen is no longer queued.**\n\nThe kernel over 65 000 live particles (particleListsWasmMicrobench, Node, 10 runs a side): the world in view 97 -> 111 us, zoomed 92 -> 111, turned 112 -> 141, Predator's pool 1.9 -> 2.3. In the stress scene's camera 41 255 particles are visible of the 51 678 there were: 10 000 rows fewer for pre-render and Pixi. No scene was timed.\n\nFlat and zenithal particles do not rise and are tested as before. A first version kept a block's heights in a local array and the parity test failed: the kernels run on the shared memory and have no stack (`buildWasm --check` refuses one).",
+      "commits": [
+        "5a09b9b7"
+      ]
+    },
+    {
+      "id": "R-2401",
+      "date": "2026-12-10",
+      "time": "08:14",
+      "timeFrom": "recorded",
+      "title": "The new game of create-weed-game starts again",
+      "verdict": "kept",
+      "text": "**The template of create-weed-game sends its player's dash with Scene.send and counts it in the scene's onMessage; it called scene.on and entity.emit, which went with the messages' redesign (5f36e6bc, v0.17.0), so create() threw and a new game stayed at \"Loading… 92 %\".**\n\nNothing ran the template: its test checked the files, the servers and that the module compiles. Two checks now: createWeedGame.test.js runs its scene and its player on the engine's classes (it fails on the old one with \"this.on is not a function\"), and scripts/smokeNewGame.mjs, part of test:bundle, plays the whole road in a browser on the bundles: create, npm run dev, two dashes, a save of the scene while it runs, build, preview.\n\ncreate-weed-game is not in npm's registry (404 on 2026-12-10), and the README and FIRST_GAME.md tell a newcomer to run `npm create weed-game`: publishing it is the owner's.",
+      "commits": [
+        "b666ef49",
+        "c8cb4534"
       ]
     }
   ],
