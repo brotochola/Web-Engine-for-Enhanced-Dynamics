@@ -1,6 +1,6 @@
 // A frame's trim as createBigAtlas found it until it read each sheet back once (SpriteSheetRegistry._getTrimBoundsFromCanvas
 // at 1969bf1e): the frame drawn on a canvas of its own and read back. Kept as the reference tests/node/atlasTrim.test.js
-// checks _getTrimBoundsInPixels against; the engine does not use it.
+// checks the atlas's frame scan against; the engine does not use it.
 
 export function getTrimBoundsFromCanvas(ctx, width, height, alphaThreshold = 0) {
   const imageData = ctx.getImageData(0, 0, width, height);

@@ -9,7 +9,8 @@
  * --atlas: the distinct rectangles of a baked atlas's json instead (demos/lpcCrowdDemo/baked/bigAtlas.json: 47 .lpc
  * characters, 56 368 of them, N-539), largest side first, into 8192 × 8192. --whole: packAtlasImages, as the load calls it
  * (the maximum bin, then the bins sized to the frames), not one bin. --js: the packer in JavaScript the kernel replaced
- * (tests/reference/maxRectsPackerIndexed.mjs), after short packs that make its methods a normal compile.
+ * (tests/reference/maxRectsPackerIndexed.mjs), after short packs that make its methods a normal compile. In Chrome:
+ * chrome/atlasKernels.mjs.
  */
 import fs from 'node:fs';
 import path from 'node:path';

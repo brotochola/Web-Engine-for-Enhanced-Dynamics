@@ -16,10 +16,12 @@ test('builds at the same time share the kernels; the last one to end lets them g
   gone('packer');
   await Promise.all([takeAtlasKernels(), takeAtlasKernels()]);
   const first = atlasKernel('packer');
+  assert.notEqual(first.memory, atlasKernel('frameScan').memory, 'a memory each');
   releaseAtlasKernels();
   assert.equal(atlasKernel('packer'), first);
   releaseAtlasKernels();
   gone('packer');
+  gone('frameScan');
 });
 
 test('a packer goes on in the next kernels from where it was', async () => {
@@ -44,7 +46,7 @@ test('with no module every build says so, and one works once there is a module',
   await assert.rejects(Promise.all([takeAtlasKernels(), takeAtlasKernels()]), /needs engine\.wasm/);
   atlasKernelsFrom(async () => engineWasm);
   await takeAtlasKernels();
-  assert.ok(atlasKernel('packer'));
+  assert.ok(atlasKernel('frameScan'));
   releaseAtlasKernels();
-  gone('packer');
+  gone('frameScan');
 });

@@ -12,8 +12,7 @@ import {
 } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections, measureHeightPerRow,
-  measureLowestContact, measureStandingBase, readFootprint,
+  FRAME_GLOW, isRenderDirections, measureHeightPerRow, measureLowestContact, measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
 import { LATHE_PROFILE_FLOATS, measureLatheProfile } from '../../render/latheProfile.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
@@ -22,6 +21,7 @@ import { fetchAssetJson, fetchAssetRead, imageLoadError } from '../../util/fetch
 import { loadMark } from '../../util/loadMarks.js';
 import { releaseAtlasKernels, takeAtlasKernels } from './atlasKernels.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
+import { scanFrames } from './frameScan.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { cutPixels, decalTexturesFrom, exportedFrame } from './atlasFrames.js';
 import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
@@ -316,7 +316,7 @@ async function buildWithKernels(assetsConfig, options) {
           trimResult = trimImage(img, trimAlphaThreshold);
           if (trimResult) {
             const b = trimResult.bounds;
-            texelHash = hashTexels(texelWords(trimResult.pixels), img.width, b.x, b.y, b.width, b.height);
+            texelHash = b.hash;
             if (trimResult.wasTrimmed) {
               sourceImg = trimResult.canvas;
               width = trimResult.bounds.width;
@@ -334,7 +334,7 @@ async function buildWithKernels(assetsConfig, options) {
           }
         } else {
           debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
-          texelHash = hashTexels(texelWords(readImagePixels(img)), img.width, 0, 0, img.width, img.height);
+          texelHash = scanFrames(readImagePixels(img), [{ x: 0, y: 0, w: img.width, h: img.height }], -1)[0].hash;
         }
         // N-530: its base, measured as a sheet frame's is (frameBase.js), over the part drawn (the trimmed rectangle, which
         // its anchor is a fraction of): a light's card stands on the base's edge towards the light, and baseRadius corrects
@@ -359,7 +359,7 @@ async function buildWithKernels(assetsConfig, options) {
           // H-EDGE: what its alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the trim's scan; E-448: its solid
           // texels.
           texels: trimImages && trimResult ? trimResult.bounds.kinds : undefined,
-          solidTexels: trimImages && trimResult ? trimResult.bounds.solid : undefined,
+          solidTexels: trimImages && trimResult ? trimResult.bounds.solidTexels : undefined,
           // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
           solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
           // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its file, its texels' hash, the frame whose rectangle it takes.
@@ -429,10 +429,12 @@ async function buildWithKernels(assetsConfig, options) {
           // frame cost 0.6 s of main thread for the Buenos Aires demo's 4 386 frames.
           // DX-ATLASDEDUP: with trimming off the same read is made for the frames' hashes alone (hashPixels).
           let sheetPixels = null;
+          const kept = [];
           let rx0 = Infinity, ry0 = Infinity, rx1 = -Infinity, ry1 = -Infinity;
           for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
             if (!requiredFrames.has(frameName)) continue;
             const fr = frameData.frame;
+            kept.push(fr);
             if (fr.x < rx0) rx0 = fr.x;
             if (fr.y < ry0) ry0 = fr.y;
             if (fr.x + fr.w > rx1) rx1 = fr.x + fr.w;
@@ -440,6 +442,9 @@ async function buildWithKernels(assetsConfig, options) {
           }
           const read = rx1 > rx0 ? readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0) : null;
           if (trimImages) sheetPixels = read;
+          // Each frame's trim, alphas, solid texels and hash, in `kept`'s order.
+          const scans = read !== null ? scanFrames(read, kept, trimImages ? trimAlphaThreshold : -1) : [];
+          let keptOrdinal = -1;
 
           // DX-PRISM: an isometric sheet's frames read as the prisms they show (prismInference.js): their height and normal
           // maps made here, in the same region as the pixels read, then taken as a sheet's own maps are (paintMapsPage).
@@ -474,6 +479,7 @@ async function buildWithKernels(assetsConfig, options) {
           for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
             frameOrdinal++;
             if (!requiredFrames.has(frameName)) continue;
+            const scan = scans[++keptOrdinal] ?? null;
 
             const prefixedName = `${sheetName}_${frameName}`;
             const frame = frameData.frame;
@@ -500,19 +506,15 @@ async function buildWithKernels(assetsConfig, options) {
               if (!config.pieces) lathe = latheProfileOf(opaque, whole.w, whole.h, base);
             }
 
-            let trimBounds = null;
-            if (sheetPixels) {
-              trimBounds = getTrimBoundsInPixels(sheetPixels, frame.x, frame.y, originalW, originalH, trimAlphaThreshold);
-
-              if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
-                packedWidth = trimBounds.width;
-                packedHeight = trimBounds.height;
-                trimOffsetX = trimBounds.x;
-                trimOffsetY = trimBounds.y;
-                trimmed = true;
-                trimmedCount++;
-                savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
-              }
+            const trimBounds = sheetPixels ? scan.trim : null;
+            if (trimBounds && (trimBounds.width < originalW || trimBounds.height < originalH)) {
+              packedWidth = trimBounds.width;
+              packedHeight = trimBounds.height;
+              trimOffsetX = trimBounds.x;
+              trimOffsetY = trimBounds.y;
+              trimmed = true;
+              trimmedCount++;
+              savedPixels += (originalW * originalH) - (packedWidth * packedHeight);
             }
 
             // DX-PRISM: its prism around the anchor it is drawn on (its pivot, else the sprites' default, 0.5, 1).
@@ -560,17 +562,11 @@ async function buildWithKernels(assetsConfig, options) {
               base,
               lathe,
               // H-EDGE: what the drawn part's alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF), from the pixels the trim read.
-              texels: sheetPixels
-                ? frameAlphaKinds(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
-                : undefined,
+              texels: sheetPixels ? scan.kinds : undefined,
               // E-448: its solid texels, which the opaque pass's cover counts.
-              solidTexels: sheetPixels
-                ? frameSolidTexels(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
-                : undefined,
+              solidTexels: sheetPixels ? scan.solidTexels : undefined,
               // E-576: its largest solid rectangle, the inner draw's (opaquePass.js opaqueInnerWgsl).
-              solidRect: sheetPixels
-                ? frameSolidRect(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight) ?? undefined
-                : undefined,
+              solidRect: sheetPixels ? scan.solidRect : undefined,
               footprint: prismFootprint ?? (Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null),
               // DX-PRISM: a prism was inferred: it stands on its contact as a render does (paintMapsPage).
               prism: prismFootprint !== null,
@@ -597,7 +593,7 @@ async function buildWithKernels(assetsConfig, options) {
                 onRect.set(rectKey, entry);
                 const ox = sx - hashPixels.x;
                 const oy = sy - hashPixels.y;
-                entry.texelHash = hashTexels(words, hashPixels.width, ox, oy, packedWidth, packedHeight);
+                entry.texelHash = scan.hash;
                 if (!maps) {
                   const key = `${packedWidth}x${packedHeight}:${entry.texelHash}`;
                   const list = byHash.get(key);
@@ -1200,18 +1196,17 @@ export async function loadImage(url) {
   });
 }
 
-/**
- * Helper: Find the tight bounding box of non-transparent pixels in an image
- * Returns { x, y, width, height } of the content area, or null if fully transparent
- * @private
- * @param {HTMLImageElement|HTMLCanvasElement} img - Image to analyze
- * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent (0-255)
- * @returns {{x: number, y: number, width: number, height: number} | null}
- */
 /** The trim's reused canvas (getTrimBounds). */
 let trimCanvas = null;
 let trimCtx = null;
 
+/**
+ * Helper: Find the tight bounding box of non-transparent pixels in an image
+ * Returns its { x, y, width, height } with the rest of its scan (frameScan.js) and its pixels, or null if fully transparent
+ * @private
+ * @param {HTMLImageElement|HTMLCanvasElement} img - Image to analyze
+ * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent (0-255)
+ */
 export function getTrimBounds(img, alphaThreshold = 0) {
   // Draw image to canvas to read pixel data
   const w = img.width;
@@ -1235,60 +1230,12 @@ export function getTrimBounds(img, alphaThreshold = 0) {
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0);
 
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const data = imageData.data;
-
-  let minX = w, minY = h, maxX = -1, maxY = -1;
-  // H-EDGE: what its alphas hold (frameBase.js FRAME_SOFT, FRAME_HALF); E-448: how many are solid (255).
-  let kinds = 0;
-  let solid = 0;
-
-  // Scan for non-transparent pixels
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const alpha = data[(y * w + x) * 4 + 3];
-      if (alpha !== 0 && alpha !== 255) kinds |= alpha < 128 ? FRAME_SOFT : FRAME_HALF;
-      else if (alpha === 255) solid++;
-      if (alpha > alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  // Check if any non-transparent pixels were found
-  if (maxX < 0 || maxY < 0) {
-    return null; // Fully transparent image
-  }
-
-  // E-576: the largest solid rectangle, from the trimmed part's corner (what the atlas packs).
-  const pixels = { data, x: 0, y: 0, width: w, height: h };
-  const rect = frameSolidRect(pixels, 0, 0, w, h);
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX + 1,
-    height: maxY - minY + 1,
-    kinds,
-    solid,
-    solidRect: rect !== null ? [rect[0] - minX, rect[1] - minY, rect[2], rect[3]] : undefined,
-    // DX-ATLASDEDUP: the pixels read (the whole image), for its texels' hash (trimImage hands them on, not kept).
-    pixels,
-  };
+  const pixels = { data: ctx.getImageData(0, 0, w, h).data, x: 0, y: 0, width: w, height: h };
+  const { trim, ...scan } = scanFrames(pixels, [{ x: 0, y: 0, w, h }], alphaThreshold)[0];
+  // pixels: the whole image's, for its base and lathe (trimImage hands them on, not kept).
+  return trim === null ? null : { ...trim, ...scan, pixels };
 }
 
-/**
- * Helper: Get trim bounds from an already-drawn canvas context
- * Avoids redundant drawImage calls when extracting spritesheet frames
- * @private
- * @param {CanvasRenderingContext2D} ctx - Canvas context with image already drawn
- * @param {number} width - Width of drawn area
- * @param {number} height - Height of drawn area
- * @param {number} alphaThreshold - Pixels with alpha <= this are considered transparent
- * @returns {{x: number, y: number, width: number, height: number} | null}
- */
 /**
  * An image's RGBA pixels in a rectangle, clamped to the image, read back once: { data, x, y, width, height }, where
  * data holds the rows of the clamped rectangle.
@@ -1348,29 +1295,7 @@ function prismSheet(sheetName, read, ownMaps, artCamera, sceneFloorScaleY, scene
  * image counts as transparent, as a frame drawn on its own canvas would. Null when the frame is all transparent.
  */
 export function getTrimBoundsInPixels(pixels, fx, fy, width, height, alphaThreshold = 0) {
-  const data = pixels.data;
-  const iw = pixels.width;
-  // The frame's origin in the read rectangle; what lies outside it lies outside the image.
-  const ox = fx - pixels.x;
-  const oy = fy - pixels.y;
-  const x0 = Math.max(0, -ox);
-  const y0 = Math.max(0, -oy);
-  const x1 = Math.min(width, iw - ox);
-  const y1 = Math.min(height, pixels.height - oy);
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = y0; y < y1; y++) {
-    const row = ((oy + y) * iw + ox) * 4 + 3;
-    for (let x = x0; x < x1; x++) {
-      if (data[row + x * 4] > alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (maxX < 0 || maxY < 0) return null;
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  return scanFrames(pixels, [{ x: fx, y: fy, w: width, h: height }], alphaThreshold)[0].trim;
 }
 
 /**

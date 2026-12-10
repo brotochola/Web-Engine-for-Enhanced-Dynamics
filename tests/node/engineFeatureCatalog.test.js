@@ -71,6 +71,7 @@ const REQUIRED = [
   'tweenPool',
   'despawnLists',
   'atlasPack',
+  'atlasFrameScan',
   'messageRing1',
   'messageRing4',
   'messageRing16',
