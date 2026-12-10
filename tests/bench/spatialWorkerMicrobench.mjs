@@ -177,6 +177,7 @@ export async function setupSpatialKernel(opts = {}) {
   bindEntityIdWidth(idWidth);
   const { buffers, gridMetadata } = spatialBuffers(cfg, n);
   buffers.componentData = coreComponentData(n);
+  buffers.messageSpawnGen = new SharedArrayBuffer(n * 2);
   // E-199: `opts.aggregates` (with `opts.types`) gives the preset's classes neighbour aggregates: a function of the
   // classes by name (stand-ins, for ofType) that returns { [className]: its static neighborAggregates }.
   const classes = opts.types ? kernelClasses(opts.types, n) : [];

@@ -44,6 +44,7 @@ import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRend
 import { LightEmitter as LightEmitterImport } from '../components/lightEmitter.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { Grid as GridImport } from '../core/grid.js';
+import { Messages } from '../core/messages.js';
 import { NeighborAggregates } from '../core/neighborAggregates.js';
 import { cellOverflow, neighborCapHit } from '../core/debug/devChecks.js';
 import {
@@ -215,6 +216,10 @@ class SpatialWorker extends AbstractWorker {
     // E-264: an empty array of its class, not null: _canReuseNeighbors indexes it per entity through `this`, and a field
     // declared null is typed any value (E-71: 15 % of the emit kernel where per-entity code read one).
     this._entityReuseInitialized = new Uint8Array(0);
+    /** The slots' generations (Messages.spawnGen): a despawn and a spawn each move theirs. */
+    this._slotLife = new Uint16Array(0);
+    /** Per entity, the generation its candidate list was built in: a list of another life is never kept. */
+    this._listLife = new Uint16Array(0);
 
     // Visual ranges up to ~1500 px at cellSize 128; the WASM gather's pattern table is sized by it.
     this._maxCellRadius = SPATIAL_MAX_CELL_RADIUS;
@@ -461,6 +466,8 @@ class SpatialWorker extends AbstractWorker {
     this._entityLastHalfExtent = new Float32Array(this.globalEntityCount);
     this._entityLastVisualRange = new Float32Array(this.globalEntityCount);
     this._entityReuseInitialized = new Uint8Array(this.globalEntityCount);
+    this._slotLife = Messages.spawnGen.length >= this.globalEntityCount ? Messages.spawnGen : new Uint16Array(this.globalEntityCount);
+    this._listLife = new Uint16Array(this.globalEntityCount);
 
     const spatialCfg = this.config?.spatial || {};
     this._raycastLights = this.config?.lighting?.enabled === true && this.config?.lighting?.walls === true;
@@ -2185,6 +2192,9 @@ class SpatialWorker extends AbstractWorker {
     const scheduleReuseCap = this._scheduleReuseCap;
     const framesSinceBuild = this._entityFramesSinceBuild;
     const candCountOf = this._candidateCountOf;
+    const reuseInitialized = this._entityReuseInitialized;
+    const slotLife = this._slotLife;
+    const listLife = this._listLife;
     const neighborData = Grid.neighborData;
     const entityPosData = this.entityPosData;
     const rebuild = this._wasmGather.rebuild;
@@ -2240,6 +2250,14 @@ class SpatialWorker extends AbstractWorker {
         }
         clearHeld[entityA] = clearFrame;
         continue;
+      }
+
+      // The slot is another entity's since its list was built: neither its schedule nor its skin may keep it.
+      const life = slotLife[entityA];
+      if (listLife[entityA] !== life) {
+        listLife[entityA] = life;
+        candCountOf[entityA] = 0;
+        reuseInitialized[entityA] = 0;
       }
 
       // Schedule stagger: only ~1/tickInterval entities rebuild per frame.
