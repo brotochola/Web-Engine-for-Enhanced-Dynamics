@@ -452,11 +452,9 @@
     offset += n * 4;
     var activeIndices = new Uint16Array(buffer, offset, n);
     offset += n * 2;
-    var activeIndexPositions = new Uint16Array(buffer, offset, n);
-    offset += n * 2;
+    offset += n * 2; // activeIndexPositions
     var activeCount = new Int32Array(buffer, offset, 1);
-    var activeListLock = new Int32Array(buffer, offset + 4, 1);
-    offset += 8;
+    offset += 8; // and activeListLock
     var revision = new Uint32Array(buffer, offset, n);
     return {
       type: type,
@@ -485,9 +483,7 @@
       linearDampingRatio: linearDampingRatio,
       angularDampingRatio: angularDampingRatio,
       activeIndices: activeIndices,
-      activeIndexPositions: activeIndexPositions,
       activeCount: activeCount,
-      activeListLock: activeListLock,
       revision: revision,
     };
   }

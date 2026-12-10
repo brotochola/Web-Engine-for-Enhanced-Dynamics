@@ -21,6 +21,7 @@ import {
   bindJointBreakRing,
   publishJointBreak,
 } from '../../src/box2d/box2dJointBreakRing.js';
+import { Joint } from '../../src/core/joint.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { JointBreakListener } from '../../src/components/jointBreakListener.js';
@@ -120,6 +121,7 @@ async function logicWith(ringI32) {
   await quietly(() => lw.createGameObjectInstances());
   Transform.active.fill(1, 0, n);
   lw.bodyGeneration = new Int32Array(new SharedArrayBuffer(n * 4));
+  Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(JOINTS, n)), JOINTS, n);
   lw.box2dJointBreakRingI32 = ringI32;
   lw.box2dJointBreakCursor = 0;
   lw.useBox2dJointBreaks = true;

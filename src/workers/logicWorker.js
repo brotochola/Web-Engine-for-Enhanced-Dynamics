@@ -1471,7 +1471,7 @@ class LogicWorker extends AbstractWorker {
     // hitSab always exists — do not let useBox2dHits bypass the listener kill switch.
     if (
       (this.anyTypeNeedsCollisions && (this.useBox2dContacts || this.useBox2dHits)) ||
-      (this.anyTypeNeedsJointBreaks && this.useBox2dJointBreaks)
+      this._hearsJointBreaks()
     ) {
       this.processCollisionCallbacks();
       this.systemsExecutedThisFrame++;
@@ -2427,7 +2427,7 @@ class LogicWorker extends AbstractWorker {
       if (this.useBox2dContacts) this._processBox2dCollisionCallbacks();
       if (this.useBox2dHits) this._processBox2dHitCallbacks();
     }
-    if (this.anyTypeNeedsJointBreaks && this.useBox2dJointBreaks) {
+    if (this._hearsJointBreaks()) {
       this._processBox2dJointBreakCallbacks();
     }
   }
@@ -2486,6 +2486,11 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
+  /** Every worker with someone to tell; worker 0 always, because a joint that broke leaves the pool here (N-558). */
+  _hearsJointBreaks() {
+    return this.useBox2dJointBreaks && (this.anyTypeNeedsJointBreaks || this.workerIndex === 0);
+  }
+
   /**
    * Drain joint-break ring — same worker partition + gen-validation rules as contacts.
    * Dispatch only to entity types with JointBreakListener.
@@ -2499,7 +2504,8 @@ class LogicWorker extends AbstractWorker {
     this.box2dJointBreakCursor = result.nextCursor;
   }
 
-  _onJointBreakRingEvent(jointIndex, entityA, entityB, genA, genB) {
+  _onJointBreakRingEvent(jointIndex, entityA, entityB, genA, genB, revision) {
+    Joint._removeMade(jointIndex, revision);
     if (this._entityGen(entityA) !== (genA | 0) || this._entityGen(entityB) !== (genB | 0)) return;
     if (!Transform.active[entityA] || !Transform.active[entityB]) return;
     const minE = entityA < entityB ? entityA : entityB;

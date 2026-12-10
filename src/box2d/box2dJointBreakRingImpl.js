@@ -1,11 +1,11 @@
 // Box2D joint-break event ring — SPMC (weedjs_post producer, N logic consumers).
-// Record i32: seq, jointIndex, entityA, entityB, genA, genB
+// Record i32: seq, jointIndex, entityA, entityB, genA, genB, revision (Joint.revision when it broke)
 // N-484: WRITE, the cursors and the sequences are Int32 counts that wrap past 2^31 - 1. The capacity is a power of two,
 // so the slot (count & (cap - 1)) stays in order across the wrap, and every comparison of two counts goes through | 0.
 
 (function (global) {
   var BOX2D_JOINT_BREAK_HEADER_I32 = 4;
-  var BOX2D_JOINT_BREAK_STRIDE_I32 = 6;
+  var BOX2D_JOINT_BREAK_STRIDE_I32 = 7;
   var BOX2D_JOINT_BREAK_DEFAULT_CAPACITY = 1024;
 
   var HDR_WRITE = 0;
@@ -49,7 +49,7 @@
     return ringI32 != null && capacity > 0;
   }
 
-  function publishJointBreak(jointIndex, entityA, entityB, genA, genB) {
+  function publishJointBreak(jointIndex, entityA, entityB, genA, genB, revision) {
     if (!ringI32) return false;
     var cap = capacity;
     var write = Atomics.add(ringI32, HDR_WRITE, 1);
@@ -59,6 +59,7 @@
     ringI32[base + 3] = entityB | 0;
     ringI32[base + 4] = genA | 0;
     ringI32[base + 5] = genB | 0;
+    ringI32[base + 6] = revision | 0;
     Atomics.store(ringI32, base, write + 1);
     return true;
   }
@@ -98,6 +99,7 @@
         i32[base + 3] | 0,
         i32[base + 4] | 0,
         i32[base + 5] | 0,
+        i32[base + 6] | 0,
       );
       read = (read + 1) | 0;
       n++;

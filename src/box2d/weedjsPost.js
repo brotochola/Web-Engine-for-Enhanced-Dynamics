@@ -164,7 +164,7 @@
   ];
   let pendingParticleTuning = {};
   for (const key of LF_TUNING_KEYS) pendingParticleTuning[key] = WeedPhysicsConfig.PHYSICS_SIM_DEFAULTS.liquidFun[key];
-  let jointHandle = null; // Int32Array, -1 = none, -2 = fail this revision
+  let jointHandle = null; // Int32Array, -1 = none, -2 = broken, or refused by Box2D: none until the slot is made again
   let jointSeenRev = null; // Uint32Array — last synced Joint.revision
   let jointDense = null; // Uint16Array — indices with live WASM handles
   let jointDenseNext = null; // Uint16Array — syncJoints builds the next list here, then the two swap
@@ -2019,6 +2019,11 @@
     return rev ? Atomics.load(rev, idx) >>> 0 : 0;
   }
 
+  /** Whether the slot was given to another joint, or its anchors or axis changed, since the revision physics last saw. */
+  function jointMadeSince(idx, rev) {
+    return ((jointSeenRev[idx] ^ rev) & JOINT_REVISION.MADE_MASK) !== 0;
+  }
+
   function destroyJointAt(idx) {
     const h = jointHandle[idx];
     if (h < 0) {
@@ -2043,51 +2048,6 @@
         destroyJointAt(idx);
       }
     }
-  }
-
-  function acquireJointSpinLock(lockView) {
-    if (!lockView) return;
-    while (Atomics.compareExchange(lockView, 0, 0, 1) !== 0) {
-      // Joint break is rare — short spin lock acceptable here.
-    }
-  }
-
-  function releaseJointSpinLock(lockView) {
-    if (!lockView) return;
-    Atomics.store(lockView, 0, 0);
-  }
-
-  /** Mirrors Joint.remove (src/core/joint.js) — pool free list untouched (ponytail: idx leak on break, upgrade: bind jointFreeList/jointFreeListTop here too). */
-  function removeWeedJoint(idx) {
-    const jv = jointViews;
-    if (!jv || idx < 0 || idx >= maxJoints || !jv.active[idx]) return;
-
-    acquireJointSpinLock(jv.activeListLock);
-    try {
-      if (!jv.active[idx]) return;
-      const count = jv.activeCount ? Atomics.load(jv.activeCount, 0) : 0;
-      const slot = jv.activeIndexPositions[idx];
-      const lastSlot = count - 1;
-
-      jv.active[idx] = 0;
-
-      if (slot !== 0xffff && lastSlot >= 0) {
-        const lastIdx = jv.activeIndices[lastSlot];
-        if (slot !== lastSlot) {
-          jv.activeIndices[slot] = lastIdx;
-          jv.activeIndexPositions[lastIdx] = slot;
-        }
-        jv.activeIndices[lastSlot] = 0xffff;
-        jv.activeIndexPositions[idx] = 0xffff;
-        if (jv.activeCount) {
-          Atomics.store(jv.activeCount, 0, lastSlot);
-        }
-      }
-    } finally {
-      releaseJointSpinLock(jv.activeListLock);
-    }
-
-    if (jv.revision) Atomics.add(jv.revision, idx, 1);
   }
 
   const _jointScratchOpts = {
@@ -2123,9 +2083,8 @@
     const b = jointEntityB(jv, idx);
     if (a === b || !hasBody[a] || !hasBody[b]) return false;
     const rev = jointRevision(idx);
-    // -2 = fail for this revision only; slot recycle bumps revision and retries
     if (jointHandle[idx] === -2) {
-      if (jointSeenRev[idx] === rev) return false;
+      if (!jointMadeSince(idx, rev)) return false;
       jointHandle[idx] = -1;
     }
 
@@ -2197,6 +2156,29 @@
     return true;
   }
 
+  let updateMotorJointFn = null;
+  let updateDistanceJointFn = null;
+  let updateWeldJointFn = null;
+
+  // joint-update-start
+  /** N-558: Joint.update's limits, motor or spring on the live joint, which keeps its impulses and its place. */
+  function updateJointAt(idx, rev) {
+    const jv = jointViews;
+    const h = jointHandle[idx];
+    const t = jv.type[idx];
+    jointSeenRev[idx] = rev;
+    if (t === JOINT_TYPE.DISTANCE) {
+      updateDistanceJointFn(h, jv.length[idx] > 0 ? jv.length[idx] : 1, jv.enableSpring[idx], jv.hertz[idx], jv.dampingRatio[idx]);
+    } else if (t === JOINT_TYPE.WELD) {
+      updateWeldJointFn(h, jv.linearHertz[idx], jv.angularHertz[idx], jv.linearDampingRatio[idx], jv.angularDampingRatio[idx]);
+    } else {
+      updateMotorJointFn(
+        h, jv.enableLimit[idx], jv.lowerAngle[idx], jv.upperAngle[idx], jv.enableMotor[idx], jv.motorSpeed[idx], jv.maxMotorTorque[idx],
+      );
+    }
+  }
+  // joint-update-end
+
   function syncJoints() {
     if (!jointViews || !jointHandle || !world) return 0;
     // joint-sync-start
@@ -2219,8 +2201,12 @@
       const have = jointHandle[idx] >= 0 ? 1 : 0;
       const rev = jointRevision(idx);
       if (want && have && jointSeenRev[idx] !== rev) {
-        destroyJointAt(idx);
-        createJointAt(idx);
+        if (jointMadeSince(idx, rev)) {
+          destroyJointAt(idx);
+          createJointAt(idx);
+        } else {
+          updateJointAt(idx, rev);
+        }
         changes++;
       } else if (want && !have) {
         if (createJointAt(idx)) changes++;
@@ -3044,6 +3030,10 @@
     }
   }
 
+  /**
+   * A joint that passed its threshold: Box2D's goes now, the game's when a logic worker reads this (Joint._removeMade).
+   * Until then the slot holds no joint (-2), whatever the game changes on it. One the game removed meanwhile is not told.
+   */
   function publishJointBreaksFromWasm() {
     if (!world || !jointBreakRingBound || !jointViews) return;
     const hdr = world._eventHeader;
@@ -3056,9 +3046,12 @@
       if (idx < 0 || idx >= maxJoints) continue;
       const entityA = jointEntityA(jv, idx);
       const entityB = jointEntityB(jv, idx);
+      const rev = jointSeenRev[idx];
       destroyJointAt(idx);
-      removeWeedJoint(idx);
-      publishJointBreak(idx, entityA, entityB, entityGen(entityA), entityGen(entityB));
+      jointHandle[idx] = -2;
+      jointSeenRev[idx] = rev;
+      if (jointMadeSince(idx, jointRevision(idx))) continue;
+      publishJointBreak(idx, entityA, entityB, entityGen(entityA), entityGen(entityB), rev);
     }
     // N-476: the glue's joint event buffer grows to a step's events while Box2D's memory keeps as much again free (it
     // held 256 and dropped the rest, uncounted); what it still had no room for is counted, and said once.
@@ -4064,6 +4057,9 @@
       'number',
     ]);
     bodySetAwakeFn = Module.cwrap('body_set_awake', null, ['number', 'number']);
+    updateMotorJointFn = Module.cwrap('update_motor_joint');
+    updateDistanceJointFn = Module.cwrap('update_distance_joint');
+    updateWeldJointFn = Module.cwrap('update_weld_joint');
     bodySetAngularVelocityFn = Module.cwrap(
       'body_set_angular_velocity',
       null,

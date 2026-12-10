@@ -4,7 +4,7 @@
 
 import { SharedAtomicPool } from './sharedAtomicPool.js';
 import { Transform } from '../components/transform.js';
-import { JOINT_TYPE } from '../box2d/box2dConstants.js';
+import { JOINT_REVISION, JOINT_TYPE } from '../box2d/box2dConstants.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { reportJointPoolExhausted } from '../util/poolExhaustion.js';
 
@@ -98,11 +98,13 @@ function layJoints(pool, buffer, n, e, wide) {
   return offset;
 }
 
-/** Joint.update's props by joint type: [prop, column, stored as 1/0]. The anchors apply to every type. */
+/** Joint.update's props for what a joint is made with, [prop, column]: Box2D makes it again. The axis is a slider's. */
 const ANCHOR_PROPS = [
   ['localAnchorAX', 'localAnchorAX'], ['localAnchorAY', 'localAnchorAY'],
   ['localAnchorBX', 'localAnchorBX'], ['localAnchorBY', 'localAnchorBY'],
 ];
+const AXIS_PROPS = [['axisAngle', 'linearHertz']];
+/** And for what changes on a live joint, by its type: [prop, column, stored as 1/0]. */
 const UPDATE_PROPS = {
   [JOINT_TYPE.DISTANCE]: [
     ['length', 'length'], ['enableSpring', 'enableSpring', true], ['hertz', 'hertz'], ['dampingRatio', 'dampingRatio'],
@@ -113,8 +115,8 @@ const UPDATE_PROPS = {
   ],
   // maxMotorForce after maxMotorTorque: given both, the force is kept, as before.
   [JOINT_TYPE.PRISMATIC]: [
-    ['axisAngle', 'linearHertz'], ['enableLimit', 'enableLimit', true], ['lowerTranslation', 'lowerAngle'],
-    ['upperTranslation', 'upperAngle'], ['enableMotor', 'enableMotor', true], ['motorSpeed', 'motorSpeed'],
+    ['enableLimit', 'enableLimit', true], ['lowerTranslation', 'lowerAngle'], ['upperTranslation', 'upperAngle'],
+    ['enableMotor', 'enableMotor', true], ['motorSpeed', 'motorSpeed'],
     ['maxMotorTorque', 'maxMotorTorque'], ['maxMotorForce', 'maxMotorTorque'],
   ],
   [JOINT_TYPE.WELD]: [
@@ -188,7 +190,7 @@ export class Joint extends SharedAtomicPool {
   static activeMeta = null; // Int32Array[2]
   static activeCount = null; // Int32Array[1]
   static activeListLock = null; // Int32Array[1]
-  static revision = null; // Uint32Array — bump on add/update/remove
+  static revision = null; // Uint32Array: JOINT_REVISION, bumped on add, update and remove
   static nextA = null; // Uint16Array maxJoints — intrusive list
   static nextB = null;
   static head = null; // Uint16Array entityCount
@@ -230,8 +232,8 @@ export class Joint extends SharedAtomicPool {
     jointSetPacked(idx, entityA, entityB);
   }
 
-  static bumpRevision(idx) {
-    if (this.revision) Atomics.add(this.revision, idx, 1);
+  static bumpRevision(idx, step = JOINT_REVISION.MADE) {
+    if (this.revision) Atomics.add(this.revision, idx, step);
   }
 
   static _w2lA = { x: 0, y: 0 };
@@ -423,7 +425,8 @@ export class Joint extends SharedAtomicPool {
   }
 
   /**
-   * Prismatic (slider) joint. No spin: motion is along axisAngle (radians, body-local).
+   * Prismatic (slider) joint. No spin: B's anchor moves along the line through A's at axisAngle (radians, A's own). The
+   * limits are distances from A's anchor to B's along it, so at 0 the two are together, as worldAnchorX/Y sets them.
    * Limits and the motor reuse the revolute columns. axisAngle reuses the weld
    * linearHertz column so the joint SAB does not grow.
    * @param {{entityA:number, entityB:number, axisAngle?:number, enableLimit?:boolean, lowerTranslation?:number, upperTranslation?:number, enableMotor?:boolean, motorSpeed?:number, maxMotorForce?:number, forceThreshold?:number, torqueThreshold?:number}} [opts]
@@ -449,11 +452,19 @@ export class Joint extends SharedAtomicPool {
    */
   static remove(idx) {
     if (idx < 0 || idx >= this.maxCount) return;
+    this._removeMade(idx, Atomics.load(this.revision, idx));
+  }
+
+  /**
+   * Remove the joint that `idx` held at `revision`, not one made in the slot since: every logic worker that hears of a
+   * joint that broke calls this.
+   */
+  static _removeMade(idx, revision) {
     if (!this.active[idx]) return;
 
     this.acquireSpinLock(this.activeListLock);
     try {
-      if (!this.active[idx]) return;
+      if (!this.active[idx] || ((this.revision[idx] ^ revision) & JOINT_REVISION.MADE_MASK) !== 0) return;
 
       const count = this.activeCount ? Atomics.load(this.activeCount, 0) : 0;
       const slot = this.activeIndexPositions[idx];
@@ -491,20 +502,25 @@ export class Joint extends SharedAtomicPool {
 
   static update(idx, props = {}) {
     if (idx < 0 || idx >= this.maxCount || !this.active[idx]) return;
-    const byType = UPDATE_PROPS[this.type[idx]];
-    let changed = this._applyProps(idx, props, ANCHOR_PROPS);
-    if (byType !== undefined && this._applyProps(idx, props, byType)) changed = true;
-    if (changed) this.bumpRevision(idx);
+    const type = this.type[idx];
+    const byType = UPDATE_PROPS[type];
+    const changed = byType !== undefined && this._applyProps(idx, props, byType);
+    let remade = this._applyProps(idx, props, ANCHOR_PROPS);
+    if (type === JOINT_TYPE.PRISMATIC && this._applyProps(idx, props, AXIS_PROPS)) remade = true;
+    if (remade) this.bumpRevision(idx);
+    else if (changed) this.bumpRevision(idx, JOINT_REVISION.UPDATED);
   }
 
-  /** The props a table names, each into its column; true when any was given. */
+  /** The props a table names, each into its column; true when one changed its column. */
   static _applyProps(idx, props, table) {
     let changed = false;
     for (const [key, column, flag] of table) {
       const v = props[key];
       if (v === undefined) continue;
-      this[column][idx] = flag === true ? (v ? 1 : 0) : v;
-      changed = true;
+      const values = this[column];
+      const before = values[idx];
+      values[idx] = flag === true ? (v ? 1 : 0) : v;
+      if (values[idx] !== before) changed = true;
     }
     return changed;
   }

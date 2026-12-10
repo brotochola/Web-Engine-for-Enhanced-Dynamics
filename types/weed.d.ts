@@ -1689,6 +1689,9 @@ export interface JointDistanceOpts {
   enableSpring?: boolean;
   hertz?: number;
   dampingRatio?: number;
+  /** The joint breaks past this force (Infinity: never), and `onJointBreak` is called. */
+  forceThreshold?: number;
+  torqueThreshold?: number;
 }
 
 export interface JointRevoluteOpts {
@@ -1706,6 +1709,31 @@ export interface JointRevoluteOpts {
   enableMotor?: boolean;
   motorSpeed?: number;
   maxMotorTorque?: number;
+  /** The joint breaks past this force (Infinity: never), and `onJointBreak` is called. */
+  forceThreshold?: number;
+  torqueThreshold?: number;
+}
+
+export interface JointPrismaticOpts {
+  entityA: number;
+  entityB: number;
+  localAnchorAX?: number;
+  localAnchorAY?: number;
+  localAnchorBX?: number;
+  localAnchorBY?: number;
+  worldAnchorX?: number;
+  worldAnchorY?: number;
+  /** The line B slides along, in radians and in A's own space. Neither body turns against the other. */
+  axisAngle?: number;
+  enableLimit?: boolean;
+  /** Distances along the axis from A's anchor to B's. */
+  lowerTranslation?: number;
+  upperTranslation?: number;
+  enableMotor?: boolean;
+  motorSpeed?: number;
+  maxMotorForce?: number;
+  forceThreshold?: number;
+  torqueThreshold?: number;
 }
 
 export interface JointWeldOpts {
@@ -1721,6 +1749,9 @@ export interface JointWeldOpts {
   angularHertz?: number;
   linearDampingRatio?: number;
   angularDampingRatio?: number;
+  /** The joint breaks past this force (Infinity: never), and `onJointBreak` is called. */
+  forceThreshold?: number;
+  torqueThreshold?: number;
 }
 
 export interface JointActiveEntry {
@@ -6408,6 +6439,7 @@ export declare class Joint extends SharedAtomicPool {
   ): void;
   static addDistance(opts?: JointDistanceOpts): number;
   static addRevolute(opts?: JointRevoluteOpts): number;
+  static addPrismatic(opts?: JointPrismaticOpts): number;
   static addWeld(opts?: JointWeldOpts): number;
   static remove(idx: number): void;
   static getEntities(idx: number): { entityA: number; entityB: number };

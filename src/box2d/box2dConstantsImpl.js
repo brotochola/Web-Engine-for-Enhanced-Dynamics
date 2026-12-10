@@ -52,6 +52,16 @@
     WELD: 5,
   });
 
+  /**
+   * N-558: Joint.revision. The low half counts the joints made in a slot and removed from it, the high half the changes
+   * to a live one (Joint.update), so physics knows a joint to make again from one to change where it is.
+   */
+  var JOINT_REVISION = Object.freeze({
+    MADE: 1,
+    MADE_MASK: 0xffff,
+    UPDATED: 0x10000,
+  });
+
   var JOINT_FLAG = Object.freeze({
     ACTIVE: 1,
     DISABLED: 2,
@@ -175,6 +185,7 @@
     STATE_CHANNELS: STATE_CHANNELS,
     STATE_CHANNEL_COUNT: STATE_CHANNEL_COUNT,
     JOINT_TYPE: JOINT_TYPE,
+    JOINT_REVISION: JOINT_REVISION,
     JOINT_FLAG: JOINT_FLAG,
     JOINT_LAYOUT: JOINT_LAYOUT,
     EVENT_HEADER: EVENT_HEADER,
@@ -189,6 +200,7 @@
   global.STATE_CHANNELS = STATE_CHANNELS;
   global.STATE_CHANNEL_COUNT = STATE_CHANNEL_COUNT;
   global.JOINT_TYPE = JOINT_TYPE;
+  global.JOINT_REVISION = JOINT_REVISION;
   global.JOINT_FLAG = JOINT_FLAG;
   global.JOINT_LAYOUT = JOINT_LAYOUT;
   global.EVENT_HEADER = EVENT_HEADER;
