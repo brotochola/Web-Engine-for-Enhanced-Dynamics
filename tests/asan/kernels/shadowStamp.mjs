@@ -20,8 +20,9 @@ const MAX = 3000;
 const LIGHTS = 24;
 const PER_ENTITY = 3;
 const SF = 22;
-const KF = 7;
-const KS = 11;
+// The floats of a keyed caster row and of its stamp row: the revision's own (gpuQueueLayout.js), set by imports().
+let KF = 0;
+let KS = 0;
 const GRID_CELLS = 128 * 128;
 
 async function imports(ctx) {
@@ -32,6 +33,8 @@ async function imports(ctx) {
     ctx.importRepo('src/render/gpuQueueLayout.js'),
     ctx.importRepo('tests/helpers/shadowStampFrames.mjs'),
   ]);
+  KF = gql.GPU_KEYED_CASTER_FLOATS;
+  KS = gql.GPU_KEYED_STAMP_FLOATS;
   const { GPU_PACK_COLUMNS } = await ctx.importRepo('src/render/gpuPackClient.js');
   return { client, map, rqm, gql, frames, tableBytes: rqm.GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4 };
 }
@@ -143,7 +146,7 @@ async function stampCall(ctx, S, f) {
   return out;
 }
 
-/** The full rows of a frame as keyed rows (shadowStampKeyed.test.js): x, y, the caster's key, 0, the shadow terms. */
+/** The full rows of a frame as keyed rows (shadowStampKeyed.test.js): x, y, the caster's key, 0, the shadow terms and its z. */
 function keyedRows(rows, nSun) {
   const out = new Float32Array(Math.max(1, nSun) * KF);
   for (let c = 0; c < nSun; c++) {
@@ -156,6 +159,7 @@ function keyedRows(rows, nSun) {
     out[d + 4] = rows[s + 15];
     out[d + 5] = rows[s + 16];
     out[d + 6] = rows[s + 17];
+    if (KF > 7) out[d + 7] = rows[s + 18];
   }
   return out;
 }
