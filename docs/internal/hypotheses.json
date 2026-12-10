@@ -29344,8 +29344,8 @@
       ],
       "records": [],
       "result": "",
-      "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2.",
-      "next": "The owner confirms the API's name. Then step 1, after the atlas's columns (N-567) are merged."
+      "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2. The owner, 2026-12-10: the API as proposed, pictures loaded straight into a game before the editor, and nothing starts until he says so. A 10 x 3 m house whose lowest point is off the middle reads right from 5° to 75° (worst corner 0.16 m).",
+      "next": "Wait for the owner's word. Then step 1, after the atlas's columns (N-567) are merged."
     },
     {
       "id": "N-568",
@@ -29363,8 +29363,8 @@
       ],
       "records": [],
       "result": "",
-      "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3.",
-      "next": "After DX-FOOTCOLLIDER."
+      "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
+      "next": "Wait for the owner's word; after DX-FOOTCOLLIDER."
     },
     {
       "id": "N-569",
@@ -29382,8 +29382,8 @@
       ],
       "records": [],
       "result": "",
-      "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4.",
-      "next": "The owner says whether the editor comes before loose pictures; the json-wins half can go first. After DX-FOOTCOLLIDER."
+      "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4. The owner, 2026-12-10: the json's footprint wins over the inferred one; the editor comes after the pictures loaded straight into a game.",
+      "next": "Wait for the owner's word; after DX-FOOTCOLLIDER. The json-wins half can go first."
     },
     {
       "id": "N-570",
@@ -29402,7 +29402,26 @@
       "records": [],
       "result": "",
       "statusText": "Filed 2026-12-10. The engine does not detect the angle: artCamera or the scene's camera says it. By hand on three pictures: 0.736 against 0.736, 0.505 against 0.5, 0.543 against 0.577 (bays on its front). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 5.",
-      "next": "Low priority; needs nothing else."
+      "next": "Wait for the owner's word. Low priority; needs nothing else."
+    },
+    {
+      "id": "N-571",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "An isometricPrism picture of a building seen front-on gets no prism, or a wrong one without a warning: its outline cannot tell the wall's height from the roof's depth",
+      "aliases": [
+        "front-on prism",
+        "frontal isometricPrism"
+      ],
+      "refs": [
+        "FOOTPRINT_COLLIDER_PLAN.md#N-571"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
+      "next": "Infer nothing and warn when the bottom contour is level or nearly so. The owner says when."
     }
   ],
   "records": [
