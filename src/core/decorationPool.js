@@ -187,25 +187,13 @@ export class DecorationPool extends SharedAtomicPool {
     return lock !== null && lock.length > DECORATION_ATTACHED_COUNT ? Atomics.load(lock, DECORATION_ATTACHED_COUNT) : -1;
   }
 
-  /** N-141: the bigAtlas frame size of a decoration texture (an animation index), cached; null when unknown. */
-  static _textureSize(textureId) {
-    let dims = this._textureSizes.get(textureId);
-    if (dims === undefined) {
-      const name = SpriteSheetRegistry.spritesheets?.get('bigAtlas')?.indexToName?.[textureId];
-      dims = name ? SpriteSheetRegistry.getFrameDimensions('bigAtlas', name) : null;
-      if (!dims) return null;
-      this._textureSizes.set(textureId, dims);
-    }
-    return dims;
-  }
-
   /**
    * N-141: slot `i`'s reach from its position to the farthest corner of its sprite: the frame scaled from its anchor
    * (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. -1 when the texture's size
    * is not known here.
    */
   static decorationReach(i) {
-    const dims = this._textureSize(DecorationComponent.textureId[i]);
+    const dims = SpriteSheetRegistry.textureSizeOf(DecorationComponent.textureId[i]);
     if (!dims) return -1;
     const ax = DecorationComponent.anchorX[i];
     const ay = DecorationComponent.anchorY[i];

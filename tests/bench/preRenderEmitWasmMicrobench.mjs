@@ -149,11 +149,11 @@ function textureMetadata() {
   };
   const proxyToGlobalAnim = {};
   for (let s = 1; s <= SHEETS; s++) {
-    proxyToGlobalAnim[s] = {};
+    proxyToGlobalAnim[s] = []; // a state's array, as buildTextureMetadata makes it
     names.forEach((name, local) => { proxyToGlobalAnim[s][local] = add(civil.animations[name].length, 64, 64); });
   }
   const propSheet = SHEETS + 1;
-  proxyToGlobalAnim[propSheet] = {};
+  proxyToGlobalAnim[propSheet] = [];
   PROPS.forEach(([w, h], local) => { proxyToGlobalAnim[propSheet][local] = add(1, w, h); });
   const grass = [];
   for (let k = 0; k < GRASS; k++) grass.push(add(1, 16, 24));

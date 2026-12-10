@@ -64,7 +64,7 @@ function animationTables() {
   const counts = [];
   let offset = 0;
   for (let s = 1; s <= SHEETS; s++) {
-    proxy[s] = {};
+    proxy[s] = []; // a state's array, as buildTextureMetadata makes it
     for (let local = 0; local < GROUPS.length * DIRS; local++) {
       const global = (s - 1) * GROUPS.length * DIRS + local;
       proxy[s][local] = global;

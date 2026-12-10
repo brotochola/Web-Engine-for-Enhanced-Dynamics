@@ -10,7 +10,7 @@
  * (twinWindow, in the vertex stage: the offset from the frame's atlas rectangle and its marks); a reader passes it on to
  * its fragment stage, and reads a texel at an atlas UV through it (twinCoord, twinTexel: zeros for a frame without maps).
  *
- * E-497: the page's format ('auto', E-519: by the maps the sheets bring, atlasBuild.js
+ * E-497: the page's format ('auto', E-519: by the maps the sheets bring, twinPage.js
  * twinFormatFor); the atlas's json meta.mapsFormat tells the renderer (setTwinFormat before any reader's program is made):
  * - 'heightAndNormal': RGBA8, the height in R·256 + G (1/HEIGHT_UNITS px) and the octahedral normal in B, A (bytes
  *   1..253, both 0 where there is no map).
@@ -30,7 +30,7 @@ import { hasOnce } from './shaderEdit.js';
  * E-596: the deepest level of the twin page pixel depth reads (a quarter of the page's side; twinLevels.js makes the
  * chain). 2 because the page's layout keeps every level-2 texel inside one window: the windows' rectangles sit at even
  * texels with even sides, TWIN_PAD on each side (the packer's padding: 2 x TWIN_PAD = 4 texels between two), and the
- * page's sides are even with TWIN_PAD past the last one (atlasBuild.js paintMapsPage). So a level-1 or level-2 block
+ * page's sides are even with TWIN_PAD past the last one (core/atlas/twinPage.js paintMapsPage). So a level-1 or level-2 block
  * (2 or 4 texels a side, at multiples of its side) never holds texels of two windows, and every texel of a window is in a
  * whole level-2 block. A level-3 block could take a neighbour's heights at a window's border, and a side halved past an
  * odd length drops its last texels (twinPickLevels). (heightAndNormal's texels: pixel depth reads heights alone at a

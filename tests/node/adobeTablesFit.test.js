@@ -14,13 +14,14 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS } from '../../src/util/wasmMemoryMap.js';
 import { EMIT_SLOTS, emitAdobeTablesBytes, writeEmitAdobeAssets } from '../../src/workers/preRenderEmitClient.js';
+import { sharePieceTables } from '../../src/core/pieceTables.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 class Walker extends GameObject {}
 Walker.components = [Transform, SpriteRenderer, LpcAnimComponent];
 
 /** A scene as Scene.init leaves it before createSharedBuffers: its entities, and the piece assets compiled at load. */
-function buildScene(compiledAssets) {
+function buildScene(characters) {
   const previousLog = console.log;
   console.log = () => {};
   try {
@@ -60,7 +61,7 @@ function buildScene(compiledAssets) {
       updateKeyboardBuffer() {},
       preInitializeEntityTypeArrays() {},
       constructor: { queries: [] },
-      _preparedAdobeAssets: { compiledAssets, spritesheetConfigs: {} },
+      _pieceCharacters: characters,
     };
     createSceneSharedBuffers(scene);
     return scene;
@@ -69,19 +70,19 @@ function buildScene(compiledAssets) {
   }
 }
 
-/** `n` characters of the owner's .lpc, each its own compiled asset (as prepareAdobeAnimateAssets leaves them). */
+/** `n` characters of the owner's .lpc, compiled and their tables shared (as loadPieceAssets leaves them). */
 async function characters(n) {
   const doc = await lpcFixtureDoc();
   const out = {};
   for (let i = 0; i < n; i++) out[`character${i}`] = lpcPieceAsset(`character${i}`, doc);
+  sharePieceTables(Object.values(out));
   return out;
 }
 
-/** The registry as Scene.finalizeAdobeAnimateAssets fills it (texture ids by sprite name; here all 0). */
+/** The registry as a loaded scene's atlas leaves it (installSceneAtlas; the pieces' texture ids all 0 here). */
 function register(compiled) {
   AdobeAnimRegistry.clearForSceneUnload();
   for (const [name, asset] of Object.entries(compiled)) {
-    asset.pieceTextureId = new Uint16Array(asset.pieceSpriteNames.length);
     AdobeAnimRegistry.register(name, asset);
   }
 }

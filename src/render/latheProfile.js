@@ -24,7 +24,7 @@ export const LATHE_PROFILE_FLOATS = LATHE_TEXELS * 4;
 /**
  * A frame's lathe profile into `out` at `at` (LATHE_PROFILE_FLOATS floats): see the file's comment for its layout. A frame
  * with no base (empty) gets a ring count of 0, which draws nothing.
- * @param {(i: number, j: number) => boolean} opaque the frame's alpha test, the one its base was measured with (atlasBuild
+ * @param {(i: number, j: number) => boolean} opaque the frame's alpha test, the one its base was measured with (sourceFrames
  *   builds it once for both)
  * @param {number} w the frame's untrimmed width
  * @param {number} h its height

@@ -35,6 +35,8 @@
  * that context (its caches filled by the cold visit). Each run makes the visits in that order. Medians over runs are
  * printed for the milestones. From Git Bash set MSYS_NO_PATHCONV=1 (the scene path) and give --output a Windows path.
  * Headed by default: a headless Chrome draws on a software path, whose start is not the real one.
+ * --cpu-trace <file>: the first visit's CPU trace, every thread (loadCpuTrace.mjs reads where each one's time goes). Its
+ * times are dearer than an untraced visit's.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -375,7 +377,15 @@ async function main() {
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
       for (const visit of visits) {
+        const traceFile = r === 0 && visit === visits[0] && args['cpu-trace'] ? path.resolve(String(args['cpu-trace'])) : null;
+        if (traceFile) {
+          await browser.startTracing(page, {
+            path: traceFile,
+            categories: ['-*', '__metadata', 'disabled-by-default-v8.cpu_profiler'],
+          });
+        }
         const { marks, steps, series } = await visitOnce(page, url, opts);
+        if (traceFile) await browser.stopTracing();
         if (opts.series) {
           const rows = longFrames(series, marks.firstFrameAt);
           console.log(`  ${opts.series} frames over 20 ms (ms after the first frame drawn, frame, own step ms, frames in the read): ${rows.length ? rows.map((r) => `[${r.join(', ')}]`).join(' ') : 'none'}`);

@@ -780,8 +780,6 @@ function formatAnimLabel(kind, animIdx) {
     return `${name}:${String(animIdx)}`;
 }
 
-
-
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
@@ -1869,8 +1867,7 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._facesWatch = resolveFaces(this.config?.lighting).enabled;
         this._faces = false;
-        // The atlas meta whole: a sheet with maps, or an unshaded one, turns the words on.
-        this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.spritesheets?.bigAtlas?.meta ?? null);
+        this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
         {
             // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
             // which stands an owned decoration on its owner's line where heights show.
@@ -5032,10 +5029,6 @@ class PreRenderWorker extends AbstractWorker {
         return n;
     }
 
-
-
-
-
     _packGpuSprites(dst, q, allowPainter) {
         const caps = this.gpuQueueCaps;
         const opts = this._gpuPackOpts;
@@ -5128,8 +5121,6 @@ class PreRenderWorker extends AbstractWorker {
         writeGpuQueueHeader(dst.header, counts, counts.flags);
         if (detail) this.shadowQTimeThisFrame = performance.now() - tShadows;
     }
-
-
 
     /**
      * The frame's GPU particle groups among the entities (gpuParticleProxies.js), into the split half of the

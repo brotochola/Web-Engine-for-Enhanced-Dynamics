@@ -10,7 +10,7 @@ import {
   sharedResourceFingerprint,
 } from '../../src/core/save/worldBufferSave.js';
 import { componentSchemaFingerprint } from '../../src/core/save/entitySaveSnapshot.js';
-import { fnv1a32 } from '../../src/core/save/schemaHash.js';
+import { fnv1a32 } from '../../src/util/hash.js';
 
 // B23 (part). CHAINS, FIXTURES and MESHES had no layout byte, so their records
 // could never change without misreading older saves; they are CHAINS2 /

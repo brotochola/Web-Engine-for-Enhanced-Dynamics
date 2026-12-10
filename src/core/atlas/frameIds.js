@@ -18,64 +18,36 @@ export const ATLAS_FRAME_IDS_MAX = 0xfffff;
 export const COLUMN_ANIMATION_INDEX_MAX = 0xfffe;
 
 /**
- * B3: the load check that every bigAtlas animation but a piece character's has an index a component's texture column
- * holds (COLUMN_ANIMATION_INDEX_MAX).
- * @param {{ animations?: Record<string, unknown> }} json bigAtlas's JSON, its animations in index order
- * @param {Set<string>} pieceNames the piece characters' animations (spriteSheetRegistry.js pieceAnimationNames)
+ * B3: the load check that every animation but a piece character's has an index a component's texture column holds.
+ * @param {import('./atlasTables.js').AtlasTables} atlas
  */
-export function assertColumnAnimations(json, pieceNames) {
-  const names = Object.keys(json?.animations || {});
-  for (let index = names.length - 1; index > COLUMN_ANIMATION_INDEX_MAX; index--) {
-    if (pieceNames.has(names[index])) continue;
-    throw new Error(`WeedJS: bigAtlas animation ${index} ("${names[index]}") is past the ${COLUMN_ANIMATION_INDEX_MAX} a decoration's, `
-      + 'bullet\'s, particle\'s, mesh\'s or LiquidFun texture column names: the sprite sheets, images and built-ins hold more '
-      + `animations than that (a character's pieces do not count). Load fewer sprite sheet animations, or bake the atlas again.`);
+export function assertColumnAnimations(atlas) {
+  for (let g = atlas.animationCount - 1; g > COLUMN_ANIMATION_INDEX_MAX; g--) {
+    const sheet = atlas.animationSheet[g];
+    if (sheet > 0 && atlas.sheets[sheet - 1].pieces) continue;
+    throw new Error(`WeedJS: bigAtlas animation ${g} ("${atlas.fullAnimationName(g)}") is past the ${COLUMN_ANIMATION_INDEX_MAX} a decoration's, `
+      + "bullet's, particle's, mesh's or LiquidFun texture column names: the sprite sheets, images and built-ins hold more "
+      + "animations than that (a character's pieces do not count). Load fewer sprite sheet animations, or bake the atlas again.");
   }
 }
 
 /**
- * The load error for `frames` frames in the big atlas: how many, and the sheets that hold the most.
- * @param {number} frames
- * @param {Array<[string, number]>} sheets each sheet's name and frames
- * @param {string} consequence what the wrapped id does ("a sprite would draw another frame")
- * @returns {string}
+ * The load check that a global frame id names every texture of the atlas: the error says which sheets hold the most.
+ * @param {import('./atlasTables.js').AtlasTables} atlas
  */
-export function atlasFramesError(frames, sheets, consequence) {
-  const most = sheets.slice().sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => `${name}: ${count}`).join(', ');
-  return `WeedJS: the atlas holds ${frames} frames (${most || 'no sheet named'}), more than the ${ATLAS_FRAME_IDS_MAX} a frame id of 20 bits names: `
-    + `${consequence}. Load fewer or smaller spritesheets, or fewer .lpc and Adobe Animate characters.`;
-}
-
-/**
- * Each proxy sheet's frames in the big atlas. bigAtlas itself (it lists the animations the proxy sheets hold) is not
- * counted.
- * @param {Iterable<[string, object]>} sheets [name, { animations: { [anim]: { prefixedName } } }]
- * @param {(prefixedName: string) => number} framesOf an atlas animation's frame count (0: none)
- * @returns {Array<[string, number]>}
- */
-export function framesBySheet(sheets, framesOf) {
-  const out = [];
-  for (const [name, sheet] of sheets) {
-    if (name === 'bigAtlas' || !sheet || !sheet.animations) continue;
-    let count = 0;
-    for (const animation of Object.values(sheet.animations)) count += framesOf(animation?.prefixedName) || 0;
-    if (count > 0) out.push([name, count]);
-  }
-  return out;
-}
-
-/**
- * The load check of a big atlas JSON ({ animations: { name: frameNames[] }, meta.proxySheets }): the frames its
- * animations hold (an animation of none takes no id).
- * @param {object} json
- */
-export function assertAtlasFrameIds(json) {
-  let frames = 0;
-  for (const frameNames of Object.values(json.animations)) frames += frameNames?.length || 0;
-  if (frames <= ATLAS_FRAME_IDS_MAX) return;
-  const sheets = framesBySheet(
-    Object.entries(json.meta?.proxySheets || {}),
-    (prefixedName) => json.animations[prefixedName]?.length || 0,
-  );
-  throw new Error(atlasFramesError(frames, sheets, 'a sprite would draw another frame'));
+export function assertAtlasFrameIds(atlas) {
+  if (atlas.textureCount <= ATLAS_FRAME_IDS_MAX) return;
+  const most = atlas.sheets
+    .map(({ name }, i) => {
+      let frames = 0;
+      for (let k = 0; k < atlas.animationsIn(i + 1); k++) frames += atlas.framesIn(atlas.globalOf(i + 1, k));
+      return { name, frames };
+    })
+    .sort((a, b) => b.frames - a.frames)
+    .slice(0, 5)
+    .map(({ name, frames }) => `${name}: ${frames}`)
+    .join(', ');
+  throw new Error(`WeedJS: the atlas holds ${atlas.textureCount} frames (${most || 'no sheet named'}), more than the ${ATLAS_FRAME_IDS_MAX} a `
+    + 'frame id of 20 bits names: a sprite would draw another frame. Load fewer or smaller spritesheets, or fewer .lpc and '
+    + 'Adobe Animate characters.');
 }

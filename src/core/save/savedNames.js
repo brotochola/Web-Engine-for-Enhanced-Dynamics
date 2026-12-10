@@ -17,7 +17,7 @@ import { SpriteSheetRegistry, SPRITE_KEY_STATES, SPRITE_STATE_NONE } from '../sp
 import { DirectionalSprite, MODE_GROUP, MODE_PINNED } from '../../components/directionalSprite.js';
 import { MESH_NO_TEXTURE } from '../../components/meshRenderer.js';
 import { casterFrameIdOf, casterFrameNameOf } from '../../components/shadowCaster.js';
-import { fnv1a32 } from './schemaHash.js';
+import { fnv1a32 } from '../../util/hash.js';
 
 /** An id of two numbers is the first × PART + the second (both u16; a state's first is its FSM's name hashed, u32). */
 const PART = 65536;
@@ -124,10 +124,10 @@ function layerMaskOf(names, missing) {
  * SpriteSheetRegistry.bigAtlasSpriteKey).
  */
 function spriteIdOf([sheet, animation], missing) {
-  const index = SpriteSheetRegistry.getAnimationData(sheet, animation)?.index;
+  const index = SpriteSheetRegistry._animationIndexOf(sheet, animation);
   const sheetId = SpriteSheetRegistry.getSpritesheetId(sheet);
   let id = -1;
-  if (index !== undefined) {
+  if (index >= 0) {
     if (sheet === 'bigAtlas') id = SpriteSheetRegistry.bigAtlasSpriteKey(index);
     else if (sheetId !== 0) id = sheetId * SPRITE_KEY_STATES + index;
   }

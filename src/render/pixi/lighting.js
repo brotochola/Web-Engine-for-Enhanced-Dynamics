@@ -1555,7 +1555,7 @@ export class PixiLighting {
   _renderUnshaded() {
     const mesh = this.unshadedComposite;
     if (mesh === null || this.unshadedRT === null) return;
-    const on = (this.worker.assets.atlasUnshaded || SpriteRenderer.unshadedUsers() > 0) && layerIsVisible(Layer.lighting?.id);
+    const on = (this.worker.assets.atlas?.unshaded || SpriteRenderer.unshadedUsers() > 0) && layerIsVisible(Layer.lighting?.id);
     if (!on) {
       if (this.unshadedShown) this._showUnshaded(false);
       return;

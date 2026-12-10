@@ -1351,8 +1351,7 @@ export class PhysicsDebugRenderer {
       h = meta.frameHeight[start] | 0;
     }
     if (!(w > 0) || !(h > 0)) {
-      const name = SpriteSheetRegistry.getAnimationName('bigAtlas', texId);
-      const dims = name ? SpriteSheetRegistry.getFrameDimensions('bigAtlas', name) : null;
+      const dims = SpriteSheetRegistry.textureSizeOf(texId);
       if (dims) {
         w = dims.w | 0;
         h = dims.h | 0;

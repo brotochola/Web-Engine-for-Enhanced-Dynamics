@@ -12,10 +12,11 @@ import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteR
 import { Transform } from '../../src/components/transform.js';
 import { VolumeShadowCaster } from '../../src/components/volumeShadowCaster.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
+import { SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { clockNow } from '../../src/util/animationClock.js';
+import { installAtlasJson } from '../helpers/atlas.mjs';
 import { DEFAULT_LAYERS, LAYER_KIND, VOLUME_LAYER, VOLUME_LAYER_Z } from '../../src/util/configDefaults.js';
 import { VIEW_FLOATS, setProjectionView } from '../../src/core/debug/rendering/debugProjection.js';
 import { SegmentBuffer } from '../../src/core/debug/rendering/world3dSegments.js';
@@ -439,22 +440,13 @@ function atlasWith(base) {
   return {
     animations: { rock1: ['rock1'], civil1_walk: walk },
     frames: { rock1: frame('rock1', base), civil1_walk_0: frame('a', { cx: 8, rx: 4, ry: 4 }), civil1_walk_1: frame('b') },
-    meta: {
-      proxySheets: {
-        civil1: {
-          isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil1_', animations: { walk: { originalName: 'walk', prefixedName: 'civil1_walk', index: 0 } },
-          indexToName: { 0: 'walk' },
-        },
-      },
-    },
+    meta: { proxySheets: { civil1: { animations: { walk: { index: 0, prefixedName: 'civil1_walk' } } } } },
   };
 }
 
-function installAtlas(json) {
-  SpriteSheetRegistry.clearForSceneUnload();
+function install(json) {
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  SpriteSheetRegistry.registerProxy('civil1', { ...json.meta.proxySheets.civil1 });
+  installAtlasJson(json);
 }
 
 before(() => {
@@ -481,7 +473,7 @@ function spawnProp(i) {
 
 test('the frame cache finds an entity\'s frame through its sheet and animation, and drops its records with the atlas json', () => {
   const json = atlasWith({ cx: 8, rx: 5, ry: 5 });
-  installAtlas(json);
+  install(json);
   const cache = new FrameCache();
   const tree = spawnProp(0);
   tree.setSprite('rock1');
@@ -496,7 +488,7 @@ test('the frame cache finds an entity\'s frame through its sheet and animation, 
   assert.equal(cache.frameOf(1, json).baseRx, 4, 'frame 0 of the walk, whose base is its own');
 
   const rebuilt = atlasWith({ cx: 8, rx: 9, ry: 9 });
-  installAtlas(rebuilt);
+  install(rebuilt);
   assert.equal(cache.frameOf(0, rebuilt).baseRx, 9, 'a new atlas json: the old records are gone');
 
   cache.release();
@@ -519,11 +511,11 @@ test('DX-LATHE: a frame\'s lathe profile is read as it comes, and a caster\'s fr
   const profile = cylinderProfile(8, 3, 32, 4);
   assert.deepEqual(Array.from(readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 }, lathe: profile }).lathe), profile);
   assert.equal(readFrameInfo({ spriteSourceSize: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 }, lathe: [1, 2] }).lathe.length, 0, 'not a profile');
-  // A third animation after civil1_walk's two frames: its first global frame id is 3, as setSprite({ frame }) writes it.
+  // A third animation after civil1_walk's: the atlas's animation 2, as setSprite({ frame }) names it.
   const json = atlasWith(null);
   json.animations.treeSilhouette = ['treeSilhouette'];
   json.frames.treeSilhouette = { spriteSourceSize: { x: 2, y: 1, w: 20, h: 40 }, sourceSize: { w: 24, h: 48 }, lathe: profile };
-  installAtlas(json);
+  install(json);
   ShadowCaster.initializeArrays(new SharedArrayBuffer(ShadowCaster.getBufferSize(N)), N);
   try {
     const cache = new FrameCache();
@@ -578,7 +570,7 @@ function world3dScene() {
   const json = atlasWith({ cx: 16, rx: 10, ry: 6 });
   json.frames.rock1.spriteSourceSize = { x: 0, y: 0, w: 32, h: 64 };
   json.frames.rock1.sourceSize = { w: 32, h: 64 };
-  installAtlas(json);
+  install(json);
   Transform.active.fill(0);
   SpriteRenderer.active.fill(0);
   Transform.rotC.fill(1);

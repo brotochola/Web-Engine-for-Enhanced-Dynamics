@@ -6,6 +6,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { captureSavePayload, applySavePayloadToScene, encodeSave, decodeSave } from '../../src/core/save/saveGame.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // A save holds SpriteRenderer's spritesheetId and animationState, indices into the scene's atlas. Predator's bigAtlas was
 // re-baked (6b000fce: textures dropped and added, the animations in another order), and a save made before it loaded
@@ -19,23 +20,13 @@ class Shed extends GameObject {
   static components = [SpriteRenderer];
 }
 
-/** A baked atlas's JSON: one single-frame animation per name, in this order (the index each gets). */
-function atlasJson(names) {
-  const frames = {};
-  const animations = {};
-  for (const name of names) {
-    frames[name] = { frame: { x: 0, y: 0, w: 8, h: 8 } };
-    animations[name] = [name];
-  }
-  return { frames, animations, meta: {} };
-}
-
-/** The scene's atlas as Scene._installBigAtlas installs it; `before` takes ids first. */
-function installAtlas(names, before = []) {
-  SpriteSheetRegistry.clearForSceneUnload();
+/** The scene's atlas as Scene._installBigAtlas installs it: one single-frame animation per name, in this order (the index each gets). */
+function install(names, sheetsAhead = []) {
   resetSpriteLookups();
-  for (const sheet of before) SpriteSheetRegistry.registerSpritesheetId(sheet);
-  SpriteSheetRegistry.register('bigAtlas', atlasJson(names));
+  installAtlas({
+    animations: Object.fromEntries(names.map((name) => [name, 1])),
+    sheets: Object.fromEntries(sheetsAhead.map((sheet) => [sheet, { animations: { idle: 1 } }])),
+  });
 }
 
 const filler = (prefix, n) => Array.from({ length: n }, (_, k) => `${prefix}${k}`);
@@ -53,7 +44,7 @@ function spriteAt(i) {
 const SPRITES = ['house1', 'house2', 'tree1', 'tallLight'];
 
 test('a save loads into a re-baked atlas with each entity showing the sprite it had', async () => {
-  installAtlas(ATLAS_BEFORE);
+  install(ATLAS_BEFORE);
   const { scene } = await buildSaveWorld([{ class: Shed, pool: 16, live: 8 }]);
   const saved = new Map();
   const live = liveIndicesOf(Shed);
@@ -66,9 +57,9 @@ test('a save loads into a re-baked atlas with each entity showing the sprite it 
 
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
-  // DX-ONEPATH decision 2: 300 sheets registered first, so bigAtlas's id is past 255 (u16 sprite ids, format 10).
-  installAtlas(ATLAS_AFTER, filler('loose', 300));
-  assert.ok(SpriteSheetRegistry.getSpritesheetId('bigAtlas') > 255);
+  // DX-ONEPATH decision 2: 300 sheets after bigAtlas, the last with an id past 255 (u16 sprite ids, format 10).
+  install(ATLAS_AFTER, filler('loose', 300));
+  assert.ok(SpriteSheetRegistry.getSpritesheetId('loose299') > 255);
   const payload = await decodeSave(bytes);
   for (let pass = 0; pass < 2; pass++) {
     // The same payload twice (a lost GPU's restart keeps its save in memory): the second load moves nothing again.
@@ -83,14 +74,14 @@ test('a save loads into a re-baked atlas with each entity showing the sprite it 
 });
 
 test('a sprite the new atlas lacks is not drawn, with a warning: its old number is another sprite here', async () => {
-  installAtlas(['_empty', 'house1', 'barrel']);
+  install(['_empty', 'house1', 'barrel']);
   const { scene } = await buildSaveWorld([{ class: Shed, pool: 4, live: 2 }]);
   const [a, b] = liveIndicesOf(Shed);
   SpriteRenderer.setSprite(a, 'house1');
   SpriteRenderer.setSprite(b, 'barrel');
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
-  installAtlas(['_empty', 'rock', 'house1']);
+  install(['_empty', 'rock', 'house1']);
   const warnings = [];
   const warn = console.warn;
   console.warn = (...args) => warnings.push(args.join(' '));

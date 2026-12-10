@@ -38,7 +38,7 @@ function tableOf(sheetId) {
 }
 
 /**
- * A sheet's table as the resolver reads it: its directions as the facing core's table (`facing`), and the proxy's plain
+ * A sheet's table as the resolver reads it: its directions as the facing core's table (`facing`), and the sheet's plain
  * arrays as typed ones.
  * @param {number} sheetId
  */
@@ -271,8 +271,7 @@ export class DirectionalSprite extends Component {
       if (from.count > 0 && to.count > 0) D.animation[i] = to.groupIndex.get(from.groups[D.animation[i]]) ?? 0;
     } else {
       const name = SpriteSheetRegistry.getAnimationName(SpriteSheetRegistry.getSpritesheetName(oldSheetId), D.animation[i]);
-      const sheet = SpriteSheetRegistry.spritesheets.get(SpriteSheetRegistry.getSpritesheetName(sheetId));
-      D.animation[i] = sheet.animations[name]?.index ?? 0;
+      D.animation[i] = Math.max(0, SpriteSheetRegistry._animationIndexOf(SpriteSheetRegistry.getSpritesheetName(sheetId), name));
     }
     if (from.hasFlip && !to.hasFlip) flipX(i, false);
     if (to.count === 0) return;

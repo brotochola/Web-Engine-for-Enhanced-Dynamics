@@ -1,11 +1,10 @@
 // DX-ATLASDEDUP: frames that show the same picture are packed once. A picture is the texels a frame puts in the atlas
 // (its trimmed rectangle, w × h RGBA), as a 2D canvas reads them back: the canvas keeps premultiplied texels, so a texel
-// of alpha 0 reads as 0 whatever colour the file held under it. buildBigAtlas hashes each frame's texels while the trim
-// has its sheet's pixels in hand, confirms equal frames of one sheet there and then, and before packing groups the rest
-// in declaration order (markSharedPictures): each group's first frame is packed, the others (`aliasOf`) take its
-// rectangle. A hash never merges two pictures alone: every merge is a byte-for-byte compare, or the same file's same
+// of alpha 0 reads as 0 whatever colour the file held under it. A sheet's equal frames are found while its pixels are in
+// hand (SheetPictures), and before packing the rest are grouped in declaration order (markSharedPictures): each group's
+// first frame is packed, the others (`aliasOf`) take its rectangle. A hash never merges two pictures alone: every merge is a byte-for-byte compare, or the same file's same
 // rectangle. A frame with maps (height, normal, relief) matches only a frame whose maps' texels match too. Every frame
-// keeps its own json entry (trim offset, sourceSize, pivot, base, maps window), so ids and indices stay as they were.
+// keeps its own row in the atlas's tables (its trim, its size, where it stands, its maps window).
 
 import { cutPixels } from './atlasFrames.js';
 
@@ -80,8 +79,8 @@ export function sameTexels(a, strideA, ax, ay, b, strideB, bx, by, w, h) {
   return true;
 }
 
-/** Whether a frame's packed rectangle (x, y, w, h in its image) lies inside a read region. */
-export function insideRegion(pixels, x, y, w, h) {
+/** Whether a rectangle of an image lies inside a read region. */
+function insideRegion(pixels, { x, y, w, h }) {
   return x >= pixels.x && y >= pixels.y && x + w <= pixels.x + pixels.width && y + h <= pixels.y + pixels.height;
 }
 
@@ -89,25 +88,50 @@ export function insideRegion(pixels, x, y, w, h) {
  * Whether a frame's rectangle lies on whole pixels. A sheet exported scaled (TexturePacker) can put frames on half pixels
  * (x 0.5, w 62.5): their texels are no rectangle of words, so they are never hashed nor shared (N-520).
  */
-export function onWholePixels(x, y, w, h) {
+function onWholePixels({ x, y, w, h }) {
   return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(w) && Number.isInteger(h);
 }
 
-/**
- * Where an atlas image's texels come from: its source's rectangle (a sheet frame's sourceRect, else the whole source).
- * @param {{ sourceRect: { x: number, y: number } | null, width: number, height: number }} d
- */
-function sourceX(d) {
-  return d.sourceRect ? d.sourceRect.x : 0;
-}
+/** One sheet's pictures, as its frames are read: a frame on an earlier one's rectangle, or with the same texels, shows that one's. */
+export class SheetPictures {
+  /** @param {{ data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} pixels the sheet's, read */
+  constructor(pixels) {
+    this._pixels = pixels;
+    this._words = texelWords(pixels);
+    /** @type {Map<string, object>} */
+    this._onRect = new Map();
+    /** @type {Map<number, object[]>} */
+    this._byHash = new Map();
+  }
 
-function sourceY(d) {
-  return d.sourceRect ? d.sourceRect.y : 0;
-}
+  /**
+   * Gives a frame its `texelHash`, and its `aliasOf` when an earlier one has its picture. A frame past the pixels' edges,
+   * or off whole pixels, has neither. One with maps is compared later, with its maps (markSharedPictures).
+   * @param {import('./packedFrame.js').AtlasFrame} frame
+   * @param {number} hash hashTexels of its packed part
+   */
+  add(frame, hash) {
+    const { x, y, w, h } = frame.sourceRect;
+    if (!(w > 0 && h > 0) || !onWholePixels(frame.sourceRect) || !insideRegion(this._pixels, frame.sourceRect)) return;
+    frame.texelHash = hash;
+    const place = `${x},${y},${w},${h}`;
+    frame.aliasOf = this._onRect.get(place) ?? null;
+    if (frame.aliasOf !== null) return;
+    this._onRect.set(place, frame);
+    if (frame.maps !== null) return;
+    const alike = this._byHash.get(hash);
+    if (alike === undefined) this._byHash.set(hash, [frame]);
+    else {
+      frame.aliasOf = alike.find((other) => this._same(other.sourceRect, frame.sourceRect)) ?? null;
+      if (frame.aliasOf === null) alike.push(frame);
+    }
+  }
 
-/** A frame's group key: its hash with its size. */
-function pictureKey(d) {
-  return `${d.width}x${d.height}:${d.texelHash}`;
+  _same(a, b) {
+    const { x, y, width } = this._pixels;
+    return a.w === b.w && a.h === b.h
+      && sameTexels(this._words, width, a.x - x, a.y - y, this._words, width, b.x - x, b.y - y, a.w, a.h);
+  }
 }
 
 /** The maps' settings that change their texels in the twin page, beside the texels (paintMapsPage's maskTwinTexels). */
@@ -120,16 +144,14 @@ const MAP_IMAGES = ['heightImg', 'normalImg', 'reliefImg'];
 /**
  * Group the atlas's frames that show the same picture (buildBigAtlas, after the loads, before the pack). Each frame of
  * `images` hashed at load has `texelHash` (−1: not hashed, never shared: a built-in, a fully transparent image, a frame
- * past its sheet's edge; a frame off whole pixels is never shared either) and may have `aliasOf` set already (a frame of its own sheet found equal while the trim read
- * the sheet). In declaration order: a frame on the same file's same rectangle as an earlier one (`sourceUrl`, the same
+ * past its sheet's edge; a frame off whole pixels is never shared either) and may have `aliasOf` set already (by its own
+ * sheet's SheetPictures). In declaration order: a frame on the same file's same rectangle as an earlier one (`sourceUrl`, the same
  * maps) takes it without a compare; the frames whose hash and size another frame shares are compared byte for byte,
  * each source read once (readPixels, as the trim read it), and their maps too. The first of each group stays (aliasOf
  * null), every other frame's `aliasOf` names it.
- * @param {Array<{ texelHash: number, aliasOf: object | null, sourceUrl: string | null, sourceImg: object,
- *   sourceRect: { x: number, y: number, w: number, h: number } | null, width: number, height: number, maps?: object | null }>} images
- *   in declaration order
+ * @param {import('./packedFrame.js').AtlasFrame[]} images in declaration order
  * @param {(img: object, x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray, x: number, y: number,
- *   width: number, height: number }} readPixels a source's texels in a rectangle, as the trim read them (atlasBuild.js
+ *   width: number, height: number }} readPixels a source's texels in a rectangle, as the trim read them (canvas2d.js
  *   readImagePixels)
  * @returns {{ aliases: number, pictures: number, texels: number }} the frames that take another's rectangle, the pictures
  *   they share, and the texels saved (their padded size not counted)
@@ -140,9 +162,9 @@ export function markSharedPictures(images, readPixels) {
   const counts = new Map();
   const free = [];
   for (const d of images) {
-    if (d.texelHash < 0 || d.aliasOf !== null || !onWholePixels(sourceX(d), sourceY(d), d.width, d.height)) continue;
+    if (d.texelHash < 0 || d.aliasOf !== null || !onWholePixels(d.sourceRect)) continue;
     if (d.sourceUrl !== null) {
-      const fileKey = `${d.sourceUrl}|${sourceX(d)},${sourceY(d)},${d.width},${d.height}|${d.maps ? d.maps.key ?? '' : ''}`;
+      const fileKey = `${d.sourceUrl}|${d.sourceRect.x},${d.sourceRect.y},${d.width},${d.height}|${d.maps ? d.maps.key ?? '' : ''}`;
       const first = byFile.get(fileKey);
       if (first !== undefined && (!d.maps || typeof d.maps.key === 'string')) {
         d.aliasOf = first;
@@ -150,18 +172,16 @@ export function markSharedPictures(images, readPixels) {
       }
       if (first === undefined) byFile.set(fileKey, d);
     }
-    const key = pictureKey(d);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(d.texelHash, (counts.get(d.texelHash) ?? 0) + 1);
     free.push(d);
   }
-  // The frames another frame's hash and size name, compared byte for byte; each source read once over what they cover.
+  // The frames another frame has the hash of, compared byte for byte; each source read once over what they cover.
   const involved = [];
   const regions = new Map();
   for (const d of free) {
-    if (counts.get(pictureKey(d)) < 2) continue;
+    if (counts.get(d.texelHash) < 2) continue;
     involved.push(d);
-    const x = sourceX(d);
-    const y = sourceY(d);
+    const { x, y } = d.sourceRect;
     const r = regions.get(d.sourceImg);
     if (r === undefined) regions.set(d.sourceImg, [x, y, x + d.width, y + d.height]);
     else {
@@ -184,11 +204,11 @@ export function markSharedPictures(images, readPixels) {
       words = texelWords(pixels);
       mapsRead = null;
     }
-    const key = pictureKey(d);
+    const key = d.texelHash;
     const left = counts.get(key) - 1;
     counts.set(key, left);
-    const x = sourceX(d) - pixels.x;
-    const y = sourceY(d) - pixels.y;
+    const x = d.sourceRect.x - pixels.x;
+    const y = d.sourceRect.y - pixels.y;
     let maps = null;
     if (d.maps) {
       // Its maps' texels under its rectangle (the twin page reads them through the same rectangle): each map image read
@@ -197,7 +217,7 @@ export function markSharedPictures(images, readPixels) {
         const r = regions.get(source);
         mapsRead = MAP_IMAGES.map((k) => (d.maps[k] ? readPixels(d.maps[k], r[0], r[1], r[2] - r[0], r[3] - r[1]) : null));
       }
-      maps = { settings: mapsSettings(d.maps), texels: mapsRead.map((p) => (p ? cutPixels(p, sourceX(d), sourceY(d), d.width, d.height) : null)) };
+      maps = { settings: mapsSettings(d.maps), texels: mapsRead.map((p) => (p ? cutPixels(p, d.sourceRect.x, d.sourceRect.y, d.width, d.height) : null)) };
     }
     const list = groups.get(key);
     let match = null;
@@ -230,9 +250,9 @@ export function markSharedPictures(images, readPixels) {
   let texels = 0;
   const pictures = new Set();
   for (const d of images) {
-    if (d.aliasOf === null || d.aliasOf === undefined) continue;
+    if (d.aliasOf === null) continue;
     let c = d.aliasOf;
-    while (c.aliasOf !== null && c.aliasOf !== undefined) c = c.aliasOf;
+    while (c.aliasOf !== null) c = c.aliasOf;
     d.aliasOf = c;
     aliases++;
     texels += d.width * d.height;

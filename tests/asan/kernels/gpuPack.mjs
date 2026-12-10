@@ -972,7 +972,7 @@ function sceneTables(S, r) {
   let global = 0;
   let offset = 0;
   for (const id of ids) {
-    const map = {};
+    const map = []; // a state's array, as buildTextureMetadata makes it: the holes are the animations missing
     for (let a = 0; a < sources[id].anim.length; a++) {
       if (r() < 0.06) continue;
       map[a] = global;

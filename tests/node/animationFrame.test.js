@@ -27,6 +27,7 @@ import { noteEntityType } from '../../src/core/entityTypes.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { clockNow, clockRate } from '../../src/util/animationClock.js';
+import { atlasJson, installAtlas } from '../helpers/atlas.mjs';
 
 const N = 64;
 
@@ -47,59 +48,29 @@ const CLASSES = [Prop, Clip, Bare, Walker];
 const DIRECTIONS = ['walk_up', 'walk_left', 'walk_down', 'walk_right'];
 
 /**
- * An atlas as atlasBuild.js lays it out: textures (one-frame animations of their own name), then each spritesheet's
- * animations prefixed with its name (`civil1_walk_down`), its frames `civil1_walk_down_0` …
+ * An atlas as atlasBuild.js lays it out: a texture, then each spritesheet's animations prefixed with its name
+ * (`civil1_walk_down`), its frames `civil1_walk_down_0` …
  */
-function atlasJson() {
-  const animations = {};
-  const frames = {};
-  const proxySheets = {};
-  const frame = (name) => {
-    frames[name] = { frame: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 } };
-  };
-  const texture = (name) => {
-    animations[name] = [name];
-    frame(name);
-  };
-  const sheet = (name, anims) => {
-    const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: {}, indexToName: {} };
-    Object.entries(anims).forEach(([anim, count], k) => {
-      const prefixedName = `${name}_${anim}`;
-      animations[prefixedName] = Array.from({ length: count }, (_, f) => `${prefixedName}_${f}`);
-      for (const f of animations[prefixedName]) frame(f);
-      proxy.animations[anim] = { originalName: anim, prefixedName, index: k };
-      proxy.indexToName[k] = anim;
-    });
-    proxySheets[name] = proxy;
-  };
-  texture('rock1');
-  sheet('civil1', { walk_down: 6, hurt: 4, portrait: 1 });
-  sheet('civil2', { walk_down: 5, hurt: 3 });
-  sheet('walker', Object.fromEntries(DIRECTIONS.map((n) => [n, 4])));
-  return { animations, frames, meta: { proxySheets } };
-}
+const ATLAS = {
+  animations: { rock1: 1 },
+  frames: { rock1: {} },
+  sheets: {
+    civil1: { animations: { walk_down: 6, hurt: 4, portrait: 1 } },
+    civil2: { animations: { walk_down: 5, hurt: 3 } },
+    walker: { animations: Object.fromEntries(DIRECTIONS.map((n) => [n, 4])) },
+  },
+};
 
-/** The registry as Scene._installBigAtlas leaves it on the page: bigAtlas, then its proxies (the walker with directions). */
+/** The registry as Scene._installBigAtlas leaves it on the page (the walker with directions). */
 function installOnPage() {
-  const json = atlasJson();
-  SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(json.meta.proxySheets)) {
-    const copy = { ...proxy };
-    if (name === 'walker') copy.directions = buildDirectionTable('walker', undefined, DIRECTIONS);
-    SpriteSheetRegistry.registerProxy(name, copy);
-  }
+  installAtlas(ATLAS, { walker: { directions: buildDirectionTable('walker', undefined, DIRECTIONS) } });
   DirectionalSprite._tables = [];
 }
 
-/** The registry as a logic worker makes it from its init message (logicWorker.js): deserialize, then the proxies. */
+/** The registry as a logic worker makes it from its init message (logicWorker.js): the page's, serialized and read back. */
 function installOnLogicWorker() {
-  const metadata = structuredClone(SpriteSheetRegistry.serialize());
-  const proxies = {};
-  for (const [name, sheet] of SpriteSheetRegistry.spritesheets) if (sheet.isProxy) proxies[name] = structuredClone(sheet);
-  SpriteSheetRegistry.deserialize(metadata);
-  for (const [name, proxy] of Object.entries(proxies)) SpriteSheetRegistry.registerProxy(name, proxy);
+  SpriteSheetRegistry.deserialize(structuredClone(SpriteSheetRegistry.serialize()));
   resetSpriteLookups();
   DirectionalSprite._tables = [];
 }
@@ -440,7 +411,7 @@ test("the debug inspector names the frame on screen (getAnimationFrame's): an an
   }
   const savedDocument = globalThis.document;
   globalThis.document = { createElement: (tag) => new El(tag) };
-  const json = atlasJson();
+  const json = atlasJson(ATLAS);
   try {
     /** The frame the inspector's "Frame <name>" section names for entity e, or null without one. */
     const inspected = (e) => {

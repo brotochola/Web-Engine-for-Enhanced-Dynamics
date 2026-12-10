@@ -99,5 +99,5 @@ export function assertPieceLimits(compiledAssets) {
 export function assertSceneLoadLimits(scene) {
   assertEntityLimit(scene);
   assertNoSpriteWithPieces(scene);
-  assertPieceLimits(scene._preparedAdobeAssets?.compiledAssets);
+  assertPieceLimits(scene._pieceCharacters);
 }

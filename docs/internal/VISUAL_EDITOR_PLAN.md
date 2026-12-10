@@ -354,7 +354,7 @@ and the running scene is not **dirty**:
 `WeakMap`. It is a stable serialization (sorted keys) of:
 
 - `static entities`: class names and pool sizes;
-- each component's schema hash (`src/core/save/schemaHash.js`);
+- each component's schema hash (`src/util/hash.js`);
 - `config`, deep;
 - `assets` and `audios`;
 - `sharedResources`, as declarations rather than values;
@@ -750,7 +750,7 @@ Every item that touches `src/` lists its files, its tests, and its measurement.
     8. The console line for full loads.
   - **Files:** `src/core/gameEngine.js`, `src/core/scene.js`,
     `src/workers/logicWorker.js`, `src/workers/particleWorker.js`, the physics host
-    (`src/box2d/`), `src/core/save/schemaHash.js` (reuse), and new
+    (`src/box2d/`), `src/util/hash.js` (reuse), and new
     `src/core/sceneFingerprint.js`.
   - **Tests** (`tests/node/fastSwap.test.js`, through `workerHarness`): parity, no
     leftovers, fallback, and no leak, as in D3.

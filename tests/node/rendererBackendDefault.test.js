@@ -135,7 +135,7 @@ async function initBackend(SceneClass, sources) {
     const constructed = scene.config.renderer.backend;
     scene.config.canvasWidth = 320;
     scene.config.canvasHeight = 180;
-    scene._packBigAtlas = async () => ({ json: { frames: {}, animations: {}, meta: {} } });
+    scene._loadAtlas = async (onCharacters) => onCharacters({});
     scene._installBigAtlas = () => {};
     scene.createWorkers = async function () {
       await this.preloadAssets(this.imageUrls, this.imageUrls.spritesheets || {}, this.audioUrls);

@@ -22,6 +22,7 @@ import { Transform } from '../../src/components/transform.js';
 import { VolumeShadowCaster, holdsVolume, resetVolumeShadowCasterWarns } from '../../src/components/volumeShadowCaster.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { DEFAULT_LAYERS, LAYER_KIND, VOLUME_LAYER, VOLUME_LAYER_Z } from '../../src/util/configDefaults.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const N = 8;
 const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'idle_up', 'idle_left', 'idle_down', 'idle_right'];
@@ -81,15 +82,7 @@ function bindSprites() {
   Transform.rotC.fill(1);
   LightEmitter.clearArrays();
   DirectionalSprite._tables = [];
-  const animations = {};
-  const indexToName = {};
-  LPC.forEach((n, k) => {
-    indexToName[k] = n;
-    animations[n] = { originalName: n, index: k };
-  });
-  const directions = buildDirectionTable('civil', undefined, LPC);
-  SpriteSheetRegistry.registerProxy('civil', { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil_', animations, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set('civil', new Map());
+  installAtlas({ sheets: { civil: { animations: Object.fromEntries(LPC.map((n) => [n, 1])) } } }, { civil: { directions: buildDirectionTable('civil', undefined, LPC) } });
   const sheetId = SpriteSheetRegistry.getSpritesheetId('civil');
   for (const i of [A, B]) {
     SpriteRenderer.active[i] = 1;

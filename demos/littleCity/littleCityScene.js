@@ -216,8 +216,8 @@ export class LittleCityScene extends WEED.Scene {
     ...(useBaked
       ? {
         bigAtlas: {
-          json: '/demos/littleCity/baked/bigAtlas.json',
-          png: '/demos/littleCity/baked/bigAtlas.png',
+          data: '/demos/littleCity/baked/bigAtlas.bin',
+          image: '/demos/littleCity/baked/bigAtlas.webp',
         },
       }
       : {}),

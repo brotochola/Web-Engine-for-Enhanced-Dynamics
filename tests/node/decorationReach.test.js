@@ -12,14 +12,17 @@ import { PoolSlotArray } from '../../src/util/poolSlotWidth.js';
 import { setupSwayKernel } from '../bench/decorationSwayWasmMicrobench.mjs';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Decoration } from '../../src/core/decoration.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
-/** A texture 200 x 600 px for every id (the test's bigAtlas). */
+/** A texture 200 x 600 px for every id the test uses (0 to 7 of its bigAtlas). */
 function withTextureSize(fn) {
-  const size = DecorationPool._textureSize;
-  DecorationPool._textureSize = () => ({ w: 200, h: 600 });
-  return Promise.resolve(fn()).finally(() => {
-    DecorationPool._textureSize = size;
+  const names = Array.from({ length: 8 }, (_, k) => `tree${k}`);
+  installAtlas({
+    animations: Object.fromEntries(names.map((name) => [name, 1])),
+    frames: Object.fromEntries(names.map((name) => [name, { w: 200, h: 600 }])),
   });
+  return Promise.resolve(fn()).finally(() => SpriteSheetRegistry.clearForSceneUnload());
 }
 
 async function scene() {

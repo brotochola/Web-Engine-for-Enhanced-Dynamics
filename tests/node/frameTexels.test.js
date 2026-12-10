@@ -1,23 +1,27 @@
-// H-EDGE on real code: what a frame's texels hold, from the registry's scans to DX-DEPTH's edge pass. The registry reads
-// each frame's alphas (frameBase.js frameAlphaKinds: a texel of 1 to 127 is soft, 128 to 254 half) and whether its
-// sheet is unshaded (DX-UNSHADED: the sheet's mark, spriteSheetRegistry.js createBigAtlas), and writes
-// them in the frame's json base (_markFrameTexels). The texture table keeps them a frame on the CPU
+// H-EDGE on real code: what a frame's texels hold, from the packer's scans to DX-DEPTH's edge pass. The packer reads
+// each frame's alphas (frameScan.js: a texel of 1 to 127 is soft, 128 to 254 half) and whether its sheet is unshaded
+// (DX-UNSHADED: the sheet's mark, sourceFrames.js); packedTables.js writes them. The texture table keeps them a frame on the CPU
 // (instancedSpriteBatch.js buildTextureLut, textureLutTexels) and their soft-or-glow bit in each row's flags texel
 // (packTextureLutRgba), where the depth programs' vertex stage reads it (pixelDepth.js), as shaderSoftOrGlow below does:
 // the edge pass leaves a solid pixel of a frame with neither (a plain one) before reading the twin page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import '../helpers/atlasKernels.mjs';
 import { HEIGHT_UNITS, frameTwinTexels } from '../../src/render/spriteMaps.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
+import { AtlasSheet } from '../../src/core/atlas/packedFrame.js';
+import { packedTables } from '../../src/core/atlas/packedTables.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, fillFrameTexels,
-  frameAlphaKinds, frameSolidTexels, lutBaseFloats, sheetCastsSolid,
+  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, lutBaseFloats,
 } from '../../src/render/frameBase.js';
+import { frameAlphaKinds, frameSolidRect, frameSolidTexels } from '../reference/frameScan.mjs';
 import {
   buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutPerRow, textureLutSolid, textureLutTexels,
 } from '../../src/render/instancedSpriteBatch.js';
 import { pixelDepthFragment, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
+import { atlasTablesOf, packedFrame } from '../helpers/atlas.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const shader = (name) => readEngineShader(name);
@@ -65,81 +69,34 @@ test('the twin page holds maps alone: no frame without maps has twin texels', ()
   for (let i = 0; i < t.length; i += 4) assert.ok(t[i + 2] !== 0 || t[i + 3] !== 255, 'no (0, 255) code where a normal goes');
 });
 
-/** A 2D canvas in memory: what _paintMapsPage draws and reads (spriteMaps.test.js's). */
-class MemCanvas {
-  constructor(w, h) {
-    this.width = w;
-    this.height = h;
-    this.data = new Uint8ClampedArray(w * h * 4);
-  }
-  getContext() {
-    const c = this;
-    return {
-      drawImage(img, sx, sy, sw, sh, dx, dy) {
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const s = ((sy + y) * img.width + sx + x) * 4;
-            const d = ((dy + y) * c.width + dx + x) * 4;
-            for (let k = 0; k < 4; k++) c.data[d + k] = img.data[s + k];
-          }
-        }
-      },
-      getImageData(x, y, w, h) {
-        const out = new Uint8ClampedArray(w * h * 4);
-        for (let r = 0; r < h; r++) out.set(c.data.subarray(((y + r) * c.width + x) * 4, ((y + r) * c.width + x + w) * 4), r * w * 4);
-        return { data: out, width: w, height: h };
-      },
-      putImageData(img, dx, dy) {
-        for (let r = 0; r < img.height; r++) c.data.set(img.data.subarray(r * img.width * 4, (r + 1) * img.width * 4), ((dy + r) * c.width + dx) * 4);
-      },
-    };
-  }
-}
-
-test('an unshaded sheet glows by its mark, with or without a twin page', () => {
-  const saved = [globalThis.OffscreenCanvas, globalThis.ImageData];
-  globalThis.OffscreenCanvas = MemCanvas;
-  globalThis.ImageData = class {
-    constructor(data, width, height) {
-      Object.assign(this, { data, width, height });
-    }
-  };
-  try {
-    const img = (data) => ({ width: W, height: H, data });
-    const hm = img(heights(W, H));
-    const frames = [
-      { name: 'a', sourceImg: img(binary), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 0, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, maxHeight: 0 } },
-      { name: 'b', sourceImg: img(soft), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 8, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, maxHeight: 0 } },
-      { name: 'c', sourceImg: img(binary), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 0, y: 6, width: W, height: H }, maps: null, unshaded: true, glow: true },
-    ];
-    const twin = SpriteSheetRegistry._paintMapsPage(frames, 64, 64);
-    assert.notEqual(twin, null);
-    assert.equal(frames[2].mapsAt, undefined, 'an unshaded sheet without maps has no window');
-    assert.deepEqual(frames.map((d) => d.glow === true), [false, false, true], 'the painter leaves the marks alone');
-    assert.equal(SpriteSheetRegistry._paintMapsPage([frames[2]], 64, 64), null, 'an unshaded sheet alone makes no twin page');
-  } finally {
-    [globalThis.OffscreenCanvas, globalThis.ImageData] = saved;
-  }
+test('an unshaded sheet alone makes no twin page, and has no window in another\'s', () => {
+  const img = (data) => ({ data, x: 0, y: 0, width: W, height: H });
+  const maps = { heightImg: img(heights(W, H)), normalImg: null, maxHeight: 0 };
+  const glow = packedFrame({ sourceImg: img(binary), unshaded: true });
+  assert.notEqual(paintMapsPage([packedFrame({ sourceImg: img(binary), maps }), packedFrame({ sourceImg: img(soft), maps }), glow], 64, 64), null);
+  assert.equal(glow.mapsAt, null);
+  assert.equal(paintMapsPage([glow], 64, 64), null);
 });
 
-test('each frame\'s json base says what its texels hold, and only a glowing frame glows', () => {
-  const json = () => ({ a: { base: { cx: 3, rx: 2, ry: 1.2 } }, b: {}, c: {}, d: {} });
-  const packed = [
-    { name: 'a', texels: 0, glow: false },
-    { name: 'b', texels: FRAME_SOFT },
-    { name: 'c', texels: FRAME_HALF, glow: true },
-    { name: 'd' },
-    { name: 'gone', texels: 0, glow: true },
-  ];
-  const f = json();
-  SpriteSheetRegistry._markFrameTexels(f, packed);
-  assert.deepEqual(f.a.base, { cx: 3, rx: 2, ry: 1.2, texels: 0 }, 'binary, its stand base kept');
-  assert.deepEqual(f.b.base, { texels: FRAME_SOFT });
-  assert.deepEqual(f.c.base, { texels: FRAME_HALF | FRAME_GLOW });
-  assert.equal(f.d.base, undefined, 'a frame no scan read keeps no key');
-  assert.equal(f.gone, undefined, 'only the json\'s frames');
-  // E-496: the twin page pads its rectangles, so a frame's read never reaches another's: no frame glows by its neighbour.
-  assert.deepEqual([f.a.base.texels, f.b.base.texels], [0, FRAME_SOFT], 'not glowing with c');
+test('the tables say what each frame\'s texels hold, and only an unshaded sheet\'s frame glows', () => {
+  const frame = (name, unshaded, scan) => {
+    const made = packedFrame({ sheet: own, name, unshaded });
+    if (scan !== null) made.setTexels({ solidTexels: 0, solidRect: undefined, ...scan });
+    own.addPicture(made);
+    return made;
+  };
+  const own = new AtlasSheet(0, '');
+  frame('a', false, { kinds: 0, solidTexels: 12, solidRect: [1, 0, 3, 4] }).base = { cx: 3, rx: 2, ry: 1.25 };
+  frame('b', false, { kinds: FRAME_SOFT });
+  frame('c', true, { kinds: FRAME_HALF });
+  frame('d', true, null);
+  const atlas = packedTables({ sheets: [own], animations: own.animations, size: { w: 64, h: 64 }, pages: [{ w: 64, h: 64 }], mapsSize: null, mapsFormat: 'heightAndNormal', individualTextures: [] });
+  assert.equal(atlas.unshaded, true);
+  const told = (name) => atlasJsonOf(atlas).frames[name].base;
+  assert.deepEqual(told('a'), { cx: 3, rx: 2, ry: 1.25, texels: 0, solidTexels: 12, solidRect: [1, 0, 3, 4] }, 'binary, where it stands beside');
+  assert.deepEqual(told('b'), { texels: FRAME_SOFT, solidTexels: 0 });
+  assert.deepEqual(told('c'), { texels: FRAME_HALF | FRAME_GLOW, solidTexels: 0 });
+  assert.equal(told('d'), undefined, 'a frame no scan read says nothing');
   // A base that only says what its texels hold stands nowhere: the shadow passes read it as no base, and a sheet with it
   // casts no solid.
   const out = [7, 7];
@@ -147,8 +104,8 @@ test('each frame\'s json base says what its texels hold, and only a glowing fram
   assert.deepEqual(out, [0, 0]);
   lutBaseFloats({ cx: 3, rx: 2, ry: 1.2, texels: FRAME_SOFT }, out, 0);
   assert.deepEqual(out, [4, 2], 'a stand base reads as before');
-  const atlas = { animations: { s_a: ['a'] }, frames: { a: { base: { texels: 0 } } } };
-  assert.equal(sheetCastsSolid(atlas, { animations: { a: { prefixedName: 's_a' } } }), false);
+  assert.equal(atlas.standingBase(1), null);
+  assert.equal(atlasOf([0]).sheetCastsSolid(0), false);
 });
 
 /**
@@ -168,17 +125,14 @@ function shaderSoftOrGlow(rgba, width, height, tid) {
   return (Math.trunc(f) >>> (slot - TEX_LUT_FLAG_BITS * c)) & 1;
 }
 
-/** Textures as the Pixi worker makes them: a json base's texels, or none (an older atlas, a frame no scan read). */
-function textures(n, texelsOf) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const t = texelsOf(i);
-    out.push({
-      orig: { width: 8, height: 8 }, uvs: { x0: 0, y0: 0, x2: 0.5, y2: 0.5 }, trim: null, width: 8, height: 8,
-      ...(t === undefined ? {} : { weedBase: { texels: t } }),
-    });
-  }
-  return out;
+/** An atlas whose texture i shows a frame of these texels (undefined: a frame no scan read). */
+function atlasOf(texels) {
+  const frames = {};
+  const all = Array.from(texels, (t) => {
+    frames[`t${t}`] ??= { frame: { x: 0, y: 0, w: 8, h: 8 }, ...(t === undefined ? {} : { base: { texels: t } }) };
+    return `t${t}`;
+  });
+  return atlasTablesOf({ frames, animations: { all } });
 }
 
 test('the texture table keeps each frame\'s texels on the CPU and its soft-or-glow bit where the vertex stage reads it', () => {
@@ -192,7 +146,7 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
   // texels). B3: at the default 2048, past 96 a row the rows grow instead (TEX_LUT_TALL_ROWS); DX-ONEPATH step 5: past
   // 786 432 frames they hold groups of 96 again, so every frame keeps its bit.
   for (const [n, maxRows] of [[7, 2048], [25, 10], [60000, 600], [200000, 2048], [800000, 2048]]) {
-    const lut = buildTextureLut(textures(n, texelsOf));
+    const lut = buildTextureLut(atlasOf(Array.from({ length: n }, (_, i) => texelsOf(i))));
     const cpu = textureLutTexels(lut);
     assert.equal(cpu.length, n);
     for (let t = 0; t < n; t++) assert.equal(cpu[t], texelsOf(t) ?? FRAME_UNSCANNED, `frame ${t} on the CPU`);
@@ -211,8 +165,11 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
     }
   }
   // E-448: each frame's solid texels beside the table too, 0 where its base has none.
-  const solidOf = [37, undefined, 0];
-  const withSolid = textures(3, () => 0).map((tex, i) => (solidOf[i] === undefined ? tex : { ...tex, weedBase: { texels: 0, solidTexels: solidOf[i] } }));
+  const frame = { x: 0, y: 0, w: 8, h: 8 };
+  const withSolid = atlasTablesOf({
+    frames: { a: { frame, base: { texels: 0, solidTexels: 37 } }, b: { frame, base: { texels: 0 } }, c: { frame, base: { texels: 0, solidTexels: 0 } } },
+    animations: { all: ['a', 'b', 'c'] },
+  });
   assert.deepEqual(Array.from(textureLutSolid(buildTextureLut(withSolid))), [37, 0, 0]);
   // A table this module did not make (12 floats a frame and nothing beside): every frame may be soft or glow.
   const plain = packTextureLutRgba(new Float32Array(12 * 4), 4);
@@ -245,48 +202,15 @@ test('the depth programs read the bit after their own LUT read and the edge pass
   }
 });
 
-test('a baked atlas without frame texels gets them from its pixels when it loads; one with them, or with maps, keeps its own', () => {
-  // E-448: and each frame's solid texels (alpha 255), which the opaque pass's cover counts.
-  // A 6 x 2 atlas: frame a (x 0..1) binary, frame b (x 2..3) a soft texel, frame c (x 4..5) a half one.
-  const w = 6;
-  const h = 2;
+test('E-448, E-576: a frame\'s solid texels, and the largest rectangle of them', () => {
+  // A 6 x 2 picture: frame a (x 0..1) binary, frame b (x 2..3) a soft texel, frame c (x 4..5) a half one.
   const alphas = [0, 255, 255, 40, 200, 0, 255, 0, 255, 255, 255, 255];
-  const data = new Uint8ClampedArray(w * h * 4);
+  const data = new Uint8ClampedArray(alphas.length * 4);
   alphas.forEach((a, i) => { data[i * 4 + 3] = a; });
-  const reads = [];
-  const read = () => {
-    reads.push(1);
-    return { data, x: 0, y: 0, width: w, height: h };
-  };
-  const json = () => ({
-    frames: {
-      a: { frame: { x: 0, y: 0, w: 2, h: 2 } },
-      b: { frame: { x: 2, y: 0, w: 2, h: 2 }, base: { cx: 1, rx: 1, ry: 0.5 } },
-      c: { frame: { x: 4, y: 0, w: 2, h: 2 } },
-    },
-    meta: {},
-  });
-  const old = json();
-  assert.equal(fillFrameTexels(old, read), 3);
-  assert.deepEqual(Object.values(old.frames).map((f) => f.base.texels), [0, FRAME_SOFT, FRAME_HALF]);
-  assert.deepEqual(Object.values(old.frames).map((f) => f.base.solidTexels), [2, 3, 2]);
-  assert.equal(frameSolidTexels({ data, x: 0, y: 0, width: w, height: h }, 0, 0, w, h), 7);
-  // E-576: and each frame's largest solid rectangle (texels from its corner).
-  assert.deepEqual(Object.values(old.frames).map((f) => f.base.solidRect), [[1, 0, 1, 1], [0, 0, 1, 2], [0, 1, 2, 1]]);
-  assert.deepEqual(old.frames.b.base, { cx: 1, rx: 1, ry: 0.5, texels: FRAME_SOFT, solidTexels: 3, solidRect: [0, 0, 1, 2] }, 'its base kept');
-  // A bake with texels but no solid texels (between H-EDGE and E-448): only those are read, its texels kept.
-  const mid = json();
-  for (const f of Object.values(mid.frames)) f.base = { ...(f.base || {}), texels: FRAME_GLOW };
-  assert.equal(fillFrameTexels(mid, read), 3);
-  assert.deepEqual(Object.values(mid.frames).map((f) => [f.base.texels, f.base.solidTexels]), [[FRAME_GLOW, 2], [FRAME_GLOW, 3], [FRAME_GLOW, 2]]);
-  reads.length = 1;
-  assert.equal(reads.length, 1, 'one read');
-  // A bake with texels: nothing read.
-  assert.equal(fillFrameTexels(old, read), 0);
-  assert.equal(reads.length, 1);
-  // An atlas with maps may glow, which its pixels do not say: left unscanned.
-  const mapped = { ...json(), meta: { maps: true } };
-  assert.equal(fillFrameTexels(mapped, read), 0);
-  assert.equal(mapped.frames.a.base, undefined);
-  assert.equal(reads.length, 1);
+  const pixels = { data, x: 0, y: 0, width: 6, height: 2 };
+  const solid = (read) => [0, 2, 4].map((x) => read(pixels, x, 0, 2, 2));
+  assert.deepEqual(solid(frameAlphaKinds), [0, FRAME_SOFT, FRAME_HALF]);
+  assert.deepEqual(solid(frameSolidTexels), [2, 3, 2]);
+  assert.equal(frameSolidTexels(pixels, 0, 0, 6, 2), 7);
+  assert.deepEqual(solid(frameSolidRect), [[1, 0, 1, 1], [0, 0, 1, 2], [0, 1, 2, 1]]);
 });

@@ -18,6 +18,7 @@ import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { SETTER_ARGS } from '../../src/core/setterArgs.js';
@@ -47,22 +48,11 @@ function bindComponents() {
   DirectionalSprite._tables = [];
 }
 
-/** bigAtlas holds the frames and 'civil' is its proxy, as a scene registers them. */
+/** An atlas of one sheet, 'civil', as a scene installs it. */
 function registerCivil() {
-  SpriteSheetRegistry.clearForSceneUnload();
-  const atlas = {};
-  for (const [name, frames] of Object.entries(ANIMS)) atlas[`civil_${name}`] = frames.map((f) => `${name}_${f}`);
-  SpriteSheetRegistry.register('bigAtlas', { animations: atlas });
-  const names = Object.keys(ANIMS);
-  const animations = {};
-  const indexToName = {};
-  names.forEach((name, k) => {
-    animations[name] = { originalName: name, prefixedName: `civil_${name}`, index: k };
-    indexToName[k] = name;
-  });
-  const directions = buildDirectionTable('civil', undefined, names, []);
-  SpriteSheetRegistry.registerProxy('civil', { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil_', animations, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set('civil', new Map());
+  const animations = Object.fromEntries(Object.entries(ANIMS).map(([name, frames]) => [name, frames.length]));
+  const directions = buildDirectionTable('civil', undefined, Object.keys(ANIMS), []);
+  installAtlas({ sheets: { civil: { animations } } }, { civil: { directions } });
   return SpriteSheetRegistry.getSpritesheetId('civil');
 }
 

@@ -15,14 +15,13 @@
 // expands a root on the CPU.
 
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
+import { PLACE_FLOATS } from '../core/pieceTables.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
   EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS, emitTextureTablesLayout,
-  sheetStateSpan,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
-
 
 /** wasm/preRenderEmit.c's column table, slot for slot. */
 export const EMIT_SLOTS = [
@@ -322,8 +321,7 @@ function arrayLength(a) {
 }
 
 /**
- * What the tables need of one asset: the lengths of its arrays and the bytes the copied ones take, or null when it is
- * malformed (an array that is not one, frame lists of two lengths, pieces past the piece arrays, bounds that are
+ * What the tables need of one asset: the lengths of its arrays, or null when it is malformed (an array that is not one, frame lists of two lengths, layers past the piece tables, bounds that are
  * not numbers): its characters are then not drawn, and pre-render says so. DX-ONEPATH: the tables hold the clips'
  * frame counts and rates, timing rows, LUT and most layers; the checks cover the frames and pieces too, which the
  * clips' most layers and Pixi's clip table read.
@@ -359,36 +357,43 @@ function planAsset(asset) {
   }
   const bounds = [asset.assetBoundsMinX ?? 0, asset.assetBoundsMinY ?? 0, asset.assetBoundsMaxX ?? 0, asset.assetBoundsMaxY ?? 0];
   if (bounds.some((v) => typeof v !== 'number')) return null;
-  if (pieces > 0) {
-    for (const name of ['pieceX', 'pieceY', 'pieceScaleX', 'pieceScaleY', 'pieceAlpha', 'pieceAnchorX', 'pieceAnchorY']) {
-      if (!(arrayLength(asset[name]) >= pieces)) return null;
-    }
-    if (!(arrayLength(asset.pieceTextureId) >= pieces)) return null;
-    // pieceRotC ? pieceRotC[p] : Math.cos(pieceRotation[p]), and the same for the sine (an empty array is truthy).
-    const rotation = arrayLength(asset.pieceRotation) >= pieces;
-    for (const name of ['pieceRotC', 'pieceRotS']) {
-      if (asset[name] == null ? !rotation : !(arrayLength(asset[name]) >= pieces)) return null;
-    }
-  }
-  const line = (bytes) => Math.ceil(bytes / 8) * 8;
-  const bytes = line(L.clipCount * 2) + line(L.clipRate * 4) + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
-  return { L, bytes };
+  if (pieces > 0 && !hasPieceTables(asset, pieces)) return null;
+  return L;
+}
+
+/** Whether an asset has its piece tables (pieceTables.js), with a row for each of its `layers` layers. */
+function hasPieceTables(asset, layers) {
+  return arrayLength(asset.layerPiece) >= layers && arrayLength(asset.layerPlace) >= layers
+    && arrayLength(asset.places) >= PLACE_FLOATS && arrayLength(asset.pieceTextureId) > 0
+    && arrayLength(asset.pieceAnchor) === 2 * asset.pieceTextureId.length;
+}
+
+const tableBytes = (Ctor, n) => Math.ceil((n * Ctor.BYTES_PER_ELEMENT) / 8) * 8;
+
+/** The bytes an asset's tables take: the arrays `laid` has are another asset's too (pieceTables.js shares equal ones). */
+function assetTablesBytes(asset, L, laid) {
+  let bytes = tableBytes(Uint16Array, L.clipCount); // its clips' most layers
+  for (const [Ctor, source, n] of [
+    [Uint16Array, asset.clipFrameCount, L.clipCount], [Float32Array, asset.clipFrameRate, L.clipRate],
+    [Uint32Array, asset.clipTiming, L.timing], [Uint16Array, asset.lut, L.lut],
+  ]) if (!laid.has(source)) bytes += tableBytes(Ctor, n);
+  return bytes;
 }
 
 /**
- * The bytes of tables the emit kernel needs for these compiled assets (the `compiledAssets` of Scene.prepareAdobeAnimateAssets,
- * Adobe Animate characters and .lpc ones, before finalizeTextureIds gives them their texture ids): what writeEmitAdobeAssets
- * lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
+ * The bytes of tables the emit kernel needs for a scene's piece characters (Adobe Animate and .lpc ones, before the atlas
+ * gives them their texture ids): what writeEmitAdobeAssets lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
  * @param {Record<string, object> | Array<object>} compiledAssets
  * @returns {number}
  */
 export function emitAdobeTablesBytes(compiledAssets) {
   let bytes = 0;
+  const laid = new Set();
   for (const asset of Object.values(compiledAssets || {})) {
-    if (!asset) continue;
-    // The texture ids are one per piece sprite name (finalizeTextureIds): their bytes are the same whatever the ids.
-    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint32Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
-    if (plan) bytes += plan.bytes;
+    const plan = asset ? planAsset(asset) : null;
+    if (!plan) continue;
+    bytes += assetTablesBytes(asset, plan, laid);
+    laid.add(asset.clipFrameCount).add(asset.clipFrameRate).add(asset.clipTiming).add(asset.lut);
   }
   return bytes;
 }
@@ -425,12 +430,17 @@ export function writeEmitAdobeAssets(b, assets) {
   let at = dirByte + dirBytes;
   /** The first `n` values of a typed or a plain array. */
   const first = (src, n) => (ArrayBuffer.isView(src) ? src.subarray(0, n) : src.slice(0, n));
-  /** Copy `src`'s first `n` values as `Ctor` at the next free byte; returns that byte (0 for an empty array). */
+  /** The byte of each array copied so far: an array of several assets is copied once. */
+  const laid = new Map();
+  /** Copy `src`'s first `n` values as `Ctor` at the next free byte; returns its byte (0 for an empty array). */
   const put = (Ctor, src, n) => {
     if (n === 0) return 0;
+    const there = laid.get(src);
+    if (there !== undefined) return there;
     const byte = at;
     new Ctor(buffer, byte, n).set(first(src, n));
-    at += Math.ceil((n * Ctor.BYTES_PER_ELEMENT) / 8) * 8;
+    at += tableBytes(Ctor, n);
+    laid.set(src, byte);
     return byte;
   };
   for (let id = 0; id < ids; id++) {
@@ -443,11 +453,12 @@ export function writeEmitAdobeAssets(b, assets) {
       skipped.push({ name: String(asset.name ?? id), bytes: 0, reason: 'malformed' });
       continue;
     }
-    if (at + plan.bytes > end) {
-      skipped.push({ name: String(asset.name ?? id), bytes: plan.bytes, reason: 'room' });
+    const bytes = assetTablesBytes(asset, plan, laid);
+    if (at + bytes > end) {
+      skipped.push({ name: String(asset.name ?? id), bytes, reason: 'room' });
       continue;
     }
-    const n = plan.L;
+    const n = plan;
     words[r + REC.clipCountLen] = n.clipCount;
     words[r + REC.clipCount] = put(Uint16Array, asset.clipFrameCount, n.clipCount);
     words[r + REC.clipRateLen] = n.clipRate;
@@ -721,7 +732,7 @@ const TEXTURE_SLOTS = ['tSheetSpans', 'tSheetMap', 'tSheets', 'tFrameCount', 'tF
 /**
  * DX-ONEPATH decision 2: the texture metadata as the kernel's tables (wasmMemoryMap.js emitTextureTablesLayout) in the
  * `bytes` bytes at `byte` of `buffer`: each sheet's span of the sheet map, the sheet map (proxyToGlobalAnim[sheet][state],
- * -1 in its holes), the frame count and first frame of each global animation, the frame sizes.
+ * -1 in a hole), the frame count and first frame of each global animation, the frame sizes.
  * @returns {Record<string, number>|null} the table's values for TEXTURE_SLOTS, or null when the metadata does not fit
  *   the region or has a hole the kernel cannot hold
  */
@@ -744,17 +755,11 @@ export function placeEmitTextureTables(buffer, byte, bytes, meta) {
   const proxy = meta.proxyToGlobalAnim || {};
   let at = 0;
   for (let sheet = 0; sheet < T.sheets; sheet++) {
-    const states = proxy[sheet];
-    const span = sheetStateSpan(states);
+    const states = proxy[sheet] || [];
     spans[2 * sheet] = at;
-    spans[2 * sheet + 1] = span;
-    for (const [stateKey, g] of Object.entries(states || {})) {
-      const state = Number(stateKey);
-      if (!Number.isInteger(state) || state < 0) continue;
-      if (!Number.isInteger(g) || g < 0) return null;
-      map[at + state] = g;
-    }
-    at += span;
+    spans[2 * sheet + 1] = states.length;
+    for (let state = 0; state < states.length; state++) if (states[state] !== undefined) map[at + state] = states[state];
+    at += states.length;
   }
   new Int32Array(buffer, base + T.frameCountByte, T.animations).set(counts);
   new Int32Array(buffer, base + T.frameStartByte, T.animations).set(starts);

@@ -17,5 +17,5 @@ export function lpcCharacterAssets(names) {
   return Object.fromEntries(names.map((name) => [name, { url: lpcCharacterUrl(name) }]));
 }
 
-/** Where the bench's generated inputs go (bakeCrowdAtlases.mjs's atlases, atlasFillPng.mjs's fillers): out of git. */
+/** Where the bench's generated inputs go (lpcCrowdScene's bakes, atlasFillPng.mjs's fillers): out of git. */
 export const LPC_GENERATED_DIR = '/tests/results/lpcCrowd';

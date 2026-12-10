@@ -10,6 +10,7 @@ import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Scene } from '../../src/core/scene.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 function assertApprox(actual, expected, epsilon = 0.00001) {
   assert.ok(Math.abs(actual - expected) <= epsilon, `expected ${actual} to be close to ${expected}`);
@@ -212,7 +213,7 @@ test('Decoration.spawn and DecorationPool.spawn share the same pool indices', { 
 
 test('spawnMany takes one value per decoration from arrays, and reports their pool indices', { concurrency: false }, () => {
   const restore = setupDecorationPool(4);
-  SpriteSheetRegistry.register('bigAtlas', { animations: { rock: ['rock'], grass1: ['grass1'], grass2: ['grass2'] } });
+  installAtlas({ animations: { rock: 1, grass1: 1, grass2: 1 } });
   const C = DecorationComponent;
   try {
     const out = new Int32Array(3).fill(-1);
@@ -242,7 +243,7 @@ test('spawnMany takes one value per decoration from arrays, and reports their po
     assert.deepEqual([...more.subarray(1)], [-1, -1], 'out has only the spawned ones');
     assert.equal(DecorationPool.spawnMany({ count: 2, x: 5, y: 5 }), 0, 'and the plain path still stops at a full pool');
   } finally {
-    SpriteSheetRegistry.spritesheets.delete('bigAtlas');
+    SpriteSheetRegistry.clearForSceneUnload();
     restore();
   }
 });

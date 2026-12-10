@@ -3,9 +3,10 @@
 // as its colour, so the G-buffer reads per-piece normals and turns them with each layer (faceMap.js vNormalTurn).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
+import { paintMapsPage } from '../../src/core/atlas/twinPage.js';
 import { twinPageTexel } from '../../src/render/spriteMaps.js';
-import { MemImage, withMemCanvas } from './startupAtlasFixtures.mjs';
+import { packedFrame } from '../helpers/atlas.mjs';
+import { MemImage, packByName, withMemCanvas } from './startupAtlasFixtures.mjs';
 
 const PIECE = 8;
 const W = PIECE * 2;
@@ -38,14 +39,14 @@ function pieceSheet(withNormals) {
 }
 
 async function build(withNormals) {
-  const opts = { maxAtlasWidth: 256, maxAtlasHeight: 256, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, keepMapsTexels: true, builtins: [] };
-  return withMemCanvas(() => buildBigAtlas({ spritesheets: { w: pieceSheet(withNormals) } }, opts));
+  const opts = { maxAtlasWidth: 256, maxAtlasHeight: 256, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
+  return withMemCanvas(() => packByName({ spritesheets: { w: pieceSheet(withNormals) } }, opts));
 }
 
 test('an .lpc normal map: each piece has its window on a normal-only twin page, with its own normals', async () => {
   const packed = await build(true);
   assert.equal(packed.json.meta.mapsFormat, 'normalOnly', 'a normal map alone: the half-size page');
-  const { w, h } = packed.mapsSize;
+  const { w, h } = packed.json.meta.mapsSize;
   for (const [name, sign] of [['w_a', 1], ['w_b', -1]]) {
     const frame = packed.json.frames[name];
     assert.ok(frame.maps, `${name} has a window on the twin page`);
@@ -80,9 +81,9 @@ test('normal maps past one page of the atlas take a larger one, each frame its o
     faces[`s${k}`] = (100 + k * 6 - 128) / 127;
   }
   // 16 rectangles of 4 x 4, 4 texels apart: four fit a page of 16 x 16.
-  const opts = { maxAtlasWidth: 16, maxAtlasHeight: 16, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, keepMapsTexels: true, builtins: [] };
-  const packed = await withMemCanvas(() => buildBigAtlas({ spritesheets }, opts));
-  const { w, h } = packed.mapsSize;
+  const opts = { maxAtlasWidth: 16, maxAtlasHeight: 16, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
+  const packed = await withMemCanvas(() => packByName({ spritesheets }, opts));
+  const { w, h } = packed.json.meta.mapsSize;
   // 'normalOnly' holds two texels of the page in one.
   assert.ok(w * 2 > 16 || h > 16, `a page of ${w * 2} x ${h}`);
   for (const [sheet, ny] of Object.entries(faces)) {
@@ -93,4 +94,26 @@ test('normal maps past one page of the atlas take a larger one, each frame its o
       assert.ok(Math.abs(Math.abs(at.normal[1]) - Math.abs(ny)) < 0.08, `${name}: ${at.normal} against ${ny}`);
     }
   }
+});
+
+// The page is as large as its windows need, not spread over the atlas's largest: the 47 characters of LPC Crowd took
+// 4096 x 3836 texels of video memory for windows of three quarters of that.
+test('the twin page is sized to its windows, whatever the atlas may grow to', () => {
+  let room = 0;
+  const frames = Array.from({ length: 400 }, (_, k) => {
+    const w = 6 + (k * 7) % 15;
+    const h = 5 + (k * 11) % 17;
+    room += (w + (w & 1) + 4) * (h + (h & 1) + 4);
+    // Every frame a normal of its own, or they would share.
+    const image = (rgba) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => rgba[i & 3]), x: 0, y: 0, width: w, height: h });
+    const normalImg = image([60 + (k % 20) * 7, 60 + Math.floor(k / 20) * 7, 220, 255]);
+    return packedFrame({ sourceImg: image([9, 9, 9, 255]), maps: { heightImg: null, normalImg, reliefImg: null, maxHeight: 0 } });
+  });
+  const page = paintMapsPage(frames, 4096, 4096);
+  assert.equal(new Set(frames.map((d) => `${d.mapsAt.x},${d.mapsAt.y}`)).size, 400);
+  assert.ok(page.width * page.height < 1.15 * room, `${page.width} x ${page.height} for ${room} texels`);
+  // A long one still gets a page that holds it.
+  const long = { data: new Uint8ClampedArray(300 * 2 * 4).fill(255), x: 0, y: 0, width: 300, height: 2 };
+  const alone = paintMapsPage([packedFrame({ sourceImg: long, maps: { ...frames[0].maps, normalImg: long } })], 4096, 4096);
+  assert.deepEqual([alone.width, alone.height], [304, 6]);
 });

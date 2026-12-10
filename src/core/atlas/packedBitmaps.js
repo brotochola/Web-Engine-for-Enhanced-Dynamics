@@ -1,24 +1,26 @@
-// The renderer's bitmaps of a packed atlas (atlasBuild.js buildBigAtlas's result), in the atlas worker or on the page.
+// The renderer's bitmaps of an atlas: its pages', as pictures, and its twin page's, as data.
 
 /** A canvas's bitmap (an OffscreenCanvas gives its pixels up). */
 function bitmapOf(canvas) {
   return typeof canvas.transferToImageBitmap === 'function' ? canvas.transferToImageBitmap() : createImageBitmap(canvas);
 }
 
+/** The bitmaps of a packed atlas's canvases, a page each, after anything read them back. */
+export function pageBitmaps(canvases) {
+  return Promise.all(canvases.map(bitmapOf));
+}
+
+/** A picture that holds data, not colour: no premultiplied alpha (it would round a height under a low A) and no colour space. */
+export function dataBitmap(source) {
+  return createImageBitmap(source, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
 /**
- * The atlas from its pages' canvases (after anything read them back: an OffscreenCanvas gives its pixels up), a bitmap a
- * page (DX-ONEPATH step 5), the twin page from its texels as data: no premultiplied alpha, no colour space (a 2D canvas
- * would round a height under a low A).
- * @param {{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null }} packed
- * @returns {Promise<{ imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null }>}
+ * The twin page's bitmap, from its texels.
+ * @param {Uint8ClampedArray | null} texels null: no sheet has maps
+ * @param {{ w: number, h: number } | null} size
+ * @returns {Promise<ImageBitmap | null>}
  */
-export async function packedBitmaps(packed) {
-  const imageBitmaps = await Promise.all(packed.canvases.map(bitmapOf));
-  const mapsBitmap = packed.mapsTexels && packed.mapsSize
-    ? await createImageBitmap(new ImageData(packed.mapsTexels, packed.mapsSize.w, packed.mapsSize.h), {
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-    })
-    : null;
-  return { imageBitmaps, mapsBitmap };
+export async function mapsBitmapOf(texels, size) {
+  return texels !== null ? dataBitmap(new ImageData(texels, size.w, size.h)) : null;
 }

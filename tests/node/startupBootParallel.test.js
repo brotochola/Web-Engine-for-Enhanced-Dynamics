@@ -49,9 +49,9 @@ test('the asset loads start at the top of init and run under the Box2D block; wi
     scene.config.canvasWidth = 640;
     scene.config.canvasHeight = 360;
     // The atlas pack and install need a page (a 2D canvas, the registries' sheets): stand-ins that record when.
-    const atlas = { json: { frames: {}, animations: {}, meta: {} } };
-    scene._packBigAtlas = async () => {
-      loadMark('test atlas packed');
+    const atlas = {};
+    scene._loadAtlas = async (onCharacters) => {
+      onCharacters({});
       return atlas;
     };
     let installed = null;

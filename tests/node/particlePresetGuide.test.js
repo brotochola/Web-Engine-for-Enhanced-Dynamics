@@ -11,7 +11,7 @@ import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Flash } from '../../src/core/flash.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { seededRandom } from '../../src/util/utils.js';
 
 // E-538: the guide's preset examples run as written (docs/guide/PARTICLES.md's "Presets" section, FLASHES.md's
@@ -47,10 +47,7 @@ function setup() {
   ParticleEmitter.initialize(256);
   ParticleEmitter.initializeFreeList(new SharedArrayBuffer(512), new SharedArrayBuffer(8));
   ParticleEmitter.resetFreeListInterleaved(1);
-  SpriteSheetRegistry.clearForSceneUnload();
-  SpriteSheetRegistry.register('bigAtlas', {
-    animations: { spark: ['spark'], square: ['square'], muzzle1: ['muzzle1'], muzzle2: ['muzzle2'], muzzle3: ['muzzle3'] },
-  });
+  installAtlas({ animations: { spark: 1, square: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1 } });
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
   Transform.x = new Float32Array(N);
   Transform.y = new Float32Array(N);

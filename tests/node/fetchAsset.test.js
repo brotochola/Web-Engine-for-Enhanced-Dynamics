@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { loadImage, loadSpritesheet } from '../../src/core/atlas/sourceFrames.js';
 import { fetchAsset, fetchAssetJson, fetchAssetRead } from '../../src/util/fetchAsset.js';
 
 const PAGE = '<!doctype html><html><body>Not Found</body></html>';
@@ -55,7 +55,7 @@ test('fetchAssetJson says when a 200 is not JSON (a dev server\'s index page)', 
 test('a spritesheet whose JSON 404s names it, not "Unexpected token"', async () => {
   const restore = serve({ 'img/hero.png': [200, 'png', 'OK'] });
   try {
-    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'img/hero.json', png: 'img/hero.png' }), {
+    await assert.rejects(loadSpritesheet('hero', { json: 'img/hero.json', png: 'img/hero.png' }), {
       message: 'WeedJS: could not load spritesheet "hero" JSON img/hero.json: HTTP 404 Not Found',
     });
   } finally {
@@ -66,7 +66,7 @@ test('a spritesheet whose JSON 404s names it, not "Unexpected token"', async () 
 test('an image that does not load names its URL and status, in a worker and on a page', async () => {
   const restore = serve({});
   try {
-    await assert.rejects(SpriteSheetRegistry._loadImage('img/missing.png'), {
+    await assert.rejects(loadImage('img/missing.png'), {
       message: 'WeedJS: could not load image img/missing.png: HTTP 404 Not Found',
     });
     // A page: an <img>, whose error event says nothing.
@@ -75,7 +75,7 @@ test('an image that does not load names its URL and status, in a worker and on a
         setTimeout(() => this.onerror(new Event('error')), 0);
       }
     };
-    await assert.rejects(SpriteSheetRegistry._loadImage('img/missing.png'), {
+    await assert.rejects(loadImage('img/missing.png'), {
       message: 'WeedJS: could not load image img/missing.png: HTTP 404 Not Found',
     });
   } finally {

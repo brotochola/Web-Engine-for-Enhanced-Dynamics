@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { NavGrid } from '../../src/core/navGrid.js';
 import { TileMap } from '../../src/core/tileMap.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -37,28 +38,11 @@ function captured(fn) {
 // ---- SpriteSheetRegistry ----
 
 function installSheets() {
-  SpriteSheetRegistry.clearForSceneUnload();
-  const frame = (w, h) => ({ frame: { x: 0, y: 0, w, h }, sourceSize: { w, h } });
-  SpriteSheetRegistry.register('bigAtlas', {
-    frames: { civil1_walk_0: frame(8, 8), civil1_walk_1: frame(8, 8), civil1_walk_2: frame(8, 8), civil1_idle_0: frame(8, 8) },
-    animations: {
-      civil1_walk: ['civil1_walk_0', 'civil1_walk_1', 'civil1_walk_2'],
-      civil1_idle: ['civil1_idle_0'],
+  installAtlas({
+    sheets: {
+      civil1: { animations: { walk: 3, idle: ['civil1_idle_0'] } },
+      fire: { animations: { burn: ['f0', 'f1'] } },
     },
-  });
-  SpriteSheetRegistry.registerProxy('civil1', {
-    isProxy: true,
-    targetSheet: 'bigAtlas',
-    prefix: 'civil1_',
-    animations: {
-      walk: { index: 0, prefixedName: 'civil1_walk' },
-      idle: { index: 1, prefixedName: 'civil1_idle' },
-    },
-    indexToName: { 0: 'walk', 1: 'idle' },
-  });
-  SpriteSheetRegistry.register('fire', {
-    frames: { f0: frame(4, 4), f1: frame(4, 4) },
-    animations: { burn: ['f0', 'f1'] },
   });
 }
 
@@ -118,7 +102,7 @@ test('SpriteSheetRegistry.validateSpriteConfig only warns about a custom animati
   }
 });
 
-test('SpriteSheetRegistry.getAnimationData returns the animation record of a direct sheet and of a proxy sheet', () => {
+test('SpriteSheetRegistry.getAnimationData returns the animation record of a sheet: its index there and its frames', () => {
   installSheets();
   try {
     assert.deepEqual(SpriteSheetRegistry.getAnimationData('fire', 'burn'), {
@@ -126,7 +110,7 @@ test('SpriteSheetRegistry.getAnimationData returns the animation record of a dir
       frameCount: 2,
       frames: ['f0', 'f1'],
     });
-    assert.deepEqual(SpriteSheetRegistry.getAnimationData('civil1', 'idle'), { index: 1, prefixedName: 'civil1_idle' });
+    assert.deepEqual(SpriteSheetRegistry.getAnimationData('civil1', 'idle'), { index: 1, frameCount: 1, frames: ['civil1_idle_0'] });
     assert.equal(SpriteSheetRegistry.getAnimationData('fire', 'nope'), undefined);
     assert.equal(SpriteSheetRegistry.getAnimationData('nosheet', 'burn'), undefined);
   } finally {
@@ -134,18 +118,17 @@ test('SpriteSheetRegistry.getAnimationData returns the animation record of a dir
   }
 });
 
-test('SpriteSheetRegistry.getAnimationFrameCount counts frames for direct, proxy and unregistered sheets', () => {
+test('SpriteSheetRegistry.getAnimationFrameCount counts the frames of a sheet\'s animation, on the page and in a worker', () => {
   installSheets();
   try {
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('fire', 'burn'), 2);
-    // A proxy sheet counts the frames of its bigAtlas animation.
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'walk'), 3);
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'idle'), 1);
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'nope'), 0);
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('fire', 'nope'), 0);
-    // A sheet this thread never registered (a worker) resolves by the bigAtlas naming convention sheet_anim.
-    assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'walk'), 3);
-    SpriteSheetRegistry.spritesheets.delete('civil1');
+    assert.equal(SpriteSheetRegistry.getAnimationFrameCount('nosheet', 'walk'), 0);
+    // A worker's registry, read from the page's as its init message carries it, counts the same.
+    SpriteSheetRegistry.deserialize(structuredClone(SpriteSheetRegistry.serialize()));
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'walk'), 3);
     assert.equal(SpriteSheetRegistry.getAnimationFrameCount('civil1', 'nope'), 0);
     // No bigAtlas and no sheet: nothing to count.

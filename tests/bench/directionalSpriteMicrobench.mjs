@@ -23,6 +23,7 @@ import { Transform } from '../../src/components/transform.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { checksumInts, isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
 const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'idle_up', 'idle_left', 'idle_down', 'idle_right'];
@@ -30,21 +31,21 @@ const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'idle_up', 'idle
 const CHECK_FRAMES = 120;
 const RENDER = Array.from({ length: 32 }, (_, i) => `drive_${i}`);
 
+// The atlas built so far: a sheet() call installs it again with one more sheet, so the ids of the earlier ones stay.
+let atlasSpec = { sheets: {} };
+let sheetMarks = {};
+
 function sheet(name, animations, spec) {
-  const indexToName = {};
-  const anims = {};
-  animations.forEach((n, k) => {
-    indexToName[k] = n;
-    anims[n] = { originalName: n, index: k };
-  });
-  const directions = buildDirectionTable(name, spec, animations);
-  SpriteSheetRegistry.registerProxy(name, { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: anims, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set(name, new Map(animations.map((n) => [`${name}_${n}`, { w: 64, h: 64 }])));
+  atlasSpec.sheets[name] = { animations: Object.fromEntries(animations.map((n) => [n, 1])) };
+  sheetMarks[name] = { directions: buildDirectionTable(name, spec, animations) };
+  installAtlas(atlasSpec, sheetMarks);
   return SpriteSheetRegistry.getSpritesheetId(name);
 }
 
 function bind(n) {
   SpriteSheetRegistry.clearForSceneUnload();
+  atlasSpec = { sheets: {} };
+  sheetMarks = {};
   SpriteRenderer.initializeArrays(new SharedArrayBuffer(SpriteRenderer.getBufferSize(n)), n);
   DirectionalSprite.initializeArrays(new SharedArrayBuffer(DirectionalSprite.getBufferSize(n)), n);
   RigidBody.initializeArrays(new SharedArrayBuffer(RigidBody.getBufferSize(n)), n);

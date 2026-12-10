@@ -89,10 +89,10 @@ export function prismMapsFor(pixels) {
 /**
  * The prism a frame of an isometric sheet shows: its footprint and height, and (with `maps`) its height and normal maps.
  * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels the sheet's
- *   pixels the trim read (atlasBuild's sheetPixels); outside them is transparent
+ *   pixels the trim read (sourceFrames.js); outside them is transparent
  * @param {{ x: number, y: number, w: number, h: number }} frame the frame's untrimmed rectangle in the sheet
  * @param {{ x: number, y: number, width: number, height: number } | null} trim the frame's visible part, relative to it
- *   (getTrimBoundsInPixels); null scans the whole frame
+ *   (frameScan.js scanFrames); null scans the whole frame
  * @param {{ anchorX: number, anchorY: number, floorScaleY: number, heightScaleY: number }} spec the anchor the entities
  *   draw the frame on (fractions of its untrimmed size: the footprint is around it, as readFootprint's) and the camera the
  *   art was drawn for (the sheet's artCamera, else the scene's)

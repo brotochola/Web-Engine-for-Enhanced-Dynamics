@@ -6,7 +6,7 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
-import { frameTextureIds } from '../../src/core/atlas/atlasFrames.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { randomRange, rngFill, seededRandom } from '../../src/util/utils.js';
@@ -349,15 +349,11 @@ test('group bounds hold the whole sprite when it is turned, when it spins and wh
 
 test('group bounds hold a particle of one frame of a sheet, as wide as that frame', { concurrency: false }, () => {
   const restore = setup();
-  const frame = (w, h) => ({ frame: { x: 0, y: 0, w, h }, sourceSize: { w, h } });
-  const json = {
-    frames: { boom_0: frame(40, 40), boom_1: frame(300, 200) },
-    animations: { _empty: ['boom_0'], boom: ['boom_0', 'boom_1'] },
-    meta: {},
-  };
   try {
-    SpriteSheetRegistry.register('bigAtlas', json);
-    SpriteSheetRegistry.setDecalFrameMapping(frameTextureIds(json));
+    installAtlas({
+      animations: { _empty: ['boom_0'], boom: ['boom_0', 'boom_1'] },
+      frames: { boom_0: { w: 40, h: 40 }, boom_1: { w: 300, h: 200 } },
+    });
     const g = ring(0).groups;
     ParticleEmitter.emitGpu({ layer: 'smoke', x: 1000, y: 500, lifespan: 1000, spritesheet: 'bigAtlas', animation: 'boom', frame: 1 });
     assert.ok(g[GPU_GROUP.MAX_X_F] - g[GPU_GROUP.MIN_X_F] >= 300, `${g[GPU_GROUP.MAX_X_F] - g[GPU_GROUP.MIN_X_F]} px`);

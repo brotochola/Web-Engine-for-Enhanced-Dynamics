@@ -835,12 +835,10 @@ export class GpuParticles {
   }
 
   /**
-   * The half size (px) of texture `id` into CALL[HALF] when it is the largest so far; DEFAULT_HALF_SIZE when unknown. An
-   * id is an animation's, or the one of the single frame `name`, whose size the atlas keeps by name.
+   * The half size (px) of texture `id` into CALL[HALF] when it is the largest so far; DEFAULT_HALF_SIZE when unknown.
    */
-  static _noteFrameSize(id, name) {
-    const sheet = SpriteSheetRegistry.getSpritesheetId?.('bigAtlas');
-    const dims = sheet ? SpriteSheetRegistry.frameSizeOf(sheet, id) ?? SpriteSheetRegistry.frameDimensions.get('bigAtlas')?.get(name) : null;
+  static _noteFrameSize(id) {
+    const dims = SpriteSheetRegistry.textureSizeOf(id);
     const h = dims ? Math.max(dims.w, dims.h) * 0.5 : DEFAULT_HALF_SIZE;
     if (h > CALL[HALF]) CALL[HALF] = h;
   }
@@ -861,7 +859,7 @@ export class GpuParticles {
         const name = SpriteSheetRegistry.getFrameName(cfg.spritesheet, cfg.animation, cfg.frame[f]);
         if (!name) continue;
         ids[wrote] = SpriteSheetRegistry.getTextureId(name);
-        this._noteFrameSize(ids[wrote], name);
+        this._noteFrameSize(ids[wrote]);
         wrote++;
       }
       if (wrote > 1 && cfg.anim === 'random') random = wrote;
@@ -873,7 +871,7 @@ export class GpuParticles {
         name = SpriteSheetRegistry.getFrameName(cfg.spritesheet, cfg.animation, cfg.frame ?? 0);
       }
       ids[0] = name ? SpriteSheetRegistry.getTextureId(name) : 0;
-      this._noteFrameSize(ids[0], name);
+      this._noteFrameSize(ids[0]);
     }
     if (!(CALL[HALF] > 0)) CALL[HALF] = DEFAULT_HALF_SIZE;
     this._frameCount = count;

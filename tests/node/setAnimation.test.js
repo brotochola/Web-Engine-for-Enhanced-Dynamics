@@ -5,6 +5,7 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { runSetAnimationMicrobench } from '../bench/setAnimationMicrobench.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // setAnimation is meant to be called every tick (no "last direction" field in
 // game code): unchanged, it builds no string. Its index cache is per sheet, and
@@ -12,8 +13,7 @@ import { runSetAnimationMicrobench } from '../bench/setAnimationMicrobench.mjs';
 
 const N = 4;
 SpriteRenderer.initializeArrays(new SharedArrayBuffer(SpriteRenderer.getBufferSize(N)), N);
-SpriteSheetRegistry.register('pairA', { animations: { n: ['a0'], s: ['a1'] } });
-SpriteSheetRegistry.register('pairB', { animations: { s: ['b0'], n: ['b1'] } });
+installAtlas({ sheets: { pairA: { animations: { n: 1, s: 1 } }, pairB: { animations: { s: 1, n: 1 } } } });
 
 class Walker extends GameObject {
   static components = [SpriteRenderer];

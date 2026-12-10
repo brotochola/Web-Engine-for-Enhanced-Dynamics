@@ -18,16 +18,14 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const DIRS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 
 export function setupSetAnimation(n) {
   SpriteRenderer.initializeArrays(new SharedArrayBuffer(SpriteRenderer.getBufferSize(n)), n);
-  const animations = {};
-  for (const d of DIRS) animations[d] = [`${d}_0`, `${d}_1`, `${d}_2`];
-  for (const sheet of ['bugA', 'bugB']) {
-    if (!SpriteSheetRegistry.spritesheets.has(sheet)) SpriteSheetRegistry.register(sheet, { animations });
-  }
+  const animations = Object.fromEntries(DIRS.map((d) => [d, 3]));
+  installAtlas({ sheets: { bugA: { animations }, bugB: { animations } } });
   class Bug extends GameObject {
     static components = [SpriteRenderer];
   }

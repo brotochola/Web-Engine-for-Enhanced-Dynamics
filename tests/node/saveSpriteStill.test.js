@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, SPRITE_STILL, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { captureSavePayload, applySavePayloadToScene, encodeSave, decodeSave } from '../../src/core/save/saveGame.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 class Body extends GameObject {
   static serializable = true;
@@ -21,33 +21,13 @@ class Body extends GameObject {
  * An atlas as atlasBuild.js lays it out: `textures` (one-frame animations of their own name) first, then civil1's
  * animations prefixed with its name, their frames `civil1_hurt_0` …; `order` its animations' order.
  */
-function atlasJson(textures, order) {
-  const animations = {};
-  const frames = {};
-  const frame = (name) => {
-    frames[name] = { frame: { x: 0, y: 0, w: 16, h: 32 }, sourceSize: { w: 16, h: 32 } };
-  };
-  for (const name of textures) {
-    animations[name] = [name];
-    frame(name);
-  }
+function install(textures, order) {
   const counts = { walk_down: 6, hurt: 4 };
-  const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil1_', animations: {}, indexToName: {} };
-  order.forEach((anim, k) => {
-    const prefixedName = `civil1_${anim}`;
-    animations[prefixedName] = Array.from({ length: counts[anim] }, (_, f) => `${prefixedName}_${f}`);
-    for (const f of animations[prefixedName]) frame(f);
-    proxy.animations[anim] = { originalName: anim, prefixedName, index: k };
-    proxy.indexToName[k] = anim;
-  });
-  return { animations, frames, meta: { proxySheets: { civil1: proxy } } };
-}
-
-function installAtlas(json) {
-  SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(json.meta.proxySheets)) SpriteSheetRegistry.registerProxy(name, { ...proxy });
+  installAtlas({
+    animations: Object.fromEntries(textures.map((name) => [name, 1])),
+    sheets: { civil1: { animations: Object.fromEntries(order.map((anim) => [anim, counts[anim]])) } },
+  });
 }
 
 /** What entity i shows: [sheet, animation, frame, isAnimated]. */
@@ -56,7 +36,7 @@ function shown(i) {
 }
 
 test('N-490: a still of a longer animation loads into a re-baked atlas on the same frame, frozen', async () => {
-  installAtlas(atlasJson(['_empty', 'rock1'], ['walk_down', 'hurt']));
+  install(['_empty', 'rock1'], ['walk_down', 'hurt']);
   const { scene } = await buildSaveWorld([{ class: Body, pool: 8, live: 4 }]);
   const live = liveIndicesOf(Body);
   SpriteRenderer.setSprite(live[0], 'civil1', 'hurt', -1);
@@ -74,7 +54,7 @@ test('N-490: a still of a longer animation loads into a re-baked atlas on the sa
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
   // Re-baked: more textures first and civil1's animations the other way round, so every id moved.
-  installAtlas(atlasJson(['_empty', 'grass0', 'grass1', 'grass2', 'rock1'], ['hurt', 'walk_down']));
+  install(['_empty', 'grass0', 'grass1', 'grass2', 'rock1'], ['hurt', 'walk_down']);
   const result = await applySavePayloadToScene(scene, await decodeSave(bytes));
   assert.equal(result.restored, live.length);
   for (let k = 0; k < result.idPairs.length; k += 2) {

@@ -1,110 +1,107 @@
-// SST-5 steps 1-3: a scene's atlas packed from its images and spritesheets off the page's main thread. The atlas worker
-// fetches and decodes every source, reads each sheet's pixels once (trim, standing base, texels), packs, draws the atlas
-// (atlasBuild.js), reads the decal textures from it and hands back the json, the renderer's bitmaps and the decal
-// textures; the page only draws the built-in textures (small canvases, utils.js's) and registers the ids. Where there is
-// no worker the page does the same on its own thread: the same atlas. SST-6: either loads it from the atlas cache
+// SST-5 steps 1-3: a scene's atlas from its source files, off the page's main thread. The atlas worker reads every source,
+// compiles the piece characters, packs and draws the atlas (atlasPackJob.js) and hands back its tables, the renderer's
+// bitmaps and the decal textures; the page only draws the built-in textures (small canvases, utils.js's). Where there is no
+// worker the page does the same on its own thread: the same atlas. SST-6: either loads it from the atlas cache
 // (atlasCache.js) when the same scene packed it before (config.assets.atlasCache, on unless false).
 
-import { resolvedAssetUrl } from '../../util/fetchAsset.js';
-import { resolveAssetUrls } from './atlasCache.js';
 import { resolveFloorScaleY, resolveHeightScaleY } from '../../util/cameraView.js';
-import { loadMark } from '../../util/loadMarks.js';
-import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
+import { ASSETS_DEFAULTS, unshadedGlowsOf } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
-import { SpriteSheetRegistry } from '../spriteSheetRegistry.js';
-import { drawBuiltinTextures } from './atlasBuiltins.js';
+import { loadMark } from '../../util/loadMarks.js';
+import { compileEngineWasm } from '../../util/sceneWorkerBootstrap.js';
 import { runJobOrHere } from '../assetWorkerClient.js';
+import { drawBuiltinTextures } from './atlasBuiltins.js';
+import { atlasKernelsFrom } from './atlasKernels.js';
+import { buildAtlas, packAtlas } from './atlasPackJob.js';
+import { withSourceUrls } from './atlasSources.js';
+import { AtlasTables } from './atlasTables.js';
 import { makeCanvas2d } from './canvas2d.js';
-import { packAtlas } from './atlasPackJob.js';
+
+// A pack on this thread (no worker, the inspector, the bake) takes the kernels from the page's compile of engine.wasm.
+atlasKernelsFrom(compileEngineWasm);
 
 /**
- * The atlas's assets as the worker gets them: every URL resolved against the page, an Adobe sheet's decoded image as an
- * ImageBitmap (its json as it is). Returns the transfer list too.
- * @param {object} assetsToLoad images by name, plus { spritesheets }
- * @param {(url: string) => string} [resolve]
- * @returns {Promise<{ assets: object, transfer: Transferable[] }>}
+ * What a scene's config decides of its atlas.
+ * @param {object} config the scene's
+ * @param {object} [limits] maxAtlasWidth, maxAtlasHeight in place of its own
  */
-export async function assetsForWorker(assetsToLoad, resolve = resolvedAssetUrl) {
-  const assets = resolveAssetUrls(assetsToLoad, resolve);
-  const transfer = [];
-  for (const c of Object.values(assets.spritesheets || {})) {
-    // An Adobe Animate sheet comes decoded (Scene.prepareAdobeAnimateAssets): its image as a bitmap the worker can draw.
-    if (c.img && typeof ImageBitmap !== 'undefined' && !(c.img instanceof ImageBitmap)) {
-      c.img = await createImageBitmap(c.img);
-      transfer.push(c.img);
-    }
-  }
-  return { assets, transfer };
+export function atlasPackOptions({ assets = {}, camera = null, lighting, particle }, limits = {}) {
+  return {
+    ...assets,
+    ...limits,
+    // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
+    sceneHeightScaleY: camera ? resolveHeightScaleY(camera) : NaN,
+    // DX-PRISM: and its floorScaleY, the floor an isometric sheet without an artCamera was drawn on.
+    sceneFloorScaleY: camera ? resolveFloorScaleY(camera) : NaN,
+    // N-519: the lights read the characters' normal maps.
+    lit: lighting?.enabled === true,
+    decals: Boolean(particle?.decals),
+  };
+}
+
+/** The built-in textures a scene's atlas holds. DX-GLOWRADIUS: halos that join the entities are unshaded. */
+export function atlasBuiltinsOf(config) {
+  return drawBuiltinTextures({ unshadedGlows: unshadedGlowsOf(config.lighting) })
+    .map(({ name, canvas, unshaded }) => ({ name, image: canvas, unshaded }));
 }
 
 /**
- * Pack a scene's atlas.
- * @param {object} assetsToLoad images by name, plus { spritesheets } (the scene's and its Adobe Animate ones)
- * @param {{ options: object, camera?: object | null, unshadedGlows?: boolean, decals: boolean,
- *   worker: import('../assetWorkerClient.js').AssetWorker | null, withMapsTexels?: boolean }} opts
- *   options: config.assets (the packer's options, and atlasCache: false keeps the atlas cache out); camera: config.camera
- *   (DX-MAPCAMERA); unshadedGlows: DX-GLOWRADIUS; decals: read the decal textures; withMapsTexels: the twin page's
- *   texels too, as computed (the bake writes them)
- * @returns {Promise<{ json: object, imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null, mapsTexels: Uint8ClampedArray | null,
- *   decals: { textures: object, frameNameToId: object } | null,
- *   inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>> }>} imageBitmaps and inspect's canvases: a page each
- *   (DX-ONEPATH step 5)
+ * Load a scene's atlas from its sources.
+ * @param {object} sources atlasSources.js atlasSourcesOf's
+ * @param {object} config the scene's
+ * @param {{ worker: import('../assetWorkerClient.js').AssetWorker | null, limits?: object,
+ *   onCharacters: (characters: Record<string, object>) => void }} opts limits: atlasPackOptions'; onCharacters: gets the
+ *   piece characters before the atlas is packed (the scene sizes its memory from them)
+ * @returns {Promise<{ atlas: AtlasTables, characters: Record<string, object>, imageBitmaps: ImageBitmap[],
+ *   mapsBitmap: ImageBitmap | null, decals: Record<number, object> | null, inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>>,
+ *   inspectMaps: () => Promise<object | null> }>} imageBitmaps and inspect's canvases: a page each (DX-ONEPATH step 5)
  */
-export async function loadPackedAtlas(assetsToLoad, { options = {}, camera = null, unshadedGlows = false, decals, worker, withMapsTexels = false }) {
-  // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
-  const sceneHeightScaleY = camera ? resolveHeightScaleY(camera) : NaN;
-  // DX-PRISM: and its floorScaleY, the floor an isometric sheet without an artCamera was drawn on.
-  const sceneFloorScaleY = camera ? resolveFloorScaleY(camera) : NaN;
-  const builtins = drawBuiltinTextures({ unshadedGlows });
-  // DX-MAPS: the twin page's texels as computed (keepMapsTexels), its bitmap made from them, not from a canvas.
-  const packOptions = { ...options, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY, sceneFloorScaleY, decals: decals === true };
-  // SST-6: the atlas cache, unless the scene turns it off; a bundle's code is named by the engine's version.
-  const cache = {
-    enabled: (options.atlasCache ?? ASSETS_DEFAULTS.atlasCache ?? true) !== false,
-    bundle: typeof window !== 'undefined' && window.WEED?.BUNDLE_MODE === true,
+export async function loadPackedAtlas(sources, config, { worker, limits, onCharacters }) {
+  const options = atlasPackOptions(config, limits);
+  const builtins = atlasBuiltinsOf(config);
+  const job = {
+    sources: withSourceUrls(sources),
+    options,
+    // SST-6: the atlas cache, unless the scene turns it off; a bundle's code is named by the engine's version.
+    cache: {
+      enabled: (options.atlasCache ?? ASSETS_DEFAULTS.atlasCache) !== false,
+      bundle: typeof window !== 'undefined' && window.WEED?.BUNDLE_MODE === true,
+    },
   };
-  let job = null;
-  if (worker) {
-    const forWorker = await assetsForWorker(assetsToLoad);
-    const bitmaps = await Promise.all(builtins.map((b) => createImageBitmap(b.canvas)));
-    job = {
-      args: {
-        assets: forWorker.assets,
-        options: packOptions,
-        builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
-        cache,
-        withMapsTexels,
-      },
-      transfer: [...forWorker.transfer, ...bitmaps],
-    };
-  }
-  const packed = await runJobOrHere(worker, 'pack', job?.args, job?.transfer ?? [], async () => {
-    // On this thread: the cache's key from the page's own URLs; a miss's write runs on after the atlas is handed over.
-    const { result } = await packAtlas({
-      assets: assetsToLoad,
-      options: packOptions,
-      builtins: builtins.map((b) => ({ name: b.name, image: b.canvas, unshaded: b.unshaded })),
-      cache,
-      makeCanvas: makeCanvas2d,
-    });
-    return result;
-  });
+  // The last ones heard are the atlas's: a worker that stops half way has the page begin again.
+  let characters = {};
+  const heard = (loaded) => {
+    characters = loaded;
+    onCharacters(loaded);
+  };
+  const bitmaps = worker ? await Promise.all(builtins.map((b) => createImageBitmap(b.image))) : [];
+  const packed = await runJobOrHere(
+    worker,
+    'pack',
+    { ...job, builtins: bitmaps.map((image, i) => ({ ...builtins[i], image })) },
+    bitmaps,
+    // On this thread a miss's cache write runs on after the atlas is handed over.
+    async () => {
+      const { result } = await packAtlas({ ...job, builtins, makeCanvas: makeCanvas2d }, heard);
+      return { ...result, atlas: result.atlas.data };
+    },
+    heard,
+  );
   loadMark(packed.cache === 'hit' ? 'atlas from cache' : 'atlas packed');
   if (packed.cache === 'hit') debugWorkerLog('[Scene] bigAtlas loaded from the atlas cache');
-  // The individual textures' spritesheet ids, before bigAtlas's (as createBigAtlas registered them while it packed).
-  SpriteSheetRegistry.registerPackedAtlasIds(packed.json);
+  // The inspector and the download, on demand: the atlas packed again on this thread (a debug view: lazy is allowed).
+  const again = () => buildAtlas({ sources, options: { ...options, decals: false }, builtins });
   return {
-    json: packed.json,
+    atlas: new AtlasTables(packed.atlas),
+    characters,
     imageBitmaps: packed.imageBitmaps,
     mapsBitmap: packed.mapsBitmap,
-    mapsTexels: withMapsTexels ? packed.mapsTexels ?? null : null,
-    decals: packed.decals ?? null,
-    // The inspector and the download, on demand: the atlas packed again on this thread (a debug view: lazy is allowed).
-    inspect: async () => (await SpriteSheetRegistry.createBigAtlas(assetsToLoad, { ...options, camera, unshadedGlows })).canvases,
-    // DBG-6: the twin page's texels for the inspector's maps modes, packed again the same way (null: no sheet has maps).
+    decals: packed.decals,
+    inspect: async () => (await again()).canvases,
+    // DBG-6: the twin page's texels for the inspector's maps modes (null: no sheet has maps).
     inspectMaps: async () => {
-      const again = await SpriteSheetRegistry.createBigAtlas(assetsToLoad, { ...options, camera, unshadedGlows, keepMapsTexels: true });
-      return again.mapsTexels ? { texels: again.mapsTexels, width: again.mapsSize.w, height: again.mapsSize.h } : null;
+      const { mapsTexels, atlas } = await again();
+      return mapsTexels !== null ? { texels: mapsTexels, width: atlas.mapsSize.w, height: atlas.mapsSize.h } : null;
     },
   };
 }

@@ -27,7 +27,6 @@ import { SpriteRenderer } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
 
-
 /**
  * DX-CASTER (plan §5.5, F9): how an entity casts, for the sun and for the lamps apart. AUTO is its sheet's default
  * (meta.shadowCast: a render with a height map casts its solid unless the sheet says 'sprite'). AUTO, SPRITE, HEIGHT_MAP
@@ -98,9 +97,9 @@ function castsVolume(kind) {
 }
 
 /**
- * Whether the entity's sheet casts its solid for the sun by itself (sheetCastsSolid: a render with height maps whose json does
- * not say `shadowCast.sun: 'sprite'`): Scene marks `castsSolid` on the sheet's proxy at load, and every thread gets the
- * proxies. False with no sheet, or a texture.
+ * Whether the entity's sheet casts its solid for the sun by itself (atlasTables.js sheetCastsSolid: a render with height maps whose json does
+ * not say `shadowCast.sun: 'sprite'`): Scene marks `castsSolid` on the sheet at load, and every thread gets the
+ * sheets. False with no sheet, or a texture.
  * @param {number} i
  */
 function sheetCastsSolidAt(i) {
@@ -191,47 +190,22 @@ export function resetCasterWall(i) {
   LightOccluder.block[i] = 1;
 }
 
-/** atlasFrameStarts' tables by bigAtlas record (a new record makes a new one). */
-const _frameStarts = new WeakMap();
-
-/** Each bigAtlas animation's first global frame id, by the animation's index. */
-function atlasFrameStarts(atlas) {
-  let starts = _frameStarts.get(atlas);
-  if (!starts) {
-    const n = atlas.totalAnimations | 0;
-    starts = new Uint32Array(n);
-    let at = 0;
-    for (let a = 0; a < n; a++) {
-      starts[a] = at;
-      at += atlas.animations[atlas.indexToName[a]]?.frameCount ?? 1;
-    }
-    _frameStarts.set(atlas, starts);
-  }
-  return starts;
-}
-
 /**
- * The global frame id of bigAtlas animation `name`'s first frame (the texture table's row the shadow programs read, not
- * the animation's index: they differ past any animation of more than one frame), -1 for none. Counted as the renderer
- * counts them (textureMetadata.js animationFrameStart).
+ * What ShadowCaster.textureId holds for the atlas's animation `name` (setSprite({ frame })): its first texture + 1 (the row
+ * of the texture table the shadow programs read, + 1), 0 for none.
  */
-function atlasFrameStart(name) {
-  const atlas = name ? SpriteSheetRegistry.spritesheets?.get?.('bigAtlas') : undefined;
-  const anim = atlas?.animations?.[name];
-  if (!anim || !(anim.index >= 0)) return -1;
-  const starts = atlasFrameStarts(atlas);
-  return anim.index < starts.length ? starts[anim.index] : -1;
-}
-
-/** What ShadowCaster.textureId holds for bigAtlas animation `name` (setSprite({ frame })): its first frame's id + 1, 0 for none. */
 export function casterFrameIdOf(name) {
-  return atlasFrameStart(name) + 1;
+  const { atlas } = SpriteSheetRegistry;
+  const animation = name && atlas !== null ? atlas.animationOf(name) : -1;
+  return animation >= 0 && atlas.framesIn(animation) > 0 ? atlas.animationStart[animation] + 1 : 0;
 }
 
-/** The bigAtlas animation a ShadowCaster.textureId above 0 names, or undefined (a save's names). */
+/** The atlas's animation a ShadowCaster.textureId above 0 names, or undefined (a save's names). */
 export function casterFrameNameOf(textureId) {
-  const atlas = SpriteSheetRegistry.spritesheets?.get?.('bigAtlas');
-  return atlas ? atlas.indexToName[atlasFrameStarts(atlas).indexOf(textureId - 1)] : undefined;
+  const { atlas } = SpriteSheetRegistry;
+  if (atlas === null || !(textureId > 0 && textureId <= atlas.textureCount)) return undefined;
+  const animation = atlas.animationOfTexture(textureId - 1);
+  return atlas.animationStart[animation] === textureId - 1 ? atlas.fullAnimationName(animation) : undefined;
 }
 
 /**
@@ -240,9 +214,9 @@ export function casterFrameNameOf(textureId) {
  * caster scan's records), and the shadow programs cast it in place of the sprite's frame.
  */
 function writeFrame(i, name, anchorX, anchorY, scaleX, scaleY) {
-  const frame = atlasFrameStart(name);
-  if (frame < 0) console.warn(`shadowCaster.setSprite: frame "${name}" is no animation of the atlas`);
-  ShadowCaster.textureId[i] = frame + 1;
+  const id = casterFrameIdOf(name);
+  if (id === 0) console.warn(`shadowCaster.setSprite: frame "${name}" is no animation of the atlas`);
+  ShadowCaster.textureId[i] = id;
   ShadowCaster.textureScaleX[i] = scaleX;
   ShadowCaster.textureScaleY[i] = scaleY;
   ShadowCaster.textureAnchorX[i] = anchorX;

@@ -17,6 +17,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { collectComponents } from '../../src/util/utils.js';
 import { createStaticHookTables } from '../../src/core/entityHooks.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const DEG = Math.PI / 180;
 const N = 8;
@@ -34,17 +35,15 @@ function bind() {
   DirectionalSprite._tables = [];
 }
 
-/** A proxy sheet as the scene installs it: its animations by index and its table. */
+// The atlas the test has built so far: a sheet() call installs it again with one more sheet, so the ids of the earlier ones stay.
+let atlasSpec = { animations: {}, sheets: {} };
+let sheetMarks = {};
+
+/** A sheet as the scene installs it: its animations by index and its direction table. */
 function sheet(name, animations, spec, artFloorScaleY = 0) {
-  const indexToName = {};
-  const anims = {};
-  animations.forEach((n, k) => {
-    indexToName[k] = n;
-    anims[n] = { originalName: n, index: k };
-  });
-  const directions = buildDirectionTable(name, spec, animations, [], artFloorScaleY);
-  SpriteSheetRegistry.registerProxy(name, { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: anims, indexToName, directions });
-  SpriteSheetRegistry.frameDimensions.set(name, new Map());
+  atlasSpec.sheets[name] = { animations: Object.fromEntries(animations.map((n) => [n, 1])) };
+  sheetMarks[name] = { directions: buildDirectionTable(name, spec, animations, [], artFloorScaleY) };
+  installAtlas(atlasSpec, sheetMarks);
   return SpriteSheetRegistry.getSpritesheetId(name);
 }
 
@@ -66,6 +65,8 @@ const animOf = (i) => SpriteSheetRegistry.getAnimationName(SpriteSheetRegistry.g
 
 beforeEach(() => {
   SpriteSheetRegistry.clearForSceneUnload();
+  atlasSpec = { animations: {}, sheets: {} };
+  sheetMarks = {};
   resetWarnOnce();
   bind();
 });
@@ -399,7 +400,7 @@ test('setSpritesheet: the animation asked for goes on by its name, with the dire
 });
 
 test('setSprite after a pinned animation: the sprite stays, the pin does not come back on the next pass', () => {
-  SpriteSheetRegistry.register('bigAtlas', { animations: { rock: ['rock'], corpse: ['corpse'] } });
+  atlasSpec.animations = { rock: 1, corpse: 1 };
   const civil = sheet('civil', LPC);
   entity(0, civil);
   DirectionalSprite.pin(0, LPC.indexOf('die'));

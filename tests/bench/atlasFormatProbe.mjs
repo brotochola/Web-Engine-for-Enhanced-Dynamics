@@ -75,7 +75,7 @@ export async function buildStandInsInWorker({ kinds }) {
   if (!gl) return { error: 'no WebGL context in the Pixi worker (a WebGPU backend?)' };
   const ts = renderer.texture;
   const assets = px.assets;
-  const src = { atlas: assets?.spritesheets?.bigAtlas?.source ?? null, maps: assets?.atlasMapsSource ?? null };
+  const src = { atlas: assets?.atlasSource ?? null, maps: assets?.atlasMapsSource ?? null };
   if (!src.atlas) return { error: 'no bigAtlas source in the Pixi worker' };
   const bptc = gl.getExtension('EXT_texture_compression_bptc');
   const s3tc = gl.getExtension('WEBGL_compressed_texture_s3tc');

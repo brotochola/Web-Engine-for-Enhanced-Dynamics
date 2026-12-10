@@ -289,19 +289,18 @@ test('overhangs are drawn, not read as walls: a cornice wider than the walls, an
   for (const [x, y] of prism.footprint) assert.ok(toOutline(DIAMOND, x, y) <= 9, `(${x.toFixed(1)}, ${y.toFixed(1)}) near the walls`);
 });
 
-// The hook (atlasBuild.js prismSheet): a spritesheet entry with isometricPrism: true is read at atlas build, its maps made
+// The hook (sourceFrames.js prismSheet): a spritesheet entry with isometricPrism: true is read at atlas build, its maps made
 // there and taken as a sheet's own (the twin page), its frames' footprints and contacts in the atlas json, as a render's.
 async function buildPrismSheet(entry, options) {
-  const { buildBigAtlas } = await import('../../src/core/atlas/atlasBuild.js');
-  const { MemImage, memPng, withFetch, withMemCanvas } = await import('./startupAtlasFixtures.mjs');
+  const { MemImage, memPng, packByName, withFetch, withMemCanvas } = await import('./startupAtlasFixtures.mjs');
   const pixels = diamondFrame();
   for (let p = 0; p < W * H; p++) if (pixels.data[p * 4 + 3] !== 0) pixels.data.fill(200, p * 4, p * 4 + 3);
   const image = new MemImage(W, H, pixels.data);
   const json = { frames: { box: { frame: { x: 0, y: 0, w: W, h: H } } }, animations: { box: ['box'] } };
   const files = { '/iso.json': JSON.stringify(json), '/iso.png': memPng(image) };
   const assets = { spritesheets: { iso: { json: '/iso.json', png: '/iso.png', ...entry } } };
-  const opts = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, keepMapsTexels: true, builtins: [], ...options };
-  return withMemCanvas(() => withFetch(files, () => buildBigAtlas(assets, opts)));
+  const opts = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, ...options };
+  return withMemCanvas(() => withFetch(files, () => packByName(assets, opts)));
 }
 
 test('an isometric sheet in the atlas: its frame gets the inferred footprint, a contact to stand on, and maps on the twin page', async () => {
@@ -310,7 +309,7 @@ test('an isometric sheet in the atlas: its frame gets the inferred footprint, a 
   assert.ok(Array.isArray(frame.footprint), 'a footprint in the json');
   assertFootprint(frame.footprint, DIAMOND, 2.5);
   assert.ok(frame.base.contact >= 0, 'it stands on its contact, as a render');
-  assert.ok(packed.mapsTexels !== null && packed.mapsSize.w > 0, 'the twin page holds its maps');
+  assert.ok(packed.mapsTexels !== null && packed.json.meta.mapsSize.w > 0, 'the twin page holds its maps');
   const plain = await buildPrismSheet({}, { sceneFloorScaleY: CAM.floorScaleY, sceneHeightScaleY: CAM.heightScaleY });
   assert.equal(plain.json.frames.iso_box.footprint, undefined, 'without the option, a picture as before');
   assert.equal(plain.mapsTexels, null);

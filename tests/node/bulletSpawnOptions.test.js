@@ -8,6 +8,7 @@ import { Layer } from '../../src/core/layer.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // E-286: BulletPool.spawn is a small front that copies the options into a Float64Array and its arguments, and a body
 // that never sees the options object (so a caller's literal can be removed once the front is inlined). Every column a
@@ -93,7 +94,8 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  SpriteSheetRegistry.spritesheets.set('bigAtlas', { animations: { tracer: { index: 5 }, slug: { index: 9 } } });
+  // tracer is animation 5 of the atlas and slug 9.
+  installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, sand: 1, dust: 1, tracer: 1, smoke: 1, spark: 1, glow: 1, slug: 1 } });
 }
 
 /** Console warnings and errors (missing textures, layers) counted, not printed. */
@@ -140,6 +142,8 @@ const CASES = [
 
 test('every column a spawn writes matches the spawn before E-286', () => {
   setupPool(8);
+  // Both sides read the textures from the atlas: without one they would agree on 0.
+  assert.deepEqual([SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'tracer'), SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'slug')], [5, 9]);
   const quiet = quietConsole();
   try {
     const r = mulberry32(0xe286);

@@ -27,6 +27,7 @@ import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -436,8 +437,13 @@ test('a by-row keyed batch stores its piece clips in PIECES when it is made, bef
       const scene = await quietly(() => pixiScene('webgl'));
       const m = scene.renderQueueMemory;
       const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
-      // The worker is the module's one instance: an earlier test made its clip table from an empty registry.
+      // The worker is the module's one instance: an earlier test made its clip table from an empty registry. The atlas's
+      // clips are what fill a clip table (assets.loadAtlas keeps them), so a one-animation atlas is loaded first.
       px._animClips = null;
+      installAtlas({ animations: { rock: 1 } });
+      px.rebuildInstancedTextureLut = () => {};
+      px.assets.loadAtlas({ imageBitmaps: [{ width: 64, height: 32 }], mapsBitmap: null });
+      delete px.rebuildInstancedTextureLut;
       await quietly(() => bindPixi(px, scene, false));
       assert.equal(px.entitiesBatch.keyed, true);
       assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
@@ -451,6 +457,9 @@ test('a by-row keyed batch stores its piece clips in PIECES when it is made, bef
     }
   } finally {
     AdobeAnimRegistry.clearForSceneUnload();
+    // The worker is shared: the tests after this one have no atlas loaded in it.
+    const { assets } = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    Object.assign(assets, { atlas: null, atlasSource: null, animationFrameStart: null, animationFrameCount: null });
   }
 });
 

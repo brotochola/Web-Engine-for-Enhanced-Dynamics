@@ -56,7 +56,8 @@ function resolveStampTextureId(texture, spritesheet, animation, frame) {
       frame ?? 0
     );
   }
-  let textureId = textureName ? SpriteSheetRegistry.getTextureId(textureName) : 0;
+  // A stamp holds any id: its list is not a component's 16-bit column.
+  let textureId = textureName ? SpriteSheetRegistry.getTextureId(textureName, Infinity) : 0;
   if (Array.isArray(frame) && spritesheet && animation !== undefined) {
     const frames = frame;
     const n = Math.min(8, frames.length);
@@ -64,7 +65,7 @@ function resolveStampTextureId(texture, spritesheet, animation, frame) {
     for (let f = 0; f < n; f++) {
       const fname = SpriteSheetRegistry.getFrameName(spritesheet, animation, frames[f]);
       if (!fname) continue;
-      ids.push(SpriteSheetRegistry.getTextureId(fname));
+      ids.push(SpriteSheetRegistry.getTextureId(fname, Infinity));
     }
     if (ids.length > 0) {
       textureId = ids.length === 1 ? ids[0] : ids[(rng() * ids.length) | 0];

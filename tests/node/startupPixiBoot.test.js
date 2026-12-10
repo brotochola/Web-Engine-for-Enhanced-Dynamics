@@ -18,7 +18,6 @@ globalThis.OffscreenCanvas ??= class {
   }
 };
 
-
 /** A WebGL2 context with what the worker's setup reads, and Pixi's shader system with E-475's links ahead (a log). */
 function fakeRenderer(width, height) {
   const linked = [];
@@ -162,10 +161,10 @@ test("the renderer starts Pixi on the boot's canvas, and an 'init' that comes fi
     const start = postedMessages().length;
     // What had started linking when initialize reached the assets (its first step after boot).
     let linkedBeforeAssets = null;
-    const loadTextures = px.assets.loadTextures;
-    px.assets.loadTextures = function (textures) {
+    const loadAtlas = px.assets.loadAtlas;
+    px.assets.loadAtlas = function (pictures) {
       linkedBeforeAssets = px.pixiApp.renderer.shader.linked.slice();
-      return loadTextures.call(this, textures);
+      return loadAtlas.call(this, pictures);
     };
 
     await quietly(async () => {

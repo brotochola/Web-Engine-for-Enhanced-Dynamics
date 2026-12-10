@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { box2dBlockPages, requestBox2dBlock } from '../../src/util/box2dEngineBlock.js';
 import { placeKeyedSunPool, sceneKeyedSunPoolWords } from '../../src/util/sceneWorkerBootstrap.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { box2dMemoryPages } from '../../src/box2d/box2dMemory.js';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 
@@ -28,7 +30,7 @@ function fakePhysics(byteOf) {
   return w;
 }
 
-/** A sheet of 8 uniform directions in 2 groups, its animations of 3 and 5 frames: Scene._installBigAtlas's table. */
+/** A sheet of 8 uniform directions in 2 groups: Scene._installBigAtlas's table. */
 function directionalSheet() {
   const angles = Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4);
   return {
@@ -37,14 +39,12 @@ function directionalSheet() {
   };
 }
 
+/** A scene whose atlas has the walker sheet, its animations of 3 and 5 frames, with the direction table or without. */
 function poolScene(words) {
-  SpriteSheetRegistry.clearForSceneUnload();
-  const id = SpriteSheetRegistry.registerSpritesheetId('walker');
+  installAtlas({ sheets: { walker: { animations: { walk: 3, idle: 5 } } } }, words > 0 ? { walker: { directions: directionalSheet() } } : {});
   return {
-    id,
     scene: {
-      bigAtlasProxySheets: words > 0 ? { walker: { isProxy: true, directions: directionalSheet() } } : {},
-      textureMetadata: { proxyToGlobalAnim: { [id]: { 0: 0, 1: 1 } }, animationFrameCount: Uint16Array.of(3, 5) },
+      textureMetadata: buildTextureMetadata(),
       renderQueueMemory: { layout: { keyedSunByte: 4096, keyedSunLights: 20, keyedSunPoolByte: -1, keyedSunPoolWords: -1, inBox2dBlock: true } },
       workers: { physics: null },
       config: { lighting: { shadows: true } },
@@ -64,10 +64,10 @@ test('requestBox2dBlock takes the answer of the part it asked for', async () => 
 
 test('placeKeyedSunPool asks the physics worker for the pool\'s words once the atlas is in, and lays its byte in the layout', async () => {
   const { scene } = poolScene(1);
-  // DX-ONEPATH decision 2: the sheet table (sheet ids 0 and 1, 16 words each); 8 directions (axes), frames 8 x 2 x 5 twice
-  // (uniform), the angles and doubles, the lamps' geometry (a quarter of 2).
+  // DX-ONEPATH decision 2: the sheet table (sheet ids 0, bigAtlas's 1 and the walker's 2, 16 words each); 8 directions (axes),
+  // frames 8 x 2 x 5 twice (uniform), the angles and doubles, the lamps' geometry (a quarter of 2).
   const words = sceneKeyedSunPoolWords(scene);
-  assert.equal(words, 2 * 16 + 8 + (160 + 0 + 2 * (8 + 4)) + (0 + 2 * (4 + 4)));
+  assert.equal(words, 3 * 16 + 8 + (160 + 0 + 2 * (8 + 4)) + (0 + 2 * (4 + 4)));
   scene.workers.physics = fakePhysics(() => 1 << 20);
   await placeKeyedSunPool(scene);
   const L = scene.renderQueueMemory.layout;

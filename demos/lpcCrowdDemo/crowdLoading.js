@@ -1,10 +1,9 @@
 // crowdLoading.js – the LPC Crowd demo's loading screen: a spinner over the canvas until the first frame, saying what the
 // load is doing. Main thread only (the scene makes it where there is a document).
 //
-// The engine says when each load step ends (Scene.onLoadProgress), but the two long ones give no news while they run:
-// 'adobe' (every .lpc file downloaded and unzipped) and 'atlas' (their pieces, about 65 000 small pictures, trimmed and
-// packed into the sprite atlas, in the atlas worker). So the screen counts the .lpc downloads itself, from the browser's
-// resource timing entries, and shows the seconds going by.
+// The engine says when each load step ends (Scene.onLoadProgress). The long ones give no news while they run, so the screen
+// shows the seconds going by: 'atlas' (the baked sprite atlas downloaded and read) and, with ?baked=0, 'adobe' (every .lpc
+// file downloaded and unzipped) before it, its 'atlas' being their pieces trimmed and packed.
 
 const SCREEN_ID = 'lpc-crowd-loading';
 
@@ -27,9 +26,8 @@ const CSS = `
 
 const NOTES = {
   downloading: 'Each character is a .lpc file of about 1 MB: its pieces (body, hair, clothes, weapons) in every action.',
-  packing: 'About 1 400 pieces a character, each one placed in the atlas: with all 47 characters this takes over a ' +
-    'minute, every load. ?characters=6 in the address loads six characters in seconds.',
-  baked: "Every character's pieces, packed into the atlas beforehand (baked/): two files, about 45 MB.",
+  packing: 'About 1 400 pieces a character, each one placed in the atlas. The browser keeps it for the next visit.',
+  baked: "Every character's pieces and animations, put together beforehand (baked/): two files, 12 MB.",
 };
 
 function el(tag, className) {
@@ -47,8 +45,6 @@ export class CrowdLoading {
     this.characters = characters;
     this.baked = baked;
     this.t0 = performance.now();
-    this.downloaded = 0;
-    this.downloadedBytes = 0;
     /** The engine's load steps ended so far (they end in any order: the workers start beside the assets). */
     this.done = new Set();
     this.style = el('style');
@@ -63,26 +59,9 @@ export class CrowdLoading {
     this.screen.append(el('div', 'spinner'), title, this.doing, this.note, this.time);
     document.head.append(this.style);
     document.body.append(this.screen);
-    this.showDownloads();
-
-    // The .lpc downloads as they finish (the scene fetches them on this thread).
-    this.observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        if (!entry.name.endsWith('.lpc')) continue;
-        this.downloaded++;
-        this.downloadedBytes += entry.encodedBodySize || entry.transferSize || 0;
-      }
-      if (!this.done.has('adobe')) this.showDownloads();
-    });
-    this.observer.observe({ type: 'resource', buffered: true });
+    this.showWhatIsLeft();
     // The seconds go by even while a step gives no news.
     this.timer = setInterval(() => this.showTime(), 100);
-  }
-
-  showDownloads() {
-    const mb = (this.downloadedBytes / 1048576).toFixed(0);
-    this.doing.textContent = `Downloading the characters: ${this.downloaded} of ${this.characters} (${mb} MB)`;
-    this.note.textContent = NOTES.downloading;
   }
 
   showTime() {
@@ -92,21 +71,24 @@ export class CrowdLoading {
   /** One of the engine's load steps ended (Scene.onLoadProgress): the screen says what is left. */
   stepDone(stage) {
     this.done.add(stage);
-    if (!this.done.has('adobe')) return; // still downloading: showDownloads says so
-    if (!this.done.has('atlas')) {
-      this.doing.textContent = this.baked
-        ? 'Loading the baked sprite atlas…'
-        : `Packing the ${this.characters} characters' pieces into the sprite atlas…`;
-      this.note.textContent = this.baked ? NOTES.baked : NOTES.packing;
-    } else {
-      this.doing.textContent = this.done.has('world') ? 'Drawing the first frame…' : 'Starting the workers and spawning the crowd…';
-      this.note.textContent = '';
-    }
+    this.showWhatIsLeft();
+  }
+
+  showWhatIsLeft() {
+    const [doing, note] = this.whatIsLeft();
+    this.doing.textContent = doing;
+    this.note.textContent = note;
+  }
+
+  whatIsLeft() {
+    if (this.done.has('atlas')) return [this.done.has('world') ? 'Drawing the first frame…' : 'Starting the workers and spawning the crowd…', ''];
+    if (this.baked) return ['Loading the baked sprite atlas…', NOTES.baked];
+    if (!this.done.has('adobe')) return [`Downloading the ${this.characters} characters…`, NOTES.downloading];
+    return [`Packing the ${this.characters} characters' pieces into the sprite atlas…`, NOTES.packing];
   }
 
   remove() {
     clearInterval(this.timer);
-    this.observer.disconnect();
     this.screen.remove();
     this.style.remove();
   }

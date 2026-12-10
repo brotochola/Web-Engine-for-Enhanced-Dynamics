@@ -18,6 +18,7 @@ import { CLIP_UNIFORM, LPC_DIRECTIONS, lpcPieceAsset, pieceClipFrame } from '../
 import { decodeLpc } from '../../src/core/lpcFile.js';
 import { clockFrame } from '../../src/util/animationClock.js';
 import { LPC_FIXTURE as FIXTURE } from '../helpers/lpcFixture.mjs';
+import { layerOf, pieceTablesOf } from '../helpers/pieceLayers.mjs';
 
 /** The layer instance `j` of global piece clip `g` after `units` of its clock, or null where the instance draws nothing. */
 function readLayer(data, g, units, loop, j) {
@@ -92,13 +93,14 @@ function cpuCorner(asset, clip, p, size, cx, cy, [sx, sy], [anchorX, anchorY]) {
   const pivotX = timed ? 0 : minX + (asset.clipBoundsMaxX[clip] - minX) * anchorX;
   const pivotY = timed ? 0 : minY + (asset.clipBoundsMaxY[clip] - minY) * anchorY;
   const mirror = (sx < 0) !== (sy < 0) ? -1 : 1;
-  const c = asset.pieceRotC[p];
-  const s = asset.pieceRotS[p] * mirror;
-  const lx = (cx - asset.pieceAnchorX[p] * size[0]) * asset.pieceScaleX[p] * sx;
-  const ly = (cy - asset.pieceAnchorY[p] * size[1]) * asset.pieceScaleY[p] * sy;
+  const layer = layerOf(asset, p);
+  const c = layer.rotC;
+  const s = layer.rotS * mirror;
+  const lx = (cx - layer.anchorX * size[0]) * layer.scaleX * sx;
+  const ly = (cy - layer.anchorY * size[1]) * layer.scaleY * sy;
   return [
-    (asset.pieceX[p] - pivotX) * sx + lx * c - ly * s,
-    (asset.pieceY[p] - pivotY) * sy + lx * s + ly * c,
+    (layer.x - pivotX) * sx + lx * c - ly * s,
+    (layer.y - pivotY) * sy + lx * s + ly * c,
   ];
 }
 
@@ -136,8 +138,8 @@ function checkAsset(data, asset, base, sizeOf, tolerance) {
           }
           const p = first + j;
           assert.equal(layer.frame, frame, `clip ${clip} at ${units} ${loop}`);
-          assert.equal(layer.texture, asset.pieceTextureId[p]);
-          assert.equal(layer.alpha, asset.pieceAlpha[p]);
+          assert.equal(layer.texture, layerOf(asset, p).texture);
+          assert.equal(layer.alpha, layerOf(asset, p).alpha);
           checked++;
           if (layer.general) general++;
           // The placement does not depend on the clock: once a step is enough.
@@ -163,15 +165,13 @@ async function fixture() {
   const { doc } = await decodeLpc(readFileSync(FIXTURE), { decodeImages: false });
   const asset = lpcPieceAsset('w01', doc);
   const sprite = new Map(asset.rectSprites.map((s, k) => [s.name, k]));
-  for (let p = 0; p < asset.pieceTextureId.length; p++) asset.pieceTextureId[p] = 1000000 + sprite.get(asset.pieceSpriteNames[p]); // B3: past 16 bits
+  asset.pieceSpriteNames.forEach((name, piece) => { asset.pieceTextureId[piece] = 1000000 + sprite.get(name); }); // B3: past 16 bits
   const sizes = asset.pieceSpriteNames.map((name) => asset.rectSprites[sprite.get(name)].rect.slice(2));
-  return { asset, sizeOf: (p) => sizes[p] };
+  return { asset, sizeOf: (p) => sizes[asset.layerPiece[p]] };
 }
 
 /** An Adobe shaped asset: uniform frames, no timing rows, off-grid positions, angles, scales and alphas. */
 function uniformAsset() {
-  const pieces = 9;
-  const f32 = (f) => Float32Array.from({ length: pieces }, (_, p) => f(p));
   const rot = (p) => (p === 0 ? 0 : p * 0.41);
   return {
     clipFrameStart: Uint32Array.of(0, 3, 4),
@@ -183,16 +183,17 @@ function uniformAsset() {
     clipBoundsMaxY: Float32Array.of(4, 20, 0),
     framePieceStart: Uint32Array.of(0, 3, 0, 5),
     framePieceCount: Uint16Array.of(3, 2, 3, 4),
-    pieceTextureId: Uint32Array.from({ length: pieces }, (_, p) => 0xfffff - p), // B3: the 20 bits' largest ids
-    pieceX: f32((p) => (p === 0 ? -11.0625 : p * 3.3 - 11.07)),
-    pieceY: f32((p) => (p === 0 ? -8 : -p * 5.9)),
-    pieceRotC: f32((p) => Math.cos(rot(p))),
-    pieceRotS: f32((p) => Math.sin(rot(p))),
-    pieceScaleX: f32((p) => (p === 0 ? 1 : 1 + p * 0.07)),
-    pieceScaleY: f32((p) => (p === 0 ? -1 : 1.1)),
-    pieceAlpha: f32((p) => (p === 3 ? 0.3 : 1)),
-    pieceAnchorX: f32((p) => 0.1 * p),
-    pieceAnchorY: f32(() => 0.5),
+    ...pieceTablesOf(9, (p) => ({
+      texture: 0xfffff - p, // B3: the 20 bits' largest ids
+      x: p === 0 ? -11.0625 : p * 3.3 - 11.07,
+      y: p === 0 ? -8 : -p * 5.9,
+      rotC: Math.cos(rot(p)),
+      rotS: Math.sin(rot(p)),
+      scaleX: p === 0 ? 1 : 1 + p * 0.07,
+      scaleY: p === 0 ? -1 : 1.1,
+      alpha: p === 3 ? 0.3 : 1,
+      anchorX: 0.1 * p,
+    })),
   };
 }
 

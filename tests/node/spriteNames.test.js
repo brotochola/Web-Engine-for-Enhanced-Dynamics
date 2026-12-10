@@ -18,6 +18,7 @@ import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 const N = 256;
 
@@ -41,73 +42,53 @@ const LPC = ['walk_up', 'walk_left', 'walk_down', 'walk_right', 'hurt'];
 /**
  * An atlas as atlasBuild.js lays it out: textures (one-frame animations of their own name), the built-in _white, then
  * each spritesheet's animations prefixed with its name (`civil1_walk_down`), and a piece asset's (pieceSheetJson: a
- * one-frame animation a rectangle, and each part an animation whose frame is its rectangle's) last (putPiecesLast).
+ * one-frame animation a rectangle, and each part an animation whose frame is its rectangle's) last.
  * `filler` more textures before the pieces push them past bigAtlas's first 65 535 animations.
  */
-function atlasJson(filler = 0) {
-  const animations = {};
-  const frames = {};
-  const proxySheets = {};
-  const frame = (name, w = 8, h = 8) => {
-    frames[name] = { frame: { x: 0, y: 0, w, h }, sourceSize: { w, h } };
+function atlasSpec(filler = 0) {
+  const animations = { rock1: 1, _white: 1 };
+  for (let k = 0; k < filler; k++) animations[`fill${k}`] = 1;
+  return {
+    animations,
+    sheets: {
+      civil1: {
+        animations: {
+          walk_down: 3,
+          hurt: 2,
+          portrait: 1, // one frame named as its animation (an exporter's still)
+        },
+      },
+      props: { animations: { barrel: ['props_barrel_0'] } }, // one frame of another name
+      hero: { animations: { arm: 1, leg: 1 } }, // an Adobe asset's sprites
+      walker: { animations: Object.fromEntries(LPC.map((n) => [n, 2])) },
+      // The .lpc character: its rectangles, then its parts on them (the head's rectangle is the left head's too).
+      rati: {
+        pieces: true,
+        animations: {
+          r0_0_8_8: ['rati_r0_0_8_8'],
+          r8_0_6_6: ['rati_r8_0_6_6'],
+          part_blown_down_head: ['rati_r0_0_8_8'],
+          part_blown_down_torso: ['rati_r8_0_6_6'],
+          part_blown_left_head: ['rati_r0_0_8_8'],
+        },
+      },
+    },
   };
-  const texture = (name) => {
-    animations[name] = [name];
-    frame(name);
-  };
-  const sheet = (name, anims) => {
-    const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: {}, indexToName: {} };
-    Object.entries(anims).forEach(([anim, frameNames], k) => {
-      const prefixedName = `${name}_${anim}`;
-      animations[prefixedName] = frameNames.map((f) => `${name}_${f}`);
-      for (const f of frameNames) frame(`${name}_${f}`, 16, 32);
-      proxy.animations[anim] = { originalName: anim, prefixedName, index: k };
-      proxy.indexToName[k] = anim;
-    });
-    proxySheets[name] = proxy;
-  };
-  texture('rock1');
-  texture('_white');
-  for (let k = 0; k < filler; k++) texture(`fill${k}`);
-  sheet('civil1', {
-    walk_down: ['walk_down_0', 'walk_down_1', 'walk_down_2'],
-    hurt: ['hurt_0', 'hurt_1'],
-    portrait: ['portrait'], // one frame named as its animation (an exporter's still)
-  });
-  sheet('props', { barrel: ['barrel_0'] }); // one frame of another name
-  sheet('hero', { arm: ['arm'], leg: ['leg'] }); // an Adobe asset's sprites
-  sheet('walker', Object.fromEntries(LPC.map((n) => [n, [`${n}_0`, `${n}_1`]])));
-  // The .lpc character: its rectangles, then its parts on them (the head's rectangle is the left head's too).
-  sheet('rati', {
-    r0_0_8_8: ['r0_0_8_8'],
-    r8_0_6_6: ['r8_0_6_6'],
-    part_blown_down_head: ['r0_0_8_8'],
-    part_blown_down_torso: ['r8_0_6_6'],
-    part_blown_left_head: ['r0_0_8_8'],
-  });
-  return { animations, frames, meta: { proxySheets } };
 }
 
-/** The registry as Scene._installBigAtlas leaves it on the page: bigAtlas, then its proxies (the walker with directions). */
-function installOnPage(json) {
-  SpriteSheetRegistry.clearForSceneUnload();
+/** The filler that makes rati's third animation (its first part) the atlas's 65 535th animation: 15 come before it without any. */
+const FILLER_TO_PIECES = SPRITE_STATE_NONE - 15;
+
+/** The registry as Scene._installBigAtlas leaves it on the page (the walker with directions). */
+function installOnPage(spec) {
   resetSpriteLookups();
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(json.meta.proxySheets)) {
-    const copy = { ...proxy };
-    if (name === 'walker') copy.directions = buildDirectionTable('walker', undefined, LPC);
-    SpriteSheetRegistry.registerProxy(name, copy);
-  }
+  installAtlas(spec, { walker: { directions: buildDirectionTable('walker', undefined, LPC) } });
   DirectionalSprite._tables = [];
 }
 
-/** The registry as a logic worker makes it from its init message (logicWorker.js): deserialize, then the proxies. */
+/** The registry as a logic worker makes it from its init message (logicWorker.js): the page's, serialized and read back. */
 function installOnLogicWorker() {
-  const metadata = structuredClone(SpriteSheetRegistry.serialize());
-  const proxies = {};
-  for (const [name, sheet] of SpriteSheetRegistry.spritesheets) if (sheet.isProxy) proxies[name] = structuredClone(sheet);
-  SpriteSheetRegistry.deserialize(metadata);
-  for (const [name, proxy] of Object.entries(proxies)) SpriteSheetRegistry.registerProxy(name, proxy);
+  SpriteSheetRegistry.deserialize(structuredClone(SpriteSheetRegistry.serialize()));
   resetSpriteLookups();
 }
 
@@ -229,7 +210,7 @@ function setterArgs(set) {
 }
 
 test('a static sprite of every kind: its sheet and animation as setSprite took them, entity and statics alike', () => {
-  installOnPage(atlasJson());
+  installOnPage(atlasSpec());
   const seen = checkStaticSprites('page');
   const atlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
   // Each held by bigAtlas (the pieces are in its first 65 535 animations here): the names are not the columns'.
@@ -243,7 +224,7 @@ test('a static sprite of every kind: its sheet and animation as setSprite took t
 });
 
 test('past bigAtlas\'s first 65 535 animations a piece is held by its character\'s sheet: the same names', () => {
-  installOnPage(atlasJson(SPRITE_STATE_NONE));
+  installOnPage(atlasSpec(FILLER_TO_PIECES));
   const rati = SpriteSheetRegistry.getSpritesheetId('rati');
   const seen = checkStaticSprites('past');
   const pieces = seen.filter(([, , expected]) => expected[0] === 'rati');
@@ -260,7 +241,7 @@ test('past bigAtlas\'s first 65 535 animations a piece is held by its character\
 });
 
 test('an animated sprite: its spritesheet and the animation it plays; a directional one, the direction it draws', () => {
-  installOnPage(atlasJson());
+  installOnPage(atlasSpec());
   const e = spawn(Prop);
   e.setSpritesheet('civil1');
   assert.deepEqual(names(e), [true, 'civil1', null], 'a sheet, no animation yet');
@@ -279,7 +260,7 @@ test('an animated sprite: its spritesheet and the animation it plays; a directio
 });
 
 test('no sprite: false and null, with or without a SpriteRenderer', () => {
-  installOnPage(atlasJson());
+  installOnPage(atlasSpec());
   const fresh = spawn(Prop);
   assert.deepEqual(names(fresh), [false, null, null], 'spawned, before setSprite or setSpritesheet');
   // An .lpc clip draws through its own component, not the sprite columns: no sprite.

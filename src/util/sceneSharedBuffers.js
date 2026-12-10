@@ -579,10 +579,8 @@ export function computeAutoMaxVisibleRenderables(scene) {
 
   let maxPieces = 1;
   for (const asset of AdobeAnimRegistry.assets.values()) maxPieces = maxFramePieces(asset, maxPieces);
-  // N-73: the registry fills after the atlas, long after the queue is sized; the assets init compiled for it
-  // (Scene._preparedAdobeAssets) hold the same piece counts.
-  const prepared = scene._preparedAdobeAssets?.compiledAssets;
-  if (prepared) for (const asset of Object.values(prepared)) maxPieces = maxFramePieces(asset, maxPieces);
+  // N-73: the registry fills after the atlas, long after the queue is sized; the scene knows its characters before.
+  for (const asset of Object.values(scene._pieceCharacters ?? {})) maxPieces = maxFramePieces(asset, maxPieces);
 
   let adobePieceBonus = 0;
   // A glow row (type 3) is made for an entity whose LightEmitter glows (pre-render's _collectEntityGlow, the emit's
@@ -926,7 +924,7 @@ export function customLayerQueueSpecs() {
  * The component blocks the emit memory holds: the scene's SpriteRenderer, ShadowCaster, decorations, LightEmitter,
  * DirectionalSprite (E-372), the particle memory and the LiquidFun render buffer; with
  * Adobe Animate characters (W27), AdobeAnimComponent and room for the assets' tables, sized exactly from the assets
- * Scene.init fetched and compiled before this memory is made (_preparedAdobeAssets; emitAdobeTablesBytes).
+ * known before this memory is made (Scene._pieceCharacters; emitAdobeTablesBytes).
  */
 function emitBlocks(scene) {
   const { config } = scene;
@@ -985,7 +983,7 @@ function emitBlocks(scene) {
     adobe: adobeOn || lpcOn ? {
       animBytes: adobeOn ? AdobeAnimComponent.getBufferSize(n) : 0,
       lpcAnimBytes: lpcOn ? LpcAnimComponent.getBufferSize(n) : 0,
-      tableBytes: emitAdobeTablesBytes(scene._preparedAdobeAssets?.compiledAssets),
+      tableBytes: emitAdobeTablesBytes(scene._pieceCharacters),
     } : null,
     // E-177: the entity batch's keyed frames' table and updates, for a scene with sprites whose frames go keyed.
     pixiKeyed,

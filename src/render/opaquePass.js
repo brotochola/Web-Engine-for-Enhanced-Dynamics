@@ -237,7 +237,7 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock }) {
  */
 export const OPAQUE_RECTS_BINDING = 8;
 
-/** E-576: the floats of a textureId's solid rectangle: x, y, width and height in its frame's 0..1 (frameBase.js frameSolidRect). */
+/** E-576: the floats of a textureId's solid rectangle: x, y, width and height in its frame's 0..1 (core/atlas/frameScan.js solidRect). */
 export const OPAQUE_RECT_FLOATS = 4;
 
 /** E-576: the inner draw's depth past its row's on WebGPU's 24-bit or float depth: 2^-23 (opaqueInnerWgsl). */
@@ -278,7 +278,7 @@ const TILE_UNIFORMS = '@group(2) @binding(3) var<uniform> uniforms: TileUniforms
  * E-576: the inner draw, WebGPU's opaque pass. On Dawn a draw that writes depth and may discard gets no early depth
  * rejection on the GTX 1650 (Dawn's depth formats are floats there: depth24plus is D32_FLOAT; WebGL's D24S8 keeps it) nor
  * on the Radeon (either API): every fragment of the opaque program ran, hidden or not. This program has no discard: each
- * row's quad shrunk to its frame's largest solid rectangle (uOpRects, frameBase.js frameSolidRect) inset half an atlas
+ * row's quad shrunk to its frame's largest solid rectangle (uOpRects, core/atlas/frameScan.js solidRect) inset half an atlas
  * texel and a 64th, where a bilinear read at level 0 takes solid texels only, so every pixel it covers is one the opaque
  * program would have drawn (alpha 1). It writes the row's painter depth plus 2^-23: half the closest rows' spacing
  * (OPAQUE_MAX_ROWS rows over 0..1), a step or more of a 24-bit or float depth buffer from both rows. The batch's own mesh,

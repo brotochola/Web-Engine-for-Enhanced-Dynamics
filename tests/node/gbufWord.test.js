@@ -42,8 +42,8 @@ test('unshaded is one bit of the flags, the top one of the old emissive level', 
   assert.equal(decodeGbufWord(gbufWord(3, 3 << 3, 0)).unshaded, false, 'bits 3-4 are free');
   for (const [lighting, atlas, want] of [
     [{ enabled: true, unshaded: true }, false, true],
-    [{ enabled: true }, { maps: false, unshaded: true }, true],
-    [{ enabled: true }, { maps: true }, true],
+    [{ enabled: true }, { mapsSize: null, unshaded: true }, true],
+    [{ enabled: true }, { mapsSize: { w: 4, h: 4 }, unshaded: false }, true],
     [{ enabled: true }, false, false],
     [{ enabled: false, unshaded: true }, false, false],
   ]) {

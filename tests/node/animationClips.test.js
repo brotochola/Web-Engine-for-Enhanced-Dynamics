@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { layerOf } from '../helpers/pieceLayers.mjs';
+
 import {
   CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
   pieceSheetJson,
@@ -72,7 +74,7 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
   for (const [name, action] of Object.entries(doc.actions)) {
     LPC_DIRECTIONS.forEach((dir, d) => {
       const fr = action.directions[dir];
-      const id = a.lpcClips[name][d];
+      const id = a.lpcActionClips[a.lpcActionIndex[name] * 4 + d];
       if (!fr || fr.length === 0) return assert.equal(id, -1);
       assert.equal(a.clipNameToId[`${name}/${dir}`], id);
       assert.equal(a.clipFrameCount[id], fr.length);
@@ -88,7 +90,7 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
         assert.equal(a.framePieceCount[af], frame.layers.length);
         frames++;
         frame.layers.forEach((layer, k) => {
-          const p = a.framePieceStart[af] + k;
+          const drawn = layerOf(a, a.framePieceStart[af] + k);
           const pc = doc.pieces[layer.p];
           const [, , w, h] = pc.rect;
           // The fork's placement (gpu-crowd-pack.ts packLayer): U = M·(1,0), V = M·(0,1), origin = P - M·pivot, with
@@ -112,10 +114,10 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
             const fx = ox + ux * cx * w + vx * cy * h - ground[0];
             const fy = oy + uy * cx * w + vy * cy * h - ground[1];
             // The asset as a sprite draws it: (x, y) + R·((c - anchor)·size·scale).
-            const lx = (cx - a.pieceAnchorX[p]) * w * a.pieceScaleX[p];
-            const ly = (cy - a.pieceAnchorY[p]) * h * a.pieceScaleY[p];
-            const gx = a.pieceX[p] + lx * a.pieceRotC[p] - ly * a.pieceRotS[p];
-            const gy = a.pieceY[p] + lx * a.pieceRotS[p] + ly * a.pieceRotC[p];
+            const lx = (cx - drawn.anchorX) * w * drawn.scaleX;
+            const ly = (cy - drawn.anchorY) * h * drawn.scaleY;
+            const gx = drawn.x + lx * drawn.rotC - ly * drawn.rotS;
+            const gy = drawn.y + lx * drawn.rotS + ly * drawn.rotC;
             if (Math.abs(gx - fx) > 1e-3 || Math.abs(gy - fy) > 1e-3) {
               assert.fail(`${name}/${dir} frame ${f} layer ${k} corner ${cx},${cy}: ${gx},${gy} vs the fork's ${fx},${fy}`);
             }
@@ -131,13 +133,20 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
   assert.equal(a.clipNames.length, clips);
   assert.equal(a.framePieceStart.length, frames);
   // Indexed by unique frame: steps that reuse a frame share its pieces.
-  assert.ok(a.pieceX.length < layers, `${a.pieceX.length} pieces for ${layers} step layers`);
+  assert.ok(a.layerPiece.length < layers, `${a.layerPiece.length} layers kept for ${layers} step layers`);
   // The sheet: a frame and a 1-frame animation per distinct rect, every piece's sprite among them.
   const sheet = pieceSheetJson(a, doc.meta.size);
   const names = Object.keys(sheet.frames);
   assert.equal(names.length, a.rectSprites.length);
   assert.ok(names.length < layers / 2, `${names.length} distinct rects for ${layers} layers`);
   for (const s of new Set(a.pieceSpriteNames)) assert.ok(sheet.frames[s] && sheet.animations[s][0] === s, s);
+  // E-603: with the document's pieces, each frame says the first piece that draws its rect and where it lies in the cell.
+  assert.ok(Object.values(sheet.frames).every((f) => f.part === undefined));
+  const withParts = pieceSheetJson(a, doc.meta.size, doc.pieces);
+  for (const [s, f] of Object.entries(withParts.frames)) {
+    const [first, piece] = Object.entries(doc.pieces).find(([, p]) => p.rect.join() === [f.frame.x, f.frame.y, f.frame.w, f.frame.h].join());
+    assert.deepEqual(f.part, { name: first, x: piece.at[0], y: piece.at[1] }, s);
+  }
 });
 
 test('lpcPieceAsset: events as bits a step, points a frame, the frame rule through the timing rows', async () => {
@@ -163,7 +172,7 @@ test('lpcPieceAsset: events as bits a step, points a frame, the frame rule throu
   // Every frame's events, as bits.
   for (const [name, action] of Object.entries(doc.actions)) {
     LPC_DIRECTIONS.forEach((dir, d) => {
-      const c = a.lpcClips[name][d];
+      const c = a.lpcActionClips[a.lpcActionIndex[name] * 4 + d];
       if (c < 0) return;
       action.directions[dir].forEach((step, s) => {
         const bits = a.frameEvents[a.clipFrameStart[c] + s];

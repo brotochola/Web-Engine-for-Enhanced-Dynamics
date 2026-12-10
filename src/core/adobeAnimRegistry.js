@@ -117,72 +117,9 @@ export class AdobeAnimRegistry {
     return r;
   }
 
+  /** The registry as a worker's init carries it: the assets' tables are shared memory (pieceTables.js), so by reference. */
   static serialize() {
-    const serializedAssets = {};
-    for (const [name, asset] of this.assets) {
-      serializedAssets[name] = {
-        id: asset.id,
-        name: asset.name,
-        clipNames: asset.clipNames,
-        clipNameToId: asset.clipNameToId,
-        clipFrameStart: asset.clipFrameStart,
-        clipFrameCount: asset.clipFrameCount,
-        clipFrameRate: asset.clipFrameRate,
-        assetBoundsMinX: asset.assetBoundsMinX,
-        assetBoundsMinY: asset.assetBoundsMinY,
-        assetBoundsMaxX: asset.assetBoundsMaxX,
-        assetBoundsMaxY: asset.assetBoundsMaxY,
-        clipBoundsMinX: asset.clipBoundsMinX,
-        clipBoundsMinY: asset.clipBoundsMinY,
-        clipBoundsMaxX: asset.clipBoundsMaxX,
-        clipBoundsMaxY: asset.clipBoundsMaxY,
-        clipBoundsHalfW: asset.clipBoundsHalfW,
-        clipBoundsHalfH: asset.clipBoundsHalfH,
-        framePieceStart: asset.framePieceStart,
-        framePieceCount: asset.framePieceCount,
-        pieceTextureId: asset.pieceTextureId,
-        pieceX: asset.pieceX,
-        pieceY: asset.pieceY,
-        pieceRotation: asset.pieceRotation,
-        pieceRotC: asset.pieceRotC,
-        pieceRotS: asset.pieceRotS,
-        pieceScaleX: asset.pieceScaleX,
-        pieceScaleY: asset.pieceScaleY,
-        pieceAlpha: asset.pieceAlpha,
-        pieceAnchorX: asset.pieceAnchorX,
-        pieceAnchorY: asset.pieceAnchorY,
-        pieceInnerZ: asset.pieceInnerZ,
-      };
-      // DX-GPUANIM phase 5: a .lpc character's (animationClips.js lpcPieceAsset): its clips' timing rows and LUT, its
-      // actions, its frames' events, points, tilts, turns and shadow views.
-      if (asset.kind === 'lpc') {
-        Object.assign(serializedAssets[name], {
-          kind: asset.kind,
-          clipTiming: asset.clipTiming,
-          lut: asset.lut,
-          lpcActions: asset.lpcActions,
-          lpcActionClips: asset.lpcActionClips,
-          lpcActionIndex: asset.lpcActionIndex,
-          // N-523: the actions the scene left out (excludedActions), for play()'s warning.
-          lpcExcludedActions: asset.lpcExcludedActions,
-          eventNames: asset.eventNames,
-          frameEvents: asset.frameEvents,
-          stepFrame: asset.stepFrame,
-          stepTime: asset.stepTime,
-          lpcParts: asset.lpcParts,
-          pointNames: asset.pointNames,
-          framePoints: asset.framePoints,
-          frameTiltCos: asset.frameTiltCos,
-          frameTurn: asset.frameTurn,
-          frameShadowView: asset.frameShadowView,
-        });
-      }
-    }
-
-    return {
-      assetNames: this.assetNames,
-      assets: serializedAssets,
-    };
+    return { assetNames: this.assetNames, assets: Object.fromEntries(this.assets) };
   }
 
   static deserialize(serialized) {

@@ -29,7 +29,7 @@ import { PerformanceObserver } from 'node:perf_hooks';
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { seededRandom, rng } from '../../src/util/utils.js';
 import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
@@ -49,9 +49,7 @@ function setup() {
   ParticleEmitter.resetFreeListInterleaved(1);
   globalThis.rng = seededRandom(SEED, 'particleShot');
   // Predator's particle textures, at the indices a bigAtlas gives them (getTextureId's lookups as in the game).
-  SpriteSheetRegistry.register('bigAtlas', {
-    animations: { _whiteCircle: ['_whiteCircle'], blood: ['blood'], muzzle1: ['muzzle1'], muzzle2: ['muzzle2'], muzzle3: ['muzzle3'], square: ['square'] },
-  });
+  installAtlas({ animations: { _whiteCircle: 1, blood: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, square: 1 } });
 }
 
 /** Every live particle back to the pool, as the particle worker returns them when they die. */

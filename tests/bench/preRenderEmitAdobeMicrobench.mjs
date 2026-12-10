@@ -54,7 +54,7 @@ const CLOCK0 = 987654;
 const ASSET = 'willian';
 const CLIP = 'Argen1_Piel2';
 
-/** The demo's asset, compiled as Scene.prepareAdobeAnimateAssets compiles it; texture ids of the bench's own. */
+/** The demo's asset, compiled as a scene's load compiles it (src/core/pieceAssets.js); texture ids of the bench's own. */
 function compileAsset() {
   const dir = path.join(repoRoot, 'demos/fla/willian/willian2');
   const read = (file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8').replace(/^﻿/, ''));

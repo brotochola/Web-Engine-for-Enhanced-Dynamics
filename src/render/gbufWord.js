@@ -51,13 +51,13 @@ export const GBUF_MAX_BANDS = 8;
  * sprite's own spriteRenderer.unshaded), or walls (OL-4, lighting.walls: a wall's own pixels stay lit beyond its edge, so
  * the light pass must know whose each pixel is). Pre-render and Pixi decide it the same way.
  * @param {object} config the scene's config
- * @param {boolean|{ maps?: boolean, unshaded?: boolean }} atlas the atlas's json meta (meta.maps: it has a twin page;
- *   meta.unshaded: an unshaded sheet), or whether it has a twin page
+ * @param {{ mapsSize?: object | null, unshaded?: boolean } | null} atlas its tables or their data (atlasTables.js): mapsSize,
+ *   it has a twin page; unshaded, an unshaded sheet
  */
 export function gbufWanted(config, atlas) {
   const lighting = config?.lighting;
   if (!lighting || !lighting.enabled) return false;
-  const atlasMaps = atlas === true || (atlas !== null && typeof atlas === 'object' && (atlas.maps === true || atlas.unshaded === true));
+  const atlasMaps = Boolean(atlas?.mapsSize) || atlas?.unshaded === true;
   // DX-BARRIOS: faces need no words (a decoration is no entity); they turn the G-buffer pass on by themselves.
   return atlasMaps || lighting.shadows === true || lighting.unshaded === true
     || lighting.walls === true;

@@ -11,6 +11,7 @@ import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 import { BODY_DIRTY, bindBodySyncBuffers } from '../../src/box2d/box2dBodySync.js';
 
 const N = 4;
@@ -81,15 +82,14 @@ function assertTwins(w, label, write) {
   assert.deepEqual(stateOf(w, STATIC), stateOf(w, FACADE), label);
 }
 
-function withFrame(fw, fh, fn) {
-  const real = SpriteSheetRegistry.getFrameDimensionsById;
-  SpriteSheetRegistry._frameSizeCache.clear();
-  SpriteSheetRegistry.getFrameDimensionsById = (sheet, anim) => (sheet === SHEET && anim === ANIM ? { w: fw, h: fh } : null);
+/** An atlas whose sheet SHEET has animations 0 to ANIM, the last of a frame of w x h. */
+function withFrame(w, h, fn) {
+  const names = Array.from({ length: ANIM + 1 }, (_, k) => `a${k}`);
+  installAtlas({ sheets: { hero: { animations: Object.fromEntries(names.map((name) => [name, 1])) } }, frames: { [`hero_a${ANIM}`]: { w, h } } });
   try {
     fn();
   } finally {
-    SpriteSheetRegistry.getFrameDimensionsById = real;
-    SpriteSheetRegistry._frameSizeCache.clear();
+    SpriteSheetRegistry.clearForSceneUnload();
   }
 }
 

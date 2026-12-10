@@ -18,7 +18,7 @@ export function oneAnimationMetadata(frames, size = 16) {
   return {
     animationFrameStart: [0],
     animationFrameCount: [frames],
-    proxyToGlobalAnim: { 1: { 0: 0 } },
+    proxyToGlobalAnim: { 1: [0] },
     animationNameToIndex: {},
     frameWidth: new Uint16Array(frames).fill(size),
     frameHeight: new Uint16Array(frames).fill(size),

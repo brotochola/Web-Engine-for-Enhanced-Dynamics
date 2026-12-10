@@ -557,26 +557,7 @@ class LogicWorker extends AbstractWorker {
     }
 
     // Deserialize spritesheet metadata for animation lookups
-    if (data.spritesheetMetadata) {
-      SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
-
-      // Register proxy sheets for transparent lookups
-      if (data.bigAtlasProxySheets) {
-        for (const [sheetName, proxyData] of Object.entries(data.bigAtlasProxySheets)) {
-          SpriteSheetRegistry.registerProxy(sheetName, proxyData);
-        }
-        debugWorkerLog(
-          `LOGIC WORKER ${this.workerIndex}: Registered ${Object.keys(data.bigAtlasProxySheets).length
-          } proxy sheets`
-        );
-      }
-
-      // console.log(
-      //   `LOGIC WORKER ${this.workerIndex}: Loaded ${
-      //     SpriteSheetRegistry.getSpritesheetNames().length
-      //   } spritesheets`
-      // );
-    }
+    if (data.spritesheetMetadata) SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
 
     // Get total logic workers count from config
     this.totalLogicWorkers = data.config?.logic?.numberOfLogicWorkers || 1;

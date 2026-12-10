@@ -6,14 +6,10 @@ import assert from 'node:assert/strict';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
 import { Scene } from '../../src/core/scene.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
-/** A bigAtlas of 300 animations (past 255: u16 states), a walker sheet's proxy, some animations of several frames. */
+/** A bigAtlas of 300 animations (past 255: u16 states), a walker sheet, some animations of several frames. */
 function install() {
-  SpriteSheetRegistry.spritesheets.clear();
-  SpriteSheetRegistry.frameDimensions.clear();
-  SpriteSheetRegistry._frameSizeCache.clear();
-  SpriteSheetRegistry.spritesheetNames = [''];
-  SpriteSheetRegistry.spritesheetNameToId = new Map();
   const animations = {};
   const frames = {};
   for (let k = 0; k < 300; k++) {
@@ -24,12 +20,7 @@ function install() {
       animations[`a${k}`].push(`a${k}_${f}`);
     }
   }
-  animations.walker_go = ['a1_0', 'a2_1'];
-  const walker = { isProxy: true, targetSheet: 'bigAtlas', prefix: 'walker_', animations: { go: { originalName: 'go', prefixedName: 'walker_go', index: 0 } }, indexToName: { 0: 'go' } };
-  const json = { animations, frames, meta: { proxySheets: { walker } } };
-  const proxySheets = { ...json.meta.proxySheets };
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(proxySheets)) SpriteSheetRegistry.registerProxy(name, proxy);
+  installAtlas({ animations, frames, sheets: { walker: { animations: { go: ['a1_0', 'a2_1'] } } } });
 }
 
 test('the texture metadata: the module builds what Scene.buildTextureMetadata builds', () => {

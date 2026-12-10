@@ -16,39 +16,31 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Scene } from '../../src/core/scene.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { atlasJson, installAtlas } from '../helpers/atlas.mjs';
 import { _paint, bindMeshPaint } from '../../src/render/colliderFillBatch.js';
 import { bindPublishedList, createPublishedList } from '../../src/util/publishedList.js';
 
 const MAX = 8;
 
-/** Textures, then a sheet of two animations; the json lists its frames in another order than the animations do. */
-function atlasJson() {
-  const animations = {};
-  for (const name of ['_empty', 'rock1', '_bulletTrail', '_lightHalo', '_whiteCircle']) animations[name] = [name];
-  const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: 'civil1_', animations: {}, indexToName: {} };
-  Object.entries({ walk: 3, hurt: 4 }).forEach(([anim, count], index) => {
-    const prefixedName = `civil1_${anim}`;
-    animations[prefixedName] = Array.from({ length: count }, (_, f) => `${prefixedName}_${f}`);
-    proxy.animations[anim] = { originalName: anim, prefixedName, index };
-    proxy.indexToName[index] = anim;
-  });
-  const frames = {};
-  for (const name of Object.values(animations).flat().reverse()) {
-    frames[name] = { frame: { x: 0, y: 0, w: 4, h: 4 }, sourceSize: { w: 4, h: 4 } };
-  }
-  return { animations, frames, meta: { proxySheets: { civil1: proxy } } };
+/** Textures, then a sheet of two animations; the frames are listed in another order than the animations are. */
+function atlasSpec() {
+  const spec = {
+    animations: { _empty: 1, rock1: 1, _bulletTrail: 1, _lightHalo: 1, _whiteCircle: 1 },
+    sheets: { civil1: { animations: { walk: 3, hurt: 4 } } },
+  };
+  const frameNames = Object.values(atlasJson(spec).animations).flat().reverse();
+  return { ...spec, frames: Object.fromEntries(frameNames.map((name) => [name, { w: 4, h: 4 }])) };
 }
 
-/** The atlas installed by the scene, its texture metadata, and the texture (its place in the flat list) of each frame. */
+/** The atlas installed by the scene, its texture metadata, and the frame (its name) each texture draws. */
 function install(decals) {
-  const json = atlasJson();
-  SpriteSheetRegistry.clearForSceneUnload();
+  const atlas = installAtlas(atlasSpec());
   const scene = Object.create(Scene.prototype);
   Object.assign(scene, { config: { particle: { decals } }, loadedSpritesheets: {}, imageUrls: {}, loadedAdobeAnimateAssets: {} });
   scene._installBigAtlas({
-    json, imageBitmaps: [], decals: decals ? decalTexturesFrom(json, (x, y, w, h) => new Uint8ClampedArray(w * h * 4)) : null,
+    atlas, characters: {}, imageBitmaps: [], decals: decals ? decalTexturesFrom(atlas, (x, y, w, h) => new Uint8ClampedArray(w * h * 4)) : null,
   });
-  return { meta: scene.buildTextureMetadata(), textureOf: Object.values(json.animations).flat() };
+  return { meta: scene.buildTextureMetadata(), textureOf: Array.from(atlas.textureFrame, (frame) => atlas.fullFrameName(frame)) };
 }
 
 /** The frame names pre-render draws the live particles with, in slot order. */
@@ -106,9 +98,8 @@ test('a GPU particle and a mesh of a frame take that frame\'s picture on the ren
   const { assets } = Object.assign(new shared.constructor({ postMessage() {}, onmessage: null }), {
     rebuildInstancedTextureLut() {}, _useWebGpu: true,
   });
-  install(false);
-  const json = atlasJson();
-  assets.loadSpritesheets({ bigAtlas: { imageBitmaps: [{ width: 64, height: 32 }], json } });
+  const { textureOf } = install(false);
+  assets.loadAtlas({ imageBitmaps: [{ width: 64, height: 32 }], mapsBitmap: null });
   GpuParticles.layers[0] = {}; // a GPU layer in the scene: the table is made
   try {
     assets.rebuildGpuAnimStartLookup();
@@ -117,9 +108,8 @@ test('a GPU particle and a mesh of a frame take that frame\'s picture on the ren
   }
   for (const name of ['rock1', 'civil1_hurt_2', 'civil1_walk_1', 'civil1_hurt_0']) {
     const id = SpriteSheetRegistry.getTextureId(name);
-    const picture = assets.textures[name];
-    assert.equal(assets.flatTextures[assets.gpuAnimStartRgba[id * 4]], picture, `a GPU particle of ${name}`);
+    assert.equal(textureOf[assets.gpuAnimStartRgba[id * 4]], name, `a GPU particle of ${name}`);
     bindMeshPaint(0, { meshTextureId: [resolveMeshTextureId(name)], animationFrameStart: assets.textureIdStart });
-    assert.equal(assets.flatTextures[_paint.texId], picture, `a mesh of ${name}`);
+    assert.equal(textureOf[_paint.texId], name, `a mesh of ${name}`);
   }
 });

@@ -1314,7 +1314,6 @@ class PixiRenderer extends AbstractWorker {
     opts.sortKey = null;
     opts.texLut = this.assets.texLut;
     opts.texLutCount = this.assets.texLutCount;
-    opts.textures = this.assets.flatTextures;
     opts.cameraRot = 0;
   }
 
@@ -2434,7 +2433,7 @@ class PixiRenderer extends AbstractWorker {
         && (Number(this.config.lighting.resolution) || 1) < 1,
       // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
       // with maps, a shadow map: gbufWanted, as pre-render decides it).
-      gbuf: gbufWanted(this.config, { maps: this.assets.atlasMapsSource !== null, unshaded: this.assets.atlasUnshaded }),
+      gbuf: gbufWanted(this.config, this.assets.atlas),
       // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
       // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
       // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
@@ -2472,7 +2471,7 @@ class PixiRenderer extends AbstractWorker {
     if (!this._lightGlowAdd) {
       this.entitiesGlowBatch = null;
       this.spriteGlowMesh = null;
-      if (this.assets.flatTextures?.length) this.rebuildInstancedTextureLut();
+      if (this.assets.atlas !== null) this.rebuildInstancedTextureLut();
       debugWorkerLog(`PIXI WORKER: ENTITIES instanced batch ready (capacity ${maxItems}, one blend)`);
       return;
     }
@@ -2507,7 +2506,7 @@ class PixiRenderer extends AbstractWorker {
     this._keyedFollowers.push(this.entitiesGlowBatch);
     this.spriteGlowMesh = this.entitiesGlowBatch.mesh;
 
-    if (this.assets.flatTextures?.length) this.rebuildInstancedTextureLut();
+    if (this.assets.atlas !== null) this.rebuildInstancedTextureLut();
     debugWorkerLog(`PIXI WORKER: ENTITIES instanced batch ready (capacity ${maxItems}, one blend + glow ADD)`);
   }
 
@@ -3414,7 +3413,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   handleCustomMessage(data) {
     const { msg } = data;
     if (msg === 'atlasBitmaps') {
-      this.assets.takeEarlyAtlas(data.sheets);
+      this.assets.takeEarlyAtlas(data);
       return;
     }
     if (msg === 'box2dReady' && data.channelOffsets) {
@@ -4419,28 +4418,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: the spritesheets' metadata and the assets (src/render/pixi/assets.js): textures,
-   * sheets, tilesets, on the GPU.
+   * N-256 PW-2, initialize's step: the sheets' registry and the assets (src/render/pixi/assets.js): the atlas, the
+   * tilesets, on the GPU.
    */
   _loadAssets(data) {
-    // Deserialize spritesheet metadata for animation lookups
-    if (data.spritesheetMetadata) {
-      SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
-      // console.log(
-      //   `PIXI WORKER: Loaded ${
-      //     SpriteSheetRegistry.getSpritesheetNames().length
-      //   } spritesheets`
-      // );
-    }
-
-    // Load simple textures
-    this.assets.loadTextures(data.textures);
-    this.reportLog('finished loading textures');
-
-    // Load spritesheets (synchronous now - manually parsed)
-    this.assets.loadSpritesheets(data.spritesheets, data.bigAtlasProxySheets);
-    this.assets.earlyAtlas = {};
-    this.reportLog('finished loading spritesheets');
+    if (data.spritesheetMetadata) SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
+    this.assets.loadAtlas(data.atlasPictures);
+    this.reportLog('finished loading the atlas');
     loadMark('spritesheets');
 
     // Load tileset textures (tile data comes from TileMap SAB via AbstractWorker)

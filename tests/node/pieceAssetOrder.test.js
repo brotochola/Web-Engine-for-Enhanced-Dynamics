@@ -1,12 +1,12 @@
-// N-524: Scene.prepareAdobeAnimateAssets fills its sheet and asset maps in declaration order, whatever order the loads
-// finish in. The atlas ranks sheets by that key order (orderAtlasByDeclaration) and the asset ids follow it, so a network
-// order made LPC Blast's atlas come out 3328 x 3328 in one load and 3008 x 4096 in another.
+// N-524: loadPieceAssets fills its sheet and character maps in declaration order, whatever order the loads finish in. The
+// atlas ranks sheets by that key order (atlasBuild.js readSources) and the characters' ids follow it, so a network order made
+// LPC Blast's atlas come out 3328 x 3328 in one load and 3008 x 4096 in another.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { Scene } from '../../src/core/scene.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
+import { atlasSourcesOf } from '../../src/core/atlas/atlasSources.js';
+import { loadPieceAssets } from '../../src/core/pieceAssets.js';
 import { lpcFixtureBytes } from '../helpers/lpcFixture.mjs';
 
 const WILLIAN = new URL('../../demos/fla/willian/willian2/', import.meta.url);
@@ -18,63 +18,54 @@ const ADOBE = {
 const DECLARED = ['first', 'second', 'willianA', 'willianB'];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const bufferOf = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 
-/** Each asset's files answer after its own delay (ms, by asset name), so the loads finish in the order those give. */
-async function prepareWithDelays(delays) {
-  const lpcBytes = lpcFixtureBytes();
-  const willianFile = (name) => fs.readFileSync(new URL(name, WILLIAN));
-  const ownerOf = (url) => (url.endsWith('.lpc') ? url.slice(0, -4) : `willian${url[0].toUpperCase()}`);
-  const saved = { fetch: globalThis.fetch, createImageBitmap: globalThis.createImageBitmap, loadImage: SpriteSheetRegistry._loadImage };
-  globalThis.fetch = async (url) => {
-    await sleep(delays[ownerOf(String(url))]);
-    return new Response(String(url).endsWith('.lpc') ? lpcBytes : willianFile(String(url).slice(2)));
-  };
+/** loadPieceAssets over `read`, its pictures 4096 x 4096. */
+async function load(sources, read) {
+  const saved = globalThis.createImageBitmap;
   globalThis.createImageBitmap = async () => ({ width: 4096, height: 4096, close() {} });
-  SpriteSheetRegistry._loadImage = async (url) => {
-    await sleep(delays[ownerOf(url)]);
-    return { width: 2048, height: 2048 };
-  };
   try {
-    const scene = { config: { lighting: { enabled: false } } };
-    return await Scene.prototype.prepareAdobeAnimateAssets.call(scene, ADOBE, LPC);
+    return await loadPieceAssets(atlasSourcesOf(sources), { lit: false, read });
   } finally {
-    globalThis.fetch = saved.fetch;
-    globalThis.createImageBitmap = saved.createImageBitmap;
-    SpriteSheetRegistry._loadImage = saved.loadImage;
+    globalThis.createImageBitmap = saved;
   }
 }
 
-test('piece sheets and compiled assets come out in declaration order, however the loads finish', async () => {
-  const declaredFirst = await prepareWithDelays({ first: 1, second: 15, willianA: 30, willianB: 45 });
-  const declaredLast = await prepareWithDelays({ first: 60, second: 40, willianA: 20, willianB: 1 });
-  for (const prepared of [declaredFirst, declaredLast]) {
-    assert.deepEqual(Object.keys(prepared.spritesheetConfigs), DECLARED);
-    assert.deepEqual(Object.keys(prepared.compiledAssets), DECLARED);
+/** Each asset's files answer after its own delay (ms, by asset name), so the loads finish in the order those give. */
+function loadWithDelays(delays) {
+  const ownerOf = (url) => (url.endsWith('.lpc') ? url.slice(0, -4) : `willian${url[0].toUpperCase()}`);
+  return load({ LpcCharacters: LPC, AdobeAnimateAnimations: ADOBE }, async (url) => {
+    await sleep(delays[ownerOf(url)]);
+    return bufferOf(url.endsWith('.lpc') ? lpcFixtureBytes() : fs.readFileSync(new URL(url.slice(2), WILLIAN)));
+  });
+}
+
+test('piece sheets and characters come out in declaration order, however the loads finish', async () => {
+  const declaredFirst = await loadWithDelays({ first: 1, second: 15, willianA: 30, willianB: 45 });
+  const declaredLast = await loadWithDelays({ first: 60, second: 40, willianA: 20, willianB: 1 });
+  for (const loaded of [declaredFirst, declaredLast]) {
+    assert.deepEqual(Object.keys(loaded.sheets), DECLARED);
+    assert.deepEqual(Object.keys(loaded.characters), DECLARED);
+    assert.equal(loaded.failed, 0);
   }
   // The same sheets, frame for frame: the atlas gets the same input.
   for (const name of DECLARED) {
-    assert.deepEqual(
-      Object.keys(declaredFirst.spritesheetConfigs[name].jsonData.frames),
-      Object.keys(declaredLast.spritesheetConfigs[name].jsonData.frames),
-      name,
-    );
+    assert.deepEqual(Object.keys(declaredFirst.sheets[name].jsonData.frames), Object.keys(declaredLast.sheets[name].jsonData.frames), name);
   }
 });
 
 test('an asset that fails to load leaves the others in declaration order', async () => {
-  const lpcBytes = lpcFixtureBytes();
-  const saved = { fetch: globalThis.fetch, createImageBitmap: globalThis.createImageBitmap, error: console.error };
-  globalThis.fetch = async (url) => (String(url) === 'missing.lpc' ? new Response('nope', { status: 404 }) : new Response(lpcBytes));
-  globalThis.createImageBitmap = async () => ({ width: 4096, height: 4096, close() {} });
+  const error = console.error;
   console.error = () => {};
   try {
-    const lpc = { first: LPC.first, missing: { url: 'missing.lpc' }, second: LPC.second };
-    const prepared = await Scene.prototype.prepareAdobeAnimateAssets.call({ config: {} }, {}, lpc);
-    assert.deepEqual(Object.keys(prepared.spritesheetConfigs), ['first', 'second']);
-    assert.deepEqual(Object.keys(prepared.compiledAssets), ['first', 'second']);
+    const loaded = await load({ LpcCharacters: { first: LPC.first, missing: { url: 'missing.lpc' }, second: LPC.second } }, async (url) => {
+      if (url === 'missing.lpc') throw new Error('HTTP 404');
+      return bufferOf(lpcFixtureBytes());
+    });
+    assert.deepEqual(Object.keys(loaded.sheets), ['first', 'second']);
+    assert.deepEqual(Object.keys(loaded.characters), ['first', 'second']);
+    assert.equal(loaded.failed, 1);
   } finally {
-    globalThis.fetch = saved.fetch;
-    globalThis.createImageBitmap = saved.createImageBitmap;
-    console.error = saved.error;
+    console.error = error;
   }
 });

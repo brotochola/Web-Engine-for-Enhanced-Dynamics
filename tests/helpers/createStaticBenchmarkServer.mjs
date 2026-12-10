@@ -17,6 +17,7 @@ const MIME_TYPES = {
   '.ttf': 'font/ttf',
   '.wasm': 'application/wasm',
   '.wav': 'audio/wav',
+  '.webp': 'image/webp',
   '.webm': 'video/webm',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -43,6 +44,8 @@ const ISOLATION_HEADERS = {
  *   (e.g. '/weed-sw.js' → the source of the isolation service worker)
  * @param {Record<string, (body: string) => unknown>} [options.routes] URL path → handler for a POST to it, given the
  *   request body; what it returns (or resolves to) goes back as JSON (stockFirefox.mjs)
+ * @param {Record<string, (bytes: Buffer, params: URLSearchParams) => unknown>} [options.uploads] as routes, its handler
+ *   given the body's bytes and the URL's parameters (bakeBigAtlas.mjs)
  * @param {Record<string, string>} [options.append] URL path → text served after that file's own (a worker's module with a
  *   bench's code at its end, noDrawSource.mjs)
  * @param {boolean} [options.httpCache] serve like a static host (Vercel, Netlify): every file revalidates
@@ -55,16 +58,18 @@ export async function createStaticBenchmarkServer(rootDirectory, preferredPort =
   const httpCache = options.httpCache === true;
   const files = options.files || {};
   const routes = options.routes || {};
+  const uploads = options.uploads || {};
   const append = options.append || {};
 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
-      if (req.method === 'POST' && Object.hasOwn(routes, url.pathname)) {
-        let body = '';
-        req.setEncoding('utf8');
-        for await (const chunk of req) body += chunk;
-        const value = await routes[url.pathname](body);
+      const upload = Object.hasOwn(uploads, url.pathname) ? uploads[url.pathname] : null;
+      if (req.method === 'POST' && (upload || Object.hasOwn(routes, url.pathname))) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const bytes = Buffer.concat(chunks);
+        const value = await (upload ? upload(bytes, url.searchParams) : routes[url.pathname](bytes.toString('utf8')));
         res.writeHead(200, { 'Content-Type': 'application/json', ...isolationHeaders, 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(value ?? null));
         return;

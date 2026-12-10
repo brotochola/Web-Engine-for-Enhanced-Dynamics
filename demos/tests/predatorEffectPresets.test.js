@@ -23,6 +23,7 @@ const { Flash } = await import('../../src/core/flash.js');
 const { GameObject } = await import('../../src/core/gameObject.js');
 const { Layer } = await import('../../src/core/layer.js');
 const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
+const { installAtlas } = await import('../../tests/helpers/atlas.mjs');
 const { SoundManager } = await import('../../src/core/soundManager.js');
 const { Ray } = await import('../../src/core/ray.js');
 const { seededRandom, rng } = await import('../../src/util/utils.js');
@@ -69,11 +70,8 @@ function setup() {
   ParticleEmitter.initialize(POOL);
   ParticleEmitter.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
   SpriteSheetRegistry.clearForSceneUnload();
-  SpriteSheetRegistry.register('bigAtlas', {
-    animations: {
-      _whiteCircle: ['_whiteCircle'], blood: ['blood'], square: ['square'], smoke: ['smoke'],
-      muzzle1: ['muzzle1'], muzzle2: ['muzzle2'], muzzle3: ['muzzle3'],
-    },
+  installAtlas({
+    animations: { _whiteCircle: 1, blood: 1, square: 1, smoke: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1 },
   });
   for (const C of [Transform, Collider, LightEmitter, FlashComponent, FireComponent, LootableComponent, PersonComponent]) {
     C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(ENTITIES)), ENTITIES);

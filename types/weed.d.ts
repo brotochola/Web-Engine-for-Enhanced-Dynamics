@@ -558,6 +558,14 @@ export type SceneConfig = Record<string, unknown> & {
     /** The atlas's largest height in px (default 4096). */
     maxAtlasHeight?: number;
     /**
+     * Normal maps that are alike, kept once (default 15). Frames that draw the same part of their characters (the pieces of
+     * two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their normals is at most this many
+     * degrees; what the shared map lacks under a frame is filled with the frame's own normals. A higher angle takes less
+     * video memory and lights each character a little more by another's shape; 0 shares identical maps only. 0 to 180: any
+     * other value fails the load.
+     */
+    shareNormalsWithinDegrees?: number;
+    /**
      * SST-6: a packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
      */
@@ -1069,16 +1077,14 @@ export interface AdobeAnimSerializedClip {
   clipBoundsHalfH?: number[];
   framePieceStart?: number[];
   framePieceCount?: number[];
-  pieceTextureId?: number[];
-  pieceX?: number[];
-  pieceY?: number[];
-  pieceRotation?: number[];
-  pieceScaleX?: number[];
-  pieceScaleY?: number[];
-  pieceAlpha?: number[];
-  pieceAnchorX?: number[];
-  pieceAnchorY?: number[];
-  pieceInnerZ?: number[];
+  /** By layer (a frame's run: framePieceStart, framePieceCount): its piece and its placement. */
+  layerPiece?: Uint16Array | Uint32Array;
+  layerPlace?: Uint16Array | Uint32Array;
+  /** By piece: its frame in the big atlas, and the point it turns about (x, y as fractions of its picture). */
+  pieceTextureId?: Uint32Array;
+  pieceAnchor?: Float32Array;
+  /** By placement, 7 each: x, y, the turn's cosine and sine, scaleX, scaleY, alpha. One table for the scene's characters. */
+  places?: Float32Array;
 }
 
 export interface AdobeAnimSerializedBundle {
@@ -1086,17 +1092,22 @@ export interface AdobeAnimSerializedBundle {
   assets: Record<string, AdobeAnimSerializedClip>;
 }
 
+/** An atlas described by name, as TexturePacker does: what the debug views show (`scene.bigAtlasJson`). */
+export interface BigAtlasJson {
+  frames: Record<string, unknown>;
+  animations: Record<string, string[]>;
+  meta: BigAtlasJsonMeta;
+}
+
 export interface BigAtlasJsonMeta {
-  image?: string;
   format?: string;
   /** The texture array's size: its largest page's. */
   size?: { w: number; h: number };
   /**
    * DX-ONEPATH step 5: the atlas's pages, a layer each of one texture array (one while the atlas fits
-   * assets.maxAtlasWidth x maxAtlasHeight); a frame on a page past the first says which (its json frame's `page`). A bake
-   * names each page's PNG past the first (`image`, beside the first).
+   * assets.maxAtlasWidth x maxAtlasHeight); a frame on a page past the first says which (its json frame's `page`).
    */
-  pages?: Array<{ w: number; h: number; image?: string }>;
+  pages?: Array<{ w: number; h: number }>;
   scale?: number;
   /** Proxy sheet metadata for spritesheet name → bigAtlas prefixed lookups */
   proxySheets?: Record<string, unknown>;
@@ -1112,44 +1123,16 @@ export interface BigAtlasJsonMeta {
   unshaded?: boolean;
 }
 
-export interface SpriteSheetCreateBigAtlasOptions {
-  maxAtlasWidth?: number;
-  maxAtlasHeight?: number;
-  atlasPadding?: number;
-  trimImages?: boolean;
-  trimAlphaThreshold?: number;
-  /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
-  keepMapsTexels?: boolean;
-  /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
-  camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
-  /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
-  unshadedGlows?: boolean;
-}
-
-export interface BigAtlasCreateResult {
-  /** The atlas's pages, a canvas each (DX-ONEPATH step 5: json.meta.pages). */
-  canvases: Array<HTMLCanvasElement | OffscreenCanvas>;
-  /** DX-MAPS: the twin page (the sheets' height and normal maps), or null when no sheet has maps. */
-  mapsCanvas?: HTMLCanvasElement | OffscreenCanvas | null;
-  /** The twin page's texels as they are, with `keepMapsTexels`; else null. */
-  mapsTexels?: Uint8ClampedArray | null;
-  json: {
-    frames: Record<string, unknown>;
-    animations: Record<string, unknown>;
-    meta: BigAtlasJsonMeta;
-  };
-  proxySheets: Record<string, unknown>;
-  individualTextures?: string[];
-}
-
+/**
+ * A baked atlas, from `npm run bake:atlas`. The scene fetches these files (and the other pages and the maps that `data`
+ * names beside it) and none of the textures, spritesheets and characters declared with it: those are what it was baked
+ * from. A scene whose declaration changed since warns and draws the baked ones.
+ */
 export interface SceneBigAtlasAsset {
-  json: string;
-  png: string;
-  /**
-   * DX-MAPS: the baked twin page (the sheets' height and normal maps). Left out: the file the json's `meta.mapsImage`
-   * names beside the png (`npm run bake:atlas` writes `bigAtlas_maps.png`).
-   */
-  maps?: string;
+  /** `bigAtlas.bin`: where everything is, and the characters' animations. One of another engine version does not load. */
+  data: string;
+  /** Its first page: `bigAtlas.webp` (or `.png`). */
+  image: string;
 }
 
 /** One direction's animation: its name, or `{ anim, flipX }` to draw it mirrored. */
@@ -1255,6 +1238,7 @@ export interface SceneLpcCharacterAsset {
 }
 
 export interface SceneAssetsManifest {
+  /** A bake of the textures, spritesheets and characters below, loaded in their place. */
   bigAtlas?: SceneBigAtlasAsset;
   textures?: Record<string, string>;
   spritesheets?: Record<string, SceneSpritesheetAsset>;
@@ -2739,8 +2723,8 @@ export declare class Scene {
   update(dtRatio: number, deltaTime: number, accumulatedTime: number, frameNumber: number): void;
   createSharedBuffers(): void;
   preInitializeEntityTypeArrays(): void;
-  prepareAdobeAnimateAssets(adobeConfigs?: Record<string, unknown>): Promise<void>;
-  finalizeAdobeAnimateAssets(compiledAssets?: Record<string, unknown>): void;
+  /** The scene's atlas described by name, made when asked; null before it loads. */
+  readonly bigAtlasJson: BigAtlasJson | null;
   preloadAssets(
     imageUrls: Record<string, string>,
     spritesheetConfigs?: Record<string, unknown>
@@ -4049,35 +4033,18 @@ export interface TileMapLayer {
   hasTileAt(tileX: number, tileY: number): boolean;
 }
 
-export interface SpriteFrameDimensions {
-  w: number;
-  h: number;
-}
-
 export interface SpriteAnimationData {
+  /** Its index in its sheet. */
+  index: number;
   frameCount: number;
+  /** Its frames' names in the atlas. */
   frames: string[];
 }
 
 export interface SpriteSheetRuntimeData {
-  isProxy?: boolean;
-  totalAnimations: number;
-  indexToName: string[];
-  animations: Record<string, SpriteAnimationData>;
-}
-
-export interface MaxRectsPackedRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface MaxRectsPackerApi {
-  readonly width: number;
-  readonly height: number;
-  readonly padding: number;
-  insert(width: number, height: number): MaxRectsPackedRect | null;
+  name: string;
+  /** The camera its art was drawn for, null for the scene's. */
+  artCamera: { floorScaleY: number; heightScaleY: number } | null;
 }
 
 export interface SoundManifestFileEntry {
@@ -4133,31 +4100,19 @@ export declare class TileMap {
 }
 
 export declare class SpriteSheetRegistry {
-  static spritesheets: Map<string, SpriteSheetRuntimeData>;
-  static frameDimensions: Map<string, Map<string, SpriteFrameDimensions>>;
+  /** The atlas's sheets by name, 'bigAtlas' (all of it) first. */
+  static readonly spritesheets: ReadonlyMap<string, SpriteSheetRuntimeData>;
   static spritesheetNames: string[];
   static spritesheetNameToId: Map<string, number>;
-  static decalFrameNameToId: Map<string, number> | null;
-  static MaxRectsPacker: new (width: number, height: number, padding?: number) => MaxRectsPackerApi;
 
-  static register(name: string, jsonData: Record<string, unknown>): void;
-  static getAnimationIndex(sheetName: string, animName: string): number;
+  /** The index of a sheet's animation (what animationState holds), or undefined, reported, for a name it lacks. */
+  static getAnimationIndex(sheetName: string, animName: string): number | undefined;
   static getAnimationName(sheetName: string, index: number): string | undefined;
   static getAnimationData(sheetName: string, animName: string): SpriteAnimationData | undefined;
   static getAnimationNames(sheetName: string): string[];
   static hasAnimation(sheetName: string, animName: string): boolean;
-  static getFrameDimensions(sheetName: string, animName: string): SpriteFrameDimensions | null;
-  static buildFrameDimensionArrays(): {
-    frameWidth: Uint16Array;
-    frameHeight: Uint16Array;
-    totalFrames: number;
-  } | null;
   /** First-frame size in px, cached by number (no allocation on a repeat call). */
   static frameSizeOf(spritesheetId: number, animIndex: number): { w: number; h: number } | null;
-  static getFrameDimensionsById(
-    spritesheetId: number,
-    animIndex: number
-  ): SpriteFrameDimensions | null;
   static serialize(): Record<string, unknown>;
   static deserialize(serialized: Record<string, unknown> | null | undefined): void;
   static clearForSceneUnload(): void;
@@ -4171,15 +4126,9 @@ export declare class SpriteSheetRegistry {
    * or id, on every worker; null when it has none (the scene's own).
    */
   static artCameraOf(sheet: string | number): { floorScaleY: number; heightScaleY: number } | null;
-  static createBigAtlas(
-    assetsConfig: Record<string, unknown>,
-    options?: SpriteSheetCreateBigAtlasOptions
-  ): Promise<BigAtlasCreateResult>;
-  static registerProxy(sheetName: string, proxyData: Record<string, unknown>): void;
   static getFrameName(sheetName: string, animName: string, frameIndex?: number): string | null;
-  static getBigAtlasAnimName(sheetName: string, animName: string): string;
+  static getBigAtlasAnimName(sheetName: string, animName: string): string | null;
   static getAnimationFrameCount(sheetName: string, animName: string): number;
-  static setDecalFrameMapping(mapping: Record<string, unknown> | null | undefined): void;
   static getTextureId(textureName: string): number;
 }
 
@@ -4205,9 +4154,9 @@ export declare class AdobeAnimRegistry {
 export declare class BigAtlasInspector {
   static panel: HTMLDivElement | null;
   /** The atlas's pages, a canvas each (`await scene.bigAtlasInspect()`): one shown at a time. */
-  static show(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
+  static show(atlasCanvases: HTMLCanvasElement[], atlasJson: BigAtlasJson): void;
   static hide(): void;
-  static toggle(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
+  static toggle(atlasCanvases: HTMLCanvasElement[], atlasJson: BigAtlasJson): void;
 }
 
 export declare class SoundManager {

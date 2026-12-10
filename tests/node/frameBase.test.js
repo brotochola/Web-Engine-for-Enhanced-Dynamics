@@ -22,12 +22,39 @@ import {
   measureHeightPerRow,
   measureLowestContact,
   measureStandingBase,
-  sheetArtFloor,
-  sheetCastsSolid,
-  sheetStandsOnContact,
 } from '../../src/render/frameBase.js';
 import { buildTextureLut, packTextureLutRgba, TEX_LUT_FLOATS } from '../../src/render/instancedSpriteBatch.js';
-import { standingBaseOf } from '../../src/core/atlas/atlasBuild.js';
+import { AtlasSheet } from '../../src/core/atlas/packedFrame.js';
+import { readTexture } from '../../src/core/atlas/sourceFrames.js';
+import { atlasTablesOf } from '../helpers/atlas.mjs';
+import { MemImage, memPng, withFetch, withMemCanvas } from './startupAtlasFixtures.mjs';
+
+/** An atlas of 64 × 64 frames with these bases, frame and texture k of bases[k]. */
+function atlasOfBases(...bases) {
+  const names = bases.map((_, k) => `f${k}`);
+  return atlasTablesOf({
+    frames: Object.fromEntries(names.map((name, k) => [name, { frame: { x: 0, y: 0, w: 64, h: 64 }, base: bases[k] }])),
+    animations: { all: names },
+  });
+}
+
+/** An atlas of sheets, each one animation ('a') of a frame a base. */
+function atlasOfSheets(sheets) {
+  const json = { frames: {}, animations: {}, meta: { proxySheets: {} } };
+  for (const [sheet, bases] of Object.entries(sheets)) {
+    const list = bases.map((base, k) => {
+      json.frames[`${sheet}_${k}`] = { frame: { x: 0, y: 0, w: 64, h: 64 }, base };
+      return `${sheet}_${k}`;
+    });
+    const animations = {};
+    list.forEach((frame, index) => {
+      json.animations[`${sheet}_a${index}`] = [frame];
+      animations[`a${index}`] = { index, prefixedName: `${sheet}_a${index}` };
+    });
+    json.meta.proxySheets[sheet] = { animations };
+  }
+  return atlasTablesOf(json);
+}
 
 /** A w × h picture from rectangles [x0, y0, x1, y1) that are opaque. */
 function picture(w, h, rects) {
@@ -64,7 +91,7 @@ test('an empty frame has no base', () => {
 
 // N-530: a loose texture (scene assets.textures) stands on a base measured as a sheet frame's, over the trimmed rectangle
 // it draws (its anchor a fraction of that), from the pixels the trim read.
-test('a loose texture\'s base is measured in its trimmed rectangle\'s own px', () => {
+test('a loose texture\'s base is measured in its trimmed rectangle\'s own px', async () => {
   // A 40 × 60 image: a post 4 px wide (x 18..21, rows 6..50) on a foot 12 px wide (x 14..25, rows 50..54), transparent
   // around it: trimmed to x 14..25, y 6..53 (12 × 48).
   const W = 40;
@@ -75,15 +102,15 @@ test('a loose texture\'s base is measured in its trimmed rectangle\'s own px', (
   };
   fill(18, 6, 22, 50);
   fill(14, 50, 26, 54);
-  const b = standingBaseOf({ data, x: 0, y: 0, width: W, height: H }, { x: 14, y: 6, width: 12, height: 48 });
+  const frame = await withMemCanvas(() => withFetch({ '/post.png': memPng(new MemImage(W, H, data)) }, () => readTexture(
+    new AtlasSheet(0, ''), 'post', '/post.png', { trimImages: true, trimAlphaThreshold: 0 },
+  )));
+  assert.deepEqual(frame.sourceRect, { x: 14, y: 6, w: 12, h: 48 });
+  const b = frame.base;
   assert.equal(b.bottom, 48, 'the lowest row, in the rectangle');
   assert.equal(b.cx, 6, 'the post\'s centre, in the rectangle');
   assert.equal(b.rx, 2, 'a post over a wider foot is a trunk: round, its own half width');
   assert.equal(b.ry, 2);
-  // The same read from a window of the image (pixels.x, pixels.y not 0) measures the same.
-  const win = new Uint8ClampedArray(30 * 50 * 4);
-  for (let y = 0; y < 50; y++) for (let x = 0; x < 30; x++) win[(y * 30 + x) * 4 + 3] = data[((y + 5) * W + (x + 5)) * 4 + 3];
-  assert.deepEqual(standingBaseOf({ data: win, x: 5, y: 5, width: 30, height: 50 }, { x: 14, y: 6, width: 12, height: 48 }), b);
 });
 
 test('a render stands on its lowest contact: pixels within 1.5 px of its lowest point', () => {
@@ -173,9 +200,8 @@ test('the base rides in the texture table\'s last two floats', () => {
   lutBaseFloats({ contact: 10.5, heightPerRow: 9 }, out, 0);
   assert.equal(decode(out[0]).contact, 10.5, 'a measure past the codes is held under the next row');
 
-  // Through the table: a texture carrying a base (the Pixi worker sets weedBase from the atlas's json).
-  const tex = { orig: { width: 64, height: 64 }, uvs: { x0: 0, y0: 0, x2: 0.5, y2: 0.5 }, trim: null, width: 64, height: 64 };
-  const lut = buildTextureLut([{ ...tex, weedBase: { cx: 32, rx: 8, ry: 4.8 } }, tex]);
+  // Through the table: a frame with a base, and one without.
+  const lut = buildTextureLut(atlasOfBases({ cx: 32, rx: 8, ry: 4.8 }, undefined));
   assert.equal(TEX_LUT_FLOATS, 12);
   assert.deepEqual(Array.from(lut.subarray(10, 12)), [33, 8]);
   assert.deepEqual(Array.from(lut.subarray(22, 24)), [0, 0], 'no base: zeros');
@@ -197,15 +223,14 @@ function shaderArtFloorRatio(file) {
 }
 
 test('a render of another camera keeps its art floor beside the card\'s mark and the footprint\'s row, as the shaders read it', () => {
-  const tex = { orig: { width: 64, height: 64 }, uvs: { x0: 0, y0: 0, x2: 0.5, y2: 0.5 }, trim: null, width: 64, height: 64 };
   const readers = [shaderArtFloorRatio('instancedSpriteShadow.vert.glsl'), shaderArtFloorRatio('instancedSpriteShadow.wgsl')];
   const base = { contact: 39.5, heightPerRow: 0.25 };
   for (const card of [false, true]) {
     for (const slot of [-1, 0, 1, 54, 4095, 8190]) {
       for (const floor of [0, 0.736, 0.5, 0.7, 1, 0.01, 1.9]) {
-        const t = { ...tex, weedBase: { ...base, card }, weedArtFloor: floor };
-        if (slot >= 0) t.weedFootSlot = slot;
-        const y = buildTextureLut([t])[11];
+        const atlas = atlasOfBases({ ...base, card, artFloor: floor });
+        atlas.footprintRowOf = () => slot;
+        const y = buildTextureLut(atlas, { camera: { floorScaleY: 0.3 } })[11];
         const what = 'card ' + card + ', footprint ' + slot + ', floor ' + floor;
         // The card's mark and the footprint's row, as every program reads them.
         assert.equal(y < 0, card, what + ': the sign');
@@ -236,29 +261,22 @@ test('only a render drawn for another camera than the scene\'s has an art floor 
   assert.equal(foreignArtFloor(0.736, { camera: {} }, 0.7364193217154872), 0, 'the same camera, written with more digits');
   assert.equal(foreignArtFloor(0.736, {}, 1), 0, 'a scene with no camera draws no heights');
   assert.equal(foreignArtFloor(undefined, scene, 0.5), 0);
-  const json = {
-    animations: { car_drive_0: ['car/0'], walker_walk_up: ['walker/0'] },
-    frames: { 'car/0': { base: { contact: 41, card: true, artFloor: 0.736 } }, 'walker/0': { base: { cx: 8, rx: 5, ry: 3 } } },
-  };
-  assert.equal(sheetArtFloor(json, { animations: { drive_0: { prefixedName: 'car_drive_0' } } }), 0.736);
-  assert.equal(sheetArtFloor(json, { animations: { walk_up: { prefixedName: 'walker_walk_up' } } }), 0);
-  assert.equal(sheetArtFloor(null, { animations: {} }), 0);
+  const atlas = atlasOfSheets({ car: [{ contact: 41, card: true, artFloor: 0.736 }], walker: [{ cx: 8, rx: 5, ry: 3 }] });
+  assert.equal(atlas.sheetArtFloor(atlas.sheetOf('car')), Math.fround(0.736));
+  assert.equal(atlas.sheetArtFloor(atlas.sheetOf('walker')), 0);
 });
 
 test('a sheet casts its solid when a frame of it stands on a contact (a render with height maps)', () => {
-  const json = {
-    animations: { barn_stand_0: ['barn/0'], barn_stand_1: ['barn/1'], walker_walk_up: ['walker/0'] },
-    frames: { 'barn/0': { base: { contact: 41 } }, 'barn/1': { base: { contact: 40 } }, 'walker/0': { base: { cx: 8, rx: 5, ry: 3 } } },
-  };
-  const barn = { animations: { stand_0: { prefixedName: 'barn_stand_0' }, stand_1: { prefixedName: 'barn_stand_1' } } };
-  const walker = { animations: { walk_up: { prefixedName: 'walker_walk_up' } } };
-  assert.equal(sheetCastsSolid(json, barn), true);
-  assert.equal(sheetCastsSolid(json, walker), false);
-  // A contact at row 0 is one; a sheet the atlas does not know, or no atlas, is not.
-  json.frames['walker/0'].base = { contact: 0 };
-  assert.equal(sheetCastsSolid(json, walker), true);
-  assert.equal(sheetCastsSolid(json, { animations: { x: { prefixedName: 'missing' } } }), false);
-  assert.equal(sheetCastsSolid(null, barn), false);
+  const atlas = atlasOfSheets({
+    barn: [{ contact: 41 }, { contact: 40 }], walker: [{ cx: 8, rx: 5, ry: 3 }], ball: [{ contact: 0 }], sun: [{ contact: 41, card: true }], none: [],
+  });
+  const castsSolid = (sheet) => atlas.sheetCastsSolid(atlas.sheetOf(sheet));
+  assert.equal(castsSolid('barn'), true);
+  assert.equal(castsSolid('walker'), false);
+  assert.equal(castsSolid('ball'), true, 'a contact at row 0 is one');
+  assert.equal(castsSolid('sun'), false, 'its card for the sun');
+  assert.equal(atlas.sheetStandsOnContact(atlas.sheetOf('sun')), true, 'the lamps still cast its solid');
+  assert.equal(castsSolid('none'), false);
 });
 
 test('N-412: a render with no height map stands on its lowest row for its card, and casts no solid for any light', () => {
@@ -283,8 +301,7 @@ test('N-412: a render with no height map stands on its lowest row for its card, 
   lutBaseFloats({ contact: 394.5, heightPerRow: 0.4, card: true }, out, 0);
   assert.equal(read(out[0]), false);
   // A sheet whose frames are such renders stands on no contact and casts no solid: its lamps and its sun take its card.
-  const json = { animations: { car_drive_0: ['car/0'] }, frames: { 'car/0': { base: { contact: 60.5, heightPerRow: -1, card: true, mapless: true } } } };
-  const car = { animations: { drive_0: { prefixedName: 'car_drive_0' } } };
-  assert.equal(sheetStandsOnContact(json, car), false);
-  assert.equal(sheetCastsSolid(json, car), false);
+  const atlas = atlasOfSheets({ car: [{ contact: 60.5, heightPerRow: -1, card: true, mapless: true }] });
+  assert.equal(atlas.sheetStandsOnContact(1), false);
+  assert.equal(atlas.sheetCastsSolid(1), false);
 });

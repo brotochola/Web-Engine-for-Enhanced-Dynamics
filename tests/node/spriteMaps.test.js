@@ -8,9 +8,13 @@ import {
   HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, heightMapObjectProblem, normalsFromHeight,
   readHeights,
 } from '../../src/render/spriteMaps.js';
+import '../helpers/atlasKernels.mjs';
+import { loadSpritesheet } from '../../src/core/atlas/sourceFrames.js';
+import { paintMapsPage, twinFormatFor } from '../../src/core/atlas/twinPage.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED, TWIN_PAD, mapsTableLayout, packMapsTable } from '../../src/render/mapsTable.js';
 import { twinPresent } from '../../src/render/twinTexel.js';
+import { installAtlas, packedFrame } from '../helpers/atlas.mjs';
 
 const close = (a, b, eps = 0.02) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -81,192 +85,139 @@ test('a frame\'s twin texels: height and normal where it is opaque, 0 where it i
   assert.ok(d[0] > 0.95, 'the normal map says right');
 });
 
-/** A 2D canvas in memory: what createBigAtlas's map page draws and reads. */
-class MemCanvas {
-  constructor(w, h) {
-    this.width = w;
-    this.height = h;
-    this.data = new Uint8ClampedArray(w * h * 4);
-  }
-  getContext() {
-    const c = this;
-    return {
-      drawImage(img, sx, sy, sw, sh, dx, dy) {
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const s = ((sy + y) * img.width + sx + x) * 4;
-            const d = ((dy + y) * c.width + dx + x) * 4;
-            for (let k = 0; k < 4; k++) c.data[d + k] = img.data[s + k];
-          }
-        }
-      },
-      getImageData(x, y, w, h) {
-        const out = new Uint8ClampedArray(w * h * 4);
-        for (let r = 0; r < h; r++) out.set(c.data.subarray(((y + r) * c.width + x) * 4, ((y + r) * c.width + x + w) * 4), r * w * 4);
-        return { data: out, width: w, height: h };
-      },
-      putImageData(img, dx, dy) {
-        for (let r = 0; r < img.height; r++) {
-          c.data.set(img.data.subarray(r * img.width * 4, (r + 1) * img.width * 4), ((dy + r) * c.width + dx) * 4);
-        }
-      },
-    };
-  }
-}
-
-/** An image of w × h whose every pixel is fill(x, y). */
+/** The pixels of a w × h image, each fill(x, y), as canvas2d.js readImagePixels reads them. */
 function image(w, h, fill) {
   const data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(fill(x, y), (y * w + x) * 4);
-  return { width: w, height: h, data };
-}
-
-/** Runs fn with the in-memory canvas standing in for OffscreenCanvas and ImageData. */
-function withMemCanvas(fn) {
-  const savedOC = globalThis.OffscreenCanvas;
-  const savedID = globalThis.ImageData;
-  globalThis.OffscreenCanvas = MemCanvas;
-  globalThis.ImageData = class {
-    constructor(data, width, height) {
-      Object.assign(this, { data, width, height });
-    }
-  };
-  try {
-    return fn();
-  } finally {
-    globalThis.OffscreenCanvas = savedOC;
-    globalThis.ImageData = savedID;
-  }
+  return { data, x: 0, y: 0, width: w, height: h };
 }
 
 // E-496: the twin page holds the frames with maps alone, each in a window of its own, TWIN_PAD texels from every other
 // rectangle and from the page's edges, at even texels; the texels in a window are what the frame's own rectangle of the
 // atlas-sized page held.
 test('the twin page holds each frame\'s maps in a window of its own, padded and even, not at its atlas rectangle', () => {
-  withMemCanvas(() => {
-    // A sheet of two 4 × 2 frames side by side; frame b is trimmed to its right half. Heights: frame a 2 px, frame b 5 px.
-    const sheet = image(8, 2, (x) => [255, 255, 255, x < 4 || x >= 6 ? 255 : 0]);
-    const heights = image(8, 2, (x) => {
-      const z = (x < 4 ? 2 : 5) * HEIGHT_UNITS;
-      return [z >> 8, z & 255, 0, 255];
-    });
-    const maps = { heightImg: heights, normalImg: null, maxHeight: 0 };
-    const frames = [
-      { sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: { x: 0, y: 0, w: 4, h: 2 }, rect: { x: 10, y: 3, width: 4, height: 2 }, maps },
-      { sourceImg: sheet, sourceRect: { x: 6, y: 0, w: 2, h: 2 }, frameRect: { x: 4, y: 0, w: 4, h: 2 }, sourceX: 2, rect: { x: 1, y: 8, width: 2, height: 2 }, maps },
-      { sourceImg: sheet, sourceRect: null, rect: { x: 0, y: 0, width: 1, height: 1 }, maps: null },
-    ];
-    const twin = SpriteSheetRegistry._paintMapsPage(frames, 64, 64, true);
-    const { width, texels } = twin;
-    assert.equal(twin.canvas.width, width);
-    assert.equal(width % 2, 0, 'an even width');
-    assert.equal(twin.height % 2, 0, 'an even height');
-    assert.ok(width * twin.height < 16 * 12, 'smaller than the atlas: only the frames with maps');
-    const at = (x, y) => Array.from(texels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4));
-    const heightAt = (x, y) => ((at(x, y)[0] << 8) | at(x, y)[1]) / HEIGHT_UNITS;
-    const [a, b, none] = frames;
-    assert.equal(none.mapsAt, undefined, 'a texture without maps has no window');
-    for (const [d, z, w, h] of [[a, 2, 4, 2], [b, 5, 2, 2]]) {
-      assert.ok(d.mapsAt.x >= TWIN_PAD && d.mapsAt.y >= TWIN_PAD, 'padded from the page\'s edges');
-      assert.equal(d.mapsAt.x % 2, 0, 'at an even texel');
-      assert.equal(d.mapsAt.y % 2, 0);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.equal(heightAt(d.mapsAt.x + x, d.mapsAt.y + y), z);
-      // TWIN_PAD texels of nothing all round it.
-      for (let k = 1; k <= TWIN_PAD; k++) {
-        assert.deepEqual(at(d.mapsAt.x - k, d.mapsAt.y), [0, 0, 0, 0]);
-        assert.deepEqual(at(d.mapsAt.x, d.mapsAt.y - k), [0, 0, 0, 0]);
-      }
-    }
-    assert.deepEqual(at(a.mapsAt.x, a.mapsAt.y).slice(2), [127, 127], 'flat heights: the normal faces the camera');
-    assert.equal(SpriteSheetRegistry._paintMapsPage([{ sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, rect: { x: 0, y: 0, width: 4, height: 2 } }], 8, 8), null);
+  // A sheet of two 4 × 2 frames side by side; frame b is trimmed to its right half. Heights: frame a 2 px, frame b 5 px.
+  const sheet = image(8, 2, (x) => [255, 255, 255, x < 4 || x >= 6 ? 255 : 0]);
+  const heights = image(8, 2, (x) => {
+    const z = (x < 4 ? 2 : 5) * HEIGHT_UNITS;
+    return [z >> 8, z & 255, 0, 255];
   });
+  const maps = { heightImg: heights, normalImg: null, maxHeight: 0 };
+  const frames = [
+    packedFrame({ sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, maps }),
+    packedFrame({ sourceImg: sheet, sourceRect: { x: 6, y: 0, w: 2, h: 2 }, frameRect: { x: 4, y: 0, w: 4, h: 2 }, sourceX: 2, maps }),
+    packedFrame({ sourceImg: sheet }),
+  ];
+  const twin = paintMapsPage(frames, 64, 64);
+  const { width, texels } = twin;
+  assert.equal(width % 2, 0, 'an even width');
+  assert.equal(twin.height % 2, 0, 'an even height');
+  assert.ok(width * twin.height < 16 * 12, 'smaller than the atlas: only the frames with maps');
+  const at = (x, y) => Array.from(texels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4));
+  const heightAt = (x, y) => ((at(x, y)[0] << 8) | at(x, y)[1]) / HEIGHT_UNITS;
+  const [a, b, none] = frames;
+  assert.equal(none.mapsAt, null, 'a texture without maps has no window');
+  for (const [d, z, w, h] of [[a, 2, 4, 2], [b, 5, 2, 2]]) {
+    assert.ok(d.mapsAt.x >= TWIN_PAD && d.mapsAt.y >= TWIN_PAD, 'padded from the page\'s edges');
+    assert.equal(d.mapsAt.x % 2, 0, 'at an even texel');
+    assert.equal(d.mapsAt.y % 2, 0);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.equal(heightAt(d.mapsAt.x + x, d.mapsAt.y + y), z);
+    // TWIN_PAD texels of nothing all round it.
+    for (let k = 1; k <= TWIN_PAD; k++) {
+      assert.deepEqual(at(d.mapsAt.x - k, d.mapsAt.y), [0, 0, 0, 0]);
+      assert.deepEqual(at(d.mapsAt.x, d.mapsAt.y - k), [0, 0, 0, 0]);
+    }
+  }
+  assert.deepEqual(at(a.mapsAt.x, a.mapsAt.y).slice(2), [127, 127], 'flat heights: the normal faces the camera');
+  assert.equal(paintMapsPage([none], 8, 8), null);
 });
 
 // E-496: sheets naming the same map files share one rectangle a frame (the union of their trims), each frame's window its
 // own trim in it; the opaque pixels it holds maps for are every sharing frame's.
 test('sheets with the same map files share one rectangle of the twin page, each frame at its own trim', () => {
-  withMemCanvas(() => {
-    // Two 6 × 2 sheets over one height map (3 px everywhere): sheet p is opaque in columns 0-3, sheet q in 2-5.
-    const heights = image(6, 2, () => [0, 3 * HEIGHT_UNITS, 0, 255]);
-    const p = image(6, 2, (x) => [255, 0, 0, x <= 3 ? 255 : 0]);
-    const q = image(6, 2, (x) => [0, 0, 255, x >= 2 ? 255 : 0]);
-    const shared = (key) => ({ heightImg: heights, normalImg: null, maxHeight: 0, key });
-    const fr = { x: 0, y: 0, w: 6, h: 2 };
-    const fp = { sourceImg: p, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 0, rect: { x: 0, y: 0, width: 4, height: 2 }, maps: shared('body') };
-    const fq = { sourceImg: q, sourceRect: { x: 2, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 2, rect: { x: 8, y: 0, width: 4, height: 2 }, maps: shared('body') };
-    const twin = SpriteSheetRegistry._paintMapsPage([fp, fq], 64, 64, true);
-    assert.equal(fq.mapsAt.x - fp.mapsAt.x, 2, 'q\'s window is its trim\'s offset into the shared rectangle');
-    assert.equal(fq.mapsAt.y, fp.mapsAt.y);
-    const present = (x, y) => twinPresent(twin.texels, (y * twin.width + x) * 4);
-    for (let x = 0; x < 6; x++) assert.equal(present(fp.mapsAt.x + x, fp.mapsAt.y), true, `the union of their opaque pixels, column ${x}`);
-    // Other files, and N-540 other texels (4 px high): rectangles of their own.
-    const higher = image(6, 2, () => [0, 4 * HEIGHT_UNITS, 0, 255]);
-    const fp2 = { ...fp, mapsAt: undefined };
-    const fq2 = { ...fq, maps: { ...shared('other'), heightImg: higher }, mapsAt: undefined };
-    const apart = SpriteSheetRegistry._paintMapsPage([fp2, fq2], 64, 64, true);
-    assert.ok(apart.width * apart.height > twin.width * twin.height, 'two rectangles take more room than one');
-    const sameRect = fq2.mapsAt.x - fp2.mapsAt.x === 2 && fq2.mapsAt.y === fp2.mapsAt.y;
-    assert.equal(sameRect, false, 'q is not in p\'s rectangle');
-    // Its own rectangle holds q's opaque pixels alone: p's columns 0-1 are not in it.
-    const at = (x, y) => (y * apart.width + x) * 4;
-    assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x, fq2.mapsAt.y)), true);
-    assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x - 1, fq2.mapsAt.y)), false, 'padding before it');
-    // N-540: other files that hold the same texels under the same opaque pixels take the first one's rectangle.
-    const fp3 = { ...fp, mapsAt: undefined };
-    const fp4 = { ...fp, maps: shared('other'), mapsAt: undefined };
-    const alike = SpriteSheetRegistry._paintMapsPage([fp3, fp4], 64, 64, true);
-    assert.deepEqual(fp4.mapsAt, fp3.mapsAt);
-    const alone = SpriteSheetRegistry._paintMapsPage([{ ...fp, mapsAt: undefined }], 64, 64, true);
-    assert.deepEqual([alike.width, alike.height], [alone.width, alone.height]);
-  });
+  // Two 6 × 2 sheets over one height map (3 px everywhere): sheet p is opaque in columns 0-3, sheet q in 2-5.
+  const heights = image(6, 2, () => [0, 3 * HEIGHT_UNITS, 0, 255]);
+  const p = image(6, 2, (x) => [255, 0, 0, x <= 3 ? 255 : 0]);
+  const q = image(6, 2, (x) => [0, 0, 255, x >= 2 ? 255 : 0]);
+  const shared = (key) => ({ heightImg: heights, normalImg: null, maxHeight: 0, key });
+  const fr = { x: 0, y: 0, w: 6, h: 2 };
+  const frameP = (maps) => packedFrame({ sourceImg: p, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: fr, maps });
+  const frameQ = (maps) => packedFrame({ sourceImg: q, sourceRect: { x: 2, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 2, maps });
+  const fp = frameP(shared('body'));
+  const fq = frameQ(shared('body'));
+  const twin = paintMapsPage([fp, fq], 64, 64);
+  assert.equal(fq.mapsAt.x - fp.mapsAt.x, 2, 'q\'s window is its trim\'s offset into the shared rectangle');
+  assert.equal(fq.mapsAt.y, fp.mapsAt.y);
+  const present = (x, y) => twinPresent(twin.texels, (y * twin.width + x) * 4);
+  for (let x = 0; x < 6; x++) assert.equal(present(fp.mapsAt.x + x, fp.mapsAt.y), true, `the union of their opaque pixels, column ${x}`);
+  // Other files, and N-540 other texels (4 px high): rectangles of their own.
+  const higher = image(6, 2, () => [0, 4 * HEIGHT_UNITS, 0, 255]);
+  const fp2 = frameP(shared('body'));
+  const fq2 = frameQ({ ...shared('other'), heightImg: higher });
+  const apart = paintMapsPage([fp2, fq2], 64, 64);
+  assert.ok(apart.width * apart.height > twin.width * twin.height, 'two rectangles take more room than one');
+  const sameRect = fq2.mapsAt.x - fp2.mapsAt.x === 2 && fq2.mapsAt.y === fp2.mapsAt.y;
+  assert.equal(sameRect, false, 'q is not in p\'s rectangle');
+  // Its own rectangle holds q's opaque pixels alone: p's columns 0-1 are not in it.
+  const at = (x, y) => (y * apart.width + x) * 4;
+  assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x, fq2.mapsAt.y)), true);
+  assert.equal(twinPresent(apart.texels, at(fq2.mapsAt.x - 1, fq2.mapsAt.y)), false, 'padding before it');
+  // N-540: other files that hold the same texels under the same opaque pixels take the first one's rectangle.
+  const fp3 = frameP(shared('body'));
+  const fp4 = frameP(shared('other'));
+  const alike = paintMapsPage([fp3, fp4], 64, 64);
+  assert.deepEqual(fp4.mapsAt, fp3.mapsAt);
+  const alone = paintMapsPage([frameP(shared('body'))], 64, 64);
+  assert.deepEqual([alike.width, alike.height], [alone.width, alone.height]);
 });
 
 // E-496: the maps table, a texel a textureId: the window's offset from the frame's atlas rectangle, and its marks.
 test('the maps table gives each frame its window\'s offset and marks, nothing to a frame without maps', () => {
-  const textures = [
-    { frame: { x: 10, y: 3 }, weedMaps: { x: 4, y: 2, heights: true } },
-    { frame: { x: 1, y: 8 }, weedMaps: { x: 2, y: 6 } },
-    { frame: { x: 0, y: 0 } },
-    null,
-  ];
-  const t = packMapsTable(textures);
+  // The maps table of an atlas of these frames (json entries), one animation of them all: a texture each.
+  const tableOf = (entries) => {
+    const names = entries.map((_, k) => `f${k}`);
+    return packMapsTable(installAtlas({ animations: { all: names }, frames: Object.fromEntries(names.map((name, k) => [name, entries[k]])) }));
+  };
+  const at = (x, y, rest) => ({ frame: { x, y, w: 8, h: 8 }, ...rest });
+  const t = tableOf([
+    at(10, 3, { maps: { x: 4, y: 2, heights: true } }),
+    at(1, 8, { maps: { x: 2, y: 6 } }),
+    at(0, 0),
+    at(0, 0),
+  ]);
   assert.deepEqual([t.width, t.height], [1, 4]);
   assert.equal(t.mapped, 2);
   assert.deepEqual(Array.from(t.data.subarray(0, 4)), [-6, -1, MAPS_TWIN | MAPS_HEIGHTS, 0]);
   assert.deepEqual(Array.from(t.data.subarray(4, 8)), [1, -2, MAPS_TWIN, 0]);
   assert.deepEqual(Array.from(t.data.subarray(8, 16)), [0, 0, 0, 0, 0, 0, 0, 0]);
-  // A bake from before E-496: its twin page is the atlas's layout, every frame read at offset 0.
-  const old = packMapsTable([{ frame: { x: 5, y: 5 } }], true);
-  assert.deepEqual(Array.from(old.data), [0, 0, MAPS_TWIN | MAPS_HEIGHTS, 0]);
   // DX-UNSHADED: an unshaded sheet's frame is marked without a window (no twin page for it), or beside its window.
-  const u = packMapsTable([{ frame: { x: 3, y: 3 }, weedUnshaded: true }, { frame: { x: 3, y: 3 }, weedMaps: { x: 9, y: 9 }, weedUnshaded: true }]);
+  const u = tableOf([at(3, 3, { unshaded: true }), at(3, 3, { maps: { x: 9, y: 9 }, unshaded: true })]);
   assert.deepEqual(Array.from(u.data.subarray(0, 4)), [0, 0, MAPS_UNSHADED, 0]);
   assert.deepEqual(Array.from(u.data.subarray(4, 8)), [6, 6, MAPS_UNSHADED | MAPS_TWIN, 0]);
   assert.equal(u.mapped, 1, 'only the window counts as mapped');
   // N-111's fold: past the most rows, each row holds several.
   assert.deepEqual(mapsTableLayout(5000, 2048), { width: 3, height: 1667 });
   assert.deepEqual(mapsTableLayout(0), { width: 1, height: 1 });
+  assert.equal(packMapsTable(null).mapped, 0, 'no atlas');
 });
 
 // DX-RELIEF: a greyscale relief map gives the normals (a Sobel of how far the shape bulges) and goes where heights go,
 // marked relief (not heights) in the atlas's json, so the shaders take the frame's height from its surface (N-257).
 test('a relief map gives normals from its bulge and is marked relief, not heights', () => {
-  withMemCanvas(() => {
-    // A 4 x 1 frame bulging to the right: grey 0, 85, 170, 255 (white 12 px).
-    const relief = image(4, 1, (x) => [x * 85, x * 85, x * 85, 255]);
-    const color = image(4, 1, () => [255, 255, 255, 255]);
-    const maps = { heightImg: null, normalImg: null, reliefImg: relief, maxHeight: 0, reliefStrength: 12, key: 'r' };
-    const frame = { sourceImg: color, sourceRect: { x: 0, y: 0, w: 4, h: 1 }, frameRect: { x: 0, y: 0, w: 4, h: 1 }, rect: { x: 0, y: 0, width: 4, height: 1 }, maps };
-    const twin = SpriteSheetRegistry._paintMapsPage([frame], 64, 64, true);
-    const at = (x) => ((frame.mapsAt.y * twin.width) + frame.mapsAt.x + x) * 4;
-    const n = decodeOctahedral(twin.texels[at(1) + 2], twin.texels[at(1) + 3]);
-    assert.ok(n[0] < -0.2, `it rises to the right, so it faces left: ${n}`);
-    assert.ok(Math.abs(((twin.texels[at(3)] << 8) | twin.texels[at(3) + 1]) / HEIGHT_UNITS - 12) < 0.02, 'the relief where heights go');
-  });
+  // A 4 x 1 frame bulging to the right: grey 0, 85, 170, 255 (white 12 px).
+  const relief = image(4, 1, (x) => [x * 85, x * 85, x * 85, 255]);
+  const color = image(4, 1, () => [255, 255, 255, 255]);
+  const maps = { heightImg: null, normalImg: null, reliefImg: relief, maxHeight: 0, reliefStrength: 12, key: 'r' };
+  const frame = packedFrame({ sourceImg: color, maps });
+  const twin = paintMapsPage([frame], 64, 64);
+  const at = (x) => ((frame.mapsAt.y * twin.width) + frame.mapsAt.x + x) * 4;
+  const n = decodeOctahedral(twin.texels[at(1) + 2], twin.texels[at(1) + 3]);
+  assert.ok(n[0] < -0.2, `it rises to the right, so it faces left: ${n}`);
+  assert.ok(Math.abs(((twin.texels[at(3)] << 8) | twin.texels[at(3) + 1]) / HEIGHT_UNITS - 12) < 0.02, 'the relief where heights go');
   const t = frameTwinTexels({ color: image(2, 1, () => [0, 0, 0, 255]).data, height: null, normal: null, relief: image(2, 1, () => [128, 0, 0, 255]).data, w: 2, h: 1 });
   assert.notEqual(t, null, 'a relief map alone is a map');
   assert.equal(RELIEF_STRENGTH > 0, true);
-  const table = packMapsTable([{ frame: { x: 0, y: 0 }, weedMaps: { x: 2, y: 2, relief: true } }]);
+  const table = packMapsTable(installAtlas({ animations: { one: ['f0'] }, frames: { f0: { frame: { x: 0, y: 0, w: 8, h: 8 }, maps: { x: 2, y: 2, relief: true } } } }));
   assert.equal(table.data[2], MAPS_TWIN | MAPS_RELIEF, 'relief, not heights');
 });
 
@@ -299,8 +250,8 @@ test('a sheet drawn for another camera has its heights scaled to the scene\'s, i
   assert.ok(Math.abs(z(scaled, 2) - 64 * k) < 1 / HEIGHT_UNITS, `${z(scaled, 2)}`);
   const lean = (t) => Math.abs(decodeOctahedral(t[6], t[7])[0]);
   assert.ok(lean(scaled) < lean(plain), 'the Sobel sees the scaled heights');
-  // Every worker finds a sheet's art camera on its proxy, by name or id.
-  SpriteSheetRegistry.registerProxy('autoRojo', { isProxy: true, prefix: 'autoRojo_', animations: {}, indexToName: {}, artCamera: art });
+  // Every worker finds a sheet's art camera on the sheet, by name or id.
+  installAtlas({ sheets: { autoRojo: { animations: {}, artCamera: art } } });
   assert.deepEqual(SpriteSheetRegistry.artCameraOf('autoRojo'), art);
   assert.deepEqual(SpriteSheetRegistry.artCameraOf(SpriteSheetRegistry.getSpritesheetId('autoRojo')), art);
   assert.equal(SpriteSheetRegistry.artCameraOf('nothing-here'), null);
@@ -363,11 +314,11 @@ test('the twin page in normalOnly reads back heightAndNormal\'s normals and pres
   const n = { maps: { normalImg: {} } };
   const h = { maps: { heightImg: {} } };
   const r = { maps: { reliefImg: {} } };
-  assert.equal(SpriteSheetRegistry._twinFormatFor([n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
-  assert.equal(SpriteSheetRegistry._twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
+  assert.equal(twinFormatFor([n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
+  assert.equal(twinFormatFor([h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
+  assert.equal(twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
+  assert.equal(twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
+  assert.equal(twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
 });
 
 test('a heightMap object is { png, maxHeight }: any other fails a sheet at load, naming maxHeight, before anything loads', async () => {
@@ -382,11 +333,11 @@ test('a heightMap object is { png, maxHeight }: any other fails a sheet at load,
   const saved = globalThis.fetch;
   globalThis.fetch = async () => assert.fail('a sheet with a wrong heightMap fetches nothing');
   try {
-    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png', gray: 3 } }), {
+    await assert.rejects(loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png', gray: 3 } }), {
       message: 'WeedJS: assets.spritesheets.hero.heightMap { png, maxHeight }: maxHeight is how many px white stands for, a number above 0 ' +
         '(got {"png":"hero_h.png","gray":3})',
     });
-    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png' } }), /maxHeight is how many px white stands for/);
+    await assert.rejects(loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png' } }), /maxHeight is how many px white stands for/);
   } finally {
     globalThis.fetch = saved;
   }

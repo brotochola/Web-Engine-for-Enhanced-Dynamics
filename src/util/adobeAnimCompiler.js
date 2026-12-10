@@ -1,4 +1,4 @@
-import { ATLAS_FRAME_IDS_MAX, atlasFramesError, framesBySheet } from '../core/atlas/frameIds.js';
+import { PieceLayers } from '../core/pieceTables.js';
 
 function getTimelineDurationFrames(layers) {
   let maxDuration = 0;
@@ -276,7 +276,7 @@ function getAtlasSpriteMap(atlasData) {
   return map;
 }
 
-function appendSpriteInstancePiece(spriteInstance, atlasSprites, parentMatrix, parentAlpha, pieces, nextOrderRef) {
+function appendSpriteInstancePiece(spriteInstance, atlasSprites, parentMatrix, parentAlpha, pieces) {
   const spriteMeta = atlasSprites.get(spriteInstance.name);
   if (!spriteMeta) return;
 
@@ -297,7 +297,6 @@ function appendSpriteInstancePiece(spriteInstance, atlasSprites, parentMatrix, p
     alpha: parentAlpha * getElementAlpha(spriteInstance),
     anchorX: width !== 0 ? pivotX / width : 0,
     anchorY: height !== 0 ? pivotY / height : 0,
-    innerZ: nextOrderRef.value++,
     width,
     height,
   });
@@ -311,8 +310,7 @@ function appendSymbolInstancePieces(
   symbolDurationCache,
   parentMatrix,
   parentAlpha,
-  pieces,
-  nextOrderRef
+  pieces
 ) {
   const symbolMatrix = buildSymbolMatrix(symbolInstance);
   const childDuration = getSymbolVisualDuration(
@@ -333,8 +331,7 @@ function appendSymbolInstancePieces(
     atlasSprites,
     multiplyAffine(parentMatrix, symbolMatrix),
     parentAlpha * getElementAlpha(symbolInstance),
-    pieces,
-    nextOrderRef
+    pieces
   );
 }
 
@@ -344,8 +341,7 @@ function appendRootTimelineElements(
   symbolsByName,
   atlasSprites,
   symbolDurationCache,
-  pieces,
-  nextOrderRef
+  pieces
 ) {
   for (let elementIndex = 0; elementIndex < elements.length; elementIndex++) {
     const element = elements[elementIndex];
@@ -361,8 +357,7 @@ function appendRootTimelineElements(
         symbolDurationCache,
         IDENTITY_AFFINE,
         1,
-        pieces,
-        nextOrderRef
+        pieces
       );
       continue;
     }
@@ -373,8 +368,7 @@ function appendRootTimelineElements(
         atlasSprites,
         IDENTITY_AFFINE,
         1,
-        pieces,
-        nextOrderRef
+        pieces
       );
     }
   }
@@ -386,8 +380,7 @@ function appendCompositeRootFrame(
   symbolsByName,
   atlasSprites,
   symbolDurationCache,
-  pieces,
-  nextOrderRef
+  pieces
 ) {
   // Past its own end (a symbol in it plays longer) a timeline holds its last frame.
   const heldFrame = Math.min(localFrame, getTimelineDurationFrames(rootLayers) - 1);
@@ -407,13 +400,12 @@ function appendCompositeRootFrame(
       symbolsByName,
       atlasSprites,
       symbolDurationCache,
-      pieces,
-      nextOrderRef
+      pieces
     );
   }
 }
 
-function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites, parentMatrix, parentAlpha, pieces, nextOrderRef) {
+function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites, parentMatrix, parentAlpha, pieces) {
   const symbol = symbolsByName.get(symbolName);
   if (!symbol?.TIMELINE?.LAYERS) return;
 
@@ -444,8 +436,7 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
           symbolDurationCache,
           parentMatrix,
           parentAlpha,
-          pieces,
-          nextOrderRef
+          pieces
         );
         continue;
       }
@@ -456,15 +447,12 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
           atlasSprites,
           parentMatrix,
           parentAlpha,
-          pieces,
-          nextOrderRef
+          pieces
         );
       }
     }
   }
 }
-
-export { ATLAS_FRAME_IDS_MAX };
 
 export class AdobeAnimCompiler {
   static buildAtlasSpritesheetJson(atlasData) {
@@ -533,24 +521,12 @@ export class AdobeAnimCompiler {
     const clipBoundsHalfH = [];
     const framePieceStart = [];
     const framePieceCount = [];
-    const pieceSpriteNames = [];
-    const pieceX = [];
-    const pieceY = [];
-    const pieceRotation = [];
-    const pieceRotC = [];
-    const pieceRotS = [];
-    const pieceScaleX = [];
-    const pieceScaleY = [];
-    const pieceAlpha = [];
-    const pieceAnchorX = [];
-    const pieceAnchorY = [];
-    const pieceInnerZ = [];
+    const layers = new PieceLayers();
     let assetMinX = Infinity;
     let assetMinY = Infinity;
     let assetMaxX = -Infinity;
     let assetMaxY = -Infinity;
     const piecesScratch = [];
-    const nextOrderRef = { value: 0 };
 
     const emitClip = (clipName, discreteFrameCount, frameBuilder) => {
       if (!clipName || discreteFrameCount <= 0 || clipNameToId[clipName] != null) return;
@@ -568,10 +544,9 @@ export class AdobeAnimCompiler {
 
       for (let localFrame = 0; localFrame < discreteFrameCount; localFrame++) {
         piecesScratch.length = 0;
-        nextOrderRef.value = 0;
         frameBuilder(localFrame);
 
-        framePieceStart.push(pieceSpriteNames.length);
+        const start = layers.count;
         framePieceCount.push(piecesScratch.length);
 
         let frameMinX = Infinity;
@@ -581,18 +556,8 @@ export class AdobeAnimCompiler {
 
         for (let i = 0; i < piecesScratch.length; i++) {
           const piece = piecesScratch[i];
-          pieceSpriteNames.push(piece.spriteName);
-          pieceX.push(piece.x);
-          pieceY.push(piece.y);
-          pieceRotation.push(piece.rotation);
-          pieceRotC.push(Math.cos(piece.rotation));
-          pieceRotS.push(Math.sin(piece.rotation));
-          pieceScaleX.push(piece.scaleX);
-          pieceScaleY.push(piece.scaleY);
-          pieceAlpha.push(piece.alpha);
-          pieceAnchorX.push(piece.anchorX);
-          pieceAnchorY.push(piece.anchorY);
-          pieceInnerZ.push(piece.innerZ);
+          layers.add(layers.pieceOf(piece.spriteName, piece.anchorX, piece.anchorY), piece.x, piece.y,
+            Math.cos(piece.rotation), Math.sin(piece.rotation), piece.scaleX, piece.scaleY, piece.alpha);
 
           const bounds = computePieceBounds(piece);
           if (bounds.minX < frameMinX) frameMinX = bounds.minX;
@@ -600,6 +565,8 @@ export class AdobeAnimCompiler {
           if (bounds.maxX > frameMaxX) frameMaxX = bounds.maxX;
           if (bounds.maxY > frameMaxY) frameMaxY = bounds.maxY;
         }
+
+        framePieceStart.push(layers.closeRun(start));
 
         if (piecesScratch.length === 0) {
           frameMinX = 0;
@@ -647,8 +614,7 @@ export class AdobeAnimCompiler {
         symbolsByName,
         atlasSprites,
         symbolDurationCache,
-        piecesScratch,
-        nextOrderRef
+        piecesScratch
       );
     });
 
@@ -671,8 +637,7 @@ export class AdobeAnimCompiler {
           atlasSprites,
           IDENTITY_AFFINE,
           1,
-          piecesScratch,
-          nextOrderRef
+          piecesScratch
         );
       });
     }
@@ -705,59 +670,7 @@ export class AdobeAnimCompiler {
       clipBoundsHalfH: Float32Array.from(clipBoundsHalfH),
       framePieceStart: Uint32Array.from(framePieceStart),
       framePieceCount: Uint16Array.from(framePieceCount),
-      pieceSpriteNames,
-      pieceTextureId: new Uint32Array(pieceSpriteNames.length),
-      pieceX: Float32Array.from(pieceX),
-      pieceY: Float32Array.from(pieceY),
-      pieceRotation: Float32Array.from(pieceRotation),
-      pieceRotC: Float32Array.from(pieceRotC),
-      pieceRotS: Float32Array.from(pieceRotS),
-      pieceScaleX: Float32Array.from(pieceScaleX),
-      pieceScaleY: Float32Array.from(pieceScaleY),
-      pieceAlpha: Float32Array.from(pieceAlpha),
-      pieceAnchorX: Float32Array.from(pieceAnchorX),
-      pieceAnchorY: Float32Array.from(pieceAnchorY),
-      pieceInnerZ: Int16Array.from(pieceInnerZ),
+      ...layers.tables(),
     };
-  }
-
-  /**
-   * The pieces' texture ids: the first global frame of each piece sprite in the big atlas, 20 bits in the piece tables'
-   * layer words (frameIds.js). An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit them (a character would
-   * draw another's pieces): the scene does not load.
-   */
-  static finalizeTextureIds(compiledAsset, sheetName, spriteSheetRegistry) {
-    const result = compiledAsset;
-    const bigAtlas = spriteSheetRegistry.spritesheets?.get('bigAtlas');
-    const textureIds = new Uint32Array(result.pieceSpriteNames.length);
-
-    if (!bigAtlas?.animations || !bigAtlas.indexToName) {
-      result.pieceTextureId = textureIds;
-      return result;
-    }
-
-    const totalAnimations = bigAtlas.totalAnimations || 0;
-    const frameStartByAnimIndex = new Uint32Array(totalAnimations);
-    let currentOffset = 0;
-    for (let animIndex = 0; animIndex < totalAnimations; animIndex++) {
-      frameStartByAnimIndex[animIndex] = currentOffset;
-      const animName = bigAtlas.indexToName[animIndex];
-      const animData = animName ? bigAtlas.animations[animName] : null;
-      currentOffset += animData ? animData.frameCount : 1; // as textureMetadata.js: an animation of no frames takes no id
-    }
-    if (currentOffset > ATLAS_FRAME_IDS_MAX) {
-      const sheets = framesBySheet(spriteSheetRegistry.spritesheets || [], (name) => bigAtlas.animations[name]?.frameCount || 0);
-      throw new Error(atlasFramesError(currentOffset, sheets, "a character would draw another frame's pieces"));
-    }
-
-    for (let i = 0; i < result.pieceSpriteNames.length; i++) {
-      const spriteName = result.pieceSpriteNames[i];
-      const bigAtlasAnimName = spriteSheetRegistry.getBigAtlasAnimName(sheetName, spriteName);
-      const bigAtlasAnim = bigAtlasAnimName ? bigAtlas.animations[bigAtlasAnimName] : null;
-      const animIndex = bigAtlasAnim?.index;
-      textureIds[i] = animIndex == null ? 0 : frameStartByAnimIndex[animIndex];
-    }
-    result.pieceTextureId = textureIds;
-    return result;
   }
 }

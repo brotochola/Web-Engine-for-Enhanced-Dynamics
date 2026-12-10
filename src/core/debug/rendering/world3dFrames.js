@@ -3,6 +3,7 @@
 // columns and kept by (sheet, animation) so a frame of the view does no lookup by name: the records of an animation are
 // made once, and dropped with the atlas json they came from.
 
+import { casterFrameNameOf } from '../../../components/shadowCaster.js';
 import { SpriteRenderer } from '../../../components/spriteRenderer.js';
 import { LATHE_PROFILE_FLOATS } from '../../../render/latheProfile.js';
 import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
@@ -150,8 +151,8 @@ export class FrameCache {
   }
 
   /**
-   * A caster's frame of its own (setSprite({ frame })): ShadowCaster.textureId holds the global frame id of a bigAtlas
-   * animation's first frame, one past (shadowCaster.js atlasFrameStart), so the animation that starts there names it.
+   * A caster's frame of its own (setSprite({ frame })): ShadowCaster.textureId names an animation of the atlas
+   * (shadowCaster.js casterFrameNameOf), whose first frame it is.
    * Null when none does.
    * @param {number} textureId ShadowCaster.textureId (above 0)
    * @param {object} json scene.bigAtlasJson
@@ -161,7 +162,7 @@ export class FrameCache {
     this._sync(json);
     let info = this._byOwnId.get(textureId);
     if (info === undefined) {
-      info = readOwnFrame(textureId - 1, json);
+      info = readOwnFrame(textureId, json);
       this._byOwnId.set(textureId, info);
     }
     return info.sizeW > 0 ? info : null;
@@ -175,20 +176,8 @@ export class FrameCache {
   }
 }
 
-/** The first frame of the bigAtlas animation whose first global frame id is `frameId`, counted as atlasFrameStart counts. */
-function readOwnFrame(frameId, json) {
-  const atlas = SpriteSheetRegistry.spritesheets?.get?.('bigAtlas');
-  if (!atlas || !atlas.indexToName || !json.frames || !json.animations) return NO_FRAME;
-  const n = atlas.totalAnimations | 0;
-  let at = 0;
-  for (let a = 0; a < n && at <= frameId; a++) {
-    const name = atlas.indexToName[a];
-    if (at === frameId) {
-      const names = json.animations[name];
-      const frame = Array.isArray(names) && names.length > 0 ? json.frames[names[0]] : undefined;
-      return frame ? readFrameInfo(frame) : NO_FRAME;
-    }
-    at += atlas.animations[name]?.frameCount ?? 1;
-  }
-  return NO_FRAME;
+/** The first frame of the animation a ShadowCaster.textureId names. */
+function readOwnFrame(textureId, json) {
+  const frame = json.frames[json.animations[casterFrameNameOf(textureId)]?.[0]];
+  return frame ? readFrameInfo(frame) : NO_FRAME;
 }

@@ -99,12 +99,7 @@ class CustomWorkerHost extends AbstractWorker {
     Messages.bindPorts(data.messagePorts || null, -1);
 
     // The sheets' animations by name (SpriteRenderer.setAnimation), as a logic worker has them.
-    if (data.spritesheetMetadata) {
-      SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
-      for (const [sheetName, proxyData] of Object.entries(data.bigAtlasProxySheets || {})) {
-        SpriteSheetRegistry.registerProxy(sheetName, proxyData);
-      }
-    }
+    if (data.spritesheetMetadata) SpriteSheetRegistry.deserialize(data.spritesheetMetadata);
 
     const GameClass = self[this.className];
     if (typeof GameClass !== 'function' || !(GameClass.prototype instanceof CustomWorker)) {
