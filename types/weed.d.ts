@@ -5517,7 +5517,7 @@ export interface ShadowCasterLightSideByIndex {
   setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
   setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
-  setWall(index: number, options?: { shape?: 'collider' | 'sprite' }): void;
+  setWall(index: number): void;
 }
 
 export interface ShadowCasterSpriteOptions {
@@ -5617,7 +5617,7 @@ export declare class ShadowCaster extends Component {
   static setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
   static setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
-  static setWall(index: number, options?: { shape?: 'collider' | 'sprite' }): void;
+  static setWall(index: number): void;
   static clear(index: number): void;
   static setOpacity(index: number, value: number): void;
   static setBaseRadius(index: number, value: number): void;

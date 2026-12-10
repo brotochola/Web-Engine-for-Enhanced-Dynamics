@@ -174,7 +174,7 @@ function writeKinds(i, sun, lamps, kind) {
 
 /**
  * A spawn restored from a save (SaveGame writes the ShadowCaster's columns after onSpawned): the wall follows the kinds and the
- * opacity it brought back. The wall's shape (collider or sprite) is what onSpawned gave it.
+ * opacity it brought back.
  * @param {number} i
  */
 export function restoreCasterWall(i) {
@@ -422,8 +422,8 @@ class CastSideByIndex {
   }
 
   /** A wall for this light kind (lamps.setWall; the sun casts none). */
-  setWall(i, options) {
-    castWall(i, this._sun, this._lamps, options);
+  setWall(i) {
+    castWall(i, this._sun, this._lamps);
   }
 
   /** No shadow from this light kind. */
@@ -495,12 +495,9 @@ class CastSide {
     return this._caster;
   }
 
-  /**
-   * A wall for this light kind (lamps.setWall; the sun casts none): castWall.
-   * @param {{ shape?: 'collider'|'sprite' }} [options]
-   */
-  setWall(options) {
-    this._side.setWall(this._caster.index, options);
+  /** A wall for this light kind (lamps.setWall; the sun casts none): castWall. */
+  setWall() {
+    this._side.setWall(this._caster.index);
     return this._caster;
   }
 
@@ -591,8 +588,8 @@ export class ShadowCaster extends Component {
   }
 
   /** E-533: entity i as a wall for the lamps, casting nothing for the sun (shadowCaster.setWall, by index). */
-  static setWall(i, options) {
-    castWall(i, true, true, options);
+  static setWall(i) {
+    castWall(i, true, true);
   }
 
   /** E-533: no shadow at all from entity i (shadowCaster.clear, by index). */
@@ -728,11 +725,10 @@ export const CASTER_METHODS = {
 
   /**
    * With config.lighting.walls: it stops lamps and headlights as a wall, and the sun casts nothing from it. `lamps.setWall`
-   * keeps the sun's shadow. Its light finds the wall through the spatial grid, so the entity has a Collider.
-   * @param {{ shape?: 'collider'|'sprite' }} [options] what cuts the light: the Collider (default) or the sprite's alpha
+   * keeps the sun's shadow. The Collider's outline is what cuts the light, found through the spatial grid.
    */
-  setWall(options) {
-    ShadowCaster.setWall(this.index, options);
+  setWall() {
+    ShadowCaster.setWall(this.index);
     return this;
   },
 
