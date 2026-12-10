@@ -651,9 +651,11 @@ function setRopeAt(entity, points) {
 
 function setPolygonAt(i, points) {
   if (heldByVolume(i)) return;
-  const n = copyPointList(points);
-  if (n < 3) return;
+  let n = copyPointList(points);
   const xy = _pointXY;
+  // An outline closed by its first point again, as map and vector formats write it: that point once.
+  if (n > 3 && xy[0] === xy[2 * n - 2] && xy[1] === xy[2 * n - 1]) n--;
+  if (n < 3) return;
   const idx = MeshGeometry.scratchIdx((n - 2) * 3);
   const ic = triangulateSimplePolygon(xy, n, idx, MeshGeometry.vertLimit);
   if (ic < 0) {

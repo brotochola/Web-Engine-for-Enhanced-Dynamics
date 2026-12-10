@@ -118,3 +118,18 @@ test('E-537: a static leaves alone the mesh a ShadowCaster\'s volume holds, as t
   assert.equal(MeshGeometry.vertCount[4], 4);
   assert.deepEqual([MeshGeometry.vertexX[MeshGeometry.vertOffset[4] + 3], MeshGeometry.vertexY[MeshGeometry.vertOffset[4] + 3]], [f(5), f(5)]);
 });
+
+test('setPolygon takes an outline closed by its first point again as the same outline open', () => {
+  bind();
+  const shape = (i) => {
+    const at = MeshGeometry.vertOffset[i];
+    const n = MeshGeometry.vertCount[i];
+    return [n, MeshGeometry.indexCount[i], Array.from(MeshGeometry.vertexX.subarray(at, at + n)), Array.from(MeshGeometry.vertexY.subarray(at, at + n))];
+  };
+  MeshRenderer.setPolygon(2, [0, 0, 20, 0, 25, 10, 10, 18, -4, 9]);
+  MeshRenderer.setPolygon(3, [0, 0, 20, 0, 25, 10, 10, 18, -4, 9, 0, 0]);
+  assert.equal(MeshGeometry.vertCount[2], 5);
+  assert.deepEqual(shape(3), shape(2));
+  MeshRenderer.setPolygon(4, [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 0, y: 8 }, { x: 0, y: 0 }]);
+  assert.equal(MeshGeometry.vertCount[4], 3, 'a closed triangle');
+});
