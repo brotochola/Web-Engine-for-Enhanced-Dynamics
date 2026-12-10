@@ -125,3 +125,36 @@ test('Grid.getEntitiesInRadius finds an entity outside the world, in the border 
   assert.equal(Grid.getEntitiesInRadius(-420, 300, 50).count, 1);
   assert.equal(Grid.getEntitiesInRadius(-300, 300, 50).count, 0);
 });
+
+test('a ray from outside the world reaches what is in it, however far off it starts', () => {
+  // 8 x 8 cells: the walk had 16 steps, and a ray 2048 px from the world spent them all before its first cell.
+  world([[480, 440, 20, 20]]);
+  for (const far of [100, 1000, 2100, 5000, 1e6]) {
+    const rays = {
+      left: [-far, 440, 600, 440],
+      right: [1024 + far, 440, 400, 440],
+      above: [480, -far, 480, 600],
+      below: [480, 1024 + far, 480, 400],
+      corner: [480 - far, 440 - far, 490, 450],
+      slanted: [480 + far, 440 - far * 0.5, 480, 440],
+    };
+    for (const [name, r] of Object.entries(rays)) {
+      const label = `${name}, ${far} px off`;
+      assert.equal(Ray.cast(...r), 0, label);
+      assert.equal(Ray.linecast(...r).blocked, true, label);
+      assert.equal(Ray.castAll(...r).length, 1, label);
+    }
+    const hit = Ray.castWithInfo(-far, 440, 600, 440);
+    assert.equal(hit.entityIndex, 0);
+    assert.ok(Math.abs(hit.distance - (far + 470)) < 1e-6, `${hit.distance}`);
+    // One that ends before the world, one that passes it by, one that goes away from it, one cut short by maxDist.
+    assert.equal(Ray.cast(-far, 440, -far / 2, 440), -1);
+    assert.equal(Ray.cast(-far, -50, 600, -50), -1);
+    assert.equal(Ray.cast(-far, 440, -far * 2, 440), -1);
+    assert.equal(Ray.cast(-far, 440, 600, 440, far / 2), -1);
+  }
+  // A line of sight from an entity that stands far outside.
+  world([[480, 440, 20, 20], [100, 440, 4, 4], [700, 440, 4, 4]]);
+  Transform.x[1] = -5000;
+  assert.equal(Ray.hasLineOfSight(1, 2), false);
+});

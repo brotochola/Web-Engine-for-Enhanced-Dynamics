@@ -38,6 +38,8 @@ const CELL_HIT_DIST = new Float64Array(1);
 const TRAVERSE_HIT = new Int32Array(2);
 const TRAVERSE_DIST = new Float64Array(1);
 const SHAPE_DIST = new Float64Array(1);
+// The grid cell a ray from outside the grid enters it in (_enterGrid).
+const ENTRY_CELL = new Int32Array(2);
 
 /** castAll: the farthest of the hits it keeps, or -1 before the first. */
 const TOP_FAR = new Float64Array(1);
@@ -752,8 +754,14 @@ export class Ray {
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
 
-    const startCellX = Math.floor(xFrom * invCellSize);
-    const startCellY = Math.floor(yFrom * invCellSize);
+    let startCellX = Math.floor(xFrom * invCellSize);
+    let startCellY = Math.floor(yFrom * invCellSize);
+    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
+      if (Ray._enterGrid(rayLength)) {
+        startCellX = ENTRY_CELL[0];
+        startCellY = ENTRY_CELL[1];
+      }
+    }
     const endCellX = Math.floor(xTo * invCellSize);
     const endCellY = Math.floor(yTo * invCellSize);
 
@@ -853,6 +861,40 @@ export class Ray {
   }
 
   /**
+   * Internal: the cell in which the ray in RAY, which starts outside the grid, enters it, into ENTRY_CELL. The walks
+   * begin there: their steps are as many as a ray inside can need, and cell by cell from far off they ran out on the way.
+   * @param {number} maxDist the ray's length
+   * @returns {boolean} false when it ends before the grid or passes it by: nothing in it to walk
+   * @private
+   */
+  static _enterGrid(maxDist) {
+    const cols = Grid.gridWidth;
+    const rows = Grid.gridHeight;
+    const x = RAY[RAY_X];
+    const y = RAY[RAY_Y];
+    const dirX = RAY[RAY_DIR_X];
+    const dirY = RAY[RAY_DIR_Y];
+    const right = cols * Grid.cellSize;
+    const bottom = rows * Grid.cellSize;
+    // The stretch of the ray inside the world's columns, and inside its rows.
+    let near = 0;
+    let far = maxDist;
+    if (dirX !== 0) {
+      near = Math.max(near, (dirX > 0 ? -x : right - x) / dirX);
+      far = Math.min(far, (dirX > 0 ? right - x : -x) / dirX);
+    } else if (x < 0 || x >= right) return false;
+    if (dirY !== 0) {
+      near = Math.max(near, (dirY > 0 ? -y : bottom - y) / dirY);
+      far = Math.min(far, (dirY > 0 ? bottom - y : -y) / dirY);
+    } else if (y < 0 || y >= bottom) return false;
+    if (near > far) return false;
+    // Held to the grid: at its edge the rounding may fall on either side.
+    ENTRY_CELL[0] = Math.min(cols - 1, Math.max(0, Math.floor((x + dirX * near) * Grid.invCellSize)));
+    ENTRY_CELL[1] = Math.min(rows - 1, Math.max(0, Math.floor((y + dirY * near) * Grid.invCellSize)));
+    return true;
+  }
+
+  /**
    * Internal: Traverse grid and find first hit
    * Shared logic for castWithInfo and the linecasts. Traces the ray in RAY (origin, unit direction,
    * length, end, and RAY_MAX, the farthest hit kept); the hit goes to TRAVERSE_HIT and TRAVERSE_DIST.
@@ -873,8 +915,14 @@ export class Ray {
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
 
-    const startCellX = Math.floor(xFrom * invCellSize);
-    const startCellY = Math.floor(yFrom * invCellSize);
+    let startCellX = Math.floor(xFrom * invCellSize);
+    let startCellY = Math.floor(yFrom * invCellSize);
+    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
+      if (Ray._enterGrid(maxDist)) {
+        startCellX = ENTRY_CELL[0];
+        startCellY = ENTRY_CELL[1];
+      }
+    }
     const endCellX = Math.floor(xTo * invCellSize);
     const endCellY = Math.floor(yTo * invCellSize);
 
@@ -977,8 +1025,14 @@ export class Ray {
     const gridRows = Grid.gridHeight;
     const cellSize = Grid.cellSize;
 
-    const startCellX = Math.floor(xFrom * invCellSize);
-    const startCellY = Math.floor(yFrom * invCellSize);
+    let startCellX = Math.floor(xFrom * invCellSize);
+    let startCellY = Math.floor(yFrom * invCellSize);
+    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
+      if (Ray._enterGrid(maxDist)) {
+        startCellX = ENTRY_CELL[0];
+        startCellY = ENTRY_CELL[1];
+      }
+    }
     const endCellX = Math.floor(xTo * invCellSize);
     const endCellY = Math.floor(yTo * invCellSize);
 
