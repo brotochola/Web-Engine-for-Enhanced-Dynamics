@@ -6,7 +6,8 @@
  * A real Chrome window on the real GPU, as gpuPassBench is; one sitting at a time, the machine quiet.
  *
  *   node tests/bench/gpuPassAbab.mjs --vs main --hyp-rev HEAD --passes light3d,light --query res=0.25
- *     [--backend webgl|webgpu|both (both)] [--pairs 4] [--samples 12] [--target-ms 25] [--output path]
+ *     [--backend webgl|webgpu|both (both)] [--pairs 4] [--samples 12] [--target-ms 25] [--channel chrome|chromium]
+ *     [--output path]
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -16,7 +17,7 @@ import path from 'node:path';
 import { ensureRevWorktree } from './revWorktree.mjs';
 
 function parseCli(argv) {
-  const opts = { vs: null, hypRev: 'HEAD', passes: null, query: [], backend: 'both', pairs: 4, samples: 12, targetMs: 25, output: null };
+  const opts = { vs: null, hypRev: 'HEAD', passes: null, query: [], backend: 'both', pairs: 4, samples: 12, targetMs: 25, channel: 'chrome', output: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -31,6 +32,7 @@ function parseCli(argv) {
     else if (a === '--pairs') opts.pairs = Number(next());
     else if (a === '--samples') opts.samples = Number(next());
     else if (a === '--target-ms') opts.targetMs = Number(next());
+    else if (a === '--channel') opts.channel = next();
     else if (a === '--output') opts.output = next();
     else throw new Error(`gpuPassAbab: unknown argument ${a}`);
   }
@@ -48,7 +50,7 @@ const median = (xs) => {
 /** One gpuPassBench run from a side's root: { 'backend pass': ms (the run's median) }. */
 function runSide(side, opts, outFile) {
   const args = [path.join(side.root, 'tests/bench/gpuPassBench.mjs'), '--backend', opts.backend, '--passes', opts.passes,
-    '--samples', String(opts.samples), '--target-ms', String(opts.targetMs), '--output', outFile];
+    '--samples', String(opts.samples), '--target-ms', String(opts.targetMs), '--channel', opts.channel, '--output', outFile];
   for (const q of opts.query) args.push('--query', q);
   try {
     execFileSync(process.execPath, args, { cwd: side.root, stdio: ['ignore', 'inherit', 'inherit'] });

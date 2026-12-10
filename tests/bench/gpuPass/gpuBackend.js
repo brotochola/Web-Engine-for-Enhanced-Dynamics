@@ -125,7 +125,8 @@ export async function createGpuBackend(canvas, { hangMs = 10000, intBits = 'exac
     } else if (desc.kind === 'data') {
       device.queue.writeTexture({ texture }, desc.data, { bytesPerRow: width * f.bytes, rowsPerImage: height }, [width, height]);
     }
-    textures.set(key, { texture, view: texture.createView(), width, height, format, filter: desc.filter || 'nearest' });
+    const view = texture.createView(desc.array ? { dimension: '2d-array' } : undefined);
+    textures.set(key, { texture, view, width, height, format, filter: desc.filter || 'nearest' });
   }
 
   async function validated(what, make) {
@@ -181,9 +182,10 @@ export async function createGpuBackend(canvas, { hangMs = 10000, intBits = 'exac
           if (sampled && !FORMATS[format].filterable && !device.features.has('float32-filterable')) {
             throw new Error(`${spec.name}: ${b.name} is sampled but ${format} is not filterable`);
           }
+          const viewDimension = b.type.startsWith('texture_2d_array') ? '2d-array' : '2d';
           const sampleType = /<i32>/.test(b.type) ? 'sint' : /<u32>/.test(b.type) ? 'uint' : sampled ? 'float' : 'unfilterable-float';
-          layoutEntries.push({ binding: b.binding, visibility: VF, texture: { sampleType, viewDimension: '2d', multisampled: false } });
-          entries.push({ binding: b.binding, resource: entry ? entry.view : black.createView() });
+          layoutEntries.push({ binding: b.binding, visibility: VF, texture: { sampleType, viewDimension, multisampled: false } });
+          entries.push({ binding: b.binding, resource: entry ? entry.view : black.createView({ dimension: viewDimension }) });
         } else if (b.kind === 'sampler') {
           layoutEntries.push({ binding: b.binding, visibility: VF, sampler: { type: 'filtering' } });
           entries.push({ binding: b.binding, resource: spec.samplers?.[b.name] === 'nearest' ? nearest : linear });

@@ -17,6 +17,8 @@
  *   maxLights, silhouettes, renders, lamps, casters, tile, steps, rays, format, night, intBits, ...)
  * --samples N (12)  --target-ms N (25: K grows until one sample takes this)  --capacity  the frame-rate search instead
  *   of the waits  --timeout-ms N (120000 a case)  --headless (not the real GPU: a smoke run only)  --output path (JSON)
+ * --channel chrome|chromium (chrome)  the installed Chrome, or Playwright's Chromium: on a laptop with two GPUs each draws
+ *   on one of them (the report names it)
  *
  * If a case does not come back (a backend hung on its waits), the browser is closed and that backend's remaining cases,
  * that one first, run as the capacity search: the pass drawn N times a frame until the presented frames drop under the
@@ -80,7 +82,7 @@ const SUITES = {
 };
 
 function parseCli(argv) {
-  const opts = { backend: 'both', suite: 'default', passes: null, query: [], samples: 12, targetMs: 25, capacity: false, timeoutMs: 120000, headless: false };
+  const opts = { backend: 'both', suite: 'default', passes: null, query: [], samples: 12, targetMs: 25, capacity: false, timeoutMs: 120000, headless: false, channel: 'chrome' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -93,6 +95,7 @@ function parseCli(argv) {
     else if (a === '--capacity') opts.capacity = true;
     else if (a === '--timeout-ms') opts.timeoutMs = Number(next());
     else if (a === '--headless') opts.headless = true;
+    else if (a === '--channel') opts.channel = next();
     else if (a === '--output') opts.output = next();
     else if (a === '--help' || a === '-h') {
       console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0]);
@@ -104,7 +107,7 @@ function parseCli(argv) {
   return opts;
 }
 
-async function launch(headless) {
+async function launch({ headless, channel }) {
   const args = [
     '--enable-unsafe-webgpu',
     '--mute-audio',
@@ -113,7 +116,7 @@ async function launch(headless) {
     '--disable-backgrounding-occluded-windows',
   ];
   if (os.platform() === 'win32') args.push('--disable-features=CalculateNativeWinOcclusion');
-  return chromium.launch({ channel: 'chrome', headless, args });
+  return chromium.launch({ channel, headless, args });
 }
 
 function withTimeout(promise, ms, what) {
@@ -187,7 +190,7 @@ async function main() {
   let failed = false;
   try {
     for (const backend of backends) {
-      let browser = await launch(opts.headless);
+      let browser = await launch(opts);
       report.chrome ??= browser.version();
       let capacity = opts.capacity;
       for (const kase of cases) {
@@ -205,7 +208,7 @@ async function main() {
             // The fallback: a new browser, this backend's cases from here as the capacity search.
             console.log(`${backend}: ${err.message}; the rest of ${backend} runs as the capacity search`);
             await closeQuietly(browser);
-            browser = await launch(opts.headless);
+            browser = await launch(opts);
             capacity = true;
             entry.capacity = true;
             entry.hungTimed = true;

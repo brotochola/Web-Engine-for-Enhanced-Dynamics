@@ -97,8 +97,8 @@ export function createGlBackend(canvas) {
   const pixel8 = new Uint8Array(4);
   const pixelF = new Float32Array(4);
 
-  const black = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, black);
+  const black = { tex: gl.createTexture(), target: gl.TEXTURE_2D };
+  gl.bindTexture(gl.TEXTURE_2D, black.tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -122,7 +122,7 @@ export function createGlBackend(canvas) {
 
   /**
    * A texture by key: { kind: 'bitmap' | 'data' | 'target' | 'depth', width, height, format, data, bitmap, filter,
-   * premultiply }.
+   * premultiply, array }: `array` makes a bitmap a texture array of one layer, as the engine's atlas is.
    */
   function createTexture(key, desc) {
     if (desc.kind === 'depth') {
@@ -136,12 +136,14 @@ export function createGlBackend(canvas) {
     const f = FORMATS[format];
     if (!f) throw new Error(`unknown texture format ${format}`);
     const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
+    const target = desc.array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
+    gl.bindTexture(target, tex);
     if (desc.kind === 'bitmap') {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, Boolean(desc.premultiply));
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, desc.bitmap);
+      if (desc.array) gl.texImage3D(target, 0, gl.RGBA8, desc.bitmap.width, desc.bitmap.height, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, desc.bitmap);
+      else gl.texImage2D(target, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, desc.bitmap);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     } else {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -149,13 +151,13 @@ export function createGlBackend(canvas) {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     }
     const filter = desc.filter === 'linear' && !f.wide ? gl.LINEAR : gl.NEAREST;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const width = desc.kind === 'bitmap' ? desc.bitmap.width : desc.width;
     const height = desc.kind === 'bitmap' ? desc.bitmap.height : desc.height;
-    textures.set(key, { tex, width, height, format });
+    textures.set(key, { tex, target, width, height, format });
   }
 
   function framebufferFor(targets, depthKey) {
@@ -350,8 +352,12 @@ export function createGlBackend(canvas) {
         const entry = key ? textures.get(key) : null;
         if (key && !entry) throw new Error(`${spec.name}: no texture ${key} for ${name}`);
         if (!key) unknown.push(name);
+        // A texture of the other kind reads as black without a word: the atlas did from the day it became an array.
+        if (entry && (entry.target === gl.TEXTURE_2D_ARRAY) !== (u.type === gl.SAMPLER_2D_ARRAY)) {
+          throw new Error(`${spec.name}: ${name} and texture ${key} are not both an array, or both not one`);
+        }
         gl.uniform1i(loc, units.length);
-        units.push(entry ? entry.tex : black);
+        units.push(entry || black);
       } else {
         const v = spec.uniforms?.[name];
         if (v === undefined) unknown.push(name);
@@ -410,7 +416,7 @@ export function createGlBackend(canvas) {
     gl.useProgram(h.program);
     for (let u = 0; u < h.units.length; u++) {
       gl.activeTexture(gl.TEXTURE0 + u);
-      gl.bindTexture(gl.TEXTURE_2D, h.units[u]);
+      gl.bindTexture(h.units[u].target, h.units[u].tex);
     }
     gl.bindVertexArray(h.vao);
     if (h.indexCount > 0) gl.drawElementsInstanced(gl.TRIANGLES, h.indexCount, gl.UNSIGNED_SHORT, 0, h.instanceCount);

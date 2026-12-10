@@ -286,7 +286,7 @@ export function buildFrame(p, sh, sc, backend) {
   const lutIds = Math.max(sc.lutSize[0] / 3 * sc.lutSize[1], sc.lutMixedSize[0] / 3 * sc.lutMixedSize[1]) | 0;
   const mapsTable = packMapsTable(Array.from({ length: lutIds }, () => ({})), true);
   const textures = {
-    atlas: { kind: 'bitmap', bitmap: sc.atlas, premultiply: true, filter: 'linear' },
+    atlas: { kind: 'bitmap', bitmap: sc.atlas, premultiply: true, filter: 'linear', array: true },
     mapsTable: { kind: 'data', format: 'rgba32f', width: mapsTable.width, height: mapsTable.height, data: mapsTable.data },
     twin: { kind: 'data', format: 'rgba8', width: sc.atlasSize[0], height: sc.atlasSize[1], data: sc.twin, filter: 'nearest' },
     lutCard: { kind: 'data', format: 'rgba32f', width: sc.lutSize[0], height: sc.lutSize[1], data: sc.lutCard },
