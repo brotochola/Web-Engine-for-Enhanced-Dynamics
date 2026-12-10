@@ -28,7 +28,6 @@ import { MeshRenderer } from './meshRenderer.js';
 import { VolumeShadowCaster } from './volumeShadowCaster.js';
 import { DirectionalSprite } from './directionalSprite.js';
 import { LightEmitter } from './lightEmitter.js';
-import { Collider } from './collider.js';
 
 // E-474: the statics' hot reads as module consts, not imports (an import is a cell loaded and hole-checked at each use).
 // Only exporters outside this module's import cycle (importAliases.test.js).
@@ -1124,41 +1123,45 @@ export function clearTileAt(i, bits) {
 }
 
 /**
+ * A tiled row's offset once its world tile is local: the same texel at the quad's center, plus the phase the world tile
+ * had (setTile's u0 and v0). `center`: the world px at the center of the local axis, `vis` its length.
+ */
+function bakedOffset(center, period, vis, worldOffset) {
+  return packTileOffset01(bakeLocalOffsetFromWorld(center, period, vis) + unpackTileOffset01(worldOffset));
+}
+
+/**
  * bakeWorldTileToLocal: the world-locked crop at the entity's position frozen onto the quad (LOCAL), so a world-tiled
- * sprite that starts to move or turn does not swim its UVs.
+ * sprite that starts to move or turn does not swim its UVs. A row that is local already keeps its crop.
  */
 export function bakeWorldTileToLocalAt(i, bits) {
-  if ((bits & HAS_SPRITE) !== 0) {
-    const px = SpriteRenderer.repeatX[i];
-    const py = SpriteRenderer.repeatY[i];
+  const S = SpriteRenderer;
+  if ((bits & HAS_SPRITE) !== 0 && S.tileMode[i] !== SPRITE_TILE_MODE.LOCAL) {
+    const px = S.repeatX[i];
+    const py = S.repeatY[i];
     if (px > 0 || py > 0) {
-      const visX = SpriteRenderer.boundsHalfW[i] * 2;
-      const visY = SpriteRenderer.boundsHalfH[i] * 2;
-      SpriteRenderer.tileMode[i] = SPRITE_TILE_MODE.LOCAL;
-      if (px > 0) {
-        SpriteRenderer.tileOffsetU[i] = packTileOffset01(bakeLocalOffsetFromWorld(Transform.x[i], px, visX));
-      }
-      if (py > 0) {
-        SpriteRenderer.tileOffsetV[i] = packTileOffset01(bakeLocalOffsetFromWorld(Transform.y[i], py, visY));
-      }
-      SpriteRenderer.renderDirty[i] = 1;
-      SpriteRenderer.keyedDirty[i] = 1;
+      const visX = S.boundsHalfW[i] * 2;
+      const visY = S.boundsHalfH[i] * 2;
+      // The quad's center from the anchor, which is the entity's position (the default one is its foot).
+      const toCenterX = (0.5 - S.anchorX[i]) * (S.scaleX[i] < 0 ? -visX : visX);
+      const toCenterY = (0.5 - S.anchorY[i]) * (S.scaleY[i] < 0 ? -visY : visY);
+      S.tileMode[i] = SPRITE_TILE_MODE.LOCAL;
+      if (px > 0) S.tileOffsetU[i] = bakedOffset(Transform.x[i] + toCenterX, px, visX, S.tileOffsetU[i]);
+      if (py > 0) S.tileOffsetV[i] = bakedOffset(Transform.y[i] + toCenterY, py, visY, S.tileOffsetV[i]);
+      S.renderDirty[i] = 1;
+      S.keyedDirty[i] = 1;
     }
   }
-  if ((bits & HAS_MESH) !== 0) {
-    const px = MeshRenderer.repeatX[i];
-    const py = MeshRenderer.repeatY[i];
+  const M = MeshRenderer;
+  if ((bits & HAS_MESH) !== 0 && M.tileMode[i] !== SPRITE_TILE_MODE.LOCAL) {
+    const px = M.repeatX[i];
+    const py = M.repeatY[i];
     if (px > 0 || py > 0) {
-      const visX = Collider.width ? Collider.width[i] : 1;
-      const visY = Collider.height ? Collider.height[i] : 1;
-      MeshRenderer.tileMode[i] = SPRITE_TILE_MODE.LOCAL;
-      if (px > 0) {
-        MeshRenderer.tileOffsetU[i] = packTileOffset01(bakeLocalOffsetFromWorld(Transform.x[i], px, visX || 1));
-      }
-      if (py > 0) {
-        MeshRenderer.tileOffsetV[i] = packTileOffset01(bakeLocalOffsetFromWorld(Transform.y[i], py, visY || 1));
-      }
-      MeshRenderer.renderDirty[i] = 1;
+      M.tileMode[i] = SPRITE_TILE_MODE.LOCAL;
+      // A mesh's local px count from the body's position (colliderFill's vLocal), so there is no half width to take off.
+      if (px > 0) M.tileOffsetU[i] = bakedOffset(Transform.x[i], px, 0, M.tileOffsetU[i]);
+      if (py > 0) M.tileOffsetV[i] = bakedOffset(Transform.y[i], py, 0, M.tileOffsetV[i]);
+      M.renderDirty[i] = 1;
     }
   }
 }

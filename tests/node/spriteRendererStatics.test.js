@@ -415,7 +415,7 @@ test('setTileWorld, setTileLocal and clearTile: the sprite and the mesh', () => 
   assert.equal(SpriteRenderer.tileMode[b], SPRITE_TILE_MODE.WORLD);
 });
 
-test('bakeWorldTileToLocal: the crop at the entity’s position, from its bounds or its collider', () => {
+test('bakeWorldTileToLocal: the crop at the entity’s position (spriteTileBakeCrop.test.js says which)', () => {
   const tiled = (i) => {
     SpriteRenderer.repeatX[i] = 64;
     SpriteRenderer.repeatY[i] = 48;
@@ -425,7 +425,6 @@ test('bakeWorldTileToLocal: the crop at the entity’s position, from its bounds
     MeshRenderer.repeatX[i] = 32;
     MeshRenderer.repeatY[i] = 16;
     MeshRenderer.tileMode[i] = SPRITE_TILE_MODE.WORLD;
-    Collider.width[i] = 40;
   };
   const acrossOnly = (i) => {
     tiled(i);
