@@ -261,6 +261,7 @@ pair for a claim near the bar.
 | **Frame phase and critical path** (`runFramePhase.mjs`, `criticalPath.mjs`, E-223) | Which worker finishes last in each frame, and by how much over the next? The one to make cheaper. | A reading of one run, not a pair. |
 | **Load waterfall** (`loadWaterfall.mjs`) | Where does the time to the first drawn frame go? ([Load time](#load-time)) | Nothing about the frames after it. |
 | **measure:all** (`npm run measure:all`, [CI_MEASURE.md](./CI_MEASURE.md)) | What moved between two revisions, kernel by kernel and scene by scene, on CPUs we do not have? Run for every release and merged performance commit, and kept (`scripts/measures.mjs`). | No GPU: its scenes run without drawing. It says which way and where to look; the size wants a window on a GPU (R-2021). |
+| **Soak** (`soak.mjs`, M16) | What does each thread still hold after minutes of play, 60 resizes or 12 reloads? Live GL, WebGPU and shared-memory objects and heap bytes, after a collection; it reports only what grew in both halves of a phase. | Not who holds it: `--snapshots`, then `heapSnapshotDiff.mjs`. Nothing under 4 KB a resize or 96 KB a reload. |
 | **The GPU's recorders and benches** | [GPU work](#gpu-work). | |
 
 ## Kernels
@@ -821,6 +822,10 @@ MSYS_NO_PATHCONV=1 node tests/bench/compareCaptures.mjs --vs main --scene /tests
 
 # Which worker sets the frame
 node tests/bench/runFramePhase.mjs --query "crowd=2.5&light3d=1&hour=22"
+
+# What a long session leaves behind (M16): minutes of play, resizes and scene reloads, what each thread still holds
+MSYS_NO_PATHCONV=1 node tests/bench/soak.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene   --query "light3d=1&hour=22" --resizes 60 --reloads 12 --snapshots <dir> --output <file>
+node tests/bench/heapSnapshotDiff.mjs <dir>/reload-start.heapsnapshot <dir>/reload-end.heapsnapshot [--retainers "<class>"]
 
 # Engine-wide: this PC, then two revisions on GitHub's machines
 pnpm bench:scoreboard --vs <rev>

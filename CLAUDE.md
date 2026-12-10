@@ -69,6 +69,9 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 - Waits between workers (Windows): never wait in sub-ms slices; bound a short wait under 1 ms; sleep long
   waits on a word every party notifies.
 - Correctness-sensitive reorders keep the output bit-identical, with a golden or parity test.
+- Resource lifetime: whatever a change creates (a texture, a render target, a listener, a cache or Map entry keyed by
+  a resource) ships with its release in the same change, and a test that the release happened (for GPU memory, that
+  the next frame makes it again: `tests/node/boundTargetRelease.test.js`). `tests/bench/soak.mjs` finds what slipped.
 - Prefer behavioural tests on real code (`tests/bench/workerHarness.mjs`) over assertions on source text.
 
 ## Measuring (the full rules: `docs/internal/HOW_WE_MEASURE.md`)
