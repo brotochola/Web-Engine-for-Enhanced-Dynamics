@@ -224,10 +224,12 @@ Debug overlay, **Saves** tab:
 
 Logical payload (after decode) includes:
 
-- `entities[]` — one table per entity type: `typeName`, `indices` (a Uint32Array of the entities' indices when saved, which joints, entity-id fields and camera follow are remapped from) and `components[]`, each with its `name`, `fingerprint` and `fields[]` (`name`, `length` elements per entity, `entityId`, and `values`, a typed array of the field's own kind). Plain data: a table crosses `postMessage` as it is, and its arrays are transferable (a load copies them, so the payload stays whole and can be loaded again)
+- `entities[]` — one table per entity type: `typeName`, `indices` (a Uint32Array of the entities' indices when saved, which joints, entity-id fields and camera follow are remapped from) and `components[]`, each with its `name`, `fingerprint` and `fields[]` (`name`, `length` elements per entity, `entityId`, and `values`, a typed array of the field's own kind). Plain data: a table crosses `postMessage` as it is, and its arrays are transferable
 - `joints[]` — full SoA dump via `Joint.serializeActive()`, recreated after entity spawn
 - `liquidFun` — optional typed-array snapshot from the physics worker
 - `decals` — optional sparse DECALS tilemap (`tiles[]` with `fmt: 'deflate'|'raw'` + `bytes: Uint8Array`)
+
+A load copies what it sends to the workers, so the payload stays whole: a checkpoint kept in memory can be loaded as many times as the game likes.
 
 LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper.c` + `lf_particle_system.c`). Rebuild with `weedjs\build_for_weed.bat`.
 

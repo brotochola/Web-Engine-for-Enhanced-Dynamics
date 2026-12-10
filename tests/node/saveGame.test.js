@@ -276,6 +276,35 @@ test('liquidFun typed-array pack + binary roundtrip', async () => {
   assert.equal(decoded.liquidFun.groupsLightIntensity[7], 5000);
 });
 
+test('a payload can be loaded as often as a game likes: the physics worker gets a copy of its liquid', async () => {
+  const { requestLiquidFunRestore } = await import('../../src/core/save/liquidFunSave.js');
+  const liquidFun = () => ({
+    count: 2,
+    x: new Float32Array([1, 3]),
+    flags: new Uint32Array([1, 2]),
+    groups: { slotCount: 1, alive: new Uint8Array([1]) },
+    pairs: { count: 1, a: new Uint16Array([0]) },
+    render: { tint: new Uint32Array([5, 6]) },
+    groupsLightIntensity: new Float32Array([7]),
+  });
+  const received = [];
+  const worker = {
+    addEventListener(_, listener) { this.listener = listener; },
+    removeEventListener() {},
+    postMessage(message, transfer) {
+      const { requestId, payload } = structuredClone(message, { transfer });
+      received.push(payload);
+      queueMicrotask(() => this.listener({ data: { msg: 'liquidFunRestoreComplete', requestId, result: { ok: true } } }));
+    },
+  };
+  const checkpoint = liquidFun();
+  for (let load = 0; load < 3; load++) {
+    assert.deepEqual(await requestLiquidFunRestore(worker, checkpoint), { ok: true });
+    assert.deepEqual(received[load], liquidFun(), `load ${load + 1}`);
+  }
+  assert.deepEqual(checkpoint, liquidFun());
+});
+
 test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary codec', async () => {
   const { Decal } = await import('../../src/core/decal.js');
 

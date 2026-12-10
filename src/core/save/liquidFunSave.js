@@ -75,7 +75,7 @@ export function requestLiquidFunSnapshot(physicsWorker, timeoutMs = 5000) {
  * Post `message` (with a new requestId) to the physics worker and resolve with the data of its `replyMsg` for that id,
  * or reject with `timeoutText` after timeoutMs (N-303 CR-24: one skeleton for the snapshot and the restore).
  */
-function askPhysicsWorker(physicsWorker, message, replyMsg, timeoutMs, timeoutText, transfer = []) {
+function askPhysicsWorker(physicsWorker, message, replyMsg, timeoutMs, timeoutText) {
   return new Promise((resolve, reject) => {
     const requestId = _lfRequestSeq++;
     const timer = setTimeout(() => {
@@ -93,43 +93,18 @@ function askPhysicsWorker(physicsWorker, message, replyMsg, timeoutMs, timeoutTe
       physicsWorker.removeEventListener('message', onMessage);
     }
     physicsWorker.addEventListener('message', onMessage);
-    physicsWorker.postMessage({ ...message, requestId }, transfer);
+    physicsWorker.postMessage({ ...message, requestId });
   });
 }
 
 /**
- * Push a liquidFun typed-array blob to the physics worker for restore.
+ * Send a liquidFun blob to the physics worker for restore: a copy, so the caller's payload can be loaded again.
  * @param {Worker} physicsWorker
  * @param {object} payload unpacked snapshot (typed arrays)
  * @param {number} [timeoutMs]
  */
 export function requestLiquidFunRestore(physicsWorker, payload, timeoutMs = 5000) {
   if (!physicsWorker) return Promise.resolve({ ok: false, reason: 'no-worker' });
-  const transfer = [];
-  const pushBuf = (a) => {
-    if (a && a.buffer) transfer.push(a.buffer);
-  };
-  pushBuf(payload?.x);
-  pushBuf(payload?.y);
-  pushBuf(payload?.vx);
-  pushBuf(payload?.vy);
-  pushBuf(payload?.flags);
-  pushBuf(payload?.userData);
-  pushBuf(payload?.color);
-  pushBuf(payload?.remainingLife);
-  pushBuf(payload?.totalLife);
-  pushBuf(payload?.groupIndex);
-  pushBuf(payload?.restOffset);
-  if (payload?.groups) {
-    for (const k of Object.keys(payload.groups)) pushBuf(payload.groups[k]);
-  }
-  if (payload?.pairs) {
-    for (const k of Object.keys(payload.pairs)) pushBuf(payload.pairs[k]);
-  }
-  if (payload?.render) {
-    for (const k of Object.keys(payload.render)) pushBuf(payload.render[k]);
-  }
-  pushBuf(payload?.groupsLightIntensity);
   return askPhysicsWorker(physicsWorker, { msg: 'restoreLiquidFun', payload }, 'liquidFunRestoreComplete', timeoutMs,
-    'LiquidFun restore timeout', transfer).then((data) => data.result || { ok: false });
+    'LiquidFun restore timeout').then((data) => data.result || { ok: false });
 }
