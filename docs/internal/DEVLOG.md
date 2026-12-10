@@ -69,6 +69,11 @@ pre-render's crowds walked in JavaScript: in C, twenty thousand of them take a f
 in Buenos Aires, at dawn, each street light that went off changed a picture for another of the same size, and for that the
 engine sorted every still thing of the city again (N-560).
 
+**A game born yesterday did not start.** I took the road of someone new, for once: `create-weed-game`, `npm run dev`, and
+the page stayed at "Loading… 92 %". The template still sent its messages the old way, the one I removed two releases ago,
+and no test had ever run it: they checked that its files were there. Now a script walks that road in a browser on every
+build of the bundles, with two dashes, a save with the game running, a production build and two dashes more (N-562).
+
 **Box2D was blind to angles.** The module is built with `-ffast-math`, and Box2D rounds an angle to whole turns by
 adding a huge constant and taking it away again. The compiler saw that the two cancel, so every angle that went in came
 out as zero. It had been so for months without a trace: the engine sent a body's turn again by another road right after making
