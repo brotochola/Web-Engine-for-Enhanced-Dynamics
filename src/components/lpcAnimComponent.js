@@ -460,7 +460,8 @@ function setAssetAt(i, assetName, action, options) {
   C.playing[i] = o.playing === false ? 0 : 1;
   // DX-LPCFACING (the owner, 2026-12-09): a character starts facing the camera; the game writes facing after.
   resetFacing(C, i);
-  resolveFacing(C, LPC_FACING, i);
+  // A name that is no loaded asset (its file failed): no directions to face, and no onDirectionChanged to call.
+  if (C.assetId[i] !== 0) resolveFacing(C, LPC_FACING, i);
   playAt(i, action, o.loop);
   if (o.playing === false) pauseAt(i);
 }

@@ -184,3 +184,11 @@ test('onDirectionChanged opens with LpcAnimComponent too; without either compone
   assert.equal(said.length, 1, said.join('\n'));
   assert.match(said[0], /Nobody defines onDirectionChanged .*DirectionalSprite or LpcAnimComponent/);
 });
+
+test('a character that did not load faces no way, so its game hears of no direction', () => {
+  LpcAnimComponent.setAsset(2, 'failedToLoad', 'walk');
+  assert.equal(LpcAnimComponent.assetId[2], 0);
+  assert.equal(LpcAnimComponent.directionIndex[2], LpcAnimComponent.notified[2], 'onDirectionChanged(null) otherwise');
+  LpcAnimComponent.resolve(2);
+  assert.equal(LpcAnimComponent.directionIndex[2], LpcAnimComponent.notified[2], 'nor after the pass that follows the ticks');
+});
