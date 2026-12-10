@@ -29326,6 +29326,83 @@
       "result": "",
       "statusText": "About 8 MB of video memory for LPC Crowd's 656 422 layers (16 bytes each), against one to three more reads of the table a vertex (9 to 19 today). docs/internal/LPC_ATLAS_PLAN.md, step 1.",
       "next": "Only if a scene runs short of video memory: gpuPassAbab on lpcCrowdScene decides."
+    },
+    {
+      "id": "DX-FOOTCOLLIDER",
+      "kind": "feature",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "collider.fitToFootprint(): the collider from the footprint a picture shows (an isometricPrism sheet's inferred one, or the one a render's json brings), as one convex polygon of at most 8 vertices",
+      "aliases": [
+        "fitToFootprint",
+        "collider from footprint",
+        "isometric collider"
+      ],
+      "refs": [
+        "FOOTPRINT_COLLIDER_PLAN.md#DX-FOOTCOLLIDER"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2.",
+      "next": "The owner confirms the API's name. Then step 1, after the atlas's columns (N-567) are merged."
+    },
+    {
+      "id": "N-568",
+      "kind": "feature",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "fitToFootprint({ concave: true }): a concave plan (an L, a bay) as a compound body, its outline triangulated and the triangles merged into convex pieces",
+      "aliases": [
+        "concave footprint",
+        "footprint triangles"
+      ],
+      "refs": [
+        "FOOTPRINT_COLLIDER_PLAN.md#N-568"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3.",
+      "next": "After DX-FOOTCOLLIDER."
+    },
+    {
+      "id": "N-569",
+      "kind": "feature",
+      "area": "tools",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "The visual editor draws a sprite's inferred footprint, its vertices can be corrected by hand, and the footprint saved in the sheet's json wins over the inferred one",
+      "aliases": [
+        "edit footprint",
+        "footprint editor"
+      ],
+      "refs": [
+        "FOOTPRINT_COLLIDER_PLAN.md#N-569"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4.",
+      "next": "The owner says whether the editor comes before loose pictures; the json-wins half can go first. After DX-FOOTCOLLIDER."
+    },
+    {
+      "id": "N-570",
+      "kind": "feature",
+      "area": "assets",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "The camera an isometric picture was drawn for, read from its square front corner (floor scale = sqrt of the two bottom edges' slopes), to warn when artCamera does not match",
+      "aliases": [
+        "detect art camera",
+        "isometric angle"
+      ],
+      "refs": [
+        "FOOTPRINT_COLLIDER_PLAN.md#N-570"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-10. The engine does not detect the angle: artCamera or the scene's camera says it. By hand on three pictures: 0.736 against 0.736, 0.505 against 0.5, 0.543 against 0.577 (bays on its front). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 5.",
+      "next": "Low priority; needs nothing else."
     }
   ],
   "records": [
