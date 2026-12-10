@@ -111,8 +111,7 @@ export class PixiScenery {
     // DX-FLOORNORMALS: its floor maps did not load: the layer is left out (said at load).
     if (this._pictureMapsFailed(layerName, textureId)) return;
     const sprite = new PIXI.Sprite(texture);
-    sprite.width = this.worker.worldWidth;
-    sprite.height = this.worker.worldHeight;
+    // At its picture's own size from the world's corner: applyCamera sets its scale every camera move.
     const entry = {
       kind: 'static',
       displayObject: sprite,
