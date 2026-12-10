@@ -526,9 +526,12 @@ export class SpriteRenderer extends Component {
     // |scale|: a flip is a negative scale, and culling takes the larger half extent
     const sx = Math.abs(SpriteRenderer.scaleX[entityIndex]) || 1;
     const sy = Math.abs(SpriteRenderer.scaleY[entityIndex]) || 1;
-    SpriteRenderer.boundsHalfW[entityIndex] = (w * sx) * 0.5;
-    SpriteRenderer.boundsHalfH[entityIndex] = (h * sy) * 0.5;
-    // E-127: a static entity's extent is in pre-render's grid.
+    const halfW = Math.fround((w * sx) * 0.5);
+    const halfH = Math.fround((h * sy) * 0.5);
+    if (SpriteRenderer.boundsHalfW[entityIndex] === halfW && SpriteRenderer.boundsHalfH[entityIndex] === halfH) return;
+    SpriteRenderer.boundsHalfW[entityIndex] = halfW;
+    SpriteRenderer.boundsHalfH[entityIndex] = halfH;
+    // E-127: a static entity's extent is in pre-render's grid, which a picture of the same size leaves as it is.
     staticSceneryChangedAt(entityIndex);
   }
 
@@ -1188,12 +1191,13 @@ export function setAnchorAt(i, bits) {
   const x = SETTER_ARGS[0];
   const y = SETTER_ARGS[1];
   if ((bits & HAS_SPRITE) !== 0) {
+    const moved = SpriteRenderer.anchorX[i] !== Math.fround(x) || SpriteRenderer.anchorY[i] !== Math.fround(y);
     SpriteRenderer.anchorX[i] = x;
     SpriteRenderer.anchorY[i] = y;
     SpriteRenderer.renderDirty[i] = 1;
     SpriteRenderer.keyedDirty[i] = 1;
     // N-140: the cull's reach is from the anchor, so a static sprite's extent in pre-render's grid moved.
-    staticSceneryChangedAt(i);
+    if (moved) staticSceneryChangedAt(i);
   }
   if ((bits & HAS_ADOBE) !== 0) {
     AdobeAnimComponent.anchorX[i] = x;

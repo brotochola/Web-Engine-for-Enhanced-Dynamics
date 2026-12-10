@@ -741,3 +741,22 @@ test('every static stays small enough for TurboFan to inline it when it is hande
     assert.ok(found[0] <= STATIC_MAX, `SpriteRenderer.${name} is ${found[0]} bytes of bytecode, over ${STATIC_MAX}: keep its work in its ...At function`);
   }
 });
+
+test('a static sprite given a picture of the same size, or its own anchor, leaves the static scenery counter alone', () => {
+  // A house that turns its windows on (buenosAiresScene): pre-render binned every static sprite of the world again.
+  const i = nextRow++;
+  Transform.entityType[i] = typeOf.get(Prop);
+  resetRow(i);
+  const prop = new Prop(i, {}, null, { page: true });
+  const steps = (fn) => run(i, fn).scenery;
+  assert.ok(steps(() => prop.setSprite('a10')) > 0, 'its first picture');
+  assert.equal(steps(() => prop.setSprite('a10')), 0, 'the same one');
+  SpriteRenderer.keyedDirty[i] = 0;
+  assert.equal(steps(() => prop.setSprite('a300')), 1, '301 x 2 for 11 x 2');
+  assert.equal(SpriteRenderer.keyedDirty[i], 1);
+  assert.equal(steps(() => prop.setAnchor(0.5, 1)), 0, 'the anchor it has');
+  assert.equal(steps(() => prop.setAnchor(0.5, 0.3)), 1);
+  assert.equal(steps(() => prop.setAnchor(0.5, 0.3)), 0, 'a value float32 rounds');
+  assert.equal(steps(() => { prop.flipX = true; }), 0, 'a flip keeps the extent');
+  assert.equal(steps(() => { prop.scaleX = 3; }), 1);
+});
