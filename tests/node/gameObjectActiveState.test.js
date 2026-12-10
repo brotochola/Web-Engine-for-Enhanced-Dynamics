@@ -7,7 +7,6 @@ import {
   batchRemoveFromActiveEntities,
   addToTypeActiveList,
   removeFromTypeActiveList,
-  clearTypeActiveList,
   mergeSortedIntoActiveList,
 } from '../../src/util/gameObjectActiveState.js';
 import {
@@ -52,7 +51,7 @@ test('type active list helpers keep per-type lists sorted and clearable', () => 
   assert.equal(typeList[0], 2);
   assert.deepEqual(Array.from(typeList.slice(1, 3)), [4, 12]);
 
-  clearTypeActiveList(typeList);
+  batchRemoveFromActiveEntities(typeList, new Set([4, 12]));
   assert.equal(typeList[0], 0);
 });
 

@@ -322,6 +322,11 @@ export class Messages {
     return index < gen.length ? gen[index] : -1;
   }
 
+  /** A copy of the generations of entities start to end - 1, for a despawnAll sent to logic0 (empty where none are kept). */
+  static generationsOf(start, end) {
+    return this.spawnGen.slice(start, end);
+  }
+
   /** The life of entity `index` that had generation `gen` (generationOf) ended since. */
   static lifeOver(index, gen) {
     if (!(gen >= 0)) return false;

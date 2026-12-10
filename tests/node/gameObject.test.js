@@ -489,6 +489,7 @@ test('despawnAll forwards non-logic0 logic workers to logic0 without mutating lo
         data: {
           msg: 'despawnAll',
           className: 'ForwardedDespawnEntity',
+          lives: new Uint16Array(0), // this test binds no messages: every entity alive goes
         },
       },
     ]);

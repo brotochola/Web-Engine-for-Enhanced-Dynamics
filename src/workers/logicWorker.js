@@ -4110,7 +4110,7 @@ class LogicWorker extends AbstractWorker {
         // - Active list removal
         // - Query cache updates
         // - Free list reset (SAB-backed, interleaved)
-        const despawnedCount = GameObject.despawnAll.call(EntityClass);
+        const despawnedCount = GameObject._despawnAllHere(EntityClass, data.lives ?? null);
 
         debugWorkerLog(
           `LOGIC WORKER ${this.workerIndex}: Despawned ${despawnedCount} ${className} entities`

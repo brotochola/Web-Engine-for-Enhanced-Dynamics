@@ -1,6 +1,8 @@
 // Type.despawnAll() gives back the slots it despawned and no other: not one the page (or another worker) took from the
 // pool and has not set up yet, not one an onDespawned spawned into, and none twice. It made the whole free list again,
 // so such a slot was alive and free at once, and a later spawn overwrote the living entity.
+// Called on another thread it goes to logic0 by message, and the spawns around it by other roads: it ends the entities
+// that were there when it was called, in whatever order logic0 gets them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
@@ -30,12 +32,8 @@ function fillPool(C) {
 test('Ball.despawnAll() then Ball.spawn() from the page: the new entity\'s slot is not given to a later spawn', async () => {
   class Ball extends GameObject {}
   const { scene, logic } = await buildWorld([{ class: Ball, pool: POOL, live: 3 }]);
-  scene._warnedNotInScene = new Set();
-  scene._spawnBatchOpen = false;
-  const posted = [];
-  scene.workers.logicWorkers[0].postMessage = (m) => posted.push(structuredClone(m));
-
-  Scene.prototype._despawnAllFromPage.call(scene, 'Ball');
+  const posted = pageOf(scene);
+  Scene.prototype._despawnAllFromPage.call(scene, Ball);
   const wave = [1, 2].map((hp) => Scene.prototype._spawnFromPage.call(scene, Ball, { x: 5, y: 6, hp }));
   for (const m of posted) logic.handleCustomMessage(m);
   logic.processListUpdates();
@@ -46,6 +44,72 @@ test('Ball.despawnAll() then Ball.spawn() from the page: the new entity\'s slot 
   assert.equal(new Set([...wave, ...later]).size, POOL, 'every slot once');
   assert.equal(later.length, POOL - wave.length);
   assert.equal(Transform.x[wave[0]], 5, 'and the new wave is where it spawned');
+});
+
+/** A page whose messages to logic0 wait in `posted`, as they do while logic0's frame runs. */
+function pageOf(scene) {
+  scene._warnedNotInScene = new Set();
+  scene._spawnBatchOpen = false;
+  const posted = [];
+  scene.workers.logicWorkers[0].postMessage = (m) => posted.push(structuredClone(m));
+  return posted;
+}
+
+test("the page's Ball.despawnAll(); Ball.spawn({ x, y }): the new wave lives when logic0 reads its spawns first", async () => {
+  class Ball extends GameObject {}
+  const { scene, logic } = await buildWorld([{ class: Ball, pool: POOL, live: 3 }]);
+  const posted = pageOf(scene);
+  Scene.prototype._despawnAllFromPage.call(scene, Ball);
+  const wave = [1, 2].map((x) => Scene.prototype._spawnFromPage.call(scene, Ball, { x, y: 6 }));
+
+  // logic0 waits for the page inside its frame (beforeUpdate), reads the ring, and hears the message after the frame.
+  logic._drainSpawnCommandRing();
+  logic.processListUpdates();
+  for (const m of posted) logic.handleCustomMessage(m);
+  logic.processListUpdates();
+
+  assert.deepEqual(liveIndicesOf(Ball), [...wave].sort((a, b) => a - b), 'the old wave gone, the new one in its list');
+  assert.deepEqual(wave.map((i) => Transform.x[i]), [1, 2]);
+  assert.equal(GameObject.getPoolStats(Ball).available, POOL - wave.length);
+});
+
+test("the page's Ball.spawn({ x, y }); Ball.despawnAll(): none is left when logic0 hears the message first", async () => {
+  class Ball extends GameObject {}
+  const { scene, logic } = await buildWorld([{ class: Ball, pool: POOL, live: 3 }]);
+  const posted = pageOf(scene);
+  for (const x of [1, 2]) Scene.prototype._spawnFromPage.call(scene, Ball, { x, y: 6 });
+  Scene.prototype._despawnAllFromPage.call(scene, Ball);
+  for (const m of posted) logic.handleCustomMessage(m);
+  logic._drainSpawnCommandRing();
+  logic.processListUpdates();
+
+  assert.deepEqual(liveIndicesOf(Ball), []);
+  assert.equal(fillPool(Ball).length, POOL, 'every slot back');
+});
+
+test('an entity of another logic worker that calls Ball.despawnAll() and spawns a wave keeps the wave', async () => {
+  class Ball extends GameObject {}
+  const { logic } = await buildWorld([{ class: Ball, pool: POOL, live: 3 }]);
+  const posted = [];
+  logic.workerIndex = 1;
+  logic.sendDataToWorker = (to, m) => {
+    assert.equal(to, 'logic0');
+    posted.push(structuredClone(m));
+    return true;
+  };
+  let wave;
+  try {
+    Ball.despawnAll();
+    wave = [spawnHere(Ball), spawnHere(Ball)]; // set up here and now
+  } finally {
+    logic.workerIndex = 0;
+    delete logic.sendDataToWorker;
+  }
+  for (const m of posted) logic.handleCustomMessage(m);
+  logic.processListUpdates();
+
+  assert.deepEqual(liveIndicesOf(Ball), wave.sort((a, b) => a - b));
+  assert.equal(GameObject.getPoolStats(Ball).available, POOL - 2);
 });
 
 test('an entity spawned by an onDespawned during despawnAll keeps its slot', async () => {

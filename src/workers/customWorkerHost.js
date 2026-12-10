@@ -271,8 +271,8 @@ class CustomWorkerHost extends AbstractWorker {
   }
 
   /** Enemy.despawnAll() here: logic0 runs it. */
-  despawnAllRemote(className) {
-    this.sendDataToWorker('logic0', { msg: 'despawnAll', className });
+  despawnAllRemote(EntityClass) {
+    this.sendDataToWorker('logic0', GameObject._despawnAllMessage(EntityClass));
   }
 
   // ---- messages ----

@@ -103,7 +103,6 @@ import {
   getGameObjectWorkerContext,
   bumpActiveQueryVersion,
   removeFromTypeActiveList,
-  clearTypeActiveList,
   addToTypeActiveList,
 } from '../util/gameObjectActiveState.js';
 import Keyboard from './keyboard.js';
@@ -1274,10 +1273,18 @@ export class GameObject {
       return false;
     }
 
-    return logicWorker.sendDataToWorker('logic0', {
-      msg: 'despawnAll',
-      className: EntityClass.name,
-    });
+    return logicWorker.sendDataToWorker('logic0', GameObject._despawnAllMessage(EntityClass));
+  }
+
+  /**
+   * What another thread posts to logic0 for EntityClass.despawnAll(): the class, and the life each of its slots has now.
+   * Its spawns go by other roads (the ring, or set up here) and may be alive before logic0 reads this: the entities that
+   * were there when it was called go, set up or not, and the ones spawned since stay.
+   * @param {Function} EntityClass
+   */
+  static _despawnAllMessage(EntityClass) {
+    const start = EntityClass.startIndex;
+    return { msg: 'despawnAll', className: EntityClass.name, lives: Messages.generationsOf(start, start + EntityClass.poolSize) };
   }
 
   /**
@@ -1292,12 +1299,12 @@ export class GameObject {
   }
 
   /**
-   * Clear an entity type's active list (O(1))
-   * Used by despawnAll when removing ALL entities of a type
+   * Remove entities from their type's active list in one pass (despawnAll)
    * @param {Class} EntityClass - The entity's class
+   * @param {Set<number>} indicesToRemove
    */
-  static _clearTypeActiveList(EntityClass) {
-    clearTypeActiveList(EntityClass._activeList);
+  static _batchRemoveFromTypeActiveList(EntityClass, indicesToRemove) {
+    batchRemoveFromActiveEntities(EntityClass._activeList, indicesToRemove);
     GameObject._typeListChanged(EntityClass);
   }
 
@@ -4014,11 +4021,11 @@ export class GameObject {
 
     if (isMainThread()) {
       // logic0 runs it; the page does not know the count (async)
-      window.scene?._despawnAllFromPage(EntityClass.name);
+      window.scene?._despawnAllFromPage(EntityClass);
       return;
     }
     if (remoteRealm !== null) {
-      remoteRealm.despawnAllRemote(EntityClass.name);
+      remoteRealm.despawnAllRemote(EntityClass);
       return;
     }
 
@@ -4029,7 +4036,17 @@ export class GameObject {
     if (forwardedToLogic0 === false) {
       return 0; // Keep list ownership with logic0; do not mutate shared lists locally.
     }
+    return GameObject._despawnAllHere(EntityClass, null);
+  }
 
+  /**
+   * despawnAll on logic0.
+   * @param {Function} EntityClass
+   * @param {Uint16Array|null} lives the life each slot had when another thread called it (_despawnAllMessage); null:
+   *   called here, every entity alive
+   * @returns {number} how many were despawned
+   */
+  static _despawnAllHere(EntityClass, lives) {
     if (EntityClass.startIndex === undefined || EntityClass.poolSize === undefined) {
       return 0;
     }
@@ -4051,6 +4068,10 @@ export class GameObject {
 
     const transformActive = Transform.active;
     for (let i = startIndex; i < endIndex; i++) {
+      if (lives !== null) {
+        if (Messages.lifeOver(i, lives[i - startIndex])) continue; // what lives there was spawned since
+        if (transformActive[i] === 0) Messages.callOffSpawn(i); // sent before, and not set up yet
+      }
       // Claimed as _despawnAt claims it: a slot whose despawn is already running (this despawnAll called from its
       // onDespawned, or another worker's despawn) is that despawn's, and one taken from the pool whose spawn is not set
       // up yet (the page's, another worker's) is the next entity's.
@@ -4077,8 +4098,8 @@ export class GameObject {
     // Phase 2: Batch remove from active lists (O(N) instead of O(N²))
     GameObject._batchRemoveFromActiveEntities(indicesToDespawn);
 
-    // Phase 3: Clear the per-type active list entirely (O(1))
-    GameObject._clearTypeActiveList(EntityClass);
+    // Phase 3: and from the per-type active list
+    GameObject._batchRemoveFromTypeActiveList(EntityClass, indicesToDespawn);
 
     // This path mutates active/query lists immediately instead of routing through
     // logic0's queued list-update pipeline, so it must invalidate fallback caches directly.

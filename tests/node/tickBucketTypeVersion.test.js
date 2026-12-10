@@ -97,7 +97,7 @@ test('the list helpers move their type list version', () => {
     GameObject._addToTypeActiveList(Cls, 5);
     GameObject._addToTypeActiveList(Cls, 2);
     GameObject._removeFromTypeActiveList(Cls, 5);
-    GameObject._clearTypeActiveList(Cls);
+    GameObject._batchRemoveFromTypeActiveList(Cls, new Set([2]));
     assert.deepEqual(Array.from(GameObject.typeListVersions), [0, 0, 0, 4]);
   } finally {
     GameObject.typeListVersions = saved;

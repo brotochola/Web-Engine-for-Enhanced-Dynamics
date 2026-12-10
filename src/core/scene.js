@@ -3494,8 +3494,8 @@ class Scene extends SceneCore {
   }
 
   /** @internal What Enemy.despawnAll runs on the page: logic0 handles it. */
-  _despawnAllFromPage(className) {
-    this.workers.logicWorkers?.[0]?.postMessage({ msg: 'despawnAll', className });
+  _despawnAllFromPage(EntityClass) {
+    this.workers.logicWorkers?.[0]?.postMessage(GameObject._despawnAllMessage(EntityClass));
   }
 
   getPoolStats(EntityClass) {

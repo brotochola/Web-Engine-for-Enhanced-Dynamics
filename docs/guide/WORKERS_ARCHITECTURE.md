@@ -520,7 +520,7 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
 | `rebindSurface`       | Pixi        | Reconfigure the WebGPU swapchain after the document is shown again                |
 | `spawn`               | Logic 0     | `{ className, spawnConfig, entityIndex }`                                         |
 | `despawn`             | Logic 0     | `{ entityIndex }`                                                                 |
-| `despawnAll`          | Logic 0     | `{ className }`                                                                   |
+| `despawnAll`          | Logic 0     | `{ className, lives }` (the entities there when it was called; later ones stay)   |
 | `clearAll`            | Logic 0     | --                                                                                |
 | `updatePhysicsConfig` | Physics     | `{ config }`                                                                      |
 | `setLayerContent`     | Pixi        | `{ type: static\|cover\|tiling\|tilemap\|none, layerId, textureId, parallaxX, parallaxY, margin, zoomParallax, tileScale, tilemapId, options }` |

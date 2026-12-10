@@ -126,12 +126,6 @@ export function removeFromTypeActiveList(typeList, entityIndex) {
   typeList[0] = count - 1;
 }
 
-export function clearTypeActiveList(typeList) {
-  if (typeList) {
-    typeList[0] = 0;
-  }
-}
-
 export function addToTypeActiveList(typeList, entityIndex) {
   if (!typeList) return;
 
