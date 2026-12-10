@@ -41,6 +41,8 @@ function hitsGrabTarget(i, x, y) {
 
 export class GrabSystem {
   static _dragIdx = null;
+  /** Transform.life of the grabbed entity: once it dies its slot may hold another one, which nobody grabbed. */
+  static _dragLife = 0;
   static _dragOffX = 0;
   static _dragOffY = 0;
   static _prevMouseX = 0;
@@ -74,12 +76,17 @@ export class GrabSystem {
 
     if (this._dragIdx == null) return;
 
-    if (!Mouse.isButton0Down || !Transform.active[this._dragIdx]) {
+    if (!Mouse.isButton0Down || !this._isDraggedAlive()) {
       this._release(scene);
       return;
     }
 
     this._hold(scene);
+  }
+
+  static _isDraggedAlive() {
+    const i = this._dragIdx;
+    return !!(Transform.active && Transform.active[i]) && Transform.life[i] === this._dragLife;
   }
 
   static _tryPick(scene) {
@@ -118,6 +125,7 @@ export class GrabSystem {
     if (bestIdx == null) return;
 
     this._dragIdx = bestIdx;
+    this._dragLife = Transform.life[bestIdx];
     this._dragOffX = Transform.x[bestIdx] - mx;
     this._dragOffY = Transform.y[bestIdx] - my;
     this._prevMouseX = mx;
@@ -150,8 +158,9 @@ export class GrabSystem {
 
   static _release(scene) {
     const i = this._dragIdx;
+    const alive = this._isDraggedAlive();
     this._dragIdx = null;
-    if (i == null || !Transform.active || !Transform.active[i]) return;
+    if (!alive) return;
     if (!isDynamicRigidBody(i)) return;
     const box = GameObject.get(i);
     box.setVelocity(this._tossVx, this._tossVy);

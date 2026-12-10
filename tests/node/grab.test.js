@@ -217,6 +217,28 @@ test('dynamic RB+Collider: release writes vx/vy', () => {
   assert.equal(RigidBody.vy[0], 0);
 });
 
+test("a grabbed entity that died is let go: the next entity in its slot neither follows the cursor nor is tossed", () => {
+  initSoA();
+  Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+  boxAt(0, 0, 0, 40, 40);
+  RigidBody.active[0] = 1;
+  Mouse.x = 0;
+  Mouse.y = 0;
+  Mouse.isButton0Down = true;
+  const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) });
+  GrabSystem.update(scene);
+  assert.equal(GrabSystem._dragIdx, 0);
+
+  // Between two frames of the page it despawns and its class spawns another: the free list hands back the same slot.
+  Transform.endLife(0);
+  boxAt(0, 500, 500, 40, 40);
+  Mouse.x = 30;
+  GrabSystem.update(scene);
+  assert.equal(GrabSystem._dragIdx, null);
+  assert.deepEqual([Transform.x[0], Transform.y[0]], [500, 500], 'it stays where it spawned');
+  assert.equal(RigidBody.vx[0], 0);
+});
+
 test('collider-only setPosition enqueues SET_TRANSFORM', () => {
   initSoA();
   const sab = createCommandRingSab(64);
