@@ -27,3 +27,18 @@ test('a save taken after a shake does not shake the camera again when it loads',
   Camera.shake(20, 500);
   assert.notEqual(Camera.advanceShake(16).x, 0);
 });
+
+test('a save loaded in a bigger window does not show past the world', () => {
+  newScene(800, 600, 1000, 1000);
+  Camera.setZoom(0.9);
+  Camera.setPosition(100, 300);
+  const saved = readCameraGlobals();
+
+  newScene(1600, 900, 1000, 1000);
+  applyCameraGlobals(saved);
+  assert.ok(Camera.zoom >= Camera.minZoom, `zoom ${Camera.zoom}, the smallest here is ${Camera.minZoom}`);
+  assert.ok(Camera.targetZoom >= Camera.minZoom);
+  assert.ok(Camera.x + 1600 / Camera.zoom <= 1000 + 1e-3, `right edge at ${Camera.x + 1600 / Camera.zoom} of 1000`);
+  assert.ok(Camera.y + 900 / Camera.zoom <= 1000 + 1e-3, `bottom edge at ${Camera.y + 900 / Camera.zoom} of 1000`);
+  assert.equal(Camera._followSeq[0] & 1, 0, 'the write ended');
+});

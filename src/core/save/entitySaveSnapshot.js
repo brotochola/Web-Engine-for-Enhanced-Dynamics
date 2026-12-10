@@ -661,6 +661,8 @@ export function applyCameraGlobals(camera) {
   Camera._followWriteBegin();
   try {
     for (let i = 0; i < n; i++) Camera._data[i] = camera[i];
+    // This window may be bigger than the one it was saved in: its smallest zoom and its edges are its own.
+    Camera._reclamp();
   } finally {
     Camera._followWriteEnd();
   }
