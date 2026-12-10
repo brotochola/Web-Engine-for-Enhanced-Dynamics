@@ -21,9 +21,10 @@ every pixel that shows is the same.
 one. Every character brought its own tables and every worker its own clone: 37 MB a thread. They are in memory once, 7 MB
 for everybody, whether the scene is baked or not. The `.lpc` itself stays whole, so anyone can take one and use it alone.
 
-**96 MB to 11, and 8.1 seconds to 2.2.** Without the bake it was 87 seconds that same morning: the packer compared every
+**96 MB to 11, and 8.1 seconds to 2.1.** Without the bake it was 87 seconds that same morning: the packer compared every
 free rectangle with every other one. It looks them up by size and by place now, in C, and places 56 000 pictures in a fifth of
-a second. The second visit does not pack at all.
+a second. The second visit does not pack at all. Walking costs no more than it did, and preparing each frame of the crowd a fifth
+less.
 
 **Two people with the same body do not need two normal maps.** If their reliefs under the same sleeve differ by a few
 degrees, one is enough, and where it falls short the sleeve fills in its own. 63 MB of video memory became 7. What it

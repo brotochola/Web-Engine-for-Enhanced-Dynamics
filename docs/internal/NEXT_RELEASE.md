@@ -10,9 +10,9 @@ In the next release (since v0.18.0):
   for the scene. An older bake does not load: the error says so, with the command.
 - **A scene with a baked atlas downloads nothing else of it** (N-566): the `textures`, `spritesheets`, `LpcCharacters` and
   `AdobeAnimateAnimations` beside `bigAtlas` are the list it was baked from. A list that changed since warns. The LPC Crowd
-  demo went from 96 MB to 11, and from 8.1 s to 2.2 to its first frame (GTX 1650, served from the same machine).
+  demo went from 96 MB to 11, and from 8.1 s to 2.1 to its first frame (GTX 1650, served from the same machine).
 - **The atlas of a scene with `.lpc` or Adobe characters is kept for the next visit** (N-539), as any other: the 47
-  characters packed on the spot take 6.8 s the first time (10.8 before) and 2.5 s from then on.
+  characters packed on the spot take 5.5 s the first time (10.8 before) and 2.5 s from then on.
 - **A large atlas packs in a fraction of a second** (N-539, E-604, E-605). The time grew with the square of the pictures: the
   LPC Crowd demo's 47 characters (56 000 pictures) took 78 s to pack and take 0.2 s. The packer and the reading of each
   frame's pixels are WebAssembly now; the atlas is the same picture.
