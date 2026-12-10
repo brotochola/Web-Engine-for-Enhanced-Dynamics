@@ -18,7 +18,7 @@ const CULL_ANCHORS = [[0.5, 1], [0.5, 1], [0.5, 0.5], [0, 0], [1, 1], [0.45, 0.9
 const HALVES = [-0.5, -1.5, -2.5, -0.25, -0, 0, 0.5, 1.5, 2.5, -0.75, 8388607.5, -8388607.5, 1e-30, -1e-30];
 
 async function imports(ctx) {
-  const [client, map, harness, layer, query, transform, sprite, collider, rigid] = await Promise.all([
+  const [client, map, harness, layer, query, transform, sprite, collider, rigid, caster] = await Promise.all([
     ctx.importRepo('src/workers/preRenderCollectClient.js'),
     ctx.importRepo('src/util/wasmMemoryMap.js'),
     ctx.importRepo('tests/bench/workerHarness.mjs'),
@@ -28,10 +28,12 @@ async function imports(ctx) {
     ctx.importRepo('src/components/spriteRenderer.js'),
     ctx.importRepo('src/components/collider.js'),
     ctx.importRepo('src/components/rigidBody.js'),
+    ctx.importRepo('src/components/shadowCaster.js'),
   ]);
   return {
     client, map, harness, Layer: layer.Layer, Query: query.Query, Transform: transform.Transform,
     SpriteRenderer: sprite.SpriteRenderer, Collider: collider.Collider, RigidBody: rigid.RigidBody,
+    ShadowCaster: caster.ShadowCaster,
   };
 }
 
@@ -39,7 +41,7 @@ async function imports(ctx) {
 function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange = true, frames = 64 } = {}) {
   const parts = [
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
-    ['rotC', Float32Array, n], ['rotS', Float32Array, n],
+    ['rotC', Float32Array, n], ['rotS', Float32Array, n], ['z', Float32Array, n], ['casts', Uint8Array, n],
     ['sActive', Uint8Array, n], ['sVisible', Uint8Array, n], ['halfW', Float32Array, n], ['halfH', Float32Array, n],
     ['sheet', S.SpriteRenderer.ARRAY_SCHEMA.spritesheetId, n], ['mask', Uint16Array, mask ? n : 0], ['visualRange', Float32Array, visualRange ? n : 0],
     ['anchorX', Float32Array, n], ['anchorY', Float32Array, n],
@@ -51,15 +53,18 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
     ['qx', Float32Array, n], ['qy', Float32Array, n], ['qc', Float32Array, n], ['qs', Float32Array, n],
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
+    ['oZ', Float32Array, maxItems],
   ];
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = len > 0 || name.startsWith('frame') ? session.alloc(Ctor, len, name) : null;
-  const { Transform, SpriteRenderer, Collider, RigidBody } = S;
+  const { Transform, SpriteRenderer, Collider, RigidBody, ShadowCaster } = S;
   Transform.active = v.tActive;
   Transform.x = v.x;
   Transform.y = v.y;
   Transform.rotC = v.rotC;
   Transform.rotS = v.rotS;
+  Transform.z = v.z;
+  ShadowCaster.active = v.casts;
   SpriteRenderer.active = v.sActive;
   SpriteRenderer.renderVisible = v.sVisible;
   SpriteRenderer.boundsHalfW = v.halfW;
@@ -83,6 +88,7 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
   pre._collectPy = v.oPy;
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
+  pre._collectZ = v.oZ;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   const layout = {
@@ -159,6 +165,12 @@ function fill(m, seed, { masked, Layer }) {
       else if (r() < 0.02) v.mask[i] = (1 << masked.fx) | Layer.entitiesMask();
     }
   }
+  const rz = rng(seed ^ 0x2d3d);
+  for (let i = 0; i < n; i++) {
+    const p = rz();
+    v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
+    v.casts[i] = i % 5 ? 1 : 0;
+  }
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -230,6 +242,9 @@ const CASES = [
   { name: 'Y-sort, a full collector', skipCull: true, rot: 0, maxItems: 1000, sortY: true },
   { name: 'Y-sort on halves and negative zeros (Math.round)', skipCull: true, rot: 0, sortY: true, halves: true },
   { name: 'Y-sort before the emit kernel\'s texture tables (no frame sizes)', skipCull: false, rot: 0, sortY: true, noTables: true },
+  { name: 'shadows from the air', skipCull: false, rot: 0, masked: true, land: [0.8, -0.5, 0, 0] },
+  { name: 'shadows from the air, a turned camera, the list, lamps', skipCull: false, rot: 0.6, masked: true, list: true, land: [-0.3, 1.4, 2.5, 320] },
+  { name: 'shadows from the air, Y-sort and bodies', skipCull: false, rot: 0, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, land: [0, 0, 0.7, 500] },
   // Edge cases.
   { name: 'one entity', skipCull: true, rot: 0, n: 1, sortY: true, bodies: {} },
   { name: 'one entity, a turned camera', skipCull: false, rot: 2.1, n: 1, bodies: { interpolate: true, alpha: 0.5 } },
@@ -257,6 +272,8 @@ function collectCase(S, c, k) {
         const m = collectColumns(session, S, pre, n, maxItems, { ...(c.bare ? { mask: false, visualRange: false } : {}), frames: c.frames ?? 64 });
         fill(m, 1234 + k, { masked: c.masked ? { fx } : null, Layer });
         camera(pre, c);
+        pre._castAloft = c.land !== undefined;
+        if (c.land) pre._land.set(c.land);
         if (c.bodies) useBodies(pre, m, c.bodies);
         if (c.sortY) useSortY(pre, m, (i) => (i * 7) % m.views.frameW.length);
         if (c.noTables) {
@@ -302,15 +319,22 @@ function collectCase(S, c, k) {
       }
       const m = setup(maxItems);
       const kernel = await S.client.bindPreRenderCollect(session.memory, m.layout);
-      const shipped = { collectSprites: kernel.collectSprites, collectSpritesTurned: kernel.collectSpritesTurned };
+      const shipped = {
+        collectSprites: kernel.collectSprites, collectSpritesTurned: kernel.collectSpritesTurned,
+        collectSpritesAloft: kernel.collectSpritesAloft, collectSpritesTurnedAloft: kernel.collectSpritesTurnedAloft,
+      };
       let asanCalls = 0;
       const counted = (fn) => (...a) => {
         asanCalls++;
         return fn(...a);
       };
-      const asan = { collectSprites: counted(session.fn('collect_sprites')), collectSpritesTurned: counted(session.fn('collect_sprites_turned')) };
+      const asan = {
+        collectSprites: counted(session.fn('collect_sprites')), collectSpritesTurned: counted(session.fn('collect_sprites_turned')),
+        collectSpritesAloft: counted(session.fn('collect_sprites_aloft')),
+        collectSpritesTurnedAloft: counted(session.fn('collect_sprites_turned_aloft')),
+      };
       const v = m.views;
-      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs];
+      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ];
       const run = (fns) => {
         for (const o of outputs) bytesOf(o).fill(0);
         bytesOf(kernel.results).fill(0xa5);
@@ -335,7 +359,7 @@ function collectCase(S, c, k) {
       if (asanCalls === 0) mismatch = 'the worker called no kernel';
       else if (got.state !== want.state) mismatch = `the collectors' counts differ: ${got.state} / the shipped kernel ${want.state}`;
       else {
-        const names = ['y', 'type', 'index', 'x', 'pose y', 'rotC', 'rotS'];
+        const names = ['y', 'type', 'index', 'x', 'pose y', 'rotC', 'rotS', 'z'];
         for (let i = 0; i < outputs.length && !mismatch; i++) {
           const at = firstDifference(got.outs[i], want.outs[i]);
           if (at >= 0) mismatch = `the collector's ${names[i]} column differs from the shipped kernel's at byte ${at}`;
@@ -353,7 +377,8 @@ function collectCase(S, c, k) {
 export default {
   name: 'preRenderCollect',
   sources: ['wasm/preRenderCollect.c'],
-  exports: ['collect_sprites', 'collect_sprites_turned'],
+  headers: ['wasm/anyBits.h'],
+  exports: ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft'],
 
   async groups(ctx) {
     const S = await imports(ctx);

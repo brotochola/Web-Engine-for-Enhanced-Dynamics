@@ -26,6 +26,8 @@ export class StaticSceneryGrid {
     this.rows = 0;
     /** The largest half extent (world units) of the binned entities, as the collect computes it. */
     this.maxHalf = NaN;
+    /** The farthest one is from the floor (|Transform.z|): how far past maxHalf its shadow may land is the collect's. */
+    this.maxZ = NaN;
     this.binned = 0;
     /** Per cell, its first item (cols × rows + 1); the items are entity ids, cell by cell. */
     this.cellStart = new Int32Array(0);
@@ -70,12 +72,15 @@ export class StaticSceneryGrid {
     const ranges = this.ranges;
     let count = 0;
     let maxHalf = 0;
+    let maxZ = 0;
     for (let r = 0; r < this.rangeCount; r++) {
       for (let i = ranges[r * 2], end = ranges[r * 2 + 1]; i < end; i++) {
         if (!active[i]) continue;
         count++;
+        const up = z ? Math.abs(z[i]) : 0;
         const h = spriteCullReach(halfW ? halfW[i] : 0, halfW && halfH ? halfH[i] : 0, anchorX ? anchorX[i] : NaN,
-          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0) + (z ? Math.abs(z[i]) * heightScaleY : 0);
+          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0) + up * heightScaleY;
+        if (up > maxZ) maxZ = up;
         if (h > maxHalf) maxHalf = h;
       }
     }
@@ -115,6 +120,7 @@ export class StaticSceneryGrid {
     this.cols = cols;
     this.rows = rows;
     this.maxHalf = maxHalf;
+    this.maxZ = maxZ;
     this.binned = count;
     this.builtGen = gen;
   }

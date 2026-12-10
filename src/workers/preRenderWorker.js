@@ -1084,6 +1084,9 @@ class PreRenderWorker extends AbstractWorker {
          * same, the buffer holds what it held two queue frames ago (the keyed header's SAME, emitSpriteQueue).
          */
         this._collectSame = false;
+        /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
+        this._castAloft = false;
+        this._land = new Float64Array(4);
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
         /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
@@ -2289,6 +2292,7 @@ class PreRenderWorker extends AbstractWorker {
         this.collectVisibleParticles();
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
+        this._findFlyers();
         this.collectVisibleEntities();
         // ADOBE_MS: the Adobe characters' cull and collect, a part of COLLECT_MS.
         let adobeStarted = 0;
@@ -2524,6 +2528,55 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
+     * Whether something is off the floor (a Transform.z) in a frame that casts shadows (_castAloft), and how far those land
+     * from under their casters (_land, world px a px of z: the sun's shift in x and y, then the most a lamp throws one, and
+     * the farthest it can). The caster rows come from the collected rows alone, so the collect keeps a flyer past the view
+     * whose shadow falls in it. A lamp's shadow ends where its reach does: a caster z px up under a lamp h px high lands
+     * reach · z / h further out at most, and never more than the reach. Every lamp of the scene counts, in view or not: the
+     * bound only keeps a few flyers more.
+     */
+    _findFlyers() {
+        this._castAloft = false;
+        const b = this._collectWasm;
+        const z = Transform.z;
+        const caps = this.gpuQueueCaps;
+        if (b === null || this.skipCull || !this.shadowsEnabled || !caps || !(caps.maxSun > 0) || !ShadowCaster.active
+            || !z || z.buffer !== b.buffer || ShadowCaster.active.buffer !== b.buffer
+            || b.anyNonzero(z.byteOffset, this.globalEntityCount) === 0) return;
+        this._castAloft = true;
+        const land = this._land;
+        land.fill(0);
+        if (Sun.isInitialized && Sun.enabled) {
+            // shadowLengthRatio is measured on the floor, whose y the screen draws floorScaleY tall.
+            const x = Sun.shadowDirX;
+            const y = Sun.shadowDirY;
+            const floorY = y / cameraFloorScaleY(this.config);
+            const k = Sun.shadowLengthRatio / (Math.sqrt(x * x + floorY * floorY) || 1);
+            land[0] = x * k;
+            land[1] = y * k;
+        }
+        if (!LightEmitter.active || !this._queryLightEmitter || Query.queryPublishedFrame(this._queryLightEmitter) === -1) return;
+        const lights = Query.queryActiveEntities(this._queryLightEmitter);
+        for (let i = 0; i < lights.length; i++) {
+            const id = lights[i];
+            const height = LightEmitter.elevation[id] + z[id];
+            if (!LightEmitter.active[id] || !LightEmitter.castShadows[id] || !(height > 0)) continue;
+            const range = LightEmitter.shadowRange[id];
+            const radius = LightEmitter.radius[id];
+            const reach = range > 0 && range < radius ? range : radius;
+            if (reach / height > land[2]) land[2] = reach / height;
+            if (reach > land[3]) land[3] = reach;
+        }
+    }
+
+    /** How far (world px) from under a caster `z` px off the floor its shadow may land this frame (0: nothing is in the air). */
+    _shadowShift(z) {
+        if (!this._castAloft || !(z > 0)) return 0;
+        const land = this._land;
+        return Math.max(z * Math.sqrt(land[0] * land[0] + land[1] * land[1]), Math.min(z * land[2], land[3]));
+    }
+
+    /**
      * Entity visibility + collect for the sprite queue, in preRenderCollect.wasm (W4b, close-out group B): every column
      * it reads is in the render-queue memory (with physics, Phase 4, the bodies' published poses there too; with
      * Y-sort, the emit kernel's frame sizes). A frame it cannot take collects no sprite and pre-render says why once
@@ -2536,7 +2589,7 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRefused('the render-queue memory has no collect regions');
             return;
         }
-        if (!writeCollectColumns(this._collectWasm, this, Transform, SpriteRenderer, Collider)) {
+        if (!writeCollectColumns(this._collectWasm, this, Transform, SpriteRenderer, Collider, ShadowCaster)) {
             this._collectRefused('a column it reads is outside the render-queue memory');
             return;
         }
@@ -2599,14 +2652,25 @@ class PreRenderWorker extends AbstractWorker {
         const alpha = this._poseAlpha;
         // DX-WORLD3D: the screen px a px of height lifts a sprite, so the cull keeps one drawn above its floor point.
         const liftK = cameraHeightScaleY(this.config) * zoom;
+        // A frame with something in the air takes the walks that keep its shadow's caster too (the plain ones leave the
+        // last four arguments out).
+        const aloft = this._castAloft;
+        const collect = aloft ? b.collectSpritesAloft : b.collectSprites;
+        const collectTurned = aloft ? b.collectSpritesTurnedAloft : b.collectSpritesTurned;
+        const sunX = this._land[0] * zoom;
+        const sunY = this._land[1] * zoom;
+        const lampK = this._land[2] * zoom;
+        const lampReach = this._land[3] * zoom;
         let visible = 0;
         let from = 0;
         for (;;) {
             const stop = turned
-                ? b.collectSpritesTurned(b.tableByte, from, count, maxItems, keyY, zoom, cb.cameraOffsetX,
-                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK)
-                : b.collectSprites(b.tableByte, from, count, maxItems, this.skipCull ? 1 : 0, keyY, zoom,
-                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK);
+                ? collectTurned(b.tableByte, from, count, maxItems, keyY, zoom, cb.cameraOffsetX,
+                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK,
+                    sunX, sunY, lampK, lampReach)
+                : collect(b.tableByte, from, count, maxItems, this.skipCull ? 1 : 0, keyY, zoom,
+                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK,
+                    sunX, sunY, lampK, lampReach);
             if (stop >= count) break;
             this._renderableCount = res[0];
             this.collectRenderable(0, listed > 0 ? walk[stop] : stop);
@@ -2626,10 +2690,11 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * E-127. The collect's walk with the static scenery culled by its grid: the published sprite list's moving
-     * entities and the static ones in the cells that meet the view (widened by the largest static half extent), in
-     * entity order, in this._staticGrid.list. Returns its length, or -1 when the collect walks the list as given
-     * (no static types, the cull off, or no published list). The grid is binned again when the static counter moved;
-     * the counter is read after the list, so a static entity the list holds was binned.
+     * entities and the static ones in the cells that meet the view (widened by the largest static half extent and the
+     * farthest a static entity in the air casts), in entity order, in this._staticGrid.list. Returns its length, or -1
+     * when the collect walks the list as given (no static types, the cull off, or no published list). The grid is binned
+     * again when the static counter moved; the counter is read after the list, so a static entity the list holds was
+     * binned.
      */
     _staticSceneryWalk(spriteEntities, cb) {
         const grid = this._staticGrid;
@@ -2641,7 +2706,7 @@ class PreRenderWorker extends AbstractWorker {
                 SpriteRenderer.anchorY, Collider.visualRange, Transform.z, cameraHeightScaleY(this.config));
         }
         const zoom = cb.zoom;
-        const half = grid.maxHalf;
+        const half = grid.maxHalf + this._shadowShift(grid.maxZ);
         const rot = this._frameCameraRot || 0;
         let minX;
         let maxX;

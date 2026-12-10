@@ -164,20 +164,37 @@ test('static scenery through the grid leaves the collectors as the linear cull d
     };
 
     let shown = 0;
-    for (const cam of CAMERAS) {
+    let aloft = 0;
+    for (const cam of [...CAMERAS, ...CAMERAS.map((c) => ({ ...c, name: `${c.name}, things in the air`, land: [1.5, -0.6, 0.4, 900] }))]) {
+      // Static scenery in the air, casting: the cells reach as far as its shadows land (kites tied to a place, say).
+      for (let i = 0; i < N; i++) {
+        m.views.z[i] = cam.land && i % 9 === 0 ? 100 + (i % 5) * 150 : 0;
+        m.views.casts[i] = 1;
+      }
+      pre._castAloft = cam.land !== undefined;
+      pre._land.set(cam.land ?? [0, 0, 0, 0]);
       for (const wasm of [false, true]) {
         const linear = run(cam, false, wasm);
+        if (cam.land) {
+          pre._castAloft = false;
+          aloft += linear.n - run(cam, false, wasm).n;
+          pre._castAloft = true;
+          run(cam, false, wasm);
+        }
         assert.equal(walked, -1, 'no static type: the published list');
         const grid = run(cam, true, wasm);
         assert.ok(walked >= 0, `${cam.name}: the collect walked the grid's list`);
         // The view box is widened by the largest static half extent (600 here), so the share it keeps is larger
         // than the view's; still some static entities are left out wherever the view is.
-        if (cam.zoom >= 1) assert.ok(walked < ids.length, `${cam.name}: static entities left out (${walked} of ${ids.length})`);
+        if (cam.zoom >= 1 && !cam.land) assert.ok(walked < ids.length, `${cam.name}: static entities left out (${walked} of ${ids.length})`);
         assert.deepEqual(grid, linear, `${cam.name} (${wasm ? 'kernel' : 'JS'})`);
         shown += linear.n;
       }
     }
     assert.ok(shown > 500, `the cameras show sprites (${shown})`);
+    assert.ok(aloft > 50, `some were kept for their shadow alone (${aloft})`);
+    m.views.z.fill(0);
+    pre._castAloft = false;
 
     // A static entity moved through the setters' counter is binned again where it went.
     const s = 1500;

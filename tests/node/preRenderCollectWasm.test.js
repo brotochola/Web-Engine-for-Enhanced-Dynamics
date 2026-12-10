@@ -89,6 +89,7 @@ function fill(m, seed, { masked }) {
   for (let i = 0; i < N; i++) {
     const p = rz();
     v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
+    v.casts[i] = i % 5 ? 1 : 0;
   }
 }
 
@@ -148,6 +149,10 @@ const CASES = [
   { name: 'a full collector', skipCull: true, rot: 0, maxItems: 1000 },
   { name: 'the sprite query\'s list', skipCull: false, rot: 0.3, masked: true, list: true },
   { name: 'no layer mask and no visual range columns', skipCull: false, rot: 0, bare: true },
+  { name: 'shadows from the air', skipCull: false, rot: 0, masked: true, land: [0.8, -0.5, 0, 0] },
+  { name: 'shadows from the air, a turned camera, lamps', skipCull: false, rot: 0.6, masked: true, land: [-0.3, 1.4, 2.5, 320] },
+  { name: 'shadows from the air, Y-sort and bodies, lamps alone', skipCull: false, rot: 0, sortY: true, bodies: {}, land: [0, 0, 0.7, 500] },
+  { name: 'shadows from the air, Y-sort and bodies, a turned camera', skipCull: false, rot: -1.1, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, land: [1.2, 0.4, 0, 0] },
   { name: 'bodies, the latched pose', skipCull: false, rot: 0, bodies: {} },
   { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 } },
   { name: 'bodies, the first publish', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.6, prev: false } },
@@ -201,11 +206,14 @@ for (const c of CASES) {
         const ids = Uint16Array.from({ length: N }, (_, i) => i).filter(() => rng() < 0.7).sort(() => rng() - 0.5);
         Query.queryActiveEntities = () => ids;
       }
+      pre._castAloft = c.land !== undefined;
+      pre._land.set(c.land ?? [0, 0, 0, 0]);
       const kernel = await bindCollect(m);
       let calls = 0;
       const wrap = (fn) => (...a) => { calls++; return fn(...a); };
-      kernel.collectSprites = wrap(kernel.collectSprites);
-      kernel.collectSpritesTurned = wrap(kernel.collectSpritesTurned);
+      for (const name of c.land ? ['collectSpritesAloft', 'collectSpritesTurnedAloft'] : ['collectSprites', 'collectSpritesTurned']) {
+        kernel[name] = wrap(kernel[name]);
+      }
 
       reset(pre, m, fx);
       const warn = console.warn;

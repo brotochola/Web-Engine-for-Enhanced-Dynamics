@@ -98,6 +98,9 @@
         "astar_path",
         "collect_sprites",
         "collect_sprites_turned",
+        "collect_sprites_aloft",
+        "collect_sprites_turned_aloft",
+        "any_nonzero",
         "collect_decorations",
         "bullet_tick_lean",
         "bullet_tick_lean_ids32",
@@ -341,6 +344,9 @@
       "exports": [
         "collect_sprites",
         "collect_sprites_turned",
+        "collect_sprites_aloft",
+        "collect_sprites_turned_aloft",
+        "any_nonzero",
         "collect_decorations"
       ],
       "maxMemoryPages": 32768,

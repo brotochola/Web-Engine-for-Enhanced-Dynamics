@@ -1717,7 +1717,7 @@ export default {
   name: 'gpuPack',
   sources: ['wasm/gpuPack.c'],
   // DX-ONEPATH 4b: the frames the uniform path does not give take fdlibm's atan2, sin and cos.
-  headers: ['wasm/fdlibmAtan2.h', 'wasm/fdlibmSincos.h'],
+  headers: ['wasm/anyBits.h', 'wasm/fdlibmAtan2.h', 'wasm/fdlibmSincos.h'],
   exports: Object.values(FNS),
 
   async groups(ctx) {

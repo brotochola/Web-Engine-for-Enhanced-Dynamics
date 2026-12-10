@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <wasm_simd128.h>
 
+#include "anyBits.h"
 #include "fdlibmAtan2.h"
 #include "fdlibmSincos.h"
 
@@ -1011,16 +1012,7 @@ void keyed_pose_diff(uint32_t table, uint32_t count, uint32_t heldByte, uint32_t
    blocks, not five (keyed_pose_diff_flat, keyed_pose_take_flat). */
 __attribute__((export_name("pose_z_any")))
 uint32_t pose_z_any(uint32_t table, uint32_t count) {
-  const uint32_t *Z = (const uint32_t *)F32((const uint32_t *)(uintptr_t)table, COL_Z);
-  const uint32_t whole = count & ~15u;
-  v128_t bits = wasm_i32x4_splat(0);
-  for (uint32_t i = 0; i < whole; i += 16u) {
-    bits = wasm_v128_or(bits, wasm_v128_or(wasm_v128_or(wasm_v128_load(Z + i), wasm_v128_load(Z + i + 4u)),
-                                           wasm_v128_or(wasm_v128_load(Z + i + 8u), wasm_v128_load(Z + i + 12u))));
-  }
-  uint32_t rest = 0;
-  for (uint32_t i = whole; i < count; i++) rest |= Z[i];
-  return (uint32_t)(wasm_v128_any_true(bits) | (rest != 0u));
+  return any_bits((const uint32_t *)F32((const uint32_t *)(uintptr_t)table, COL_Z), count);
 }
 
 /* A quad's four pose words against the held ones (keyed_pose_diff_flat): whether any bit differs. */

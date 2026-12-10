@@ -12,11 +12,15 @@
    A sprite with a layer mask goes through collectRenderable, which stays JS, and so does one whose sort line needs
    a frame that is not resolved yet: the walk stops there and returns its position, the JS collects that one
    sprite and calls again from the next.
+   A sprite in the air (z not 0) out of the view may cast its shadow into it, and casters are made from the queue's rows
+   alone: collect_sprites_aloft and collect_sprites_turned_aloft queue those too. They are the walk of a frame where
+   something has a z and casts, so that the others' carries no test for it.
    E-520: collect_decorations is collectVisibleDecorations' loop the same way, for the decorations with no parent that go
    to the main collector alone (a barrio's house faces: R-1360 found their cost is the count of pieces, and the JS collect
    was ~40 ns a decoration); an attached one, or one a custom layer takes, is handed back. */
 #include <stdint.h>
 #include <wasm_simd128.h>
+#include "anyBits.h"
 
 #define INLINE static inline __attribute__((always_inline))
 
@@ -43,6 +47,8 @@ enum {
   D_MASK, D_X, D_Y, D_OFF_X, D_OFF_Y, D_SORT_OFF_Y, D_INNER_Z, D_ROT_C, D_ROT_S, D_FOOT,
   /* DX-WORLD3D: Transform.z (px of height above the floor) and the collector's z column (the queue's, as the pose's). */
   T_Z, O_Z,
+  /* ShadowCaster.active, which the aloft walks alone read (the JS takes them where the scene has casters). */
+  C_CASTS,
   SLOT_COUNT
 };
 
@@ -90,6 +96,7 @@ typedef struct {
   const uint32_t *lastTexture;
   const uint16_t *frameW, *frameH;
   uint32_t frames;
+  const uint8_t *casts;
 } cols_t;
 
 INLINE cols_t columns(uint32_t table) {
@@ -141,6 +148,7 @@ INLINE cols_t columns(uint32_t table) {
   k.frameW = PTR(const uint16_t, E_FRAME_W);
   k.frameH = PTR(const uint16_t, E_FRAME_H);
   k.frames = t[E_FRAMES];
+  k.casts = PTR(const uint8_t, C_CASTS);
   return k;
 }
 
@@ -291,12 +299,37 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
   return 1;
 }
 
+/* Where the shadows of a sprite in the air land, in screen px a px of its z: the sun's shift of the floor point (x, y), and
+   how far from it a lamp throws one at most (lampK a px of z, never past lampReach: preRenderWorker.js _findFlyers). */
+typedef struct { double sunX, sunY, lampK, lampReach; } land_t;
+
+/* Whether (x, y) is within `reach` of the box [lo, hi] on each axis (a NaN is not). */
+INLINE int near_box(v128_t lo, v128_t hi, double x, double y, double reach) {
+  const v128_t p = wasm_f64x2_make(x, y);
+  const v128_t r = wasm_f64x2_splat(reach);
+  return wasm_i64x2_all_true(wasm_v128_and(wasm_f64x2_ge(p, wasm_f64x2_sub(lo, r)), wasm_f64x2_le(p, wasm_f64x2_add(hi, r))));
+}
+
+/* Whether a sprite the cull leaves out, its floor point at (x, y) and its reach squared reach2, may cast a shadow into the
+   view [lo, hi]: one that casts, in the air, its reach round where the sun lands that point, or round the point itself as
+   far as a lamp could throw it. */
+INLINE int shadow_in_view(const cols_t *k, uint32_t i, const land_t *land, v128_t lo, v128_t hi, double x, double y,
+                          double reach2) {
+  const double z = k->z[i];
+  if (z == 0.0 || !k->casts[i]) return 0;
+  const double reach = __builtin_sqrt(reach2);
+  const double lamp = __builtin_fabs(z) * land->lampK;
+  return near_box(lo, hi, x + z * land->sunX, y + z * land->sunY, reach)
+         || near_box(lo, hi, x, y, reach + (lamp < land->lampReach ? lamp : land->lampReach));
+}
+
 #define ENTITY(idx) (k.list16 ? (k.wide ? k.list32[idx] : (uint32_t)k.list16[idx]) : (uint32_t)(idx))
 
-/* collectVisibleEntities' loop, camera not turned. */
+/* collectVisibleEntities' loop, camera not turned. `aloft` (a constant): the sprites shadow_in_view keeps too. */
 INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, uint32_t skipCull,
                      double keyYd, double zoom, double offX, double offY, double minX, double maxX, double minY,
-                     double maxY, double alpha, double sortK, double liftK, int bodies, int sortY) {
+                     double maxY, double alpha, double sortK, double liftK, int bodies, int sortY, int aloft,
+                     const land_t land) {
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
@@ -321,7 +354,8 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
       const v128_t d = wasm_f64x2_pmax(wasm_f64x2_pmax(wasm_f64x2_sub(lo, bottom), wasm_f64x2_sub(top, hi)), zero);
       if (!wasm_i64x2_all_true(wasm_f64x2_le(d, zero))) {
         const double extent2 = half_extent2(&k, i) * zoom2;
-        if (!wasm_i64x2_all_true(wasm_f64x2_le(wasm_f64x2_mul(d, d), wasm_f64x2_splat(extent2)))) continue;
+        if (!wasm_i64x2_all_true(wasm_f64x2_le(wasm_f64x2_mul(d, d), wasm_f64x2_splat(extent2)))
+            && !(aloft && shadow_in_view(&k, i, &land, lo, hi, sx, sy, extent2))) continue;
       }
     }
     if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
@@ -338,13 +372,15 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
 INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, double keyYd,
                             double zoom, double offX, double offY, double halfCw, double halfCh, double rc,
                             double rs, double limW, double limH, double alpha, double sortK, double liftK, int bodies,
-                            int sortY) {
+                            int sortY, int aloft, const land_t land) {
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
   uint32_t differs = 0;
   const v128_t lim = wasm_f64x2_make(limW, limH);
   const v128_t zero = wasm_f64x2_splat(0.0);
+  /* The sun's shift in view space. */
+  const land_t turned = {rc * land.sunX - rs * land.sunY, rs * land.sunX + rc * land.sunY, land.lampK, land.lampReach};
   for (uint32_t idx = from; idx < count; idx++) {
     const uint32_t i = ENTITY(idx);
     if (!k.tActive[i] || !k.sActive[i]) continue;
@@ -361,7 +397,9 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
       const double reach2 = half_extent2(&k, i) * zoom2;
       const double pad = __builtin_fabs(half);
       const double extent2 = reach2 + pad * (2.0 * __builtin_sqrt(reach2) + pad);
-      if (wasm_v128_any_true(wasm_f64x2_gt(wasm_f64x2_mul(past, past), wasm_f64x2_splat(extent2)))) continue;
+      /* (u, v) is the span's middle: the floor point is `half` back. */
+      if (wasm_v128_any_true(wasm_f64x2_gt(wasm_f64x2_mul(past, past), wasm_f64x2_splat(extent2)))
+          && !(aloft && shadow_in_view(&k, i, &turned, wasm_f64x2_neg(lim), lim, u - rs * half, v + rc * half, reach2))) continue;
     }
     if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
       k.res[3] |= (int32_t)(differs != 0u);
@@ -381,7 +419,7 @@ uint32_t collect_sprites(uint32_t table, uint32_t from, uint32_t count, uint32_t
                          double minX, double maxX, double minY, double maxY,
                          uint32_t mode, double alpha, double sortK, double liftK) {
 #define WALK(B, S) walk(table, from, count, maxItems, skipCull, keyYd, zoom, offX, offY, minX, maxX, minY, maxY, \
-                        alpha, sortK, liftK, B, S)
+                        alpha, sortK, liftK, B, S, 0, (land_t){0.0, 0.0, 0.0, 0.0})
   switch (mode & 3) {
     case MODE_BODIES: return WALK(1, 0);
     case MODE_SORT_Y: return WALK(0, 1);
@@ -397,7 +435,7 @@ uint32_t collect_sprites_turned(uint32_t table, uint32_t from, uint32_t count, u
                                 double halfCw, double halfCh, double rc, double rs, double limW, double limH,
                                 uint32_t mode, double alpha, double sortK, double liftK) {
 #define WALK(B, S) walk_turned(table, from, count, maxItems, keyYd, zoom, offX, offY, halfCw, halfCh, rc, rs, \
-                               limW, limH, alpha, sortK, liftK, B, S)
+                               limW, limH, alpha, sortK, liftK, B, S, 0, (land_t){0.0, 0.0, 0.0, 0.0})
   switch (mode & 3) {
     case MODE_BODIES: return WALK(1, 0);
     case MODE_SORT_Y: return WALK(0, 1);
@@ -405,6 +443,34 @@ uint32_t collect_sprites_turned(uint32_t table, uint32_t from, uint32_t count, u
     default: return WALK(0, 0);
   }
 #undef WALK
+}
+
+/* Whether any of the `count` floats at `at` is not +0 (Transform.z: whether anything is off the floor). */
+__attribute__((export_name("any_nonzero")))
+uint32_t any_nonzero(uint32_t at, uint32_t count) { return any_bits((const uint32_t *)(uintptr_t)at, count); }
+
+/* collect_sprites for a frame where something has a z and casts: it queues too the sprites in the air whose shadow may
+   fall in the view (shadow_in_view; sunX, sunY, lampK and lampReach as land_t has them). One copy, which tests the mode a
+   row: few scenes have flyers. */
+__attribute__((export_name("collect_sprites_aloft")))
+uint32_t collect_sprites_aloft(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, uint32_t skipCull,
+                               double keyYd, double zoom, double offX, double offY,
+                               double minX, double maxX, double minY, double maxY,
+                               uint32_t mode, double alpha, double sortK, double liftK,
+                               double sunX, double sunY, double lampK, double lampReach) {
+  return walk(table, from, count, maxItems, skipCull, keyYd, zoom, offX, offY, minX, maxX, minY, maxY, alpha, sortK, liftK,
+              (int)(mode & MODE_BODIES), (int)(mode & MODE_SORT_Y), 1, (land_t){sunX, sunY, lampK, lampReach});
+}
+
+__attribute__((export_name("collect_sprites_turned_aloft")))
+uint32_t collect_sprites_turned_aloft(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems,
+                                      double keyYd, double zoom, double offX, double offY,
+                                      double halfCw, double halfCh, double rc, double rs, double limW, double limH,
+                                      uint32_t mode, double alpha, double sortK, double liftK,
+                                      double sunX, double sunY, double lampK, double lampReach) {
+  return walk_turned(table, from, count, maxItems, keyYd, zoom, offX, offY, halfCw, halfCh, rc, rs, limW, limH, alpha,
+                     sortK, liftK, (int)(mode & MODE_BODIES), (int)(mode & MODE_SORT_Y), 1,
+                     (land_t){sunX, sunY, lampK, lampReach});
 }
 
 /* E-520: the decoration collect's columns (collect_decorations): the visible list's copy, DecorationComponent's columns

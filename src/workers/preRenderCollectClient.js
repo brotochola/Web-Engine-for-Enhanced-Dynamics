@@ -27,6 +27,8 @@ export const COLLECT_SLOTS = [
   'dMask', 'dX', 'dY', 'dOffX', 'dOffY', 'dSortOffY', 'dInnerZ', 'dRotC', 'dRotS', 'dFoot',
   // DX-WORLD3D: Transform.z and the collector's z column.
   'tZ', 'oZ',
+  // ShadowCaster.active, which the walks of a frame with something in the air read (collect_sprites_aloft).
+  'cCasts',
 ];
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
 export const COLLECT_MODE_BODIES = 1;
@@ -36,7 +38,8 @@ const SLOT = Object.fromEntries(COLLECT_SLOTS.map((name, k) => [name, k]));
 
 export async function bindPreRenderCollect(memory, collect) {
   const k = await loadWasmKernel('preRenderCollect', engineWasmUrl, memory,
-    ['collect_sprites', 'collect_sprites_turned', 'collect_decorations']);
+    ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'any_nonzero',
+      'collect_decorations']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, collect.tableByte, COLLECT_SLOTS.length);
   table[SLOT.listU32] = 1;
@@ -46,6 +49,9 @@ export async function bindPreRenderCollect(memory, collect) {
     buffer,
     collectSprites: k.collect_sprites,
     collectSpritesTurned: k.collect_sprites_turned,
+    collectSpritesAloft: k.collect_sprites_aloft,
+    collectSpritesTurnedAloft: k.collect_sprites_turned_aloft,
+    anyNonzero: k.any_nonzero,
     collectDecorations: k.collect_decorations,
     // E-520: the visible decorations' copy, viewed at both slot widths (room for `decorations` ids).
     decoList16: new Uint16Array(buffer, decorations > 0 ? collect.decoListByte : 0, decorations > 0 ? decorations : 0),
@@ -72,7 +78,7 @@ export async function bindPreRenderCollect(memory, collect) {
  * tables, and a sprite whose frame is then out of them is sized 0). False when a column the collect reads is not in
  * the memory: the frame collects no sprite.
  */
-export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collider) {
+export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collider, ShadowCaster) {
   const t = b.table;
   const buffer = b.buffer;
   // A column the scene has must be in the memory; one it lacks is 0, which the kernel reads as absent.
@@ -83,6 +89,7 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.tRotC, Transform.rotC, false, buffer);
   ok &= putColumn(t, SLOT.tRotS, Transform.rotS, false, buffer);
   ok &= putColumn(t, SLOT.tZ, Transform.z, true, buffer);
+  ok &= putColumn(t, SLOT.cCasts, worker._castAloft ? ShadowCaster.active : null, worker._castAloft, buffer);
   ok &= putColumn(t, SLOT.sActive, SpriteRenderer.active, true, buffer);
   ok &= putColumn(t, SLOT.sVisible, SpriteRenderer.renderVisible, true, buffer);
   ok &= putColumn(t, SLOT.sHalfW, SpriteRenderer.boundsHalfW, false, buffer);

@@ -13,6 +13,7 @@ import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { COLLECT_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
 import { bindPreRenderCollect } from '../../src/workers/preRenderCollectClient.js';
 
@@ -35,6 +36,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['rb', Uint8Array, n],
     ['px', Float32Array, n], ['py', Float32Array, n], ['pc', Float32Array, n], ['ps', Float32Array, n],
     ['qx', Float32Array, n], ['qy', Float32Array, n], ['qc', Float32Array, n], ['qs', Float32Array, n],
+    ['casts', Uint8Array, n],
     ['list', Uint32Array, n],
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
@@ -75,6 +77,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   RigidBody.active = v.rb;
   pre._spriteSortArrays = null;
   Collider.visualRange = v.visualRange;
+  ShadowCaster.active = v.casts;
   pre._renderableY = v.oY;
   pre._renderableType = v.oType;
   pre._renderableIndex = v.oIndex;

@@ -4,12 +4,26 @@
 // frame's sprites on a pre-render worker as the JS did, with the worker's own helpers (the camera bounds, the static
 // scenery walk, the display pose, the sort line, collectRenderable for a masked sprite, the glow pass).
 import { Collider } from '../../src/components/collider.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { spriteCullReach } from '../../src/util/spriteCullReach.js';
 import { cameraHeightScaleY } from '../../src/util/cameraView.js';
+
+/**
+ * preRenderCollect.c shadow_in_view: whether a sprite the cull leaves out, its floor point at (x, y) screen px in the view
+ * [loX, hiX] x [loY, hiY], is in the air and may cast into it: where the sun lands that point (worker._land, the shift
+ * already in this view's axes), or as far round it as a lamp throws, its own reach round both.
+ */
+function shadowInView(pre, i, loX, hiX, loY, hiY, x, y, sunX, sunY, zoom, reach) {
+    const z = Transform.z[i];
+    if (!pre._castAloft || !z || !ShadowCaster.active[i]) return false;
+    const near = (px, py, r) => px >= loX - r && px <= hiX + r && py >= loY - r && py <= hiY + r;
+    const lamp = Math.min(Math.abs(z) * (pre._land[2] * zoom), pre._land[3] * zoom);
+    return near(x + z * sunX, y + z * sunY, reach) || near(x, y, reach + lamp);
+}
 
 /** collectVisibleEntities' JS loops on `pre` (a PreRenderWorker), for this frame. */
 export function collectVisibleEntitiesJs(pre) {
@@ -144,7 +158,12 @@ export function collectVisibleEntitiesJs(pre) {
             const v = rs * dx + rc * dy;
             const w = limW + extent;
             const h = limH + extent;
-            if (u < -w || u > w || v < -h || v > h) continue;
+            if (u < -w || u > w || v < -h || v > h) {
+                const sunX = pre._land[0] * camZoom;
+                const sunY = pre._land[1] * camZoom;
+                if (!shadowInView(pre, i, -limW, limW, -limH, limH, u - rs * half, v + rc * half, rc * sunX - rs * sunY,
+                    rs * sunX + rc * sunY, camZoom, halfExtent * camZoom)) continue;
+            }
 
             if (renderVisible[i] && hasSheetId && spritesheetId[i]) {
                 if (queueSprites && (spriteLayerMask === null || spriteLayerMask[i] === 0)) {
@@ -201,7 +220,8 @@ export function collectVisibleEntitiesJs(pre) {
             const sl = sy - tZ[i] * liftK;
             const onScreen = sx >= screenMinX - extent && sx <= screenMaxX + extent &&
                 Math.max(sy, sl) >= screenMinY - extent && Math.min(sy, sl) <= screenMaxY + extent;
-            if (!onScreen) continue;
+            if (!onScreen && !shadowInView(pre, i, screenMinX, screenMaxX, screenMinY, screenMaxY, sx, sy,
+                pre._land[0] * camZoom, pre._land[1] * camZoom, camZoom, extent)) continue;
         }
 
         // sheetId 0 = unset (spawn reset / pool recycle). Never queue.

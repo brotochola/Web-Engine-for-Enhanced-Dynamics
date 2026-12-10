@@ -1,0 +1,211 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { loadWorker } from '../bench/workerHarness.mjs';
+import { mulberry32 } from '../bench/microbenchHelpers.mjs';
+import { bindCollect, collectMemory } from '../bench/preRenderCollectKernel.mjs';
+import { LightEmitter } from '../../src/components/lightEmitter.js';
+import { Layer } from '../../src/core/layer.js';
+import { Query } from '../../src/core/query.js';
+import { Sun } from '../../src/core/sun.js';
+import { sunMapTerms, towardsSunInFloor } from '../../src/render/sunShadowMap.js';
+
+// The caster rows come from the render queue's rows, and the collect culled a sprite in the air (Transform.z) by where it
+// stands and where it is drawn: past the view's margin it was left out, and its shadow, which lands z times the sun's
+// length away (or away from a lamp), went out with it in the middle of the view. Pre-render's worker and its kernel.
+
+const N = 400;
+const W = 1280;
+const H = 720;
+
+async function scene({ camera = undefined, zoom = 1, rot = 0 } = {}) {
+  Layer.reset();
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
+  Sun.shadowMaxLengthRatio = 2;
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const m = collectMemory(pre, N, N);
+  const v = m.views;
+  v.tActive.fill(1);
+  v.rotC.fill(1);
+  v.sheet.fill(1);
+  v.halfW.fill(24);
+  v.halfH.fill(24);
+  v.anchorX.fill(0.5);
+  v.anchorY.fill(1);
+  v.casts.fill(1);
+  v.sVisible.fill(1);
+  // Off everywhere but where a test puts them.
+  v.sActive.fill(0);
+  Object.assign(pre, {
+    config: { camera },
+    cameraData: {},
+    _querySpriteRenderer: null,
+    _queryLightEmitter: null,
+    canvasWidth: W,
+    canvasHeight: H,
+    cullingRatio: 0.1,
+    _skipCullMode: 0,
+    skipCull: false,
+    _frameCameraZoom: zoom,
+    _frameCameraX: 0,
+    _frameCameraY: 0,
+    _frameCameraRot: rot,
+    renderQueueEnabled: true,
+    _entitySortY: false,
+    _collectEntityGlow: () => {},
+    _poseX: null,
+    _rbActive: null,
+    _collectWasm: await bindCollect(m),
+    shadowsEnabled: true,
+    gpuQueueCaps: { maxSun: N },
+  });
+  /** This frame's collected entities, as update() collects them. */
+  const collect = () => {
+    pre._renderableCount = 0;
+    pre._customLayerCollectors = {};
+    pre._findFlyers();
+    pre.collectVisibleEntities();
+    return Array.from(v.oIndex.subarray(0, pre._renderableCount));
+  };
+  const put = (i, x, y, z) => {
+    v.sActive[i] = 1;
+    v.x[i] = x;
+    v.y[i] = y;
+    v.z[i] = z;
+  };
+  return { pre, v, collect, put };
+}
+
+/** The shadows' shift a px of height in world px on the screen, as the sun's map lands them. */
+function sunShift(floorScaleY) {
+  const towards = new Float32Array(4);
+  towardsSunInFloor(Sun.elevation, Sun.shadowDirX, Sun.shadowDirY, floorScaleY, towards);
+  const terms = sunMapTerms(towards, new Float32Array(6), Sun.shadowMaxLengthRatio);
+  return [-terms[0], -terms[1] * floorScaleY];
+}
+
+test('a flyer past the view whose sun shadow lands in it is collected, and one on the floor is culled as before', async () => {
+  const { pre, v, collect, put } = await scene();
+  Sun.enabled = true;
+  Sun.elevation = 45;
+  // The sun in the west: shadows to the east, 1 px a px of height.
+  Sun.angle = 180;
+  put(3, -300, 360, 400);
+  put(4, -300, 360, 0);
+  put(5, -300, 360, 100);
+  assert.deepEqual(collect(), [3], 'z 400: its shadow at x 100; on the floor, or z 100 (x -200): none in the view');
+  assert.ok(Math.abs(pre._land[0] - 1) < 1e-5 && Math.abs(pre._land[1]) < 1e-5, `the sun's shift (${pre._land})`);
+  v.casts[3] = 0;
+  assert.deepEqual(collect(), [], 'a sprite that casts nothing is not kept for its shadow');
+  v.casts[3] = 1;
+  Sun.angle = 0;
+  assert.deepEqual(collect(), [], 'the sun in the east lands it further west');
+  Sun.angle = 180;
+  Sun.enabled = false;
+  assert.deepEqual(collect(), [], 'no sun, no lamp');
+  Sun.enabled = true;
+  pre.shadowsEnabled = false;
+  assert.deepEqual(collect(), [], 'a scene without shadows');
+  pre.shadowsEnabled = true;
+  v.z.fill(0);
+  let plain = 0;
+  const k = pre._collectWasm;
+  const collectSprites = k.collectSprites;
+  k.collectSprites = (...a) => { plain++; return collectSprites(...a); };
+  k.collectSpritesAloft = () => assert.fail('nothing in the air: the plain walk');
+  assert.deepEqual(collect(), []);
+  assert.equal(plain, 1, 'with nothing in the air the collect takes the walk it took');
+});
+
+// Whatever the sun and the camera: every caster whose shadow's foot falls in the view is collected, found from the sun
+// map's own landing (sunMapTerms), not from the numbers the collect uses.
+test('every flyer whose sun shadow falls in the view is collected: any sun, a foreshortened floor, a turned camera', async () => {
+  const cameras = [{ zoom: 1 }, { zoom: 0.6, camera: { pitch: 47 } }, { zoom: 1.4, rot: 0.7, camera: { pitch: 60 } }, { camera: { pitch: 90 }, rot: -2 }];
+  let kept = 0;
+  let past = 0;
+  for (const c of cameras) {
+    const s = await scene(c);
+    const floorScaleY = c.camera?.pitch ? Math.sin((c.camera.pitch * Math.PI) / 180) : 1;
+    const zoom = c.zoom ?? 1;
+    const rot = c.rot ?? 0;
+    const rng = mulberry32(0xf17);
+    Sun.enabled = true;
+    for (let round = 0; round < 12; round++) {
+      Sun.elevation = 5 + rng() * 80;
+      Sun.angle = rng() * 360;
+      for (let i = 0; i < N; i++) s.put(i, (rng() - 0.5) * 5000, (rng() - 0.5) * 4000, rng() * 1200);
+      const got = new Set(s.collect());
+      const [kx, ky] = sunShift(floorScaleY);
+      for (let i = 0; i < N; i++) {
+        // The shadow's foot on the screen, the camera turned about the view's middle.
+        const dx = (s.v.x[i] + kx * s.v.z[i]) * zoom - W / 2;
+        const dy = (s.v.y[i] + ky * s.v.z[i]) * zoom - H / 2;
+        const x = Math.cos(rot) * dx - Math.sin(rot) * dy;
+        const y = Math.sin(rot) * dx + Math.cos(rot) * dy;
+        if (Math.abs(x) > W / 2 || Math.abs(y) > H / 2) continue;
+        assert.ok(got.has(i), `entity ${i} at (${s.v.x[i]}, ${s.v.y[i]}) z ${s.v.z[i]}: its shadow falls in the view`);
+        kept++;
+        // Its own floor point past the margin and its reach: kept for the shadow alone.
+        if (rot === 0 && Math.abs(x - kx * s.v.z[i] * zoom) > W / 2 + 190) past++;
+      }
+    }
+  }
+  assert.ok(kept > 500 && past > 50, `${kept} shadows fell in the view, ${past} of flyers out of it`);
+});
+
+test('every flyer whose lamp shadow falls in the view, within the lamp\'s reach, is collected', async () => {
+  const LIGHTS = 3;
+  const columns = {};
+  for (const name of ['active', 'castShadows']) columns[name] = new Uint8Array(N);
+  for (const name of ['radius', 'shadowRange', 'elevation']) columns[name] = new Float32Array(N);
+  const before = Object.fromEntries(Object.keys(columns).map((name) => [name, LightEmitter[name]]));
+  const realFrame = Query.queryPublishedFrame;
+  const realQuery = Query.queryActiveEntities;
+  const ids = Uint16Array.from({ length: LIGHTS }, (_, i) => i);
+  try {
+    const s = await scene();
+    Object.assign(LightEmitter, columns);
+    s.pre._queryLightEmitter = [LightEmitter];
+    Query.queryPublishedFrame = () => 1;
+    Query.queryActiveEntities = (q) => (q === s.pre._queryLightEmitter ? ids : []);
+    for (let l = 0; l < LIGHTS; l++) { columns.active[l] = 1; columns.castShadows[l] = 1; }
+    Sun.enabled = false;
+    const rng = mulberry32(0x1a3b);
+    let kept = 0;
+    let past = 0;
+    for (let round = 0; round < 60; round++) {
+      for (let l = 0; l < LIGHTS; l++) {
+        // Beyond the view's left or right edge, so the shadows they throw into it start out of it.
+        s.v.x[l] = l % 2 ? -900 + rng() * 600 : W + 300 + rng() * 600;
+        s.v.y[l] = rng() * H;
+        columns.radius[l] = 500 + rng() * 900;
+        columns.shadowRange[l] = rng() < 0.5 ? 0 : 400 + rng() * 900;
+        columns.elevation[l] = 40 + rng() * 400;
+      }
+      for (let i = LIGHTS; i < N; i++) s.put(i, -1200 + rng() * 3700, -1000 + rng() * 2700, rng() * 350);
+      const got = new Set(s.collect());
+      for (let l = 0; l < LIGHTS; l++) {
+        const lx = s.v.x[l];
+        const ly = s.v.y[l];
+        const reach = Math.min(columns.radius[l], columns.shadowRange[l] || Infinity);
+        for (let i = LIGHTS; i < N; i++) {
+          const up = columns.elevation[l] / (columns.elevation[l] - s.v.z[i]);
+          if (!(up > 0)) continue; // above the lamp: no shadow
+          const x = lx + (s.v.x[i] - lx) * up;
+          const y = ly + (s.v.y[i] - ly) * up;
+          if (x < 0 || x > W || y < 0 || y > H || (x - lx) ** 2 + (y - ly) ** 2 > reach * reach) continue;
+          assert.ok(got.has(i), `entity ${i} at (${s.v.x[i]}, ${s.v.y[i]}) z ${s.v.z[i]}: lamp ${l} lands it at (${x}, ${y})`);
+          kept++;
+          // Past the margin and the sprite's own reach, whatever its lift.
+          if (s.v.x[i] < -190 || s.v.x[i] > W + 190) past++;
+        }
+      }
+    }
+    assert.ok(kept > 300 && past > 20, `${kept} lamp shadows in the view, ${past} from casters past its margin`);
+  } finally {
+    Object.assign(LightEmitter, before);
+    Query.queryPublishedFrame = realFrame;
+    Query.queryActiveEntities = realQuery;
+  }
+});
