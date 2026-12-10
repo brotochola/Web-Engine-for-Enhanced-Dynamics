@@ -2600,7 +2600,7 @@
     },
     splitParticleGroup(groupId) {
       if (!world || typeof world.splitParticleGroup !== 'function') return;
-      world.splitParticleGroup(groupId);
+      splitLitGroup(groupId);
       followLiquidFunReorder();
     },
     particleApplyForce(index, fx, fy) {
@@ -2829,6 +2829,7 @@
       world.fillExtractIndices(indices, count | 0);
     }
     const made = world.extractParticles(groupId, count | 0, groupFlags, trackGroup) | 0;
+    lightGroupAs(made, groupId);
     followLiquidFunReorder();
     return made;
   }
@@ -3261,6 +3262,7 @@
     for (let i = start; i < end; i++) arr[i] = value;
   }
 
+  // group-light-start
   function stampGroupLightIntensity(gid, intensity) {
     const arr = liquidFunGroupsViews && liquidFunGroupsViews.lightIntensity;
     if (!arr) return;
@@ -3272,6 +3274,28 @@
     const sqrtArr = liquidFunGroupsViews.sqrtLightIntensity;
     if (sqrtArr) sqrtArr[id] = I > 0 ? Math.sqrt(I) : 0;
   }
+
+  /**
+   * A group made out of another one (an extraction, the parts of a split) gives the other one's light. LiquidFun gives
+   * it the first free id, which may be a dead group's, whose light is still in the column.
+   */
+  function lightGroupAs(gid, fromGid) {
+    const arr = liquidFunGroupsViews && liquidFunGroupsViews.lightIntensity;
+    if (arr) stampGroupLightIntensity(gid, arr[fromGid | 0]);
+  }
+
+  /** splitParticleGroup, its parts lit as the whole was: it does not say their ids, so the ones alive since are they. */
+  function splitLitGroup(groupId) {
+    const alive = new Uint8Array(liquidFunGroupsViews ? liquidFunGroupsViews.maxGroups | 0 : 0);
+    const before = Math.min(world.getParticleGroupSlotCount() | 0, alive.length);
+    for (let gid = 0; gid < before; gid++) alive[gid] = world.getParticleGroupAlive(gid);
+    world.splitParticleGroup(groupId);
+    const after = Math.min(world.getParticleGroupSlotCount() | 0, alive.length);
+    for (let gid = 0; gid < after; gid++) {
+      if (alive[gid] === 0 && world.getParticleGroupAlive(gid)) lightGroupAs(gid, groupId);
+    }
+  }
+  // group-light-end
 
   function refillGroupLightSqrt() {
     const I = liquidFunGroupsViews && liquidFunGroupsViews.lightIntensity;

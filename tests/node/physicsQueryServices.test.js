@@ -21,6 +21,7 @@ function loadServices(env) {
     let world = env.world;
     const { Box2dQueryAabb, Box2dOverlapCircle, Box2dCastRayAll, Box2dRayCast, LiquidFunQuery, LiquidFunExtract } = env;
     const followLiquidFunReorder = env.followLiquidFunReorder;
+    const lightGroupAs = () => {};
     ${post.slice(start, end)}
     return {
       setWorld(w) { world = w; },
