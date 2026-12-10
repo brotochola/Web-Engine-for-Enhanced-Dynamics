@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
+import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { Layer } from '../../src/core/layer.js';
 import { buildMeshLayerScene } from '../helpers/meshLayerScene.mjs';
@@ -87,4 +88,22 @@ test('a mesh that fills its collider takes the new shape', () => {
   assert.equal(after(() => (a.radius = 12)).length, 6, 'a circle is drawn as an octagon');
   assert.equal(after(() => Collider.makePolygon(a.index, [0, 0, 10, 0, 0, 10])).length, 1);
   assert.equal(Math.min(...after(() => Collider.setOffset(a.index, 5, 0))[0].corners), 0);
+});
+
+test('a mesh that fills an offset collider is drawn on the collider', () => {
+  const at = { x: 300, y: 200 };
+  after(() => {
+    Collider.setSize(b.index, 40, 20);
+    Collider.setOffset(b.index, 30, -50);
+    Transform.x[b.index] = at.x;
+    Transform.y[b.index] = at.y;
+    // A quarter turn: the offset turns with the entity, as its body's shape does.
+    Transform.rotC[b.index] = 0;
+    Transform.rotS[b.index] = 1;
+  }, b);
+  const box = scene.drawnBox('ground', b.index);
+  assert.deepEqual(box, { minX: at.x + 50 - 10, maxX: at.x + 50 + 10, minY: at.y + 30 - 20, maxY: at.y + 30 + 20 });
+  // A mesh of its own is drawn from the entity's position, whatever its collider.
+  after(() => MeshRenderer.setMesh(b.index, [0, 0, 8, 0, 0, 8]), b);
+  assert.deepEqual(scene.drawnBox('ground', b.index), { minX: at.x - 8, maxX: at.x, minY: at.y, maxY: at.y + 8 });
 });

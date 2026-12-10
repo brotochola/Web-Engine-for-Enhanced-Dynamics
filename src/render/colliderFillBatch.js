@@ -650,6 +650,20 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
 }
 
 /**
+ * A mesh that fills its collider stands where the collider is: its offset, turned with the entity, added to the pose in
+ * the table at `o` (the vertex stage takes the table's pose over the row's). A mesh of the entity's own has none.
+ */
+function placeOnCollider(table, o, i, views) {
+  if (explicitMeshOffset(i, views) >= 0) return;
+  const ox = views.offsetX[i];
+  const oy = views.offsetY[i];
+  const c = table[o + 2];
+  const s = table[o + 3];
+  table[o] += c * ox - s * oy;
+  table[o + 1] += s * ox + c * oy;
+}
+
+/**
  * Both batches' uploadPoseTable: the texel (x, y, cos, sin at entity * 4) of each entity in instanceEntity[0, n),
  * once per stamp (a run of its rows, or a later one), in [0, entityCount). With framePose, the layer's record after
  * this frame's trackMeshFillPose, a mesh it recorded live and visible takes the pose recorded there: this frame's,
@@ -660,6 +674,8 @@ function trackMeshPoseAnyViews(views, prevPose, n) {
  */
 export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose, zAt) {
   const za = zAt | 0;
+  const offX = views.offsetX || null;
+  const offY = views.offsetY || null;
   let tallest = 0;
   if (
     framePose && framePose.x && framePose.x.length >= entityCount &&
@@ -697,6 +713,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
         table[o + 3] = pose[3];
         table[za + i] = meshZColumn(views, entityCount)[i] * meshHeightScale(views);
       }
+      if (offX !== null && (offX[i] !== 0 || offY[i] !== 0)) placeOnCollider(table, o, i, views);
       if (table[za + i] > tallest) tallest = table[za + i];
     }
     return tallest;
@@ -718,6 +735,7 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     table[o + 2] = pose[2];
     table[o + 3] = pose[3];
     table[za + i] = vz[i] * hs;
+    if (offX !== null && (offX[i] !== 0 || offY[i] !== 0)) placeOnCollider(table, o, i, views);
     if (table[za + i] > tallest) tallest = table[za + i];
   }
   return tallest;

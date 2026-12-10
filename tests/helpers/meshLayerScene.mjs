@@ -22,7 +22,8 @@ MeshEntity.components = [RigidBody, Collider, MeshRenderer];
 
 /**
  * @param {{ count: number, layers: string[] }} options
- * @returns {Promise<{ px: object, entities: GameObject[], frame(): void, rows(layer: string): object[] }>}
+ * @returns {Promise<{ px: object, entities: GameObject[], frame(): void, rows(layer: string): object[],
+ *   drawnBox(layer: string, entity: number): object }>}
  *   `frame` runs Pixi's mesh pass; `rows` the triangles that layer drew last: entity, tint word, corners, tile.
  */
 export async function buildMeshLayerScene({ count, layers }) {
@@ -117,6 +118,23 @@ export async function buildMeshLayerScene({ count, layers }) {
         });
       }
       return out;
+    },
+    /** Entity e's fill on that layer, in world px, as colliderFill's vertex stage places it: the pose table's texel. */
+    drawnBox(name, e) {
+      const table = px.customLayers.byId[Layer.get(name).id].fillBatch.poseTable;
+      const [x, y, c, s] = table.subarray(e * 4, e * 4 + 4);
+      const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      for (const { corners } of this.rows(name).filter((row) => row.entity === e)) {
+        for (let k = 0; k < 6; k += 2) {
+          const wx = corners[k] * c - corners[k + 1] * s + x;
+          const wy = corners[k] * s + corners[k + 1] * c + y;
+          box.minX = Math.min(box.minX, wx);
+          box.maxX = Math.max(box.maxX, wx);
+          box.minY = Math.min(box.minY, wy);
+          box.maxY = Math.max(box.maxY, wy);
+        }
+      }
+      return box;
     },
   };
 }
