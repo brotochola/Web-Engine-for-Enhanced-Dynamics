@@ -26,6 +26,17 @@ export function ringCarriesSpawnConfig(config, batchOpen) {
   return !!batchOpen || isXyOnlySpawnConfig(config);
 }
 
+/**
+ * The config a spawn posts to the thread that sets it up: `parent` as the parent's index. An entity would be cloned
+ * whole, and a field of it that does not clone (a function) would throw.
+ * @param {object} config
+ * @returns {object} config itself when its parent is an index, or it has none
+ */
+export function postableSpawnConfig(config) {
+  const parent = config.parent;
+  return typeof parent === 'object' && parent !== null ? { ...config, parent: parent.index } : config;
+}
+
 export function createCreateSpawnQueue(initialCap = 256) {
   const cap = initialCap | 0 || 256;
   return {

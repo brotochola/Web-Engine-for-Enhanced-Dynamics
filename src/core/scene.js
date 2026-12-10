@@ -176,7 +176,7 @@ import {
 } from '../render/rendererBackend.js';
 import { gpuLimitsForScene, probeGpuLimits } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
-import { isXyOnlySpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
+import { isXyOnlySpawnConfig, postableSpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
 import { definesHook } from './entityHooks.js';
 import { unknownConfigKeys, unknownConfigKeyText } from '../util/configKeys.js';
@@ -3468,7 +3468,7 @@ class Scene extends SceneCore {
       if (this._spawnBatchOpen) {
         this._createLogic0Spawns++;
         if (!isXyOnlySpawnConfig(spawnConfig)) {
-          this._createSpawnExtras.push({ entityIndex, className: EntityClass.name, spawnConfig });
+          this._createSpawnExtras.push({ entityIndex, className: EntityClass.name, spawnConfig: postableSpawnConfig(spawnConfig) });
         }
       }
       return entityIndex;
@@ -3477,7 +3477,7 @@ class Scene extends SceneCore {
     const workerIndex = owner >= 0 ? owner : 0;
     const target = this.workers.logicWorkers?.[workerIndex];
     if (target) {
-      target.postMessage({ msg: 'spawn', className: EntityClass.name, spawnConfig, entityIndex });
+      target.postMessage({ msg: 'spawn', className: EntityClass.name, spawnConfig: postableSpawnConfig(spawnConfig), entityIndex });
       if (this._spawnBatchOpen) {
         if (workerIndex === 0) this._createLogic0Spawns++;
         else this._createOwnerSpawns.add(workerIndex);

@@ -24,7 +24,7 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { addFrame } from '../util/frameTotals.js';
 import { popEntity } from '../util/atomicFreeList.js';
 import { reportPoolExhausted } from '../util/poolExhaustion.js';
-import { isXyOnlySpawnConfig } from '../util/createSpawnBatch.js';
+import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { isSpawnCommandRingBound, tryPushDespawn, tryPushSpawn } from '../util/spawnCommandRing.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
 
@@ -257,7 +257,7 @@ class CustomWorkerHost extends AbstractWorker {
     this.sendDataToWorker(`logic${owner >= 0 ? owner : 0}`, {
       msg: 'spawn',
       className: EntityClass.name,
-      spawnConfig,
+      spawnConfig: postableSpawnConfig(spawnConfig),
       entityIndex: index,
     });
     return index;

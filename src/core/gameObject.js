@@ -120,7 +120,7 @@ import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
   resolveForceProcessOnLogicWorker,
 } from '../util/logicOwner.js';
-import { isXyOnlySpawnConfig } from '../util/createSpawnBatch.js';
+import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { staticSceneryChanged, staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
@@ -3471,7 +3471,7 @@ export class GameObject {
         logicWorkerCtx.sendDataToWorker(`logic${forcedLogicWorker}`, {
           msg: 'spawn',
           className: EntityClass.name,
-          spawnConfig,
+          spawnConfig: postableSpawnConfig(spawnConfig),
           entityIndex: i,
         });
       if (handedOff) return wantInstance ? instance : i;
