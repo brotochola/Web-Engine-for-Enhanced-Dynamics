@@ -918,6 +918,8 @@ class PreRenderWorker extends AbstractWorker {
         /** The main queue's staticGen column (renderQueueLayout.js), and the count written there. */
         this.renderQueueStaticGen = EMPTY_U32;
         this._staticGen = 1;
+        /** N-563: the queue's repeats column (renderQueueLayout.js). */
+        this.renderQueueRepeats = EMPTY_U32;
         // Sprites whose animation moved to a new frame on the last persist frame (a new texture).
         this._persistFramesMoved = 0;
         // E-98g: rows the last persist check repaired (a frame another buffer moved). Bumps staticGen.
@@ -2079,6 +2081,7 @@ class PreRenderWorker extends AbstractWorker {
 
         this.renderQueueCount = buffer.count;
         this.renderQueueStaticGen = buffer.staticGen || EMPTY_U32;
+        this.renderQueueRepeats = buffer.repeats;
         this.renderQueueX = buffer.x;
         this.renderQueueY = buffer.y;
         this.renderQueueShadowH = buffer.shadowH;
@@ -2355,6 +2358,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnimStart = views.animStart || EMPTY_U32;
         this.renderQueueAnimWord = views.animWord || EMPTY_U32;
         this.renderQueuePieces = views.pieces || EMPTY_U8;
+        this.renderQueueRepeats = views.repeats;
         this.renderQueueType = views.type;
         this.renderQueueSortKey = views.sortKey;
         this.renderQueueSortKeyU32 = views.sortKeyU32;
@@ -2389,6 +2393,7 @@ class PreRenderWorker extends AbstractWorker {
         saved.animStart = this.renderQueueAnimStart;
         saved.animWord = this.renderQueueAnimWord;
         saved.pieces = this.renderQueuePieces;
+        saved.repeats = this.renderQueueRepeats;
         saved.type = this.renderQueueType;
         saved.sortKey = this.renderQueueSortKey;
         saved.sortKeyU32 = this.renderQueueSortKeyU32;
@@ -3859,6 +3864,8 @@ class PreRenderWorker extends AbstractWorker {
         if (detail) this.emitTimeThisFrame = performance.now() - tEmit;
         // E-102b: from now on this queue's other rows must clear what a repeating sprite left.
         if (tiledRows && rqTileMode !== null) this._tiledTileColumns.add(rqTileMode);
+        // N-563: a persist frame keeps the sprites' rows its buffer holds, and so what the last full emit said of them.
+        if (!persistHit) this.renderQueueRepeats[0] = tiledRows ? 1 : 0;
         if (persistWasm && !persistHit) this._rememberType0SetWasm(persistBuf, count, maxItems, dirtyTaken);
         if (source.persist) {
             // E-82. A frame that only moved sprites keeps the count; anything else is a new one

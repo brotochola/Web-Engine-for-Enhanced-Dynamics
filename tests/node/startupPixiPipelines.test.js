@@ -104,3 +104,65 @@ test("a pipeline built ahead for a target is the one Pixi's draw into it finds; 
   assert.deepEqual([system._colorFormats, system._depthReadOnly, system._stencilReadOnly], [['rgba16float', 'r32uint'], true, true]);
   assert.equal(system.bundleStateKey, keyBefore);
 });
+
+test('N-563: weedTwinPipelines builds for a second program every pipeline the first has been drawn with, asynchronously', async () => {
+  const device = fakeDevice();
+  const system = pipelineSystem(device);
+  const programOf = (source, name) => new GpuProgram({
+    vertex: { source, entryPoint: 'mainVert' }, fragment: { source, entryPoint: 'mainFrag' }, name,
+  });
+  const program = programOf(WGSL, 'first');
+  const twin = programOf(`${WGSL}// the second
+`, 'second');
+  const geometry = new Geometry({ attributes: { aPosition: [0, 0, 1, 0, 1, 1] } });
+  const blended = State.for2d();
+  const opaque = new State();
+  opaque.blend = false;
+  opaque.depthTest = true;
+  const canvas = target('bgra8unorm', 'depth24plus-stencil8');
+  const light = target('rgba8unorm');
+
+  assert.equal(system.weedTwinPipelines(program, twin), false, 'not ready while the first program has drawn nothing');
+  system.setRenderTarget(canvas);
+  system.getPipeline(geometry, program, blended);
+  system.getPipeline(geometry, program, opaque);
+  assert.equal(system.weedTwinPipelines(program, twin), false);
+  // The first program meets a target of its own while those build.
+  system.setRenderTarget(light);
+  system.getPipeline(geometry, program, blended);
+  assert.equal(system.weedTwinPipelines(program, twin), false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(system.weedTwinPipelines(program, twin), true);
+  const twins = device.made.filter((p) => p.label.includes('second'));
+  assert.deepEqual(twins.map((p) => [p.how, p.format, p.depth]), [
+    ['async', 'bgra8unorm', 'depth24plus-stencil8'], ['async', 'bgra8unorm', 'depth24plus-stencil8'], ['async', 'rgba8unorm', null],
+  ]);
+
+  // Every draw of the second program finds its pipeline, and none is made then.
+  const made = device.made.length;
+  assert.equal(system.getPipeline(geometry, twin, blended), twins[2]);
+  system.setRenderTarget(canvas);
+  assert.equal(system.getPipeline(geometry, twin, blended), twins[0]);
+  assert.equal(system.getPipeline(geometry, twin, opaque), twins[1]);
+  assert.equal(device.made.length, made);
+});
+
+test('N-563: a second pipeline that fails to build is left to the draw, not asked for again', async () => {
+  const device = fakeDevice();
+  const system = pipelineSystem(device);
+  const program = new GpuProgram({ vertex: { source: WGSL, entryPoint: 'mainVert' }, fragment: { source: WGSL, entryPoint: 'mainFrag' } });
+  const broken = `${WGSL}// broken
+`;
+  const twin = new GpuProgram({ vertex: { source: broken, entryPoint: 'mainVert' }, fragment: { source: broken, entryPoint: 'mainFrag' } });
+  system.setRenderTarget(target('rgba8unorm'));
+  system.getPipeline(new Geometry({ attributes: { aPosition: [0, 0, 1, 0, 1, 1] } }), program, State.for2d());
+  let asked = 0;
+  device.createRenderPipelineAsync = async () => {
+    asked++;
+    throw new Error('does not compile');
+  };
+  assert.equal(system.weedTwinPipelines(program, twin), false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(system.weedTwinPipelines(program, twin), true);
+  assert.equal(asked, 1);
+});

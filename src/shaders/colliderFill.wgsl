@@ -16,6 +16,8 @@ struct VertexOut {
 
 // #include weedUv.wgsl
 // #include weedRepeat.wgsl
+// 2 to the renderer's mipmapBias (mipmapBias.js).
+const WEED_GRAD: f32 = 1.0;
 
 @vertex
 fn mainVert(
@@ -100,7 +102,7 @@ fn mainVert(
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
   // Sample first: WGSL forbids a derivative after a non-uniform vHasTex branch.
-  let t = weedRepeat(in.vAtlasUV, in.vRepeat, in.vPlace);
+  let t = weedRepeat(in.vAtlasUV, in.vRepeat, in.vPlace, dpdx(in.vPlace) * WEED_GRAD, dpdy(in.vPlace) * WEED_GRAD);
   let useTex = in.vHasTex >= 0.5;
   let a = select(in.vColor.a, t.a * in.vColor.a, useTex);
   let rgb = select(in.vColor.rgb * in.vColor.a, t.rgb * in.vColor.rgb * in.vColor.a, useTex);

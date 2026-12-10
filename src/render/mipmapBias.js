@@ -13,7 +13,7 @@ const GLSL_READ = /texture\(uTexture, weedAt\(\)\)/g;
 /** The WGSL one: textureSample over weedUv's or meshUv's arguments (no parentheses inside them) on weedPage's page. */
 const WGSL_READ = /textureSample\(uTexture, uSampler, ((?:weedUv|meshUv)\([^()]*\)), (weedPage\([^()]*\))\)/g;
 
-/** A repeated texture's read takes its gradients times this constant (shaderChunks.js weedRepeat), GLSL and WGSL. */
+/** A collider's fill takes its read's gradients times this constant (shaderChunks.js weedRepeat), GLSL and WGSL. */
 const GRAD_SCALE = /const (float WEED_GRAD|WEED_GRAD: f32) = 1\.0;/g;
 
 /**

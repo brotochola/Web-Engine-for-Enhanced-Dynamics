@@ -17,6 +17,9 @@
 const FIELDS = [
     // name,        TypedArray constructor, bytes-per-element
     ['count',       Int32Array,             4,   1],  // always exactly 1 element
+    // N-563: 1 when a sprite row of this frame repeats its texture: Pixi draws the queue with the programs that read one
+    // without a line at each repeat's edge (repeatPrograms.js).
+    ['repeats',     Uint32Array,            4,   1],
     ['x',           Float32Array,           4,   0],
     ['y',           Float32Array,           4,   0],
     ['scaleX',      Float32Array,           4,   0],

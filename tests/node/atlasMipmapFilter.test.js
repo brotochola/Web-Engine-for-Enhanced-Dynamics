@@ -49,7 +49,7 @@ async function bootedRenderer(renderer) {
   const shared = await loadWorker('pixiWorker.js', 'pixiRenderer');
   const px = cloneWorker(shared);
   px._fetchEngineShaders = async () => {};
-  px._startPixi = async () => {};
+  px._startPixi = async () => { px.pixiApp = { renderer: {} }; };
   px._startLinksAhead = () => {};
   px._engineShaders = {};
   px.scenery = { initTilemapGidProgram() {} };

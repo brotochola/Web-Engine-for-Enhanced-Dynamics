@@ -597,6 +597,9 @@ export class InstancedSpriteBatch {
    *   the owner's alone (pixel depth, G-buffer words, the opaque pass)
    * @param {number} [opts.heightScaleY=0] - DX-WORLD3D 1b: the camera's heightScaleY (cameraHeightScaleY), by which a
    *   by-row batch draws each row raised: its lift, z times this, the pose texture's or buffer's fifth block
+   * @param {import('./repeatPrograms.js').RepeatPrograms|null} [opts.repeatPrograms=null] - N-563: the programs a split
+   *   batch draws a frame with when a sprite in it repeats its texture (null: an atlas without mip levels, or rows that
+   *   never repeat one)
    */
   constructor({
     capacity,
@@ -627,6 +630,7 @@ export class InstancedSpriteBatch {
     floorMark = false,
     keyShare = null,
     heightScaleY = 0,
+    repeatPrograms = null,
   }) {
     this.capacity = Math.max(1, capacity | 0);
     // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
@@ -968,6 +972,10 @@ export class InstancedSpriteBatch {
     // E-457): each kind's program (by queue row), its state and a mesh per geometry this batch draws (_auxMesh).
     this._aux = AUX_NAMES.map(() => ({ meshes: [], state: null, row: null }));
     this._auxShaderList = [];
+    this._repeatPrograms = repeatPrograms;
+    // N-563: whether the last frame drawn held a sprite that repeats its texture (_pointPrograms).
+    this._repeatsDrawn = false;
+    this._repeatShaders = [];
     // E-457: the unshaded pass's hosts, one an unshaded mesh (a geometry): { mesh, host }, the host holding the unshaded mask
     // and the unshaded mesh it masks (unshadedPass).
     this._unshadedPasses = [];
@@ -2571,6 +2579,7 @@ export class InstancedSpriteBatch {
     this._keyStreamValid = true;
     this._keyStreamCount = out;
     this._keyStreamScan = ctx.scanCount | 0;
+    this._pointPrograms(q);
     const drawn = this._finishUpload(out, 4, true);
     // E-448: the opaque pass over the frame (E-569 on WebGPU).
     if (this.opaqueOn) this._commitOpaqueRows(drawn, q, ctx);
@@ -2640,6 +2649,7 @@ export class InstancedSpriteBatch {
         owner._posesFrame = frame;
       }
     }
+    this._pointPrograms(q);
     return this._finishUpload(out, 4, true);
   }
 
@@ -2715,6 +2725,7 @@ export class InstancedSpriteBatch {
     if (n > 0) this._uploadPoseRows(q, q.count | 0);
     this._sameMask = 0;
     this._keyStreamValid = false;
+    this._pointPrograms(q);
     const drawn = this._finishUpload(n, 4, true);
     // E-448: the opaque pass over the frame, its rows and slots this buffer's.
     if (this.opaqueOn) {
@@ -2770,6 +2781,7 @@ export class InstancedSpriteBatch {
     this._posesFrame = frame >>> 0;
     this._noteHeldFrame(frame, true);
     this.keyedCounts.framesKept++;
+    this._pointPrograms(q);
     const drawn = this._finishUpload(this._keyStreamCount, 4, true);
     if (this.opaqueOn) this._commitOpaqueRows(drawn, q, ctx);
     else this.dropOpaquePass();
@@ -3347,6 +3359,28 @@ export class InstancedSpriteBatch {
     if (kind === AUX_UNSHADED_EDGE) return faceUnshadedFragment({ depth: true, edge: true });
     if (kind === AUX_UNSHADED_MASK) return faceUnshadedMaskFragment();
     return faceFragmentGlsl(shaders.faceFrag, { gbuf: this.gbuf, unshaded, floorCover });
+  }
+
+  /**
+   * N-563: the programs of the keyed frame about to draw: the ones that read a repeated texture without a line at each
+   * repeat's edge when a sprite of `q` repeats one, the batch's own when none does. Every program that draws its colour, on
+   * the canvas and unshaded, but the opaque pass's inner one, which leaves those sprites out (opaquePass.js).
+   *
+   * Not the face map's nor the G-buffer's, which read the sprite's cover alone. Beside an emptier part of the atlas they
+   * still miss a texel at each repeat's edge, and the light of the floor behind shows through it. On WebGL D3D compiles a
+   * program of two targets again at its first draw, on the GPU process's thread: 200 ms of the game stopped for those two.
+   */
+  _pointPrograms(q) {
+    const programs = this._repeatPrograms;
+    if (programs === null) return;
+    const repeats = q.repeats[0] !== 0;
+    if (!repeats && !this._repeatsDrawn) return;
+    this._repeatsDrawn = repeats;
+    const shaders = this._repeatShaders;
+    shaders.length = 0;
+    shaders.push(this._rowShader, this._edgeRowShader, this._opRowShader, this._vdepthRowShader, this._markRowShader,
+      this._aux[AUX_UNSHADED].row, this._aux[AUX_UNSHADED_EDGE].row);
+    programs.point(shaders, repeats);
   }
 
   /** DX-GBUF: every program of the batch's passes for the light, for the atlas and LUT setters. */

@@ -630,6 +630,8 @@ function emitSpriteQueue(deltaTime, source) {
     if (detail) this.emitTimeThisFrame = performance.now() - tEmit;
     // E-102b: from now on this queue's other rows must clear what a repeating sprite left.
     if (tiledRows && rqTileMode !== null) this._tiledTileColumns.add(rqTileMode);
+    // N-563: the queue's repeats column.
+    if (!persistHit) this.renderQueueRepeats[0] = tiledRows ? 1 : 0;
     if (source.persist && !persistHit) {
         this._rememberType0Set(persistBuf, count, collectorType, collectorIndex);
     }

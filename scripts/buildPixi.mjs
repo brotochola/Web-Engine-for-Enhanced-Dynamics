@@ -580,8 +580,42 @@ function patchPixiParallelLinks() {
  *   createRenderPipelineAsync, the pipeline getPipeline would make for that draw into `renderTarget` (its formats, sample
  *   count, depth and flip; the colour mask whole and the stencil off, as a pass starts), and puts it in the cache
  *   getPipeline reads, under the same key, once built. The system's own target state is left as it was.
+ * - N-563: a program keeps what each of its pipelines was made from (_weedPipes), and weedTwinPipelines(program, twin)
+ *   builds the same ones for `twin`, a program with its bindings and outputs.
  */
-const PIPELINE_AHEAD = `    return descriptor;
+const PIPELINE_AHEAD = `    (program._weedPipes || (program._weedPipes = [])).push({
+      descriptor, cache: this._pipeCache, layout: geometry._layoutKey, state: state.data, blend: state._blendModeId,
+      topology: topologyStringToId[topology], overrides: overrides.id, asked: false, failed: false
+    });
+    return descriptor;
+  }
+  /**
+   * WeedJS (N-563): whether \`twin\` has every pipeline \`program\` has been drawn with; the ones it lacks start building,
+   * asynchronously. False while \`program\` has none. One that fails is left to getPipeline, which says why.
+   */
+  weedTwinPipelines(program, twin) {
+    const pipes = program._weedPipes || [];
+    let ready = pipes.length > 0;
+    for (const pipe of pipes) {
+      const { descriptor, cache } = pipe;
+      const key = getGraphicsStateKey(pipe.layout, twin._layoutKey, pipe.state, pipe.blend, pipe.topology, pipe.overrides);
+      if (pipe.failed || cache.has(key)) continue;
+      ready = false;
+      if (pipe.asked) continue;
+      pipe.asked = true;
+      this._gpu.device.createRenderPipelineAsync({
+        ...descriptor,
+        vertex: { ...descriptor.vertex, module: this._getModule(twin.vertex.source) },
+        fragment: { ...descriptor.fragment, module: this._getModule(twin.fragment.source) },
+        layout: this._renderer.shader.getProgramData(twin).pipeline,
+        label: "PIXI Pipeline (" + twin.name + ")"
+      }).then((pipeline) => {
+        if (!cache.has(key)) cache.set(key, pipeline);
+      }, () => {
+        pipe.failed = true;
+      });
+    }
+    return ready;
   }
   /** WeedJS (SST-7): getPipeline's pipeline for this draw into renderTarget, built ahead, asynchronously; null if it has one. */
   weedPipelineAhead(geometry, program, state, topology, renderTarget) {

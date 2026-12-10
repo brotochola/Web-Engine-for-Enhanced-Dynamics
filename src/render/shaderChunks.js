@@ -69,20 +69,20 @@ fn weedPage(vRepeat: vec3<f32>) -> i32 {
 }`;
 
 /**
- * N-563: the atlas read of a fill whose texture repeats, with the mip level of the place before the repeats come off.
- * The GPU takes a level from how far apart the coordinates of neighbouring pixels are, and a place jumps a whole frame
- * at each repeat's edge: texture() drew a line of the smallest levels there, the mean colour of the frame and its
- * neighbours. WEED_GRAD is 2 to the renderer's mipmapBias (mipmapBias.js).
+ * N-563: the atlas read of a texture that repeats, with the mip level of the place before the repeats come off: `dx` and
+ * `dy`, vPlace's derivatives times 2 to the read's mip bias, which the caller takes (a branch may hold this read, not
+ * them). The GPU takes a level from how far apart the coordinates of neighbouring pixels are, and a place jumps a whole
+ * frame at each repeat's edge: texture() drew a line of the smallest levels there, the mean colour of the frame and its
+ * neighbours.
  *
  * And the read stops half a texel of the coarser of the two levels it blends short of the frame's edge (`edge`: a
  * texel there spans up to twice `texels`, the level-0 texels a pixel covers), or the filter reached past the frame's
  * few extruded pixels, into what lies beside it in the atlas.
  */
-const WEED_REPEAT_GLSL = `const float WEED_GRAD = 1.0;
-vec4 weedRepeat() {
+export const WEED_REPEAT_GLSL = `vec4 weedRepeat(vec2 dx, vec2 dy) {
   vec2 frame = vAtlasUV.zw - vAtlasUV.xy;
-  vec2 gx = dFdx(vPlace) * frame * WEED_GRAD;
-  vec2 gy = dFdy(vPlace) * frame * WEED_GRAD;
+  vec2 gx = dx * frame;
+  vec2 gy = dy * frame;
   vec2 size = vec2(textureSize(uTexture, 0).xy);
   float texels = max(length(gx * size), length(gy * size));
   vec2 edge = min(vec2(max(texels, 0.5)) / size, abs(frame) * 0.5);
@@ -91,11 +91,10 @@ vec4 weedRepeat() {
 }`;
 
 /** WEED_REPEAT_GLSL's WGSL twin, the varyings passed in. */
-const WEED_REPEAT_WGSL = `const WEED_GRAD: f32 = 1.0;
-fn weedRepeat(vAtlasUV: vec4<f32>, vRepeat: vec3<f32>, vPlace: vec2<f32>) -> vec4<f32> {
+export const WEED_REPEAT_WGSL = `fn weedRepeat(vAtlasUV: vec4<f32>, vRepeat: vec3<f32>, vPlace: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
   let frame = vAtlasUV.zw - vAtlasUV.xy;
-  let gx = dpdx(vPlace) * frame * WEED_GRAD;
-  let gy = dpdy(vPlace) * frame * WEED_GRAD;
+  let gx = dx * frame;
+  let gy = dy * frame;
   let size = vec2<f32>(textureDimensions(uTexture));
   let texels = max(length(gx * size), length(gy * size));
   let edge = min(vec2<f32>(max(texels, 0.5)) / size, abs(frame) * 0.5);

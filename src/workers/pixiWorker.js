@@ -45,6 +45,7 @@ import {
 import { Layer } from '../core/layer.js';
 import { meshLookFullscreenUvs } from '../render/meshLookUv.js';
 import { applyMipmapBias } from '../render/mipmapBias.js';
+import { RepeatPrograms } from '../render/repeatPrograms.js';
 import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { registerTwinLevelsUpload } from '../render/twinLevels.js';
 import { applyPixelSnap } from '../render/pixelSnap.js';
@@ -147,6 +148,8 @@ function makeBatchViews() {
     shadowOffY: null,
     // E-82: the queue's staticGen column, or null (a queue whose statics are not counted).
     staticGen: null,
+    // N-563: the queue's repeats column.
+    repeats: null,
     key: null,
     // DX-GPUANIM phase 4: the keyed queue's animation records (null: a queue without them packs its textures).
     animStart: null,
@@ -450,6 +453,8 @@ class PixiRenderer extends AbstractWorker {
 
     /** From renderer.mipmaps at boot (null: on with a linear atlas) — applied at ImageSource create */
     this.autoGenerateMipmaps = false;
+    /** N-563: the sprite batches' programs for the frames where a sprite repeats its texture; null without mip levels. */
+    this._repeatPrograms = null;
     /** From renderer.atlasScaleMode. bigAtlas + loose textures. Both sprite passes share it. */
     this.atlasScaleMode = RENDERER_DEFAULTS.atlasScaleMode;
     /**
@@ -784,6 +789,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueShadowOffX = null;
     this.renderQueueShadowOffY = null;
     this.renderQueueStaticGen = null;
+    this.renderQueueRepeats = null;
     // E-177: the rows' statics keys (renderQueueLayout's key), which the keyed frames pack by.
     this.renderQueueKey = null;
     // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
@@ -842,6 +848,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueShadowOffX = buffer.shadowOffX;
     this.renderQueueShadowOffY = buffer.shadowOffY;
     this.renderQueueStaticGen = buffer.staticGen || null;
+    this.renderQueueRepeats = buffer.repeats;
     this.renderQueueKey = buffer.key || null;
     this.renderQueueAnimStart = buffer.animStart || null;
     this.renderQueueAnimWord = buffer.animWord || null;
@@ -1254,6 +1261,7 @@ class PixiRenderer extends AbstractWorker {
     q.shadowOffX = src.shadowOffX || null;
     q.shadowOffY = src.shadowOffY || null;
     q.staticGen = src.staticGen || null;
+    q.repeats = src.repeats;
     q.key = src.key || null;
     q.animStart = src.animStart || null;
     q.animWord = src.animWord || null;
@@ -1288,6 +1296,7 @@ class PixiRenderer extends AbstractWorker {
     src.shadowOffX = this.renderQueueShadowOffX;
     src.shadowOffY = this.renderQueueShadowOffY;
     src.staticGen = this.renderQueueStaticGen;
+    src.repeats = this.renderQueueRepeats;
     src.key = this.renderQueueKey;
     src.animStart = this.renderQueueAnimStart;
     src.animWord = this.renderQueueAnimWord;
@@ -2315,6 +2324,8 @@ class PixiRenderer extends AbstractWorker {
         heightScaleY: cameraHeightScaleY(this.config),
         animClips: clips.source,
         animClock: clips.clock,
+        // N-563: a glow row never repeats its texture.
+        repeatPrograms: tail ? null : this._repeatPrograms,
         keyShare: {
           owner,
           keyBase: keyBase | 0,
@@ -2411,6 +2422,7 @@ class PixiRenderer extends AbstractWorker {
       // DX-GPUANIM phase 4: the clip table, for every program of the batch that reads the statics.
       animClips: indexed ? this._animClipTable().source : null,
       animClock: indexed ? this._animClipTable().clock : null,
+      repeatPrograms: this._repeatPrograms,
       // E-500: whether some frame of that table has heights (after it, which builds the table).
       heightFrames: this.assets.mapsTableHeights,
       // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
@@ -3828,6 +3840,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     if (this.autoGenerateMipmaps) {
       const bias = config.renderer?.mipmapBias ?? RENDERER_DEFAULTS.mipmapBias;
       applyMipmapBias(this._engineShaders, Number(bias));
+      this._repeatPrograms = new RepeatPrograms(this.pixiApp.renderer, this._useWebGpu);
     }
     this.scenery.initTilemapGidProgram();
     // E-475: what boot made links on the driver's threads while the page loads the assets; initialize waits for it.

@@ -20,6 +20,7 @@ import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS } from '../../src/render/instanced
 import { gbufWord } from '../../src/render/gbufWord.js';
 import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { makePackContext } from '../../src/render/gpuQueueLayout.js';
+import { RepeatPrograms } from '../../src/render/repeatPrograms.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 
@@ -83,12 +84,13 @@ function scene({ gbuf = false } = {}) {
 }
 
 /** Pixi with the scene's render-queue memory, its keyed entities batch, then its real init of the custom layers. */
-async function initPixi(s) {
+async function initPixi(s, repeatPrograms = null) {
   const m = s.renderQueueMemory;
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   px.config = s.config;
   px._useWebGpu = true;
   px._engineShaders = GPU_SHADERS;
+  px._repeatPrograms = repeatPrograms;
   px.customLayers.list = [];
   px.globalEntityCount = s.totalEntityCount;
   px.renderQueueEnabled = true;
@@ -294,4 +296,39 @@ test('the batch of a custom layer writes the owner of a decoration into the shar
   assert.equal(words.get(42), gbufWord(42, 5, 0), 'an entity: its own');
   assert.equal(words.get(entities + 7), gbufWord(42, 0, 0), 'a decoration of entity 42: its id');
   assert.equal(words.get(entities + 8), 0, 'a decoration of no entity');
+});
+
+// N-563: the programs that read a repeated texture without a line at each repeat's edge (repeatPrograms.test.js) are drawn
+// with by the queues whose frame holds one (the repeats column pre-render writes), and by no other.
+test('each queue draws with the programs for repeated textures in the frames that hold one, the glow rows never', async () => {
+  const s = scene();
+  const { px } = await initPixi(s, new RepeatPrograms({ pipeline: { weedTwinPipelines: () => true } }, true));
+  const owner = px.entitiesBatch;
+  const layers = ['fx', 'flat'].map((name) => layerNamed(px, name));
+  const batches = [owner, ...layers.map((cl) => cl.batch)];
+  for (const batch of batches) for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
+  const drawnWith = () => batches.map((batch) => /weedRead/.test(batch.mesh.shader.gpuProgram.fragment.source));
+  const q = px._entityUploadQ;
+  const drawFrame = (repeats) => {
+    batches.forEach((batch, i) => {
+      // The entities' batch on the rows of a layer's queue: it takes any queue of the render-queue memory.
+      const ref = layers[i === 0 ? 0 : i - 1].readRef;
+      fillLayer(ref, 50, 7);
+      ref.repeats[0] = repeats[i];
+      px._bindSpriteQueue(q, ref, 50);
+      assert.equal(batch.upload(q, { type: ref.type, depthDenom: MAX }), 50, batch._label);
+    });
+  };
+  // A batch starts one second program a frame: enough frames for all of them.
+  const draw = (repeats) => {
+    for (let frame = 0; frame < 8; frame++) drawFrame(repeats);
+    return drawnWith();
+  };
+  assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
+  assert.deepEqual(draw([1, 0, 0]), [true, false, false], 'the entities alone');
+  assert.ok(/weedRead/.test(owner._opRowShader.gpuProgram.fragment.source), 'the rows of the opaque pass too');
+  assert.ok(!/weedRead/.test(owner._opInnerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
+  assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
+  assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
+  assert.equal(px.keyedFollowerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
 });

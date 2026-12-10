@@ -70,6 +70,6 @@ test('N-563: a fill whose texture repeats takes its mip level from the place bef
     const body = source.slice(source.indexOf('weedRepeat('));
     assert.match(body, /(textureGrad|textureSampleGrad)\(uTexture/, name);
     const gradients = body.match(/(?:dFd[xy]|dpd[xy])\([^)]*\)/g);
-    assert.deepEqual(gradients.map((g) => g.slice(5)), ['vPlace)', 'vPlace)'], name);
+    assert.deepEqual(gradients.map((g) => g.slice(5).replace('in.', '')), ['vPlace)', 'vPlace)'], name);
   }
 });
