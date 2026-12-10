@@ -5,6 +5,8 @@ empties it.
 
 In the next release (since v0.18.0):
 
+- **A large atlas packs in a second** (N-539). The time grew with the square of the pictures: the LPC Crowd demo's 47 characters
+  (56 000 pictures) took 78 s to pack and take 0.6 s. The atlas is the same, byte for byte.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
 - **Saves are format 11; earlier ones do not load** (N-546). v0.18.0 changed what a save holds and left the number at 10, so

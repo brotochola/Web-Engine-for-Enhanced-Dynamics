@@ -1,0 +1,97 @@
+# Characters, the big atlas and its packing
+
+Started 2026-12-10 (the owner approved it that day). The status of each step is its row in the register
+([`hypotheses.json`](./hypotheses.json)); this file says why, how, and what decides each one.
+
+## Why
+
+The LPC Crowd demo (47 `.lpc` characters, 56 368 rectangles, 93 actions each) shows four costs:
+
+| Cost | On 2026-12-10 |
+| --- | --- |
+| A scene with a baked atlas downloads the loose files too | about 100 MB (`.lpc` 54, JSON 28, PNG 18.5) |
+| The piece animation tables repeat in every character, and every worker gets its own clone | about 37 MB a thread |
+| Navigation to the first draw (Chrome, GTX 1650, localhost, medians) | baked 7.6 s; packed at load 87 s with the old packer, 10.7 s with N-539's |
+| Every character keeps its own normal maps, however alike | 16.05 Mtexels; only identical ones share |
+
+What the 47 have in common was counted the same day: 656 422 layers hold 1 023 distinct placements (x, y, rotation, scale,
+alpha); the timings, events and step tables are equal in all of them; the only difference in the clips is the ground row
+of the two bodies (24 male, 23 female).
+
+## Decided by the owner
+
+- A scene loads the baked atlas or the loose files, never both.
+- LPC Crowd is baked by default; `?baked=0` stays to measure the pack.
+- The `.lpc` stays complete and generic: anybody's game can use one by itself.
+- A bake is a picture and a binary file read straight into typed arrays. Nothing is stored twice, in the bake or in memory.
+- Nothing old is supported: a bake of another version does not load and says how to bake again.
+- Normal maps that are alike enough are kept once.
+
+## API
+
+- `assets.bigAtlas` is `{ data: '….bin', image: '….webp' }` (it was `{ json, png, maps? }`). Two URLs, so both downloads start
+  at once; the binary names the pages past the first and the maps page.
+- With `bigAtlas`, the `textures`, `spritesheets`, `LpcCharacters` and `AdobeAnimateAnimations` declared beside it are the
+  bake's sources: nothing of them is fetched. The binary holds a hash of that declaration, and a scene whose declaration
+  changed since warns.
+- `assets.shareNormalsWithinDegrees` (E-603): 0 shares identical maps only.
+- Out of the types: `pieceInnerZ` (nobody read it), `pieceRotation` (its cosine and sine are what is read), and the other
+  per-layer arrays, which become a layer's two indexes.
+
+## Steps
+
+### 0. The packer (N-539, first half)
+
+Done: free rectangles are found by size and by place. 102.2 s to 1.0 s in Node, 78.2 s to 0.61 s in Chrome, byte-identical.
+
+### 1. Piece tables without repeats (E-601)
+
+`src/core/pieceTables.js`, run when the characters are compiled, so a packed scene gets it as a baked one does. One placement
+table for the scene, one piece table (texture, anchor) a character, two indexes a layer, and equal arrays (timings, events,
+LUT, steps) are the same array. All in one SharedArrayBuffer: a worker gets a reference.
+
+The GPU's clip table keeps its layout and its reads a vertex; equal layer runs and equal side rows are written once. One more
+indirection there (E-606, parked) would save about 8 MB of video memory and cost one to three more reads a vertex.
+
+Decided by: a test that reads every clip, step and layer from both forms and finds the same values; exact captures of
+`adobePieceCaptureScene`, `lpcCrowdScene` and `lpcDeathScene` against the commit before.
+
+### 2. The bake as a picture and a binary (N-566, N-567, E-602)
+
+- A CPU profile of the baked load first, a thread each: 3.6 s of its 7.6 pass between the last asset and the workers' start.
+- `src/core/atlas/atlasFile.js`, on the model of `staticFlowfieldFile.js`: magic, version, aligned sections, gzip inside. A column
+  a frame field, the names in one text block, step 1's tables with their texture ids resolved, and a small JSON head for what has
+  no fixed length (sheets' animations, direction tables, footprints, lathe profiles, parts).
+- The pictures as lossless WebP (4.9 MB against 18.5, the same pixels); a page past 16 383 px a side as PNG. The maps page is
+  data: it never passes a premultiplying canvas.
+- The page, `SpriteSheetRegistry` and the renderer read the columns; a character's pieces no longer travel as objects by name,
+  and their names are looked up on first use (E-602).
+- The bake scripts write it, the three demos are baked again, and LPC Crowd stops fetching its `.lpc` files.
+- The atlas cache keeps the same binary and takes `.lpc` and Adobe files, keyed by their bytes (N-539, second half).
+
+Decided by: packed and baked atlases equal column by column; pictures equal pixel by pixel; baked and packed captures of the three
+demos; a test that a baked scene asks for no loose file.
+
+### 3. Normal maps shared within a tolerance (E-603)
+
+An `.lpc`'s frames say which part they draw and where its origin is; parts of the same name are compared, aligned by it.
+In `paintMapsPage`, before the windows are placed: a part takes another's map when the mean angle between their normals is
+within the limit, and the texels that map lacks are filled with the part's own normals, so no edge is left unlit. When the
+filling costs more than a window of its own, it gets one. Sheets that say no part share identical maps only, as today.
+
+Simulated on the 47 (same body, same part): 15 degrees keep 17 % of the texels, 7.4 degrees mean error.
+
+Decided by: the owner, on captures of the lit crowd at exact, 10, 15 and 20 degrees, still and moving.
+
+### 4. The packer and the pixel loops in C (E-604, E-605)
+
+`wasm/atlasPack.c` with the lists the JavaScript has now; SIMD kernels for trimming, hashing and comparing where the atlas
+worker's profile says they pay, the copy into wasm memory counted. The worker makes an instance of `engine.wasm` (the page
+sends it compiled) with its own memory. Parity with the JavaScript, which moves to `tests/reference/`.
+
+The packer's ceiling is the 0.6 s the pack takes now; a kernel that does not win with its copies does not stay.
+
+## Final table
+
+`loadWaterfall` and `atlasBuildProbe`, three runs a side: LPC Crowd baked and with `?baked=0` (first and second visit), lit (the
+maps page's size), Predator and littleCity baked; then Predator and LPC Crowd playing, to see that no frame got dearer.
