@@ -77,6 +77,25 @@ In the next release (since v0.18.0):
   uncertain falls inside the sprite, a little dark. Leaves at the very edge of a lit tree are darker than before. It costs
   about 0.2 ms of GPU a frame in Predator (GTX 1650, 1080p); `lighting.lightEdges: false` stretches the light as before. In
   oblique views a sprite seen at zoom 5 to 8 loses the thin line it still had.
+- **A spawn that fails no longer costs a slot, or the game** (N-556). A setter, a constructor or a state's first `onEnter`
+  that throws, or a config that cannot be sent to another thread (a function in it), kept the slot for good. When the
+  spawn came from the page, logic0 met the same error at the start of every frame and nothing it runs moved again. The
+  slot goes back now and the error is told once, with the entity's class.
+- **An impulse, a `moveKinematicTo` or a `setAwake` given in `onSpawned`** reaches the body also when physics reads it
+  before it made one (N-556): the rocket hung where it spawned.
+- **A bullet's hit is for the entity it hit** (N-556): when that one died in the same frame, the next entity in its slot
+  took the damage.
+- **A load brings back which bodies feed a layer's compute shader** (N-556): a crate on fire came back with no fire.
+- **A circle's `offsetX` / `offsetY` turns with its body everywhere** (N-555), as it already did in the physics: rays,
+  bullets, neighbours, lights and the debug drawing looked for it unturned.
+- **An entity that comes back to a spatial worker, or gets its `visualRange` back, sees its neighbours at once** (N-555);
+  it could have an old list, or none, for up to 12 frames.
+- **A particle `lifespan` drawn under 1 ms, or negative, ends at once** (N-555); it lived 65 s or for ever, and kept its
+  slot. 0 as a number and Infinity still mean no end.
+- **`navigation.cellSize` may have a fraction** (N-555): the part cut off it left a strip at the world's right and bottom
+  with no paths.
+- **A ray that starts far outside the world reaches what is in it** (N-555); it answered no hit, and a line of sight from
+  there was clear through a wall.
 - **The types say what the engine has** (N-553): LiquidFun's particle calls, `Ray.castDir` and `linecastDir`, Box2d's
   hits, `Collider.setChain`, `Layer`'s own methods (`setStatic`, `setCover`, `setTiling`, `clear`, `updateTexture`,
   `updateBuffer`), `SoundManager.channel`. Gone from the types, as from the engine long ago: `Layer.setStaticBackground`
