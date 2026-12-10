@@ -15,18 +15,20 @@
  * --expect-diff: pass when the sides differ, for a knob that must change the picture.
  * --tolerance <n>: pass when no channel of any pixel differs by more than n of 255 (default 0).
  * --tolerance-at unshaded: the tolerance only where side A's unshaded target holds colour (the light composite adds
- * the unshaded pixels there, read back from the Pixi worker as --gbuf's targets are); a pixel anywhere else must be
+ * the unshaded pixels there, read back from the Pixi worker as --targets' are); a pixel anywhere else must be
  * the same byte for byte. Prints the differing pixels inside and outside, and the most a channel moves in each.
  * --wait-ms (default 3000), --headless (a real GPU needs headed Chrome), --save <dir>: keep both PNGs, and each
  * read-back target's texels as they came back (<target>-<w>x<h>-a.rgba and -b.rgba, RGBA8 rows from the top).
  * --channel chrome|chromium (chrome): the installed Chrome (the discrete GPU here) or Playwright's Chromium (the integrated
  * one), as glFrameRecorder's.
  * --chrome-arg <flag> (repeatable): a Chromium flag for both sides' browsers (--disable-gpu: Chromium without a GPU).
- * --gbuf: the light's G-buffer targets too (the face map and the entity ids map, read back from the Pixi worker byte for
- * byte, WebGL or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where
- * (their bounding box). The light pass shows only some of their bits, so a change there can leave the canvas as it was.
- * --lamp-map: the lamps' shadow map too (E-585: lighting.lampMapRT, its colour texels), compared as --gbuf's targets are.
- * --sun-map: the sun's shadow map too (the Pixi worker's sunMapRT), the same way.
+ * --targets <a,b,…|all>: the targets a frame is put together from too, read back from the Pixi worker byte for byte (WebGL
+ * or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where (their bounding
+ * box). The canvas shows only some of their bits, and an opaque one hides a wrong alpha, so a difference there can leave
+ * it as it was (M14). The names: face and ids (the light's G-buffer), lamp and sun (the shadow maps), light (the light's
+ * target), unshaded (the unshaded pass's), glows (the halos', under lightGlowResolution 1), floor (the floor's normals),
+ * scene (the frame under the SCREEN layers), layer:<name> (a custom layer with a target of its own). 'all' is each one the
+ * scene has made; a target only one side has fails the run.
  * Each target's line also gives the most each channel moves (r, g, b, a): a shadow map's texel is the height, the
  * caster's opacity and its id (b·256 + a), so a change of the casters' ids alone shows in b and a only.
  * Exit 0 on the verdict asked for, 1 otherwise.
@@ -44,7 +46,7 @@ const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
 const VIEWPORT = { width: 1280, height: 720 };
 
 function parseCli(argv) {
-  const opts = { query: [], queryA: [], queryB: [], chromeArgs: [], waitMs: 3000, tolerance: 0, expectDiff: false, headless: false };
+  const opts = { targets: [], query: [], queryA: [], queryB: [], chromeArgs: [], waitMs: 3000, tolerance: 0, expectDiff: false, headless: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
@@ -63,9 +65,7 @@ function parseCli(argv) {
     else if (arg === '--save') opts.save = next();
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
     else if (arg === '--channel') opts.channel = next();
-    else if (arg === '--gbuf') opts.gbuf = true;
-    else if (arg === '--lamp-map') opts.lampMap = true;
-    else if (arg === '--sun-map') opts.sunMap = true;
+    else if (arg === '--targets') opts.targets = next().split(',').filter(Boolean);
     else if (arg === '--tolerance-at') opts.toleranceAt = next();
     else throw new Error(`compareCaptures: unknown argument ${arg}`);
   }
@@ -111,16 +111,15 @@ async function capture(browser, root, opts, sideQuery) {
     );
     await page.waitForTimeout(opts.waitMs);
     const png = await captureCanvasPng(page);
-    let gbuf = null;
+    let targets = null;
     let unshaded = null;
-    const worker = opts.gbuf || opts.lampMap || opts.sunMap || opts.toleranceAt ? page.workers().find((w) => w.url().includes('pixiWorker')) : null;
-    const targets = [...(opts.gbuf ? ['face', 'ids'] : []), ...(opts.lampMap ? ['lamp'] : []), ...(opts.sunMap ? ['sun'] : [])];
-    if (targets.length) gbuf = worker ? await worker.evaluate(readGbufInWorker, targets) : { error: 'no Pixi worker' };
+    const worker = opts.targets.length || opts.toleranceAt ? page.workers().find((w) => w.url().includes('pixiWorker')) : null;
+    if (opts.targets.length) targets = worker ? await worker.evaluate(readTargetsInWorker, opts.targets) : { error: 'no Pixi worker' };
     if (opts.toleranceAt === 'unshaded') {
-      const read = worker ? await worker.evaluate(readGbufInWorker, ['unshaded']) : { error: 'no Pixi worker' };
+      const read = worker ? await worker.evaluate(readTargetsInWorker, ['unshaded']) : { error: 'no Pixi worker' };
       unshaded = read.error ? read : (read.unshaded ?? null);
     }
-    return { png, errors, gbuf, unshaded };
+    return { png, errors, targets, unshaded };
   } finally {
     await page.close();
     await server.close();
@@ -128,23 +127,28 @@ async function capture(browser, root, opts, sideQuery) {
 }
 
 /**
- * Runs in the Pixi worker: the light's targets named (--gbuf: 'face' and 'ids', the G-buffer; --tolerance-at: 'unshaded',
- * the unshaded pass's; --lamp-map: 'lamp', the lamps' shadow map; --sun-map: 'sun', the sun's) as they stand (the last frame's), each RGBA8 texel's
- * bytes in base64, read back exactly: a framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer
- * on WebGPU.
+ * Runs in the Pixi worker: the targets named (--targets; 'all': each one made) as they stand (the last frame's), each RGBA8
+ * texel's bytes in base64, read back exactly: a framebuffer over the texture and readPixels on WebGL, a copy to a mapped
+ * buffer on WebGPU.
  * @param {string[]} names
  */
-async function readGbufInWorker(names) {
+async function readTargetsInWorker(names) {
   const px = self.pixiRenderer;
   const r = px?.pixiApp?.renderer;
   const lighting = px?.lighting;
   if (!r || !lighting) return { error: 'no renderer or lighting in the Pixi worker' };
   const out = {};
-  const targets = { face: lighting.faceRT, ids: lighting.faceIdsRT, unshaded: lighting.unshadedRT, lamp: lighting.lampMapRT, sun: px.sunMapRT };
-  for (const name of names) {
+  const targets = {
+    face: lighting.faceRT, ids: lighting.faceIdsRT, lamp: lighting.lampMapRT, sun: px.sunMapRT, light: lighting.lightingRT,
+    unshaded: lighting.unshadedRT, glows: px.glowLayer.rt, floor: lighting.floorNormals.rt, scene: px.screenLayers.sceneRT,
+  };
+  for (const cl of px.customLayers.list) if (cl.rt || cl.rtOut) targets[`layer:${cl.layerName}`] = cl.rtOut || cl.rt;
+  for (const name of names.includes('all') ? Object.keys(targets) : names) {
     const rt = targets[name];
     if (!rt) continue;
     const src = rt.source;
+    // Pixi's targets are bgra8unorm unless they say otherwise (RGBA8 on WebGL, B first in WebGPU's memory).
+    if (src.format !== 'rgba8unorm' && src.format !== 'bgra8unorm') { out[name] = { error: `its format is ${src.format}` }; continue; }
     const w = src.pixelWidth;
     const h = src.pixelHeight;
     const bytes = new Uint8Array(w * h * 4);
@@ -159,6 +163,11 @@ async function readGbufInWorker(names) {
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       gl.bindFramebuffer(gl.FRAMEBUFFER, prev);
       gl.deleteFramebuffer(fb);
+      // The scene is drawn as the canvas is (screenLayers.js, flipY): on WebGL its first row is the bottom one.
+      if (name === 'scene') {
+        const rows = bytes.slice();
+        for (let y = 0; y < h; y++) bytes.set(rows.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      }
     } else {
       const device = r.gpu.device;
       const tex = r.texture.getGpuSource(src);
@@ -172,6 +181,13 @@ async function readGbufInWorker(names) {
       for (let y = 0; y < h; y++) bytes.set(mapped.subarray(y * bpr, y * bpr + w * 4), y * w * 4);
       buf.unmap();
       buf.destroy();
+      if (src.format === 'bgra8unorm') {
+        for (let i = 0; i < bytes.length; i += 4) {
+          const b = bytes[i];
+          bytes[i] = bytes[i + 2];
+          bytes[i + 2] = b;
+        }
+      }
     }
     let s = '';
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -180,10 +196,10 @@ async function readGbufInWorker(names) {
   return out;
 }
 
-/** --gbuf: each target's texels that differ between the sides, the most a channel moves, and their bounding box. */
-function diffGbuf(a, b) {
+/** --targets: each one's texels that differ between the sides, the most a channel moves, and their bounding box. */
+function diffTargets(a, b) {
   const rows = [];
-  if (!a || !b || a.error || b.error) return [{ name: 'gbuf', error: a?.error || b?.error || 'no read-back' }];
+  if (!a || !b || a.error || b.error) return [{ name: 'every target', error: a?.error || b?.error || 'no read-back' }];
   for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const x = a[name];
     const y = b[name];
@@ -301,15 +317,16 @@ async function main() {
     fs.mkdirSync(opts.save, { recursive: true });
     fs.writeFileSync(path.join(opts.save, 'a.png'), a.png);
     fs.writeFileSync(path.join(opts.save, 'b.png'), b.png);
-    for (const [side, read] of [['a', a.gbuf], ['b', b.gbuf]]) {
+    for (const [side, read] of [['a', a.targets], ['b', b.targets]]) {
       for (const [name, t] of Object.entries(read && !read.error ? read : {})) {
-        if (t && !t.error) fs.writeFileSync(path.join(opts.save, `${name}-${t.w}x${t.h}-${side}.rgba`), Buffer.from(t.b64, 'base64'));
+        const file = `${name.replace(/[^\w-]/g, '_')}-${t.w}x${t.h}-${side}.rgba`;
+        if (t && !t.error) fs.writeFileSync(path.join(opts.save, file), Buffer.from(t.b64, 'base64'));
       }
     }
   }
   const errors = [...a.errors, ...b.errors];
-  const gbuf = opts.gbuf || opts.lampMap || opts.sunMap ? diffGbuf(a.gbuf, b.gbuf) : [];
-  for (const row of gbuf) if (row.error) errors.push(`G-buffer ${row.name}: ${row.error}`);
+  const targets = opts.targets.length ? diffTargets(a.targets, b.targets) : [];
+  for (const row of targets) if (row.error) errors.push(`target ${row.name}: ${row.error}`);
   if (opts.toleranceAt === 'unshaded') {
     if (a.unshaded?.error) errors.push(`unshaded target: ${a.unshaded.error}`);
     else if (atMask?.error) errors.push(`unshaded mask: ${atMask.error}`);
@@ -318,11 +335,11 @@ async function main() {
   const pictureSame = atMask && !atMask.error
     ? atMask.outside.differing === 0 && atMask.inside.maxDelta <= opts.tolerance
     : diff.maxDelta <= opts.tolerance;
-  const same = pictureSame && gbuf.every((row) => row.error || row.maxDelta <= opts.tolerance);
+  const same = pictureSame && targets.every((row) => row.error || row.maxDelta <= opts.tolerance);
   const ok = errors.length === 0 && same !== opts.expectDiff;
-  const gbufText = gbuf
+  const targetsText = targets
     .filter((row) => !row.error)
-    .map((row) => `; ${row.name === 'lamp' ? 'lamps\' map' : row.name === 'sun' ? 'sun\'s map' : `G-buffer ${row.name}`}: ${row.differing} of ${row.texels} texels differ ` +
+    .map((row) => `; ${row.name}: ${row.differing} of ${row.texels} texels differ ` +
       `(${row.written} written on side A), max delta ${row.maxDelta}` +
       (row.box ? ` in [${row.box.join(', ')}] (by channel ${row.channelMax.join('/')})` : ''))
     .join('');
@@ -332,7 +349,7 @@ async function main() {
     : '';
   console.log(
     `${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query.join(' ')}] a[${opts.queryA.join(' ')}] b[${opts.queryB.join(' ')}]: ` +
-      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${maskText}${gbufText}` +
+      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${maskText}${targetsText}` +
       (errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''),
   );
   process.exitCode = ok ? 0 : 1;

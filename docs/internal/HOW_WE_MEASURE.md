@@ -558,9 +558,11 @@ A timing whose picture changed without being meant to does not exist, as a timin
 - **Off means the same bytes as main,** on both backends: `compareCaptures.mjs --vs main` on a still scene, tolerance
   0 unless the change states one (`--tolerance n`), `--expect-diff` for a knob that must change the picture.
   `screenIdentityCheck.mjs` does it for full-screen passes.
-- **It compares the final canvas.** A difference in a target the engine composites later can hide under an opaque
-  canvas (M14, open: Pixi's WebGPU `add` blend wrote half WebGL's alpha into transparent targets from Pixi 8's first
-  commit until 8.23).
+- **The canvas hides what it is put together from:** a wrong alpha under an opaque canvas (Pixi's WebGPU `add` blend wrote
+  half WebGL's into transparent targets from Pixi 8's first commit until 8.23), a texel of a shadow map nothing read. A
+  change to a pass, a blend or a target adds `--targets all` (M14): the G-buffer, the shadow maps, the light, the glows,
+  the unshaded pass and each layer's own target, compared byte for byte too. One backend against the other:
+  `--query-a backend=webgl --query-b backend=webgpu --targets all --tolerance 2`.
 - **A formula has its own check with a stated tolerance,** in the browser: `normalLightCheck.mjs`,
   `shadowOutlineCheck.mjs`, `depthSortCheck.mjs`, `lampSeparationCheck.mjs`, `spriteEdgeLightCheck.mjs` (a sprite's
   soft edge against each share lit by its own surface, N-480).
