@@ -76,3 +76,15 @@ test('a write that lands while Pixi packs the layer is drawn the next frame', ()
   for (const row of after(() => (a.tint = 0x123456))) assert.equal((row.tint & 0xffffff) >>> 0, 0x123456);
   for (const row of after(() => {})) assert.equal((row.tint & 0xffffff) >>> 0, 0xffffff);
 });
+
+test('a mesh that fills its collider takes the new shape', () => {
+  const widthOf = (rows) => {
+    const x = rows.flatMap((row) => [row.corners[0], row.corners[2], row.corners[4]]);
+    return Math.max(...x) - Math.min(...x);
+  };
+  assert.equal(widthOf(after(() => Collider.setSize(a.index, 60, 20))), 60);
+  assert.equal(widthOf(after(() => (a.width = 80))), 80);
+  assert.equal(after(() => (a.radius = 12)).length, 6, 'a circle is drawn as an octagon');
+  assert.equal(after(() => Collider.makePolygon(a.index, [0, 0, 10, 0, 0, 10])).length, 1);
+  assert.equal(Math.min(...after(() => Collider.setOffset(a.index, 5, 0))[0].corners), 0);
+});

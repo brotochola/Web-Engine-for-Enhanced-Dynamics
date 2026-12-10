@@ -19,9 +19,16 @@ import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { BODY_DIRTY, markBodyDirty, remakeBody } from '../box2d/box2dBodySync.js';
 import { Transform } from './transform.js';
 import { SpriteRenderer } from './spriteRenderer.js';
+import { markMeshCollider } from './meshRenderer.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 
 const _chainFailWarned = new Set();
+
+/** Entity i's shape, size or offset changed: for its body, and for a mesh that fills this collider. */
+function geometryChanged(i) {
+  markBodyDirty(i, BODY_DIRTY.GEOMETRY);
+  markMeshCollider(i);
+}
 
 class Collider extends Component {
   // Array schema - defines all collision properties
@@ -185,7 +192,7 @@ class Collider extends Component {
     Collider.setPolygonShape(index);
 
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
     return true;
   }
 
@@ -343,26 +350,26 @@ class Collider extends Component {
   static setShapeType(index, shapeType) {
     Collider.shapeType[index] = shapeType | 0;
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /** @param {number} index @param {number} x */
   static setOffsetX(index, x) {
     Collider.offsetX[index] = Number(x) || 0;
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /** @param {number} index @param {number} y */
   static setOffsetY(index, y) {
     Collider.offsetY[index] = Number(y) || 0;
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /** Both offsets, one body mark. @param {number} index @param {number} x @param {number} y */
   static setOffset(index, x, y) {
     Collider.offsetX[index] = Number(x) || 0;
     Collider.offsetY[index] = Number(y) || 0;
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /**
@@ -378,7 +385,7 @@ class Collider extends Component {
       Collider.shapeType[index] = ShapeType.Circle;
     }
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /**
@@ -393,7 +400,7 @@ class Collider extends Component {
       Collider.shapeType[index] = ShapeType.Box;
     }
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /**
@@ -408,7 +415,7 @@ class Collider extends Component {
       Collider.shapeType[index] = ShapeType.Box;
     }
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /**
@@ -426,7 +433,7 @@ class Collider extends Component {
       Collider.shapeType[index] = ShapeType.Box;
     }
     RigidBody.syncMassFromCollider(index);
-    markBodyDirty(index, BODY_DIRTY.GEOMETRY);
+    geometryChanged(index);
   }
 
   /** @param {number} index @param {number} layer - 0..31 */

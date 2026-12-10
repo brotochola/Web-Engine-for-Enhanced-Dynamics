@@ -111,6 +111,14 @@ export const markMeshPaint = markPaint;
 /** The MESH layers need packing again: which rows a layer holds changed (an entity's layer). */
 export const markMeshRows = bumpOutsetEpoch;
 
+/** Entity i's collider has another shape: a mesh that fills it is packed again (one with a mesh of its own is not). */
+export function markMeshCollider(i) {
+  const active = MeshRenderer.active;
+  if (!active || active[i] === 0) return;
+  const own = MeshGeometry.vertOffset;
+  if (!own || own[i] < 0) bumpOutsetEpoch();
+}
+
 /** MeshGeometry holds one mesh an entity, and while its ShadowCaster holds a volume it is the volume's (DX-VOLUME). */
 function heldByVolume(i) {
   const held = MeshRenderer.volumeColumn;
