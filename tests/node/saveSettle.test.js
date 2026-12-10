@@ -8,7 +8,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 
 globalThis.window = globalThis.window || {};
 const { Scene } = await import('../../src/core/scene.js');
-const { saveGame, SaveStore } = await import('../../src/core/save/saveGame.js');
+const { captureSavePayload, saveGame, SaveStore } = await import('../../src/core/save/saveGame.js');
 
 // B23 (part). saveGame read every SAB on main while the workers ran, so a save
 // could catch a re-mesh, a joint or a physics step half done, with LiquidFun
@@ -22,6 +22,7 @@ function fakeScene(replyDelays) {
   const log = [];
   const scene = {
     state: { pause: false },
+    _pauses: 0,
     config: {},
     _barrier: null,
     _barrierSeq: 0,
@@ -133,4 +134,80 @@ test('two pauseAndSettle() at once both resolve', async () => {
   const settled = Promise.all([scene.pauseAndSettle(), scene.pauseAndSettle()]).then(() => 'settled');
   const late = new Promise((r) => setTimeout(r, 300, 'the first never did'));
   assert.equal(await Promise.race([settled, late]), 'settled');
+});
+
+/** Runs `during(scene, save)`, whose saves read the world through `scene`; whether each found every worker idle. */
+async function savesOf(scene, during) {
+  let running = 0; // workers that have not answered since the last message they got
+  for (const worker of scene.workers.list) {
+    const post = worker.postMessage;
+    let idle = scene.state.pause;
+    if (!idle) running++;
+    const setIdle = (now) => {
+      if (now !== idle) running += now ? -1 : 1;
+      idle = now;
+    };
+    worker.postMessage = (m) => {
+      post(m);
+      if (m.msg === 'pause') setTimeout(setIdle, 3, true); // the frame it is in ends first
+      if (m.msg === 'resume') setIdle(false);
+    };
+  }
+  const idleAtRead = [];
+  Object.defineProperty(scene, 'registeredClasses', {
+    get() {
+      idleAtRead.push(running === 0);
+      return [];
+    },
+  });
+  scene.totalEntityCount = 0;
+  const put = SaveStore.put;
+  SaveStore.put = async (id) => ({ id });
+  try {
+    await during(scene, (id) => saveGame(scene, id));
+  } finally {
+    SaveStore.put = put;
+  }
+  return idleAtRead;
+}
+
+test('a save right after pause() waits for the workers to stop, and leaves the game paused', async () => {
+  const { scene } = fakeScene([6, 8]);
+  const idle = await savesOf(scene, async (s, save) => {
+    s.pause();
+    await save('paused');
+  });
+  assert.deepEqual([...new Set(idle)], [true], 'the world was read while a worker still ran');
+  assert.equal(scene.state.pause, true);
+});
+
+test('two saves at once: each reads a stopped world, and the game runs again after them', async () => {
+  const { scene } = fakeScene([6, 8]);
+  const idle = await savesOf(scene, (s, save) => Promise.all([save('auto'), save('player')]));
+  assert.deepEqual([...new Set(idle)], [true], 'the world was read while a worker still ran');
+  assert.equal(scene.state.pause, false);
+});
+
+test('a game paused while it saves stays paused', async () => {
+  const { scene } = fakeScene([6, 8]);
+  await savesOf(scene, async (s, save) => {
+    const saved = save('auto');
+    s.pause(); // the player opens the pause menu
+    await saved;
+  });
+  assert.equal(scene.state.pause, true);
+});
+
+test('a save for a restart keeps the world stopped and says whether the game was paused, not whether a save was', async () => {
+  for (const pausedByPlayer of [false, true]) {
+    const { scene } = fakeScene([6, 8]);
+    await savesOf(scene, async (s, save) => {
+      if (pausedByPlayer) s.pause();
+      const auto = save('auto');
+      const payload = await captureSavePayload(s, { staysPaused: true });
+      await auto;
+      assert.equal(payload.wasPaused, pausedByPlayer);
+      assert.equal(s.state.pause, true);
+    });
+  }
 });

@@ -11,7 +11,6 @@ function fakeEngine() {
   const fatal = [];
   const loads = [];
   const scene = Object.assign(new LostScene(), {
-    state: { pause: false },
     sceneScriptUrl: 'http://x/scene.js',
     data: { level: 3 },
     _showFatalErrorMessage: (worker, title) => fatal.push(title),
@@ -46,7 +45,7 @@ test('a game that was paused when the GPU went comes back paused, unless it was 
       engine.currentScene = next;
       if (resumed) engine.resume(); // the player's click on the pause menu, while it loads
     };
-    scene.state.pause = true;
+    engine._captureGpuLossSave = async () => ({ sceneName: 'LostScene', entities: [], wasPaused: true });
     engine._onGpuLost(scene, 'webgpu');
     await settle();
     assert.equal(next.state.pause, !resumed);

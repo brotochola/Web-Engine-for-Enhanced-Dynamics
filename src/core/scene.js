@@ -367,6 +367,8 @@ class Scene extends SceneCore {
     this.state = {
       pause: false,
     };
+    /** The pause() calls so far: a save tells by it that the game paused while it read the world. */
+    this._pauses = 0;
 
     // Apply all default config values
     this._applyConfigDefaults();
@@ -3281,6 +3283,7 @@ class Scene extends SceneCore {
 
   pause() {
     this.state.pause = true;
+    this._pauses++;
     Time._stopSimClock();
     this._postToRunning('pause');
   }

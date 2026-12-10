@@ -161,13 +161,25 @@ export async function saveGame(scene, slotId, options = {}) {
  */
 export async function captureSavePayload(scene, options = {}) {
   if (!scene) throw new Error('SaveGame: no scene');
+  const payload = (lastCapture.get(scene) ?? Promise.resolve()).then(() => captureStoppedWorld(scene, options));
+  lastCapture.set(scene, payload.then(() => {}, () => {}));
+  return payload;
+}
+
+/** When each scene's last capture ends (never the payload). One at a time: the first's end sets the world running. */
+const lastCapture = new WeakMap();
+
+async function captureStoppedWorld(scene, options) {
   // Capture a stopped world. Running workers write the buffers read below, so
   // a save could catch a re-mesh, a joint or a physics step half done, and the
   // LiquidFun particles and the bodies would come from different frames. A
   // manual-step scene is already stopped between steps (resume would start it).
-  const settle =
-    !scene.config?.manualStep && !scene.state?.pause && typeof scene.pauseAndSettle === 'function';
-  if (settle) await scene.pauseAndSettle();
+  // A game that just paused is settled too: its workers may still be in a frame.
+  const settle = !scene.config?.manualStep && typeof scene.pauseAndSettle === 'function';
+  const wasPaused = scene.state?.pause === true;
+  const settled = settle ? scene.pauseAndSettle() : null;
+  const pauses = scene._pauses; // one more at the end: the game paused meanwhile
+  await settled;
   loadMark('save settled');
   let payload;
   let liquidFun = null;
@@ -200,8 +212,10 @@ export async function captureSavePayload(scene, options = {}) {
     payload = buildSavePayload(scene, globals, { allEntities: options.allEntities === true });
     loadMark('save built');
   } finally {
-    if (settle && options.staysPaused !== true) scene.resume();
+    if (settle && !wasPaused && scene._pauses === pauses && options.staysPaused !== true) scene.resume();
   }
+  // Nobody stores that one: whether the game was paused, for whoever starts it again (a GPU loss).
+  if (options.staysPaused === true) payload.wasPaused = wasPaused || scene._pauses !== pauses;
   return payload;
 }
 

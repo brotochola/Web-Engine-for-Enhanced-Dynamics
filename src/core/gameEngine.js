@@ -614,10 +614,9 @@ class GameEngine {
       return;
     }
     loadMark('gpu lost');
-    const paused = scene.state.pause; // before the save, which pauses it
     const save = this._captureGpuLossSave(scene);
     save.catch(() => {}); // a failed capture is reported by the restart that awaits it, or by nobody if none comes
-    this._gpuLoss = { scene, backend, save, paused, timer: 0 };
+    this._gpuLoss = { scene, backend, save, timer: 0, resumed: false };
     if (backend === 'webgpu') {
       this._restartAfterGpuLoss();
       return;
@@ -676,7 +675,7 @@ class GameEngine {
         params: sceneParams().toString(),
         restorePayload: payload,
       });
-      if (this._gpuLoss.paused) this.pause(); // after its first frames: the world stands behind the pause menu
+      if (payload.wasPaused && !this._gpuLoss.resumed) this.pause(); // after its first frames: the world stands behind the pause menu
       console.info(
         `[WeedJS] the game restarted after a GPU loss: ${(payload.entities || []).reduce((n, t) => n + t.indices.length, 0)} entities, the save ready ` +
           `${Math.round(t1 - t0)} ms after the restart began, the scene back ${Math.round(performance.now() - t1)} ms later`
@@ -714,7 +713,7 @@ class GameEngine {
   }
 
   resume() {
-    if (this._gpuLoss) this._gpuLoss.paused = false;
+    if (this._gpuLoss) this._gpuLoss.resumed = true;
     if (this.currentScene) {
       this.currentScene.resume();
     }
