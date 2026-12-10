@@ -603,9 +603,10 @@ export const CASES = {
     write({ sab }, stop) {
       const ring = bindImpactRing(sab, 64);
       const src = new Float32Array(8 * IMPACT_FLOATS);
+      const NO_LIVES = new Int32Array(0); // the records hold counts here, not entities
       return loop(stop, (k) => {
         for (let j = 0; j < 8; j++) for (let f = 0; f < IMPACT_FLOATS; f++) src[j * IMPACT_FLOATS + f] = ((k * 8 + j) & 0x3fffff) + f;
-        publishImpacts(ring, src, 8);
+        publishImpacts(ring, src, 8, NO_LIVES);
         pause(2000);
       });
     },

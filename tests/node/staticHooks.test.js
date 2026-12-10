@@ -146,7 +146,7 @@ test('a type with only static hooks gets each one with its index first and its c
   lw._impactRead = Atomics.load(lw._impactRing.header, 0);
   const shot = new Float32Array(IMPACT_FLOATS);
   shot.set([6, 25, 1, 2, 7, 0]);
-  publishImpacts(writer, shot, 1);
+  publishImpacts(writer, shot, 1, Transform.life);
   lw._pollImpacts();
   assert.deepEqual(heard, [['onGotShot', Coin, 6, 25, 1, 2, 7, 0]]);
 
@@ -254,7 +254,7 @@ test('a bullet hitting a type with no onGotShot makes no instance (it made one f
   Transform.active[3] = 1;
   const shot = new Float32Array(IMPACT_FLOATS);
   shot.set([3, 25, 1, 2, 7, 0]);
-  publishImpacts(writer, shot, 1);
+  publishImpacts(writer, shot, 1, Transform.life);
   lw._pollImpacts();
   assert.equal(made(lw), 0, 'no instance made');
   Transform.active.fill(0);

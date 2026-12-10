@@ -1595,7 +1595,7 @@ class ParticleWorker extends AbstractWorker {
       this._maxImpactsPerFrame
     );
     // N-129: this frame's impacts after the ones the logic workers have not all read.
-    if (this._impactRing !== null) publishImpacts(this._impactRing, this._impactData, this._impactHeader[0]);
+    if (this._impactRing !== null) publishImpacts(this._impactRing, this._impactData, this._impactHeader[0], Transform.life);
     if (!this._impactCapWarned && this._maxImpactsPerFrame > 0 && this._impactHeader[0] >= this._maxImpactsPerFrame) {
       this._impactCapWarned = true;
       console.warn(

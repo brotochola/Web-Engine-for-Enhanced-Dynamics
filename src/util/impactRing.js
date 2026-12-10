@@ -5,11 +5,15 @@
 // the batch whose number it had not seen. A logic worker that missed a particle frame lost that frame's impacts, and one
 // reading while the next batch was written could read a mix of the two.
 //
-// Now a ring of impact records, IMPACT_FLOATS floats each (entity, damage, x, y, owner, shooter type), after a header
+// Now a ring of impact records, IMPACT_FLOATS floats each (entity, damage, x, y, owner, then the shooter's type in 8 bits
+// and the low 16 of the entity's life above them: 24 bits, all that a float32 holds exactly), after a header
 // whose word 0 counts the impacts ever published (an int32 that wraps). The particle worker (its one writer) writes a
 // frame's impacts after the last ones and then publishes the count; each logic worker reads from where it stopped up to
 // the published count. The ring holds RING_FRAMES frames of the most impacts a frame keeps, so a logic worker up to that
 // many particle frames behind loses nothing; one further behind loses the oldest, and says so.
+//
+// The life (Transform.life, moved by a despawn) is the one the entity had when it was hit: a logic worker skips an impact
+// on one that died since, whose slot may have another entity by then.
 
 export const IMPACT_FLOATS = 6;
 const HEADER_BYTES = 64;
@@ -41,10 +45,11 @@ export function bindImpactRing(buffer, maxImpactsPerFrame) {
 }
 
 /**
- * The writer: `n` impacts of `src` (IMPACT_FLOATS floats each, from index 0) after the ring's last, then published.
- * More than the ring holds keeps the last of them.
+ * The writer: `n` impacts of `src` (IMPACT_FLOATS floats each, from index 0; the shooter's type alone in the last) after
+ * the ring's last, each with its entity's life of `lives` (Transform.life), then published. More than the ring holds
+ * keeps the last of them.
  */
-export function publishImpacts(ring, src, n) {
+export function publishImpacts(ring, src, n, lives) {
   if (!(n > 0)) return;
   const d = ring.data;
   const mask = ring.mask;
@@ -57,7 +62,7 @@ export function publishImpacts(ring, src, n) {
     d[o + 2] = src[s + 2];
     d[o + 3] = src[s + 3];
     d[o + 4] = src[s + 4];
-    d[o + 5] = src[s + 5];
+    d[o + 5] = src[s + 5] + (lives[src[s] | 0] & 0xffff) * 256;
   }
   Atomics.store(ring.header, 0, (at + n) | 0);
 }

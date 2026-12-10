@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { BulletPool } from '../../src/core/bulletPool.js';
 import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
 
 // N-129: processImpacts sent each impact to the logic worker targetId % workers, where ticks and collision callbacks
@@ -13,28 +15,32 @@ import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '
 
 const MAX_IMPACTS = 64;
 
-/** The real logic worker bound to a fresh impact ring, as its init binds it, and the ring's writer side. */
+/** Bind `worker` to a fresh impact ring, as its init binds it. Returns the ring's writer side. */
+function bindRing(worker) {
+  const buffer = new SharedArrayBuffer(impactRingBytes(MAX_IMPACTS));
+  worker._impactRing = bindImpactRing(buffer, MAX_IMPACTS);
+  worker._impactData = worker._impactRing.data;
+  worker._impactMask = worker._impactRing.mask;
+  worker._impactRead = Atomics.load(worker._impactRing.header, 0);
+  worker._impactsLostWarned = false;
+  return bindImpactRing(buffer, MAX_IMPACTS);
+}
+
+/** The real logic worker on a fresh impact ring, and the ring's writer side. */
 async function ringWorker() {
   const worker = await loadWorker('logicWorker.js', 'logicWorker');
   // E-528: an impact reads its target's entity type (a static onGotShot); every target here is type 0, with none.
   // Room for every target id the tests shoot (up to 50): an id past the columns reads no type, and hears nothing.
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(64)), 64);
   Transform.active.fill(1);
-  const buffer = new SharedArrayBuffer(impactRingBytes(MAX_IMPACTS));
-  const ring = bindImpactRing(buffer, MAX_IMPACTS);
-  worker._impactRing = bindImpactRing(buffer, MAX_IMPACTS);
-  worker._impactData = worker._impactRing.data;
-  worker._impactMask = worker._impactRing.mask;
-  worker._impactRead = Atomics.load(worker._impactRing.header, 0);
-  worker._impactsLostWarned = false;
-  return { worker, ring };
+  return { worker, ring: bindRing(worker) };
 }
 
 /** A particle frame's impacts on `targets` (damage 10 + k), published as the particle worker publishes them. */
 function particleFrame(ring, targets, damage0 = 10) {
   const src = new Float32Array(targets.length * IMPACT_FLOATS);
   targets.forEach((id, k) => src.set([id, damage0 + k, 1, 2, 99, 3], k * IMPACT_FLOATS));
-  publishImpacts(ring, src, targets.length);
+  publishImpacts(ring, src, targets.length, Transform.life);
 }
 
 /** Every shot a poll of `worker` runs, as [entity, damage], with every target listening. */
@@ -132,4 +138,64 @@ test('a shotgun\'s pellets in one frame: the one that kills is the last the targ
   particleFrame(ring, [4, 4, 4, 4, 4, 4]);
   worker._pollImpacts();
   assert.equal(kills, 1);
+});
+
+test('an asteroid that splits when it dies: the pellets left hit neither piece, in its slot or not', async () => {
+  const shots = [];
+  class Asteroid extends GameObject {
+    onSpawned(config) {
+      this.hp = config.hp ?? 25;
+    }
+    onGotShot(damage, hitX, hitY, ownerId, shooterEntityType) {
+      shots.push([this.hp, shooterEntityType]);
+      this.hp -= damage;
+      if (this.hp > 0) return;
+      this.despawn();
+      for (const x of [0, 9]) GameObject._spawnAt(Asteroid, { x, y: 0, hp: 5 }, -1, false);
+    }
+  }
+  const { logic } = await buildSaveWorld([{ class: Asteroid, pool: 8, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+  const ring = bindRing(logic);
+  const big = GameObject._spawnAt(Asteroid, { x: 0, y: 0 }, -1, false);
+  logic.processListUpdates();
+
+  particleFrame(ring, [big, big, big, big, big], 13); // 13 + 14 kill it
+  logic._pollImpacts();
+  logic.processListUpdates();
+
+  assert.deepEqual(shots, [[25, 3], [12, 3]]);
+  assert.equal(liveIndicesOf(Asteroid).length, 2, 'both pieces live');
+  assert.ok(liveIndicesOf(Asteroid).includes(big), 'one of them in its slot');
+  particleFrame(ring, [big], 1);
+  logic._pollImpacts();
+  assert.deepEqual(shots[2], [5, 3], 'and a later bullet hits it');
+});
+
+test('an entity spawned in the slot of one that died since it was hit is not shot', async () => {
+  const shots = [];
+  class Enemy extends GameObject {
+    static onGotShot(i, damage) {
+      shots.push([i, damage]);
+    }
+  }
+  const { logic } = await buildSaveWorld([{ class: Enemy, pool: 4, live: 1 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+  const [i] = liveIndicesOf(Enemy);
+  // The particle worker's frame, while logic's runs: its bullet tick (one hit, on i) and what it publishes of it...
+  const particles = await loadWorker('particleWorker.js', 'particleWorker');
+  particles._impactRing = bindRing(logic);
+  particles._impactHeader = Int32Array.of(1, 1);
+  particles._impactData = Float32Array.of(i, 10, 1, 2, 99, 3);
+  particles._maxImpactsPerFrame = MAX_IMPACTS;
+  const { tick } = BulletPool;
+  BulletPool.tick = () => ({ activeCount: 0 });
+  try {
+    particles.tickAllBullets(16, 1);
+  } finally {
+    BulletPool.tick = tick;
+  }
+  assert.equal(Atomics.load(particles._impactRing.header, 0), 1);
+  Enemy.despawn(i); // ... where it dies of something else, and the next one takes its slot
+  assert.equal(GameObject._spawnAt(Enemy, { x: 500, y: 0 }, -1, false), i);
+  logic._pollImpacts();
+  assert.deepEqual(shots, []);
 });

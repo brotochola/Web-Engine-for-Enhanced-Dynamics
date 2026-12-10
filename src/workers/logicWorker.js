@@ -2366,6 +2366,7 @@ class LogicWorker extends AbstractWorker {
     const pins = GameObject.forceProcessOnLogicWorker;
     const entityType = Transform.entityType;
     const active = Transform.active;
+    const life = Transform.life;
     const staticShot = this.staticHooks.onGotShot;
     const shotMethod = this.gotShotMethodByType;
 
@@ -2374,14 +2375,16 @@ class LogicWorker extends AbstractWorker {
       const targetId = impactData[base] | 0;
       const pin = pins !== null ? pins[targetId] : -1;
       if (pin >= 0 ? pin !== myIndex : targetId % totalWorkers !== myIndex) continue;
-      // It died since it was hit, of the pellet before this one as a rule: the dead are not shot.
-      if (active[targetId] !== 1) continue;
+      // It died since it was hit, of the pellet before this one as a rule: the dead are not shot, nor the entity that
+      // has the slot now (impactRing.js: the target's life above the shooter's type).
+      const typeAndLife = impactData[base + 5] | 0;
+      if (active[targetId] !== 1 || (life[targetId] & 0xffff) !== typeAndLife >>> 8) continue;
 
       const damage = impactData[base + 1];
       const hitX = impactData[base + 2];
       const hitY = impactData[base + 3];
       const ownerId = impactData[base + 4] | 0;
-      const shooterEntityType = impactData[base + 5] | 0;
+      const shooterEntityType = typeAndLife & 0xff;
 
       // E-528: the type's static onGotShot, with no instance (an index outside the pools reads undefined: no type).
       const type = entityType[targetId];
