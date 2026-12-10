@@ -1703,7 +1703,7 @@ export function teardownSceneSharedState(scene) {
 
   Sun.unbind();
 
-  Camera._data = null;
+  Camera._reset();
   Time.unbind();
   Tween.unbind();
   unbindPoolExhaustion();

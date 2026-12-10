@@ -42,6 +42,18 @@ export function deadzoneCenter(entityX, entityY, centerX, centerY, halfW, halfH,
   return dest;
 }
 
+/** What a game sets on the camera for one scene: Camera._reset puts these back when it ends. */
+const SCENE_SETTINGS = Object.freeze({
+  _worldWidth: Infinity,
+  _worldHeight: Infinity,
+  _maxZoom: 50,
+  _smoothing: 0.1,
+  _freePanSpeed: 10,
+  _freeZoomSensitivity: 0.001,
+  _freeSmoothing: 0.15,
+  _freeArrows: true,
+});
+
 /**
  * Static Camera class for managing viewport state
  * Camera data is stored in a SharedArrayBuffer Float32Array[17]:
@@ -94,8 +106,8 @@ export class Camera {
   static _heightScaleY = 0;
 
   // World bounds (for clamping camera to world edges)
-  static _worldWidth = Infinity;
-  static _worldHeight = Infinity;
+  static _worldWidth = SCENE_SETTINGS._worldWidth;
+  static _worldHeight = SCENE_SETTINGS._worldHeight;
 
   /** Reused by getViewportBounds() when no out-param is passed. */
   static _viewportBoundsScratch = {
@@ -120,10 +132,10 @@ export class Camera {
   static _viewExtScratch = { halfW: 0, halfH: 0 };
 
   // Zoom limits
-  static _maxZoom = 50;
+  static _maxZoom = SCENE_SETTINGS._maxZoom;
 
   // Smoothing factor for camera follow (0-1, lower = smoother)
-  static _smoothing = 0.1;
+  static _smoothing = SCENE_SETTINGS._smoothing;
 
   /** Published physics pose (logic worker latch). Null until a pose frame exists. */
   static _poseX = null;
@@ -158,10 +170,10 @@ export class Camera {
 
   // Free-cam (WASD/arrows pan + wheel zoom). Ticked by Scene via updateFree().
   static _free = false;
-  static _freePanSpeed = 10;
-  static _freeZoomSensitivity = 0.001;
-  static _freeSmoothing = 0.15;
-  static _freeArrows = true;
+  static _freePanSpeed = SCENE_SETTINGS._freePanSpeed;
+  static _freeZoomSensitivity = SCENE_SETTINGS._freeZoomSensitivity;
+  static _freeSmoothing = SCENE_SETTINGS._freeSmoothing;
+  static _freeArrows = SCENE_SETTINGS._freeArrows;
   static _freeMaxZoom = null;
   static _freeFollowX = 0;
   static _freeFollowY = 0;
@@ -173,6 +185,13 @@ export class Camera {
   // ============================================
   // INITIALIZATION
   // ============================================
+
+  /** The scene ends: no buffer, and its zoom limit, smoothing and free camera's options do not pass to the next scene. */
+  static _reset() {
+    this.setFree(false);
+    this._data = null;
+    Object.assign(this, SCENE_SETTINGS);
+  }
 
   /**
    * Initialize camera with shared data buffer

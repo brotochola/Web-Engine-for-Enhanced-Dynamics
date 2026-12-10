@@ -3203,7 +3203,6 @@ class Scene extends SceneCore {
   async destroy() {
     debugWorkerLog(`🔴 Scene ${this.constructor.name}: Destroying...`);
 
-    Camera.setFree(false);
     GrabSystem.reset();
     if (typeof document !== 'undefined') document.getElementById('weed-entity-errors')?.remove();
 
