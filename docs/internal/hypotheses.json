@@ -28909,7 +28909,8 @@
       "records": [
         "R-2385",
         "R-2393",
-        "R-2394"
+        "R-2394",
+        "R-2421"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -29020,7 +29021,8 @@
         "R-2405",
         "R-2414",
         "R-2416",
-        "R-2418"
+        "R-2418",
+        "R-2419"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -29110,7 +29112,7 @@
       "id": "N-563",
       "kind": "bug",
       "area": "renderer",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-10",
       "title": "A texture repeated with setTileWorld or setTileLocal shows a line at every repeat's edge since the atlas has mip levels",
       "aliases": [],
@@ -29118,7 +29120,8 @@
       "records": [
         "R-2402",
         "R-2410",
-        "R-2417"
+        "R-2417",
+        "R-2420"
       ],
       "result": "Gone on fills and sprites, WebGL and WebGPU; scenes with no pattern byte for byte the same. Left: the light's line beside an empty part of the atlas.",
       "statusText": "Found 2026-12-10 in the procedural tree's ground and drawn on both backends in tests/bench/checks/textureRepeatScene.js. The collider fills and the sprites are fixed (R-2402, R-2417). What is left is a dark line of light at the repeats of a small tile beside an empty part of the atlas, in lit oblique scenes with walls.",
@@ -51971,6 +51974,36 @@
       "title": "Predator's battle changed with the bullets: 7 % more people alive, so it does not compare across that commit",
       "verdict": "note",
       "text": "Bullets that hit what they start inside (e04120dd) change Predator's battle, and so the load of every scene run on it.\n\nWho hits whom in the first 8 s, before (7a620548) and after: soldier on soldier 32 372 → 8 746 impacts, soldier on civilian\n7 351 → 8 313. A shot at arm's length used to fly through the civilian in front of the muzzle and into the squad behind him;\nnow it stops in him. Civilians near the squad fall sooner and the volley ends sooner: 41 400 → 18 000 impacts in 6 s, two runs a\nside. Twenty seconds in, 5 893 soldiers are alive, not 4 811, and 9 418 civilians, not 9 464: 7 % more people.\n\n**Before comparing Predator across this commit** (the release's measure:all against v0.18.0, the scoreboard): the two sides do\nnot carry the same load, so a difference of a few per cent there is the battle's, not the engine's. Compare the engine with\nscenes that do not shoot, or with both sides on this demo.\n\nThe opening volley passes 512 impacts in one particle frame, which the demo's `bullet.maxImpactsPerFrame` dropped with a\nwarning: 1024 now."
+    },
+    {
+      "id": "R-2419",
+      "date": "2026-12-10",
+      "time": "14:09",
+      "timeFrom": "recorded",
+      "title": "Saves find characters, clips, layers, textures and FSM states by name, as sprites",
+      "verdict": "kept",
+      "text": "The owner's answer of 2026-12-10: a save has to survive an update that reorders what the game lists. What R-2416 left\nopen is done, while format 11 is not released (the version stays 11).\n\nA save's rows held characters, clips, actions, layers, textures (a mesh's, the liquid's, a shadow's own frame),\ndirectionless animations, glow layers and FSM states by their place in a list; only sprites were found by name.\n`src/core/save/savedNames.js` finds all of them by name: one description per kind (its columns, the names of a number, the\nnumber of names), a section NAMES (tag 22, where SPRITE_NAMES was) and one rewrite of the payload before a load. What the\ngame dropped is not drawn or is the default, with one warning; a dropped sprite kept its old number, which is another sprite.\n\n- `tests/node/saveNames.test.js`: every list reversed, with something new ahead, between the save and the load, the same\n  payload loaded twice; and what was dropped. Both fail without the rewrite.\n- Chrome, WebGL, a save of the demo loaded in the same demo with its lists reversed, each entity's names compared: Adobe\n  20 000 of 20 000, LPC Blast 43 of 43 (16 characters, 18 clips), Predator 17 580 of 17 580 (its three FSMs reversed).\n- Building a save of 20 000 entities: 6.7 ms, 6.4 before (medians of three runs each, 6.2-6.9 and 6.3-7.1: the same).\n\nA number a game keeps itself (its own component's column, a shared resource) stays as it is: the guide says to keep the name.",
+      "commits": [
+        "8307e29e"
+      ]
+    },
+    {
+      "id": "R-2420",
+      "date": "2026-12-10",
+      "time": "14:09",
+      "timeFrom": "recorded",
+      "title": "The light's line at a repeated texture is left as it is until a game shows it",
+      "verdict": "note",
+      "text": "Told to the owner on 2026-12-10, who had not asked for more: the fills and the sprites are fixed (R-2402, R-2417), and what is left needs a sprite that repeats a texture, an oblique camera, walls: true and a small picture loaded beside almost empty ones, which no demo has together. The fix known for it stops WebGL once for 0.2 to 0.3 s. Reopen when a game shows the line."
+    },
+    {
+      "id": "R-2421",
+      "date": "2026-12-10",
+      "time": "14:09",
+      "timeFrom": "recorded",
+      "title": "A ray does not see the shape it starts in: it stays so",
+      "verdict": "answered",
+      "text": "Owner, 2026-12-10: leave it. Ray.cast from inside a shape goes on to the next one. A bullet fired with the muzzle inside a body does hit it: that is the bullets' own test (R-2414), not the ray's."
     }
   ],
   "leads": [
