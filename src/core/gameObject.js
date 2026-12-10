@@ -82,7 +82,7 @@ import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidt
 import { warnOnce } from '../util/dxWarn.js';
 import { clockNow } from '../util/animationClock.js';
 import {
-  resetEntity,
+  pushFreeSet,
   popEntity,
   pushEntity,
   getFreeListCount,
@@ -1034,7 +1034,7 @@ export class GameObject {
    */
   static classByType = [];
 
-  /** @internal Reused by despawnAll to avoid Set allocation per call */
+  /** @internal Reused by despawnAll to avoid Set allocation per call; null while one runs (its onDespawned may call another) */
   static _despawnAllBuffer = new Set();
 
   /**
@@ -3243,50 +3243,6 @@ export class GameObject {
   }
 
   /**
-   * SPAWNING SYSTEM: Reset free list for an entity class (used by despawnAll)
-   * Repopulates the SAB-backed free list with interleaved ordering
-   *
-   * SAB free lists are created in Scene buffer setup; this only resets after despawnAll.
-   *
-   * Uses interleaved index ordering to reduce CPU cache contention between
-   * logic workers. See inline comments for details.
-   *
-   * @param {Class} EntityClass - The entity class to reset
-   */
-  static initializeFreeList(EntityClass) {
-    const count = EntityClass.poolSize;
-
-    // Free list should already exist (SAB-backed, created by Scene.js)
-    if (!EntityClass.freeList || !EntityClass.freeListTop) {
-      console.error(`Cannot reset free list for ${EntityClass.name}: SAB not initialized`);
-      return;
-    }
-
-    // INTERLEAVED SPAWNING: Scatter entity indices to reduce multi-core cache contention
-    //
-    // Problem with sequential ordering [0,1,2,3,4,5...]:
-    //   - First N spawns cluster at indices 0 to N-1
-    //   - Multiple workers process adjacent memory regions simultaneously
-    //   - Causes L3 cache thrashing and memory bus contention between cores
-    //   - Benchmarked: ~10% FPS loss with 4 logic workers
-    //
-    // Solution - interleaved ordering [0,8,16,24..., 1,9,17,25..., 2,10,18,26...]:
-    //   - Spawned entities scatter across the full index range
-    //   - Workers access different cache lines, reducing contention
-    //   - Each job's active entities are spread out in memory
-    //
-    // Note: This is counter to single-threaded cache locality intuition.
-    // For multi-threaded workloads, scattered access patterns reduce
-    // inter-core contention on shared L3 cache and memory controller.
-    const interleaveFactor = 8;
-
-    // Rebuild the lock-free linked free list (all slots free, interleaved
-    // pop order). Links store LOCAL slot indices; pops translate to global
-    // via EntityClass.startIndex.
-    resetEntity(EntityClass.freeListTop, EntityClass.freeList, count, interleaveFactor);
-  }
-
-  /**
    * Take `wanted` out of EntityClass's free list, so spawn(EntityClass, config, index)
    * can put entities back at exactly those indices (a hot reload restores the scene
    * where it was). The other free indices keep their order. Restore time only: O(pool).
@@ -4026,39 +3982,18 @@ export class GameObject {
     // Phase 1: Collect all active indices and call lifecycle hooks
     // Using Set for O(1) lookup in batch removal methods
     // Reuse static buffer to avoid allocation per call
-    const indicesToDespawn = GameObject._despawnAllBuffer;
+    const indicesToDespawn = GameObject._despawnAllBuffer ?? new Set();
+    GameObject._despawnAllBuffer = null;
     indicesToDespawn.clear();
 
-    // Active flags the robust clear checks (despawn checks only Transform.active).
     const transformActive = Transform.active;
-    const rigidBodyActive = RigidBody.active;
-    const colliderActive = Collider.active;
-    const spriteRendererActive = SpriteRenderer.active;
-    const meshRendererActive = MeshRenderer.active;
-    const adobeAnimActive = AdobeAnimComponent.active;
-    const lightEmitterActive = LightEmitter.active;
-    const shadowCasterActive = ShadowCaster.active;
-    const flashActive = FlashComponent.active;
-    const lightOccluderActive = LightOccluder.active;
-
     for (let i = startIndex; i < endIndex; i++) {
-      // Robust clear: treat any active component flag as "active entity".
-      // This recovers from partial/corrupted states where Transform.active got out of sync.
-      const isAnyComponentActive =
-        transformActive[i] ||
-        (rigidBodyActive && rigidBodyActive[i]) ||
-        (colliderActive && colliderActive[i]) ||
-        (spriteRendererActive && spriteRendererActive[i]) ||
-        (meshRendererActive && meshRendererActive[i]) ||
-        (adobeAnimActive && adobeAnimActive[i]) ||
-        (lightEmitterActive && lightEmitterActive[i]) ||
-        (shadowCasterActive && shadowCasterActive[i]) ||
-        (flashActive && flashActive[i]) ||
-        (lightOccluderActive && lightOccluderActive[i]);
-
-      if (isAnyComponentActive) {
+      // Claimed as _despawnAt claims it: a slot whose despawn is already running (this despawnAll called from its
+      // onDespawned, or another worker's despawn) is that despawn's, and one taken from the pool whose spawn is not set
+      // up yet (the page's, another worker's) is the next entity's.
+      if (transformActive[i] === 1 && Atomics.compareExchange(transformActive, i, 1, ACTIVE_DESPAWNING) === 1) {
         const hadPhysicsBody =
-          !!(rigidBodyActive?.[i] || colliderActive?.[i]);
+          !!(RigidBody.active?.[i] || Collider.active?.[i]);
 
         // Call lifecycle hook (same as individual despawn)
         if (staticDespawned !== null) {
@@ -4077,6 +4012,7 @@ export class GameObject {
       }
     }
 
+    GameObject._despawnAllBuffer = indicesToDespawn;
     if (indicesToDespawn.size === 0) return 0;
 
     // Phase 2: Batch remove from active lists (O(N) instead of O(N²))
@@ -4090,9 +4026,10 @@ export class GameObject {
     GameObject._bumpActiveQueryVersion();
     GameObject._publishPrecomputedActiveQueries();
 
-    // Phase 4: Reset free list with interleaved ordering (O(N) bulk reinit)
+    // Phase 4: these slots back to the pool in one exchange. The list is not made again whole: slots the page or
+    // another worker took and has not set up yet are not in it, nor are the entities onDespawned spawned.
     if (EntityClass.freeList) {
-      GameObject.initializeFreeList(EntityClass);
+      pushFreeSet(EntityClass.freeListTop, EntityClass.freeList, indicesToDespawn, EntityClass.poolSize, startIndex);
     }
 
     return indicesToDespawn.size;

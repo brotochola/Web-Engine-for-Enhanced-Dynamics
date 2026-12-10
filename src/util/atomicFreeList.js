@@ -193,6 +193,36 @@ export function pushFreeIndex(top, links, index, startIndex = 0) {
   else pushU16(top, links, index, startIndex);
 }
 
+/**
+ * Give many slots back in one exchange (despawnAll): chained among themselves in a fresh list's interleaved order, on
+ * top of what is free now. Other threads pop and push meanwhile: what they took stays taken.
+ * @param {Int32Array} top
+ * @param {Uint16Array|Uint32Array} links
+ * @param {Set<number>} slots not empty; indices from startIndex, none of them free
+ * @param {number} count the pool's size
+ * @param {number} startIndex
+ */
+export function pushFreeSet(top, links, slots, count, startIndex, interleaveFactor = 8) {
+  const mask = links.BYTES_PER_ELEMENT === 4 ? FL4_INDEX_MASK : 0xffff;
+  let first = 0; // local + 1, as a head; `last` is the chain's end, which will link to what is free
+  let last = -1;
+  for (let offset = 0; offset < interleaveFactor; offset++) {
+    for (let i = offset; i < count; i += interleaveFactor) {
+      if (!slots.has(startIndex + i)) continue;
+      if (last < 0) last = i;
+      links[i] = first;
+      first = i + 1;
+    }
+  }
+  for (;;) {
+    const head = Atomics.load(top, 0);
+    links[last] = head & mask;
+    const newHead = ((((head + mask + 1) << 1) >> 1) & ~mask) | first;
+    if (Atomics.compareExchange(top, 0, head, newHead) === head) break;
+  }
+  Atomics.add(top, top.length >= 3 ? 2 : 1, slots.size);
+}
+
 export function getFreeListCount(top) {
   return Atomics.load(top, top.length >= 3 ? 2 : 1);
 }

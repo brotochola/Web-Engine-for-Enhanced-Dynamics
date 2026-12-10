@@ -105,7 +105,6 @@ const INTERNAL = new Set([
   'GameObject.cameraData',
   'GameObject.globalEntityCount',
   'GameObject.initializeArrays',
-  'GameObject.initializeFreeList',
   'GameObject.neighborData',
   'GameObject.nextTick',
   'Scene.ensureOptionalComponentPools',

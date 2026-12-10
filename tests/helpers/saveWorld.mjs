@@ -233,6 +233,7 @@ export async function buildSaveWorld(entries, opts = {}) {
   if (!(Transform.rotation instanceof Float32Array) || Transform.rotation.length < n) Transform.rotation = new Float32Array(n);
 
   const logic = await loadWorker('logicWorker.js', 'logicWorker');
+  logic._spawnN = logic._despawnN = 0; // one worker a process: list updates a world before this one left queued
   logic.workerIndex = 0;
   logic.totalLogicWorkers = 1;
   logic.config = scene.config;
