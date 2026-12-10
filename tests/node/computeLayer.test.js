@@ -1014,6 +1014,49 @@ test('compute FrameData is prefix + scene uniforms, not reserved look slots', ()
   }
 });
 
+test('each scene uniform reaches FrameData at its field, as the type the field has', () => {
+  globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
+  let frame = null;
+  const device = {
+    createBuffer: () => ({ destroy() {} }),
+    queue: { writeBuffer(buffer, offset, data) { frame = data; } },
+  };
+  try {
+    Layer.reset();
+    Layer.initializeFromConfig(
+      {
+        sim: {
+          shader: {
+            fragment: 'f',
+            compute: 's',
+            uniforms: {
+              uRise: { value: 2.5, type: 'f32' },
+              uMode: { value: 3, type: 'i32' },
+              uStep: { value: -7, type: 'i32' },
+              uTint: { value: [0.25, 0.5, 0.75], type: 'vec3<f32>' },
+            },
+          },
+        },
+      },
+      BUILT_IN_LAYERS,
+      true
+    );
+    const meta = Layer._metadata.layers[Layer.get('sim').id];
+    const cl = new ComputeLayer({ device, meta, renderer: {}, lookSource: {} });
+    cl._buildSceneUniformCopy();
+    cl._writeParams({ dt: 0, cameraX: 0, cameraY: 0, zoom: 1, canvasW: 16, canvasH: 16 }, 0, 0, 0, 0, 1);
+    const fields = /struct FrameData \{([^}]*)\}/.exec(buildComputePrelude(Layer._uniformMaps[meta.id], meta.uniformTypes))[1];
+    assert.match(fields, /uRise: f32,\s+uMode: i32,\s+uStep: i32,\s+uTint: vec3<f32>/);
+    const at = ENGINE_FRAME_PREFIX_FLOATS;
+    const ints = new Int32Array(frame.buffer);
+    assert.equal(frame[at], 2.5);
+    assert.deepEqual([ints[at + 1], ints[at + 2]], [3, -7], 'an i32 field holds the integer, not the bits of a float');
+    assert.deepEqual([...frame.slice(at + 4, at + 7)], [0.25, 0.5, 0.75], 'a vec3 starts on a multiple of 4');
+  } finally {
+    Layer.reset();
+  }
+});
+
 test('computeLayerPacksBodies false for LIQUID_FUN', () => {
   assert.equal(computeLayerPacksBodies(LAYER_COMPUTE_SOURCE.LIQUID_FUN), false);
   assert.equal(computeLayerPacksBodies(LAYER_COMPUTE_SOURCE.BOX2D_BODIES), true);

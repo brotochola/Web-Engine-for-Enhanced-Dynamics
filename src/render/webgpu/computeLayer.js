@@ -106,6 +106,8 @@ export class ComputeLayer {
     const extra = Layer._uniformFloats[this.layerId]?.length || 0;
     this._paramCount = Math.max(32, Math.ceil((ENGINE_FRAME_PREFIX_FLOATS + extra) / 4) * 4);
     this.params = new Float32Array(this._paramCount);
+    /** The same bytes, for the scene's i32 uniforms (FrameData declares each with its type). */
+    this._paramInts = new Int32Array(this.params.buffer);
     this.bodyData = new Float32Array(this.maxBodies * BODY_FLOATS);
     this.vertData = new Float32Array(this.maxBodies * 8 * 2);
     this.particleData = new Float32Array(Math.max(1, this.maxParticles) * PARTICLE_FLOATS);
@@ -197,6 +199,7 @@ export class ComputeLayer {
 
   _buildSceneUniformCopy() {
     const map = Layer._uniformMaps[this.layerId];
+    const types = this.meta.uniformTypes;
     const list = [];
     this._sceneCopy = list;
     if (!map) return;
@@ -210,7 +213,8 @@ export class ComputeLayer {
       const size = e.size;
       if (size === 2) packed = (packed + 1) & ~1;
       else if (size >= 3) packed = (packed + 3) & ~3;
-      list.push(e.offset, ENGINE_FRAME_PREFIX_FLOATS + packed, size);
+      const type = types?.[name];
+      list.push(e.offset, ENGINE_FRAME_PREFIX_FLOATS + packed, size, type === 'i32' || type === 'u32' ? 1 : 0);
       packed += size;
     }
   }
@@ -597,11 +601,12 @@ export class ComputeLayer {
     const floats = Layer._uniformFloats[this.layerId];
     const copy = this._sceneCopy;
     if (floats && copy && copy.length) {
-      for (let i = 0; i < copy.length; i += 3) {
+      for (let i = 0; i < copy.length; i += 4) {
         const src = copy[i];
         const dst = copy[i + 1];
         const size = copy[i + 2];
-        for (let k = 0; k < size; k++) p[dst + k] = floats[src + k];
+        const to = copy[i + 3] === 1 ? this._paramInts : p;
+        for (let k = 0; k < size; k++) to[dst + k] = floats[src + k];
       }
     }
     this.device.queue.writeBuffer(this.paramsBuffer, 0, p);
