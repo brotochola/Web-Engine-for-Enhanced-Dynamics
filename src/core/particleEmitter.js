@@ -289,9 +289,9 @@ function compileSampler(T, at, value, def) {
  */
 const MAX_LIFE_MS = 65000;
 
-/** `ms` as those columns take it. Under 1 ms is 1 (a negative one would wrap to 65 s, a fraction be no end), but 0. */
+/** `ms` as those columns take it. Under 1 ms is 1 (a negative one would wrap to 65 s, a fraction or NaN be no end), but 0. */
 function columnMs(ms) {
-  if (ms < 1 && ms !== 0) return 1;
+  if (!(ms >= 1) && ms !== 0) return 1;
   return ms > MAX_LIFE_MS && ms !== Infinity ? MAX_LIFE_MS : ms;
 }
 
