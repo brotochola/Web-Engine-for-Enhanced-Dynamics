@@ -23,10 +23,10 @@ const { ShapeType } = enums;
  * Street lamps are lit at night only, as a real city's: on while the sun is low enough for the night light to start
  * (Sun.nightFactor above 0: from about 18:45 to 05:15 with the default night.from), off by day. They switch at once,
  * with no fade, as a real lamp does (the owner, 2026-11-21). A lamp at brightness 0 shows nothing and the engine skips
- * it: no light, no glow, no shadow tile (E-531).
+ * it: no light, no glow, no shadow tile (E-531). In a scene without a sun (the ants') it is always night.
  */
 function lampsShouldBeLit() {
-  return Sun.nightFactor > 0 ? 1 : 0;
+  return !Sun.enabled || Sun.nightFactor > 0 ? 1 : 0;
 }
 
 /** What this logic worker last switched every lamp to: -1 before its first frame, then 0 (off) or 1 (on). */

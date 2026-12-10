@@ -25,6 +25,7 @@ function stub(owner, key, value, saved) {
 test('the lamps switch on when night falls and off when day comes, at once, and a new lamp matches the hour', () => {
   LightEmitter.initializeArrays(new SharedArrayBuffer(LightEmitter.getBufferSize(N)), N);
   Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
+  Sun.enabled = true;
   Sun.nightFrom = 0.4;
   Sun.nightTo = 0.1;
   const savedList = TallLight._activeList;
@@ -67,6 +68,13 @@ test('the lamps switch on when night falls and off when day comes, at once, and 
     assert.deepEqual(brightness(), [0, 0, 0], 'off by day again');
     TallLight.onSpawned(10, {});
     assert.equal(LightEmitter.brightness[10], 0, 'spawned by day: off');
+
+    // A scene without a sun (bichosScene, whose ambient light is 0: it was black): always night.
+    Sun.enabled = false;
+    TallLight.tickAll(new Uint16Array(0), 0);
+    assert.deepEqual(brightness(), [1, 1, 1], 'no sun: on');
+    TallLight.onSpawned(11, {});
+    assert.equal(LightEmitter.brightness[11], 1, 'no sun: spawned lit');
   } finally {
     TallLight._activeList = savedList;
     for (let k = saved.length - 1; k >= 0; k--) saved[k][0][saved[k][1]] = saved[k][2];
