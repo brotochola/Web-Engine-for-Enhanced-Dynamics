@@ -28757,7 +28757,7 @@
       "id": "N-549",
       "kind": "bug",
       "area": "assets",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-10",
       "title": "A spritesheet that leaves directions out with excludeAnimations gets one load warning per direction left out (\"directions.stand: no animation ...\"), though the game asked for it",
       "aliases": [
@@ -28765,7 +28765,9 @@
         "isometricPrismScene granero warnings"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2373"
+      ],
       "result": "",
       "statusText": "Seen 2026-12-10 in v0.18.0's measure:all (the demo smoke on Linux): isometricPrismScene loads the light bench's barn with 31 of its 32 directions excluded and logs a warning for each (groupEntries, src/core/spriteDirections.js). Nothing is drawn wrong. The demo cannot avoid it with directions of its own: config.directions also decides whether the sheet counts as a render of many directions (isRenderDirections, src/core/atlas/atlasBuild.js), which decides how it casts by default.",
       "next": "Give groupEntries the sheet's excludeAnimations and skip those names without a warning; a name that is neither in the sheet nor excluded still warns. A Node test for both."
@@ -50907,6 +50909,18 @@
       "text": "measure:all of v0.18.0 against v0.17.0 on GitHub (measure-v0-17-0-v0-18-0, 81 jobs, all with a result in 65 min, 72 VMs: Linux x64, Linux ARM, Windows x64, 4 VMs each; kept as docs/internal/measures/2026-12-10-measure-v0-17-0-v0-18-0.json, raw in D:/weed-measures). Run from a checkout of the tag, so the health jobs ran v0.18.0's own suites; each side's bundles came from npm.\n\n- Exact: production ESM bundle 2 398 -> 1 591 KB raw (-33.7 %), 1 372 -> 1 194 KB gzipped (-13.0 %); debug bundle -27.8 %; engine.wasm +3.2 %; src lines +2.2 %; engine tests 3 897 -> 4 026.\n- Kernels (124 on both): the median of all -0.1 to 0.0 % on every machine. Faster on all three: setter +16 to +22 %. Slower on all three: preRenderCollectWasm -11 to -13 %, decorationCollect -4 to -6 %, colliderFillPack -3 to -4 %, all of them world3d's cost, known and kept by the owner (N-536).\n- Three kernels marked \"other results\" are not losses: particleIntegrateWasm -90 %, preRenderEmitAdobe -87 %, preRenderEmitBullet -9 %. The sweep runs b's kernel files against a's src. v0.18.0's particle bench spawns at z > 0, which in v0.17.0 is below the floor, so its particles despawned at once; the two emit benches pass renderQueueZ, an argument v0.17.0 does not have, so every argument after it is one place off. Each version's own bench on its own src, on this PC (4 rounds alternating, other sessions running, spread up to 2x): medians -10 %, +6 %, -4 %: no loss that can be read.\n- Scenes without drawing (STEP_MS less WAIT_MS, from src; Linux x64 / Linux ARM / Windows x64). Faster: particles' renderer -12 / -23 / 0 %, littleCity's logic -3 / -4 / -5 %, decals' renderer from the bundle -4 / -3 / -7 %. Slower: pre-render in sprite-heavy scenes, bunnyMark +8 / +8 / +9 %, balls +11 / +13 / +5 %, boids +3 / +15 / +1 % (N-536, under 0.2 ms); Predator's logic +11 / +10 / +3 % (0.39 -> 0.42 ms) and from the bundle +20 / +19 %, Predator crowd's logic +3 / +6 % and from the bundle +8 / +11 % (N-548: its scene changed too). Not read: Windows' bundle rows and every row marked few or other frames.\n- Health: node suite 4 284/4 288 with one fail on Linux x64 and on Linux ARM (entityMessages, the order between two ports: N-517, fixed after the tag in fe190e4b), no fail on Windows x64 and Windows ARM; demos 199/199 everywhere. Race stress ran again on Linux x64, Linux ARM and Windows ARM (N-516's fix holds): no bad read in any engine case. Demo smoke on Linux: 44 of 44 booted; 8 logged something, 6 of them the software WebGPU device running out of memory or being lost, predatorScene a bullet cap at 0.5 fps, isometricPrismScene directions its sheet leaves out.",
       "commits": [
         "8c4ee4f5"
+      ]
+    },
+    {
+      "id": "R-2373",
+      "date": "2026-12-10",
+      "time": "03:34",
+      "timeFrom": "recorded",
+      "title": "Excluded directions are left out without a warning",
+      "verdict": "kept-hygiene",
+      "text": "buildDirectionTable takes the sheet's excludeAnimations: a direction whose animation is among them is left out without a\nwarning, in the count form and in the named one; a name that is neither in the sheet nor excluded still warns. Test in\ndirectionalSprite.test.js (both cases). Not run in the browser: the demo smoke's next run shows isometricPrismScene quiet.",
+      "commits": [
+        "f75cdd42"
       ]
     }
   ],
