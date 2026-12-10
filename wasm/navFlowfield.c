@@ -276,7 +276,7 @@ uint32_t compute_flowfield(uint32_t table, uint32_t target) {
    cell: 8 directions in NAV_DX/NAV_DY order at 10 and 14, the octile estimate, the same heap moves and the same ties,
    so it writes the same paths. A cell's open and closed marks are one generation word (2 * search open,
    2 * search + 1 closed) instead of the JS's stamp and its fill of inOpenSet over the grid. Returns the path's length
-   in T_A_PATH (origin first; a path past its room keeps its last cells, as the JS does), 0 when the target cannot be
+   in T_A_PATH (origin first; a path past its room keeps its first cells, as the JS does), 0 when the target cannot be
    reached or either cell is off the grid. */
 
 /* searchAstar's octile(): 10 a straight step, 14 a diagonal one. */
@@ -431,18 +431,13 @@ uint32_t astar_path(uint32_t table, uint32_t from, uint32_t to) {
   }
   if (!found || room == 0) return 0;
 
-  /* Back from the target, then reversed: origin first. */
-  uint32_t n = 0;
+  /* Origin first. A path past its room keeps its first cells, the ones an agent at the origin walks next (it asks
+     again from each cell it enters): the cells nearest the target are skipped on the way back from it. */
+  uint32_t total = 1;
+  for (uint32_t c = to; c != from; c = came[c]) total++;
+  const uint32_t n = total < room ? total : room;
   uint32_t c = to;
-  while (c != from && n < room) {
-    out[n++] = c;
-    c = came[c];
-  }
-  if (n < room) out[n++] = from;
-  for (uint32_t i = 0, j = n - 1u; i < j; i++, j--) {
-    const uint32_t tmp = out[i];
-    out[i] = out[j];
-    out[j] = tmp;
-  }
+  for (uint32_t skip = total - n; skip > 0; skip--) c = came[c];
+  for (uint32_t i = n; i-- > 0; c = came[c]) out[i] = c;
   return n;
 }

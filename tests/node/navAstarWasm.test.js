@@ -96,10 +96,34 @@ test('random rubble at two densities, unreachable targets and walls as targets i
   }
 });
 
-test('paths longer than maxPathLength keep the same last cells', { concurrency: false }, async () => {
+test('paths longer than maxPathLength keep the same first cells', { concurrency: false }, async () => {
   const maze = buildMaze(207);
   const ctx = await setup(COLS, ROWS, (walk) => walk.set(maze.walkable), 16);
   samePaths(ctx, randomPairs(ctx.walk, 100, 21), 'cut at 16');
+});
+
+test('an agent farther from its target than maxPathLength walks to the next cell, not through the walls', { concurrency: false }, async () => {
+  // A wall down column 4 with its only gap on the last row: the way from the top left to the top right is 30-odd cells.
+  const W = 9;
+  const H = 16;
+  const ctx = await setup(W, H, (walk) => {
+    for (let y = 0; y < H - 1; y++) walk[y * W + 4] = 0;
+  }, 8);
+  const cell = 32;
+  const centre = (c) => (c + 0.5) * cell;
+  const target = { x: centre(8), y: centre(0) };
+  const at = { x: centre(0), y: centre(0) };
+  const next = { x: 0, y: 0 };
+  let steps = 0;
+  while (Math.floor(at.x / cell) !== 8 || Math.floor(at.y / cell) !== 0) {
+    ctx.worker.computePath(NavGrid.getCellAt(at.x, at.y), NavGrid.getCellAt(target.x, target.y));
+    NavGrid.getNextAStarPosition(at.x, at.y, target.x, target.y, next);
+    assert.ok(Math.abs(next.x - at.x) <= cell && Math.abs(next.y - at.y) <= cell, `${at.x},${at.y} -> ${next.x},${next.y} is one cell away`);
+    assert.ok(NavGrid.isPositionWalkable(next.x, next.y));
+    at.x = next.x;
+    at.y = next.y;
+    assert.ok(++steps < 60, 'it arrives');
+  }
 });
 
 test('the generation counter wraps without leaving a mark behind', { concurrency: false }, async () => {

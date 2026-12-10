@@ -115,7 +115,7 @@ function octile(cell, gridWidth, targetX, targetY) {
 
 /**
  * A path from fromCell to toCell into scratch.pathResult, origin first, at most its length (a longer path keeps
- * its last cells). Returns the number of cells written, 0 when toCell cannot be reached.
+ * its first cells). Returns the number of cells written, 0 when toCell cannot be reached.
  */
 export function searchAstar(scratch, walkability, gridWidth, gridHeight, fromCell, toCell) {
   const s = scratch;
@@ -174,20 +174,11 @@ export function searchAstar(scratch, walkability, gridWidth, gridHeight, fromCel
 
   let pathLength = 0;
   if (found) {
-    const out = s.pathResult;
-    let current = toCell;
-    while (current !== fromCell && pathLength < out.length) {
-      out[pathLength++] = current;
-      current = cameFrom[current];
-    }
-    // Only append the origin when there is room: a write past the end is a silent no-op, and the length would read
-    // one cell beyond the array (B-07).
-    if (pathLength < out.length) out[pathLength++] = fromCell;
-    for (let i = 0; i < pathLength >> 1; i++) {
-      const tmp = out[i];
-      out[i] = out[pathLength - 1 - i];
-      out[pathLength - 1 - i] = tmp;
-    }
+    const cells = [toCell];
+    while (cells[cells.length - 1] !== fromCell) cells.push(cameFrom[cells[cells.length - 1]]);
+    cells.reverse();
+    pathLength = Math.min(cells.length, s.pathResult.length);
+    for (let i = 0; i < pathLength; i++) s.pathResult[i] = cells[i];
   }
   return pathLength;
 }
