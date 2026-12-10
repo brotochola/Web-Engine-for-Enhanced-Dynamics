@@ -694,6 +694,7 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `sunData`          | 96 bytes                    | Mixed Uint8/Float32/Uint32 (see `Sun.OFFSETS`)                                         | Main thread               | All workers               |
 | `syncData`         | 20 bytes (5 × Int32)        | `Int32Array[5]`                                                                        | Main thread               | All workers               |
 | `nextTickData`     | `totalEntityCount` bytes    | 1 byte/entity (tick decimation countdown)                                              | Logic workers             | Logic workers             |
+| `screenVisibilityData` | `totalEntityCount` bytes, when a type lists `CameraInOutListener` | 1 byte/entity: on screen when a logic worker last looked; 0 at each spawn | Logic workers | Logic workers (`onScreenEnter` / `onScreenExit`) |
 | `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = stride `slot % workerCount` | Logic spawn/despawn | Logic tick |
 | `entityTypeHasForcedLogicWorker` | 256 bytes | Uint8 flag per entityType; 1 while any live instance is forced | Logic spawn/despawn | Logic tick |
 | `entityTypeForcedLogicWorkerCount` | 512 bytes | Uint16 live forced count per entityType | Logic spawn/despawn | Logic (via the flag) |

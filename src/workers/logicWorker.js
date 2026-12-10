@@ -606,12 +606,10 @@ class LogicWorker extends AbstractWorker {
 
     // console.log("LOGIC WORKER: Initializing with component system");
 
-    // Initialize screen visibility tracking array
     this._listMergeScratch = new (EntityIdArray())(1 + (this.globalEntityCount || 1));
-    this.previousScreenVisibility = new Uint8Array(data.globalEntityCount);
-    // Initialize to 0 (off-screen) - first frame will trigger onScreenEnter for visible entities
-    this.previousScreenVisibility.fill(0);
-    // console.log("LOGIC WORKER: Screen visibility tracking enabled");
+    // 0 (off screen) for every slot, as a spawn leaves it: the first frame tells the visible ones onScreenEnter. Shared
+    // by the logic workers; no type lists CameraInOutListener: empty.
+    this.previousScreenVisibility = new Uint8Array(data.buffers?.screenVisibilityData || 0);
 
     // Note: Game-specific scripts and components are loaded automatically by AbstractWorker.initializeCommonBuffers()
     // All entity classes and components are now available in the worker's global scope with SharedArrayBuffer connections
@@ -3702,12 +3700,15 @@ class LogicWorker extends AbstractWorker {
    * @param {GameObject|null} obj - The entity instance; null from the screen pass, which makes it for a method
    */
   checkScreenVisibility(entityIndex, obj) {
+    if (Transform.active[entityIndex] !== 1) return; // despawned in its tick
     const currentlyVisible = Camera.isOnScreen(
       Transform.x[entityIndex],
       Transform.y[entityIndex],
     ) ? 1 : 0;
-    const wasVisible = this.previousScreenVisibility[entityIndex];
-    if (currentlyVisible !== wasVisible) {
+    const seen = this.previousScreenVisibility;
+    const wasVisible = seen[entityIndex];
+    // One worker tells each change: as the active list changes, two may visit the entity in one frame.
+    if (currentlyVisible !== wasVisible && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
       // E-528: the type's static form, with no instance, else the instance's method.
       const type = Transform.entityType[entityIndex];
       const onScreen = (currentlyVisible === 1 ? this.staticHooks.onScreenEnter : this.staticHooks.onScreenExit)[type];
@@ -3718,7 +3719,6 @@ class LogicWorker extends AbstractWorker {
         if (target !== null) noteScreenVisibility(currentlyVisible, wasVisible, target);
       }
     }
-    this.previousScreenVisibility[entityIndex] = currentlyVisible;
   }
 
   /**

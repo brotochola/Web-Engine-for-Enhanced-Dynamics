@@ -300,6 +300,7 @@ export function buildSceneSharedBuffers(scene) {
     customStats: scene.buffers.customStats || null,
     navigationData: scene.buffers.navigationData || null,
     nextTickData: scene.buffers.nextTickData || null,
+    screenVisibilityData: scene.buffers.screenVisibilityData || null,
     forceProcessOnLogicWorkerData: scene.buffers.forceProcessOnLogicWorkerData || null,
     entityTypeHasForcedLogicWorker: scene.buffers.entityTypeHasForcedLogicWorker || null,
     entityTypeForcedLogicWorkerCount: scene.buffers.entityTypeForcedLogicWorkerCount || null,

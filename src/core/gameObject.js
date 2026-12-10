@@ -3854,6 +3854,10 @@ export class GameObject {
         GameObject.nextTick[i] = 1; // No decimation: always tick
       }
     }
+    // Not seen on screen yet, wherever the slot's last entity died: onScreenEnter tells it.
+    if (logicWorkerCtx && logicWorkerCtx.previousScreenVisibility?.length > 0) {
+      logicWorkerCtx.previousScreenVisibility[i] = 0;
+    }
 
     if (abortedHere || (instance !== null && instance._spawnAborted) || Messages.isCalledOff(i)) {
       // E-487: the marks its window kept go out now, as its window's end sent them.

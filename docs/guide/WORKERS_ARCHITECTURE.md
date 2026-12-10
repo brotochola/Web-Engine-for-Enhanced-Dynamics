@@ -141,6 +141,7 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 | `activeEntitiesData`     | Read/**Write** (logic 0)             | Logic 0 maintains the global active list                                               |
 | `perTypeActiveLists`     | Read/**Write** (logic 0)             | Per-type active lists                                                                  |
 | `nextTickData`           | Read/**Write**                       | Tick decimation countdown per entity                                                   |
+| `screenVisibilityData`   | Read/**Write**                       | Whether each entity was on screen at the last look (`onScreenEnter` / `onScreenExit`)  |
 | `inputData`              | Read                                 | Keyboard held state + press counters (shared across all workers via `Keyboard`)        |
 | `mouseData`              | Read                                 | Mouse position + buttons                                                               |
 | `gamepadData`            | Read                                 | Multipad axes/buttons + press counters (`Gamepad`; main thread writes via `poll()`)    |

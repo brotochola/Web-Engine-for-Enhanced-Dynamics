@@ -280,6 +280,12 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.nextTickData = new SharedArrayBuffer(totalEntityCount);
   }
 
+  // onScreenEnter / onScreenExit: whether each entity was on screen when a logic worker last looked. Shared, because the
+  // worker that ticks an entity changes as the entities of its class come and go.
+  buffers.screenVisibilityData = scene.registeredClasses.some((r) => r.class._componentList?.includes(CameraInOutListener))
+    ? new SharedArrayBuffer(totalEntityCount)
+    : null;
+
   buffers.forceProcessOnLogicWorkerData = new SharedArrayBuffer(totalEntityCount * 2);
   new Int16Array(buffers.forceProcessOnLogicWorkerData).fill(-1);
   buffers.entityTypeHasForcedLogicWorker = new SharedArrayBuffer(
