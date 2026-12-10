@@ -80,16 +80,17 @@ const PIECE_BOUNDS_RESULT = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 
 function resolveInstanceFrameIndex(symbolInstance, relativeFrame, symbolDuration) {
   const firstFrame = symbolInstance?.firstFrame || 0;
-  const loopMode = symbolInstance?.loop || '';
+  // Animate writes "singleframe" and "playonce" in its export; with a space they are the names its own scripts use.
+  const loopMode = (symbolInstance?.loop || '').replace(' ', '');
   const symbolType = symbolInstance?.symbolType || '';
 
   if (symbolDuration <= 0) return 0;
 
   if (symbolType === 'graphic' || loopMode) {
-    if (loopMode === 'single frame') {
+    if (loopMode === 'singleframe') {
       return firstFrame;
     }
-    if (loopMode === 'play once') {
+    if (loopMode === 'playonce') {
       const absoluteFrame = firstFrame + relativeFrame;
       return absoluteFrame >= symbolDuration ? symbolDuration - 1 : absoluteFrame;
     }
