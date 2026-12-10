@@ -24,6 +24,8 @@ export class Gamepad {
   static _data = null;
   /** E-248: 1 while a pad's rows hold zeros (absent and cleared). */
   static _padCleared = new Uint8Array(4).fill(1);
+  /** The page's Permissions-Policy has no gamepad: getGamepads throws, so poll asks no more. */
+  static _refused = false;
 
   static MAX_PADS = 4;
   static AXES_PER_PAD = 4;
@@ -89,6 +91,7 @@ export class Gamepad {
     }
     // E-248: each pad's rows are all zero (a new buffer); poll writes an absent pad's zeros once, not every frame.
     this._padCleared = new Uint8Array(this.MAX_PADS).fill(1);
+    this._refused = false;
     // On the page: a button still held from the last scene is down here, not pressed (counted before the sync below).
     this.poll();
 
@@ -140,12 +143,19 @@ export class Gamepad {
    * Main thread only — no-op in workers / Node without navigator.
    */
   static poll() {
-    if (!this._data) return;
+    if (!this._data || this._refused) return;
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return;
     }
 
-    const pads = navigator.getGamepads();
+    let pads;
+    try {
+      pads = navigator.getGamepads();
+    } catch (error) {
+      this._refused = true;
+      console.warn(`WeedJS: no gamepads: ${error.message}`);
+      return;
+    }
     const data = this._data;
     const threshold = this.BUTTON_DOWN_THRESHOLD;
 

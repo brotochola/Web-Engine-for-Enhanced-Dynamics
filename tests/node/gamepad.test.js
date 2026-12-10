@@ -186,3 +186,26 @@ test('E-248: a pad that disconnects is cleared once; polling an absent pad write
   assert.ok(data[base + Gamepad._AXIS0 + 1] > 0.5);
   Gamepad.initialize(null);
 });
+
+test('a page whose Permissions-Policy refuses the gamepad runs without it', () => {
+  let asked = 0;
+  const warn = console.warn;
+  console.warn = () => {};
+  Object.defineProperty(globalThis.navigator, 'getGamepads', {
+    configurable: true,
+    value: () => {
+      asked++;
+      throw new DOMException("Access to the feature \"gamepad\" is disallowed by permissions policy.", 'SecurityError');
+    },
+  });
+  try {
+    Gamepad.initialize(new SharedArrayBuffer(Gamepad.BUFFER_SIZE));
+    for (let frame = 0; frame < 3; frame++) Gamepad.poll();
+    assert.equal(Gamepad.isConnected(0), false);
+    assert.equal(asked, 1, 'asked again every frame');
+  } finally {
+    delete globalThis.navigator.getGamepads;
+    console.warn = warn;
+    Gamepad.initialize(null);
+  }
+});
