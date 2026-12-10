@@ -71,9 +71,8 @@ export class GrabSystem {
     if (Mouse.isDebugToolActive && this._dragIdx == null) return;
     if (this._dragIdx == null && !scene._anyGrabType) return;
 
-    if (Mouse.isButton0Down && this._dragIdx == null) {
-      this._tryPick(scene);
-    }
+    // On the press: a button held since somewhere else does not grab what the cursor passes over.
+    if (this._dragIdx == null && Mouse.isButton0Pressed && Mouse.isButton0Down) this._tryPick(scene);
 
     if (this._dragIdx == null) return;
 

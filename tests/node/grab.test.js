@@ -91,6 +91,12 @@ function makeView(index, has) {
   return go;
 }
 
+/** The button goes down on this frame, as the canvas's pointerdown and the frame's start leave it. */
+function pressButton() {
+  Mouse._setDown(0, true);
+  Mouse.updateEdgeFlags();
+}
+
 afterEach(() => {
   GrabSystem.reset();
   Mouse.isDebugToolActive = false;
@@ -144,7 +150,7 @@ test('grabber picks only grabByType indices', () => {
   RigidBody.active[1] = 1;
   Mouse.x = 0;
   Mouse.y = 0;
-  Mouse.isButton0Down = true;
+  pressButton();
 
   const views = {
     0: makeView(0, { RigidBody: true, Collider: true }),
@@ -162,7 +168,7 @@ test('RigidBody.static skipped', () => {
   RigidBody.static[0] = 1;
   Mouse.x = 0;
   Mouse.y = 0;
-  Mouse.isButton0Down = true;
+  pressButton();
   GrabSystem.update(makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) }));
   assert.equal(GrabSystem._dragIdx, null);
 });
@@ -174,7 +180,7 @@ test('collider-only: Transform moves; no toss', () => {
   RigidBody.active[0] = 0;
   Mouse.x = 0;
   Mouse.y = 0;
-  Mouse.isButton0Down = true;
+  pressButton();
   const view = makeView(0, { Collider: true });
   const scene = makeScene({ 0: view });
   GrabSystem.update(scene);
@@ -201,7 +207,7 @@ test('dynamic RB+Collider: release writes vx/vy', () => {
   RigidBody.static[0] = 0;
   Mouse.x = 0;
   Mouse.y = 0;
-  Mouse.isButton0Down = true;
+  pressButton();
   const view = makeView(0, { RigidBody: true, Collider: true });
   const scene = makeScene({ 0: view });
   GrabSystem.update(scene);
@@ -217,6 +223,27 @@ test('dynamic RB+Collider: release writes vx/vy', () => {
   assert.equal(RigidBody.vy[0], 0);
 });
 
+test('a button held since somewhere else grabs nothing the cursor passes over; a press on it does', () => {
+  initSoA();
+  Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+  boxAt(0, 0, 0, 40, 40);
+  RigidBody.active[0] = 1;
+  const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) });
+  Mouse.x = 300;
+  pressButton();
+  GrabSystem.update(scene);
+  Mouse.updateEdgeFlags(); // the next frame: held
+  Mouse.x = 0;
+  GrabSystem.update(scene);
+  assert.equal(GrabSystem._dragIdx, null);
+  Mouse._setDown(0, false);
+  Mouse.updateEdgeFlags();
+  GrabSystem.update(scene);
+  pressButton();
+  GrabSystem.update(scene);
+  assert.equal(GrabSystem._dragIdx, 0);
+});
+
 test("the toss has the hand's speed in px/s at any display rate", () => {
   for (const hz of [30, 60, 144]) {
     initSoA();
@@ -229,7 +256,7 @@ test("the toss has the hand's speed in px/s at any display rate", () => {
     const frameMs = 1000 / hz;
     Mouse.x = 0;
     Mouse.y = 0;
-    Mouse.isButton0Down = true;
+    pressButton();
     GrabSystem.update(scene, frameMs);
     for (let f = 1; f <= 5; f++) {
       Mouse.x = (600 * f) / hz; // a hand at 600 px/s
@@ -248,7 +275,7 @@ test("a grabbed entity that died is let go: the next entity in its slot neither 
   RigidBody.active[0] = 1;
   Mouse.x = 0;
   Mouse.y = 0;
-  Mouse.isButton0Down = true;
+  pressButton();
   const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) });
   GrabSystem.update(scene);
   assert.equal(GrabSystem._dragIdx, 0);
@@ -301,7 +328,7 @@ test('an entity above the floor is grabbed where it is drawn, not at its floor p
       Transform.z[0] = 100;
       Mouse.x = 0;
       Mouse.y = my;
-      Mouse.isButton0Down = true;
+      pressButton();
       GrabSystem.update(makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }) }));
       const grabbed = GrabSystem._dragIdx;
       GrabSystem.reset();
@@ -318,7 +345,7 @@ test('an entity above the floor is grabbed where it is drawn, not at its floor p
     RigidBody.active[0] = RigidBody.active[1] = 1;
     Transform.z[0] = 100;
     Mouse.y = -50;
-    Mouse.isButton0Down = true;
+    pressButton();
     const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }), 1: makeView(1, { RigidBody: true, Collider: true }) });
     bindActive(GrabBox, [0, 1]);
     GrabSystem.update(scene);
