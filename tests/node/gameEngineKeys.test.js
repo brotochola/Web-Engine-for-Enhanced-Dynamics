@@ -39,3 +39,52 @@ test('GameEngine: arrows, space and Tab keep their default in a field, and the g
     delete globalThis.document;
   }
 });
+
+/** The engine's window listeners over a scene that keeps its held keys as Scene does; `fire` sends one event. */
+function keysOfAWindow(run) {
+  const windowListeners = new Map();
+  globalThis.window = { addEventListener: (type, fn) => windowListeners.set(type, fn) };
+  globalThis.document = { addEventListener: () => {} };
+  try {
+    const down = new Set();
+    const presses = [];
+    const engine = {
+      currentScene: {
+        onKeyDown: (key) => { if (!down.has(key)) presses.push(key); down.add(key); },
+        onKeyUp: (key) => down.delete(key),
+      },
+    };
+    GameEngine.prototype._setupWindowListeners.call(engine);
+    const fire = (type, key, code, repeat = false) => {
+      windowListeners.get(type)?.({ key, code, repeat, shiftKey: false, target: null, preventDefault() {} });
+    };
+    run({ fire, down, presses });
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+}
+
+test('GameEngine: a window that loses the focus releases the keys held', () => {
+  keysOfAWindow(({ fire, down }) => {
+    fire('keydown', 'w', 'KeyW');
+    fire('keydown', 'Shift', 'ShiftLeft');
+    fire('blur'); // Alt+Tab, a click into an iframe: their keyup goes elsewhere
+    assert.deepEqual([...down], [], 'nothing stays down');
+    fire('keydown', 'w', 'KeyW');
+    assert.deepEqual([...down], ['w'], 'and the key works again');
+  });
+});
+
+test('GameEngine: a key let go under another Shift is the one that was pressed', () => {
+  keysOfAWindow(({ fire, down, presses }) => {
+    fire('keydown', '1', 'Digit1');
+    fire('keydown', 'Shift', 'ShiftLeft');
+    fire('keydown', '!', 'Digit1', true);
+    fire('keyup', '!', 'Digit1');
+    assert.deepEqual([...down], ['shift'], '1 is up');
+    fire('keyup', 'Shift', 'ShiftLeft');
+    fire('keydown', '1', 'Digit1');
+    assert.deepEqual(presses, ['1', 'shift', '1'], 'the second 1 is a press of its own');
+  });
+});

@@ -213,9 +213,11 @@ class GameEngine {
   // ---------------------------------------------------------------------------
 
   _setupWindowListeners() {
+    // The keys held: the physical key (code) to the name it went down with. Let go under another Shift, 1 is called !.
+    const held = new Map();
     this._keydownHandler = (e) => {
       stampInput();
-      const key = e.key.toLowerCase();
+      const key = (e.repeat && held.get(e.code)) || e.key.toLowerCase();
       // Not in a field: a space, an arrow or Tab typed there is the field's.
       if (this.preventDefaultKeys && PREVENT_DEFAULT_KEYS.has(key) && !isTypingTarget(e.target)) {
         e.preventDefault();
@@ -223,12 +225,21 @@ class GameEngine {
       if (this.debugEnabled && e.shiftKey && (key === 'h' || key === 'i' || key === 'k' || key === 'o' || key === 's')) {
         return;
       }
+      if (e.code) held.set(e.code, key);
       this.currentScene?.onKeyDown(key);
     };
 
     this._keyupHandler = (e) => {
       stampInput();
-      this.currentScene?.onKeyUp(e.key.toLowerCase());
+      const key = held.get(e.code) || e.key.toLowerCase();
+      held.delete(e.code);
+      this.currentScene?.onKeyUp(key);
+    };
+
+    // A key let go in another window (Alt+Tab), or in an iframe, sends its keyup there.
+    this._blurHandler = () => {
+      for (const key of held.values()) this.currentScene?.onKeyUp(key);
+      held.clear();
     };
 
     this._wheelHandler = (e) => {
@@ -238,6 +249,7 @@ class GameEngine {
 
     window.addEventListener('keydown', this._keydownHandler);
     window.addEventListener('keyup', this._keyupHandler);
+    window.addEventListener('blur', this._blurHandler);
     window.addEventListener('wheel', this._wheelHandler, { passive: false });
 
     if (this.preventContextMenu) {
@@ -788,6 +800,7 @@ class GameEngine {
     // Remove window-level input listeners
     window.removeEventListener('keydown', this._keydownHandler);
     window.removeEventListener('keyup', this._keyupHandler);
+    window.removeEventListener('blur', this._blurHandler);
     window.removeEventListener('wheel', this._wheelHandler);
     if (this._contextmenuHandler) {
       window.removeEventListener('contextmenu', this._contextmenuHandler);
