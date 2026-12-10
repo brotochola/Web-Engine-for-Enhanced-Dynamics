@@ -26,11 +26,12 @@ import {
 } from './worldBufferSave.js';
 
 export const SAVE_MAGIC = 'WEEDSAVE1';
-/** 10: SpriteRenderer's spritesheetId and animationState u16, and the sprite names' ids with them (DX-ONEPATH decision 2);
+/** 11: LpcAnimComponent without its direction column, the .lpc asset ids in declaration order, Transform's z and localZ
+ * (v0.18.0, N-546); 10: SpriteRenderer's spritesheetId and animationState u16, and the sprite names' ids with them (DX-ONEPATH decision 2);
  * 9: META without the layout hint nothing read (N-303 CR-33); 8: the sim clock's time (N-329); 7: decal tiles deflated, not
  * PNG (N-314); 6: entities by columns, one table per type (E-539). A save of any other version does not load (unframeSave
  * says which it is). */
-export const SAVE_FORMAT_VERSION = 10;
+export const SAVE_FORMAT_VERSION = 11;
 
 /** @param {Function} EntityClass */
 export function isEntityClassSerializable(EntityClass) {

@@ -240,4 +240,4 @@ LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper
 - No decoration / CPU particle / bullet / playing-sound dumps.
 - Schema fingerprint mismatch warns once per type and component and applies best-effort: each saved field goes to the live field of the same name, as bits when its kind and length did not change, value by value (as far as both go) when they did. Adding `entityId: true` changes the fingerprint.
 - Cross-scene load is rejected (`payload.sceneName` must match).
-- Only format version `10` is accepted; any other version throws, naming it.
+- Only format version `11` is accepted; any other version throws, naming it.

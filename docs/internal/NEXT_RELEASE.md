@@ -7,6 +7,8 @@ In the next release (since v0.18.0):
 
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **Saves are format 11; earlier ones do not load** (N-546). v0.18.0 changed what a save holds and left the number at 10, so
+  a save of v0.17.0 loaded half right. A save of v0.17.0 or v0.18.0 is refused now, with the version it has.
 - **On WebGL the shadows of small casters are whole** (N-547). Since the atlas has mip levels (v0.16.0) the shadow maps cut
   a caster by a blurred level of its picture there, so a person's feet, head or thin legs could cast nothing and the
   shadow started off the feet. They read the full picture now, as WebGPU always did.
