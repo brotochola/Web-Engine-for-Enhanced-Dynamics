@@ -3104,8 +3104,10 @@ class Scene extends SceneCore {
           stampStep(clock, mainSlot, MAIN_STAMP);
         }
       } else {
-        // updateInternal does not run; a handler's write to the sun still goes out.
+        // updateInternal does not run; a handler's write to the sun still goes out, and a menu's scroll is not kept
+        // for the frame that resumes.
         Sun.publish();
+        Mouse.wheel = 0;
       }
 
       // DebugUI reads mainFPS from this field
