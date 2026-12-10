@@ -21,7 +21,7 @@ export function installParticleJs(worker, { integrate = true, lists = true } = {
         ParticleComponent,
         this.activeParticleIndices,
         this.activeParticleCount,
-        deltaTime,
+        this._particleLifeMs(deltaTime),
         dtRatio,
         this.decalsEnabled,
         this.particlesToStamp,

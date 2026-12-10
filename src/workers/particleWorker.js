@@ -689,6 +689,8 @@ class ParticleWorker extends AbstractWorker {
     this.activeParticlesCtl = new Int32Array(0);
     this.activeParticlesCopies = [];
     this._activeIndexViews = [];
+    // The fraction of a ms the particles' lives are behind the frames' time (updateParticlePhysics); -0 is a double.
+    this._particleLifeCarry = -0;
   }
 
   /**
@@ -1641,15 +1643,29 @@ class ParticleWorker extends AbstractWorker {
     this.particlesToStampCount = 0;
   }
 
+  /**
+   * The whole ms the particles' lives and floor fades (Uint16 columns) advance this frame, its fraction carried to the
+   * next. Cut off every frame, 144 Hz made a 500 ms life 580 ms, and under 1 ms a frame (slow motion, an uncapped
+   * worker) none ended.
+   */
+  _particleLifeMs(deltaTime) {
+    const lived = this._particleLifeCarry + deltaTime;
+    const ms = Math.floor(lived);
+    this._particleLifeCarry = lived - ms;
+    return ms;
+  }
+
   updateParticlePhysics(deltaTime, dtRatio) {
     if (this.maxParticles === 0) return 0;
+    // No time passed (Time.scale 0): a step would still land a particle that is on the floor with its bounce ahead.
+    if (dtRatio === 0) return this.activeParticleCount;
 
     // E-79: the integrate in WASM (tests/node/particleIntegrateWasm.test.js holds it to the JS one it replaced).
     const { activeCount, stampedCount } = integrateParticlesWasm(
       this._wasmIntegrate,
       ParticleComponent,
       this.activeParticleCount,
-      deltaTime,
+      this._particleLifeMs(deltaTime),
       dtRatio,
       this.decalsEnabled && this.particlesToStamp,
     );
