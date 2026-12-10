@@ -252,12 +252,15 @@ INLINE int32_t global_anim(const uint32_t *span, const int32_t *map, uint32_t nS
    instead cost the emit 9 to 14 % on Predator's mix, even on frames whose anchors all stood. */
 #define CLOCK_MASK 0x3fffffffu
 #define CLOCK_UNITS_MAX 1073741824.0f
+/* A start up to this many ms ahead of the frame's clock has run nothing (animationClock.js CLOCK_AHEAD_MS). */
+#define CLOCK_AHEAD_MS 0x10000u
 
 /* The frames an anchor has run at `now`; its frozen frames at rate 0 (or a rate written by hand that is no positive
    number) (animationClock.js clockUnits). */
 INLINE uint32_t clock_units(uint32_t now, uint32_t start, float rate) {
   if (!(rate > 0.0f)) return start;
-  const float u = (float)((now - start) & CLOCK_MASK) * rate;
+  const uint32_t ran = (now - start) & CLOCK_MASK;
+  const float u = (float)(ran > CLOCK_MASK - CLOCK_AHEAD_MS ? 0u : ran) * rate;
   return u < CLOCK_UNITS_MAX ? (uint32_t)u : (uint32_t)CLOCK_UNITS_MAX;
 }
 

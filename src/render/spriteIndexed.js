@@ -117,7 +117,8 @@ const ANIM_TEX_GLSL =
   '  uint start = s1.x & 0x3fffffffu;\n' +
   '  uint units = start;\n' +
   '  if (rate > 0.0) {\n' +
-  '    float u = float((weedNow - start) & 0x3fffffffu) * rate;\n' +
+  '    uint ran = (weedNow - start) & 0x3fffffffu;\n' +
+  '    float u = float(ran > 0x3ffeffffu ? 0u : ran) * rate; // CLOCK_AHEAD_MS\n' +
   '    units = u < 1073741824.0 ? uint(u) : 1073741824u;\n' +
   '  }\n' +
   '  uint fc = max(c.y, 1u);\n' +
@@ -140,7 +141,8 @@ const ANIM_TEX_WGSL =
   '  let start = s1.x & 0x3fffffffu;\n' +
   '  var units = start;\n' +
   '  if (rate > 0.0) {\n' +
-  '    let u = f32((weedNow - start) & 0x3fffffffu) * rate;\n' +
+  '    let ran = (weedNow - start) & 0x3fffffffu;\n' +
+  '    let u = f32(select(ran, 0u, ran > 0x3ffeffffu)) * rate; // CLOCK_AHEAD_MS\n' +
   '    units = select(1073741824u, u32(u), u < 1073741824.0);\n' +
   '  }\n' +
   '  let fc = max(c.y, 1u);\n' +
@@ -201,7 +203,8 @@ const pieceReadGlsl = (ground) =>
   '  uint wpStart = s1.x & 0x3fffffffu;\n' +
   '  uint wpUnits = wpStart;\n' +
   '  if (wpRate > 0.0) {\n' +
-  '    float u = float((uint(uAnimNowMs) - wpStart) & 0x3fffffffu) * wpRate;\n' +
+  '    uint wpRan = (uint(uAnimNowMs) - wpStart) & 0x3fffffffu;\n' +
+  '    float u = float(wpRan > 0x3ffeffffu ? 0u : wpRan) * wpRate; // CLOCK_AHEAD_MS\n' +
   '    wpUnits = u < 1073741824.0 ? uint(u) : 1073741824u;\n' +
   '  }\n' +
   '  bool wpLoop = (s1.x & 0x40000000u) != 0u;\n' +
@@ -662,7 +665,8 @@ const pieceReadWgsl = (ground) =>
   '  let wpStart = s1.x & 0x3fffffffu;\n' +
   '  var wpUnits = wpStart;\n' +
   '  if (wpRate > 0.0) {\n' +
-  '    let u = f32((wpHead.x - wpStart) & 0x3fffffffu) * wpRate;\n' +
+  '    let wpRan = (wpHead.x - wpStart) & 0x3fffffffu;\n' +
+  '    let u = f32(select(wpRan, 0u, wpRan > 0x3ffeffffu)) * wpRate; // CLOCK_AHEAD_MS\n' +
   '    wpUnits = select(1073741824u, u32(u), u < 1073741824.0);\n' +
   '  }\n' +
   '  let wpLoop = (s1.x & 0x40000000u) != 0u;\n' +

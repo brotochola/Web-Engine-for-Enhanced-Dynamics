@@ -103,6 +103,9 @@ test('the units an anchor has run: elapsed ms in 30 bits times its rate, its fro
   assert.equal(clockUnits(2000, 1000, rate), Math.trunc(Math.fround(1000 * rate)));
   // A start just before the clock's wrap: the elapsed time runs on across it.
   assert.equal(clockUnits(500, CLOCK_MASK - 499, rate), Math.trunc(Math.fround(1000 * rate)));
+  // A start stamped a main frame ahead of this reader's clock: it has run nothing, not 12 days less 16 ms.
+  assert.equal(clockUnits(1000, 1016, rate), 0);
+  assert.equal(clockUnits(CLOCK_MASK - 3, 12, rate), 0, 'across the wrap too');
   assert.equal(clockUnits(123456, 7, 0), 7, 'frozen');
   assert.equal(clockUnits(123456, 7, NaN), 7, 'a NaN rate written by hand holds too');
   assert.equal(clockUnits(123456, 7, -1), 7, 'and a negative one');
@@ -342,6 +345,11 @@ test("pre-render takes the frame from the clock: again at the same time, the sam
     SpriteRenderer.animationStart[0] = 12000;
     assert.equal(emitAt(12000), 0);
     assert.equal(w.renderQueueTextureId[0], 0, 'the queue shows it');
+    // Pre-render reads the clock before the main thread moves it, and a logic worker starts an attack on the moved one:
+    // frame 0, not the last frame for one frame.
+    SpriteRenderer.loop[0] = 0;
+    SpriteRenderer.animationStart[0] = 13016;
+    assert.equal(emitAt(13000), 0, 'a start ahead of the frame');
   } finally {
     Layer.reset();
   }

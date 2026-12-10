@@ -18,6 +18,12 @@ import { Time } from '../core/timeScale.js';
 
 /** Clock times are sim ms in 30 bits: the elapsed time of a start wraps safely for 12 days. */
 export const CLOCK_MASK = 0x3fffffff;
+/**
+ * A start up to this many ms ahead of its reader has run nothing. Each thread reads the clock at its own moment: pre-render
+ * before the main thread moves it for the frame, a logic worker after, so a start written meanwhile is a main frame ahead.
+ * Its age in 30 bits would be 12 days: an attack drew its last frame for one frame before its first.
+ */
+const CLOCK_AHEAD_MS = 0x10000;
 /** A speed change smaller than 1 / CLOCK_RESTEP of the anchor's rate keeps the anchor (no re-anchor, no record write). */
 export const CLOCK_RESTEP = 64;
 /**
@@ -171,7 +177,8 @@ export function clockNow() {
  */
 export function clockUnits(now, start, rate) {
   if (!(rate > 0)) return start;
-  const u = Math.fround(Math.fround((now - start) & CLOCK_MASK) * rate);
+  const ran = (now - start) & CLOCK_MASK;
+  const u = Math.fround(Math.fround(ran > CLOCK_MASK - CLOCK_AHEAD_MS ? 0 : ran) * rate);
   return (u < UNITS_MAX ? Math.trunc(u) : UNITS_MAX) >>> 0;
 }
 
