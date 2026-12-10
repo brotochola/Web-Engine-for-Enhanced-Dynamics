@@ -106,6 +106,7 @@ import {
   BODY_DIRTY,
   bindBodySyncBuffers,
 } from '../box2d/box2dBodySync.js';
+import { bindCommandRing } from '../box2d/box2dCommandRing.js';
 import { bindStaticSceneryGen, bindStaticTypes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
 import { createListUpdateRings } from './listUpdateRing.js';
@@ -1694,6 +1695,7 @@ export function teardownSceneSharedState(scene) {
   GameObject.entityTypeHasForcedLogicWorker = null;
   GameObject.entityTypeForcedLogicWorkerCount = null;
   bindBodySyncBuffers(null);
+  bindCommandRing(null); // it holds Transform.life
   bindStaticSceneryGen(null);
   bindStaticTypes(null);
   GameObject.instances = [];

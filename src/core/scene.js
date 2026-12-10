@@ -2444,7 +2444,7 @@ class Scene extends SceneCore {
         LiquidFun.bindHeapPose(payload.liquidFunHeap);
       }
       if (payload.commandSab) {
-        bindCommandRing(payload.commandSab);
+        bindCommandRing(payload.commandSab, Transform.life);
       }
       if (payload.queryAabbSab) {
         bindQueryAabbSab(payload.queryAabbSab);

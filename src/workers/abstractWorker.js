@@ -1681,7 +1681,7 @@ export class AbstractWorker {
       // The same memory as the posted heap: its offsets hold there (Box2D's memory does not grow).
       bindBox2dHotFields(this._box2dHeap ? { ...data, sab: this._box2dHeap } : data);
       if (data.commandSab) {
-        bindCommandRing(data.commandSab);
+        bindCommandRing(data.commandSab, Transform.life);
       }
       if (data.queryAabbSab) {
         bindQueryAabbSab(data.queryAabbSab);

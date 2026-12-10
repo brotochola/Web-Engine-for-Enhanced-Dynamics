@@ -5,7 +5,7 @@
 // Units: px, px/s; facing as unit complex (rotC, rotS); angular vel rad/s.
 //
 // Sequence-slot MPSC: HDR_WRITE/HDR_READ are monotonic claim counters.
-// Per-slot seq at base+0; payload at base+1..6. Init seq[i]=i.
+// Per-slot seq at base+0; payload at base+1..6; base+7 the life of the entity (bindCommandRing). Init seq[i]=i.
 // Publish stores claim+1; consumer frees with read+cap.
 // N-484: the counters and sequences are Int32 and wrap past 2^31 - 1 (about 66 hours at Predator's 9 000 commands a
 // second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the wrap, and every
@@ -61,6 +61,23 @@
     MOVE_KINEMATIC: 46, // entity, x, y, rotC, rotS: a kinematic body's target for the next step (DX-KINEMATIC)
   });
 
+  /** The commands for an entity's body (the others' entity word is a particle, a group, a system or a mask). */
+  var BODY_COMMANDS = new Uint8Array(64);
+  [
+    BOX2D_CMD.SET_TRANSFORM,
+    BOX2D_CMD.SET_VELOCITY,
+    BOX2D_CMD.SET_ROT_CS,
+    BOX2D_CMD.SET_ANGULAR_VELOCITY,
+    BOX2D_CMD.SET_FIXED_ROTATION,
+    BOX2D_CMD.SET_SLEEP_THRESHOLD,
+    BOX2D_CMD.SET_AWAKE,
+    BOX2D_CMD.APPLY_IMPULSE,
+    BOX2D_CMD.APPLY_ANGULAR_IMPULSE,
+    BOX2D_CMD.MOVE_KINEMATIC,
+  ].forEach(function (op) {
+    BODY_COMMANDS[op] = 1;
+  });
+
   var BOX2D_CMD_HEADER_I32 = 4;
   var BOX2D_CMD_STRIDE_I32 = 8;
   var BOX2D_CMD_DEFAULT_CAPACITY = 4096;
@@ -73,6 +90,8 @@
   var ringI32 = null;
   var ringF32 = null;
   var capacity = 0;
+  /** Transform.life, once bound: a body command carries its entity's, as life * 2 + 1 (0: none was bound). */
+  var lives = new Int32Array(0);
   /** When true, warn if enqueued (rotC,rotS) is not near unit length. */
   var assertRotCSUnit = false;
 
@@ -109,7 +128,13 @@
     return sab;
   }
 
-  function bindCommandRing(sab) {
+  /**
+   * @param {SharedArrayBuffer|null} sab
+   * @param {Int32Array} [entityLives] Transform.life: with it, physics drops what was asked for an entity that died
+   *   since, when another one has its slot (its body would take the dead one's velocity, impulse or kinematic target).
+   */
+  function bindCommandRing(sab, entityLives) {
+    lives = sab && entityLives ? entityLives : new Int32Array(0);
     if (!sab) {
       ringI32 = null;
       ringF32 = null;
@@ -149,6 +174,7 @@
       ringF32[base + 4] = b;
       ringF32[base + 5] = c;
       ringF32[base + 6] = d;
+      ringI32[base + 7] = entity >= 0 && entity < lives.length ? (lives[entity] << 1) | 1 : 0;
       Atomics.store(ringI32, base, write + 1);
       return true;
     }
@@ -574,7 +600,13 @@
     return i32 ? Atomics.load(i32, HDR_WRITE) | 0 : 0;
   }
 
-  function drainCommandRing(i32, f32, handlers) {
+  /**
+   * @param {Int32Array} i32
+   * @param {Float32Array} f32
+   * @param {object} handlers
+   * @param {Int32Array|null} [entityLives] Transform.life: a body command of an entity that died since is left out
+   */
+  function drainCommandRing(i32, f32, handlers, entityLives) {
     if (!i32 || !f32 || !handlers) return 0;
     var cap = i32[HDR_CAP] | 0;
     if (!(cap > 0)) return 0;
@@ -592,6 +624,8 @@
       var b = f32[base + 4];
       var c = f32[base + 5];
       var d = f32[base + 6];
+      var life = i32[base + 7] | 0;
+      if (entityLives && BODY_COMMANDS[op] === 1 && life !== 0 && ((entityLives[entity] << 1) | 1) !== life) op = 0;
       switch (op) {
         case BOX2D_CMD.SET_TRANSFORM:
           // The command's ring position last (SST-17: weedjsPost skips the ones a body made since already reflects).

@@ -2718,7 +2718,7 @@
 
   function drainCommands() {
     if (!cmdI32 || !cmdF32) return 0;
-    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers);
+    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, linkLife);
   }
 
   // query-services-start
