@@ -511,9 +511,11 @@ export class AbstractWorker {
   }
 
   /**
-   * Start the game loop (call this from initialize())
+   * Start the game loop. In a game that opens paused its 'pause' comes next: a worker runs this one frame, and the
+   * picture is drawn from them (Scene._drawPausedStart). A custom worker, which draws nothing, waits for resume().
+   * @param {boolean} [_paused] the game opens paused
    */
-  startGameLoop() {
+  startGameLoop(_paused) {
     this.reportLog('starting game loop');
     this.isPaused = false;
     this.lastFrameTime = performance.now(); // Reset timing
@@ -1423,7 +1425,7 @@ export class AbstractWorker {
       case 'start':
         // All workers are ready, start the game loop
         this.reportLog('received start signal, beginning game loop');
-        this.startGameLoop();
+        this.startGameLoop(e.data.paused === true);
         break;
 
       case 'pause':

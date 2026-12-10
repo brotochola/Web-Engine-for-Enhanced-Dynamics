@@ -336,7 +336,8 @@ class CustomWorkerHost extends AbstractWorker {
 
   // ---- frames ----
 
-  startGameLoop() {
+  startGameLoop(paused) {
+    if (paused) return; // the messages create() sent wait with it
     super.startGameLoop();
     this._drainInbox();
   }

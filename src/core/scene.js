@@ -2786,7 +2786,7 @@ class Scene extends SceneCore {
     for (const worker of allWorkers) {
       if (worker) {
         debugWorkerLog(`[Scene]   → Sending 'start' message to ${worker.name}`);
-        worker.postMessage({ msg: 'start' });
+        worker.postMessage({ msg: 'start', paused: this.state.pause });
       }
     }
     this._workersWait = false;

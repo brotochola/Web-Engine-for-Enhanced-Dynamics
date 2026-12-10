@@ -243,6 +243,29 @@ test('a pause holds the messages; resume delivers them, and so does a lockstep s
   }
 });
 
+test('in a game that opens paused, what create() sent waits for resume(), and no update() runs before it', async () => {
+  class OpenPausedWorker extends EchoWorker {
+    update() {
+      this.got.push('update');
+    }
+  }
+  const h = await startHost(OpenPausedWorker, { noLimitFPS: true });
+  try {
+    h.send('from create()');
+    await portsDeliver(() => h.host.inbox.length >= 1);
+    // As Scene.startAllWorkers posts them when create() paused the game.
+    await h.message('start', { paused: true });
+    await h.message('pause');
+    assert.deepEqual(h.game.got, []);
+    assert.equal(h.unfinished(), 1);
+    await h.message('resume');
+    assert.deepEqual(h.game.got.slice(0, 2), ['from create()', 'update']);
+    assert.equal(h.unfinished(), 0);
+  } finally {
+    h.close();
+  }
+});
+
 test('an onMessage that throws is reported and the counter still drops; a class without onMessage warns once', async () => {
   class FaultyWorker extends CustomWorker {
     onMessage(data) {
