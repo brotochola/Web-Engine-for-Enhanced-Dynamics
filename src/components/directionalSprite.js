@@ -31,15 +31,19 @@ const MODE_PINNED = 2;
 
 const EMPTY = Object.freeze({ count: 0 });
 
+/** A sheet's table, made once per sheet id and thread (N-548: apart from makeTable, so V8 inlines it into resolve). */
+function tableOf(sheetId) {
+  const t = DirectionalSprite._tables[sheetId];
+  return t !== undefined ? t : makeTable(sheetId);
+}
+
 /**
- * A sheet's table as the resolver reads it, once per sheet id and thread: its directions as the facing core's table
- * (`facing`), and the proxy's plain arrays as typed ones.
+ * A sheet's table as the resolver reads it: its directions as the facing core's table (`facing`), and the proxy's plain
+ * arrays as typed ones.
  * @param {number} sheetId
  */
-function tableOf(sheetId) {
-  const cache = DirectionalSprite._tables;
-  let t = cache[sheetId];
-  if (t !== undefined) return t;
+function makeTable(sheetId) {
+  let t;
   const name = SpriteSheetRegistry.getSpritesheetName(sheetId);
   const src = name ? SpriteSheetRegistry.spritesheets.get(name)?.directions : null;
   if (!src || !(src.count > 0)) {
@@ -57,7 +61,7 @@ function tableOf(sheetId) {
       groupOfAnim: Int16Array.from(src.groupOfAnim),
     };
   }
-  cache[sheetId] = t;
+  DirectionalSprite._tables[sheetId] = t;
   return t;
 }
 

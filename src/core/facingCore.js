@@ -113,59 +113,79 @@ export function writeLookAtFromArgs(C, i) {
  * from its source (FACING_FROM: the facing written, its rotation, its body's velocity or, without a body, its pose's
  * step), then the direction nearest it, the current one kept within the margin. Writes directionIndex when it changes.
  * The components' resolve calls it, then draws the direction.
+ * N-548: here only what most entities do most frames: a moving body, or a rotation, within the direction it has. V8
+ * inlines this much into each component's resolve, where `C` is a constant and its columns cost nothing to reach; with
+ * the rest in it the pass took half as long again in a crowd. A turn, and the other sources, are calls.
  * @returns {number} the direction to draw
  */
 export function resolveFacing(C, t, i) {
-  const count = t.count;
   const cur = C.directionIndex[i];
-  const m = C.turnMargin[i];
   const from = C.facingFrom[i];
-  let dir = cur;
-  // E-388: pickDirection's doubles through PICK_ARGS (a double passed to a call TurboFan leaves out is boxed).
-  PICK_ARGS[1] = m === m ? m : t.margin;
-  if (from === FACING_FROM.MANUAL) {
-    PICK_ARGS[0] = C.facing[i];
-    dir = pickDirectionArgs(t, cur);
-  } else {
-    let vx;
-    let vy;
-    let moved = true;
-    if (from === FACING_FROM.ROTATION) {
-      vx = Transform.rotC[i];
-      vy = Transform.rotS[i];
-    } else if (RigidBody.active && RigidBody.active[i]) {
-      vx = RigidBody.vx[i];
-      vy = RigidBody.vy[i];
-      moved = vx * vx + vy * vy > FACING_MIN_SPEED * FACING_MIN_SPEED;
-    } else {
-      const x = Transform.x[i];
-      const y = Transform.y[i];
-      vx = x - C.lastX[i];
-      vy = y - C.lastY[i];
-      C.lastX[i] = x;
-      C.lastY[i] = y;
-      moved = vx * vx + vy * vy > FACING_MIN_STEP * FACING_MIN_STEP;
-    }
-    if (moved) {
-      C.aimX[i] = vx;
-      C.aimY[i] = vy;
-      // Still within the current direction: a dot product says so, without the angle (most frames of most entities).
-      let kept = false;
-      if (cur < count && (m !== m || m === 0)) {
-        const dot = vx * t.cos[cur] + vy * t.sin[cur];
-        kept = dot > 0 && dot * dot >= (vx * vx + vy * vy) * (m === 0 ? t.keepCos2Zero[cur] : t.keepCos2[cur]);
-      }
-      if (!kept) {
-        const facing = Math.atan2(vy, vx);
-        C.facing[i] = facing;
-        PICK_ARGS[0] = facing;
-        dir = pickDirectionArgs(t, cur);
-      }
-    } else if (cur >= count) {
-      PICK_ARGS[0] = C.facing[i];
-      dir = pickDirectionArgs(t, cur);
-    }
+  if (from === FACING_FROM.VELOCITY && RigidBody.active && RigidBody.active[i]) {
+    const vx = RigidBody.vx[i];
+    const vy = RigidBody.vy[i];
+    if (!(vx * vx + vy * vy > FACING_MIN_SPEED * FACING_MIN_SPEED)) return keptOrPicked(C, t, i, cur);
+    C.aimX[i] = vx;
+    C.aimY[i] = vy;
+  } else if (from === FACING_FROM.ROTATION) {
+    C.aimX[i] = Transform.rotC[i];
+    C.aimY[i] = Transform.rotS[i];
+  } else if (from === FACING_FROM.MANUAL) {
+    return pickFromFacing(C, t, i, cur);
+  } else if (!stepsToAim(C, i)) {
+    return keptOrPicked(C, t, i, cur);
   }
+  return keepsDirection(C, t, i, cur) ? cur : turnToAim(C, t, i, cur);
+}
+
+/** The aim of an entity without a body that faces where it moves: its pose's step. False when it stands. */
+function stepsToAim(C, i) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const dx = x - C.lastX[i];
+  const dy = y - C.lastY[i];
+  C.lastX[i] = x;
+  C.lastY[i] = y;
+  if (!(dx * dx + dy * dy > FACING_MIN_STEP * FACING_MIN_STEP)) return false;
+  C.aimX[i] = dx;
+  C.aimY[i] = dy;
+  return true;
+}
+
+/** An entity that stands keeps its direction, or takes its facing's before it has one. */
+function keptOrPicked(C, t, i, cur) {
+  return cur < t.count ? cur : pickFromFacing(C, t, i, cur);
+}
+
+/** Whether entity i's aim is still within its direction `cur`: a dot product says so, without the angle. */
+function keepsDirection(C, t, i, cur) {
+  const m = C.turnMargin[i];
+  if (cur >= t.count || !(m !== m || m === 0)) return false;
+  const x = C.aimX[i];
+  const y = C.aimY[i];
+  const dot = x * t.cos[cur] + y * t.sin[cur];
+  return dot > 0 && dot * dot >= (x * x + y * y) * (m === 0 ? t.keepCos2Zero[cur] : t.keepCos2[cur]);
+}
+
+/** Entity i faces along its aim: the direction to draw. */
+function turnToAim(C, t, i, cur) {
+  const facing = Math.atan2(C.aimY[i], C.aimX[i]);
+  C.facing[i] = facing;
+  PICK_ARGS[0] = facing;
+  return pickFacing(C, t, i, cur);
+}
+
+/** The direction to draw for the facing entity i's column holds. */
+function pickFromFacing(C, t, i, cur) {
+  PICK_ARGS[0] = C.facing[i];
+  return pickFacing(C, t, i, cur);
+}
+
+/** The direction nearest the facing in PICK_ARGS[0] (E-388: a double passed to a call TurboFan leaves out is boxed). */
+function pickFacing(C, t, i, cur) {
+  const m = C.turnMargin[i];
+  PICK_ARGS[1] = m === m ? m : t.margin;
+  const dir = pickDirectionArgs(t, cur);
   if (dir !== cur) C.directionIndex[i] = dir;
   return dir;
 }
