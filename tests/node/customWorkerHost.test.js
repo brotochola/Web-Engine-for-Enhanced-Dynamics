@@ -12,6 +12,7 @@ import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Messages, MESSAGE_STAMP_PENDING, SEND_ENVELOPE } from '../../src/core/messages.js';
 import { SCENE_SEND_MSG } from '../../src/core/sceneCore.js';
+import { Mouse } from '../../src/core/mouse.js';
 import { Time } from '../../src/core/timeScale.js';
 import { createWeedPosePayload } from '../../src/box2d/box2dHotFields.js';
 import { STATE_CHANNEL_COUNT } from '../../src/box2d/box2dConstants.js';
@@ -62,7 +63,7 @@ function box2dReadyMessage() {
  * A copy of `GameClass` booted and initialized as sceneWorkerBootstrap.js does it, with a sender that plays the page
  * (its routes to the copy, counting as the page's do), logic0's end of the copy's ports, and the scene's message buffers.
  */
-async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics = false, extra = {}, readyDuringInit = null } = {}) {
+async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics = false, extra = {}, buffers = {}, readyDuringInit = null } = {}) {
   const name = GameClass.name;
   const host = await freshHost();
   globalThis.self[name] = GameClass;
@@ -99,6 +100,7 @@ async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics 
       entityFreeListTops: { Dot: freeListTop },
       messageInboxes: messageBuffers.inboxes,
       messageSpawnGen: messageBuffers.spawnGen,
+      ...buffers,
     },
     extra: {
       workerName: `${name}0`,
@@ -329,6 +331,43 @@ test('fixedFps paces update(): each step is 1000 / fixedFps ms, the next one a p
     assert.ok(wait > 1900 && wait <= 2000, `the next one in ${wait} ms`);
   } finally {
     slow.close();
+  }
+});
+
+class ClickWorker extends CustomWorker {
+  constructor() {
+    super();
+    this.frames = [];
+  }
+  update() {
+    this.frames.push([Mouse.isButton0Down, Mouse.isButton0Pressed, Mouse.isButton0Released, Mouse.x - Mouse.prevX]);
+  }
+}
+
+test('update() reads the mouse as a tick does: a press and a release on their frame, the movement since the last one', async () => {
+  const mouseData = new SharedArrayBuffer(Mouse.BUFFER_SIZE);
+  const h = await startHost(ClickWorker, { fixedFps: 50, buffers: { mouseData } });
+  try {
+    const page = new Float32Array(mouseData); // the page's pointer events write slot 0: down, x, y, press, release
+    const slot = Mouse.HEADER;
+    page[slot + 1] = 10;
+    await h.message('step', { deltaTime: 20 });
+    page[slot] = 1;
+    page[slot + 3]++;
+    page[slot + 1] = 25;
+    await h.message('step', { deltaTime: 20 });
+    await h.message('step', { deltaTime: 20 });
+    page[slot] = 0;
+    page[slot + 4]++;
+    await h.message('step', { deltaTime: 20 });
+    assert.deepEqual(h.game.frames.slice(1), [
+      [true, true, false, 15],
+      [true, false, false, 0],
+      [false, false, true, 0],
+    ]);
+  } finally {
+    h.close();
+    Mouse._data = null;
   }
 });
 

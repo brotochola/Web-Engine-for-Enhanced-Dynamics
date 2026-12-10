@@ -18,6 +18,7 @@ import { Transform } from '../components/transform.js';
 import { CustomWorker } from '../core/customWorker.js';
 import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { Messages } from '../core/messages.js';
+import { Mouse } from '../core/mouse.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { reportWorkerError } from '../util/errorReport.js';
@@ -346,6 +347,8 @@ class CustomWorkerHost extends AbstractWorker {
   }
 
   update(deltaTime, dtRatio) {
+    // The mouse's edges and last positions, kept per thread (the keys' and the gamepads' are AbstractWorker's frame's).
+    Mouse.updateEdgeFlags();
     // Messages that waited reach onMessage first (a lockstep step runs a paused worker's frame).
     if (this.inbox.length !== 0) this._drainInbox();
     if (!this.gameHasUpdate) return;
@@ -354,6 +357,7 @@ class CustomWorkerHost extends AbstractWorker {
     } catch (error) {
       reportWorkerError(error, 'update', this.className);
     }
+    Mouse.snapshotPreviousFrame();
   }
 
   reportFPS() {
