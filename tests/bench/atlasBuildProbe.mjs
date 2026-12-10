@@ -9,14 +9,16 @@
  *
  *   node tests/bench/atlasBuildProbe.mjs --scene /demos/buenosAiresScene/buenosAiresScene.js --scene-export BuenosAiresScene
  *     [--query "variety=7"] [--runs 5] [--vs <rev>] [--png D:/tmp/atlas.png] [--frame-texels] [--list-shared] [--channel chromium|chrome]
- *     [--output report.json]
+ *     [--cpu-trace D:/tmp/trace.json] [--output report.json]
  *
  * --vs <rev>: side A is src/ from that revision (revWorktree.mjs: a worktree, removed at exit), side B this tree; the runs
  * alternate A, B, A, B, each in a fresh page, and the medians are printed per side.
  * --png <path>: the last run's atlas as a PNG (with --vs, `-a` and `-b` before the extension). --frame-texels: a hash of
  * each frame's texels in the last run's atlas (what it shows wherever it was packed); with --vs, the frames whose texels
  * differ between the sides are counted and named. --list-shared: the last run's rectangles that several frames point at,
- * each with its frames' names. --channel: chromium
+ * each with its frames' names. --cpu-trace: the last run under Chrome's CPU profiler, its trace written there, and what the
+ * atlas worker's thread did, by function (self time; the canvas's getImageData and drawImage are lines of their own).
+ * --channel: chromium
  * (default: Playwright's, headless) or chrome (the installed one). From Git Bash set MSYS_NO_PATHCONV=1 (the scene path).
  */
 import fs from 'node:fs';
@@ -25,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { readCpuTrace } from './cpuTraceLib.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
 
@@ -141,6 +144,15 @@ function describe(r) {
     `maps ${span('atlas maps', 'atlas built')}, built ${p['atlas built'] ?? '-'} ms`;
 }
 
+/** The atlas worker's thread in a CPU trace: its functions by self time (ms), from the largest, those of 1 ms or more. */
+async function workerFunctions(file) {
+  const { profiles } = await readCpuTrace(file, { fromMs: 0 });
+  const inAtlas = (p) => [...p.fileSelf].reduce((sum, [url, us]) => sum + (url.includes('/src/core/atlas/') ? us : 0), 0);
+  const worker = [...profiles.values()].sort((a, b) => inAtlas(b) - inAtlas(a))[0];
+  if (!worker || inAtlas(worker) === 0) throw new Error(`no atlas worker in ${file}`);
+  return [...worker.self].filter(([, us]) => us >= 1000).sort((a, b) => b[1] - a[1]).map(([fn, us]) => ({ fn, ms: us / 1000 }));
+}
+
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) throw new Error('atlasBuildProbe: --scene and --scene-export are required');
@@ -169,16 +181,28 @@ async function main() {
         });
         await page.goto(`http://127.0.0.1:${s.server.port}/scripts/bakeBigAtlas.html${args.query ? `?${args.query}` : ''}`, { waitUntil: 'networkidle' });
         const last = run === runs - 1 && typeof args.png === 'string';
+        const trace = run === runs - 1 && typeof args['cpu-trace'] === 'string'
+          ? (sides.length > 1 ? args['cpu-trace'].replace(/(.json)?$/i, `-${s.name}.json`) : args['cpu-trace']) : null;
+        if (trace !== null) {
+          await browser.startTracing(page, {
+            path: trace, screenshots: false, categories: ['-*', '__metadata', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires'],
+          });
+        }
         if (last) pngTarget = sides.length > 1 ? args.png.replace(/(\.png)?$/i, `-${s.name}.png`) : args.png;
         const r = await page.evaluate(probeInPage, {
           sceneModule: args.scene, sceneExport: args['scene-export'], png: last, pngRoute: PNG_ROUTE,
           frameTexels: run === runs - 1 && args['frame-texels'] === true,
           listShared: run === runs - 1 && args['list-shared'] === true,
         });
+        if (trace !== null) {
+          await browser.stopTracing();
+          r.workerFunctions = await workerFunctions(trace);
+        }
         await page.close();
         r.errors = errors;
         s.results.push(r);
         console.log(`${s.name} run ${run + 1}: ${describe(r)}${errors.length ? `  errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+        for (const { fn, ms } of r.workerFunctions ?? []) console.log(`  ${ms.toFixed(0).padStart(6)} ms  ${fn}`);
         if (r.shared) {
           console.log(`${s.name}: ${r.shared.length} rectangles shared by several frames`);
           for (const { rect, names } of r.shared) console.log(`  ${rect}: ${names.join(', ')}`);
