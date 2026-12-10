@@ -1563,11 +1563,7 @@
           if (a && a.buffer) transfer.push(a.buffer);
         };
         if (snap) {
-          pushBuf(snap.pos);
-          pushBuf(snap.vel);
-          pushBuf(snap.flags);
-          pushBuf(snap.groupIndex);
-          pushBuf(snap.restOffset);
+          Object.keys(snap).forEach(function (k) { pushBuf(snap[k]); });
           if (snap.groups) {
             Object.keys(snap.groups).forEach(function (k) { pushBuf(snap.groups[k]); });
           }
@@ -1577,7 +1573,6 @@
           if (snap.render) {
             Object.keys(snap.render).forEach(function (k) { pushBuf(snap.render[k]); });
           }
-          pushBuf(snap.groupsLightIntensity);
         }
         self.postMessage({ msg: 'liquidFunSnapshot', requestId: data.requestId | 0, snapshot: snap }, transfer);
       } else if (data.msg === 'restoreLiquidFun') {

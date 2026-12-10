@@ -125,6 +125,9 @@ function createPhysicsApi(Module) {
   const getParticleVxByteOffset = wrap("get_particle_vx_byte_offset");
   const getParticleVyByteOffset = wrap("get_particle_vy_byte_offset");
   const getParticleAlphaByteOffset = wrap("get_particle_alpha_byte_offset");
+  // A particle's lifespan: the seconds it has left, and its whole life (0: none; negative: opaque until it dies).
+  const getParticleRemainingLifeByteOffset = wrap("get_particle_remaining_life_byte_offset");
+  const getParticleTotalLifeByteOffset = wrap("get_particle_total_life_byte_offset");
   // N-142: each particle's index at the last reset, carried through LiquidFun's reorders, and whether one happened.
   const getParticleOriginByteOffset = wrap("get_particle_origin_byte_offset");
   const particleReorderedFn = wrap("particle_reordered");
@@ -883,13 +886,15 @@ function createPhysicsApi(Module) {
      * @returns {number} restored count, or negative error
      * @param {Uint32Array} [userData]
      * @param {Uint32Array} [color]
+     * @param {Float32Array} remainingLife seconds each particle has left (snapshotParticles')
+     * @param {Float32Array} totalLife its whole life, 0 for none (snapshotParticles')
      */
-    restoreParticles(count, x, y, vx, vy, flags, userData, color) {
+    restoreParticles(count, x, y, vx, vy, flags, userData, color, remainingLife, totalLife) {
       const n = count | 0;
       if (n < 0) return -2;
       if (n === 0) {
         const empty = Module._malloc(4);
-        const r = restoreParticlesFn(0, empty, empty, empty, empty, empty, 0, 0);
+        const r = restoreParticlesFn(0, empty, empty, empty, empty, empty, 0, 0, 0, 0);
         Module._free(empty);
         return r;
       }
@@ -899,6 +904,8 @@ function createPhysicsApi(Module) {
       const vxPtr = Module._malloc(fBytes);
       const vyPtr = Module._malloc(fBytes);
       const flagsPtr = Module._malloc(fBytes);
+      const remainingPtr = Module._malloc(fBytes);
+      const totalPtr = Module._malloc(fBytes);
       let userPtr = 0;
       let colorPtr = 0;
       Module.HEAPF32.set(x.subarray(0, n), xPtr >> 2);
@@ -906,6 +913,8 @@ function createPhysicsApi(Module) {
       Module.HEAPF32.set(vx.subarray(0, n), vxPtr >> 2);
       Module.HEAPF32.set(vy.subarray(0, n), vyPtr >> 2);
       heapU32().set(flags.subarray(0, n), flagsPtr >> 2);
+      Module.HEAPF32.set(remainingLife.subarray(0, n), remainingPtr >> 2);
+      Module.HEAPF32.set(totalLife.subarray(0, n), totalPtr >> 2);
       if (userData) {
         userPtr = Module._malloc(fBytes);
         heapU32().set(userData.subarray(0, n), userPtr >> 2);
@@ -914,12 +923,16 @@ function createPhysicsApi(Module) {
         colorPtr = Module._malloc(fBytes);
         heapU32().set(color.subarray(0, n), colorPtr >> 2);
       }
-      const r = restoreParticlesFn(n, xPtr, yPtr, vxPtr, vyPtr, flagsPtr, userPtr, colorPtr);
+      const r = restoreParticlesFn(
+        n, xPtr, yPtr, vxPtr, vyPtr, flagsPtr, userPtr, colorPtr, remainingPtr, totalPtr,
+      );
       Module._free(xPtr);
       Module._free(yPtr);
       Module._free(vxPtr);
       Module._free(vyPtr);
       Module._free(flagsPtr);
+      Module._free(remainingPtr);
+      Module._free(totalPtr);
       if (userPtr) Module._free(userPtr);
       if (colorPtr) Module._free(colorPtr);
       return r;
@@ -945,6 +958,8 @@ function createPhysicsApi(Module) {
           flags: new Uint32Array(0),
           userData: new Uint32Array(0),
           color: new Uint32Array(0),
+          remainingLife: new Float32Array(0),
+          totalLife: new Float32Array(0),
           groupIndex: new Int32Array(0),
           restOffset: new Float32Array(0),
           groups: null,
@@ -969,6 +984,8 @@ function createPhysicsApi(Module) {
       const colOff = getParticleColorByteOffset() | 0;
       if (udOff) userData = new Uint32Array(new Uint32Array(buf, udOff, count));
       if (colOff) color = new Uint32Array(new Uint32Array(buf, colOff, count));
+      const remainingLife = new Float32Array(new Float32Array(buf, getParticleRemainingLifeByteOffset(), count));
+      const totalLife = new Float32Array(new Float32Array(buf, getParticleTotalLifeByteOffset(), count));
 
       let groupIndex = new Int32Array(count);
       let restOffset = new Float32Array(count * 2);
@@ -1060,6 +1077,8 @@ function createPhysicsApi(Module) {
         flags,
         userData,
         color,
+        remainingLife,
+        totalLife,
         groupIndex,
         restOffset,
         groups,

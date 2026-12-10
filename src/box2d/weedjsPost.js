@@ -4477,6 +4477,8 @@
       flags: snap.flags,
       userData: snap.userData || null,
       color: snap.color || null,
+      remainingLife: snap.remainingLife,
+      totalLife: snap.totalLife,
       groupIndex: snap.groupIndex || null,
       restOffset: snap.restOffset || null,
       groups: snap.groups || null,
@@ -4510,8 +4512,10 @@
     const flags = payload.flags instanceof Uint32Array ? payload.flags : new Uint32Array(payload.flags || []);
     const userData = payload.userData instanceof Uint32Array ? payload.userData : payload.userData ? new Uint32Array(payload.userData) : null;
     const color = payload.color instanceof Uint32Array ? payload.color : payload.color ? new Uint32Array(payload.color) : null;
-    const r = world.restoreParticles(n, x, y, vx, vy, flags, userData, color);
+    const r = world.restoreParticles(n, x, y, vx, vy, flags, userData, color, payload.remainingLife, payload.totalLife);
     if (r < 0) return { ok: false, reason: "wasm", code: r };
+    // E-194: a restored particle that fades changes its alpha every step, as one just emitted does.
+    liquidFunFading = payload.totalLife.some((life) => life > 0);
 
     const hasGroups =
       (payload.groupIndex && payload.groupIndex.length) ||

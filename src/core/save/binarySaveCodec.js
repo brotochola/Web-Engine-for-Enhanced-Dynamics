@@ -504,6 +504,8 @@ function writeLiquidFun(w, lf) {
   writeTyped(w, lf.vx);
   writeTyped(w, lf.vy);
   writeTyped(w, lf.flags);
+  writeTyped(w, lf.remainingLife);
+  writeTyped(w, lf.totalLife);
   writeOptTyped(w, lf.groupIndex);
   writeOptTyped(w, lf.restOffset);
 
@@ -564,6 +566,8 @@ function readLiquidFun(r) {
   const vx = readTyped(r);
   const vy = readTyped(r);
   const flags = readTyped(r);
+  const remainingLife = readTyped(r);
+  const totalLife = readTyped(r);
   const groupIndex = readOptTyped(r);
   const restOffset = readOptTyped(r);
 
@@ -622,6 +626,8 @@ function readLiquidFun(r) {
     flags,
     userData,
     color,
+    remainingLife,
+    totalLife,
     groupIndex,
     restOffset,
     groups,

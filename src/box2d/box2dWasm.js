@@ -465,7 +465,7 @@ async function createWasm() {
   // performing other necessary setup
   function receiveInstance(instance, module) {
     wasmExports = instance.exports;
-    registerTLSInit(wasmExports["pd"]);
+    registerTLSInit(wasmExports["rd"]);
     assignWasmExports(wasmExports);
     // We now have the Wasm module loaded up, keep a reference to the compiled module so we can post it to the workers.
     wasmModule = module;
@@ -1492,7 +1492,7 @@ Module["cwrap"] = cwrap;
 var proxiedFunctionTable = [ _proc_exit, exitOnMainThread, pthreadCreateProxied, __setitimer_js, _fd_write ];
 
 // Imports from the Wasm binary.
-var _create_world, _world_enable_sleeping, _world_set_step_spin, _world_set_awake_reorder_interval, _set_body_speed_export, _bind_game_buffers, _free, _malloc, _create_body_box, _create_body_circle, _create_body, _create_body_polygon, _destroy_body, _body_set_transform, _body_set_linear_velocity, _body_set_angular_velocity, _body_set_fixed_rotation, _body_set_type, _body_apply_force, _body_apply_force_center, _body_set_linear_damping, _body_set_angular_damping, _body_set_gravity_scale, _body_apply_linear_impulse, _body_apply_linear_impulse_center, _body_apply_angular_impulse, _body_apply_torque, _bodies_apply_accelerations, _bodies_apply_accelerations_u32, _body_set_awake, _body_set_filter, _body_set_friction, _body_set_restitution, _body_set_sleep_threshold, _world_set_hit_event_threshold, _world_explode, _joint_configure, _body_set_density, _body_add_shape_box, _body_set_shape_box, _body_add_shape_circle, _body_set_shape_circle, _body_add_shape_polygon, _body_set_shape_polygon, _body_set_chain, _body_clear_shapes, _overlap_aabb_into, _overlap_aabb, _overlap_circle, _overlap_box, _cast_ray_closest, _cast_ray_all, _cast_mover, _collide_mover, _create_revolute_joint, _create_distance_joint, _create_prismatic_joint_local, _create_weld_joint, _create_distance_joint_local, _create_revolute_joint_local, _create_weld_joint_local, _update_motor_joint, _update_distance_joint, _update_weld_joint, _destroy_joint, _get_joint_count, _step_world, _collide_world, _get_state_byte_offset, _get_sleeping_byte_offset, _get_rotation_stamps_byte_offset, _get_rotation_stamp_count, _get_rotation_epoch_byte_offset, _get_rotation_block_shift, _get_meta_byte_offset, _get_body_capacity, _get_max_body_slots, _get_slot_count, _get_state_channel_offset, _get_meta_float_stride, _get_state_region_bytes, _get_meta_region_bytes, _get_joint_byte_offset, _get_joint_float_stride, _get_joint_region_bytes, _get_joint_capacity, _get_query_slots_byte_offset, _get_query_hits_byte_offset, _get_event_header_byte_offset, _get_contact_begin_byte_offset, _get_contact_end_byte_offset, _get_contact_hit_byte_offset, _get_sensor_begin_byte_offset, _get_sensor_end_byte_offset, _get_joint_events_byte_offset, _get_joint_event_capacity, _get_mover_planes_byte_offset, _get_query_capacity, _get_ray_hit_capacity, _get_query_hit_float_stride, _get_contact_event_capacity, _get_sensor_event_capacity, _get_contact_hit_capacity, _get_mover_plane_capacity, _get_mover_plane_float_stride, _get_event_header_int_count, _get_contact_pair_int_stride, _get_body_move_count, _get_body_move_byte_offset, _get_body_fell_asleep_byte_offset, _get_body_move_capacity, _get_awake_body_count, _get_profile_byte_offset, _get_profile_float_count, _get_counters_byte_offset, _get_counters_int_count, _create_particle_system, _destroy_particle_system, _create_particle_box, _create_particle_group_box, _create_particle_group_circle, _destroy_particle_group, _set_particle_sub_steps, _set_particle_tuning, _set_group_viscous_scale, _get_particle_group_slot_count, _get_particle_group_alive, _get_particle_group_particle_count, _get_particle_group_center_x, _get_particle_group_center_y, _get_particle_group_vx, _get_particle_group_vy, _get_particle_group_angular_velocity, _get_particle_group_angle, _get_particle_group_viscous_scale, _get_particle_group_first_index, _get_particle_group_last_index, _get_particle_group_flags, _join_particle_groups, _split_particle_group, _particle_apply_force, _particle_apply_linear_impulse, _particle_group_apply_force, _particle_group_apply_linear_impulse, _particle_query_aabb, _particle_ray_cast, _get_particle_query_hit, _get_particle_query_hits_byte_offset, _get_sync_particle_groups_max, _get_sync_particle_groups_byte_offset, _sync_active_particle_groups, _cull_particles_outside_bounds, _get_particle_weight_byte_offset, _restore_particles, _get_particle_group_index_byte_offset, _get_particle_rest_offset_byte_offset, _get_particle_pair_count, _copy_particle_group_slots, _copy_particle_pairs, _restore_particle_groups_and_pairs, _get_particle_count, _get_liquidfun_step_ms, _get_lf_worker_count, _get_lf_body_contact_count, _get_lf_query_shape_count, _get_lf_overlap_aabb_calls, _get_lf_apply_impulse_calls, _get_lf_world_point_velocity_calls, _get_lf_body_prop_calls, _set_lf_skip_body_impulse, _set_lf_skip_body_velocity, _set_lf_reuse_query_across_substeps, _get_lf_pass_ms, _get_lf_particle_contact_count, _set_lf_skip_pass, _set_lf_reuse_particle_contacts, _set_lf_pass_profile, _get_particle_capacity, _get_particle_radius, _get_particle_count_byte_offset, _get_particle_pos_byte_offset, _get_particle_vel_byte_offset, _get_particle_flags_byte_offset, _get_particle_x_byte_offset, _get_particle_origin_byte_offset, _particle_reordered, _reset_particle_origins, _get_particle_alpha_byte_offset, _get_particle_y_byte_offset, _get_particle_vx_byte_offset, _get_particle_vy_byte_offset, _get_particle_user_data_byte_offset, _get_particle_color_byte_offset, _get_particle_viscous_scale_byte_offset, _set_particle_user_data, _set_particle_user_data_range, _set_particle_color, _set_particle_color_range, _set_particle_flags, _set_particle_viscous_scale, _set_particle_viscous_scale_range, _set_particle_group_flags, _destroy_particle, _create_particle, _particle_apply_force_range, _particle_apply_linear_impulse_range, _set_particle_extra_tuning, _get_extract_indices_byte_offset, _get_extract_indices_max, _extract_particles, _weedjs_heap_bytes_used, _weedjs_memory_peak_bytes, __emscripten_tls_init, _pthread_self, __emscripten_thread_init, ___set_thread_state, __emscripten_thread_crashed, __emscripten_run_js_on_main_thread_done, __emscripten_run_js_on_main_thread, __emscripten_thread_free_data, __emscripten_thread_exit, __emscripten_timeout, __emscripten_check_mailbox, _emscripten_stack_set_limits, __emscripten_stack_restore, __emscripten_stack_alloc, _emscripten_stack_get_current, __indirect_function_table, wasmTable;
+var _create_world, _world_enable_sleeping, _world_set_step_spin, _world_set_awake_reorder_interval, _set_body_speed_export, _bind_game_buffers, _free, _malloc, _create_body_box, _create_body_circle, _create_body, _create_body_polygon, _destroy_body, _body_set_transform, _body_set_linear_velocity, _body_set_angular_velocity, _body_set_fixed_rotation, _body_set_type, _body_apply_force, _body_apply_force_center, _body_set_linear_damping, _body_set_angular_damping, _body_set_gravity_scale, _body_apply_linear_impulse, _body_apply_linear_impulse_center, _body_apply_angular_impulse, _body_apply_torque, _bodies_apply_accelerations, _bodies_apply_accelerations_u32, _body_set_awake, _body_set_filter, _body_set_friction, _body_set_restitution, _body_set_sleep_threshold, _world_set_hit_event_threshold, _world_explode, _joint_configure, _body_set_density, _body_add_shape_box, _body_set_shape_box, _body_add_shape_circle, _body_set_shape_circle, _body_add_shape_polygon, _body_set_shape_polygon, _body_set_chain, _body_clear_shapes, _overlap_aabb_into, _overlap_aabb, _overlap_circle, _overlap_box, _cast_ray_closest, _cast_ray_all, _cast_mover, _collide_mover, _create_revolute_joint, _create_distance_joint, _create_prismatic_joint_local, _create_weld_joint, _create_distance_joint_local, _create_revolute_joint_local, _create_weld_joint_local, _update_motor_joint, _update_distance_joint, _update_weld_joint, _destroy_joint, _get_joint_count, _step_world, _collide_world, _get_state_byte_offset, _get_sleeping_byte_offset, _get_rotation_stamps_byte_offset, _get_rotation_stamp_count, _get_rotation_epoch_byte_offset, _get_rotation_block_shift, _get_meta_byte_offset, _get_body_capacity, _get_max_body_slots, _get_slot_count, _get_state_channel_offset, _get_meta_float_stride, _get_state_region_bytes, _get_meta_region_bytes, _get_joint_byte_offset, _get_joint_float_stride, _get_joint_region_bytes, _get_joint_capacity, _get_query_slots_byte_offset, _get_query_hits_byte_offset, _get_event_header_byte_offset, _get_contact_begin_byte_offset, _get_contact_end_byte_offset, _get_contact_hit_byte_offset, _get_sensor_begin_byte_offset, _get_sensor_end_byte_offset, _get_joint_events_byte_offset, _get_joint_event_capacity, _get_mover_planes_byte_offset, _get_query_capacity, _get_ray_hit_capacity, _get_query_hit_float_stride, _get_contact_event_capacity, _get_sensor_event_capacity, _get_contact_hit_capacity, _get_mover_plane_capacity, _get_mover_plane_float_stride, _get_event_header_int_count, _get_contact_pair_int_stride, _get_body_move_count, _get_body_move_byte_offset, _get_body_fell_asleep_byte_offset, _get_body_move_capacity, _get_awake_body_count, _get_profile_byte_offset, _get_profile_float_count, _get_counters_byte_offset, _get_counters_int_count, _create_particle_system, _destroy_particle_system, _create_particle_box, _create_particle_group_box, _create_particle_group_circle, _destroy_particle_group, _set_particle_sub_steps, _set_particle_tuning, _set_group_viscous_scale, _get_particle_group_slot_count, _get_particle_group_alive, _get_particle_group_particle_count, _get_particle_group_center_x, _get_particle_group_center_y, _get_particle_group_vx, _get_particle_group_vy, _get_particle_group_angular_velocity, _get_particle_group_angle, _get_particle_group_viscous_scale, _get_particle_group_first_index, _get_particle_group_last_index, _get_particle_group_flags, _join_particle_groups, _split_particle_group, _particle_apply_force, _particle_apply_linear_impulse, _particle_group_apply_force, _particle_group_apply_linear_impulse, _particle_query_aabb, _particle_ray_cast, _get_particle_query_hit, _get_particle_query_hits_byte_offset, _get_sync_particle_groups_max, _get_sync_particle_groups_byte_offset, _sync_active_particle_groups, _cull_particles_outside_bounds, _get_particle_weight_byte_offset, _restore_particles, _get_particle_group_index_byte_offset, _get_particle_rest_offset_byte_offset, _get_particle_pair_count, _copy_particle_group_slots, _copy_particle_pairs, _restore_particle_groups_and_pairs, _get_particle_count, _get_liquidfun_step_ms, _get_lf_worker_count, _get_lf_body_contact_count, _get_lf_query_shape_count, _get_lf_overlap_aabb_calls, _get_lf_apply_impulse_calls, _get_lf_world_point_velocity_calls, _get_lf_body_prop_calls, _set_lf_skip_body_impulse, _set_lf_skip_body_velocity, _set_lf_reuse_query_across_substeps, _get_lf_pass_ms, _get_lf_particle_contact_count, _set_lf_skip_pass, _set_lf_reuse_particle_contacts, _set_lf_pass_profile, _get_particle_capacity, _get_particle_radius, _get_particle_count_byte_offset, _get_particle_pos_byte_offset, _get_particle_vel_byte_offset, _get_particle_flags_byte_offset, _get_particle_x_byte_offset, _get_particle_origin_byte_offset, _particle_reordered, _reset_particle_origins, _get_particle_alpha_byte_offset, _get_particle_remaining_life_byte_offset, _get_particle_total_life_byte_offset, _get_particle_y_byte_offset, _get_particle_vx_byte_offset, _get_particle_vy_byte_offset, _get_particle_user_data_byte_offset, _get_particle_color_byte_offset, _get_particle_viscous_scale_byte_offset, _set_particle_user_data, _set_particle_user_data_range, _set_particle_color, _set_particle_color_range, _set_particle_flags, _set_particle_viscous_scale, _set_particle_viscous_scale_range, _set_particle_group_flags, _destroy_particle, _create_particle, _particle_apply_force_range, _particle_apply_linear_impulse_range, _set_particle_extra_tuning, _get_extract_indices_byte_offset, _get_extract_indices_max, _extract_particles, _weedjs_heap_bytes_used, _weedjs_memory_peak_bytes, __emscripten_tls_init, _pthread_self, __emscripten_thread_init, ___set_thread_state, __emscripten_thread_crashed, __emscripten_run_js_on_main_thread_done, __emscripten_run_js_on_main_thread, __emscripten_thread_free_data, __emscripten_thread_exit, __emscripten_timeout, __emscripten_check_mailbox, _emscripten_stack_set_limits, __emscripten_stack_restore, __emscripten_stack_alloc, _emscripten_stack_get_current, __indirect_function_table, wasmTable;
 
 function assignWasmExports(wasmExports) {
   _create_world = Module["_create_world"] = wasmExports["t"];
@@ -1683,46 +1683,48 @@ function assignWasmExports(wasmExports) {
   _particle_reordered = Module["_particle_reordered"] = wasmExports["Qc"];
   _reset_particle_origins = Module["_reset_particle_origins"] = wasmExports["Rc"];
   _get_particle_alpha_byte_offset = Module["_get_particle_alpha_byte_offset"] = wasmExports["Sc"];
-  _get_particle_y_byte_offset = Module["_get_particle_y_byte_offset"] = wasmExports["Tc"];
-  _get_particle_vx_byte_offset = Module["_get_particle_vx_byte_offset"] = wasmExports["Uc"];
-  _get_particle_vy_byte_offset = Module["_get_particle_vy_byte_offset"] = wasmExports["Vc"];
-  _get_particle_user_data_byte_offset = Module["_get_particle_user_data_byte_offset"] = wasmExports["Wc"];
-  _get_particle_color_byte_offset = Module["_get_particle_color_byte_offset"] = wasmExports["Xc"];
-  _get_particle_viscous_scale_byte_offset = Module["_get_particle_viscous_scale_byte_offset"] = wasmExports["Yc"];
-  _set_particle_user_data = Module["_set_particle_user_data"] = wasmExports["Zc"];
-  _set_particle_user_data_range = Module["_set_particle_user_data_range"] = wasmExports["_c"];
-  _set_particle_color = Module["_set_particle_color"] = wasmExports["$c"];
-  _set_particle_color_range = Module["_set_particle_color_range"] = wasmExports["ad"];
-  _set_particle_flags = Module["_set_particle_flags"] = wasmExports["bd"];
-  _set_particle_viscous_scale = Module["_set_particle_viscous_scale"] = wasmExports["cd"];
-  _set_particle_viscous_scale_range = Module["_set_particle_viscous_scale_range"] = wasmExports["dd"];
-  _set_particle_group_flags = Module["_set_particle_group_flags"] = wasmExports["ed"];
-  _destroy_particle = Module["_destroy_particle"] = wasmExports["fd"];
-  _create_particle = Module["_create_particle"] = wasmExports["gd"];
-  _particle_apply_force_range = Module["_particle_apply_force_range"] = wasmExports["hd"];
-  _particle_apply_linear_impulse_range = Module["_particle_apply_linear_impulse_range"] = wasmExports["id"];
-  _set_particle_extra_tuning = Module["_set_particle_extra_tuning"] = wasmExports["jd"];
-  _get_extract_indices_byte_offset = Module["_get_extract_indices_byte_offset"] = wasmExports["kd"];
-  _get_extract_indices_max = Module["_get_extract_indices_max"] = wasmExports["ld"];
-  _extract_particles = Module["_extract_particles"] = wasmExports["md"];
-  _weedjs_heap_bytes_used = Module["_weedjs_heap_bytes_used"] = wasmExports["nd"];
-  _weedjs_memory_peak_bytes = Module["_weedjs_memory_peak_bytes"] = wasmExports["od"];
-  __emscripten_tls_init = wasmExports["pd"];
-  _pthread_self = wasmExports["qd"];
-  __emscripten_thread_init = wasmExports["rd"];
-  ___set_thread_state = wasmExports["sd"];
-  __emscripten_thread_crashed = wasmExports["td"];
-  __emscripten_run_js_on_main_thread_done = wasmExports["vd"];
-  __emscripten_run_js_on_main_thread = wasmExports["wd"];
-  __emscripten_thread_free_data = wasmExports["xd"];
-  __emscripten_thread_exit = wasmExports["yd"];
-  __emscripten_timeout = wasmExports["zd"];
-  __emscripten_check_mailbox = wasmExports["Ad"];
-  _emscripten_stack_set_limits = wasmExports["Bd"];
-  __emscripten_stack_restore = wasmExports["Cd"];
-  __emscripten_stack_alloc = wasmExports["Dd"];
-  _emscripten_stack_get_current = wasmExports["Ed"];
-  __indirect_function_table = wasmTable = wasmExports["ud"];
+  _get_particle_remaining_life_byte_offset = Module["_get_particle_remaining_life_byte_offset"] = wasmExports["Tc"];
+  _get_particle_total_life_byte_offset = Module["_get_particle_total_life_byte_offset"] = wasmExports["Uc"];
+  _get_particle_y_byte_offset = Module["_get_particle_y_byte_offset"] = wasmExports["Vc"];
+  _get_particle_vx_byte_offset = Module["_get_particle_vx_byte_offset"] = wasmExports["Wc"];
+  _get_particle_vy_byte_offset = Module["_get_particle_vy_byte_offset"] = wasmExports["Xc"];
+  _get_particle_user_data_byte_offset = Module["_get_particle_user_data_byte_offset"] = wasmExports["Yc"];
+  _get_particle_color_byte_offset = Module["_get_particle_color_byte_offset"] = wasmExports["Zc"];
+  _get_particle_viscous_scale_byte_offset = Module["_get_particle_viscous_scale_byte_offset"] = wasmExports["_c"];
+  _set_particle_user_data = Module["_set_particle_user_data"] = wasmExports["$c"];
+  _set_particle_user_data_range = Module["_set_particle_user_data_range"] = wasmExports["ad"];
+  _set_particle_color = Module["_set_particle_color"] = wasmExports["bd"];
+  _set_particle_color_range = Module["_set_particle_color_range"] = wasmExports["cd"];
+  _set_particle_flags = Module["_set_particle_flags"] = wasmExports["dd"];
+  _set_particle_viscous_scale = Module["_set_particle_viscous_scale"] = wasmExports["ed"];
+  _set_particle_viscous_scale_range = Module["_set_particle_viscous_scale_range"] = wasmExports["fd"];
+  _set_particle_group_flags = Module["_set_particle_group_flags"] = wasmExports["gd"];
+  _destroy_particle = Module["_destroy_particle"] = wasmExports["hd"];
+  _create_particle = Module["_create_particle"] = wasmExports["id"];
+  _particle_apply_force_range = Module["_particle_apply_force_range"] = wasmExports["jd"];
+  _particle_apply_linear_impulse_range = Module["_particle_apply_linear_impulse_range"] = wasmExports["kd"];
+  _set_particle_extra_tuning = Module["_set_particle_extra_tuning"] = wasmExports["ld"];
+  _get_extract_indices_byte_offset = Module["_get_extract_indices_byte_offset"] = wasmExports["md"];
+  _get_extract_indices_max = Module["_get_extract_indices_max"] = wasmExports["nd"];
+  _extract_particles = Module["_extract_particles"] = wasmExports["od"];
+  _weedjs_heap_bytes_used = Module["_weedjs_heap_bytes_used"] = wasmExports["pd"];
+  _weedjs_memory_peak_bytes = Module["_weedjs_memory_peak_bytes"] = wasmExports["qd"];
+  __emscripten_tls_init = wasmExports["rd"];
+  _pthread_self = wasmExports["sd"];
+  __emscripten_thread_init = wasmExports["td"];
+  ___set_thread_state = wasmExports["ud"];
+  __emscripten_thread_crashed = wasmExports["vd"];
+  __emscripten_run_js_on_main_thread_done = wasmExports["xd"];
+  __emscripten_run_js_on_main_thread = wasmExports["yd"];
+  __emscripten_thread_free_data = wasmExports["zd"];
+  __emscripten_thread_exit = wasmExports["Ad"];
+  __emscripten_timeout = wasmExports["Bd"];
+  __emscripten_check_mailbox = wasmExports["Cd"];
+  _emscripten_stack_set_limits = wasmExports["Dd"];
+  __emscripten_stack_restore = wasmExports["Ed"];
+  __emscripten_stack_alloc = wasmExports["Fd"];
+  _emscripten_stack_get_current = wasmExports["Gd"];
+  __indirect_function_table = wasmTable = wasmExports["wd"];
 }
 
 var wasmImports;

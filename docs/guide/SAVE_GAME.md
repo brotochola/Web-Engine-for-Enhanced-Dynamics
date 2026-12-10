@@ -93,9 +93,9 @@ Save code lives under `src/core/save/`:
 | IndexedDB (`weed-saves`) | Compressed save blobs |
 | `localStorage` (`weed.save.catalog`) | Slot metadata only (`id`, `scene`, `savedAt`, `bytes`, `engineVersion`, `entityCount`) |
 
-## Wire format (`SAVE_FORMAT_VERSION = 10`)
+## Wire format (`SAVE_FORMAT_VERSION = 11`)
 
-`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **10** (10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
+`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **11** (11: LiquidFun particles' lifespans, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
 
 Outer file (little-endian):
 
@@ -120,7 +120,7 @@ repeat:
 | 3 | SUN | enabled + f32[] + color |
 | 4 | ENTITIES | u8 layout, then one table per entity type: its indices, then per component its fingerprint and per field its kind, elements per entity, entity-id flag and values (see below) |
 | 5 | JOINTS | packed joint records |
-| 6 | LIQUIDFUN | typed particle/group/pair/render buffers |
+| 6 | LIQUIDFUN | typed particle (lifespans included), group, pair and render buffers |
 | 7 | DECALS | sparse tiles, each its RGBA bytes deflated (deflate-raw) or raw |
 | 12 | NAV | walkability bytes plus grid width, height, and cell size |
 | 13 | TIME | `Time.scale` (f32), then `Time.simNowMs` (f64); NaN for one the save did not have |
@@ -231,7 +231,7 @@ LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper
 ## Limits
 
 - **Joints:** the active Weed joint pool is saved and restored (distance, revolute, prismatic, weld) with entity-index remapping. A Box2D contact manifold dump is not saved.
-- **LiquidFun:** particle pos/vel/flags, render tint/texture/scale/alpha, plus group slots, per-particle `groupIndex` / elastic `restOffset`, and spring/barrier pair graphs.
+- **LiquidFun:** particle pos/vel/flags, lifespans (after a load a particle dies when it would have died anyway, and a fading one goes on from the alpha it had), render tint/texture/scale/alpha, plus group slots, per-particle `groupIndex` / elastic `restOffset`, and spring/barrier pair graphs.
 - **Decals:** sparse non-empty DECALS tiles, each tile's RGBA bytes deflated (the browser's CompressionStream, exact, several tiles at a time); a save kept in memory (`decalsCompressed: false`) keeps them raw; layout mismatch skips restore.
 - **Shared resources:** the whole SAB for each bound class. A missing name or a different byte length skips that resource. Applied before logic0 restores the entities (so restore-time `onDespawned` / `onSpawned` hooks read the saved values) and again after it, so the load ends on exactly the saved bytes whatever those hooks wrote (a kill counter in `onDespawned` does not drift on every load).
 - **Chains, extra fixtures, custom meshes:** only for entities that are in the save. Restore writes them onto the new entity index. A saved entity with no chain, no extra fixtures, or no custom mesh has that data cleared, so an `onSpawned` default does not survive a save that removed it.

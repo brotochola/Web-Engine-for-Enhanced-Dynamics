@@ -19,6 +19,8 @@ export function packLiquidFunSnapshot(snap) {
     flags: snap.flags,
     userData: snap.userData || null,
     color: snap.color || null,
+    remainingLife: snap.remainingLife,
+    totalLife: snap.totalLife,
     groupIndex: snap.groupIndex || null,
     restOffset: snap.restOffset || null,
     groups: snap.groups && snap.groups.slotCount > 0 ? snap.groups : null,
@@ -43,6 +45,8 @@ export function unpackLiquidFunSnapshot(blob) {
       flags: new Uint32Array(0),
       userData: null,
       color: null,
+      remainingLife: new Float32Array(0),
+      totalLife: new Float32Array(0),
       groupIndex: null,
       restOffset: null,
       groups: null,
@@ -112,6 +116,8 @@ export function requestLiquidFunRestore(physicsWorker, payload, timeoutMs = 5000
   pushBuf(payload?.flags);
   pushBuf(payload?.userData);
   pushBuf(payload?.color);
+  pushBuf(payload?.remainingLife);
+  pushBuf(payload?.totalLife);
   pushBuf(payload?.groupIndex);
   pushBuf(payload?.restOffset);
   if (payload?.groups) {
