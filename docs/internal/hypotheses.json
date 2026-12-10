@@ -28744,7 +28744,8 @@
       "refs": [],
       "records": [
         "R-2382",
-        "R-2384"
+        "R-2384",
+        "R-2406"
       ],
       "result": "",
       "statusText": "Found 2026-12-10 comparing E-593's pictures: the walkers' lamp shadows started off their feet and ended short on WebGL only. Since the atlas has mip levels by default (E-204, 2026-11-26).",
@@ -29010,7 +29011,8 @@
       "refs": [],
       "records": [
         "R-2392",
-        "R-2399"
+        "R-2399",
+        "R-2405"
       ],
       "result": "",
       "statusText": "Read 2026-12-10 after v0.18.0, each fix with a failing test first.",
@@ -29050,7 +29052,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2398"
+        "R-2398",
+        "R-2407"
       ],
       "result": "",
       "statusText": "Found 2026-12-10 in the sweep: in buenosAiresScene at its dawn, 26 ms of each second of pre-render and 5 MB/s of garbage were the grid's build.",
@@ -29092,6 +29095,87 @@
       ],
       "result": "",
       "statusText": "Found 2026-12-10 by playing the road of a newcomer on the bundles (create, dev, save, build, preview). The package is not on npm, so only games made from the repository were born broken.",
+      "next": ""
+    },
+    {
+      "id": "N-563",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "date": "2026-12-10",
+      "title": "A texture repeated with setTileWorld or setTileLocal shows a line at every repeat's edge since the atlas has mip levels",
+      "aliases": [],
+      "refs": [],
+      "records": [
+        "R-2402",
+        "R-2410"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 in the procedural tree's ground and drawn on both backends in tests/bench/checks/textureRepeatScene.js. The collider fills are fixed; the sprites wait: the same read in their shader costs +68 % of the colour pass on the GTX 1650's WebGPU and +14 % on the Radeon's WebGL.",
+      "next": "The sprites, through E-599's level from the vertex shader, or a program of their own for the rows that repeat a texture."
+    },
+    {
+      "id": "N-564",
+      "kind": "bug",
+      "area": "core",
+      "status": "kept-hygiene",
+      "date": "2026-12-10",
+      "title": "Camera.setFree after a centerOn flies to the world's corner: the free camera starts from a follow target that reads 0, 0 until something follows",
+      "aliases": [],
+      "refs": [],
+      "records": [
+        "R-2403"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 opening every demo: the procedural tree's opened on an empty corner.",
+      "next": ""
+    },
+    {
+      "id": "N-565",
+      "kind": "bug",
+      "area": "demos",
+      "status": "kept-hygiene",
+      "date": "2026-12-10",
+      "title": "The ants' demo is black: its lamps follow the night since 2026-11-21 and the scene has no sun",
+      "aliases": [],
+      "refs": [],
+      "records": [
+        "R-2404"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-10 opening every demo. No test and no bench looked at that picture.",
+      "next": ""
+    },
+    {
+      "id": "E-599",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "dropped",
+      "date": "2026-12-10",
+      "title": "The sprites' mip level worked out in the vertex shader: the fragment reads textureLod, with no derivatives",
+      "aliases": [],
+      "refs": [],
+      "records": [
+        "R-2409"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-10 from N-563. A sprite is an affine picture of its frame, so its level is one number a sprite: the vertex shader has its scale, its turn and the view's. The fragment would take it in a spare component of vTileOff. It fixes the repeats' lines of N-563 for sprites, and it may be cheaper than the GPU's own derivatives; neither is measured.",
+      "next": "A prototype on instancedSprite's two shaders, pictures against main, then gpuPassAbab --passes color on both GPUs and both backends."
+    },
+    {
+      "id": "E-600",
+      "kind": "speed",
+      "area": "renderer",
+      "status": "kept-kernel",
+      "date": "2026-12-10",
+      "title": "The sprites' fragment stops asking whether its texture repeats: the vertex shader works out the place",
+      "aliases": [],
+      "refs": [],
+      "records": [
+        "R-2408"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-10 from N-563's timings: ten more operations a pixel doubled the colour pass, so the ones spent on tiling, which nearly no sprite uses, had to cost too. The ceiling (no tiling at all) is 14 to 42 % under main.",
       "next": ""
     }
   ],
@@ -51662,6 +51746,108 @@
         "b666ef49",
         "c8cb4534"
       ]
+    },
+    {
+      "id": "R-2402",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "The line at every repeat: fixed for collider fills; the sprites' version costs up to +68 % and stays out",
+      "verdict": "mixed",
+      "text": "**The line at every repeat of a texture.** With a mip chain the fragment's `fract(tile)` jumps from 1 to 0 at each repeat, the GPU takes that jump for a huge derivative and reads the smallest level: a line of the texture's mean colour, one to two px wide, at every repeat. It shows on sprites with `setTileWorld` or `setTileLocal` and on collider fills, on both backends, since the atlas got its mip levels.\n\n- **Collider fills: fixed** (b0c930d6). New chunks `weedRepeat` (GLSL and WGSL) read with `textureGrad` / `textureSampleGrad`, the gradients taken from the place before `fract` and the UV clamped half a texel of the coarser level inside the frame. The check scene is `tests/bench/checks/textureRepeatScene.js` (8620495f), pictures right on WebGL and WebGPU. It is the fills' own program, off the sprites' path, and it was not timed.\n- **Sprites: the same read does not land.** Colour pass, `gpuPassAbab --passes color`, 4 pairs a setup, B faster in 0 of 4 everywhere: GTX 1650 WebGL 1.045 → 1.073 ms (+2.9 %), GTX 1650 WebGPU 1.049 → 1.766 ms (+68.2 %), Radeon WebGL 1.955 → 2.235 ms (+14.3 %), Radeon WebGPU 2.315 → 2.359 ms (+1.8 %). Every sprite pays for the branch, and few sprites repeat a texture. The code stays on the branch `proto/n563-sprites`.\n\nThe sprites stay open through E-599 (the level from the vertex shader).",
+      "commits": [
+        "b0c930d6",
+        "8620495f"
+      ]
+    },
+    {
+      "id": "R-2403",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "The free camera starts at the camera's own centre",
+      "verdict": "kept-hygiene",
+      "text": "**The free camera starts where the camera is.** `setFree(true)` copied the follow target, which reads 0, 0 until something follows, so a scene that called `centerOn` and then `setFree` flew to the world's corner (the procedural tree demo opened on empty floor). It starts at the camera's own centre now, and `centerOn` on a free camera moves its free target too (00a817a1). A node test in `cameraFreePan.test.js` that failed before. Nothing timed: the code runs when a game asks.",
+      "commits": [
+        "00a817a1"
+      ]
+    },
+    {
+      "id": "R-2404",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "The ants' demo has its lamps again: lit when there is no sun",
+      "verdict": "kept-hygiene",
+      "text": "**The ants' demo has light again.** `tallLight.js` lit its lamps by `Sun.nightFactor` since f22d8e1c (2026-11-21, the lamps off by day). `bichosScene` has no sun and an ambient of 0, so its lamps stayed off and the demo was black. `lampsShouldBeLit()` is now \"no sun, or night\" (75f323d3), with a test in `demos/tests/predatorLampsByDay.test.js`.\n\nFound by opening all 44 scenes of the menu and looking at two pictures of each: no console error in any, this one black, and the tree's camera off (N-564, the free camera's start).",
+      "commits": [
+        "75f323d3"
+      ]
+    },
+    {
+      "id": "R-2405",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "Outlines closed by their first point again, in meshes and colliders",
+      "verdict": "kept-hygiene",
+      "text": "**Outlines closed by their first point again, in meshes and colliders.** A fifth pass over what a game hands in by hand.\n\n- `meshRenderer.setPolygon` and `Collider.makePolygon` take an outline whose last point repeats the first (what Tiled, a drawing tool or GeoJSON write): the repeated point is left out. Before, the mesh was refused and the collider's polygon came out with an edge of length 0.\n- A polygon `makePolygon` refuses leaves the one there was; it used to leave the collider half written.\n- `scene.maxDecorations` and `maxBullets` are typed as numbers, `BulletSpawnConfig` has `spriteRotC` and `spriteRotS`, and the impact ring is described as it is in MEMORY_STRUCTURE.md and WORKERS_ARCHITECTURE.md.\n\nEach with a node test that failed before. No hot path touched, nothing timed.",
+      "commits": [
+        "1299c281",
+        "0209d1be",
+        "5d7ac71b"
+      ]
+    },
+    {
+      "id": "R-2406",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "The lamps' map measured again with the bench repaired: the same cost (corrects R-2384's numbers)",
+      "verdict": "kept-hygiene",
+      "text": "**The lamps' map measured again, with a bench that reads the atlas.** `gpuPassBench` had been wrong for every pass that reads the atlas since 711caede (2026-12-06, the sheets as a texture array): on WebGPU it failed, on WebGL it read black without a word. R-2384 was taken that way. With the bench repaired (6330d415): lampMap, WebGL, GTX 1650, 48 lamps, tiles of 256, 4 pairs, 0.768 → 0.767 ms (0.0 %), B faster in 2 of 4. The conclusion holds: same cost.",
+      "commits": [
+        "6330d415"
+      ]
+    },
+    {
+      "id": "R-2407",
+      "date": "2026-12-10",
+      "time": "09:08",
+      "timeFrom": "recorded",
+      "title": "The static scenery's grid seen in buenosAiresScene: 5 185 to 264 KB/s of garbage",
+      "verdict": "note",
+      "text": "**Seen in the scene it was for.** buenosAiresScene, one profile a side, before and after: pre-render's garbage 5 185 → 264 KB/s, `StaticSceneryGrid.build` gone from the frame's profile and from the allocations, pre-render's busy time 327 → 287 ms a second (waits included, so read it as a direction and not as a gain)."
+    },
+    {
+      "id": "R-2408",
+      "date": "2026-12-10",
+      "time": "09:45",
+      "timeFrom": "recorded",
+      "title": "The sprites' tiling arithmetic moves to the vertex shader: 5 to 29 % off the passes in the bench, 2 to 9 % of the entities' draws in three scenes on the Radeon",
+      "verdict": "kept-kernel",
+      "text": "**The place in a repeated texture, from the vertex shader** (67071ec4). Every sprite's pixel asked on each axis whether its texture repeats and from where. The vertex shader now sends the place and which axes repeat, and the pixel does one `floor`. The collider fills, the face map and the pixel depth read the same chunk.\n\ngpuPassAbab, 4 pairs a setup, B faster in 4 of 4 in all twelve:\n\n| | colour | colour with depth | face map |\n| --- | --- | --- | --- |\n| GTX 1650, WebGL | 1.052 → 0.861 ms (-18.0 %) | 1.943 → 1.725 (-11.2 %) | 0.581 → 0.544 (-6.2 %) |\n| GTX 1650, WebGPU | 1.063 → 0.844 ms (-20.6 %) | 2.868 → 2.024 (-29.4 %) | 0.578 → 0.531 (-8.2 %) |\n| Radeon, WebGL | 1.951 → 1.658 ms (-15.0 %) | 3.534 → 3.178 (-10.1 %) | 1.679 → 1.592 (-5.2 %) |\n| Radeon, WebGPU | 2.316 → 1.681 ms (-27.4 %) | 5.055 → 4.017 (-20.7 %) | 1.560 → 1.383 (-11.8 %) |\n\n**In real scenes it is small.** `glFrameRecorder --gpu-draws`, WebGL, 2 runs a side: on the Radeon the entities' draws go down 1.6 % and 6.4 % in Predator (by day, by night), 2.2 % in buenosAiresScene and 9.0 % in lpcBlastScene, 0.02 to 0.1 ms, inside what two runs can tell. On the GTX nothing can be read: its clock moved between power states and passes this change does not touch moved as much (up to 12.9 %). Those scenes draw tens of thousands of small sprites, where the vertices cost and not the pixels; the gain is for large sprites that cover each other.\n\nThe pictures are the same byte for byte on both backends: textureRepeatScene (turned and zoomed out too) and dxCaptureScene by day and by night, every target read back. The frame's size instead of its far corner, and the tint from the vertex shader, were tried on top: no gain but on the Radeon's WebGPU (-3.5 % and -11.1 %, 2 pairs), so they stay out.",
+      "commits": [
+        "67071ec4"
+      ]
+    },
+    {
+      "id": "R-2409",
+      "date": "2026-12-10",
+      "time": "09:45",
+      "timeFrom": "recorded",
+      "title": "The sprites' mip level from the vertex shader costs 3 to 5 % of the colour pass",
+      "verdict": "dropped",
+      "text": "**The level from the vertex shader costs 3 to 5 %.** The picture is the same, the colour pass is dearer on all four setups (gpuPassAbab, 4 pairs, B faster in 0 of 4): GTX 1650 WebGL 1.039 → 1.092 ms (+5.2 %), WebGPU 1.054 → 1.096 (+3.7 %); Radeon WebGL 1.950 → 2.008 (+3.1 %), WebGPU 2.317 → 2.383 (+3.1 %). As a speed idea it is dropped. As the fix of N-563 for sprites (a line at every repeat) it is the cheapest of the three that were timed; branch `proto/e599`."
+    },
+    {
+      "id": "R-2410",
+      "date": "2026-12-10",
+      "time": "09:45",
+      "timeFrom": "recorded",
+      "title": "Two more roads for the sprites' repeats: +49 to +107 %, and +3 to +5 %",
+      "verdict": "note",
+      "text": "**Two more roads for the sprites, both timed.** Colour pass, gpuPassAbab, 4 pairs.\n\n- The four pixels of a block choose the same repeat (the place's own derivatives, no second read): +106.8 % and +76.7 % on the GTX 1650 (WebGL, WebGPU), +49.8 % and +49.0 % on the Radeon. Out.\n- The level from the vertex shader (E-599): +3.1 to +5.2 %. The cheapest, for every sprite of every scene.\n\nWhat would cost nothing to a scene that repeats no sprite's texture is a program of its own, chosen when a frame holds one. Not written. The owner chooses: pay 3 to 5 % of the colour pass, write that program, or leave the lines."
     }
   ],
   "leads": [

@@ -90,6 +90,22 @@ joint broke and the game's own `remove` does the rest, and a new speed is writte
 not declared, and guide examples that did not run as written. Every example in the guide and the README is now
 type-checked against `weed.d.ts` by `check:types`, and its names are checked in the node suite (N-553).
 
+**I opened every demo and looked.** Forty-four scenes, two pictures each, and not one error in the console. One was black:
+the ants have no sun, and since November their lamps wait for the night. Another opened on an empty corner of its world,
+because a free camera started from something to follow when there was nothing to follow yet (N-565, N-564). Nobody had
+noticed, me neither: a demo that draws nothing passes every test.
+
+**A line at every repeat.** In the second of those, the ground had a grid on it. Where a texture repeats, its coordinate
+jumps back to the start, and the GPU takes the jump for a picture seen from very far away and reads its smallest copy, a
+blur. On colliders it is gone (N-563). On sprites the same cure costs two thirds of the colour pass on one of the four
+setups, so the lines are still there and the question is open.
+
+**And that bill was worth more than the fix.** If a few operations a pixel cost that much, the ones already there had to
+cost too: every pixel of every sprite asked whether its texture repeats, and nearly none does. Now the corners answer it
+once. In the bench the colour pass drops between 15 and 27 %; in Predator, with its forty thousand small sprites, hardly
+anything, because there the corners are the work and not the pixels (E-600). On the way I found that the bench itself had
+read a black atlas on WebGL since Sunday, without a word, so I measured again what I had believed (N-547).
+
 **What a long session keeps: nothing.** A new tool plays a scene, resizes it sixty times and loads it again and again,
 counting each thread's heap, buffers and GPU objects. Predator on both backends, the barrio, LPC Blast, the liquid,
 Blastforge, the galaxy, the landing page and the light bench: nothing of the engine grows (M16).
