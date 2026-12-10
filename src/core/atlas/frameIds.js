@@ -66,12 +66,12 @@ export function framesBySheet(sheets, framesOf) {
 
 /**
  * The load check of a big atlas JSON ({ animations: { name: frameNames[] }, meta.proxySheets }): the frames its
- * animations hold (an animation of none takes one id).
+ * animations hold (an animation of none takes no id).
  * @param {object} json
  */
 export function assertAtlasFrameIds(json) {
   let frames = 0;
-  for (const frameNames of Object.values(json.animations)) frames += (frameNames && frameNames.length) || 1;
+  for (const frameNames of Object.values(json.animations)) frames += frameNames?.length || 0;
   if (frames <= ATLAS_FRAME_IDS_MAX) return;
   const sheets = framesBySheet(
     Object.entries(json.meta?.proxySheets || {}),

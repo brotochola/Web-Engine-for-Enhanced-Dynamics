@@ -743,7 +743,7 @@ export class AdobeAnimCompiler {
       frameStartByAnimIndex[animIndex] = currentOffset;
       const animName = bigAtlas.indexToName[animIndex];
       const animData = animName ? bigAtlas.animations[animName] : null;
-      currentOffset += animData?.frameCount || 1;
+      currentOffset += animData ? animData.frameCount : 1; // as textureMetadata.js: an animation of no frames takes no id
     }
     if (currentOffset > ATLAS_FRAME_IDS_MAX) {
       const sheets = framesBySheet(spriteSheetRegistry.spritesheets || [], (name) => bigAtlas.animations[name]?.frameCount || 0);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ATLAS_FRAME_IDS_MAX, AdobeAnimCompiler } from '../../src/util/adobeAnimCompiler.js';
+import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
 
 // A piece's texture id is a global frame id of 20 bits (B3: frameIds.js ATLAS_FRAME_IDS_MAX, 2^20 - 1 frames): past it
 // a character would draw another's pieces, so finalizeTextureIds (which gives the ids) refuses the atlas.
@@ -51,10 +52,14 @@ test('a big atlas of 1 048 576 frames or more is a load error: how many, and whi
   });
 });
 
-test('an animation of no frames counts one, as the ids do', () => {
-  const reg = registry({ s_a: 0 }, { s: ['a'] });
-  const out = AdobeAnimCompiler.finalizeTextureIds(asset(['a']), 's', reg);
-  assert.deepEqual([...out.pieceTextureId], [0]);
+test('an animation of no frames takes no id: the pieces after it are the textures the renderer numbers', () => {
+  const reg = registry({ s_a: 2, s_empty: 0, s_b: 3, s_c: 1 }, { s: ['a', 'empty', 'b', 'c'] });
+  reg.buildFrameDimensionArrays = () => null;
+  reg.spritesheetNames = [];
+  const { animationFrameStart } = buildTextureMetadata(reg);
+  const out = AdobeAnimCompiler.finalizeTextureIds(asset(['a', 'b', 'c']), 's', reg);
+  assert.deepEqual([...out.pieceTextureId], [0, 2, 5]);
+  assert.deepEqual([...out.pieceTextureId], [0, 2, 3].map((animation) => animationFrameStart[animation]));
 });
 
 // The same id on the sprite side: a scene without a piece character wrapped it too.
