@@ -10,10 +10,12 @@ const { Scene, Camera, LAYER_KIND } = WEED;
  * `?walkers=`.
  *
  * `?lamps=` (default 48), `?walkers=` (default 2000), `?tile=` (lighting.lampShadowTile,
- * default 256), `?sway=0` (the lamps still), `?elevation=` (px, default 70), `?backend=webgpu`. `?still=1`: nothing moves
+ * default 256; `auto`), `?sway=0` (the lamps still), `?elevation=` (px, default 70), `?backend=webgpu`. `?still=1`: nothing moves
  * (the walkers stand where their loops start, the lamps do not sway), for byte-for-byte captures (compareCaptures.mjs).
  * `?volumes=` (default 0): still blocks that cast box volumes, as the barrio's houses (the lamps' map draws every volume
  * once a lamp).
+ * `?reach=` (px, default 300 to 380 a lamp): every lamp's radius, at half the brightness (E-593: a lamp whose shadows reach
+ * much farther than the view).
  * `?perEntity=` (default 0, none): lighting.maxShadowsPerEntity, each walker's shadows from its nearest lamps only (N-330).
  */
 const WORLD_W = 2400;
@@ -36,7 +38,8 @@ function queryNumber(key, fallback) {
 
 export const LAMPS = Math.max(1, Math.floor(queryNumber('lamps', 48)));
 export const WALKERS = Math.max(0, Math.floor(queryNumber('walkers', 2000)));
-export const TILE = Math.max(32, Math.floor(queryNumber('tile', 256)));
+export const TILE = query('tile') === 'auto' ? 'auto' : Math.max(32, Math.floor(queryNumber('tile', 256)));
+export const REACH = Math.max(0, queryNumber('reach', 0));
 export const STILL = queryNumber('still', 0) === 1;
 export const SWAY = queryNumber('sway', 1) !== 0 && !STILL;
 export const ELEVATION = queryNumber('elevation', 70);
@@ -47,7 +50,7 @@ export const PER_ENTITY = Math.max(0, Math.floor(queryNumber('perEntity', 0)));
 export const stressSceneConfig = {
   requested: {
     lamps: LAMPS, walkers: WALKERS, tile: TILE, sway: SWAY ? 1 : 0, elevation: ELEVATION, backend: BACKEND,
-    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY,
+    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY, reach: REACH,
   },
 };
 
@@ -97,11 +100,15 @@ export class LampShadowStressScene extends Scene {
     for (let i = 0; i < LAMPS; i++) {
       const c = i % cols;
       const r = Math.floor(i / cols);
+      const x = ((c + 0.5) / cols) * WORLD_W + (rng() - 0.5) * 60;
+      const y = ((r + 0.5) / rows) * WORLD_H + (rng() - 0.5) * 60;
+      const lampRadius = 300 + rng() * 80;
       StressLamp.spawn({
-        x: ((c + 0.5) / cols) * WORLD_W + (rng() - 0.5) * 60,
-        y: ((r + 0.5) / rows) * WORLD_H + (rng() - 0.5) * 60,
+        x,
+        y,
         elevation: ELEVATION,
-        radius: 300 + rng() * 80,
+        radius: REACH > 0 ? REACH : lampRadius,
+        ...(REACH > 0 ? { brightness: 0.7 } : {}),
         sway: SWAY ? 12 : 0,
         phase: rng() * 6.283,
       });
