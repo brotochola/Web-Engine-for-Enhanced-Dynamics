@@ -154,6 +154,32 @@ test('every flyer whose sun shadow falls in the view is collected: any sun, a fo
   assert.ok(kept > 500 && past > 50, `${kept} shadows fell in the view, ${past} of flyers out of it`);
 });
 
+// The characters of layers (.lpc, Adobe Animate) have a cull of their own, in JS, which knew no height at all: one in the
+// air went as its floor point left the view, though it is drawn z x heightScaleY higher, and its shadow with it.
+test('a character of layers in the air is collected where it is drawn and where its shadow lands', async () => {
+  const { pre, v, put } = await scene({ camera: { pitch: 47 } });
+  const column = (value) => new Float32Array(N).fill(value);
+  const C = {
+    active: new Uint8Array(N).fill(1), renderVisible: new Uint8Array(N).fill(1), boundsHalfW: column(30), boundsHalfH: column(60),
+    scaleX: column(1), scaleY: column(1),
+  };
+  const ids = [0, 1, 2, 3, 4];
+  Sun.enabled = true;
+  Sun.elevation = 45;
+  Sun.angle = 180;
+  put(0, 640, 360, 0);
+  put(1, 640, H + 250, 0); // its feet past the bottom edge, on the floor
+  put(2, 640, H + 250, 400); // and up: drawn 273 px higher, in the view
+  put(3, -850, 360, 900); // past the left edge, its shadow at x 50
+  put(4, -850, 360, 900); // the same, casting nothing
+  v.casts[4] = 0;
+  pre._findFlyers();
+  pre.calculateCameraBounds();
+  pre._renderableCount = 0;
+  pre._collectPieceRoots(C, ids);
+  assert.deepEqual(Array.from(v.oIndex.subarray(0, pre._renderableCount)), [0, 2, 3]);
+});
+
 test('every flyer whose lamp shadow falls in the view, within the lamp\'s reach, is collected', async () => {
   const LIGHTS = 3;
   const columns = {};

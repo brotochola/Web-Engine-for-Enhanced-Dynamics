@@ -2836,6 +2836,9 @@ class PreRenderWorker extends AbstractWorker {
         const halfH = C.boundsHalfH;
         const scaleX = C.scaleX;
         const scaleY = C.scaleY;
+        const z = Transform.z;
+        const casts = ShadowCaster.active;
+        const lift = cameraHeightScaleY(this.config);
 
         const camZoom = cameraBounds.zoom;
         const cameraOffsetX = cameraBounds.cameraOffsetX;
@@ -2861,7 +2864,12 @@ class PreRenderWorker extends AbstractWorker {
                 const hh = halfH[i];
                 const sx0 = Math.abs(scaleX[i]);
                 const sy0 = Math.abs(scaleY[i]);
-                const extent = Math.sqrt(hw * hw + hh * hh) * (sx0 > sy0 ? sx0 : sy0) * camZoom;
+                let extent = Math.sqrt(hw * hw + hh * hh) * (sx0 > sy0 ? sx0 : sy0) * camZoom;
+                if (z[i] !== 0) {
+                    // In the air: as far again as it is drawn up, or as its shadow may land (a sprite's: collectVisibleEntities).
+                    const up = Math.abs(z[i]);
+                    extent += Math.max(up * lift, casts && casts[i] ? this._shadowShift(up) : 0) * camZoom;
+                }
                 const onScreen =
                     sx >= screenMinX - extent &&
                     sx <= screenMaxX + extent &&
