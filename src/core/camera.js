@@ -1112,21 +1112,18 @@ export class Camera {
       return;
     }
 
-    const panSpeed = this._freePanSpeed / this.zoom;
+    // panSpeed is px of screen per 60 Hz frame: a display of 144 Hz takes smaller steps, not a faster pan. The first
+    // frame back from a hidden tab is long: 0.1 s of pan at most.
+    const panStep = (this._freePanSpeed / this.zoom) * (dtRatio > 0 ? Math.min(dtRatio, 6) : 1);
     const arrows = this._freeArrows;
-
-    if (Keyboard.w || (arrows && Keyboard.arrowup)) {
-      this._freeFollowY -= panSpeed;
-    }
-    if (Keyboard.s || (arrows && Keyboard.arrowdown)) {
-      this._freeFollowY += panSpeed;
-    }
-    if (Keyboard.a || (arrows && Keyboard.arrowleft)) {
-      this._freeFollowX -= panSpeed;
-    }
-    if (Keyboard.d || (arrows && Keyboard.arrowright)) {
-      this._freeFollowX += panSpeed;
-    }
+    let panX = 0;
+    let panY = 0;
+    if (Keyboard.w || (arrows && Keyboard.arrowup)) panY -= panStep;
+    if (Keyboard.s || (arrows && Keyboard.arrowdown)) panY += panStep;
+    if (Keyboard.a || (arrows && Keyboard.arrowleft)) panX -= panStep;
+    if (Keyboard.d || (arrows && Keyboard.arrowright)) panX += panStep;
+    this._freeFollowX += panX;
+    this._freeFollowY += panY;
 
     if (this._worldWidth !== Infinity) {
       this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
