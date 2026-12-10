@@ -28716,7 +28716,7 @@
       "id": "N-546",
       "kind": "bug",
       "area": "save",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-10",
       "title": "A v0.17.0 save loads into v0.18.0 half right: LpcAnimComponent lost its direction column and the .lpc asset ids follow declaration order, but the save format stayed 10",
       "aliases": [
@@ -28724,7 +28724,9 @@
         "v0.17 save"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2411"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 reading the save code (not run): it loads with a drift warning, the character faces what onSpawned set, and a saved assetId can name another character.",
       "next": "The owner's call: format 11 refuses v0.17.0's saves, as the one-format rule says, and refuses v0.18.0's too, which are laid out as today's. Leaving it at 10 keeps v0.18.0's and loads v0.17.0's wrong."
@@ -51848,6 +51850,15 @@
       "title": "Two more roads for the sprites' repeats: +49 to +107 %, and +3 to +5 %",
       "verdict": "note",
       "text": "**Two more roads for the sprites, both timed.** Colour pass, gpuPassAbab, 4 pairs.\n\n- The four pixels of a block choose the same repeat (the place's own derivatives, no second read): +106.8 % and +76.7 % on the GTX 1650 (WebGL, WebGPU), +49.8 % and +49.0 % on the Radeon. Out.\n- The level from the vertex shader (E-599): +3.1 to +5.2 %. The cheapest, for every sprite of every scene.\n\nWhat would cost nothing to a scene that repeats no sprite's texture is a program of its own, chosen when a frame holds one. Not written. The owner chooses: pay 3 to 5 % of the colour pass, write that program, or leave the lines."
+    },
+    {
+      "id": "R-2411",
+      "date": "2026-12-10",
+      "time": "12:12",
+      "timeFrom": "recorded",
+      "title": "Format 11: earlier saves are refused",
+      "verdict": "kept-hygiene",
+      "text": "The owner, 2026-12-10: no support for old formats, no fallbacks. `SAVE_FORMAT_VERSION` is 11 (e1241f5c), so a save of v0.17.0 or\nv0.18.0 throws at load with the version it has. Node suite 4577 of 4577, demos 199 of 199. Not settled: a save whose\ngame changed its components still loads best-effort with a warning, and layers, Adobe and .lpc assets are saved by id."
     }
   ],
   "leads": [
