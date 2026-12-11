@@ -29513,7 +29513,7 @@
       "id": "DX-ESBUILD",
       "kind": "dx",
       "area": "build",
-      "status": "open",
+      "status": "running",
       "date": "2026-12-11",
       "title": "The bundles built with esbuild without losing their speed, in the kernels and in the scenes (N-172's question again, with a plan)",
       "aliases": [
@@ -29527,8 +29527,8 @@
       ],
       "records": [],
       "result": "",
-      "statusText": "Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
-      "next": "EB-0: a way to run the kernels through a build, which must first see N-172's known loss; EB-1: split the 53 s between Terser, Babel and the rest; then EB-2: webpack stays, esbuild minifies and Babel goes. Waits for the owner to say when."
+      "statusText": "Started 2026-12-11 at the owner's word (\"empezar con esbuild\"). Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
+      "next": "EB-1 (where the 53 s go) and EB-0 (the kernels through a build, which must first see N-172's known loss), then EB-2: webpack stays, esbuild minifies and Babel goes."
     },
     {
       "id": "DX-SIMD",
