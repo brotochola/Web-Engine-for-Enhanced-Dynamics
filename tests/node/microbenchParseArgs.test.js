@@ -15,3 +15,14 @@ test('parseArgs keeps a value with a leading zero a string, and numbers numbers'
   assert.equal(a.big, 12345678);
   assert.equal(a.flag, true);
 });
+
+// 2026-12-11: kernelAb's --both-args "--variant wasm" was read as two flags, so both sides ran the kernel's default variant
+// and the job read a tie.
+test('parseArgs takes a value that starts with -- after an equals sign', () => {
+  const a = parseArgs(['--both-args=--variant wasm --case bunny', '--a=09443713', '--rounds=5', '--empty=', '--last']);
+  assert.equal(a['both-args'], '--variant wasm --case bunny');
+  assert.equal(a.a, '09443713');
+  assert.equal(a.rounds, 5);
+  assert.equal(a.empty, '');
+  assert.equal(a.last, true);
+});

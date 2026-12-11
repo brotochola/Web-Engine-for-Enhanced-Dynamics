@@ -10,7 +10,7 @@
  * --kernels script:key[:lower][,…]: kernels outside the catalog (a path from tests/bench, the number's place in its
  * report, `lower` when less is better); alone, or with --only's catalog rows. A key with dots goes down the report; `a|b`
  * in place of the key reads both as rows of their own.
- * --both-args "--variant x": arguments both sides' kernels get. --a-args and --b-args: one side's (a variant against
+ * --both-args="--variant x" (with the =): arguments both sides' kernels get. --a-args and --b-args: one side's (a variant against
  * another at one revision).
  *
  * Only src/ comes from a side's revision: the kernels and the rest are this tree's (revWorktree.mjs).
@@ -60,7 +60,10 @@ function main() {
     list.push(row);
     byScript.set(row.kernel.script, list);
   }
-  const words = (text) => (typeof text === 'string' && text ? text.split(' ') : []);
+  const words = (text) => {
+    if (text === true) throw new Error('kernelAb: an argument list with no value: write --both-args="--variant x", with the =');
+    return typeof text === 'string' ? text.split(' ').filter(Boolean) : [];
+  };
   const sideArgs = { a: [...words(args['both-args']), ...words(args['a-args'])], b: [...words(args['both-args']), ...words(args['b-args'])] };
   let scripts = [...byScript.keys()];
   if (args.shard) {
