@@ -6,6 +6,8 @@
  *                   what two scene workers share comes from workers/worker_common.min.js, the rest is in its own chunk.
  *   esbuild-chunks  N-172's first trial (f42b6c34): ES module workers and esbuild's shared chunks, its own minifier.
  *   esbuild-chunks-terser  N-172's second (ab247001): the same, each file compressed by Terser after it.
+ *   esbuild-chunks-aliases  the first again, every binding that crosses a file read through a local const
+ *                   (d8/moduleAliases.mjs).
  *   esbuild-whole   ES modules again, each with all its code: no import between files.
  */
 import fs from 'node:fs';
@@ -15,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { debugStubAliases } from '../../scripts/debugStubAliases.js';
 import { kernelEntry, kernelSource } from './d8/kernelSource.mjs';
+import { aliasModuleBindings } from './d8/moduleAliases.mjs';
 import { STUBS } from './d8/shims.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,8 +91,8 @@ function esbuildPlugin() {
   };
 }
 
-/** @param {{ splitting: boolean, terser?: boolean }} how */
-async function buildEsbuild({ kernels, dir }, { splitting, terser = false }) {
+/** @param {{ splitting: boolean, terser?: boolean, aliases?: boolean }} how */
+async function buildEsbuild({ kernels, dir }, { splitting, terser = false, aliases = false }) {
   const esbuild = require('esbuild');
   const entries = Object.fromEntries(kernels.map((k) => [`kernel_${k.name}`, kernelEntry(k.file, k.name, dir, root)]));
   const workers = splitting ? Object.fromEntries(SCENE_WORKERS.map((name) => [name, `src/workers/${name}.js`])) : {};
@@ -101,7 +104,7 @@ async function buildEsbuild({ kernels, dir }, { splitting, terser = false }) {
     logLevel: 'error', plugins: [esbuildPlugin()],
   });
   const texts = Object.fromEntries(built.outputFiles.map((file) => [path.basename(file.path), file.text]));
-  for (const [name, text] of Object.entries(texts)) {
+  for (const [name, text] of Object.entries(aliases ? aliasModuleBindings(texts) : texts)) {
     let code = text;
     if (terser) {
       const out = await require('terser').minify(code, { module: true, ecma: 2022, compress: { reduce_funcs: false, passes: 1 }, mangle: true, format: { comments: false } });
@@ -116,5 +119,6 @@ export const BUILDS = {
   webpack: buildWebpack,
   'esbuild-chunks': (job) => buildEsbuild(job, { splitting: true }),
   'esbuild-chunks-terser': (job) => buildEsbuild(job, { splitting: true, terser: true }),
+  'esbuild-chunks-aliases': (job) => buildEsbuild(job, { splitting: true, aliases: true }),
   'esbuild-whole': (job) => buildEsbuild(job, { splitting: false }),
 };
