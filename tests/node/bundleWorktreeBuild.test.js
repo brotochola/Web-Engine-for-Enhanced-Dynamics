@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // N-251. A worktree's bundles differed from the main folder's build of the same sources, so a branch could not build
 // and time its own bundle in one. Two causes. (1) Webpack and Node followed the worktree's node_modules junction (the
-// harness links it to the main folder's, revWorktree.mjs): babel-loader's path went into every module's identifier, so
+// harness links it to the main folder's, revWorktree.mjs): the loader's path (Babel's, then) went into every module's identifier, so
 // the deterministic ids moved, and style-loader's runtime path went into an asset's hash. The configs resolve modules
 // and loaders as found, and buildBundle.js runs webpack with --preserve-symlinks. (2) atlasCache.js's bare
 // import.meta.url, which webpack writes as the builder's own file:// path: every bundle carried (and published) the

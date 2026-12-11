@@ -6,6 +6,21 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (midday) — The Fast Tool That Made a Slow Game
+
+**Packing the engine into one file took a minute, and there is a tool that does it in a quarter of a second.** I tried it two weeks ago and
+Predator got a third slower, and nobody knew why. Today I wanted to know, and to use it without paying that.
+
+**Now we know.** That tool splits the code into files that borrow things from each other, and Chrome goes to look for a borrowed thing
+again every time it is used, even inside a loop that runs a hundred thousand times. Keep a copy of your own and it stops. With
+that, Predator went from 36 % slower to 10 %. Better, and still no: a game that runs slower so that I wait less is a bad deal. As
+the step that only squeezes the code it was fast too, and what a player downloads grew by eight percent or more. No again.
+
+**The minute was ours all along.** Ten seconds were a script of mine that takes the comments out of the shaders and compared every
+piece of text with every other, many times over: three now. Nine were a translator for old browsers that had nothing left to translate:
+out, with ninety-seven packages behind it. And the two versions of the engine were packed one after the other, so now they go at
+the same time. 59 seconds became 23, and what comes out is the same code, statement by statement.
+
 ## Friday 11 December 2026 (morning) — Hundreds of Bodies, and Smoke With an Inside
 
 **I wanted to blow up hundreds of people at once, and to have explosions everywhere with fire, smoke and dust that stand where they

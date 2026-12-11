@@ -11389,13 +11389,13 @@
     },
     {
       "id": "E-203",
-      "title": "Decoration sway in the vertex shader",
+      "title": "World decorations drawn from a copy on the GPU: the sway in the vertex shader, no walk over them every frame",
       "status": "open",
-      "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
+      "statusText": "Filed 2026-11-10 from a code review as the sway alone (R-0854). Plan rewritten 2026-12-11 after a talk with the owner: the decorations stay on the CPU with their whole API, the GPU draws from a copy. Nothing built; he says when.",
       "date": "2026-11-10",
       "result": "",
-      "next": "Deferred (large GPU project): only start if decoration sway becomes a bottleneck.",
-      "area": "particle",
+      "next": "Step 0 when the owner says: a million planted and up to 100 000 in view on today's main, then a bare draw with the sway in the vertex shader on both GPUs; stop there if it does not pay. After DX-ONEEMIT.",
+      "area": "render",
       "kind": "gpu",
       "refs": [
         "EXECUTION_PLAN.md#E-203"
@@ -11404,11 +11404,16 @@
         "sway",
         "decorationSway",
         "vertex shader",
-        "W22"
+        "W22",
+        "million decorations",
+        "grass",
+        "GPU decorations",
+        "decorations on the GPU"
       ],
       "records": [
         "R-0854",
-        "R-1424"
+        "R-1424",
+        "R-2469"
       ]
     },
     {
@@ -29513,7 +29518,7 @@
       "id": "DX-ESBUILD",
       "kind": "dx",
       "area": "build",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "The bundles built with esbuild without losing their speed, in the kernels and in the scenes (N-172's question again, with a plan)",
       "aliases": [
@@ -29525,10 +29530,13 @@
       "refs": [
         "ESBUILD_PLAN.md#DX-ESBUILD"
       ],
-      "records": [],
-      "result": "",
-      "statusText": "Started 2026-12-11 at the owner's word (\"empezar con esbuild\"). Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
-      "next": "EB-1 (where the 53 s go) and EB-0 (the kernels through a build, which must first see N-172's known loss), then EB-2: webpack stays, esbuild minifies and Babel goes."
+      "records": [
+        "R-2466",
+        "R-2467"
+      ],
+      "result": "Build 59 -> 23 s with the same code in the bundles: a faster shader stripper, Babel out, the debug and the production build at once (R-2467). esbuild bundling: Predator at crowd 2.5 +10 % in logic with the cure, +36 % without (R-2466); minifying: +8 to 13 % gzip.",
+      "statusText": "Closed 2026-12-11: esbuild is not used (slower to run as ES module chunks, heavier as a minifier); webpack and Terser stay and a build takes 23 s instead of 59.",
+      "next": ""
     },
     {
       "id": "DX-SIMD",
@@ -29912,6 +29920,252 @@
       "result": "Kept 2026-12-11: pre-render 3.17 → 2.00 ms with a tenth of 200 000 sprites in view.",
       "statusText": "Filed 2026-12-11, seen while building E-609: the cull reads Transform in every mode, so a float32 screen over four consecutive ids could help scenes E-609 does not reach. Not timed.",
       "next": ""
+    },
+    {
+      "id": "DX-AUDIO",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Sound that a battle does not turn into a buzz: sounds declared once, heard from the camera with the square of the distance, voices that live, pause, a low-pass by zoom",
+      "aliases": [
+        "audio plan",
+        "sound plan",
+        "SoundManager redesign",
+        "Predator buzz"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#DX-AUDIO"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Asked by the owner on 2026-12-11, plan only: docs/internal/AUDIO_PLAN.md, steps AU-0 to AU-9. He decided the short play(name, x, y, z), the ear at the camera, the square of the distance, and that the engine never pauses sound on its own.",
+      "next": "AU-0 and AU-1 first. The owner says when it starts."
+    },
+    {
+      "id": "AU-0",
+      "kind": "tool",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A fight rendered to a WAV in Node through the real SoundManager and mixer, with how much it repeats itself and how much of the frame rate is in it",
+      "aliases": [
+        "offline audio render",
+        "sound render tool"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-0"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Tried on 2026-12-11 as a throwaway script: it found why Predator buzzes without opening a browser.",
+      "next": "Its own commit, before the steps it judges."
+    },
+    {
+      "id": "AU-1",
+      "kind": "bug",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A sound takes its pitch from the game's rng(), and only when it is near the camera: where the camera looks changes the game's next random numbers",
+      "aliases": [
+        "sound rng",
+        "audio determinism"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-1"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Found by reading, 2026-12-11 (SoundManager._playIn returns before _resolveRateRange for a sound out of earshot). Matters to a seeded game, a replay and a networked one.",
+      "next": "A generator of its own for SoundManager, one word a thread."
+    },
+    {
+      "id": "AU-2",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A sound declared once in static audios (channel, volume, pitch, radius, minimum time, several recordings) and played with play(name, x, y, z) in place of nine arguments",
+      "aliases": [
+        "play signature",
+        "sound variants",
+        "static audios"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-2"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner said yes to the new play on 2026-12-11. No alias; the demos move with it.",
+      "next": "After AU-1. The owner sees the final names before the merge."
+    },
+    {
+      "id": "AU-3",
+      "kind": "bug",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Many copies of one shot sound like an engine: 128 voices of one recording start together and again every 0.4 s, all on the 60 Hz of the frames",
+      "aliases": [
+        "Predator buzz",
+        "minMsBetweenPlays",
+        "sound cooldown"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-3"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "The owner hears it at the start of Predator. Rendered in Node 2026-12-11, 1 500 guns: the loudness repeats itself 0.79 every 415 ms; 0.11 with one shot every 45 ms, starts spread in the frame and more varied pitch and volume. He says it is much better. Fewer voices alone do not fix it, and the compressor never acts.",
+      "next": "A minimum time between plays of a sound (the louder one gets through) and a random start inside the frame. After AU-2."
+    },
+    {
+      "id": "AU-4",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Sound heard from the camera: x, y and height, the volume falling with the square of the distance to a radius per sound, the lights' curve",
+      "aliases": [
+        "3d sound",
+        "sound radius",
+        "sound attenuation",
+        "sound height"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-4"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Today a sound is equally loud anywhere on screen and has no height. Rendered 2026-12-11, one near gun among 250 far ones: 1 of its 12 shots sounds today, 12 of 12 with the square.",
+      "next": "After AU-3. The halving distance (a fifth of the radius to start) and the pan are chosen by ear."
+    },
+    {
+      "id": "AU-5",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Living voices: a playing sound follows its entity and the camera, changes volume and pitch, and fades out instead of being cut",
+      "aliases": [
+        "voice handle",
+        "follow sound",
+        "looping sound position"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-5"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Volume and pan are worked out once, at the start; a loop out of earshot when it starts never sounds.",
+      "next": "The mixer works the curve out every block and reads the entity's Transform. After AU-4."
+    },
+    {
+      "id": "AU-6",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "SoundManager.pauseAll({ except }) and resumeAll(), and pause and resume of one channel",
+      "aliases": [
+        "pause sounds",
+        "resume sounds"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-6"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner, 2026-12-11: each developer decides what a pause does to the sound; the engine gives the calls and does nothing on its own.",
+      "next": "After AU-5 (the fade)."
+    },
+    {
+      "id": "AU-7",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A low-pass per channel that closes as the camera zooms out (zoomedOutCutoffHz), and by hand (cutoffHz)",
+      "aliases": [
+        "lowpass",
+        "muffled sound",
+        "cutoff"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-7"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner likes it (2026-12-11). Per channel, so that music and buttons stay clear from high up.",
+      "next": "After AU-4."
+    },
+    {
+      "id": "AU-8",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Music that goes down by itself while another channel is loud, and comes back (quieterUnder); off unless asked for",
+      "aliases": [
+        "ducking",
+        "sidechain"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-8"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Proposed 2026-12-11, not decided: the owner hears it first.",
+      "next": "After AU-7."
+    },
+    {
+      "id": "AU-9",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Predator's sound set again on the new calls, and a crowd's steps as one loop in LPC Crowd",
+      "aliases": [
+        "crowd footsteps",
+        "army footsteps loop"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-9"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The steps of everyone who walks near the camera as one voice whose volume and place follow them, in demo code.",
+      "next": "After AU-5. Needs a recording of steps."
+    },
+    {
+      "id": "E-645",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Decorations hidden by the zoom (preRender.hideDecorationsAtZoom) still sway in the particle worker",
+      "aliases": [
+        "hidden grass sway",
+        "hideDecorationsAtZoom sway"
+      ],
+      "refs": [
+        "EXECUTION_PLAN.md#E-645"
+      ],
+      "records": [
+        "R-2469"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-11 reading the code: Predator at crowd 2.5 draws no grass (R-2057) and its sway was 19.7 % of the particle worker (R-1100). Nothing built.",
+      "next": "updateDecorationSway returns at that zoom or under, with a test of the first frame back. The owner liked it and then asked for nothing to be touched: waits for his go."
     }
   ],
   "records": [
@@ -53096,6 +53350,42 @@
       "commits": [
         "7a13931f"
       ]
+    },
+    {
+      "id": "R-2466",
+      "date": "2026-12-11",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "EB-1 and EB-0: where a build's 59 s go, and why esbuild's shared chunks run slower (bindings that cross a module file); the cure leaves Predator 10 % slower",
+      "verdict": "dropped",
+      "text": "EB-1 and EB-0 (2026-12-11, this PC, Ryzen 7 4800H).\n- **Where a build's 59 s went** (two runs, 58.3 and 59.9): Terser about 9.3 s in the production worker pass and 13 in the debug one, Babel 3.8 and more than 5, webpack alone 3.4 to 3.9 a pass, the wrapping passes 4.4 to 5.0, and 10.1 s in scripts/shaderStrip.js (stripShaderText).\n- **The tool:** tests/bench/kernelThroughBuild.mjs builds a kernel as one more worker entry of the real build and runs it in d8 (V8 16), webpack's output against a candidate's, 8 alternated rounds. It sees N-172's loss: esbuild's shared chunks take +33.5 % on the setters that write the same value (8 of 8), +13.8 % on new values (8 of 8), +18.0 % on neighbour rows (6 of 8); the A/A -0.9 to +1.3 %. Whole workers are level (-0.9, -6.2, +0.6 %). The ray, FSM and decoration-collect kernels show no clear loss.\n- **The cause:** a binding that crosses an ES module file. V8 keeps it in a cell and TurboFan loads the cell at each read, also inside the file that exports it, so a typed array's address and length never fold into the code. A local const for each import and each export (tests/bench/d8/moduleAliases.mjs) takes the kernels to +4.2 % (5 of 8) and -0.2 %. `const` written as `var`, constants not inlined and kept names each change nothing on their own.\n- **In the scene** the cure is most of it and not all: N-172's old trial (c7bd410d) against v0.16.0's webpack bundle, Predator at crowd 2.5, Chrome on the GTX 1650, window: as it was, logic +36 %, pre-render +16 %, renderer +15 %, physics +14 % (4 pairs, 0 of 4 won); with the local consts, logic 7.89 -> 8.82 ms (+10.3 %, 2 of 8 won), physics +10.9 %, renderer +8.5 %, pre-render +6.1 %, spatial +4.8 %, particle +1.6 % (8 pairs). What is left was not looked for. Dropped: the bar is today's speed."
+    },
+    {
+      "id": "R-2467",
+      "date": "2026-12-11",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "EB-2: esbuild as the minifier is 8 to 13 % heavier, dropped; a faster shader stripper, no Babel and both builds at once take a build from 59 to 23 s",
+      "verdict": "kept",
+      "text": "EB-2 (2026-12-11, this PC): esbuild as the minifier fails on size; the build got its speed from three other changes.\n- **esbuild minifying webpack's output** (terser-webpack-plugin's own esbuildMinify, no Babel): the production worker pass 21.0 -> 4.0 s, but the code 2 643 -> 2 736 KB raw and 798 -> 859 KB gzip (+7.6 %); with class names kept, which the engine needs, 2 836 and 899 (+12.7 %). The bar was 5 %. It does not remove the unused functions and classes inside a module's scope, which Terser does (the page's chunk 290 -> 335 KB). A player's download is not worth our seconds: dropped, no scene run.\n- **Babel out:** its targets support everything the engine writes, so it only printed the code again. Statement by statement the worker pass is the same with and without it (59 615 statements in the workers and their common chunk, none different; in the page only a module's number), 21.0 -> 13.3 s a pass. babel-loader and @babel/preset-env leave package.json.\n- **The shader stripper:** each needle's tails and heads kept once, under the character that meets the edge, and matched once a text instead of once a pass of the loop: 9.1 -> 3.3 s, the output the same byte for byte.\n- **The debug and the production build at once**, each worker pass in a folder of its own.\n- **Whole build: 59 -> 23 s** (23.9 and 22.8).\n- Not done: webpack's filesystem cache (1.5 s a pass when nothing changed, 6 s after an edit, but 27.6 s cold): a cache that can be stale is not worth it in what makes a release."
+    },
+    {
+      "id": "R-2468",
+      "date": "2026-12-11",
+      "time": "14:04",
+      "timeFrom": "recorded",
+      "title": "Why Predator's opening fight sounds like an engine, and what the square of the distance does, rendered in Node",
+      "verdict": "note",
+      "text": "Rendered offline in Node through the real SoundManager and mixer (no browser, a throwaway script), gunfire only: Predator's machine gun recording (0.42 s), 5 shots a second a gun, its `sfx` channel, the guns' number a guess. 1 500 guns: 126 voices at once, the loudness repeats itself 0.79 every 415 ms and carries 24 % of the frame rate's 60 Hz (3 % around it). Starts spread in the frame: 0.82 and 4 %. 24 voices: 0.75 and 22 %. One shot every 45 ms: 0.15 and 21 %. Both, with more varied pitch and volume: 0.11 and 2 %. The compressor's gain never left 1. One near gun among 250 far ones, with the minimum time in: 1 of its 12 shots sounds with today's flat volume, 10 with the distance, 12 with its square (the burst 5.7 dB over the rest). The owner, by ear, on the last row of the first set: \"mucho mejor\". Not heard in the browser, without screams, hits and explosions."
+    },
+    {
+      "id": "R-2469",
+      "date": "2026-12-11",
+      "time": "14:14",
+      "timeFrom": "recorded",
+      "title": "E-203's plan rewritten with the owner: decorations stay on the CPU, the GPU draws from a copy; E-645 filed (hidden decorations still sway)",
+      "verdict": "note",
+      "text": "**A talk with the owner about grass on the GPU; plan only, nothing built and nothing measured.**\n\n- He asked when work belongs on the GPU, now that it takes the animations and the particles, and said what he wants: 100 000 to 1 000 000 tufts that sway, y-sorted, very light.\n- **The answer:** the sine alone does not pay (about 0.08 ms a frame in Predator, worked out from E-119 and R-0571). Visiting, choosing and copying every decoration every frame does: a million planted and 20 000 drawn took 8.41 ms of particle, 3.58 of pre-render and 2.40 of Pixi on 2026-11-13 (R-0973).\n- **What he decided:** the decorations stay on the CPU, with queryCircle, spawn, despawn and references as today; every kind of edge and texture, since this is an engine and not a game; light and shadow as they are now.\n- E-203's plan is rewritten for that (EXECUTION_PLAN.md#E-203): a copy on the GPU sent on change, chunks, order by depth, six steps with a stop after the first.\n- Found on the way, E-645: the particle worker sways decorations the zoom hides."
     }
   ],
   "leads": [

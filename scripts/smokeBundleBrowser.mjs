@@ -181,7 +181,8 @@ try {
     // their files; Box2D starts from its file.
     if (result?.ok && bundle.startsWith(`${FILE_MODE_DIR}/`)) {
       const needed = [
-        ...SCENE_WORKER_NAMES.map((name) => `/workers/${name}.min.js`),
+        // customWorkerHost starts only for a scene with workers of its own, and this one has none.
+        ...SCENE_WORKER_NAMES.filter((name) => name !== 'customWorkerHost').map((name) => `/workers/${name}.min.js`),
         '/workers/worker_common.min.js',
         '/box2d/box2dWasm.js',
         '/box2d/box2dWasm.wasm',

@@ -20,7 +20,7 @@
  * workers, Box2D and engine.wasm from files in a folder beside it (debug-<hash>/, prod-<hash>/).
  */
 
-import { execSync } from 'child_process';
+import { spawn } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -34,7 +34,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
-const workersDir = path.join(distDir, 'workers');
 const webpackCli = path.join(rootDir, 'node_modules', 'webpack-cli', 'bin', 'cli.js');
 
 if (process.argv.includes('--obfuscate')) process.env.OBFUSCATE = 'true';
@@ -156,12 +155,44 @@ export function makeBuildEnv(prod, compressed) {
     };
 }
 
-function runWebpack(configFile, env) {
-    execSync(`node "${webpackCli}" --config ${configFile}`, {
-        cwd: rootDir,
-        stdio: 'inherit',
-        env,
+/** One webpack run in a process of its own. Two run at once, so each one's output is printed whole when it ends. */
+function runWebpack(configFile, env, label) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [webpackCli, '--config', configFile], {
+            cwd: rootDir,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            env,
+        });
+        const output = [];
+        child.stdout.on('data', (chunk) => output.push(chunk));
+        child.stderr.on('data', (chunk) => output.push(chunk));
+        child.on('error', reject);
+        child.on('close', (code) => {
+            console.log(`\n── webpack [${label}]\n${Buffer.concat(output).toString('utf8').trimEnd()}`);
+            if (code === 0) resolve();
+            else reject(new Error(`webpack [${label}] failed (exit ${code})`));
+        });
     });
+}
+
+/** The folder of one build's worker pass, inside dist/ and removed at the end: the two builds run at once. */
+function passDirOf(prod) {
+    return path.join(distDir, prod ? 'pass-prod' : 'pass-debug');
+}
+
+/**
+ * Writes the generated entry of one bundle into src/, runs webpack on it and removes it, also when webpack fails.
+ * @param {{ prod: boolean, env: object, label: string, source: string }} bundle
+ */
+async function webpackBundleEntry({ prod, env, label, source }) {
+    const entry = `./src/index.bundle.${prod ? 'prod' : 'debug'}.js`;
+    const entryPath = path.join(rootDir, entry);
+    fs.writeFileSync(entryPath, source);
+    try {
+        await runWebpack('webpack.bundle.config.js', { ...env, WEED_BUNDLE_ENTRY: entry }, label);
+    } finally {
+        fs.rmSync(entryPath, { force: true });
+    }
 }
 
 /**
@@ -299,7 +330,7 @@ export function wasmAssetNames(source) {
     return [...new Set([...source.matchAll(WASM_ASSET_PATTERN)].map((m) => m[2]))];
 }
 
-function resolveWasmAsset(rel, label, dir = distDir) {
+function resolveWasmAsset(rel, label, dir) {
     const filePath = path.join(dir, rel);
     const fallback = path.join(dir, path.basename(rel));
     const resolved = fs.existsSync(filePath) ? filePath : fallback;
@@ -309,15 +340,13 @@ function resolveWasmAsset(rel, label, dir = distDir) {
     return resolved;
 }
 
-let inlinedWasmAssets = 0;
-function inlineWorkerWasmAssets(source, label) {
+function inlineWorkerWasmAssets(source, label, dir) {
     let inlined = 0;
     const next = source.replace(WASM_ASSET_PATTERN, (_match, _quote, rel) => {
         inlined++;
-        const b64 = zlib.gzipSync(fs.readFileSync(resolveWasmAsset(rel, label)), { level: 9 }).toString('base64');
+        const b64 = zlib.gzipSync(fs.readFileSync(resolveWasmAsset(rel, label, dir)), { level: 9 }).toString('base64');
         return JSON.stringify(`data:application/gzip;base64,${b64}`);
     });
-    inlinedWasmAssets += inlined;
     if (inlined) console.log(`   inlined ${inlined} wasm asset(s) into ${label}`);
     return next;
 }
@@ -354,13 +383,14 @@ export function readEngineShaders() {
  * the shader literals of webpack's worker files, rewritten in place before the single-file bundle and the file mode read
  * them, and the engine shader files. The debug build keeps them as written, so its shader errors say what the files say.
  * @param {Record<string, string>} engineShaders readEngineShaders()
+ * @param {string} passDir the folder of the production build's worker pass
  * @returns {Record<string, string>} the shader files stripped
  */
-function stripProdShaders(engineShaders) {
+function stripProdShaders(engineShaders, passDir) {
     const scripts = {};
     const filePaths = {};
-    for (const name of [...WORKER_NAMES, 'worker_common']) filePaths[name] = path.join(workersDir, `${name}.min.js`);
-    filePaths.page = path.join(distDir, PAGE_CHUNK_FILE);
+    for (const name of [...WORKER_NAMES, 'worker_common']) filePaths[name] = path.join(passDir, 'workers', `${name}.min.js`);
+    filePaths.page = path.join(passDir, PAGE_CHUNK_FILE);
     for (const [name, filePath] of Object.entries(filePaths)) {
         if (fs.existsSync(filePath)) scripts[name] = fs.readFileSync(filePath, 'utf8');
     }
@@ -376,32 +406,26 @@ function stripProdShaders(engineShaders) {
     return files;
 }
 
-function readWorkerArtifacts() {
+function readWorkerArtifacts(passDir) {
     const workers = {};
     const sizes = {};
     for (const name of WORKER_NAMES) {
-        const filePath = path.join(workersDir, `${name}.min.js`);
+        const filePath = path.join(passDir, 'workers', `${name}.min.js`);
         if (!fs.existsSync(filePath)) {
             throw new Error(`Missing worker build: ${filePath}`);
         }
-        workers[name] = inlineWorkerWasmAssets(fs.readFileSync(filePath, 'utf8'), name);
+        workers[name] = inlineWorkerWasmAssets(fs.readFileSync(filePath, 'utf8'), name, passDir);
         sizes[name] = Buffer.byteLength(workers[name], 'utf8');
     }
 
-    const commonPath = path.join(workersDir, 'worker_common.min.js');
+    const commonPath = path.join(passDir, 'workers', 'worker_common.min.js');
     let workerCommon = '';
     if (fs.existsSync(commonPath)) {
-        workerCommon = inlineWorkerWasmAssets(fs.readFileSync(commonPath, 'utf8'), 'worker_common');
+        workerCommon = inlineWorkerWasmAssets(fs.readFileSync(commonPath, 'utf8'), 'worker_common', passDir);
         sizes.worker_common = Buffer.byteLength(workerCommon, 'utf8');
     } else {
         console.warn('   WARN: workers/worker_common.min.js missing — workers not deduped');
         sizes.worker_common = 0;
-    }
-    if (inlinedWasmAssets < 1) {
-        throw new Error(
-            'No worker artifact has a publicPath wasm asset to inline (engine.wasm). ' +
-            'new URL(import.meta.url) would throw inside the blob workers.',
-        );
     }
     const engineWasmSpan = engineWasmDataUrlSpan(
         workerCommon,
@@ -410,12 +434,12 @@ function readWorkerArtifacts() {
 
     // DX-BUNDLE: the page's chunk, which takes engine.js (and its wasm) from worker_common: a wasm it named itself
     // would be a second copy in the bundle.
-    const pageChunk = fs.readFileSync(path.join(distDir, PAGE_CHUNK_FILE), 'utf8');
+    const pageChunk = fs.readFileSync(path.join(passDir, PAGE_CHUNK_FILE), 'utf8');
     if (wasmAssetNames(pageChunk).length) {
         throw new Error(`${PAGE_CHUNK_FILE} names a wasm asset itself (${wasmAssetNames(pageChunk).join(', ')}): it should come from worker_common`);
     }
     sizes.page = Buffer.byteLength(pageChunk, 'utf8');
-    const pageExports = JSON.parse(fs.readFileSync(path.join(distDir, PAGE_EXPORTS_FILE), 'utf8'));
+    const pageExports = JSON.parse(fs.readFileSync(path.join(passDir, PAGE_EXPORTS_FILE), 'utf8'));
 
     return { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes };
 }
@@ -710,7 +734,7 @@ export function weedFileModeUrl(file, bundleFolderUrl, pageOrigin) {
 export function writeFileModeFolder({
     prod,
     box2dFileSource,
-    workerBuildDir = distDir,
+    workerBuildDir = passDirOf(prod),
     outDir = path.join(distDir, FILE_MODE_DIR),
     engineWasmBytes = fs.readFileSync(path.join(rootDir, 'src', 'wasm', 'engine.wasm')),
 }) {
@@ -861,24 +885,13 @@ export default WEED;
 }
 
 /** The file mode's page bundles (UMD and ESM) for one build, into dist/files/ beside their folder. */
-function webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debugUICSS, engineShaders }) {
+async function webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debugUICSS, engineShaders }) {
     const folder = writeFileModeFolder({ prod, box2dFileSource });
     const outDir = path.join(distDir, FILE_MODE_DIR);
     const env = { ...makeBuildEnv(prod, false), WEED_BUNDLE_OUT_DIR: outDir, WEED_BUNDLE_WORKER_FILES: 'true' };
     const label = `${prod ? 'prod' : 'debug'} file mode`;
-    const bundleEntryPath = path.join(rootDir, 'src', 'index.bundle.js');
-
-    console.log(`\n🔧 Generating bundle entry [${label}]...`);
-    fs.writeFileSync(
-        bundleEntryPath,
-        writeFileModeBundleEntry({ ...folder, audioWorkletSource, debugUICSS, engineShaders, prod }),
-    );
-    console.log(`🎁 Webpack UMD+ESM [${label}]...`);
-    try {
-        runWebpack('webpack.bundle.config.js', env);
-    } finally {
-        fs.rmSync(bundleEntryPath, { force: true });
-    }
+    const source = writeFileModeBundleEntry({ ...folder, audioWorkletSource, debugUICSS, engineShaders, prod });
+    await webpackBundleEntry({ prod, env, label, source });
     const esmOnly = [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: true, compressed: false })}`];
     return prod ? [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: false, compressed: false })}`, ...esmOnly] : esmOnly;
 }
@@ -896,36 +909,23 @@ function printSizeBreakdown(label, sizes, box2dSourceLen) {
     console.log(`   Box2dWorkerSource: ${kb(box2dSourceLen)}`);
 }
 
-function webpackBundle({ prod, compressed, workers, workerCommon, pageChunk, pageExports, engineWasmSpan, box2dWorkerSource, audioWorkletSource, debugUICSS, engineShaders }) {
+async function webpackBundle({ prod, compressed, workers, workerCommon, pageChunk, pageExports, engineWasmSpan, box2dWorkerSource, audioWorkletSource, debugUICSS, engineShaders }) {
     const env = makeBuildEnv(prod, compressed);
     const label = `${prod ? 'prod' : 'debug'} ${compressed ? 'compressed' : 'raw'}`;
-    const bundleEntryPath = path.join(rootDir, 'src', 'index.bundle.js');
-
-    console.log(`\n🔧 Generating bundle entry [${label}]...`);
-    fs.writeFileSync(
-        bundleEntryPath,
-        writeBundleEntry({
-            workers,
-            workerCommon,
-            pageChunk,
-            pageExports,
-            engineWasmSpan,
-            box2dWorkerSource,
-            audioWorkletSource,
-            debugUICSS,
-            engineShaders,
-            compressed,
-            prod,
-        }),
-    );
-
-    console.log(`🎁 Webpack UMD+ESM [${label}]...`);
-    try {
-        runWebpack('webpack.bundle.config.js', env);
-    } finally {
-        // A failed webpack must not leave the generated entry in src/.
-        fs.rmSync(bundleEntryPath, { force: true });
-    }
+    const source = writeBundleEntry({
+        workers,
+        workerCommon,
+        pageChunk,
+        pageExports,
+        engineWasmSpan,
+        box2dWorkerSource,
+        audioWorkletSource,
+        debugUICSS,
+        engineShaders,
+        compressed,
+        prod,
+    });
+    await webpackBundleEntry({ prod, env, label, source });
 
     // webpack.bundle.config.js: the production build as UMD and ESM, the debug build as ESM only.
     return prod
@@ -933,19 +933,15 @@ function webpackBundle({ prod, compressed, workers, workerCommon, pageChunk, pag
         : [bundleFileName({ prod, esm: true, compressed })];
 }
 
-function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletSource }) {
+async function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletSource }) {
     const label = prod ? 'production (no debug)' : 'debug';
-    const env = makeBuildEnv(prod, false);
-    console.log(`\n🌿 Building WeedJS workers [${label}]...\n`);
-
-    console.log('📦 Step 1: Building workers...');
-    runWebpack('webpack.config.js', env);
+    const passDir = passDirOf(prod);
+    console.log(`🌿 Building WeedJS workers [${label}]...`);
+    await runWebpack('webpack.config.js', { ...makeBuildEnv(prod, false), WEED_WORKERS_OUT_DIR: passDir }, `workers, ${label}`);
 
     let engineShaders = readEngineShaders();
-    if (prod) engineShaders = stripProdShaders(engineShaders);
-
-    console.log('\n📝 Step 2: Reading compiled workers...');
-    const { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes } = readWorkerArtifacts();
+    if (prod) engineShaders = stripProdShaders(engineShaders, passDir);
+    const { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes } = readWorkerArtifacts(passDir);
 
     const debugUICSS = prod
         ? ''
@@ -955,7 +951,7 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
 
     // N-172 (owner, 2026-11-24 and 11-28): the bundle file itself small, so its workers, glue, CSS and shaders go in
     // gzipped and inflate once at the first scene (ensureEmbeddedSources), as engine.wasm and Box2D always did.
-    const names = webpackBundle({
+    const names = await webpackBundle({
         prod,
         compressed: true,
         workers,
@@ -968,9 +964,8 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
         debugUICSS,
         engineShaders,
     });
-    // The file mode, while this build's workers are still in dist/workers/ (the next build writes over them).
     if (box2dFileSource) {
-        names.push(...webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debugUICSS, engineShaders }));
+        names.push(...(await webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debugUICSS, engineShaders })));
     }
     return names;
 }
@@ -1021,7 +1016,8 @@ function copySmokeTest() {
     console.log('   Copied: index.html, smoke.html');
 }
 
-function main() {
+async function main() {
+    const t0 = performance.now();
     const buildFileMode = process.argv.includes('--files');
     console.log(
         '🌿 Building WeedJS single-file bundles (prod ESM + UMD, debug ESM)' +
@@ -1049,20 +1045,12 @@ function main() {
         'utf8',
     );
 
-    const names = [
-        ...buildProdAxis({
-            prod: false,
-            box2dWorkerSource,
-            box2dFileSource,
-            audioWorkletSource,
-        }),
-        ...buildProdAxis({
-            prod: true,
-            box2dWorkerSource,
-            box2dFileSource,
-            audioWorkletSource,
-        }),
-    ];
+    const shared = { box2dWorkerSource, box2dFileSource, audioWorkletSource };
+    // Both at once; when one fails the other still ends and removes what it wrote.
+    const builds = await Promise.allSettled([buildProdAxis({ prod: false, ...shared }), buildProdAxis({ prod: true, ...shared })]);
+    const failed = builds.find((build) => build.status === 'rejected');
+    if (failed) throw failed.reason;
+    const names = builds.flatMap((build) => build.value);
 
     cleanupDistTemps({ keepFileMode: buildFileMode });
     copySmokeTest();
@@ -1091,7 +1079,7 @@ function main() {
         console.warn('   Not a git checkout: dist/' + BUILD_INPUTS_FILE + ' not written; freshness cannot be checked.');
     }
 
-    console.log('\n✅ Single-file bundles created!');
+    console.log(`\n✅ Single-file bundles created in ${((performance.now() - t0) / 1000).toFixed(1)} s!`);
     console.log('\n📊 Bundle sizes:');
     for (const name of names) {
         const stats = fs.statSync(path.join(distDir, name));

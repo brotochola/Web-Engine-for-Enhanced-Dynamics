@@ -3627,14 +3627,97 @@ problems: a save becomes a GPU readback; context loss loses the tiles (replay th
 keep a CPU copy written lazily); a stamp that crosses tiles is drawn into each. Owner: decalBlitStressScene's Pixi,
 Predator's decals as the guard.
 
-### E-203 Decoration sway in the vertex shader
+### E-203 World decorations drawn from a copy on the GPU: the sway in the vertex shader, no walk over them every frame
 
-**Premise:** the sway is `amp · sin(t · freq + phase)` and an impulse is the same with its own t0: closed forms of
-time. The sway kernel (decorationSway.wasm, W22) is about 23 % of Predator's particle worker by the review's reading.
-**Plan:** the decoration's row carries amp, freq, phase and the impulse's t0 and amplitude; the vertex shader computes
-the facing from the frame's time, the decorations become static rows (keyed since E-188), and the sway kernel goes.
-Attached decorations (E-196) still follow a parent's pose: a step of their own. Owner: Predator's particle worker;
-decorationSwayStressScene's renderer must not get 3 % worse.
+**Rewritten 2026-12-11 after a talk with the owner. Plan only: nothing is built, and he says when it starts.** The first
+plan (2026-11-10) moved the sine alone to the GPU; that is step 1 here, and it does not pay by itself.
+
+**What he asked for:**
+- 100 000 to 1 000 000 tufts that sway, y-sorted among the entities, and very light.
+- The decorations stay on the CPU. `DecorationComponent` is the truth and the GPU holds a copy to draw from.
+  `Decoration.queryCircle`, `spawn`, `spawnMany`, `despawn`, `get(i)` and the setters work as today, from any worker: a
+  soldier can look for the grass round him and cut it.
+- It is an engine: every texture, hard edges or soft, with alpha, tint, skew, offsets and faces as today.
+- Light and shadow as today. The picture is the same.
+
+**Premise:**
+- *The sine alone is small.* Predator's 20 000 tufts, about half in view: about 0.08 ms a frame in the kernel (11 051
+  ops/s in E-119, +12.9 % since in float32, R-0571), in a particle worker of 0.41 ms (R-2432). Spatial takes 3.7 ms there,
+  so no frame gets shorter. The 23 % this row was filed with is from before E-505 and E-506.
+- *Visiting every decoration every frame is what costs.* A million planted and at most 20 000 drawn (R-0973, 2026-11-13):
+  particle 8.41 ms (screen test and sway), pre-render 3.58, Pixi 2.40, for things that did not change. Old numbers, from
+  before E-335, E-506 and E-520: step 0 takes them again.
+- *Part of it is on the GPU already.* A decoration's statics (scale, anchor, tint, texture, face or depth foot, owner) sit
+  in the statics texture by pool slot, sent on change (E-188). The frame's clock reaches the sprite shaders
+  (DX-GPUANIM). GPU particles stand among the entities by the depth of their floor place, with nothing sorted (R-2461).
+  What still goes up every frame is the row list and each row's pose.
+
+**Design:**
+1. *The copy.* Beside its statics a slot gets x, y, its base rotation or skew, the sway's amplitude and frequency, and an
+   impulse's start. The phase is the slot's number times 0.1, as today, so it needs no room. Word 4 of the statics row (an
+   animation's start) is 0 for a decoration.
+2. *Sent on change.* The facade, the setters, `spawn` and `despawn` mark the slot; Pixi sends the marked ones.
+3. *The sway.* Loop, shear and impulse from the clock and those numbers; an impulse past its end is 0. The clock's
+   product with the frequency is reduced so that hours of play keep it smooth in float32. One formula, three forms (GLSL,
+   WGSL, JS), with a parity test.
+4. *What is drawn.* The world in chunks, each with the list of its slots. Pixi draws the chunks in view, grown by the
+   largest reach (`DECORATION_MAX_REACH`). The particle worker's screen test and sway, pre-render's collect and emit, and
+   Pixi's sort and pack no longer see a decoration without a parent.
+5. *Order.* Against the entities, each pixel by its depth, as the sorted GPU particles. Among decorations, each chunk's
+   list is sorted by its foot (y + sortOffsetY, then innerZ) when it changes, not every frame: grass does not move.
+6. *Edges.* Solid pixels first, writing depth; soft ones after, back to front, testing it. Two cases to look at: the soft
+   edge of a person over the soft edge of a tuft, and two tufts' soft edges across the side of a chunk.
+7. *Light.* Every pass that draws a decoration's row today draws these too, on WebGL and WebGPU: colour, opaque, edge, the
+   G-buffer and faces, owners, unshaded, the places' mark (R-2461) and the floor's (N-482: grass takes its floor's light).
+
+**What stays on today's path:** decorations with a parent (a tree's branches follow its pose), which keep their sway in
+`resolveAttachedDecorations`. One that moves every frame is sent every frame, as today.
+
+**What a game could notice (the owner's OK before the merge):**
+- A column written by hand (`DecorationComponent.tint[i] = …`) on a decoration without a parent marks nothing, so it would
+  not show. The setters do. Either that is the rule, or a cheap check finds it: decide with step 2's numbers.
+- `rotation` gives the swayed angle today: it would work it out when read, by the same formula.
+- `particle.swayFrequencyBuckets` and `decoration.swayDecimation` have no use left and go.
+
+**Budget, estimated:** 2.7 ns a tuft in view on the GTX 1650 and 7.7 on the Radeon, what a tiny GPU particle costs there
+(R-2088). A tuft paints more pixels than that, and they come on top.
+
+| In view | GTX 1650 | Radeon (Vega, integrated) | CPU |
+| --- | --- | --- | --- |
+| 100 000 | 0.3 ms | 0.8 ms | chunks in view only |
+| 1 000 000 | 2.7 ms | 7.7 ms | chunks in view only |
+
+Predator with `light3d=1` draws 7.6 ms a frame on the GTX 1650 and 14.0 on the Radeon (R-2206's sitting): 100 000 in view fit
+on both, a million on the GTX only. A million in view is two pixels of a 1080p screen each, so the aim is **a million in
+the world and up to 100 000 in view**.
+
+**Steps,** each its own commit, with the suites:
+0. *Premise and prototype.* `decoFixedStressScene` with 100 000 and 1 000 000 planted and up to 100 000 in view, on today's
+   main: every worker's `STEP_MS`, and the GPU by draws on both cards. Then a bare draw of a fixed list with the sway in
+   the vertex shader, same tufts. **Stop here** if 100 000 in view do not save at least 3 ms of CPU over the workers, or if
+   the GPU pays more than 1 ms for it on the Radeon.
+1. *The sway in the shader* for rows that still come through the queue, with the parity test. Not merged alone.
+2. *The copy and its marks.* Tests: spawn, despawn, a slot used again, every setter, from several workers.
+3. *Chunks, their lists and the order.* Decorations without a parent leave the per-frame walks.
+4. *Every pass, both backends.* Captures before and after (`compareCaptures.mjs`), by day and by night, with light3d,
+   faces, soft textures and alpha, and films of it moving.
+5. *What nothing uses goes:* the sway kernels, the visible list's part, the two config keys. Guide, types and devlog.
+
+**Judged by** the particle worker, pre-render and Pixi in step 0's scene, and the GPU on both cards; Predator, Misty Field
+and Buenos Aires as guards (no worker 3 % worse, the same picture). **Size:** half a day to a day of work. **After**
+DX-ONEEMIT (one emit, the CPU particles gone), which edits the same files. DX-GPUCROWD is the same idea for characters: what
+this builds (chunks, marks, order by depth) should serve it.
+
+### E-645 Decorations hidden by the zoom still sway
+
+**Premise (read in the code, 2026-12-11):** at `preRender.hideDecorationsAtZoom` or under, pre-render draws no decoration
+(`_decorationZoomAlpha` 0), but the particle worker does not look at that zoom and sways those on screen all the same. In
+Predator at crowd 2.5 no tuft is drawn (R-2057) and the sway was 19.7 % of the particle worker (R-1100).
+**Plan:** `updateDecorationSway` returns at that zoom or under. A loop is a formula of the time, so it comes back where it
+should be; an impulse holds its phase, as it does off screen. The screen test stays: the attached pass reads its flags.
+Test: no sway at the zoom, the right facing on the first frame back. About 20 minutes; under the 6 ms floor, so kept as
+hygiene. Owner: particle. The owner liked it (2026-12-11) and then asked for nothing to be touched: it waits for his go.
+E-203 makes it unnecessary for decorations without a parent.
 
 ### E-204 Fill rate, step 0: GPU time, overdraw and mipmaps zoomed out
 
