@@ -76,7 +76,7 @@ function boxDistance(e, x, y, dirX, dirY, maxDist) {
 }
 
 /** The distance along the ray to a polygon, or to the nearest fixture of a compound one; -1 for a miss. */
-function polygonDistance(e, x, y, dirX, dirY, maxDist) {
+export function polygonDistance(e, x, y, dirX, dirY, maxDist) {
   const ox = Collider.offsetX[e] || 0;
   const oy = Collider.offsetY[e] || 0;
   const c = Transform.rotC[e];

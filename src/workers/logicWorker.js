@@ -66,6 +66,7 @@ import {
 
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
+import { connectLineOfSight, loadLineOfSight } from '../core/lineOfSightClient.js';
 import { Box2d } from '../core/box2d.js';
 import { IMPACT_FLOATS, bindImpactRing } from '../util/impactRing.js';
 import {
@@ -530,7 +531,7 @@ class LogicWorker extends AbstractWorker {
    * Initialize the logic worker (implementation of AbstractWorker.initialize)
    * Sets up shared memory and creates GameObject instances
    */
-  initialize(data) {
+  async initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;
     // DX-MESSAGES: send()'s ports (the page's and the other logic workers'), when some type defines onMessage.
@@ -610,6 +611,7 @@ class LogicWorker extends AbstractWorker {
       this.createGameObjectInstances();
       this._gameObjectInstancesCreated = true;
     }
+    await loadLineOfSight(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
   }
 
   shouldReportReadyAfterInit() {
@@ -3957,6 +3959,7 @@ class LogicWorker extends AbstractWorker {
         // The hot fields, the command ring, the query buffers, the moved list and LiquidFun's heap: AbstractWorker's
         // binders, as every worker binds them (N-303 CR-21). Logic adds the event rings it drains.
         super.handleCustomMessage(data);
+        connectLineOfSight();
         if (data.contactSab) {
           bindContactRing(data.contactSab);
           this.box2dContactRingI32 = new Int32Array(data.contactSab);

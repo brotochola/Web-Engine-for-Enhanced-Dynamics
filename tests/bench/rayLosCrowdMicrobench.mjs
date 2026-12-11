@@ -7,9 +7,11 @@
  * the squad most of them are blocked by the soldiers in between.
  *
  * Cases (each reports ops/s, one op one ray, and a checksum, the clear rays):
- *   losCrowd       Ray.hasLineOfSight over the soldiers' rays, the call the scan makes.
+ *   losCrowd       Ray.hasLineOfSight over the soldiers' rays, the call the scan makes: the kernel (wasm/lineOfSight.c) on
+ *                  the crowd's columns in a shared memory, as in a logic worker.
  *   linecastCrowd  Ray.linecastBetweenEntities over the same rays (the closest blocker, for reference).
- * Before timing, every ray's hasLineOfSight is checked against !linecastBetweenEntities(...).blocked and against a
+ * Before timing, every ray's hasLineOfSight is checked against !linecastBetweenEntities(...).blocked, against the
+ * JavaScript before the kernel (tests/reference/lineOfSightJs.mjs, written to be read: it is not timed) and against a
  * brute force over every collider; a mismatch fails the run.
  *
  *   node tests/bench/rayLosCrowdMicrobench.mjs [--soldiers 6000] [--civilians 3000] [--seed 583] [--output path]
@@ -21,6 +23,8 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
 import { containerRadius, rayCircleIntersect } from '../../src/util/utils.js';
+import { hasLineOfSightJs } from '../reference/lineOfSightJs.mjs';
+import { connectRays } from './rayKernelWorld.mjs';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
 const CELL = 128;
@@ -124,12 +128,13 @@ function bruteForceBlocked(a, b, n) {
   return false;
 }
 
-function main() {
+async function main() {
   const args = parseArgs();
   const soldiers = Number(args.soldiers ?? 6000);
   const civilians = Number(args.civilians ?? 3000);
   const seed = Number(args.seed ?? 583);
   const world = buildCrowd({ soldiers, civilians, seed });
+  await connectRays();
   const { pairs, n } = world;
   const rays = pairs.length >> 1;
   console.log(`crowd: ${soldiers} soldiers (squad radius ${world.squadRadius.toFixed(0)} px), ${civilians} civilians, ` +
@@ -144,8 +149,9 @@ function main() {
     const linecastBlocked = Ray.linecastBetweenEntities(a, b).blocked;
     // The brute force sees every collider; the grid only those it holds (a full cell drops some): check where none did.
     const brute = world.dropped === 0 ? bruteForceBlocked(a, b, n) : linecastBlocked;
-    if (los === linecastBlocked || brute !== linecastBlocked) {
-      if (++mismatches <= 5) console.error(`MISMATCH ray ${a}->${b}: hasLineOfSight ${los}, linecast blocked ${linecastBlocked}, brute ${brute}`);
+    const js = hasLineOfSightJs(a, b);
+    if (los === linecastBlocked || brute !== linecastBlocked || js !== los) {
+      if (++mismatches <= 5) console.error(`MISMATCH ray ${a}->${b}: hasLineOfSight ${los}, in JavaScript ${js}, linecast blocked ${linecastBlocked}, brute ${brute}`);
     }
     if (los) clear++;
   }

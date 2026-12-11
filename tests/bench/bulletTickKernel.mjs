@@ -5,8 +5,9 @@
  * holds them: the bullets, Transform, Collider with `fixtures` pieces and `chainPoints` points (none by default), the
  * spatial grid (16-bit ids, or 32-bit with `idBytes` 4, the owners too), and the kernel's own regions (the active list at
  * the pool's slot width, u32 past 65 535 bullets, and impacts it writes, the returned list, its stamps, results and
- * table). It binds them where the shipped code reads them, so the JS tick (tests/reference/bulletTickJs.mjs) runs on the
- * same bytes the kernel reads; `bind` points them back at this world.
+ * table; and the line of sight's table, lineOfSightClient.js). It binds them where the shipped code reads them, so the
+ * JS tick (tests/reference/bulletTickJs.mjs) runs on the same bytes the kernel reads; `bind` points them back at this
+ * world.
  */
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
@@ -16,6 +17,7 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { BULLET_TICK_SLOTS, bindBulletTick } from '../../src/core/bulletTickClient.js';
+import { SIGHT_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
 
 const MAX_POLYGON_VERTICES = 8;
 const NO_FIXTURE = 0xffff;
@@ -55,6 +57,7 @@ export function bulletWorld({
     ['activeOut', Slots, bullets + 1], ['impacts', Float32Array, impacts * 6],
     ['returned', Uint32Array, bullets], ['stamp', Uint32Array, entities],
     ['results', Int32Array, 4], ['table', Uint32Array, BULLET_TICK_SLOTS.length],
+    ['sightTable', Uint32Array, SIGHT_TABLE_SLOTS],
   ];
   let top = 64;
   const offsets = {};
@@ -192,7 +195,7 @@ export function bulletWorld({
     memory, views: v, offsets, insert, bind, compound, chain,
     layout: {
       tableByte: offsets.table, resultsByte: offsets.results, returnedByte: offsets.returned,
-      stampByte: offsets.stamp, activeByte: offsets.activeOut, impactsByte: offsets.impacts,
+      stampByte: offsets.stamp, activeByte: offsets.activeOut, impactsByte: offsets.impacts, sightTableByte: offsets.sightTable,
       bullets, entities, impacts,
     },
   };

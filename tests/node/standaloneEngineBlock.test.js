@@ -9,7 +9,10 @@ import { Query } from '../../src/core/query.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { standaloneBlock } from '../../src/util/box2dEngineBlock.js';
 import { createSceneSharedBuffers, renderQueueMemorySpec } from '../../src/util/sceneSharedBuffers.js';
-import { quietly } from '../bench/workerHarness.mjs';
+import { createWeedPosePayload } from '../../src/box2d/box2dHotFields.js';
+import { Grid } from '../../src/core/grid.js';
+import { Ray } from '../../src/core/ray.js';
+import { initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
 
 // Close-out group B: without physics the engine block is a shared memory of its own, laid out as Box2D's block is
 // (the render-queue part, then the spatial part), so the bullet tick, which reads the pool, Transform, Collider and
@@ -83,4 +86,56 @@ test('without physics the engine block is a memory of its own, with the render-q
   assert.equal(c.rigidBodyByte ?? -1, -1, 'no bodies without physics');
   assert.ok(s.spatialPublish.gridByte >= s.box2dBlock.spatialByte, 'the grid in the spatial part');
   assert.equal(standaloneBlock({ ...scene(), _physicsEnabled: true }), null, 'with physics the block is Box2D\'s');
+});
+
+// E-607: every column of the line of sight's kernel is in that block, so a logic worker's init connects it. With physics
+// the block is Box2D's and the pose comes with box2dReady; the regions are the same.
+test('a logic worker connects Ray.hasLineOfSight\'s kernel on the scene\'s own buffers, shapes and all', async () => {
+  const s = scene();
+  Object.assign(s.config.physics, { maxFixturePoolSize: 40, maxChainPoints: 50 });
+  s.config.bullet.maxBullets = 0;
+  s.numberOfLogicWorkers = s.config.logic.numberOfLogicWorkers = 1;
+  s.box2dBlock = standaloneBlock(s);
+  await quietly(() => createSceneSharedBuffers(s));
+  const { memory, layout } = s.renderQueueMemory;
+  const { collect } = layout;
+  assert.ok(collect.sightTableByte % 64 === 0 && collect.sightTableByte > Math.max(collect.fixtureByte, collect.chainByte));
+  const logic = await loadWorker('logicWorker.js', 'logicWorker');
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...a) => warnings.push(a.join(' '));
+  try {
+    await initWorker(logic, {
+      config: s.config,
+      globalEntityCount: s.totalEntityCount,
+      buffers: s.buffers,
+      gridMetadata: s.gridMetadata,
+      extra: {
+        renderQueueMemory: memory,
+        renderQueueLayout: layout,
+        weedPose: createWeedPosePayload(s.totalEntityCount, memory.buffer, collect.poseByte),
+        fixtures: {
+          enabled: true, maxFixturePoolSize: 40, entityCount: s.totalEntityCount, data: s.buffers.colliderFixtureData,
+          dataByte: s.buffers.componentDataByte.ColliderFixture, freeList: s.buffers.colliderFixtureFreeList,
+          freeListTop: s.buffers.colliderFixtureFreeListTop,
+        },
+        chains: {
+          enabled: true, maxChainPoints: 50, entityCount: s.totalEntityCount, data: s.buffers.chainPointData,
+          dataByte: s.buffers.componentDataByte.ChainPoints,
+        },
+      },
+    });
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(Ray._sight !== null, `the kernel is connected ${warnings.join('\n')}`);
+  assert.equal(Ray._sightTable, collect.sightTableByte);
+  Transform.active.fill(1);
+  Collider.active.fill(1);
+  Collider.shapeType.fill(1);
+  Collider.radius.fill(10);
+  Transform.x.set([100, 300, 200]);
+  Transform.y.set([100, 100, 105]);
+  Grid.addEntityToCell(Grid.getCellIndex(200, 105), 2);
+  assert.deepEqual([Ray.hasLineOfSight(0, 1), Ray.hasLineOfSight(0, 2)], [false, true]);
 });

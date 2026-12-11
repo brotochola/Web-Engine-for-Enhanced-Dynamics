@@ -430,6 +430,9 @@ export const COLLECT_TABLE_SLOTS = 64;
 /** Room for the bullet tick's column table (bulletTickClient.js BULLET_TICK_SLOTS). */
 export const BULLET_TABLE_SLOTS = 64;
 
+/** Room for the line of sight's column table (lineOfSightClient.js LINE_OF_SIGHT_SLOTS). */
+export const SIGHT_TABLE_SLOTS = 64;
+
 /** Room for the visibility gather's column table (visibilityGatherClient.js GATHER_SLOTS). */
 export const GATHER_TABLE_SLOTS = 64;
 /** One gather event record: kind, entity, occluder slot, pad (i32 each), the display pose (four doubles). */
