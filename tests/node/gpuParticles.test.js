@@ -923,7 +923,7 @@ test('a writer that writes over calls still alive counts an overflow; a count pa
       assert.equal(overflowsOf(r), 2);
     });
     assert.equal(lapped.length, 1, 'one warning for both overflows');
-    assert.match(lapped[0], /wrote over emits whose particles were still alive.* 64 of them.*more particles a call/);
+    assert.match(lapped[0], /wrote over emits whose particles were still alive.* holds 64 emits.*more particles a call/);
     const cut = warnings(() => {
       assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: 10 }), 64, 'cut to the ring');
       assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: 10 }), 64);
@@ -976,7 +976,7 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
     const warned = warnings(() => emit({ x: 0, y: 0, lifespan: 60000 }));
     assert.equal(overflowsOf(), 1, 'the next call is past the rows');
     assert.equal(warned.length, 1);
-    assert.match(warned[0], /wrote over emits whose particles were still alive.* 8192 of them.*more particles a call/);
+    assert.match(warned[0], /wrote over emits whose particles were still alive.* holds 8192 emits.*more particles a call/);
   } finally {
     restore();
   }
