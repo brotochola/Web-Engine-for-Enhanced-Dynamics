@@ -110,11 +110,6 @@ export function gpuRingCapacities(maxParticles, rings, shares = null) {
   return caps;
 }
 
-/** Slot of absolute count `count` in a ring of `capacity` (a power of two). */
-export function gpuSlotOf(count, capacity) {
-  return (count & (capacity - 1)) >>> 0;
-}
-
 /**
  * Byte layout of one GPU layer's memory: per ring, the header, the records (16-byte aligned) and the group table.
  * @param {number[]} capacities records per ring

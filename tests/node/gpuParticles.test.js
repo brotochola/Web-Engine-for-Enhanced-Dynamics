@@ -20,7 +20,6 @@ import {
   GPU_RING,
   gpuLayerLayout,
   gpuRingCapacities,
-  gpuSlotOf,
   gpuWriterCount,
 } from '../../src/util/gpuParticleLayout.js';
 import { evaluateGpuParticle, gpuTravel } from '../reference/gpuParticleEval.mjs';
@@ -131,7 +130,6 @@ test('ring capacities are powers of two, split by the writers\' shares', () => {
   assert.ok(caps.reduce((a, b) => a + b, 0) <= 100000);
   const weighted = gpuRingCapacities(4096, 3, [0, 1, 0]);
   assert.deepEqual(weighted, [64, 4096, 64], 'a zero share still gets the 64-record minimum');
-  assert.equal(gpuSlotOf(0xffffffff + 1, 64), 0, 'the slot stays right across the uint32 wrap');
   const layout = gpuLayerLayout([64, 128]);
   assert.equal(layout.rings[1].headerByte % 64, 0);
   assert.ok(layout.rings[1].recordsByte >= layout.rings[0].groupsByte);

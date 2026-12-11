@@ -53,7 +53,7 @@ export const BUILTIN_FRAME_TEXELS = Object.freeze({
  * exactly), so TEX_LUT_FLAGS_PER_ROW slots have one (B3: the table grows its rows rather than pass them, up to 786 432
  * frames: instancedSpriteBatch.js TEX_LUT_TALL_ROWS; DX-ONEPATH step 5: past them a row holds groups of
  * TEX_LUT_FLAGS_PER_ROW, each with its own flags texels); a shader reads a table without the texel as set. Every shader
- * that reads the table finds perRow from its width (instancedSpriteBatch.js textureLutPerRow).
+ * that reads the table finds perRow from its width (their lutPerRow).
  */
 export const TEX_LUT_SOFT_OR_GLOW = FRAME_SOFT | FRAME_GLOW | FRAME_UNSCANNED;
 export const TEX_LUT_FLAG_BITS = 24;
@@ -342,27 +342,6 @@ export function readFootprint(poly) {
     out.push([+v[0], +v[1]]);
   }
   return out;
-}
-
-/**
- * The northmost floor y where a footprint's boundary crosses x (floor px around the anchor): where a cell of the frame at
- * that x, swept north at its own height, ends (the light bench's heightmap solid). Infinity when the boundary does not
- * cross x. The shaders' footprintNorth.
- * @param {Array<[number, number]>} poly
- * @param {number} x
- */
-export function footprintNorthY(poly, x) {
-  let ym = Infinity;
-  const n = poly.length;
-  for (let k = 0; k < n; k++) {
-    const p = poly[k];
-    const q = poly[k + 1 < n ? k + 1 : 0];
-    if (x >= Math.min(p[0], q[0]) && x <= Math.max(p[0], q[0]) && Math.abs(q[0] - p[0]) > 1e-4) {
-      const y = p[1] + ((x - p[0]) / (q[0] - p[0])) * (q[1] - p[1]);
-      if (y < ym) ym = y;
-    }
-  }
-  return ym;
 }
 
 /**

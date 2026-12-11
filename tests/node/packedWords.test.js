@@ -5,18 +5,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { animRecordClip, isAnimRecord } from '../reference/animRecord.mjs';
+import { decodeGbufWord } from '../reference/shaderReads.mjs';
 import { checkFlags, checkLayout, checkRoundTrip, maskOf } from '../helpers/packedWord.mjs';
 import { FRAME_VIEW_FROM_CAMERA } from '../../src/core/animationClips.js';
 import { ATLAS_FRAME_IDS_MAX } from '../../src/core/atlas/frameIds.js';
 import { CAST_KIND, CAST_VIEW, SELF_SHADOW } from '../../src/components/shadowCaster.js';
-import { ANIM_CLIP_MAX, ANIM_PIECE, ANIM_RECORD, animRecordClip, isAnimRecord } from '../../src/render/animRecord.js';
+import { ANIM_CLIP_MAX, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import {
   FACE_CODE_SCALE, FACE_INNER_Z_MAX, FACE_INNER_Z_SHIFT, FACE_K_BIT, FACE_OCT_HALF, FACE_OCT_MID, FACE_ROW_Z_UNITS,
   FACE_Z_HEIGHT_MAX_CODE, FACE_Z_MAX_CODE, decodeFaceHeight, encodeFaceHeight, encodeFaceNormal,
 } from '../../src/render/faceMap.js';
 import * as frameBase from '../../src/render/frameBase.js';
 import {
-  GBUF_FLAGS, GBUF_FLAGS_SHIFT, GBUF_ID_MASK, GBUF_SELF_SHIFT, GBUF_UNSHADED_BIT, SPRITE_NORMALS, decodeGbufWord, gbufWord,
+  GBUF_FLAGS, GBUF_FLAGS_SHIFT, GBUF_ID_MASK, GBUF_SELF_SHIFT, GBUF_UNSHADED_BIT, SPRITE_NORMALS, gbufWord,
 } from '../../src/render/gbufWord.js';
 import * as queue from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_TEX_ONLY } from '../../src/render/gpuPackClient.js';

@@ -5,13 +5,8 @@
 
 import assert from 'node:assert/strict';
 
-import {
-  resetFreeList,
-  popFreeIndex,
-  popFreeIndices,
-  pushFreeIndex,
-  getFreeListCount,
-} from '../../src/util/atomicFreeList.js';
+import { resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import { popFreeIndex, popFreeIndices, pushFreeIndex } from '../helpers/freeList.mjs';
 import { parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 
 const args = parseArgs();

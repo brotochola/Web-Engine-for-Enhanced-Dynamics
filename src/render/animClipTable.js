@@ -25,15 +25,6 @@ const sheetTexels = (clips) => 1 + Math.ceil(Math.max(0, clips | 0) / 2);
 const texelRows = (texels) => Math.max(1, Math.ceil(texels / ANIM_TABLE_TEXELS));
 
 /**
- * The rows a table of `clips` sheet clips takes (no piece assets).
- * @param {number} clips
- * @returns {number}
- */
-export function animTableRows(clips) {
-  return texelRows(sheetTexels(clips));
-}
-
-/**
  * The table's words for the clips `frameStart`, `frameCount` (by global animation, at most ANIM_CLIP_MAX + 1 of them)
  * and the piece assets, into `out` when it has the size (its clock kept), else a new array.
  * @param {ArrayLike<number>} frameStart

@@ -41,17 +41,6 @@ export const FACE_Z_HEIGHT_MAX_CODE = (1 << FACE_INNER_Z_SHIFT) - 1;
 export const FACE_INNER_Z_MAX = 7;
 
 /**
- * DX-BARRIOS: faces have no switch: the G-buffer turns on by itself when a decoration carries a normal (DecorationPool's
- * faces-in-use word). The sun's share from the sky is Sun.skyLight (lighting.sun.skyLight); `wrap` and `gain` went (a
- * light's own brightness covers gain); a px of height rises the camera's heightScaleY.
- */
-export const FACE_DEFAULTS = Object.freeze({
-  enabled: false,
-  /** Screen px a px of height rises: config.camera.heightScaleY (resolveFaces fills it in). */
-  heightScaleY: 1,
-});
-
-/**
  * DX-GBUF (plan §6.4): the face map's codes beyond a normal. A normal's bytes are 1..253, so (0, 0) is "no face" (the
  * floor), (1, 0) an unshaded pixel (DX-UNSHADED, where no unshaded pass draws it) and (254, 254) a pixel lit as drawn at its place in 3D (FLAT: a sprite
  * with normals 'flat', or a standing card). A height's top bit (FACE_K_BIT, of its 16) marks a sprite's own normal (its

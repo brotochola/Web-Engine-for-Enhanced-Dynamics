@@ -15,7 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import { depthFootCode } from './renderMathJs.mjs';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
-import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
+import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
 const INVALID_TEXTURE_ID = 0xFFFFFF;
@@ -591,7 +591,7 @@ function emitSpriteQueue(deltaTime, source) {
             // DX-GLOWRADIUS: its own radius, or 0.85 of the light's; an own radius is hidden under 1 px.
             // E-547: without one, the compact glow on LIGHT_GLOW_COMPACT_SPAN of that quad.
             const ownRadius = glowRadius[idx] > 0;
-            const wide = lightGlowScale(lightRadius[idx] / 10);
+            const wide = ((lightRadius[idx] / 10) * LIGHT_GLOW_RADIUS_SCALE) / LIGHT_GRADIENT_TEXTURE_RADIUS;
             const scale = ownRadius ? glowRadius[idx] / LIGHT_GRADIENT_TEXTURE_RADIUS : wide * LIGHT_GLOW_COMPACT_SPAN;
             const glowAlpha = glowSprite[idx] * lightBrightness[idx];
             let anchorY = 0.5;

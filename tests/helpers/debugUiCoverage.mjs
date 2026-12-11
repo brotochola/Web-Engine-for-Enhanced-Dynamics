@@ -1,4 +1,4 @@
-// debugUiCoverage.js — DBG-12: where the debug UI shows each lighting, sun and camera config key and each layer kind,
+// DBG-12: where the debug UI shows each lighting, sun and camera config key and each layer kind,
 // or why it does not. tests/node/debugUiCoverage.test.js fails when a key of LIGHTING_DEFAULTS, SUN_DEFAULTS or
 // CAMERA_DEFAULTS, or a LAYER_KIND, is in neither table, so a new option cannot land without a line in the UI or a reason.
 //

@@ -12,7 +12,6 @@ import { GROUND_SCALE_Y_MIN } from '../../src/util/lightRadius.js';
 import {
   cameraFloorScaleY,
   cameraHeightScaleY,
-  isObliqueCamera,
   resolveCamera,
 } from '../../src/util/cameraView.js';
 
@@ -65,7 +64,7 @@ test('pitch gives the floor sin(pitch) and heights cos(pitch); 90 straight down 
   const nearSide = resolveCamera({ pitch: 1 });
   assert.equal(nearSide.floorScaleY, GROUND_SCALE_Y_MIN, 'sin(1°) is below the smallest floor scale');
   close(nearSide.heightScaleY, Math.cos(Math.PI / 180));
-  assert.equal(isObliqueCamera({ pitch: 30 }), true);
+  assert.equal(resolveCamera({ pitch: 30 }).oblique, true);
 });
 
 test('floorScaleY and heightScaleY win over pitch: pictures that do not follow the trigonometry', () => {

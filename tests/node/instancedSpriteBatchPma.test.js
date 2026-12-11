@@ -47,7 +47,6 @@ test('vertex shader uses aInstRotCS without cos/sin of angle', () => {
   assert.match(wgsl, /uTileWorld: vec4<f32>/);
   assert.match(wgsl, /select\(world, world \* uniforms\.uTileWorld\.z \+ uniforms\.uTileWorld\.xy, uniforms\.uTileWorld\.w > 0\.5\)/);
   assert.match(src, /this\._tileWorld = new Float32Array\(4\)/);
-  assert.match(src, /tw\[3\] = 1/);
   assert.match(packContext, /useScreen = space === GPU_SPACE_SCREEN/);
   assert.match(src, /makePackContext\(q, opts \|\| EMPTY_UPLOAD_OPTS, this\.capacity, this\._uploadCtx\)/);
   assert.match(wgsl, /textureLoad\(uTexLut/);

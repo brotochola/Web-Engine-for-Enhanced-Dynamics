@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, heightMapObjectProblem, normalsFromHeight,
+  HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, heightMapObjectProblem, normalsFromHeight,
   readHeights,
 } from '../../src/render/spriteMaps.js';
+import { frameTwinTexels } from '../reference/frameTwinTexels.mjs';
 import '../helpers/atlasKernels.mjs';
 import { loadSpritesheet } from '../../src/core/atlas/sourceFrames.js';
 import { paintMapsPage, twinFormatFor } from '../../src/core/atlas/twinPage.js';
@@ -225,7 +226,8 @@ test('a relief map gives normals from its bulge and is marked relief, not height
 // load so a pixel rises as much on the scene's screen: a height map made for 0.752 shown with a 0.866 camera, x 0.868. The
 // Sobel's normals see the scaled heights; a sheet without one, or a scene without a camera, keeps its heights.
 test('a sheet drawn for another camera has its heights scaled to the scene\'s, its normals with them', async () => {
-  const { artCameraHeightScale, readArtCamera, frameTwinTexels: twin } = await import('../../src/render/spriteMaps.js');
+  const { artCameraHeightScale, readArtCamera } = await import('../../src/render/spriteMaps.js');
+  const twin = frameTwinTexels;
   const { resolveHeightScaleY } = await import('../../src/util/cameraView.js');
   const art = readArtCamera({ floorScaleY: 0.736, heightScaleY: 0.752 });
   assert.deepEqual(art, { floorScaleY: 0.736, heightScaleY: 0.752 });

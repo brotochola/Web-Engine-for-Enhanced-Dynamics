@@ -1,13 +1,13 @@
 /**
  * What the GPU pass bench draws: the shapes sheet of spriteMapsStressScene (a sphere, a pillar and a crate from 8
  * directions, with their height and normal maps: tests/bench/stressScenes/maps), its twin page made by the engine's own
- * code (spriteMaps.js frameTwinTexels), its texture table with each frame's base measured by frameBase.js, and seeded
+ * code (spriteMaps.js maskTwinTexels), its texture table with each frame's base measured by frameBase.js, and seeded
  * rows: sprites, sun casters, lamps' casters, lights and lamp tiles. Everything is made once a page; a pass only points
  * at it.
  */
 
 import { mulberry32 } from '../benchMath.js';
-import { frameTwinTexels } from '../../../src/render/spriteMaps.js';
+import { frameTwinTexels } from '../../reference/frameTwinTexels.mjs';
 import { FOOTPRINT_TEXELS, lutBaseFloats, measureLowestContact, measureStandingBase } from '../../../src/render/frameBase.js';
 import { lampGridRects, lampRectCode, lampTileLayout } from '../../../src/render/lampShadowMap.js';
 import { sunMapTerms } from '../../../src/render/sunShadowMap.js';

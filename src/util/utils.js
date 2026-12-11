@@ -267,24 +267,6 @@ export function lightDataTextureFloatCount(maxLights) {
 }
 
 /**
- * Pack one light into the 2-row RGBA32F layout used by the lighting fragment shader.
- * Row 0 texel i: x, y, intensity, 0
- * Row 1 texel i: r, g, b, 0
- */
-export function packLightDataTexel(data, maxLights, lightIndex, x, y, intensity, r, g, b, rangeSq = 0) {
-  const i0 = lightIndex * 4;
-  data[i0] = x;
-  data[i0 + 1] = y;
-  data[i0 + 2] = intensity;
-  data[i0 + 3] = rangeSq;
-  const i1 = maxLights * 4 + lightIndex * 4;
-  data[i1] = r;
-  data[i1 + 1] = g;
-  data[i1 + 2] = b;
-  data[i1 + 3] = 0;
-}
-
-/**
  * Zero compact slots [liveCount, maxLights) so leftover lights cannot ghost.
  * One fill per row, no alloc.
  */
@@ -300,13 +282,8 @@ export function clearUnusedLightDataTexels(data, maxLights, liveCount, upTo = ma
 /** Soft glow world radius = √I * this. Calibrated: I=20000 matches old (visualRange*4) at VR=300. */
 export const LIGHT_GLOW_RADIUS_SCALE = (300 * 4) / Math.sqrt(20000); // ~8.485
 
-/** The halo's world radius over its light's radius: lightGlowScale(radius / 10) times the gradient's 100 px. */
+/** The halo's world radius over its light's radius. */
 export const LIGHT_GLOW_EXTENT = LIGHT_GLOW_RADIUS_SCALE / 10;
-
-/** Instanced sprite scale for soft light glow (independent of Collider.visualRange). */
-export function lightGlowScale(sqrtIntensity) {
-  return ((sqrtIntensity || 0) * LIGHT_GLOW_RADIUS_SCALE) / LIGHT_GRADIENT_TEXTURE_RADIUS;
-}
 
 /**
  * Convert screen-space camera bounds to world-space bounds.

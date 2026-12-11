@@ -72,8 +72,8 @@ void main() {
       finalColor = vec4(0.5, 0.5, 1.0, 1.0);
       return;
     }
-    // The picture's gradient at the cell is the tile's taken through V, then H, then D (floorNormals.js
-    // tileNormalInCell): with y down (1 - g), a flip is 1 - its component and D swaps them.
+    // The picture's gradient at the cell is the tile's taken through V, then H, then D
+    // (tests/reference/shaderReads.mjs tileNormalInCell): with y down (1 - g), a flip is 1 - its component and D swaps them.
     vec2 n = vec2(m.r, 1.0 - m.g);
     if ((raw & 0x40000000u) != 0u) n.y = 1.0 - n.y;
     if ((raw & 0x80000000u) != 0u) n.x = 1.0 - n.x;

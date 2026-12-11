@@ -18,7 +18,7 @@ import {
 } from '../../src/util/configDefaults.js';
 import {
   ENTITY_ID_WIDTH_16, ENTITY_ID_WIDTH_32, MAX_ENTITIES_U16, MAX_ENTITIES_U32, SPATIAL_STAMP_FRAME_MASK, bindEntityIdWidth,
-  collisionPairKeyWide, collisionPairUnpackWide,
+  packPair, unpackPair,
 } from '../../src/util/entityIdWidth.js';
 import { GPU_FLAG, GPU_MAX_FRAMES, PROXY_KIND } from '../../src/util/gpuParticleLayout.js';
 import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, pushListUpdates } from '../../src/util/listUpdateRing.js';
@@ -88,9 +88,9 @@ test('entity and pool ids: the free lists\' heads, the spatial stamp, the pair k
     const ids = [0, 1, most >> 1, most - 2, most - 1];
     const keys = new Set();
     for (const a of ids) for (const b of ids) if (a < b) {
-      const key = collisionPairKeyWide(a, b);
+      const key = packPair(a, b);
       keys.add(key);
-      assert.deepEqual({ ...collisionPairUnpackWide(key, out) }, { a, b }, `pair ${a}, ${b} at ${width} bits`);
+      assert.deepEqual({ ...unpackPair(key, out) }, { a, b }, `pair ${a}, ${b} at ${width} bits`);
     }
     assert.equal(keys.size, 10);
   }

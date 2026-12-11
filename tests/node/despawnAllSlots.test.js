@@ -9,7 +9,8 @@ import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Scene } from '../../src/core/scene.js';
 import { Transform } from '../../src/components/transform.js';
-import { popFreeIndex, pushFreeIndex, pushFreeSet, resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import { pushFreeSet, resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import { popFreeIndex, pushFreeIndex } from '../helpers/freeList.mjs';
 
 const POOL = 8;
 

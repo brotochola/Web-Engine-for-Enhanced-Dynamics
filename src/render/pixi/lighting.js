@@ -741,7 +741,7 @@ export class PixiLighting {
   }
 
   /**
-   * E-311. updateLighting's per-light pack: each visible light's texels (packLightDataTexel's layout, E-109), the cone
+   * E-311. updateLighting's per-light pack: each visible light's texels (LIGHT_DATA_TEX_HEIGHT's rows, E-109), the cone
    * lights first. In its own method because inside updateLighting (1 395 bytecode bytes, 21 functions inlined)
    * TurboFan left a double boxed per light per frame (Predator crowd 1.5: 54.5 KB/s, a sixth of Pixi's allocation);
    * compiled alone the loop allocates nothing.
@@ -802,7 +802,7 @@ export class PixiLighting {
         intensity = raised;
       }
 
-      // packLightDataTexel's layout, written here (E-109): where TurboFan left that call out, each of its seven
+      // The texels written here, not in a function of their own (E-109): where TurboFan left that call out, each of its seven
       // doubles was a heap number per light per frame. World coordinates (the shader converts screen to world),
       // the light raised by its height, y in floor units (times 1 / groundScaleY).
       const i0 = slot * 4;

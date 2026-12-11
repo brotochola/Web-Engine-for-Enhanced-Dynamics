@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PRISM_TOLERANCE, inferPrism, prismMapsFor } from '../../src/core/atlas/prismInference.js';
-import { FOOTPRINT_MAX_VERTICES, footprintNorthY, readFootprint } from '../../src/render/frameBase.js';
+import { FOOTPRINT_MAX_VERTICES, readFootprint } from '../../src/render/frameBase.js';
+import { footprintNorthY } from '../reference/shaderReads.mjs';
 import { HEIGHT_UNITS, readHeights, readNormals } from '../../src/render/spriteMaps.js';
 
 const CAM = { floorScaleY: 0.5, heightScaleY: 0.75 };

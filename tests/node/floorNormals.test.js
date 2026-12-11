@@ -9,7 +9,6 @@ import {
   FLOOR_RELIEF_FULL_TEXEL,
   FLOOR_RELIEF_GONE_TEXEL,
   createFloorNormalsCache,
-  decodeNormalByte,
   encodeNormalByte,
   floorBringsMaps,
   floorHeightSpec,
@@ -17,11 +16,11 @@ import {
   floorNormalFragmentWgsl,
   floorNormalsStale,
   floorReliefStrength,
-  tileNormalInCell,
   tilemapHasMaps,
   tilemapMapsProblem,
   tilesetNormalPage,
 } from '../../src/render/floorNormals.js';
+import { decodeNormalByte, tileNormalInCell } from '../reference/shaderReads.mjs';
 import { faceFragmentGlsl, faceGbufFragment, faceMapWgsl, lightingSource, shaderWithFlag } from '../../src/render/faceMap.js';
 import { lightingGpuProgram } from '../../src/render/webgpu/pixiMeshWgsl.js';
 import { assertLookPasses } from '../../src/render/lookPassConfig.js';

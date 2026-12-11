@@ -263,22 +263,8 @@ export function opaqueMask(rgba, w, h, threshold = 127) {
 }
 
 /**
- * Everything above for one frame: its colour, its maps (either may be null), and the twin texels for its rectangle.
- * @param {{ color: Uint8ClampedArray, height: Uint8ClampedArray|null, normal: Uint8ClampedArray|null,
- *   relief?: Uint8ClampedArray|null, w: number, h: number, maxHeight?: number, strength?: number, reliefStrength?: number,
- *   heightScale?: number }} frame
- * @returns {Uint8ClampedArray|null} null when the frame has no map
- */
-export function frameTwinTexels({
-  color, height, normal, relief = null, w, h, maxHeight = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
-}) {
-  if (height === null && normal === null && relief === null) return null;
-  return maskTwinTexels({ opaque: opaqueMask(color, w, h), height, normal, relief, w, h, maxHeight, strength, reliefStrength, heightScale });
-}
-
-/**
- * frameTwinTexels over an opaque mask instead of a colour (E-496: the twin page's rectangle that several sheets share, the
- * union of their frames' opaque pixels). DX-RELIEF: a relief map (greyscale, white `reliefStrength` px) gives the normals
+ * Everything above for one frame: its opaque pixels (E-496: for the twin page's rectangle that several sheets share, the
+ * union of their frames'), its maps (either may be null), and the twin texels for its rectangle. DX-RELIEF: a relief map (greyscale, white `reliefStrength` px) gives the normals
  * unless a normal map does, and where the frame has no height map its relief goes where the heights go. DX-MAPCAMERA: the
  * heights and the relief times `heightScale` (artCameraHeightScale), before anything reads them, the Sobel's normals too.
  * @param {{ opaque: Uint8Array, height: Uint8ClampedArray|null, normal: Uint8ClampedArray|null,

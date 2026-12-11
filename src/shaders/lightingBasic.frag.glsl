@@ -676,7 +676,7 @@ uniform vec4 uFloorRelief; // x: how much of the relief shows (0..1: it fades ou
 
 // The floor's normal at this texel in the floor's space (y towards the camera, the picture's foreshortened y undone), as
 // its tilt from flat times the relief's share: 0 where no layer drew. The bytes 127 and 128 both read 0
-// (floorNormals.js decodeNormalByte), so a flat normal is exactly flat.
+// (tests/reference/shaderReads.mjs decodeNormalByte), so a flat normal is exactly flat.
 vec3 floorReliefTilt(vec2 at) {
   vec4 m = textureLod(uFloorNormals, at, 0.0);
   if (m.a < 0.5) return vec3(0.0);

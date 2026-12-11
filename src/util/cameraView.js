@@ -68,14 +68,6 @@ export function resolveHeightScaleY(camera) {
 }
 
 /**
- * Whether the view is oblique: the floor is foreshortened and heights show. A flat view (straight down or from the
- * side, or no camera at all) is where a 2D sweep of footprints is right; an oblique one needs heights.
- */
-export function isObliqueCamera(camera) {
-  return resolveFloorScaleY(camera) < 1 && resolveHeightScaleY(camera) > 0;
-}
-
-/**
  * config.camera with every key a number (pitch null when unset), and `oblique`. The problems found are pushed into
  * `problems` as text, for the scene to name once.
  * @param {object|null|undefined} camera

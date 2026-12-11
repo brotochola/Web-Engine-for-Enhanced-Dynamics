@@ -5,11 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  ANIM_CLIP_MAX, ANIM_RECORD, animRecordClip, animRecordRate, isAnimRecord,
-} from '../../src/render/animRecord.js';
-import { ANIM_LOOP, animRecordTexture } from '../reference/animRecord.mjs';
-import { AnimClipTable, animTableRows, packAnimClips } from '../../src/render/animClipTable.js';
+import { ANIM_CLIP_MAX, ANIM_RECORD } from '../../src/render/animRecord.js';
+import { ANIM_LOOP, animRecordClip, animRecordRate, animRecordTexture, isAnimRecord } from '../reference/animRecord.mjs';
+import { AnimClipTable, packAnimClips } from '../../src/render/animClipTable.js';
 import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
 import { clockFrame, clockRate, clockUnits, toHalf } from '../../src/util/animationClock.js';
 
@@ -35,9 +33,10 @@ test('a record\'s words: its clip, its rate as an f16, and the texture its clock
 });
 
 test('the clip table: texel 0 the clock and the count, then two clips a texel, rows of ANIM_TABLE_TEXELS', () => {
-  assert.equal(animTableRows(0), 1);
-  assert.equal(animTableRows(2 * (ANIM_TABLE_TEXELS - 1)), 1);
-  assert.equal(animTableRows(2 * (ANIM_TABLE_TEXELS - 1) + 1), 2);
+  const rowsOf = (n) => packAnimClips(new Array(n).fill(0), new Array(n).fill(1)).rows;
+  assert.equal(rowsOf(0), 1);
+  assert.equal(rowsOf(2 * (ANIM_TABLE_TEXELS - 1)), 1);
+  assert.equal(rowsOf(2 * (ANIM_TABLE_TEXELS - 1) + 1), 2);
   const { data, rows, clips } = packAnimClips([0, 4, 9], [4, 5, 1]);
   assert.equal(rows, 1);
   assert.equal(clips, 3);

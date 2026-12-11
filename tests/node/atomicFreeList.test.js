@@ -2,13 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import {
-  resetFreeList,
-  popFreeIndex,
-  popFreeIndices,
-  pushFreeIndex,
-  getFreeListCount,
-} from '../../src/util/atomicFreeList.js';
+import { resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import { popFreeIndex, popFreeIndices, pushFreeIndex } from '../helpers/freeList.mjs';
 
 function makeList(count) {
   const top = new Int32Array(new SharedArrayBuffer(8));
@@ -179,7 +174,7 @@ async function runStress({ capacity, workers, iterations }) {
 
   resetFreeList(new Int32Array(topBuf), new Uint16Array(linksBuf), capacity, 1);
 
-  const moduleUrl = new URL('../../src/util/atomicFreeList.js', import.meta.url).href;
+  const moduleUrl = new URL('../helpers/freeList.mjs', import.meta.url).href;
 
   const results = await Promise.all(
     Array.from({ length: workers }, () => {
