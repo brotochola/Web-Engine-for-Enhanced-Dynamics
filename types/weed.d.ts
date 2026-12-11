@@ -1124,7 +1124,7 @@ export interface BigAtlasJsonMeta {
 }
 
 /**
- * A baked atlas, from `npm run bake:atlas`. The scene fetches these files (and the other pages and the maps that `data`
+ * A baked atlas, from the debug UI's Scene tab (Atlas, Bake). The scene fetches these files (and the other pages and the maps that `data`
  * names beside it) and none of the textures, spritesheets and characters declared with it: those are what it was baked
  * from. A scene whose declaration changed since warns and draws the baked ones.
  */

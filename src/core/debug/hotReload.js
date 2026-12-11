@@ -33,6 +33,8 @@ export class HotReload {
   static _busy = false;
   static _queue = Promise.resolve();
   static _version = 0;
+  /** The names of the files this page wrote itself (a baked atlas): their change is no news to it. */
+  static _own = new Set();
 
   /** Listen for the dev server's change events. A server without the endpoint closes it quietly. */
   static start(game) {
@@ -55,6 +57,11 @@ export class HotReload {
     this._source = source;
   }
 
+  /** Changes of files with these names are the page's own from here on: they reload nothing. */
+  static ownFiles(names) {
+    for (const name of names) this._own.add(name);
+  }
+
   /**
    * A served file changed. A script of the running scene is swapped in place;
    * anything else reloads the page keeping the scene's state.
@@ -68,6 +75,7 @@ export class HotReload {
     } catch {
       /* an older server sends no file: reload */
     }
+    if (this._own.has(file.replace(/.*[\\/]/, ''))) return null;
     const scene = game && game.currentScene;
     if (!/\.m?js$/i.test(file) || !scene || !scene.sceneScriptUrl || game.state !== 1) {
       return this.reloadKeepingState(game);

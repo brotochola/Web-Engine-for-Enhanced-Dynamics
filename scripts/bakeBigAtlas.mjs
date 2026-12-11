@@ -1,17 +1,15 @@
 /**
- * Bakes a scene's atlas: its textures, spritesheets and piece characters (.lpc, Adobe Animate), packed as the scene itself
- * packs them, into the files a scene loads instead of them (assets.bigAtlas: { data, image }).
- *   bigAtlas.bin            what is in the atlas and the characters' tables (src/core/atlas/atlasFile.js), and the names of:
- *   bigAtlas.webp           the first page (a PNG where WebP does not fit, past 16 383 px a side); bigAtlas-<n>.webp, the others
- *   bigAtlas_maps.png       the height and normal maps' page, when a sheet has them
- *   bigAtlas.sources.json   every file it was baked from with its SHA-256, so a test can tell a bake older than its sources
+ * Bakes a scene's atlas from the command line, as the debug UI's Scene tab does (src/core/atlas/atlasBake.js, which lists
+ * the files), and prints the line the scene loads it with.
  *
  *   node scripts/bakeBigAtlas.mjs --scene /demos/predatorScene/predatorScene.js --export PredatorScene \
- *     --out demos/img/baked/PredatorScene [--query key=value ...] [--headed]
+ *     --out demos/img/baked/PredatorScene [--query key=value ...] [--ffmpeg] [--headed]
  *
  * --query: the page's address, for a scene that reads its own settings from it (WEED.params).
+ * --ffmpeg: the pictures compressed again by the ffmpeg on the PATH, which looks longer for what repeats than the browser
+ *   does, and kept where that is smaller. Their pixels are compared: the same ones, or the bake stops.
  */
-import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,22 +17,22 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../tests/helpers/createStaticBenchmarkServer.mjs';
-import { encodeRgbaPng } from './rgbaPng.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const UPLOAD = '/__bake';
-const SOURCES_FILE = 'bigAtlas.sources.json';
 /** The names a bake writes, and those of the format before this one, which it replaces. */
-const BAKED_FILE = /^bigAtlas(-\d+)?\.(bin|webp|png|json)$|^bigAtlas_maps\.png$/;
+const BAKED_FILE = /^bigAtlas(-\d+)?\.(bin|webp|png|json)$|^bigAtlas(_maps\.png|\.sources\.json)$/;
+const MB = 1048576;
 
 function parseArgs(argv) {
-  const opts = { headed: false, query: new URLSearchParams() };
+  const opts = { headed: false, ffmpeg: false, query: new URLSearchParams() };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--scene') opts.scene = argv[++i];
     else if (arg === '--export') opts.export = argv[++i];
     else if (arg === '--out') opts.out = argv[++i];
     else if (arg === '--query') opts.query.append(...argv[++i].split('='));
+    else if (arg === '--ffmpeg') opts.ffmpeg = true;
     else if (arg === '--headed') opts.headed = true;
     else throw new Error(`bakeBigAtlas: unknown argument ${arg}`);
   }
@@ -47,14 +45,21 @@ async function launch(headless) {
   return chromium.launch({ headless, channel: 'chrome', args }).catch(() => chromium.launch({ headless, args }));
 }
 
-/** The SHA-256 of each file a bake was made from, by its URL. */
-async function sourceHashes(urls) {
-  const hashes = {};
-  for (const url of urls) {
-    const bytes = await fs.readFile(path.join(repoRoot, url.split(/[?#]/, 1)[0]));
-    hashes[url] = createHash('sha256').update(bytes).digest('hex');
+const ffmpeg = (...args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'utf8' });
+const pixelsHash = (file) => ffmpeg('-i', file, '-pix_fmt', 'rgba', '-f', 'md5', '-');
+
+/** A lossless WebP compressed again with all of the encoder's effort, kept when it is smaller. */
+async function squeeze(file) {
+  const tried = `${file}.tried.webp`;
+  try {
+    ffmpeg('-i', file, '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-quality', '100', '-pix_fmt', 'bgra', tried);
+    if (pixelsHash(tried) !== pixelsHash(file)) throw new Error(`ffmpeg changed the pixels of ${path.basename(file)}`);
+    const [before, after] = (await Promise.all([fs.stat(file), fs.stat(tried)])).map(({ size }) => size);
+    if (after < before) await fs.rename(tried, file);
+    console.log(`  ffmpeg: ${path.basename(file)} ${(before / MB).toFixed(2)} -> ${(after / MB).toFixed(2)} MB${after < before ? '' : ', kept as it was'}`);
+  } finally {
+    await fs.rm(tried, { force: true });
   }
-  return hashes;
 }
 
 async function main() {
@@ -67,7 +72,7 @@ async function main() {
       [UPLOAD]: (bytes, params) => {
         const file = params.get('file');
         if (!BAKED_FILE.test(file)) throw new Error(`not a bake's file: ${file}`);
-        files.set(file, params.has('w') ? encodeRgbaPng(Number(params.get('w')), Number(params.get('h')), bytes) : bytes);
+        files.set(file, bytes);
       },
     },
   });
@@ -89,14 +94,13 @@ async function main() {
       if (BAKED_FILE.test(name) && !files.has(name)) await fs.rm(path.join(outDir, name));
     }
     for (const [name, bytes] of files) await fs.writeFile(path.join(outDir, name), bytes);
-    await fs.writeFile(path.join(outDir, SOURCES_FILE), `${JSON.stringify(await sourceHashes(baked.sources), null, 2)}\n`);
 
-    const mb = (bytes) => `${(bytes / 1048576).toFixed(2)} MB`;
     console.log(`Baked ${opts.export} into ${opts.out}: ${baked.size.w}x${baked.size.h}, ${baked.frames} frames, ${baked.sheets} sheets, `
       + `${baked.characters} characters, packed in ${(baked.packMs / 1000).toFixed(1)} s`);
-    for (const name of baked.files) console.log(`  ${name}  ${mb(files.get(name).length)}`);
+    for (const [name, bytes] of files) console.log(`  ${name}  ${(bytes.length / MB).toFixed(2)} MB`);
+    if (opts.ffmpeg) for (const name of files.keys()) if (name.endsWith('.webp')) await squeeze(path.join(outDir, name));
     const url = (name) => `'/${path.relative(repoRoot, path.join(outDir, name)).split(path.sep).join('/')}'`;
-    const [data, image] = baked.files;
+    const [data, image] = files.keys();
     console.log(`The scene loads it with assets.bigAtlas: { data: ${url(data)}, image: ${url(image)} }`);
   } finally {
     await browser.close();

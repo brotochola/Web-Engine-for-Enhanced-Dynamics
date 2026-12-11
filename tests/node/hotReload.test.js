@@ -146,6 +146,27 @@ test('the restore note is used once, and only restores the scene that was runnin
   }
 });
 
+test('a file the page wrote itself (a bake) reloads nothing, in whatever folder; any other still does', async () => {
+  const realReload = HotReload.reloadKeepingState;
+  let reloads = 0;
+  HotReload.reloadKeepingState = async () => { reloads++; };
+  const change = (file) => HotReload.onFileChanged(null, JSON.stringify({ file }));
+  try {
+    await change('img/baked/bigAtlas.sources.json');
+    assert.equal(reloads, 1, 'not its own yet');
+    HotReload.ownFiles(['bigAtlas.bin', 'bigAtlas.sources.json']);
+    await change('img/baked/bigAtlas.sources.json');
+    await change('img\\baked\\bigAtlas.sources.json');
+    await change('bigAtlas.bin');
+    assert.equal(reloads, 1);
+    await change('img/hero.png');
+    assert.equal(reloads, 2);
+  } finally {
+    HotReload.reloadKeepingState = realReload;
+    HotReload._own.clear();
+  }
+});
+
 test('a lost or unreadable hot-reload save reads as null: the scene starts fresh, it does not fail', async () => {
   const { SaveStore, encodeSave } = await import('../../src/core/save/saveGame.js');
   const realGet = SaveStore.get;

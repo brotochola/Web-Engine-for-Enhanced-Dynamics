@@ -9,7 +9,8 @@ const KIND = 'WEBA';
 /** Bump it when the tables, or what reads them, change. */
 export const ATLAS_FILE_VERSION = 2;
 
-export const BAKE_AGAIN = 'Bake it again (npm run bake:atlas -- --scene <scene module> --export <its class> --out <folder>).';
+export const BAKE_AGAIN = 'Bake it again: open the scene without assets.bigAtlas and press Bake in the debug UI (Scene tab, Atlas), '
+  + 'or in the engine\'s repository npm run bake:atlas.';
 
 /**
  * @param {{ atlas: AtlasTables, characters: Record<string, object>, images?: string[], maps?: string | null, declared?: string }} content
