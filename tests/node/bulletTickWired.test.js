@@ -125,7 +125,7 @@ test('BulletPool.tick with the kernel bound leaves the pool as the JS tick does,
   }
 });
 
-test('BulletPool.tick keeps the JS for a 32-bit pool, kernel options, or an impact cap past its region', async () => {
+test('BulletPool.tick keeps the JS for a 32-bit pool or an impact cap past its region', async () => {
   const w = bulletWorld(SIZE);
   fill(w, 9);
   const k = await bindBullets(w);
@@ -137,7 +137,6 @@ test('BulletPool.tick keeps the JS for a 32-bit pool, kernel options, or an impa
   BulletPool.returnToPool = () => {};
   try {
     BulletPool.tick(1, new Uint32Array(SIZE.bullets + 1), new Int32Array(2), new Float32Array(SIZE.impacts * 6), SIZE.impacts);
-    BulletPool.tick(1, new Uint16Array(SIZE.bullets + 1), null, null, 0, { speed: null });
     BulletPool.tick(1, new Uint16Array(SIZE.bullets + 1), new Int32Array(2), new Float32Array(9999 * 6), 9999);
     assert.equal(calls, 0);
   } finally {

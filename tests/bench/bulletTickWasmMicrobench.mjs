@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W19): the bullet tick in WASM (wasm/bulletTick.c) against the shipped BulletPool.tick with its
- * Ray.linecastDir, on bulletStressScene's world: 4000 × 3000 px, cells of 128, 240 circles and boxes inside four
+ * Kernel (E-76 W19): the bullet tick in WASM (wasm/bulletTick.c; by default the variant the engine ships, wasm_lean)
+ * against BulletPool.tick without it (a scene without a grid: Ray per bullet), on bulletStressScene's world: 4000 × 3000 px, cells of 128, 240 circles and boxes inside four
  * walls, every column in one shared memory (bulletTickKernel.mjs). Each run starts the pool from the same bytes.
  *
  *   storm    40 000 live bullets at 1500 px/s, one frame (the scene's pool, full)
  *   sparse   4 000 live bullets in the same pool of 40 000 (the walk over idle slots)
  *
- *   js            BulletPool.tick
+ *   js            BulletPool.tick without the kernel
  *   wasm          bullet_tick, then the JS's returnToPool over the returned slots
  *   wasm_hoist    the same with the box test's reciprocals once per ray
  *   wasm_nostamp  without the stamps that skip an entity a ray already tested
@@ -260,7 +260,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
   if (isCli(import.meta.url)) {
     const { machineState, warmWasm } = await import('./wasmKernelHelpers.mjs');
     const args = parseArgs();
-    const variant = String(args.variant || 'js');
+    const variant = String(args.variant || 'wasm_lean');
     if (variant !== 'js' && !KERNELS[variant]) throw new Error(`unknown variant ${variant}`);
     const cases = {};
     let checksum = 2166136261;

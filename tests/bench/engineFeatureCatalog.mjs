@@ -443,8 +443,8 @@ export const ENGINE_FEATURES = [
     name: 'Bullet tick',
     module: 'src/core/bulletPool.js',
     kernel: {
-      script: 'tests/bench/bulletTickMicrobench.mjs',
-      opsKey: 'cases.tickCrowded.opsPerSec',
+      script: 'tests/bench/bulletTickWasmMicrobench.mjs',
+      opsKey: 'cases.storm.opsPerSec',
       informational: true,
     },
     scene: {
