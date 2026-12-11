@@ -92,6 +92,10 @@ test('spring pairs, near and far: every pair within a diameter and a half, in or
   }
 });
 
+/** The hits of a box query by the plain search: the particles that touch the box, in the order of the cells. */
+const boxHits = (x, y, [x0, y0, x1, y1]) => boxParticles(x, y, DIAMETER, x0 - RADIUS, y0 - RADIUS, x1 + RADIUS, y1 + RADIUS)
+  .filter((i) => !(f(x[i] + RADIUS) < x0 || f(x[i] - RADIUS) > x1 || f(y[i] + RADIUS) < y0 || f(y[i] - RADIUS) > y1));
+
 test('box queries: the hits of the plain search, in order, whatever the size of the box', () => {
   for (const { fill } of [WORLDS['negative coordinates'], FAR, WORLDS['a puddle and one drop a world away']]) {
     const water = makeWater(fill);
@@ -104,15 +108,38 @@ test('box queries: the hits of the plain search, in order, whatever the size of 
     }
     boxes.push([1e6, 1e6, 1e6 + 50, 1e6 + 50], [x[0], y[0], x[0] - 100, y[0] + 100]);
     let total = 0;
-    for (const [x0, y0, x1, y1] of boxes.map((b) => b.map(f))) {
-      const want = boxParticles(x, y, DIAMETER, x0 - RADIUS, y0 - RADIUS, x1 + RADIUS, y1 + RADIUS)
-        .filter((i) => !(f(x[i] + RADIUS) < x0 || f(x[i] - RADIUS) > x1 || f(y[i] + RADIUS) < y0 || f(y[i] - RADIUS) > y1));
-      const got = water.hits(water.fn('particle_query_aabb')(x0, y0, x1, y1));
-      assert.deepEqual(got, want, `[${x0}, ${y0}, ${x1}, ${y1}]`);
+    for (const box of boxes.map((b) => b.map(f))) {
+      const got = water.hits(water.fn('particle_query_aabb')(...box));
+      assert.deepEqual(got, boxHits(x, y, box), `[${box}]`);
       total += got.length;
     }
     assert.ok(total > 1000, `only ${total} hits`);
   }
+});
+
+test('queries between steps see every move: a step, a write through the shared view, a new particle', () => {
+  const water = makeWater((box) => box(0, 0, 300, 200, 0, 40, 0));
+  const query = water.fn('particle_query_aabb');
+  const area = [40, 30, 220, 150];
+  const check = (when) => {
+    const want = boxHits(water.view('x'), water.view('y'), area);
+    assert.ok(want.length > 0, when);
+    assert.deepEqual(water.hits(query(...area)), want, when);
+    assert.deepEqual(water.hits(query(...area)), want, `${when}, asked again`);
+  };
+  check('at the start');
+  water.step();
+  check('after a step');
+  const [inside] = water.hits(query(...area));
+  water.view('x')[inside] += 5000;
+  check('a particle taken away through the view');
+  assert.ok(!water.hits(query(...area)).includes(inside));
+  water.view('y')[inside] = 90;
+  water.view('x')[inside] = 130;
+  check('and put back');
+  assert.ok(water.hits(query(...area)).includes(inside));
+  water.fn('create_particle')(100, 100, 0, 0, 0, 0);
+  check('one more particle');
 });
 
 test('a query of the whole plane, and one of nothing, end', () => {
