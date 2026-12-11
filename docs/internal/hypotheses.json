@@ -29503,8 +29503,29 @@
         "R-2437"
       ],
       "result": "Kernel only (2026-12-11, d8 16.1): 715 -> 217 ns a ray on Predator's circles (3.3x), 1 100 -> 293 with a third boxes (3.75x); plain C 1.4x to 1.5x. No scene yet.",
-      "statusText": "Screened on its kernel 2026-12-11 at the owner's word; nothing in the engine. Building it waits for his yes: he had closed the move to wasm that day.",
-      "next": "If the owner says yes: the kernel beside bulletTick.c's shape tests (compounds and chains with them), the 32-bit id form, a ray from outside the grid, parity tests against the JS, then Predator's opening fight (crowd 2.75, fresh, 2 s warm-up, 6 s window) and the gate at crowd 2.5. The JS path goes if it is kept (one path). The same screen would serve the bullet tick's cast and linecasts: each its own kernel first."
+      "statusText": "Screened on its kernel 2026-12-11. The owner, the same day: yes, build it into the engine; the scene is measured when he says, not before. Until then it stays on its branch (opt/e607-los-simd).",
+      "next": "Build it: the kernel beside bulletTick.c's shape tests (compounds and chains with them), the 32-bit id form, a ray from outside the grid, parity tests against the JS; one path, the JS goes. Then, when the owner says: Predator's opening fight (crowd 2.75, fresh, 2 s warm-up, 6 s window) and the gate at crowd 2.5. Under 3 % of logic in the fight it is not kept. The same screen would serve the bullet tick's cast and linecasts: each its own kernel first."
+    },
+    {
+      "id": "DX-ESBUILD",
+      "kind": "dx",
+      "area": "build",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The bundles built with esbuild without losing their speed, in the kernels and in the scenes (N-172's question again, with a plan)",
+      "aliases": [
+        "esbuild plan",
+        "esbuild bundles",
+        "faster build",
+        "kernels through the build"
+      ],
+      "refs": [
+        "ESBUILD_PLAN.md#DX-ESBUILD"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
+      "next": "EB-0: a way to run the kernels through a build, which must first see N-172's known loss; EB-1: split the 53 s between Terser, Babel and the rest; then EB-2: webpack stays, esbuild minifies and Babel goes. Waits for the owner to say when."
     }
   ],
   "records": [
