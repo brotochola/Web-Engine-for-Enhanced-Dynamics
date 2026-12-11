@@ -202,53 +202,70 @@ __attribute__( ( export_name( "publish_checked" ) ) ) int publish_checked( const
 SNAPSHOT( snapshot_each, copy_each )
 SNAPSHOT( snapshot_blend, copy_blend )
 
-/* The shape for the product: one column at a time and the rotations in a pass of their own, so the published pose and
-   the previous one share one walk; no case of its own for four bodies in a row. */
-static inline void column_blend( float* out, const float* in, uint64_t m )
+/* The shape for the product: two columns a walk, x and y (the pose's and the previous pose's alike), then the rotations in
+   a pass of their own over the turned blocks. A counted loop over the block's 16 fours: clearing the fours from the mask as
+   they are taken is a chain each step waits for. */
+static inline void pair_blend( float* outA, float* outB, const float* a, const float* b, uint64_t m )
 {
 	if ( m == ~(uint64_t)0 )
 	{
-		copy_block( out, in );
+		copy_block( outA, a );
+		copy_block( outB, b );
 		return;
 	}
-	WALK_FOURS( m, { copy_blend( out + at, in + at, four ); } )
+	const v128_t lane = wasm_i32x4_const( 1, 2, 4, 8 );
+	for ( int k = 0; k < 64; k += 4 )
+	{
+		const int four = (int)( m >> k ) & 15;
+		if ( four == 0 ) continue;
+		const v128_t mask = wasm_i32x4_eq( wasm_v128_and( wasm_i32x4_splat( four ), lane ), lane );
+		wasm_v128_store( outA + k, wasm_v128_bitselect( wasm_v128_load( a + k ), wasm_v128_load( outA + k ), mask ) );
+		wasm_v128_store( outB + k, wasm_v128_bitselect( wasm_v128_load( b + k ), wasm_v128_load( outB + k ), mask ) );
+	}
 }
 
-static inline void column_each( float* out, const float* in, uint64_t m )
+static inline void pair_each( float* outA, float* outB, const float* a, const float* b, uint64_t m )
 {
 	if ( m == ~(uint64_t)0 )
 	{
-		copy_block( out, in );
+		copy_block( outA, a );
+		copy_block( outB, b );
 		return;
 	}
-	do
+	for ( int k = 0; k < 64; k += 4 )
 	{
-		int k = __builtin_ctzll( m );
-		out[k] = in[k];
-		m &= m - 1;
+		uint32_t four = (uint32_t)( m >> k ) & 15u;
+		if ( four == 15 )
+		{
+			wasm_v128_store( outA + k, wasm_v128_load( a + k ) );
+			wasm_v128_store( outB + k, wasm_v128_load( b + k ) );
+			continue;
+		}
+		for ( ; four != 0; four &= four - 1 )
+		{
+			const int i = k + __builtin_ctz( four );
+			outA[i] = a[i];
+			outB[i] = b[i];
+		}
 	}
-	while ( m != 0 );
 }
 
-__attribute__( ( export_name( "snapshot_columns" ) ) ) void snapshot_columns( const Pose* p )
+__attribute__( ( export_name( "snapshot_pairs" ) ) ) void snapshot_pairs( const Pose* p )
 {
 	for ( int w = 0; w < p->words; w++ )
 	{
 		const uint64_t m = p->bodies[w];
-		if ( m == 0 ) continue;
-		column_blend( p->outX + w * 64, p->x + w * 64, m );
-		column_blend( p->outY + w * 64, p->y + w * 64, m );
+		if ( m != 0 ) pair_blend( p->outX + w * 64, p->outY + w * 64, p->x + w * 64, p->y + w * 64, m );
 	}
 }
 
-__attribute__( ( export_name( "publish_columns" ) ) ) void publish_columns( const Pose* p )
+__attribute__( ( export_name( "publish_pairs" ) ) ) void publish_pairs( const Pose* p )
 {
-	snapshot_columns( p );
+	snapshot_pairs( p );
 	for ( int w = 0; w < p->words; w++ )
 	{
 		const uint64_t m = p->bodies[w];
 		if ( m == 0 || (int32_t)( (uint32_t)p->stamps[w] - (uint32_t)p->since ) <= 0 ) continue;
-		column_each( p->outC + w * 64, p->rotC + w * 64, m );
-		column_each( p->outS + w * 64, p->rotS + w * 64, m );
+		pair_each( p->outC + w * 64, p->outS + w * 64, p->rotC + w * 64, p->rotS + w * 64, m );
 	}
 }

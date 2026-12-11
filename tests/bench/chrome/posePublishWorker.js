@@ -9,7 +9,7 @@ loadScripts('/src/box2d/weedjsPost.js');
 const READERS = 2;
 const FRAMES_A_TURN = 60;
 const COLD_FRAMES = 10;
-const SIDES = ['js', 'each', 'blend', 'columns'];
+const SIDES = ['js', 'each', 'blend', 'pairs'];
 
 function mulberry32(a) {
   return () => {
@@ -164,8 +164,8 @@ function publishByKernel(w, side) {
   const epochNow = w.epoch[0];
   Atomics.load(w.poseGenEpoch, 0);
   bindTable(w, writeIdx === 0 ? w.at.poseA : w.at.poseB, 4);
-  if (side === 'columns') {
-    w.kernel.publish_columns(w.at.table);
+  if (side === 'pairs') {
+    w.kernel.publish_pairs(w.at.table);
     if (w.spec.respawn && staleBodies(w) !== 0) throw new Error('no body is stale here');
   } else if (w.spec.respawn) w.kernel.publish_checked(w.at.table);
   else if (side === 'blend') w.kernel.publish_blend(w.at.table);
@@ -179,7 +179,7 @@ function publishByKernel(w, side) {
 
 function snapshotByKernel(w, side) {
   bindTable(w, w.at.prev, 2);
-  if (side === 'columns') w.kernel.snapshot_columns(w.at.table);
+  if (side === 'pairs') w.kernel.snapshot_pairs(w.at.table);
   else if (side === 'blend') w.kernel.snapshot_blend(w.at.table);
   else w.kernel.snapshot_each(w.at.table);
 }
