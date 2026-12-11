@@ -237,19 +237,30 @@ test('logic waits for main\'s frame of this vsync before it reads inputs, and co
 test('four waits in a row that run out turn logic\'s waits off for 120 frames; lockstep frames never wait', async () => {
   const w = await loadWorker('logicWorker.js', 'logicWorker');
   logicAt(w, 7);
-  // A miss costs about its 0.95 ms budget, not Windows's timer period (about 15 ms). Load only stretches a miss, so
-  // the cheapest of the three is read (N-326: one ran over 2 ms under the suite's parallel files): a wait that slept to
-  // the timer period would cost 10 ms or more every time.
-  const misses = [];
-  for (let k = 0; k < 3; k++) {
-    resetWaitMeter();
+  // What a miss costs is the time the engine asks for: under a millisecond, which Chrome ends on time (R-2171). How
+  // long Node sleeps for it is Node's: 22 ends 0.95 ms on time, 24 sleeps to Windows's timer period (about 15 ms). So
+  // the wait here is one that runs out exactly when asked, and the times it was asked are read.
+  const asked = [];
+  const realWait = Atomics.wait;
+  Atomics.wait = (words, index, value, timeout) => {
+    asked.push(timeout);
+    const end = performance.now() + timeout;
+    while (performance.now() < end);
+    return 'timed-out';
+  };
+  try {
+    for (let k = 0; k < 3; k++) {
+      resetWaitMeter();
+      w.beforeUpdate();
+      assert.ok(waitMeterMs() >= asked[k], `miss ${k + 1} is in WAIT_MS`);
+      assert.equal(w._inputWaitOffUntil, 0, `miss ${k + 1}: still on`);
+      w.frameNumber++;
+    }
     w.beforeUpdate();
-    misses.push(waitMeterMs());
-    assert.equal(w._inputWaitOffUntil, 0, `miss ${k + 1}: still on`);
-    w.frameNumber++;
+  } finally {
+    Atomics.wait = realWait;
   }
-  assert.ok(Math.min(...misses) < 3, `a miss costs under a millisecond, not Windows's timer period (${misses.map((m) => m.toFixed(2)).join(', ')} ms)`);
-  w.beforeUpdate();
+  assert.deepEqual(asked, [0.95, 0.95, 0.95, 0.95], 'each miss asks for the cap, under a millisecond');
   assert.equal(w._inputWaitOffUntil, w.frameNumber + 120, 'the fourth miss in a row');
   resetWaitMeter();
   w.frameNumber++;

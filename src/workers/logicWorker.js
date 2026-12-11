@@ -268,8 +268,7 @@ class LogicWorker extends AbstractWorker {
     this._inputWaitMisses = 0;
     this._inputWaitPeriodMs = NaN;
     this._inputWaitLastStart = NaN;
-    // The wait's cap, ms: under 1, where Windows wakes a timed-out Atomics.wait on time (1 or more sleeps to the timer
-    // period, about 15 ms). N-406: a test widens it, so a publisher that a loaded machine runs late still lands in it.
+    // The wait's cap, ms. N-406: a test widens it, so a publisher that a loaded machine runs late still lands in it.
     this._inputWaitCapMs = 0.95;
 
     // Logic worker needs to CREATE GameObject instances (all workers get scripts/components)
@@ -1341,10 +1340,9 @@ class LogicWorker extends AbstractWorker {
    * E-219: every worker wakes on the vsync together, about 0.2 ms before the main thread's animation frame, and Chrome
    * dispatches a frame's pointer events just before that callback: a frame read the inputs of the vsync before, a
    * frame (16 ms) of the 24 between an input and the screen. Wait for main's frame of this vsync (the frame chain's [1],
-   * main adds one once its inputs are in), at most an eighth of the frame and under a millisecond: Windows rounds a wait
-   * of a millisecond or more up to its timer period (about 15 ms), and a shorter one ends on time (V8 spins it), so a
-   * frame main is late for costs logic at most that. Four such frames in a row (main busy, or not on the vsync) turn
-   * the waits off for 120 frames. Lockstep frames do not wait.
+   * main adds one once its inputs are in), at most an eighth of the frame and under a millisecond, which Chrome ends on
+   * its next 1 ms tick (R-2171), so a frame main is late for costs logic about that. Four such frames in a row (main
+   * busy, or not on the vsync) turn the waits off for 120 frames. Lockstep frames do not wait.
    */
   beforeUpdate() {
     const chain = this._frameChain;
