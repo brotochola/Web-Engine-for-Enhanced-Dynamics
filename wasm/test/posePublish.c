@@ -201,3 +201,54 @@ __attribute__( ( export_name( "publish_checked" ) ) ) int publish_checked( const
 
 SNAPSHOT( snapshot_each, copy_each )
 SNAPSHOT( snapshot_blend, copy_blend )
+
+/* The shape for the product: one column at a time and the rotations in a pass of their own, so the published pose and
+   the previous one share one walk; no case of its own for four bodies in a row. */
+static inline void column_blend( float* out, const float* in, uint64_t m )
+{
+	if ( m == ~(uint64_t)0 )
+	{
+		copy_block( out, in );
+		return;
+	}
+	WALK_FOURS( m, { copy_blend( out + at, in + at, four ); } )
+}
+
+static inline void column_each( float* out, const float* in, uint64_t m )
+{
+	if ( m == ~(uint64_t)0 )
+	{
+		copy_block( out, in );
+		return;
+	}
+	do
+	{
+		int k = __builtin_ctzll( m );
+		out[k] = in[k];
+		m &= m - 1;
+	}
+	while ( m != 0 );
+}
+
+__attribute__( ( export_name( "snapshot_columns" ) ) ) void snapshot_columns( const Pose* p )
+{
+	for ( int w = 0; w < p->words; w++ )
+	{
+		const uint64_t m = p->bodies[w];
+		if ( m == 0 ) continue;
+		column_blend( p->outX + w * 64, p->x + w * 64, m );
+		column_blend( p->outY + w * 64, p->y + w * 64, m );
+	}
+}
+
+__attribute__( ( export_name( "publish_columns" ) ) ) void publish_columns( const Pose* p )
+{
+	snapshot_columns( p );
+	for ( int w = 0; w < p->words; w++ )
+	{
+		const uint64_t m = p->bodies[w];
+		if ( m == 0 || (int32_t)( (uint32_t)p->stamps[w] - (uint32_t)p->since ) <= 0 ) continue;
+		column_each( p->outC + w * 64, p->rotC + w * 64, m );
+		column_each( p->outS + w * 64, p->rotS + w * 64, m );
+	}
+}

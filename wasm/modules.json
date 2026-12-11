@@ -574,7 +574,9 @@
         "publish_blend",
         "publish_checked",
         "snapshot_each",
-        "snapshot_blend"
+        "snapshot_blend",
+        "publish_columns",
+        "snapshot_columns"
       ],
       "maxMemoryPages": 8192,
       "test": true

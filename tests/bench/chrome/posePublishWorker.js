@@ -9,7 +9,7 @@ loadScripts('/src/box2d/weedjsPost.js');
 const READERS = 2;
 const FRAMES_A_TURN = 60;
 const COLD_FRAMES = 10;
-const SIDES = ['js', 'each', 'blend'];
+const SIDES = ['js', 'each', 'blend', 'columns'];
 
 function mulberry32(a) {
   return () => {
@@ -112,6 +112,8 @@ function makeWorld(name, module) {
     poseSync: new Int32Array(new SharedArrayBuffer(16)),
     poseGenEpoch: new Int32Array(new SharedArrayBuffer(4)),
     ack: new Int32Array(new SharedArrayBuffer(8)),
+    // The slots logic marked since the step's sync, a bit each, as bodyDirtyWords.
+    marked: new Int32Array(words * 2),
     densePositions: new Int32Array(n).fill(-1), since: [-1, -1], frame: 0, readers: [],
   };
   const { x, y, rotC } = w.views;
@@ -139,13 +141,33 @@ function bindTable(w, out, outCount) {
     w.since[w.frame & 1], at.generation, at.seen]);
 }
 
+/** The marked slots whose body is an old life's: the only ones a publish must not show. */
+function staleBodies(w) {
+  const { marked, bodies, generation, seen } = w;
+  let stale = 0;
+  for (let word = 0; word < marked.length; word++) {
+    let m = marked[word];
+    if (m === 0) continue;
+    m &= bodies[word];
+    while (m !== 0) {
+      const i = (word << 5) + 31 - Math.clz32(m & -m);
+      m &= m - 1;
+      if (seen[i] !== generation[i]) stale++;
+    }
+  }
+  return stale;
+}
+
 /** publishPose round the kernel: what weedjsPost.js's does before and after its copy loop. */
 function publishByKernel(w, side) {
   const writeIdx = w.frame & 1;
   const epochNow = w.epoch[0];
   Atomics.load(w.poseGenEpoch, 0);
   bindTable(w, writeIdx === 0 ? w.at.poseA : w.at.poseB, 4);
-  if (w.spec.respawn) w.kernel.publish_checked(w.at.table);
+  if (side === 'columns') {
+    w.kernel.publish_columns(w.at.table);
+    if (w.spec.respawn && staleBodies(w) !== 0) throw new Error('no body is stale here');
+  } else if (w.spec.respawn) w.kernel.publish_checked(w.at.table);
   else if (side === 'blend') w.kernel.publish_blend(w.at.table);
   else w.kernel.publish_each(w.at.table);
   Atomics.load(w.poseGenEpoch, 0);
@@ -157,7 +179,8 @@ function publishByKernel(w, side) {
 
 function snapshotByKernel(w, side) {
   bindTable(w, w.at.prev, 2);
-  if (side === 'blend') w.kernel.snapshot_blend(w.at.table);
+  if (side === 'columns') w.kernel.snapshot_columns(w.at.table);
+  else if (side === 'blend') w.kernel.snapshot_blend(w.at.table);
   else w.kernel.snapshot_each(w.at.table);
 }
 
@@ -180,7 +203,9 @@ function moveBodies(w) {
     rotS[i] = turn % 1;
     w.stamps[i >> 6] = w.epoch[0];
   }
-  if (spec.respawn) Atomics.add(w.poseGenEpoch, 0, 1);
+  if (!spec.respawn) return;
+  Atomics.add(w.poseGenEpoch, 0, 1);
+  for (let t = 0; t < turning; t++) w.marked[list[t * step] >>> 5] |= 1 << (list[t * step] & 31);
 }
 
 /** One frame by `side`; its times go to `times` when given. */
