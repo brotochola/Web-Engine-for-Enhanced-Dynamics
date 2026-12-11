@@ -8,6 +8,7 @@
 // tree holds in several places is written once and is { "=": its place in the JSON's `repeated` }.
 
 import { hashBytes } from './hash.js';
+import { streamBytes } from './streamBytes.js';
 
 const TYPES = Object.fromEntries(
   [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array]
@@ -85,10 +86,6 @@ function repeatedIn(tree) {
   return [...places].filter(([, count]) => count > 1).map(([value]) => value);
 }
 
-async function pipe(bytes, transform) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer());
-}
-
 /**
  * A tree as a file's bytes.
  * @param {string} kind four ASCII characters
@@ -118,7 +115,7 @@ export async function encodeTree(kind, version, tree) {
   new DataView(body.buffer).setUint32(4, block.byteLength, true);
   body.set(json, 8);
   body.set(new Uint8Array(block), aligned(8 + json.length));
-  const packed = await pipe(body, new CompressionStream('gzip'));
+  const packed = await streamBytes(body, new CompressionStream('gzip'));
   const file = new Uint8Array(HEADER_BYTES + packed.length);
   file.set(new TextEncoder().encode(kind).subarray(0, 4));
   new DataView(file.buffer).setUint32(4, version, true);
@@ -141,7 +138,7 @@ export function treeFileVersion(kind, bytes) {
  */
 export async function decodeTree(bytes) {
   const file = ArrayBuffer.isView(bytes) ? bytesOf(bytes) : new Uint8Array(bytes);
-  const body = await pipe(file.subarray(HEADER_BYTES), new DecompressionStream('gzip'));
+  const body = await streamBytes(file.subarray(HEADER_BYTES), new DecompressionStream('gzip'));
   const head = new DataView(body.buffer, body.byteOffset);
   const jsonBytes = head.getUint32(0, true);
   const blockBytes = head.getUint32(4, true);

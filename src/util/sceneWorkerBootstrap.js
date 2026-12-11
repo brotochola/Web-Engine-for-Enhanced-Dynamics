@@ -23,6 +23,7 @@ import { GameObject } from '../core/gameObject.js';
 import { box2dMemoryPages } from '../box2d/box2dMemory.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { installDecalMemory } from './decalMemory.js';
+import { streamBytes } from './streamBytes.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
 import { emitTextureTablesLayout } from './wasmMemoryMap.js';
@@ -43,8 +44,7 @@ async function inflateDataUrl(href) {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   if (!href.startsWith('data:application/gzip')) return bytes;
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return streamBytes(bytes, new DecompressionStream('gzip'));
 }
 
 /**

@@ -18,6 +18,7 @@
 // page that could not compile it) fetches and compiles its own, as before.
 
 import { loadMark } from './loadMarks.js';
+import { streamBytes } from './streamBytes.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
 const compiled = new Map();
@@ -44,14 +45,9 @@ function bytesFromDataUrl(href) {
   return bytes;
 }
 
-async function gunzip(bytes) {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 async function loadBytes(name, url) {
   const href = String(url);
-  if (href.startsWith('data:application/gzip')) return gunzip(bytesFromDataUrl(href));
+  if (href.startsWith('data:application/gzip')) return streamBytes(bytesFromDataUrl(href), new DecompressionStream('gzip'));
   if (href.startsWith('data:')) return bytesFromDataUrl(href);
   // Node (kernels and tests that run real workers) cannot fetch a file: URL.
   if (href.startsWith('file:') && globalThis.process?.getBuiltinModule) {

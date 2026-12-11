@@ -68,6 +68,7 @@ export const ATLAS_CODE_MODULES = Object.freeze([
   '../../render/mapsTable.js',
   '../../util/adobeAnimCompiler.js',
   '../../util/typedTree.js',
+  '../../util/streamBytes.js',
   '../../util/utils.js',
   // The kernels that trim and pack (the source files above call them).
   '../../wasm/engine.wasm',

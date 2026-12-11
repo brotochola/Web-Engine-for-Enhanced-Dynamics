@@ -14,6 +14,7 @@ import { entityIdNone } from '../../util/entityIdWidth.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from './binarySaveCodec.js';
 import { collectNames } from './savedNames.js';
 import { fnv1a32 } from '../../util/hash.js';
+import { streamBytes } from '../../util/streamBytes.js';
 import { packSpawnPins } from './spawnPins.js';
 import {
   packSharedResources,
@@ -689,26 +690,16 @@ function payloadOf(decoded) {
   return { magic: SAVE_MAGIC, formatVersion: SAVE_FORMAT_VERSION, ...decoded };
 }
 
-export async function deflateBytes(input) {
-  if (typeof CompressionStream === 'undefined') {
-    throw new Error('deflateBytes requires CompressionStream (browser or Node 18+)');
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('deflate'));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
+export function deflateBytes(input) {
+  return streamBytes(input, new CompressionStream('deflate'));
 }
 
 /**
  * @param {Uint8Array} input
  * @returns {Promise<Uint8Array>}
  */
-export async function inflateBytes(input) {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('inflateBytes requires DecompressionStream (browser or Node 18+)');
-  }
-  const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate'));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
+export function inflateBytes(input) {
+  return streamBytes(input, new DecompressionStream('deflate'));
 }
 
 /**

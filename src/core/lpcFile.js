@@ -16,6 +16,8 @@
  * The old container ("LPC", a version byte, gzip of a Pack2 document) is not read.
  */
 
+import { streamBytes } from '../util/streamBytes.js';
+
 /** The ZIP layout's version this reader takes (lpc.json's `version`). */
 export const LPC_VERSION = 2;
 /**
@@ -94,8 +96,7 @@ export async function readZip(bytes) {
  * @returns {Promise<Uint8Array>}
  */
 async function inflateRaw(data) {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  return streamBytes(data, new DecompressionStream('deflate-raw'));
 }
 
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

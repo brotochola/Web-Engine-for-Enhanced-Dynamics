@@ -4,6 +4,7 @@
 // scene file in preload(), after the workers were ready: about 200 ms of a warm start spent waiting on them alone.
 
 import { fetchAssetRead, resolvedAssetUrl } from './fetchAsset.js';
+import { streamBytes } from './streamBytes.js';
 
 /** How a file's body is handed over. */
 const READS = Object.freeze(['arrayBuffer', 'text', 'json']);
@@ -40,8 +41,7 @@ function isGzip(bytes) {
 async function bodyBytes(response, entry) {
   const buffer = await response.arrayBuffer();
   if (entry.decompress !== 'gzip' || !isGzip(new Uint8Array(buffer))) return buffer;
-  const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(stream).arrayBuffer();
+  return (await streamBytes(buffer, new DecompressionStream('gzip'))).buffer;
 }
 
 /** One file, read as its entry says. */

@@ -15,6 +15,8 @@
 // JSON: { metadata: { widthCells, heightCells, cellSizePx }, data: rows of [x, y] or null }. Each component
 // becomes Math.round(clamp(v, -1, 1) * 127), so a JSON field and its binary copy sample the same.
 
+import { streamBytes } from '../util/streamBytes.js';
+
 export const STATIC_FLOWFIELD_MAGIC = 0x46464557; // "WEFF" read as a little-endian u32
 export const STATIC_FLOWFIELD_VERSION = 1;
 export const STATIC_FLOWFIELD_HEADER_BYTES = 24;
@@ -29,11 +31,6 @@ function asBytes(src) {
 }
 
 const isCount = (n) => Number.isInteger(n) && n > 0;
-
-async function pipeBytes(bytes, transform) {
-  const stream = new Blob([bytes]).stream().pipeThrough(transform);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 /** True when the bytes start with the binary format's "WEFF". */
 export function isStaticFlowfieldBinary(src) {
@@ -75,7 +72,7 @@ export async function decodeStaticFlowfield(src) {
     if (typeof DecompressionStream === 'undefined') {
       throw new Error('binary flowfield is gzipped and this browser has no DecompressionStream');
     }
-    cells = await pipeBytes(body, new DecompressionStream('gzip'));
+    cells = await streamBytes(body, new DecompressionStream('gzip'));
   } else {
     throw new Error(
       `binary flowfield compression ${compression}: this WeedJS reads 0 (none) and 1 (gzip)`
@@ -117,7 +114,7 @@ export async function encodeStaticFlowfield(
     );
   }
   let body = new Uint8Array(vectors.buffer, vectors.byteOffset, bytes);
-  if (compress) body = await pipeBytes(body, new CompressionStream('gzip'));
+  if (compress) body = await streamBytes(body, new CompressionStream('gzip'));
   const out = new Uint8Array(HEADER + body.length);
   const view = new DataView(out.buffer);
   view.setUint32(0, STATIC_FLOWFIELD_MAGIC, true);

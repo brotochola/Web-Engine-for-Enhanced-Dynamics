@@ -7,6 +7,7 @@ import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { randomRange, rng } from '../util/utils.js';
 import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween.js';
 import { spinPause } from '../util/spinPause.js';
+import { streamBytes } from '../util/streamBytes.js';
 
 const STAMP_HDR_WRITE = 0;
 const STAMP_HDR_READ = 1;
@@ -84,11 +85,6 @@ function tileHasContent(rgba, byteOffset, bytesPerTile) {
 
 function canDeflate() {
   return typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
-}
-
-/** Bytes through a CompressionStream or DecompressionStream. */
-async function streamBytes(bytes, stream) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 }
 
 /**
