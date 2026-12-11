@@ -4,21 +4,22 @@ Filed 2026-12-11 at the owner's word, after E-607 (`Ray.hasLineOfSight` in C): p
 a float32 screen over four candidates took it to 3.3. A read of every kernel and of the hot JavaScript for the places the
 same idea reaches. Nothing here is built or timed.
 
-**The short answer: no row moves Predator by much.** Its hot kernels have lanes already or wait on memory. The gains are in
-scenes of water, of plain sprites and of bullets.
+**What decides (the owner, 2026-12-11):** the goal is the best engine on the web for whatever a developer builds with it: more
+particles, more entities, more bullets, more rays. It is not Predator. So each row is judged in the scene that loads its
+feature, and Predator only guards against a loss. The cheap rows are approved: build them. The dear ones first show that
+they are worth their cost.
 
-| Order | Row | Worker | Expected at the worker | Where it shows |
-| --- | --- | --- | --- | --- |
-| 1 | E-608 LiquidFun's contact search over particles sorted by cell | physics | −7 to −18 % | water (`liquidFunStress`) |
-| 2 | E-609 sprites collected and persisted four ids at a time | pre-render | −15 to −30 % | many plain sprites (`bunnyMark`) |
-| 3 | E-611 the bullets' cast with E-607's screen | particle | −10 to −20 % | `bulletStressScene ?shapes=pieces` |
-| 4 | E-610 compound solids: their edges in lanes | pre-render | −8 to −14 % | `compoundVisPoly` |
-| 5 | E-612 the neighbour gather's reject in lanes | spatial | −2 to −5 % | Predator, dense scenes |
-| 6 | E-613 neighbour aggregates four at a time | spatial | −2 to −4 % | Boids |
-| — | E-614 the other rays on E-607's kernel | logic | −40 % in `rayStress`, nothing in a demo | waits for a game |
+| Order | Row | Worker | Expected at the worker | What a game gets more of | Cost |
+| --- | --- | --- | --- | --- | --- |
+| 1 | E-614 the other rays on E-607's kernel | logic | −40 % in `rayStress` | rays | small, after E-607 |
+| 2 | E-611 the bullets' cast with E-607's screen | particle | −10 to −20 % with compound props | bullets | small, after E-607 |
+| 3 | E-613 neighbour aggregates: one division, then lanes | spatial | −2 to −4 % in Boids | flocking entities | very small |
+| 4 | E-609 sprites collected and persisted four ids at a time | pre-render | −15 to −30 % in `bunnyMark` | plain sprites | medium |
+| 5 | E-610 compound solids: their edges in lanes | pre-render | −8 to −14 % in `compoundVisPoly` | shadow casters of many edges | medium |
+| 6 | E-608 LiquidFun's contact search over particles sorted by cell | physics | −7 to −18 % in `liquidFunStress` | water | large: its first read decides |
+| — | E-612 the neighbour gather's reject in lanes | spatial | −2 to −5 %, a tie is likely | entities with neighbours | medium: not worth it today |
 
-Every gain is an estimate from reading; the premises are records. Predator's shares are older than R-2418, which changed
-its load: read them again before judging E-612.
+Every gain is an estimate from reading; the premises are records.
 
 ## What E-607 taught
 
@@ -32,10 +33,12 @@ its load: read them again before judging E-612.
 
 ## Rules for every row
 
-1. **Read the premise again first**, in the scene named, before any code. If the share is not there, the row closes.
-2. **Kernel next**, from the microbench named: today's code against the variant, the same output by checksum, in d8 or
+1. **Kernel first**, from the microbench named: today's code against the variant, the same output by checksum, in d8 or
    Chrome. Node's V8 is older and misleads (R-2436). Under 1.2 times, the row closes.
-3. **The scene last**, 4 pairs, the owning worker's STEP_MS at 6 ms or more, then Predator at crowd 2.5 as the guard.
+2. **One sitting for the cheap rows together**, 4 pairs a row, each in its own stress scene, with Predator at crowd 2.5 once
+   as the guard. A row stays if its kernel won, its answers are the same and no worker is 3 % worse.
+3. **A large row reads its premise again before any code** (E-608: the split by pass in Chrome). If the share is not there,
+   it closes.
 4. A variant for some scenes is a loop of its own, chosen once a call. It never goes as a branch into a loop that other
    scenes run.
 5. One path at the end: the old loop leaves if the new one covers it.
@@ -80,7 +83,7 @@ its load: read them again before judging E-612.
   (R-1100): nothing there. The cast's share of the tick is not on record: **read it first**.
 - **Build, two changes judged apart:** (a) E-607's screen, its far limit at the closest hit so far; (b) a polygon's edges
   two at a time in doubles, since its vertices and normals are already in a row. Compound props are mostly (b).
-- **Why third and not last:** E-607 puts the screen beside these shape tests, so (a) is little new code. It starts after
+- **Why early:** E-607 puts the screen beside these shape tests, so (a) is little new code. It starts after
   E-607 is merged.
 - **Must hold:** bit for bit with `tests/reference/bulletTickJs.mjs`.
 - **Kernel:** `bulletTickWasmMicrobench.mjs`, `storm` for (a), `pieces` for (b).
@@ -106,7 +109,7 @@ its load: read them again before judging E-612.
   Boids keeps its loop byte for byte.
 - **Before:** E-147 did this inside the shared loop: Predator −1.8 %, Boids 3 % worse. Since then E-329 tests the range
   before touching the marks, which was half of what stood in the way.
-- **Expect a tie:** it waits on memory, and kernel gains here have reached the scene at a tenth to a half of their size. The
+- **Not worth its cost today. Expect a tie:** it waits on memory, and kernel gains here have reached the scene at a tenth to a half of their size. The
   Chrome replay (`spatialGatherReplayKernel.mjs`) on a fresh capture decides; no scene unless it reads 10 % or more.
 
 ## E-613 — neighbour aggregates, four neighbours a step
@@ -121,9 +124,10 @@ its load: read them again before judging E-612.
 
 ## E-614 — the other rays on E-607's kernel
 
-`Ray.cast`, `castWithInfo`, `linecast*`, `castAll`. They are 2 to 3 times as fast on paper, and no demo casts enough of them
-to show it (85 % of logic in `rayStress`, R-0701). It is JavaScript moving to C, which needs the owner's yes. It waits for a
-game that asks for it, or for E-607 to leave two copies of the grid walk worth joining.
+`Ray.cast`, `castWithInfo`, `linecast*`, `castAll`. They are 2 to 3 times as fast on paper and 85 % of logic in `rayStress`
+(R-0701). A game of guns, sight and sensors casts many. The grid walk, the screen and the shape tests are E-607's; what is
+new is keeping the closest hit, whose distance becomes the screen's far limit. `castAll` returns a list: it comes too only
+if little code is its own. One path: the JavaScript walk leaves with its last caller. **Kernel:** `rayMicrobench.mjs`.
 
 ## Looked at and left alone
 
