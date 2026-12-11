@@ -73,7 +73,7 @@ export const STRESS = [
   'queryAabbStressScene', 'renderQueueStressScene', 'spritePackStressScene', 'bunnyMarkStressScene',
   'ballsHeavyStressScene', 'tweenStressScene', 'audioStormScene', 'steadyCombatScene', 'textureUploadStressScene',
   'sceneryCamStressScene', 'particleEmitStressScene', 'movedBodiesMixedScene', 'freeBodiesStressScene', 'computeStressScene',
-  'cmdSamePoseStressScene',
+  'cmdSamePoseStressScene', 'bigWorldCullStressScene',
   // The lights' and shadows' scenes (DX-LIGHT3D and before).
   'lampShadowStressScene', 'sunShadowMapStressScene', 'selfShadowStressScene', 'depthSortStressScene',
   'unshadedStressScene', 'spriteMapsStressScene', 'directionalSpriteStressScene', 'volumeStressScene',
