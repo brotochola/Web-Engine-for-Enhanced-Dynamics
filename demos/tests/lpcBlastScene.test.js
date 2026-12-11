@@ -16,6 +16,7 @@ const { lpcPieceAsset, pieceSheetJson, LPC_DIRECTIONS } = await import('../../sr
 const { decodeLpc } = await import('../../src/core/lpcFile.js');
 const { AdobeAnimRegistry } = await import('../../src/core/adobeAnimRegistry.js');
 const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
+const { ARG_SPEED_FACTOR, ARG_VZ, EMIT_ARGS, clearEmitArgs } = await import('../../src/core/emitArgs.js');
 const { GpuParticles } = await import('../../src/core/gpuParticles.js');
 const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
@@ -23,6 +24,16 @@ const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js')
 const { LAYER_KIND } = await import('../../src/util/configDefaults.js');
 const { GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuLogicWriterSlot, gpuRingCapacities, gpuWriterCount } =
   await import('../../src/util/gpuParticleLayout.js');
+
+/** The config of each preset the gore defines, by its id: catchGore() reads what a burst throws from them. */
+const PRESET_CONFIGS = new Map();
+const defineGpu = ParticleEmitter.defineGpu;
+ParticleEmitter.defineGpu = function keepConfig(config) {
+  const id = defineGpu.call(this, config);
+  PRESET_CONFIGS.set(id, config);
+  return id;
+};
+
 const {
   BLOOD_DARK, BLOOD_RED, FRAME_MS, GORE_LAYER, GORE_LIFESPAN_MS, GUTS_PINK, GUTS_RED, blownParts, bleedInFlight,
   bleedOnHit, bleedOnLanding, burstIntoGibs,
@@ -126,7 +137,8 @@ test('every person plays the scene actions and has blown parts, each an atlas fr
         const parts = blownParts(name, dir);
         const fromFile = Object.values(asset.lpcParts.blown[dir]).flat();
         assert.ok(parts.length >= 9, `${name} ${dir}: ${parts.length} parts`);
-        assert.deepEqual(parts, fromFile.map(({ texture, x, y }) => ({ texture, x, y })));
+        assert.deepEqual(parts.map(({ texture, x, y }) => ({ texture, x, y })), fromFile.map(({ texture, x, y }) => ({ texture, x, y })));
+        for (const part of parts) assert.equal(PRESET_CONFIGS.get(part.thrown).texture, part.texture, 'each has a preset that throws it');
         const head = `${name}_part_blown_${dir}_head`;
         assert.ok(parts.some((part) => part.texture.startsWith(head)), `${name} ${dir} loses its head`);
         for (const part of parts) {
@@ -196,14 +208,36 @@ test('framesUntilLanding steps a particle as the particle worker does: fall, bou
   assert.ok(framesUntilLanding(10, 4, 0.2, 0, 0) > 40);
 });
 
-/** Runs `run({ emits, stamps })` with ParticleEmitter.emitGpu and Decal.stamp caught (configs copied as emitted). */
+const lowest = (value) => (typeof value === 'number' ? value : value.min);
+/** A key's highest value: the number itself, or a range's top. */
+const highest = (value) => (typeof value === 'number' ? value : value.max);
+const rangeOf = (value, change) => ({ min: change(lowest(value)), max: change(highest(value)) });
+
+/**
+ * The config a preset's emit amounts to: its own, at the place, the heading, the count and the overrides the emit gives.
+ * @returns {object}
+ */
+function asEmitted(preset, x, y, z, count, dirX, dirY) {
+  const config = PRESET_CONFIGS.get(preset);
+  const at = (key, place) => rangeOf(config[key] ?? 0, (v) => v + place);
+  const speed = rangeOf(config.speed, (v) => v * EMIT_ARGS[ARG_SPEED_FACTOR]);
+  const vz = Number.isNaN(EMIT_ARGS[ARG_VZ]) ? config.vz : EMIT_ARGS[ARG_VZ];
+  return { ...config, x: at('x', x), y: at('y', y), z: at('z', z), count, dirX, dirY, speed, vz };
+}
+
+/** Runs `run({ emits, stamps })` with the emits and Decal.stamp caught: every emit as the config it amounts to. */
 async function catchGore(run) {
   const emits = [];
   const stamps = [];
-  const saved = { emitGpu: ParticleEmitter.emitGpu, stamp: Decal.stamp };
+  const saved = { emitGpu: ParticleEmitter.emitGpu, emitPreset: ParticleEmitter.emitPreset, stamp: Decal.stamp };
   ParticleEmitter.emitGpu = (cfg) => {
     emits.push(structuredClone(cfg));
     return cfg.count;
+  };
+  ParticleEmitter.emitPreset = (preset, x, y, z, count, dirX, dirY) => {
+    emits.push(asEmitted(preset, x, y, z, count, dirX, dirY));
+    clearEmitArgs();
+    return count;
   };
   Decal.stamp = (cfg) => {
     stamps.push({ ...cfg });
@@ -213,12 +247,11 @@ async function catchGore(run) {
     await run({ emits, stamps });
   } finally {
     ParticleEmitter.emitGpu = saved.emitGpu;
+    ParticleEmitter.emitPreset = saved.emitPreset;
     Decal.stamp = saved.stamp;
   }
 }
 
-/** A key's highest value: the number itself, or a range's top. */
-const highest = (value) => (typeof value === 'number' ? value : value.max);
 const topOf = (cfg) => highest(cfg.z);
 const sameTint = (cfg, tone) => cfg.tint?.min === tone.min && cfg.tint?.max === tone.max;
 /** Whether an emit is red blood: all a person bleeding (in flight, landing, on a hit) shows. Pink is guts. */
@@ -241,16 +274,18 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       assert.equal(parts.length, blownParts('w01', 'left').length);
       assert.ok(parts.some((cfg) => cfg.texture === 'w01_part_blown_left_head_1'), 'both pieces of the head fly');
       // The latest any burst drop (mist, spray, splats: a range of heights) can land: its highest start, highest throw.
-      const drops = emits.filter((cfg) => cfg.texture === '_whiteCircle' && typeof cfg.z !== 'number');
+      const trail = (cfg) => lowest(cfg.z) === highest(cfg.z);
+      const drops = emits.filter((cfg) => cfg.texture === '_whiteCircle' && !trail(cfg));
       assert.ok(drops.length > 0);
       const lastDrop = Math.max(...drops.map((cfg) => framesUntilLanding(cfg.z.max, cfg.vz.max, cfg.gravity, 0, 0)));
       for (const part of parts) {
-        const landing = framesUntilLanding(part.z, part.vz, part.gravity, part.bounces, part.bounciness);
+        const landing = framesUntilLanding(lowest(part.z), part.vz, part.gravity, part.bounces, part.bounciness);
         assert.ok(landing > lastDrop, `${part.texture} lands on frame ${landing}, after the blood (${lastDrop})`);
         assert.deepEqual(part.rotation, { min: 0, max: 360 }, `${part.texture} starts at any angle`);
-        const spin = Math.abs(part.angularVelocity);
-        assert.ok(spin >= 0.36 && spin <= 1.08, `${part.texture} spins one to three turns a second (${part.angularVelocity} deg/ms)`);
-        assert.ok(part.vx > 0, `${part.texture} flies along the kick (+x)`);
+        const { min, max } = part.angularVelocity;
+        assert.equal(Math.sign(min), Math.sign(max), `${part.texture} spins one way`);
+        for (const spin of [min, max]) assert.ok(Math.abs(spin) >= 0.36 && Math.abs(spin) <= 1.08, `${part.texture} spins one to three turns a second (${spin} deg/ms)`);
+        assert.ok(part.speed.min > 0 && part.dirX > 0, `${part.texture} flies along the kick (+x)`);
       }
       for (const cfg of emits) {
         assert.equal(cfg.stayOnTheFloor, true);

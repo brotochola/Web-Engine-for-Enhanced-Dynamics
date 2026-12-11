@@ -22,7 +22,8 @@
 // PRESETS (E-538)
 // ═══════════════════════════════════════════════════════════════════════════
 //
-// const SPARKS = ParticleEmitter.define(config)   — once, at module level (defineZenithal / defineFlat: the other modes)
+// const SPARKS = ParticleEmitter.define(config)   — once, at module level (defineZenithal / defineFlat: the other modes;
+//                                                   defineGpu: GPU particles, gpuParticles.js)
 // ParticleEmitter.emitPreset(SPARKS, x, y, z, count, dirX, dirY)   — per shot: only what varies per emit
 // ParticleEmitter.withVz(vz).withScaleFactor(f).emitPreset(...)    — the few other keys a game changes per emit
 //
@@ -62,6 +63,23 @@
 // The helper syntax resolves to the frame name automatically.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import {
+  ARG_ALPHA_FACTOR,
+  ARG_COUNT,
+  ARG_DIR_X,
+  ARG_DIR_Y,
+  ARG_FLIP_X,
+  ARG_FLIP_Y,
+  ARG_SCALE_FACTOR,
+  ARG_SPEED_FACTOR,
+  ARG_VZ,
+  ARG_X,
+  ARG_Y,
+  ARG_Z,
+  EMIT_ARGS,
+  clearEmitArgs,
+  scratch64,
+} from './emitArgs.js';
 import { ParticleComponent } from '../components/particleComponent.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { SharedAtomicPool } from './sharedAtomicPool.js';
@@ -170,50 +188,11 @@ const SPREAD_NONE = 0;
 const SPREAD_NUMBER = 1;
 const SPREAD_SAMPLED = 2;
 
-/** A Float64Array on a SharedArrayBuffer where there is one: TurboFan gives its elements an immediate address (E-473). */
-function scratch64(length) {
-  return new Float64Array(new (typeof SharedArrayBuffer === 'function' ? SharedArrayBuffer : ArrayBuffer)(length * 8));
-}
-
 /** The emit's row: a literal config compiled, or a preset's row copied; then the emit's arguments over it. */
 const EMIT_ROW = scratch64(ROW_SLOTS + DERIVED_NAMES.length);
 
-/**
- * emitPreset's arguments and the with* overrides, for the next emit on this thread. NaN is "not given" (the preset's
- * value stands); the factors are 1 when not given. The emit reads them first and clears them at once.
- */
-const EMIT_ARGS = scratch64(12);
-const ARG_X = 0;
-const ARG_Y = 1;
-const ARG_Z = 2;
-const ARG_COUNT = 3;
-const ARG_DIR_X = 4;
-const ARG_DIR_Y = 5;
-const ARG_VZ = 6;
-const ARG_FLIP_X = 7;
-const ARG_FLIP_Y = 8;
-const ARG_SCALE_FACTOR = 9;
-const ARG_ALPHA_FACTOR = 10;
-const ARG_SPEED_FACTOR = 11;
 /** emitAlongLine keeps the overrides for every sample of its line. */
 const SAVED_OVERRIDES = scratch64(6);
-
-function clearEmitArgs() {
-  const a = EMIT_ARGS;
-  a[ARG_X] = NaN;
-  a[ARG_Y] = NaN;
-  a[ARG_Z] = NaN;
-  a[ARG_DIR_X] = NaN;
-  a[ARG_DIR_Y] = NaN;
-  a[ARG_COUNT] = NaN;
-  a[ARG_VZ] = NaN;
-  a[ARG_FLIP_X] = NaN;
-  a[ARG_FLIP_Y] = NaN;
-  a[ARG_SCALE_FACTOR] = 1;
-  a[ARG_ALPHA_FACTOR] = 1;
-  a[ARG_SPEED_FACTOR] = 1;
-}
-clearEmitArgs();
 
 /** Particles per batch of generator numbers (the acquire batch's size), and the most numbers one particle draws. */
 const BATCH = 256;
@@ -1064,8 +1043,8 @@ export class ParticleEmitter extends SharedAtomicPool {
    * number of a particle is drawn on the GPU from that seed and its index in the call, so it is the same on every
    * frame and thread. Ranges are kept as half floats (about three digits).
    *
-   * Any thread that runs game code can call it: the main thread, a logic worker, the particle worker. It has its own
-   * config path: the with* overrides are not read by it.
+   * Any thread that runs game code can call it: the main thread, a logic worker, the particle worker. What a game emits
+   * many times a tick is a preset (defineGpu): an emit of it does not read the config again.
    * @param {Object} config
    * @returns {number} particles written
    */
@@ -1144,6 +1123,17 @@ export class ParticleEmitter extends SharedAtomicPool {
   }
 
   /**
+   * A preset of GPU particles: emitGpu's keys, compiled once. An emit of it copies the recipe and writes over it what the
+   * emit gives: half the time of emitGpu with the same config. `x`, `y` and `z` of the config are from where the emit is:
+   * `x: { min: -5, max: 5 }` is 5 px either side of emitPreset's x. A key emitGpu does not read throws a TypeError.
+   * @param {Object} config
+   * @returns {number} the preset's id, for emitPreset
+   */
+  static defineGpu(config) {
+    return -1 - GpuParticles._define(config);
+  }
+
+  /**
    * Particles from a preset, with what varies per emit. Each argument left undefined keeps the preset's value; given,
    * it replaces it for this emit (a value, not a range). The same particles as emit() with the preset's config and
    * these keys, the same numbers drawn from the generator; and nothing allocated.
@@ -1174,7 +1164,7 @@ export class ParticleEmitter extends SharedAtomicPool {
   }
 
   /**
-   * The next emit on this thread (emitPreset, emit, emitZenithal, emitFlat, emitAlongLine) launches every particle
+   * The next emit on this thread (emitPreset, emit, emitZenithal, emitFlat, emitAlongLine, emitGpu) launches every particle
    * at this vz, whatever its preset or config says. Returns ParticleEmitter, to chain into the emit.
    * @param {number} vz px of height per frame, positive up
    */
@@ -1255,6 +1245,7 @@ export class ParticleEmitter extends SharedAtomicPool {
       literalSpec = null;
       preset = -1;
     } else {
+      if (preset < 0) return GpuParticles._emitPreset(-1 - preset);
       if (!(preset >= 0 && preset < presetCount) || (preset | 0) !== preset) {
         clearEmitArgs();
         throw new TypeError(`ParticleEmitter.emitPreset: ${preset} is not a preset (ParticleEmitter.define's id)`);

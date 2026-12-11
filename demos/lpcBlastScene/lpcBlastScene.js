@@ -62,7 +62,7 @@ import {
 import { PRESETS } from '../blastforgeScene/explosionPresets.js';
 import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
-import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs, goreLayers } from './gore.js';
+import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs, goreLayers, readyToBurst } from './gore.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, RigidBody, Collider, Transform } = WEED;
 const { SpriteRenderer, LightEmitter, ShadowCaster, Flash, Box2d, Mouse, Keyboard, Camera, CollisionListener } = WEED;
@@ -360,6 +360,7 @@ export class Person extends GameObject {
     BlastedPeople.liftedKick[i] = 0;
     setMode(i, MODE_IDLE);
     BlastedPeople.idleMs[i] = randomBetween(IDLE_MS);
+    readyToBurst(characterName);
   }
 
   tick(dtRatio, deltaTimeMs) {

@@ -5,13 +5,16 @@
 //
 // Memory (gpuParticleLayout.js): each GPU layer has one SharedArrayBuffer with one ring per writer thread (main,
 // each logic worker, the particle worker). A writer only ever touches its own ring, so there are no locks: it
-// writes a call's row (gpuParticleRecipe.js), then publishes the counts. ParticleEmitter.emitGpu is the public entry
+// writes a call's row (gpuCallRow.js), then publishes the counts. ParticleEmitter.emitGpu is the public entry
 // point.
 
 import { Layer } from './layer.js';
+import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Time } from './timeScale.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
-import { GPU_CALL_BIRTH, writeGpuRecipe } from './gpuParticleRecipe.js';
+import { ARG_COUNT, EMIT_ARGS, clearEmitArgs } from './emitArgs.js';
+import { GPU_CALL_BIRTH, writeGpuCall } from './gpuCallRow.js';
+import { BOX, GpuEffect } from './gpuEffect.js';
 import { LAYER_KIND } from '../util/configDefaults.js';
 import { gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { rngFill } from '../util/utils.js';
@@ -35,9 +38,26 @@ export const UNSUPPORTED_KEYS = [
   'lightRadius', 'layers', 'renderOnly', 'blendMode', 'rotC', 'rotS', 'wind', 'turbulence',
 ];
 
+/** The keys of an emitGpu config. */
+const EMIT_KEYS = new Set([
+  'layer', 'heighted', 'count', 'x', 'y', 'z', 'dirX', 'dirY', 'speed', 'spread', 'angleXY', 'vx', 'vy', 'vz', 'gravity', 'drag',
+  'lifespan', 'delay', 'scale', 'scaleX', 'scaleY', 'alpha', 'tint', 'rotation', 'angularVelocity', 'flipX', 'flipY',
+  'texture', 'spritesheet', 'animation', 'frame', 'anim',
+  'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor',
+]);
+
 /** The sim clock of the call, and the numbers it draws: typed arrays, so no double is boxed. */
 const NOW = new Float64Array(1);
 const DRAWN = new Float64Array(1);
+/** The config of a literal emit, compiled. */
+const LITERAL = new GpuEffect();
+
+/**
+ * defineGpu's presets, for as long as this thread's modules live. A preset is compiled on its first emit, and again once
+ * the scene's layers or atlas are others: its layer and its textures are names.
+ * @type {{ config: object, effect: GpuEffect, info: object | null, layers: object[] | null, atlas: object | null }[]}
+ */
+const PRESETS = [];
 
 /** One ring's views. The writer's own state lives here too (only the owning realm writes it). */
 function bindRing(sab, r) {
@@ -198,67 +218,122 @@ export class GpuParticles {
   }
 
   /**
-   * Emit GPU particles: ParticleEmitter.emitGpu's body (the one public way to emit). Returns how many were written.
+   * Emit GPU particles: ParticleEmitter.emitGpu's body (the one public way to emit a config). Returns how many were
+   * written.
    * @param {object} cfg
    */
   static _emit(cfg) {
-    if (!cfg) return 0;
-    const info = this.layerOf(cfg.layer);
+    const info = cfg ? this._emitLayer(cfg.layer) : null;
+    if (info === null) {
+      clearEmitArgs(); // the with* overrides were this emit's
+      return 0;
+    }
+    this._warnIgnored(cfg);
+    try {
+      const ring = info.rings[this.writerSlot];
+      LITERAL.compileInto(ring, ring.header[GPU_RING.CALLS] & (ring.callRows - 1), cfg);
+    } catch (error) {
+      clearEmitArgs();
+      throw error;
+    }
+    return this._emitEffect(LITERAL, info);
+  }
+
+  /**
+   * A preset of GPU particles (ParticleEmitter.defineGpu). Returns its number here.
+   * @param {object} config emitGpu's
+   */
+  static _define(config) {
+    if (config === null || typeof config !== 'object' || Array.isArray(config)) {
+      throw new TypeError('ParticleEmitter.defineGpu(config): config must be an object');
+    }
+    for (const key of Object.keys(config)) {
+      if (!EMIT_KEYS.has(key)) throw new TypeError(`ParticleEmitter.defineGpu: "${key}" is not an emitGpu key (${[...EMIT_KEYS].join(', ')})`);
+    }
+    const preset = { config: structuredClone(config), effect: new GpuEffect(), info: null, layers: null, atlas: null };
+    // One defined while its scene runs is ready for its first emit; a module's own are compiled by it.
+    if (this.writerSlot >= 0 && this.layerOf(config.layer) !== null) this._compilePreset(preset);
+    return PRESETS.push(preset) - 1;
+  }
+
+  /** A preset's effect for the layers and the atlas of now. */
+  static _compilePreset(preset) {
+    const { config } = preset;
+    preset.info = this._emitLayer(config.layer);
+    if (preset.info === null) return;
+    this._warnIgnored(config);
+    preset.effect.compile(config);
+    preset.layers = this._layers;
+    preset.atlas = SpriteSheetRegistry.atlas;
+  }
+
+  /** One emit of preset `k`, with EMIT_ARGS over it. */
+  static _emitPreset(k) {
+    const preset = PRESETS[k];
+    if (preset === undefined) {
+      clearEmitArgs();
+      throw new TypeError(`ParticleEmitter.emitPreset: ${-1 - k} is not a preset (ParticleEmitter.defineGpu's id)`);
+    }
+    if (preset.layers !== this._layers || preset.atlas !== SpriteSheetRegistry.atlas) this._compilePreset(preset);
+    if (preset.info === null) {
+      clearEmitArgs();
+      return 0;
+    }
+    return this._emitEffect(preset.effect, preset.info);
+  }
+
+  /** The layer an emit of this thread goes to, or null with the reason said once. */
+  static _emitLayer(layer) {
+    const info = this.layerOf(layer);
     if (!info) {
-      this._warnOnce(`layer:${cfg.layer}`, `ParticleEmitter.emitGpu: "${cfg.layer}" is not a GPU_PARTICLES layer`);
-      return 0;
+      this._warnOnce(`layer:${layer}`, `ParticleEmitter.emitGpu: "${layer}" is not a GPU_PARTICLES layer`);
+      return null;
     }
-    const slot = this.writerSlot;
-    const ring = slot >= 0 ? info.rings[slot] : null;
-    if (!ring) {
+    if (this.writerSlot < 0 || !info.rings[this.writerSlot]) {
       this._warnOnce('writer', 'ParticleEmitter.emitGpu: GPU particles are emitted from the main thread, a logic worker or the particle worker');
+      return null;
+    }
+    return info;
+  }
+
+  /** One emit of a compiled effect, with EMIT_ARGS over it, into this thread's ring of the layer. */
+  static _emitEffect(effect, info) {
+    const ring = info.rings[this.writerSlot];
+    const { box } = effect;
+    let count = EMIT_ARGS[ARG_COUNT];
+    if (count !== count) {
+      count = box[BOX.COUNT];
+      if (box[BOX.COUNT_TO] !== count) {
+        rngFill(DRAWN, 0, 1);
+        count += DRAWN[0] * (box[BOX.COUNT_TO] - count);
+      }
+    }
+    count = Math.round(count);
+    if (!(count > 0)) {
+      clearEmitArgs();
       return 0;
     }
-    // E-172: one named read per key (a config normally has none of them), not a loop of keyed reads by their names
-    // on every call; the keys are UNSUPPORTED_KEYS (gpuParticleUnsupportedKeys.test.js holds the two lists together).
-    if (
-      cfg.lightRadius !== undefined ||
-      cfg.layers !== undefined ||
-      cfg.renderOnly !== undefined ||
-      cfg.blendMode !== undefined ||
-      cfg.rotC !== undefined ||
-      cfg.rotS !== undefined ||
-      cfg.wind !== undefined ||
-      cfg.turbulence !== undefined
-    ) {
-      this._warnUnsupported(cfg);
-    }
-    // count: randomRange(cfg.count, 1), rounded
-    const countCfg = cfg.count;
-    let count = 1;
-    if (typeof countCfg === 'number') {
-      count = Math.round(countCfg);
-    } else if (countCfg !== undefined && countCfg !== null) {
-      const least = countCfg.min ?? 1;
-      rngFill(DRAWN, 0, 1);
-      count = Math.round(least + DRAWN[0] * ((countCfg.max ?? 1) - least));
-    }
-    if (!(count > 0)) return 0;
     const n = count > ring.capacity ? ring.capacity : count;
     if (n < count && !info.warnedClamp) {
       info.warnedClamp = true;
       console.warn(`ParticleEmitter.emitGpu: ${count} particles is more than this thread's ring in "${info.name}" holds (${ring.capacity}); ${n} were emitted. ${this._ringShareText(info, ring)}`);
     }
-    if (cfg.heighted !== true) this._warnHeightKeys(cfg);
 
-    const header = ring.header;
+    // This thread is the ring's only writer: it reads its own counts plainly, and the readers see a call by CALLS, stored
+    // last and alone as an atomic (a store that waits for the row's before it).
+    const { header, callBits } = ring;
     Time.readSimNowInto(NOW, 0);
     this._moveEpoch(ring);
     GPU_CALL_BIRTH[0] = NOW[0] - ring.epoch[0];
-    const particles = Atomics.load(header, GPU_RING.PUBLISHED) >>> 0;
-    const calls = Atomics.load(header, GPU_RING.CALLS) >>> 0;
-    const rows = Math.ceil(n / GPU_CALL_PARTICLES);
-    this._checkOverflow(info, ring, calls + rows);
+    const particles = header[GPU_RING.PUBLISHED] >>> 0;
+    const calls = header[GPU_RING.CALLS] >>> 0;
+    const rows = n <= GPU_CALL_PARTICLES ? 1 : Math.ceil(n / GPU_CALL_PARTICLES);
+    if (((calls + rows - ring.oldestLive) >>> 0) > ring.readableCalls) this._checkOverflow(info, ring, calls + rows);
 
     const row = calls & (ring.callRows - 1);
-    writeGpuRecipe(cfg, ring, row, info);
-    const callBits = ring.callBits;
-    const epochGen = Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0;
+    writeGpuCall(effect, ring, row, info);
+    clearEmitArgs();
+    const epochGen = header[GPU_RING.EPOCH_GEN] >>> 0;
     for (let k = 0; k < rows; k++) {
       // A call of more particles than a word can tell apart is as many rows, each with a seed of its own.
       const r = (calls + k) & (ring.callRows - 1);
@@ -276,9 +351,28 @@ export class GpuParticles {
     }
     const end = ring.epoch[0] + ring.calls[row * GPU_CALL_WORDS + GPU_CALL.END_F];
     if (end > ring.liveUntil[0]) ring.liveUntil[0] = end;
-    Atomics.store(header, GPU_RING.PUBLISHED, (particles + n) | 0);
+    header[GPU_RING.PUBLISHED] = particles + n;
     Atomics.store(header, GPU_RING.CALLS, (calls + rows) | 0);
     return n;
+  }
+
+  /** Once a key: what the config asks that GPU particles do not do. */
+  static _warnIgnored(cfg) {
+    // E-172: one named read per key (a config normally has none of them), not a loop of keyed reads by their names
+    // on every call; the keys are UNSUPPORTED_KEYS (gpuParticleUnsupportedKeys.test.js holds the two lists together).
+    if (
+      cfg.lightRadius !== undefined ||
+      cfg.layers !== undefined ||
+      cfg.renderOnly !== undefined ||
+      cfg.blendMode !== undefined ||
+      cfg.rotC !== undefined ||
+      cfg.rotS !== undefined ||
+      cfg.wind !== undefined ||
+      cfg.turbulence !== undefined
+    ) {
+      this._warnUnsupported(cfg);
+    }
+    if (cfg.heighted !== true) this._warnHeightKeys(cfg);
   }
 
   /** Once: a flat particle's keys of height and floor, which emit's model has and emitFlat's (the default) has not. */
@@ -305,7 +399,7 @@ export class GpuParticles {
   static _checkOverflow(info, ring, calls) {
     const now = NOW[0];
     const epoch = ring.epoch[0];
-    const before = Atomics.load(ring.header, GPU_RING.CALLS) >>> 0;
+    const before = ring.header[GPU_RING.CALLS] >>> 0;
     if (((before - ring.oldestLive) >>> 0) > ring.callRows) ring.oldestLive = (before - ring.callRows) >>> 0;
     while (ring.oldestLive !== before) {
       const c = (ring.oldestLive & (ring.callRows - 1)) * GPU_CALL_WORDS;

@@ -5971,6 +5971,11 @@ export declare class ParticleEmitter extends SharedAtomicPool {
   /** A flat preset (emitFlat's mode: no floor; gravity defaults to 0 and pulls on vy). */
   static defineFlat(config: ParticlePresetConfig): ParticlePreset;
   /**
+   * A preset of GPU particles: emitGpu's config, compiled once. Its `x`, `y` and `z` are counted from where each emit is
+   * (`x: { min: -5, max: 5 }` is 5 px either side of emitPreset's x). A key emitGpu does not read throws a TypeError.
+   */
+  static defineGpu(config: ParticleGpuEmitConfig): ParticlePreset;
+  /**
    * Particles from a preset, with what varies per emit: each argument left undefined keeps the preset's value. The same
    * particles the literal emit of the preset's config with these keys writes; nothing allocated. Returns the
    * particles spawned. Throws a TypeError for an id define did not return.
@@ -5998,7 +6003,7 @@ export declare class ParticleEmitter extends SharedAtomicPool {
    * GPU particles into a `LAYER_KIND.GPU_PARTICLES` layer: a call writes one row (its ranges, a seed, the time) and the
    * vertex shader works each particle out from it. A call costs a call, not its particles (a ring has a row for every
    * particle up to 8 192 and one every two after that, 144 + 32 bytes each: large calls are cheaper than many small
-   * ones). No CPU cost per frame; nothing reads them back (no collisions) and they are not saved. With
+   * ones; what is emitted many times a tick is a preset, {@link ParticleEmitter.defineGpu}). No CPU cost per frame; nothing reads them back (no collisions) and they are not saved. With
    * `heighted: true` they land, bounce, rest, fade, despawn and stamp decals as {@link ParticleEmitter.emit}'s do.
    * One number of `rng()` is drawn for each call's seed (per 4 096 particles): the particles' own numbers are drawn on
    * the GPU from it. From the main thread, a logic worker or the particle worker. Returns the particles written.

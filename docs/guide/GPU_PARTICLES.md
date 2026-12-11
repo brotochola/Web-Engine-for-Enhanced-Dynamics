@@ -131,6 +131,44 @@ The same as CPU particles':
 
 A speed in px/s is `speed / 60` here.
 
+## Presets
+
+`emitGpu` reads its whole config on every call. What a game emits again and again (the blood of every person a blast catches, the sparks of every shot) is a preset: `defineGpu` reads the config once, and an emit gives only what varies. It takes half the time, and makes no garbage.
+
+```javascript
+const { GameObject, ParticleEmitter, Transform } = WEED;
+
+// Once, when the module loads.
+const SPRAY = ParticleEmitter.defineGpu({
+  layer: 'blood',
+  heighted: true,
+  x: { min: -4, max: 4 },               // 4 px either side of where the emit is
+  z: { min: 10, max: 30 },              // this high above the emit's z
+  speed: { min: 0.5, max: 3 },
+  spread: 0.4,                          // radians either side of the emit's direction
+  vz: { min: 1, max: 4 },
+  gravity: 0.2,
+  stayOnTheFloor: true,
+  lifespan: 10000,
+  tint: { min: 0xd01818, max: 0x3c0006 },
+  texture: '_whiteCircle',
+});
+
+class Victim extends GameObject {
+  /** A blow from (dirX, dirY), a unit direction: twice as strong, twice the drops and as much faster. */
+  static bleed(i, dirX, dirY, strength) {
+    ParticleEmitter.withSpeedFactor(strength)
+      .emitPreset(SPRAY, Transform.x[i], Transform.y[i], Transform.z[i], Math.round(40 * strength), dirX, dirY);
+  }
+}
+```
+
+- **`emitPreset`** and the overrides chained before it (`withVz`, `withFlip`, `withScaleFactor`, `withAlphaFactor`, `withSpeedFactor`) are the CPU presets' ([PARTICLES.md](./PARTICLES.md#presets-the-bursts-a-game-fires-again-and-again)). The overrides act on a literal `emitGpu` too. A count left out is the preset's own (a range is drawn each emit).
+- **`x`, `y` and `z` in the config are counted from the emit's place**, so a burst born all over a body is one preset. (In a CPU preset the place given to the emit replaces the config's.)
+- **A direction given to the emit** takes the place of the preset's own `dirX` / `dirY` or `angleXY`. It needs a `speed`: a preset of `vx` and `vy` has no direction to turn.
+- **A key `emitGpu` does not read throws a `TypeError`** when the preset is defined.
+- **Per thread, for good:** define it at the top of the module that uses it. The layer and the texture are names, looked up again in each scene.
+
 ## Layer config
 
 ```javascript
@@ -180,7 +218,7 @@ ParticleEmitter.emitGpu({
 ```
 
 - **Where a particle stands.** At its ground `y`: where it is born, moved on by its own motion over the floor. With `heighted: true` its height is in `z` (px, positive up, drawn `z × camera.heightScaleY` higher) and does not change where it stands, so the chimney's smoke stays on the chimney's row however high it rises, and a roof in front of the chimney hides it. A flat particle (the default) stands where it is drawn: one that climbs the screen also moves back among the entities. Use `heighted: true` with `z` and `vz` for anything that flies.
-- **Solid and soft pixels.** A pixel with alpha 0.5 or more is solid: it hides what stands behind it, and what stands in front hides it, exactly, whatever order the particles were emitted in. A softer pixel is hidden by what stands in front of it, and blends with whatever is drawn behind it in the order the particles were emitted: two soft puffs over each other blend in emission order, not by depth. An additive layer has only soft pixels: they add up, and what stands in front of them hides them.
+- **Solid and soft pixels.** A pixel with alpha 0.5 or more is solid: it hides what stands behind it, and what stands in front hides it, exactly, whatever order the particles were emitted in. A softer pixel is hidden by what stands in front of it, and blends with whatever is drawn behind it in the order the particles were emitted: two soft puffs over each other blend in emission order, not by depth. An additive layer has only soft pixels: they add up, and what stands in front of them hides them. A particle drawn at an alpha under 0.5 is soft all over and is drawn once; over that it is drawn twice, so keep mist and thin smoke under it.
 - **Look layers.** A layer with a look shader (`shader`, whose `containerBlend` must be `'normal'` or `'add'`) is sorted pixel by pixel too: the look runs over the particles as always, and each pixel of its finished picture stands where the particles under it do. Where two clouds overlap on screen and stand far apart on the floor, that pixel takes a place between them, so something standing between the clouds can be drawn wrongly there. When each cloud's own depth matters, keep the clouds in a layer without a look shader, or apart on screen. With another `containerBlend` the layer draws at its `zIndex` and says so once.
 - **It needs `renderer.ySort`.** Without it the layer draws at its `zIndex` and warns once.
 - **Cost.** The particles test a depth that the entities leave: while such particles are alive the entities are drawn a second time, into the depth alone. A view whose entities already write their pixel depth (`renderer.pixelDepth`) needs no second draw.
@@ -190,7 +228,7 @@ ParticleEmitter.emitGpu({
 
 - **Rings, one per writer thread.** Each GPU layer has one `SharedArrayBuffer` with a ring per thread that can emit: the main thread, each logic worker, the particle worker. A thread only ever writes its own ring, so there are no locks. Each ring's capacity is a power of two.
 - **A row per call (144 + 32 bytes)**, written once: the recipe, which the GPU reads (the ranges of every key, the tween ends, the eases, the frames, the floor's rules, a seed and the birth), and beside it what the CPU keeps of the call (which particles, when the last of them is gone, a box they all stay inside). A call of more than 4 096 particles is several rows, each with a seed of its own. Layout: `src/util/gpuParticleLayout.js`. The row is written before the counts are published (`Atomics.store`), so a reader never sees half a call.
-- **A particle is its call and its index in it.** Its numbers are drawn from the call's seed and that index, by the vertex shader every frame and by `gpuParticleRecord` (`src/util/gpuParticleRecord.js`) in JavaScript, which is what the debugging helper and the decal stamps use. Nothing is stored per particle.
+- **A particle is its call and its index in it.** Its numbers are drawn from the call's seed and that index, by the vertex shader every frame and by `gpuParticleRecords` (`src/util/gpuParticleRecord.js`) in JavaScript, which is what the debugging helper and the decal stamps use. Nothing is stored per particle.
 - **One shared clock.** Births and the renderer's "now" both come from `Time.simNowMs`, the scene's sim clock: a pause or a hitstop stops GPU particles too, and `Time.scale` slows them. It moves once a main-thread frame, by the frame's time times the scale; a main thread that gives no frame for 100 ms (`SIM_CLOCK_HOLD_MS`) does not freeze GPU particles while CPU particles keep moving: past that the workers carry the clock on themselves. Births are float32 ms after the ring's epoch, which a quiet ring moves to now.
 - **The renderer** sends each ring's new rows to the GPU, then lists the particles of the calls that have not ended and can be in view (one 32-bit word each: its call row over its index; at most the ring's `capacity`, the newest) and draws them as instanced quads, one draw a pass for a ring. A call that ended, or lies outside the view, costs a look at its row and no vertex work.
 

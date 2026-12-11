@@ -191,7 +191,7 @@ const warnedWithoutParts = new Set();
  * them bursts into blood alone, with one warning.
  * @param {string} character the LpcCharacters asset name
  * @param {'up'|'left'|'down'|'right'} direction
- * @returns {{ texture: string, x: number, y: number }[]}
+ * @returns {{ texture: string, x: number, y: number, thrown: number }[]} `thrown`: the preset that throws it
  */
 export function blownParts(character, direction) {
   const key = `${character}/${direction}`;
@@ -201,7 +201,7 @@ export function blownParts(character, direction) {
   const fromFile = AdobeAnimRegistry.getAsset(character)?.lpcParts?.blown?.[direction];
   if (fromFile) {
     for (const fragmentPieces of Object.values(fromFile)) {
-      for (const piece of fragmentPieces) pieces.push({ texture: piece.texture, x: piece.x, y: piece.y });
+      for (const { texture, x, y } of fragmentPieces) pieces.push({ texture, x, y, thrown: thrownPart(texture, x) });
     }
   } else if (!warnedWithoutParts.has(character)) {
     warnedWithoutParts.add(character);
@@ -211,32 +211,42 @@ export function blownParts(character, direction) {
   return pieces;
 }
 
+/** Reads and prepares `character`'s parts, facing every way, so its first burst has only to throw them. */
+export function readyToBurst(character) {
+  for (const direction of ['up', 'left', 'down', 'right']) blownParts(character, direction);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The particles' configs
 // ---------------------------------------------------------------------------------------------------------------------
 
-// emitGpu() reads a config as it is called and keeps nothing of it, so each kind of particle has one config object,
-// reused for every emit. The drops' `count` and `tint` are set per emit by emitInTones().
-const partConfig = {
-  layer: GORE_LAYER,
-  heighted: true,
-  count: 1,
-  texture: '',
-  x: 0,
-  y: 0,
-  z: 0,
-  vx: 0,
-  vy: 0,
-  vz: 0,
-  gravity: GORE_GRAVITY,
-  lifespan: GORE_LIFESPAN_MS,
-  rotation: { min: 0, max: 360 },
-  angularVelocity: 0,
-  bounces: PART_BOUNCES,
-  bounciness: PART_BOUNCINESS,
-  bounceFriction: PART_BOUNCE_FRICTION,
-  stayOnTheFloor: true,
-};
+// A burst throws its parts and drops in some 50 emits, and hundreds of people may burst in one tick, so everything a burst
+// throws is a preset: ParticleEmitter.defineGpu works a config out once, and each emit gives only what varies (the place,
+// the heading, how many, how fast). A preset's x, y and z are from where the emit is.
+//
+// What a person bleeds in flight, landing or on a hit is a few emits a frame, each with ranges of its own: one config
+// object a kind, filled in and given to emitGpu(), which reads it as it is called and keeps nothing of it. The drops'
+// `count` and `tint` are set per emit by emitInTones().
+
+/** A body part on its way: its texture, and the way it spins (out from the body's middle). Its speed is 1: the emit's factor. */
+function thrownPart(texture, xOnBody) {
+  const way = xOnBody < 0 ? -1 : 1;
+  return ParticleEmitter.defineGpu({
+    layer: GORE_LAYER,
+    heighted: true,
+    texture,
+    y: { min: -1.5, max: 1.5 },
+    speed: 1,
+    gravity: GORE_GRAVITY,
+    lifespan: GORE_LIFESPAN_MS,
+    rotation: { min: 0, max: 360 },
+    angularVelocity: { min: way * PART_SPIN_MIN, max: way * PART_SPIN_MAX },
+    bounces: PART_BOUNCES,
+    bounciness: PART_BOUNCINESS,
+    bounceFriction: PART_BOUNCE_FRICTION,
+    stayOnTheFloor: true,
+  });
+}
 
 /** A drop config: a heading (dirX, dirY) with a spread, or plain velocities, filled in by each caller. */
 function dropConfig(fields) {
@@ -245,9 +255,6 @@ function dropConfig(fields) {
     heighted: true,
     count: 0,
     texture: DROP_TEXTURE,
-    x: { min: 0, max: 0 },
-    y: { min: 0, max: 0 },
-    z: { min: 0, max: 0 },
     gravity: GORE_GRAVITY,
     lifespan: GORE_LIFESPAN_MS,
     scale: { min: 0.2, max: 0.6 },
@@ -258,52 +265,54 @@ function dropConfig(fields) {
   };
 }
 
-const trailConfig = dropConfig({
-  x: 0,
-  y: 0,
-  z: 0,
-  dirX: 1,
-  dirY: 0,
+/** A preset a tone of the drops `fields` describe, each with its share of them. */
+function dropsInTones(tones, fields) {
+  return tones.map(({ tint, share }) => ({ share, preset: ParticleEmitter.defineGpu({ ...dropConfig(fields), tint }) }));
+}
+
+// What a burst throws. A range of `speed` is in shares of the speed the emit gives. The vertical speeds are lower than
+// the parts' (PART_LIFT): the blood lands first, and the parts on top of it.
+/** The drops behind a part, on its heading: they land in a line behind it. */
+const TRAIL = dropsInTones(BURST_TONES, {
   spread: 0.08,
-  speed: { min: 0, max: 0 },
-  vz: { min: 0, max: 0 },
+  speed: { min: 0.2, max: 0.95 },
+  vz: { min: PART_LIFT.min * 0.5, max: PART_LIFT.min },
   scale: { min: 0.2, max: 0.55 },
 });
-
-// The blood of a burst goes along the push. The vertical speeds are lower than the parts' (PART_LIFT): it lands first.
-const mistConfig = dropConfig({
-  dirX: 1,
-  dirY: 0,
+const MIST = dropsInTones(BURST_TONES, {
+  x: { min: -5, max: 5 },
+  y: { min: -3, max: 3 },
+  z: MIST_Z,
   spread: 1.3, // a wide fan, ±75°: the body bursts most ways, but more forward than back
-  speed: { min: 0, max: 0 },
+  speed: { min: 0.3, max: 1.8 },
   vz: fromScreen(0.5, 2.4),
 });
-
-const sprayConfig = dropConfig({
-  dirX: 1,
-  dirY: 0,
+const SPRAY = dropsInTones(BURST_TONES, {
+  x: { min: -4, max: 4 },
+  y: { min: -3, max: 3 },
+  z: SPRAY_Z,
   spread: 0.45,
-  speed: { min: 0, max: 0 },
+  speed: { min: 0.2, max: 1 },
   vz: fromScreen(0.8, 3),
   scale: { min: 0.25, max: 0.75 },
 });
-
-const splatConfig = dropConfig({
-  dirX: 1,
-  dirY: 0,
+const SPLATS = dropsInTones(BURST_TONES, {
+  x: { min: -4, max: 4 },
+  y: { min: -3, max: 3 },
+  z: SPLAT_Z,
   spread: 0.9,
   speed: { min: 0.1, max: 1.2 },
   vz: fromScreen(0.8, 2.2),
   scale: { min: 0.9, max: 1.6 },
   alpha: { min: 0.9, max: 1 },
 });
-
-const chunkConfig = dropConfig({
+const CHUNKS = dropsInTones(CHUNK_TONES, {
   texture: CHUNK_TEXTURE,
-  dirX: 1,
-  dirY: 0,
+  x: { min: -5, max: 5 },
+  y: { min: -3, max: 3 },
+  z: CHUNK_Z,
   spread: 0.8,
-  speed: { min: 0, max: 0 },
+  speed: { min: 0.2, max: 1.05 },
   vz: fromScreen(1.4, 3.4),
   scale: { min: 0.25, max: 0.6 }, // 2 to 5 px squares
   alpha: 1,
@@ -315,6 +324,9 @@ const chunkConfig = dropConfig({
 });
 
 const flightConfig = dropConfig({
+  x: { min: 0, max: 0 },
+  y: { min: 0, max: 0 },
+  z: { min: 0, max: 0 },
   vx: { min: 0, max: 0 },
   vy: { min: 0, max: 0 },
   vz: { min: 0, max: 0 },
@@ -322,6 +334,9 @@ const flightConfig = dropConfig({
 });
 
 const landingConfig = dropConfig({
+  x: { min: 0, max: 0 },
+  y: { min: 0, max: 0 },
+  z: { min: 0, max: 0 },
   dirX: 1,
   dirY: 0,
   spread: 1.1,
@@ -331,6 +346,9 @@ const landingConfig = dropConfig({
 });
 
 const hitConfig = dropConfig({
+  x: { min: 0, max: 0 },
+  y: { min: 0, max: 0 },
+  z: { min: 0, max: 0 },
   dirX: 1,
   dirY: 0,
   spread: 1.3,
@@ -378,42 +396,13 @@ export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY,
   }
 
   // Bits of guts, light pink and dark red, thrown like the parts.
-  const chunks = chunkConfig;
-  setRange(chunks.x, x, 5);
-  setRange(chunks.y, y, 3);
-  liftRange(chunks.z, CHUNK_Z, z);
-  setHeading(chunks, headingX, headingY);
-  chunks.speed.min = partSpeed * 0.2;
-  chunks.speed.max = partSpeed * 1.05;
-  emitted += emitInTones(chunks, GUTS_CHUNKS * Math.sqrt(gore), CHUNK_TONES);
-
+  emitted += throwInTones(CHUNKS, GUTS_CHUNKS * Math.sqrt(gore), partSpeed, x, y, z, headingX, headingY);
   // A wide fan of fine drops from the whole body, most of them forward.
-  const mist = mistConfig;
-  setRange(mist.x, x, 5);
-  setRange(mist.y, y, 3);
-  liftRange(mist.z, MIST_Z, z);
-  setHeading(mist, headingX, headingY);
-  mist.speed.min = 0.3;
-  mist.speed.max = 1.8 * Math.sqrt(gore);
-  emitted += emitInTones(mist, MIST_DROPS * blood, BURST_TONES);
-
+  emitted += throwInTones(MIST, MIST_DROPS * blood, Math.sqrt(gore), x, y, z, headingX, headingY);
   // Most of it sprayed along the kick, as far as the parts go.
-  const spray = sprayConfig;
-  setRange(spray.x, x, 4);
-  setRange(spray.y, y, 3);
-  liftRange(spray.z, SPRAY_Z, z);
-  setHeading(spray, headingX, headingY);
-  spray.speed.min = partSpeed * 0.2;
-  spray.speed.max = partSpeed * 1.0;
-  emitted += emitInTones(spray, SPRAY_DROPS * blood, BURST_TONES);
-
+  emitted += throwInTones(SPRAY, SPRAY_DROPS * blood, partSpeed, x, y, z, headingX, headingY);
   // Fat drops that fall close, a little forward: the big stains by the body.
-  const splats = splatConfig;
-  setRange(splats.x, x, 4);
-  setRange(splats.y, y, 3);
-  liftRange(splats.z, SPLAT_Z, z);
-  setHeading(splats, headingX, headingY);
-  emitted += emitInTones(splats, BIG_SPLATS * blood, BURST_TONES);
+  emitted += throwInTones(SPLATS, BIG_SPLATS * blood, 1, x, y, z, headingX, headingY);
 
   // The pool where the body stood: a few dark, wide, flattened stains, smeared toward the kick.
   if (bloodAmount > 0) {
@@ -441,29 +430,10 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   // start in the air (z > 0), or it counts as landed at once.
   const z = Math.max(1, -piece.y / HEIGHT_SCALE_Y + feetZ);
 
-  const p = partConfig;
-  p.texture = piece.texture;
-  p.x = x + piece.x;
-  p.y = y + random(-1.5, 1.5);
-  p.z = z;
-  p.vx = dx * speed;
-  p.vy = dy * speed;
-  p.vz = vz;
-  p.angularVelocity = random(PART_SPIN_MIN, PART_SPIN_MAX) * (Math.random() < 0.5 ? -1 : 1);
-  let emitted = ParticleEmitter.emitGpu(p);
-
+  const fromX = x + piece.x;
+  let emitted = ParticleEmitter.withVz(vz).withSpeedFactor(speed).emitPreset(piece.thrown, fromX, y, z, 1, dx, dy);
   // The trail: drops on the same heading, slower and lower, landing in a line behind the part.
-  const t = trailConfig;
-  t.x = p.x;
-  t.y = p.y;
-  t.z = z;
-  t.dirX = dx;
-  t.dirY = dy;
-  t.speed.min = speed * 0.2;
-  t.speed.max = speed * 0.95;
-  t.vz.min = vz * 0.5;
-  t.vz.max = vz; // the part's own throw: the highest
-  emitted += emitInTones(t, TRAIL_DROPS_PER_PART * Math.sqrt(gore) * Math.max(0, bloodAmount), BURST_TONES);
+  emitted += throwInTones(TRAIL, TRAIL_DROPS_PER_PART * Math.sqrt(gore) * Math.max(0, bloodAmount), speed, fromX, y, z, dx, dy);
   return emitted;
 }
 
@@ -578,6 +548,16 @@ export function bleedOnHit({ x, y, z, nx, ny, speed, threshold, amount = 1 }) {
 // Helpers
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Throws `count` drops along (dirX, dirY), split between the tones' presets by their shares, at their speeds times `speed`. */
+function throwInTones(tones, count, speed, x, y, z, dirX, dirY) {
+  let emitted = 0;
+  for (const { preset, share } of tones) {
+    const n = Math.round(count * share);
+    if (n > 0) emitted += ParticleEmitter.withSpeedFactor(speed).emitPreset(preset, x, y, z, n, dirX, dirY);
+  }
+  return emitted;
+}
+
 /** Emits `count` (rounded) of `config`, split between the tones by their shares: one emit per tone. */
 function emitInTones(config, count, tones) {
   let emitted = 0;
@@ -620,12 +600,6 @@ function shareRange(range, v, share, jitter) {
   const b = v * share.max;
   range.min = Math.min(a, b) - jitter;
   range.max = Math.max(a, b) + jitter;
-}
-
-/** A drop kind's heights on the body (from the feet), lifted by the feet's height: in the air, the blood starts higher. */
-function liftRange(range, onBody, feetZ) {
-  range.min = onBody.min + feetZ;
-  range.max = onBody.max + feetZ;
 }
 
 const random = (min, max) => min + (max - min) * Math.random();

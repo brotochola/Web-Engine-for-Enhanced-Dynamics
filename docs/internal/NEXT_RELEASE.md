@@ -19,6 +19,9 @@ In the next release (since v0.18.0):
 - **A burst costs what its calls do, not its particles**: an `emitGpu` call writes one row for up to 4 096 of them, and the GPU draws
   each particle's numbers. A seeded game sees other particles than before: a call takes one number from `rng()`, not
   several a particle.
+- **GPU particles have presets**: `ParticleEmitter.defineGpu(config)` reads the config once, and `emitPreset` emits it in half the
+  time of `emitGpu`, with no garbage. The config's `x`, `y` and `z` are counted from where the emit is. `withVz`, `withFlip` and the
+  factors act on GPU presets, and now on `emitGpu` too.
 - **`maxParticles` of a GPU layer is how many it draws at once**, in view, of calls that have not ended. Past it the oldest are left
   out, with one warning. `GpuParticles.stats(layer)` says `calls` where it said `groups`.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,

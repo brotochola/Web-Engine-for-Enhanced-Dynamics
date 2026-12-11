@@ -430,7 +430,7 @@ test('emitGpu writes one call row, then publishes the counts', { concurrency: fa
   }
 });
 
-test('a call is one publish: its rows are whole before the counts that make them visible, stored once each', { concurrency: false }, () => {
+test('a call is one publish: its rows and its particles are whole before the count that makes them visible, stored once', { concurrency: false }, () => {
   const restore = setup(bigRing(1 << 14));
   const store = Atomics.store;
   try {
@@ -440,13 +440,13 @@ test('a call is one publish: its rows are whole before the counts that make them
       if (array === r.header) {
         // What a reader that sees this count may read: the rows it counts.
         const rows = [0, 1].map((row) => [r.callBits[row * GPU_CALL_WORDS + GPU_CALL.COUNT], r.recipeBits[row * GPU_RECIPE_WORDS + GPU_RECIPE.SEED] !== 0]);
-        stored.push([index === GPU_RING.PUBLISHED ? 'published' : index === GPU_RING.CALLS ? 'calls' : index, value, rows]);
+        stored.push([index === GPU_RING.CALLS ? 'calls' : index, value, publishedOf(r), rows]);
       }
       return store(array, index, value);
     };
     emit({ count: 5000, x: 0, y: 0 });
     Atomics.store = store;
-    assert.deepEqual(stored, [['published', 5000, [[4096, true], [904, true]]], ['calls', 2, [[4096, true], [904, true]]]]);
+    assert.deepEqual(stored, [['calls', 2, 5000, [[4096, true], [904, true]]]]);
   } finally {
     Atomics.store = store;
     restore();
