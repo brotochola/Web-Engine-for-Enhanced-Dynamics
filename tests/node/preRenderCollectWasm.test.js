@@ -170,6 +170,9 @@ const CASES = [
   { name: 'runs of ids, no layer mask column', skipCull: true, rot: 0, bare: true, runs: 0.93 },
   { name: 'few runs of ids', skipCull: true, rot: 0, runs: 0.4 },
   { name: 'runs of ids under a cull', skipCull: false, rot: 0, runs: 0.93 },
+  // E-618: the cull's screen before the walk, whose stops are places in the ids it kept.
+  { name: 'runs of ids under a cull, masked, Y-sort and bodies', skipCull: false, rot: 0, runs: 0.93, masked: true, sortY: true, bodies: {} },
+  { name: 'runs of ids, a turned camera, shadows from the air', skipCull: false, rot: 0.6, runs: 0.93, masked: true, land: [-0.3, 1.4, 2.5, 320] },
   { name: 'runs of ids with bodies and a Y-sort', skipCull: true, rot: 0, runs: 0.93, sortY: true, bodies: {} },
 ];
 

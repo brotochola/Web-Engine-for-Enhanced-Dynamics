@@ -320,6 +320,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'bodyPoseB', owner: 'physics publishes; every worker reads', bytes: bodies ? e * 16 : 0 },
       { name: 'collider', owner: 'every worker (Collider)', bytes: collect.colliderBytes | 0 },
       { name: 'collectList', owner: 'pre-render', bytes: e * 4 },
+      // E-618: the ids of that list the cull's screen keeps.
+      { name: 'collectKept', owner: 'pre-render', bytes: e * 4 },
       { name: 'collectTable', owner: 'pre-render', bytes: COLLECT_TABLE_SLOTS * 4 },
       { name: 'collectResults', owner: 'pre-render', bytes: 16 },
     );
