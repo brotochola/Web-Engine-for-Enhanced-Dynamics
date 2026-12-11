@@ -46,6 +46,7 @@ const scenes = [
   { name: '🔦 LPC Light Lab', url: '/demos/lpcLightLabScene/lpcLightLabScene.js', export: 'LpcLightLabScene' },
   { name: '🧱 Mamushka Dig', url: '/demos/mamushkaDigScene/mamushkaDigScene.js' },
   { name: '🔷 Mesh Gallery', url: '/demos/meshGalleryScene/meshGalleryScene.js' },
+  { name: '🌫️ Misty Field', url: '/demos/mistyFieldScene/mistyFieldScene.js', export: 'MistyFieldScene' },
   { name: 'Oriented Boxes', url: '/demos/orientedBoxScene/orientedBoxScene.js' },
   { name: '🏗️ Parent Trees', url: '/demos/parentTreeScene/parentTreeScene.js', export: 'ParentTreeScene' },
   { name: '✨ Particle Lab', url: '/demos/particleLabScene/particleLabScene.js' },
