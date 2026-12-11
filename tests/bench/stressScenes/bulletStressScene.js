@@ -31,6 +31,15 @@ const BULLETS = (() => {
   }
 })();
 
+/** ?shapes=pieces: the props inside the walls are compounds and chains in place of circles and boxes. */
+const PIECES = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '').get('shapes') === 'pieces';
+  } catch {
+    return false;
+  }
+})();
+
 /** Dense in-world bullets: walls so they die inside, driver keeps the pool full. */
 export class BulletStressScene extends Scene {
   static config = {
@@ -54,6 +63,8 @@ export class BulletStressScene extends Scene {
       subStepCount: 1,
       noLimitFPS: false,
       gravity: { x: 0, y: 0 },
+      // Ten triangles a compound, 16 points a chain: room for every prop to be either.
+      ...(PIECES ? { maxFixturePoolSize: INTERIOR * 10, maxChainPoints: INTERIOR * 16 } : {}),
     },
     particle: { maxParticles: 0, decals: false },
     bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
@@ -75,6 +86,7 @@ export class BulletStressScene extends Scene {
   ];
 
   create() {
+    const propShapes = PIECES ? ['compound', 'chain'] : ['circle', 'box'];
     let a = SEED >>> 0;
     const rng = () => {
       a |= 0;
@@ -118,7 +130,7 @@ export class BulletStressScene extends Scene {
       RayStressEntity.spawn({
         x: inner + rng() * (WORLD_W - 2 * inner),
         y: inner + rng() * (WORLD_H - 2 * inner),
-        shape: rng() >= 0.7 ? 'box' : 'circle',
+        shape: propShapes[rng() >= 0.7 ? 1 : 0],
         radius: 6 + rng() * 18,
         width: 12 + rng() * 28,
         height: 8 + rng() * 28,
