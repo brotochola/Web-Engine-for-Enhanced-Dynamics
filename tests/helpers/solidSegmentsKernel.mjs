@@ -14,6 +14,7 @@ import { segmentDistSq } from '../reference/angularSweep.mjs';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { normalizeAngleSigned } from '../../src/util/utils.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
+import { engineWasmUrl } from '../../src/wasm/engine.js';
 import { NULL_GUARD_BYTES, layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import {
@@ -33,6 +34,9 @@ export const WASM_VARIANTS = {
   f64x2: 'collect_solid_f64x2',
   f32x4: 'collect_solid_f32x4',
 };
+
+/** The engine's own kernel beside them, by the name `fns` has it under: what pre-render runs. */
+export const SHIPPED = 'shipped';
 
 /** Relative distance tolerance of the gate. */
 export const TOLERANCE = 1e-5;
@@ -113,6 +117,7 @@ export async function createSolidSegmentsKernel(opts = {}) {
   for (const name of CTX_SLOTS) ctx[C[name]] = R[name].byte;
   const fns = await loadWasmKernel('solidSegmentsVariants', opts.wasmUrl ?? KERNEL_URL, memory, Object.values(WASM_VARIANTS));
   const byVariant = Object.fromEntries(Object.entries(WASM_VARIANTS).map(([v, name]) => [v, fns[name]]));
+  byVariant[SHIPPED] = (await loadWasmKernel('solidSegments', engineWasmUrl, memory, ['collect_solid_f32x4'])).collect_solid_f32x4;
   const dist = new Float32Array(buffer, R.dist.byte, POLAR_BINS);
   const owner = new Int32Array(buffer, R.owner.byte, POLAR_BINS);
   const active = new Int32Array(buffer, R.active.byte, 1);

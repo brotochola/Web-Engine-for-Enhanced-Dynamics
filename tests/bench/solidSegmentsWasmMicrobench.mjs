@@ -10,6 +10,7 @@
  *   fast    collect_solid_fast: pseudo with a division-free range accept and stamp filter
  *   f64x2   collect_solid_f64x2: fast, two bins per f64x2 with the JS's raySegT lane by lane
  *   f32x4   collect_solid_f32x4: fast, a float filter over four bins per vector, the JS's raySegT on what passes
+ *   shipped the engine's own collect_solid_f32x4 (src/wasm/engine.wasm), so two revisions of it can be timed
  *
  * A WASM side clears the bins in its memory the way clearPolarBins clears the module's (a fill of each view and
  * the active flag), then makes one call per (light, island), the solid's seg and chain copied into the memory
@@ -39,13 +40,15 @@ import {
   FLIP_LIMIT,
   FRAME_TIMES,
   SCENE_SEED,
+  SHIPPED,
   TOLERANCE,
   WASM_VARIANTS,
   sceneGate,
 } from '../helpers/solidSegmentsKernel.mjs';
 import { clearPolarBins, collectSolidSegments } from '../reference/visibilitySweepJs.mjs';
 
-export const VARIANTS = ['js', ...Object.keys(WASM_VARIANTS)];
+const WASM_SIDES = [...Object.keys(WASM_VARIANTS), SHIPPED];
+export const VARIANTS = ['js', ...WASM_SIDES];
 
 const TWO_PI = Math.PI * 2;
 const BIN_SCALE = POLAR_BINS / TWO_PI;
@@ -170,7 +173,7 @@ export async function setupSolidSegmentsBench(opts = {}) {
   const { k, frames } = gate;
   const flat = frames.map((f) => flatten(f, k));
   const ops = { js: (i) => jsFrame(flat[i % flat.length]) };
-  for (const v of Object.keys(WASM_VARIANTS)) {
+  for (const v of WASM_SIDES) {
     const frame = makeWasmFrame(k, k.fns[v]);
     ops[v] = (i) => frame(flat[i % flat.length]);
   }
@@ -281,7 +284,7 @@ async function main() {
   const report = {
     feature: 'solid-segments-wasm',
     variant,
-    functions: ['collectSolidSegments', variant === 'js' ? null : `solidSegments.${WASM_VARIANTS[variant]}`].filter(Boolean),
+    functions: ['collectSolidSegments', variant === 'js' ? null : `solidSegments.${WASM_VARIANTS[variant] ?? WASM_VARIANTS.f32x4}`].filter(Boolean),
     n: bench.work.callsPerFrame,
     seed: SCENE_SEED,
     frames: FRAME_TIMES.length,
