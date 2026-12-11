@@ -3707,8 +3707,8 @@ the world and up to 100 000 in view**.
 
 **Judged by** the particle worker, pre-render and Pixi in step 0's scene, and the GPU on both cards; Predator, Misty Field
 and Buenos Aires as guards (no worker 3 % worse, the same picture). **Size:** half a day to a day of work. **After**
-DX-ONEEMIT (one emit, the CPU particles gone), which edits the same files. DX-GPUCROWD is the same idea for characters: what
-this builds (chunks, marks, order by depth) should serve it.
+DX-ONEEMIT (one emit, the CPU particles gone), which edits the same files. DX-GPUCROWD, the same idea for characters, is
+parked (owner, 2026-12-11).
 
 ### E-645 Decorations hidden by the zoom still sway
 
