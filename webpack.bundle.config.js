@@ -50,10 +50,13 @@ const publicPath = workerFiles ? { publicPath: 'auto' } : {};
 const outDir = process.env.WEED_BUNDLE_OUT_DIR || path.resolve(__dirname, 'dist');
 
 // UMD build (for <script> tags and CommonJS)
+// The generated entry of this build (buildBundle.js, bundleEntryPath): the debug and the production one exist at once.
+const bundleEntry = process.env.WEED_BUNDLE_ENTRY || './src/index.bundle.js';
+
 const umdConfig = {
     mode: 'production',
     devtool: false,
-    entry: './src/index.bundle.js',
+    entry: bundleEntry,
     output: {
         path: outDir,
         ...publicPath,
@@ -137,7 +140,7 @@ const umdConfig = {
 const esmConfig = {
     mode: 'production',
     devtool: false,
-    entry: './src/index.bundle.js',
+    entry: bundleEntry,
     output: {
         path: outDir,
         ...publicPath,

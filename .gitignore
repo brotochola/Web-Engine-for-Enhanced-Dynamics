@@ -18,7 +18,7 @@ Thumbs.db
 *~
 
 # Generated files
-src/index.bundle.js
+src/index.bundle*.js
 js_docs/
 
 # Local one-off scripts

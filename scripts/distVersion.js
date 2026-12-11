@@ -47,7 +47,7 @@ export const BUILD_INPUTS_FILE = '.build-inputs';
  */
 const VERSION_FILE = 'src/version.js';
 
-/** What the bundles are built from. Generated files (src/index.bundle.js) are gitignored. */
+/** What the bundles are built from. Generated files (src/index.bundle*.js) are gitignored. */
 export const BUNDLE_INPUTS = [
   'src',
   'scripts/buildBundle.js',

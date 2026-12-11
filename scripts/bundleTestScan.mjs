@@ -35,7 +35,7 @@ export function isSrcPath(absPath, repoRoot) {
 export function isBarrelPath(absPath) {
   if (!absPath) return false;
   const base = path.basename(absPath);
-  return base === 'index.js' || base === 'index.bundle.js';
+  return base === 'index.js' || /^index\.bundle(\.\w+)?\.js$/.test(base);
 }
 
 export function parseImportClause(clause) {

@@ -188,7 +188,8 @@ const workersConfig = {
     devtool: false,
     entry: { ...workerEntries, [PAGE_CHUNK]: pageEntry },
     output: {
-        path: path.resolve(__dirname, 'dist'),
+        // buildBundle.js runs the debug and the production pass at once, each into a folder of its own.
+        path: process.env.WEED_WORKERS_OUT_DIR || path.resolve(__dirname, 'dist'),
         filename: '[name].min.js',
         chunkFilename: '[name].min.js',
         // The page evaluates these chunks too, and in Node (the bundle's tests) there is no self.
