@@ -16,7 +16,8 @@ Box2D 3 (Erin Catto C, this fork) has opaque ids, SoA buffers, and no hook to in
 
 | Piece | Lives in | Role |
 |--------|----------|------|
-| `lf_particle_system.c` | sibling `box2d+liquidfun/` | Grid, contacts, pressure, groups, body coupling |
+| `lf_particle_system.c` | sibling `box2d+liquidfun/` | Pressure, groups, body coupling |
+| `lf_cells.c`, `lf_contact_search.c` | sibling `box2d+liquidfun/` | Particles sorted by grid cell; contacts over the sorted cells |
 | `wasm_wrapper.c` | sibling `box2d/src/` | `EMSCRIPTEN_KEEPALIVE` exports + global `g_particles` |
 | `physicsApi.js` | this repo | `cwrap` + center+half → WASM AABB |
 | `box2dCommandRing` | this repo | Main/logic → physics worker (no `postMessage` blobs) |
@@ -53,7 +54,7 @@ Groups are contiguous `[firstIndex, lastIndex)`. `SolveZombie` is **order-preser
 
 Emit: `groupFlags` packed in `SET_LIQUIDFUN_EMIT` (bits 17–20). Demo: **Y** ice = solid\|rigid box group + dynamic `Box` bodies.
 
-`QueryAABB` / `RayCast` walk the particle spatial hash (cell = diameter), not a full O(N) scan. Grid rebuilt at query time (same cells as last contact step if called right after physics).
+`QueryAABB` / `RayCast` walk the cells their box touches (cell = diameter), not a full O(N) scan. The particles are sorted again at query time (same cells as last contact step if called right after physics).
 
 ---
 
@@ -187,7 +188,7 @@ LiquidFun `Solve` order (algorithm port, zlib notice — not pasted C++). Box2D 
 
 Each particle **sub-step** (default `subSteps=1`):
 
-1. `BuildGrid` (hash sized from **live count**, not `maxParticles`) + `FindParticleContacts`. Each particle's cell `(ix,iy)` is cached (`cellX`/`cellY`) right here and reused everywhere else that would otherwise recompute `GetCell` (`ForEachParticleNearShape`, `SolveBarrier`).
+1. `SortCells` + `FindParticleContacts`. The particles are sorted by cell (`lf_cells.c`, a counting sort), so the three cells of a row are one run of positions in memory and the search reads it four particles at a time (`lf_contact_search.c`). The cells cover the box round the particles; when that box has more than four cells a particle, cells share buckets and a run is filtered by distance. Everything else that looks for particles near a place walks the same sorted cells (`ForEachParticleNearShape`, `SolveBarrier`, `CapturePairs`, the queries).
 2. **One shared `OverlapAABB`** (swept-cloud AABB — see step 7) feeds both `FindBodyContacts` and `SolveCollision`; `FindBodyContacts` itself does `GetClosestPoint` + `TestPoint` per candidate shape. Signed distance: `weight = 1 - d/diameter` (**can be > 1** inside). `contact.normal = -n` (particle toward body). Reduced `mass = 1/invMassSum`. **No axis-snap.**
 3. `RemoveSpuriousBodyContacts` only if `strictContactCheck` (config default **false**, genuinely wired through now — see Scene API). Sort by index then weight; keep ≤3; project along the inverse normal; drop if that probe is not on/in the fixture.
 4. Flagged (Google-ish order after contacts): `SolveReactive` (pair recapture, then clear bit), Force, Viscous, **Repulsive**, Powder, Tensile, Solid, **ColorMixing**. Then gravity / pressure / damping.

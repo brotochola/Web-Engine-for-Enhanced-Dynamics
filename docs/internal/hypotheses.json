@@ -29534,7 +29534,7 @@
       "id": "DX-SIMD",
       "kind": "wasm",
       "area": "all",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "SIMD where it can still pay: a plan of ten rows after E-607, each judged in a small scene that does only its one thing",
       "aliases": [
@@ -29546,15 +29546,15 @@
         "SIMD_PLAN.md#DX-SIMD"
       ],
       "records": [],
-      "result": "",
-      "statusText": "The owner, 2026-12-11: the goal is the best engine for whatever a game does with it, not Predator; the cheap SIMD changes are approved. Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. The gains on paper are in water, plain sprites and bullets. Every gain is an estimate; the premises are records.",
-      "next": "In order: E-614 and E-611 on the code of E-607, E-613, E-615, E-616, W15, E-609, E-610, with one sitting for the cheap ones; E-608 is large and its first read decides; E-612 is not worth its cost today."
+      "result": "Done 2026-12-11: ten rows kept, E-616 dropped, E-612 not worth building; E-618 left.",
+      "statusText": "Done 2026-12-11. Each kept row lowered its worker 4 of 4 pairs on the owner's PC, in a small scene of its own (SIMD_PLAN.md has the table).",
+      "next": "E-618, if its kernel reaches 1.2 times."
     },
     {
       "id": "E-608",
       "kind": "wasm",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "LiquidFun's contact search over particles sorted by cell: 3 contiguous runs a particle instead of 9 hashed lists, then four lanes",
       "aliases": [
@@ -29565,7 +29565,9 @@
       "refs": [
         "SIMD_PLAN.md#E-608"
       ],
-      "records": [],
+      "records": [
+        "R-2447"
+      ],
       "result": "",
       "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: the search is 60.7 % of the LiquidFun step in Node (2026-09-14); liquidFunStress ?water=1.5 physics 7.3 ms (R-2395). Estimate: physics -7 to -18 % there.",
       "next": "Read the step's split by pass in Chrome, and its share of the physics worker, first. Then the kernel on liquidFunPassProfileMicrobench.mjs, scalar runs and lanes judged apart; the same contacts in the same order; both builds of the fork."
@@ -29735,9 +29737,9 @@
       "records": [
         "R-2444"
       ],
-      "result": "",
+      "result": "Dropped 2026-12-11: 0.1 ms a worker, and none with the default of one spatial worker (R-2444).",
       "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Every spatial worker reads every active entity and drops those of other rows, two in three with three workers. Premise: 29 % of the spatial frame in the bench (R-0685), 12.5 % in Predator (R-0508). Estimate: -3 to -10 % of spatial; nothing with one worker.",
-      "next": "Port today's JavaScript to the stale C copy of spatialRebuildWasmMicrobench.mjs (R-1248), add the reject in f32x4, time both with two and three workers."
+      "next": ""
     },
     {
       "id": "E-640",
@@ -29867,6 +29869,47 @@
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11. Waits for DX-GPUPARITY.",
       "next": "The demos one by one, Predator last and no worse in any worker; a few sparks a frame measured too, where the CPU is cheap and a GPU layer adds a draw. Then ParticleComponent, the integrator and lists in C and the CPU half of the emitter go, and emitGpu becomes emit, no alias."
+    },
+    {
+      "id": "E-617",
+      "kind": "wasm",
+      "area": "physics",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "LiquidFun's queries sort the particles only when one moved since the last query",
+      "aliases": [
+        "water queries",
+        "particle_query_aabb sort",
+        "lfCells_SortIfMoved"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-617"
+      ],
+      "records": [
+        "R-2448"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11 while measuring E-608: 48 queries a tick sorted some 20 000 particles 48 times, and liquidFunQuery gained only 9 % here.",
+      "next": ""
+    },
+    {
+      "id": "E-618",
+      "kind": "wasm",
+      "area": "prerender",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The sprite collect's cull rejects four entities at a time, in every mode (bodies and y-sort too)",
+      "aliases": [
+        "cull reject simd",
+        "collect_sprites cull lanes"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-618"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11, seen while building E-609: the cull reads Transform in every mode, so a float32 screen over four consecutive ids could help scenes E-609 does not reach. Not timed.",
+      "next": "Kernel first: preRenderCollectWasmMicrobench.mjs, the cases cull, turned and predator; under 1.2 times it closes."
     }
   ],
   "records": [
@@ -53021,6 +53064,24 @@
         "5fb3f0d8",
         "25e94caf"
       ]
+    },
+    {
+      "id": "R-2447",
+      "date": "2026-12-11",
+      "time": "07:16",
+      "timeFrom": "recorded",
+      "title": "E-608: water's contacts on particles sorted by cell, physics −27 % at water=1.5",
+      "verdict": "kept",
+      "text": "**LiquidFun's contact search over particles sorted by cell, four at a time: physics 6.92 → 5.03 ms (−27 %) on this PC; GitHub's machines −21 to −28 % in the\nsame scene. Kept.** 2026-12-11. Built b8f1d4e3, and in the Box2D fork af97f9b (`lf_cells.c`, `lf_contact_search.c`). A\ncounting sort puts a row's three cells in one run of x, y and id; a particle reads 3 runs, not 9 hashed lists. Its six\nreaders walk the sorted cells and the lists are gone. The read that came first: the search was 33 to 41 % of the physics\nworker in that scene.\n\n- **This PC**, Chrome, a window that draws, 4 pairs each, 4 of 4: `liquidFunStress ?water=1.5` physics 6.92 → 5.03 ms;\n  `liquidFunBodyCouple` 6.10 → 4.38; `liquidFunQuery` 10.94 → 9.89 (its sorts are E-617's).\n\n| Physics worker, GitHub | Linux | ARM | Windows | VMs less |\n| --- | --- | --- | --- | --- |\n| `liquidFunStress ?water=1.5` | −21 to −24 % | −21 to −23 % | −24 to −28 % | 9 of 9 |\n| `liquidFunStress ?water=3` | −30, −33 % | −24, −24 % | −26, −26 % | 6 of 6 |\n| `liquidFunBodyCouple` | −30, −31 % | −24, −24 % | −23, −28 % | 6 of 6 |\n| `liquidFunManyShapes` | −40, −42 % | −29, −31 % | −36, −38 % | 6 of 6 |\n| `liquidFunQuery` | −57, −72 % | −20, −35 % | −12, −55 % | 6 of 6 |\n\n- **Kernels** (6 VMs): the whole LiquidFun step 1.9 to 2.6 times faster, the contact pass 3.5 to 6.7, 10 000 scattered\n  particles 1.9 to 3.6.\n- **The same answers, bit for bit**: the old and the new module, SIMD and plain, 1 and 2 sub-steps, 1 and 4 threads. Two new\n  files are built without `-ffast-math` (since E-617: the pragma first used is ignored for wasm), so lanes, plain C and a later compiler agree.\n- **Sparse worlds:** past four to eight cells a particle, cells share buckets; runs stay runs and others' particles are left\n  out. Tested with bodies of water very far apart.\n- **Without water:** Boids level (12 VMs), Box2D's step alone −0.2 to +0.4 % (8 VMs). Predator on GitHub's Windows could not be\n  settled: its physics is 1.1 ms there and the same code against itself swings −6 to +16 % a VM. On this PC: physics 1.04 → 1.05 ms (4 pairs).\n  At crowd 2.5, with E-617, 8 pairs: pre-render, which the change cannot reach, +5.9 % by pairs (6 of 8 worse) on equal medians\n  (6.31 ms); the old code against itself read +3.6 % with single pairs from −7 to +14 %. Box2D's step alone here: 0.691 → 0.684\n  ms, the same checksum.\n- Module 434 934 → 438 482 B (+1.5 KB gzip). One allocation a system; a sort allocates nothing."
+    },
+    {
+      "id": "R-2448",
+      "date": "2026-12-11",
+      "time": "07:16",
+      "timeFrom": "recorded",
+      "title": "E-617: a water query sorts only when a particle moved, physics −67 % with 48 queries a tick",
+      "verdict": "kept",
+      "text": "**A water query sorts the particles only when one moved since the last query: physics −67 % in a scene of 48 queries a tick\n(10.08 → 3.28 ms), on this PC. Kept.** 2026-12-11. Built 6b21744d, and in the Box2D fork 1c015e2 (`lfCells_SortIfMoved`).\n\n- **Why:** `QueryAABB` and `RayCast` sorted every particle each time, as the old code rebuilt its lists. The worker answers them\n  one by one while logic waits, so a tick of 48 queries over some 20 000 particles was 48 sorts. E-608 alone gave this scene\n  −9 % here (10.94 → 9.89).\n- **How:** a query keeps the positions it sorted and compares them first, bit for bit, a few microseconds. Nobody has to say\n  that a particle moved: a step, a new or a dead one and a write through the shared arrays are all seen (a test for each).\n- **This PC**, Chrome, a window that draws, 4 pairs: `liquidFunQueryStressScene` physics 10.08 → 3.28 ms, 4 of 4.\n  `liquidFunStress ?water=1.5`, which asks nothing, 5.10 → 4.97. Not run on GitHub's machines.\n- **Found on the way:** clang ignores `#pragma float_control` for wasm, so E-608's two files had `-ffast-math` on. Their options\n  in `wasm/CMakeLists.txt` (fork fa652ad) turn it off now; the same contacts, bit for bit, and no slower."
     }
   ],
   "leads": [

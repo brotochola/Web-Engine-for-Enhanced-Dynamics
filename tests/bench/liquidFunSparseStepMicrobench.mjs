@@ -1,5 +1,5 @@
 // L1: step with ~10k particles spaced > diameter (almost no contacts).
-// Isolates ComputeSweptCloudAABB + BuildGrid vs contact-heavy L2.
+// Isolates ComputeSweptCloudAABB + the particles' sort by cell vs contact-heavy L2.
 //
 // Usage:
 //   node tests/bench/liquidFunSparseStepMicrobench.mjs
