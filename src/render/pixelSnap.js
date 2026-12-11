@@ -12,7 +12,8 @@
  * origin kept its fractional size on screen, and wherever that size's fraction was under a half (16 px pieces at zoom
  * 1.2 or 1.45) neighbours left a column of background between them, every few pieces. Such a sprite is a pixel wider or
  * narrower from place to place, as pixel art at a fractional zoom has to be. A turned or sheared sprite still rounds its
- * origin and keeps its shape. The GPU particles snap the same way, round the middle of their picture.
+ * origin and keeps its shape. A particle snaps the same way, but a turned one's middle lands in the middle of a pixel: on
+ * the corner of four, a spark a pixel wide would cover either all four or none.
  */
 import { replaceOnce } from './shaderEdit.js';
 
@@ -29,35 +30,37 @@ function squareTest(corners) {
 
 /** The GLSL snap: v moved by the rounding of its place on the stage, brought back through the transform's inverse. */
 const SNAP_GLSL = `
-// Pixel snap (pixelSnap.js): this origin on the stage's pixel grid; aInstXY keeps the true place.
-vec2 weedSnapXY(vec2 v) {
+// Pixel snap (pixelSnap.js): this place on the stage's pixel grid; aInstXY keeps the true one. at: 0.0 the pixels' corners,
+// 0.5 their middles.
+vec2 weedSnapXY(vec2 v, float at) {
   mat3 m = uWorldTransformMatrix * uTransformMatrix;
   vec2 p = (m * vec3(v, 1.0)).xy;
-  vec2 d = floor(p + 0.5) - p;
+  vec2 d = floor(p + 0.5 - at) + at - p;
   float det = m[0][0] * m[1][1] - m[1][0] * m[0][1];
   return det != 0.0 ? v + vec2(m[1][1] * d.x - m[1][0] * d.y, m[0][0] * d.y - m[0][1] * d.x) / det : v;
 }
 // N-302: an axis-aligned sprite's corner on the grid (its neighbours' shared edges land on the same pixel); a turned or
-// sheared one's origin.
-vec2 weedSnapWorld(vec2 origin, vec2 corner, bool square) {
-  return square ? weedSnapXY(origin + corner) : weedSnapXY(origin) + corner;
+// sheared one's origin, at turnedAt.
+vec2 weedSnapWorld(vec2 origin, vec2 corner, bool square, float turnedAt) {
+  return square ? weedSnapXY(origin + corner, 0.0) : weedSnapXY(origin, turnedAt) + corner;
 }
 `;
 
 const SNAP_WGSL = `
-// Pixel snap (pixelSnap.js): this origin on the stage's pixel grid; aInstXY keeps the true place.
-fn weedSnapXY(v: vec2<f32>) -> vec2<f32> {
+// Pixel snap (pixelSnap.js): this place on the stage's pixel grid; aInstXY keeps the true one. at: 0.0 the pixels' corners,
+// 0.5 their middles.
+fn weedSnapXY(v: vec2<f32>, at: f32) -> vec2<f32> {
   let m = globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let p = (m * vec3<f32>(v, 1.0)).xy;
-  let d = floor(p + 0.5) - p;
+  let d = floor(p + 0.5 - at) + at - p;
   let det = m[0][0] * m[1][1] - m[1][0] * m[0][1];
   if (det == 0.0) { return v; }
   return v + vec2<f32>(m[1][1] * d.x - m[1][0] * d.y, m[0][0] * d.y - m[0][1] * d.x) / det;
 }
-// N-302: an axis-aligned sprite's corner on the grid; a turned or sheared one's origin.
-fn weedSnapWorld(origin: vec2<f32>, corner: vec2<f32>, square: bool) -> vec2<f32> {
-  if (square) { return weedSnapXY(origin + corner); }
-  return weedSnapXY(origin) + corner;
+// N-302: an axis-aligned sprite's corner on the grid; a turned or sheared one's origin, at turnedAt.
+fn weedSnapWorld(origin: vec2<f32>, corner: vec2<f32>, square: bool, turnedAt: f32) -> vec2<f32> {
+  if (square) { return weedSnapXY(origin + corner, 0.0); }
+  return weedSnapXY(origin, turnedAt) + corner;
 }
 `;
 
@@ -69,7 +72,7 @@ fn weedSnapWorld(origin: vec2<f32>, corner: vec2<f32>, square: bool) -> vec2<f32
 export function pixelSnapGlsl(source, corners = true) {
   let out = replaceOnce(source, 'void main() {', `${SNAP_GLSL}\nvoid main() {`, 'the pixel snap (a sprite vertex shader)');
   out = replaceOnce(out, 'vec2 world = (isShear ? sheared : spun) + aInstXY;',
-    `vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, ${squareTest(corners)});`, 'the pixel snap (the corner)');
+    `vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, ${squareTest(corners)}, 0.0);`, 'the pixel snap (the corner)');
   return out;
 }
 
@@ -81,24 +84,24 @@ export function pixelSnapGlsl(source, corners = true) {
 export function pixelSnapWgsl(source, corners = true) {
   let out = replaceOnce(source, '@vertex', `${SNAP_WGSL}\n@vertex`, 'the pixel snap (a sprite WGSL)');
   out = replaceOnce(out, 'let world = select(spun, sheared, isShear) + aInstXY;',
-    `let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), ${squareTest(corners)});`, 'the pixel snap (the corner)');
+    `let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), ${squareTest(corners)}, 0.0);`, 'the pixel snap (the corner)');
   return out;
 }
 
-/** gpuParticle.vert.glsl on the pixel grid, as a sprite. */
+/** gpuParticle.vert.glsl on the pixel grid: a sprite's rule, with a turned particle's middle in the middle of a pixel. */
 export function particleSnapGlsl(source, corners = true) {
   const what = 'the pixel snap (the particles\' vertex shader)';
   return replaceOnce(replaceOnce(source, 'void main() {', `${SNAP_GLSL}\nvoid main() {`, what),
     'vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
-    `vec2 world = weedSnapWorld(center, vec2(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'});`, what);
+    `vec2 world = weedSnapWorld(center, vec2(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'}, 0.5);`, what);
 }
 
-/** gpuParticle.wgsl on the pixel grid, as a sprite. */
+/** The same for gpuParticle.wgsl. */
 export function particleSnapWgsl(source, corners = true) {
   const what = 'the pixel snap (the particles\' WGSL)';
   return replaceOnce(replaceOnce(source, '@vertex', `${SNAP_WGSL}\n@vertex`, what),
     'let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
-    `let world = weedSnapWorld(center, vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'});`, what);
+    `let world = weedSnapWorld(center, vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'}, 0.5);`, what);
 }
 
 /**

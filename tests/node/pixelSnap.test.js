@@ -10,28 +10,28 @@ const count = (s, part) => s.split(part).length - 1;
 test('N-271, N-302: the sprite sources snap their drawn corners (axis-aligned) or origin, and keep aInstXY true', () => {
   const square = '!isShear && abs(s) < 1e-4';
   const vert = pixelSnapGlsl(read('instancedSprite.vert.glsl'));
-  assert.equal(count(vert, 'vec2 weedSnapXY(vec2 v)'), 1);
-  assert.equal(count(vert, 'vec2 weedSnapWorld(vec2 origin, vec2 corner, bool square)'), 1);
-  assert.ok(vert.includes(`vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, ${square});`));
+  assert.equal(count(vert, 'vec2 weedSnapXY(vec2 v, float at)'), 1);
+  assert.equal(count(vert, 'vec2 weedSnapWorld(vec2 origin, vec2 corner, bool square, float turnedAt)'), 1);
+  assert.ok(vert.includes(`vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, ${square}, 0.0);`));
   assert.ok(vert.indexOf('vec2 weedSnapWorld') < vert.indexOf('void main()'), 'the functions come before main');
 
   const wgsl = pixelSnapWgsl(read('instancedSprite.wgsl'));
   assert.equal(count(wgsl, 'fn weedSnapXY('), 1);
   assert.equal(count(wgsl, 'fn weedSnapWorld('), 1);
-  assert.ok(wgsl.includes(`let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), ${square});`));
+  assert.ok(wgsl.includes(`let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), ${square}, 0.0);`));
 
   assert.throws(() => pixelSnapGlsl('void main() {}'), /pixel snap/);
 });
 
-test('the particles snap as the sprites do: the corners of an unturned one, the middle of a turned one', () => {
+test('the particles snap as the sprites do: the corners of an unturned one, the middle of a turned one to the middle of a pixel', () => {
   const corner = 'local.x * c - local.y * s, local.x * s + local.y * c';
   const vert = particleSnapGlsl(read('gpuParticle.vert.glsl'));
-  assert.equal(count(vert, 'vec2 weedSnapXY(vec2 v)'), 1);
-  assert.ok(vert.includes(`vec2 world = weedSnapWorld(center, vec2(${corner}), abs(s) < 1e-4);`));
+  assert.equal(count(vert, 'vec2 weedSnapXY(vec2 v, float at)'), 1);
+  assert.ok(vert.includes(`vec2 world = weedSnapWorld(center, vec2(${corner}), abs(s) < 1e-4, 0.5);`));
   const wgsl = particleSnapWgsl(read('gpuParticle.wgsl'));
   assert.equal(count(wgsl, 'fn weedSnapXY('), 1);
-  assert.ok(wgsl.includes(`let world = weedSnapWorld(center, vec2<f32>(${corner}), abs(s) < 1e-4);`));
-  assert.ok(particleSnapGlsl(read('gpuParticle.vert.glsl'), false).includes(`vec2(${corner}), false);`), 'pixelSnapCorners false');
+  assert.ok(wgsl.includes(`let world = weedSnapWorld(center, vec2<f32>(${corner}), abs(s) < 1e-4, 0.5);`));
+  assert.ok(particleSnapGlsl(read('gpuParticle.vert.glsl'), false).includes(`vec2(${corner}), false, 0.5);`), 'pixelSnapCorners false');
 });
 
 test('N-271: applyPixelSnap changes the backend\'s sprite and particle sources once', () => {
@@ -50,11 +50,11 @@ test('N-271: applyPixelSnap changes the backend\'s sprite and particle sources o
 });
 
 /** weedSnapXY as the shaders write it (column-major mat3: m[col][row]), in float64. */
-function snapLikeShader(m, v) {
+function snapLikeShader(m, v, at = 0) {
   const px = m[0][0] * v[0] + m[1][0] * v[1] + m[2][0];
   const py = m[0][1] * v[0] + m[1][1] * v[1] + m[2][1];
-  const dx = Math.floor(px + 0.5) - px;
-  const dy = Math.floor(py + 0.5) - py;
+  const dx = Math.floor(px + 0.5 - at) + at - px;
+  const dy = Math.floor(py + 0.5 - at) + at - py;
   const det = m[0][0] * m[1][1] - m[1][0] * m[0][1];
   return [v[0] + (m[1][1] * dx - m[1][0] * dy) / det, v[1] + (m[0][0] * dy - m[0][1] * dx) / det];
 }
@@ -83,6 +83,32 @@ test('N-271: the snap lands on the grid the packs used, and on whole pixels unde
     const py = m[0][1] * s[0] + m[1][1] * s[1] + m[2][1];
     assert.ok(Math.abs(px - Math.round(px)) < 1e-6 && Math.abs(py - Math.round(py)) < 1e-6);
   }
+});
+
+// A turned dot 1.2 px wide, as a blast's debris at its smallest. Its middle in the middle of a pixel covers that pixel at
+// every angle and place; on the corner of four it covered none of them seven times in ten, and all four the rest.
+test('a turned particle about a pixel wide always draws one pixel', () => {
+  const half = 0.6;
+  const m = [[1, 0, 0], [0, 1, 0], [-40.37, -12.81, 1]];
+  const pixelsOf = (v, angle, at) => {
+    const [x, y] = snapLikeShader(m, v, at);
+    const [cx, cy, c, s] = [x + m[2][0], y + m[2][1], Math.cos(angle), Math.sin(angle)];
+    let covered = 0;
+    for (let py = Math.floor(cy) - 2; py <= cy + 2; py++) {
+      for (let px = Math.floor(cx) - 2; px <= cx + 2; px++) {
+        const [dx, dy] = [px + 0.5 - cx, py + 0.5 - cy];
+        if (Math.abs(dx * c + dy * s) <= half && Math.abs(dy * c - dx * s) <= half) covered++;
+      }
+    }
+    return covered;
+  };
+  const onCorners = new Set();
+  for (let i = 0; i < 500; i++) {
+    const v = [60 + i * 0.173, 30 + i * 0.091];
+    assert.equal(pixelsOf(v, i * 0.37, 0.5), 1);
+    onCorners.add(pixelsOf(v, i * 0.37, 0));
+  }
+  assert.deepEqual([...onCorners].sort(), [0, 4], 'what the corner did');
 });
 
 // N-302: a floor of 16 px pieces edge to edge at zoom 1.2 (19.2 px on screen). Each piece's left edge is its origin, its
@@ -124,8 +150,8 @@ test('N-302: corners on the grid leave no seam between pieces edge to edge at a 
 test('N-302: renderer.pixelSnapCorners false snaps every sprite\'s origin, its size on screen kept', () => {
   const gl = { spriteVert: read('instancedSprite.vert.glsl') };
   applyPixelSnap(gl, false, false);
-  assert.ok(gl.spriteVert.includes('vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, false);'));
+  assert.ok(gl.spriteVert.includes('vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, false, 0.0);'));
   const gpu = { sprite: read('instancedSprite.wgsl') };
   applyPixelSnap(gpu, true, false);
-  assert.ok(gpu.sprite.includes('let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), false);'));
+  assert.ok(gpu.sprite.includes('let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), false, 0.0);'));
 });
