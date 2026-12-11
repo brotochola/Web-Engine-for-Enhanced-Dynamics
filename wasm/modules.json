@@ -550,6 +550,20 @@
       ],
       "maxMemoryPages": 32768,
       "test": true
+    },
+    {
+      "name": "liquidFunContactSearch",
+      "source": "wasm/test/liquidFunContactSearch.c",
+      "output": "tests/fixtures/wasm/liquidFunContactSearch.wasm",
+      "exports": [
+        "build_list",
+        "find_list",
+        "sort_cells",
+        "find_runs",
+        "find_lanes"
+      ],
+      "maxMemoryPages": 8192,
+      "test": true
     }
   ]
 }
