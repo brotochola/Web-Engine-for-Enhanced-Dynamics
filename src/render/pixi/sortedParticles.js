@@ -2,7 +2,7 @@
  * The particles that stand among the entities (their own, and a layer's of `sortWithEntities`), for one renderer worker. Nothing
  * is sorted and the entities' batch is not cut: each pixel of the particles tests the depth, which holds the floor place of
  * the sprite shown there. The sprites leave it themselves in a view with pixel depth (pixelDepth.js); in any other, a
- * depth-only draw after theirs does (placeMark.js), only while such a layer has live particles.
+ * depth-only draw after theirs does (placeMark.js), only while such a layer has live particles and only where they are.
  *
  * The particles' draws go in the entities' root, after the entities' own: first every layer's solid pixels, which write
  * their depth, then every layer's soft ones, by the layers' zIndex.
@@ -21,6 +21,11 @@ import { pixelDepthTerms } from '../pixelDepth.js';
 import { PlacedPicture } from '../placedPicture.js';
 import { NO_ZONE, entityZones } from '../placeMark.js';
 import { layerIsVisible } from './layerHelpers.js';
+
+/** Screen px round the particles in which the mark is drawn: a snapped one is moved by a part of one. */
+const BOX_MARGIN = 2;
+/** World px past every world's. */
+const EVERYWHERE = 1e30;
 
 /** The places' texture as _writeCameraRtTransform takes a layer: the camera into it. */
 const PLACES_VIEW = Object.freeze({ resolution: PLACES_SCALE });
@@ -56,6 +61,8 @@ export class PixiSortedParticles {
     /** This frame's view of the floor (FLOOR_VIEW). */
     this._view = new Float32Array(FLOOR_VIEW.WORDS);
     this._zones = new Float32Array([0, NO_ZONE, 0]);
+    /** Min x, min y, max x, max y of the world this frame's particles are in: the mark's. */
+    this._box = new Float32Array(4);
   }
 
   /**
@@ -121,12 +128,22 @@ export class PixiSortedParticles {
     const marked = !batch.pixelDepthOn;
     this._updateZones(batch);
     view[FLOOR_VIEW.BAND] = marked ? 0 : this._zones[2];
+    const box = this._box;
+    box[0] = EVERYWHERE;
+    box[1] = EVERYWHERE;
+    box[2] = -EVERYWHERE;
+    box[3] = -EVERYWHERE;
     let live = false;
     for (let i = 0; i < layers.length; i++) if (this._updateLayer(layers[i], viewHeight)) live = true;
     if (this._mark === null) return;
+    const margin = BOX_MARGIN / (worker._renderZoom || 1);
+    box[0] -= margin;
+    box[1] -= margin;
+    box[2] += margin;
+    box[3] += margin;
     if (live && marked && batch.mesh.visible) {
       this._mark.setView(view);
-      this._mark.show(batch.mesh.geometry, this._zones, worker.globalEntityCount | 0);
+      this._mark.show(batch.mesh.geometry, this._zones, worker.globalEntityCount | 0, box);
     } else {
       this._mark.hide();
     }
@@ -152,6 +169,7 @@ export class PixiSortedParticles {
     const display = worker._layerRuntime[cl.layerName];
     const shown = cl.gpu.drawnParticles > 0 && layerIsVisible(cl.layerId);
     if (soft.zIndex !== display.zIndex) soft.zIndex = display.zIndex;
+    if (shown) this._growBox(cl.gpu);
     if (picture !== null) {
       if (shown) picture.show(this._view, worker.canvasWidth, worker.canvasHeight, viewHeight, display.blendMode, display.alpha);
       else picture.hide();
@@ -166,6 +184,19 @@ export class PixiSortedParticles {
       solid.alpha = alpha;
     }
     return shown;
+  }
+
+  /** The mark reaches a shown layer's particles; a look's picture may have pixels anywhere. */
+  _growBox(gpu) {
+    if (!gpu.look) {
+      gpu.growBox(this._box);
+      return;
+    }
+    const box = this._box;
+    box[0] = -EVERYWHERE;
+    box[1] = -EVERYWHERE;
+    box[2] = EVERYWHERE;
+    box[3] = EVERYWHERE;
   }
 
   /** A sorted look layer's particles' places, drawn the frame its picture is, before the picture goes among the entities. */

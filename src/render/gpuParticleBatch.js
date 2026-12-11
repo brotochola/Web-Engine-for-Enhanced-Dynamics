@@ -124,8 +124,6 @@ class RingDraw {
     });
     /** The one of them that draws the particles' lights: the last, in a scene that has them. */
     this.light = passes[passes.length - 1].kind === GPU_PARTICLE_PASS.LIGHT ? this.meshes[passes.length - 1] : null;
-    /** Sim ms the last light of the calls read so far is gone at. */
-    this._litUntil = -Infinity;
   }
 
   /** Rebind the atlas, its lookup and the anim-start lookup. */
@@ -149,7 +147,6 @@ class RingDraw {
     // A renderer that was away for more than the ring holds sends the ring.
     const rows = Math.min((calls - list.taken) >>> 0, callRows);
     this.recipes.send((calls - rows) >>> 0, rows);
-    if (this.light !== null) this._noteLights(calls, rows);
     const fitted = list.left === 0;
     list.list(calls, clock, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0);
     if (fitted && list.left > 0) {
@@ -159,18 +156,8 @@ class RingDraw {
     this.geometry.instanceCount = list.count;
     const shows = list.count > 0;
     for (let p = 0; p < this.meshes.length; p++) this.meshes[p].visible = shows;
-    if (this.light !== null) this.light.visible = shows && clock[0] < this._litUntil;
+    if (this.light !== null) this.light.visible = shows && list.lit();
     return list.count;
-  }
-
-  /** The calls published since the last frame, `rows` of them up to count `calls`: until when they may light. */
-  _noteLights(calls, rows) {
-    const { callRows, recipeBits, calls: floats, epoch } = this.ring;
-    for (let k = calls - rows; k < calls; k++) {
-      const row = k & (callRows - 1);
-      if (recipeBits[row * GPU_RECIPE_WORDS + GPU_RECIPE.TINT_MAX] < 0x1000000) continue;
-      this._litUntil = Math.max(this._litUntil, epoch[0] + floats[row * GPU_CALL_WORDS + GPU_CALL.END_F]);
-    }
   }
 
   destroy() {
@@ -299,6 +286,18 @@ export class GpuParticleLayerBatch {
       group.uniforms.uGpuParticles[3] = view[FLOOR_VIEW.BAND];
       if (this.look) group.uniforms.uPlacesPad = view[FLOOR_VIEW.PAD];
       group.update();
+    }
+  }
+
+  /** `box` (min x, min y, max x, max y of the world) grown to hold the particles this frame draws. */
+  growBox(box) {
+    for (let r = 0; r < this.rings.length; r++) {
+      const { count, box: own } = this.rings[r].calls;
+      if (count === 0) continue;
+      for (let k = 0; k < 2; k++) {
+        box[k] = Math.min(box[k], own[k]);
+        box[k + 2] = Math.max(box[k + 2], own[k + 2]);
+      }
     }
   }
 

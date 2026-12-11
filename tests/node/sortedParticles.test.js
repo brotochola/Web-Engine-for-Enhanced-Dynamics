@@ -183,6 +183,20 @@ for (const webgpu of [false, true]) {
     assert.deepEqual([...mark._zones], [0, NO_ZONE, 8, 0], 'all at zIndex 0; the entity count');
   });
 
+  test(`${api}: the mark is drawn where the particles in view are, and everywhere under a look`, { concurrency: false }, () => {
+    const { px, blood, drawFrame } = setup(webgpu);
+    px.entitiesBatch.mesh.visible = true;
+    emit('blood');
+    drawFrame();
+    const mark = px.entitiesBatch.placeMark;
+    const [minX, minY, maxX, maxY] = blood.gpu.rings.find((ring) => ring.calls.count > 0).calls.box;
+    assert.ok(minX < maxX && minY < maxY);
+    assert.deepEqual([...mark._particles], [minX - 2, minY - 2, maxX + 2, maxY + 2].map(Math.fround), 'two screen px wider');
+    emit('fire');
+    drawFrame();
+    assert.ok(mark._particles[0] < -1e29 && mark._particles[3] > 1e29, 'a look may put a pixel anywhere');
+  });
+
   test(`${api}: a look layer's places go into a small texture, made when first drawn and let go of with its picture`, { concurrency: false }, () => {
     const { px, fire, drawFrame, drawn } = setup(webgpu);
     px._renderZoom = 2;
