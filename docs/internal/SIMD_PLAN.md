@@ -2,7 +2,7 @@
 
 Filed and done on 2026-12-11, at the owner's word, after a float32 screen over four candidates took `Ray.hasLineOfSight`
 (E-607) from 1.46 times the JavaScript to 3.3. Every kernel and the hot JavaScript were read for the places the same idea
-reaches. Ten rows were built and stayed, one was built and left out, one was not worth building.
+reaches. Eleven rows were built and stayed, one was built and left out, one was not worth building.
 
 **What decided (the owner):** the goal is the best engine on the web for whatever a developer builds with it, not a faster
 Predator. Each row was judged in a small scene that does only that one thing, made when it was missing; Predator only
@@ -17,6 +17,7 @@ guarded against a loss.
 | E-617 | water's queries sort only when a particle moved | physics 10.08 → 3.28 | `liquidFunQueryStressScene` |
 | W15 | the pose publish | physics 4.62 → 3.98 | `boidsScene`, `freeBodiesStressScene` |
 | E-609 | plain sprites four ids at a time | pre-render 1.58 → 0.65 | `bunnyMarkStressScene ?bunnies=60000` |
+| E-618 | the collect's cull | pre-render 3.17 → 2.00 | `bigWorldCullStressScene ?sprites=200000&view=0.1` |
 | E-610 | compound solids' edges | pre-render 2.23 → 1.76 | `compoundVisPolyStressScene ?ringSegments=64` |
 | E-613 | neighbour aggregates | spatial 6.54 → 5.13 | `neighborAggregatesStressScene` |
 | E-615 | what moved, in a scene without physics | spatial 4.00 → 3.71 | `stationarySpatialWideScene` |
@@ -34,19 +35,14 @@ Each row's numbers, GitHub's machines included, are in its records.
 - **The layout gives more than the lanes.** A gather costs four loads a column. The two largest gains came from data already
   in a row: particles sorted by cell (E-608), and entities whose ids follow each other (E-609).
 - **A run of ids needs a way out.** With half the entities dead, tries that find no run cost more than they save: wait 4, 8 …
-  256 rows after each failed one, in a function apart from the other scenes' loop.
+  256 rows after each failed one, in a function apart from the other scenes' loop. A screen that
+  only shortens the list, before the walks, needs no second copy of them (E-618).
 - A test that stops early beats lanes that finish it: a polygon's edges two at a time were 1 to 6 % slower (E-611).
 - **What was closed on plain C is worth a second look with lanes** (the owner): W15 had been dropped on a guess of 1.3 times.
   E-616 had tied, and stays out.
 - **Comparing is cheaper than being told.** A query keeps the positions it sorted and compares them, some microseconds, in place
   of a flag that every writer would have to raise (E-617).
 - A call into wasm costs 4 to 5 ns. One call a ray is nothing; one call a setter is all of it.
-
-## Left
-
-### E-618 — the cull's reject four at a time
-
-In pre-render's collect. It reads the transform in every mode, so scenes with bodies and y-sort could gain too. Not timed.
 
 ## Looked at and left alone
 

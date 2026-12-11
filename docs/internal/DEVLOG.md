@@ -19,7 +19,8 @@ exact test, so every ray hits what it hit before. Looking for somebody in a crow
 **The big ones were about order.** Water was a pile of lists: to find a drop's neighbours the engine hopped around
 memory. Now the drops are sorted by where they are, and the neighbours are next to each other. The physics of a full basin
 went from 6.9 ms a frame to 5.0, with the same contacts in the same order. Sprites were already in order and nobody had noticed:
-sixty thousand bunnies went from 1.6 ms to 0.65.
+sixty thousand bunnies went from 1.6 ms to 0.65. And what the camera does not see is now dropped four at a time: a world of
+two hundred thousand sprites costs a third less.
 
 **Asking the water a question was the silly one.** A game that asks "who is in this box" forty-eight times a frame
 sorted every drop forty-eight times. Now it looks first whether any of them moved. That scene's physics went from
