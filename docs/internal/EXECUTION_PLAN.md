@@ -3675,7 +3675,9 @@ plan (2026-11-10) moved the sine alone to the GPU; that is step 1 here, and it d
 
 **What a game could notice (the owner's OK before the merge):**
 - A column written by hand (`DecorationComponent.tint[i] = …`) on a decoration without a parent marks nothing, so it would
-  not show. The setters do. Either that is the rule, or a cheap check finds it: decide with step 2's numbers.
+  not show. **Decided (owner, 2026-12-11):** games use the facade or the setters by index (`Decoration.setTint(i, tint)`), and
+  nothing looks for a hand-written column. The guide says so. No demo writes one: Buenos Aires writes `alpha`, `localX` and
+  `localY` of its cars' lights, which are attached and stay on today's path.
 - `rotation` gives the swayed angle today: it would work it out when read, by the same formula.
 - `particle.swayFrequencyBuckets` and `decoration.swayDecimation` have no use left and go.
 
@@ -3705,19 +3707,17 @@ the world and up to 100 000 in view**.
 
 **Judged by** the particle worker, pre-render and Pixi in step 0's scene, and the GPU on both cards; Predator, Misty Field
 and Buenos Aires as guards (no worker 3 % worse, the same picture). **Size:** half a day to a day of work. **After**
-DX-ONEEMIT (one emit, the CPU particles gone), which edits the same files. DX-GPUCROWD is the same idea for characters: what
-this builds (chunks, marks, order by depth) should serve it.
+DX-ONEEMIT (one emit, the CPU particles gone), which edits the same files. DX-GPUCROWD, the same idea for characters, is
+parked (owner, 2026-12-11).
 
 ### E-645 Decorations hidden by the zoom still sway
 
-**Premise (read in the code, 2026-12-11):** at `preRender.hideDecorationsAtZoom` or under, pre-render draws no decoration
-(`_decorationZoomAlpha` 0), but the particle worker does not look at that zoom and sways those on screen all the same. In
-Predator at crowd 2.5 no tuft is drawn (R-2057) and the sway was 19.7 % of the particle worker (R-1100).
-**Plan:** `updateDecorationSway` returns at that zoom or under. A loop is a formula of the time, so it comes back where it
-should be; an impulse holds its phase, as it does off screen. The screen test stays: the attached pass reads its flags.
-Test: no sway at the zoom, the right facing on the first frame back. About 20 minutes; under the 6 ms floor, so kept as
-hygiene. Owner: particle. The owner liked it (2026-12-11) and then asked for nothing to be touched: it waits for his go.
-E-203 makes it unnecessary for decorations without a parent.
+**Done 2026-12-11.** At `preRender.hideDecorationsAtZoom` or under, pre-render draws no decoration, but the particle worker
+swayed those on screen all the same: in Predator at crowd 2.5 no tuft is drawn (R-2057) and the sway was 19.7 % of that
+worker (R-1100). `updateDecorationSway` now returns there. Both workers ask one rule (`src/util/decorationZoom.js`). The
+skipped frames leave no trace: the first one back writes the same bytes (`decorationSwayWasm.test.js`).
+**Left as it was:** the screen test, whose flags the attached pass reads, and the sway of attached decorations, which that
+pass works out with their place.
 
 ### E-204 Fill rate, step 0: GPU time, overdraw and mipmaps zoomed out
 

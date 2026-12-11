@@ -168,7 +168,9 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
   for (let k = 1; k <= visible[0]; k++) if (visible[k] > maxVisible) maxVisible = visible[k];
   assert.ok(visible[0] > 1000 && maxVisible > 65535, `${visible[0]} in view, up to slot ${maxVisible}`);
 
-  // Sway through the worker's own path against its JS sway: impulses and large angles past 65 535 too.
+  // Sway through the worker's own path against its JS sway: impulses and large angles past 65 535 too. At this zoom the
+  // defaults hide the decorations, which then do not sway (E-645): here it fades none.
+  worker.decorationFadeStartZoom = 0;
   for (let i = 1; i < n; i += 3) D.isItOnScreen[i] = 1;
   for (let i = 65537; i < n; i += 997) {
     if (!D.active[i]) continue;

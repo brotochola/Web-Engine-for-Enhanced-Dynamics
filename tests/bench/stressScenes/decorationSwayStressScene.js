@@ -211,6 +211,9 @@ export class DecorationSwayStressScene extends Scene {
       swayFrequencyBuckets: SWAY_BUCKETS,
     },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 256 },
+    // E-645: what the zoom hides does not sway, and this camera (0.15) is under the zoom that hides by default. They are
+    // drawn here, up to maxVisibleRenderables.
+    preRender: { startFadingDecorationsAtZoom: 0 },
     lighting: { enabled: false },
   };
 

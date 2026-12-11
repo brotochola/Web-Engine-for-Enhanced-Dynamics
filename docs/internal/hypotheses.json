@@ -11413,7 +11413,8 @@
       "records": [
         "R-0854",
         "R-1424",
-        "R-2469"
+        "R-2469",
+        "R-2472"
       ]
     },
     {
@@ -28553,7 +28554,7 @@
       "id": "DX-GPUCROWD",
       "kind": "dx",
       "area": "render",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-09",
       "title": "The crowd layer (DX-GPUANIM phase 8): scripted crowds without physics as records resident on the GPU, written only on change, no pre-render rows, ordered by a depth key from the ground y, a layer kind next to GPU particles",
       "aliases": [
@@ -28564,10 +28565,12 @@
       "refs": [
         "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
       ],
-      "records": [],
+      "records": [
+        "R-2471"
+      ],
       "result": "",
-      "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09): the owner's yes of 2026-11-30, \"last\"; nothing built. The plan's phase 8 has the model (the fork's GpuCrowd: dirty runs, depthKey, alpha test, a second pass for translucent layers) and the fork's limits to fix (4 character-index bits, no cull, one global L).",
-      "next": "Ask the owner whether it is wanted now (a game with scripted crowds), then the plan's phase 8; measure at 50k to 200k on both GPUs against phase 6 (lpcCrowdScene)."
+      "statusText": "Split out of DX-GPUANIM when it closed (2026-12-09), nothing built. Parked by the owner on 2026-12-11: not interested.",
+      "next": "Only if the owner asks for it: the model and the limits to fix are in the plan's phase 8."
     },
     {
       "id": "N-538",
@@ -30150,7 +30153,7 @@
       "id": "E-645",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-11",
       "title": "Decorations hidden by the zoom (preRender.hideDecorationsAtZoom) still sway in the particle worker",
       "aliases": [
@@ -30161,11 +30164,12 @@
         "EXECUTION_PLAN.md#E-645"
       ],
       "records": [
-        "R-2469"
+        "R-2469",
+        "R-2470"
       ],
-      "result": "",
-      "statusText": "Found 2026-12-11 reading the code: Predator at crowd 2.5 draws no grass (R-2057) and its sway was 19.7 % of the particle worker (R-1100). Nothing built.",
-      "next": "updateDecorationSway returns at that zoom or under, with a test of the first frame back. The owner liked it and then asked for nothing to be touched: waits for his go."
+      "result": "Kept 2026-12-11: no sway at preRender.hideDecorationsAtZoom or under; the first frame back writes the same bytes.",
+      "statusText": "Found 2026-12-11 reading the code; done the same day on the owner's go.",
+      "next": ""
     }
   ],
   "records": [
@@ -53386,6 +53390,37 @@
       "title": "E-203's plan rewritten with the owner: decorations stay on the CPU, the GPU draws from a copy; E-645 filed (hidden decorations still sway)",
       "verdict": "note",
       "text": "**A talk with the owner about grass on the GPU; plan only, nothing built and nothing measured.**\n\n- He asked when work belongs on the GPU, now that it takes the animations and the particles, and said what he wants: 100 000 to 1 000 000 tufts that sway, y-sorted, very light.\n- **The answer:** the sine alone does not pay (about 0.08 ms a frame in Predator, worked out from E-119 and R-0571). Visiting, choosing and copying every decoration every frame does: a million planted and 20 000 drawn took 8.41 ms of particle, 3.58 of pre-render and 2.40 of Pixi on 2026-11-13 (R-0973).\n- **What he decided:** the decorations stay on the CPU, with queryCircle, spawn, despawn and references as today; every kind of edge and texture, since this is an engine and not a game; light and shadow as they are now.\n- E-203's plan is rewritten for that (EXECUTION_PLAN.md#E-203): a copy on the GPU sent on change, chunks, order by depth, six steps with a stop after the first.\n- Found on the way, E-645: the particle worker sways decorations the zoom hides."
+    },
+    {
+      "id": "R-2470",
+      "date": "2026-12-11",
+      "time": "14:30",
+      "timeFrom": "recorded",
+      "title": "E-645 kept: decorations the zoom hides do not sway in the particle worker",
+      "verdict": "kept-hygiene",
+      "text": "**Kept as hygiene: decorations the zoom hides do not sway.** At `preRender.hideDecorationsAtZoom` and under pre-render draws no decoration, and the particle worker swayed those on screen all the same: 19.7 % of it in Predator at crowd 2.5 (R-1100), where no tuft is drawn (R-2057).\n\n- Both workers ask one rule (`src/util/decorationZoom.js`); `updateDecorationSway` returns where it gives 0.\n- The skipped frames leave no trace: the first one back writes the same bytes, with and without the frequency grid, an impulse's phase included (`decorationSwayWasm.test.js`; it fails without the change).\n- `decorationSwayStressScene` stands at zoom 0.15 with the default thresholds, so it would have measured nothing: it now fades none, and draws up to 256 of them (`8ca3c5df`). Its numbers from before are not comparable in pre-render and Pixi.\n- `test:node` 4758, `test:demos` 222. No scene timed yet: the worker is under the 6 ms floor.\n- Left: the attached decorations' sway at such a zoom, worked out with their place.",
+      "commits": [
+        "8ca3c5df",
+        "e3d7d2cb"
+      ]
+    },
+    {
+      "id": "R-2471",
+      "date": "2026-12-11",
+      "time": "14:30",
+      "timeFrom": "recorded",
+      "title": "DX-GPUCROWD parked: the owner is not interested in the crowd layer",
+      "verdict": "note",
+      "text": "The owner, 2026-12-11: \"DX-GPUCROWD, estacionala, no me interesa\". Parked, nothing built. It comes back only if he asks for it."
+    },
+    {
+      "id": "R-2472",
+      "date": "2026-12-11",
+      "time": "14:30",
+      "timeFrom": "recorded",
+      "title": "E-203: the setters mark the GPU's copy, hand-written columns do not count (owner)",
+      "verdict": "note",
+      "text": "The owner's call for E-203, 2026-12-11: games do not write a decoration's columns by hand (`DecorationComponent.tint[i] = …`); they use the facade or the setters by index (`Decoration.setTint(i, tint)`), which exist already. So the GPU's copy is marked by the setters alone and nothing looks for a hand-written column. The guide says so. No demo writes a world decoration's columns."
     }
   ],
   "leads": [

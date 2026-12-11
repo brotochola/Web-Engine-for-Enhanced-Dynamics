@@ -770,7 +770,7 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
 - `types/weed.d.ts`, `src/index.js`, `docs/guide/` (examples must run), NEXT_RELEASE.
 - A demo with `.lpc` characters (the owner picks which), lit once phase F's maps exist.
 
-### Phase 8 — the crowd layer (owner: yes, last)
+### Phase 8 — the crowd layer (parked by the owner, 2026-12-11: DX-GPUCROWD)
 - The fork's model inside WeedJS, for scripted crowds without physics:
   - records resident on the GPU, written only on change (`GpuCrowd.flush`'s dirty runs);
   - no pre-render rows;
