@@ -2,20 +2,18 @@ import WEED from '/src/index.js';
 
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResource, LAYER_KIND, BLEND_MODES, PARTICLE_EASE, rng } = WEED;
 
-// GPU particles (LAYER_KIND.GPU_PARTICLES) among y-sorted "trees": smoke columns and fire from ParticleEmitter.emitGpu,
-// bouncing CPU sparks from ParticleEmitter.emit, so the two kinds are seen together. A visual check and a load knob
-// for the renderer (`?columns=`, `?count=`).
+// Particles among y-sorted "trees": smoke columns and fire in layers of their own (LAYER_KIND.GPU_PARTICLES) and bouncing
+// sparks in the entities', seen together. A visual check and a load knob for the renderer (`?columns=`, `?count=`).
 //   ?backend=webgl|webgpu   default webgl
 //   ?sort=0|1               the GPU layers' sortWithEntities (default 1): trees in front of a column hide it
 //   ?columns=<n>            smoke columns started every second (default 6)
-//   ?count=<n>              GPU particles per column (default 400)
+//   ?count=<n>              particles per column (default 400)
 //   ?look=1                 the smoke layer goes through a look shader (its density pass is GPU particles)
 //   ?pack=pixi              Pixi packs the entities itself
 //   ?hold=<n>               n columns started at once, alive for the whole run, and none after (columns is ignored):
 //                           the same particles stay from frame to frame
-//   ?trail=<n>              n movers (at most 1024) that each call emitGpu every tick, one particle with a second of
-//                           life a call, on a layer of their own whose rings go to the logic worker: the call-per-tick
-//                           pattern (E-161). With ?sort=1 each particle stands at its own row.
+//   ?trail=<n>              n movers (at most 1024) that each emit every tick, one particle with a second of life an
+//                           emit, on a layer of their own: the emit-per-tick pattern (E-161). With ?sort=1 each particle stands at its own row.
 //   ?res=<f>                the smoke and fire layers' resolution (E-431: drawn into a target that share of the canvas
 //                           with ?sort=0 and no look); left out, the layers' default
 
@@ -69,7 +67,7 @@ export class Tree extends GameObject {
   }
 }
 
-/** Starts smoke columns and fire on a timer from the logic worker, and throws CPU sparks with them. */
+/** Starts smoke columns and fire on a timer from the logic worker, and throws sparks with them. */
 export class Smoker extends GameObject {
   static components = [];
 
@@ -119,9 +117,8 @@ export class Smoker extends GameObject {
   _column(count, heldMs) {
     const x = 160 + rng() * (WORLD_W - 320);
     const y = 220 + rng() * (WORLD_H - 300);
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'smoke',
-      heighted: true,
       count,
       x: { min: x - 10, max: x + 10 },
       y: { min: y - 4, max: y + 4 },
@@ -138,9 +135,8 @@ export class Smoker extends GameObject {
       tint: { from: 0x9a9a9a, to: 0x3c3c3c },
       texture: '_whiteCircle_64x64',
     });
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'fire',
-      heighted: true,
       count: Math.max(1, count >> 2),
       x: { min: x - 8, max: x + 8 },
       y,
@@ -161,6 +157,7 @@ export class Smoker extends GameObject {
 /** A trail mover's call, one object for every call (x and y are set before each). */
 const TRAIL_CALL = {
   layer: 'trail',
+  flat: true,
   count: 1,
   x: 0,
   y: 0,
@@ -172,7 +169,7 @@ const TRAIL_CALL = {
   texture: '_whiteCircle_64x64',
 };
 
-/** Circles its own centre and leaves a GPU particle every tick (?trail=). */
+/** Circles its own centre and leaves a particle every tick (?trail=). */
 export class Trailer extends GameObject {
   static components = [];
 
@@ -192,7 +189,7 @@ export class Trailer extends GameObject {
     this.y = y;
     TRAIL_CALL.x = x;
     TRAIL_CALL.y = y;
-    ParticleEmitter.emitGpu(TRAIL_CALL);
+    ParticleEmitter.emit(TRAIL_CALL);
   }
 }
 
@@ -227,7 +224,7 @@ export class GpuParticlesStressScene extends Scene {
         kind: LAYER_KIND.GPU_PARTICLES,
         zIndex: 3.7,
         maxParticles: 120000,
-        gpuRings: { main: 0, logic: 1, particle: 0 },
+       
         blendMode: BLEND_MODES.ADD,
         sortWithEntities: SORT,
       },

@@ -3,11 +3,11 @@ import WEED from '/src/index.js';
 const { Scene, GameObject, ParticleEmitter, Camera, SharedResource, LAYER_KIND, rng } = WEED;
 
 /**
- * GPU particles that land and leave their decal (emitGpu's stayOnTheFloor), over a plain floor, all thrown in one tick: a
+ * GPU particles that land and leave their decal (an emit's stayOnTheFloor), over a plain floor, all thrown in one tick: a
  * drop that shows on the floor must go on showing, first as the particle held still, then as its decal. Filmed
  * (filmScene.mjs --keep-frames), a spot that shows, goes and shows again is a decal that came up late.
  *
- * `?drops=` (20000), `?perCall=` (8) particles an emitGpu, `?bounces=` (0), `?zoom=` (1), `?again=` ms between bursts
+ * `?drops=` (20000), `?perCall=` (8) particles an emit, `?bounces=` (0), `?zoom=` (1), `?again=` ms between bursts
  * (3000), `?together=1` (all fall straight down and land in the same frame), `?backend=webgpu`.
  */
 const P = WEED.params;
@@ -42,9 +42,8 @@ export class Thrower extends GameObject {
     const calls = LandingSettings.drops[0] / perCall;
     const together = LandingSettings.together[0] === 1;
     for (let k = 0; k < calls; k++) {
-      ParticleEmitter.emitGpu({
+      ParticleEmitter.emit({
         layer: 'drops',
-        heighted: true,
         count: perCall,
         x: (W - VIEW_W) / 2 + rng() * VIEW_W,
         y: (H - VIEW_H) / 2 + rng() * VIEW_H,
@@ -75,7 +74,7 @@ export class LandingDecalsScene extends Scene {
     renderer: { backend: P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
     lighting: { enabled: false },
     layers: {
-      drops: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.5, maxParticles: 524288, gpuRings: { main: 0, logic: 1, particle: 0 }, sortWithEntities: true },
+      drops: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.5, maxParticles: 524288, sortWithEntities: true },
     },
   };
 

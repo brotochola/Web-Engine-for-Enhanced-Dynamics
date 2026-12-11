@@ -104,9 +104,8 @@ export class Smoker extends GameObject {
   /** The column: puffs that start thick and small at the fire, and rise with the wind, wider and thinner. */
   puffs({ x, y }, count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'smoke',
-      heighted: true,
       count,
       x: { min: x - 9, max: x + 9 },
       y: { min: y - 9, max: y + 9 },
@@ -126,9 +125,8 @@ export class Smoker extends GameObject {
 
   embers({ x, y }, count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'embers',
-      heighted: true,
       count,
       x: { min: x - 9, max: x + 9 },
       y: { min: y - 9, max: y + 9 },
@@ -148,9 +146,8 @@ export class Smoker extends GameObject {
   /** Thin and close to the floor, over the whole view, drifting with the wind. */
   mist(count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'smoke',
-      heighted: true,
       count,
       x: { min: LEFT - 80, max: LEFT + VIEW_W },
       y: { min: TOP, max: TOP + VIEW_H + 30 },

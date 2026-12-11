@@ -83,8 +83,9 @@ class PuffEmitter extends GameObject {
     this.elapsedMs += deltaTime;
     if (this.elapsedMs < PUFF_AT_MS) return;
     this.emitted = true;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'puff',
+      flat: true,
       count: 24,
       x: { min: W / 2 - 20, max: W / 2 + 20 },
       y: { min: PUFF_Y - 6, max: PUFF_Y + 6 },
