@@ -40,7 +40,7 @@ import { ShapeType } from '../../src/util/configDefaults.js';
 import { bindEntityIdWidth, EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
 import { packSpatialPairStamp, spatialJsClass } from '../reference/spatialGather.mjs';
 import { getColliderBounds, getCellRange, _boundsResult, _cellRangeResult, SHAPE_CIRCLE } from '../../src/util/colliderUtils.js';
-import { createSpatialPublishMemory } from '../../src/util/spatialPublishMemory.js';
+import { createSpatialPublishMemory, spatialPublishMemoryBytes } from '../../src/util/spatialPublishMemory.js';
 import { resolveNeighborAggregates } from '../../src/util/neighborAggregatesSpec.js';
 import { checksumInts, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import {
@@ -167,6 +167,30 @@ async function loadSpatialWorkers(count, variant, makeOverride) {
   return workers;
 }
 
+const POSE_COLUMNS = ['x', 'y', 'rotC', 'rotS'];
+const lineUp = (bytes) => Math.ceil(bytes / 64) * 64;
+const MEMORY_COMPONENTS = [Transform, RigidBody, Collider, SpriteRenderer];
+const componentBytes = (n) => MEMORY_COMPONENTS.reduce((sum, C) => sum + lineUp(C.getBufferSize(n)), 0) + POSE_COLUMNS.length * lineUp(n * 4);
+
+/** The components' blocks and the pose columns in `memory` from `byte` on: the buffers entries that bind them in a worker. */
+function componentsAfter(memory, byte, n) {
+  const { buffer } = memory;
+  const out = { componentData: {}, componentDataByte: {} };
+  let at = byte;
+  for (const C of MEMORY_COMPONENTS) {
+    // A worker's init keeps the views a component has: those of an earlier setup in this process are of another memory.
+    C.clearArrays();
+    out.componentData[C.name] = buffer;
+    out.componentDataByte[C.name] = at;
+    at += lineUp(C.getBufferSize(n));
+  }
+  for (const column of POSE_COLUMNS) {
+    Transform[column] = new Float32Array(buffer, at, n);
+    at += lineUp(n * 4);
+  }
+  return out;
+}
+
 export async function setupSpatialKernel(opts = {}) {
   const n = opts.n ?? 16500;
   const workersCount = opts.workers ?? 3;
@@ -176,7 +200,6 @@ export async function setupSpatialKernel(opts = {}) {
   const idWidth = opts.idWidth === 32 ? 32 : 16;
   bindEntityIdWidth(idWidth);
   const { buffers, gridMetadata } = spatialBuffers(cfg, n);
-  buffers.componentData = coreComponentData(n);
   buffers.messageSpawnGen = new SharedArrayBuffer(n * 2);
   // E-199: `opts.aggregates` (with `opts.types`) gives the preset's classes neighbour aggregates: a function of the
   // classes by name (stand-ins, for ofType) that returns { [className]: its static neighborAggregates }.
@@ -185,14 +208,20 @@ export async function setupSpatialKernel(opts = {}) {
   // Poses, rows, candidates and (E-78) the grid in the publish memory, as sceneSharedBuffers builds it; a
   // function in `opts.publishMemory` is a factory, so a kernel can lay out more regions. `opts.wasm` is the
   // scene's wasm switches (T7); `opts.js` ({ publish: 'js' | 'kernel' }) runs the JS search on the workers.
+  const grid = { totalCells: gridMetadata.totalCells, cellByteSize: 4 + cfg.maxEntitiesPerCell * gridMetadata.entityIdBytes };
+  // Transform, Collider, SpriteRenderer, RigidBody and the pose columns go in the publish memory too, after its regions:
+  // a scene's engine block has them together, and the spatial kernels read them there.
+  const inBlock = typeof opts.publishMemory !== 'function';
+  const componentsByte = inBlock ? lineUp(spatialPublishMemoryBytes(n, cfg.maxNeighbors, workersCount, grid, aggregates)) : 0;
+  const pages = Math.ceil((componentsByte + componentBytes(n)) / 65536);
+  const place = inBlock ? { memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }), baseByte: 0 } : null;
   const mem = typeof opts.publishMemory === 'function'
     ? opts.publishMemory(n, cfg.maxNeighbors, workersCount, gridMetadata)
-    : createSpatialPublishMemory(n, cfg.maxNeighbors, workersCount, {
-        totalCells: gridMetadata.totalCells,
-        cellByteSize: 4 + cfg.maxEntitiesPerCell * gridMetadata.entityIdBytes,
-      }, null, aggregates);
+    : createSpatialPublishMemory(n, cfg.maxNeighbors, workersCount, grid, place, aggregates);
   if (!mem) throw new Error('no publish memory');
   bindPublishMemory(buffers, gridMetadata, mem);
+  if (inBlock) Object.assign(buffers, componentsAfter(mem.memory, componentsByte, n));
+  else buffers.componentData = coreComponentData(n);
 
   const jsMake = opts.js ? (Base) => spatialJsClass(Base, opts.js) : null;
   const make = jsMake && opts.make ? (Base) => opts.make(jsMake(Base)) : jsMake || opts.make;

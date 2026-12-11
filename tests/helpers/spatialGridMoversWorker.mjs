@@ -442,13 +442,17 @@ function frameWorld(f) {
 }
 
 // ---- The checksum ----------------------------------------------------------------------------
-const memWords = new Int32Array(k.mem.buffer);
+// The publish memory but its scratch: each frame's lists.
+const SCRATCH = ['lists', 'rebuilds'];
+const memWords = Object.entries(k.mem.regions).filter(([name]) => !SCRATCH.includes(name))
+  .map(([, { byte, bytes }]) => new Int32Array(k.mem.buffer, byte, bytes >> 2));
 function hashWords(h, words, n = words.length) {
   for (let i = 0; i < n; i++) h = Math.imul(h ^ words[i], 16777619) >>> 0;
   return h;
 }
 function checksum() {
-  let h = hashWords(2166136261, memWords);
+  let h = 2166136261;
+  for (const words of memWords) h = hashWords(h, words);
   for (const w of workers) {
     for (const c of [
       w._ownedEntityCount,
