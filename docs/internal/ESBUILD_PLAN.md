@@ -1,7 +1,22 @@
 # DX-ESBUILD — the bundles built with esbuild, as fast to run as webpack's
 
 Filed 2026-12-11 at the owner's word: use esbuild without losing the bundles' speed, in the kernels and in the scenes.
-Nothing built, nothing measured for it yet. It takes up N-172, closed 2026-11-28.
+It takes up N-172, closed 2026-11-28.
+
+**Closed the same day (2026-12-11): esbuild is not used, and a build takes 23 s instead of 59, with the same code in it.**
+
+| Step | What came out |
+| --- | --- |
+| EB-1, where the 59 s went | Terser 22 s, `scripts/shaderStrip.js` 10, Babel 9, webpack itself 7, the wrapping passes 5 |
+| EB-0, a kernel through a real build in d8 | `tests/bench/kernelThroughBuild.mjs` sees N-172's loss: +33.5 % on the setters, +18 % on neighbour rows |
+| The loss's cause | A binding that crosses an ES module file: V8 reads its cell again at each use, also in the file that exports it. `const` written as `var`, constants not inlined and kept names each change nothing |
+| Its cure, a local `const` for each one | The kernels level (+4.2, −0.2 %); Predator at crowd 2.5 from +36 % to +10 % in logic (8 pairs, 2 won), physics +11, renderer +9. Not today's speed: dropped |
+| EB-2, esbuild as webpack's minifier | 4.0 s a worker pass against 21.0, but the workers' code +7.6 % in gzip, +12.7 % with class names kept, which the engine needs: it leaves the unused functions inside a module's scope, which Terser removes. Past the 5 % below: dropped, no scene run |
+| What made the build faster | The shader stripper 9.1 → 3.3 s, Babel out (the same statements, 21.0 → 13.3 s a worker pass), the debug and the production build at once |
+
+EB-3 and EB-4 were not built: they were for dropping webpack, and no one waits for that at 23 s. What would open this again: V8
+folding imported bindings (the kernel tool says so in two minutes), or esbuild removing unused code inside functions. Not
+looked for: what the last 10 % of the cured build is. The rest of this file is the plan as it was filed.
 
 **The bar.** A bundle that runs as fast as today's and weighs about the same, built in seconds. If the code it makes is
 slower, the faster build does not matter and webpack stays.
