@@ -56,6 +56,7 @@ import {
 } from '../blastforgeScene/explosions.js';
 import { PRESETS } from '../blastforgeScene/explosionPresets.js';
 import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
+import { allActionsBut } from '../img/lpc/fileActions.js';
 import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs } from './gore.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, RigidBody, Collider, Transform } = WEED;
@@ -76,26 +77,8 @@ export const DEFAULT_PEOPLE = [...LPC_PEOPLE.slice(0, 12), ...POLICE];
 
 /** The actions a person plays. */
 export const ACTIONS_PLAYED = ['idle', 'walk', 'fall_forward', 'blast_launch', 'blast_fly', 'blast_land', 'get_up'];
-/**
- * Every action demos/img/lpc's files have (the generator's export of 2026-12-08). The scene loads only ACTIONS_PLAYED
- * (and the parts): the rest is each character's excludedActions, so their pieces take no room in the atlas. An action a
- * later export adds loads until it is listed here.
- */
-const LPC_FILE_ACTIONS = [
-  'shotgun_walk', 'shotgun_run', 'shotgun_shoot', 'shotgun_aim', 'shotgun_aim_walk', 'shotgun_aim_back', 'shotgun_butt',
-  'm16_walk', 'm16_run', 'm16_shoot', 'm16_aim', 'm16_aim_walk', 'm16_aim_back', 'm16_butt',
-  'ak47_walk', 'ak47_run', 'ak47_shoot', 'ak47_aim', 'ak47_aim_walk', 'ak47_aim_back', 'ak47_butt',
-  'pistol_walk', 'pistol_run', 'pistol_shoot', 'pistol_aim', 'pistol_aim_walk', 'pistol_aim_back', 'pistol_whip',
-  'revolver_walk', 'revolver_run', 'revolver_shoot', 'revolver_aim', 'revolver_aim_walk', 'revolver_aim_back',
-  'revolver_whip', 'fall_forward', 'fall_backward', 'get_up', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin',
-  'walk_look_up', 'walk_look_left', 'walk_look_down', 'walk_look_right', 'run_look_up', 'run_look_left', 'run_look_down',
-  'run_look_right', 'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right', 'phone_look_idle',
-  'phone_idle', 'phone_look_walk', 'phone_walk', 'hands_up', 'kneel_hands_up', 'hit_front', 'hit_back', 'talk', 'guard',
-  'jab', 'cross', 'kick', 'shove', 'baton_strike', 'bag_walk', 'bag_idle', 'panic_run', 'cower', 'hurt_walk',
-  'blast_launch', 'blast_fly', 'blast_land', 'spellcast', 'thrust', 'walk', 'slash', 'shoot', 'hurt', 'climb', 'idle',
-  'jump', 'sit', 'emote', 'run', 'watering', 'combat', '1h_slash', '1h_backslash', '1h_halfslash',
-];
-export const EXCLUDED_ACTIONS = LPC_FILE_ACTIONS.filter((action) => !ACTIONS_PLAYED.includes(action));
+/** The rest of the files' actions: their pieces take no room in the atlas. */
+export const EXCLUDED_ACTIONS = allActionsBut(ACTIONS_PLAYED);
 /** ?allActions=1: no action excluded. */
 const ALL_ACTIONS = WEED.params?.get('allActions') === '1';
 
