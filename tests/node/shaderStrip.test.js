@@ -171,9 +171,9 @@ async function programs(srcUrl, file) {
     'volume map WGSL': () => volume.volumeMapWgsl(f('meshUvFill.wgsl')),
     'volume lamp vertex': () => volume.volumeLampVertex(f('meshUvFill.vert.glsl')),
     'volume lamp WGSL': () => volume.volumeLampWgsl(f('meshUvFill.wgsl')),
-    'sorted particle vertex': () => particles.sortedParticleVertex(f('gpuParticle.vert.glsl')),
+    'sorted particle vertex': () => particles.sortedParticleVertex(f('gpuParticle.vert.glsl'), 'solid'),
     'sorted particle fragment': () => particles.sortedParticleFragment(f('gpuParticle.frag.glsl'), 'solid'),
-    'sorted particle WGSL': () => particles.sortedParticleWgsl(f('gpuParticle.wgsl')),
+    'sorted particle WGSL': () => particles.sortedParticleWgsl(f('gpuParticle.wgsl'), 'solid'),
     'particle places vertex': () => particles.particlePlacesVertex(f('gpuParticle.vert.glsl')),
     'particle places WGSL': () => particles.particlePlacesWgsl(f('gpuParticle.wgsl')),
   };

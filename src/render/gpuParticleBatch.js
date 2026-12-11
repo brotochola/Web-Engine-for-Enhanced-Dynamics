@@ -226,7 +226,7 @@ export class GpuParticleLayerBatch {
     if (opts.textures === null) {
       let source = shaders.gpuParticle;
       if (source && places) source = particlePlacesWgsl(source);
-      else if (source && deep) source = sortedParticleWgsl(source);
+      else if (source && deep) source = sortedParticleWgsl(source, kind);
       return gpuParticleGpuProgram(GpuProgram, source, additive ? 'mainFragAdd' : SORTED_PARTICLE_ENTRIES[kind] || 'mainFrag', name);
     }
     let vertex = shaders.gpuParticleVert;
@@ -236,7 +236,7 @@ export class GpuParticleLayerBatch {
       vertex = particlePlacesVertex(vertex);
       fragment = PARTICLE_PLACES_FRAGMENT;
     } else if (deep) {
-      vertex = sortedParticleVertex(vertex);
+      vertex = sortedParticleVertex(vertex, kind);
       if (!additive) fragment = sortedParticleFragment(fragment, kind);
     }
     return GlProgram.from({ vertex, fragment, name });

@@ -26,7 +26,7 @@ test('a CR LF sprite shader read through shaderSourceLf rewrites as its LF copy 
   assert.equal(spriteIndexedWgsl(shaderSourceLf(wgsl.crlf)), spriteIndexedWgsl(wgsl.lf));
   assert.equal(faceMapWgsl(shaderSourceLf(wgsl.crlf)), faceMapWgsl(wgsl.lf));
   const particle = shader('gpuParticle.vert.glsl');
-  assert.equal(sortedParticleVertex(shaderSourceLf(particle.crlf)), sortedParticleVertex(particle.lf));
+  assert.equal(sortedParticleVertex(shaderSourceLf(particle.crlf), 'solid'), sortedParticleVertex(particle.lf, 'solid'));
 });
 
 test('shaderSourceLf returns LF text as it is and reads a lone CR as a line end', () => {

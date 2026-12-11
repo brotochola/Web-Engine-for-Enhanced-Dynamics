@@ -66,8 +66,8 @@ test('what a pass adds to the vertex main has names of its own, in both language
   const glsl = readEngineShader('gpuParticle.vert.glsl');
   const wgsl = readEngineShader('gpuParticle.wgsl');
   for (const [name, text, added] of [
-    ['GLSL', glsl, 0], ['GLSL by depth', sortedParticleVertex(glsl), 4], ['GLSL places', particlePlacesVertex(glsl), 1],
-    ['WGSL', wgsl, 0], ['WGSL by depth', sortedParticleWgsl(wgsl), 4], ['WGSL places', particlePlacesWgsl(wgsl), 1],
+    ['GLSL', glsl, 0], ['GLSL by depth', sortedParticleVertex(glsl, PASS.SOLID), 4], ['GLSL places', particlePlacesVertex(glsl), 1],
+    ['WGSL', wgsl, 0], ['WGSL by depth', sortedParticleWgsl(wgsl, PASS.SOLID), 4], ['WGSL places', particlePlacesWgsl(wgsl), 1],
   ]) {
     const names = declaredInMain(text);
     assert.equal(names.length, declaredInMain(name.startsWith('GLSL') ? glsl : wgsl).length + added, name);
@@ -78,7 +78,7 @@ test('what a pass adds to the vertex main has names of its own, in both language
 
 test('GLSL: the vertex shader with the particle\'s depth, and with its place in a quad wider by uPlacesPad', () => {
   const source = readEngineShader('gpuParticle.vert.glsl');
-  const deep = sortedParticleVertex(source);
+  const deep = sortedParticleVertex(source, PASS.SOFT);
   assert.equal(count(deep, 'gl_Position = vec4(clip.xy, 0.0, 1.0);'), 0);
   const placed = particlePlacesVertex(source);
   assert.equal(count(placed, 'flat out float vPlace;'), 1);
@@ -97,10 +97,28 @@ test('GLSL: each pass of a plain layer keeps its pixels; the places\' one adds a
   assert.match(PARTICLE_PLACES_FRAGMENT, /finalPlace = vec4\(vPlace \* cover, cover, 0\.0, cover\);/);
 });
 
+test('a particle that shows through everywhere (alpha under 0.5) is left out of the solid pass alone, in both languages', () => {
+  const glsl = readEngineShader('gpuParticle.vert.glsl');
+  const wgsl = readEngineShader('gpuParticle.wgsl');
+  for (const [text, gone, alpha, place] of [
+    [(pass) => sortedParticleVertex(glsl, pass), 'if (vColor.a < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);', '  vColor = vec4(rgb', 'gl_Position = vec4(clip.xy'],
+    [(pass) => sortedParticleWgsl(wgsl, pass), 'if (out.vColor.a < 0.5) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }', '  out.vColor = vec4<f32>(rgb', 'out.position = vec4<f32>(clip.xy'],
+  ]) {
+    const solid = text(PASS.SOLID);
+    assert.equal(count(solid, gone), 1);
+    assert.ok(solid.indexOf(gone) > solid.indexOf(alpha) && solid.indexOf(gone) > solid.indexOf(place), 'once its alpha and its place are set');
+    assert.equal(count(text(PASS.SOFT), gone), 0);
+  }
+});
+
 test('WGSL: an entry a pass', () => {
   const source = readEngineShader('gpuParticle.wgsl');
-  const deep = sortedParticleWgsl(source);
-  for (const entry of ['mainFragSolid', 'mainFragSoft']) assert.equal(count(deep, `fn ${entry}(`), 1, entry);
+  const deep = sortedParticleWgsl(source, PASS.SOFT);
+  assert.equal(count(deep, 'fn mainFragSoft('), 1);
+  assert.equal(count(deep, 'if (c.a >= 0.5) { discard; }'), 1);
+  const solid = sortedParticleWgsl(source, PASS.SOLID);
+  assert.equal(count(solid, 'fn mainFragSolid('), 1);
+  assert.equal(count(solid, 'if (c.a < 0.5) { discard; }'), 1);
   assert.equal(count(deep, 'fn mainFragAdd('), 1, 'an additive layer keeps its own');
   assert.equal(count(deep, 'out.position = vec4<f32>(clip.xy, 0.0, 1.0);'), 0);
   const placed = particlePlacesWgsl(source);

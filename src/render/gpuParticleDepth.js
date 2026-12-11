@@ -8,7 +8,8 @@
  * Nothing is sorted: a solid pixel (alpha 0.5 and up) writes its depth, so the solid ones sort themselves, and a soft one
  * is hidden by what stands in front of it. Two soft ones over each other blend in the order they were emitted.
  *   - GPU_PARTICLE_PASS.SOLID, SOFT: a plain layer's two draws, the solid pixels (depth written) and then the others
- *     (depth tested). An additive layer has no solid pixels: SOFT alone, over its own fragment shader.
+ *     (depth tested). A particle whose alpha is under 0.5 has no solid pixel, whatever its picture: SOLID leaves it out.
+ *     An additive layer has none at all: SOFT alone, over its own fragment shader.
  *   - GPU_PARTICLE_PASS.COLOUR, PLACES: a look layer's two. The first is any look layer's draw into its picture. The second
  *     draws the same particles into a small texture (PLACES_SCALE) of the places they stand at: each adds its place times
  *     its cover, and its cover, with the picture's blend, so their quotient is the mean place of what shows there
@@ -69,12 +70,16 @@ const DEPTH_UNIFORM_GLSL = 'uniform vec4 uDepth; // pixelDepth.js pixelDepthTerm
 const DEPTH_UNIFORM_WGSL = '  uDepth: vec4<f32>, // pixelDepth.js pixelDepthTerms\n';
 const POSITION_GLSL = '  gl_Position = vec4(clip.xy, 0.0, 1.0);\n';
 const POSITION_WGSL = '  out.position = vec4<f32>(clip.xy, 0.0, 1.0);\n';
+const COLOR_OUT_GLSL = '  vColor = vec4(rgb, alpha * uColor.a);\n';
+const COLOR_OUT_WGSL = '  out.vColor = vec4<f32>(rgb, alpha * localUniforms.uColor.a);';
 
-/** gpuParticle.vert.glsl at the particle's depth: a plain layer's. */
-export function sortedParticleVertex(source) {
+/** gpuParticle.vert.glsl at the particle's depth, for a plain layer's SOLID or SOFT pass. */
+export function sortedParticleVertex(source, pass) {
   const { locals, depth } = particleDepthText('float', 'place', 'uGpuParticles.w');
-  const out = replaceOnce(source, 'flat out float vPage;\n', `flat out float vPage;\n${DEPTH_UNIFORM_GLSL}`, VERTEX);
-  return replaceOnce(out, POSITION_GLSL, `${PLACE_GLSL}${locals}  gl_Position = vec4(clip.xy, (${depth}) * 2.0 - 1.0, 1.0);\n`, VERTEX);
+  let out = replaceOnce(source, 'flat out float vPage;\n', `flat out float vPage;\n${DEPTH_UNIFORM_GLSL}`, VERTEX);
+  out = replaceOnce(out, POSITION_GLSL, `${PLACE_GLSL}${locals}  gl_Position = vec4(clip.xy, (${depth}) * 2.0 - 1.0, 1.0);\n`, VERTEX);
+  if (pass !== GPU_PARTICLE_PASS.SOLID) return out;
+  return replaceOnce(out, COLOR_OUT_GLSL, `${COLOR_OUT_GLSL}  if (vColor.a < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n`, VERTEX);
 }
 
 const COLOR_GLSL = '  finalColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a);\n';
@@ -119,8 +124,8 @@ void main() {
 `;
 
 /**
- * The fragment entry of each pass, in sortedParticleWgsl's module or particlePlacesWgsl's (an additive SOFT pass takes
- * the source's mainFragAdd).
+ * The fragment entry of each pass, in its module: sortedParticleWgsl's or particlePlacesWgsl's (an additive SOFT pass
+ * takes the source's mainFragAdd).
  */
 export const SORTED_PARTICLE_ENTRIES = Object.freeze({
   [GPU_PARTICLE_PASS.SOLID]: 'mainFragSolid',
@@ -130,29 +135,20 @@ export const SORTED_PARTICLE_ENTRIES = Object.freeze({
 
 const UNIFORMS_END_WGSL = '}\n@group(2) @binding(0) var uTexture';
 
-/** sortedParticleVertex and sortedParticleFragment for gpuParticle.wgsl: one module, an entry a pass. */
-export function sortedParticleWgsl(source) {
+/** sortedParticleVertex and sortedParticleFragment for gpuParticle.wgsl: a module a pass, with its entry. */
+export function sortedParticleWgsl(source, pass) {
+  const solid = pass === GPU_PARTICLE_PASS.SOLID;
   const { locals, depth } = particleDepthText('let', 'place', 'uniforms.uGpuParticles.w');
   let out = replaceOnce(source, UNIFORMS_END_WGSL, `${DEPTH_UNIFORM_WGSL}${UNIFORMS_END_WGSL}`, WGSL);
   out = replaceOnce(out, POSITION_WGSL, `${PLACE_WGSL}${locals}  out.position = vec4<f32>(clip.xy, ${depth}, 1.0);\n`, WGSL);
+  if (solid) out = replaceOnce(out, COLOR_OUT_WGSL, `${COLOR_OUT_WGSL}\n  if (out.vColor.a < 0.5) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }`, WGSL);
   return `${out}
 @fragment
-fn mainFragSolid(in: VertexOut) -> @location(0) vec4<f32> {
-  let c = mainFragColor(in);
-  if (c.a < 0.5) { discard; }
-  return c;
-}
-
-@fragment
-fn mainFragSoft(in: VertexOut) -> @location(0) vec4<f32> {
-  let c = mainFragColor(in);
-  if (c.a >= 0.5) { discard; }
-  return c;
-}
-
-fn mainFragColor(in: VertexOut) -> vec4<f32> {
+fn ${SORTED_PARTICLE_ENTRIES[pass]}(in: VertexOut) -> @location(0) vec4<f32> {
   let t = textureSample(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), i32(in.vPage + 0.5));
-  return vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, t.a * in.vColor.a);
+  let c = vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, t.a * in.vColor.a);
+  if (${solid ? 'c.a < 0.5' : 'c.a >= 0.5'}) { discard; }
+  return c;
 }
 `;
 }
