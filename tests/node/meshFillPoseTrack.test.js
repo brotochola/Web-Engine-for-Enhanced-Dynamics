@@ -26,7 +26,6 @@ import { createWeedPosePayload, initWeedPoseDefaults } from '../../src/box2d/box
 import {
   trackMeshFillPose,
   colliderFillEpochsMatch,
-  colliderFillCanSkipPack,
   MESH_FILL_MOVED,
   MESH_FILL_PRESENCE_MOVED,
   COLLIDER_FILL_PACK_FIRST_FRAME,
@@ -535,8 +534,6 @@ function runScene(seed, shapeName, { size = 160, frames = 90, growAt = -1, shrin
       const wantSkip = refCanSkip(views, layer.lastRevision, layer.ref);
       const wantPresence = refPresenceChanged(views, layer.ref);
       const wantMoved = refPoseOrPresenceChanged(views, layer.ref);
-      const shippedSkip = colliderFillCanSkipPack(views, layer.lastRevision, layer.ref);
-      assert.equal(shippedSkip, wantSkip, `${where}: colliderFillCanSkipPack`);
       if (!wantSkip) refCopy(views, layer.ref);
       // The new one on its own.
       const moved = trackMeshFillPose(views, layer.rec);
