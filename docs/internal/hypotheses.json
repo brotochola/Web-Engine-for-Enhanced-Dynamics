@@ -30293,6 +30293,35 @@
       "result": "",
       "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
       "next": "Either carry a live emit's row forward when the writer reaches it (each recipe has its own seed, so its particles stay the same; the decals' reader must not stamp it twice, and soft particles keep their order), or two rings a thread by lifespan. 176 bytes a row: 121 600 rows are 21 MB a thread, 32 500 are 6."
+    },
+    {
+      "id": "DX-GPUBULLETS",
+      "kind": "dx",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Bullets drawn as GPU particles: one picture a bullet, a streak that grows out of the muzzle and drains into the hit, unshaded; the trail line and the bullets' queue rows go, and one GPU path for particles, bullets and decorations",
+      "aliases": [
+        "tracer",
+        "_tracer",
+        "bullet look",
+        "bullet trail",
+        "_bulletTrail",
+        "trailWidth",
+        "streakMs",
+        "bullet streak",
+        "unshaded particles",
+        "bullet ends"
+      ],
+      "refs": [
+        "GPU_BULLETS_PLAN.md"
+      ],
+      "records": [
+        "R-2493"
+      ],
+      "result": "",
+      "statusText": "Asked for by the owner, 2026-12-11, in a talk over two games' tracers: no red, not lit (unshaded), no additive blend, no layer of their own in Predator; the CPU's ray from the last position to this one stays and the GPU is told when a bullet ended; the engine's default bullet is Predator's tracer; no garbage, paths unified. Plan only, nothing built. The API was shown to him in the talk: his OK before the merge.",
+      "next": "After the decorations and particles handoff's work (N-640, the Pools panel, the films, E-652, E-647, E-646, and E-645, E-650 and E-203 as far as that session takes them): it edits the same particle files. E-652 and N-640 first in any case. Then step 0, tests/bench/ only."
     }
   ],
   "records": [
@@ -53589,6 +53618,15 @@
       "title": "N-640: the owner wants the halo over the particles behind it, next",
       "verdict": "note",
       "text": "**The owner wants it fixed, 2026-12-11:** blood behind a light's glow drawn over the glow looks wrong (\"imaginate particula de sangre atras del glow de una luz.. queda mal\"). Next after DX-ONEEMIT's merge. The plan in this row's next stands; show it on film, old against new, in a scene with lamps and blood at night."
+    },
+    {
+      "id": "R-2493",
+      "date": "2026-12-11",
+      "time": "20:47",
+      "timeFrom": "recorded",
+      "title": "DX-GPUBULLETS filed: bullets as GPU particles with a streak, unshaded, the CPU's ray kept; one GPU path with particles and decorations (owner)",
+      "verdict": "note",
+      "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
     }
   ],
   "leads": [
