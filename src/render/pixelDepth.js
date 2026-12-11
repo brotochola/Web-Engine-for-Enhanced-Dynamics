@@ -60,7 +60,7 @@ export const FACE_INNER_Z_TIE = 0.25;
  * N-450 (GLSL, in a sprite vertex after its place): the local depthFootY, the world y of the foot the instance stands on
  * for the depth: its y, or with a depth foot code (U 0, untiled) the painter's foot.
  */
-const DEPTH_FOOT_GLSL = `
+export const DEPTH_FOOT_GLSL = `
   // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   float depthFootY = aInstXY.y;
   {
@@ -71,7 +71,7 @@ const DEPTH_FOOT_GLSL = `
   }`;
 
 /** DEPTH_FOOT_GLSL in WGSL (the vertex's `depthFootY`). */
-const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
+export const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   var depthFootY = aInstXY.y;
   let dfFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
   if (dfFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
@@ -119,10 +119,6 @@ const DEPTH_FORMULA = `((${PIXEL_DEPTH_BANDS - 1}.0 - band) * ${PIXEL_DEPTH_FLOO
       + (${PIXEL_DEPTH_PAINTER_STEPS - 1}.0 - painter)) / ${PIXEL_DEPTH_BANDS * PIXEL_DEPTH_FLOOR_STEPS * PIXEL_DEPTH_PAINTER_STEPS}.0`;
 
 /**
- * DX-FACEDEPTH: DEPTH_FORMULA without the floor() of the floor place, where faces are on: a face's depth comes from its
- * vertices, interpolated, so every depth is on that one continuous scale.
- */
-/**
  * N-462: an unshaded pixel (a lamp's halo, a fire), which the edge pass draws testing the depth, goes in front of anything
  * at its own floor place: one floor step nearer, at the last painter step. Its painter step is the instance's low bits,
  * which wrap every PIXEL_DEPTH_PAINTER_STEPS, so a halo drawn a few instances after its own lamp post landed behind it
@@ -140,7 +136,12 @@ const GLOW_IN_FRONT_WGSL = `  if (glow) {
   }
 `;
 
-const DEPTH_FORMULA_FACES = `((${PIXEL_DEPTH_BANDS - 1}.0 - band) * ${PIXEL_DEPTH_FLOOR_STEPS * PIXEL_DEPTH_PAINTER_STEPS}.0
+/**
+ * DX-FACEDEPTH: DEPTH_FORMULA without the floor() of the floor place, where faces are on: a face's depth comes from its
+ * vertices, interpolated, so every depth is on that one continuous scale. The depth of the GPU particles among the
+ * entities too (gpuParticleDepth.js), and of the mark they test in a view without pixel depth (placeMark.js).
+ */
+export const DEPTH_FORMULA_FACES = `((${PIXEL_DEPTH_BANDS - 1}.0 - band) * ${PIXEL_DEPTH_FLOOR_STEPS * PIXEL_DEPTH_PAINTER_STEPS}.0
       + (${PIXEL_DEPTH_FLOOR_STEPS - 1}.0 - u * ${PIXEL_DEPTH_FLOOR_STEPS - 1}.0) * ${PIXEL_DEPTH_PAINTER_STEPS}.0
       + (${PIXEL_DEPTH_PAINTER_STEPS - 1}.0 - painter)) / ${PIXEL_DEPTH_BANDS * PIXEL_DEPTH_FLOOR_STEPS * PIXEL_DEPTH_PAINTER_STEPS}.0`;
 
@@ -157,17 +158,8 @@ function facesDepthGlsl(gbuf) {
   vPainter.x = depthPainter;`;
 }
 
-/**
- * N-189: the painter step (GLSL): the instance index's low bits, counted from the batch's first instance. gl_InstanceID
- * starts at 0 in each draw, and a batch drawn in chunks (GPU particles among the entities: gpuParticleChunks.js) draws
- * from an instance; instanceRangeDraw.js sets uWeedFirstInstance for those draws, so a chunk's steps go on from the one
- * before it, as the G-buffer pass's do over the whole batch.
- */
-const PAINTER_STEP_GLSL = `float((gl_InstanceID + uWeedFirstInstance) & ${PIXEL_DEPTH_PAINTER_STEPS - 1})`;
-const FIRST_INSTANCE_DECL = 'uniform int uWeedFirstInstance;\n';
-
-/** `source`'s declarations with FIRST_INSTANCE_DECL, once. */
-const firstInstanceDecl = (source) => (source.includes(FIRST_INSTANCE_DECL) ? '' : FIRST_INSTANCE_DECL);
+/** The painter step (GLSL): the instance index's low bits. */
+const PAINTER_STEP_GLSL = `float(gl_InstanceID & ${PIXEL_DEPTH_PAINTER_STEPS - 1})`;
 
 /**
  * facesDepthGlsl's work without its outputs (GLSL, in a sprite vertex after its place, and after DEPTH_FOOT_GLSL): the
@@ -256,7 +248,7 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
   return pieceDepthFootGlsl(source
     .replace(
       decl,
-      () => `${decl}flat out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${firstInstanceDecl(source)}${words}${MAPS_TABLE_GLSL}${facesDecl}`,
+      () => `${decl}flat out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${words}${MAPS_TABLE_GLSL}${facesDecl}`,
     )
     .replace(
       pos,
@@ -814,7 +806,7 @@ function gbufSplitCullWgsl(vertex, faces) {
 export function gbufDepthVertex(source, { split = GBUF_SPLIT_NONE, faces = true } = {}) {
   const main = 'void main() {\n';
   if (!hasOnce(source, main)) throw new Error('WeedJS: the G-buffer\'s depth needs the face map\'s shader (main)');
-  let out = source.replace(main, () => `out float vGbufFloor;\nflat out vec3 vGbufPainter;\n${firstInstanceDecl(source)}${main}`);
+  let out = source.replace(main, () => `out float vGbufFloor;\nflat out vec3 vGbufPainter;\n${main}`);
   if (split !== GBUF_SPLIT_NONE) {
     out = gbufOnce(out, '  int tid = int(aInstTexId + 0.5);\n', gbufSplitCullGlsl(split === GBUF_SPLIT_VERTEX, faces), 'its tid');
   }

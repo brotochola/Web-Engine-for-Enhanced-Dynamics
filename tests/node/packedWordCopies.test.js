@@ -20,7 +20,9 @@ import * as piece from '../../src/render/pieceClipTable.js';
 import { ROW_LAYER_SHIFT, spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { CASTER_ID_GLSL, CASTER_ID_WGSL, MAP_TEXEL_WGSL, sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
 import { CLOCK_MASK } from '../../src/util/animationClock.js';
-import { GPU_FLAG } from '../../src/util/gpuParticleLayout.js';
+import {
+  GPU_CALL_PARTICLES, GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_RECIPE_HAS, GPU_RECIPE_HAS_MORE, GPU_WORD_INDEX_BITS,
+} from '../../src/util/gpuParticleLayout.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { MAX_PIECE_LAYERS } from '../../src/util/sceneLoadLimits.js';
 
@@ -132,6 +134,39 @@ test('a GPU particle\'s eases and flags, in GLSL and in WGSL', () => {
     // rgbOf's `bits` is a tint.
     const main = source.slice(source.search(/void main\(|@vertex/));
     assert.deepEqual(bitReads(main, 'bits'), [...fields].sort((a, b) => a - b), name);
+  }
+});
+
+test('a GPU particle\'s recipe: the bits a call has and the draws a particle takes, in GLSL and in WGSL', () => {
+  // Each shader's `HAS_X = 2u` and `DRAW_X = 11u` are the layout's: the shaders and gpuParticleRecord.js draw the same numbers.
+  const constants = (source, prefix) => Object.fromEntries(
+    [...source.matchAll(new RegExp(`\\b${prefix}_([A-Z0-9_]+) = (\\d+)u`, 'g'))].map(([, name, value]) => [name, Number(value)]),
+  );
+  for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
+    const source = readEngineShader(name);
+    const { MORE, ...bits } = constants(source, 'HAS');
+    assert.ok(Object.keys(bits).length >= 8, `${name} has its bits`);
+    assert.deepEqual(bits, Object.fromEntries(Object.keys(bits).map((bit) => [bit, GPU_RECIPE_HAS[bit]])), `${name}: HAS`);
+    assert.equal(MORE, GPU_RECIPE_HAS_MORE, `${name}: the bits whose fields are in the sixth texel`);
+    assert.deepEqual(constants(source, 'DRAW'), GPU_DRAW, `${name}: DRAW`);
+  }
+});
+
+test('a GPU particle\'s floor, its bounce draws and its word, in GLSL and in WGSL', () => {
+  const floor = [
+    GPU_FLOOR.FADE_MASK, at(GPU_FLOOR.MAX_BOUNCES, GPU_FLOOR.BOUNCES_SHIFT), at(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.FRICTION_SHIFT),
+    GPU_FLOOR.STAY, at(GPU_FLOOR.SHARE_MASK, GPU_FLOOR.BOUNCINESS_SHIFT), GPU_FLOOR.DESPAWN >>> 0,
+  ];
+  // What the bounces' draws add to it: the same three fields.
+  const draws = [floor[1], floor[2], floor[4]];
+  // A particle's word: its index in its call, and its call's row over it.
+  const word = [GPU_CALL_PARTICLES - 1, at(2 ** (32 - GPU_WORD_INDEX_BITS) - 1, GPU_WORD_INDEX_BITS)];
+  const ascending = (masks) => [...masks].sort((a, b) => a - b);
+  for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
+    const source = readEngineShader(name);
+    assert.deepEqual(bitReads(source, 'floorBits'), ascending(floor), `${name}: the floor word`);
+    assert.deepEqual(bitReads(source, 'spans'), ascending(draws), `${name}: what the bounces' draws add to it`);
+    assert.deepEqual(bitReads(source, 'particle'), ascending(word), `${name}: the particle's word`);
   }
 });
 

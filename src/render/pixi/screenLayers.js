@@ -258,11 +258,12 @@ export class PixiScreenLayers {
     // (lightEdges.js) need the stencil there on both backends, marked by the mark quad over the entities' depth or by the
     // entities themselves: without one, the light's two halves both drew every pixel (WebGL with pixel depth: the light
     // twice, 839 748 of 921 600 pixels darker in dxCaptureScene ?pitch=50&propWalls=1&hour=22&lightRes=0.5&screen=1).
-    // The attachment holds depth too, so pixel depth orders the painter there as on the canvas.
+    // The attachment holds depth too, so pixel depth orders the painter there as on the canvas, and the GPU particles
+    // among the entities test it (sortedParticles.js).
     const entities = this.worker.entitiesBatch;
     const edges = this.worker.lighting?.lightEdges;
     if (this.sceneDepth !== this.sceneRT && entities !== null
-      && ((this.worker._useWebGpu && entities.pixelDepthOn) || entities.stencilMarkOn === true
+      && ((this.worker._useWebGpu && entities.pixelDepthOn) || entities.stencilMarkOn === true || this.worker.sortedParticles.layers.length > 0
         || (edges && entities.pixelDepthOn))) {
       this.worker._ensureTargetDepth(this.sceneRT);
       this.sceneDepth = this.sceneRT;

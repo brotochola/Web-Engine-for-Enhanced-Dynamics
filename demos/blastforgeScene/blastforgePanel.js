@@ -62,8 +62,7 @@ export function buildBlastPanel({ presets, settings, pixelZoom, fieldLayer, grou
     el('h1', { textContent: 'Blastforge' }),
     el('p', { textContent: 'Pixel-art explosions made of thousands of particles. Click the ground or press Space.' }),
     el('p', {
-      textContent: 'Fire, smoke, dust and embers are GPU particles, sorted among the trees and rocks; sparks and ' +
-        'debris bounce on the CPU.',
+      textContent: 'Fire, smoke, dust, embers, sparks and debris are GPU particles, sorted among the trees and rocks.',
     }),
     el('h2', { textContent: 'Presets' })
   );

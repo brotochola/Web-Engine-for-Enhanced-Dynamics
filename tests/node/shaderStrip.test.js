@@ -109,7 +109,7 @@ async function programs(srcUrl, file) {
   const sun = await m('render/sunShadowMap.js');
   const lamp = await m('render/lampShadowMap.js');
   const volume = await m('render/volumeShadowMap.js');
-  const particles = await m('render/gpuParticleBatch.js');
+  const particles = await m('render/gpuParticleDepth.js');
   const { mipmapBiasSource } = await m('render/mipmapBias.js');
   const { withTwinGlsl } = await m('render/twinTexel.js');
   const f = (name) => withShaderChunks(file(name));
@@ -171,8 +171,11 @@ async function programs(srcUrl, file) {
     'volume map WGSL': () => volume.volumeMapWgsl(f('meshUvFill.wgsl')),
     'volume lamp vertex': () => volume.volumeLampVertex(f('meshUvFill.vert.glsl')),
     'volume lamp WGSL': () => volume.volumeLampWgsl(f('meshUvFill.wgsl')),
-    'particle texture vertex': () => particles.gpuParticleTextureVertex(f('gpuParticle.vert.glsl')),
-    'particle storage WGSL': () => particles.gpuParticleStorageWgsl(f('gpuParticle.wgsl')),
+    'sorted particle vertex': () => particles.sortedParticleVertex(f('gpuParticle.vert.glsl'), 'solid'),
+    'sorted particle fragment': () => particles.sortedParticleFragment(f('gpuParticle.frag.glsl'), 'solid'),
+    'sorted particle WGSL': () => particles.sortedParticleWgsl(f('gpuParticle.wgsl'), 'solid'),
+    'particle places vertex': () => particles.particlePlacesVertex(f('gpuParticle.vert.glsl')),
+    'particle places WGSL': () => particles.particlePlacesWgsl(f('gpuParticle.wgsl')),
   };
 }
 

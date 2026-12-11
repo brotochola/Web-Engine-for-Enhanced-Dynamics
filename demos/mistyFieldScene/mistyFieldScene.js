@@ -7,7 +7,7 @@
 //   ?people=<n>          how many walk (default 400, at most 4000)
 //   ?mist=<n>            puffs in the carpet of mist (default 24 000); ?mist=0 takes all the mist away
 //   ?grass=<n>           tufts of grass (default 60 000)
-//   ?hour=<h>            the hour of the day (default 5.2)
+//   ?hour=<h>            the hour of the day (default 4.8)
 //   ?zoom=<n>            the camera's zoom (default 2)
 //   ?backend=webgpu      the renderer's backend (default webgl)
 //
@@ -15,10 +15,10 @@
 // Walker walks, breathes and stirs the mist at its feet. The grass is decorations: no entity, no tick.
 import WEED from '/src/index.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
-import { FieldThing, FieldTree, fieldAssets, sowGrass } from './fieldThings.js';
+import { FieldThing, FieldTree, fieldAssets, layStoneRing, sowGrass } from './fieldThings.js';
 import { breathe, driftMist, feedFire, layMistCarpet, lightFireflies, mistLayers, mistTextures, stirMist } from './mist.js';
 
-const { Scene, GameObject, Component, LpcAnimComponent, ShadowCaster, LightEmitter, SpriteRenderer } = WEED;
+const { Scene, GameObject, Component, LpcAnimComponent, ShadowCaster, LightEmitter } = WEED;
 const { Camera, Keyboard, Layer, Sun, seededRandom, LAYER_KIND } = WEED;
 
 const numberParam = (name, fallback, min, max) => {
@@ -29,7 +29,7 @@ const numberParam = (name, fallback, min, max) => {
 const PEOPLE = Math.round(numberParam('people', 400, 0, 4000));
 const MIST_PUFFS = Math.round(numberParam('mist', 24000, 0, 2 ** 20));
 const GRASS_TUFTS = Math.round(numberParam('grass', 60000, 0, 300000));
-const START_HOUR = numberParam('hour', 5.2, 0, 24);
+const START_HOUR = numberParam('hour', 4.8, 0, 24);
 const ZOOM = numberParam('zoom', 2, 0.25, 4);
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
@@ -45,6 +45,8 @@ const PEOPLE_PER_LANTERN = 25;
 const LANTERNS = Math.ceil(PEOPLE / PEOPLE_PER_LANTERN);
 const TREES = 70;
 const COWS = 45;
+/** The share of the grass that reaches the waist. */
+const TALL_GRASS_SHARE = 0.05;
 const FIRES = [[1150, 1150], [2050, 1500], [2900, 1050], [1500, 2150], [3150, 2050]];
 /** The buildings, along the back of the field, and two rows of fence with a gap to walk through. */
 const BUILDINGS = [
@@ -147,7 +149,7 @@ export class LanternWalker extends Walker {
     super.onSpawned(config);
     const light = this.lightEmitter;
     light.color = 0xffb45a;
-    light.radius = 190;
+    light.radius = 150;
     light.brightness = 1.1;
     light.elevation = 24;
     light.glow = 0.5;
@@ -174,17 +176,14 @@ export class Cow extends FieldThing {
   }
 }
 
-/** A camp fire: a ring of stones, its flames and smoke (mist.js), and a light that flickers. */
+/** A camp fire: its flames and smoke (mist.js) and a light that flickers. Its stones are decorations (layStoneRing). */
 export class CampFire extends GameObject {
-  static components = [SpriteRenderer, LightEmitter];
+  static components = [LightEmitter];
 
   onSpawned() {
-    this.setSprite('rock');
-    this.setAnchor(0.5, 0.8);
-    this.setScale(0.55, 0.35);
     const light = this.lightEmitter;
     light.color = 0xff8a3c;
-    light.radius = 420;
+    light.radius = 380;
     light.elevation = 20;
     light.glow = 0.35;
     light.castShadows = 1;
@@ -194,7 +193,7 @@ export class CampFire extends GameObject {
 
   tick(dtRatio, deltaTimeMs) {
     this.ageMs += deltaTimeMs;
-    this.lightEmitter.brightness = 1.5 + 0.18 * Math.sin(this.ageMs * 0.011) + 0.12 * Math.sin(this.ageMs * 0.027);
+    this.lightEmitter.brightness = 1.6 + 0.2 * Math.sin(this.ageMs * 0.011) + 0.1 * Math.sin(this.ageMs * 0.027);
     this.untilFeedMs -= deltaTimeMs;
     if (this.untilFeedMs > 0) return;
     this.untilFeedMs += 90;
@@ -228,27 +227,27 @@ export class MistyFieldScene extends Scene {
     physics: { enabled: false },
     renderer: { ySort: true, backend: BACKEND },
     particle: { maxParticles: 0, decals: false },
-    decoration: { maxDecorations: GRASS_TUFTS },
+    decoration: { maxDecorations: GRASS_TUFTS + FIRES.length * 9 }, // and the fires' stones
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
       ...mistLayers(MIST_PUFFS),
     },
     lighting: {
       enabled: true,
-      baseAmbient: 0.1,
+      baseAmbient: 0.05,
       shadows: true,
       maxShadowCastingLights: FIRES.length,
       sun: {
         enabled: true,
-        startHour: START_HOUR,
         maxElevation: 65,
         shadowAlpha: 0.6,
         dayCycle: { enabled: false, dayDurationMinutes: 6 }, // Space starts it: an hour in 15 seconds
         // The blue light before dawn.
-        night: { intensity: 0.42, color: 0x86a4e8, from: 0.4, to: 0.1 },
+        night: { intensity: 0.5, color: 0x86a0f0, from: 0.6, to: 0.2 },
         colors: [
           { hour: 0, color: 0x1a2440 },
-          { hour: 5, color: 0x5a6ea0 },
+          { hour: 4.8, color: 0x3c5290 },
+          { hour: 5.6, color: 0x8a7a9c },
           { hour: 6.4, color: 0xff9a60 },
           { hour: 8, color: 0xffe6c4 },
           { hour: 12, color: 0xffffff },
@@ -271,7 +270,7 @@ export class MistyFieldScene extends Scene {
   ];
 
   static assets = {
-    textures: { ...fieldAssets.textures, ...mistTextures, rock: '/demos/img/rock1.png' },
+    textures: { ...fieldAssets.textures, ...mistTextures },
     spritesheets: fieldAssets.spritesheets,
     LpcCharacters: Object.fromEntries(CHARACTERS.map((name) => [
       name,
@@ -283,6 +282,7 @@ export class MistyFieldScene extends Scene {
   _mistAlpha = -1;
 
   create() {
+    Sun.setTimeOfDay(START_HOUR); // sun.startHour sets it only where the clock runs from the start
     Camera.setZoom(ZOOM);
     Camera.centerOn(FIRES[1][0], FIRES[1][1]);
     Camera.setFree(true, { panSpeed: 10 });
@@ -290,7 +290,10 @@ export class MistyFieldScene extends Scene {
 
   createNewGame() {
     Weather.spawn();
-    for (const [x, y] of FIRES) CampFire.spawn({ x, y });
+    for (const [x, y] of FIRES) {
+      CampFire.spawn({ x, y });
+      layStoneRing(this.rng, x, y);
+    }
     for (const { thing, x, y } of BUILDINGS) FieldThing.spawn({ x, y, thing, facing: TOWARDS_CAMERA });
     this.putUpFences();
     for (let i = 0; i < TREES; i++) {
@@ -301,7 +304,7 @@ export class MistyFieldScene extends Scene {
       const Person = i % PEOPLE_PER_LANTERN === 0 ? LanternWalker : Walker;
       Person.spawn({ ...this.inTheMeadow(), character: i });
     }
-    sowGrass(this.rng, GRASS_TUFTS, WORLD_WIDTH, WORLD_HEIGHT);
+    sowGrass(this.rng, GRASS_TUFTS, WORLD_WIDTH, WORLD_HEIGHT, TALL_GRASS_SHARE);
   }
 
   /** Rows of fence across the field, some pieces missing. */

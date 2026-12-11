@@ -25408,17 +25408,15 @@
     },
     {
       "id": "DX-PARTICLEOPTIONS",
-      "title": "Particles, four options (CPU or GPU, with or without y-sort): GPU particles sorted per particle by the depth buffer instead of the proxies, and GPU parity with CPU particles (floor, bounces, decals, fades, lights, zenithal) (nice to have)",
-      "status": "blocked",
-      "statusText": "Nice to have, low priority (owner, 2026-11-22): to talk over and define with the owner before any work; nothing is built until then. A draft plan in PARTICLE_OPTIONS_PLAN.md; left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "title": "GPU particles sorted one by one among the sprites by the depth buffer instead of the proxies, with a floor, bounces, decals and fades",
+      "status": "kept",
+      "statusText": "Approved by the owner on 2026-12-11 and built on dx/gpu-particles. What only CPU particles still do is DX-GPUPARITY; one emit is DX-ONEEMIT.",
       "date": "2026-11-22",
-      "result": "",
-      "next": "Talk it over with the owner first (the plan's \"To define in the talk\"); nothing is built until then.",
+      "result": "Every explosion sorts pixel by pixel; Blastforge's CPU falls in every worker (renderer 1.52 to 1.31 ms) and its GPU pays 0.1 to 0.3 ms; Misty Field's renderer 5.88 to 1.21 ms.",
+      "next": "",
       "area": "particle",
       "kind": "dx",
-      "refs": [
-        "PARTICLE_OPTIONS_PLAN.md"
-      ],
+      "refs": [],
       "aliases": [
         "particle options",
         "gpu particles y-sort",
@@ -25427,7 +25425,9 @@
         "particles by depth"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2461",
+        "R-2465"
       ]
     },
     {
@@ -29740,6 +29740,135 @@
       "result": "Dropped 2026-12-11: 0.1 ms a worker, and none with the default of one spatial worker (R-2444).",
       "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Every spatial worker reads every active entity and drops those of other rows, two in three with three workers. Premise: 29 % of the spatial frame in the bench (R-0685), 12.5 % in Predator (R-0508). Estimate: -3 to -10 % of spatial; nothing with one worker.",
       "next": ""
+    },
+    {
+      "id": "E-640",
+      "kind": "gpu",
+      "area": "particles",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "An emitGpu call written as one recipe, its particles' numbers drawn in the vertex shader from a seed, instead of a 112-byte record a particle",
+      "aliases": [
+        "gpu particle recipes",
+        "recipes against records"
+      ],
+      "refs": [],
+      "records": [
+        "R-2460"
+      ],
+      "result": "A burst of 240 000 particles: 45.0 to 10.8 ms of emit, 26.9 to 4.4 MB sent; the GPU ties (GTX 1650, WebGL) or is 10 to 26 % cheaper.",
+      "statusText": "Built on dx/gpu-particles with DX-PARTICLEOPTIONS.",
+      "next": ""
+    },
+    {
+      "id": "E-641",
+      "kind": "js",
+      "area": "logic",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "GPU particle presets (ParticleEmitter.defineGpu): a config compiled to its recipe once, and an emit that copies it",
+      "aliases": [
+        "defineGpu",
+        "gpu particle presets",
+        "mega blast hitch"
+      ],
+      "refs": [],
+      "records": [
+        "R-2462"
+      ],
+      "result": "LPC Blast, 300 bodies in one tick: logic0's longest step 65.75 to 16.13 ms.",
+      "statusText": "Built on dx/gpu-particles. The first burst of a run is the dearest one left: V8 has not optimized the code yet.",
+      "next": ""
+    },
+    {
+      "id": "E-642",
+      "kind": "js",
+      "area": "particle",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "The decal stamps draw a GPU particle call's particles together, reading its recipe once, not once a particle",
+      "aliases": [
+        "gpuParticleRecords",
+        "gpu decal stamps"
+      ],
+      "refs": [],
+      "records": [
+        "R-2463"
+      ],
+      "result": "345 to 205 ns a drop in Node; the particle worker's longest step in the mega blast 12.13 to 7.75 ms.",
+      "statusText": "Built on dx/gpu-particles.",
+      "next": ""
+    },
+    {
+      "id": "E-643",
+      "kind": "gpu",
+      "area": "renderer",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "A sorted GPU particle layer's solid draw leaves out, in the vertex shader, the particles whose alpha is under 0.5",
+      "aliases": [
+        "solid pass skip",
+        "misty field"
+      ],
+      "refs": [],
+      "records": [
+        "R-2465"
+      ],
+      "result": "Misty Field, GPU ms: Radeon WebGL 7.21 to 5.33 (the old engine 5.15), Radeon WebGPU 5.81 to 4.92.",
+      "statusText": "Built on dx/gpu-particles. Left: the GTX 1650 on WebGPU draws that scene in 4.58 ms against the old 3.16, at 750 MHz against 915.",
+      "next": "If that WebGPU cost matters in a game: the entities' places drawn by their colour draw, not by one of their own (0.58 ms there)."
+    },
+    {
+      "id": "E-644",
+      "kind": "wasm",
+      "area": "particle",
+      "status": "dropped",
+      "date": "2026-12-11",
+      "title": "decalStamp.c for many small stamps: a plain store for the version, the small clips' column map in registers",
+      "aliases": [
+        "decal stamp kernel"
+      ],
+      "refs": [],
+      "records": [
+        "R-2464"
+      ],
+      "result": "Two ties, both reverted.",
+      "statusText": "The time is the blend itself (about 140 of 200 ns a stamp) and memory.",
+      "next": ""
+    },
+    {
+      "id": "DX-GPUPARITY",
+      "kind": "dx",
+      "area": "particles",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "What only CPU particles do, for GPU particles (phase 3 of DX-PARTICLEOPTIONS)",
+      "aliases": [
+        "gpu particle parity",
+        "phase 3 particles"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Asked for by the owner, 2026-12-11: GPU particles get all that CPU particles have, measured and tested.",
+      "next": "Particles that light (lightRadius), the zenithal view, faceDirection, rotC / rotS, a list of textures, the decal's blendMode, emitAlongLine, several layers and renderOnly (first whether any scene needs them), and soft smoke sorted among itself. Each with a parity test of GLSL, WGSL and the JS twin, and a small scene of its own."
+    },
+    {
+      "id": "DX-ONEEMIT",
+      "kind": "dx",
+      "area": "particles",
+      "status": "blocked",
+      "date": "2026-12-11",
+      "title": "One emit: every particle on the GPU, and the CPU path deleted (phase 4 of DX-PARTICLEOPTIONS)",
+      "aliases": [
+        "emitGpu becomes emit",
+        "delete ParticleComponent"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Asked for by the owner, 2026-12-11. Waits for DX-GPUPARITY.",
+      "next": "The demos one by one, Predator last and no worse in any worker; a few sparks a frame measured too, where the CPU is cheap and a GPU layer adds a draw. Then ParticleComponent, the integrator and lists in C and the CPU half of the emitter go, and emitGpu becomes emit, no alias."
     },
     {
       "id": "E-617",
@@ -52867,6 +52996,76 @@
       "title": "E-610: compound solids' edges four at a time, pre-render −21 %",
       "verdict": "kept",
       "text": "**Compound solids: a solid's edges placed, faced and ranged four at a time before the bins: pre-render 2.23 → 1.76 ms (−21 %) on this PC; GitHub's machines −22 %\n(x64) and −30 % (ARM). Kept.** 2026-12-11. Built 0fa64eaa. Float from the light, with the bound of what float may move; an\nedge float cannot answer goes through the double body as before. The same bins and owners, bit for bit.\n\n- **This PC**, Chrome, a window that draws, 4 pairs, the same scene: pre-render 2.23 → 1.76 ms, 4 of 4.\n- **GitHub**, `compoundVisPolyStressScene ?ringSegments=64`, 6 pairs: pre-render 2.04 → 1.56 ms Linux, 2.63 → 1.85 ARM.\n- **Kernel** (64 segments, 24 lights, 6 VMs): 1.43 to 1.65 times faster.\n- **Predator** level: pre-render −1.3 to +0.6 % with the change, −0.1 to +1.6 % the same revision against itself (6 VMs)."
+    },
+    {
+      "id": "R-2460",
+      "date": "2026-12-11",
+      "time": "03:28",
+      "timeFrom": "recorded",
+      "title": "GPU particles as recipes: a burst of 240 000 in 10.8 ms instead of 45, never dearer on the GPU",
+      "verdict": "kept",
+      "text": "An `emitGpu` call as one recipe row (144 bytes, plus a 32-byte call row for up to 4,096 particles), each particle's numbers drawn in the vertex shader from the call's seed and its index, against one 112-byte record a particle.\n\nGPU, the same particles, vertex stage (`tests/bench/gpuParticleRecipeKernel.mjs`, 2026-12-11):\n\n| GPU and backend | Recipes against records |\n|---|---|\n| GTX 1650, WebGL | a tie (-2.7 to +1.6 %) |\n| GTX 1650, WebGPU | 10 to 17 % cheaper |\n| Radeon, WebGL | 13 to 25 % cheaper |\n| Radeon, WebGPU | 17 to 26 % cheaper |\n\nCPU: a burst of 240,000 particles with LPC Blast's calls (Radeon, WebGPU) is written in 10.8 ms instead of 45.0, and 4.4 MB instead of 26.9 go to the GPU. In Node a call of 1 or 2 particles costs the same (624 to 630 ns, 607 to 664 before) and a gore call of 8 costs 823 to 927 ns instead of 2,365 to 2,412.\n\nKept: never dearer on the GPU, and a burst costs what its calls do. A seeded game sees other particles than before: a call takes one number from `rng()`.\n\nMany quads in one instance: no gain on either GPU, dropped. On the GTX 1650 the vertex stage costs about 5.4 ns a particle in WebGL and 1.7 in WebGPU: WebGPU is the backend for millions of particles there.",
+      "commits": [
+        "ff19baec"
+      ]
+    },
+    {
+      "id": "R-2461",
+      "date": "2026-12-11",
+      "time": "05:17",
+      "timeFrom": "recorded",
+      "title": "GPU particles sorted pixel by pixel: GPU Galaxy cheaper on four of four, Blastforge's CPU down in every worker, its GPU up 0.1 to 0.3 ms",
+      "verdict": "kept",
+      "text": "A GPU particle layer with `sortWithEntities` stands among the sprites pixel by pixel: nothing is sorted and the entities' batch is not cut. The sprites' place on the floor is in the depth buffer (the pixel depth of a view that has it, else `placeMark.js`, a depth-only second draw of the entities while such a layer has live particles), and every particle pixel tests it. Solid pixels (alpha 0.5 and up) write their depth; soft ones test it. A layer with a look shader keeps the mean place of each pixel in a texture of 1/16 of the size. Before, each call was one item of the painter's list, calls that touched on screen were one, at the place of the farthest, and the renderer kept 2,048 of them.\n\nGPU ms a frame, draw timers, medians of 3 rounds, 2026-12-11. \"Old with room\" is the old engine with its 2,048 groups raised to 16,384, so that it draws what it was asked to.\n\n| Scene | GPU and backend | Old | Old with room | New |\n|---|---|---|---|---|\n| GPU Galaxy (no sorted layer) | GTX 1650 WebGL | 11.683 | | 10.326 |\n| | GTX 1650 WebGPU | 11.878 | | 11.233 |\n| | Radeon WebGL | 16.153 | | 15.044 |\n| | Radeon WebGPU | 16.019 | | 11.990 |\n| Blastforge `?chaos=5` | GTX 1650 WebGL | 4.402 | 4.615 | 4.708 |\n| | Radeon WebGL | 6.713 | 7.641 | 7.879 |\n| LPC Blast `?autoblast=1500` | GTX 1650 WebGL | 5.455 | | 5.511 |\n| | Radeon WebGL | 9.118 | | 8.908 |\n| LPC Blast `?crowd=300&mega=1` | GTX 1650 WebGL | 7.343 | | 7.446 |\n| | Radeon WebGL | 15.034 | | 15.160 |\n\nThe GTX 1650's driver lowers its clock under a light load, so in Blastforge the ms were also read with it (ms x MHz / 1500): 2.504, 2.769 and 3.059, +10 % against the old one with room.\n\nWhere Blastforge's extra goes (GTX 1650): the finished picture's two draws 0.47 ms against 0.33, the places' texture 0.24, the entities' mark about 0.15.\n\nCPU, 4 pairs, mean step in ms, old against new:\n\n| Scene | Workers |\n|---|---|\n| Blastforge `?chaos=12` | renderer 1.521 to 1.305, particle 0.399 to 0.086, logic 0.462 to 0.268, pre-render 0.724 to 0.541; p95, p99 and the longest step lower in all four |\n| Predator | spatial 3.853 to 3.726, physics 3.119 to 2.805, renderer 1.321 to 1.255, particle 0.702 to 0.669, logic0 1.175 to 1.206, logic1 0.970 to 0.964, pre-render 1.809 to 1.611 |\n| bunnyMark | renderer 4.792 to 4.916 (+2.6 %), logic 2.032 to 2.028, pre-render 4.961 to 5.005 (+0.9 %) |\n\nKept: the order is exact for solid pixels with any number of explosions, the CPU falls in every worker of Blastforge, and the GPU pays 0.1 to 0.3 ms a frame there.\n\nThe places' texture of a look layer (the mean floor place of what shows at each spot). Blastforge `?chaos=5`, WebGL, GTX 1650, 1920 x 1080, GPU ms a frame:\n\n- one texel for 8 px, whole quads: 0.56. The same with quads of no size: 0.08; with a trivial fragment shader: 0.56. The cost is fill and blending.\n- one texel for 16 px: 0.30; with quads at 0.8 of their size and half a texel of pad: 0.20. Kept.\n- a texture of the picture's own size, filled beside it as a second target: 1.5.",
+      "commits": [
+        "ff19baec"
+      ]
+    },
+    {
+      "id": "R-2462",
+      "date": "2026-12-11",
+      "time": "05:17",
+      "timeFrom": "recorded",
+      "title": "GPU particle presets: 300 bodies at once, logic0's longest step 65.75 to 16.13 ms",
+      "verdict": "kept",
+      "text": "Three hundred people of LPC Blast burst in one tick, and logic0's longest step was 66 ms: `gore.js` read the same eight mixtures from their config objects about fifteen thousand times. `ParticleEmitter.defineGpu(config)` compiles one to its recipe once; `emitPreset` copies it and writes over the place, the height, the count and the heading.\n\nLPC Blast `?crowd=300&mega=1&autoblast=2000&zoom=1`, 4 pairs, ms, the old engine (CPU particles) against the new one:\n\n| Worker | Mean | p95 | p99 | Longest |\n|---|---|---|---|---|\n| logic0 | 0.393 to 0.206 | 0.24 to 0.24 | 1.15 to 1.27 | 65.75 to 16.13 |\n| renderer | 2.676 to 2.219 | 7.11 to 5.83 | 8.57 to 6.55 | 9.88 to 7.63 |\n| pre-render | 1.153 to 0.366 | 5.03 to 0.60 | 6.40 to 0.72 | 7.25 to 0.88 |\n| particle | 0.662 to 0.866 | 3.09 to 4.79 | 3.89 to 6.80 | 5.25 to 7.75 |\n\nPhysics and spatial tie. The tick of a burst alone went from 17 to 20 ms to 6 to 8, the first one of the run from 32 to 18; on GPU particles without effects the longest was 29.75. The particle worker does more because it stamps all 260,598 drops: the old pool was full and lost about three in four.\n\nTried and not kept: running the emit code at load to warm it up. About 5 ms off the first burst only, within its noise.",
+      "commits": [
+        "efffa3df"
+      ]
+    },
+    {
+      "id": "R-2463",
+      "date": "2026-12-11",
+      "time": "05:17",
+      "timeFrom": "recorded",
+      "title": "The decal stamps read a call's recipe once: 345 to 205 ns a drop",
+      "verdict": "kept",
+      "text": "The particle worker draws every drop's numbers from its call's recipe to know where it lands (`src/util/gpuParticleRecord.js`). It read the recipe again for each particle; now it draws a call's particles together, up to 128, one number at a time, and skips a range of no width.\n\nNode, LPC Blast's calls, ns a drop: working it out 345 to 205 (about 390 to 300 in Chrome). Copying its record is 25 and painting its stain 200 more (about 340 in Chrome). In the mega blast the particle worker's longest step went from 12.13 to 7.75 ms.\n\nSame bits over 72 million words, but for -0 in place of 0 once in 20,000 recipes.",
+      "commits": [
+        "8d8af80f"
+      ]
+    },
+    {
+      "id": "R-2464",
+      "date": "2026-12-11",
+      "time": "05:17",
+      "timeFrom": "recorded",
+      "title": "decalStamp.c for many small stamps: two ideas, two ties",
+      "verdict": "dropped",
+      "text": "Two ideas for the decal kernel (`wasm/decalStamp.c`) while LPC Blast stamps 260,000 drops, both ties, both reverted:\n\n- a plain store for each stamp's version instead of the atomic one;\n- the column map of a small clip in registers instead of the stack.\n\nAbout 140 of the 200 ns a stamp are the blend itself; the rest is memory, since the stamps land all over the tiles."
+    },
+    {
+      "id": "R-2465",
+      "date": "2026-12-11",
+      "time": "06:33",
+      "timeFrom": "recorded",
+      "title": "Misty Field: the solid draw leaves out what is soft all over, and the renderer goes from 5.88 to 1.21 ms",
+      "verdict": "kept",
+      "text": "Misty Field `?zoom=1` (24,000 puffs of mist, 60,000 tufts of grass, 400 people) drew dearer on the new engine on three of four: a plain layer draws its particles twice, the solid pixels (alpha 0.5 and up) and then the soft ones, and the mist, alpha 0.2 to 0.55, has next to no solid pixel. The first draw shaded every quad and threw it away. Now SOLID's vertex shader leaves out a particle whose alpha is under 0.5 now (`src/render/gpuParticleDepth.js`): no pixel of it can be solid, whatever its picture, so the picture is the same. The demo's mist went from 0.55 to 0.49 at most, so that none of it is drawn twice.\n\nGPU ms a frame, draw timers, medians of 3 rounds, 1920 x 1080. \"Old\" is the old engine with its 2,048 groups raised to 16,384, so that it draws all the mist.\n\n| GPU and backend | Old | New, before | New |\n|---|---|---|---|\n| GTX 1650, WebGL | 5.223 (1,035 MHz) | 5.488 | 5.240 (555 MHz) |\n| GTX 1650, WebGPU | 3.162 (915 MHz) | 4.757 | 4.584 (750 MHz) |\n| Radeon, WebGL | 5.150 | 7.210 | 5.133 |\n| Radeon, WebGPU | 4.594 | 5.808 | 4.741 |\n\nThe GTX 1650's driver lowered its clock for the new engine. At 1,500 MHz the two WebGPU numbers are 1.94 and 2.29 ms.\n\nCPU, 4 pairs, mean step in ms: renderer 5.875 to 1.212 (longest 10.38 to 2.25), pre-render 1.808 to 1.757, logic 0.291 to 0.276, particle 0.658 to 0.633. The old renderer cut the entities in some 950 draws a frame; now the canvas takes 11.\n\nWhat the order costs, GTX 1650 and WebGPU, each draw in a pass of its own: the entities' places (`placeMark.js`) 0.58 ms for 18,400 sprites, nearly all of it fill; without them the mist would cost 0.33 more, since it would be drawn over whoever hides it.\n\nTried and dropped: that pass nearest first, over a reversed copy of the rows, so that early depth spares what is covered. 0.58 to 0.54 ms on the GTX 1650 and 0.57 to 0.50 on the Radeon: the grass hides little of itself.",
+      "commits": [
+        "5fb3f0d8",
+        "25e94caf"
+      ]
     },
     {
       "id": "R-2447",

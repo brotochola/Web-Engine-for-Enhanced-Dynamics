@@ -10,12 +10,12 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResour
 //   ?columns=<n>            smoke columns started every second (default 6)
 //   ?count=<n>              GPU particles per column (default 400)
 //   ?look=1                 the smoke layer goes through a look shader (its density pass is GPU particles)
-//   ?pack=pixi              Pixi packs the entities (and lists the groups) itself
+//   ?pack=pixi              Pixi packs the entities itself
 //   ?hold=<n>               n columns started at once, alive for the whole run, and none after (columns is ignored):
-//                           the painter's groups and gaps stay as they are from frame to frame
+//                           the same particles stay from frame to frame
 //   ?trail=<n>              n movers (at most 1024) that each call emitGpu every tick, one particle with a second of
 //                           life a call, on a layer of their own whose rings go to the logic worker: the call-per-tick
-//                           pattern (E-161). With ?sort=1 each mover sorts at its own row.
+//                           pattern (E-161). With ?sort=1 each particle stands at its own row.
 //   ?res=<f>                the smoke and fire layers' resolution (E-431: drawn into a target that share of the canvas
 //                           with ?sort=0 and no look); left out, the layers' default
 
@@ -137,7 +137,6 @@ export class Smoker extends GameObject {
       alpha: { from: 0.55, to: 0, ease: PARTICLE_EASE.QUAD_IN },
       tint: { from: 0x9a9a9a, to: 0x3c3c3c },
       texture: '_whiteCircle_64x64',
-      sortY: y,
     });
     ParticleEmitter.emitGpu({
       layer: 'fire',
@@ -154,13 +153,12 @@ export class Smoker extends GameObject {
       scale: { from: 0.35, to: 0.05, ease: PARTICLE_EASE.CUBIC_IN },
       tint: { from: 0xffe08a, to: 0xff4010 },
       texture: '_whiteCircle_64x64',
-      sortY: y,
     });
     return { x, y };
   }
 }
 
-/** A trail mover's call, one object for every call (x, y and sortY are set before each). */
+/** A trail mover's call, one object for every call (x and y are set before each). */
 const TRAIL_CALL = {
   layer: 'trail',
   count: 1,
@@ -172,7 +170,6 @@ const TRAIL_CALL = {
   scale: { from: 0.16, to: 0.04 },
   tint: { from: 0xa0e0ff, to: 0x2050ff },
   texture: '_whiteCircle_64x64',
-  sortY: 0,
 };
 
 /** Circles its own centre and leaves a GPU particle every tick (?trail=). */
@@ -195,7 +192,6 @@ export class Trailer extends GameObject {
     this.y = y;
     TRAIL_CALL.x = x;
     TRAIL_CALL.y = y;
-    TRAIL_CALL.sortY = y;
     ParticleEmitter.emitGpu(TRAIL_CALL);
   }
 }

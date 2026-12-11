@@ -175,7 +175,7 @@ export class GpuGalaxyScene extends Scene {
       const lifeAgo = at >= samples - 1 ? history[(at + 1) % samples] : 0;
       at++;
       const alive = Math.min(capacity, total - lifeAgo);
-      hud.textContent = `${alive.toLocaleString()} GPU particles alive (${capacity.toLocaleString()} slots, ${ARMS} arms)`;
+      hud.textContent = `${alive.toLocaleString()} GPU particles alive (${capacity.toLocaleString()} drawn at most, ${ARMS} arms)`;
     }, 250);
   }
 }

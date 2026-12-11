@@ -66,6 +66,7 @@ import {
 } from './spriteIndexed.js';
 import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
+import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
@@ -963,8 +964,8 @@ export class InstancedSpriteBatch {
     // DX-FLOORNORMALS: a floor layer brings maps, so what the G-buffer lights as the floor writes FACE_COVER_CODE (faceMap.js)
     // and the floor's relief does not show through it. Set by the caller before a light pass is first drawn.
     this.floorCoverOn = false;
-    // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers (instanceStarts), 0
-    // for a frame of a row an instance, -1 for one that kept the frame before's instances.
+    // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers, 0 for a frame of a
+    // row an instance, -1 for one that kept the frame before's instances.
     this.pieceFrameRows = 0;
     // The slot pairs' CPU copy's version, and each ring slot's GPU copy's (-1: none).
     this._slotsVersion = 0;
@@ -1035,6 +1036,8 @@ export class InstancedSpriteBatch {
     this._markRowShader = null;
     this.markMesh = null;
     this.markHost = null;
+    /** Where the sprites stand, in the depth, for the GPU particles among them (placeMark.js); made when asked (makePlaceMark). */
+    this.placeMark = null;
     // E-448: the keyed program's fragment and vertex sources on WebGL, the vertex before its depth (_makeRowShader), which
     // the opaque pass's programs are made from (whether the batch takes it: _opWanted, above).
     this._colorFragment = '';
@@ -2243,8 +2246,8 @@ export class InstancedSpriteBatch {
   /**
    * N-299 (lightEdges.js): the mark's mesh over the batch's geometry, unblended, without depth, between the steps that set
    * the stencil mark (always, replace with 1) with the colour off and then turn the stencil off and the colour back on.
-   * The caller puts the host after the batch's mesh: the mark draws every instance once, wherever the colour draws were
-   * (the painter's chunks among them), and changes no pixel.
+   * The caller puts the host after the batch's mesh: the mark draws every instance once, wherever the colour draws were,
+   * and changes no pixel.
    */
   _makeMarkHost(name) {
     const state = new State();
@@ -2270,16 +2273,41 @@ export class InstancedSpriteBatch {
     if (mark.geometry !== this.mesh.geometry) mark.geometry = this.mesh.geometry;
   }
 
+  /**
+   * The batch's place mark (placeMark.js), made the first time: `host` to put after the batch's meshes, shown a frame at a
+   * time by the caller. A split batch's without pixel depth (with it the sprites write their floor depth themselves).
+   * @returns {PlaceMark}
+   */
+  makePlaceMark() {
+    if (this.placeMark !== null) return this.placeMark;
+    if (this._rowShader === null || this._pixelDepth !== null) {
+      throw new Error(`WeedJS: ${this._label}: a place mark is a split batch's, without pixel depth`);
+    }
+    const shaders = this._engineShaders;
+    this.placeMark = new PlaceMark({
+      label: this._label,
+      webgpu: this._useWebGpu,
+      shaders,
+      fragment: this._useWebGpu ? '' : pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders),
+      poseBlock: this._poseBlock,
+      gbuf: this.gbuf,
+      tileWorld: this._tileWorld,
+      resources: this._edgeResources(this._rowShader, this._staticsSource),
+      geometry: this.mesh.geometry,
+    });
+    return this.placeMark;
+  }
+
   /** DX-FACEDEPTH: the vertex-depth twin of this batch's keyed colour program, or null without faces. */
   vdepthShaderFor(shader) {
     if (shader === this._rowShader && this._rowShader !== null) return this._vdepthRowShader;
     return null;
   }
 
-  /** The programs that draw the batch's rows beside the colour ones: the edge twins, the opaque pass's two and the mark. */
+  /** The programs that draw the batch's rows beside the colour ones: the edge twins, the opaque pass's two and the marks. */
   _passShaders() {
-    return [this._edgeRowShader, this._opRowShader, this._opInnerRowShader, this._vdepthRowShader, this._markRowShader]
-      .filter((shader) => shader !== null);
+    return [this._edgeRowShader, this._opRowShader, this._opInnerRowShader, this._vdepthRowShader, this._markRowShader,
+      this.placeMark !== null ? this.placeMark.shader : null].filter((shader) => shader !== null);
   }
 
   setAtlasSource(source) {
@@ -2489,7 +2517,7 @@ export class InstancedSpriteBatch {
     k.pieces = roots !== 0;
     const out = packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
     if (out < 0) return this._keyedDeclined(H, q, ctx);
-    // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers (instanceStarts maps them).
+    // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers.
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
       this._piecesDroppedWarned = true;
@@ -2963,33 +2991,6 @@ export class InstancedSpriteBatch {
     } else if (answered) {
       Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, this._keyDrawn);
     }
-  }
-
-  /**
-   * DX-GPUANIM phase 6 step 6: each of this frame's packed rows' first instance, into `out` (rows + 1 entries, the last
-   * the instances drawn), for a frame whose roots went as their layers (pieceFrameRows > 0): such a frame draws a row as
-   * 0 to 255 instances, in the rows' order, each instance's word its queue row | layer << 24 (the by-row stream, here in
-   * `data`), so a place in the painter's order over the rows (upperBoundByKey over `order`) is, as an instance index, its
-   * row's first instance. A root the frame had no room for has none. `order` maps packed row k to its queue row (null:
-   * row k).
-   * @param {Uint32Array|null} order
-   * @param {number} rows
-   * @param {Uint32Array} out
-   * @returns {Uint32Array} `out`, or a longer one when it was short
-   */
-  instanceStarts(order, rows, out) {
-    const n = rows | 0;
-    const starts = out.length > n ? out : new Uint32Array(Math.max(n + 1, out.length * 2));
-    const words = this.dataU32;
-    const total = this.mesh.geometry.instanceCount | 0;
-    let i = 0;
-    for (let k = 0; k < n; k++) {
-      starts[k] = i;
-      const row = order !== null ? order[k] : k;
-      while (i < total && (words[i] & 0xffffff) === row) i++;
-    }
-    starts[n] = total;
-    return starts;
   }
 
   /**

@@ -4,20 +4,20 @@ import { face } from './faces/faceLightLayout.js';
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, Decoration, LAYER_KIND } = WEED;
 
 /**
- * N-463's picture: the entities batch drawn in chunks (gpuParticleChunks.js) while it takes pixel depth with faces and an
- * atlas where some frame has heights. Then the batch's opaque pass is two programs over the same instances (E-378, E-500):
- * its own keeps the frames with heights (the LPC people, civil1 with its height map), its vertex-depth twin the others
- * (the grey floor, the green posts, the walls: faces on plain white decorations). A GPU particle group sorted among the
- * entities (sortWithEntities) splits the batch into chunks, one behind the group and one in front.
+ * GPU particles sorted among the entities (sortWithEntities) while the entities take pixel depth with faces and an atlas
+ * where some frame has heights. The batch's opaque pass is then two programs over the same instances (E-378, E-500): its
+ * own keeps the frames with heights (the LPC people, civil1 with its height map), its vertex-depth twin the others (the
+ * grey floor, the green posts, the walls: faces on plain white decorations). Each pixel of the puff, standing at its own
+ * ground y between the back rows and the front ones, must hide behind the front ones and show in front of the back ones,
+ * whichever of the two programs drew them.
  *
  * The barrio's camera (floor drawn 0.5 as tall as wide, a px of height 0.866 px up the screen), a nearest atlas (every
  * pixel solid or empty: no soft edge, so the edge pass draws nothing over the solid ones), no lighting. Nothing moves: for
- * compareCaptures.mjs, the chunked drawing against the batch's own (`--query-b group=0`).
+ * compareCaptures.mjs.
  *
- * `?group=` 1 (default): one group that is never born in the run (it draws no pixel, yet the batch is drawn in chunks
- * around it); 0: none (the batch draws itself, unchunked); `show`: the group's particles drawn, a red puff between the
- * rows, still. `?groupAtMs=` (default 500): when the logic worker emits the group, after the faces turned the depth
- * programs on. `?zoom=` (default 2), `?nearest=0` (a linear atlas), `?backend=webgpu`.
+ * `?puff=` 1 (default): a red puff between the rows, still; 0: none. `?puffAtMs=` (default 500): when the logic worker
+ * emits it, after the faces turned the depth programs on. `?zoom=` (default 2), `?nearest=0` (a linear atlas),
+ * `?backend=webgpu`.
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -25,8 +25,8 @@ function num(key, fallback) {
   const n = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
   return Number.isFinite(n) ? n : fallback;
 }
-const GROUP = P?.get('group') === '0' ? 'none' : P?.get('group') === 'show' ? 'show' : 'unborn';
-const GROUP_AT_MS = Math.max(0, num('groupAtMs', 500));
+const PUFF = P?.get('puff') !== '0';
+const PUFF_AT_MS = Math.max(0, num('puffAtMs', 500));
 const ZOOM = num('zoom', 2);
 const NEAREST = P?.get('nearest') !== '0';
 const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
@@ -34,13 +34,13 @@ const W = 640;
 const H = 360;
 const GROUND = 0.5;
 const HEIGHT = 0.866025403784;
-/** The group's row on the screen: between the back rows (y 110, 140) and the front ones (y 230, 280). */
-const GROUP_Y = 185;
+/** The puff's row on the screen: between the back rows (y 110, 140) and the front ones (y 230, 280). */
+const PUFF_Y = 185;
 /** Longer than any run. */
-const NEVER_MS = 3.6e6;
+const PUFF_LIFE_MS = 3.6e6;
 
 export const stressSceneConfig = {
-  requested: { group: GROUP, groupAtMs: GROUP_AT_MS, zoom: ZOOM, nearest: NEAREST ? 1 : 0, backend: BACKEND },
+  requested: { puff: PUFF ? 1 : 0, puffAtMs: PUFF_AT_MS, zoom: ZOOM, nearest: NEAREST ? 1 : 0, backend: BACKEND },
 };
 
 /** A green post: a plain sprite without maps (the vertex-depth twin's), standing on its foot. */
@@ -69,8 +69,8 @@ class Person extends GameObject {
   }
 }
 
-/** Emits the GPU particle group once, `?groupAtMs=` into the run, from the logic worker. */
-class GroupEmitter extends GameObject {
+/** Emits the GPU particles once, `?puffAtMs=` into the run, from the logic worker. */
+class PuffEmitter extends GameObject {
   static components = [];
 
   onSpawned() {
@@ -79,31 +79,27 @@ class GroupEmitter extends GameObject {
   }
 
   tick(dtRatio, deltaTime) {
-    if (this.emitted || GROUP === 'none') return;
+    if (this.emitted || !PUFF) return;
     this.elapsedMs += deltaTime;
-    if (this.elapsedMs < GROUP_AT_MS) return;
+    if (this.elapsedMs < PUFF_AT_MS) return;
     this.emitted = true;
-    const show = GROUP === 'show';
     ParticleEmitter.emitGpu({
       layer: 'puff',
-      count: show ? 24 : 4,
+      count: 24,
       x: { min: W / 2 - 20, max: W / 2 + 20 },
-      y: { min: GROUP_Y - 6, max: GROUP_Y + 6 },
+      y: { min: PUFF_Y - 6, max: PUFF_Y + 6 },
       speed: 0,
       gravity: 0,
-      // Unborn: its draw costs vertices and no fragment, and the painter still sorts it among the entities.
-      delay: show ? 0 : NEVER_MS,
-      lifespan: NEVER_MS,
+      lifespan: PUFF_LIFE_MS,
       scale: 0.25,
       alpha: 1,
       tint: 0xe03020,
       texture: '_whiteCircle_64x64',
-      sortY: GROUP_Y,
     });
   }
 }
 
-export class ChunkFacesScene extends Scene {
+export class SortedFacesScene extends Scene {
   static config = {
     worldWidth: W,
     worldHeight: H,
@@ -131,13 +127,13 @@ export class ChunkFacesScene extends Scene {
     },
   };
 
-  static entities = [[Post, 12], [Person, 12], [GroupEmitter, 1]];
+  static entities = [[Post, 12], [Person, 12], [PuffEmitter, 1]];
 
   create() {
     // The floor: a grey sheet hung from the world's north edge (its foot, where pixel depth puts a sprite without heights,
     // behind everything; its sort key first).
     Decoration.spawn({ x: W / 2, y: 0, texture: '_white', scaleX: (W + 8) / 8, scaleY: (H + 8) / 8, anchorX: 0.5, anchorY: 0, tint: 0x6c6a62 });
-    // Walls looking at the camera (faces): two behind the group, two in front. The floor point (x, y, z) is on the screen
+    // Walls looking at the camera (faces): two behind the puff, two in front. The floor point (x, y, z) is on the screen
     // at (x, y·0.5 − z·0.866); a wall sorts at its foot.
     const walls = [
       { x: 70, footY: 140, w: 120, h: 60, tint: 0xd8c8a0 },
@@ -165,7 +161,7 @@ export class ChunkFacesScene extends Scene {
         faceHeight: f.height,
       });
     }
-    // Posts and people in four rows, two behind the group's row and two in front, some in front of a wall's foot.
+    // Posts and people in four rows, two behind the puff's row and two in front, some in front of a wall's foot.
     const rows = [110, 140, 230, 280];
     for (let r = 0; r < rows.length; r++) {
       for (let k = 0; k < 3; k++) {
@@ -174,7 +170,7 @@ export class ChunkFacesScene extends Scene {
         Person.spawn({ x: x + 50, y: rows[r] + 8 });
       }
     }
-    GroupEmitter.spawn();
+    PuffEmitter.spawn();
     Camera.setZoom(ZOOM);
     Camera.centerOn(W / 2, H / 2);
   }

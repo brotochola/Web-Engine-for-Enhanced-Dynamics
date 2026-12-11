@@ -9,10 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
-import { EntityChunks } from '../../src/render/gpuParticleChunks.js';
 import { ENTITY_MARK_ENTRY } from '../../src/render/lightEdges.js';
 import { RenderStep, STENCIL_MARK, STENCIL_OFF } from '../../src/render/renderStep.js';
-import { Container, TextureSource } from '../../src/vendor/pixi.min.js';
+import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -129,23 +128,4 @@ test('no mark for an additive batch (the glows) or one with pixel depth (its dep
   const depth = glBatch({ stencilMark: true, opaquePass: null, pixelDepth: { maps: new TextureSource({ width: 1, height: 1 }) } });
   assert.equal(depth.stencilMarkOn, false);
   assert.equal(depth.markHost, null);
-});
-
-test("the painter's chunks leave the mark drawn (it marks every instance once, wherever it stands)", () => {
-  const batch = glBatch({ stencilMark: true, opaquePass: null });
-  const root = new Container();
-  root.addChild(batch.mesh);
-  root.addChild(batch.markHost);
-  batch._show(true);
-  const chunks = new EntityChunks({ batch, root });
-  chunks._baseSlot(batch.mesh.geometry);
-  const chunk = chunks._chunk(0, 0);
-  chunks._show([chunk], 1);
-  assert.equal(batch.markHost.visible, true);
-  assert.equal(batch.markHost.parent, root);
-  assert.equal(batch.mesh.renderable, false, "the batch's own mesh not drawn while the chunks draw its instances");
-  chunks.active = true;
-  chunks.clear();
-  assert.equal(batch.markHost.visible, true);
-  assert.equal(batch.markMesh.geometry, batch.mesh.geometry, 'over every instance of the frame');
 });

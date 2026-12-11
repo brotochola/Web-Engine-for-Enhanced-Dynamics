@@ -5,6 +5,27 @@ empties it.
 
 In the next release (since v0.18.0):
 
+- **GPU particles sort with the entities one by one** (DX-PARTICLEOPTIONS): on a layer with `sortWithEntities` each pixel
+  stands where its own particle does, its `y` on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back,
+  with any number of explosions. Each call sorted as one item before, and clouds that touched on screen sorted as one.
+  Two see-through particles over each other still blend in the order they were emitted.
+  - **`emitGpu` takes no `sortY`**, and `renderer.maxPainterSplits` is gone: there is nothing to cut. What rises from its place on the floor
+    is `heighted: true`, with its height in `z` and its climb in `vz`; a particle that flew up by moving its `y` now sorts as if it
+    walked away from the camera.
+- **GPU particles have a floor**: `emitGpu` takes `bounces`, `bounciness`, `bounceFriction`, `stayOnTheFloor` (a decal, as
+  `emit`'s), `despawnOnGroundContact` and `fadeOnTheFloor`. A `heighted` one that comes down **rests where it lands**; it went
+  on sliding before. A scene whose particles are all GPU ones needs no
+  `particle.maxParticles`, decals included.
+- **A burst costs what its calls do, not its particles**: an `emitGpu` call writes one row for up to 4 096 of them, and the GPU draws
+  each particle's numbers. A seeded game sees other particles than before: a call takes one number from `rng()`, not
+  several a particle.
+- **GPU particles have presets**: `ParticleEmitter.defineGpu(config)` reads the config once, and `emitPreset` emits it in half the
+  time of `emitGpu`, with no garbage. The config's `x`, `y` and `z` are counted from where the emit is. `withVz`, `withFlip` and the
+  factors act on GPU presets, and now on `emitGpu` too.
+- **`maxParticles` of a GPU layer is how many it draws at once**, in view, of calls that have not ended. Past it the oldest are left
+  out, with one warning. `GpuParticles.stats(layer)` says `calls` where it said `groups`.
+- **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
+  a crowd, cows and camp fires in the mist before sunrise.
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
   `{ data: '….bin', image: '….webp' }`, no longer `{ json, png, maps }`. An older bake does not load, and the error says how
   to bake again.

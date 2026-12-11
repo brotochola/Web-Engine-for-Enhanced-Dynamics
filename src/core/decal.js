@@ -17,7 +17,12 @@ const STAMP_HEADER_I32 = 4;
 // A ring slot: its sequence word; i32 texture id, tint, blend mode; f32 x, y, scaleX, scaleY, alpha, and the cosine and
 // sine of the stamp's turn.
 const STAMP_STRIDE_I32 = 11;
-const STAMP_RING_DEFAULT_CAPACITY = 1024;
+/**
+ * The Decal.stamp calls the other threads may make between two ticks of the particle worker, 44 bytes each: one past
+ * them is lost, with a warning. LPC Blast makes 1 200 in a tick when 300 people burst (four pools of blood each).
+ * Particles that land, the CPU's and the GPU's, do not come through here: their thread writes them to the kernel.
+ */
+const STAMP_RING_DEFAULT_CAPACITY = 8192;
 const RADIANS_PER_DEGREE = Math.PI / 180;
 
 let stampRingI32 = null;

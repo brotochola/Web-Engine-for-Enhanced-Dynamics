@@ -6,6 +6,39 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (morning) — Hundreds of Bodies, and Smoke With an Inside
+
+**I wanted to blow up hundreds of people at once, and to have explosions everywhere with fire, smoke and dust that stand where they
+should.** The smoke lived on the GPU already, but it sorted by the cloud: two explosions that touched on screen were one
+thing, at the place of the one behind. Put five a second and all the smoke of the scene stood on one line. And a body that
+bursts throws a thousand pieces, which were CPU particles: sixty-five people and the pool was empty.
+
+**Nothing is sorted, and that is the trick.** Every sprite leaves its place on the floor in the depth buffer, and every pixel of a
+particle asks whether something stands in front of it. A person in the middle of the smoke is hidden by the smoke in front and hides the
+smoke behind, with one explosion or with fifty. Two hundred lines of cutting the crowd into pieces and slipping clouds in between went
+away.
+
+**A burst is a recipe now, not a thousand records.** The thread that blows somebody up writes one row: from here, this many, between
+this fast and that fast, these colours. The GPU draws the numbers of each drop from a seed. 240 000 particles took 45 ms
+to write and take 11. Then the drops needed a floor: they fall, bounce and stay, the same as the CPU's, and the worker that stamps the
+stains walks the same flights by itself, so nothing has to be read back from the GPU.
+
+**There was a hitch left, and I did not like it.** Three hundred people bursting in one tick stopped the thread that moves them for
+66 milliseconds: four frames gone, right at the moment worth looking at. A game can spread the bursts over a few frames, but
+that is the game's trick, and the engine has to be its best self first. The blood of every body was the same eight mixtures,
+read again from scratch fifteen thousand times. Now a mixture is written down once and each body only says where and which way. 66
+became 16, and the first one is the worst.
+
+**I kept seeing particles go out, and I was right every time.** Blood that vanished the moment it landed, smoke that blinked when too much
+was going on, drops that went dark for two frames before their stain came up. Three different bugs, and one of them was old:
+with five explosions a second the old renderer had no room for all their calls and left the rest undrawn. That is why
+it looked faster.
+
+**The last check was the one that went wrong.** A field with mist before sunrise, four hundred people and sixty thousand tufts of grass: the new
+engine made the graphics card work more than the old one. Every puff was painted twice, once for its solid pixels and once for the
+rest, and mist has no solid pixels. The card was told so, and three of the four ways to draw it came back to where
+they were. The thread that draws went from 5.9 ms to 1.2 in that field: the old engine cut it into 950 pieces a frame, and now it is 11.
+
 ## Friday 11 December 2026 (morning) — Four at a Time
 
 **I wanted more of everything: more water, more bullets, more rays, more sprites.** Not for Predator. I do not know what people

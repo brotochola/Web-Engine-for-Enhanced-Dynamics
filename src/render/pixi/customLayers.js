@@ -34,7 +34,6 @@ import {
 } from '../colliderFillBatch.js';
 import { GpuParticleLayerBatch } from '../gpuParticleBatch.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../instancedSpriteBatch.js';
-import { installInstanceRangeDraw } from '../instanceRangeDraw.js';
 import { LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { bindPainterRadix, wasmPainterState } from '../painterRadixClient.js';
 import { emptyInstancedMesh } from '../pixi/meshLayers.js';
@@ -120,6 +119,7 @@ export class PixiCustomLayers {
    */
   async initialize(data, meshMemoryBound = false) {
     const prev = this.list || [];
+    this.worker.sortedParticles.destroyAll();
     for (let i = 0; i < prev.length; i++) {
       const old = prev[i];
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
@@ -299,13 +299,13 @@ export class PixiCustomLayers {
       if (isGpu) {
         const info = GpuParticles.layerOf(layerId);
         if (!info) continue;
-        installInstanceRangeDraw(this.worker.pixiApp.renderer, this.worker._useWebGpu);
         if (!this.worker.assets.gpuAnimStartSource) this.worker.assets.rebuildGpuAnimStartLookup();
         const looks = !!(hasShader && config.shaderFragment);
         const blend = looks ? containerBlend : layerObj.blendMode;
         gpuBatch = new GpuParticleLayerBatch({
           info,
-          useWebGpu: this.worker._useWebGpu,
+          sorted: this.worker.sortedParticles.takes(info, blend),
+          textures: this.worker._ringTextures(),
           shaders: this.worker._engineShaders,
           atlasSource: this.worker.assets.resolveAtlasSource(),
           lutSource: this.worker.assets.texLutSource,
@@ -315,8 +315,6 @@ export class PixiCustomLayers {
           pixelSnap: !!config.gpuParticles?.pixelSnap,
           look: looks,
           label: `gpu-particles-${layerName}`,
-          recordTexture: this.worker._useWebGpu ? null : this.worker._gpuRecordTexture(),
-          ringUploads: this.worker._useWebGpu ? this.worker._gpuRingUploads() : null,
         });
         gpuBatch.container.blendMode = blend;
         this.worker._gpuParticleBatches.push(gpuBatch);
@@ -558,9 +556,11 @@ export class PixiCustomLayers {
           `PIXI WORKER: GPU particle layer "${layerName}" initialized (${gpuBatch.rings.length} rings, resolution=${resolution})`
         );
       } else if (gpuBatch) {
-        // The layer's own blend mode on the container: its meshes draw with it (Pixi's group blend).
-        this.worker._registerLayerDisplayObject(layerName, gpuBatch.container, false);
-        this.worker.pixiApp.stage.addChild(gpuBatch.container);
+        // The layer's own blend mode on the container: its meshes draw with it (Pixi's group blend). One that stands among
+        // the entities draws there (sortedParticles.js): the stage has an empty container in its place.
+        const display = gpuBatch.sorted ? new PIXI.Container() : gpuBatch.container;
+        this.worker._registerLayerDisplayObject(layerName, display, false);
+        this.worker.pixiApp.stage.addChild(display);
         debugWorkerLog(`PIXI WORKER: GPU particle layer "${layerName}" initialized (${gpuBatch.rings.length} rings)`);
       } else {
         console.warn(`PIXI WORKER: Layer "${layerName}" skipped (no shader RT and no sprite batch)`);
@@ -573,7 +573,7 @@ export class PixiCustomLayers {
     this.worker.screenLayers.finish();
     this.list = Object.values(this.byId);
     this.worker._bindLutToBatches();
-    this.worker._initProxies();
+    this.worker.sortedParticles.init();
     this.worker._collectSunLayers();
 
     if (this.list.length > 0) {
@@ -700,13 +700,16 @@ export class PixiCustomLayers {
       } else if (cl.gpu) {
         // Updated this frame by updateGpuParticleLayers; with a look shader, its density pass is drawn here.
         if (cl.rt) {
+          const live = cl.gpu.drawnParticles > 0;
           // E-431: a layer drawn at its resolution with no look shows nothing, and draws nothing, while no particle lives.
           if (cl.shaderBypass && cl.displaySprite !== null) {
-            const live = cl.gpu.liveRecords > 0;
             if (cl.displaySprite.renderable !== live) cl.displaySprite.renderable = live;
             if (!live) continue;
           }
+          // Nor does one among the entities (sortedParticles.js).
+          if (cl.gpu.sorted && !live) continue;
           this._renderGpuParticlesToRt(cl);
+          if (cl.gpu.sorted) this.worker.sortedParticles.drawPlaces(cl);
           if (!cl.shaderBypass && cl.shaderMesh && cl.rtOut) {
             this._sharedRtMode(cl);
             this._drawEarlierPasses(cl);
@@ -1176,10 +1179,8 @@ export class PixiCustomLayers {
     if (cl.displaySprite) cl.displaySprite.texture = PIXI.Texture.EMPTY;
     this.worker.lookShaders.unbindTexture(cl.shader);
     if (cl.earlierPasses) this.worker.lookPasses.unbind(cl);
-    // A sorted layer's regions sample rtOut too. Releasing rtOut's bind groups would destroy theirs, and the next
-    // setTexture would write into the destroyed group: off it first, onto the new rtOut below.
-    const regions = this.worker._proxyLayers[cl.layerId]?.regions ?? null;
-    if (regions !== null) regions.setTexture(PIXI.Texture.EMPTY);
+    // A layer among the entities draws both there: off them first, onto the new ones at its next draw.
+    if (cl.gpu) this.worker.sortedParticles.releaseTarget(cl);
 
     if (cl.rt) {
       // E-525: a shared one given back and the one of the new size taken (the last layer to give it back destroys it).
@@ -1191,7 +1192,6 @@ export class PixiCustomLayers {
       cl.rtOut.destroy(true);
       cl.rtOut = PIXI.RenderTexture.create({ width: lw, height: lh });
     }
-    if (regions !== null && cl.rtOut) regions.setTexture(cl.rtOut);
 
     if (cl.shader) {
       const lookTex = Layer.customLayerLookTexture(cl);
@@ -1240,7 +1240,7 @@ export class PixiCustomLayers {
   _gpuParticleLayerTarget(cl, gpuBatch, blend) {
     const resolution = cl.resolution;
     if (!(resolution > 0 && resolution < 1)) return false;
-    if (gpuBatch.look || gpuBatch.info.sortWithEntities) return false;
+    if (gpuBatch.look || gpuBatch.sorted) return false;
     if (blend !== 'normal' && blend !== 'add') return false;
     cl.rt = PIXI.RenderTexture.create({ width: this.worker.canvasWidth * resolution, height: this.worker.canvasHeight * resolution });
     this.applyScaleMode(cl);
@@ -1267,7 +1267,7 @@ export class PixiCustomLayers {
     container.pivot.set(0, 0);
     if (container.scale.x !== 1 || container.scale.y !== 1) container.scale.set(1);
     const rtOpts = this.worker._rtRenderOpts;
-    rtOpts.container = cl.gpu.liveRecords > 0 ? container : this.worker._rtEmptyContainer;
+    rtOpts.container = cl.gpu.drawnParticles > 0 ? container : this.worker._rtEmptyContainer;
     rtOpts.target = cl.rt;
     rtOpts.clear = true;
     rtOpts.clearColor = this.worker._clearTransparent;

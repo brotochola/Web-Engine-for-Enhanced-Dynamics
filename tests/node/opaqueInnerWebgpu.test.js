@@ -139,13 +139,13 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
 });
 
 test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs the stencil, the inner draw a step and a half past', () => {
-  const base = { webgpu: true, rows: 20000, lighting: false, pixelDepth: false };
+  const base = { webgpu: true, rows: 20000, lighting: false, floorDepth: false };
   assert.equal(opaqueCanvasDepth16(base), true);
   assert.equal(opaqueCanvasDepth16({ ...base, rows: OPAQUE_DEPTH16_MAX_ROWS }), true);
   assert.equal(opaqueCanvasDepth16({ ...base, rows: OPAQUE_DEPTH16_MAX_ROWS + 1 }), false, 'rows past two steps apart');
   assert.equal(opaqueCanvasDepth16({ ...base, webgpu: false }), false, 'WebGL keeps its canvas');
   assert.equal(opaqueCanvasDepth16({ ...base, lighting: true }), false, 'the light uses the stencil');
-  assert.equal(opaqueCanvasDepth16({ ...base, pixelDepth: true }), false, 'pixel depth needs 23 bits');
+  assert.equal(opaqueCanvasDepth16({ ...base, floorDepth: true }), false, 'a floor place needs 23 bits');
   assert.equal(opaqueCanvasDepth16({ ...base, rows: 0 }), false);
   // Rows two 16-bit steps apart round to their own steps, and the inner draw's depth past each one's rounds past it.
   const denom = OPAQUE_DEPTH16_MAX_ROWS + 1;

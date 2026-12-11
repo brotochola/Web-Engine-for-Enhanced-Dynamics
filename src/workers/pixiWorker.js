@@ -192,6 +192,7 @@ import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
+import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
@@ -249,11 +250,8 @@ function drawnBlendMode(container) {
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import {
-  PROXY, PROXY_CAMERA, PROXY_KIND, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, localProxyHalf, proxyView,
-} from '../render/gpuParticleProxies.js';
-import { EntityChunks, RegionQuads } from '../render/gpuParticleChunks.js';
-import { texRecordRangeGl } from '../render/gpuParticleBatch.js';
+import { RingTextures } from '../render/gpuRingArray.js';
+import { cameraViewBox } from '../render/viewBox.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
@@ -319,6 +317,8 @@ const PIXI = Object.freeze({
 
 /** E-475: the longest the worker waits for its programs' links before it reports ready (a driver that never answers). */
 const LINK_AHEAD_WAIT_MS = 20000;
+/** Screen px round the view in which GPU particles are drawn too (updateGpuParticleLayers). */
+const GPU_PARTICLE_VIEW_MARGIN = 32;
 /** N-458: how long the renderer's boot waits for a WebGL context lost while it ran. */
 const BOOT_RESTORE_WAIT_MS = 10000;
 
@@ -390,9 +390,6 @@ class PixiRenderer extends AbstractWorker {
     this._ySort = false;
     this._ySortMode = false;
     this._entitiesRoot = null;
-    // E-448: whether the last frame drew the entities in chunks around GPU particle groups (_applyProxies), which the
-    // opaque pass cannot.
-    this._entityChunksActive = false;
     // E-502: the WebGL renderer's name, its class and maker (gpuClass.js), read at GL init, and whether the opaque pass
     // may draw on it (opaquePass.js opaquePassOn, with debug.opaquePass).
     this._gpuRendererName = '';
@@ -417,33 +414,17 @@ class PixiRenderer extends AbstractWorker {
     this._gpuParticleBatches = [];
     // WebGL: the rings' record textures, made and filled here (E-157); null until the first GPU particle layer.
     this._gpuRecordTextureOps = null;
+    this._ringTexturesGl = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
     // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
     // layers': keyedFollowerOptions), which a new clip table re-points with it.
     this._keyedFollowers = [];
-    // GPU particle groups among the entities (gpuParticleProxies.js): the sortWithEntities layers by id, as
-    // { layerId, cl, batch, regions }, the entities batch in chunks, and the frame's entries. Pre-render's split
-    // halves when it packs the entities; Pixi's own half and collector when Pixi packs them.
-    this._proxyLayers = [];
-    this._proxyLayerList = [];
-    this._entityChunks = null;
-    this._proxyHalves = null;
-    this._proxyReadHalf = 0;
-    this._proxyLocal = null;
-    this._proxyCollector = null;
-    // DX-GPUANIM phase 6 step 6: each packed row's first instance in a frame whose piece roots went as their layers.
-    this._proxyStarts = new Uint32Array(0);
-    // The proxies' camera and culled view (gpuParticleProxies.js proxyView), and the sim clock: typed arrays, so
-    // no double crosses a call.
-    this._proxyCamera = new Float64Array(6);
-    this._proxyView = new Float64Array(4);
+    // The sim clock of updateGpuParticleLayers: a typed array, so no double crosses a call.
     this._gpuClock = new Float64Array(1);
-    this._proxyApplyHalf = null;
-    this._proxyDrawEntry = null;
-    this._proxyMatrix = new Matrix();
-    this._proxiesOn = false;
+    // The world in view, for the GPU particles worth drawing (updateGpuParticleLayers).
+    this._gpuParticleView = new Float32Array(4);
     this._rqIdxEntity = null;
     this._rqIdxGlow = null;
     /** SST-0: true until the first frame drawn once the game runs posts this worker's load marks. */
@@ -764,6 +745,7 @@ class PixiRenderer extends AbstractWorker {
     this._colliderFillLayerCount = -1;
     // N-256 PW-3: the custom layers' runtimes, targets, look shaders and compute passes (src/render/pixi/customLayers.js).
     this.customLayers = new PixiCustomLayers(this);
+    this.sortedParticles = new PixiSortedParticles(this);
     // N-256: the custom layers' look shaders, made, swapped and unbound (src/render/pixi/lookShaders.js).
     this.lookShaders = new PixiLookShaders(this);
     // DX-LAYERPASSES: the passes of a look before its last one (src/render/pixi/lookPasses.js).
@@ -1226,7 +1208,8 @@ class PixiRenderer extends AbstractWorker {
     for (let i = 0; i < this.customLayers.list.length; i++) {
       const cl = this.customLayers.list[i];
       if (!cl.rt) {
-        const mesh = cl.worldMesh || cl.batch?.mesh || cl.fillBatch?.mesh || cl.gpu?.container;
+        // A GPU layer that stands among the entities draws in their root, which has the camera (sortedParticles.js).
+        const mesh = cl.worldMesh || cl.batch?.mesh || cl.fillBatch?.mesh || (cl.gpu?.sorted ? null : cl.gpu?.container);
         if (mesh) this._placeWorldCamera(mesh, zoom, cameraX, cameraY, rot);
         const uvMesh = cl.uvFillBatch?.mesh;
         if (uvMesh) this._placeWorldCamera(uvMesh, zoom, cameraX, cameraY, rot);
@@ -1454,14 +1437,14 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
 
-    // E-448: the opaque pass needs the canvas's depth and the entities drawn in one piece: not through a SCREEN layer
-    // (the stage's target there has no depth on WebGL), nor in chunks around GPU particle groups (last frame's).
+    // E-448: the opaque pass needs the canvas's depth: not through a SCREEN layer (the stage's target there has no depth
+    // on WebGL).
     // E-502: nor on Intel's integrated or tile-based GPUs, unless debug.opaquePass forces it (_opaqueOn, set at GL init).
     // DBG-3: nor while the layer fades: the pass draws solid pixels with blending off, so a layer alpha under 1 left them
     // opaque (only the soft edges faded) until 0, where Pixi skips the container. The batch then blends every pixel.
     const root = this._entitiesRoot;
     this.entitiesBatch.setOpaqueAllowed(
-      this._opaqueOn && !this._entityChunksActive && !this.screenLayers.shown() && (root === null || root.alpha >= 1),
+      this._opaqueOn && !this.screenLayers.shown() && (root === null || root.alpha >= 1),
     );
     // And it draws when its rows cover enough of the canvas at the camera's zoom to pay for their second vertex pass.
     this.entitiesBatch.setOpaqueView(this._renderZoom || 1, this.canvasWidth * this.canvasHeight);
@@ -1528,7 +1511,6 @@ class PixiRenderer extends AbstractWorker {
           this.entitiesGlowBatch.mesh.visible = false;
         }
       }
-      if (this._proxiesOn) this._applyPackedProxies();
       return;
     }
 
@@ -1540,8 +1522,6 @@ class PixiRenderer extends AbstractWorker {
         ? `${soaN} rows that its GPU queue frame does not describe (${this._uncommittedFrameReason(gpu, packedN, packedFlags, needOrder)})`
         : null);
       if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-      // A frame drawn without its entities still draws its groups.
-      if (this._proxiesOn) this._applyPackedProxies();
       return;
     }
 
@@ -1589,7 +1569,6 @@ class PixiRenderer extends AbstractWorker {
     this.visibleEntityCount = packed.sprite;
     this.visibleParticleCount = splitGlow ? packed.splitParticles : 0;
     if (this.entitiesBatch.gbuf && packed.sprite > 0) this._commitPixiGbuf(packed.spriteIndices, packed.sprite);
-    if (this._proxiesOn) this._applyLocalProxies(packed.spriteIndices, packed.sprite);
     if (!splitGlow && !glowBatch && this.spriteGlowMesh) this.spriteGlowMesh.visible = false;
     // DBG-1: entities hidden with their glows shown come here for the glows: the pack wrote (and showed) the entities too.
     if (!entitiesShown) {
@@ -1835,7 +1814,6 @@ class PixiRenderer extends AbstractWorker {
     if (this._gpuRecordTextureOps !== null) return this._gpuRecordTextureOps;
     const gl = this.pixiApp?.renderer?.gl;
     this._gpuRecordTextureOps = {
-      // A layer whose rings need more falls back to instance attributes (gpuRecordTexturesFit).
       maxSize: gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 0,
       // N-109: the unit an upload binds them in, the last one, where the shader sync puts integer textures
       // (scripts/pixi-stubs/shaderSyncPolyfill.mjs): Pixi's batcher checks units 0 to 15 and drops a draw that finds
@@ -1857,8 +1835,6 @@ class PixiRenderer extends AbstractWorker {
         return source;
       },
       upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
-      // E-488: records [from, from + n) of a GPU particle ring, their own texels only, straight from the shared memory.
-      uploadRecords: (source, bits, from, n) => this._gpuRecordRangeGl(source, bits, from, n),
       // E-177: a keyed batch's changed statics into its texture.
       // E-189: and its texture updates.
       scatter: (source, updates, count, width, height, texUpdates, texCount) =>
@@ -1895,32 +1871,10 @@ class PixiRenderer extends AbstractWorker {
     gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
-  /** E-488: records [from, from + n) of a GPU particle ring's record texture from `bits` (texRecordRangeGl). */
-  _gpuRecordRangeGl(source, bits, from, n) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys) return;
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    texRecordRangeGl(gl, bits, from, n);
-    gl.bindTexture(gl.TEXTURE_2D, prev);
-  }
-
-  /**
-   * E-488: what a WebGPU GPU particle layer stages its records through (webgpu/ringStaging.js): the device and Pixi's
-   * GPU buffer of a Buffer; null without a device.
-   */
-  _gpuRingUploads() {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer) return null;
-    return { device, gpuBufferOf: (buffer) => renderer.buffer.getGPUBuffer(buffer) };
+  /** What the GPU particles' rings keep on WebGL (gpuRingArray.js), made for the first layer; null: WebGPU, buffers. */
+  _ringTextures() {
+    if (!this._useWebGpu && this._ringTexturesGl === null) this._ringTexturesGl = new RingTextures(this.pixiApp.renderer);
+    return this._ringTexturesGl;
   }
 
   /**
@@ -2013,177 +1967,21 @@ class PixiRenderer extends AbstractWorker {
     }
   }
 
-  /** Every frame: new GPU particle records up, each ring's live window and clock set. */
+  /** Every frame: the GPU particles emitted since the last one up, and what each ring draws in this view. */
   updateGpuParticleLayers() {
     const batches = this._gpuParticleBatches;
     if (batches.length === 0) return;
-    if (this._proxyLayerList.length > 0) this._syncProxiesOn();
     Time.readSimNowInto(this._gpuClock, 0);
-    for (let i = 0; i < batches.length; i++) batches[i].update(this._gpuClock);
-  }
-
-  /**
-   * The sortWithEntities layers draw among the entities while the entities y-sort (gpuParticleProxies.js); with
-   * the y-sort off they draw at their zIndex, as any layer.
-   */
-  _syncProxiesOn() {
-    const on = this._entityChunks !== null && this._entityYSort();
-    if (on === this._proxiesOn) return;
-    this._proxiesOn = on;
-    const list = this._proxyLayerList;
-    for (let i = 0; i < list.length; i++) {
-      const pl = list[i];
-      pl.batch.sorted = on;
-      // A look layer's full-screen composite gives way to its regions among the entities.
-      if (pl.cl.displaySprite) pl.cl.displaySprite.renderable = !on;
-    }
-    if (!on) this._entityChunks.clear();
-  }
-
-  /** After initializeCustomLayers' layers: the sortWithEntities layers, drawn among the entities. */
-  _initProxies() {
-    const old = this._proxyLayerList;
-    for (let i = 0; i < old.length; i++) if (old[i].regions) old[i].regions.destroy();
-    this._proxyLayers = [];
-    this._proxyLayerList = [];
-    this._proxiesOn = false;
-    if (this._entityChunks) this._entityChunks.clear();
-    for (let i = 0; i < this.customLayers.list.length; i++) {
-      const cl = this.customLayers.list[i];
-      if (!cl.gpu || !cl.gpu.info.sortWithEntities) continue;
-      let regions = null;
-      if (cl.gpu.look && cl.rtOut) {
-        regions = new RegionQuads({
-          useWebGpu: this._useWebGpu,
-          shaders: this._engineShaders,
-          texture: cl.rtOut,
-          // As the layer's full-screen composite draws (the layer's blendMode, not its containerBlend).
-          blendMode: cl.displaySprite?.blendMode || 'normal',
-          label: `gpu-regions-${cl.layerName}`,
-        });
-      }
-      const pl = { layerId: cl.layerId, cl, batch: cl.gpu, regions };
-      this._proxyLayers[cl.layerId] = pl;
-      this._proxyLayerList.push(pl);
-    }
-    if (this._proxyLayerList.length === 0) return;
-    if (!this._ySort) {
-      console.warn('[PIXI WORKER] sortWithEntities needs renderer.ySort: those GPU particle layers draw at their zIndex');
-    }
-    if (!this.entitiesBatch || !this._entitiesRoot) return;
-    if (!this._entityChunks) {
-      this._entityChunks = new EntityChunks({
-        batch: this.entitiesBatch,
-        root: this._entitiesRoot,
-        maxSplits: this.config?.renderer?.maxPainterSplits,
-      });
-    }
-    if (this._packGpuSpritesOn === PACK_GPU_SPRITES_PIXI) {
-      if (!this._proxyLocal) {
-        this._proxyLocal = localProxyHalf();
-        this._proxyCollector = new ProxyCollector();
-      }
-    } else if (GpuParticles.proxySab) {
-      this._proxyHalves = bindProxyHalves(GpuParticles.proxySab);
-    }
-    if (!this._proxyDrawEntry) this._proxyDrawEntry = (w, out, n) => this._drawProxyEntry(w, out, n);
-  }
-
-  /** Pre-render's entries for the frame Pixi took (it packed the entities). */
-  _applyPackedProxies() {
-    this._applyProxies(this._proxyHalves !== null ? this._proxyHalves[this._proxyReadHalf] : null);
-  }
-
-  /** Pixi packed the entities: it lists the groups itself, against the order it just packed. */
-  _applyLocalProxies(order, packedCount) {
-    const half = this._proxyLocal;
-    if (half === null) {
-      this._applyProxies(null);
-      return;
-    }
-    const collector = this._proxyCollector;
-    const cam = this._proxyCamera;
-    cam[PROXY_CAMERA.X] = this._renderCameraX;
-    cam[PROXY_CAMERA.Y] = this._renderCameraY;
-    cam[PROXY_CAMERA.ZOOM] = this._renderZoom;
-    cam[PROXY_CAMERA.ROT] = this._renderCameraRot || 0;
-    cam[PROXY_CAMERA.CANVAS_W] = this.canvasWidth;
-    cam[PROXY_CAMERA.CANVAS_H] = this.canvasHeight;
-    Time.readSimNowInto(this._gpuClock, 0);
-    const n = this._painter !== null
-      ? collector.collect(GpuParticles.layers, this._gpuClock, proxyView(this._proxyView, cam))
-      : 0;
-    // DX-GPUANIM phase 6 step 6: a frame whose piece roots went as their layers counts the painter's places over its
-    // rows and takes each one's first instance (instanceStarts); one that kept the frame before's instances draws its
-    // groups after them all.
-    const rows = n > 0 ? this.entitiesBatch.pieceFrameRows : 0;
-    if (rows > 0) {
-      this._proxyStarts = this.entitiesBatch.instanceStarts(order, rows, this._proxyStarts);
-      collector.write(half, this.renderQueueSortKey, order, rows, this._proxyStarts);
-    } else if (rows < 0) {
-      collector.write(half, null, order, this.entitiesBatch.mesh.geometry.instanceCount | 0);
-    } else if (n > 0) {
-      collector.write(half, this.renderQueueSortKey, order, packedCount | 0);
-    } else Atomics.store(half.header, 0, 0);
-    this._applyProxies(half);
-  }
-
-  /** The entities root this frame: the entities batch in chunks, the entries in the gaps. */
-  _applyProxies(half) {
-    const chunks = this._entityChunks;
-    const count = half !== null ? Math.min(Atomics.load(half.header, 0), PROXY_MAX_ENTRIES) : 0;
-    this._entityChunksActive = count > 0;
-    if (count <= 0) {
-      chunks.clear();
-      return;
-    }
-    const list = this._proxyLayerList;
-    const alphas = Layer._alpha;
-    const sunFactors = this._layerSunFactor;
-    let view = false;
-    for (let i = 0; i < list.length; i++) {
-      const pl = list[i];
-      // The layer's alpha for this frame's group meshes and regions, set once here rather than passed per entry.
-      const alpha = alphas ? alphas[pl.layerId] * (pl.layerId < sunFactors.length ? sunFactors[pl.layerId] : 1) : 1;
-      pl.batch.alpha = alpha;
-      pl.batch.beginGroups();
-      if (pl.regions !== null) {
-        pl.regions.alpha = alpha;
-        const out = pl.cl.rtOut;
-        if (out && pl.regions.source !== out.source) pl.regions.setTexture(out);
-        // The composite's blend follows Layer blend changes (handleSetLayerProps); the regions follow it.
-        const blend = pl.cl.displaySprite ? pl.cl.displaySprite.blendMode : 'normal';
-        if (blend !== pl.regions.blendMode) pl.regions.setBlendMode(blend);
-        if (!view) {
-          // World to screen px this frame, once for every look layer's regions.
-          this._writeCameraRtTransform(this._proxyMatrix, null);
-          view = true;
-        }
-        pl.regions.setView(this._proxyMatrix, this.canvasWidth || 1, this.canvasHeight || 1);
-        pl.regions.beginFrame();
-      }
-    }
-    this._proxyApplyHalf = half;
-    // E-448: the entries drawn between the entities' chunks test no depth, so the opaque pass would draw the entities in
-    // front of them first and lose them under them (from the next frame on it is not allowed: _entityChunksActive).
-    this.entitiesBatch.dropOpaquePass();
-    const mesh = this.entitiesBatch.mesh;
-    chunks.apply(half, count, mesh.visible ? mesh.geometry.instanceCount | 0 : 0, this._proxyDrawEntry);
-  }
-
-  /** One entry's meshes at out[n…] (a group's ring slices, or a look layer's region); returns the next index. */
-  _drawProxyEntry(w, out, n) {
-    const half = this._proxyApplyHalf;
-    const ints = half.ints;
-    const kindLayer = ints[w + PROXY.KIND_LAYER];
-    const pl = this._proxyLayers[kindLayer & 0xff];
-    if (!pl || !layerIsVisible(pl.layerId)) return n;
-    if ((kindLayer >> 8) === PROXY_KIND.GROUP) {
-      return pl.batch.groupMeshes(ints[w + PROXY.RING], ints[w + PROXY.GROUP], out, n);
-    }
-    if (pl.regions === null) return n;
-    out[n] = pl.regions.quad(half.floats, w);
-    return n + 1;
+    const zoom = this._renderZoom || 1;
+    const view = this._gpuParticleView;
+    cameraViewBox(view, this._renderCameraX, this._renderCameraY, this.canvasWidth / zoom, this.canvasHeight / zoom, this._renderCameraRot || 0);
+    // A particle's call ends and stands where its numbers say within a frame of them; a few screen px are wider still.
+    const margin = GPU_PARTICLE_VIEW_MARGIN / Math.min(1, zoom);
+    view[0] -= margin;
+    view[1] -= margin;
+    view[2] += margin;
+    view[3] += margin;
+    for (let i = 0; i < batches.length; i++) batches[i].update(this._gpuClock, view);
   }
 
   _entityYSort() {
@@ -2355,9 +2153,11 @@ class PixiRenderer extends AbstractWorker {
         plainEdge: this.atlasScaleMode === 'nearest' && this.autoGenerateMipmaps !== true,
       }
       : null;
-    // E-578: on WebGPU a canvas depth of 16 bits where the batch's rows fit and nothing needs its stencil.
+    // E-578: on WebGPU a canvas depth of 16 bits where the batch's rows fit and nothing needs its stencil or a floor place
+    // in it (the GPU particles among the entities test one).
     const depth16 = opaqueCanvasDepth16({
-      webgpu: this._useWebGpu, rows: maxItems, lighting: this.config?.lighting?.enabled === true, pixelDepth: pixelDepth !== null,
+      webgpu: this._useWebGpu, rows: maxItems, lighting: this.config?.lighting?.enabled === true,
+      floorDepth: pixelDepth !== null || GpuParticles.sortsWithEntities(this.config),
     });
     this.entitiesBatch = new InstancedSpriteBatch({
       capacity: maxItems,
@@ -2575,7 +2375,6 @@ class PixiRenderer extends AbstractWorker {
       consumedNewFrame = true;
       const readBufferIndex = (readyFrame - 1) & 1;
       this._setReadBuffer(readBufferIndex);
-      this._proxyReadHalf = readBufferIndex;
       for (let i = 0; i < this.customLayers.list.length; i++) {
         const layer = this.customLayers.list[i];
         if (layer.buffers) layer.readRef = layer.buffers[readBufferIndex];
@@ -2764,6 +2563,7 @@ class PixiRenderer extends AbstractWorker {
   drawFrameCustomLayers() {
     const started = this.collectDetailedStats ? performance.now() : 0;
     const sortBefore = this.sortTimeThisFrame;
+    this.sortedParticles.update();
     this.customLayers.update();
     if (started) this.customLayersTimeThisFrame = performance.now() - started - (this.sortTimeThisFrame - sortBefore);
   }
@@ -4266,19 +4066,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     const shaderFetches = [];
     // GPU particle layers (LAYER_KIND.GPU_PARTICLES): their programs, only in a scene that has one.
     if (data.gpuParticles?.layers?.length) {
-      // A look layer drawn among the entities draws its finished target in regions (gpuParticleChunks.js).
-      const regionShaders = data.gpuParticles.layers.some((l) => l.sortWithEntities && l.look);
       if (this._useWebGpu) {
         shaderFetches.push(
           fetchEngineShader('/src/shaders/gpuParticle.wgsl').then((s) => {
             sh.gpuParticle = s;
           })
         );
-        if (regionShaders) {
-          shaderFetches.push(fetchEngineShader('/src/shaders/gpuRegion.wgsl').then((s) => {
-            sh.gpuRegion = s;
-          }));
-        }
       } else {
         shaderFetches.push(
           fetchEngineShader('/src/shaders/gpuParticle.vert.glsl').then((s) => {
@@ -4289,16 +4082,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
             sh.gpuParticleFragAdd = additiveFragGlsl(s);
           })
         );
-        if (regionShaders) {
-          shaderFetches.push(
-            fetchEngineShader('/src/shaders/gpuRegion.vert.glsl').then((s) => {
-              sh.gpuRegionVert = s;
-            }),
-            fetchEngineShader('/src/shaders/gpuRegion.frag.glsl').then((s) => {
-              sh.gpuRegionFrag = s;
-            })
-          );
-        }
       }
       await Promise.all(shaderFetches);
       loadMark('particle shaders fetched');

@@ -126,7 +126,8 @@ class Gunner extends GameObject {
 ```
 
 - **`define(config)`** takes emit's keys: each a value, a `{ min, max }` range drawn per particle, or an over-life op,
-  as below. `defineZenithal` and `defineFlat` define the other two modes. A key an emit does not read throws a
+  as below. `defineZenithal` and `defineFlat` define the other two modes, `defineGpu` one of GPU particles
+  ([GPU_PARTICLES.md](./GPU_PARTICLES.md#presets)). A key an emit does not read throws a
   `TypeError`, once, when the module loads (a typo in a preset shows; a literal emit ignores unknown keys).
 - **`emitPreset(preset, x, y, z, count, dirX, dirY)`** returns the particles spawned. Each argument left `undefined`
   keeps the preset's value; given, it is a value for this emit. `dirX` / `dirY` are a unit direction: with the preset's

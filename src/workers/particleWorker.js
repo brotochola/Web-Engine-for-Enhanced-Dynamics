@@ -45,6 +45,7 @@ import { bindBulletTick } from '../core/bulletTickClient.js';
 import { bindNavFlowfield } from './navFlowfieldClient.js';
 import { bindNavRequestRings, drainNavRequests, NAV_REQUEST_FLOWFIELD } from '../util/navRequestRing.js';
 import { bindDecalStamp, flushDecalStamps } from './decalStampClient.js';
+import { GpuDecalStamps } from './gpuDecalStamps.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import {
   getColliderBounds as getColliderBoundsImport,
@@ -589,6 +590,8 @@ class ParticleWorker extends AbstractWorker {
     this.flowfieldRequests = null;
     /** W26: the decal stamp kernel, on the decal memory the tiles live in; stamps queue as records. */
     this._decalWasm = null;
+    /** The decals GPU particles leave where they land. */
+    this._gpuDecalStamps = new GpuDecalStamps(this);
     this.pathRequests = null;
     this._pathRequestTmp = { key: 0, fromCell: 0, toCell: 0 };
     this.gridWidth = 0;
@@ -843,6 +846,7 @@ class ParticleWorker extends AbstractWorker {
       this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
       Decal.bindStampRing(data.decals.stampRing || data.buffers?.decalStampRing || null);
       Decal.bindStampApply(this.stampParticleToTile.bind(this));
+      this._gpuDecalStamps.bind(GpuParticles.layers);
 
       if (data.decals.textures) {
         for (const [textureId, textureData] of Object.entries(data.decals.textures)) {
@@ -1009,6 +1013,7 @@ class ParticleWorker extends AbstractWorker {
     // Stamp collected particles onto blood decal tiles
     startTime = shouldProfile ? performance.now() : 0;
     this.stampCollectedParticles();
+    this.particlesStampedThisFrame += this._gpuDecalStamps.update();
     // E-351: the method and this worker, not an arrow over them: that was a context and a closure every frame.
     const ringStamps = Decal.drainStampRing(this.stampParticleToTile, this);
     // W26: the frame's stamps, queued as records, in one kernel call.
@@ -1772,7 +1777,7 @@ class ParticleWorker extends AbstractWorker {
     const texture = this.decalTextures[textureId];
     if (!texture) return;
     // W26: a record for decalStamp.wasm (written here, so no double crosses a call), stamped at the flush.
-    // stampCollectedParticles writes the same record inline: a change here goes there too.
+    // stampCollectedParticles and waitingStamps.js write the same record inline: a change here goes there too.
     const b = this._decalWasm;
     if (b === null) return;
     // The memory holds every well-formed texture (createDecalMemory): one it left out has no pixels to stamp.

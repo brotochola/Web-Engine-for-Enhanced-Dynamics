@@ -927,9 +927,7 @@ const STATIC_ATTRIBUTES = [
  * an unused depth, tint bits, texture, tile terms, and a zero) and the slot. The words go through
  * uintBitsToFloat, a bitcast; the tint's bits are read as the uint they are, with no float between that could change a
  * NaN pattern (an opaque white tint is one). `aInstSlot` is the slot stream's row, as a float (E-186: the depth it
- * carried went, as no batch draws with a depth test), per instance, so a chunk drawn from any first instance reads its
- * own, whatever the backend's range draw
- * (instanceRangeDraw.js). E-191: `shadow` rewrites instancedSpriteShadow.vert.glsl for the sun's pass instead: no light
+ * carried went, as no batch draws with a depth test), per instance. E-191: `shadow` rewrites instancedSpriteShadow.vert.glsl for the sun's pass instead: no light
  * of its own (the pass's uLight decides), and the tint read nowhere but the line that keeps the attributes compiled in.
  * E-191 step 2: `casterRows` (with `shadow`) for keyed caster rows, which carry no rotation (a shadow's angle is the
  * sun's or the light's): aInstRotCS a constant; `light` keeps the row's own light attribute (a stamp row's).

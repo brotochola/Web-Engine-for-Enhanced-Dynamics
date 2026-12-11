@@ -36,22 +36,6 @@ test('N-274: the G-buffer\'s vertex passes on the floor place and painter step t
   assert.throws(() => gbufDepthVertex('void main() {\n}\n'), /G-buffer's depth/);
 });
 
-test('N-189: the painter step counts from the first instance in the colour pass and the G-buffer pass (WebGL)', () => {
-  const painter = '(gl_InstanceID + uWeedFirstInstance) & 127';
-  for (const name of ['instancedSprite.vert.glsl']) {
-    const g = gbufDepthVertex(faceMapVertex(shader(name), { gbuf: true }));
-    assert.equal(count(g, 'uniform int uWeedFirstInstance;'), 1, `${name}: the G-buffer pass declares it once`);
-    assert.ok(g.includes(`float depthPainter = float(${painter});`), name);
-    for (const faces of [false, true]) {
-      const v = pixelDepthVertex(shader(name), { gbuf: true, faces, cull: faces ? 'heights' : 'none' });
-      assert.equal(count(v, 'uniform int uWeedFirstInstance;'), 1, `${name} faces ${faces}: the colour pass declares it once`);
-      assert.ok(v.includes(`vPainter = vec2(float(${painter}), abs(aInstScale.y));`), `${name} faces ${faces}`);
-      assert.doesNotMatch(v, /float\(gl_InstanceID &/, `${name} faces ${faces}: no step from the draw's own index`);
-      if (faces) assert.ok(v.includes(`float depthPainter = float(${painter});`), name);
-    }
-  }
-});
-
 test('N-274: the G-buffer\'s fragment writes that depth for every texel past its alpha cut', () => {
   for (const unshaded of [false, true]) {
     const f = gbufDepthFragment(faceGbufFragment(shader('faceMap.frag.glsl'), { unshaded }));

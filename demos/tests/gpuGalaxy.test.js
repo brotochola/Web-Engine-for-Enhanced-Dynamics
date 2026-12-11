@@ -9,6 +9,8 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 const { GpuParticles } = await import('../../src/core/gpuParticles.js');
 const { Layer } = await import('../../src/core/layer.js');
+const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
+const { installAtlas } = await import('../../tests/helpers/atlas.mjs');
 const { CLOCK_BYTES, Time } = await import('../../src/core/timeScale.js');
 const { seededRandom } = await import('../../src/util/utils.js');
 const { Arm, GpuGalaxyScene } = await import('../../demos/gpuGalaxyScene/gpuGalaxyScene.js');
@@ -25,6 +27,7 @@ test('an arm keeps its ring nearly full and never writes over a live dot, throug
   new Float32Array(clock, 0, 1)[0] = 1;
   Time.bind(clock);
   globalThis.rng = seededRandom(3, 'galaxy');
+  installAtlas({ animations: { _white: 1 }, frames: { _white: { w: 8, h: 8 } } }); // the dots' texture
   try {
     const arm = Object.create(Arm.prototype);
     arm.onSpawned({ arm: 0, arms: 1 });
@@ -52,6 +55,7 @@ test('an arm keeps its ring nearly full and never writes over a live dot, throug
 
     assert.equal(ring().overflows, 0, 'no call wrote over a dot still alive');
   } finally {
+    SpriteSheetRegistry.clearForSceneUnload();
     GpuParticles.reset();
     Layer.reset();
     Time.unbind();

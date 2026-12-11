@@ -256,13 +256,13 @@ export const OPAQUE_INNER_DEPTH16_PAST = 1.5 / 65535;
  * E-578: whether WebGPU's canvas takes a depth16unorm depth (no stencil) instead of Pixi's depth24plus-stencil8, which
  * Dawn makes a 32-bit float on D3D, where NVIDIA's depth-tested draws are slower (the GTX 1650 in E-576's page, bunnyMark's
  * blended draw: 3.37 ms over D32F, 2.48 over D24S8 by Dawn's toggle, 2.48 over depth16unorm): an entities batch whose rows
- * fit (OPAQUE_DEPTH16_MAX_ROWS), without pixel depth (its 23 bits) and without lighting (the light's edges and the
- * stencil marks use the canvas's stencil).
- * @param {{ webgpu: boolean, rows: number, lighting: boolean, pixelDepth: boolean }} opts
+ * fit (OPAQUE_DEPTH16_MAX_ROWS), without floor places in the depth (pixelDepth.js: 23 bits) and without lighting (the
+ * light's edges and the stencil marks use the canvas's stencil).
+ * @param {{ webgpu: boolean, rows: number, lighting: boolean, floorDepth: boolean }} opts
  * @returns {boolean}
  */
-export function opaqueCanvasDepth16({ webgpu, rows, lighting, pixelDepth }) {
-  return webgpu === true && rows > 0 && rows <= OPAQUE_DEPTH16_MAX_ROWS && !lighting && !pixelDepth;
+export function opaqueCanvasDepth16({ webgpu, rows, lighting, floorDepth }) {
+  return webgpu === true && rows > 0 && rows <= OPAQUE_DEPTH16_MAX_ROWS && !lighting && !floorDepth;
 }
 
 /** E-576: how many levels under level 0 a row's texture read must stay to draw in the inner draw (the GPU's LOD is approximate). */
