@@ -23,7 +23,7 @@ import {
   gpuSlotOf,
   gpuWriterCount,
 } from '../../src/util/gpuParticleLayout.js';
-import { evaluateGpuParticle, gpuTravel } from '../../src/util/gpuParticleEval.js';
+import { evaluateGpuParticle, gpuTravel } from '../reference/gpuParticleEval.mjs';
 import { updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };

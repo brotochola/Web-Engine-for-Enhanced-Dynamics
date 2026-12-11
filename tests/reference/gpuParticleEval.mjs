@@ -1,5 +1,5 @@
-// GPU particles in JavaScript: the closed form the vertex shaders (src/shaders/gpuParticle.*) evaluate, for tests
-// and for "where is that particle now?" while debugging (GpuParticles.evaluate). A GPU particle moves the way a
+// GPU particles in JavaScript: the closed form the vertex shaders (src/shaders/gpuParticle.*) evaluate, for the tests and
+// as the function GpuParticles.evaluate takes ("where is that particle now?", debugging). A GPU particle moves the way a
 // CPU particle does at whole frames, by semi-implicit Euler (v += a; p += v), so without drag
 //   p(t) = p0 + v0·t + a·(t² + t) / 2              t = age in frames (ms / 16.67)
 // and with drag d (per frame) the exact solution of dv/dt = a - d·v:
@@ -9,8 +9,8 @@
 // so z stops at 0. Eases are applyParticleEase (the CPU's: its expo eases sample a 256-entry table; the shaders
 // compute them exactly, within 1e-3).
 
-import { applyParticleEase } from './particleTween.js';
-import { GPU_FLAG, GPU_FRAME_MS, GPU_REC } from './gpuParticleLayout.js';
+import { applyParticleEase } from '../../src/util/particleTween.js';
+import { GPU_FLAG, GPU_FRAME_MS, GPU_REC } from '../../src/util/gpuParticleLayout.js';
 
 const _f = new Float32Array(1);
 const _u = new Uint32Array(_f.buffer);
