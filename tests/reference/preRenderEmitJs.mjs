@@ -591,7 +591,7 @@ function emitSpriteQueue(deltaTime, source) {
             // DX-GLOWRADIUS: its own radius, or 0.85 of the light's; an own radius is hidden under 1 px.
             // E-547: without one, the compact glow on LIGHT_GLOW_COMPACT_SPAN of that quad.
             const ownRadius = glowRadius[idx] > 0;
-            const wide = ((lightRadius[idx] / 10) * LIGHT_GLOW_RADIUS_SCALE) / LIGHT_GRADIENT_TEXTURE_RADIUS;
+            const wide = ((lightRadius[idx] / 10 || 0) * LIGHT_GLOW_RADIUS_SCALE) / LIGHT_GRADIENT_TEXTURE_RADIUS;
             const scale = ownRadius ? glowRadius[idx] / LIGHT_GRADIENT_TEXTURE_RADIUS : wide * LIGHT_GLOW_COMPACT_SPAN;
             const glowAlpha = glowSprite[idx] * lightBrightness[idx];
             let anchorY = 0.5;
