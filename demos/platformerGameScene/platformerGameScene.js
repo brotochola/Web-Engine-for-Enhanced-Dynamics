@@ -73,7 +73,7 @@ export class PlatformerGameScene extends Scene {
       dust: {
         kind: LAYER_KIND.PARTICLES,
         maxParticles: 1024, // a run and a jump keep about 60 puffs alive, a hard landing adds some 50
-        zIndex: 3.51, // right over the player and the platforms
+        zIndex: 3.49, // right behind the player and the platforms
         blendMode: BLEND_MODES.NORMAL,
         resolution: BLOOM_RESOLUTION,
         shader: BLOOM_LOOK,
