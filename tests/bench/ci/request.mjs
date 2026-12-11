@@ -36,6 +36,7 @@ export const TASKS = Object.freeze({
   sweep: { script: 'tests/bench/ci/sweep.mjs', minutes: 330, browsers: [] },
   kernelSmoke: { script: 'tests/bench/ci/kernelSmoke.mjs', minutes: 120, browsers: [] },
   d8: { script: 'tests/bench/d8/runD8.mjs', minutes: 90, browsers: [] },
+  chromeKernel: { script: 'tests/bench/chromeKernel.mjs', minutes: 30, browsers: ['chromium'] },
   scenes: { script: 'tests/bench/ci/sceneSmoke.mjs', minutes: 120, browsers: (args) => [args.browser || 'chromium'] },
   frameProbe: { script: 'tests/bench/ci/frameProbe.mjs', minutes: 60, browsers: ['chromium'] },
   sceneAb: { script: 'tests/bench/ci/sceneAb.mjs', minutes: 120, browsers: ['chromium'] },

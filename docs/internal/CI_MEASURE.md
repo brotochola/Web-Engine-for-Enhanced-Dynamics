@@ -44,6 +44,7 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 | `sweep` | [`sweep.mjs`](../../tests/bench/ci/sweep.mjs) | old verdicts again: a commit against its parent, or a kernel's variants; every rate each kernel reports |
 | `kernelSmoke` | [`kernelSmoke.mjs`](../../tests/bench/ci/kernelSmoke.mjs) | which of the Node kernels still run |
 | `d8` | [`runD8.mjs`](../../tests/bench/d8/runD8.mjs) | V8's machine code for a kernel (ARM's on `mac`), or its time in d8 |
+| `chromeKernel` | [`chromeKernel.mjs`](../../tests/bench/chromeKernel.mjs) | a kernel written for a page (`module`, `args` as JSON text), in Chrome with its workers |
 | `scenes` | [`sceneSmoke.mjs`](../../tests/bench/ci/sceneSmoke.mjs) | does every demo boot, draw and stay quiet in a browser |
 | `sceneAb` | [`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs) | scenes of two revisions, each worker's own time, without drawing; `--set all`: every scene both have |
 | `frameProbe` | [`frameProbe.mjs`](../../tests/bench/ci/frameProbe.mjs) | how many frames each worker runs on that machine, by the way Chromium is started |
