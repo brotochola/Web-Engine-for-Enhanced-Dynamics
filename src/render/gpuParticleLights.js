@@ -39,7 +39,9 @@ ${source.slice(look + LOOK_GLSL.length, source.indexOf(PICTURE_GLSL))}  // Its l
 }
 
 // A light of radius r has I = (r / 10)²: I / (I + d²) is the first term, whatever r; the second ends it at r.
-const STRENGTH = (decl, local) => `  ${decl} d2 = min(dot(${local}, ${local}), 1.0);
+// Past the radius there is nothing to add: a quad's corners, a fifth of it, skip the blend.
+const STRENGTH = (decl, local) => `  ${decl} d2 = dot(${local}, ${local});
+  if (d2 >= 1.0) { discard; }
   ${decl} end = 1.0 - d2 * d2;
   ${decl} strength = 0.01 / (0.01 + d2) * end * end`;
 
