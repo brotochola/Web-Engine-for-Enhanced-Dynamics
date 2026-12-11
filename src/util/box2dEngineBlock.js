@@ -82,7 +82,7 @@ export function box2dBlockError(scene) {
   const blockMB = mb(box2dBlockPages(queueBytes));
   return `physics: Box2D's memory (physics.wasmMemoryMB, ${box2dMB} MB) and the engine block the kernels read (${blockMB} MB: `
     + `the render queues and the components in them) pass the ${mb(BOX2D_MAX_PAGES)} MB Box2D's memory can take. Lower `
-    + 'physics.wasmMemoryMB or the scene\'s pools (renderer.maxVisibleRenderables, entities, particle.maxParticles).';
+    + 'physics.wasmMemoryMB or the scene\'s pools (renderer.maxVisibleRenderables, entities).';
 }
 
 /** The reserved block with its two parts' places (box2dBlockPlan), as scene.box2dBlock keeps it. */

@@ -7,7 +7,7 @@ export const MINIFY_RESERVED_NAMES = [
     'Ray', 'NavGrid', 'Keyboard', 'SpriteSheetRegistry', 'BigAtlasInspector',
     // Components - CRITICAL: these names are used for identification
     'Transform', 'RigidBody', 'Collider', 'SpriteRenderer',
-    'ParticleComponent', 'DecorationComponent', 'LightEmitter',
+    'DecorationComponent', 'LightEmitter',
     'ShadowCaster', 'FlashComponent',
     // Systems
     'ParticleEmitter', 'DecorationPool', 'Flash', 'QuerySystem',

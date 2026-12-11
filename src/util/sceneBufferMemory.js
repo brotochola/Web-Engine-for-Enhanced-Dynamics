@@ -114,7 +114,6 @@ export function getSharedBufferSize(buffers, includeBreakdown = false) {
 }
 
 function getComponentPoolCapacity(scene, componentName) {
-  if (componentName === 'ParticleComponent') return scene.config?.particle?.maxParticles || 0;
   if (componentName === 'DecorationComponent') return scene.config?.decoration?.maxDecorations || 0;
   if (componentName === 'BulletComponent') return scene.config?.bullet?.maxBullets || 0;
   return scene.totalEntityCount || 0;
@@ -122,7 +121,6 @@ function getComponentPoolCapacity(scene, componentName) {
 
 function isDedicatedPoolComponent(componentName) {
   return (
-    componentName === 'ParticleComponent' ||
     componentName === 'DecorationComponent' ||
     componentName === 'BulletComponent'
   );

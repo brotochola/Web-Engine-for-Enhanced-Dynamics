@@ -7,6 +7,7 @@ import { StatsCollector } from './stats/statsCollector.js';
 import { DebugCanvas } from './rendering/debugCanvas.js';
 import { ToolManager } from './tools/toolManager.js';
 import { DEBUG_DEFAULTS } from '../../util/configDefaults.js';
+import { GpuParticles } from '../gpuParticles.js';
 
 // Panels
 import { ScenePanel } from './panels/scenePanel.js';
@@ -37,6 +38,13 @@ const PANEL_DEFS = [
   ['navigation', '🧭', 'Nav', NavigationPanel],
 ];
 
+/** The most particles the scene's layers hold, 0 without any. A layer's rings (one a thread) are all of one size. */
+function particleCapacity() {
+  let sum = 0;
+  for (const layer of GpuParticles.layers) sum += layer?.rings[0].capacity ?? 0;
+  return sum;
+}
+
 /**
  * The debug overlay managed by GameEngine (game.debugUI): orchestrates panels, tools, stats and a debug canvas.
  */
@@ -48,7 +56,8 @@ export class DebugOverlay {
     this.caps = {
       physics: true,
       spatial: true,
-      particles: false,
+      particles: 0,
+      paintsParticles: false,
       bullets: false,
       nav: false,
       lighting: false,
@@ -266,7 +275,9 @@ export class DebugOverlay {
     this.caps = {
       physics,
       spatial: !!(s && (s.numberOfSpatialWorkers | 0) > 0),
-      particles: (cfg?.particle?.maxParticles | 0) > 0,
+      particles: s ? particleCapacity() : 0,
+      // The painter emits into the entities' layer, which has particles when particle.maxParticles says so.
+      paintsParticles: !!s && GpuParticles.layerOf() !== null,
       bullets: (cfg?.bullet?.maxBullets | 0) > 0,
       nav: !!cfg?.navigation?.enabled,
       lighting: cfg?.lighting?.enabled === true,

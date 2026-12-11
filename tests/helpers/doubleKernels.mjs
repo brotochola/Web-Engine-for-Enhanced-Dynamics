@@ -1,12 +1,10 @@
-// The double-precision kernels (wasm/test/*Double.c), put in the place of the float32 ones the engine ships. The
-// integrate, the lists and the sway in doubles leave the bytes their JavaScript originals leave (tests/reference/), so
-// the parity tests compare with JavaScript through them, and the float32 tests compare the shipped kernels with them.
+// The double-precision kernels (wasm/test/*Double.c), put in the place of the float32 ones the engine ships. The sway in
+// doubles leaves the bytes its JavaScript original leaves (tests/reference/), so the parity test compares with
+// JavaScript through it, and the float32 tests compare the shipped kernels with these.
 //
 // Each bind* here is the engine's own, on its memory, with its kernel functions replaced by the fixture module's.
 
 import { bindDecorationSway } from '../../src/workers/decorationSwayClient.js';
-import { bindParticleIntegrate } from '../../src/workers/particleIntegrateClient.js';
-import { bindParticleLists } from '../../src/workers/particleListsClient.js';
 import { bindVisibilitySweep } from '../../src/render/visibility/visibilitySweepClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { compileKernel, instantiateKernel } from '../bench/wasmKernelHelpers.mjs';
@@ -30,16 +28,6 @@ const atWidth = (binding, exports) => (binding.slotBytes === 4
 /** Kernel `name`'s raw exports on `memory`: the engine's, and beside them the double ones of its fixture module. */
 export function instantiateBothForms(name, memory) {
   return { ...instantiateKernel(compileKernel(name, null, { separate: true }), memory), ...instantiateKernel(name, memory) };
-}
-
-export async function bindDoubleIntegrate(memory, layout, pc, maxParticles) {
-  const b = await bindParticleIntegrate(memory, layout, pc, maxParticles, OLDER_SRC);
-  return withFixture(b, memory, 'particleIntegrate', atWidth(b, { integrate: 'integrate_batch' }));
-}
-
-export async function bindDoubleLists(memory, layout, pc) {
-  const b = await bindParticleLists(memory, layout, pc, OLDER_SRC);
-  return withFixture(b, memory, 'particleLists', atWidth(b, { build: 'build_lists', buildTurned: 'build_lists_turned' }));
 }
 
 export async function bindDoubleSway(memory, sway) {

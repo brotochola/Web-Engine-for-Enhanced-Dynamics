@@ -4,7 +4,7 @@ Weed fluids are **not** Google LiquidFun C++ pasted into Box2D. They are **`liqu
 
 Sibling source of truth: `d:\xampp\htdocs\Box2d_3.2_C_-_liquidfun` (`box2d+liquidfun/`, `box2d/src/wasm_wrapper.c`). Rebuild copies artifacts into [`src/box2d/`](../../src/box2d/).
 
-Related: [Physics pipeline](./PHYSICS.md), [CPU particles](./PARTICLES.md), [Workers](./WORKERS_ARCHITECTURE.md), [Memory](./MEMORY_STRUCTURE.md), [`src/box2d/README.md`](../../src/box2d/README.md), [LiquidFun optimization campaign + benchmarks](../internal/reports/LIQUIDFUN_HYPOTHESES.md).
+Related: [Physics pipeline](./PHYSICS.md), [Particles](./PARTICLES.md), [Workers](./WORKERS_ARCHITECTURE.md), [Memory](./MEMORY_STRUCTURE.md), [`src/box2d/README.md`](../../src/box2d/README.md), [LiquidFun optimization campaign + benchmarks](../internal/reports/LIQUIDFUN_HYPOTHESES.md).
 
 ---
 
@@ -85,8 +85,7 @@ physics worker (box2dWasm.js + weedjsPost.js + physicsHostImpl.js)
   afterStep
     syncLiquidFunParticlesToSharedBuffers   // HEAPF32 pos → LiquidFun render SAB x/y
 
-particleWorker   // CPU ParticleComponent only
-preRenderWorker // CPU queue + LiquidFun SAB → same pixi batch
+preRenderWorker  // LiquidFun SAB → the sprites' queue → same pixi batch
 pixiWorker
 ```
 
@@ -215,22 +214,22 @@ LiquidFun lagging rigid bodies by **1-2 frames is acceptable** for Weed — conf
 
 ## Two particle types — mix only at render
 
-| | Weed CPU | LiquidFun |
+| | `ParticleEmitter` | LiquidFun |
 |--|----------|-----------|
-| Create | `ParticleEmitter.emit` / pool | ring `SET_LIQUIDFUN_EMIT` + create → WASM HEAP |
-| Simulate | `particleWorker` + `ParticleComponent` | `lfParticleSystem_Step` inside `step_world` only |
-| Store | `ParticleComponent` SAB | WASM pos/vel/flags + **thin render SAB** |
-| Render | pre_render collect | pre_render collect | same pixi particle batch |
+| Create | `ParticleEmitter.emit`: the call's recipe, in shared memory | ring `SET_LIQUIDFUN_EMIT` + create → WASM HEAP |
+| Simulate | the vertex shader, from each particle's age | `lfParticleSystem_Step` inside `step_world` only |
+| Store | a row per call; no position on the CPU | WASM pos/vel/flags + **thin render SAB** |
+| Render | its layer's own mesh, among the entities or at the layer's zIndex | the sprites' queue, a density splat or a compute pack |
 
 Thin render SAB size is `physics.liquidFun.maxCount`, not `particle.maxParticles`. Fields: `x, y, scaleX, scaleY, rotC, rotS, alpha, tint, textureId, layerMask`. No vx/vy/gravity/lifespan/z/flat/floor.
 
-CPU ParticleEmitter poses use the same `layerMask` for density splat and compute pack. They never enter WASM.
+`ParticleEmitter` particles never enter WASM, and they feed no density splat and no compute pack. For a fluid look out of emitted particles, with no physics, give a `LAYER_KIND.GPU_PARTICLES` layer a look shader ([GPU_PARTICLES.md](./GPU_PARTICLES.md)).
 
-`particle.maxParticles` = CPU pool only (demo sets `0` so the CPU worker does not scan an empty 10k pool). `physics.liquidFun.maxCount` = fluids.
+`particle.maxParticles` = `ParticleEmitter`'s particles among the entities (0 in a scene of fluids alone). `physics.liquidFun.maxCount` = fluids.
 
 ## JS / SAB integration (hot path rules)
 
-**Create (cold):** `LiquidFun.emit` / `createParticleBox` enqueue 8-byte-stride ring slots. Never `_spawn` / never the CPU free list. No WASM from the main thread. Physics worker drains once per step before `world.step`.
+**Create (cold):** `LiquidFun.emit` / `createParticleBox` enqueue 8-byte-stride ring slots. Never `_spawn`. No WASM from the main thread. Physics worker drains once per step before `world.step`.
 
 **Step (hot, physics worker):**
 
@@ -238,12 +237,11 @@ CPU ParticleEmitter poses use the same `layerMask` for density splat and compute
 - Particle SoA lives in WASM HEAP (`growable=false` so TypedArray views stay valid).
 - Pose is **HEAP-bound** (`bindHeapPose`) — no per-step x/y memcpy. Thin render SAB still gets tint/texture/scale on new slots. `get_particle_pos_byte_offset` is 0 (interleaved `pos` removed).
 
-**Render (hot, other workers):** `particleWorker` scans the CPU pool only. `preRenderWorker` collects CPU visibles then LiquidFun from the render SAB (same camera cull) into the same queue. Pixi unchanged (`rqType=1`).
+**Render (hot, other workers):** `preRenderWorker` collects LiquidFun from the render SAB, culled by the camera, into the sprites' queue.
 
 Do **not**:
 
-- Bind `ParticleComponent` as LiquidFun `particleViews`.
-- Allocate objects / arrays inside `syncLiquidFunParticlesToSharedBuffers` or the particleWorker scan.
+- Allocate objects / arrays inside `syncLiquidFunParticlesToSharedBuffers`.
 - `JSON` or structured-clone particle buffers across workers.
 - Recreate the particle system every emit (`create_particle_system` destroys the previous one).
 - Treat group id `0` as failure.
@@ -259,7 +257,7 @@ Opcode `SET_LIQUIDFUN_EMIT` (13) is four floats: `spacing, strength, tintBits, t
 
 ## Scene API
 
-`ParticleEmitter` = Weed CPU visual particles only. LiquidFun fluids use **`LiquidFun`**.
+`ParticleEmitter` = visual particles only (sparks, smoke): they push no body, and only the floor stops them. LiquidFun fluids use **`LiquidFun`**.
 
 ```javascript
 // Scene.config.physics

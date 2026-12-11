@@ -9,8 +9,8 @@
  * The emit keeps state from frame to frame, so each kernel call is run twice from the same bytes: every block of the
  * case is copied, the ASan kernel runs, its blocks are copied, the first copy is put back, the shipped kernel runs, and
  * every block must hold the same bytes after both (a write to the wrong region shows too). Cases: the test's runCase
- * scenes (Y-sort on and off, faces, keyed frames, a queue filled to its capacity, bullets, glows, particles with their
- * alpha fade, LiquidFun interpolated and not, without baseAlpha, keyed decorations and LiquidFun), 30 frames each, and
+ * scenes (Y-sort on and off, faces, keyed frames, a queue filled to its capacity, bullets, glows,
+ * LiquidFun interpolated and not, without baseAlpha, keyed decorations and LiquidFun), 30 frames each, and
  * its persist path (persist_frame and persist_remember on alternating buffers, with dirty sprites, changed animations,
  * swapped rows and a frame past its animation's end on schedule), Y-sorted and not, the stash in the queue and not.
  * DX-GPUANIM phase 6: piece roots (collector type 6, Adobe and .lpc) on preRenderEmitPieceRoots.test.js's scene, frame
@@ -45,16 +45,16 @@ function rng(seed) {
 async function imports(ctx) {
   const mods = await Promise.all([
     'src/components/transform.js', 'src/components/spriteRenderer.js', 'src/components/shadowCaster.js',
-    'src/components/decorationComponent.js', 'src/components/particleComponent.js', 'src/components/bulletComponent.js',
+    'src/components/decorationComponent.js', 'src/components/bulletComponent.js',
     'src/components/lightEmitter.js', 'src/core/layer.js', 'src/render/renderQueueLayout.js', 'src/render/gpuQueueLayout.js',
-    'src/util/renderQueueMemory.js', 'src/util/wasmMemoryMap.js', 'src/util/particleMemory.js', 'src/render/liquidFunRender.js',
+    'src/util/renderQueueMemory.js', 'src/util/wasmMemoryMap.js', 'src/render/liquidFunRender.js',
     'src/workers/preRenderEmitClient.js', 'tests/bench/workerHarness.mjs', 'src/render/gpuPackClient.js',
   ].map((p) => ctx.importRepo(p)));
-  const [tr, sr, sc, dc, pc, bc, le, layer, rql, gql, rqm, map, pm, lfr, client, harness, pack] = mods;
+  const [tr, sr, sc, dc, bc, le, layer, rql, gql, rqm, map, lfr, client, harness, pack] = mods;
   return {
     Transform: tr.Transform, SpriteRenderer: sr.SpriteRenderer, ShadowCaster: sc.ShadowCaster,
-    DecorationComponent: dc.DecorationComponent, ParticleComponent: pc.ParticleComponent, BulletComponent: bc.BulletComponent,
-    LightEmitter: le.LightEmitter, Layer: layer.Layer, rql, gql, rqm, map, pm, lfr, client, harness, pack,
+    DecorationComponent: dc.DecorationComponent, BulletComponent: bc.BulletComponent,
+    LightEmitter: le.LightEmitter, Layer: layer.Layer, rql, gql, rqm, map, lfr, client, harness, pack,
   };
 }
 
@@ -116,7 +116,7 @@ function textureTablesBytes(S) {
  */
 async function setup(ctx, S, o) {
   const { session } = ctx;
-  const { Transform, SpriteRenderer, ShadowCaster, DecorationComponent, ParticleComponent, BulletComponent, LightEmitter } = S;
+  const { Transform, SpriteRenderer, ShadowCaster, DecorationComponent, BulletComponent, LightEmitter } = S;
   const ySort = o.ySort;
   const maxItems = o.maxItems ?? MAX;
   const count = o.count ?? MAX;
@@ -135,7 +135,6 @@ async function setup(ctx, S, o) {
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
     lightBytes: o.lights ? LightEmitter.getBufferSize(N) : 0,
-    particleBytes: o.particles ? S.pm.particleMemoryBytes(POOL, ParticleComponent.getBufferSize(POOL)) : 0,
     liquidFun: o.liquidFun ? { maxCount: LFN, renderBytes: S.lfr.liquidFunRenderByteSize(LFN) } : null,
     customLayers: o.customLayer ? [{ layerId: CL, maxItems: CLMAX, queueBytes: S.rql.computeBufferSize(CLMAX) }] : [],
     pixiKeyed: !!o.keyed,
@@ -161,9 +160,6 @@ async function setup(ctx, S, o) {
   const e = layout.emit;
   const buffer = session.buffer;
   const memory = session.memory;
-  const pm = o.particles
-    ? S.pm.createParticleMemory(POOL, ParticleComponent.getBufferSize(POOL), { memory, baseByte: e.particleMemoryByte, bytes: e.particleMemoryBytes })
-    : null;
   const buffers = {
     componentData: {
       ...S.harness.coreComponentData(N),
@@ -171,7 +167,6 @@ async function setup(ctx, S, o) {
       ShadowCaster: buffer,
       DecorationComponent: buffer,
       LightEmitter: o.lights ? buffer : new SharedArrayBuffer(LightEmitter.getBufferSize(N)),
-      ParticleComponent: o.particles ? buffer : new SharedArrayBuffer(ParticleComponent.getBufferSize(POOL)),
       BulletComponent: o.bullets ? buffer : new SharedArrayBuffer(BulletComponent.getBufferSize(POOL)),
     },
     componentDataByte: {
@@ -180,7 +175,6 @@ async function setup(ctx, S, o) {
       DecorationComponent: e.decorationByte,
       ...(o.bullets ? { BulletComponent: layout.collect.bullets.componentByte } : {}),
       ...(o.lights ? { LightEmitter: e.lightEmitterByte } : {}),
-      ...(o.particles ? { ParticleComponent: pm.layout.componentByte } : {}),
     },
     ...(o.liquidFun ? { liquidFunRender: buffer, liquidFunRenderByte: e.liquidFunRenderByte } : {}),
   };
@@ -193,7 +187,6 @@ async function setup(ctx, S, o) {
     buffers,
     extra: {
       maxDecorations: DECOS,
-      maxParticles: POOL,
       maxBullets: POOL,
       liquidFunMaxCount: o.liquidFun ? LFN : 0,
       textureMetadata: meta,
@@ -232,9 +225,6 @@ async function setup(ctx, S, o) {
   if (SpriteRenderer.scaleX.buffer !== buffer || worker._renderableType.buffer !== buffer) {
     throw new Error('preRenderEmit: the worker did not bind its columns on the ASan memory');
   }
-  worker.zenithalMaxHeight = 220;
-  worker.zenithalScaleFactor = 0.5;
-  worker.zenithalAlphaFade = o.alphaFade ?? 0;
   worker._decorationZoomAlpha = 0.75;
   worker._animEndByType = new Uint8Array(256).fill(1);
 
@@ -327,25 +317,6 @@ async function setup(ctx, S, o) {
     Transform.rotS[i] = Math.sin(facing);
   }
 
-  const rp = rng(seed ^ 0x9a27);
-  const pc = ParticleComponent;
-  for (let s = 0; s < POOL; s++) {
-    pc.x[s] = rp() * 4000;
-    pc.y[s] = rp() * 3000;
-    pc.z[s] = s % 13 === 0 ? NaN : s % 9 === 0 ? -0 : s % 5 === 0 ? rp() * 30 : -rp() * 400;
-    pc.scaleX[s] = 0.1 + rp() * 2;
-    pc.scaleY[s] = 0.1 + rp() * 2;
-    pc.flipX[s] = s % 3 === 0 ? 1 : 0;
-    pc.flipY[s] = s % 4 === 0 ? 1 : 0;
-    pc.rotC[s] = Math.cos(s * 0.9);
-    pc.rotS[s] = Math.sin(s * 0.9);
-    pc.alpha[s] = rp();
-    pc.tint[s] = (rp() * 0xffffff) >>> 0;
-    pc.textureId[s] = s % 6 === 0 ? 0 : s % 11 === 0 ? meta.animationFrameStart.length + 5 : 1 + (s % 10);
-    pc.viewMode[s] = s % 2 === 0 ? 1 : 0;
-    pc.flat[s] = s % 7 === 0 ? 1 : 0;
-  }
-
   if (o.liquidFun) {
     const rf = rng(seed ^ 0x1f1f);
     const lf = worker.liquidFun;
@@ -373,7 +344,6 @@ async function setup(ctx, S, o) {
   const types = [];
   const indices = [];
   let other = 0;
-  let pnext = 0;
   let lfnext = 0;
   const unique = o.keyed ? Array.from({ length: N }, (_, i) => (i * 389) % N) : null;
   let un = 0;
@@ -386,9 +356,6 @@ async function setup(ctx, S, o) {
     } else if (pick < (o.bullets ? 0.75 : 0.92)) {
       types.push(2);
       indices.push(Math.floor(r() * DECOS));
-    } else if (o.particles && k % 3 === 1) {
-      types.push(1);
-      indices.push(pnext++ % POOL);
     } else if (o.liquidFun && k % 3 === 2) {
       types.push(7);
       indices.push(lfnext++ % LFN);
@@ -396,11 +363,11 @@ async function setup(ctx, S, o) {
       types.push(3);
       indices.push((k * 7919) % N);
     } else if (o.bullets) {
-      types.push([1, 3, 4, 5][other % 4]);
-      indices.push((other >> 2) % POOL);
+      types.push([3, 4, 5][other % 3]);
+      indices.push(Math.floor(other / 3) % POOL);
       other++;
     } else {
-      types.push([1, 3, 4, 5][k % 4]);
+      types.push([3, 4, 5][k % 3]);
       indices.push(k % POOL);
     }
   }
@@ -481,8 +448,6 @@ function emitCase(S, opts, frames) {
       }
       C.writeEmitBulletColumns(b, S.BulletComponent, worker._resolveBuiltinTextureId('_bulletTrail'));
       C.writeEmitGlowColumns(b, S.LightEmitter, S.Transform, worker._resolveBuiltinTextureId('_lightHalo'));
-      C.writeEmitParticleColumns(b, S.ParticleComponent, worker._resolveBuiltinTextureId('_whiteCircle'),
-        worker.zenithalMaxHeight, worker.zenithalScaleFactor, worker.zenithalAlphaFade);
       const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
       C.writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
         worker._resolveBuiltinTextureId('_whiteCircle'));
@@ -925,12 +890,9 @@ const EMIT_CASES = [
   ['bullets', { ySort: false, bullets: true, seed: 0xb1b }],
   ['glows', { ySort: true, lights: true, seed: 0x6107 }],
   ['glows and bullets', { ySort: false, lights: true, bullets: true, seed: 0x6108 }],
-  ['particles', { ySort: true, particles: true, seed: 0x9a71 }],
-  ['particles, alpha fade', { ySort: false, particles: true, alphaFade: 0.8, seed: 0x9a72 }],
-  ['particles, glows and bullets', { ySort: true, particles: true, lights: true, bullets: true, alphaFade: 2.5, seed: 0x9a73 }],
   ['LiquidFun, interpolated', { ySort: true, liquidFun: true, interpolate: true, seed: 0x1f01 }],
   ['LiquidFun', { ySort: false, liquidFun: true, interpolate: false, seed: 0x1f02 }],
-  ['LiquidFun without baseAlpha, particles', { ySort: true, liquidFun: true, interpolate: true, particles: true, noBaseAlpha: true, seed: 0x1f03 }],
+  ['LiquidFun without baseAlpha', { ySort: true, liquidFun: true, interpolate: true, noBaseAlpha: true, seed: 0x1f03 }],
   ['keyed decorations and LiquidFun', { ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true, seed: 0x1f04 }],
   ['a custom layer in the memory', { ySort: true, customLayer: true, seed: 0xc1 }],
 ];

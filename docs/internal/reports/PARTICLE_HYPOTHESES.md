@@ -69,12 +69,11 @@ composable transforms (`particle-hyps/hypPatches.mjs`, `CANONICAL_ORDER = P1→P
 tournament runner (`runParticleHypTournament.mjs`) and the L1 merger (`particleL1Microbench.mjs`).
 Still in the tree:
 
-- L1: [`tests/bench/particleEmitMicrobench.mjs`](../../../tests/bench/particleEmitMicrobench.mjs),
-  [`tests/bench/particleIntegrateMicrobench.mjs`](../../../tests/bench/particleIntegrateMicrobench.mjs)
 - L2: [`tests/bench/stressScenes/particleEmitStressScene.js`](../../../tests/bench/stressScenes/particleEmitStressScene.js)
-  + [`particles/particleEmitDriver.js`](../../../tests/bench/stressScenes/particles/particleEmitDriver.js);
-  [`tests/bench/stressScenes/particleIntegrateStressScene.js`](../../../tests/bench/stressScenes/particleIntegrateStressScene.js)
-  + [`particles/particleIntegrateDriver.js`](../../../tests/bench/stressScenes/particles/particleIntegrateDriver.js)
+  + [`particles/particleEmitDriver.js`](../../../tests/bench/stressScenes/particles/particleEmitDriver.js)
+
+Removed with the CPU particles: `particleEmitMicrobench.mjs`, `particleIntegrateMicrobench.mjs`,
+`particleIntegrateStressScene.js` and its `particleIntegrateDriver.js`.
 
 ### Gotcha for anyone writing new drivers/microbenches against `ParticleEmitter`
 

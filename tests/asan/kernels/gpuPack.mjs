@@ -154,7 +154,7 @@ async function bindPack(session, S, { rows, indexCap = rows, keyedSun = false, w
     tableSlots: 4,
     indexByte: session.malloc(indexCap * 4, 'packIndices'),
     indexCap,
-    particlesByte: session.malloc(144, 'packResults'),
+    resultsByte: session.malloc(144, 'packResults'),
   };
   if (keyedSun) Object.assign(layout, sunRegionLayout(session, S.client));
   // DX-ONEPATH item 4: the casters' records' region for `ways` entities.
@@ -188,7 +188,7 @@ async function bindPack(session, S, { rows, indexCap = rows, keyedSun = false, w
  * called no kernel).
  */
 function dual(session, P, outs, call) {
-  const res = new Uint8Array(session.buffer, P.b.particlesByte, 16);
+  const res = new Uint8Array(session.buffer, P.b.resultsByte, 16);
   const once = (fns) => {
     for (const [, v] of outs) bytesOf(v).fill(0xa5);
     res.fill(0xa5);
@@ -300,7 +300,7 @@ function keyedCase(S, seed, variant, { tex }) {
       };
       const c = G.makePackContext(q, opts, cap, {});
       const got = S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap);
-      return [got, c.particleCount, keyed.updates, keyed.texUpdates];
+      return [got, keyed.updates, keyed.texUpdates];
     });
     return { calls: P.counter.n, rows: n, mismatch: firstMismatch([m2]) };
   };
@@ -387,7 +387,7 @@ function gbufCase(S, seed, variant) {
       };
       const c = G.makePackContext(q, v.opts, cap, {});
       const got = S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap);
-      return [got, c.particleCount, keyed.updates, keyed.texUpdates, keyed.gbufWritten];
+      return [got, keyed.updates, keyed.texUpdates, keyed.gbufWritten];
     });
     // E-387: the words' own export ran (a pack that declined the words would run the plain one).
     if (!mismatch) mismatch = ranExports(P, ['spritesKeyedRowsGbuf'], ['spritesKeyedRows']);
@@ -562,7 +562,7 @@ function edgeGroup(S) {
         heldByte: held.byteOffset, heldKeys: keyBase + n, marksByte: marks.byteOffset, markRows: rows,
       };
       const c = G.makePackContext(q, opts, cap, {});
-      return [S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap), c.particleCount, keyed.updates, keyed.texUpdates,
+      return [S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap), keyed.updates, keyed.texUpdates,
         keyed.gbufWritten];
     });
     if (!mismatch) mismatch = ranExports(P, ['spritesKeyedRowsGbuf'], ['spritesKeyedRows']);
@@ -1436,7 +1436,7 @@ function piecesCase(S, seed, o) {
       const c = G.makePackContext(q, opts, cap, {});
       const got = C.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap);
       last = { got, dropped: keyed.piecesDropped };
-      return [got, c.particleCount, keyed.updates, keyed.texUpdates, keyed.gbufWritten, keyed.gbufInStatics, keyed.piecesDropped,
+      return [got, keyed.updates, keyed.texUpdates, keyed.gbufWritten, keyed.gbufInStatics, keyed.piecesDropped,
         keyed.gbufChanged];
     });
     const want = { plain: 'spritesKeyedRows', gbuf: 'spritesKeyedRowsGbuf', bands: 'spritesKeyedRowsGbuf', statics: 'spritesKeyedRowsGbufStatics' }[o.form];

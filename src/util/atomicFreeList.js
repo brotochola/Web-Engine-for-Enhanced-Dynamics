@@ -2,7 +2,7 @@
 //
 // Two concrete APIs. Hot pop/push never branches on array type.
 //
-// Slots (particles, decorations, bullets, joint/fixture pools): Uint16 links,
+// Slots (decorations, bullets, joint/fixture pools): Uint16 links,
 // head Int32 (tag << 16) | (local+1). SharedAtomicPool calls popU16 / pushU16.
 // The tag is 15 bits (16..30) and bit 31 copies bit 30 (`(x << 1) >> 1`), so the head is always
 // in the Smi range: Chrome runs Atomics as builtins, and a head outside it came back as a heap

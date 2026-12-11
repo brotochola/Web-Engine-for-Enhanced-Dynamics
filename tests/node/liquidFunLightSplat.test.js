@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { packLiquidFunLightSlabs, LF_LIGHT_SPLAT_FLOATS } from '../../src/render/liquidFunLightSplat.js';
 import { lightInfluenceRadius } from '../../src/util/utils.js';
-import { packParticleLights } from '../../src/render/particleLightSplat.js';
 
 function makeViews(n) {
   return {
@@ -34,19 +33,9 @@ function setGroupLight(groups, gid, intensity) {
   groups.sqrtLightIntensity[gid] = intensity > 0 ? Math.sqrt(intensity) : 0;
 }
 
-test('a turned camera places LiquidFun light splats where the particle lights go (N-27)', () => {
-  // The other two splat packers turned their points with cameraRot; this one
-  // had no rotation and its caller passed none, so lit water drew its light
-  // off the water under a turned camera.
+test('a turned camera turns LiquidFun light splats about the centre of the view (N-27)', () => {
   const n = 3;
   const views = makeViews(n);
-  const pViews = {
-    active: new Uint16Array([n, 0, 1, 2]),
-    lightSqrt: new Float32Array(n).fill(10),
-    x: views.x,
-    y: views.y,
-    alpha: new Float32Array(n).fill(1),
-  };
   const pts = [[830, 440], [900, 500], [760, 400]]; // near the view focus (826.7, 440)
   for (let i = 0; i < n; i++) {
     views.x[i] = pts[i][0];
@@ -61,15 +50,18 @@ test('a turned camera places LiquidFun light splats where the particle lights go
   setGroupLight(groups, 1, 100);
   const opts = { zoom: 1.5, cameraX: 400, cameraY: 200, cameraRot: 0.7, resolution: 0.5, canvasW: 1280, canvasH: 720 };
   const lf = new Float32Array(8 * LF_LIGHT_SPLAT_FLOATS);
-  const pl = new Float32Array(8 * 4);
   assert.equal(packLiquidFunLightSlabs(lf, new Uint32Array(lf.buffer), 8, views, groups, opts), n);
-  assert.equal(packParticleLights(pl, new Uint32Array(pl.buffer), 8, pViews, opts), n);
+  const c = Math.cos(opts.cameraRot);
+  const s = Math.sin(opts.cameraRot);
+  const focusX = opts.cameraX + opts.canvasW / (2 * opts.zoom);
+  const focusY = opts.cameraY + opts.canvasH / (2 * opts.zoom);
   for (let i = 0; i < n; i++) {
     const at = i * 4;
-    assert.ok(
-      Math.abs(lf[at] - pl[at]) < 1e-3 && Math.abs(lf[at + 1] - pl[at + 1]) < 1e-3,
-      `point ${i}: LiquidFun at ${lf[at]},${lf[at + 1]}, particle light at ${pl[at]},${pl[at + 1]}`,
-    );
+    const dx = pts[i][0] - focusX;
+    const dy = pts[i][1] - focusY;
+    const x = (opts.canvasW / 2 + (dx * c - dy * s) * opts.zoom) * opts.resolution;
+    const y = (opts.canvasH / 2 + (dx * s + dy * c) * opts.zoom) * opts.resolution;
+    assert.ok(Math.abs(lf[at] - x) < 1e-3 && Math.abs(lf[at + 1] - y) < 1e-3, `point ${i}: at ${lf[at]},${lf[at + 1]}, not ${x},${y}`);
   }
 });
 

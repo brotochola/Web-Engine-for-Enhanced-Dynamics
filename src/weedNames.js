@@ -51,7 +51,6 @@ export { SpriteRenderer } from './components/spriteRenderer.js';
 export { MeshRenderer } from './components/meshRenderer.js';
 export { AdobeAnimComponent } from './components/adobeAnimComponent.js';
 export { LpcAnimComponent } from './components/lpcAnimComponent.js';
-export { ParticleComponent } from './components/particleComponent.js';
 export { DecorationComponent } from './components/decorationComponent.js';
 export { LightEmitter } from './components/lightEmitter.js';
 export { CAST_KIND, CAST_VIEW, ShadowCaster } from './components/shadowCaster.js';
@@ -72,7 +71,6 @@ export {
   DECORATION_INNER_Z_MIN,
   DECORATION_INNER_Z_MAX,
   ENTITY_GLOW_SORT_BIAS,
-  PARTICLE_SORT_BIAS,
   decorationNoParent,
   SWAY_OFF,
   SWAY_LOOP,
@@ -108,7 +106,6 @@ export {
   LAYER_SCALE_MODE,
   SPRITE_TILE_MODE,
   DEFAULT_LAYERS,
-  CAMERA_TYPES,
   PARTICLE_EASE,
 } from './util/configDefaults.js';
 export {

@@ -14,7 +14,7 @@ Each worker owns its data region so hot paths can avoid broad locking and per-fr
 | `spatialWorker`      |  0..N | Yes      | No                  | Spatial hash grid + neighbor lists. **0** skips worker and grid/neighbor SABs |
 | `physics` (classic)   |  0..1 | No       | No                  | Box2D 3.2.0 WASM host (`box2dWasm` + `physicsHost`), contacts, joints. **0** when `config.physics.enabled === false` |
 | `logicWorker`        |  1..N | Yes      | **Yes**             | Entity `tick()`, callbacks, lifecycle                    |
-| `particleWorker`     |     1 | No       | No                  | Particles, bullets, decals, navigation, visibility lists |
+| `particleWorker`     |     1 | No       | No                  | Bullets, decorations, decals, navigation, visibility lists |
 | `preRenderWorker`   |     1 | No       | No                  | Animation, visibility, render queue assembly             |
 | `pixiWorker`         |     1 | No       | No                  | PixiJS on OffscreenCanvas. Draws the frame.              |
 | `audioMixerProcessor` |     1 | No       | No                  | Real-time PCM mixing on audio thread (AudioWorklet)      |
@@ -172,28 +172,24 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 
 ### Particle Worker (1)
 
-The multitasker. Handles particles, bullets, decals, navigation computation, visibility lists, and derived rigid body values.
+The multitasker. Handles bullets, decorations, decals, navigation computation, visibility lists, and derived rigid body values.
 
 **What it does each frame:**
 
-1. Update particle simulation (lifetime; flat = XY only; heighted = gravity / ground / floor flags — see `docs/guide/PARTICLES.md`)
-2. Stamp decals onto tile buffers
-3. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
-4. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
-5. Build compact active + visible lists for particles, decorations, bullets
-6. Compute cell sleeping flags
-7. Handle navigation requests (flowfields via Dijkstra, A\* paths)
-8. Update walkability grid on rebuild requests
-9. Compute derived rigid body values used downstream
+1. Stamp decals onto tile buffers: `Decal.stamp`'s, and the particles that land (the GPU moves every particle: see `docs/guide/PARTICLES.md`)
+2. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
+3. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
+4. Build compact active + visible lists for decorations, bullets
+5. Compute cell sleeping flags
+6. Handle navigation requests (flowfields via Dijkstra, A\* paths)
+7. Update walkability grid on rebuild requests
+8. Compute derived rigid body values used downstream
 
 | Buffer                         | Access         | Notes                                                              |
 | ------------------------------ | -------------- | ------------------------------------------------------------------ |
 | `poseDataA/B` + `poseSync`     | Read           | Latch display pose for parented decorations (no consume store)     |
-| `ParticleComponent`            | Read/**Write** | Particle simulation                                                |
 | `DecorationComponent`          | Read           | Sway animation                                                     |
 | `BulletComponent`              | Read/**Write** | Bullet physics + impacts                                           |
-| `activeParticlesData`          | **Write**      | Active particle index list                                         |
-| `visibleParticlesData`         | **Write**      | Visible particle index list                                        |
 | `activeDecorationsData`        | Read           | From DecorationPool                                                |
 | `visibleDecorationsData`       | **Write**      | Visible decoration index list                                      |
 | `activeBulletsData`            | **Write**      | Active bullet index list                                           |
@@ -218,7 +214,7 @@ Reads visibility lists, advances animations, builds the render queues that pixi 
 **What it does each frame:**
 
 1. Latch published physics pose (`poseSync` / `poseDataA/B`) once — entities, adobe, shadows, parented deco compose from that snapshot (boot: live `Transform` if `ready===0`). Then, while links exist, each child physics published (`Transform.parent`) is composed from its parent's drawn pose, in a pass of its own. `preRender.interpolation: true` blends the last two physics poses while packing. That is not display-rate smoothing. `preRender.fixedFps` slows this whole worker: the sprites then move at that rate. Viewport AABB uses `preRender.cullingRatio` (same key for particle cull) around the drawn camera (`Camera.resolveDrawnCamera`), which both workers compute the same way. A turned camera grows the box to the one around the turned view (`src/util/viewBounds.js`); rotation 0 gives the plain view. Decoration fade/hide zooms live here too.
-2. Read compact visible lists (entities, particles, decorations, bullets)
+2. Read compact visible lists (entities, decorations, bullets)
 3. Advance sprite animation frames (including custom-layer entities)
 4. Collect visible renderables -- entities routed by `layerMask` bits:
    - ENTITIES bit → main render queue
@@ -252,7 +248,6 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 | `renderQueueSync`          | Read/**Write** | Atomics: readyFrame + consumedFrame                                                   |
 | `entityTextureData`        | **Write**      | Per-entity texture ID                                                                 |
 | `visibleLightsData`        | **Write**      | Visible light index list                                                              |
-| `visibleParticlesData`     | Read           | From particle worker                                                                  |
 | `visibleDecorationsData`   | Read           | From particle worker                                                                  |
 | `visibleBulletsData`       | Read           | From particle worker                                                                  |
 | `activeEntitiesData`       | Read           | Entity list                                                                           |
@@ -453,7 +448,7 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
          ┌─────────────────────────────────────┐
          │          Particle Worker             │
          │                                      │
-         │  particles, bullets, decals,         │
+         │  bullets, decorations, decals,       │
          │  navigation, visibility lists,       │
          │  query results, impacts              │
          └──────────────────┬──────────────────┘

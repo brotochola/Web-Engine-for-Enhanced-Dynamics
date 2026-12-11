@@ -1,12 +1,9 @@
-// A mirrored stamp on the real particle worker: a particle drawn flipped (flipX, flipY) lands on the floor flipped, as it
-// was drawn (it landed unflipped), and a stamp with a negative scale is its mirror image (an upright one stamped
-// nothing, and said nothing). And one drawn with an alpha past 1 lands as the opaque picture it is drawn as.
+// A mirrored stamp on the real particle worker: one with a negative scale is its picture's mirror image, and one with an
+// alpha past 1 lands as the opaque picture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { Decal } from '../../src/core/decal.js';
-import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { createDecalMemory } from '../../src/util/decalMemory.js';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 
@@ -88,45 +85,13 @@ test('a stamp with a negative scale is the picture mirrored', async () => {
   }
 });
 
-/** A pool of its own, and `land(look)`: a particle emitted at (32, 32) with that look, landed on the floor. */
-function particlePool(worker) {
-  const max = 8;
-  ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(max)), max);
-  ParticleComponent.particleCount = max;
-  ParticleEmitter.reset();
-  ParticleEmitter.initialize(max);
-  ParticleEmitter.initializeFreeList(new SharedArrayBuffer(max * 2), new SharedArrayBuffer(8));
-  ParticleEmitter.resetFreeListInterleaved(1);
-  return (look) => {
-    ParticleEmitter.emit({ count: 1, x: 32, y: 32, z: 0, scale: 1, ...look });
-    const i = ParticleComponent.active.indexOf(1);
-    ParticleComponent.textureId[i] = ID;
-    ParticleComponent.active[i] = 0;
-    worker.particlesToStamp = Uint16Array.of(i);
-    worker.particlesToStampCount = 1;
-    worker.stampCollectedParticles();
-  };
-}
-
-test('a particle drawn flipped lands flipped', async () => {
-  const { worker, floor } = await boot();
-  const land = particlePool(worker);
-  for (const [flipX, flipY, want] of FLIPS) {
-    land({ flipX: !!flipX, flipY: !!flipY });
-    assert.equal(floor(32, 32), want, `flipX ${flipX}, flipY ${flipY}`);
-  }
-});
-
-test('an alpha past 1 lands as the opaque picture it is drawn as', async () => {
+test('an alpha past 1 lands as the opaque picture', async () => {
   const { worker, pixels } = await boot();
-  const land = particlePool(worker);
   const tint = 0x803020;
+  worker.stampParticleToTile(32, 32, tint, 1, 1, ID, 1, 0, 1, 0);
+  const opaque = pixels();
+  assert.ok(opaque.some((v) => v !== 0));
   for (const alpha of [1.5, 2, 40]) {
-    land({ tint, alpha: 1 });
-    const opaque = pixels();
-    assert.ok(opaque.some((v) => v !== 0));
-    land({ tint, alpha });
-    assert.deepEqual(pixels(), opaque, `a particle of alpha ${alpha}`);
     worker.stampParticleToTile(32, 32, tint, 1, 1, ID, alpha, 0, 1, 0);
     assert.deepEqual(pixels(), opaque, `a stamp of alpha ${alpha}`);
   }

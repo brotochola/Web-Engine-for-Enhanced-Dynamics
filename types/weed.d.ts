@@ -134,7 +134,6 @@ export interface DefaultLayerEntry {
 }
 
 export const DEFAULT_LAYERS: Readonly<Record<string, DefaultLayerEntry>>;
-export const CAMERA_TYPES: Readonly<Record<string, number>>;
 
 /** What `Type.spawn(config)` passes to `onSpawned`: the game's own keys, whatever they are (always an object). */
 export type SpawnConfig = Record<string, any> & {
@@ -5055,112 +5054,6 @@ export declare class AdobeAnimComponent extends Component {
   resume(): this;
 }
 
-export declare class ParticleComponent extends Component {
-  static readonly ARRAY_SCHEMA: {
-    active: typeof Uint8Array;
-    x: typeof Float32Array;
-    y: typeof Float32Array;
-    z: typeof Float32Array;
-    vx: typeof Float32Array;
-    vy: typeof Float32Array;
-    vz: typeof Float32Array;
-    lifespan: typeof Uint16Array;
-    currentLife: typeof Uint16Array;
-    gravity: typeof Float32Array;
-    scaleX: typeof Float32Array;
-    scaleY: typeof Float32Array;
-    alpha: typeof Float32Array;
-    tint: typeof Uint32Array;
-    baseTint: typeof Uint32Array;
-    textureId: typeof Uint16Array;
-    rotC: typeof Float32Array;
-    rotS: typeof Float32Array;
-    flipX: typeof Uint8Array;
-    flipY: typeof Uint8Array;
-    fadeOnTheFloor: typeof Uint16Array;
-    timeOnFloor: typeof Uint16Array;
-    initialAlpha: typeof Float32Array;
-    stayOnTheFloor: typeof Uint8Array;
-    despawnOnGroundContact: typeof Uint8Array;
-    tweenMask: typeof Uint16Array;
-    easeId: typeof Uint8Array;
-    alphaFrom: typeof Float32Array;
-    alphaTo: typeof Float32Array;
-    scaleXFrom: typeof Float32Array;
-    scaleXTo: typeof Float32Array;
-    scaleYFrom: typeof Float32Array;
-    scaleYTo: typeof Float32Array;
-    tintFrom: typeof Uint32Array;
-    tintTo: typeof Uint32Array;
-    rotFrom: typeof Float32Array;
-    rotTo: typeof Float32Array;
-    angularVelFrom: typeof Float32Array;
-    angularVelTo: typeof Float32Array;
-    hasAngularVel: typeof Uint8Array;
-    animCount: typeof Uint8Array;
-    animMode: typeof Uint8Array;
-    animFrames: typeof Uint16Array;    isItOnScreen: typeof Uint8Array;
-    blendMode: typeof Uint8Array;
-    layerMask: typeof Uint16Array;
-    flat: typeof Uint8Array;
-    viewMode: typeof Uint8Array;
-  };
-  static active: Uint8Array;
-  static x: Float32Array;
-  static y: Float32Array;
-  static z: Float32Array;
-  static vx: Float32Array;
-  static vy: Float32Array;
-  static vz: Float32Array;
-  static lifespan: Uint16Array;
-  static currentLife: Uint16Array;
-  static gravity: Float32Array;
-  static scaleX: Float32Array;
-  static scaleY: Float32Array;
-  static alpha: Float32Array;
-  static tint: Uint32Array;
-  static baseTint: Uint32Array;
-  static textureId: Uint16Array;
-  static rotC: Float32Array;
-  static rotS: Float32Array;
-  static flipX: Uint8Array;
-  static flipY: Uint8Array;
-  static fadeOnTheFloor: Uint16Array;
-  static timeOnFloor: Uint16Array;
-  static initialAlpha: Float32Array;
-  static stayOnTheFloor: Uint8Array;
-  static despawnOnGroundContact: Uint8Array;
-  /**
-   * The tweened properties (PARTICLE_TWEEN bits). The tween columns (easeId, the From/To pairs, angularVelFrom/To,
-   * easeIds) hold meaning only for a particle with tweenMask or hasAngularVel set; an untweened particle's hold whatever
-   * its slot's last particle left.
-   */
-  static tweenMask: Uint16Array;
-  static easeId: Uint8Array;
-  static alphaFrom: Float32Array;
-  static alphaTo: Float32Array;
-  static scaleXFrom: Float32Array;
-  static scaleXTo: Float32Array;
-  static scaleYFrom: Float32Array;
-  static scaleYTo: Float32Array;
-  static tintFrom: Uint32Array;
-  static tintTo: Uint32Array;
-  static rotFrom: Float32Array;
-  static rotTo: Float32Array;
-  static angularVelFrom: Float32Array;
-  static angularVelTo: Float32Array;
-  static hasAngularVel: Uint8Array;
-  static animCount: Uint8Array;
-  static animMode: Uint8Array;
-  static animFrames: Uint16Array;  static isItOnScreen: Uint8Array;
-  static blendMode: Uint8Array;
-  /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
-  static layerMask: Uint16Array;
-  static flat: Uint8Array;
-  static viewMode: Uint8Array;
-  static particleCount: number;
-}
-
 export declare class DecorationComponent extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
@@ -5897,7 +5790,6 @@ export declare class LpcAnimComponent extends Component {
 }
 /** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
 export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
-export interface ParticleComponent extends ComponentFields<(typeof ParticleComponent)['ARRAY_SCHEMA']> {}
 export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
 /** ShadowCaster's schema fields as instance fields, but the silhouette's columns (setSprite writes them) and its accessors. */
@@ -6173,8 +6065,6 @@ export declare const DECORATION_Y_SORT_SCALE: number;
 export declare const DECORATION_INNER_Z_MIN: number;
 export declare const DECORATION_INNER_Z_MAX: number;
 export declare const ENTITY_GLOW_SORT_BIAS: number;
-/** Particles' y-sort offset inside their ground pixel row: in front of a body on the same row, behind its glow. */
-export declare const PARTICLE_SORT_BIAS: number;
 export declare const SWAY_OFF: 0;
 export declare const SWAY_LOOP: 1;
 export declare const SWAY_IMPULSE: 2;
@@ -6505,7 +6395,6 @@ export interface WeedEnums {
   LAYER_SCALE_MODE: typeof LAYER_SCALE_MODE;
   SPRITE_TILE_MODE: typeof SPRITE_TILE_MODE;
   DEFAULT_LAYERS: typeof DEFAULT_LAYERS;
-  CAMERA_TYPES: typeof CAMERA_TYPES;
   PARTICLE_EASE: typeof PARTICLE_EASE;
   DECAL_STAMPS_BLEND_MODE: typeof DECAL_STAMPS_BLEND_MODE;
   DEBUG_FLAGS: typeof DEBUG_FLAGS;
@@ -6560,7 +6449,6 @@ export interface WeedNamespace extends WeedEnums {
   MeshRenderer: typeof MeshRenderer;
   AdobeAnimComponent: typeof AdobeAnimComponent;
   LpcAnimComponent: typeof LpcAnimComponent;
-  ParticleComponent: typeof ParticleComponent;
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;
   CAST_KIND: typeof CAST_KIND;
@@ -6593,7 +6481,6 @@ export interface WeedNamespace extends WeedEnums {
   DECORATION_INNER_Z_MIN: number;
   DECORATION_INNER_Z_MAX: number;
   ENTITY_GLOW_SORT_BIAS: number;
-  PARTICLE_SORT_BIAS: number;
   /** The "no parent" id for the scene's entity id width. */
   decorationNoParent(): number;
   SharedResourceMailbox: typeof SharedResourceMailbox;

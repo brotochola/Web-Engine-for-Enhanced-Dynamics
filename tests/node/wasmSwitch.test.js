@@ -174,7 +174,7 @@ test('in pixi pack mode Pixi has its own sprite rows and pack scratch in the ren
   const pixi = { preRender: { packGpuSprites: 'pixi' } };
   const l = buildScene({}, null, pixi).renderQueueMemory.layout;
   assert.equal(l.pixiInstanceRows, 100, 'one row per queue row');
-  assert.ok(l.pixiInstanceByte > 0 && l.pixiIndexByte > l.pixiInstanceByte && l.pixiTableByte > 0 && l.pixiParticlesByte > 0);
+  assert.ok(l.pixiInstanceByte > 0 && l.pixiIndexByte > l.pixiInstanceByte && l.pixiTableByte > 0 && l.pixiResultsByte > 0);
   assert.equal(buildScene({}, null).renderQueueMemory.layout.pixiInstanceRows, 0, 'pre-render packs: no Pixi rows');
 });
 

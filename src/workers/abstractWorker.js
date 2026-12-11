@@ -9,7 +9,6 @@ import Keyboard from '../core/keyboard.js';
 import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
 import { dropPausedPresses } from '../core/pausedInput.js';
-import { ParticleEmitter } from '../core/particleEmitter.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
@@ -54,7 +53,6 @@ import { SharedResource } from '../core/sharedResource.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
 import { Grid } from '../core/grid.js';
 import { NavGrid } from '../core/navGrid.js';
-import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { Joint } from '../core/joint.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
@@ -661,27 +659,6 @@ export class AbstractWorker {
       data.buffers?.typeListVersions,
     );
 
-    // Initialize ParticleComponent arrays (separate particle pool system)
-    // Particles are NOT entities - they have their own pool with maxParticles size
-    if (data.maxParticles && data.maxParticles > 0) {
-      if (data.buffers?.componentData?.ParticleComponent) {
-        ParticleComponent.initializeArrays(
-          data.buffers.componentData.ParticleComponent,
-          data.maxParticles,
-          data.buffers.componentDataByte?.ParticleComponent | 0
-        );
-        ParticleComponent.particleCount = data.maxParticles;
-        this.reportLog(`initialized ParticleComponent for ${data.maxParticles} particles`);
-      }
-
-      // Initialize ParticleEmitter with shared free list (enables any worker to emit particles)
-      ParticleEmitter.initialize(data.maxParticles);
-      if (data.particleFreeList && data.particleFreeListTop) {
-        ParticleEmitter.initializeFreeList(data.particleFreeList, data.particleFreeListTop);
-        this.reportLog(`initialized ParticleEmitter free list`);
-      }
-    }
-
     // Initialize DecorationComponent arrays (separate decoration pool system)
     // Decorations are NOT entities - they have their own pool with maxDecorations size
     if (data.maxDecorations && data.maxDecorations > 0) {
@@ -845,31 +822,6 @@ export class AbstractWorker {
         data.meshGeom.entityCount | 0,
       );
       this.reportLog(`initialized MeshGeometry for ${data.meshGeom.maxMeshVerts | 0} verts`);
-    }
-
-    // Initialize particle compact lists (for optimized iteration)
-    if (data.maxParticles && data.maxParticles > 0) {
-      // activeParticlesData: rebuilt each frame by particle_worker, in the particle memory (E-80) at a byte offset, at
-      // the pool's slot width (E-129: u32 past 65 535 particles). N-136: a published list as the visible one below;
-      // Pixi takes the published copy for the particle light field.
-      if (data.activeParticlesData) {
-        const active = bindPublishedList(data.activeParticlesData, data.maxParticles | 0, data.activeParticlesByte | 0, 1);
-        this.activeParticlesCtl = active.ctl;
-        this.activeParticlesCopies = active.copies;
-        this.activeParticlesData = active.copies[0];
-        this.reportLog(`initialized activeParticlesData`);
-      }
-      // visibleParticlesData: the active particles on screen, written by particle_worker, read by pre_render_worker:
-      // a published list (N-113, as the decorations' N-112), its header at visibleParticlesByte and three copies with
-      // room for the kernel's one slot past the count. visibleParticlesData is the copy the particle worker wrote
-      // last; pre-render takes the published one each frame.
-      if (data.visibleParticlesData) {
-        const visible = bindPublishedList(data.visibleParticlesData, data.maxParticles | 0, data.visibleParticlesByte | 0, 1);
-        this.visibleParticlesCtl = visible.ctl;
-        this.visibleParticlesCopies = visible.copies;
-        this.visibleParticlesData = visible.copies[0];
-        this.reportLog(`initialized visibleParticlesData`);
-      }
     }
 
     this._latency = bindLatencyStamp(data.buffers?.latencyStamp);

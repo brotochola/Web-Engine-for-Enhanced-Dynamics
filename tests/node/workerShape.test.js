@@ -55,7 +55,7 @@ function quietly(fn) {
 // id's width, Uint16Array or Uint32Array: declared before that, as null or a guessed class, V8 would type the field
 // Any (E-71), so they are born in initialize, before the frame loop, and listed here.
 const BOUND_BY_INITIALIZE = {
-  ParticleWorker: ['activeParticlesData', 'visibleParticlesData', 'visibleDecorationsData', 'visibleBulletsData'],
+  ParticleWorker: ['visibleDecorationsData', 'visibleBulletsData'],
   LogicWorker: ['_tickAllScratch'],
 };
 // E-350: AbstractWorker's own methods run on every worker too (the frame loop, pause, resume, a resize message), so

@@ -1,111 +1,108 @@
-// The particle integrate and active/visible list builds in JavaScript: src/util/particleIntegrate.js as the particle
-// worker ran it until particleIntegrate.wasm and particleLists.wasm (E-79, E-80) became its only integrate and list
-// build. Kept as the parity reference the kernels are tested against (WASM_HYPOTHESES L12), and the subject of the
-// integrate's semantic tests; the engine does not use it (tests/reference/particleWorkerJs.mjs puts it on a worker).
+// A particle's motion, floor and over-life tweens stepped a frame at a time, in plain JavaScript: the rule the GPU
+// particles' closed form (src/shaders/gpuParticle.*, tests/reference/gpuParticleEval.mjs) and the landings their decals
+// are stamped by (src/util/gpuParticleLanding.js) are held to. Semi-implicit Euler on float32 columns; nothing in the
+// engine runs it.
 
-import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { CAMERA_TYPES } from '../../src/util/configDefaults.js';
-import {
-  PARTICLE_TWEEN,
-  applyParticleEase,
-  lerpRgb,
-} from '../../src/util/particleTween.js';
+import { applyParticleEase, lerpRgb } from '../../src/util/particleTween.js';
 
-// P4: reused across calls (single-threaded per worker module instance, same
-// non-reentrancy assumption as ParticleEmitter's other hot-path scratches).
-// Sized to the particle index type range (Uint16 free-list links). A pool past
-// 65 535 slots (E-129) passes lists of its own (particleClassifyLists).
-const _flatScratch = new Uint16Array(65536);
-const _heightedScratch = new Uint16Array(65536);
-const _physicsResult = { activeCount: 0, stampedCount: 0 };
-const _listResult = { activeCount: 0, visibleCount: 0 };
+/** Bits of `tweenMask`: the properties that go from one value to another over the particle's life. */
+export const PARTICLE_TWEEN = Object.freeze({
+  ALPHA: 1,
+  SCALEX: 2,
+  SCALEY: 4,
+  TINT: 8,
+  ROT: 16,
+  /** They do not share one ease (`easeId`): `easeIds` holds each one's, 4 bits at PARTICLE_EASE_SHIFT. */
+  MIXED_EASE: 32,
+});
+
+const COLUMNS = {
+  active: Uint8Array,
+  x: Float32Array,
+  y: Float32Array,
+  z: Float32Array, // px above the floor, positive up
+  vx: Float32Array, // px a frame
+  vy: Float32Array,
+  vz: Float32Array,
+  gravity: Float32Array, // px/frame²: takes from vz, adds to a flat particle's vy
+  lifespan: Uint16Array, // ms; 0 = for ever
+  currentLife: Uint16Array, // whole ms: a step's fraction is cut
+  flat: Uint8Array, // no height and no floor
+  scaleX: Float32Array,
+  scaleY: Float32Array,
+  alpha: Float32Array,
+  tint: Uint32Array,
+  textureId: Uint16Array,
+  rotC: Float32Array,
+  rotS: Float32Array,
+  // The floor.
+  bounces: Uint8Array, // bounces left
+  bounciness: Float32Array, // share of the falling speed a bounce keeps
+  bounceFriction: Float32Array, // share of the ground speed a bounce keeps
+  stayOnTheFloor: Uint8Array,
+  despawnOnGroundContact: Uint8Array,
+  fadeOnTheFloor: Uint16Array, // ms
+  timeOnFloor: Uint16Array,
+  initialAlpha: Float32Array, // its alpha as it landed
+  // Over its life.
+  tweenMask: Uint16Array,
+  easeId: Uint8Array,
+  easeIds: Uint32Array,
+  alphaFrom: Float32Array,
+  alphaTo: Float32Array,
+  scaleXFrom: Float32Array,
+  scaleXTo: Float32Array,
+  scaleYFrom: Float32Array,
+  scaleYTo: Float32Array,
+  tintFrom: Uint32Array,
+  tintTo: Uint32Array,
+  rotFrom: Float32Array, // radians
+  rotTo: Float32Array,
+  hasAngularVel: Uint8Array,
+  angularVelFrom: Float32Array, // radians a ms
+  angularVelTo: Float32Array,
+  animCount: Uint8Array,
+  animMode: Uint8Array, // 1 = the frames once over its life
+  animFrames: Uint16Array, // 8 a particle
+};
 
 /**
- * Advance physics for the currently active particle list: lifetime, gravity, ground
- * contact, floor fade/despawn. Despawns particles back to ParticleEmitter's free list
- * in place (component.active[i] = 0 + ParticleEmitter.returnToPool(i)), except
- * stayOnTheFloor stamps: those indices stay allocated until the caller reads SoA
- * and returnToPool's them (else logic can reuse the slot mid-stamp).
- *
- * @param {typeof ParticleComponent} pc
- * @param {Uint16Array} activeIndices
+ * The columns of `count` particles, each alive, still, on the floor, upright, opaque, white and at scale 1.
  * @param {number} count
- * @param {number} deltaTime
- * @param {number} dtRatio
- * @param {boolean} decalsEnabled
- * @param {Uint16Array|null} particlesToStamp
- * @param {Uint16Array|Uint32Array} [flatList] the classify scratch: the module's 16-bit lists unless given
- *   (particleClassifyLists gives 32-bit ones for a pool past 65 535 slots)
- * @param {Uint16Array|Uint32Array} [heightedList]
+ */
+export function createParticleColumns(count) {
+  const pc = {};
+  for (const [name, Type] of Object.entries(COLUMNS)) pc[name] = new Type(name === 'animFrames' ? count * 8 : count);
+  for (const name of ['active', 'scaleX', 'scaleY', 'alpha', 'rotC']) pc[name].fill(1);
+  pc.tint.fill(0xffffff);
+  return pc;
+}
+
+const _result = { activeCount: 0, stampedCount: 0 };
+
+/**
+ * One frame of the particles `activeIndices` names: lifetime, tweens, gravity, ground contact, floor fade and despawn. One
+ * that dies has active[i] = 0.
+ *
+ * @param {ReturnType<typeof createParticleColumns>} pc
+ * @param {ArrayLike<number>} activeIndices
+ * @param {number} count
+ * @param {number} deltaTime ms
+ * @param {number} dtRatio frames
+ * @param {Uint16Array|Uint32Array|null} [particlesToStamp] takes the ones that landed to stay (stayOnTheFloor)
  * @returns {{ activeCount: number, stampedCount: number }}
  */
-export function updateParticlePhysicsBuffers(
-  pc,
-  activeIndices,
-  count,
-  deltaTime,
-  dtRatio,
-  decalsEnabled,
-  particlesToStamp,
-  flatList = _flatScratch,
-  heightedList = _heightedScratch,
-) {
+export function updateParticlePhysicsBuffers(pc, activeIndices, count, deltaTime, dtRatio, particlesToStamp = null) {
   const {
-    active,
-    x,
-    y,
-    z,
-    vx,
-    vy,
-    vz,
-    lifespan,
-    currentLife,
-    gravity,
-    alpha,
-    fadeOnTheFloor,
-    timeOnFloor,
-    initialAlpha,
-    stayOnTheFloor,
-    despawnOnGroundContact,
-    bounces,
-    bounciness,
-    bounceFriction,
-    flat,
-    tweenMask,
-    easeId,
-    easeIds,
-    alphaFrom,
-    alphaTo,
-    scaleX,
-    scaleY,
-    scaleXFrom,
-    scaleXTo,
-    scaleYFrom,
-    scaleYTo,
-    tint,
-    baseTint,
-    tintFrom,
-    tintTo,
-    rotC,
-    rotS,
-    rotFrom,
-    rotTo,
-    angularVelFrom,
-    angularVelTo,
-    hasAngularVel,
-    animCount,
-    animMode,
-    animFrames,
-    textureId,
+    active, x, y, z, vx, vy, vz, gravity, lifespan, currentLife, flat, scaleX, scaleY, alpha, tint, textureId, rotC, rotS,
+    bounces, bounciness, bounceFriction, stayOnTheFloor, despawnOnGroundContact, fadeOnTheFloor, timeOnFloor, initialAlpha,
+    tweenMask, easeId, easeIds, alphaFrom, alphaTo, scaleXFrom, scaleXTo, scaleYFrom, scaleYTo, tintFrom, tintTo,
+    rotFrom, rotTo, hasAngularVel, angularVelFrom, angularVelTo, animCount, animMode, animFrames,
   } = pc;
+  const flatList = [];
+  const heightedList = [];
 
   let stampedCount = 0;
-  const skipRenderOnly = !!(pc.renderOnlyLive && Atomics.load(pc.renderOnlyLive, 0) > 0);
-
-  // P4: classify once (shared lifetime/tween work), then run two tight,
-  // single-purpose passes instead of branching on flat[i] every iteration.
-  let flatCount = 0;
-  let heightedCount = 0;
 
   for (let idx = 0; idx < count; idx++) {
     const i = activeIndices[idx];
@@ -114,16 +111,12 @@ export function updateParticlePhysicsBuffers(
 
     if (lifespan[i] > 0 && currentLife[i] >= lifespan[i]) {
       active[i] = 0;
-      ParticleEmitter.returnToPool(i);
       continue;
     }
 
-    // Opt-in: a compute layer owns motion and the sprite. CPU still ages the slot.
-    if (skipRenderOnly && pc.renderOnly[i]) continue;
-
-    const mask = tweenMask ? tweenMask[i] : 0;
-    const spinning = !!(hasAngularVel && hasAngularVel[i]);
-    const cycling = !!(animMode && animMode[i]);
+    const mask = tweenMask[i];
+    const spinning = hasAngularVel[i] !== 0;
+    const cycling = animMode[i] !== 0;
     if (mask || spinning || cycling) {
       const lifeProgress = lifespan[i] > 0 ? currentLife[i] / lifespan[i] : 1;
       // One ease per tweened property (easeIds) when they differ; otherwise easeId eases them all.
@@ -139,7 +132,7 @@ export function updateParticlePhysicsBuffers(
       } else {
         const eased =
           mask || spinning
-            ? applyParticleEase(lifeProgress, easeId ? easeId[i] : 0)
+            ? applyParticleEase(lifeProgress, easeId[i])
             : lifeProgress;
         eA = eSX = eSY = eT = eR = eV = eased;
       }
@@ -154,13 +147,10 @@ export function updateParticlePhysicsBuffers(
         scaleY[i] = scaleYFrom[i] + (scaleYTo[i] - scaleYFrom[i]) * eSY;
       }
       if (mask & PARTICLE_TWEEN.TINT) {
-        const c = lerpRgb(tintFrom[i], tintTo[i], eT);
-        tint[i] = c;
-        baseTint[i] = c;
+        tint[i] = lerpRgb(tintFrom[i], tintTo[i], eT);
       }
 
-      // rotFrom/rotTo/angularVel* are radians (converted at spawn).
-      let angle = rotFrom ? rotFrom[i] : 0;
+      let angle = rotFrom[i];
       if (mask & PARTICLE_TWEEN.ROT) {
         angle = rotFrom[i] + (rotTo[i] - rotFrom[i]) * eR;
       }
@@ -173,7 +163,7 @@ export function updateParticlePhysicsBuffers(
         rotS[i] = Math.sin(angle);
       }
 
-      if (cycling && animMode[i] === 1 && animCount && animCount[i] > 0) {
+      if (animMode[i] === 1 && animCount[i] > 0) {
         const n = animCount[i];
         let fi = (lifeProgress * n) | 0;
         if (fi >= n) fi = n - 1;
@@ -182,15 +172,14 @@ export function updateParticlePhysicsBuffers(
     }
 
     if (flat[i]) {
-      flatList[flatCount++] = i;
+      flatList.push(i);
     } else {
-      heightedList[heightedCount++] = i;
+      heightedList.push(i);
     }
   }
 
   // Flat pass: XY + gravity on vy. No ground/floor/collision.
-  for (let k = 0; k < flatCount; k++) {
-    const i = flatList[k];
+  for (const i of flatList) {
     vy[i] += gravity[i] * dtRatio;
     x[i] += vx[i] * dtRatio;
     y[i] += vy[i] * dtRatio;
@@ -199,9 +188,7 @@ export function updateParticlePhysicsBuffers(
   // Heighted pass: gravity + air / ground (bounce) / floor fade / despawn. z and vz are Transform.z's (DX-WORLD3D 1e):
   // px of height, positive up; gravity takes from vz, the particle flies while z > 0 and falls while vz < 0.
   let heightedSurvivors = 0;
-  for (let k = 0; k < heightedCount; k++) {
-    const i = heightedList[k];
-
+  for (const i of heightedList) {
     vz[i] -= gravity[i] * dtRatio;
 
     if (z[i] > 0) {
@@ -214,7 +201,7 @@ export function updateParticlePhysicsBuffers(
 
     // Floor bounce: a falling particle with bounces left rebounds, unless the rebound is weaker than two
     // frames of gravity (0.05 px/frame when gravity is tiny); then it lands as it would without bounces.
-    if (bounces && bounces[i] > 0 && vz[i] < 0) {
+    if (bounces[i] > 0 && vz[i] < 0) {
       const rebound = -vz[i] * bounciness[i];
       const minRebound = gravity[i] > 0.025 ? gravity[i] * 2 : 0.05;
       if (rebound > minRebound) {
@@ -240,18 +227,12 @@ export function updateParticlePhysicsBuffers(
 
     if (despawnOnGroundContact[i]) {
       active[i] = 0;
-      ParticleEmitter.returnToPool(i);
       continue;
     }
 
     if (stayOnTheFloor[i]) {
       active[i] = 0;
-      if (decalsEnabled && particlesToStamp) {
-        particlesToStamp[stampedCount++] = i;
-        // Hold slot until caller stamps SoA — logic must not acquire this index yet.
-      } else {
-        ParticleEmitter.returnToPool(i);
-      }
+      if (particlesToStamp) particlesToStamp[stampedCount++] = i;
       continue;
     }
 
@@ -266,7 +247,6 @@ export function updateParticlePhysicsBuffers(
 
       if (alpha[i] <= 0) {
         active[i] = 0;
-        ParticleEmitter.returnToPool(i);
         continue;
       }
     }
@@ -274,290 +254,7 @@ export function updateParticlePhysicsBuffers(
     heightedSurvivors++;
   }
 
-  _physicsResult.activeCount = flatCount + heightedSurvivors;
-  _physicsResult.stampedCount = stampedCount;
-  return _physicsResult;
-}
-
-/**
- * E-129: updateParticlePhysicsBuffers' classify lists for a pool of `maxParticles` slots: the module's
- * 16-bit lists up to 65 535 (what it takes when none are given), else 32-bit lists of the pool's size.
- * @param {number} maxParticles
- * @returns {[Uint16Array, Uint16Array] | [Uint32Array, Uint32Array]} the flat and heighted lists
- */
-export function particleClassifyLists(maxParticles) {
-  const n = maxParticles | 0;
-  if (n <= 65535) return [_flatScratch, _heightedScratch];
-  return [new Uint32Array(n), new Uint32Array(n)];
-}
-
-/**
- * Build the active particle index list only (no camera / visibility test).
- * Mirrors the "camera not ready" fallback branch of buildActiveAndVisibleListBuffers.
- *
- * @param {Object} p
- * @param {number} p.maxParticles
- * @param {Uint8Array} p.active
- * @param {Uint16Array} p.localIndices - Output: local active index buffer
- * @param {Int32Array|null} [p.activeData] - Optional SAB [count, idx0, idx1, ...]
- * @param {number} p.expectedActive - Free-list-derived upper bound (early exit)
- * @returns {number} activeCount
- */
-export function buildActiveListBuffers(maxParticles, active, localIndices, activeData, expectedActive) {
-  let count = 0;
-  let i = 0;
-
-  for (; i + 3 < maxParticles && count < expectedActive; i += 4) {
-    if (active[i]) {
-      localIndices[count] = i;
-      if (activeData) activeData[1 + count] = i;
-      count++;
-      if (count >= expectedActive) break;
-    }
-    if (active[i + 1]) {
-      localIndices[count] = i + 1;
-      if (activeData) activeData[1 + count] = i + 1;
-      count++;
-      if (count >= expectedActive) break;
-    }
-    if (active[i + 2]) {
-      localIndices[count] = i + 2;
-      if (activeData) activeData[1 + count] = i + 2;
-      count++;
-      if (count >= expectedActive) break;
-    }
-    if (active[i + 3]) {
-      localIndices[count] = i + 3;
-      if (activeData) activeData[1 + count] = i + 3;
-      count++;
-    }
-  }
-
-  for (; i < maxParticles && count < expectedActive; i++) {
-    if (active[i]) {
-      localIndices[count] = i;
-      if (activeData) activeData[1 + count] = i;
-      count++;
-    }
-  }
-
-  if (activeData) activeData[0] = count;
-  return count;
-}
-
-/**
- * Fused active-list + screen-visibility build (camera-ready path). Camera bounds must
- * already be resolved to scalar screen-space min/max (see utils.calculateCameraScreenBounds).
- *
- * @param {typeof ParticleComponent} pc
- * @param {number} maxParticles
- * @param {Uint16Array} localIndices
- * @param {Int32Array|null} activeData
- * @param {Int32Array|null} visibleData
- * @param {number} expectedActive
- * @param {{ zoom: number, cameraOffsetX: number, cameraOffsetY: number, minX: number, maxX: number, minY: number, maxY: number }} cameraBounds
- * @returns {{ activeCount: number, visibleCount: number }}
- */
-export function buildActiveAndVisibleListBuffers(
-  pc,
-  maxParticles,
-  localIndices,
-  activeData,
-  visibleData,
-  expectedActive,
-  cameraBounds,
-  heightScaleY,
-) {
-  const active = pc.active;
-  const x = pc.x;
-  const y = pc.y;
-  const z = pc.z;
-  const { flat, viewMode } = pc;
-  // A flat particle, and a zenithal one (its height is its scale), are drawn at their floor point.
-  const rise = (k) => (flat[k] || viewMode[k] === CAMERA_TYPES.ZENITHAL ? 0 : z[k]);
-  const isItOnScreen = pc.isItOnScreen;
-  const camZoom = cameraBounds.zoom;
-  const lift = heightScaleY * camZoom;
-  const camOffX = cameraBounds.cameraOffsetX;
-  const camOffY = cameraBounds.cameraOffsetY;
-  const camMinX = cameraBounds.minX;
-  const camMaxX = cameraBounds.maxX;
-  const camMinY = cameraBounds.minY;
-  const camMaxY = cameraBounds.maxY;
-  let activeCount = 0;
-  let visibleCount = 0;
-  let i = 0;
-
-  for (; i + 3 < maxParticles && activeCount < expectedActive; i += 4) {
-    if (active[i]) {
-      localIndices[activeCount] = i;
-      if (activeData) activeData[1 + activeCount] = i;
-      activeCount++;
-
-      const screenX = x[i] * camZoom - camOffX;
-      const screenY = y[i] * camZoom - camOffY - rise(i) * lift;
-      const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-      if (onScreen) {
-        isItOnScreen[i] = 1;
-        if (visibleData) visibleData[1 + visibleCount] = i;
-        visibleCount++;
-      } else {
-        isItOnScreen[i] = 0;
-      }
-      if (activeCount >= expectedActive) break;
-    }
-
-    if (active[i + 1]) {
-      localIndices[activeCount] = i + 1;
-      if (activeData) activeData[1 + activeCount] = i + 1;
-      activeCount++;
-
-      const screenX = x[i + 1] * camZoom - camOffX;
-      const screenY = y[i + 1] * camZoom - camOffY - rise(i + 1) * lift;
-      const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-      if (onScreen) {
-        isItOnScreen[i + 1] = 1;
-        if (visibleData) visibleData[1 + visibleCount] = i + 1;
-        visibleCount++;
-      } else {
-        isItOnScreen[i + 1] = 0;
-      }
-      if (activeCount >= expectedActive) break;
-    }
-
-    if (active[i + 2]) {
-      localIndices[activeCount] = i + 2;
-      if (activeData) activeData[1 + activeCount] = i + 2;
-      activeCount++;
-
-      const screenX = x[i + 2] * camZoom - camOffX;
-      const screenY = y[i + 2] * camZoom - camOffY - rise(i + 2) * lift;
-      const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-      if (onScreen) {
-        isItOnScreen[i + 2] = 1;
-        if (visibleData) visibleData[1 + visibleCount] = i + 2;
-        visibleCount++;
-      } else {
-        isItOnScreen[i + 2] = 0;
-      }
-      if (activeCount >= expectedActive) break;
-    }
-
-    if (active[i + 3]) {
-      localIndices[activeCount] = i + 3;
-      if (activeData) activeData[1 + activeCount] = i + 3;
-      activeCount++;
-
-      const screenX = x[i + 3] * camZoom - camOffX;
-      const screenY = y[i + 3] * camZoom - camOffY - rise(i + 3) * lift;
-      const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-      if (onScreen) {
-        isItOnScreen[i + 3] = 1;
-        if (visibleData) visibleData[1 + visibleCount] = i + 3;
-        visibleCount++;
-      } else {
-        isItOnScreen[i + 3] = 0;
-      }
-    }
-  }
-
-  for (; i < maxParticles && activeCount < expectedActive; i++) {
-    if (!active[i]) continue;
-
-    localIndices[activeCount] = i;
-    if (activeData) activeData[1 + activeCount] = i;
-    activeCount++;
-
-    const screenX = x[i] * camZoom - camOffX;
-    const screenY = y[i] * camZoom - camOffY - rise(i) * lift;
-    const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-
-    if (onScreen) {
-      isItOnScreen[i] = 1;
-      if (visibleData) visibleData[1 + visibleCount] = i;
-      visibleCount++;
-    } else {
-      isItOnScreen[i] = 0;
-    }
-  }
-
-  if (activeData) activeData[0] = activeCount;
-  if (visibleData) visibleData[0] = visibleCount;
-
-  _listResult.activeCount = activeCount;
-  _listResult.visibleCount = visibleCount;
-  return _listResult;
-}
-
-/**
- * buildActiveAndVisibleListBuffers for a turned camera (review E-51b). The box
- * in cameraBounds is the one around the turned view, about twice the view at
- * 45° on 16:9, and every particle in it was drawn. Here each particle turns into
- * view space (u = c·dx − s·dy, v = s·dx + c·dy about the canvas centre, as
- * viewWorldToScreen draws it) and is tested against the view plus the same
- * margin. Its own loop, so rotation 0 runs the one above. visibleData may hold
- * one index past its count.
- */
-export function buildActiveAndVisibleListBuffersTurned(
-  pc,
-  maxParticles,
-  localIndices,
-  activeData,
-  visibleData,
-  expectedActive,
-  cameraBounds,
-  rotation,
-  canvasWidth,
-  canvasHeight,
-  cullingRatio,
-  heightScaleY,
-) {
-  const active = pc.active;
-  const x = pc.x;
-  const y = pc.y;
-  const z = pc.z;
-  const { flat, viewMode } = pc;
-  // A flat particle, and a zenithal one (its height is its scale), are drawn at their floor point.
-  const rise = (k) => (flat[k] || viewMode[k] === CAMERA_TYPES.ZENITHAL ? 0 : z[k]);
-  const isItOnScreen = pc.isItOnScreen;
-  const camZoom = cameraBounds.zoom;
-  const lift = heightScaleY * camZoom;
-  const camOffX = cameraBounds.cameraOffsetX;
-  const camOffY = cameraBounds.cameraOffsetY;
-  const rc = Math.cos(rotation);
-  const rs = Math.sin(rotation);
-  const halfCw = canvasWidth * 0.5;
-  const halfCh = canvasHeight * 0.5;
-  const marginScale = camZoom < 1 ? camZoom : 1;
-  const limW = halfCw + canvasWidth * cullingRatio * marginScale;
-  const limH = halfCh + canvasHeight * cullingRatio * marginScale;
-  let activeCount = 0;
-  let visibleCount = 0;
-
-  for (let i = 0; i < maxParticles && activeCount < expectedActive; i++) {
-    if (!active[i]) continue;
-
-    localIndices[activeCount] = i;
-    if (activeData) activeData[1 + activeCount] = i;
-    activeCount++;
-
-    const dx = x[i] * camZoom - camOffX - halfCw;
-    const dy = y[i] * camZoom - camOffY - halfCh;
-    const u = rc * dx - rs * dy;
-    const v = rs * dx + rc * dy - rise(i) * lift;
-    // Branchless: a turned view's box mixes on- and off-screen particles, and
-    // the branch mispredicted (kernel 616 -> 438 µs on 65k). The index always
-    // goes to the next slot and stays only if the particle counts.
-    const onScreen = (u > -limW) & (u < limW) & (v > -limH) & (v < limH);
-    isItOnScreen[i] = onScreen;
-    if (visibleData) visibleData[1 + visibleCount] = i;
-    visibleCount += onScreen;
-  }
-
-  if (activeData) activeData[0] = activeCount;
-  if (visibleData) visibleData[0] = visibleCount;
-
-  _listResult.activeCount = activeCount;
-  _listResult.visibleCount = visibleCount;
-  return _listResult;
+  _result.activeCount = flatList.length + heightedSurvivors;
+  _result.stampedCount = stampedCount;
+  return _result;
 }

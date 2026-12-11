@@ -273,21 +273,21 @@ test('a scene whose keyed statics do not fit the GPU is a load error naming the 
   const { assertKeyedStaticsFit, keyedStaticsError, keyedStaticsNeed, keyedRowsDeviceError, INDEXED_SPRITES_MAX_WEBGPU } =
     await import('../../src/render/rendererBackend.js');
   const webgpu = { renderer: { backend: 'webgpu' } };
-  const parts = { entities: 1048575, decorations: 200000, liquidFun: 0, particles: 500000, maxSprites: 1048575 };
+  const parts = { entities: 1048575, decorations: 200000, liquidFun: 500000, maxSprites: 1048575 };
   assert.equal(keyedStaticsNeed(parts), 1048575 + 200000 + 500000 + 1048575);
   // The portable binding holds 2 795 520; this scene needs 2 797 150: one entity pool less and it fits.
   assert.throws(() => assertKeyedStaticsFit(webgpu, parts), (e) => {
     assert.match(e.message, /need 2 797 150 rows in the keyed statics table/);
-    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 particle slots \+ 1 048 575 queue rows/);
+    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 LiquidFun particles \+ 1 048 575 queue rows/);
     assert.match(e.message, /storage binding on the portable limits.*134 217 728 bytes, 48 a row.*holds 2 795 520/);
-    assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations, particle\.maxParticles/);
+    assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations, physics\.liquidFun\.maxCount/);
     return true;
   });
   assert.equal(keyedStaticsError(webgpu, { ...parts, entities: 1000000 }), null);
   // The same scene on a GPU that binds 1 GiB loads, and the message says whose limit it was.
   const gtx = { maxStorageBytes: 1073741824, maxBufferBytes: 4294967296, maxTextureSize: 16384 };
   assert.equal(keyedStaticsError(webgpu, parts, gtx), null);
-  const tooBig = { entities: 1048575, decorations: 1048575, liquidFun: 1048575, particles: 1048575, maxSprites: 20000000 };
+  const tooBig = { entities: 1048575, decorations: 1048575, liquidFun: 1048575, maxSprites: 20000000 };
   assert.match(keyedStaticsError(webgpu, tooBig, gtx), /storage binding on this GPU \(1 073 741 824 bytes/);
   // WebGL: 4 096 rows of 1 024 by default (4 194 304).
   const webgl = { renderer: { backend: 'webgl' } };

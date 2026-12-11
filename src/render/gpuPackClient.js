@@ -244,9 +244,9 @@ export function keyedSunTableSizes(byId, proxy, counts) {
 /**
  * Bind the kernel to the render-queue memory.
  * @param {WebAssembly.Memory} memory
- * @param {{ tableByte: number, tableSlots: number, indexByte: number, indexCap: number, particlesByte: number }} layout
+ * @param {{ tableByte: number, tableSlots: number, indexByte: number, indexCap: number, resultsByte: number }} layout
  *   createRenderQueueMemory's layout: room for `tableSlots` column tables, an index scratch of
- *   `indexCap` u32 and the results (144 bytes: the particle count, then `params`); E-372: the sun frames' region
+ *   `indexCap` u32 and the results (144 bytes: the pack's counts, then `params`); E-372: the sun frames' region
  *   (`keyedSunByte`, -1 or none: no region); DX-ONEPATH item 4: the caster ways' region (`casterWaysByte`, -1 or none:
  *   no region) for `casterWaysEntities` entities
  */
@@ -298,8 +298,8 @@ export async function bindGpuPack(memory, layout) {
     lampFrames: k.lamp_frames,
     // The results region past its first 16 bytes (PARAMS_DOUBLES doubles): the opaque rows' cover, the G-buffer words'
     // block.
-    params: new Float64Array(memory.buffer, layout.particlesByte + 16, PARAMS_DOUBLES),
-    paramsByte: layout.particlesByte + 16,
+    params: new Float64Array(memory.buffer, layout.resultsByte + 16, PARAMS_DOUBLES),
+    paramsByte: layout.resultsByte + 16,
     u32: new Uint32Array(memory.buffer),
     tableByte: layout.tableByte,
     tableSlots: layout.tableSlots,
@@ -307,7 +307,7 @@ export async function bindGpuPack(memory, layout) {
     used: 0,
     indexByte: layout.indexByte,
     indexCap: layout.indexCap,
-    particlesByte: layout.particlesByte,
+    resultsByte: layout.resultsByte,
     // E-372: the sun frames' region (null: the keyed caster scan writes no frame); DX-ONEPATH decision 1: its light
     // table and pool as the scene sized them.
     keyedSun: keyedSunLayoutViews(memory.buffer, layout),
@@ -471,25 +471,9 @@ export const GPU_KEYED_HELD_TEX_WORDS = 2;
 /** E-492: a key's held words (gpuPack.c KEYED_HELD_WORDS): the statics row the renderer's statics hold for it. */
 export const GPU_KEYED_HELD_WORDS = 12;
 /**
- * N-521: a keyed CPU particle's held words in short (gpuPack.c PHELD_WORDS; `keyed.particleHeldByte`): its statics'
- * scale x and y, packed tint and texture word, which hold where the key's bit after them is set.
- */
-export const GPU_KEYED_PARTICLE_HELD_WORDS = 4;
-/**
- * N-521: the bytes of the keyed CPU particles' short held words for `keys` keys: GPU_KEYED_PARTICLE_HELD_WORDS u32 a
- * key, then a bit a key (set: that key's words hold) rounded up to whole u32, then the compare's state word (gpuPack.c
- * particle_prefilter; 0 to start).
- * @param {number} keys
- * @returns {number}
- */
-export function keyedParticleHeldBytes(keys) {
-  const k = Math.max(0, keys | 0);
-  return k > 0 ? k * GPU_KEYED_PARTICLE_HELD_WORDS * 4 + ((k + 31) >>> 5) * 4 + 4 : 0;
-}
-/**
  * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
  * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
- * the records it may list (in), the particles' short held words (in, N-521: their byte, first key and keys), then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
+ * the records it may list (in) and three spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
  * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
  * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
@@ -498,8 +482,6 @@ export const GPU_KEYED_EXTRA_WORDS = 16;
 export const GPU_KEYED_EXTRA_POSES_WORD = 8;
 /** DX-ONEPATH: the word of those the keyed pack reads its records' limit from (gpuPack.c pack_keyed's extra[4]). */
 const KEYED_EXTRA_LIMIT_WORD = 4;
-/** N-521: the words of those the keyed pack reads the particles' short held words from (gpuPack.c EXTRA_PHELD). */
-const KEYED_EXTRA_PARTICLE_HELD_WORD = 5;
 /** DX-ONEPATH: the first word of the stale rows' bits (gpuPack.c EXTRA_STALE). */
 export const GPU_KEYED_EXTRA_STALE_WORD = 16;
 /** The keys of a texture row of the statics (spriteIndexed.js STATICS_TEX_ROW; gpuQueueLayout GPU_INDEXED_TEX_ROW). */
@@ -525,10 +507,9 @@ export const GPU_KEYED_POSE_RECORD_WORDS = 4 + 4 * POSE_BLOCKS;
  * just made from zeros holds: zeros. With `unknown`, words no update ever carries instead (an update's depth term, word
  * 4, is always 0), so the next pack sends every row it would without them. E-361: and the held texture words
  * (`keyed.heldTexByte`, a u32 a key, where the pack keeps them apart) likewise (0xffffffff: a float bit pattern no
- * texture id makes). N-521: and the particles' short held words (`keyed.particleHeldByte`, `keyed.particleKeys`
- * keys) to zeros either way: no key's bit set, none holds, the compare on.
+ * texture id makes).
  * @param {ArrayBufferLike} buffer the memory the held words are in
- * @param {{ heldByte: number, heldKeys: number, heldTexByte?: number, particleHeldByte?: number, particleKeys?: number }} keyed
+ * @param {{ heldByte: number, heldKeys: number, heldTexByte?: number }} keyed
  * @param {boolean} [unknown]
  */
 export function resetKeyedHeld(buffer, keyed, unknown = false) {
@@ -536,9 +517,6 @@ export function resetKeyedHeld(buffer, keyed, unknown = false) {
   new Uint32Array(buffer, keyed.heldByte, keyed.heldKeys * GPU_KEYED_HELD_WORDS).fill(unknown ? 0xffffffff : 0);
   if (keyed.heldTexByte > 0) {
     new Uint32Array(buffer, keyed.heldTexByte, keyed.heldKeys * GPU_KEYED_HELD_TEX_WORDS).fill(unknown ? 0xffffffff : 0);
-  }
-  if (keyed.particleHeldByte > 0 && keyed.particleKeys > 0) {
-    new Uint32Array(buffer, keyed.particleHeldByte, keyedParticleHeldBytes(keyed.particleKeys) >> 2).fill(0);
   }
 }
 
@@ -607,8 +585,6 @@ function keyedGbufByte(b, keyed, n) {
  * E-387: with `keyed.gbufOut` and `keyed.gbufFlags` (keyedGbufByte's columns), each slot's G-buffer words go there too,
  * the words gbufWord.js writeGbufWords writes from the key column, and `keyed.gbufWritten` says whether they did. E-455:
  * `keyed.gbufChanged` says whether any slot's words differ from what its place held (always true without the words).
- * A keyed pack counts no particles (ctx.particleCount 0): no caller of one reads it (N-414: the shadow terms that read the
- * type column went with E-191's sun pass over the entity batch).
  * E-492: `keyed.heldByte` (in the memory; 0: none, and the call is declined) holds the words the renderer's statics hold,
  * GPU_KEYED_HELD_WORDS u32 a key for `keyed.heldKeys` keys (at least keyBase plus the rows the frame packs): a row whose
  * words are all there sends nothing, one whose texture word alone differs a texture update (with room for them), and
@@ -619,11 +595,6 @@ function keyedGbufByte(b, keyed, n) {
  * DX-GPUANIM phase 4: `keyed.recordKeys` (0: none), the keys below it (the entities') whose rows may carry an animation
  * record (the queue's animStart and animWord), which goes up as the row's words 4 and 6; any other row's slot may hold a
  * stale one, which the pack leaves.
- * N-521: `keyed.particleHeldByte` (in the memory; 0: none) holds the keyed CPU particles' held words in short
- * (keyedParticleHeldBytes for `keyed.particleKeys` keys from `keyed.particleKeyBase`), which the pack
- * keeps with the held words (the caller resets them with those: resetKeyedHeld): the marked particle rows whose
- * statics stand still then leave the marks before the rest are compared (gpuPack.c particle_prefilter). Read only with
- * `keyed.extraByte`, and only where the marks cover the queue (else the pack leaves none of them holding).
  * E-193: `keyed.marksByte` (in the memory; 0: none, and the call is declined) has room for a bit a queue row of
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
@@ -702,47 +673,25 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
     ? keyed.extraByte : 0;
   // The records the pack may list (keyed.recordLimit; past them the frame's statics must go up densely).
   if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_LIMIT_WORD] = keyed.recordLimit >>> 0;
-  // N-521: the particles' short held words, where they fit, their keys are held keys and the marks cover the queue (a
-  // marked row past them would change its held words unseen); a pack that changes held words without them leaves none
-  // holding.
-  if (!all && keyed.particleHeldByte > 0 && keyed.particleKeys > 0) {
-    const pKeys = keyed.particleKeys >>> 0;
-    const pBase = keyed.particleKeyBase >>> 0;
-    const fits = keyed.particleHeldByte + keyedParticleHeldBytes(pKeys) <= b.buffer.byteLength;
-    const pByte = extraByte > 0 && fits && pBase + pKeys <= (keyed.heldKeys >>> 0) && typeof queueRows === 'number'
-      && queueRows <= markRows ? keyed.particleHeldByte >>> 0 : 0;
-    if (extraByte > 0) {
-      const e = (extraByte >> 2) + KEYED_EXTRA_PARTICLE_HELD_WORD;
-      b.u32[e] = pByte;
-      b.u32[e + 1] = pByte > 0 ? pBase : 0;
-      b.u32[e + 2] = pByte > 0 ? pKeys : 0;
-    }
-    if (pByte === 0 && fits) {
-      b.u32.fill(0, (keyed.particleHeldByte >> 2) + pKeys * GPU_KEYED_PARTICLE_HELD_WORDS, (keyed.particleHeldByte + keyedParticleHeldBytes(pKeys)) >> 2);
-    }
-  } else if (extraByte > 0) {
-    b.u32[(extraByte >> 2) + KEYED_EXTRA_PARTICLE_HELD_WORD] = 0;
-  }
   let out = all
     ? keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, table, key, indexByte, count,
       invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces)
     : gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
+      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.resultsByte, texByte, heldByte, marksByte, markRows,
       gbufByte, heldTexByte, recordKeys, pieces, extraByte)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
+      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.resultsByte, texByte, heldByte, marksByte, markRows,
       heldTexByte, recordKeys, pieces, extraByte);
   // Bit 31 (a negative i32 here): a piece root's instances did not fit.
   keyed.piecesDropped = out < 0;
   if (out < 0) out &= 0x7fffffff;
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
-  const r = b.particlesByte >> 2;
-  ctx.particleCount = b.u32[r];
-  keyed.updates = b.u32[r + 1];
-  keyed.texUpdates = keyed.texUpdatesByte > 0 ? b.u32[r + 2] : 0;
-  keyed.gbufChanged = gbufByte > 0 && !inStatics ? b.u32[r + 3] !== 0 : !inStatics;
+  const r = b.resultsByte >> 2;
+  keyed.updates = b.u32[r];
+  keyed.texUpdates = keyed.texUpdatesByte > 0 ? b.u32[r + 1] : 0;
+  keyed.gbufChanged = gbufByte > 0 && !inStatics ? b.u32[r + 2] !== 0 : !inStatics;
   // DX-ONEPATH: whether the instance stream changed, and the keys the frame sent (keyMin > keyMax: none).
   if (all) {
     keyed.gbufChanged = true;
@@ -772,10 +721,10 @@ function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, pac
   const keyBase = keyed.keyBase >>> 0;
   if (gbufByte > 0) {
     return (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyBase, keyed.updatesByte, b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys, pieces);
+      slots.byteOffset, keyBase, keyed.updatesByte, b.resultsByte, texByte, marksByte, markRows, gbufByte, recordKeys, pieces);
   }
   return pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
-    b.particlesByte, texByte, marksByte, markRows, recordKeys, pieces);
+    b.resultsByte, texByte, marksByte, markRows, recordKeys, pieces);
 }
 
 /**

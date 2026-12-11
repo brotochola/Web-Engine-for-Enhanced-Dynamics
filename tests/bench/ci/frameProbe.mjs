@@ -17,7 +17,7 @@ import { SCENES, runScene } from './sceneAb.mjs';
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const modes = String(args.modes ?? 'shell,headless,window').split(',');
-  const keys = String(args.scenes ?? 'bunnyMark,boids,balls,particles,predator').split(',');
+  const keys = String(args.scenes ?? 'bunnyMark,boids,balls,particleEmit,predator').split(',');
   const runs = Number(args.runs ?? 1);
   const out = { kind: 'frameProbe', rows: [] };
   const file = path.resolve(String(args.output ?? 'frame-probe.json'));

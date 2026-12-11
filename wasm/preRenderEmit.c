@@ -3,12 +3,12 @@
    the collector's stash, on a frame the persist check missed. Every column is a byte offset into the
    render-queue memory (src/workers/preRenderEmitClient.js writes the table); 0 marks a column the worker
    does not have. Arithmetic as the JS does it: the sort key in double, the animation clock in float as
-   src/util/animationClock.js counts it (DX-GPUANIM), each value stored as the typed array would store it. W4d: bullet and trail rows (types 4 and 5) too, when
-   BulletComponent is in the memory; glow rows (type 3) when LightEmitter is; particle rows (type 1) when
-   ParticleComponent is (the particle memory, a region of this one); LiquidFun rows (type 7) when its render buffer
-   is. Rows of other types (bullets, glows or particles whose component is elsewhere) are listed with the queue row
-   they go to and left for the JS to write; a frame with a LiquidFun row whose buffer is elsewhere is declined
-   (0xffffffff) before anything is written. Missing animations come back as a list too: the warnings stay JS.
+   src/util/animationClock.js counts it (DX-GPUANIM), each value stored as the typed array would store it. W4d: bullet and
+   trail rows (types 4 and 5) too, when BulletComponent is in the memory; glow rows (type 3) when LightEmitter is;
+   LiquidFun rows (type 7) when its render buffer is. Rows of other types (bullets or glows whose component is
+   elsewhere) are listed with the queue row they go to and left for the JS to write; a frame with a LiquidFun row whose
+   buffer is elsewhere is declined (0xffffffff) before anything is written. Missing animations come back as a list too:
+   the warnings stay JS.
    (DX-GPUANIM phase 2: a play-once end is the logic side's to hear, from the sprite's clock.)
    W27, DX-GPUANIM phase 6: a piece root (type 6, AdobeAnimComponent or LpcAnimComponent) is one row the GPU expands
    into its layers (adobe_root), read with the asset directory the JS copies the registry's assets into (AdobeAsset),
@@ -63,21 +63,17 @@ enum {
      DX-LIGHTAPI: brightness, radius, glowOffsetY and glow, in the slots intensity, its root, the glow's height and
      hasGlowSprite had (append, don't move). */
   L_COLOR, L_BRIGHTNESS, L_RADIUS, L_GLOW_OFFSET, L_GLOW, T_X, T_Y, L_GLOW_TEX,
-  /* The particle rows (type 1): ParticleComponent's columns (PC_X 0: not in the memory, so they are listed for the
-     JS; PC_FLAT and PC_VIEW may be 0), the default texture (a value: _resolveBuiltinTextureId('_whiteCircle')) and
-     the emit's doubles (E_PARAMS: zenithalMaxHeight, zenithalScaleFactor, zenithalAlphaFade). */
-  PC_X, PC_Y, PC_Z, PC_SCALE_X, PC_SCALE_Y, PC_FLIP_X, PC_FLIP_Y, PC_ROT_C, PC_ROT_S, PC_ALPHA, PC_TINT,
-  PC_TEXTURE, PC_FLAT, PC_VIEW, PC_WHITE_TEX, E_PARAMS,
-  /* The LiquidFun rows (type 7): the render buffer's columns (LF_X 0: not in the memory, so a frame with one is
+  /* The LiquidFun rows (type 7): their default texture (a value: _resolveBuiltinTextureId('_whiteCircle')), the emit's
+     doubles (E_PARAMS[0]: the pose alpha), the render buffer's columns (LF_X 0: not in the memory, so a frame with one is
      declined; x, y and alpha may be views of LiquidFun's heap in Box2D's memory; LF_BASE_ALPHA may be 0),
-     pre-render's previous positions and how many of them to interpolate from (a value, 0 without interpolation;
-     E_PARAMS[3] is the pose alpha). Their default texture is PC_WHITE_TEX. */
+     pre-render's previous positions and how many of them to interpolate from (a value, 0 without interpolation). */
+  LF_WHITE_TEX, E_PARAMS,
   LF_X, LF_Y, LF_SCALE_X, LF_SCALE_Y, LF_ALPHA, LF_BASE_ALPHA, LF_ROT_C, LF_ROT_S, LF_TINT, LF_TEXTURE,
   LF_PREV_X, LF_PREV_Y, LF_PREV_COUNT,
   /* E-177: the queue's key column (0: a queue without one, or one whose frames are not keyed): a sprite row's entity,
      KEY_CHANGED or-ed in when its statics changed since the emit before (E-189: with KEY_TEX_ONLY too when its texture
-     alone did); a keyed decoration's, LiquidFun particle's (E-188, E-194) or particle's (E-492) its own; KEY_NONE for
-     every other row. */
+     alone did); a keyed decoration's or LiquidFun particle's (E-188, E-194) its own; KEY_NONE for every other
+     row. */
   Q_KEY,
   /* E-177: SpriteRenderer.keyedDirty (set by whatever changes a sprite's statics; the emit clears it as it flags them).
      E-189: bit 1 (KEYED_DIRTY_STATICS, what the setters write) any static, bit 2 (KEYED_DIRTY_TEXTURE, the persist
@@ -118,11 +114,6 @@ enum {
      collect writes it), for the depth foot codes of the rows that are no face (0: none, the camera draws no pixel
      depth). */
   D_DEPTH_FOOT,
-  /* E-492: the key of particle slot 0 (a value: past the keyed LiquidFun particles) and how many particle slots are keyed
-     (a value; 0: particle rows keyless). A keyed particle row is always marked: Pixi's keyed pack sends its statics only
-     where they differ from what its texture holds for the key (gpuPack.c's held words), so a particle that holds still
-     sends nothing however the draw order moves it. */
-  P_KEY_BASE, P_KEYED_COUNT,
   /* DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; S_RATE above is animationRate) and the frame's
      clock time (a value). */
   S_START, CLOCK_NOW,
@@ -193,11 +184,7 @@ enum {
 #define WARN_NO_START 1u   /* sprite: the global animation has no first frame */
 #define WARN_DECO_START 2u /* decoration: its animation has no first frame */
 #define WARN_BULLET_START 3u /* bullet: its animation has no first frame */
-#define WARN_PARTICLE_START 4u /* particle: its animation has no first frame */
-#define WARN_LF_START 5u /* LiquidFun particle: its animation has no first frame */
-
-/* CAMERA_TYPES.ZENITHAL (src/util/configDefaults.js), a particle's viewMode. */
-#define CAMERA_ZENITHAL 1u
+#define WARN_LF_START 4u /* LiquidFun particle: its animation has no first frame */
 
 /* lightGlowScale (src/util/utils.js): LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS. */
 #define GLOW_RADIUS_SCALE ((300.0 * 4.0) / __builtin_sqrt(20000.0))
@@ -232,11 +219,6 @@ _Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
 /* `v || 0` on a number: 0, -0 and NaN become 0. */
 INLINE float or0(float v) { return (v == 0.0f || v != v) ? 0.0f : v; }
 INLINE double fabs_d(double v) { return __builtin_fabs(v); }
-/* Math.min(1, v) and Math.max(0, v): NaN stays a NaN (V8's own NaN has the CPU's sign, so the parity tests take any NaN
-   as a NaN), and Math.max(0, -0) is +0. */
-INLINE double js_min1(double v) { return v != v ? v : v < 1.0 ? v : 1.0; }
-INLINE double js_max0(double v) { return v != v ? v : v > 0.0 ? v : 0.0; }
-
 /* The global animation of (sheet, state), or -1: proxyToGlobalAnim?.[sheet]?.[state]. DX-ONEPATH decision 2 (the owner's
    of 2026-12-06): both ids are u16 and the table is a sheet's: span[2 * sheet] its first entry in the sheet map,
    span[2 * sheet + 1] its states (wasmMemoryMap.js emitTextureTablesLayout). */
@@ -401,8 +383,6 @@ typedef struct {
   uint32_t dKeyBase, dKeyEpoch;
   uint32_t *lfKeyed;
   uint32_t lfKeyBase, lfKeyedCount;
-  /* E-492: the particle slots' keys (P_KEY_BASE, P_KEYED_COUNT). */
-  uint32_t pKeyBase, pKeyedCount;
   uint32_t *lfChecked;
   uint32_t lfCmpEpoch;
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
@@ -421,20 +401,13 @@ typedef struct {
   const uint32_t *lColor;
   const float *lBright, *lRadius, *lGlowOff, *lGlow, *tX, *tY, *lOffX, *lOffY, *tRc, *tRs, *lGlowRadius, *tZ;
   uint32_t lGlowTex;
-  const float *pcX, *pcY, *pcZ, *pcScaleX, *pcScaleY;
-  const uint8_t *pcFlipX, *pcFlipY;
-  const float *pcRotC, *pcRotS, *pcAlpha;
-  const uint32_t *pcTint;
-  const uint16_t *pcTexture;
-  const uint8_t *pcFlat, *pcView;
-  uint32_t pcWhiteTex;
-  double zMaxHeight, zScale, zFade;
+  uint32_t lfWhiteTex;
+  double poseAlpha;
   const float *lfX, *lfY, *lfScaleX, *lfScaleY, *lfAlpha, *lfBase, *lfRotC, *lfRotS;
   const uint32_t *lfTint;
   const uint16_t *lfTexture;
   const float *lfPrevX, *lfPrevY;
   uint32_t lfPrevCount;
-  double poseAlpha;
   int sortKey, ySort, tilesDirty, bounds;
   double deltaSeconds, zoomAlpha, band;
   uint32_t nWarns, tiled;
@@ -537,8 +510,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->lfKeyed = PTR(uint32_t, LF_KEYED);
   e->lfKeyBase = t[LF_KEY_BASE];
   e->lfKeyedCount = t[LF_KEYED_COUNT];
-  e->pKeyBase = t[P_KEY_BASE];
-  e->pKeyedCount = t[P_KEYED_COUNT];
   e->lfChecked = PTR(uint32_t, LF_CHECKED);
   e->lfCmpEpoch = t[LF_CMP_EPOCH];
   e->kChange = PTR(uint32_t, K_CHANGE);
@@ -586,27 +557,10 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->tRs = PTR(const float, T_ROT_S);
   e->tZ = PTR(const float, T_Z);
   e->lGlowTex = t[L_GLOW_TEX];
-  e->pcX = PTR(const float, PC_X);
-  e->pcY = PTR(const float, PC_Y);
-  e->pcZ = PTR(const float, PC_Z);
-  e->pcScaleX = PTR(const float, PC_SCALE_X);
-  e->pcScaleY = PTR(const float, PC_SCALE_Y);
-  e->pcFlipX = PTR(const uint8_t, PC_FLIP_X);
-  e->pcFlipY = PTR(const uint8_t, PC_FLIP_Y);
-  e->pcRotC = PTR(const float, PC_ROT_C);
-  e->pcRotS = PTR(const float, PC_ROT_S);
-  e->pcAlpha = PTR(const float, PC_ALPHA);
-  e->pcTint = PTR(const uint32_t, PC_TINT);
-  e->pcTexture = PTR(const uint16_t, PC_TEXTURE);
-  e->pcFlat = PTR(const uint8_t, PC_FLAT);
-  e->pcView = PTR(const uint8_t, PC_VIEW);
-  e->pcWhiteTex = t[PC_WHITE_TEX];
+  e->lfWhiteTex = t[LF_WHITE_TEX];
   {
     const double *params = PTR(const double, E_PARAMS);
-    e->zMaxHeight = params ? params[0] : 0.0;
-    e->zScale = params ? params[1] : 0.0;
-    e->zFade = params ? params[2] : 0.0;
-    e->poseAlpha = params ? params[3] : 0.0;
+    e->poseAlpha = params ? params[0] : 0.0;
   }
   e->lfX = PTR(const float, LF_X);
   e->lfY = PTR(const float, LF_Y);
@@ -1159,58 +1113,6 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = KEY_NONE;
 }
 
-/* emitSpriteQueue's particle branch (type 1): collector row i, particle slot cIndex[i], at queue row out. A
-   zenithal particle that is not flat draws its height as scale (and alpha), a flat one at its y, any other at its
-   floor point y with its height z in the queue's z column (DX-WORLD3D 1e: px of height, positive up; the keyed lift
-   draws it z x heightScaleY higher, as a sprite at Transform.z); the doubles as the JS computes them, left to right. */
-INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
-  const int32_t idx = e->cIndex[i];
-  plain_head(e, i, out);
-  e->qX[out] = e->pcX[idx];
-  e->qY[out] = e->pcY[idx];
-  const double fx = e->pcFlipX[idx] ? -1.0 : 1.0;
-  const double fy = e->pcFlipY[idx] ? -1.0 : 1.0;
-  const int flat = e->pcFlat && e->pcFlat[idx];
-  if (e->pcView && e->pcView[idx] == CAMERA_ZENITHAL && !flat) {
-    e->qZ[out] = 0.0f;
-    const double height = (double)e->pcZ[idx];
-    const double heightFactor = 1.0 + (height / e->zMaxHeight) * e->zScale;
-    e->qScaleX[out] = (float)((double)e->pcScaleX[idx] * heightFactor * fx);
-    e->qScaleY[out] = (float)((double)e->pcScaleY[idx] * heightFactor * fy);
-    double a = (double)e->pcAlpha[idx];
-    if (e->zFade > 0.0) {
-      const double alphaFade = js_min1((height / e->zMaxHeight) * e->zFade);
-      a *= js_max0(1.0 - alphaFade);
-    }
-    e->qAlpha[out] = (float)a;
-  } else {
-    e->qZ[out] = flat ? 0.0f : e->pcZ[idx];
-    e->qScaleX[out] = (float)((double)e->pcScaleX[idx] * fx);
-    e->qScaleY[out] = (float)((double)e->pcScaleY[idx] * fy);
-    e->qAlpha[out] = e->pcAlpha[idx];
-  }
-  e->qRotC[out] = e->pcRotC[idx];
-  e->qRotS[out] = e->pcRotS[idx];
-  e->qTint[out] = e->pcTint[idx];
-  const uint32_t a = e->pcTexture[idx];
-  uint32_t tex = INVALID_TEXTURE;
-  if (a == 0) {
-    tex = e->pcWhiteTex;
-  } else if (a < e->nAnims) {
-    tex = (uint32_t)e->frameStart[a];
-  } else {
-    e->warns[2 * e->nWarns] = (uint32_t)idx;
-    e->warns[2 * e->nWarns + 1] = WARN_PARTICLE_START;
-    e->nWarns++;
-  }
-  e->qTexture[out] = tex;
-  e->qAnchorX[out] = 0.5f;
-  e->qAnchorY[out] = 0.5f;
-  if (e->qType) e->qType[out] = 1;
-  /* E-492: its slot's key past the keyed LiquidFun particles, always marked (P_KEY_BASE); keyless past the keyed slots. */
-  if (e->qKey) e->qKey[out] = (uint32_t)idx < e->pKeyedCount ? (e->pKeyBase + (uint32_t)idx) | KEY_CHANGED : KEY_NONE;
-}
-
 /* E-194: a LiquidFun row's key: its particle index past the keyed decorations, marked as deco_key marks a decoration
    (the statics its row got against the record of the ones that index last emitted, or a record from an earlier epoch).
    A particle that moved to another index (LiquidFun compacts its buffers) is marked when its statics differ from the
@@ -1268,7 +1170,7 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
   const uint32_t a = e->lfTexture[idx];
   uint32_t tex = INVALID_TEXTURE;
   if (a == 0) {
-    tex = e->pcWhiteTex;
+    tex = e->lfWhiteTex;
   } else if (a < e->nAnims) {
     tex = (uint32_t)e->frameStart[a];
   } else {
@@ -1439,8 +1341,6 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
       trail_row(e, i, i);
     } else if (ty == 3 && e->lColor) {
       glow_row(e, i, i);
-    } else if (ty == 1 && e->pcX) {
-      particle_row(e, i, i);
     } else if (ty == 7) {
       lf_row(e, i, i);
     } else {
@@ -1517,8 +1417,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
         trail_row(&e, i, w);
       } else if (ty == 3 && e.lColor) {
         glow_row(&e, i, w);
-      } else if (ty == 1 && e.pcX) {
-        particle_row(&e, i, w);
       } else if (ty == 7) {
         lf_row(&e, i, w);
       } else {

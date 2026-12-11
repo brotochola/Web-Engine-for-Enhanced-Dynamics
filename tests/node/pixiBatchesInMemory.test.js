@@ -74,7 +74,7 @@ function scene(pack, layers = {}) {
 test('Pixi\'s pack scratch is in the memory in either pack mode, with a table per custom layer buffer, and its glow rows', () => {
   const pre = scene('preRender', { fx: {}, sparks: {} });
   const L = pre.renderQueueMemory.layout;
-  assert.ok(L.pixiTableByte > 0 && L.pixiIndexByte > 0 && L.pixiParticlesByte > 0, 'the scratch, pre-render pack mode');
+  assert.ok(L.pixiTableByte > 0 && L.pixiIndexByte > 0 && L.pixiResultsByte > 0, 'the scratch, pre-render pack mode');
   // DX-ONEPATH step 1(c): pre-render runs the keyed pack, and Pixi's keyed batch is made as where Pixi packs (its opaque
   // rows and tables in those rows).
   assert.equal(L.pixiInstanceRows, MAX, 'the entity rows: the keyed batch is made as in pixi pack mode');

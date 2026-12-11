@@ -90,8 +90,8 @@ export class WaitingStamps {
   }
 
   /**
-   * A page's stamps as the kernel's records, written as stampCollectedParticles (particleWorker.js) writes a CPU
-   * particle's: a change here goes there too. Those with turns of the wheel to go wait in `slot` again.
+   * A page's stamps as the kernel's records, written as stampParticleToTile (particleWorker.js) writes one: a change
+   * here goes there too. Those with turns of the wheel to go wait in `slot` again.
    */
   _stampPage(page, slot, worker) {
     const floats = this._pageFloats[page];

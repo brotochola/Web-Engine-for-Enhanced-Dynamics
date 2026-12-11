@@ -68,7 +68,7 @@ export const LAYER_DENSITY_SOURCE = Object.freeze({
 export const LAYER_COMPUTE_SOURCE = Object.freeze({
   /** Colliders whose layerMask includes this layer: pose/vel + box/circle/polygon verts. */
   BOX2D_BODIES: 0,
-  /** Layer particles (LiquidFun HEAP + CPU ParticleEmitter) packed into the engine `particles` SSBO. */
+  /** The layer's LiquidFun particles packed into the engine `particles` SSBO. */
   LIQUID_FUN: 1,
 });
 
@@ -242,18 +242,6 @@ export const DEFAULT_LAYERS = Object.freeze({
     ySort: false,
     kind: LAYER_KIND.LIGHTING,
   },
-});
-
-/**
- * Camera / view styles for particle (and future entity) rendering.
- * @readonly
- * @enum {number}
- */
-export const CAMERA_TYPES = Object.freeze({
-  /** Top-down / isometric: Z offsets screen Y */
-  TOPDOWN: 0,
-  /** Zenithal (bird's-eye): Z affects scale (and optionally alpha) */
-  ZENITHAL: 1,
 });
 
 // ============================================================================
@@ -495,7 +483,7 @@ export const PARTICLE_EASE = Object.freeze({
   BOUNCE_OUT: 13,
 });
 
-/** Expo ease LUT samples (built once at module load in particleTween; particleMemory sizes its tables by it). 256 ≈ 1e-4 error. */
+/** Expo ease LUT samples (built once at module load in particleTween). 256 ≈ 1e-4 error. */
 export const EXPO_LUT_SIZE = 256;
 
 export const PARTICLE_DEFAULTS = Object.freeze({
@@ -507,16 +495,15 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decalsResolution: 0.5,
   /** Grass sway: 0 keeps Math.sin per decoration. 32 or 100 uses the frequency grid. */
   swayFrequencyBuckets: 0,
-  /** Zenithal projection curve (scene-level). Used when viewMode === ZENITHAL. */
+  /** The zenithal curve: in a view where height points at the camera, a particle's height makes it larger and fainter. */
   zenithalMaxHeight: 50,
   zenithalScaleFactor: 0.5,
   zenithalAlphaFade: 0,
 });
 
 /**
- * The zenithal curve's height for a scene's particle config. Pre-render scales
- * and fades by height / this and the particle-light splat fades by it, so 0 or
- * a negative would divide by zero: it takes the default, in both workers.
+ * The zenithal curve's height for a scene's particle config. The particle shader scales by height / this, so 0 or a
+ * negative would divide by zero: it takes the default.
  * @param {{ zenithalMaxHeight?: number }|null|undefined} particleConfig
  * @returns {number}
  */
@@ -537,18 +524,13 @@ export const DECORATION_DEFAULTS = Object.freeze({
   swayDecimation: 1,
 });
 
-/** Composite Y-sort: `worldY * DECORATION_Y_SORT_SCALE + innerZ` (entities, decorations, bullets, particles on ENTITIES layer). */
+/** Composite Y-sort: `worldY * DECORATION_Y_SORT_SCALE + innerZ` (entities, decorations, bullets on ENTITIES layer). */
 export const DECORATION_Y_SORT_SCALE = 128;
 /** Signed decoration sub-layer; reserve the top-most slot for light glow. */
 export const DECORATION_INNER_Z_MAX = DECORATION_Y_SORT_SCALE - 2;
 export const DECORATION_INNER_Z_MIN = -(DECORATION_Y_SORT_SCALE - 1);
 /** Light glow (type 3) sort offset vs entity body at same foot Y; separate from DecorationPool and above child decorations. */
 export const ENTITY_GLOW_SORT_BIAS = DECORATION_Y_SORT_SCALE - 1;
-/**
- * CPU particles' sort offset inside their ground pixel row: in front of a body whose feet are on the same row,
- * behind its light glow (GPU particles stand one floor step in front of it by depth: render/gpuParticleDepth.js).
- */
-export const PARTICLE_SORT_BIAS = DECORATION_Y_SORT_SCALE >> 1;
 
 // ============================================================================
 // TWEEN DEFAULTS

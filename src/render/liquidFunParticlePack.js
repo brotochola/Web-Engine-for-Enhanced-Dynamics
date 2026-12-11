@@ -1,9 +1,7 @@
 /**
- * Pack LiquidFun HEAP + CPU ParticleEmitter poses into the GPU particles SSBO.
+ * Pack LiquidFun HEAP poses into a compute layer's particles SSBO.
  */
 import { LiquidFun } from '../core/liquidFun.js';
-import { ParticleComponent } from '../components/particleComponent.js';
-import { snapshotParticleFeed } from '../util/layerFeed.js';
 
 export const PARTICLE_FLOATS = 8;
 
@@ -43,7 +41,7 @@ function packOne(particleData, u32, written, x, y, vx, vy, userData) {
 }
 
 /**
- * Pack live particles whose emit `layerMask` includes this compute layer.
+ * Pack live particles whose emit `layer` / `layers` include this compute layer.
  * Missing `layerMask` column (heap-only tests) packs the live LF prefix.
  * @param {number} layerId
  * @param {Float32Array} particleData
@@ -82,33 +80,6 @@ export function packLiquidFunParticles(layerId, particleData, maxParticles) {
         return PARTICLE_OUT;
       }
       packOne(particleData, u32, written, x[i], y[i], vx ? vx[i] : 0, vy ? vy[i] : 0, userData ? userData[i] : 0);
-      written++;
-    }
-  }
-
-  const active = ParticleComponent.active;
-  const px = ParticleComponent.x;
-  const py = ParticleComponent.y;
-  if (active && px && py) {
-    const cpuMask = ParticleComponent.layerMask;
-    const cpuVx = ParticleComponent.vx;
-    const cpuVy = ParticleComponent.vy;
-    const snap = snapshotParticleFeed(layerId);
-    const useFeed = !!snap;
-    const cpuN = useFeed ? snap.count : active.length;
-    const feedIdx = useFeed ? snap.indices : null;
-    for (let f = 0; f < cpuN; f++) {
-      const i = feedIdx ? feedIdx[f] : f;
-      if (!active[i]) continue;
-      if (cpuMask && !(cpuMask[i] & want)) continue;
-      if (written >= cap) {
-        if (!_overflowWarned) {
-          _overflowWarned = 1;
-          console.warn(`packLiquidFunParticles: overflow (maxParticles=${cap})`);
-        }
-        break;
-      }
-      packOne(particleData, u32, written, px[i], py[i], cpuVx ? cpuVx[i] : 0, cpuVy ? cpuVy[i] : 0, 0);
       written++;
     }
   }

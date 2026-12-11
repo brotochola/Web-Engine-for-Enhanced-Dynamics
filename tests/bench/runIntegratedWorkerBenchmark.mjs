@@ -322,7 +322,7 @@ function buildBenchmarkOptions(cliArgs) {
     }
   }
   // --series-ms <n>: the report's `series` holds every worker's exact window over each n ms of the run, warm-up
-  // included (frames, mean work, p95, longest, long frames) and ACTIVE_PARTICLES: an emergent scene's load over time.
+  // included (frames, mean work, p95, longest, long frames) and VISIBLE_PARTICLES: an emergent scene's load over time.
   const seriesMs =
     cliArgs['series-ms'] !== undefined ? toPositiveIntegerStrict(cliArgs['series-ms'], 'seriesMs', 0) : 0;
 

@@ -68,7 +68,6 @@ function url(port, spec, backend) {
     dt: '16.67',
     minActive: '0',
     minLiquidFun: '0',
-    minParticles: '0',
     zoom: '1',
     auto: '0',
     backend,

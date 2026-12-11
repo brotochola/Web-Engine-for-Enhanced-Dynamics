@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
@@ -25,7 +24,6 @@ import { AdobeAnimCompiler } from '../../src/util/adobeAnimCompiler.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
-import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
 import { Transform } from '../../src/components/transform.js';
 import { EMIT_ADOBE_ASSET_BYTES } from '../../src/util/wasmMemoryMap.js';
 import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, emitAdobeTablesBytes } from '../../src/workers/preRenderEmitClient.js';
@@ -199,16 +197,14 @@ async function setup({
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
     adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), lpcAnimBytes: LpcAnimComponent.getBufferSize(N), tableBytes: tablesBytes },
-    // Every other row type's component where the scene lays it (close-out group B): LightEmitter, the particle memory
+    // Every other row type's component where the scene lays it (close-out group B): LightEmitter
     // and BulletComponent among the emit's blocks, Transform's pose in the collect's.
     lightBytes: LightEmitter.getBufferSize(N),
-    particleBytes: particleMemoryBytes(POOL, ParticleComponent.getBufferSize(POOL)),
     bulletBytes: BulletComponent.getBufferSize(POOL),
   }, null, null, false, {
     entities: N, transformBytes: Transform.getBufferSize(N), colliderBytes: 0, rigidBodyBytes: 0, bullets: null, visibility: null,
   }, { preRender: true, pixi: false });
   const e = m.layout.emit;
-  const pm = createParticleMemory(POOL, ParticleComponent.getBufferSize(POOL), { memory: m.memory, baseByte: e.particleMemoryByte, bytes: e.particleMemoryBytes });
   const buffers = {
     componentData: {
       ...coreComponentData(N),
@@ -218,12 +214,11 @@ async function setup({
       AdobeAnimComponent: m.buffer,
       LpcAnimComponent: m.buffer,
       LightEmitter: m.buffer,
-      ParticleComponent: m.buffer,
       BulletComponent: m.buffer,
     },
     componentDataByte: {
       SpriteRenderer: e.spriteRendererByte, ShadowCaster: e.shadowCasterByte, DecorationComponent: e.decorationByte,
-      AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte, LightEmitter: e.lightEmitterByte, ParticleComponent: pm.layout.componentByte,
+      AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte, LightEmitter: e.lightEmitterByte,
       BulletComponent: e.bulletComponentByte,
     },
   };
@@ -246,7 +241,6 @@ async function setup({
       buffers,
       extra: {
         maxDecorations: DECOS,
-        maxParticles: POOL,
         maxBullets: POOL,
         textureMetadata: meta,
         renderQueueMemory: m.memory,
@@ -277,7 +271,7 @@ async function setup({
   Transform.rotS = new Float32Array(m.buffer, m.layout.collect.poseByte + 16 * N, N);
   // DX-WORLD3D 1d: its z in Transform's own region (the glow rows read it).
   Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
-  for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
+  for (const C of [LightEmitter, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
   assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
   assert.ok(worker._emitWasm, 'the worker bound the kernel');
@@ -391,13 +385,13 @@ async function setup({
     if (pick < 0.3) { types.push(6); indices.push(Math.floor(r() * ROOTS)); }
     else if (pick < 0.6) { types.push(0); indices.push(ROOTS + Math.floor(r() * (N - ROOTS))); }
     else if (pick < 0.85) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
-    else { types.push([1, 3, 4, 5][q % 4]); indices.push(q % POOL); }
+    else { types.push([3, 4, 5][q % 3]); indices.push(q % POOL); }
   }
   // The first rows: a sprite, then a root, so the root's rows follow it, and rows of other types after it.
   types[0] = 0; indices[0] = ROOTS + 1;
   types[1] = 6; indices[1] = 4;
-  // A particle slot and a light entity (their indices index those pools).
-  types[2] = 1; indices[2] = 2;
+  // A bullet slot and a light entity (their indices index those pools).
+  types[2] = 4; indices[2] = 2;
   types[3] = 3; indices[3] = ROOTS + 3;
   for (let q = 0; q < count; q++) {
     worker._renderableType[q] = types[q];

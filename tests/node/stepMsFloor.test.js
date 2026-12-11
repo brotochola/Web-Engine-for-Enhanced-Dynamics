@@ -48,9 +48,9 @@ test('stepMsFloorOk fails when a ms primary is under the floor (6 ms)', () => {
   assert.equal(winAteFloor.ok, true);
 
   const countsIgnored = stepMsFloorOk(
-    { ACTIVE_PARTICLES: { median: 12, cv: 0 } },
-    { ACTIVE_PARTICLES: { median: 12, cv: 0 } },
-    ['ACTIVE_PARTICLES']
+    { VISIBLE_PARTICLES: { median: 12, cv: 0 } },
+    { VISIBLE_PARTICLES: { median: 12, cv: 0 } },
+    ['VISIBLE_PARTICLES']
   );
   assert.equal(countsIgnored.ok, true);
 });

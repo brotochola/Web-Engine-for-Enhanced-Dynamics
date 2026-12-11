@@ -1,10 +1,9 @@
-// PoolsPanel.js — Decorations inspect; particles / bullets paint + erase + clear
+// PoolsPanel.js — Decorations inspect + erase + clear; bullets paint + erase + clear; particles paint
 
 import { createPanel, createRow, createStat, createButton, elem } from '../ui/debugDom.js';
 import { formatNumber } from '../../../util/utils.js';
 import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
-import { ParticleEmitter } from '../../particleEmitter.js';
 import { PARTICLE_STATS, RENDERER_STATS } from '../stats/statsCollector.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
@@ -21,11 +20,8 @@ export class PoolsPanel extends DebugPanel {
       erase: true,
       clear: true,
     });
-    this.elements.particleBlock = this._makeBlock('Particles', 'particle', {
-      paint: true,
-      erase: true,
-      clear: true,
-    });
+    this.elements.particleBlock = this._makeBlock('Particles', 'particle', { paint: true });
+    this.elements.particleBlock.countEl.title = 'Drawn this frame / the most the scene\'s layers hold';
     this.elements.bulletBlock = this._makeBlock('Bullets', 'bullet', {
       paint: true,
       erase: true,
@@ -78,6 +74,7 @@ export class PoolsPanel extends DebugPanel {
   }
 
   attach() {
+    this.elements.particleBlock.paintBtn.style.display = this.debugUI.caps.paintsParticles ? '' : 'none';
     this.updateInspectButtons();
   }
 
@@ -92,9 +89,6 @@ export class PoolsPanel extends DebugPanel {
     }
     if (e.particleBlock?.paintBtn) {
       e.particleBlock.paintBtn.classList.toggle('active', tools.poolPaintKind === 'particle');
-    }
-    if (e.particleBlock?.eraseBtn) {
-      e.particleBlock.eraseBtn.classList.toggle('active', tools.poolEraserKind === 'particle');
     }
     if (e.bulletBlock?.paintBtn) {
       e.bulletBlock.paintBtn.classList.toggle('active', tools.poolPaintKind === 'bullet');
@@ -129,20 +123,14 @@ export class PoolsPanel extends DebugPanel {
       }
     }
 
-    const pMax = (ParticleEmitter.maxCount || 0) | 0;
+    const pMax = this.debugUI.caps.particles;
     e.particleBlock.wrap.style.display = pMax > 0 ? '' : 'none';
-    if (pMax > 0 && particleView) {
-      const aP = (particleView[PARTICLE_STATS.ACTIVE_PARTICLES] || 0) | 0;
-      const tP = (particleView[PARTICLE_STATS.TOTAL_PARTICLES] || 0) | 0;
-      const vP = rendererView ? (rendererView[RENDERER_STATS.VISIBLE_PARTICLES] || 0) | 0 : 0;
-      if (aP !== pv.activeP || tP !== pv.totalP) {
-        pv.activeP = aP;
-        pv.totalP = tP;
-        e.particleBlock.countEl.textContent = formatNumber(aP) + ' / ' + formatNumber(tP || pMax);
-      }
-      if (vP !== pv.visibleP) {
-        pv.visibleP = vP;
-        e.particleBlock.extraEl.textContent = 'vis ' + formatNumber(vP);
+    if (pMax > 0) {
+      const drawn = rendererView ? (rendererView[RENDERER_STATS.VISIBLE_PARTICLES] || 0) | 0 : 0;
+      if (drawn !== pv.poolDrawnP || pMax !== pv.poolCapacityP) {
+        pv.poolDrawnP = drawn;
+        pv.poolCapacityP = pMax;
+        e.particleBlock.countEl.textContent = 'vis ' + formatNumber(drawn) + ' / ' + formatNumber(pMax);
       }
     }
 

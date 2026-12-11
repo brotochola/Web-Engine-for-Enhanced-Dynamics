@@ -349,7 +349,7 @@ test('LiquidFun enqueues SET_LIQUIDFUN_LIFESPAN (ms -> sec) only when options.li
   LiquidFun.createSystem();
   // No lifespan option - must not enqueue SET_LIQUIDFUN_LIFESPAN at all.
   LiquidFun.emit({ shape: 'circle', posX: 0, posY: 0, radius: 20 });
-  // lifespan in ms, per ParticleComponent.lifespan's convention.
+  // lifespan in ms, as ParticleEmitter.emit takes it.
   LiquidFun.emit({
     shape: 'circle',
     posX: 10,
@@ -706,7 +706,7 @@ test('enqueueSetLiquidFunLayers drains SET_LIQUIDFUN_LAYERS', () => {
   assert.deepEqual(received, [1 << 3, 0]);
 });
 
-test('liquidFun render SAB is not ParticleComponent', () => {
+test('liquidFun render SAB holds what the renderer draws, not the simulation', () => {
   const n = 16;
   const sab = new SharedArrayBuffer(liquidFunRenderByteSize(n));
   const views = bindLiquidFunRender(sab, n);
@@ -725,9 +725,8 @@ test('liquidFun render SAB is not ParticleComponent', () => {
   assert.equal(views.baseAlpha[2], 0.5);
   assert.equal(views.layerMask[2], 1 << 4);
   // px/py: previous-frame position snapshot feeding preRender.interpolation
-  // 'interpolate' - not the same thing as ParticleComponent's simulation
-  // state, which is why lifespan/flat (CPU-particle-only fields) still must
-  // not exist here (LiquidFun's own age-based destruction is JS-invisible -
+  // 'interpolate' - not simulation state, which is why velocity and lifespan
+  // must not exist here (LiquidFun's own age-based destruction is JS-invisible -
   // it only ever shows up as the particle disappearing, plus optional alpha
   // fade when fadeToAlpha0 was set at create).
   assert.equal(views.px.length, n);
@@ -735,7 +734,6 @@ test('liquidFun render SAB is not ParticleComponent', () => {
   assert.ok(!('vx' in views));
   assert.ok(!('vy' in views));
   assert.ok(!('lifespan' in views));
-  assert.ok(!('flat' in views));
 });
 
 test('liquidFun render SAB fits bind when maxCount is odd', () => {

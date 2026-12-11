@@ -7,7 +7,7 @@ const SEED = 0xc0ffee;
 
 /**
  * ?shots=N (E-589): each tick fires N of Predator's shots (two muzzle sprites and 10 to 19 sparks each, its presets)
- * instead of the emitFlat burst: the emit path of Predator's fight (a texture list, a spread direction, a rotation drawn
+ * instead of the flat burst: the emit path of Predator's fight (a texture list, a spread direction, a rotation drawn
  * per particle), at a load the knob sets. 0 or absent: the burst.
  */
 const SHOTS = (() => {
@@ -19,7 +19,7 @@ const SHOTS = (() => {
   }
 })();
 
-/** L2 intermediate bench: fixed-rate emitFlat burst spawn + fast recycle. No decals. */
+/** L2 intermediate bench: a fixed-rate burst of short-lived flat particles, what the emit costs its worker. No decals. */
 export class ParticleEmitStressScene extends Scene {
   static config = {
     worldWidth: 4000,

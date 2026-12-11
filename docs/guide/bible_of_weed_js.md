@@ -1407,18 +1407,18 @@ Two ways to fill a shader layer’s density RT:
 | Path | Enum | How density is built |
 |------|------|----------------------|
 | **Sprite density** (default) | `LAYER_DENSITY_SOURCE.SPRITES` | Route sprites / `LiquidFun.emit({ texture, scale, layer: 'name' })` into the layer queue; atlas kernel (`_metaball` / `_lightGradient`). |
-| **Buffer density** | `LAYER_DENSITY_SOURCE.LIQUID_FUN` | Engine reads LiquidFun HEAP **and** CPU ParticleEmitter poses whose `layerMask` includes this layer; procedural soft kernels (no atlas, no type-7/type-1 queue). |
+| **Buffer density** | `LAYER_DENSITY_SOURCE.LIQUID_FUN` | Engine reads the LiquidFun particles whose `layerMask` includes this layer; procedural soft kernels (no atlas, no type-7 queue). |
 
 Look fragment is unchanged: samples `uTexture` (density) and applies threshold / foam / color. Author only the look frag + uniforms; engine owns the splat when configured.
 
 ### Compute layers (`LAYER_COMPUTE_SOURCE`)
 
-WebGPU-only. A compute layer has `maxItems: 0` (no sprite queue). The look draws a fullscreen field; colliders whose `layerMask` includes that name are packed into storage buffers. `shader.maxParticles > 0` also packs layer particles (LiquidFun HEAP + CPU ParticleEmitter, `x,y,vx,vy`) into the engine `particles` SSBO. Scene declares textures, extra buffers, and the pass graph. Bind layouts are inferred from WGSL `@group`/`@binding` (optional `compute.layouts` override). Engine packs bodies (and particles when capped), sizes storage textures from the canvas (optional `compute.size.scale`), writes a 16-float Frame prefix (time, camera, zoom, canvas, world, previous camera, particleCount), dispatches, and pins the `look: true` texture as `uTexture`. Look shaders that declare `uTime` / `uCameraPos` / `uZoom` / `uCanvasSize` / `uWorldSize` / `uViewSize` / `uDt` are filled every frame. See [`COMPUTE_LAYERS.md`](./COMPUTE_LAYERS.md).
+WebGPU-only. A compute layer has `maxItems: 0` (no sprite queue). The look draws a fullscreen field; colliders whose `layerMask` includes that name are packed into storage buffers. `shader.maxParticles > 0` also packs the layer's LiquidFun particles (`x,y,vx,vy`) into the engine `particles` SSBO. Scene declares textures, extra buffers, and the pass graph. Bind layouts are inferred from WGSL `@group`/`@binding` (optional `compute.layouts` override). Engine packs bodies (and particles when capped), sizes storage textures from the canvas (optional `compute.size.scale`), writes a 16-float Frame prefix (time, camera, zoom, canvas, world, previous camera, particleCount), dispatches, and pins the `look: true` texture as `uTexture`. Look shaders that declare `uTime` / `uCameraPos` / `uZoom` / `uCanvasSize` / `uWorldSize` / `uViewSize` / `uDt` are filled every frame. See [`COMPUTE_LAYERS.md`](./COMPUTE_LAYERS.md).
 
 ```javascript
 this.setLayer('fire');
 this.setFeedBits(1); // scene bit 0 (burning boxes ignite); engine ORs static onto bit 1
-// shader.maxParticles > 0: LiquidFun + CPU particles with that bit also feed the same compute layer
+// shader.maxParticles > 0: LiquidFun particles with that bit also feed the same compute layer
 ```
 
 

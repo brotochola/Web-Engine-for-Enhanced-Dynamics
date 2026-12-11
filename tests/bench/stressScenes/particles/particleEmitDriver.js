@@ -40,7 +40,7 @@ const SHOT_SPARKS = ParticleEmitter.define({
 const MUZZLE_Z = 34;
 
 /**
- * Fixed-rate emitFlat burst. Scratch is per-worker: logic0 gets onSpawned,
+ * Fixed-rate burst of flat particles. Scratch is per-worker: logic0 gets onSpawned,
  * other logic workers lazy-init in tick from `this.index` + static emitPerTick.
  * With `shots` > 0 (the scene's ?shots=N) each tick fires that many of Predator's shots instead: two muzzle sprites and
  * 10 to 19 sparks each, from cycling places and directions.
@@ -103,7 +103,8 @@ export class ParticleEmitDriver extends GameObject {
     const cx = positions[k];
     const cy = positions[k + 1];
 
-    this._sink += ParticleEmitter.emitFlat({
+    this._sink += ParticleEmitter.emit({
+      flat: true,
       count: this._emitPerTick,
       x: { min: cx - 40, max: cx + 40 },
       y: { min: cy - 40, max: cy + 40 },

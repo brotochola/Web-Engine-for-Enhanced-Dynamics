@@ -152,10 +152,10 @@ async function setup(seed) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += N * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order. E-201:
   // the pose texture (each queue row's pose, the keyed program fetches by row) keeps the texels its uploads leave.
   const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0, ways: null, wayUploads: [], poses: null };

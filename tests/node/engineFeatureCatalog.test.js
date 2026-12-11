@@ -15,9 +15,6 @@ const REQUIRED = [
   'rayVsBox2d',
   'decals',
   'emit',
-  'integrate',
-  'particleLists',
-  'particleListsZoomed',
   'spatial',
   'box2d',
   'liquidfun',
@@ -60,7 +57,6 @@ const REQUIRED = [
   'attachedScanNone',
   'attachedScanFew',
   'decorationVisibilityGrid',
-  'layerFeedParticles',
   'layerFeedBodies',
   'textureUpload',
   // DX-LIGHT3D owner scenes (plan §10).

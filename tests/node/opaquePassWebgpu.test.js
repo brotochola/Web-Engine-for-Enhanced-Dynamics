@@ -154,9 +154,9 @@ async function setup({ keyed = false, ent = 3000, extra = {} } = {}) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += N * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 160;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   // E-567: the helper's block writes (the pose buffer's) counted.
   const poseWrites = [];
   const batch = new InstancedSpriteBatch({

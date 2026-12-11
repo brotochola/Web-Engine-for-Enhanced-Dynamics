@@ -12,7 +12,7 @@
    e + ((dstA * inv + 127) >> 8) is (dstA * inv + 256 * e + 127) >> 8, inv = 255 - e. Every term is
    non-negative and each sum is at most 65 407 while a and e stay in 0..255, so no lane wraps and no store
    clamps; they stay there for an alpha in (0, 256/255). srcA = (texAlpha * alpha) | 0 needs no double
-   either: a float32 alpha (the ring and the particle columns hold float32) is m * 2^-s with m below 2^24,
+   either: a float32 alpha (the ring and the waiting landings hold float32) is m * 2^-s with m below 2^24,
    so the double product is exact and its truncation is (texAlpha * m) >> s, a u32 multiply and a shift.
    Any other alpha (a double from a local Decal.stamp, zero or negative, NaN, past 256/255 where the
    stores clamp) takes the scalar loop, which is the JS line for line. Returns the tiles stamped (one per

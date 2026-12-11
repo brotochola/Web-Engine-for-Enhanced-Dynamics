@@ -105,7 +105,7 @@ Same idea as the look pass: `scale` is resolution. Rebuild only when that pixel 
 
 `maxBodies` is the collider feeder SSBO cap (default 512). Overflow clamps and warns once.
 
-`maxParticles` (default **0**) packs **layer particles** into the engine `particles` SSBO (`x,y,vx,vy`): LiquidFun HEAP, then active CPU `ParticleComponent` poses, filtered by `layerMask & (1 << layerId)`, clamped to `maxParticles`. `0` = off. Set `shader.source: LAYER_COMPUTE_SOURCE.LIQUID_FUN` for a particle-only layer (default cap 4096 if `maxParticles` is omitted). Enum name stays `LIQUID_FUN` — it means particle pose, not LF-only. Missing `layerMask` on the thin SAB packs the live HEAP prefix. Scene WGSL should scatter from particles (`dispatchFrom: 'particles'`).
+`maxParticles` (default **0**) packs the layer's **LiquidFun particles** into the engine `particles` SSBO (`x,y,vx,vy`), filtered by `layerMask & (1 << layerId)`, clamped to `maxParticles`. `0` = off. Set `shader.source: LAYER_COMPUTE_SOURCE.LIQUID_FUN` for a particle-only layer (default cap 4096 if `maxParticles` is omitted). Missing `layerMask` on the thin SAB packs the live HEAP prefix. Scene WGSL should scatter from particles (`dispatchFrom: 'particles'`).
 
 Live packed count is `frame.particleCount` (FrameData prefix slot 15).
 
@@ -116,8 +116,9 @@ One mask. Layer config picks the pipeline.
 ```javascript
 this.setLayer('fire'); // crate sprite stays entities; collider packed into fire
 LiquidFun.emit({ layers: ['oil', 'fire'] }); // density splat + compute SSBO
-ParticleEmitter.emit({ x, y, layer: 'fire' }); // same compute SSBO (aesthetic CPU fuel)
 ```
+
+`ParticleEmitter.emit` does not feed a compute pass: the GPU works its particles out by itself, and only a layer of `kind: LAYER_KIND.GPU_PARTICLES` takes them. For fire or smoke made of emitted particles, give that layer a look shader, which reads the particles as its density ([GPU_PARTICLES.md](./GPU_PARTICLES.md)). For fuel in a simulation, feed it bodies (`setLayer`), LiquidFun particles or a buffer the game writes (`updateBuffer`).
 
 `setFeedBits(byte)` / `getFeedBits()` stay as opaque shader flags on the collider. Not membership.
 
