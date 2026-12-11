@@ -14,9 +14,12 @@ they are worth their cost.
 | 1 | E-614 the other rays on E-607's kernel | logic | −40 % in `rayStress` | rays | small, after E-607 |
 | 2 | E-611 the bullets' cast with E-607's screen | particle | −10 to −20 % with compound props | bullets | small, after E-607 |
 | 3 | E-613 neighbour aggregates: one division, then lanes | spatial | −2 to −4 % in Boids | flocking entities | very small |
-| 4 | E-609 sprites collected and persisted four ids at a time | pre-render | −15 to −30 % in `bunnyMark` | plain sprites | medium |
-| 5 | E-610 compound solids: their edges in lanes | pre-render | −8 to −14 % in `compoundVisPoly` | shadow casters of many edges | medium |
-| 6 | E-608 LiquidFun's contact search over particles sorted by cell | physics | −7 to −18 % in `liquidFunStress` | water | large: its first read decides |
+| 4 | E-615 the scan for colliders that moved, four at a time | spatial | −20 to −40 % in `stationarySpatialWide` | entities in games without physics | medium |
+| 5 | E-616 the grid rebuild: a screen drops the entities of other workers' rows | spatial | −3 to −10 % | moving entities | medium |
+| 6 | W15 again: the pose publish as a SIMD walk of the slots | physics | −4 % in Boids (0.4 ms) | moving bodies | medium: columns move into Box2D's memory |
+| 7 | E-609 sprites collected and persisted four ids at a time | pre-render | −15 to −30 % in `bunnyMark` | plain sprites | medium |
+| 8 | E-610 compound solids: their edges in lanes | pre-render | −8 to −14 % in `compoundVisPoly` | shadow casters of many edges | medium |
+| 9 | E-608 LiquidFun's contact search over particles sorted by cell | physics | −7 to −18 % in `liquidFunStress` | water | large: its first read decides |
 | — | E-612 the neighbour gather's reject in lanes | spatial | −2 to −5 %, a tie is likely | entities with neighbours | medium: not worth it today |
 
 Every gain is an estimate from reading; the premises are records.
@@ -51,6 +54,9 @@ Every gain is an estimate from reading; the premises are records.
 | `rayStressScene` | `?kind=sight|linecast|cast|castAll&casts=N&obstacles=N` | E-607, E-614 |
 | `bulletStressScene` | `?shapes=pieces&bullets=N` | E-611 |
 | `neighborAggregatesStressScene` | `?entities=N` | E-613 |
+| `stationarySpatialWideScene` | `?entities=N` | E-615 |
+| a moving grid with two or more spatial workers: to make | `?entities=N` | E-616 |
+| `ballsHeavyStressScene`, and Boids for slots with holes | bodies | W15 |
 | `bunnyMarkStressScene` | `?bunnies=N` | E-609 |
 | `compoundVisPolyStressScene` | `?ringSegments=N` | E-610 |
 | `liquidFunStressScene` | `?water=N` | E-608 |
@@ -134,6 +140,45 @@ Every gain is an estimate from reading; the premises are records.
   bits, so the flock moves slightly differently.
 - **Kernel:** `neighborAggregatesMicrobench.mjs`.
 
+## Dropped in plain C, worth a second look in lanes
+
+The owner asked, 2026-12-11: ideas once dropped because plain C gained little may have been dropped for want of SIMD. Read
+over every C idea of the register that was not kept. Three qualify; the others either had lanes and lost (below), or lose
+their time where lanes do not help (atomics, callbacks, work done once at load).
+
+### W15 — the pose publish and its snapshot, a SIMD walk of the slots
+
+- **Dropped 2026-10-22** on an assumed 1.3 times in plain C: 1.8 % of physics. **In lanes it read 3.2 times** (R-2434, in
+  Node): 608 → 189 µs on Boids' slots, 946 → 610 in Predator's fight, 301 → 157 with every slot a body.
+- **How:** 16 slots of `densePositions` at a time; only lanes with a body are written.
+- **Cost:** `densePositions`, `seenBodyGeneration` and `bodyGeneration` move into Box2D's memory.
+- **First:** the same trial kernel in d8, since Node's V8 flatters or hides (R-2436).
+
+### E-616 — the grid rebuild drops other workers' entities four at a time
+
+`rebuildOwnedRows` and `_rebuildMovedRows`, `spatialWorker.js`.
+
+- **Dropped 2026-10-23 and 10-28 (W6, W7)**: plain C +10.9 % and then a tie, because the writes to the cells are scattered.
+  True of the entities it writes. But every spatial worker reads every active entity, works out its bounds, and drops the
+  ones whose rows belong to another: with three workers, two in three.
+- **Build:** that reject in lanes, float32 with slack: position, half extent, rows, four ids a step. Survivors take today's
+  exact path. With one worker there is nothing to drop: the scalar loop, as a loop of its own.
+- **Premise:** 29 % of the spatial frame in the gather's bench (R-0685), 12.5 % in Predator (R-0508). Read it again first.
+- **Bench:** `spatialRebuildWasmMicrobench.mjs`, whose C copy is stale (R-1248): port today's JavaScript first.
+
+### E-615 — the scan for colliders that moved, in lanes
+
+`_scanColliderBounds`, `spatialWorker.js`: with no physics worker, every frame, it works out each collider's bounds and
+compares them with the ones its cells were written from.
+
+- **Never tried in C:** the read for this plan passed over it, as its worker is 2.3 ms (R-0988). That was the wrong test: it
+  is 61 % of it (R-1229), and it is what a game without physics pays for every entity, still or not.
+- **Build:** most entities did not move, so nothing needs working out: compare the *inputs* (position, rotation, size,
+  offset) with a copy of last time's, bits against bits, four consecutive ids a step, no arithmetic. A group that differs
+  anywhere takes today's path.
+- **Must hold:** the same changed list in the same order; NaN and −0 as today.
+- **Cheaper first:** the same comparison of inputs in JavaScript may take part of the gain without C.
+
 ## E-614 — the other rays on E-607's kernel
 
 `Ray.cast`, `castWithInfo`, `linecast*`, `castAll`. They are 2 to 3 times as fast on paper and 85 % of logic in `rayStress`
@@ -144,7 +189,11 @@ if little code is its own. One path: the JavaScript walk leaves with its last ca
 ## Looked at and left alone
 
 - **The facing pass** (logic): an addition to E-597, about 0.1 ms of a worker under 2. E-597's own next step goes first.
-- **W15, the pose publish in C:** measured, 608 to 189 µs on Boids' slots (R-2434), and closed by the owner.
+- **Had lanes, and lost:** the light stamp's candidate test (E-195, 7 to 10 % slower), the sprite pack's transpose (E-18),
+  LiquidFun's distances gathered from lists (H29), the plain neighbour publish (W8a). Not to be tried again as they were.
+- **The audio mixer** (W20): lanes would fit, but 128 voices take 0.1 ms of 2.67 on a thread nothing waits for.
+- **The command ring's drain** (W17) is atomics, **contact dispatch** (W18) is the game's callbacks, and **triangulation and
+  the atlas bake** (W21) run once at load.
 - **Box2D:** the contact solver and the tree rebuild are four wide already. Finalize, collide and recycling wait on
   scattered memory. The integrate loops are small at one substep.
 - **The rest of LiquidFun** (solvers, pressure, weight): order matters, 1 to 11 % each.

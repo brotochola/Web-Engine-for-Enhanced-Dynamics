@@ -4596,14 +4596,15 @@
     {
       "id": "W15",
       "title": "WASM W15, `publishPose` in C",
-      "status": "screened",
-      "statusText": "screened (ceiling) 1.8 %",
+      "status": "open",
+      "statusText": "Open again 2026-12-11: the owner asked to test in SIMD what was dropped in plain C.",
       "date": "2026-10-22",
-      "result": "screened, ceiling. Q1 Predator: `publishPose` took 558 ms of the physics JS thread in the window, about 8 % of it; at 1.3× that is 1.8 %. …",
+      "result": "1.8 % of physics at an assumed 1.3 times in plain C (2026-10-22). As a SIMD walk of the slots, 3.2 times in Node on the slots of Boids (608 -> 189 us, R-2434): about 4 % of its physics. Not built.",
       "area": "physics",
       "kind": "wasm",
       "refs": [
-        "WASM_HYPOTHESES.md#W15"
+        "WASM_HYPOTHESES.md#W15",
+        "SIMD_PLAN.md#W15"
       ],
       "aliases": [],
       "records": [
@@ -4611,7 +4612,7 @@
         "R-0694",
         "R-2434"
       ],
-      "next": "The epoch fast path now runs (8c49f805, R-0694); a C copy is not pursued."
+      "next": "The trial kernel of R-2434 in d8, then densePositions, seenBodyGeneration and bodyGeneration in Box2D's memory, then a small scene of moving bodies."
     },
     {
       "id": "W20",
@@ -29533,7 +29534,7 @@
       "area": "all",
       "status": "open",
       "date": "2026-12-11",
-      "title": "SIMD where it can still pay: a plan of seven rows after E-607, each judged in the scene that loads its feature",
+      "title": "SIMD where it can still pay: a plan of ten rows after E-607, each judged in a small scene that does only its one thing",
       "aliases": [
         "simd plan",
         "more simd",
@@ -29545,7 +29546,7 @@
       "records": [],
       "result": "",
       "statusText": "The owner, 2026-12-11: the goal is the best engine for whatever a game does with it, not Predator; the cheap SIMD changes are approved. Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. The gains on paper are in water, plain sprites and bullets. Every gain is an estimate; the premises are records.",
-      "next": "In order: E-614 and E-611 on the code of E-607, E-613, E-609, E-610, with one sitting for all of them; E-608 is large and its first read decides; E-612 is not worth its cost today."
+      "next": "In order: E-614 and E-611 on the code of E-607, E-613, E-615, E-616, W15, E-609, E-610, with one sitting for the cheap ones; E-608 is large and its first read decides; E-612 is not worth its cost today."
     },
     {
       "id": "E-608",
@@ -29683,6 +29684,44 @@
       "result": "",
       "statusText": "The owner, 2026-12-11: the goal is the best engine for whatever a game does with it, not Predator; the cheap SIMD changes are approved. Filed 2026-12-11 from the read for SIMD after E-607; nothing timed. About 85 % of rayStress's logic is the ray API (R-0701).",
       "next": "Right after E-607, on its code: the closest hit, its distance as the far limit of the screen; castAll only if little code is its own. rayMicrobench.mjs, then rayStress in the shared sitting."
+    },
+    {
+      "id": "E-615",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The scan for colliders that moved (no physics worker) compares its inputs with a copy of last time, four consecutive ids a step",
+      "aliases": [
+        "_scanColliderBounds simd",
+        "moved colliders scan"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-615"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Premise: 61 % of stationarySpatialWide's spatial (R-1229), 2.3 ms at 145 000 entities (R-0988). Estimate: -20 to -40 % there; what every game without physics pays.",
+      "next": "A kernel: today, the comparison of inputs in JavaScript, and the same in lanes; the same changed list, NaN and -0 included. Then stationarySpatialWideScene."
+    },
+    {
+      "id": "E-616",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The grid rebuild drops the entities of other workers' rows four at a time (W6 and W7 tied in plain C)",
+      "aliases": [
+        "rebuildOwnedRows simd",
+        "grid rebuild screen"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-616"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Every spatial worker reads every active entity and drops those of other rows, two in three with three workers. Premise: 29 % of the spatial frame in the bench (R-0685), 12.5 % in Predator (R-0508). Estimate: -3 to -10 % of spatial; nothing with one worker.",
+      "next": "Port today's JavaScript to the stale C copy of spatialRebuildWasmMicrobench.mjs (R-1248), add the reject in f32x4, time both with two and three workers."
     }
   ],
   "records": [
