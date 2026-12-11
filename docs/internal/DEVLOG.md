@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (morning) — Four at a Time
+
+**I wanted more of everything: more water, more bullets, more rays, more sprites.** Not for Predator. I do not know what people
+will build with this, so every part has to be as fast as it can be. A processor can do the same sum on four numbers
+for the price of one, and only some of the engine asked it to.
+
+**The trick is not doing the work four times faster. It is saying no four at a time.** A ray that crosses a crowd meets hundreds of
+bodies and touches one. A rough test looks at four and drops the ones that are clearly off; whoever is left gets the
+exact test, so every ray hits what it hit before. Looking for somebody in a crowd costs half of what it did.
+
+**The big ones were about order.** Water was a pile of lists: to find a drop's neighbours the engine hopped around
+memory. Now the drops are sorted by where they are, and the neighbours are next to each other. The physics of a full basin
+went from 6.9 ms a frame to 5.0, with the same contacts in the same order. Sprites were already in order and nobody had noticed:
+sixty thousand bunnies went from 1.6 ms to 0.65.
+
+**Asking the water a question was the silly one.** A game that asks "who is in this box" forty-eight times a frame
+sorted every drop forty-eight times. Now it looks first whether any of them moved. That scene's physics went from
+10.9 ms a frame to 3.3.
+
+**A scene per thing.** Each of these was measured in a little scene that does nothing else. In a big game they hide behind
+one another. And one idea thrown out weeks ago, because plain C promised little, came back with four at a time and won: a full flock's
+physics went from 4.6 ms to 4.0.
+
 ## Friday 11 December 2026 (night) — A Test That Plays the Game
 
 **I wanted to click on the ground and see the squad go there.** It had stopped working, and the bullets flew through the
