@@ -1,76 +1,162 @@
 # Particles
 
-Particles are a dedicated pool (`ParticleComponent` + `ParticleEmitter`), not GameObjects. Any worker (or the main thread) can spawn; `particleWorker` owns simulation, visibility lists, and decal stamping; `preRenderWorker` maps pose for the render queue.
+`ParticleEmitter.emit(config)` throws a burst of particles: sparks, smoke, blood, debris, dust, rain, a column of fire. It returns how many it emitted.
 
-## Spawn API
+An emit writes one row of 144 bytes: the ranges its particles are drawn from, a seed and the time. From then on the renderer's vertex shader works out every particle from that row each frame, from its index and its age. So an emit costs about the same for 1 particle as for 4 000, nothing runs on the CPU for a particle once it is emitted, and hundreds of thousands are cheap. The CPU pays by the emit, not by the particle.
 
-Mode is chosen at the call site via `emit` / `emitZenithal` / `emitFlat`, or once for a preset via `define` /
-`defineZenithal` / `defineFlat` (see [Presets](#presets-the-bursts-a-game-fires-again-and-again) below).
+In exchange, a particle cannot be read or changed after it is emitted. It does not collide with anything, cannot be queried and is not saved. For something the game must follow (a bullet, a pickup, a thing that hurts) use an entity or a decoration.
 
-| Method | Physics | Screen mapping |
-| --- | --- | --- |
-| `ParticleEmitter.emit(config)` | Heighted: `z`, gravity on `vz`, floor flags | Drawn `z × heightScaleY` above `y`, as an entity at `Transform.z` |
-| `ParticleEmitter.emitZenithal(config)` | Same heighted physics | XY on floor plane; scale (+ optional alpha) from `z` |
-| `ParticleEmitter.emitFlat(config)` | No ground; XY + gravity on `vy` | `screenY = y` (ignore `z`) |
-| `ParticleEmitter.emitPreset(preset, x, y, z, count, dirX, dirY)` | The preset's mode | The preset's mode |
-| `Decal.stamp(config)` | Particle worker blends now; logic / main enqueue the stamp ring | Decal on tilemap |
-| `LiquidFun.emit(config)` | Box2D liquidfun-c (physics worker WASM) | Same XY as rigid bodies; see [LiquidFun](./LIQUIDFUN.md) |
+Related: [Particle lights](./PARTICLE_LIGHTS.md), [Layer routing](./LAYER_ROUTING.md), [Flashes](./FLASHES.md), [LiquidFun](./LIQUIDFUN.md) (fluids that collide). In action: the Blastforge demo (`demos/blastforgeScene`) draws its fire, smoke, dust, embers, sparks and debris with particles, sorted among y-sorted props. The Big Blast demo (`demos/bigBlastScene`) throws one explosion of as many particles as you pick, up to two million, among trees. The Misty Field demo (`demos/mistyFieldScene`) lays a carpet of mist that hides the feet of a crowd. The LPC Blast demo (`demos/lpcBlastScene`) throws blood and body parts that bounce and stamp their decals where they land. The GPU Galaxy demo (`demos/gpuGalaxyScene`) keeps four million alive at once.
 
-Per-particle flags written at spawn:
+## Quick start
 
-- `ParticleComponent.flat` — `1` for `emitFlat`, else `0`
-- `ParticleComponent.viewMode` — `CAMERA_TYPES.TOPDOWN` for `emit` / `emitFlat`, `CAMERA_TYPES.ZENITHAL` for `emitZenithal`
-
-Mix modes freely in one scene (e.g. zenithal blood + flat sparks).
-
-### Examples
+A scene that emits among its sprites says how many particles it holds. Any code that runs on the page or in a logic worker can emit:
 
 ```javascript
-// Heighted blood (topdown / iso): z is px of height above the floor, positive up, as Transform.z
-WEED.ParticleEmitter.emit({
+const { Scene, ParticleEmitter } = WEED;
+
+export class MyScene extends Scene {
+  static config = {
+    particle: { maxParticles: 20000 }, // the particles drawn among the sprites
+  };
+}
+
+// In an entity's tick, in Scene.update, anywhere game code runs:
+const emitted = ParticleEmitter.emit({
+  x: 400,
+  y: 300,
+  z: 20, // px above the floor
+  texture: '_whiteCircle',
+  count: 30,
+  angleXY: { min: 0, max: 360 },
+  speed: { min: 1, max: 4 },
+  vz: { min: 2, max: 5 }, // thrown up: they fall back and rest on the floor
+  lifespan: { min: 600, max: 1200 },
+  scale: { from: 0.4, to: 0.1 },
+  alpha: { from: 1, to: 0 },
+});
+```
+
+`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticles` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (a custom worker, and the engine's own).
+
+## The keys of an emit
+
+Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). One number of `rng()` is drawn for the emit's seed (one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A literal `emit` ignores a key it does not know; `define` throws a `TypeError` for one.
+
+Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms); `gravity` px per frame²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation` degrees; `spread` radians; `angularVelocity` degrees per ms. A speed in px/s is `speed / 60`.
+
+### Where
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `layer` | a layer's name | the entities' layer | Where the particles are kept and drawn ([Layers](#layers)) |
+| `count` | number or range | 1 | How many; rounded |
+| `x`, `y` | number or range | 0 | Where, in world px; y points down the screen |
+| `z` | number or range | 0 | Height above the floor, px, positive up (as `Transform.z`) |
+| `toX`, `toY` | number | | With numbers for `x` and `y`: the `count` particles stand evenly along the line from (x, y) to (toX, toY), at i/(count+1) of it, both ends left out |
+| `flat` | boolean | false | No height and no floor ([Flat particles](#flat-particles)) |
+
+### Motion
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `speed` | number or range | | px per frame along a heading: `dirX` and `dirY` (a unit direction; its length multiplies the speed), or `angleXY`. With no heading it does nothing |
+| `dirX`, `dirY` | number | | The heading of `speed` |
+| `angleXY` | degrees, number or range | | The heading of `speed` as an angle: 0 is +x, positive turns towards +y (down the screen) |
+| `spread` | radians | 0 | With a heading from `dirX` and `dirY` (the config's or the emit's): each particle is turned by up to this either side. A range is the angle itself |
+| `vx`, `vy` | number or range | 0 | Velocity in px per frame, for particles with no `speed` and heading |
+| `vz` | number or range | 0 | Velocity up, px per frame, positive up |
+| `gravity` | number | 0.15 (flat: 0) | px per frame². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
+| `drag` | number or range | 0 | Air drag, 1/s: velocities decay as e^(-drag·t) |
+| `lifespan` | number or range, ms | 1000 | How long each lives |
+| `delay` | number or range, ms | 0 | Each is born this long after the emit: a range makes a column that keeps coming |
+
+### The floor
+
+A particle with height lands at z 0. These keys say what it does there (ignored by a `flat` particle).
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `bounces` | 0 to 15, number or range | 0 | Rebounds this many times first |
+| `bounciness` | 0 to 1, number or range | 0.5 | The share of its speed in height that a rebound keeps (kept to hundredths) |
+| `bounceFriction` | 0 to 1, number or range | 0.7 | The share of its ground speed a rebound keeps (kept to hundredths) |
+| `stayOnTheFloor` | boolean | false | It is stamped into the decals where it landed, as it looked then (turned as it was drawn), and is gone |
+| `despawnOnGroundContact` | boolean | false | It is gone at once |
+| `fadeOnTheFloor` | ms | 0 | It fades out over this long (kept in steps of 16 ms), then is gone |
+| `blendMode` | `DECAL_STAMPS_BLEND_MODE`: 0 normal, 1 multiply | 0 | How the stain it leaves blends with the floor |
+
+With none of the three it rests where it landed until its `lifespan` ends.
+
+### Look
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `scale` | number, range or over-life | 1 | Size of the picture, both axes |
+| `scaleX`, `scaleY` | the same | 1 | One axis each; with both and no `scale`, a stretched picture |
+| `alpha` | number, range or over-life | 1 | Opacity |
+| `tint` | colour `0xRRGGBB`, `{ min, max }` (a colour drawn between the two) or over-life | `0xffffff` | Colour multiplied over the picture |
+| `rotation` | degrees, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
+| `angularVelocity` | degrees per ms, number, range or over-life | 0 | Spin, going on from `rotation` |
+| `faceDirection` | boolean | false | The picture is turned to the heading each particle is launched along: with a `speed`, `dirX` and `dirY` (with their `spread`) or `angleXY`; with no speed, `dirX` and `dirY`, else its `vx`, `vy` |
+| `rotC`, `rotS` | number | | A cosine and a sine you already have (`Transform.rotC[i]`, `Transform.rotS[i]`): the facing, with no trigonometry. They take the place of `faceDirection` |
+| `flipX`, `flipY` | boolean | false | Mirror the picture |
+| `lightRadius` | px, number or range, up to 1024 | 0 | The particle lights the floor around it, in its own tint and alpha ([Particle lights](./PARTICLE_LIGHTS.md)) |
+
+### Picture
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `texture` | a name, or a list of up to 8 names | | The picture. With a list, each particle takes one at random: `texture: ['muzzle1', 'muzzle2']` |
+| `spritesheet`, `animation` | names | | A frame of a spritesheet's animation. Both are needed: with only one, the particles draw `texture` |
+| `frame` | number, or a list of up to 8 numbers | 0 | That frame of the animation. A list is cycled over the particle's life |
+| `anim` | `'cycle'` or `'random'` | `'cycle'` | With a list of frames: `'random'` gives each particle one of them |
+
+A frame's own name works as a `texture` too. Names are looked up once per emit; a preset looks them up again when the atlas changes.
+
+A number or range is kept as a low end and a width, and every number but `x`, `y` and `gravity` as a half float: about three significant digits, so a lifespan of 3 000 ms is kept to within 2 ms.
+
+## Height and the floor
+
+A particle has a height: `z` is px above the floor, positive up, as `Transform.z`; `vz` is its speed up. `gravity` (0.15 px per frame²) takes from `vz` each frame. The particle is drawn `z × camera.heightScaleY` px above its place on the floor, and it stands among the sprites by the y of that place, so a spark 60 px up still passes behind what is in front of its feet.
+
+```javascript
+const { ParticleEmitter } = WEED;
+
+// Blood: thrown up, falls, bounces once and stays as a stain.
+// The stains need `particle: { decals: true }` in the scene's config.
+ParticleEmitter.emit({
   x: this.x,
   y: this.y,
   z: 20,
-  texture: 'blood',
-  count: 8,
+  count: 300,
   angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 4 },
-  gravity: 0.4,
+  speed: { min: 0.5, max: 3 },
+  vz: { min: 1, max: 4 },
+  gravity: 0.2,
+  bounces: 1,
+  bounciness: 0.3,
   stayOnTheFloor: true,
+  lifespan: 10000, // only a limit: see below
+  tint: { min: 0xd01818, max: 0x3c0006 },
+  texture: '_whiteCircle',
 });
+```
 
-// Debris that bounces once or twice, then stays as a decal
-WEED.ParticleEmitter.emit({
-  x: this.x,
-  y: this.y,
-  z: 8,
-  texture: 'rock',
-  count: 12,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 5 },
-  vz: { min: 3, max: 6 }, // up
-  gravity: 0.3,
-  bounces: { min: 1, max: 2 },
-  bounciness: 0.35,
-  bounceFriction: 0.6,
-  stayOnTheFloor: true,
-});
+- **Lying on the floor.** A particle that starts at z 0 or below with no `vz` (and no negative `gravity`) lies on the floor and stays there, whatever speed it has. With a `vz` above 0 it takes off. A dev check warns once for an emit that gives a speed and no height.
+- **Decals.** The particle worker stamps `stayOnTheFloor` particles a little after each landing (a burst of tens of thousands is spread over a few of its ticks). The particle is drawn still for 16 frames more, over its stamp once that shows, so nothing blinks out between the two; one with `alpha` under 1 looks denser for that quarter of a second. A stain stamped later covers one stamped before.
+- **Its room is freed when its last particle has landed.** For an emit whose particles stay or despawn at the floor, the layer is done with it after the longest flight its numbers allow (its throw, its bounces), not at `lifespan`: give it a generous `lifespan`, it costs nothing. An emit with `drag` keeps its room until `lifespan` ends.
+- **Limits.** `bounces` goes to 15. Nothing else is solid: a particle does not bounce off colliders, walls or other particles.
 
-// Zenithal: same physics, height → scale (scene zenithal* knobs)
-WEED.ParticleEmitter.emitZenithal({
-  x: Mouse.x,
-  y: Mouse.y,
-  z: { min: 40, max: 120 },
-  texture: 'blood',
-  count: 12,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 14 },
-  gravity: 1,
-  stayOnTheFloor: true,
-});
+## Flat particles
 
-// Flat platformer dust — no z:-1 hack, no ground despawn
-WEED.ParticleEmitter.emitFlat({
+`flat: true` takes away the height and the floor. Gravity (default 0) pulls on `vy`, so a flat particle falls down the screen and is drawn where its y is. `z`, `vz` and the floor's keys are ignored (a dev check warns once). Use it for a side view's dust and for anything on the screen plane.
+
+```javascript
+const { ParticleEmitter, PARTICLE_EASE } = WEED;
+
+// Platformer dust
+ParticleEmitter.emit({
+  flat: true,
   x: this.x,
   y: this.y,
   texture: '_whiteCircle',
@@ -80,16 +166,198 @@ WEED.ParticleEmitter.emitFlat({
   gravity: 0.8,
   lifespan: 300,
   alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
-  scale: { from: 1, to: 0, ease: WEED.enums.PARTICLE_EASE.QUAD_OUT },
+  scale: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
 });
 ```
 
-`emitFlat` forces `z: 0`, `vz: 0`, and defaults `gravity` to `0`. Floor flags (`despawnOnGroundContact`, `stayOnTheFloor`, `fadeOnTheFloor`) are cleared at spawn and ignored by the worker.
+## Along a line
 
-## Presets: the bursts a game fires again and again
+With `toX` and `toY` (and numbers for `x` and `y`) the particles of one emit stand along a line, a step apart. With `count: 5` they are at 1/6, 2/6 … 5/6 of the way; the two ends are left out.
 
-A shot's sparks, a wound's blood, a wall's chips: the same config on every emit, but for where, how high, how many and
-which way. Define it once, at module level, and emit it with only what varies:
+```javascript
+const { ParticleEmitter } = WEED;
+
+// A row of embers along a wall
+ParticleEmitter.emit({
+  x: 100,
+  y: 300,
+  toX: 400,
+  toY: 300,
+  z: 4,
+  count: 12,
+  texture: '_whiteCircle',
+  vz: { min: 0.2, max: 0.6 },
+  gravity: -0.004,
+  lifespan: { min: 800, max: 1600 },
+  tint: 0xff8800,
+});
+```
+
+## Over a life
+
+| Form | Meaning |
+| --- | --- |
+| `number` | Fixed |
+| `{ min, max }` | Drawn once for each particle |
+| `{ from, to }` | Eases over the particle's life, from `from` to `to` |
+| `{ from, to, ease }` | The same with an ease (`PARTICLE_EASE.LERP` by default) |
+
+`from` and `to` may themselves be a number or a `{ min, max }`. `start` and `end` are the same as `from` and `to`. An ease is a `PARTICLE_EASE` value: `LERP`, `QUAD_IN`, `QUAD_OUT`, `QUAD_INOUT`, the same three for `CUBIC`, `EXPO` and `BACK`, and `BOUNCE_OUT`. Anything else, a name such as `'quad.out'` included, throws a `TypeError`. Each key eases with its own `ease`: `alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN }` next to `scale: { from: 1, to: 3, ease: PARTICLE_EASE.QUAD_OUT }` fades in and grows out.
+
+`scale: { min, max }` draws once and writes both axes, so the aspect stays locked. Pass `scaleX` and `scaleY` with no `scale` for a stretched picture.
+
+## Layers
+
+Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticles` (0, the default, is none: an emit there warns once and emits nothing).
+
+A particle layer of its own is a layer of `LAYER_KIND.GPU_PARTICLES`, and an emit names it. It can draw with another blend, at its own `zIndex`, and with a look shader:
+
+```javascript
+const { Scene, LAYER_KIND, BLEND_MODES } = WEED;
+
+export class MyScene extends Scene {
+  static config = {
+    renderer: { ySort: true },
+    particle: { maxParticles: 50000 }, // the entities' layer: an emit with no `layer`
+    layers: {
+      smoke: {
+        kind: LAYER_KIND.GPU_PARTICLES,
+        zIndex: 3.5,
+        maxParticles: 200000, // default 100000
+        sortWithEntities: true, // optional: each particle stands among the sprites, at the y of its floor
+      },
+      fire: {
+        kind: LAYER_KIND.GPU_PARTICLES,
+        zIndex: 3.6,
+        maxParticles: 50000,
+        blendMode: BLEND_MODES.ADD, // optional; an additive layer draws colour only, like glows
+        pixelSnap: true, // optional: snap each particle's centre to the pixel grid
+      },
+    },
+  };
+}
+```
+
+| Layer key | What it does |
+| --- | --- |
+| `kind` | `LAYER_KIND.GPU_PARTICLES` |
+| `maxParticles` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
+| `zIndex`, `blendMode`, `alpha` | As any layer's. `Layer.get('smoke').alpha = 0.5` at run time applies to its particles |
+| `sortWithEntities` | The layer's particles stand among the sprites (needs `renderer.ySort`) |
+| `pixelSnap` | Snap each particle's centre to the pixel grid |
+| `resolution` | The layer's render target against the canvas (default 1). A layer under 1 with blend normal or add, and not `sortWithEntities`, is drawn into a target that size and composed once: soft smoke at 0.5 costs a quarter of the fill, and the layer's alpha applies to its picture as a whole |
+| `shader` | A look pass over the particles, as for a sprite layer ([LAYER_ROUTING.md](./LAYER_ROUTING.md)): `shader: { fragment: 'smokeLook', containerBlend: BLEND_MODES.ADD }` |
+
+Sprites and decorations cannot be routed to a particle layer, and a layer of particles holds no sprite queue.
+
+### Among the sprites
+
+In an isometric or top-down world the painter's y-sort decides what hides what. Particles of the entities' layer, and of a layer with `sortWithEntities`, join it, and **each particle stands at the y of its floor**: a tree that stands lower hides the smoke behind it, and the smoke hides the trees behind it, particle by particle. One column of smoke, or one wide burst, can pass in front of some things and behind others.
+
+```javascript
+const { ParticleEmitter } = WEED;
+
+// In a chimney's tick: the puffs stand on its foot and rise in z.
+ParticleEmitter.emit({
+  layer: 'smoke',
+  count: 6,
+  x: this.x,
+  y: this.y, // the chimney's foot: the row every puff stands on
+  z: 90, // the chimney's top
+  vz: { min: 0.2, max: 0.6 },
+  gravity: -0.002,
+  lifespan: 2500,
+  scale: { from: 0.3, to: 1.2 },
+  alpha: { from: 0.5, to: 0 },
+  texture: '_whiteCircle_64x64',
+});
+```
+
+- **Where a particle stands.** At its y on the floor: where it is born, moved on by its own motion over the floor. Its height is in `z` and does not change where it stands, so the chimney's smoke stays on the chimney's row however high it rises, and a roof in front of the chimney hides it. A flat particle stands where it is drawn: one that climbs the screen also moves back among the sprites.
+- **Solid and soft pixels.** A pixel with alpha 0.5 or more is solid: it hides what stands behind it, and what stands in front hides it, exactly, whatever order the particles were emitted in. A softer pixel is hidden by what stands in front of it, and blends with whatever is drawn behind it in the order the particles were emitted: two soft puffs over each other blend in emission order, not by depth. An additive layer has only soft pixels: they add up, and what stands in front of them hides them. A particle drawn at an alpha under 0.5 is soft all over and is drawn once; over that it is drawn twice, so keep mist and thin smoke under it.
+- **Look layers.** A layer with a look shader (`shader`, whose `containerBlend` must be `'normal'` or `'add'`) is sorted pixel by pixel too: the look runs over the particles as always, and each pixel of its finished picture stands where the particles under it do. Where two clouds overlap on screen and stand far apart on the floor, that pixel takes a place between them, so something standing between the clouds can be drawn wrongly there. When each cloud's own depth matters, keep the clouds in a layer without a look shader, or apart on screen. With another `containerBlend` the layer draws at its `zIndex` and says so once.
+- **Without `renderer.ySort`.** The entities' layer draws its particles after the sprites. A layer with `sortWithEntities` draws at its `zIndex` and warns once.
+- **Cost.** The particles test a depth that the sprites leave: while such particles are alive the sprites are drawn a second time, into the depth alone. A view whose sprites already write their pixel depth (`renderer.pixelDepth`) needs no second draw.
+- **Layer settings.** The entities' layer's particles are drawn inside it, after the sprites: hiding that layer or lowering its alpha applies to them too. For a layer with `sortWithEntities`, the solid pixels of all such layers are drawn first, then their soft ones by `zIndex`.
+
+## Seen from straight above
+
+Where the camera looks straight down (`camera: { pitch: 90 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. The scene's `particle` keys set the curve:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `zenithalMaxHeight` | 50 | The height in px the next two are measured against |
+| `zenithalScaleFactor` | 0.5 | Scale is multiplied by 1 + z / `zenithalMaxHeight` × this |
+| `zenithalAlphaFade` | 0 | Alpha is multiplied by 1 − min(z / `zenithalMaxHeight` × this, 1). 0 is no fade |
+
+```javascript
+const { Scene, ParticleEmitter } = WEED;
+
+export class TopDownScene extends Scene {
+  static config = {
+    camera: { pitch: 90 },
+    particle: { maxParticles: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
+  };
+}
+
+// Blood from high up: it comes down larger and fainter, then stains the floor.
+ParticleEmitter.emit({
+  x: 300,
+  y: 200,
+  z: { min: 40, max: 120 },
+  texture: 'blood',
+  count: 12,
+  angleXY: { min: 0, max: 360 },
+  speed: { min: 1, max: 14 },
+  gravity: 1,
+  stayOnTheFloor: true,
+});
+```
+
+The camera's keys are in [the bible](./bible_of_weed_js.md#the-camera-and-light-pools-on-the-floor-configcamera-and-elevation).
+
+## Presets
+
+What a game emits again and again (the blood of every person a blast catches, the sparks of every shot) is a preset: `define` compiles the config once, and each emit gives only what varies. It takes half the time of a literal emit and makes no garbage.
+
+```javascript
+const { GameObject, ParticleEmitter, Transform } = WEED;
+
+// Once, when the module loads.
+const SPRAY = ParticleEmitter.define({
+  layer: 'blood',
+  x: { min: -4, max: 4 },               // 4 px either side of where the emit is
+  z: { min: 10, max: 30 },              // this high above the emit's z
+  speed: { min: 0.5, max: 3 },
+  spread: 0.4,                          // radians either side of the emit's direction
+  vz: { min: 1, max: 4 },
+  gravity: 0.2,
+  stayOnTheFloor: true,
+  lifespan: 10000,
+  tint: { min: 0xd01818, max: 0x3c0006 },
+  texture: '_whiteCircle',
+});
+
+class Victim extends GameObject {
+  /** A blow from (dirX, dirY), a unit direction: twice as strong, twice the drops and as much faster. */
+  static bleed(i, dirX, dirY, strength) {
+    ParticleEmitter.withSpeedFactor(strength)
+      .emitPreset(SPRAY, Transform.x[i], Transform.y[i], Transform.z[i], Math.round(40 * strength), dirX, dirY);
+  }
+}
+```
+
+- **`define(config)`** takes emit's keys, each a value, a range or an over-life op. It returns the preset's id. A key an emit does not read throws a `TypeError` when the preset is defined, so a typo shows. `x`, `y`, `z`, `toX` and `toY` are counted from the emit's place: `x: { min: -5, max: 5 }` is 5 px either side of `emitPreset`'s x, so a burst born all over a body is one preset.
+- **`emitPreset(preset, x, y, z, count, dirX, dirY)`** returns how many particles it emitted. Each argument left `undefined` keeps the preset's value; given, it is this emit's. `count` is rounded; a count range of the preset is drawn each emit. `dirX` and `dirY` are a unit direction: with the preset's `speed` (and `spread`) they launch the particles, in the place of the preset's own `dirX`, `dirY` or `angleXY`; a `faceDirection` preset turns each particle to them. A preset with only `vx` and `vy` has no heading to turn. A direction of `(0, 0)` is a direction: pass `undefined` for none.
+- **The next emit's few other keys**, chained before it. Each holds for that one emit on this thread, then clears. They act on `emit` too:
+
+| Override | What it does |
+| --- | --- |
+| `withVz(vz)` | Every particle launched at this `vz` (a burst that rises at one speed) |
+| `withFlip(flipX, flipY)` | Every particle flipped so |
+| `withScaleFactor(f)` | `scale` (or `scaleX` and `scaleY`) times `f`: every value and range end, from and to (a fire that dies down) |
+| `withAlphaFactor(f)` | `alpha` times `f`, the same way |
+| `withSpeedFactor(f)` | `speed` times `f`, both ends (sparks as fast as the barrel is wide); not `vx`, `vy` or `vz` |
 
 ```javascript
 const { GameObject, ParticleEmitter, Flash, Transform, rng } = WEED;
@@ -125,24 +393,6 @@ class Gunner extends GameObject {
 }
 ```
 
-- **`define(config)`** takes emit's keys: each a value, a `{ min, max }` range drawn per particle, or an over-life op,
-  as below. `defineZenithal` and `defineFlat` define the other two modes, `defineGpu` one of GPU particles
-  ([GPU_PARTICLES.md](./GPU_PARTICLES.md#presets)). A key an emit does not read throws a
-  `TypeError`, once, when the module loads (a typo in a preset shows; a literal emit ignores unknown keys).
-- **`emitPreset(preset, x, y, z, count, dirX, dirY)`** returns the particles spawned. Each argument left `undefined`
-  keeps the preset's value; given, it is a value for this emit. `dirX` / `dirY` are a unit direction: with the preset's
-  `speed` (and `spread`) they launch the particles, and a `faceDirection` preset turns each particle to it (a `spread`
-  turns each by its own angle). A direction of `(0, 0)` is a direction: pass `undefined` for none.
-- **The next emit's few other keys**, chained before it. Each holds for that one emit on this thread, then clears:
-
-| Override | What it does |
-| --- | --- |
-| `withVz(vz)` | Every particle launched at this `vz` (a burst that rises at one speed) |
-| `withFlip(flipX, flipY)` | Every particle flipped so |
-| `withScaleFactor(f)` | `scale` (or `scaleX` and `scaleY`) times `f`: every value and range end, from and to (a fire that dies down) |
-| `withAlphaFactor(f)` | `alpha` times `f`, the same way |
-| `withSpeedFactor(f)` | `speed` times `f`, both ends (sparks as fast as the barrel is wide); not `vx`, `vy` or `vz` |
-
 ```javascript
 const { GameObject, ParticleEmitter, Transform, rng } = WEED;
 
@@ -168,116 +418,50 @@ class Campfire extends GameObject {
 }
 ```
 
-- **The same particles.** One core writes both forms: a literal emit compiles its config into the same row of numbers
-  a preset holds, so `emitPreset(P, x, y)` writes what `emit({ ...config, x, y })` writes, and draws the same numbers
-  from the seeded generator in the same order (a `texture` list's pick first, then the keys in emit's order).
-- **No garbage.** An emit from a preset allocates nothing: no config object, no range objects, no texture name built
-  per shot. Its arguments go through a Float64Array (a double passed to a call TurboFan leaves out is boxed), and the
-  front is small enough for V8 to inline whatever the caller's budget. A literal `emit({...})` allocates its literal
-  and its ranges on every call.
-- **Per thread, for good.** A preset id belongs to the thread that defined it: define presets at the top of the module
-  that uses them, so each worker that imports it has its own. A scene change keeps them (`ParticleEmitter.reset()` does
-  not clear them).
+- **The same particles.** An emit of a preset writes the row the literal emit of its config writes (with the place added), and draws the same numbers from the seeded generator in the same order.
+- **No garbage.** `emitPreset` allocates nothing: no config object, no range objects, no texture name built per shot. Its arguments go through a Float64Array (a double passed to a call TurboFan leaves out is boxed), and the front is small enough for V8 to inline whatever the caller's budget. A literal `emit({...})` allocates its literal and its ranges on every call.
+- **Per thread, for good.** A preset id belongs to the thread that defined it: define presets at the top of the module that uses them, so each worker that imports it has its own. A scene change keeps them. The layer and the textures are names, looked up again in each scene.
+- **When to use `emit`.** It is the one-off form: a level's opening fireworks, a tool, a config built at run time from data. It compiles its config on each call and allocates the caller's literal, which a one-off can afford and a per-shot or per-frame emit cannot. The keys mean the same in both forms.
 
-**Why `emit(config)` stays.** It is the one-off form: a level's opening fireworks, a tool, a config built at run time
-from data. It compiles its config on each call (about the work reading it was before presets) and allocates the
-caller's literal, which a one-off can afford and a per-shot or per-frame emit cannot. The keys and what they mean are
-the same in both forms, so moving a burst from one to the other changes nothing it draws. `emitAlongLine` and
-`emitGpu` take a config only.
+## Capacity and limits
 
-Particle `gravity` is px/frame² (`dtRatio ≈ 1` at 60fps), **not** Box2D scene `{ x, y }` (px/s²). Typical heighted values are `0.15–1`; flat side-view fall is the same ballpark on `vy`.
+- **Capacity.** The entities' layer holds `particle.maxParticles`, a layer of its own its `maxParticles` (default 100000). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
 
-### Value ops (`ParticleOp`)
+  | `maxParticles` | Ring of each thread |
+  | --- | --- |
+  | 20 000 | 32 768 |
+  | 50 000 | 65 536 |
+  | 100 000 | 131 072 |
 
-| Form | Meaning |
+- **Particles drawn.** A ring's capacity is how many particles of its emits it draws at once: those that have not ended and can be in view. What has ended, or is outside the view, takes no room. Past the capacity the oldest are left out (the newest are drawn), and one warning says so: `ParticleEmitter: "smoke" has more particles alive in view than this ring draws (131072): the oldest are left out.`
+- **One emit.** An emit of more particles than the ring's capacity is cut to it, with one warning.
+- **Emits alive at once.** A ring keeps one row of 176 bytes for each emit alive: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). Only emits whose particles are still alive count, so a burst of short sparks does not cut a long smoke short. Make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
+- **Which threads emit.** The page, a logic worker and the particle worker. A custom worker, the pre-render and the renderer workers cannot: the emit warns once and does nothing.
+- **Time.** Particles age by `Time.simNowMs`, the scene's clock: a pause or a hitstop stops them, and `Time.scale` slows them.
+- **Debugging.** `GpuParticles.stats('smoke')` gives, for each thread's ring, its `capacity`, the particles (`published`) and emits (`calls`) it has taken, and how many times live particles were lost (`overflows`); it takes no name for the entities' layer. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` says where one particle is now, with `evaluateGpuParticle` from `tests/reference/gpuParticleEval.mjs`, which is the vertex shader's math in JavaScript.
+
+Both backends, WebGL2 and WebGPU, run the same math in a vertex shader of their own (`src/shaders/gpuParticle.vert.glsl`, `gpuParticle.wgsl`) with no compute, and draw one instanced pass for each ring.
+
+## Decals
+
+Particles with `stayOnTheFloor` stamp the floor where they land. The scene's `particle` config turns the floor on:
+
+| Key | What it does |
 | --- | --- |
-| `number` | Fixed at spawn |
-| `{ min, max }` | Random once at spawn (no over-life change) |
-| `{ from, to }` | Ease over lifespan (`from`/`to` sampled once at spawn) |
-| `{ from, to, ease }` | Same + ease id (`PARTICLE_EASE.LERP` default) |
-| Nested | `from` / `to` may themselves be `number` or `{ min, max }` |
+| `decals` | `true`: the floor keeps stamps (default false) |
+| `decalsTileSize` | World px of one tile of the floor (default 256) |
+| `decalsResolution` | Stamp pixels for each world px (default 0.5: a tile of 256 px is 128 pixels wide) |
 
-Aliases: `start`/`end` ≡ `from`/`to`. Ease: a `PARTICLE_EASE` value: `LERP`, `QUAD_IN` / `QUAD_OUT` / `QUAD_INOUT`, the same three for `CUBIC`, `EXPO` and `BACK`, and `BOUNCE_OUT` (no sine). Anything else, a name such as `'quad.out'` included, throws a `TypeError`.
+`Decal.stamp(config)` stamps the floor from game code, with no particle. It takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: degrees about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 23 })` stamps the scorch turned 23°; `rotation: { min: 0, max: 360 }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. A negative `scaleX` or `scaleY` stamps the picture mirrored, and a particle that is drawn flipped (`flipX`, `flipY`) lands flipped. An upright stamp (no `rotation`, or `0`) is stamped four pixels at a time; a turned one samples each floor pixel's centre turned back into the texture (nearest texel).
 
-Props that accept over-life ops: `alpha`, `scale` / `scaleX` / `scaleY`, `tint`, `rotation`. Also `angularVelocity` (deg/ms). Each one eases with its own `ease`: `alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN }` next to `scale: { from: 1, to: 3, ease: PARTICLE_EASE.QUAD_OUT }` fades in and grows out. When every tweened property names the same ease (the usual case) the worker eases once per particle. Frame cycle: `frame: [0,1,2]` + `spritesheet`/`animation` (+ optional `anim: 'cycle'|'random'`).
-
-`scale: { min, max }` samples once and writes both axes — aspect stays locked. Pass both `scaleX` and `scaleY` with no `scale` only for non-uniform stamps (decals, muzzle).
-
-## Physics (`particleWorker`)
-
-Convention (`Transform.z`'s): `z` is the height above the floor in px of height, positive up; `z > 0` = airborne, `z <= 0` =
-on the ground. `vz` is positive up, and `gravity` is taken from it each frame: positive pulls down, negative floats up
-(smoke, embers). A particle emitted at `z` 0 or below with a velocity starts on the floor (the debug checks say so).
-
-- **Flat:** `vy += gravity`; integrate `x`/`y` every step; skip ground clamp and floor flags. Death by lifespan (and optional `alpha: { from, to: 0 }`). No collision.
-- **Heighted:** `vz -= gravity`; while airborne integrate `x`/`y`/`z`. On ground contact while falling, a particle with `bounces` left rebounds instead: `vz = -vz * bounciness`, `vx` and `vy` keep `bounceFriction` of themselves, and one bounce is used. A rebound weaker than two frames of gravity (`2 * gravity`, or 0.05 px/frame when gravity is under 0.025) counts as a landing. On a landing, zero velocity then:
-  - `despawnOnGroundContact` → return to pool
-  - `stayOnTheFloor` → queue decal stamp (turned as the particle is drawn: its `rotation`, `angularVelocity` or `faceDirection`) → return to pool
-  - `fadeOnTheFloor` → fade alpha over time → return when alpha ≤ 0
-
-Zenithal vs topdown does **not** change physics. Only `flat` vs heighted does. One active list is enough; do not split pools by `viewMode` for simulation.
-
-This step runs in WebAssembly: the particle pool lives in a shared `WebAssembly.Memory` and one call per frame advances every active particle (dead particles still return to the pool through `ParticleEmitter`). The step works in float32, four particles at a time where it can: positions, velocities, the alpha, scale and tint tweens and a turning particle's rotation come out within a float32 rounding or so of the double step's (a tint channel within 1), while lifetimes, deaths and the order particles return to the pool are the same.
-
-The sweep before it runs in WebAssembly too. It lists the live particles and tests each one against the camera, setting `isItOnScreen` and filling the visible list that pre-render draws. The sweep tests positions in float32, four particles at a time: a particle within a float32 rounding of the culling box's edge (outside the canvas, inside the cull margin) can land on the other side of it.
-
-## Rendering (`preRenderWorker`)
-
-Reads per-particle `viewMode` / `flat`:
-
-| Mode | `rqY` (drawn at) | Y-sort key | Scale / alpha |
-| --- | --- | --- | --- |
-| Zenithal (`viewMode === ZENITHAL`, not flat) | `y` | height (`z`) | `scale *= 1 + (z / zenithalMaxHeight) * zenithalScaleFactor`; optional alpha fade |
-| Flat | `y` | ground row | unchanged |
-| Topdown / side (`emit`) | `y`, lifted `z × heightScaleY` (as a sprite at `Transform.z`) | ground row | unchanged |
-
-With `renderer.ySort`, heighted and flat particles sort by their **ground row**, `round(y) * DECORATION_Y_SORT_SCALE + PARTICLE_SORT_BIAS`, the way a sprite sorts by its feet. A spark 60 px of height in the air is drawn 60 × `heightScaleY` px up the screen, but it sorts where its shadow would be: in front of the trees north of that point, behind the ones south of it. `PARTICLE_SORT_BIAS` puts a particle in front of a body whose feet are on the same pixel row (a muzzle spark in front of its shooter), behind that body's light glow.
-
-## Scene config (`particle`)
-
-| Key | Role |
-| --- | --- |
-| `maxParticles` | Pool size, up to 1048575. Past 65535 particle slot ids are 32-bit (the lists, the free list and the WebAssembly kernels follow); up to 65535 they are 16-bit |
-| `decals` / `decalsTileSize` / `decalsResolution` | Floor stamp tilemap |
-| `zenithalMaxHeight` | Reference height for full zenithal scale boost |
-| `zenithalScaleFactor` | How hard scale grows with height |
-| `zenithalAlphaFade` | How hard alpha dies with height (0 = off) |
-
-Zenithal curve knobs are scene-level only (like FOV). Per-burst look uses emit fields (`z`, `vz`, `scale`, `alpha`), not per-particle curve overrides.
-
-## Textures
-
-A `texture` name, a list of up to 8 names (one picked per particle: `texture: ['muzzle1', 'muzzle2']`), or `spritesheet` + `animation` + `frame` (that frame of the animation, the first without one; a frame's own name works as a `texture` too). Resolved via `SpriteSheetRegistry` into `textureId`, once per emit (a preset's too: an atlas loaded later is found).
-
-## Pipeline
-
-```
-ParticleEmitter.emit / emitFlat / emitZenithal / emitPreset
-  → the config compiled into a row (a preset's once, by define)
-  → ParticleComponent SAB (incl. flat, viewMode)
-Decal.stamp
-  → particle worker: queued for the decal stamp kernel (no ring hop)
-  → logic / main: stamp ring SAB (no particle slot)
-particleWorker
-  → physics + ground (`stayOnTheFloor` blood that lands)
-  → drain stamp ring + the decal stamp (WebAssembly, one call per batch)
-  → visibleParticlesData
-preRenderWorker
-  → render queue pose from viewMode / flat
-pixiWorker
-  → draw (decal atlas dirty tiles)
-```
-
-`Decal.stamp` takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: degrees about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 23 })` stamps the scorch turned 23°; `rotation: { min: 0, max: 360 }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. A negative `scaleX` or `scaleY` stamps the picture mirrored, and a particle that is drawn flipped (`flipX`, `flipY`) lands flipped. An upright stamp (no `rotation`, or `0`) is stamped as before, four pixels at a time; a turned one samples each floor pixel's centre turned back into the texture (nearest texel).
-
-`Decal.stamp` from logic / main is not sync with the atlas — blend is the next particle tick. In the particle worker stamps are blended at the end of its tick, in one WebAssembly call. `Decal.getColor(x, y)` reads the atlas (packed `0xRRGGBBAA`, or `0` if empty / decals off). Pixi upload follows dirty tiles.
+`Decal.stamp` from logic or the page is not synchronous with the atlas: the particle worker blends it on its next tick. In the particle worker, stamps are blended at the end of its tick, in one WebAssembly call. `Decal.getColor(x, y)` reads the atlas (packed `0xRRGGBBAA`, or `0` if empty or decals are off). The GPU upload follows the dirty tiles.
 
 ## Related
 
-- [`decal.js`](../../src/core/decal.js) — `Decal.stamp` (game) and the atlas (save). The pixel loop (`decalStamp.wasm`) is not a scene API.
-- [`particleEmitter.js`](../../src/core/particleEmitter.js)
-- [`particleComponent.js`](../../src/components/particleComponent.js)
-- [`particleWorker.js`](../../src/workers/particleWorker.js)
+- [Particle lights](./PARTICLE_LIGHTS.md): `lightRadius` and `lighting.particleLights`
+- [Layer routing](./LAYER_ROUTING.md): particle layers among the render layers
+- [Flashes](./FLASHES.md): a light that lasts a few frames
 - [LiquidFun (Box2D fluids)](./LIQUIDFUN.md)
-- [GPU particles](./GPU_PARTICLES.md): `ParticleEmitter.emitGpu`, particles computed in the vertex shader (no CPU cost per frame, nothing reads them back)
-- Demo: [`zenithalParticleTestScene.js`](../../demos/zenithalParticleTestScene/zenithalParticleTestScene.js), [`bluePlatformerPlayer.js`](../../demos/platformerGameScene/gameObjects/bluePlatformerPlayer.js), [`liquidFunDemoScene.js`](../../demos/liquidFunDemoScene/liquidFunDemoScene.js)
+- [`decal.js`](../../src/core/decal.js): `Decal.stamp` (game) and the atlas (save)
+- [`particleEmitter.js`](../../src/core/particleEmitter.js): the public front, with its parameters
+- Demos: [`blastforgeScene`](../../demos/blastforgeScene/explosions.js), [`zenithalParticleTestScene.js`](../../demos/zenithalParticleTestScene/zenithalParticleTestScene.js), [`bluePlatformerPlayer.js`](../../demos/platformerGameScene/gameObjects/bluePlatformerPlayer.js)

@@ -72,7 +72,7 @@ export const LAYER_KIND: Readonly<{
   DENSITY: 'density';
   COMPUTE: 'compute';
   MESH: 'mesh';
-  /** Particles computed in the vertex shader ({@link ParticleEmitter.emitGpu}). */
+  /** A layer of its own for particles ({@link ParticleEmitter.emit}'s `layer`): a ring of emits for each thread that emits, no render queue. */
   GPU_PARTICLES: 'gpuParticles';
   /**
    * A pass over the whole frame: its look's `uTexture` is everything drawn under it (and `uScene`, when the look names
@@ -134,7 +134,6 @@ export interface DefaultLayerEntry {
 }
 
 export const DEFAULT_LAYERS: Readonly<Record<string, DefaultLayerEntry>>;
-export const CAMERA_TYPES: Readonly<Record<string, number>>;
 
 /** What `Type.spawn(config)` passes to `onSpawned`: the game's own keys, whatever they are (always an object). */
 export type SpawnConfig = Record<string, any> & {
@@ -363,8 +362,11 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   maxVolumes?: number;
   /** The mesh arena's vertices kept for each of maxVolumes (default 16: a box with a cabin, or a hull of 16 points). */
   maxVolumeVerts?: number;
-  /** The most particle light quads (ParticleEmitter `lightRadius`) a frame draws; 0, the default, is off (up to 1 048 575). */
-  maxParticleLights?: number;
+  /**
+   * Particles with a `lightRadius` light the floor around them, in their own tint and alpha. Default false: `lightRadius`
+   * does nothing, and a dev check warns once. There is no cap: every particle of an emit that has a radius lights.
+   */
+  particleLights?: boolean;
   /**
    * With `walls`: the most vertices of a light's visibility polygon, what is left of its circle once the walls cut it
    * (default 128). Above 512 the light pass keeps one vertex in every few.
@@ -570,6 +572,27 @@ export type SceneConfig = Record<string, unknown> & {
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
      */
     atlasCache?: boolean;
+  };
+  /** The particles among the entities, the zenithal curve and the floor's decals (the rest of the keys are in PARTICLE_DEFAULTS, src/util/configDefaults.js). */
+  particle?: Record<string, unknown> & {
+    /**
+     * How many particles the entities' layer holds: what an emit with no `layer` draws among the sprites. Each thread that
+     * emits has a ring of the next power of two of it (at least 64). 0, the default: none, and an emit with no `layer`
+     * warns once and emits nothing. Up to 1 048 575.
+     */
+    maxParticles?: number;
+    /** Where the camera looks straight down (`camera.pitch` 90, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
+    zenithalMaxHeight?: number;
+    /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
+    zenithalScaleFactor?: number;
+    /** There, a particle at `z` is drawn with its alpha times 1 − min(z / `zenithalMaxHeight` × this, 1) (default 0: no fade). */
+    zenithalAlphaFade?: number;
+    /** The floor keeps stamps: what a particle with `stayOnTheFloor` leaves where it lands, and {@link Decal.stamp}'s. Default false. */
+    decals?: boolean;
+    /** World px of one tile of the decals (default 256). */
+    decalsTileSize?: number;
+    /** Decal pixels for each world px (default 0.5). */
+    decalsResolution?: number;
   };
   /** Scene lighting; the 3D light mode's keys are typed in {@link SceneLightingConfig}. */
   lighting?: SceneLightingConfig;
@@ -1303,74 +1326,124 @@ export type WeedParticleColorOp =
       ease?: ParticleEase;
     };
 
+/**
+ * The keys of {@link ParticleEmitter.emit} and {@link ParticleEmitter.define}. Every number is a value or a `{ min, max }`
+ * range each particle draws its own from; what changes over a life (`scale`, `alpha`, `tint`, `rotation`,
+ * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px per frame (16.67 ms);
+ * gravity px per frame²; drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation degrees; spread radians;
+ * angularVelocity degrees per ms. A literal emit ignores a key it does not know; `define` throws a TypeError for one.
+ */
 export interface ParticleEmitConfig {
-  count?: WeedNumOrRange;
-  x: WeedNumOrRange;
-  y: WeedNumOrRange;
   /**
-   * Heighted modes: height above the floor, px of height, positive up (as `Transform.z`). Drawn z times the camera's
-   * `heightScaleY` above its floor point, sorted by its floor y. Above 0 is in the air; 0 or less is on the floor.
+   * The layer that holds the particles: the name of a `LAYER_KIND.GPU_PARTICLES` layer (or its id). Default: the entities'
+   * layer, drawn among the sprites (sorted by the y of its floor with `renderer.ySort`, else after the sprites), whose
+   * capacity is the scene's `particle.maxParticles`.
+   */
+  layer?: string | number;
+  /**
+   * No height and no floor: `gravity` (default 0) pulls on `vy`, and the particle is drawn where its y is. `z`, `vz` and the
+   * floor's keys are ignored (a dev check warns). Default false.
+   */
+  flat?: boolean;
+  /** How many (rounded). A range draws one number for the emit. Default 1. */
+  count?: WeedNumOrRange;
+  /** Where, world px (y down the screen). In a preset: counted from the emit's x. Default 0. */
+  x?: WeedNumOrRange;
+  /** Where, world px. In a preset: counted from the emit's y. Default 0. */
+  y?: WeedNumOrRange;
+  /**
+   * Height above the floor, px, positive up (as `Transform.z`). The particle is drawn z times the camera's `heightScaleY`
+   * above its place on the floor, and stands among the sprites by the y of that place. One that starts at 0 or below with
+   * no `vz` lies on the floor; with `vz` above 0 it takes off. In a preset: counted from the emit's z. Ignored if `flat`. Default 0.
    */
   z?: WeedNumOrRange;
-  angleXY?: WeedNumOrRange;
-  speed?: WeedNumOrRange;
-  dirX?: number;
-  dirY?: number;
-  spread?: WeedNumOrRange;
-  vx?: WeedNumOrRange;
-  vy?: WeedNumOrRange;
-  /** Heighted modes: px of height per frame, positive up. */
-  vz?: WeedNumOrRange;
-  lifespan?: WeedNumOrRange;
-  /** px/frame². Heighted modes: takes from `vz` (pulls the particle down; negative floats it up). Flat: adds to `vy`. */
-  gravity?: number;
-  /** A texture name, or a list of 1 to 8 names: one picked per particle. */
-  texture?: string | readonly string[];
-  spritesheet?: string;
-  animation?: string;
-  /** Frame index, spawn range, or indices cycled over life. */
-  frame?: number | { min: number; max: number } | number[];
-  /** How to use `frame` arrays: cycle over life (default) or pick one at spawn. */
-  anim?: 'cycle' | 'random';
-  tint?: WeedParticleColorOp;
-  scale?: WeedParticleOp;
-  scaleX?: WeedParticleOp;
-  scaleY?: WeedParticleOp;
-  alpha?: WeedParticleOp;
-  rotation?: WeedParticleOp;
-  /** Degrees per millisecond (constant or from/to over life). */
-  angularVelocity?: WeedParticleOp;
-  rotC?: number;
-  rotS?: number;
   /**
-   * Each particle turned to face its launch direction: `dirX` / `dirY` (turned by its `spread`), or its `angleXY`.
-   * Without either it keeps `rotation`; `rotC` / `rotS` win over it.
+   * With numbers for `x` and `y`: the `count` particles stand evenly along the line from (x, y) to (toX, toY), at
+   * i/(count+1) of it, both ends left out. In a preset: counted from the emit's x.
+   */
+  toX?: number;
+  /** See `toX`. In a preset: counted from the emit's y. */
+  toY?: number;
+  /** The heading of `speed`: a unit direction (its length multiplies the speed). An emit's own dirX and dirY (emitPreset's) take its place. */
+  dirX?: number;
+  /** See `dirX`. */
+  dirY?: number;
+  /** px per frame along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
+  speed?: WeedNumOrRange;
+  /** The heading of `speed` in degrees: 0 is +x, positive turns towards +y (down the screen). */
+  angleXY?: WeedNumOrRange;
+  /** With a heading from `dirX` and `dirY`: each particle is turned by up to this many radians either side. A range is the angle itself. Default 0. */
+  spread?: WeedNumOrRange;
+  /** px per frame along x, for particles with no `speed` and heading. Default 0. */
+  vx?: WeedNumOrRange;
+  /** px per frame along y (down the screen), for particles with no `speed` and heading. Default 0. */
+  vy?: WeedNumOrRange;
+  /** px of height per frame, positive up. Ignored if `flat`. Default 0. */
+  vz?: WeedNumOrRange;
+  /** px/frame². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 0.15; flat 0. */
+  gravity?: number;
+  /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
+  drag?: WeedNumOrRange;
+  /** ms each particle lives. Default 1000. */
+  lifespan?: WeedNumOrRange;
+  /** Each particle is born this many ms after the emit: a range makes a column that keeps coming. Default 0. */
+  delay?: WeedNumOrRange;
+  /** Size of the picture, both axes, or over its life. Default 1. */
+  scale?: WeedParticleOp;
+  /** Width of the picture; with `scaleY` and no `scale`, a stretched picture. Default 1. */
+  scaleX?: WeedParticleOp;
+  /** Height of the picture. Default 1. */
+  scaleY?: WeedParticleOp;
+  /** Opacity, or over its life. Default 1. */
+  alpha?: WeedParticleOp;
+  /** Colour 0xRRGGBB multiplied over the picture: a number, a `{ min, max }` pair drawn between, or over its life. Default 0xffffff. */
+  tint?: WeedParticleColorOp;
+  /**
+   * The particle lights the floor around it, in its own tint and alpha: the light's reach in world px, up to 1024. Needs
+   * `lighting: { particleLights: true }` in the scene's config (off: it does nothing, and a dev check warns once). Every particle of the emit lights. Default 0.
+   */
+  lightRadius?: WeedNumOrRange;
+  /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
+  rotation?: WeedParticleOp;
+  /** Spin, degrees per millisecond, or over its life; goes on from `rotation`. Default 0. */
+  angularVelocity?: WeedParticleOp;
+  /**
+   * Each sprite is turned to the heading its particle is launched along: with a `speed`, `dirX` and `dirY` (with their
+   * `spread`) or `angleXY`; with no speed, `dirX` and `dirY`, else its `vx`, `vy`. `rotC` and `rotS` take its place.
    */
   faceDirection?: boolean;
+  /** With `rotS`: a cosine you already have, the sprite's facing, no trigonometry. */
+  rotC?: number;
+  /** With `rotC`: a sine you already have. */
+  rotS?: number;
+  /** Mirror the picture. Default false. */
   flipX?: boolean;
+  /** Mirror the picture. Default false. */
   flipY?: boolean;
-  fadeOnTheFloor?: number;
-  stayOnTheFloor?: boolean;
-  despawnOnGroundContact?: boolean;
-  /**
-   * Floor bounces before the floor behaviour (`despawnOnGroundContact`, `stayOnTheFloor`, `fadeOnTheFloor`) runs.
-   * Heighted particles only: `emitFlat` has no floor and ignores it. Rounded, clamped to 0-255. Default: none.
-   */
+  /** A texture name, or a list of up to 8 names: each particle takes one at random. */
+  texture?: string | readonly string[];
+  /** With `animation`: the spritesheet whose frame is drawn. With only one of them the particles draw `texture`. */
+  spritesheet?: string;
+  /** With `spritesheet`: the animation whose frame is drawn. */
+  animation?: string;
+  /** That frame of the animation (default 0), or a list of up to 8 frames cycled over the particle's life (`anim: 'random'`: one each). */
+  frame?: number | readonly number[];
+  /** With a list of frames: 'cycle' (default) or 'random', one of them for each particle. */
+  anim?: 'cycle' | 'random';
+  /** Rebounds at the floor before it lands, 0 to 15. Ignored if `flat`. Default 0. */
   bounces?: WeedNumOrRange;
-  /** Share of the falling speed kept, upward, on each bounce (0-1). Default 0.5. */
+  /** The share, 0 to 1, of its speed in height a rebound keeps (kept to hundredths). Default 0.5. */
   bounciness?: WeedNumOrRange;
-  /** Share of the ground speed (`vx`, `vy`) kept on each bounce (0-1). Default 0.7. */
+  /** The share, 0 to 1, of its ground speed a rebound keeps (kept to hundredths). Default 0.7. */
   bounceFriction?: WeedNumOrRange;
-  /** 0 = normal, 1 = multiply (see {@link DECAL_STAMPS_BLEND_MODE}). */
+  /** At the floor it is stamped into the decals where it landed, as it looked then, and is gone (needs `particle.decals`). Default false. */
+  stayOnTheFloor?: boolean;
+  /** At the floor it is gone at once. Default false. */
+  despawnOnGroundContact?: boolean;
+  /** At the floor it fades out over this many ms (kept in steps of 16), then is gone. Default 0. With none of the three it rests there until its lifespan ends. */
+  fadeOnTheFloor?: number;
+  /** How the stain of a particle that stays blends with the floor: 0 normal, 1 multiply ({@link DECAL_STAMPS_BLEND_MODE}). Default 0. */
   blendMode?: number;
-  /** Layer name or id to render on. Omitted (and no `layers`) = the entities layer. */
-  layer?: string | number;
-  /** Layer names / ids; wins over `layer`. */
-  layers?: string | number | Array<string | number>;
-  /** Truthy = drawn by the render pass only. */
-  renderOnly?: boolean;
-  /** Reach (px) of the light the particle emits: a number or a spawn `{min,max}` range (no over-life form). */
-  lightRadius?: WeedNumOrRange;
 }
 
 /** An ease: a {@link PARTICLE_EASE} value (particles' over-life ops and Tween). Anything else throws. */
@@ -3701,18 +3774,16 @@ export interface LayerSceneConfigEntry {
    */
   heightMap?: string | { png: string; maxHeight: number };
   /**
-   * `kind: LAYER_KIND.GPU_PARTICLES`: particles across the writer rings (main thread, each logic worker, particle worker),
-   * split by `gpuRings`; each ring rounds down to a power of two. A ring draws that many particles at once: those of
-   * its calls that have not ended and can be in view; past it the oldest are left out (and a warning says so once).
-   * What is off screen or has ended takes no room. Default 100000.
+   * `kind: LAYER_KIND.GPU_PARTICLES`: the capacity of each thread that emits (the page, each logic worker, the particle
+   * worker): its ring holds the next power of two of it, at least 64. A ring draws that many particles at once: those of
+   * its emits that have not ended and can be in view; past it the oldest are left out (and a warning says so once). What
+   * is off screen or has ended takes no room. Default 100000.
    */
   maxParticles?: number;
-  /** `kind: LAYER_KIND.GPU_PARTICLES`: weights of the writer rings' shares of `maxParticles` (default 1 each): put the share where you emit. */
-  gpuRings?: { main?: number; logic?: number; particle?: number };
   /**
-   * `kind: LAYER_KIND.GPU_PARTICLES` with `renderer.ySort`: each particle stands among the entities at its ground `y`
-   * (a heighted one's height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the
-   * layer draws at its zIndex.
+   * `kind: LAYER_KIND.GPU_PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
+   * (its height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the layer draws at its
+   * zIndex.
    */
   sortWithEntities?: boolean;
   /** `kind: LAYER_KIND.GPU_PARTICLES`: snap each particle's center to the pixel grid. */
@@ -5055,112 +5126,6 @@ export declare class AdobeAnimComponent extends Component {
   resume(): this;
 }
 
-export declare class ParticleComponent extends Component {
-  static readonly ARRAY_SCHEMA: {
-    active: typeof Uint8Array;
-    x: typeof Float32Array;
-    y: typeof Float32Array;
-    z: typeof Float32Array;
-    vx: typeof Float32Array;
-    vy: typeof Float32Array;
-    vz: typeof Float32Array;
-    lifespan: typeof Uint16Array;
-    currentLife: typeof Uint16Array;
-    gravity: typeof Float32Array;
-    scaleX: typeof Float32Array;
-    scaleY: typeof Float32Array;
-    alpha: typeof Float32Array;
-    tint: typeof Uint32Array;
-    baseTint: typeof Uint32Array;
-    textureId: typeof Uint16Array;
-    rotC: typeof Float32Array;
-    rotS: typeof Float32Array;
-    flipX: typeof Uint8Array;
-    flipY: typeof Uint8Array;
-    fadeOnTheFloor: typeof Uint16Array;
-    timeOnFloor: typeof Uint16Array;
-    initialAlpha: typeof Float32Array;
-    stayOnTheFloor: typeof Uint8Array;
-    despawnOnGroundContact: typeof Uint8Array;
-    tweenMask: typeof Uint16Array;
-    easeId: typeof Uint8Array;
-    alphaFrom: typeof Float32Array;
-    alphaTo: typeof Float32Array;
-    scaleXFrom: typeof Float32Array;
-    scaleXTo: typeof Float32Array;
-    scaleYFrom: typeof Float32Array;
-    scaleYTo: typeof Float32Array;
-    tintFrom: typeof Uint32Array;
-    tintTo: typeof Uint32Array;
-    rotFrom: typeof Float32Array;
-    rotTo: typeof Float32Array;
-    angularVelFrom: typeof Float32Array;
-    angularVelTo: typeof Float32Array;
-    hasAngularVel: typeof Uint8Array;
-    animCount: typeof Uint8Array;
-    animMode: typeof Uint8Array;
-    animFrames: typeof Uint16Array;    isItOnScreen: typeof Uint8Array;
-    blendMode: typeof Uint8Array;
-    layerMask: typeof Uint16Array;
-    flat: typeof Uint8Array;
-    viewMode: typeof Uint8Array;
-  };
-  static active: Uint8Array;
-  static x: Float32Array;
-  static y: Float32Array;
-  static z: Float32Array;
-  static vx: Float32Array;
-  static vy: Float32Array;
-  static vz: Float32Array;
-  static lifespan: Uint16Array;
-  static currentLife: Uint16Array;
-  static gravity: Float32Array;
-  static scaleX: Float32Array;
-  static scaleY: Float32Array;
-  static alpha: Float32Array;
-  static tint: Uint32Array;
-  static baseTint: Uint32Array;
-  static textureId: Uint16Array;
-  static rotC: Float32Array;
-  static rotS: Float32Array;
-  static flipX: Uint8Array;
-  static flipY: Uint8Array;
-  static fadeOnTheFloor: Uint16Array;
-  static timeOnFloor: Uint16Array;
-  static initialAlpha: Float32Array;
-  static stayOnTheFloor: Uint8Array;
-  static despawnOnGroundContact: Uint8Array;
-  /**
-   * The tweened properties (PARTICLE_TWEEN bits). The tween columns (easeId, the From/To pairs, angularVelFrom/To,
-   * easeIds) hold meaning only for a particle with tweenMask or hasAngularVel set; an untweened particle's hold whatever
-   * its slot's last particle left.
-   */
-  static tweenMask: Uint16Array;
-  static easeId: Uint8Array;
-  static alphaFrom: Float32Array;
-  static alphaTo: Float32Array;
-  static scaleXFrom: Float32Array;
-  static scaleXTo: Float32Array;
-  static scaleYFrom: Float32Array;
-  static scaleYTo: Float32Array;
-  static tintFrom: Uint32Array;
-  static tintTo: Uint32Array;
-  static rotFrom: Float32Array;
-  static rotTo: Float32Array;
-  static angularVelFrom: Float32Array;
-  static angularVelTo: Float32Array;
-  static hasAngularVel: Uint8Array;
-  static animCount: Uint8Array;
-  static animMode: Uint8Array;
-  static animFrames: Uint16Array;  static isItOnScreen: Uint8Array;
-  static blendMode: Uint8Array;
-  /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
-  static layerMask: Uint16Array;
-  static flat: Uint8Array;
-  static viewMode: Uint8Array;
-  static particleCount: number;
-}
-
 export declare class DecorationComponent extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
@@ -5897,7 +5862,6 @@ export declare class LpcAnimComponent extends Component {
 }
 /** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
 export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
-export interface ParticleComponent extends ComponentFields<(typeof ParticleComponent)['ARRAY_SCHEMA']> {}
 export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
 /** ShadowCaster's schema fields as instance fields, but the silhouette's columns (setSprite writes them) and its accessors. */
@@ -5950,42 +5914,41 @@ export declare const DECAL_STAMPS_BLEND_MODE: Readonly<{ normal: 0; multiply: 1 
 /** A particle preset: {@link ParticleEmitter.define}'s id, for {@link ParticleEmitter.emitPreset} (per thread). */
 export type ParticlePreset = number & { readonly __particlePreset: true };
 
-/** A preset's config: emit's keys, each a value, a range drawn per particle or an over-life op. */
-export type ParticlePresetConfig = Partial<ParticleEmitConfig>;
+/** A preset's config: emit's keys; `x`, `y`, `z`, `toX` and `toY` are counted from the place of each emit. */
+export type ParticlePresetConfig = ParticleEmitConfig;
 
-export declare class ParticleEmitter extends SharedAtomicPool {
-  static poolName: string;
-  static _warnedPoolExhausted: boolean;
-  static initialize(maxParticles: number): void;
-  /** The one-off form: the config is read on every call. A burst fired again and again is a preset. */
-  static emit(config: ParticleEmitConfig): number;
-  static emitFlat(config: ParticleEmitConfig): number;
-  static emitZenithal(config: ParticleEmitConfig): number;
+/**
+ * The particles a game emits. An emit leaves one row in the memory of a layer, and the GPU works out each particle from it
+ * every frame: an emit costs about the same for 1 particle as for 4 000, and nothing runs on the CPU for a particle after
+ * it. In exchange nothing reads a particle back: they do not collide, cannot be queried and are not saved. From the page or
+ * a logic worker. One number of `rng()` is drawn for each emit's seed (per 4 096 particles).
+ */
+export declare class ParticleEmitter {
   /**
-   * A heighted preset (emit's mode), compiled once: define it at module level. A key emit does not know throws a
-   * TypeError. A preset lives as long as its module, in the thread that defined it.
+   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}).
+   * Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
+   * `layer` is not a particle layer; one warning), or from a thread that cannot emit. An emit of more than the layer's
+   * ring holds is cut to it, with a warning.
+   */
+  static emit(config: ParticleEmitConfig): number;
+  /**
+   * A preset: a config compiled once, for {@link emitPreset}. Define it at module level: a preset lives as long as its
+   * module, in the thread that defined it. The layer and the textures are names, looked up again in each scene. A key an
+   * emit does not read throws a TypeError. Its `x`, `y`, `z`, `toX` and `toY` are counted from where each emit is
+   * (`x: { min: -5, max: 5 }` is 5 px either side of emitPreset's x).
    */
   static define(config: ParticlePresetConfig): ParticlePreset;
-  /** A zenithal preset (emitZenithal's mode). */
-  static defineZenithal(config: ParticlePresetConfig): ParticlePreset;
-  /** A flat preset (emitFlat's mode: no floor; gravity defaults to 0 and pulls on vy). */
-  static defineFlat(config: ParticlePresetConfig): ParticlePreset;
   /**
-   * A preset of GPU particles: emitGpu's config, compiled once. Its `x`, `y` and `z` are counted from where each emit is
-   * (`x: { min: -5, max: 5 }` is 5 px either side of emitPreset's x). A key emitGpu does not read throws a TypeError.
-   */
-  static defineGpu(config: ParticleGpuEmitConfig): ParticlePreset;
-  /**
-   * Particles from a preset, with what varies per emit: each argument left undefined keeps the preset's value. The same
-   * particles the literal emit of the preset's config with these keys writes; nothing allocated. Returns the
-   * particles spawned. Throws a TypeError for an id define did not return.
-   * @param z heighted modes only: px of height above the floor, positive up
-   * @param count rounded, as emit's
-   * @param dirX with dirY: the direction of a preset with `speed` (turned by its `spread`), and where a
-   *   `faceDirection` preset's particles face
+   * Particles from a preset, with what varies per emit: each argument left undefined keeps the preset's value. It writes
+   * what the literal emit of the preset's config with these keys writes, and allocates nothing. Returns how many were
+   * emitted. Throws a TypeError for an id define did not return.
+   * @param z px of height above the floor, positive up (not for a `flat` preset)
+   * @param count rounded; a count range of the preset is drawn each emit
+   * @param dirX with dirY: the heading of a preset with `speed` (turned by its `spread`; it takes the place of the preset's
+   *   own dirX, dirY or angleXY), and where a `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
+  /** The next emit on this thread (emitPreset or emit) launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
   static withVz(vz: number): typeof ParticleEmitter;
   /** The next emit on this thread flips every particle so. */
   static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
@@ -5995,70 +5958,34 @@ export declare class ParticleEmitter extends SharedAtomicPool {
   static withAlphaFactor(factor: number): typeof ParticleEmitter;
   /** The next emit on this thread multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
   static withSpeedFactor(factor: number): typeof ParticleEmitter;
-  /** Flat particles spread along (x0,y0)-(x1,y1); `count` is the sample count (default 8). */
-  static emitAlongLine(
-    config: Omit<ParticleEmitConfig, 'x' | 'y'> & { x0: number; y0: number; x1: number; y1: number },
-  ): number;
-  /**
-   * GPU particles into a `LAYER_KIND.GPU_PARTICLES` layer: a call writes one row (its ranges, a seed, the time) and the
-   * vertex shader works each particle out from it. A call costs a call, not its particles (a ring has a row for every
-   * particle up to 8 192 and one every two after that, 144 + 32 bytes each: large calls are cheaper than many small
-   * ones; what is emitted many times a tick is a preset, {@link ParticleEmitter.defineGpu}). No CPU cost per frame; nothing reads them back (no collisions) and they are not saved. With
-   * `heighted: true` they land, bounce, rest, fade, despawn and stamp decals as {@link ParticleEmitter.emit}'s do.
-   * One number of `rng()` is drawn for each call's seed (per 4 096 particles): the particles' own numbers are drawn on
-   * the GPU from it. From the main thread, a logic worker or the particle worker. Returns the particles written.
-   */
-  static emitGpu(config: ParticleGpuEmitConfig): number;
-  static reset(): void;
 }
 
-/** {@link ParticleEmitter.emitGpu}: the closed-form keys of {@link ParticleEmitConfig}, plus the GPU ones. */
-export interface ParticleGpuEmitConfig extends Omit<ParticleEmitConfig,
-  'layer' | 'layers' | 'renderOnly' | 'lightRadius' | 'blendMode' | 'rotC' | 'rotS' | 'gravity'> {
-  /** A `LAYER_KIND.GPU_PARTICLES` layer's name or id. */
-  layer: string | number;
-  /**
-   * emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (px of height, positive up;
-   * gravity takes from `vz`), drawn `z` times the camera's `heightScaleY` higher. At the floor it bounces, then rests
-   * where it landed, or goes as `stayOnTheFloor`, `despawnOnGroundContact` or `fadeOnTheFloor` say. One thrown up from
-   * `z: 0` takes off (emit's counts as landed). Default false (emitFlat's model: gravity on `vy`, no floor).
-   */
-  heighted?: boolean;
-  /** Heighted: as emit's, rounded and kept to 0-15 (emit's go to 255). */
-  bounces?: WeedNumOrRange;
-  /** Heighted: as emit's, kept in hundredths, 0-1. Default 0.5. */
-  bounciness?: WeedNumOrRange;
-  /** Heighted: as emit's, kept in hundredths, 0-1. Default 0.7. */
-  bounceFriction?: WeedNumOrRange;
-  /** Heighted: as emit's, ms kept in steps of 16. */
-  fadeOnTheFloor?: number;
-  /** Heighted: as emit's, drawn still for 16 frames more than emit's, while its decal takes its place. */
-  stayOnTheFloor?: boolean;
-  /** px/frame². Default 0.15 heighted, 0 flat (as emit / emitFlat). */
-  gravity?: number;
-  /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
-  drag?: WeedNumOrRange;
-  /** Each particle is born this many ms after the call. Default 0. */
-  delay?: WeedNumOrRange;
-}
-
-/** The rings behind `LAYER_KIND.GPU_PARTICLES` layers (gpuParticles.js); emit with {@link ParticleEmitter.emitGpu}. */
+/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.GPU_PARTICLES` layer): a ring for each thread that emits. */
 export declare class GpuParticles {
-  /** This thread's ring in every GPU layer: 0 main, 1..L logic workers, L+1 the particle worker; -1 cannot emit. */
+  /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
   static writerSlot: number;
   static writers: number;
-  static readonly particleWorkerSlot: number;
   static readonly layers: ReadonlyArray<object | null>;
-  static layerOf(layer: string | number): object | null;
+  /** A layer's memory by name or id; the entities' layer's when left out. Null: it holds no particles. */
+  static layerOf(layer?: string | number): object | null;
   /**
-   * Per writer ring: `capacity` (the particles it draws at once), the `published` particles and `calls` it ever took,
-   * and the `overflows`: times live particles were lost, a call written over or more in view than `capacity`.
+   * Per ring of a layer (the entities' when left out): its `capacity` (the particles it draws at once), the `published`
+   * particles and `calls` (emits) it ever took, and the `overflows`: times live particles were lost, an emit written
+   * over or more in view than `capacity`.
    */
-  static stats(layer: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
-  /** Where particle `slot` of writer ring `ring` is now (slot = its count & (capacity - 1)), by gpuParticleEval's. */
-  static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object): object | null;
-  /** `heightScaleY`: the camera's (screen px a px of a heighted particle's height rises). Default 1. */
-  static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number, heightScaleY?: number): typeof GpuParticles;
+  static stats(layer?: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
+  /**
+   * Where particle `slot` of ring `ring` is now (slot = its count & (capacity - 1)), by the shader's math in JavaScript:
+   * `evaluateGpuParticle` of tests/reference/gpuParticleEval.mjs.
+   */
+  static evaluate(
+    layer: string | number | null | undefined,
+    ring: number,
+    slot: number,
+    evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number; fade: number }) => object,
+  ): object | null;
+  /** The scene's config (its `layers`, `particle` and `camera`): the memory of every layer that holds particles. */
+  static initializeFromConfig(config: SceneConfig, numberOfLogicWorkers?: number): typeof GpuParticles;
   static getSerializableData(): { writers: number; layers: object[] };
   static initializeFromBuffers(data: { writers: number; layers: object[] } | null | undefined): void;
   static reset(): void;
@@ -6505,7 +6432,6 @@ export interface WeedEnums {
   LAYER_SCALE_MODE: typeof LAYER_SCALE_MODE;
   SPRITE_TILE_MODE: typeof SPRITE_TILE_MODE;
   DEFAULT_LAYERS: typeof DEFAULT_LAYERS;
-  CAMERA_TYPES: typeof CAMERA_TYPES;
   PARTICLE_EASE: typeof PARTICLE_EASE;
   DECAL_STAMPS_BLEND_MODE: typeof DECAL_STAMPS_BLEND_MODE;
   DEBUG_FLAGS: typeof DEBUG_FLAGS;
@@ -6560,7 +6486,6 @@ export interface WeedNamespace extends WeedEnums {
   MeshRenderer: typeof MeshRenderer;
   AdobeAnimComponent: typeof AdobeAnimComponent;
   LpcAnimComponent: typeof LpcAnimComponent;
-  ParticleComponent: typeof ParticleComponent;
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;
   CAST_KIND: typeof CAST_KIND;

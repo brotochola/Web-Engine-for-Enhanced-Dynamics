@@ -34,13 +34,12 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 | **Collider**            | `active`, `shapeType` (0=Box, 1=Circle, 2=Polygon, **3=Chain** — WASM C), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). Physics host `COLLIDER_SCHEMA` in `physicsHostImpl.js` must list the same keys in order — otherwise `createBody` never sees fixtures. |
 | **SpriteRenderer**      | `active`, `textureId`, animation fields, flip flags, etc.                                                                                                                                                                                                                                                                                   |
 | **MeshRenderer**        | `active`, `tint` (Uint32 0xRRGGBB), `alpha` (Float32), `layerMask` (Uint16, bit = Layer.id), `renderVisible`, `renderDirty`, `textureId` (Uint16, `0xffff` = solid), `tileMode` / `repeatX` / `repeatY` / `tileOffsetU` / `tileOffsetV` (same packing as SpriteRenderer), `visualOutset` (Float32 world px, collider fill only), `paintEpoch` (Uint32[1], bump on tint/tile/texture), `outsetEpoch` (Uint32[1], bump on visualOutset, a mesh entity's setLayer and the shape of a collider a mesh fills). Draw is the explicit mesh in `meshGeomData` when set, else `ColliderFixture` fans or the primary box / makePolygon / display 8-gon on `LAYER_KIND.MESH`. Collider-fill instances are 18 floats/tri. Per-vertex UVs are a second mesh at 24 floats. Pose-only refill does not add SoA fields. |
-| **ParticleComponent**   | `active`, `x`, `y`, `z`, `vx`, `vy`, `vz`, `lifespan`, `currentLife`, `gravity`, `scaleX/Y`, `alpha`, `tint`, `baseTint`, `textureId`, `rotation`, `flipX/Y`, `fadeOnTheFloor`, `timeOnFloor`, `initialAlpha`, `stayOnTheFloor`, `despawnOnGroundContact`, `alpha: { from, to: 0 }`, `isItOnScreen`, `blendMode` (mixed Uint8/Uint16/Float32/Uint32) |
 | **DecorationComponent** | `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear)                                                                                                                                                                |
 | **BulletComponent**     | `active`, `startX/Y`, `trailWidth`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `bulletAngle`, `damage`, `ownerId`, `ownerLife`, `shooterEntityType`, `textureId`, `scale`, `alpha`, `tint`, `spriteRotation`, `anchorX/Y`, `offsetY`, `isItOnScreen`                                                                                                               |
 
 | Writer                                                                                                                          | Reader      |
 | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Logic workers (entity `tick()`), physics (RigidBody/Collider), particle (ParticleComponent/DecorationComponent/BulletComponent) | All workers |
+| Logic workers (entity `tick()`), physics (RigidBody/Collider), particle (DecorationComponent/BulletComponent) | All workers |
 
 ---
 
@@ -127,14 +126,12 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 Compact index lists so workers iterate only alive/visible entities. No scanning full pools.
 
-Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Particle, decoration, and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`particle.maxParticles`, `decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the particle and sway kernels' lists follow it.
+Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Decoration and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernels' lists follow it.
 
 | Buffer                         | Size                               | Writer                           | Reader                        |
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
 | `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, particle, pre_render |
 | `perTypeActiveLists[typeName]` | `(1 + poolSize) * idBytes` each    | Logic worker 0                   | All workers                   |
-| `activeParticlesData`          | `(1 + maxParticles) * slotBytes`   | Particle worker                  | Pre_render                    |
-| `visibleParticlesData`         | `(1 + maxParticles) * slotBytes`   | Particle worker                  | Pre_render                    |
 | `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | DecorationPool + particle worker | Pre_render                    |
 | `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Particle worker                  | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
@@ -505,7 +502,27 @@ Persistent decals (blood, scorch marks, etc.) are stamped onto tile-based RGBA b
 
 ---
 
-## 10. Entity + Particle + Decoration + Bullet Free Lists
+## 9b. Particle Layers
+
+Each layer that holds particles (the entities' layer when `particle.maxParticles` is above 0, and every `LAYER_KIND.GPU_PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
+
+| Region of a ring | Size                           | Content                                                                                                                   |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Header           | 64 bytes                       | Counters (`Int32`): particles ever emitted, emits ever written, times live particles were lost, the epoch's generation; the epoch (`Float64`, sim ms) births are counted from |
+| Recipes          | `callRows * 144` bytes         | One row per emit: the ranges its particles are drawn from, the tween ends, the eases, the frames, the floor's rules, a seed, the birth |
+| Calls            | `callRows * 32` bytes          | One row per emit, for the CPU: its first particle, its count, when the last of them is gone, the box they stay inside        |
+
+- **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticles`, at least 64.
+- **Rows:** `callRows` is the capacity up to 8 192 and half of it above, never more than 524 288. An emit takes one row, and one more for each 4 096 particles.
+- **Order:** the writer fills a row, then publishes the count with `Atomics.store`, so a reader never sees half an emit.
+
+| Writer                                                        | Reader                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------- |
+| The thread that owns the ring (page, logic worker) | Pixi worker (draws), particle worker (decal stamps) |
+
+---
+
+## 10. Entity + Decoration + Bullet Free Lists
 
 O(1) lock-free pool allocation via a Treiber stack with an ABA tag (`src/util/atomicFreeList.js`). Every pooled type gets the same pattern:
 
@@ -514,7 +531,7 @@ O(1) lock-free pool allocation via a Treiber stack with an ABA tag (`src/util/at
 | `freeList`    | `poolSize * 2` bytes | `Uint16Array`   | Per-slot next links, value = `localIndex + 1`, `0` = end of chain                        |
 | `freeListTop` | 8 bytes              | `Int32Array[2]` | `[0]` packed head: `(tag << 16) \| (localIndex + 1)`, CAS-updated; `[1]` free count (stats) |
 
-A particle, decoration or bullet pool past 65535 slots (up to 1048575) takes the FL4 stack instead, like entity pools at `entityIdWidth` 32: `Uint32Array` links (`poolSize * 4` bytes) and a 16-byte `Int32Array[4]` head, `[0]` = `(tag << 20) | (localIndex + 1)` with a 12-bit tag, `[2]` the free count. `SharedAtomicPool.initializeFreeList` binds the pool's stack once, from its maximum.
+A decoration or bullet pool past 65535 slots (up to 1048575) takes the FL4 stack instead, like entity pools at `entityIdWidth` 32: `Uint32Array` links (`poolSize * 4` bytes) and a 16-byte `Int32Array[4]` head, `[0]` = `(tag << 20) | (localIndex + 1)` with a 12-bit tag, `[2]` the free count. `SharedAtomicPool.initializeFreeList` binds the pool's stack once, from its maximum.
 
 Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is bumped on every successful operation, which defeats ABA. The previous counter+array design raced (a pop's payload read vs. a concurrent push's payload write on the same slot), so indices could be handed out twice. Entity pool links store LOCAL slot indices; pops translate to global indices via the pool's `startIndex`.
 
@@ -523,7 +540,6 @@ Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is 
 | Pool                    | Free List Writer                                        | Free List Reader |
 | ----------------------- | ------------------------------------------------------- | ---------------- |
 | **Entities** (per type) | Logic workers (spawn/despawn)                           | Logic workers    |
-| **Particles**           | Logic workers (spawn), particle worker (despawn)        | Logic, particle  |
 | **Decorations**         | Logic workers (spawn), particle worker                  | Logic, particle  |
 | **Bullets**             | Logic workers (spawn), particle worker (impact despawn) | Logic, particle  |
 | **Joints**         | Logic workers (create), physics worker (sync)           | Logic, physics   |
@@ -543,7 +559,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | Buffer            | Slots                    | Fields                                                                                                                                              |
 | ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS                                                             |
-| `particleStats`   | 1                        | FPS, …, MSG_MS, BUILD_ACTIVE_VISIBLE_MS, PARTICLE_PHYSICS_MS, **STEP_MS**; ACTIVE/TOTAL particles & entities                                        |
+| `particleStats`   | 1                        | FPS, …, MSG_MS, BUILD_ACTIVE_VISIBLE_MS, DECAL_STAMP_MS, **STEP_MS**; ACTIVE/TOTAL entities                                                         |
 | `physicsStats`    | 1                        | FPS, **STEP_MS**, MSG_MS, BODY_COUNT, JOINT_COUNT, CONTACT_*, SENSOR_*, WEED_JOINTS, subphase timings, HEAP_*, QUERY_WAKE_MS |
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |
@@ -707,14 +723,13 @@ The big picture. Who writes what, who reads what.
 
 | Data Region                                   | Primary Writer                                                                               | Readers                                      |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Component arrays (Transform, RigidBody, etc.) | Logic workers (entity code), physics (RB/Collider), particle (particles/decorations/bullets) | All workers                                  |
+| Component arrays (Transform, RigidBody, etc.) | Logic workers (entity code), physics (RB/Collider), particle (decorations/bullets) | All workers                                  |
 | Spatial grid (`gridBuffer`)                   | Spatial workers (owned rows)                                                                 | Logic, particle, pre-render, `Ray`           |
 | Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, lights, `Ray`                         |
 | Position cache (`entityPosData`)              | Spatial workers                                                                              | Spatial workers                              |
 | Cell sleeping (`cellSleepingBuffer`)          | Particle worker                                                                              | All workers                                  |
 | Active entity lists                           | Logic worker 0                                                                               | Spatial, particle, pre_render                |
 | Per-type active lists                         | Logic worker 0                                                                               | All workers                                  |
-| Active/visible particle lists                 | Particle worker                                                                              | Pre_render                                   |
 | Active/visible decoration lists               | Particle worker + DecorationPool                                                             | Pre_render                                   |
 | Active/visible bullet lists                   | Logic (active), particle (visible)                                                           | Pre_render                                   |
 | Box2D contact/sensor events (HEAP → contact ring) | Nested Box2D WASM (`weedjsPost` publish) | Logic workers (`CollisionListener`) |
@@ -730,6 +745,7 @@ The big picture. Who writes what, who reads what.
 | Visible lights                                | Pre_render worker                                                                            | Pixi worker                                  |
 | Navigation (flowfields, A\*, walkability)     | Particle worker                                                                              | Logic workers                                |
 | Decal tiles (RGBA + dirty)                    | Particle worker                                                                              | Pixi worker                                  |
+| Particle layers (a ring each per thread that emits: header, recipes, calls) | Any thread that emits, its own ring only (page, logic workers) | Pixi worker (draws), particle worker (decal stamps) |
 | Stats buffers                                 | Each worker (own slot)                                                                       | Main thread                                  |
 | Query results                                 | Logic worker 0                                                                               | Logic, pre_render                            |
 | Audio mixer SAB (slot array)                  | Any thread (`SoundManager.play`) + worklet (`cursor`, `state` free)                          | `AudioMixerProcessor` worklet (audio thread) |

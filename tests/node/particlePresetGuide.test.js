@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import WEED from '../../src/index.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { FlashComponent } from '../../src/components/flashComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Transform } from '../../src/components/transform.js';
-import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Flash } from '../../src/core/flash.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
-import { installAtlas } from '../helpers/atlas.mjs';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
+import { installAtlas } from '../helpers/atlas.mjs';
 
 // E-538: the guide's preset examples run as written (docs/guide/PARTICLES.md's "Presets" section, FLASHES.md's
 // "Presets"): each block is run with the engine's WEED, and what it defines is called once: the particles and the flash
@@ -41,12 +42,9 @@ function runBlock(code, names) {
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(256)), 256);
-  ParticleComponent.particleCount = 256;
-  ParticleEmitter.reset();
-  ParticleEmitter.initialize(256);
-  ParticleEmitter.initializeFreeList(new SharedArrayBuffer(512), new SharedArrayBuffer(8));
-  ParticleEmitter.resetFreeListInterleaved(1);
+  GpuParticles.initializeFromConfig({ particle: { maxParticles: 256 } });
+  GpuParticles.writerSlot = 0;
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   installAtlas({ animations: { spark: 1, square: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1 } });
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
   Transform.x = new Float32Array(N);
@@ -59,11 +57,14 @@ function setup() {
   globalThis.rng = seededRandom(5, 'guide');
 }
 
-function liveParticles() {
-  let n = 0;
-  for (let i = 0; i < ParticleComponent.active.length; i++) if (ParticleComponent.active[i]) n++;
-  return n;
+function endScene() {
+  GpuParticles.reset();
+  Layer.reset();
+  Time.unbind();
 }
+
+/** Particles emitted among the entities since setup(). */
+const emitted = () => GpuParticles.layerOf().rings[0].header[GPU_RING.PUBLISHED];
 
 test('PARTICLES.md\'s preset examples run: the gunner\'s shot and the campfire\'s embers', () => {
   setup();
@@ -75,19 +76,20 @@ test('PARTICLES.md\'s preset examples run: the gunner\'s shot and the campfire\'
     return i;
   };
   try {
-    const blocks = blocksUnder('PARTICLES.md', '## Presets: the bursts a game fires again and again');
-    assert.equal(blocks.length, 2, 'the shot and the embers');
-    const { Gunner } = runBlock(blocks[0], ['Gunner']);
+    const blocks = blocksUnder('PARTICLES.md', '## Presets');
+    assert.equal(blocks.length, 3, 'a spray of blood (gpuParticlePresets.test.js), the shot and the embers');
+    const { Gunner } = runBlock(blocks[1], ['Gunner']);
     Gunner.shoot(0, 1, 0);
-    assert.ok(liveParticles() >= 11, `the muzzle sprite and 10 to 15 sparks: ${liveParticles()}`);
+    assert.ok(emitted() >= 11 && emitted() <= 16, `the muzzle sprite and 10 to 15 sparks: ${emitted()}`);
     assert.equal(flashes, 1, 'the muzzle flash');
     assert.equal(LightEmitter.color[4], 0xffaa00);
-    const before = liveParticles();
-    const { Campfire } = runBlock(blocks[1], ['Campfire']);
+    const before = emitted();
+    const { Campfire } = runBlock(blocks[2], ['Campfire']);
     Campfire.emitEmbers(0, 0.5);
-    assert.ok(liveParticles() > before, 'embers');
+    assert.ok(emitted() > before, 'embers');
   } finally {
     GameObject._spawnAt = saved;
+    endScene();
   }
 });
 
@@ -112,5 +114,6 @@ test('FLASHES.md\'s preset example runs: a hit\'s flash and a spark of random st
     assert.equal(LightEmitter.castShadows[1], 0);
   } finally {
     GameObject._spawnAt = saved;
+    endScene();
   }
 });

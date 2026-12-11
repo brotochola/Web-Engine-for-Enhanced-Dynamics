@@ -14,7 +14,7 @@ Each worker owns its data region so hot paths can avoid broad locking and per-fr
 | `spatialWorker`      |  0..N | Yes      | No                  | Spatial hash grid + neighbor lists. **0** skips worker and grid/neighbor SABs |
 | `physics` (classic)   |  0..1 | No       | No                  | Box2D 3.2.0 WASM host (`box2dWasm` + `physicsHost`), contacts, joints. **0** when `config.physics.enabled === false` |
 | `logicWorker`        |  1..N | Yes      | **Yes**             | Entity `tick()`, callbacks, lifecycle                    |
-| `particleWorker`     |     1 | No       | No                  | Particles, bullets, decals, navigation, visibility lists |
+| `particleWorker`     |     1 | No       | No                  | Bullets, decals, navigation, visibility lists            |
 | `preRenderWorker`   |     1 | No       | No                  | Animation, visibility, render queue assembly             |
 | `pixiWorker`         |     1 | No       | No                  | PixiJS on OffscreenCanvas. Draws the frame.              |
 | `audioMixerProcessor` |     1 | No       | No                  | Real-time PCM mixing on audio thread (AudioWorklet)      |
@@ -172,28 +172,24 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 
 ### Particle Worker (1)
 
-The multitasker. Handles particles, bullets, decals, navigation computation, visibility lists, and derived rigid body values.
+The multitasker. Handles bullets, decals (the stamps of particles that land, and `Decal.stamp`), navigation computation, visibility lists, and derived rigid body values. It can emit particles too: the renderer works them out, not this worker.
 
 **What it does each frame:**
 
-1. Update particle simulation (lifetime; flat = XY only; heighted = gravity / ground / floor flags — see `docs/guide/PARTICLES.md`)
-2. Stamp decals onto tile buffers
-3. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
-4. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
-5. Build compact active + visible lists for particles, decorations, bullets
-6. Compute cell sleeping flags
-7. Handle navigation requests (flowfields via Dijkstra, A\* paths)
-8. Update walkability grid on rebuild requests
-9. Compute derived rigid body values used downstream
+1. Stamp decals onto tile buffers (from `Decal.stamp` and from particles that landed with `stayOnTheFloor`: see `docs/guide/PARTICLES.md`)
+2. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
+3. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
+4. Build compact active + visible lists for decorations, bullets
+5. Compute cell sleeping flags
+6. Handle navigation requests (flowfields via Dijkstra, A\* paths)
+7. Update walkability grid on rebuild requests
+8. Compute derived rigid body values used downstream
 
 | Buffer                         | Access         | Notes                                                              |
 | ------------------------------ | -------------- | ------------------------------------------------------------------ |
 | `poseDataA/B` + `poseSync`     | Read           | Latch display pose for parented decorations (no consume store)     |
-| `ParticleComponent`            | Read/**Write** | Particle simulation                                                |
 | `DecorationComponent`          | Read           | Sway animation                                                     |
 | `BulletComponent`              | Read/**Write** | Bullet physics + impacts                                           |
-| `activeParticlesData`          | **Write**      | Active particle index list                                         |
-| `visibleParticlesData`         | **Write**      | Visible particle index list                                        |
 | `activeDecorationsData`        | Read           | From DecorationPool                                                |
 | `visibleDecorationsData`       | **Write**      | Visible decoration index list                                      |
 | `activeBulletsData`            | **Write**      | Active bullet index list                                           |
@@ -218,7 +214,7 @@ Reads visibility lists, advances animations, builds the render queues that pixi 
 **What it does each frame:**
 
 1. Latch published physics pose (`poseSync` / `poseDataA/B`) once — entities, adobe, shadows, parented deco compose from that snapshot (boot: live `Transform` if `ready===0`). Then, while links exist, each child physics published (`Transform.parent`) is composed from its parent's drawn pose, in a pass of its own. `preRender.interpolation: true` blends the last two physics poses while packing. That is not display-rate smoothing. `preRender.fixedFps` slows this whole worker: the sprites then move at that rate. Viewport AABB uses `preRender.cullingRatio` (same key for particle cull) around the drawn camera (`Camera.resolveDrawnCamera`), which both workers compute the same way. A turned camera grows the box to the one around the turned view (`src/util/viewBounds.js`); rotation 0 gives the plain view. Decoration fade/hide zooms live here too.
-2. Read compact visible lists (entities, particles, decorations, bullets)
+2. Read compact visible lists (entities, decorations, bullets)
 3. Advance sprite animation frames (including custom-layer entities)
 4. Collect visible renderables -- entities routed by `layerMask` bits:
    - ENTITIES bit → main render queue
@@ -252,7 +248,6 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 | `renderQueueSync`          | Read/**Write** | Atomics: readyFrame + consumedFrame                                                   |
 | `entityTextureData`        | **Write**      | Per-entity texture ID                                                                 |
 | `visibleLightsData`        | **Write**      | Visible light index list                                                              |
-| `visibleParticlesData`     | Read           | From particle worker                                                                  |
 | `visibleDecorationsData`   | Read           | From particle worker                                                                  |
 | `visibleBulletsData`       | Read           | From particle worker                                                                  |
 | `activeEntitiesData`       | Read           | Entity list                                                                           |
@@ -279,8 +274,9 @@ Consumes the render queues and draws to an OffscreenCanvas. Never touches game s
 2. If new: take the oldest unread queue (`lastReadFrame + 1`, not the newest — pre-render publishes inside the same vsync and would otherwise be skipped then repeated; with `preRender.backpressure: false` it takes the newest), switch read buffer to `(frame - 1) % 2`, latch `renderQueueCamera`. `Atomics.store(renderQueueSync, 1, readyFrame)` + notify runs after shadows, sprites, and custom layers have read that buffer. A canvas that is not presenting releases immediately so pre-render does not wait.
 3. **Stale-frame gating:** frame-locked GPU passes (visible lights, lighting/shadow RTs, main + custom sprite queue sync, offscreen lighting mesh) run only when a new queue frame arrived, on resume, or before the first frame. When pixi outpaces pre_render, it skips redundant work that would be pixel-identical. Always-on passes: camera transform, layer alpha dirty poll, decal tile upload (driven by particle_worker dirty flags).
 4. When frame-locked passes run:
-   - Sync main sprites (ENTITIES layer) from the main render queue. With `ySort` or a sprite `zIndex`, Pixi keeps last frame's order and reinserts only the slots whose `sortKey` changed, then draws them back to front in one blend. `zIndex` is the coarse band. `ySort` orders by Y inside that band. Particles, decorations, bullets, Adobe pieces, and liquid join that list. Glow is a later ADD batch on the `lightGlows` layer when `lighting.lightGlow` is `'add'`. `'sorted'` (the default) does not create that layer: the glow quads stay in the entity list, a little in front of the body, and composite source-over (the soft edge can go gray, and the lighting multiply sits on top of them). Custom sprite layers use the same `_uploadSortedSprites` / `orderPainterSlots` path. Without `ySort` and with every zIndex at 0, nothing is sorted (bunny). With no painter and lighting off, the upload is dense: no `idxE` walk. The instance vertex buffer is two Pixi buffers swapped each upload, so `bufferSubData` does not hit the buffer the previous draw is still reading. Sprites are always ordered by that CPU painter; there is no depth-buffer path.
-   - Update shadows, lights, particles, decorations, bullets
+   - Sync main sprites (ENTITIES layer) from the main render queue. With `ySort` or a sprite `zIndex`, Pixi keeps last frame's order and reinserts only the slots whose `sortKey` changed, then draws them back to front in one blend. `zIndex` is the coarse band. `ySort` orders by Y inside that band. Decorations, bullets, Adobe pieces, and liquid join that list. Glow is a later ADD batch on the `lightGlows` layer when `lighting.lightGlow` is `'add'`. `'sorted'` (the default) does not create that layer: the glow quads stay in the entity list, a little in front of the body, and composite source-over (the soft edge can go gray, and the lighting multiply sits on top of them). Custom sprite layers use the same `_uploadSortedSprites` / `orderPainterSlots` path. Without `ySort` and with every zIndex at 0, nothing is sorted (bunny). With no painter and lighting off, the upload is dense: no `idxE` walk. The instance vertex buffer is two Pixi buffers swapped each upload, so `bufferSubData` does not hit the buffer the previous draw is still reading. Sprites are always ordered by that CPU painter; there is no depth-buffer path.
+   - Update shadows, lights, decorations, bullets
+   - Draw the particles: the renderer sends each emit's row to the GPU and a vertex shader works each particle out from it (`docs/guide/PARTICLES.md`); the ones that stand among the sprites test a depth the sprites leave
    - **For each custom layer** (see pipeline below):
      - Read the layer's double-buffered render queue
      - Update `ParticleContainer` sprites from the SoA data
@@ -453,7 +449,7 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
          ┌─────────────────────────────────────┐
          │          Particle Worker             │
          │                                      │
-         │  particles, bullets, decals,         │
+         │  bullets, decals,                    │
          │  navigation, visibility lists,       │
          │  query results, impacts              │
          └──────────────────┬──────────────────┘

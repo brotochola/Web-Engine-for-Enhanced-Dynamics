@@ -1,5 +1,6 @@
 // ParticleEmitter.define: a preset is emit's config compiled once. The measure of every test here is the literal emit: a
-// preset's emit writes the row (recipe, end, box) that emit writes for the config it amounts to, from the same seed. What a row means is gpuParticles.test.js's.
+// preset's emit writes the row (recipe, end, box) that emit writes for the config it amounts to, from the same seed. What a row means is
+// gpuParticles.test.js's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -234,7 +235,7 @@ test('define keeps a copy of its config, and throws on a key emit does not read'
 });
 
 test('the preset of the guide runs as it is written', () => {
-  const guide = readFileSync(new URL('../../docs/guide/GPU_PARTICLES.md', import.meta.url), 'utf8');
+  const guide = readFileSync(new URL('../../docs/guide/PARTICLES.md', import.meta.url), 'utf8');
   const [, code] = guide.slice(guide.indexOf('\n## Presets')).match(/```javascript\n([\s\S]*?)```/);
   const Victim = new Function('WEED', `${code}\nreturn Victim;`)(WEED);
   startScene(['blood'], { _whiteCircle: 1 });
