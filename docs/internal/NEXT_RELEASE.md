@@ -1126,3 +1126,10 @@ Before it:
   load (more often in a browser that had loaded a page before).
 - **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
   (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.
+- **More of everything in the same time** (DX-SIMD). The worker that does each thing, in a scene full of it, in ms a frame on one PC
+  (a Windows laptop, Chrome): sight rays 5.9 → 3.2 and linecasts 7.7 → 4.0; bullets in a crowd of props 2.5 → 1.8; water
+  6.9 → 5.0, and 48 questions a tick to the water 10.9 → 3.3; 60 000 plain sprites 1.6 → 0.65; 200 000 sprites in a
+  world ten times the view 3.2 → 2.0; shadow casters of many
+  edges 2.2 → 1.8; a flock's physics 4.6 → 4.0; neighbour sums 6.5 → 5.1; entities in a scene without physics 4.0 → 3.7.
+- **The sums of the neighbour aggregates are single precision** (E-613): a centroid can move by up to 0.00006 px and a flock takes
+  a slightly different path over time. Who the neighbours are, how many and the nearest are the same.

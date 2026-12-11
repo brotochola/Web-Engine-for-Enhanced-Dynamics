@@ -488,6 +488,7 @@ function collectLayout(r, collect) {
     chainByte: block(r.chainPoints),
     rayTableByte: r.rayTable.byte,
     listByte: r.collectList.byte,
+    keptByte: r.collectKept.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
     // E-520: the decoration collect's list, room for `decorations` ids (0 and -1: none).

@@ -4,6 +4,7 @@
 // (renderQueueMemoryRegions' collect spec). collect_sprites and collect_sprites_turned walk the sprites as
 // collectVisibleEntities' two loops did; a sprite with a layer mask, or whose sort line needs a frame not resolved
 // yet, is handed back for collectRenderable in JS. The JS loops are tests/reference/preRenderCollectJs.mjs.
+// E-618: with the cull on, collect_screen first leaves the sprites clearly off the view out of the list they walk.
 // E-520: collect_decorations walks the visible decorations as collectVisibleDecorations' loops did, on a copy of the
 // particle worker's published list in the memory (DecorationComponent is among the emit's blocks); an attached or masked
 // decoration is handed back to the JS.
@@ -39,7 +40,7 @@ const SLOT = Object.fromEntries(COLLECT_SLOTS.map((name, k) => [name, k]));
 
 export async function bindPreRenderCollect(memory, collect) {
   const k = await loadWasmKernel('preRenderCollect', engineWasmUrl, memory,
-    ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'any_nonzero',
+    ['collect_screen', 'collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'any_nonzero',
       'collect_decorations', 'collect_roots']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, collect.tableByte, COLLECT_SLOTS.length);
@@ -48,6 +49,7 @@ export async function bindPreRenderCollect(memory, collect) {
   const decorations = collect.decoListByte > 0 ? collect.decorations | 0 : 0;
   return {
     buffer,
+    collectScreen: k.collect_screen,
     collectSprites: k.collect_sprites,
     collectSpritesTurned: k.collect_sprites_turned,
     collectSpritesAloft: k.collect_sprites_aloft,
@@ -68,6 +70,10 @@ export async function bindPreRenderCollect(memory, collect) {
     // E-217: the sprite query's view the list holds a copy of (null: another list, or none yet), and its length.
     listIds: null,
     listCount: 0,
+    // E-618: the ids the cull's screen kept (none: a memory without the region), and the frames until it is tried again.
+    kept: new Uint32Array(buffer, collect.keptByte > 0 ? collect.keptByte : 0, collect.keptByte > 0 ? collect.entities : 0),
+    keptByte: collect.keptByte > 0 ? collect.keptByte : 0,
+    screenPause: 0,
     // This frame's COLLECT_MODE_* bits, from writeCollectColumns.
     mode: 0,
   };
@@ -162,6 +168,29 @@ export function writeCollectList(b, ids, n = ids ? ids.length : 0, published = f
   }
   b.table[SLOT.list] = 0;
   return 0;
+}
+
+/** Frames the cull goes without its screen after one in which it left out less than a quarter of the list. */
+const SCREEN_PAUSE = 32;
+
+/**
+ * E-618: the list's sprites that may be in the view (collect_screen; its arguments are the view in screen px), in b.kept and
+ * in the table for the walk to take in the list's place. Returns how many, or -1 when the walk takes the list itself: the
+ * screen paused, as where most sprites are in the view and it only costs, or left none out.
+ * @param {Awaited<ReturnType<typeof bindPreRenderCollect>>} b
+ * @returns {number}
+ */
+export function screenCollectList(b, count, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK, aloft) {
+  if (b.keptByte === 0) return -1;
+  if (b.screenPause > 0) {
+    b.screenPause--;
+    return -1;
+  }
+  const kept = b.collectScreen(b.tableByte, count, b.keptByte, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK, aloft ? 1 : 0);
+  if (kept * 4 > count * 3) b.screenPause = SCREEN_PAUSE;
+  if (kept === count) return -1;
+  b.table[SLOT.list] = b.keptByte;
+  return kept;
 }
 
 /**

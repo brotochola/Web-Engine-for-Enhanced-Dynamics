@@ -99,6 +99,7 @@
         "any_nonzero",
         "collect_decorations",
         "collect_roots",
+        "collect_screen",
         "collect_plain",
         "bullet_tick_lean",
         "bullet_tick_lean_ids32",
@@ -355,6 +356,7 @@
         "any_nonzero",
         "collect_decorations",
         "collect_roots",
+        "collect_screen",
         "collect_plain"
       ],
       "maxMemoryPages": 32768,

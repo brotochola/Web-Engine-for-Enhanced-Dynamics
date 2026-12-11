@@ -96,6 +96,7 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
   const layout = {
     entities: n,
     listByte: session.malloc(n * 4, 'collectList'),
+    keptByte: session.malloc(n * 4, 'collectKept'),
     tableByte: session.malloc(S.map.COLLECT_TABLE_SLOTS * 4, 'collectTable'),
     resultsByte: session.malloc(16, 'collectResults'),
   };
@@ -235,6 +236,9 @@ const CASES = [
   { name: 'a full collector', skipCull: true, rot: 0, maxItems: 1000 },
   { name: 'the sprite query\'s list', skipCull: false, rot: 0.3, masked: true, list: true },
   { name: 'no layer mask and no visual range columns', skipCull: false, rot: 0, bare: true },
+  // E-618: the cull's screen takes four sprites of the list at a time.
+  { name: 'the list in order under a cull', skipCull: false, rot: 0, list: 'runs' },
+  { name: 'the list in order under a cull, a turned camera', skipCull: false, rot: 0.6, list: 'runs', bodies: {}, sortY: true },
   { name: 'bodies, the latched pose', skipCull: false, rot: 0, bodies: {} },
   { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 } },
   { name: 'bodies, the first publish', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.6, prev: false } },
@@ -301,6 +305,7 @@ function collectCase(S, c, k) {
       if (c.list) {
         const r = rng(99);
         const ids = c.list === 'last' ? Uint32Array.of(n - 1)
+          : c.list === 'runs' ? Uint32Array.from({ length: n }, (_, i) => i).filter(() => r() < 0.97)
           : Uint16Array.from({ length: n }, (_, i) => i).filter(() => r() < 0.7).sort(() => r() - 0.5);
         Query.queryActiveEntities = () => ids;
       }
@@ -322,6 +327,7 @@ function collectCase(S, c, k) {
       const m = setup(maxItems);
       const kernel = await S.client.bindPreRenderCollect(session.memory, m.layout);
       const shipped = {
+        collectScreen: kernel.collectScreen,
         collectSprites: kernel.collectSprites, collectSpritesTurned: kernel.collectSpritesTurned,
         collectSpritesAloft: kernel.collectSpritesAloft, collectSpritesTurnedAloft: kernel.collectSpritesTurnedAloft,
         collectRoots: kernel.collectRoots,
@@ -332,6 +338,7 @@ function collectCase(S, c, k) {
         return fn(...a);
       };
       const asan = {
+        collectScreen: counted(session.fn('collect_screen')),
         collectSprites: counted(session.fn('collect_sprites')), collectSpritesTurned: counted(session.fn('collect_sprites_turned')),
         collectSpritesAloft: counted(session.fn('collect_sprites_aloft')),
         collectSpritesTurnedAloft: counted(session.fn('collect_sprites_turned_aloft')),
@@ -348,6 +355,7 @@ function collectCase(S, c, k) {
         pre._renderQueueOverflowWarned = false;
         pre._customLayerCollectors = { [fx]: harness.customLayerCollector(n) };
         Object.assign(kernel, fns);
+        kernel.screenPause = 0;
         pre._collectWasm = kernel;
         pre.collectVisibleEntities();
         pre._collectPieceRoots(S.SpriteRenderer, roots);
@@ -383,7 +391,7 @@ function collectCase(S, c, k) {
 export default {
   name: 'preRenderCollect',
   sources: ['wasm/preRenderCollect.c'],
-  exports: ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'collect_roots'],
+  exports: ['collect_screen', 'collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'collect_roots'],
 
   async groups(ctx) {
     const S = await imports(ctx);

@@ -29546,9 +29546,9 @@
         "SIMD_PLAN.md#DX-SIMD"
       ],
       "records": [],
-      "result": "Done 2026-12-11: ten rows kept, E-616 dropped, E-612 not worth building; E-618 left.",
+      "result": "Done 2026-12-11: eleven rows kept, E-616 dropped, E-612 not worth building.",
       "statusText": "Done 2026-12-11. Each kept row lowered its worker 4 of 4 pairs on the owner's PC, in a small scene of its own (SIMD_PLAN.md has the table).",
-      "next": "E-618, if its kernel reaches 1.2 times."
+      "next": ""
     },
     {
       "id": "E-608",
@@ -29896,7 +29896,7 @@
       "id": "E-618",
       "kind": "wasm",
       "area": "prerender",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "The sprite collect's cull rejects four entities at a time, in every mode (bodies and y-sort too)",
       "aliases": [
@@ -29906,10 +29906,12 @@
       "refs": [
         "SIMD_PLAN.md#E-618"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2449"
+      ],
+      "result": "Kept 2026-12-11: pre-render 3.17 → 2.00 ms with a tenth of 200 000 sprites in view.",
       "statusText": "Filed 2026-12-11, seen while building E-609: the cull reads Transform in every mode, so a float32 screen over four consecutive ids could help scenes E-609 does not reach. Not timed.",
-      "next": "Kernel first: preRenderCollectWasmMicrobench.mjs, the cases cull, turned and predator; under 1.2 times it closes."
+      "next": ""
     }
   ],
   "records": [
@@ -53082,6 +53084,18 @@
       "title": "E-617: a water query sorts only when a particle moved, physics −67 % with 48 queries a tick",
       "verdict": "kept",
       "text": "**A water query sorts the particles only when one moved since the last query: physics −67 % in a scene of 48 queries a tick\n(10.08 → 3.28 ms), on this PC. Kept.** 2026-12-11. Built 6b21744d, and in the Box2D fork 1c015e2 (`lfCells_SortIfMoved`).\n\n- **Why:** `QueryAABB` and `RayCast` sorted every particle each time, as the old code rebuilt its lists. The worker answers them\n  one by one while logic waits, so a tick of 48 queries over some 20 000 particles was 48 sorts. E-608 alone gave this scene\n  −9 % here (10.94 → 9.89).\n- **How:** a query keeps the positions it sorted and compares them first, bit for bit, a few microseconds. Nobody has to say\n  that a particle moved: a step, a new or a dead one and a write through the shared arrays are all seen (a test for each).\n- **This PC**, Chrome, a window that draws, 4 pairs: `liquidFunQueryStressScene` physics 10.08 → 3.28 ms, 4 of 4.\n  `liquidFunStress ?water=1.5`, which asks nothing, 5.10 → 4.97. Not run on GitHub's machines.\n- **Found on the way:** clang ignores `#pragma float_control` for wasm, so E-608's two files had `-ffast-math` on. Their options\n  in `wasm/CMakeLists.txt` (fork fa652ad) turn it off now; the same contacts, bit for bit, and no slower."
+    },
+    {
+      "id": "R-2449",
+      "date": "2026-12-11",
+      "time": "07:58",
+      "timeFrom": "recorded",
+      "title": "E-618: the cull leaves out four sprites at a time, pre-render −37 % with a tenth of 200 000 in view",
+      "verdict": "kept",
+      "text": "**The collect's cull leaves out four sprites at a time, in float32 with slack, before its walk: pre-render 3.17 → 2.00 ms (−37 %)\non this PC with 200 000 sprites and a tenth in view; GitHub's machines −42 to −60 %. Kept.** 2026-12-11. Built 7a13931f\n(`wasm/collectScreen.h`, `collect_screen`): a pass over the list writes the ids that may be in the view, and the walks, unchanged,\ntest those exactly. It serves every mode: bodies, y-sort, turned cameras, things in the air.\n\n- **This PC**, Chrome, a window that draws, 4 pairs: `bigWorldCullStressScene ?sprites=200000&view=0.1` pre-render 3.17 → 2.00 ms,\n  4 of 4, 480 frames on both sides. 60 000 bunnies 0.64 → 0.64. Predator 1.00 → 1.00, and 5.87 → 6.06 at crowd 2.5 (2 of 4).\n- **GitHub**, the same scene: Linux 2.33 → 1.25, ARM 3.20 → 1.33 and 2.61 → 1.04, Windows 2.84 → 1.22 and 2.08 → 1.21; 12 of 12 VMs.\n- **Kernel** (250 000 sprites, 9 VMs): 10 % in view 2.5 to 3.4 times faster, with bodies and y-sort 2.0 to 2.6, turned 3.2 to 3.5;\n  50 % in view 2.0 to 2.5, with bodies and y-sort 1.4 to 1.6. All in view −0.3 to −0.8 %.\n- **It pauses** for 32 frames after one that leaves out less than a quarter: a scene seen whole pays one screened frame in 33.\n  With `view=0.5` the cull's margin queues 76 % of the sprites, so it pauses and ties.\n- 4 bytes an entity more in the render queue's memory.\n- Only `static isStatic` types were culled before the collect (E-127); sprites that move were not, and their cost grew with the world.",
+      "commits": [
+        "7a13931f"
+      ]
     }
   ],
   "leads": [

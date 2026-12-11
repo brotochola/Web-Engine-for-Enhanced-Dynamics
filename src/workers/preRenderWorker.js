@@ -97,7 +97,7 @@ import {
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
-import { bindPreRenderCollect, writeCollectColumns, writeCollectList, writeDecorationCollect, writeRootColumns } from './preRenderCollectClient.js';
+import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeDecorationCollect, writeRootColumns } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
@@ -2610,10 +2610,10 @@ class PreRenderWorker extends AbstractWorker {
         const spriteEntities = Query.queryActiveEntities(this._querySpriteRenderer || [SpriteRenderer]);
         // E-127: with static scenery, the walk of the moving sprites and the static ones in the cells in view.
         const walked = this._staticSceneryWalk(spriteEntities, cb);
-        const walk = walked >= 0 ? this._staticGrid.list : spriteEntities;
+        let walk = walked >= 0 ? this._staticGrid.list : spriteEntities;
         const listed =
             walked >= 0 ? writeCollectList(b, walk, walked) : writeCollectList(b, spriteEntities, spriteEntities.length, true);
-        const count = walked >= 0 ? walked : listed > 0 ? listed : this.globalEntityCount;
+        let count = walked >= 0 ? walked : listed > 0 ? listed : this.globalEntityCount;
         const res = b.results;
         res[0] = this._renderableCount;
         res[1] = 0;
@@ -2649,6 +2649,18 @@ class PreRenderWorker extends AbstractWorker {
         // A frame with something in the air takes the walks that keep its shadow's caster too (the plain ones leave the
         // last four arguments out).
         const aloft = this._castAloft;
+        if (listed > 0 && !this.skipCull) {
+            const kept = turned
+                ? screenCollectList(b, count, zoom, cb.cameraOffsetX + halfCw, cb.cameraOffsetY + halfCh, limW, limH, rc, rs,
+                    liftK, aloft)
+                : screenCollectList(b, count, zoom, cb.cameraOffsetX + (cb.minX + cb.maxX) * 0.5,
+                    cb.cameraOffsetY + (cb.minY + cb.maxY) * 0.5, (cb.maxX - cb.minX) * 0.5, (cb.maxY - cb.minY) * 0.5, 1, 0,
+                    liftK, aloft);
+            if (kept >= 0) {
+                walk = b.kept;
+                count = kept;
+            }
+        }
         const collect = aloft ? b.collectSpritesAloft : b.collectSprites;
         const collectTurned = aloft ? b.collectSpritesTurnedAloft : b.collectSpritesTurned;
         const sunX = this._land[0] * zoom;
