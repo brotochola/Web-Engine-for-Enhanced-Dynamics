@@ -136,8 +136,8 @@ function castStep(x, y, dirX, dirY, length, shooter, shooterLife) {
         if (e === shooter && (Transform.life[e] & 0xffff) === shooterLife) continue;
         if (!Transform.active[e] || !Collider.active[e]) continue;
         const d = shapeDistance(e, x, y, dirX, dirY, distance);
-        // A trigger that holds the start is a zone the bullet flies in.
-        if (d >= 0 && d < distance && !(d === 0 && Collider.isTrigger[e])) {
+        // A trigger blocks nothing: the bullet flies through it.
+        if (d >= 0 && d < distance && !Collider.isTrigger[e]) {
           distance = d;
           entity = e;
         }

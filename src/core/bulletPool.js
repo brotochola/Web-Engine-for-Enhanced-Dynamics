@@ -387,7 +387,7 @@ export class BulletPool extends SharedAtomicPool {
   /**
    * Advance every active bullet one step, in the kernel (wasm/bulletTick.c): move it, cast its step against the
    * colliders of the grid's cells it crosses, and write an impact and despawn it on a hit. A bullet that starts inside a
-   * collider hits it there (a trigger: flies on). Writes activeData[0] = live count.
+   * collider hits it there; one flies through a trigger. Writes activeData[0] = live count.
    * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
    * (util/impactRing.js's publishImpacts takes them).
    *

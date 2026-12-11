@@ -7,7 +7,8 @@ import { Ray } from '../../src/core/ray.js';
 import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 
 // A bullet whose step starts inside a collider hits it where it is: a muzzle that reaches into an enemy at arm's length.
-// Not a trigger: a zone the shooter stands in (Predator's rally point, as wide as its squad) took every shot fired in it.
+// Never a trigger: it blocks nothing, so a bullet flies through it, from inside or from outside (Predator's rally point,
+// as wide as its squad, took every shot fired in it).
 // It flew out of a circle's other side, and through a box longer than its step. In the kernel, and in the JS that checks
 // it (tests/reference/bulletTickJs.mjs); a game's own ray still leaves the shape it starts in.
 
@@ -117,7 +118,7 @@ test('a bullet still leaves its own shooter alone', async () => {
   assert.equal(await shoot({ shape: CIRCLE, radius: 20 }, [X, Y], TARGET), null);
 });
 
-test('a bullet fired inside a trigger flies in it and out of it, and hits what is in there', async () => {
+test('a bullet flies through a trigger, into it and out of it, and hits what is in there', async () => {
   const zones = {
     circle: { shape: CIRCLE, radius: 80, trigger: true },
     box: { shape: BOX, width: 160, height: 160, trigger: true },
@@ -129,7 +130,9 @@ test('a bullet fired inside a trigger flies in it and out of it, and hits what i
     assert.deepEqual(await shoot({ ...zone, enemyAt: X + 35 }, [X + 20, Y]), [ENEMY, X + 25, Y], `${name}: an enemy in it`);
     assert.deepEqual(await shoot({ ...zone, enemyAt: X + 15 }, [X + 20, Y]), [ENEMY, X + 20, Y], `${name}: at arm's length`);
     assert.deepEqual(await shoot({ ...zone, trigger: false }, [X, Y]), [TARGET, X, Y], `${name}: a solid one takes it`);
-    assert.deepEqual(await shoot(zone, [X - 85, Y]), [TARGET, X - 80, Y], `${name}: from outside, at its edge, as before`);
+    assert.equal(await shoot(zone, [X - 85, Y]), null, `${name}: from outside, its step crosses the edge on the way in`);
+    assert.deepEqual(await shoot({ ...zone, enemyAt: X - 70 }, [X - 85, Y]), [ENEMY, X - 80, Y], `${name}: an enemy at its edge`);
+    assert.deepEqual(await shoot({ ...zone, trigger: false }, [X - 85, Y]), [TARGET, X - 80, Y], `${name}: a solid one takes it`);
   }
 });
 

@@ -1,7 +1,7 @@
 /* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) in one call per frame. Each live bullet moves,
    casts its step through the spatial grid against the colliders there (circle, box, polygon, compound polygon, chain),
    and either hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays
-   (the active list). A step that starts inside a shape hits it there, at distance 0, unless it is a trigger. Every
+   (the active list). A step that starts inside a shape hits it there, at distance 0. A trigger is never hit. Every
    column is a byte offset into one shared memory, from the table: the bullets, Transform, Collider, its fixtures and
    chain points and the grid are in the engine block. A scene without a spatial grid passes one of no cells: its bullets
    only fly.
@@ -343,8 +343,8 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
         if (!((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask)) continue;
         const double shapeMax = cellDist < r->len ? cellDist : r->len;
         const double d = shape_distance(w, r, e, shapeMax, hoist);
-        /* Not a trigger that holds the start: a zone the bullet flies in. */
-        if (d >= 0 && d < cellDist && !(d == 0 && w->cTrigger[e])) {
+        /* A trigger blocks nothing: the bullet flies through it. */
+        if (d >= 0 && d < cellDist && !w->cTrigger[e]) {
           cellDist = d;
           cellHit = (int32_t)e;
         }

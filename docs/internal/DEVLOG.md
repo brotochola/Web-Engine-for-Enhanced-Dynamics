@@ -21,6 +21,9 @@ to read the next time something breaks.
 a wall made of pieces or a chain. Now it takes them all and the JavaScript is gone. With forty thousand bullets against walls like
 those, the worker that moves them went from 12.4 ms a frame to 6.3. Against plain walls it runs as it did.
 
+**And a trigger is not a wall.** It tells you who walked in, nothing more. A body went through one and a bullet did not: it died at
+the edge of a zone nobody can see. Now bullets go through too, and loot lying on the ground stops shielding people.
+
 ## Friday 11 December 2026 (past midnight) — A Bake for Anybody
 
 **I wanted whoever installs the engine to bake their game without installing anything else.** The bake was a script of this

@@ -301,6 +301,10 @@ Box2D sees the same rules Weed stores on `Collider`:
 
 See [Collision Filtering](./bible_of_weed_js.md#collision-filtering) in the bible.
 
+### Triggers
+
+`Collider.isTrigger = 1` makes a collider a sensor: it reports its contacts (`onCollisionEnter`, `onCollisionExit`) and blocks nothing. Bodies and `BulletPool` bullets go through it, from outside and from inside; `Ray` queries still meet it.
+
 ### Restitution & contact hits
 
 - **`Collider.restitution`** — Box2D bounce coefficient (`0..1`, typically). Synced via `body_set_restitution` on create and whenever `Collider.friction`/`restitution` marks the body dirty (`BODY_DIRTY.FRICTION`).
