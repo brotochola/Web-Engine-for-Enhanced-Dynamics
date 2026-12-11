@@ -564,6 +564,20 @@
       ],
       "maxMemoryPages": 8192,
       "test": true
+    },
+    {
+      "name": "posePublish",
+      "source": "wasm/test/posePublish.c",
+      "output": "tests/fixtures/wasm/posePublish.wasm",
+      "exports": [
+        "publish_each",
+        "publish_blend",
+        "publish_checked",
+        "snapshot_each",
+        "snapshot_blend"
+      ],
+      "maxMemoryPages": 8192,
+      "test": true
     }
   ]
 }
