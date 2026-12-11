@@ -6,15 +6,14 @@
  * with seven eases, despawn on ground contact, and 4 000 more are emitted every frame.
  *
  *   base        updateParticlePhysicsBuffers (tests/reference/particleIntegrate.mjs), the JS path the kernel replaced
- *   wasm        integrateParticlesWasm (src/workers/particleIntegrateClient.js): integrate_batch
- *               (wasm/particleIntegrate.c), then returnToPool for its dead list, in order, and
- *               Math.cos / Math.sin for its trig list; what the particle worker binds with
- *               wasm.particleIntegrateF32 false
- *   wasm-f32x4  the same wrapper around integrate_batch_f32x4 (wasm/particleIntegrate.c): float32
- *               arithmetic where integrateF32Tolerance holds, f32x4 on runs of four slots in the position
- *               passes and on the staged rotations. (The float32 pass also timed a scalar float32
- *               integrate: +1.8 % tween, +5.7 % spin against integrate_batch, under f32x4's spin +24.3 %.)
- *               What the worker binds by default (bindParticleIntegrate's `f32`).
+ *   wasm        integrateParticlesWasm (src/workers/particleIntegrateClient.js) around the double-precision
+ *               integrate_batch (wasm/test/particleIntegrateDouble.c), then returnToPool for its dead list,
+ *               in order, and Math.cos / Math.sin for its trig list
+ *   wasm-f32x4  the shipped integrate, what the particle worker binds: the same wrapper around
+ *               integrate_batch_f32x4 (wasm/particleIntegrate.c): float32 arithmetic where
+ *               integrateF32Tolerance holds, f32x4 on runs of four slots in the position passes and on the
+ *               staged rotations. (The float32 pass also timed a scalar float32 integrate: +1.8 % tween,
+ *               +5.7 % spin against integrate_batch, under f32x4's spin +24.3 %.)
  *
  * Both run on the particle memory the scene builds (createParticleMemory: ParticleComponent from
  * byte 0 of a shared WebAssembly.Memory, the lists and the kernel's scratch after it). One variant per process: runKernelVariants.mjs
@@ -22,15 +21,15 @@
  * state after every frame.
  *
  * base and wasm hash their own state, bit for bit (E-79: the two are identical). A float32 variant cannot
- * give those bits, so its checksum frames run in lock-step with the shipped kernel: each frame starts from
- * the shipped kernel's state, the variant integrates it, the shipped kernel integrates the same input, the
+ * give those bits, so its checksum frames run in lock-step with the double kernel: each frame starts from
+ * the double kernel's state, the variant integrates it, the double kernel integrates the same input, the
  * two states are compared (compareIntegrateStates: integers and the free list exactly, floats within
- * integrateF32Tolerance(1)), and the run goes on from the shipped kernel's state. Its checksum is the hash
- * of those shipped states, which is wasm's checksum, when every frame was within the tolerance, and a
+ * integrateF32Tolerance(1)), and the run goes on from the double kernel's state. Its checksum is the hash
+ * of those states, which is wasm's checksum, when every frame was within the tolerance, and a
  * string naming the first value outside it when one was not. So the checksum of base and wasm is as
  * strict as before, and `--variants wasm,wasm-f32x4` compares the float32 variant on the same
  * value. The timed calls run the variant alone. (This bench's frames all have dtRatio 1, where the float32
- * positions are the shipped ones bit for bit; the test drifts them.)
+ * positions are the double ones bit for bit; the test drifts them.)
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/particleIntegrateWasmMicrobench.mjs --variants base,wasm --rounds 5
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/particleIntegrateWasmMicrobench.mjs --variants wasm,wasm-f32x4 --rounds 5 [-- --case spin]
@@ -44,6 +43,7 @@
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { bindDoubleIntegrate } from '../helpers/doubleKernels.mjs';
 import { buildActiveListBuffers, updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs';
 import { seededRandom } from '../../src/util/utils.js';
 import { createParticleMemory } from '../../src/util/particleMemory.js';
@@ -144,19 +144,19 @@ export function ulp32(v) {
 }
 
 /**
- * What a float32 integrate may differ by from the shipped kernel after `frames` frames from the same state
+ * What a float32 integrate may differ by from the double kernel after `frames` frames from the same state
  * (1: the bench's lock-step frame; tests/node/particleIntegrateF32.test.js runs 60). wasm/
  * particleIntegrate.c (integrate_batch_f32x4) says where its arithmetic is float32. Integers are exact: the `exact` columns, the
  * free list (every death, in order) and, in the test, the lists and stamps. A column of `float` is within
- * max(abs, ulps · ulp32(shipped value)), NaN exactly where the shipped value is NaN; a channel of an `rgb`
+ * max(abs, ulps · ulp32(double value)), NaN exactly where the double value is NaN; a channel of an `rgb`
  * column within `channel`.
  * - Positions and velocities: a frame whose dtRatio is not 1 rounds vx · dtRatio in float before the sum, so
- *   a sum within about 1e-7 px of a rounding midpoint can land one float32 step from the shipped one; the
+ *   a sum within about 1e-7 px of a rounding midpoint can land one float32 step from the double one; the
  *   step stays (the next sums are on the same grid). So at most one step per frame (two for z, whose sum
  *   takes the new vz), 1e-3 px where that is finer: 2.4e-4 px a step at 2048–4096 px. With dtRatio 1 every
- *   sum is exact before its one rounding, as in the shipped kernel: no difference.
+ *   sum is exact before its one rounding, as in the double kernel: no difference.
  * - Alpha and scale: a float32 lerp of a float32 ease, recomputed from the lifetime each frame.
- * - rotC and rotS: float polynomials on an argument reduced in double; the angle itself as shipped.
+ * - rotC and rotS: float polynomials on an argument reduced in double; the angle itself as the double kernel's.
  * - Tint: a float32 lerp before `+ 0.5 | 0` can round a channel the other way.
  * @param {number} [frames]
  */
@@ -181,7 +181,7 @@ const ONE_FRAME = integrateF32Tolerance(1);
 export const INTEGRATE_COMPARED_COLUMNS = Object.freeze([...ONE_FRAME.exact, ...Object.keys(ONE_FRAME.float), ...ONE_FRAME.rgb]);
 
 /**
- * Compare a variant's particle state with the shipped kernel's after the same frames, for the particles
+ * Compare a variant's particle state with the double kernel's after the same frames, for the particles
  * of `list[0, count)`. `ref` and `got` map each of INTEGRATE_COMPARED_COLUMNS to a typed array, plus
  * `freeList` and `freeListTop`. Records the largest error of each float column (absolute, and the largest
  * share of its tolerance) into `worst` and returns the first value outside `tolerance`, or null.
@@ -197,7 +197,7 @@ export function compareIntegrateStates(ref, got, list, count, worst = {}, tolera
     const b = got[name];
     for (let k = 0; k < a.length; k++) {
       if (a[k] !== b[k]) {
-        fail(`${name}[${k}]: shipped ${a[k]}, variant ${b[k]}`);
+        fail(`${name}[${k}]: double ${a[k]}, variant ${b[k]}`);
         break;
       }
     }
@@ -208,7 +208,7 @@ export function compareIntegrateStates(ref, got, list, count, worst = {}, tolera
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (a[i] !== b[i]) {
-        fail(`${name}[${i}]: shipped ${a[i]}, variant ${b[i]}`);
+        fail(`${name}[${i}]: double ${a[i]}, variant ${b[i]}`);
         break;
       }
     }
@@ -222,12 +222,12 @@ export function compareIntegrateStates(ref, got, list, count, worst = {}, tolera
       const r = a[i];
       const v = b[i];
       if (Number.isNaN(r) || Number.isNaN(v)) {
-        if (Number.isNaN(r) !== Number.isNaN(v)) fail(`${name}[${i}]: shipped ${r}, variant ${v}`);
+        if (Number.isNaN(r) !== Number.isNaN(v)) fail(`${name}[${i}]: double ${r}, variant ${v}`);
         continue;
       }
       const err = Math.abs(v - r);
       const allowed = Math.max(tol.abs, tol.ulps * ulp32(r));
-      if (!(err <= allowed)) fail(`${name}[${i}]: shipped ${r}, variant ${v} (${err})`);
+      if (!(err <= allowed)) fail(`${name}[${i}]: double ${r}, variant ${v} (${err})`);
       if (err > w.abs) {
         w.abs = err;
         w.at = i;
@@ -243,13 +243,13 @@ export function compareIntegrateStates(ref, got, list, count, worst = {}, tolera
       const i = list[k];
       for (let shift = 0; shift <= 16; shift += 8) {
         const err = Math.abs(((a[i] >>> shift) & 0xff) - ((b[i] >>> shift) & 0xff));
-        if (err > T.channel) fail(`${name}[${i}]: shipped 0x${a[i].toString(16)}, variant 0x${b[i].toString(16)}`);
+        if (err > T.channel) fail(`${name}[${i}]: double 0x${a[i].toString(16)}, variant 0x${b[i].toString(16)}`);
         if (err > w.channel) {
           w.channel = err;
           w.at = i;
         }
       }
-      if (a[i] >>> 24 !== b[i] >>> 24) fail(`${name}[${i}]: shipped 0x${a[i].toString(16)}, variant 0x${b[i].toString(16)}`);
+      if (a[i] >>> 24 !== b[i] >>> 24) fail(`${name}[${i}]: double 0x${a[i].toString(16)}, variant 0x${b[i].toString(16)}`);
     }
   }
   return bad;
@@ -274,10 +274,10 @@ export async function createIntegrateRig(maxParticles = MAX_PARTICLES, { f32: wi
   ParticleEmitter.initialize(maxParticles);
   ParticleEmitter.initializeFreeList(new SharedArrayBuffer(maxParticles * 2), new SharedArrayBuffer(8));
   ParticleEmitter.resetFreeListInterleaved();
-  // As the particle worker binds them: wasm with wasm.particleIntegrateF32 off, wasm-f32x4 with it on.
-  const binding = await bindParticleIntegrate(mem.memory, mem.layout, ParticleComponent, maxParticles, { f32: false });
+  const binding = await bindDoubleIntegrate(mem.memory, mem.layout, ParticleComponent, maxParticles);
   const kernels = { wasm: binding.integrate };
   if (withF32) {
+    // As the particle worker binds it. A src/ before N-303's close-out takes the option; today's has no other form.
     kernels['wasm-f32x4'] = (await bindParticleIntegrate(mem.memory, mem.layout, ParticleComponent, maxParticles, { f32: true })).integrate;
   }
   const bytes = new Uint8Array(mem.buffer);
@@ -338,7 +338,7 @@ async function main() {
     spawn();
     count = buildActiveListBuffers(MAX_PARTICLES, ParticleComponent.active, indices, null, MAX_PARTICLES);
     if (!lockStep) return integrate(count, DT, 1, false, stamp).activeCount;
-    // The variant on the shipped kernel's state, then the shipped kernel on the same input; on from the latter.
+    // The variant on the double kernel's state, then the double kernel on the same input; on from the latter.
     const before = rig.save();
     binding.integrate = rig.kernels[variant];
     integrate(count, DT, 1, false, stamp);
@@ -376,7 +376,7 @@ async function main() {
     n: count,
     seed: 0xc0de1234,
     checksum: violation ?? sum,
-    // Float32 variants: the largest difference from the shipped kernel over the checksum frames.
+    // Float32 variants: the largest difference from the double kernel over the checksum frames.
     worst: lockStep ? worst : null,
     wasmTier: variant === 'base' ? null : wasmTier(binding.integrate),
     machine: machineState(),

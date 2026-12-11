@@ -744,17 +744,12 @@ class ParticleWorker extends AbstractWorker {
       const slotBytes = ParticleSlots.BYTES_PER_ELEMENT;
       this._activeIndexViews = this.activeParticlesCopies.map((c) => new ParticleSlots(c.buffer, c.byteOffset + slotBytes, this.maxParticles));
       // E-79: the integrate in WASM on the particle memory; its stamp list is a view of it.
-      // The kernel's float32 integrate (the double one is a test oracle: bind it with { f32: false }).
-      kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles, {
-        f32: true,
-      }).then((integrate) => {
+      kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles).then((integrate) => {
         this._wasmIntegrate = integrate;
         this.particlesToStamp = integrate.stamp;
       }));
       // E-80: the active and visible lists built in WASM, with the kernel's float32 screen test.
-      kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent, {
-        f32: true,
-      }).then((lists) => {
+      kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent).then((lists) => {
         this._wasmLists = lists;
       }));
     }
@@ -808,10 +803,7 @@ class ParticleWorker extends AbstractWorker {
         this._swayBucketCacheK = this._swayBuckets;
       }
       if (swayLayout) {
-        // The kernel's float32 sway.
-        kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout, {
-          f32: true,
-        }).then((sway) => {
+        kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout).then((sway) => {
           this._swayWasm = sway;
         }));
       }
@@ -1816,7 +1808,7 @@ class ParticleWorker extends AbstractWorker {
 
   /**
    * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: on the
-   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free, every
+   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free_f32x4, every
    * decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
    * cannot take does not sway, and the worker says why once (_swayRefused). The JS loops it replaced are
    * tests/reference/decorationSwayJs.mjs.
@@ -1862,7 +1854,7 @@ class ParticleWorker extends AbstractWorker {
 
   /**
    * The sway on the frequency grid: this frame's per-bucket Math.sin / Math.cos and the cache reset, then
-   * sway_decorations (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
+   * sway_decorations_f32x4 (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
    * decorations it listed (an impulse's sine, an angle of 0.08 rad or more), finished in C too.
    */
   _updateDecorationSwayBuckets(deltaTime, swayBaseAngle) {

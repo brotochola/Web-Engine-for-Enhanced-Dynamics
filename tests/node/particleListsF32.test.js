@@ -106,7 +106,7 @@ function build(k, cam) {
   return snapshotLists(activeData, visibleData, pc.isItOnScreen, N);
 }
 
-test('float32 list builds give the shipped lists, flags only changing within a float32 rounding of an edge', async (t) => {
+test('float32 list builds give the lists the double ones give, flags only changing within a float32 rounding of an edge', async (t) => {
   const kernels = await kernelsPromise;
   const r = mulberry32(0x11575);
   populate(r);

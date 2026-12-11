@@ -1,10 +1,9 @@
 // The WASM particle integrate (E-79): loads particleIntegrate.wasm onto the particle memory and
 // runs updateParticlePhysicsBuffers' work in it. What JS did around the loop stays here: the dead
 // list goes back to the pool in the order JS returned it (the free list's order decides later
-// allocations), and an angle past fdlibm's medium reduction gets Math.cos / Math.sin. With `f32`
-// (the particle worker's choice) the kernel's float32 integrate,
-// integrate_batch_f32x4, is bound in integrate_batch's place, once; the call and the JS around it are the
-// same. E-129: a pool past 65 535 slots (layout.slotBytes 4) binds the _u32 export, on u32 lists.
+// allocations), and an angle past fdlibm's medium reduction gets Math.cos / Math.sin. E-129: a pool past
+// 65 535 slots (layout.slotBytes 4) binds the _u32 export, on u32 lists. The parity tests put the double-precision
+// integrate in its place (tests/helpers/doubleKernels.mjs).
 
 import { ParticleEmitter } from '../core/particleEmitter.js';
 import { PARTICLE_LUT_ENTRIES } from '../util/particleMemory.js';
@@ -30,11 +29,10 @@ export const PARTICLE_INTEGRATE_COLUMNS = Object.freeze([
  * @param {Record<string, number>} layout createParticleMemory's layout
  * @param {typeof import('../components/particleComponent.js').ParticleComponent} pc
  * @param {number} maxParticles
- * @param {{ f32?: boolean }} [options] f32: the float32 integrate (`f32` on the binding says which)
  */
-export async function bindParticleIntegrate(memory, layout, pc, maxParticles, { f32 = false } = {}) {
+export async function bindParticleIntegrate(memory, layout, pc, maxParticles) {
   const wide = layout.slotBytes === 4;
-  const exportName = `${f32 ? 'integrate_batch_f32x4' : 'integrate_batch'}${wide ? '_u32' : ''}`;
+  const exportName = `integrate_batch_f32x4${wide ? '_u32' : ''}`;
   const integrate = (await loadWasmKernel('particleIntegrate', engineWasmUrl, memory, [exportName]))[exportName];
   const buffer = memory.buffer;
   if (pc.sharedBuffer !== buffer) throw new Error('ParticleComponent is not in the particle memory');
@@ -49,7 +47,6 @@ export async function bindParticleIntegrate(memory, layout, pc, maxParticles, { 
   const Slot = wide ? Uint32Array : Uint16Array;
   return {
     integrate,
-    f32: Boolean(f32),
     slotBytes: wide ? 4 : 2,
     layout,
     lutSize: PARTICLE_LUT_ENTRIES - 1,

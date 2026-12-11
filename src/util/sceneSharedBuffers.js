@@ -680,7 +680,7 @@ export function renderQueueMemorySpec(scene) {
       }
     : null;
   // W22: the particle worker's decoration sway, on the decorations block (so only with the emit's), with a
-  // frequency grid (sway_decorations) or without one (sway_free, every decoration's own sine in the kernel).
+  // frequency grid (sway_decorations_f32x4) or without one (sway_free_f32x4, every decoration's own sine in the kernel).
   const buckets = config.particle?.swayFrequencyBuckets | 0;
   const sway = emit && emit.decorationBytes > 0
     ? { decorations: config.decoration.maxDecorations | 0, buckets: buckets > 1 ? buckets : 0 }

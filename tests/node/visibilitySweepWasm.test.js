@@ -580,12 +580,17 @@ test('W2a sweep: mutants of the kernel fail the gate (EPSILON 1e-5 -> 2e-5, the 
 // ---- the shipped module -------------------------------------------------------------------------------
 
 const SHIPPED_URL = new URL('../../src/wasm/engine.wasm', import.meta.url);
+/** The double SIMD sweep of the same source, which only the tests build (wasm/test/visibilitySweepDouble.c). */
+const DOUBLE_URL = new URL('../fixtures/wasm/visibilitySweep.wasm', import.meta.url);
 const SHIPPED = { f32: 'sweep_light_f32', simd: 'sweep_light_simd' };
 
-test('W2a sweep: the shipped visibilitySweep.wasm writes the screening module\'s f32 and simd bits', async () => {
+test('W2a sweep: the shipped sweep and its double write the screening module\'s f32 and simd bits', async () => {
   const OWNER_CAP = 64;
   const k = await createSweepKernel({ sets: [{ occluders: 48, poolVerts: 48 * 8 }], maxVerts: 512, ownerSeenCap: OWNER_CAP });
-  const raw = await loadWasmKernel('visibilitySweep', SHIPPED_URL, k.memory, Object.values(SHIPPED));
+  const raw = {
+    ...await loadWasmKernel('visibilitySweep', SHIPPED_URL, k.memory, [SHIPPED.f32]),
+    ...await loadWasmKernel('visibilitySweep', DOUBLE_URL, k.memory, [SHIPPED.simd]),
+  };
   // N-158: the shipped exports read the light's doubles from the consts region (doubles 3 to 5); the screening module's
   // take them as arguments, so the shipped ones are called through the same signature here.
   const shipped = {};

@@ -81,8 +81,8 @@ test('at 65 535 particles the scene and the worker bind the 16-bit layout they a
   assert.deepEqual(wasm.made.layout, old.layout, 'the particle memory at the 16-bit offsets, from its first byte');
   assert.equal(wasm.made.bytes, old.bytes, 'and of the same size');
   assert.equal(wasm.made.componentByte % 64, 0, 'on a line of the render-queue memory');
-  assert.deepEqual(wasm.bound.lists, { slotBytes: 2, f32: true }, 'the 16-bit list builds');
-  assert.deepEqual(wasm.bound.integrate, { slotBytes: 2, f32: true }, 'the 16-bit integrate');
+  assert.equal(wasm.bound.listsSlotBytes, 2, 'the 16-bit list builds');
+  assert.equal(wasm.bound.integrateSlotBytes, 2, 'the 16-bit integrate');
   for (const key of ['activeList', 'visibleList', 'indices', 'stamp']) assert.equal(wasm.bound[key], 'Uint16Array', key);
   assert.equal(wasm.bound.emitBatch, 'Uint16Array');
   for (const key of ['activeList', 'visibleList', 'indices', 'stamp']) assert.equal(js.bound[key], 'Uint16Array', key);
@@ -96,8 +96,8 @@ test('a 200 000-particle pool boots with 32-bit slot ids and the stress driver f
   assert.equal(wasm.made.links, 'Uint32Array');
   assert.equal(wasm.made.layout.slotBytes, 4);
   assert.equal(wasm.made.layout.indicesByte, wasm.made.layout.activeListByte + 64 + 4, "copy 0's indices");
-  assert.deepEqual(wasm.bound.lists, { slotBytes: 4, f32: true }, 'the _u32 list builds, float32');
-  assert.deepEqual(wasm.bound.integrate, { slotBytes: 4, f32: true }, 'the _u32 integrate, float32');
+  assert.equal(wasm.bound.listsSlotBytes, 4, 'the _u32 list builds');
+  assert.equal(wasm.bound.integrateSlotBytes, 4, 'the _u32 integrate');
   for (const side of [wasm, js]) {
     for (const key of ['activeList', 'visibleList', 'indices', 'stamp']) assert.equal(side.bound[key], 'Uint32Array', key);
     assert.equal(side.bound.emitBatch, 'Uint32Array');

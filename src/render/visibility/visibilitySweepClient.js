@@ -46,19 +46,14 @@ export const SWEEP_OWNER_SEEN = SWEEP_SLOTS.indexOf('ownerSeen');
 export const SWEEP_R_SEEN_VALID = SWEEP_RESULTS.indexOf('seenValid');
 export const SWEEP_R_EVENT_OVERFLOW = SWEEP_RESULTS.indexOf('eventOverflow');
 
-/** The variant -> the export: float32 edge terms (Chrome's pick) or the double SIMD sweep. */
-export const SWEEP_EXPORTS = Object.freeze({ f32: 'sweep_light_f32', simd: 'sweep_light_simd' });
-
 /**
  * Bind the kernel to a visibility memory (createVisibilityMemory) and write its table and constant tables.
  * `maxVerts` is the polygon cap the light slots hold (lighting.maxPolygonVertices).
  * @param {{ memory: WebAssembly.Memory, buffer: SharedArrayBuffer, layout: Record<string, number> }} vm
- * @param {{ maxVerts: number, f32?: boolean }} opts
+ * @param {{ maxVerts: number }} opts
  */
-export async function bindVisibilitySweep(vm, { maxVerts, f32 = true }) {
-  const variant = f32 ? 'f32' : 'simd';
-  const exportName = SWEEP_EXPORTS[variant];
-  const k = await loadWasmKernel('visibilitySweep', engineWasmUrl, vm.memory, [exportName, 'wall_row']);
+export async function bindVisibilitySweep(vm, { maxVerts }) {
+  const k = await loadWasmKernel('visibilitySweep', engineWasmUrl, vm.memory, ['sweep_light_f32', 'wall_row']);
   const L = vm.layout;
   const buffer = vm.buffer;
   const { maxEvents, occCache, maxActive, fullCircleSegs } = SWEEP_CAPS;
@@ -92,9 +87,8 @@ export async function bindVisibilitySweep(vm, { maxVerts, f32 = true }) {
   const results = new Uint32Array(buffer, L.resultsByte, SWEEP_RESULTS.length);
   results.fill(0);
   return {
-    variant,
-    /** sweep_light_*(tableByte, occluders, polar), args[0..2] (lightX, lightY, radius) written first: the polygon's vertex count. */
-    sweep: k[exportName],
+    /** sweep_light_f32(tableByte, occluders, polar), args[0..2] (lightX, lightY, radius) written first: the polygon's vertex count. */
+    sweep: k.sweep_light_f32,
     /**
      * OL-11. wall_row(tableByte, vertices), args[0], args[1] (the lamp) and args[3] (1 / floorScale) written first: the lamp's row for the light pass
      * (lampWallRow.js) from the polygon the sweep just left, written at the memory's rowOut; the floats written.

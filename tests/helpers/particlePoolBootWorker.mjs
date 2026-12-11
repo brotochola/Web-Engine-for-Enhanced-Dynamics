@@ -119,8 +119,8 @@ await initWorker(worker, {
 if (js) installParticleJs(worker);
 
 const bound = {
-  lists: worker._wasmLists ? { slotBytes: worker._wasmLists.slotBytes, f32: worker._wasmLists.f32 } : null,
-  integrate: worker._wasmIntegrate ? { slotBytes: worker._wasmIntegrate.slotBytes, f32: worker._wasmIntegrate.f32 } : null,
+  listsSlotBytes: worker._wasmLists ? worker._wasmLists.slotBytes : null,
+  integrateSlotBytes: worker._wasmIntegrate ? worker._wasmIntegrate.slotBytes : null,
   activeList: worker.activeParticlesData.constructor.name,
   visibleList: worker.visibleParticlesData.constructor.name,
   indices: worker.activeParticleIndices.constructor.name,

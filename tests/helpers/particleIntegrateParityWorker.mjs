@@ -3,22 +3,21 @@
 // tests/reference/particleWorkerJs.mjs), drives
 // the stress scene's seeded emits, runs the worker's own updateParticlePhysics each frame and posts
 // every frame's checksum of the particle state (`sums`) and its active count and free-list hash (`counts`).
-// `f32` false binds the double integrate (integrate_batch) in the float32 one's place; left out, the worker's own
-// (float32) stays. Each thread has its own component statics.
+// `double` puts the double-precision integrate (doubleKernels.mjs) in the place of the worker's own. Each thread has its own component statics.
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { buildActiveListBuffers } from '../reference/particleIntegrate.mjs';
-import { bindParticleIntegrate } from '../../src/workers/particleIntegrateClient.js';
 import { createParticleMemory } from '../../src/util/particleMemory.js';
 import { poolFreeListTopBytes, poolSlotBytes } from '../../src/util/poolSlotWidth.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { checksum, emitConfig, PARTICLE_EASES } from '../bench/particleIntegrateWasmMicrobench.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installParticleJs } from '../reference/particleWorkerJs.mjs';
+import { bindDoubleIntegrate } from './doubleKernels.mjs';
 
-const { wasm, f32, n, frames, mix, burst, perFrame } = workerData;
+const { wasm, double, n, frames, mix, burst, perFrame } = workerData;
 const worker = await loadWorker('particleWorker.js', 'particleWorker');
 const componentBytes = ParticleComponent.getBufferSize(n);
 const mem = createParticleMemory(n, componentBytes);
@@ -35,8 +34,8 @@ await initWorker(worker, {
     particleLayout: mem.layout,
   },
 });
-if (wasm && f32 === false) {
-  worker._wasmIntegrate = await bindParticleIntegrate(mem.memory, mem.layout, ParticleComponent, n, { f32: false });
+if (wasm && double) {
+  worker._wasmIntegrate = await bindDoubleIntegrate(mem.memory, mem.layout, ParticleComponent, n);
   worker.particlesToStamp = worker._wasmIntegrate.stamp;
 }
 if (!wasm) installParticleJs(worker, { integrate: true, lists: false });
@@ -63,7 +62,6 @@ parentPort.postMessage({
   sums,
   counts,
   bound: wasm && Boolean(worker._wasmIntegrate),
-  f32: worker._wasmIntegrate ? worker._wasmIntegrate.f32 : null,
   slotBytes: worker._wasmIntegrate ? worker._wasmIntegrate.slotBytes : null,
   maxIndex: worker.activeParticleIndices.subarray(0, worker.activeParticleCount).reduce((m, i) => (i > m ? i : m), -1),
   active: worker.activeParticleCount,

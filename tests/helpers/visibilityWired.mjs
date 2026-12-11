@@ -23,12 +23,10 @@ import { gbufEntityId } from '../../src/render/gbufWord.js';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from '../../src/util/visibilityMemory.js';
 import { POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
-import { SWEEP_EXPORTS } from '../../src/render/visibility/visibilitySweepClient.js';
-import { loadWasmKernel } from '../../src/util/wasmKernel.js';
-import { engineWasmUrl } from '../../src/wasm/engine.js';
 import { WALL_VERT0, wallEdgeCode, wallRowsLayout } from '../../src/render/visibility/lampWallRow.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker, spatialBuffers } from '../bench/workerHarness.mjs';
+import { useDoubleSweep } from './doubleKernels.mjs';
 import { FLIP_AREA_TOLERANCE, MAX_FLIP_SHARE, comparePolygons } from './visibilitySweepKernel.mjs';
 import { buildVisibilityPolygonsJs } from '../reference/visibilitySweepJs.mjs';
 
@@ -137,11 +135,7 @@ function bounce(x0, v, t, lo, hi) {
  * the float32 one's place (a parity oracle), `wallRow: false` has every row written in JavaScript (`_wallRowKernelOn`).
  */
 async function chooseKernels(pre, { doubleSweep, wallRow }) {
-  if (doubleSweep && pre._visSweep) {
-    const k = await loadWasmKernel('visibilitySweep', engineWasmUrl, pre._visMemory, [SWEEP_EXPORTS.simd]);
-    pre._visSweep.sweep = k[SWEEP_EXPORTS.simd];
-    pre._visSweep.variant = 'simd';
-  }
+  if (doubleSweep && pre._visSweep) await useDoubleSweep(pre._visSweep, pre._visMemory);
   if (!wallRow) pre._wallRowKernelOn = false;
 }
 
