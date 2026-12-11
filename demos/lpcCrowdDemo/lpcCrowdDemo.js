@@ -46,7 +46,7 @@ const LOADED = CHARACTERS.slice(0, Math.min(Math.max(parseInt(param('characters'
 /**
  * All the characters' pieces packed beforehand into one atlas (baked/), loaded instead of their .lpc files. A load of fewer
  * characters (?characters=) packs its own, and so does ?baked=0: after changing an .lpc, until it is baked again (demos/tests/lpcCrowdDemo.test.js fails while the bake is older than the .lpc files):
- *   node scripts/bakeBigAtlas.mjs --scene /demos/lpcCrowdDemo/lpcCrowdDemo.js --export LpcCrowdDemo --out demos/lpcCrowdDemo/baked
+ *   node scripts/bakeBigAtlas.mjs --scene /demos/lpcCrowdDemo/lpcCrowdDemo.js --export LpcCrowdDemo --out demos/lpcCrowdDemo/baked --ffmpeg
  */
 const BAKED = LOADED.length === CHARACTERS.length && param('baked') !== '0';
 
