@@ -69,7 +69,7 @@ export const STRESS = [
   'spawnStormScene', 'contactDrainStressScene', 'bulletStressScene', 'bulletStormScene', 'painterSortStressScene',
   'painterMoveStressScene', 'painterAdobeStressScene', 'decalStampStressScene', 'decalBlitStressScene',
   'meshApiStressScene', 'decorationSwayStressScene', 'decoChurnStressScene', 'liquidFunStressScene',
-  'liquidFunManyShapesStressScene', 'tilemapStressScene', 'tilemapCullStressScene', 'navStressScene', 'rayStressScene',
+  'liquidFunManyShapesStressScene', 'tilemapStressScene', 'tilemapCullStressScene', 'navStressScene', 'rayStressScene', 'neighborAggregatesStressScene',
   'queryAabbStressScene', 'renderQueueStressScene', 'spritePackStressScene', 'bunnyMarkStressScene',
   'ballsHeavyStressScene', 'tweenStressScene', 'audioStormScene', 'steadyCombatScene', 'textureUploadStressScene',
   'sceneryCamStressScene', 'particleEmitStressScene', 'movedBodiesMixedScene', 'computeStressScene',
