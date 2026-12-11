@@ -1,7 +1,6 @@
-// The bullet tick in WASM (E-76 W19): loads bulletTick.wasm onto the memory where the scene keeps the bullets,
-// Transform, Collider and the spatial grid (Phase 4: Box2D's block), and points its column table at them each
-// frame. bullet_tick walks the pool as BulletPool.tick does; a bullet whose cast meets a compound polygon or a
-// chain is handed back for the JS tick.
+// The bullet tick in WASM (E-76 W19, wasm/bulletTick.c): loads it onto the engine block, where the scene keeps the
+// bullets, Transform, Collider with its fixtures and chain points, and the spatial grid, and points its column table at
+// them each frame.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
@@ -23,6 +22,8 @@ export const BULLET_TICK_SLOTS = [
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny', 'cTrigger',
   'gGrid', 'gStamp', 'gGen',
+  'fActive', 'fNext', 'fVertCount', 'fVx', 'fVy', 'fNx', 'fNy', 'fHead', 'fMax',
+  'pXY', 'pBegin', 'pCount', 'pLoop',
 ];
 const SLOT = Object.fromEntries(BULLET_TICK_SLOTS.map((name, k) => [name, k]));
 if (BULLET_TICK_SLOTS.length > BULLET_TABLE_SLOTS) throw new Error('bulletTick: the column table outgrew its region');
@@ -73,14 +74,17 @@ export async function bindBulletTick(memory, layout, variant = BULLET_TICK_VARIA
     activeOut: new (wideSlots ? Uint32Array : Uint16Array)(buffer, layout.activeByte, layout.bullets + 1),
     impacts: new Float32Array(buffer, layout.impactsByte, layout.impacts * 6),
     impactCap: layout.impacts | 0,
+    // The grid's size as the tick takes it: no cells while the memory holds no grid (writeBulletColumns).
+    gridCols: 0,
+    gridRows: 0,
   };
 }
 
 /**
- * The column table for this frame. False when a column the tick reads or writes is not in the memory (or the
- * grid's ids or the owners are not at the bound width), and the JS tick runs instead.
+ * The column table for this frame. False when a column the tick reads or writes is not in the memory, or the owners are
+ * not at the bound width. A grid that is not there (a scene without spatial workers) is one of no cells.
  */
-export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid) {
+export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints) {
   const t = b.table;
   const buffer = b.buffer;
   // A column the scene has must be in the memory; one it lacks is 0, which the kernel reads as absent.
@@ -123,8 +127,25 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.cPnx, Collider.polyNormalX, true, buffer);
   ok &= putColumn(t, SLOT.cPny, Collider.polyNormalY, true, buffer);
   ok &= putColumn(t, SLOT.cTrigger, Collider.isTrigger, true, buffer);
+  const fx = ColliderFixture;
+  ok &= putColumn(t, SLOT.fActive, fx.active, false, buffer);
+  ok &= putColumn(t, SLOT.fNext, fx.next, false, buffer);
+  ok &= putColumn(t, SLOT.fVertCount, fx.vertCount, false, buffer);
+  ok &= putColumn(t, SLOT.fVx, fx.vertexX, false, buffer);
+  ok &= putColumn(t, SLOT.fVy, fx.vertexY, false, buffer);
+  ok &= putColumn(t, SLOT.fNx, fx.normalX, false, buffer);
+  ok &= putColumn(t, SLOT.fNy, fx.normalY, false, buffer);
+  ok &= putColumn(t, SLOT.fHead, fx.head, false, buffer);
+  t[SLOT.fMax] = fx.maxCount;
+  const ch = ChainPoints;
+  ok &= putColumn(t, SLOT.pXY, ch.xy, false, buffer);
+  ok &= putColumn(t, SLOT.pBegin, ch.begin, false, buffer);
+  ok &= putColumn(t, SLOT.pCount, ch.count, false, buffer);
+  ok &= putColumn(t, SLOT.pLoop, ch.loop, false, buffer);
   const counts = Grid._gridCounts;
-  if (!counts || counts.buffer !== buffer || !(Grid._gridEntities instanceof Ids)) ok = 0;
-  else t[SLOT.gGrid] = counts.byteOffset;
+  const gridHere = Boolean(counts) && counts.buffer === buffer && Grid._gridEntities instanceof Ids;
+  t[SLOT.gGrid] = gridHere ? counts.byteOffset : 0;
+  b.gridCols = gridHere ? Grid.gridWidth : 0;
+  b.gridRows = gridHere ? Grid.gridHeight : 0;
   return ok === 1;
 }

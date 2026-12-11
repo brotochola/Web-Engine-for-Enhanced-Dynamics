@@ -211,7 +211,7 @@ One inbox per logic worker, made only when some entity type defines `onMessage` 
 
 ### `colliderFixtureData`
 
-Global pool of extra convex shapes (`physics.maxFixturePoolSize`, not per body). Layout: `ColliderFixture.getBufferSize(maxFixturePoolSize, entityCount)` — active, entity, next, vertCount, verts/normals (stride 8), `head[entity]`, revision.
+Global pool of extra convex shapes (`physics.maxFixturePoolSize`, not per body). Layout: `ColliderFixture.getBufferSize(maxFixturePoolSize, entityCount)` — active, entity, next, vertCount, verts/normals (stride 8), `head[entity]`, revision. In a scene with bullets (`bullet.maxBullets`) the pool, like the chain points' (`physics.maxChainPoints`), is a region of the engine block, where the bullet kernel reads the shapes it casts at; otherwise each has a buffer of its own.
 
 ### `colliderFixtureFreeList` / `colliderFixtureFreeListTop`
 

@@ -10,15 +10,14 @@ import { Collider } from '../components/collider.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { SharedAtomicPool } from './sharedAtomicPool.js';
 import { Layer } from './layer.js';
-import { Ray } from './ray.js';
+import { ColliderFixture } from './colliderFixture.js';
+import { ChainPoints } from './chainPoints.js';
 import { Grid } from './grid.js';
 import { writeBulletColumns } from './bulletTickClient.js';
 
 // E-286: one spawn's numbers from spawn() to its body (x, y, vx, vy, damage, ownerId, shooterEntityType, trailWidth,
 // scale, alpha, tint, anchorX, anchorY, offsetY, then the sprite's facing: cos, sin, angle).
 const SPAWN_IN = new Float64Array(17);
-// A tick's results where there is no kernel: its own layout (bulletTick.c R_RESULTS).
-const TICK_RESULTS = new Int32Array(3);
 // The layer subscription for Layer.resolveSubscriptions, which reads `layers` and `layer`; cleared after each spawn.
 const SPAWN_SUBSCRIPTION = { layers: undefined, layer: undefined };
 
@@ -47,7 +46,7 @@ export class BulletPool extends SharedAtomicPool {
   static _warnedPoolExhausted = false;
   static _warnedMissingTextures = new Set();
   static _tickResult = { activeCount: 0, impactWrite: 0 };
-  /** W19: the bullet tick kernel (bulletTickClient.js), bound by the particle worker when its columns are in one memory. */
+  /** W19: the bullet tick kernel (bulletTickClient.js), bound by the particle worker on the engine block. */
   static _wasm = null;
 
   static get maxBullets() {
@@ -386,8 +385,9 @@ export class BulletPool extends SharedAtomicPool {
   }
 
   /**
-   * Advance every active bullet one step: integrate, raycast prev→next, write
-   * impacts, despawn on hit. A bullet that starts inside a collider hits it there (a trigger: flies on). Writes activeData[0] = live count.
+   * Advance every active bullet one step, in the kernel (wasm/bulletTick.c): move it, cast its step against the
+   * colliders of the grid's cells it crosses, and write an impact and despawn it on a hit. A bullet that starts inside a
+   * collider hits it there (a trigger: flies on). Writes activeData[0] = live count.
    * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
    * (util/impactRing.js's publishImpacts takes them).
    *
@@ -399,118 +399,34 @@ export class BulletPool extends SharedAtomicPool {
    * @returns {{ activeCount: number, impactWrite: number }}
    */
   static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
-    // W19: the kernel takes the frame when it is bound, the pool's list is at the kernel's width, its impact region
-    // holds the cap, and every column is in its memory.
     const k = this._wasm;
-    if (k !== null && activeData.BYTES_PER_ELEMENT === k.activeOut.BYTES_PER_ELEMENT
-      && (maxImpacts | 0) <= k.impactCap
-      && writeBulletColumns(k, BulletComponent, Transform, Collider, Grid)) {
-      return this._tickWasm(dtRatio, activeData, impactHeader, impactData, maxImpacts);
+    if (k === null || !writeBulletColumns(k, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints)) {
+      throw new Error('BulletPool.tick: the bullets, Transform, Collider and its fixtures and chain points must be in the engine block');
     }
-    // A scene without a grid for the kernel to read (no spatial workers, or their memory outside the engine block): each
-    // bullet as one the kernel hands back.
-    const res = TICK_RESULTS;
-    res[0] = 1;
-    res[1] = 0;
-    res[2] = impactHeader ? maxImpacts | 0 : 0;
-    const active = BulletComponent.active;
-    const count = this.maxCount;
-    const dt = dtRatio * (1 / 60);
-    for (let i = 0; i < count; i++) {
-      if (active[i]) this._tickOneJs(i, dt, activeData, impactData, res);
-    }
-    return this._endTick(activeData, impactHeader, res);
-  }
-
-  /**
-   * tick() through bulletTick.wasm. The kernel walks the pool and writes the active list and the impacts in its
-   * own regions; the JS returns the slots that hit to the pool in the walk's order, ticks a bullet the kernel hands
-   * back (a compound polygon or a chain on its way) with Ray, and copies the lists to the buffers other workers
-   * read.
-   */
-  static _tickWasm(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
-    const k = this._wasm;
     const res = k.results;
-    const count = this.maxCount;
-    const dt = dtRatio * (1 / 60);
     res[0] = 1;
     res[1] = 0;
-    res[2] = impactHeader ? maxImpacts | 0 : 0;
+    res[2] = impactHeader ? Math.min(maxImpacts | 0, k.impactCap) : 0;
     res[3] = 0;
+    k.tick(k.tableByte, this.maxCount, dtRatio * (1 / 60), Grid.invCellSize, Grid.cellSize, k.gridCols, k.gridRows,
+      Grid.cellByteSize, -1);
+    // The kernel wrote in regions of its own: the slots that hit go back to the pool in the walk's order, the lists to
+    // the buffers other workers read.
     const returned = k.returned;
-    let from = 0;
-    for (;;) {
-      const stop = k.tick(k.tableByte, from, count, dt, Grid.invCellSize, Grid.cellSize, Grid.gridWidth,
-        Grid.gridHeight, Grid.cellByteSize, -1);
-      const back = res[3];
-      for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
-      res[3] = 0;
-      if (stop >= count) break;
-      this._tickOneJs(stop, dt, k.activeOut, k.impacts, res);
-      from = stop + 1;
-    }
-    if (res[0] > 1) activeData.set(k.activeOut.subarray(1, res[0]), 1);
-    if (impactHeader && res[1] > 0) impactData.set(k.impacts.subarray(0, res[1] * 6));
-    return this._endTick(activeData, impactHeader, res);
-  }
-
-  /** The active list's count and the impacts' header, once both lists are written. */
-  static _endTick(activeData, impactHeader, res) {
+    const back = res[3];
+    for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
     const activeCount = res[0] - 1;
     const impactWrite = res[1];
+    if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);
     activeData[0] = activeCount;
     if (impactHeader) {
+      if (impactWrite > 0) impactData.set(k.impacts.subarray(0, impactWrite * 6));
       Atomics.store(impactHeader, 0, impactWrite);
       Atomics.add(impactHeader, 1, 1);
     }
     this._tickResult.activeCount = activeCount;
     this._tickResult.impactWrite = impactWrite;
     return this._tickResult;
-  }
-
-  /**
-   * One bullet in JS: one the kernel hands back, or any in a scene without the kernel. Writes the active list and the
-   * impacts through the kernel's results ([0] the next active slot, [1] impacts, [2] their cap).
-   */
-  static _tickOneJs(i, dt, activeOut, impacts, res) {
-    const bc = BulletComponent;
-    const x = bc.x;
-    const y = bc.y;
-    const px = x[i];
-    const py = y[i];
-    bc.prevX[i] = px;
-    bc.prevY[i] = py;
-    const dx = bc.vx[i] * dt;
-    const dy = bc.vy[i] * dt;
-    x[i] = px + dx;
-    y[i] = py + dy;
-    const len = bc.speed[i] * dt;
-    if (len > 1e-6) {
-      // A shooter that died is left out no more: its slot may be another entity's by now.
-      const lives = Transform.life;
-      let exclude = bc.ownerId[i];
-      if (exclude < lives.length && (lives[exclude] & 0xffff) !== bc.ownerLife[i]) exclude = -1;
-      const hit = Ray._linecastBullet(px, py, bc.bulletRotC[i], bc.bulletRotS[i], len, exclude);
-      if (hit.blocked && hit.entityIndex >= 0) {
-        const t = Math.min(hit.distance / len, 1);
-        const n = res[1];
-        if (n < res[2]) {
-          const base = n * 6;
-          impacts[base] = hit.entityIndex;
-          impacts[base + 1] = bc.damage[i];
-          impacts[base + 2] = px + dx * t;
-          impacts[base + 3] = py + dy * t;
-          impacts[base + 4] = bc.ownerId[i];
-          impacts[base + 5] = bc.shooterEntityType[i] + bc.ownerLife[i] * 256;
-          res[1] = n + 1;
-        }
-        bc.active[i] = 0;
-        this.returnToPool(i);
-        return;
-      }
-    }
-    activeOut[res[0]] = i;
-    res[0] = res[0] + 1;
   }
 
   static reset() {

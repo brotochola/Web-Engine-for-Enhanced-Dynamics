@@ -5,6 +5,7 @@ import { bindBullets, bulletWorld } from '../bench/bulletTickKernel.mjs';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
+import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { Layer } from '../../src/core/layer.js';
 import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
 
@@ -54,7 +55,9 @@ async function shoot(kernel, prepare) {
     BulletPool._wasm = kernel ? await bindBullets(w) : null;
     const header = new Int32Array(2);
     const impacts = new Float32Array(SIZE.impacts * IMPACT_FLOATS);
-    BulletPool.tick(1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts);
+    const args = [1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts];
+    if (kernel) BulletPool.tick(...args);
+    else bulletTickJs(...args);
     assert.equal(header[0], 1, 'one impact');
     const ring = bindImpactRing(new SharedArrayBuffer(impactRingBytes(SIZE.impacts)), SIZE.impacts);
     publishImpacts(ring, impacts, header[0], Transform.life);

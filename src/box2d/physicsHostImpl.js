@@ -492,11 +492,11 @@
   }
 
   // Mirrors ColliderFixture.initializeArrays
-  function bindFixtureViews(buffer, maxFixtures, entityCount, entityIdWidth) {
+  function bindFixtureViews(buffer, maxFixtures, entityCount, entityIdWidth, byteOffset) {
     var n = maxFixtures | 0;
     var e = entityCount | 0;
     var V = MAX_POLYGON_VERTICES;
-    var offset = 0;
+    var offset = byteOffset | 0;
     var align4 = function (o) {
       return Math.ceil(o / 4) * 4;
     };
@@ -540,13 +540,13 @@
   }
 
   // Mirrors ChainPoints.initializeArrays. Physics only reads xy/begin/count/loop.
-  function bindChainViews(buffer, maxPoints, entityCount) {
+  function bindChainViews(buffer, maxPoints, entityCount, byteOffset) {
     var n = maxPoints | 0;
     var e = entityCount | 0;
     var align4 = function (o) {
       return (o + 3) & ~3;
     };
-    var offset = 0;
+    var offset = byteOffset | 0;
     var xy = new Float32Array(buffer, offset, n * 2);
     offset += n * 2 * 4;
     var begin = new Int32Array(buffer, offset, e);
@@ -1169,6 +1169,7 @@
         state.maxFixtures,
         data.fixtures.entityCount | 0,
         data.fixtures.entityIdWidth | 0 || state.entityIdWidth || 16,
+        data.fixtures.dataByte,
       );
     }
 
@@ -1179,6 +1180,7 @@
         data.chains.data,
         state.maxChainPoints,
         data.chains.entityCount | 0,
+        data.chains.dataByte,
       );
     }
 

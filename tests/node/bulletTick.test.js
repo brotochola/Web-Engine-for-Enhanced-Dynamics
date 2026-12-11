@@ -5,10 +5,9 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Layer } from '../../src/core/layer.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
-import { Ray } from '../../src/core/ray.js';
 import { Grid } from '../../src/core/grid.js';
 import { Transform } from '../../src/components/transform.js';
-import { Collider } from '../../src/components/collider.js';
+import { bindBullets, bulletWorld } from '../bench/bulletTickKernel.mjs';
 
 const BUILT_IN_LAYERS = {
   decals: {},
@@ -22,33 +21,6 @@ function assertApprox(actual, expected, epsilon = 1e-4) {
     Math.abs(actual - expected) <= epsilon,
     `expected ${actual} to be close to ${expected}`
   );
-}
-
-function setupEmptyGrid() {
-  Grid.cellSize = 128;
-  Grid.invCellSize = 1 / 128;
-  Grid.gridWidth = 4;
-  Grid.gridHeight = 4;
-  Grid.totalCells = 16;
-  Grid.maxEntitiesPerCell = 8;
-  Grid.cellByteSize = 4 + 8 * 2;
-  Grid._cellIdStride = Grid.cellByteSize / 2;
-  Grid._headerIds = 2;
-  const buf = new ArrayBuffer(Grid.totalCells * Grid.cellByteSize);
-  Grid._gridCounts = new Uint8Array(buf);
-  Grid._gridEntities = new Uint16Array(buf);
-  Transform.active = new Uint8Array(1);
-  Transform.x = new Float32Array(1);
-  Transform.y = new Float32Array(1);
-  Collider.active = new Uint8Array(1);
-  Collider.shapeType = new Uint8Array(1);
-  Collider.offsetX = new Float32Array(1);
-  Collider.offsetY = new Float32Array(1);
-  Collider.radius = new Float32Array(1);
-  Collider.width = new Float32Array(1);
-  Collider.height = new Float32Array(1);
-  Collider.collisionLayer = new Uint8Array(1);
-  Ray._rayGenStamp = new Uint32Array(1);
 }
 
 function setupPool(count) {
@@ -73,8 +45,6 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeListBuffer, freeListTopBuffer);
-
-  setupEmptyGrid();
 
   return () => {
     BulletPool.reset();
@@ -110,44 +80,76 @@ test('BulletPool.spawn writes speed = hypot(vx,vy) and a unit rot', () => {
   }
 });
 
-test('BulletPool.tick open field moves x += vx/60 at dtRatio 1', () => {
-  const restore = setupPool(8);
+// BulletPool.tick's own contract, on a small world (bulletTickWasm.test.js holds the kernel to the JS).
+
+const SIZE = { bullets: 16, entities: 4, cols: 4, rows: 4, cellSize: 128, perCell: 8, impacts: 4 };
+
+/** Bullet i at (x, y) flying right at 600 px/s: 10 px a step at 60 a second. */
+function bullet(v, i, x, y = 64) {
+  v.bActive[i] = 1;
+  v.bX[i] = x;
+  v.bY[i] = y;
+  v.bRotC[i] = 1;
+  v.bVx[i] = v.bSpeed[i] = 600;
+  v.bDamage[i] = 3;
+  v.bOwner[i] = 0;
+}
+
+/** One tick of that world; returns the active list and the impacts' count, and leaves the pool unbound. */
+async function tick(w, { bound = true, change = () => {} } = {}) {
+  const realReturn = BulletPool.returnToPool;
+  BulletPool.returnToPool = () => {};
+  BulletPool._wasm = bound ? await bindBullets(w) : null;
+  change();
+  const active = new Uint16Array(SIZE.bullets + 1);
+  const header = new Int32Array(2);
   try {
-    const vx = 600;
-    const vy = 0;
-    const i = BulletPool.spawn({
-      x: 100,
-      y: 50,
-      vx,
-      vy,
-      damage: 1,
-      ownerId: 3,
-    });
-    const activeData = new Uint16Array(9);
-    BulletPool.tick(1, activeData, null, null, 0);
-    assertApprox(BulletComponent.x[i], 100 + vx / 60);
-    assertApprox(BulletComponent.y[i], 50);
-    assert.equal(activeData[0], 1);
-    assert.equal(activeData[1], i);
+    BulletPool.tick(1, active, header, new Float32Array(SIZE.impacts * 6), SIZE.impacts);
   } finally {
-    restore();
+    BulletPool.returnToPool = realReturn;
+    BulletPool._wasm = null;
   }
+  return { active: Array.from(active.subarray(0, active[0] + 1)), impacts: header[0] };
+}
+
+test('BulletPool.tick moves the live bullets a step and skips the holes of the pool', async () => {
+  const w = bulletWorld(SIZE);
+  const v = w.views;
+  bullet(v, 2, 10);
+  bullet(v, 3, 20);
+  bullet(v, 9, 30);
+  v.bActive[3] = 0;
+  assert.deepEqual(await tick(w), { active: [2, 2, 9], impacts: 0 });
+  assert.deepEqual([v.bX[2], v.bX[3], v.bX[9]], [20, 20, 40]);
+  assert.deepEqual([v.bPrevX[2], v.bPrevX[9]], [10, 30]);
 });
 
-test('BulletPool.tick skips the holes of a sparse pool', () => {
-  const restore = setupPool(16);
-  try {
-    const a = BulletPool.spawn({ x: 10, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
-    const b = BulletPool.spawn({ x: 20, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
-    const c = BulletPool.spawn({ x: 30, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
-    BulletComponent.active[b] = 0;
-    const activeData = new Uint16Array(17);
-    BulletPool.tick(1, activeData, null, null, 0);
-    assertApprox(BulletComponent.x[a], 10 + 600 / 60);
-    assertApprox(BulletComponent.x[c], 30 + 600 / 60);
-    assertApprox(BulletComponent.x[b], 20);
-    assert.deepEqual([...activeData.subarray(0, 3)], [2, Math.min(a, c), Math.max(a, c)]);
-  } finally {
-    restore();
+test('in a scene without spatial workers there is no grid: bullets fly and hit nothing', async () => {
+  const w = bulletWorld(SIZE);
+  const v = w.views;
+  bullet(v, 0, 95);
+  v.tActive[1] = v.cActive[1] = 1;
+  v.tX[1] = 110;
+  v.tY[1] = 64;
+  v.tRotC[1] = 1;
+  v.cShape[1] = 1;
+  v.cRadius[1] = 8;
+  w.insert(1, 110, 64, 8);
+  // The grid as a worker finds it there (Grid.initialize did not run), or in a buffer of its own.
+  for (const grid of [null, new Uint8Array(new SharedArrayBuffer(16 * Grid.cellByteSize))]) {
+    v.bX[0] = 95;
+    const { active, impacts } = await tick(w, { change: () => { Grid._gridCounts = grid; } });
+    assert.deepEqual([active, impacts, v.bX[0]], [[1, 0], 0, 105]);
+    w.bind();
   }
+  v.bX[0] = 95;
+  assert.equal((await tick(w)).impacts, 1, 'with the grid it hits');
+});
+
+test('a tick without its kernel, or with a column out of its memory, says so', async () => {
+  const w = bulletWorld(SIZE);
+  bullet(w.views, 0, 10);
+  await assert.rejects(tick(w, { bound: false }), /must be in the engine block/);
+  await assert.rejects(tick(w, { change: () => { Transform.x = new Float32Array(SIZE.entities); } }), /must be in the engine block/);
+  assert.equal(w.views.bX[0], 10, 'nothing moved');
 });

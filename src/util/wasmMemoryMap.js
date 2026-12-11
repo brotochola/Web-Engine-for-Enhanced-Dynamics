@@ -321,8 +321,9 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'collectTable', owner: 'pre-render', bytes: COLLECT_TABLE_SLOTS * 4 },
       { name: 'collectResults', owner: 'pre-render', bytes: 16 },
     );
-    // W19: with physics, the bullet pool's block and the bullet tick's regions too (bulletTickClient.js): the
-    // active list (u16) and the impact records it writes, the slots it returns, its table, results.
+    // W19: the bullet pool's block and the bullet tick's regions too (bulletTickClient.js): the active list (u16) and
+    // the impact records it writes, the slots it returns, its table, results; and the fixtures and chain points of the
+    // colliders it casts at.
     const b = collect.bullets;
     if (b) {
       regions.push(
@@ -333,6 +334,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'bulletReturned', owner: 'particle', bytes: (b.bullets | 0) * 4 },
         { name: 'bulletTable', owner: 'particle', bytes: BULLET_TABLE_SLOTS * 4 },
         { name: 'bulletResults', owner: 'particle', bytes: 16 },
+        { name: 'colliderFixtures', owner: 'logic writes; every worker reads (ColliderFixture)', bytes: b.fixtureBytes | 0 },
+        { name: 'chainPoints', owner: 'logic writes; every worker reads (ChainPoints)', bytes: b.chainBytes | 0 },
       );
     }
     // W2b: with physics and walls (lighting.walls), LightOccluder's block, pre-render's visibility regions (W2a's
@@ -421,7 +424,7 @@ export function painterStateLayout(regions, prefix, rows) {
 export const COLLECT_TABLE_SLOTS = 64;
 
 /** Room for the bullet tick's column table (bulletTickClient.js BULLET_TICK_SLOTS). */
-export const BULLET_TABLE_SLOTS = 48;
+export const BULLET_TABLE_SLOTS = 64;
 
 /** Room for the visibility gather's column table (visibilityGatherClient.js GATHER_SLOTS). */
 export const GATHER_TABLE_SLOTS = 64;

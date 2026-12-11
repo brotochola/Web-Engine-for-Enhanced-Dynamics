@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { bindBullets, bulletWorld } from '../bench/bulletTickKernel.mjs';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Ray } from '../../src/core/ray.js';
+import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 
 // A bullet whose step starts inside a collider hits it where it is: a muzzle that reaches into an enemy at arm's length.
 // Not a trigger: a zone the shooter stands in (Predator's rally point, as wide as its squad) took every shot fired in it.
-// It flew out of a circle's other side, and through a box longer than its step. In the JS tick and in the kernel; a
-// game's own ray still leaves the shape it starts in.
+// It flew out of a circle's other side, and through a box longer than its step. In the kernel, and in the JS that checks
+// it (tests/reference/bulletTickJs.mjs); a game's own ray still leaves the shape it starts in.
 
 const SIZE = { bullets: 4, entities: 3, cols: 8, rows: 8, cellSize: 128, perCell: 8, impacts: 4 };
 const CIRCLE = 1;
@@ -81,7 +82,9 @@ async function shoot(target, from, owner) {
       BulletPool._wasm = kernel ? await bindBullets(w) : null;
       const header = new Int32Array(2);
       const impacts = new Float32Array(SIZE.impacts * 6);
-      BulletPool.tick(1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts);
+      const args = [1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts];
+      if (kernel) BulletPool.tick(...args);
+      else bulletTickJs(...args);
       results.push(header[0] === 0 ? null : [impacts[0], impacts[2], impacts[3]]);
     }
     assert.deepEqual(results[1], results[0], 'the kernel does as the JS');

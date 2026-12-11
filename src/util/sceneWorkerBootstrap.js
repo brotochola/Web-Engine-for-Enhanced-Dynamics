@@ -612,6 +612,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           entityIdWidth: scene.config.entityIdWidth === 32 ? 32 : 16,
           entityCount: scene.totalEntityCount,
           data: scene.buffers.colliderFixtureData,
+          dataByte: scene.buffers.componentDataByte?.ColliderFixture | 0,
           freeList: scene.buffers.colliderFixtureFreeList,
           freeListTop: scene.buffers.colliderFixtureFreeListTop,
         }
@@ -623,6 +624,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           entityCount: scene.totalEntityCount,
           lengthUnitsPerMeter: scene.config.physics.lengthUnitsPerMeter || 100,
           data: scene.buffers.chainPointData,
+          dataByte: scene.buffers.componentDataByte?.ChainPoints | 0,
         }
       : null,
     meshGeom: (scene.config.renderer?.maxMeshVerts | 0) > 0

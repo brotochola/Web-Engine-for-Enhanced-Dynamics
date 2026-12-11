@@ -1,5 +1,5 @@
 // E-129: the bullet pool sizes its slot ids from bullet.maxBullets. On a scene's shared buffers
-// (createSceneSharedBuffers, tests/helpers/poolScene.mjs) and a real particle worker booted on them:
+// (createSceneSharedBuffers, tests/helpers/bulletWorker.mjs) and a real particle worker booted on them:
 // - at 65 535 bullets the 16-bit free list and [count, index, ...] lists it always had, viewed as Uint16Array (the
 //   visible list in three copies since N-112);
 // - at 200 000: FL4 and u32 lists; every slot spawns once, the particle worker's tick lists all 200 000 live
@@ -15,50 +15,30 @@ import { popFl4, popU16 } from '../../src/util/atomicFreeList.js';
 import { MAX_POOL_SLOTS } from '../../src/util/poolSlotWidth.js';
 import { publishedListBytes } from '../../src/util/publishedList.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
-import { buildPoolScene } from '../helpers/poolScene.mjs';
-
-async function bootWorker(scene) {
-  const b = scene.buffers;
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
-  await initWorker(worker, {
-    config: scene.config,
-    globalEntityCount: scene.totalEntityCount,
-    buffers: { componentData: { BulletComponent: b.componentData.BulletComponent } },
-    extra: {
-      maxBullets: scene.config.bullet.maxBullets,
-      bulletFreeList: b.bulletFreeList,
-      bulletFreeListTop: b.bulletFreeListTop,
-      activeBulletsData: b.activeBulletsData,
-      visibleBulletsData: b.visibleBulletsData,
-      impactBuffer: b.impactBuffer,
-    },
-  });
-  return worker;
-}
+import { bootBulletWorker, buildBulletScene } from '../helpers/bulletWorker.mjs';
 
 test('at 65 535 bullets the pool keeps its 16-bit free list and lists', async () => {
   const n = 65535;
-  const scene = buildPoolScene({ bullets: n });
+  const scene = buildBulletScene(n);
   const b = scene.buffers;
   assert.equal(b.bulletFreeList.byteLength, n * 2);
   assert.equal(b.bulletFreeListTop.byteLength, 8);
   assert.equal(b.activeBulletsData.byteLength, (1 + n) * 2);
   assert.equal(b.visibleBulletsData.byteLength, publishedListBytes(n), 'the visible list: three copies (N-112)');
   assert.ok(BulletPool.freeList instanceof Uint16Array && BulletPool._popSlot === popU16);
-  const worker = await bootWorker(scene);
+  const worker = await bootBulletWorker(scene);
   assert.ok(worker.activeBulletsData instanceof Uint16Array && worker.visibleBulletsData instanceof Uint16Array);
 });
 
 test('200 000 bullets: 32-bit slots through the pool, the tick and the visible list', async (t) => {
   const n = 200000;
-  const scene = buildPoolScene({ bullets: n });
+  const scene = buildBulletScene(n);
   const b = scene.buffers;
   assert.equal(b.bulletFreeList.byteLength, n * 4);
   assert.equal(b.bulletFreeListTop.byteLength, 16);
   assert.equal(b.activeBulletsData.byteLength, (1 + n) * 4);
   assert.ok(BulletPool.freeList instanceof Uint32Array && BulletPool._popSlot === popFl4);
-  const worker = await bootWorker(scene);
+  const worker = await bootBulletWorker(scene);
   assert.ok(worker.activeBulletsData instanceof Uint32Array && worker.visibleBulletsData instanceof Uint32Array);
 
   // Still bullets (no velocity: the tick moves nothing and casts no ray) all over the world.
@@ -116,5 +96,5 @@ test('200 000 bullets: 32-bit slots through the pool, the tick and the visible l
 });
 
 test('the scene refuses a bullet pool past MAX_POOL_SLOTS', () => {
-  assert.throws(() => buildPoolScene({ bullets: MAX_POOL_SLOTS + 1 }), /bullet\.maxBullets must be an integer in \[0, 1048575\]/);
+  assert.throws(() => buildBulletScene(MAX_POOL_SLOTS + 1), /bullet\.maxBullets must be an integer in \[0, 1048575\]/);
 });

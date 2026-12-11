@@ -699,16 +699,20 @@ export function renderQueueMemorySpec(scene) {
   // The engine block: Box2D's with physics (where the bodies' poses are), a memory of its own without (close-out
   // group B), laid out the same way.
   const inBlock = !physics || Boolean(pools.RigidBody?.ComponentClass);
-  // W19: the bullet tick reads the pool, Transform, Collider and the spatial grid in the engine block, so its regions
-  // ride with these blocks; any pool size and id width (the kernel's _u32 forms).
+  // W19: the bullet tick reads the pool, Transform, Collider with its fixtures and chain points, and the spatial grid
+  // (when there is one) in the engine block, so its regions ride with these blocks; any pool size and id width (the
+  // kernel's _u32 forms).
   const maxBullets = config.bullet?.maxBullets | 0;
+  const maxFixtures = config.physics?.maxFixturePoolSize | 0;
+  const maxChainPoints = config.physics?.maxChainPoints | 0;
   const bullets = inBlock && maxBullets > 0
-    && spatialPublishSpec(scene) !== null
     ? {
         bullets: maxBullets,
         entities: n,
         componentBytes: BulletComponent.getBufferSize(maxBullets),
         impacts: config.bullet.maxImpactsPerFrame ?? 64,
+        fixtureBytes: maxFixtures > 0 ? ColliderFixture.getBufferSize(maxFixtures, n) : 0,
+        chainBytes: maxChainPoints > 0 ? ChainPoints.getBufferSize(maxChainPoints, n) : 0,
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the
@@ -854,6 +858,8 @@ function initializeRenderQueueMemory(scene) {
     if (c.rigidBodyByte >= 0) buffers.componentDataByte.RigidBody = c.rigidBodyByte;
     if (c.colliderByte >= 0) buffers.componentDataByte.Collider = c.colliderByte;
     if (c.visibility) buffers.componentDataByte.LightOccluder = c.visibility.occluderByte;
+    if (c.bullets?.fixtureByte >= 0) buffers.componentDataByte.ColliderFixture = c.bullets.fixtureByte;
+    if (c.bullets?.chainByte >= 0) buffers.componentDataByte.ChainPoints = c.bullets.chainByte;
   }
   const e = scene.renderQueueMemory?.layout.emit;
   if (!e) return;
@@ -1248,9 +1254,12 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   ColliderFixture.reset();
   const maxFixturePoolSize = config.physics.maxFixturePoolSize || 0;
   if (maxFixturePoolSize > 0) {
-    const fixtureBufferSize = ColliderFixture.getBufferSize(maxFixturePoolSize, totalEntityCount);
-    buffers.colliderFixtureData = new SharedArrayBuffer(fixtureBufferSize);
-    ColliderFixture.initializeArrays(buffers.colliderFixtureData, maxFixturePoolSize, totalEntityCount);
+    // In the engine block when the scene has bullets, whose kernel reads them there; else a buffer of their own.
+    const at = buffers.componentDataByte.ColliderFixture;
+    buffers.colliderFixtureData = at === undefined
+      ? new SharedArrayBuffer(ColliderFixture.getBufferSize(maxFixturePoolSize, totalEntityCount))
+      : scene.renderQueueMemory.buffer;
+    ColliderFixture.initializeArrays(buffers.colliderFixtureData, maxFixturePoolSize, totalEntityCount, at);
 
     const { freeList, freeListTop } = createUint16FreeListBuffers(
       buffers,
@@ -1271,9 +1280,11 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   const maxChainPoints = config.physics.maxChainPoints || 0;
   if (maxChainPoints > 0) {
     ChainPoints.lengthUnitsPerMeter = config.physics.lengthUnitsPerMeter || 100;
-    const chainBytes = ChainPoints.getBufferSize(maxChainPoints, totalEntityCount);
-    buffers.chainPointData = new SharedArrayBuffer(chainBytes);
-    ChainPoints.initializeArrays(buffers.chainPointData, maxChainPoints, totalEntityCount);
+    const at = buffers.componentDataByte.ChainPoints;
+    buffers.chainPointData = at === undefined
+      ? new SharedArrayBuffer(ChainPoints.getBufferSize(maxChainPoints, totalEntityCount))
+      : scene.renderQueueMemory.buffer;
+    ChainPoints.initializeArrays(buffers.chainPointData, maxChainPoints, totalEntityCount, at);
   }
 
   MeshGeometry.reset();

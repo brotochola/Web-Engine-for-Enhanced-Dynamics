@@ -484,6 +484,9 @@ function collectLayout(r, collect) {
           returnedByte: r.bulletReturned.byte,
           tableByte: r.bulletTable.byte,
           resultsByte: r.bulletResults.byte,
+          // ColliderFixture's and ChainPoints' columns, -1 in a scene without the pool.
+          fixtureByte: block(r.colliderFixtures),
+          chainByte: block(r.chainPoints),
         }
       : null,
     // W2b: the visibility gather's regions (bindVisibilityGather's layout; createVisibilityMemory's place and

@@ -810,11 +810,15 @@ class ParticleWorker extends AbstractWorker {
     }
 
     // W19: the bullet tick in WASM, where the pool, Transform, Collider and the grid share the engine block (the scene
-    // lays the regions out whenever it has bullets and a spatial grid). BulletPool.tick casts in JS where the kernel
-    // cannot read the grid: no spatial workers, or the spatial memory outside the block.
+    // lays the regions out whenever it has bullets).
     BulletPoolImport._wasm = null;
     const bulletLayout = data.renderQueueLayout?.collect?.bullets || null;
     if (bulletLayout && data.renderQueueMemory && this.maxBullets > 0) {
+      // The block holds the grid unless the two pass 2 GB together (box2dBlockPlan).
+      if (Grid._gridCounts && Grid._gridCounts.buffer !== data.renderQueueMemory.buffer) {
+        console.error('WeedJS: the spatial grid does not fit the engine memory (2 GB with the physics), where the bullets '
+          + 'read it: they will hit nothing. Lower spatial.maxNeighbors, physics.wasmMemoryMB or the entity pools.');
+      }
       kernelBinds.push(bindBulletTick(data.renderQueueMemory, bulletLayout).then((tick) => {
         BulletPoolImport._wasm = tick;
       }));
