@@ -8,14 +8,14 @@ import { checkEmit, setDevChecks } from '../../src/core/debug/devChecks.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 
 /** What the dev checks say of these emits, in order. */
-function warningsOf(configs, on = true) {
+function warningsOf(configs, on = true, lights = false) {
   const saved = console.warn;
   const lines = [];
   console.warn = (...a) => lines.push(a.join(' '));
   try {
     resetWarnOnce();
     setDevChecks(on);
-    for (const config of configs) checkEmit(config);
+    for (const config of configs) checkEmit(config, lights);
   } finally {
     setDevChecks(true);
     console.warn = saved;
@@ -52,6 +52,15 @@ test('E5: the floor\'s keys on a flat emit are named', () => {
     'WeedJS: ParticleEmitter: an emit of spark is flat: true and sets z, stayOnTheFloor, which it ignores: flat particles ' +
       'have no height and no floor. Take flat out, or those keys.',
   ]);
+});
+
+test('a lightRadius in a scene whose particles do not light it is named', () => {
+  const lit = [{ flat: true, texture: 'ember', lightRadius: { min: 0, max: 40 } }, { flat: true, lightRadius: 0 }];
+  assert.deepEqual(warningsOf(lit), [
+    "WeedJS: ParticleEmitter: an emit of ember sets lightRadius, and this scene's particles do not light it: set " +
+      'lighting: { enabled: true, particleLights: true } in its config.',
+  ]);
+  assert.deepEqual(warningsOf(lit, true, true), [], 'where they do, silent');
 });
 
 test('off, nothing is said', () => {

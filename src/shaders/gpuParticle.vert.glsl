@@ -15,6 +15,7 @@ uniform highp sampler2D uTexLut;
 uniform highp sampler2D uAnimStart;
 uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
 // Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
+// z: the floor's y scale, for the particles' lights (gpuParticleLights.js).
 uniform vec4 uTowardsCamera;
 
 out vec2 vLocal;

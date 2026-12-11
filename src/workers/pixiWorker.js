@@ -102,7 +102,6 @@ import {
 } from '../render/instancedSpriteBatch.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { keyedColumnTextures } from '../render/sunShadowMap.js';
-import { resolveParticleLights } from '../render/particleLightSplat.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { releasePixiBindGroupsOnResource } from '../render/releasePixiBindGroups.js';
 import { rtPixelSize } from '../render/gpuShadowCasters.js';
@@ -711,8 +710,6 @@ class PixiRenderer extends AbstractWorker {
       indices: null,
       indexCount: 0,
     };
-    this._particleLightsEnabled = false;
-    this._particleLightMax = 0;
     this._rtRenderOpts = {
       container: null,
       target: null,
@@ -3834,7 +3831,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         if (built !== null) builds.push(built);
       }
     }
-    this.particleLayers.buildPipelinesAhead(ahead, canvas);
+    this.particleLayers.buildPipelinesAhead(ahead, canvas, this.lighting.lightingRT);
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
       ahead(this.lighting.lightingMesh, this.lighting.lightingMesh.shader, this.lighting.lightingMesh.geometry, this.lighting.lightingRT, 'normal');
@@ -4419,16 +4416,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           ? lightingConfig.maxShadowCastingLights
           : LIGHTING_DEFAULTS.maxShadowCastingLights;
       this.liquidFunMaxCount = data.liquidFunMaxCount | 0;
-      const particleLights = resolveParticleLights(lightingConfig.maxParticleLights);
-      if (particleLights.warning) console.warn(`PIXI WORKER: ${particleLights.warning}`);
-      this._particleLightsEnabled = particleLights.enabled;
-      this._particleLightMax = particleLights.max;
 
       // Create lighting mesh (full-screen quad with multiply blend)
       // Shadows are now sprites, not in shader
       this.lighting.createLightingSystem();
       this.lighting.createLiquidFunLightSplat(this.liquidFunMaxCount);
-      this.lighting.createParticleLightSplat(this._particleLightMax);
 
       debugWorkerLog(
         `PIXI WORKER: Lighting system enabled (baseAmbient: ${this.baseAmbient}, maxLights: ${this.maxLights}, shadowLights: ${this.maxShadowCastingLights}, resolution: ${this.lightingResolution}, shadowResolution: ${this.shadowResolution})`

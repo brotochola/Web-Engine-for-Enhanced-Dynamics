@@ -490,8 +490,9 @@ const moves = (v) => {
  * An emit's config. E5: particles with height all born on the floor (z ≤ 0, or unset: z is px of height, positive up), with
  * nothing to lift them and a speed along it, stop at once: they landed. E6: a key that does nothing without another.
  * @param {object} cfg
+ * @param {boolean} lights whether the scene's particles light it
  */
-export function checkEmit(cfg) {
+export function checkEmit(cfg, lights) {
   if (!on || !cfg) return;
   const subject = `emit:${cfg.texture ?? ''}:${cfg.spritesheet ?? ''}:${cfg.animation ?? ''}`;
   const what = cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : '';
@@ -520,6 +521,14 @@ export function checkEmit(cfg) {
           'particles in the screen plane.',
       );
     }
+  }
+  if (!lights && maxOf(cfg.lightRadius) > 0) {
+    warnOnce(
+      subject,
+      'emit-light-off',
+      `ParticleEmitter: an emit${what} sets lightRadius, and this scene's particles do not light it: set ` +
+        'lighting: { enabled: true, particleLights: true } in its config.',
+    );
   }
   // It draws a spritesheet frame only with spritesheet and animation both set; otherwise the texture.
   const drawn = cfg.texture ? `texture ${cfg.texture}` : 'texture id 0';

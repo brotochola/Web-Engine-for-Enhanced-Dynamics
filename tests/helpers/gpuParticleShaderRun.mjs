@@ -72,6 +72,8 @@ function statements(text) {
 /**
  * A vertex shader as JS.
  * @param {'gpuParticle.vert.glsl'|'gpuParticle.wgsl'} name
+ * @param {(source: string) => string} [lights] particleLightVertex or particleLightWgsl: the shader of the particles'
+ *   lights, whose main runs to the light's radius; `run` then gives { x, y, z, alpha, rgb, radius }
  * @returns {{
  *   easeOf: Function, travel: Function, flightFrames: Function, floorWalk: Function,
  *   run: (ring: { recipeBits: Uint32Array }, words: Uint32Array, slot: number, now: number) => object|null,
@@ -81,8 +83,9 @@ function statements(text) {
  *   what that run drew, by GPU_DRAW: its number in its range, or 0 to 1 where the text draws no range; and which of the
  *   recipe's nine vec4 it read
  */
-export function particleShader(name) {
-  const source = readEngineShader(name).replace(/\/\/[^\n]*/g, '');
+export function particleShader(name, lights = null) {
+  const text0 = readEngineShader(name);
+  const source = (lights === null ? text0 : lights(text0)).replace(/\/\/[^\n]*/g, '');
   const wgsl = name.endsWith('.wgsl');
 
   const constants = source.split('\n').filter((line) => /^const /.test(line)).map(statements).join('\n');
@@ -98,7 +101,7 @@ export function particleShader(name) {
 
   const start = wgsl ? ') -> VertexOut {\n' : 'void main() {\n';
   let main = source.slice(source.indexOf(start) + start.length);
-  main = statements(main.slice(0, main.search(/^ {2}(?:ivec2|let) animSize = /m)));
+  main = statements(main.slice(0, main.search(lights === null ? /^ {2}(?:ivec2|let) animSize = /m : /^ {2}(?:out\.)?vLocal = aQuad \* 2\.0 - 1\.0;/m)));
   main = main.replace(/\blet birth = (.*);/, 'let birth = fround($1);');
   assert.ok(main.includes('let birth = fround('), `${name} has a birth`);
   main = main.replace(/\buRecipes\[call\]/g, 'recipeOf(call)');
@@ -141,7 +144,7 @@ export function particleShader(name) {
       const uniforms = { uGpuParticles, uTowardsCamera };
       ${wgsl ? '' : 'const gl_InstanceID = instance; let vLocal, vColor, vAtlasUV, vPage, gl_Position;'}
       ${main}
-      return { x, y, z, sx, sy, alpha, rgb, c, s, anim };
+      return ${lights === null ? '{ x, y, z, sx, sy, alpha, rgb, c, s, anim }' : '{ x, y, z, alpha, rgb, radius }'};
     }
     return { easeOf, travel, flightFrames, floorWalk, main };`)(...Object.values(scope));
 

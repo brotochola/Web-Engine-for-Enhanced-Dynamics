@@ -2,14 +2,17 @@
  * The particles of a scene, for one renderer worker: a batch for every layer that has them (gpuParticleBatch.js), the
  * custom layers' and the entities' own. A custom layer asks for its batch and draws it at its place or through its look
  * (customLayers.js). The entities' particles draw in the entities' root: among the sprites where those sort by y
- * (sortedParticles.js), and over them where they do not.
+ * (sortedParticles.js), and over them where they do not. Where the particles light the scene (lighting.particleLights), the
+ * light pass draws their lights too (drawLights).
  */
 import { GpuParticles } from '../../core/gpuParticles.js';
 import { Layer } from '../../core/layer.js';
 import { Time } from '../../core/timeScale.js';
 import { GpuParticleLayerBatch } from '../gpuParticleBatch.js';
 import { RingTextures } from '../gpuRingArray.js';
+import { Container, Matrix } from '../../vendor/pixi.min.js';
 import { cameraViewBox } from '../viewBox.js';
+import { layerIsVisible } from './layerHelpers.js';
 
 /** Screen px round the view in which particles are drawn too. */
 const VIEW_MARGIN = 32;
@@ -28,6 +31,10 @@ export class PixiParticleLayers {
     this._view = new Float32Array(4);
     /** WebGL's, for as long as the renderer lives. */
     this._textures = null;
+    /** The batches' lights, and how they are drawn into the light's target. */
+    this._lights = new Container();
+    this._lightView = { resolution: 1 };
+    this._lightOptions = { container: this._lights, target: null, clear: false, transform: new Matrix() };
   }
 
   /**
@@ -53,9 +60,11 @@ export class PixiParticleLayers {
       additive: !look && blend === 'add',
       pixelSnap,
       look,
+      lightsScaleY: GpuParticles.lights ? worker._groundScaleY : null,
       label,
     });
     batch.container.blendMode = blend;
+    if (batch.light !== null) this._lights.addChild(batch.light.container);
     this.batches.push(batch);
     return batch;
   }
@@ -97,15 +106,41 @@ export class PixiParticleLayers {
   }
 
   /**
-   * WebGPU: the pipelines of the draws that go to `canvas`, built while the scene loads, so the first emit of a game waits
-   * for none (WebGL links its programs ahead as they are made: pixiWorker _linkProgramsAhead).
+   * The particles' lights, added to what the light pass left in its target (gpuParticleLights.js).
+   * @param {object} target the light's
+   * @param {number} resolution its px a canvas px
+   */
+  drawLights(target, resolution) {
+    let shows = false;
+    for (let i = 0; i < this.batches.length; i++) {
+      const { light, info, rings } = this.batches[i];
+      let lit = false;
+      for (let r = 0; r < rings.length; r++) lit = lit || rings[r].light.visible;
+      light.container.visible = lit && layerIsVisible(info.id);
+      light.container.alpha = Layer._alpha ? Layer._alpha[info.id] : 1;
+      shows = shows || light.container.visible;
+    }
+    if (!shows) return;
+    const options = this._lightOptions;
+    this._lightView.resolution = resolution;
+    this.worker._writeCameraRtTransform(options.transform, this._lightView);
+    options.target = target;
+    this.worker._submitRender(options);
+  }
+
+  /**
+   * WebGPU: the pipelines of the draws that go to `canvas` and of the lights', built while the scene loads, so the first
+   * emit of a game waits for none (WebGL links its programs ahead as they are made: pixiWorker _linkProgramsAhead).
    * @param {(mesh: object, shader: object, geometry: object, surface: object, blendMode: string) => void} ahead
    * @param {object} canvas
+   * @param {object} lightTarget
    */
-  buildPipelinesAhead(ahead, canvas) {
-    for (const batch of this.batches) {
-      if (batch.look) continue;
-      for (const mesh of batch.rings[0].meshes) ahead(mesh, mesh.shader, mesh.geometry, canvas, mesh.state.blendMode);
+  buildPipelinesAhead(ahead, canvas, lightTarget) {
+    for (const { look, rings: [{ meshes, light }] } of this.batches) {
+      for (const mesh of meshes) {
+        if (look && mesh !== light) continue; // into the layer's picture
+        ahead(mesh, mesh.shader, mesh.geometry, mesh === light ? lightTarget : canvas, mesh.state.blendMode);
+      }
     }
   }
 

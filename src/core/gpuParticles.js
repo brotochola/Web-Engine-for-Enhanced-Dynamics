@@ -84,17 +84,20 @@ export class GpuParticles {
   static writerSlot = -1;
   /** Writer rings per layer (gpuWriterCount): main, each logic worker. */
   static writers = 0;
+  /** Whether the scene's particles light it (lighting.particleLights): an emit's lightRadius is drawn. */
+  static lights = false;
   /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, pixelSnap: boolean, heightScaleY: number, growth: number, fade: number }>} */
   static _layers = [];
   static _warned = new Set();
   /**
    * Main thread, after Layer.initializeFromConfig: the memory of every layer that has particles.
-   * @param {object} config the scene's: layers, particle, camera
+   * @param {object} config the scene's: layers, particle, camera, lighting
    * @param {number} [numberOfLogicWorkers=1]
    */
   static initializeFromConfig(config, numberOfLogicWorkers = 1) {
     this.reset();
     this.writers = gpuWriterCount(numberOfLogicWorkers);
+    this.lights = config.lighting?.enabled === true && config.lighting.particleLights === true;
     const inEntities = config.particle?.maxParticles | 0;
     const entities = Layer.getById(Layer.entitiesId);
     if (inEntities > 0 && entities) this._makeLayer(entities, inEntities, { sortWithEntities: config.renderer?.ySort === true }, config);
@@ -137,6 +140,7 @@ export class GpuParticles {
   static getSerializableData() {
     return {
       writers: this.writers,
+      lights: this.lights,
       layers: this._layers
         .filter(Boolean)
         .map(({ rings, warnedClamp, warnedOverflow, ...rest }) => rest),
@@ -148,6 +152,7 @@ export class GpuParticles {
     this._layers = [];
     this._warned.clear();
     this.writers = data?.writers | 0;
+    this.lights = data?.lights === true;
     for (const info of data?.layers || []) this._bindLayer(info);
   }
 
@@ -155,6 +160,7 @@ export class GpuParticles {
     this._layers = [];
     this._warned.clear();
     this.writers = 0;
+    this.lights = false;
     this.writerSlot = -1;
   }
 
@@ -198,7 +204,7 @@ export class GpuParticles {
       clearEmitArgs(); // the with* overrides were this emit's
       return 0;
     }
-    checkEmit(cfg);
+    checkEmit(cfg, this.lights);
     try {
       const ring = info.rings[this.writerSlot];
       LITERAL.effect.compileInto(ring, ring.header[GPU_RING.CALLS] & (ring.callRows - 1), cfg);
@@ -240,7 +246,7 @@ export class GpuParticles {
     }
     preset.info = this._emitLayer(config.layer);
     if (preset.info === null) return;
-    checkEmit(config);
+    checkEmit(config, this.lights);
     preset.effect.compile(config);
     preset.layers = this._layers;
     preset.atlas = SpriteSheetRegistry.atlas;

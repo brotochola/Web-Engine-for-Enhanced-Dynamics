@@ -4,7 +4,8 @@
 //
 // Each frame, per ring: the recipes of the calls published since the last one go to the GPU (gpuRingArray.js), the
 // particles that count are listed (gpuParticleCalls.js: those of the calls that have not ended and can be in view), what
-// is new in the list goes too, and one draw a pass draws it.
+// is new in the list goes too, and one draw a pass draws it. In a scene whose particles light it, one draw more, into the
+// light's target (gpuParticleLights.js).
 
 import {
   Buffer,
@@ -24,10 +25,11 @@ import {
   FLOOR_VIEW, GPU_PARTICLE_PASS, PARTICLE_PLACES_FRAGMENT, SORTED_PARTICLE_ENTRIES, gpuParticlePasses, particlePlacesVertex,
   particlePlacesWgsl, sortedParticleFragment, sortedParticleVertex, sortedParticleWgsl,
 } from './gpuParticleDepth.js';
+import { PARTICLE_LIGHT_ENTRY, PARTICLE_LIGHT_FRAGMENT, particleLightVertex, particleLightWgsl } from './gpuParticleLights.js';
 import { GpuRingArray, RECIPES_SHAPE, WORDS_SHAPE } from './gpuRingArray.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { GPU_RING } from '../util/gpuParticleLayout.js';
+import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING } from '../util/gpuParticleLayout.js';
 
 /** Animation indices per row of the anim-start lookup (uAnimStart): gpuParticle.wgsl reads 64 as a mask and a shift. */
 export const GPU_ANIM_LUT_WIDTH = 64;
@@ -40,7 +42,7 @@ const QUAD_INDEX = new Uint32Array([0, 1, 2, 0, 2, 3]);
  * and its recipes (6).
  * @param {typeof GpuProgram} GpuProgramClass
  * @param {string} source gpuParticle.wgsl
- * @param {string} fragEntry 'mainFrag', 'mainFragAdd' or one of SORTED_PARTICLE_ENTRIES
+ * @param {string} fragEntry 'mainFrag', 'mainFragAdd', one of SORTED_PARTICLE_ENTRIES or PARTICLE_LIGHT_ENTRY
  * @param {string} name
  */
 export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) {
@@ -120,6 +122,10 @@ class RingDraw {
       container.addChild(mesh);
       return mesh;
     });
+    /** The one of them that draws the particles' lights: the last, in a scene that has them. */
+    this.light = passes[passes.length - 1].kind === GPU_PARTICLE_PASS.LIGHT ? this.meshes[passes.length - 1] : null;
+    /** Sim ms the last light of the calls read so far is gone at. */
+    this._litUntil = -Infinity;
   }
 
   /** Rebind the atlas, its lookup and the anim-start lookup. */
@@ -143,6 +149,7 @@ class RingDraw {
     // A renderer that was away for more than the ring holds sends the ring.
     const rows = Math.min((calls - list.taken) >>> 0, callRows);
     this.recipes.send((calls - rows) >>> 0, rows);
+    if (this.light !== null) this._noteLights(calls, rows);
     const fitted = list.left === 0;
     list.list(calls, clock, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0);
     if (fitted && list.left > 0) {
@@ -152,7 +159,18 @@ class RingDraw {
     this.geometry.instanceCount = list.count;
     const shows = list.count > 0;
     for (let p = 0; p < this.meshes.length; p++) this.meshes[p].visible = shows;
+    if (this.light !== null) this.light.visible = shows && clock[0] < this._litUntil;
     return list.count;
+  }
+
+  /** The calls published since the last frame, `rows` of them up to count `calls`: until when they may light. */
+  _noteLights(calls, rows) {
+    const { callRows, recipeBits, calls: floats, epoch } = this.ring;
+    for (let k = calls - rows; k < calls; k++) {
+      const row = k & (callRows - 1);
+      if (recipeBits[row * GPU_RECIPE_WORDS + GPU_RECIPE.TINT_MAX] < 0x1000000) continue;
+      this._litUntil = Math.max(this._litUntil, epoch[0] + floats[row * GPU_CALL_WORDS + GPU_CALL.END_F]);
+    }
   }
 
   destroy() {
@@ -182,17 +200,21 @@ export class GpuParticleLayerBatch {
    * @param {boolean} [opts.sorted] the layer stands among the entities (gpuParticleDepth.js: the passes it draws in), not at
    *   its zIndex; setFloorView gives it the view
    * @param {boolean} [opts.look] the layer has a look shader
+   * @param {number|null} [opts.lightsScaleY] in a scene whose particles light it, the floor's y scale: their pools'
    * @param {string} [opts.label]
    */
   constructor(opts) {
-    const { info, textures, blendMode = 'normal' } = opts;
+    const { info, textures, blendMode = 'normal', lightsScaleY = null } = opts;
     this.info = info;
     this.sorted = !!opts.sorted;
     this.look = !!opts.look;
     this.label = opts.label || `gpu-particles-${info.name}`;
     this.pixelSnap = !!opts.pixelSnap;
-    /** The layer's draws (GPU_PARTICLE_PASS), each with its container: one, or a sorted layer's two. */
+    /** The layer's draws (GPU_PARTICLE_PASS), each with its container: one, or a sorted layer's two; then the lights'. */
     this.passes = gpuParticlePasses(this.sorted, this.look, !!opts.additive).map((kind) => this._pass(kind, blendMode, opts));
+    /** Their lights' draw, the last of them: its container is drawn into the light's target. Null: they light nothing. */
+    this.light = lightsScaleY === null ? null : this._pass(GPU_PARTICLE_PASS.LIGHT, 'add', opts);
+    if (this.light !== null) this.passes.push(this.light);
     /** What the caller puts on the stage or draws into the layer's picture: the first pass's. */
     this.container = this.passes[0].container;
     /** Particles the last frame drew: none alive in view is 0. */
@@ -201,7 +223,7 @@ export class GpuParticleLayerBatch {
     this._floorTerms = new Float32Array(4);
     const atlas = opts.atlasSource || whiteAtlasSource();
     const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: opts.lutSource, uAnimStart: opts.animStartSource };
-    this.rings = info.rings.map((ring, r) => new RingDraw(ring, this.passes, resources, this._uniforms(), `${this.label}-ring${r}`, textures));
+    this.rings = info.rings.map((ring, r) => new RingDraw(ring, this.passes, resources, this._uniforms(lightsScaleY ?? 1), `${this.label}-ring${r}`, textures));
   }
 
   /** One of the layer's draws: where its meshes go, how they blend and take the depth (gpuParticleDepth.js), its program. */
@@ -218,13 +240,16 @@ export class GpuParticleLayerBatch {
   }
 
   _program(kind, opts) {
-    const { shaders, additive } = opts;
+    const { shaders } = opts;
+    const lights = kind === GPU_PARTICLE_PASS.LIGHT;
+    const additive = opts.additive && !lights;
     const name = `${this.label}-${kind}`;
     const places = kind === GPU_PARTICLE_PASS.PLACES;
     // Its pixels have a depth of their own. (A look layer's picture is drawn as any other's.)
     const deep = kind === GPU_PARTICLE_PASS.SOLID || kind === GPU_PARTICLE_PASS.SOFT;
     if (opts.textures === null) {
       let source = shaders.gpuParticle;
+      if (source && lights) return gpuParticleGpuProgram(GpuProgram, particleLightWgsl(source), PARTICLE_LIGHT_ENTRY, name);
       if (source && places) source = particlePlacesWgsl(source);
       else if (source && deep) source = sortedParticleWgsl(source, kind);
       return gpuParticleGpuProgram(GpuProgram, source, additive ? 'mainFragAdd' : SORTED_PARTICLE_ENTRIES[kind] || 'mainFrag', name);
@@ -232,7 +257,10 @@ export class GpuParticleLayerBatch {
     let vertex = shaders.gpuParticleVert;
     let fragment = additive ? shaders.gpuParticleFragAdd : shaders.gpuParticleFrag;
     if (!vertex || !fragment) throw new Error('WeedJS: GPU particle GLSL was not loaded before GlProgram creation.');
-    if (places) {
+    if (lights) {
+      vertex = particleLightVertex(vertex);
+      fragment = PARTICLE_LIGHT_FRAGMENT;
+    } else if (places) {
       vertex = particlePlacesVertex(vertex);
       fragment = PARTICLE_PLACES_FRAGMENT;
     } else if (deep) {
@@ -242,11 +270,11 @@ export class GpuParticleLayerBatch {
     return GlProgram.from({ vertex, fragment, name });
   }
 
-  _uniforms() {
+  _uniforms(floorScaleY) {
     const { growth, fade } = this.info;
     const uniforms = {
       uGpuParticles: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uTowardsCamera: { value: new Float32Array([growth, fade, 0, 0]), type: 'vec4<f32>' },
+      uTowardsCamera: { value: new Float32Array([growth, fade, floorScaleY, 0]), type: 'vec4<f32>' },
     };
     if (this.sorted) uniforms.uDepth = { value: this._floorTerms, type: 'vec4<f32>' };
     if (this.sorted && this.look) uniforms.uPlacesPad = { value: 0, type: 'f32' };
