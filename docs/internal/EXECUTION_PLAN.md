@@ -2661,6 +2661,11 @@ wall time times the scale, any thread reads it). Look regions stay as they are.
 **Changed later the same day:** speed and bugs come first. DX-GPCLEAR, DX-GPWIND and DX-GPFOLLOW are nice to have and
 wait until a game asks for them. What the follow emitter had to do with speed, a group per emitGpu call, is E-161.
 
+**Since 2026-12-11 every particle is the GPU's** (DX-ONEEMIT: `emitGpu` is `emit`, `ParticleComponent` and its passes are gone).
+Of the list below, the look regions are gone (each pixel sorts by itself, DX-PARTICLEOPTIONS), an emit is one row and a ring
+holds as many calls as its size asks for, `maxParticles` is for each thread and rounds up, the clock is DX-GPCLOCK's, and drag
+is every particle's. The clear, the emitter that follows and the wind are still open.
+
 - **Look regions merge transitively.** 256 scattered look groups became one region, which sorts at the group
   furthest back. A depth per cloud needs another scheme: split the overlaps, or give each region a depth band.
 - **No per-layer clear.** GPU particles cannot be cleared one layer at a time, for a level restart without a scene
