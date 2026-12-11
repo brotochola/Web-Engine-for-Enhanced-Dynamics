@@ -1,0 +1,139 @@
+# DX-SIMD — where else lanes can pay
+
+Filed 2026-12-11 at the owner's word, after E-607 (`Ray.hasLineOfSight` in C): plain C was 1.46 times the JavaScript, and
+a float32 screen over four candidates took it to 3.3. A read of every kernel and of the hot JavaScript for the places the
+same idea reaches. Nothing here is built or timed.
+
+**The short answer: no row moves Predator by much.** Its hot kernels have lanes already or wait on memory. The gains are in
+scenes of water, of plain sprites and of bullets.
+
+| Order | Row | Worker | Expected at the worker | Where it shows |
+| --- | --- | --- | --- | --- |
+| 1 | E-608 LiquidFun's contact search over particles sorted by cell | physics | −7 to −18 % | water (`liquidFunStress`) |
+| 2 | E-609 sprites collected and persisted four ids at a time | pre-render | −15 to −30 % | many plain sprites (`bunnyMark`) |
+| 3 | E-611 the bullets' cast with E-607's screen | particle | −10 to −20 % | `bulletStressScene ?shapes=pieces` |
+| 4 | E-610 compound solids: their edges in lanes | pre-render | −8 to −14 % | `compoundVisPoly` |
+| 5 | E-612 the neighbour gather's reject in lanes | spatial | −2 to −5 % | Predator, dense scenes |
+| 6 | E-613 neighbour aggregates four at a time | spatial | −2 to −4 % | Boids |
+| — | E-614 the other rays on E-607's kernel | logic | −40 % in `rayStress`, nothing in a demo | waits for a game |
+
+Every gain is an estimate from reading; the premises are records. Predator's shares are older than R-2418, which changed
+its load: read them again before judging E-612.
+
+## What E-607 taught
+
+- **The lanes pay as a screen, not as the whole test.** Four candidates go through a cheap float32 test with slack that
+  only says "surely not". The survivors take today's exact test in their old order, so the answer keeps its bits.
+- It pays where most candidates are rejected and each reject costs arithmetic. Where a reject is one load and a compare, or
+  the time goes into waiting for memory, it does not.
+- Gathers cost four loads a column. Where the data already sits in a row (runs of ids, sorted cells), the layout gives more
+  than the lanes: judge them apart.
+- A call into wasm costs 4 to 5 ns. One call a ray is nothing; one call a setter is all of it.
+
+## Rules for every row
+
+1. **Read the premise again first**, in the scene named, before any code. If the share is not there, the row closes.
+2. **Kernel next**, from the microbench named: today's code against the variant, the same output by checksum, in d8 or
+   Chrome. Node's V8 is older and misleads (R-2436). Under 1.2 times, the row closes.
+3. **The scene last**, 4 pairs, the owning worker's STEP_MS at 6 ms or more, then Predator at crowd 2.5 as the guard.
+4. A variant for some scenes is a loop of its own, chosen once a call. It never goes as a branch into a loop that other
+   scenes run.
+5. One path at the end: the old loop leaves if the new one covers it.
+
+## E-608 — LiquidFun finds its contacts on particles sorted by cell
+
+`lf_particle_system.c` in the Box2D fork: `BuildGrid`, `FindContactsRange`, `FindParticleContacts`.
+
+- **Today:** a hash of linked lists. Each particle hashes 9 cells and walks each list in scattered order.
+- **Premise:** the search is 60.7 % of the LiquidFun step (LIQUIDFUN_HYPOTHESES.md, 2026-09-14, Node, 12 753 particles).
+  `liquidFunStress ?water=1.5` physics is 7.3 ms (R-2395). In Chrome the step was never split by pass, and how much of the
+  physics worker it is there is not on record. **Both are the first read, and can end the row.**
+- **Build:** a counting sort into cells by rows, x, y and id side by side. The three cells of a grid row become one run, so
+  a particle reads 3 runs instead of 9 lists. First scalar over the runs, then four lanes over them, timed apart.
+- **Arithmetic:** a search 1.3 to 1.7 times as fast, less 2 to 4 % for the sort, is −10 to −22 % of the LiquidFun step.
+- **Before:** H29 gathered distances four at a time from the lists: +1.6 %, dropped. Its report names this layout as the
+  next step.
+- **Must hold:** the same contacts in the same order (each cell keeps its ids descending); the SIMD and the no-SIMD build;
+  the other readers of `cellHead` and `next`. The fork builds with `-ffast-math`: compare the contact lists, do not assume.
+- **Kernel:** `liquidFunPassProfileMicrobench.mjs`. **Scenes:** `liquidFunStress ?water=1.5` and `liquidFunBodyCouple`.
+
+## E-609 — sprites collected and persisted four consecutive ids at a time
+
+`preRenderCollect.c` (`walk`), `preRenderEmit.c` (`persist_walk`).
+
+- **Today:** one sprite at a time: five pose words compared and stored, then key, type and index.
+- **Premise:** in `bunnyMark`, collect was 43.9 % and persist 17.0 % of pre-render (R-0903). At 350 000 sprites the worker
+  is 5.9 ms (R-1998).
+- **Build:** a type's active list is kept sorted, so `ids[k + 3] - ids[k] == 3` proves four neighbours, whose columns load
+  and compare as lanes with no gather. For plain sprites only (no bodies, no y-sort); anything unusual in the four takes
+  today's row.
+- **Arithmetic:** collect 1.3 to 1.8 times and persist 1.2 to 1.5 save 1.1 to 2.1 ms of 5.9. Memory may cap it.
+- **Know before starting:** the GPU limits `bunnyMark` first. This frees a worker; it may not add sprites.
+- **Must hold:** identical bits, the `differs` flags and NaN included. Predator must not pay.
+- **Kernels:** `preRenderCollectWasmMicrobench.mjs` (case `bunny`), then `preRenderPersistWasmMicrobench.mjs --variant keyed`.
+
+## E-611 — the bullets' cast with E-607's screen, and polygon edges two at a time
+
+`bulletTick.c`: `cast`, `shape_distance`, `ray_polygon`, `compound_distance`. It has no lanes today.
+
+- **Premise:** 6.27 ms with compound props (R-2433), 3.7 with circles and boxes. In Predator, 16.8 % of a small worker
+  (R-1100): nothing there. The cast's share of the tick is not on record: **read it first**.
+- **Build, two changes judged apart:** (a) E-607's screen, its far limit at the closest hit so far; (b) a polygon's edges
+  two at a time in doubles, since its vertices and normals are already in a row. Compound props are mostly (b).
+- **Why third and not last:** E-607 puts the screen beside these shape tests, so (a) is little new code. It starts after
+  E-607 is merged.
+- **Must hold:** bit for bit with `tests/reference/bulletTickJs.mjs`.
+- **Kernel:** `bulletTickWasmMicrobench.mjs`, `storm` for (a), `pieces` for (b).
+
+## E-610 — compound solids: their edges in lanes, before the bins
+
+`solidSegments.c`, `collect_solid_f32x4`.
+
+- **Today:** the lanes run over an edge's bins, but an edge covers 1.5 to 3 bins, so they are mostly half empty. What an edge
+  costs before that is scalar, and half the edges of a closed solid face away and are dropped after paying it.
+- **Premise:** 48 % of `compoundVisPoly`'s pre-render (R-1229), 7.5 ms (R-1776).
+- **Build:** two edges a step in doubles through placing, facing and range. Only those that survive reach the bins.
+- **Arithmetic:** 1.2 to 1.4 times the kernel is −8 to −14 % there. No demo is known to be held by it.
+- **Before:** W1 tried lanes over the bins only.
+- **Kernel:** `solidSegmentsWasmMicrobench.mjs`.
+
+## E-612 — the neighbour gather's reject in lanes
+
+`spatialGather.c`, `gather`.
+
+- **Premise:** 42.4 % of Predator's spatial (R-1100), before R-2418. Three candidates in four are rejects.
+- **Build:** four candidates tested in float32 with slack; a group with no survivor is dropped. An export of its own, so
+  Boids keeps its loop byte for byte.
+- **Before:** E-147 did this inside the shared loop: Predator −1.8 %, Boids 3 % worse. Since then E-329 tests the range
+  before touching the marks, which was half of what stood in the way.
+- **Expect a tie:** it waits on memory, and kernel gains here have reached the scene at a tenth to a half of their size. The
+  Chrome replay (`spatialGatherReplayKernel.mjs`) on a fresh capture decides; no scene unless it reads 10 % or more.
+
+## E-613 — neighbour aggregates, four neighbours a step
+
+`spatialPublish.c`, `publish_row_agg`.
+
+- **Premise:** the aggregates add 3.04 ms per 100 000 boids (R-2101); Boids' spatial is 7.6 to 7.9 ms.
+- **Cheaper first:** each neighbour pays two divisions. One division, still scalar, may take most of the gain.
+- **Know before starting:** two lanes and a branchless form both lost on a sister kernel, and sums in lanes change the last
+  bits, so the flock moves slightly differently.
+- **Kernel:** `neighborAggregatesMicrobench.mjs`.
+
+## E-614 — the other rays on E-607's kernel
+
+`Ray.cast`, `castWithInfo`, `linecast*`, `castAll`. They are 2 to 3 times as fast on paper, and no demo casts enough of them
+to show it (85 % of logic in `rayStress`, R-0701). It is JavaScript moving to C, which needs the owner's yes. It waits for a
+game that asks for it, or for E-607 to leave two copies of the grid walk worth joining.
+
+## Looked at and left alone
+
+- **The facing pass** (logic): an addition to E-597, about 0.1 ms of a worker under 2. E-597's own next step goes first.
+- **W15, the pose publish in C:** measured, 608 to 189 µs on Boids' slots (R-2434), and closed by the owner.
+- **Box2D:** the contact solver and the tree rebuild are four wide already. Finalize, collide and recycling wait on
+  scattered memory. The integrate loops are small at one substep.
+- **The rest of LiquidFun** (solvers, pressure, weight): order matters, 1 to 11 % each.
+- **The lights' kernels, particles, sway, decals, painter radix, atlas pixels:** in lanes already; R-2348 found no light
+  kernel left to widen.
+- **`publish_batch`, `emit_rows`, `meshCorners`:** loads and stores, no arithmetic to widen.
+- **The grid rebuild, flowfield, A\*, tweens, contact dispatch, state machines:** scattered writes, queues, or a game's own
+  code.
