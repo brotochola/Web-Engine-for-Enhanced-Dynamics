@@ -47,7 +47,7 @@ import { applyMipmapBias } from '../render/mipmapBias.js';
 import { RepeatPrograms } from '../render/repeatPrograms.js';
 import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { registerTwinLevelsUpload } from '../render/twinLevels.js';
-import { applyPixelSnap } from '../render/pixelSnap.js';
+import { applyParticleSnap, applyPixelSnap } from '../render/pixelSnap.js';
 import { gbufWanted, writeGbufWords } from '../render/gbufWord.js';
 import { unshadedQuadPositions } from '../render/unshadedComposite.js';
 import {
@@ -4022,6 +4022,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         );
       }
       await Promise.all(shaderFetches);
+      if (this.atlasScaleMode === 'nearest') applyParticleSnap(sh, this._useWebGpu, this.pixelSnapCorners);
       loadMark('particle shaders fetched');
     }
   }

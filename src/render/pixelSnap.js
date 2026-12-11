@@ -102,9 +102,8 @@ export function particleSnapWgsl(source, corners = true) {
 }
 
 /**
- * The engine's sprite and particle sources with the snap, in place: WebGL's spriteVert and gpuParticleVert, WebGPU's
- * sprite and gpuParticle. Every sprite program (indexed, by row, G-buffer, pixel depth, the opaque pass) and every particle
- * pass is made from them.
+ * The engine's sprite source with the snap, in place: WebGL's spriteVert, WebGPU's sprite. Every sprite program (indexed,
+ * by row, G-buffer, pixel depth, the opaque pass) is made from it.
  * @param {Record<string, string>} shaders the Pixi worker's engine shaders
  * @param {boolean} webgpu
  * @param {boolean} [corners] renderer.pixelSnapCorners: an axis-aligned sprite's corners on the grid (default), else its origin
@@ -113,6 +112,13 @@ export function applyPixelSnap(shaders, webgpu, corners = true) {
   const key = webgpu ? 'sprite' : 'spriteVert';
   if (typeof shaders[key] !== 'string' || shaders[key].includes('weedSnapXY')) return;
   shaders[key] = webgpu ? pixelSnapWgsl(shaders[key], corners) : pixelSnapGlsl(shaders[key], corners);
+}
+
+/**
+ * applyPixelSnap for the particles' source, which every particle pass is made from. Apart from it: a scene's particle
+ * shaders come after the sprites', and only to a scene that has particles.
+ */
+export function applyParticleSnap(shaders, webgpu, corners = true) {
   if (webgpu) shaders.gpuParticle = particleSnapWgsl(shaders.gpuParticle, corners);
   else shaders.gpuParticleVert = particleSnapGlsl(shaders.gpuParticleVert, corners);
 }

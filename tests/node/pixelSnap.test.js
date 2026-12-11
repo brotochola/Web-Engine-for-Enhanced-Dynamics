@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPixelSnap, particleSnapGlsl, particleSnapWgsl, pixelSnapGlsl, pixelSnapWgsl } from '../../src/render/pixelSnap.js';
+import { applyParticleSnap, applyPixelSnap, particleSnapGlsl, particleSnapWgsl, pixelSnapGlsl, pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const read = readEngineShader;
@@ -38,11 +38,13 @@ test('N-271: applyPixelSnap changes the backend\'s sprite and particle sources o
   const gl = { spriteVert: read('instancedSprite.vert.glsl'), gpuParticleVert: read('gpuParticle.vert.glsl'), sprite: 'untouched' };
   applyPixelSnap(gl, false);
   applyPixelSnap(gl, false);
+  applyParticleSnap(gl, false);
   assert.equal(count(gl.spriteVert, 'vec2 weedSnapXY('), 1);
   assert.equal(count(gl.gpuParticleVert, 'vec2 weedSnapXY('), 1);
   assert.equal(gl.sprite, 'untouched');
   const gpu = { sprite: read('instancedSprite.wgsl'), gpuParticle: read('gpuParticle.wgsl') };
   applyPixelSnap(gpu, true);
+  applyParticleSnap(gpu, true);
   assert.equal(count(gpu.sprite, 'fn weedSnapXY('), 1);
   assert.equal(count(gpu.gpuParticle, 'fn weedSnapXY('), 1);
 });
@@ -120,10 +122,10 @@ test('N-302: corners on the grid leave no seam between pieces edge to edge at a 
 });
 
 test('N-302: renderer.pixelSnapCorners false snaps every sprite\'s origin, its size on screen kept', () => {
-  const gl = { spriteVert: read('instancedSprite.vert.glsl'), gpuParticleVert: read('gpuParticle.vert.glsl') };
+  const gl = { spriteVert: read('instancedSprite.vert.glsl') };
   applyPixelSnap(gl, false, false);
   assert.ok(gl.spriteVert.includes('vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, false);'));
-  const gpu = { sprite: read('instancedSprite.wgsl'), gpuParticle: read('gpuParticle.wgsl') };
+  const gpu = { sprite: read('instancedSprite.wgsl') };
   applyPixelSnap(gpu, true, false);
   assert.ok(gpu.sprite.includes('let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), false);'));
 });
