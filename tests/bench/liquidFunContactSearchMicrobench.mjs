@@ -12,14 +12,18 @@
  *   node tests/bench/liquidFunContactSearchMicrobench.mjs [--water 1.5] [--steps 600] [--rounds 9] [--output path]
  *   --check: the comparison alone, nothing timed.
  */
-import { instantiateBox2dWasm } from './wasmLfBenchLib.mjs';
+import { upperMedian } from './benchMath.js';
+import { instantiateBox2dWasm, lfPasses } from './wasmLfBenchLib.mjs';
 import { checksumInts, isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
 import { abab, instantiateKernel, machineState, warmWasm } from './wasmKernelHelpers.mjs';
 
 const RADIUS = 8;
 const CONTACT_WORDS = 4;
 
-/** liquidFunStressScene's particles after `steps` steps of 1/60 s: { x, y } in particle order. */
+/**
+ * liquidFunStressScene's particles after `steps` steps of 1/60 s: { x, y } in particle order, and what the shipped module's
+ * own grid and contact passes took (one thread, µs, the median of the last steps): the list side has to be near them.
+ */
 export function stressParticles(water, steps) {
   const { fn, memory } = instantiateBox2dWasm();
   const world = fn('create_world')(0, 980, 100, 30, 0.7, 3, 4000, 1);
@@ -41,10 +45,17 @@ export function stressParticles(water, steps) {
     group(3020, 300, 3380, 500, 0, 0, 0.5, 0, 0, 0, 1, 1, 3),
   ];
   if (made.some((g) => g < 0)) throw new Error(`groups ${made}`);
-  for (let i = 0; i < steps; i++) fn('step_world')(world, 1 / 60, 1);
+  fn('set_lf_pass_profile')(1);
+  const passes = { grid: [], findContacts: [] };
+  for (let i = 0; i < steps; i++) {
+    fn('step_world')(world, 1 / 60, 1);
+    if (i < steps - 15) continue;
+    const { passMs } = lfPasses(fn);
+    for (const name of Object.keys(passes)) passes[name].push(passMs[name] * 1000);
+  }
   const n = fn('get_particle_count')();
   const column = (name) => new Float32Array(memory.buffer, fn(name)(), n).slice();
-  return { x: column('get_particle_x_byte_offset'), y: column('get_particle_y_byte_offset') };
+  return { x: column('get_particle_x_byte_offset'), y: column('get_particle_y_byte_offset'), shippedUs: { grid: upperMedian(passes.grid), findContacts: upperMedian(passes.findContacts) } };
 }
 
 /** The kernel bound to these particles: each side's calls, and the contacts it leaves. */
@@ -96,7 +107,8 @@ async function main() {
   const args = parseArgs();
   const water = Number(args.water ?? 1.5);
   const steps = Number(args.steps ?? 600);
-  const bound = bindSearch(stressParticles(water, steps));
+  const particles = stressParticles(water, steps);
+  const bound = bindSearch(particles);
   const { n, s, kernel, found } = bound;
   const want = contactsOf(bound, 'list');
   for (const side of ['runs', 'lanes']) {
@@ -121,7 +133,7 @@ async function main() {
     findLanes: () => kernel.find_lanes(s, 0, n),
   }, { rounds: Number(args.rounds ?? 9), label: `water ${water} step ${steps}` });
   for (const [name, c] of Object.entries(result.cases)) console.log(`${name} ${(1e6 / c.opsPerSec).toFixed(1)} us`);
-  if (args.output) writeReport(String(args.output), { feature: 'liquidfun-contact-search', water, steps, particles: n, contacts, checksum, machine: machineState(), ...result });
+  if (args.output) writeReport(String(args.output), { feature: 'liquidfun-contact-search', water, steps, shippedUs: particles.shippedUs, shippedFindPerSec: 1e6 / particles.shippedUs.findContacts, particles: n, contacts, checksum, machine: machineState(), ...result });
 }
 
 if (isCli(import.meta.url)) await main();
