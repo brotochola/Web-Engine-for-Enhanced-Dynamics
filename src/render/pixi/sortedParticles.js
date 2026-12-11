@@ -1,5 +1,5 @@
 /**
- * The GPU particle layers that stand among the entities (a layer's `sortWithEntities`), for one renderer worker. Nothing
+ * The particles that stand among the entities (their own, and a layer's of `sortWithEntities`), for one renderer worker. Nothing
  * is sorted and the entities' batch is not cut: each pixel of the particles tests the depth, which holds the floor place of
  * the sprite shown there. The sprites leave it themselves in a view with pixel depth (pixelDepth.js); in any other, a
  * depth-only draw after theirs does (placeMark.js), only while such a layer has live particles.
@@ -69,13 +69,15 @@ export class PixiSortedParticles {
     let missing = '';
     if (!GpuParticles.sortsWithEntities(this.worker.config)) missing = 'renderer.ySort';
     else if (info.look && !PLACED_BLENDS.has(blend)) missing = 'a containerBlend of "normal" or "add" under its look shader';
-    if (missing !== '') console.warn(`WeedJS: GPU particle layer "${info.name}" draws at its zIndex: sortWithEntities needs ${missing}`);
+    if (missing !== '') console.warn(`WeedJS: particle layer "${info.name}" draws at its zIndex: sortWithEntities needs ${missing}`);
     return missing === '';
   }
 
-  /** Once the custom layers are made: the sorted ones' draws into the entities' root. */
+  /** Once the layers are made: the sorted ones' draws into the entities' root, with the entities' own particles. */
   init() {
-    const sorted = this.worker.customLayers.list.filter((cl) => cl.gpu !== null && cl.gpu.sorted);
+    const { customLayers, particleLayers } = this.worker;
+    const sorted = customLayers.list.filter((cl) => cl.gpu !== null && cl.gpu.sorted);
+    if (particleLayers.entities !== null && particleLayers.entities.gpu.sorted) sorted.unshift(particleLayers.entities);
     if (sorted.length === 0) return;
     this.layers = sorted.map((cl) => (cl.gpu.look ? this._lookLayer(cl) : this._plainLayer(cl)));
     this._root = new Container();
@@ -155,11 +157,13 @@ export class PixiSortedParticles {
       else picture.hide();
       return shown;
     }
+    // The entities' own are in their layer's display object, which has its alpha.
+    const alpha = display === worker._entitiesRoot ? 1 : display.alpha;
     soft.visible = shown;
-    soft.alpha = display.alpha;
+    soft.alpha = alpha;
     if (solid !== null) {
       solid.visible = shown;
-      solid.alpha = display.alpha;
+      solid.alpha = alpha;
     }
     return shown;
   }

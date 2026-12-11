@@ -192,6 +192,7 @@ import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
+import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
@@ -250,8 +251,6 @@ function drawnBlendMode(container) {
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { RingTextures } from '../render/gpuRingArray.js';
-import { cameraViewBox } from '../render/viewBox.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
@@ -317,8 +316,6 @@ const PIXI = Object.freeze({
 
 /** E-475: the longest the worker waits for its programs' links before it reports ready (a driver that never answers). */
 const LINK_AHEAD_WAIT_MS = 20000;
-/** Screen px round the view in which GPU particles are drawn too (updateGpuParticleLayers). */
-const GPU_PARTICLE_VIEW_MARGIN = 32;
 /** N-458: how long the renderer's boot waits for a WebGL context lost while it ran. */
 const BOOT_RESTORE_WAIT_MS = 10000;
 
@@ -410,21 +407,14 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesGlowBatch = null;
     this.spriteMesh = null; // entitiesBatch.mesh alias for layer refs
     this.spriteGlowMesh = null; // entitiesGlowBatch.mesh
-    /** @type {GpuParticleLayerBatch[]} */
-    this._gpuParticleBatches = [];
     // WebGL: the rings' record textures, made and filled here (E-157); null until the first GPU particle layer.
     this._gpuRecordTextureOps = null;
-    this._ringTexturesGl = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
     // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
     // layers': keyedFollowerOptions), which a new clip table re-points with it.
     this._keyedFollowers = [];
-    // The sim clock of updateGpuParticleLayers: a typed array, so no double crosses a call.
-    this._gpuClock = new Float64Array(1);
-    // The world in view, for the GPU particles worth drawing (updateGpuParticleLayers).
-    this._gpuParticleView = new Float32Array(4);
     this._rqIdxEntity = null;
     this._rqIdxGlow = null;
     /** SST-0: true until the first frame drawn once the game runs posts this worker's load marks. */
@@ -745,6 +735,7 @@ class PixiRenderer extends AbstractWorker {
     this._colliderFillLayerCount = -1;
     // N-256 PW-3: the custom layers' runtimes, targets, look shaders and compute passes (src/render/pixi/customLayers.js).
     this.customLayers = new PixiCustomLayers(this);
+    this.particleLayers = new PixiParticleLayers(this);
     this.sortedParticles = new PixiSortedParticles(this);
     // N-256: the custom layers' look shaders, made, swapped and unbound (src/render/pixi/lookShaders.js).
     this.lookShaders = new PixiLookShaders(this);
@@ -1015,7 +1006,7 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.DRAW_CALLS] = this.drawCallCount;
 
         const totalVisibleSprites =
-          this.visibleEntityCount + this.visibleParticleCount + this.visibleDecorationCount;
+          this.visibleEntityCount + this.particleLayers.drawn + this.visibleDecorationCount;
 
         const instancedBatchCount =
           (this.entitiesBatch ? 1 : 0) +
@@ -1026,7 +1017,7 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.DECORATION_SPRITES] = instancedBatchCount;
         this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
         this.stats[RENDERER_STATS.VISIBLE_ENTITIES] = this.visibleEntityCount;
-        this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.visibleParticleCount;
+        this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
         this.stats[RENDERER_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
         this.stats[RENDERER_STATS.MSG_MS] = this.messageTimeThisFrame;
         this.stats[RENDERER_STATS.LIGHTS_MS] = this.lightsTimeThisFrame;
@@ -1754,8 +1745,8 @@ class PixiRenderer extends AbstractWorker {
       if (cl.batch) cl.batch.setAtlasSource(src);
       if (cl.fillBatch) cl.fillBatch.setAtlasSource(src);
       if (cl.uvFillBatch) cl.uvFillBatch.setAtlasSource(src);
-      if (cl.gpu) cl.gpu.setTextures(src, this.assets.texLutSource, this.assets.gpuAnimStartSource);
     }
+    this.particleLayers.setTextures(src);
     this._bindLutToBatches();
   }
 
@@ -1872,11 +1863,6 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /** What the GPU particles' rings keep on WebGL (gpuRingArray.js), made for the first layer; null: WebGPU, buffers. */
-  _ringTextures() {
-    if (!this._useWebGpu && this._ringTexturesGl === null) this._ringTexturesGl = new RingTextures(this.pixiApp.renderer);
-    return this._ringTexturesGl;
-  }
-
   /**
    * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
    * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
@@ -1965,23 +1951,6 @@ class PixiRenderer extends AbstractWorker {
       const at = b * block * 4;
       device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
     }
-  }
-
-  /** Every frame: the GPU particles emitted since the last one up, and what each ring draws in this view. */
-  updateGpuParticleLayers() {
-    const batches = this._gpuParticleBatches;
-    if (batches.length === 0) return;
-    Time.readSimNowInto(this._gpuClock, 0);
-    const zoom = this._renderZoom || 1;
-    const view = this._gpuParticleView;
-    cameraViewBox(view, this._renderCameraX, this._renderCameraY, this.canvasWidth / zoom, this.canvasHeight / zoom, this._renderCameraRot || 0);
-    // A particle's call ends and stands where its numbers say within a frame of them; a few screen px are wider still.
-    const margin = GPU_PARTICLE_VIEW_MARGIN / Math.min(1, zoom);
-    view[0] -= margin;
-    view[1] -= margin;
-    view[2] += margin;
-    view[3] += margin;
-    for (let i = 0; i < batches.length; i++) batches[i].update(this._gpuClock, view);
   }
 
   _entityYSort() {
@@ -2917,7 +2886,7 @@ class PixiRenderer extends AbstractWorker {
       }
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
-      this.updateGpuParticleLayers();
+      this.particleLayers.update();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
       // N-518: the decal tiles go up after the queue wait. Before it (E-339, with a flush) the scan and the claims ran
@@ -3865,6 +3834,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         if (built !== null) builds.push(built);
       }
     }
+    this.particleLayers.buildPipelinesAhead(ahead, canvas);
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
       ahead(this.lighting.lightingMesh, this.lighting.lightingMesh.shader, this.lighting.lightingMesh.geometry, this.lighting.lightingRT, 'normal');

@@ -32,7 +32,6 @@ import {
   packMeshUvVertsPaint,
   trackMeshFillPose,
 } from '../colliderFillBatch.js';
-import { GpuParticleLayerBatch } from '../gpuParticleBatch.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../instancedSpriteBatch.js';
 import { LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { bindPainterRadix, wasmPainterState } from '../painterRadixClient.js';
@@ -120,6 +119,7 @@ export class PixiCustomLayers {
   async initialize(data, meshMemoryBound = false) {
     const prev = this.list || [];
     this.worker.sortedParticles.destroyAll();
+    this.worker.particleLayers.destroyAll();
     for (let i = 0; i < prev.length; i++) {
       const old = prev[i];
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
@@ -136,7 +136,6 @@ export class PixiCustomLayers {
         this.worker._releaseTextureBindGroups(old.worldRt);
         old.worldRt.destroy(true);
       }
-      if (old && old.gpu) old.gpu.destroy();
       if (old && old.earlierPasses) this.worker.lookPasses.destroy(old);
       // N-465: the layer's targets let go of too (a shared picture target given back, E-525; its own picture target and
       // its look's output destroyed), and its sprite off the stage. Workers kept across scenes (SST-9) run this again.
@@ -158,7 +157,6 @@ export class PixiCustomLayers {
     // DX-ONEPATH step 2: the old layers' batches no longer follow the entities batch's statics.
     this.worker._keyedFollowers = this.worker._keyedFollowers.filter((b) => b === this.worker.entitiesGlowBatch);
     this.byId = {};
-    this.worker._gpuParticleBatches = [];
     if (!meshMemoryBound) await this.worker.meshLayers.bindMemory(data);
     if (!data.layerData) return;
 
@@ -299,25 +297,13 @@ export class PixiCustomLayers {
       if (isGpu) {
         const info = GpuParticles.layerOf(layerId);
         if (!info) continue;
-        if (!this.worker.assets.gpuAnimStartSource) this.worker.assets.rebuildGpuAnimStartLookup();
         const looks = !!(hasShader && config.shaderFragment);
-        const blend = looks ? containerBlend : layerObj.blendMode;
-        gpuBatch = new GpuParticleLayerBatch({
-          info,
-          sorted: this.worker.sortedParticles.takes(info, blend),
-          textures: this.worker._ringTextures(),
-          shaders: this.worker._engineShaders,
-          atlasSource: this.worker.assets.resolveAtlasSource(),
-          lutSource: this.worker.assets.texLutSource,
-          animStartSource: this.worker.assets.gpuAnimStartSource,
-          blendMode: blend,
-          additive: !looks && blend === 'add',
-          pixelSnap: !!config.gpuParticles?.pixelSnap,
+        gpuBatch = this.worker.particleLayers.makeBatch(info, {
+          blend: looks ? containerBlend : layerObj.blendMode,
           look: looks,
+          pixelSnap: !!config.gpuParticles?.pixelSnap,
           label: `gpu-particles-${layerName}`,
         });
-        gpuBatch.container.blendMode = blend;
-        this.worker._gpuParticleBatches.push(gpuBatch);
       }
 
       let splatBatch = null;
@@ -573,6 +559,7 @@ export class PixiCustomLayers {
     this.worker.screenLayers.finish();
     this.list = Object.values(this.byId);
     this.worker._bindLutToBatches();
+    this.worker.particleLayers.initEntities();
     this.worker.sortedParticles.init();
     this.worker._collectSunLayers();
 
@@ -698,7 +685,7 @@ export class PixiCustomLayers {
         densityMesh = cl.splatBatch.mesh;
         cl.prevCount = views?.count ? views.count[0] | 0 : 0;
       } else if (cl.gpu) {
-        // Updated this frame by updateGpuParticleLayers; with a look shader, its density pass is drawn here.
+        // Updated this frame (particleLayers.js); with a look shader, its density pass is drawn here.
         if (cl.rt) {
           const live = cl.gpu.drawnParticles > 0;
           // E-431: a layer drawn at its resolution with no look shows nothing, and draws nothing, while no particle lives.
