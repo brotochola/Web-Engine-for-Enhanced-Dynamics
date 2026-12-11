@@ -1,11 +1,11 @@
 /**
  * The bullet tick kernel (E-76 W19, wasm/bulletTick.c), shared by its test and its bench.
  *
- * `bulletWorld` lays every column BulletPool.tick and its Ray.linecastDir read and write in one shared
- * WebAssembly.Memory, as Phase 4's block holds them: the bullets, Transform, Collider, the spatial grid (16-bit
- * ids, or 32-bit with `idBytes` 4, the owners too), and the kernel's own regions (the active list at the pool's
- * slot width: u32 past 65 535 bullets) (the active list and impacts it writes, the returned list, its stamps,
- * results and table). It binds them where the shipped code reads them, so BulletPool.tick runs the JS on the
+ * `bulletWorld` lays every column BulletPool.tick reads and writes in one shared WebAssembly.Memory, as the engine block
+ * holds them: the bullets, Transform, Collider with `fixtures` pieces and `chainPoints` points (none by default), the
+ * spatial grid (16-bit ids, or 32-bit with `idBytes` 4, the owners too), and the kernel's own regions (the active list at
+ * the pool's slot width, u32 past 65 535 bullets, and impacts it writes, the returned list, its stamps, results and
+ * table). It binds them where the shipped code reads them, so the JS tick (tests/reference/bulletTickJs.mjs) runs on the
  * same bytes the kernel reads; `bind` points them back at this world.
  */
 import { BulletComponent } from '../../src/components/bulletComponent.js';
@@ -13,15 +13,20 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { Grid } from '../../src/core/grid.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
+import { ChainPoints } from '../../src/core/chainPoints.js';
+import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { BULLET_TICK_SLOTS, bindBulletTick } from '../../src/core/bulletTickClient.js';
 
 const MAX_POLYGON_VERTICES = 8;
+const NO_FIXTURE = 0xffff;
 
 /**
  * @param {{ bullets: number, entities: number, cols: number, rows: number, cellSize: number, perCell: number,
- *   impacts: number, idBytes?: number }} size
+ *   impacts: number, idBytes?: number, fixtures?: number, chainPoints?: number }} size
  */
-export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, impacts, idBytes = 2 }) {
+export function bulletWorld({
+  bullets, entities, cols, rows, cellSize, perCell, impacts, idBytes = 2, fixtures = 0, chainPoints = 0,
+}) {
   const Ids = idBytes === 4 ? Uint32Array : Uint16Array;
   const Slots = bullets > 65535 ? Uint32Array : Uint16Array;
   const cellByteSize = 4 + perCell * idBytes;
@@ -40,6 +45,12 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     ['cPvx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPvy', Float32Array, entities * MAX_POLYGON_VERTICES],
     ['cPnx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPny', Float32Array, entities * MAX_POLYGON_VERTICES],
     ['cTrigger', Uint8Array, entities],
+    ['fActive', Uint8Array, fixtures], ['fNext', Uint16Array, fixtures], ['fVertCount', Uint8Array, fixtures],
+    ['fVx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fVy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
+    ['fNx', Float32Array, fixtures * MAX_POLYGON_VERTICES], ['fNy', Float32Array, fixtures * MAX_POLYGON_VERTICES],
+    ['fHead', Uint16Array, entities],
+    ['pXY', Float32Array, chainPoints * 2], ['pBegin', Int32Array, entities], ['pCount', Uint16Array, entities],
+    ['pLoop', Uint8Array, entities],
     ['grid', Uint8Array, cols * rows * cellByteSize],
     ['activeOut', Slots, bullets + 1], ['impacts', Float32Array, impacts * 6],
     ['returned', Uint32Array, bullets], ['stamp', Uint32Array, entities],
@@ -56,6 +67,8 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = new Ctor(memory.buffer, offsets[name], len);
+  v.fHead.fill(NO_FIXTURE);
+  v.pBegin.fill(-1);
 
   /** Point the components, the grid and the pool at this world (several worlds can share a page). */
   const bind = () => {
@@ -95,6 +108,23 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     Collider.polyNormalX = v.cPnx;
     Collider.polyNormalY = v.cPny;
     Collider.isTrigger = v.cTrigger;
+    // A scene without a pool has none of its columns.
+    const fx = fixtures > 0 ? v : {};
+    ColliderFixture.active = fx.fActive ?? null;
+    ColliderFixture.next = fx.fNext ?? null;
+    ColliderFixture.vertCount = fx.fVertCount ?? null;
+    ColliderFixture.vertexX = fx.fVx ?? null;
+    ColliderFixture.vertexY = fx.fVy ?? null;
+    ColliderFixture.normalX = fx.fNx ?? null;
+    ColliderFixture.normalY = fx.fNy ?? null;
+    ColliderFixture.head = fx.fHead ?? null;
+    ColliderFixture.maxCount = fixtures;
+    ColliderFixture._entityCount = entities;
+    const ch = chainPoints > 0 ? v : {};
+    ChainPoints.xy = ch.pXY ?? null;
+    ChainPoints.begin = ch.pBegin ?? null;
+    ChainPoints.count = ch.pCount ?? null;
+    ChainPoints.loop = ch.pLoop ?? null;
     Grid.cellSize = cellSize;
     Grid.invCellSize = 1 / cellSize;
     Grid.gridWidth = cols;
@@ -126,8 +156,40 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
       }
     }
   };
+  let usedFixtures = 0;
+  let usedPoints = 0;
+  /** Entity e as a compound polygon of these convex pieces, each [[x, y], ...] with its inside on the left. */
+  const compound = (e, pieces) => {
+    v.cShape[e] = 2;
+    v.cFixtureCount[e] = pieces.length;
+    for (const points of pieces) {
+      const fi = usedFixtures++;
+      v.fActive[fi] = 1;
+      v.fNext[fi] = v.fHead[e];
+      v.fHead[e] = fi;
+      v.fVertCount[fi] = points.length;
+      points.forEach(([x, y], k) => {
+        const [x1, y1] = points[(k + 1) % points.length];
+        const length = Math.sqrt((x1 - x) ** 2 + (y1 - y) ** 2);
+        const at = fi * MAX_POLYGON_VERTICES + k;
+        v.fVx[at] = x;
+        v.fVy[at] = y;
+        v.fNx[at] = (y1 - y) / length;
+        v.fNy[at] = (x - x1) / length;
+      });
+    }
+  };
+  /** Entity e as a chain through these points, [[x, y], ...], solid on the right of its way. */
+  const chain = (e, points, loop) => {
+    v.cShape[e] = 3;
+    v.pBegin[e] = usedPoints;
+    v.pCount[e] = points.length;
+    v.pLoop[e] = loop ? 1 : 0;
+    v.pXY.set(points.flat(), usedPoints * 2);
+    usedPoints += points.length;
+  };
   return {
-    memory, views: v, offsets, insert, bind,
+    memory, views: v, offsets, insert, bind, compound, chain,
     layout: {
       tableByte: offsets.table, resultsByte: offsets.results, returnedByte: offsets.returned,
       stampByte: offsets.stamp, activeByte: offsets.activeOut, impactsByte: offsets.impacts,
