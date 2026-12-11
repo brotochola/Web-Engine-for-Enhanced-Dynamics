@@ -3681,8 +3681,9 @@ plan (2026-11-10) moved the sine alone to the GPU; that is step 1 here, and it d
 **What a game could notice (the owner's OK before the merge):**
 - A column written by hand (`DecorationComponent.tint[i] = …`) on a decoration without a parent marks nothing, so it would
   not show. **Decided (owner, 2026-12-11):** games use the facade or the setters by index (`Decoration.setTint(i, tint)`), and
-  nothing looks for a hand-written column. The guide says so. No demo writes one: Buenos Aires writes `alpha`, `localX` and
-  `localY` of its cars' lights, which are attached and stay on today's path.
+  nothing looks for a hand-written column. The guide says so. One demo writes one: Buenos Aires' lit windows
+  (`litWindows.js`, `alpha`), which move to `Decoration.setAlpha` with E-650. It also writes `alpha`, `localX` and `localY`
+  of its cars' lights, which are attached and stay on today's path.
 - `rotation` gives the swayed angle today: it would work it out when read, by the same formula.
 - `particle.swayFrequencyBuckets` and `decoration.swayDecimation` have no use left and go.
 
@@ -3723,6 +3724,87 @@ worker (R-1100). `updateDecorationSway` now returns there. Both workers ask one 
 skipped frames leave no trace: the first one back writes the same bytes (`decorationSwayWasm.test.js`).
 **Left as it was:** the screen test, whose flags the attached pass reads, and the sway of attached decorations, which that
 pass works out with their place.
+
+### E-650 Decorations that spawn, despawn and change while the game runs
+
+**Asked by the owner, 2026-12-11. Plan only, nothing is built.** A game that leaves blood on its walls, breaks windows or
+cuts grass spawns, despawns, tints and fades decorations all the time, among hundreds of thousands that hold still. Today
+the engine is tuned for decorations placed at load.
+
+**Premise,** measured with the engine's own `DecorationPool` and a real particle worker in Node (R-2490: one thread, two
+runs, a 1920 x 1080 view of a world of Buenos Aires' size, random victims, 4 % swaying, none attached):
+
+| Live decorations | 20 000 | 336 000 (Buenos Aires) | 1 000 000 |
+| --- | --- | --- | --- |
+| `spawn` / `despawn`, each | 0.4 / 0.2 µs | 0.9 / 0.6 µs | 1.0 / 0.7 µs |
+| `setPosition` / `setTint` / `setAlpha`, each | 0.1 / 0.01 / 0.01 µs | 0.3 / 0.06 / 0.02 µs | 0.3 / 0.07 / 0.02 µs |
+| Particle worker, the frame after **one** despawn and one spawn | 0.1 ms | **3.9 to 4.1 ms** | **21 to 22 ms** |
+| Particle worker, the frame after **one** `setPosition` | 0.06 ms | **2.9 ms** | **18 ms** |
+| Particle worker, only the camera moves | 0.004 ms | 0.6 ms | 3.9 ms |
+
+Left out there: the texture's name and size lookups, attached decorations, and several workers at once.
+
+**Where it goes** (read in the code):
+1. *One change redoes everything.* When the list's count of changes moves, the particle worker copies the whole active list
+   (`copyActiveSnapshot`), then walks it again for each decoration's row (`indexDecorationSnapshot`, over half of the
+   time), for the swaying ones (`_swayKernelCount`) and for the attached ones (`_listAttachedDecorations`).
+2. *A move redoes the rows too.* `indexDecorationSnapshot` runs when the move count moves, but a move changes no row: it only
+   matters to its list of decorations outside the grid.
+3. *Two locks an operation.* Every spawn and despawn takes the list's spin lock and the grid's, one each for the whole pool,
+   and the particle worker holds the list's while it copies it whole. E-273 removed the despawn's walk under the lock
+   (logic -89.5 %); what is left of the waiting has not been measured since.
+4. *No real batches.* `spawnMany` is a loop of `spawn`, an entity's attached decorations despawn one by one, and there is no
+   despawn of many.
+5. *Tint and alpha are cheap to write, and nobody has measured what follows.* Pre-render compares each visible decoration
+   with what its slot last sent (`deco_key`), and Pixi sends a whole statics row (48 bytes) for each one that changed.
+   R-2220 saw it with sprites: 75 000 tints a frame cost Pixi 2.2 to 2.9 ms more and the GPU 18 to 32 %. A decoration
+   out of view costs nothing there.
+
+**Steps,** each its own commit, with the suites:
+
+0. *The scene and the kernel.* `decoChurnStressScene` grows instead of getting a twin; its defaults stay, so E-273's numbers
+   still compare. Today it cannot see this: 20 000 slots at most, it always despawns the last one spawned (the end of the
+   list, the kind case), and it changes no tint or alpha. New knobs: `planted` (still decorations, 336 000 and 1 000 000),
+   `victims=random`, `tints`, `alphas` and `moves` a frame, `attached`, `workers`. Four cases:
+
+   | Case | What it does each frame | Judged by |
+   | --- | --- | --- |
+   | one | 1 000 000 planted, 1 spawn and 1 despawn | particle |
+   | storm | 336 000 planted, 3 000 spawns and 3 000 despawns from 3 logic workers | logic, particle |
+   | paint | 20 000 tints and 20 000 alphas in view, no spawns | pre-render, Pixi, the GPU on both cards |
+   | all | storm and paint together, 2 000 moves too | every worker |
+
+   The kernel (`decorationChangeMicrobench.mjs`) is the table above made a catalog case: each operation, and the worker's
+   frame after 1, 100 and 3 000 changes.
+1. *The particle worker replays only what changed.* Every list change writes the row it touched into a ring beside the list,
+   under the lock it already takes. The worker takes the rows since its last count and fixes those alone: its copy, their
+   places, and the outside, swaying and attached lists (a decoration leaves one by swapping with the last, as E-273 does
+   in the active list). More changes than the ring holds, or `despawnAll`: the whole rebuild, as today. The ring holds a
+   sixteenth of the pool, at least 1 024 rows; the kernel says where the rebuild becomes the cheaper one.
+   **Bar:** with 336 000 live, the frame after one change within 0.1 ms of the camera-only frame (from about 4 ms to 0.7).
+2. *A move inside the grid rebuilds nothing.* Only one that crosses the grid's edge touches the outside list.
+3. *Real batches.* `spawnMany` pops its slots in one go, resolves its texture once, and takes each lock once; an entity's
+   attached decorations leave the same way. `Decoration.despawnMany(ids, count)` would be new API: **the owner's OK first.**
+4. *The locks,* only if the storm still shows logic waiting over 5 % of its time after 1 to 3 (the copy no longer holds the
+   list's lock for long). Then: the grid's lock split by region, or each worker's changes gathered and applied once a frame.
+5. *Tint and alpha,* by what the paint case shows. Candidates: a tint or an alpha sent alone in 8 bytes, as a changed texture
+   already is (E-492), and E-332 (decoration rows write their 7 statics every frame and read them back), parked until a
+   scene showed it. Buenos Aires' `litWindows.js` moves from the column to `Decoration.setAlpha`.
+
+**Tests:** a long random run of spawns, despawns, slots used again in the same frame, moves in and out of the grid, sway
+switched on, attached ones and their parents, checked every frame against a full rebuild: the same visible list in the same
+order, the same flags, the same members in each list. Then the ring overflowing, `despawnAll`, pools of both id widths, and
+real worker threads changing the list while the particle worker reads it.
+
+**Guards:** Buenos Aires, Predator, Misty Field and the procedural tree (its leaves grow, change colour and despawn), no
+worker 3 % worse. A still scene must stay free: the same two loads a frame as today.
+
+**Order:** the owner says when it starts. Step 0 touches only `tests/bench/` and waits for nothing. Steps 1 and 2 edit
+`particleWorker.js`, which DX-ONEEMIT (one emit, the CPU particles gone) is rewriting: after it merges. E-203
+(decorations drawn from a copy on the GPU) needs to know what changed as well: step 1's ring is made so that it can read
+it.
+
+**Size:** about two hours of work, plus a sitting of about ten minutes a step.
 
 ### E-204 Fill rate, step 0: GPU time, overdraw and mipmaps zoomed out
 
