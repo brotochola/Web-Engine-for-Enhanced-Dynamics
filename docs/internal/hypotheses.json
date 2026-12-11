@@ -29513,7 +29513,7 @@
       "id": "DX-ESBUILD",
       "kind": "dx",
       "area": "build",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "The bundles built with esbuild without losing their speed, in the kernels and in the scenes (N-172's question again, with a plan)",
       "aliases": [
@@ -29525,10 +29525,13 @@
       "refs": [
         "ESBUILD_PLAN.md#DX-ESBUILD"
       ],
-      "records": [],
-      "result": "",
-      "statusText": "Started 2026-12-11 at the owner's word (\"empezar con esbuild\"). Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
-      "next": "EB-1 (where the 53 s go) and EB-0 (the kernels through a build, which must first see N-172's known loss), then EB-2: webpack stays, esbuild minifies and Babel goes."
+      "records": [
+        "R-2466",
+        "R-2467"
+      ],
+      "result": "Build 59 -> 23 s with the same code in the bundles: a faster shader stripper, Babel out, the debug and the production build at once (R-2467). esbuild bundling: Predator at crowd 2.5 +10 % in logic with the cure, +36 % without (R-2466); minifying: +8 to 13 % gzip.",
+      "statusText": "Closed 2026-12-11: esbuild is not used (slower to run as ES module chunks, heavier as a minifier); webpack and Terser stay and a build takes 23 s instead of 59.",
+      "next": ""
     },
     {
       "id": "DX-SIMD",
@@ -53096,6 +53099,24 @@
       "commits": [
         "7a13931f"
       ]
+    },
+    {
+      "id": "R-2466",
+      "date": "2026-12-11",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "EB-1 and EB-0: where a build's 59 s go, and why esbuild's shared chunks run slower (bindings that cross a module file); the cure leaves Predator 10 % slower",
+      "verdict": "dropped",
+      "text": "EB-1 and EB-0 (2026-12-11, this PC, Ryzen 7 4800H).\n- **Where a build's 59 s went** (two runs, 58.3 and 59.9): Terser about 9.3 s in the production worker pass and 13 in the debug one, Babel 3.8 and more than 5, webpack alone 3.4 to 3.9 a pass, the wrapping passes 4.4 to 5.0, and 10.1 s in scripts/shaderStrip.js (stripShaderText).\n- **The tool:** tests/bench/kernelThroughBuild.mjs builds a kernel as one more worker entry of the real build and runs it in d8 (V8 16), webpack's output against a candidate's, 8 alternated rounds. It sees N-172's loss: esbuild's shared chunks take +33.5 % on the setters that write the same value (8 of 8), +13.8 % on new values (8 of 8), +18.0 % on neighbour rows (6 of 8); the A/A -0.9 to +1.3 %. Whole workers are level (-0.9, -6.2, +0.6 %). The ray, FSM and decoration-collect kernels show no clear loss.\n- **The cause:** a binding that crosses an ES module file. V8 keeps it in a cell and TurboFan loads the cell at each read, also inside the file that exports it, so a typed array's address and length never fold into the code. A local const for each import and each export (tests/bench/d8/moduleAliases.mjs) takes the kernels to +4.2 % (5 of 8) and -0.2 %. `const` written as `var`, constants not inlined and kept names each change nothing on their own.\n- **In the scene** the cure is most of it and not all: N-172's old trial (c7bd410d) against v0.16.0's webpack bundle, Predator at crowd 2.5, Chrome on the GTX 1650, window: as it was, logic +36 %, pre-render +16 %, renderer +15 %, physics +14 % (4 pairs, 0 of 4 won); with the local consts, logic 7.89 -> 8.82 ms (+10.3 %, 2 of 8 won), physics +10.9 %, renderer +8.5 %, pre-render +6.1 %, spatial +4.8 %, particle +1.6 % (8 pairs). What is left was not looked for. Dropped: the bar is today's speed."
+    },
+    {
+      "id": "R-2467",
+      "date": "2026-12-11",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "EB-2: esbuild as the minifier is 8 to 13 % heavier, dropped; a faster shader stripper, no Babel and both builds at once take a build from 59 to 23 s",
+      "verdict": "kept",
+      "text": "EB-2 (2026-12-11, this PC): esbuild as the minifier fails on size; the build got its speed from three other changes.\n- **esbuild minifying webpack's output** (terser-webpack-plugin's own esbuildMinify, no Babel): the production worker pass 21.0 -> 4.0 s, but the code 2 643 -> 2 736 KB raw and 798 -> 859 KB gzip (+7.6 %); with class names kept, which the engine needs, 2 836 and 899 (+12.7 %). The bar was 5 %. It does not remove the unused functions and classes inside a module's scope, which Terser does (the page's chunk 290 -> 335 KB). A player's download is not worth our seconds: dropped, no scene run.\n- **Babel out:** its targets support everything the engine writes, so it only printed the code again. Statement by statement the worker pass is the same with and without it (59 615 statements in the workers and their common chunk, none different; in the page only a module's number), 21.0 -> 13.3 s a pass. babel-loader and @babel/preset-env leave package.json.\n- **The shader stripper:** each needle's tails and heads kept once, under the character that meets the edge, and matched once a text instead of once a pass of the loop: 9.1 -> 3.3 s, the output the same byte for byte.\n- **The debug and the production build at once**, each worker pass in a folder of its own.\n- **Whole build: 59 -> 23 s** (23.9 and 22.8).\n- Not done: webpack's filesystem cache (1.5 s a pass when nothing changed, 6 s after an edit, but 27.6 s cold): a cache that can be stale is not worth it in what makes a release."
     }
   ],
   "leads": [
