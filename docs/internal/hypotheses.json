@@ -30223,7 +30223,9 @@
         "soft sprites and particles"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2492"
+      ],
       "result": "",
       "statusText": "Seen in the films of DX-ONEEMIT, 2026-12-11 (the zenithal particle scene: blood in the air near the lamp loses its glow). The particles are drawn after the entities and test the place mark, which holds only pixels of alpha 0.5 and up; the CPU particles stood in the painter's queue and the halo was drawn over them. In the guide and in NEXT_RELEASE.md.",
       "next": "The halos in a draw of their own after the particles, tested against the place mark (they are additive, so their order among themselves does not matter): only while a sorted layer has live particles and a halo is near them. Measure its draw in Predator's night fight."
@@ -30259,7 +30261,7 @@
       "id": "E-651",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-11",
       "title": "Predator's whole fight on WebGPU draws fewer frames with every particle on the GPU: 50 to 55 a second against 58",
       "aliases": [
@@ -30267,8 +30269,10 @@
         "particles WebGPU slower"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2491"
+      ],
+      "result": "Accepted by the owner 2026-12-11: WebGPU a little slower is fine, and so is the GPU's 0.8 ms more in Predator's big fight.",
       "statusText": "Found filming old against new before DX-ONEEMIT's merge, 2026-12-11 (installed Chrome, GTX 1650, 1280 x 720, 9 s from the scene's start): 57.7, 57.8, 58.6 old, 50.2, 54.6, 54.9 new. On WebGL the same films gave 57.7 and 57.0 old, 59.3 and 58.7 new. Films, not a sitting; the new side's rings hold 65 536 particles and lose none, the old pool ran out in some runs.",
       "next": "Take both sides' STEP_MS and GPU passes on WebGPU (webgpuFrameRecorder.mjs) in the first seconds, where each logic worker throws about 100 000 particles. First suspects: the buffer writes of the recipes (one a ring and frame, or one a call) and the place mark's second draw."
     },
@@ -53567,6 +53571,24 @@
       "title": "E-650's premise in Node: one decoration spawned, despawned or moved costs the particle worker 3 to 4 ms at 336 000 live, 18 to 22 ms at a million",
       "verdict": "note",
       "text": "**The premise of E-650, measured in Node; nothing built, no browser.** A throwaway script on main (758027c1) with the engine's own `DecorationPool` and setters (`buildPoolScene`) and a real particle worker (`workerHarness`): one thread, world 18 540 x 8 550, a 1920 x 1080 view at zoom 1, 4 % of the decorations swaying, none attached, no texture names. Operations: the median of 40 rounds of 4 096 on random victims. Worker: `refreshActiveDecorationSnapshot` + `updateDecorationScreen` + `_swayKernelCount`, the median of 139 frames. Two runs.\n\n| Live | spawn ns | despawn ns | setPosition ns | setTint ns | setAlpha ns | frame after one despawn + spawn | after one setPosition | camera only |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| 20 000 | 410 / 336 | 170 / 154 | 91 / 106 | 9 / 8 | 7 / 7 | 0.095 / 0.122 ms | 0.058 / 0.064 | 0.004 / 0.004 |\n| 336 000 | 882 / 899 | 579 / 640 | 275 / 291 | 62 / 63 | 16 / 17 | 4.057 / 3.865 ms | 2.970 / 2.910 | 0.688 / 0.595 |\n| 1 000 000 | 966 / 1 013 | 699 / 704 | 331 / 346 | 71 / 70 | 19 / 19 | 21.263 / 21.963 ms | 17.668 / 17.900 | 3.884 / 3.931 |\n\n- At 336 000 the frame after a change splits into the copy 0.27 to 0.33 ms, the screen test with its index 2.90 to 2.98 (0.6 of it the test itself), the swaying list 0.61 to 0.81.\n- One changed decoration costs what a thousand in the same frame cost there: the rebuild is whole either way.\n- setTint ran before setAlpha on the same ids, so it paid their cache misses and setAlpha did not.\n- Not covered: several workers on the two locks, attached decorations, the texture's lookups, pre-render, Pixi and the GPU. E-650's step 0 measures them.\n- Found on the way: Buenos Aires' `litWindows.js` writes the alpha column of world-owned decorations by hand; E-203's row said no demo did. The row is corrected."
+    },
+    {
+      "id": "R-2491",
+      "date": "2026-12-11",
+      "time": "16:05",
+      "timeFrom": "recorded",
+      "title": "E-651: the owner accepts WebGPU's few frames less, and the GPU's 0.8 ms more in the big fight",
+      "verdict": "answered",
+      "text": "**The owner's answer, 2026-12-11:** WebGPU is always a little slower, and that is fine (\"webgpu siempre es un toq mas lento, es ok\"). The GPU's extra 0.8 ms in Predator's big fight (2.13 to 2.95 ms on the GTX 1650, 7.2 to 8.1 on the Radeon) is fine too (\"no hay problema\"). Nothing to chase unless a game shows it."
+    },
+    {
+      "id": "R-2492",
+      "date": "2026-12-11",
+      "time": "16:05",
+      "timeFrom": "recorded",
+      "title": "N-640: the owner wants the halo over the particles behind it, next",
+      "verdict": "note",
+      "text": "**The owner wants it fixed, 2026-12-11:** blood behind a light's glow drawn over the glow looks wrong (\"imaginate particula de sangre atras del glow de una luz.. queda mal\"). Next after DX-ONEEMIT's merge. The plan in this row's next stands; show it on film, old against new, in a scene with lamps and blood at night."
     }
   ],
   "leads": [
