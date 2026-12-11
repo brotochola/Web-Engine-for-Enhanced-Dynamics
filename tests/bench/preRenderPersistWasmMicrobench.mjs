@@ -11,6 +11,8 @@
  *   keyed     (--variant keyed, E-557) a persist frame of a scene whose sprites go keyed (Pixi draws every frame before
  *             the next is emitted): emitSpriteQueue whole, so what it decides a frame is timed too
  *
+ *   --dead 0.05 leaves that share of the sprites out of the queue: the rows' ids then come in runs (of twenty there).
+ *
  *   js    the shipped functions, as emitSpriteQueue calls them
  *   wasm  the kernel as emitSpriteQueue calls it: the column table written (preRenderEmitClient.js), then
  *         the worker's _persistFrameWasm (the check and the poses-only pass in one walk, E-116) or its
@@ -154,16 +156,19 @@ export async function setupPersistKernel(opts = {}) {
   const cType = worker._renderableType;
   const cIndex = worker._renderableIndex;
   const cY = worker._renderableY;
-  const count = N;
-  for (let k = 0; k < count; k++) {
-    cType[k] = 0;
-    cIndex[k] = k;
-    cY[k] = Transform.y[k];
+  const alive = mulberry32(0xdead);
+  let count = 0;
+  for (let i = 0; i < N; i++) {
+    if (opts.dead && alive() < opts.dead) continue;
+    cType[count] = 0;
+    cIndex[count] = i;
+    cY[count] = Transform.y[i];
+    count++;
   }
   for (const q of worker.renderQueueBuffers) {
     for (let k = 0; k < count; k++) {
-      q.x[k] = Transform.x[k];
-      q.y[k] = Transform.y[k];
+      q.x[k] = Transform.x[cIndex[k]];
+      q.y[k] = Transform.y[cIndex[k]];
       q.rotC[k] = 1;
       q.rotS[k] = 0;
     }
@@ -259,7 +264,7 @@ async function main() {
   const args = parseArgs();
   const variant = String(args.variant || 'js');
   if (!['js', 'wasm', 'keyed'].includes(variant)) throw new Error(`unknown variant ${variant}`);
-  const k = await setupPersistKernel({ seed: Number(args.seed ?? 0xb0b), keyed: variant === 'keyed' });
+  const k = await setupPersistKernel({ seed: Number(args.seed ?? 0xb0b), keyed: variant === 'keyed', dead: Number(args.dead ?? 0) });
   if (variant === 'keyed') return mainKeyed(args, k);
   const persist = variant === 'wasm' ? k.persistWasm : k.persistJs;
   const remember = variant === 'wasm' ? k.rememberWasm : k.rememberJs;
