@@ -199,10 +199,11 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
     const uint16_t *ids16 = (const uint16_t *)(here + 4);
     const uint32_t *ids32 = (const uint32_t *)(here + 4);
 #define ID(k) (wideIds ? ids32[k] : (uint32_t)ids16[k])
-    for (uint32_t k = 0; k < count; k += 4) {
-      /* Four at a time through the screen; the cell's last one to three go straight to the exact test. */
-      uint32_t kept = k + 4 <= count ? screen_kept(&columns, &screen, past, ID(k), ID(k + 1), ID(k + 2), ID(k + 3))
-                                     : (1u << (count - k)) - 1;
+    /* Four at a time through the screen; the cell's last one to three go straight to the exact test, in a loop of their
+       own: in one loop with the others, rays took 10 % more on ARM. */
+    uint32_t k = 0;
+    for (; k + 4 <= count; k += 4) {
+      uint32_t kept = screen_kept(&columns, &screen, past, ID(k), ID(k + 1), ID(k + 2), ID(k + 3));
       for (; kept; kept &= kept - 1) {
         const uint32_t e = ID(k + (uint32_t)__builtin_ctz(kept));
         const double distance = entity_distance(t, e, r, a, b, mask, limit);
@@ -212,6 +213,14 @@ INLINE int32_t walk(const uint32_t *t, ray_t r, double xTo, double yTo, uint32_t
         *closest = limit = distance;
         past = screen_past(&screen, limit);
       }
+    }
+    for (; k < count; k++) {
+      const uint32_t e = ID(k);
+      const double distance = entity_distance(t, e, r, a, b, mask, limit);
+      if (!(distance >= 0 && distance < *closest)) continue;
+      hit = (int32_t)e;
+      if (any) return hit;
+      *closest = limit = distance;
     }
 #undef ID
     /* Every collider is in all the cells it covers: one farther on is past this cell's end. */
