@@ -201,6 +201,41 @@ function render(text, lexed, pin) {
   return { out: outChars.join(''), removed, outToRaw: Int32Array.from(outToRaw) };
 }
 
+const edgePartsOf = new WeakMap();
+
+/**
+ * The tails and the heads of `needles`, each once, under the character that meets the edge: a tail's first, a head's last.
+ * A part with no letter or digit (a line end, an indent, a comment's mark) is anywhere and says nothing of its needle.
+ * @param {string[]} needles one array for every text of a bundle: its parts are made once
+ * @returns {{ tails: Map<number, string[]>, heads: Map<number, string[]> }}
+ */
+function edgeParts(needles) {
+  let parts = edgePartsOf.get(needles);
+  if (parts) return parts;
+  const tails = new Set();
+  const heads = new Set();
+  for (const needle of needles) {
+    for (let k = 1; k < needle.length; k++) {
+      tails.add(needle.slice(k));
+      heads.add(needle.slice(0, k));
+    }
+  }
+  const byCharacter = (strings, at) => {
+    const map = new Map();
+    for (const part of strings) {
+      if (!WORD.test(part)) continue;
+      const c = part.charCodeAt(at < 0 ? part.length - 1 : at);
+      const list = map.get(c);
+      if (list) list.push(part);
+      else map.set(c, [part]);
+    }
+    return map;
+  };
+  parts = { tails: byCharacter(tails, 0), heads: byCharacter(heads, -1) };
+  edgePartsOf.set(needles, parts);
+  return parts;
+}
+
 /** Occurrences of `needle` in `text`, without overlap, as indexOf counts them (hasOnce, replaceOnce). */
 function occurrences(text, needle) {
   const at = [];
@@ -265,7 +300,13 @@ export function stripShaderText(text, { needles = [], joins = [] } = {}) {
     });
     found.push([needle, at]);
   }
-  const edgeNeedles = needles.filter((s) => s.length > 1);
+  // Where a needle crosses an edge: its tail starts there (its head is in text before it), or its head ends there.
+  const crossing = [];
+  const { tails, heads } = edgeParts(needles);
+  for (const p of edges) {
+    for (const tail of tails.get(text.charCodeAt(p)) ?? []) if (text.startsWith(tail, p)) crossing.push([p, p + tail.length]);
+    for (const head of heads.get(text.charCodeAt(p - 1)) ?? []) if (text.endsWith(head, p)) crossing.push([p - head.length, p]);
+  }
 
   let r = render(text, lexed, pin);
   for (let pass = 0; ; pass++) {
@@ -277,19 +318,7 @@ export function stripShaderText(text, { needles = [], joins = [] } = {}) {
     for (const [needle, at] of found) {
       for (const a of at) if (touched(a, a + needle.length)) pinRange(a, a + needle.length);
     }
-    for (const needle of edgeNeedles) {
-      const len = needle.length;
-      for (const p of edges) {
-        for (let k = 1; k < len; k++) {
-          // The needle's tail from k starts at p (its head is in text before p), or its head to k ends at p. A part with
-          // no letter or digit (a line end, an indent, a comment's mark) is anywhere: it says nothing of the needle.
-          if (p + len - k <= n && needle.charCodeAt(k) === text.charCodeAt(p) && text.startsWith(needle.slice(k), p) &&
-            touched(p, p + len - k) && WORD.test(needle.slice(k))) pinRange(p, p + len - k);
-          if (p - k >= 0 && needle.charCodeAt(k - 1) === text.charCodeAt(p - 1) && text.startsWith(needle.slice(0, k), p - k) &&
-            touched(p - k, p) && WORD.test(needle.slice(0, k))) pinRange(p - k, p);
-        }
-      }
-    }
+    for (const [a, b] of crossing) if (touched(a, b)) pinRange(a, b);
     if (pinned !== before) r = render(text, lexed, pin);
     // A needle found more often than in the text: the bytes under each occurrence stay as they were.
     const beforeCount = pinned;
