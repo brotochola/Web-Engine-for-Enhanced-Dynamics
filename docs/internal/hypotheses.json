@@ -11389,13 +11389,13 @@
     },
     {
       "id": "E-203",
-      "title": "Decoration sway in the vertex shader",
+      "title": "World decorations drawn from a copy on the GPU: the sway in the vertex shader, no walk over them every frame",
       "status": "open",
-      "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
+      "statusText": "Filed 2026-11-10 from a code review as the sway alone (R-0854). Plan rewritten 2026-12-11 after a talk with the owner: the decorations stay on the CPU with their whole API, the GPU draws from a copy. Nothing built; he says when.",
       "date": "2026-11-10",
       "result": "",
-      "next": "Deferred (large GPU project): only start if decoration sway becomes a bottleneck.",
-      "area": "particle",
+      "next": "Step 0 when the owner says: a million planted and up to 100 000 in view on today's main, then a bare draw with the sway in the vertex shader on both GPUs; stop there if it does not pay. After DX-ONEEMIT.",
+      "area": "render",
       "kind": "gpu",
       "refs": [
         "EXECUTION_PLAN.md#E-203"
@@ -11404,11 +11404,16 @@
         "sway",
         "decorationSway",
         "vertex shader",
-        "W22"
+        "W22",
+        "million decorations",
+        "grass",
+        "GPU decorations",
+        "decorations on the GPU"
       ],
       "records": [
         "R-0854",
-        "R-1424"
+        "R-1424",
+        "R-2469"
       ]
     },
     {
@@ -30140,6 +30145,27 @@
       "result": "",
       "statusText": "The steps of everyone who walks near the camera as one voice whose volume and place follow them, in demo code.",
       "next": "After AU-5. Needs a recording of steps."
+    },
+    {
+      "id": "E-645",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Decorations hidden by the zoom (preRender.hideDecorationsAtZoom) still sway in the particle worker",
+      "aliases": [
+        "hidden grass sway",
+        "hideDecorationsAtZoom sway"
+      ],
+      "refs": [
+        "EXECUTION_PLAN.md#E-645"
+      ],
+      "records": [
+        "R-2469"
+      ],
+      "result": "",
+      "statusText": "Found 2026-12-11 reading the code: Predator at crowd 2.5 draws no grass (R-2057) and its sway was 19.7 % of the particle worker (R-1100). Nothing built.",
+      "next": "updateDecorationSway returns at that zoom or under, with a test of the first frame back. The owner liked it and then asked for nothing to be touched: waits for his go."
     }
   ],
   "records": [
@@ -53351,6 +53377,15 @@
       "title": "Why Predator's opening fight sounds like an engine, and what the square of the distance does, rendered in Node",
       "verdict": "note",
       "text": "Rendered offline in Node through the real SoundManager and mixer (no browser, a throwaway script), gunfire only: Predator's machine gun recording (0.42 s), 5 shots a second a gun, its `sfx` channel, the guns' number a guess. 1 500 guns: 126 voices at once, the loudness repeats itself 0.79 every 415 ms and carries 24 % of the frame rate's 60 Hz (3 % around it). Starts spread in the frame: 0.82 and 4 %. 24 voices: 0.75 and 22 %. One shot every 45 ms: 0.15 and 21 %. Both, with more varied pitch and volume: 0.11 and 2 %. The compressor's gain never left 1. One near gun among 250 far ones, with the minimum time in: 1 of its 12 shots sounds with today's flat volume, 10 with the distance, 12 with its square (the burst 5.7 dB over the rest). The owner, by ear, on the last row of the first set: \"mucho mejor\". Not heard in the browser, without screams, hits and explosions."
+    },
+    {
+      "id": "R-2469",
+      "date": "2026-12-11",
+      "time": "14:14",
+      "timeFrom": "recorded",
+      "title": "E-203's plan rewritten with the owner: decorations stay on the CPU, the GPU draws from a copy; E-645 filed (hidden decorations still sway)",
+      "verdict": "note",
+      "text": "**A talk with the owner about grass on the GPU; plan only, nothing built and nothing measured.**\n\n- He asked when work belongs on the GPU, now that it takes the animations and the particles, and said what he wants: 100 000 to 1 000 000 tufts that sway, y-sorted, very light.\n- **The answer:** the sine alone does not pay (about 0.08 ms a frame in Predator, worked out from E-119 and R-0571). Visiting, choosing and copying every decoration every frame does: a million planted and 20 000 drawn took 8.41 ms of particle, 3.58 of pre-render and 2.40 of Pixi on 2026-11-13 (R-0973).\n- **What he decided:** the decorations stay on the CPU, with queryCircle, spawn, despawn and references as today; every kind of edge and texture, since this is an engine and not a game; light and shadow as they are now.\n- E-203's plan is rewritten for that (EXECUTION_PLAN.md#E-203): a copy on the GPU sent on change, chunks, order by depth, six steps with a stop after the first.\n- Found on the way, E-645: the particle worker sways decorations the zoom hides."
     }
   ],
   "leads": [
