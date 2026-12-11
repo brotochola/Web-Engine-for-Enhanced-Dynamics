@@ -955,11 +955,6 @@ class ParticleWorker extends AbstractWorker {
         break;
       }
 
-      case 'REBUILD': {
-        this.rebuildWalkability(data.staticEntities || []);
-        break;
-      }
-
       case 'REBUILD_FROM_INDICES': {
         this.rebuildWalkabilityFromIndices(data.entityIndices || []);
         break;
@@ -2090,7 +2085,7 @@ class ParticleWorker extends AbstractWorker {
     }
   }
 
-  rebuildWalkability(staticEntities) {
+  rebuildWalkabilityFromIndices(entityIndices) {
     if (!this.scratch) return;
 
     // Invalidate FIRST: clears all READY slots and bumps the version before
@@ -2098,41 +2093,6 @@ class ParticleWorker extends AbstractWorker {
     // against the OLD walkability while the NEW one is being written.
     // Re-requests triggered by the cleared slots queue behind this handler
     // (same thread) and compute on the fully rebuilt grid.
-    NavGrid.invalidate();
-
-    const walkability = NavGrid.getWalkabilityArray();
-    const cellSize = NavGrid._cellSize;
-    const gridWidth = this.gridWidth;
-    const gridHeight = this.gridHeight;
-
-    walkability.fill(1);
-
-    for (let i = 0; i < staticEntities.length; i++) {
-      const entity = staticEntities[i];
-      const { x, y, width, height } = entity;
-
-      const startCellX = Math.floor(x / cellSize);
-      const startCellY = Math.floor(y / cellSize);
-      const endCellX = Math.ceil((x + (width || cellSize)) / cellSize);
-      const endCellY = Math.ceil((y + (height || cellSize)) / cellSize);
-
-      for (let cy = startCellY; cy < endCellY; cy++) {
-        for (let cx = startCellX; cx < endCellX; cx++) {
-          if (cx >= 0 && cx < gridWidth && cy >= 0 && cy < gridHeight) {
-            walkability[cy * gridWidth + cx] = 0;
-          }
-        }
-      }
-    }
-
-    this.cachedFlowfieldsCount = 0;
-    this.cachedPathsCount = 0;
-  }
-
-  rebuildWalkabilityFromIndices(entityIndices) {
-    if (!this.scratch) return;
-
-    // Invalidate FIRST - see rebuildWalkability for rationale
     NavGrid.invalidate();
 
     const walkability = NavGrid.getWalkabilityArray();

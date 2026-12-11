@@ -555,7 +555,6 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
 | Custom     | Logic 0..N | `spawn`, `despawn`, `despawnAll` | A custom worker's spawns and despawns, as the page posts them |
 | Logic 0..N | Particle | `REQUEST_FLOWFIELD`    | Request flowfield for `targetCell`                         |
 | Logic 0..N | Particle | `REQUEST_PATH`         | Request A\* path `fromCell → toCell`                       |
-| Logic 0..N | Particle | `REBUILD`              | Rebuild walkability from static entities                   |
 | Logic 0..N | Particle | `REBUILD_FROM_INDICES` | Rebuild walkability from specific entity indices           |
 | Logic 0..N | Pixi     | (game-specific)        | Custom renderer messages from entity code                  |
 
