@@ -94,9 +94,7 @@ export class Ray {
 
   // GC Optimization: Reusable objects to avoid GC pressure
   // The traced ray and the per-cell, per-traversal and per-shape results are the typed arrays at the
-  // top of this file (E-85); these statics name the same arrays for tests.
-  static _traverseHit = TRAVERSE_HIT;
-  static _traverseDist = TRAVERSE_DIST;
+  // top of this file (E-85).
   static _tempHitInfo = {
     hit: false,
     entityIndex: -1,

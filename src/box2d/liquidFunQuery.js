@@ -15,4 +15,3 @@ export const servicePendingLiquidFunQuery = R.servicePendingLiquidFunQuery;
 export const servicePendingLiquidFunQueryBurst = R.servicePendingLiquidFunQueryBurst;
 export const LIQUIDFUN_QUERY_OP_AABB = R.OP_AABB;
 export const LIQUIDFUN_QUERY_OP_RAY = R.OP_RAY;
-export const LIQUIDFUN_QUERY_DEFAULT_RESULT_CAP = R.DEFAULT_RESULT_CAP;

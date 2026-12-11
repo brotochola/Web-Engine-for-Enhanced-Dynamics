@@ -1413,26 +1413,6 @@ class PixiRenderer extends AbstractWorker {
   // ========================================
   // RENDER QUEUE UPDATE (Optimized Path)
   // ========================================
-  _commitPackedBatch(batch, src, count, floats) {
-    if (!batch) return 0;
-    const n = count | 0;
-    if (n <= 0 || !src) {
-      if (batch.geometry) batch.geometry.instanceCount = 0;
-      if (batch.mesh) batch.hide();
-      return 0;
-    }
-    const cap = batch.capacity | 0;
-    const keep = n > cap ? cap : n;
-    const len = keep * (floats | 0);
-    if (len > batch.data.length) {
-      if (batch.geometry) batch.geometry.instanceCount = 0;
-      if (batch.mesh) batch.hide();
-      return 0;
-    }
-    batch.copyIn(batch.data, src, len);
-    return batch.commitInstances(keep);
-  }
-
   /**
    * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
    * ySort) + glow (add). Particles, decorations, bullets, adobe pieces, and

@@ -2338,24 +2338,6 @@ export class InstancedSpriteBatch {
     for (let i = 0; i < aux.length; i++) aux[i].resources.uMapsLut = source;
   }
 
-  /** Match `_beginUpload` tileWorld when committing pre-packed rows. */
-  setTargetSpace(useScreen, cameraX, cameraY, screenScale) {
-    const tw = this._tileWorld;
-    if (!tw) return;
-    if (useScreen) {
-      tw[0] = cameraX || 0;
-      tw[1] = cameraY || 0;
-      const s = screenScale || 1;
-      tw[2] = s > 0 ? 1 / s : 1;
-      tw[3] = 1;
-    } else {
-      tw[0] = 0;
-      tw[1] = 0;
-      tw[2] = 1;
-      tw[3] = 0;
-    }
-  }
-
   /**
    * Call-level setup of upload(). Mutates this._uploadCtx.
    * @returns {object|null}

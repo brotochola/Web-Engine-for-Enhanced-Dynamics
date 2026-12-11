@@ -99,6 +99,3 @@ export function noteWaitEnd(waitedMs, budgetMs) {
     if (over >= 1) t[WAIT_TOTAL_BIG] += 1;
   }
 }
-
-/** The global the physics worker's classic scripts keep their wait totals on (tests check both agree). */
-export const WAIT_TOTALS_GLOBAL_KEY = TOTALS_KEY;

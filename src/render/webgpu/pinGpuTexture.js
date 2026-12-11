@@ -7,7 +7,6 @@ const RGBA32_BYTES = 16;
 const RGBA8_BYTES = 4;
 
 let _padBuf = null;
-let _padU8 = null;
 /** The bind group cache ids pinGpuTexture gives Pixi's BindGroupSystem: negative, Pixi's own count from 1 up. */
 let _pinCacheId = 0;
 
@@ -54,41 +53,6 @@ export function writeRgba32Float(renderer, source, data, width, height, label, c
       for (let f = 0; f < srcFloats; f++) padded[to + f] = data[from + f];
     }
     upload = padded;
-  }
-  device.queue.writeTexture(
-    { texture: gpuTex },
-    upload,
-    { bytesPerRow, rowsPerImage: height },
-    { width, height }
-  );
-}
-
-/** WebGPU writeTexture of rgba8unorm. bytesPerRow padded to 256. */
-export function writeRgba8(renderer, source, data, width, height, label) {
-  const device = renderer?.gpu?.device;
-  if (!device || !source || !data || width < 1 || height < 1) return;
-  const uid = renderer.uid;
-  let gpuTex = source._gpuData?.[uid]?.gpuTexture;
-  if (!gpuTex || gpuTex.width !== width || gpuTex.height !== height) {
-    gpuTex = device.createTexture({
-      label: label || 'rgba8unorm',
-      size: { width, height },
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-    });
-    pinGpuTexture(renderer, source, gpuTex);
-  }
-  const unpadded = width * RGBA8_BYTES;
-  const bytesPerRow = Math.ceil(unpadded / 256) * 256;
-  let upload = data;
-  if (bytesPerRow !== unpadded) {
-    const need = bytesPerRow * height;
-    if (!_padU8 || _padU8.length < need) _padU8 = new Uint8Array(need);
-    const padded = _padU8;
-    for (let y = 0; y < height; y++) {
-      padded.set(data.subarray(y * unpadded, (y + 1) * unpadded), y * bytesPerRow);
-    }
-    upload = padded.subarray(0, need);
   }
   device.queue.writeTexture(
     { texture: gpuTex },

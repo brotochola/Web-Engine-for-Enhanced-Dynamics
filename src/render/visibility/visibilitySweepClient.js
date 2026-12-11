@@ -42,12 +42,9 @@ if (SWEEP_RESULTS.length !== VISIBILITY_SWEEP_RESULT_WORDS) throw new Error('vis
 
 /** Table slots pre-render writes per light. */
 export const SWEEP_OWNER_SEEN = SWEEP_SLOTS.indexOf('ownerSeen');
-export const SWEEP_OWNER_STAMP = SWEEP_SLOTS.indexOf('ownerStamp');
 /** Result words pre-render reads after a call. */
-export const SWEEP_R_STAMP = SWEEP_RESULTS.indexOf('stamp');
 export const SWEEP_R_SEEN_VALID = SWEEP_RESULTS.indexOf('seenValid');
 export const SWEEP_R_EVENT_OVERFLOW = SWEEP_RESULTS.indexOf('eventOverflow');
-export const SWEEP_R_OWNERS_MARKED = SWEEP_RESULTS.indexOf('ownersMarked');
 
 /** The variant -> the export: float32 edge terms (Chrome's pick) or the double SIMD sweep. */
 export const SWEEP_EXPORTS = Object.freeze({ f32: 'sweep_light_f32', simd: 'sweep_light_simd' });

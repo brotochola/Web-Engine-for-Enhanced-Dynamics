@@ -4285,7 +4285,7 @@ class PreRenderWorker extends AbstractWorker {
         const lightBrightness = LightEmitter.brightness;
         const lightDirC = LightEmitter.dirC;
         const lightDirS = LightEmitter.dirS;
-        // N-265: a light at the floor's height casts nothing into the lamps' map (lampCasts): it takes no tile and no slot
+        // N-265: a light at the floor's height casts nothing into the lamps' map: it takes no tile and no slot
         // of maxShadowCastingLights, and nothing is stamped for it.
         const lightElevation = LightEmitter.elevation;
         // DX-WORLD3D 1d: a source's height is its elevation over its entity's z (lampMap's tiles say the same).
