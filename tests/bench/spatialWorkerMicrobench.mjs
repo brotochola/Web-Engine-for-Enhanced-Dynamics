@@ -210,14 +210,16 @@ export async function setupSpatialKernel(opts = {}) {
   // scene's wasm switches (T7); `opts.js` ({ publish: 'js' | 'kernel' }) runs the JS search on the workers.
   const grid = { totalCells: gridMetadata.totalCells, cellByteSize: 4 + cfg.maxEntitiesPerCell * gridMetadata.entityIdBytes };
   // Transform, Collider, SpriteRenderer, RigidBody and the pose columns go in the publish memory too, after its regions:
-  // a scene's engine block has them together, and the spatial kernels read them there.
+  // a scene's engine block has them together, and the spatial kernels read them there. opts.noPhysics: with the collider
+  // scan's regions (E-615), as in a scene without a physics worker.
+  const scan = Boolean(opts.noPhysics);
   const inBlock = typeof opts.publishMemory !== 'function';
-  const componentsByte = inBlock ? lineUp(spatialPublishMemoryBytes(n, cfg.maxNeighbors, workersCount, grid, aggregates)) : 0;
+  const componentsByte = inBlock ? lineUp(spatialPublishMemoryBytes(n, cfg.maxNeighbors, workersCount, grid, aggregates, scan)) : 0;
   const pages = Math.ceil((componentsByte + componentBytes(n)) / 65536);
   const place = inBlock ? { memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }), baseByte: 0 } : null;
   const mem = typeof opts.publishMemory === 'function'
     ? opts.publishMemory(n, cfg.maxNeighbors, workersCount, gridMetadata)
-    : createSpatialPublishMemory(n, cfg.maxNeighbors, workersCount, grid, place, aggregates);
+    : createSpatialPublishMemory(n, cfg.maxNeighbors, workersCount, grid, place, aggregates, scan);
   if (!mem) throw new Error('no publish memory');
   bindPublishMemory(buffers, gridMetadata, mem);
   if (inBlock) Object.assign(buffers, componentsAfter(mem.memory, componentsByte, n));

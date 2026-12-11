@@ -55,6 +55,7 @@ import {
 import { generateSymmetricalCirclePattern } from '../util/utils.js';
 import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.js';
+import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
 import { getColliderBounds as getColliderBoundsImport, _boundsResult as _boundsResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
@@ -364,6 +365,8 @@ class SpatialWorker extends AbstractWorker {
     /** The active list the state was built from, [count, ids…], and the next one. */
     this._mvActive = new Int32Array(0);
     this._mvActiveNext = new Int32Array(0);
+    /** E-615: the collider scan (bindColliderScan), or null: with a physics worker, or no columns the kernel can read. */
+    this._colliderScan = null;
     this._mvDirty = new Uint8Array(0);
     this._mvDirtyIds = new Int32Array(0);
     /** This frame's copy of physics' moved list. */
@@ -508,7 +511,8 @@ class SpatialWorker extends AbstractWorker {
     // E-78: the candidate gather in WASM, on the publish memory's grid, markers, flags and lists, bound with the
     // publish (SST-2: neither needs the other). Its marker and flags are the ones the worker reads (the fill on stamp
     // wrap, _canReuseNeighbors).
-    const [wasmPub, wasmGather] = await Promise.all([
+    // E-615: without a physics worker, the scan that finds what moved.
+    const [wasmPub, wasmGather, colliderScan] = await Promise.all([
       bindSpatialPublish(
         data.spatialPublishMemory,
         data.gridMetadata,
@@ -524,7 +528,9 @@ class SpatialWorker extends AbstractWorker {
         this._circlePatterns,
         this._maxCellRadius,
       ),
+      bindColliderScan(data.spatialPublishMemory, data.gridMetadata, this.workerId | 0, this.globalEntityCount),
     ]);
+    this._colliderScan = colliderScan;
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
@@ -1080,8 +1086,9 @@ class SpatialWorker extends AbstractWorker {
    */
   _stepGrid(mode, activeData) {
     const head = this._mvHead;
-    // E-266: no physics worker, so no moved list: the rewrite compares every collider's bounds with the ones its
-    // cells were written from (_scanColliderBounds) instead of reading which bodies moved.
+    // E-266: no physics worker, so no moved list: the rewrite finds the colliders whose bounds are not the ones its
+    // cells were written from (_scanColliderBounds) instead of reading which bodies moved. With no list and no scan
+    // nothing says what moved: the full rebuild.
     const listed = readMovedBodiesHeader(head);
     const gen = listed ? head[0] : 0;
     const count = listed ? head[1] : 0;
@@ -1100,7 +1107,7 @@ class SpatialWorker extends AbstractWorker {
       // Bodies physics moved since the state: none when it has not published since, its list
       // when it published once (and not while the header was being written).
       const moved = !listed
-        ? MOVED_SCAN
+        ? this._colliderScan === null ? -1 : MOVED_SCAN
         : gen === this._mvGen
           ? 0
           : gen === ((this._mvGen + 1) | 0) && seq >= 0
@@ -1233,8 +1240,9 @@ class SpatialWorker extends AbstractWorker {
     this._mvBounds = new Float64Array(n * 4);
     this._mvLoosePos = new Float64Array(n * 2);
     this._mvLoose = new Int32Array(n);
-    this._mvActive = new Int32Array(n + 1);
-    this._mvActiveNext = new Int32Array(n + 1);
+    const scan = this._colliderScan;
+    this._mvActive = scan === null ? new Int32Array(n + 1) : scan.list;
+    this._mvActiveNext = scan === null ? new Int32Array(n + 1) : scan.nextList;
     this._mvDirty = new Uint8Array(n);
     this._mvDirtyIds = new Int32Array(n);
     this._mvMoved = new Int32Array(n);
@@ -1315,6 +1323,7 @@ class SpatialWorker extends AbstractWorker {
     this._mvJoinHead.fill(-1);
     // Before the list is read: a population change after this read moves the version again.
     this._mvVersion = this.queryVersionData ? Atomics.load(this.queryVersionData, 0) : 0;
+    if (this._colliderScan !== null) this._colliderScan.all = true;
 
     for (let r = 0; r < ownedRowCount; r++) {
       const row = ownedRows[r];
@@ -1496,6 +1505,9 @@ class SpatialWorker extends AbstractWorker {
    * bounds differ from the ones its cells were written from (the latch, or its last rebin in step 4), bit for bit as
    * step 3 compares a loose entity's position, or that lost its collider, joins the changed ones. Entities without a
    * collider are step 3's. A copy of the bounds math, not a call (hot loops: R8).
+   * E-615: only the entities the kernel lists are worked out, the ones whose columns differ from its copy. The bounds come
+   * from that copy, so an entity found unchanged is unchanged until its columns differ from it again; one that changed
+   * stays listed until then (the rewrite reads the columns themselves, which another worker may have written since).
    * @param {number} nd the changed count so far
    * @param {number} limit past it the rewrite gives up, so the scan stops there
    * @returns {number} the changed count
@@ -1506,43 +1518,45 @@ class SpatialWorker extends AbstractWorker {
     const dirtyIds = this._mvDirtyIds;
     const bounds = this._mvBounds;
     const active = this._mvActive;
-    const activeCount = active[0];
-    const x = Transform.x;
-    const y = Transform.y;
-    const offsetX = Collider.offsetX;
-    const offsetY = Collider.offsetY;
-    const shapeType = Collider.shapeType;
-    const radius = Collider.radius;
-    const boxWidth = Collider.width;
-    const boxHeight = Collider.height;
-    const rotC = Transform.rotC;
-    const rotS = Transform.rotS;
-    const colliderActive = Collider.active;
-    for (let j = 1; j <= activeCount; j++) {
-      const i = active[j];
-      if (dirty[i] !== 0 || (state[i] & MV_LOOSE) !== 0) continue;
+    const scan = this._colliderScan;
+    const { x, y, offsetX, offsetY, radius, width: boxWidth, height: boxHeight, rotC, rotS } = scan.copies;
+    const shapeType = scan.copies.shapeType;
+    const colliderActive = scan.copies.active;
+    // Binned this frame from the columns as step 4 reads them: they stay listed too.
+    for (let d = 0; d < nd; d++) shapeType[dirtyIds[d]] |= COLLIDER_SCAN_MARK;
+    const found = scan.scan(scan.tableByte, active.byteOffset + 4, active[0], scan.all ? 1 : 0);
+    scan.all = false;
+    const ids = scan.out;
+    for (let j = 0; j < found; j++) {
+      const i = ids[j];
+      if (dirty[i] !== 0) continue;
+      const shape = shapeType[i] & ~COLLIDER_SCAN_MARK;
+      if ((state[i] & MV_LOOSE) !== 0) {
+        shapeType[i] = shape;
+        continue;
+      }
       let changed = colliderActive[i] === 0;
       if (!changed) {
         let posX;
         let posY;
         let halfW = 0;
         let halfH = 0;
-        if (shapeType[i] === SHAPE_CIRCLE) {
+        if (shape === SHAPE_CIRCLE) {
           const ox = offsetX[i] || 0;
           const oy = offsetY[i] || 0;
           posX = x[i] + ox;
           posY = y[i] + oy;
           if (ox !== 0 || oy !== 0) {
-            const c = rotC ? rotC[i] : 1;
-            const sn = rotS ? rotS[i] : 0;
+            const c = rotC[i];
+            const sn = rotS[i];
             posX = x[i] + c * ox - sn * oy;
             posY = y[i] + sn * ox + c * oy;
           }
           halfW = radius[i] || 0;
           halfH = halfW;
-        } else if (shapeType[i] === SHAPE_BOX) {
-          const c = rotC ? rotC[i] : 1;
-          const sn = rotS ? rotS[i] : 0;
+        } else if (shape === SHAPE_BOX) {
+          const c = rotC[i];
+          const sn = rotS[i];
           const ox = offsetX[i] || 0;
           const oy = offsetY[i] || 0;
           posX = x[i] + c * ox - sn * oy;
@@ -1576,6 +1590,8 @@ class SpatialWorker extends AbstractWorker {
         dirty[i] = 1;
         dirtyIds[nd++] = i;
         if (nd > limit) return nd;
+      } else {
+        shapeType[i] = shape;
       }
     }
     return nd;

@@ -27,6 +27,7 @@ import {
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { variantClass } from '../bench/methodVariant.mjs';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
+import { COLLIDER_SCAN_MARK } from '../../src/workers/colliderScanClient.js';
 
 // noPhysics (E-266): no physics worker, so no moved list is bound or published; the poses change as before.
 const { mode, detailed = false, patches = null, frames = 90, noPhysics = false, retimeEvery = 0, probeEvery = 0 } = workerData;
@@ -66,6 +67,7 @@ const SCOPE = {
   MV_LOOSE: 8,
   MV_SPRITE: 16,
   MOVED_SCAN: -2,
+  COLLIDER_SCAN_MARK,
 };
 
 const k = await setupSpatialKernel({
@@ -74,6 +76,7 @@ const k = await setupSpatialKernel({
   spatial: CFG,
   publishMemory: 'product',
   wasm: {},
+  noPhysics,
   make: patches ? (Base) => variantClass(Base, patches, SCOPE) : undefined,
 });
 const { workers } = k;
@@ -442,8 +445,8 @@ function frameWorld(f) {
 }
 
 // ---- The checksum ----------------------------------------------------------------------------
-// The publish memory but its scratch: each frame's lists.
-const SCRATCH = ['lists', 'rebuilds'];
+// The publish memory but its scratch: each frame's lists and the collider scan's copies (E-615), which are the rewrite's.
+const SCRATCH = ['lists', 'rebuilds', 'colliderScan'];
 const memWords = Object.entries(k.mem.regions).filter(([name]) => !SCRATCH.includes(name))
   .map(([, { byte, bytes }]) => new Int32Array(k.mem.buffer, byte, bytes >> 2));
 function hashWords(h, words, n = words.length) {

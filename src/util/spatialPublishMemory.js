@@ -3,6 +3,7 @@
 // The regions and their offsets come from the memory map (wasmMemoryMap.js); callers view them
 // with those byte offsets. Entity ids of the scene's width: 16-bit, or 32-bit through the kernels' _u32 exports (W8b).
 
+import { withColliderScanRegion } from './colliderScanMemory.js';
 import { entityIdBytes } from './entityIdWidth.js';
 import { createWasmMemory, spatialPatternTableBytes, spatialPublishRegions } from './wasmMemoryMap.js';
 
@@ -18,6 +19,7 @@ export const SPATIAL_MAX_CELL_RADIUS = 12;
  *   baseByte (Phase 4: the spatial part of Box2D's block) instead of making a memory of their own
  * @param {null | object} [aggregates] E-199: the scene's neighbour aggregates (resolveNeighborAggregates), whose
  *   regions are laid out after the rest; the result's `aggregates` is that spec with each region's byte
+ * @param {boolean} [colliderScan] E-615: no physics worker lists what moved, so the collider scan's region too
  * @returns {null | {
  *   memory: WebAssembly.Memory,
  *   buffer: SharedArrayBuffer,
@@ -39,12 +41,14 @@ export const SPATIAL_MAX_CELL_RADIUS = 12;
  *   orderStride: number,
  *   patternByte: number,
  *   patternBytes: number,
+ *   colliderScanByte: number,
+ *   colliderScanStride: number,
  *   aggregates: null | object,
  *   regions: Record<string, { byte: number, bytes: number, owner: string }>,
  * }}
  */
-export function createSpatialPublishMemory(entityCount, maxNeighbors, spatialWorkers, grid = null, place = null, aggregates = null) {
-  const layout = spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates);
+export function createSpatialPublishMemory(entityCount, maxNeighbors, spatialWorkers, grid = null, place = null, aggregates = null, colliderScan = false) {
+  const layout = spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates, colliderScan);
   if (!layout) return null;
   const gather = layout.gather;
   const base = place ? place.baseByte | 0 : 0;
@@ -80,6 +84,8 @@ export function createSpatialPublishMemory(entityCount, maxNeighbors, spatialWor
     orderStride: gather ? layout.orderStride : 0,
     patternByte: gather ? regions.patterns.byte : 0,
     patternBytes: gather ? regions.patterns.bytes : 0,
+    colliderScanByte: colliderScan ? regions.colliderScan.byte : 0,
+    colliderScanStride: colliderScan ? layout.colliderScanStride : 0,
     aggregates: aggregates ? neighborAggregateLayout(aggregates, regions, entityCount | 0) : null,
     regions,
   };
@@ -111,8 +117,8 @@ function neighborAggregateLayout(spec, regions, entityCount) {
   };
 }
 
-/** The regions' layout (spatialPublishRegions) for these counts, or null when the scene keeps plain buffers. */
-function spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates = null) {
+/** The regions' layout (spatialPublishRegions, the collider scan's after them), or null when there is none to make. */
+function spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates = null, colliderScan = false) {
   const idBytes = entityIdBytes();
   if (idBytes !== 2 && idBytes !== 4) return null;
   const count = entityCount | 0;
@@ -121,11 +127,12 @@ function spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, a
   const gather = grid
     ? { gridBytes: (grid.totalCells | 0) * (grid.cellByteSize | 0), patternBytes: spatialPatternTableBytes(SPATIAL_MAX_CELL_RADIUS) }
     : null;
-  return { ...spatialPublishRegions(count, maxN, spatialWorkers, gather, idBytes, aggregates), gather };
+  const layout = spatialPublishRegions(count, maxN, spatialWorkers, gather, idBytes, aggregates);
+  return { ...(colliderScan ? withColliderScanRegion(layout, count, spatialWorkers) : layout), gather };
 }
 
 /** The bytes createSpatialPublishMemory's regions take, for a block reserved before the memory is made (Phase 4). */
-export function spatialPublishMemoryBytes(entityCount, maxNeighbors, spatialWorkers, grid = null, aggregates = null) {
-  const layout = spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates);
+export function spatialPublishMemoryBytes(entityCount, maxNeighbors, spatialWorkers, grid = null, aggregates = null, colliderScan = false) {
+  const layout = spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, aggregates, colliderScan);
   return layout ? layout.bytes : 0;
 }

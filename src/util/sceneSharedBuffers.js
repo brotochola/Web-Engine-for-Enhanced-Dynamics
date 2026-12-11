@@ -267,11 +267,11 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     // The neighbour search runs only in WASM (spatialGather, spatialPublish), on the publish memory. Phase 4: in the
     // spatial part of Box2D's block when there is one (sized from the same spec), else a memory of its own.
     // E-199: with the regions of the neighbour aggregates the scene's types ask for (the spec's fifth entry).
-    const [count, maxNeighbors, workers, grid, aggregates] = spatialPublishSpec(scene);
+    const [count, maxNeighbors, workers, grid, aggregates, colliderScan] = spatialPublishSpec(scene);
     const block = scene.box2dBlock;
     const place = block && block.spatialBytes > 0 ? { memory: block.memory, baseByte: block.spatialByte } : null;
-    scene.spatialPublish = (place && createSpatialPublishMemory(count, maxNeighbors, workers, grid, place, aggregates))
-      || createSpatialPublishMemory(count, maxNeighbors, workers, grid, null, aggregates);
+    scene.spatialPublish = (place && createSpatialPublishMemory(count, maxNeighbors, workers, grid, place, aggregates, colliderScan))
+      || createSpatialPublishMemory(count, maxNeighbors, workers, grid, null, aggregates, colliderScan);
     buffers.neighborData = scene.spatialPublish.buffer;
   } else {
     buffers.neighborData = null;
@@ -791,14 +791,16 @@ export function sceneEntitySlots(registered) {
 
 /**
  * [entities, maxNeighbors, spatial workers, the grid's spec, the neighbour aggregates (E-199: resolveNeighborAggregates,
- * null when no type asks)]: createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
+ * null when no type asks), whether the spatial workers find what moved themselves (E-615: no physics worker)]:
+ * createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
  */
 export function spatialPublishSpec(scene) {
   const { config } = scene;
   const workers = config.spatial?.numberOfSpatialWorkers | 0;
   if (!(workers > 0)) return null;
-  const aggregates = resolveNeighborAggregates(scene.registeredClasses, { physics: config.physics?.enabled !== false });
-  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config), aggregates];
+  const physics = config.physics?.enabled !== false;
+  const aggregates = resolveNeighborAggregates(scene.registeredClasses, { physics });
+  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config), aggregates, !physics];
 }
 
 /**
@@ -1487,6 +1489,9 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
       orderStride: publish ? publish.orderStride : 0,
       patternByte: publish ? publish.patternByte : 0,
       patternBytes: publish ? publish.patternBytes : 0,
+      // E-615: the collider scan's slices; 0 with a physics worker, which lists what moved.
+      colliderScanByte: publish ? publish.colliderScanByte : 0,
+      colliderScanStride: publish ? publish.colliderScanStride : 0,
       // E-199: the neighbour aggregates' spec and regions (null when no type asks for them).
       aggregates: publish ? publish.aggregates : null,
     };
