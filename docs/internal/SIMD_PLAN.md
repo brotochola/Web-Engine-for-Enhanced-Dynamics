@@ -46,14 +46,14 @@ Every gain is an estimate from reading; the premises are records.
    scenes run.
 6. One path at the end: the old loop leaves if the new one covers it.
 
-| Row | Its small scene (`tests/bench/stressScenes/`) | Knobs |
+| Small scene (`tests/bench/stressScenes/`) | Knobs | For |
 | --- | --- | --- |
-| E-607, E-614 | `rayStressScene` | `?kind=sight\|linecast\|cast\|castAll&casts=N&obstacles=N` |
-| E-611 | `bulletStressScene` | `?shapes=pieces&bullets=N` |
-| E-613 | `neighborAggregatesStressScene` | `?entities=N` |
-| E-609 | `bunnyMarkStressScene` | `?bunnies=N` |
-| E-610 | `compoundVisPolyStressScene` | `?ringSegments=N` |
-| E-608 | `liquidFunStressScene` | `?water=N` |
+| `rayStressScene` | `?kind=sight|linecast|cast|castAll&casts=N&obstacles=N` | E-607, E-614 |
+| `bulletStressScene` | `?shapes=pieces&bullets=N` | E-611 |
+| `neighborAggregatesStressScene` | `?entities=N` | E-613 |
+| `bunnyMarkStressScene` | `?bunnies=N` | E-609 |
+| `compoundVisPolyStressScene` | `?ringSegments=N` | E-610 |
+| `liquidFunStressScene` | `?water=N` | E-608 |
 
 ## E-608 — LiquidFun finds its contacts on particles sorted by cell
 
