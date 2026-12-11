@@ -694,7 +694,8 @@
         "R-0582",
         "R-0587",
         "R-0620",
-        "R-0621"
+        "R-0621",
+        "R-2433"
       ]
     },
     {
@@ -4607,7 +4608,8 @@
       "aliases": [],
       "records": [
         "R-0430",
-        "R-0694"
+        "R-0694",
+        "R-2434"
       ],
       "next": "The epoch fast path now runs (8c49f805, R-0694); a C copy is not pursued."
     },
@@ -52417,6 +52419,24 @@
         "b13c50b5",
         "5ea6410f"
       ]
+    },
+    {
+      "id": "R-2433",
+      "date": "2026-12-11",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "The bullet tick takes compounds and chains in C, its JavaScript copy deleted: bulletStressScene ?shapes=pieces particle 12.404 → 6.272 ms (−49.4 %)",
+      "verdict": "kept",
+      "text": "**The bullet tick takes every shape in C; its JavaScript copy is gone.** `95b45519` (bench `5cda2b42`, scene knob `9de61254`).\n\nThe kernel handed the bullets near a compound polygon or a chain back to `BulletPool._tickOneJs`. It casts at them now, from the `ColliderFixture` and `ChainPoints` columns, which are regions of the engine block in a scene with bullets.\n\n- **Scene** (`bulletStressScene ?shapes=pieces`, 40 000 bullets, headless Chrome, 4 pairs): the particle worker 12.404 → 6.272 ms, −49.4 %, 4 of 4.\n- **The same scene with circles and boxes:** 3.667 → 3.785 ms, under the 6 ms floor, not judged: that path did not change.\n- **Kernel** (`bulletTickWasmMicrobench`, 12 rounds, checksums the same): pieces 58.8 → 134.7 ticks/s (+129 %, 12/12), sparse 2539 → 2778 (+9.4 %, 11/12), storm 349.8 → 362.8 (+3.7 %, 9/12).\n- **Parity:** bit for bit with `tests/reference/bulletTickJs.mjs`. In a browser the bullets hit compounds and chains, with physics and without it, and `npm run test:play` passes.\n\nKept: one path instead of two, and no scene pays for it."
+    },
+    {
+      "id": "R-2434",
+      "date": "2026-12-11",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "The pose publish and snapshot as a SIMD slot walk, screened on Boids' slots: 608 → 189 us; not built, the owner closed the move to WASM",
+      "verdict": "screened",
+      "text": "**A SIMD walk over the slots, screened in Node; not built: the owner closed the move to WASM (2026-12-11).**\n\nOn Boids' slots the bodies sit 5 in every 8 (65 000 slots, 40 625 bodies), so `slotsMostlyBodies()` is false and `publishPose` walks the dense list, which jumps through memory. A trial kernel reads `densePositions` 16 slots at a time and writes only the lanes with a body. Same output, two reader threads, median of 1 500 frames, 3 runs:\n\n| Slots | `publishPose` | `snapshotPrevPose` |\n|---|---|---|\n| Boids (5 of 8) | 398 → 107 us | 210 → 82 us |\n| Predator's fight (short runs, a respawn each frame) | 505 → 407 us | 441 → 203 us |\n| every slot | 168 → 75 us | 133 → 82 us |\n\nAbout 0.4 ms a frame in Boids (physics 9.7 ms a frame) in this bench, where the trace showed 1.6 ms for the two. No scene was timed. To reopen it: `densePositions`, `seenBodyGeneration` and `bodyGeneration` have to live in Box2D's memory."
     }
   ],
   "leads": [

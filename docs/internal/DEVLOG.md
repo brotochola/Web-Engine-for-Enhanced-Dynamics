@@ -17,6 +17,10 @@ Old JavaScript kept to compare with the C, and kernels in double precision that 
 tests now. The WebAssembly every game downloads went from 441 KB to 383, the engine runs exactly as fast, and there are 800 lines less
 to read the next time something breaks.
 
+**One path for the bullets.** The C took circles, boxes and simple polygons, and gave back to JavaScript every bullet near
+a wall made of pieces or a chain. Now it takes them all and the JavaScript is gone. With forty thousand bullets against walls like
+those, the worker that moves them went from 12.4 ms a frame to 6.3. Against plain walls it runs as it did.
+
 ## Friday 11 December 2026 (past midnight) — A Bake for Anybody
 
 **I wanted whoever installs the engine to bake their game without installing anything else.** The bake was a script of this
