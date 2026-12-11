@@ -38,9 +38,13 @@
 //
 // Knobs (query parameters of the page):
 //   ?people=m01,w04,police-man  only those of demos/img/lpc's 47 (default: 6 men, 6 women and the 4 police; all: all 47)
-//   ?crowd=<n>                  how many people (default 18, at most 40)
+//   ?crowd=<n>                  how many people (default 18, at most 500). Past 40 the arena and the world grow with
+//                               them, so they stand as far apart
 //   ?autoblast=<ms>             a blast every <ms> on a random person, and a new crowd when nobody is left: the scene
 //                               plays by itself (films, and a look without a mouse)
+//   ?mega=1                     every blast bursts everybody at once, wherever they stand, with explosions all over the
+//                               arena
+//   ?zoom=<n>                   the camera's zoom (default 2; 1 shows four times the ground: a big crowd whole)
 //   ?preset=fireball            the panel's start values: the blast (a key of blastforgeScene/explosionPresets.js's
 //   ?size=0.5                   PRESETS), its size and the kicks (px/s) past which people fall, fly and burst, so a
 //   ?fall=70&fly=250&burst=1100 link opens the scene as someone left it
@@ -116,23 +120,37 @@ export function pickPeople(people) {
 
 const PEOPLE_ASSETS = pickPeople(WEED.params?.get('people'));
 const PEOPLE = Object.keys(PEOPLE_ASSETS);
-const PERSON_POOL = 512; // room for a full crowd while the one before is despawned
-const CROWD = Math.min(Math.max(parseInt(WEED.params?.get('crowd') ?? '', 10) || 18, 1), 40);
+const CROWD = Math.min(Math.max(parseInt(WEED.params?.get('crowd') ?? '', 10) || 18, 1), 500);
+const PERSON_POOL = Math.max(512, CROWD * 2); // room for a full crowd while the one before is despawned
 /** ?autoblast=<ms>: the time between blasts the scene sets off by itself; 0 waits for clicks. */
 const AUTOBLAST_MS = Math.max(0, parseInt(WEED.params?.get('autoblast') ?? '', 10) || 0);
 /** An automatic blast lands this far (px, at most) from the person it picks, so it is not always dead centre. */
 const AUTOBLAST_MISS = 14;
+/** ?mega=1: every blast bursts everybody; one explosion is shown for each MEGA_PEOPLE_PER_BLAST people. */
+const MEGA = WEED.params?.get('mega') === '1';
+const MEGA_PEOPLE_PER_BLAST = 25;
+/** The kick a mega blast gives everybody, times the one the toughest person bursts at. */
+const MEGA_KICK = 1.5;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The world
 // ---------------------------------------------------------------------------------------------------------------------
 
-const WORLD_WIDTH = 2048;
-const WORLD_HEIGHT = 1536;
 /** Camera zoom: each world pixel is drawn 2 × 2, so the 64-px LPC frames read well and the whole crowd fits. */
-const PIXEL_ZOOM = 2;
+const PIXEL_ZOOM = parseFloat(WEED.params?.get('zoom') ?? '') || 2;
+/** How much wider and taller than the view of a crowd of 40 the arena is, so a bigger crowd stands as far apart. */
+const ARENA_SCALE = Math.sqrt(Math.max(1, CROWD / 40));
+const ARENA_WIDTH = Math.round(560 * ARENA_SCALE);
+const ARENA_HEIGHT = Math.round(300 * ARENA_SCALE);
+const WORLD_WIDTH = ARENA_WIDTH + 1488;
+const WORLD_HEIGHT = ARENA_HEIGHT + 1236;
 /** Where people stand and stroll: the middle of the world, about the size of the view. */
-const ARENA = { left: WORLD_WIDTH / 2 - 280, top: WORLD_HEIGHT / 2 - 150, width: 560, height: 300 };
+const ARENA = {
+  left: (WORLD_WIDTH - ARENA_WIDTH) / 2,
+  top: (WORLD_HEIGHT - ARENA_HEIGHT) / 2,
+  width: ARENA_WIDTH,
+  height: ARENA_HEIGHT,
+};
 /** People start at least this far apart (px). */
 const MIN_SPACING = 42;
 /** LPC_DIRECTIONS' order: BlastedPeople.facing's index (LpcAnimComponent.direction reads the same names). */
@@ -158,7 +176,8 @@ const LAMP_BULB_HEIGHT = 110; // px above the post's foot (demos/img/tallLight.p
 // A light up there spreads its pool: the engine lights the floor brightness × I / (I + h² + d²), I = (radius / 10)²,
 // ending at the radius. 600 and 2.4 give about 0.65 at a post's foot and 0.3 in the middle of the arena from the six
 // together (with the moonlight, 0.9 and 0.5): pools of light, the middle dim. Predator's 1414 lit it all as by day.
-const LAMP_RADIUS = 600;
+// A bigger arena's lamps reach as much further, so its middle is as lit.
+const LAMP_RADIUS = 600 * ARENA_SCALE ** 1.5;
 const LAMP_SHADOW_RANGE = 400; // px the people's shadows reach: the light goes further, the shadow tiles stay small
 const LAMP_COLOR = 0xffc987;
 const LAMP_BRIGHTNESS = 2.4;
@@ -721,15 +740,18 @@ export class Detonator extends GameObject {
     // Everyone Box2D may reach (its radius, the falloff past it, the body's own radius) notes its velocity first: the
     // kick is the change Box2D makes to it (see the top of this file). Nothing can be pushed before this: the explosion is
     // queued for the physics worker after it.
-    const reach = pushRadius * 1.5 + PERSON_RADIUS;
+    const reach = MEGA ? Infinity : pushRadius * 1.5 + PERSON_RADIUS;
     const people = Person.getAllActive();
     for (let k = 0; k < people.length; k++) {
       const i = people[k];
       const dx = Transform.x[i] - x;
       const dy = Transform.y[i] - y;
       if (dx * dx + dy * dy > reach * reach) continue;
-      BlastedPeople.startVx[i] = RigidBody.vx[i];
-      BlastedPeople.startVy[i] = RigidBody.vy[i];
+      // ?mega=1: the velocity before the blast is written as if a deadly kick away from it had been given already, so
+      // everybody reads it, and bursts, on their next tick.
+      const megaKick = MEGA ? megaKickSpeed() / Math.max(1, Math.sqrt(dx * dx + dy * dy)) : 0;
+      BlastedPeople.startVx[i] = RigidBody.vx[i] - dx * megaKick;
+      BlastedPeople.startVy[i] = RigidBody.vy[i] - dy * megaKick;
       BlastedPeople.blastX[i] = x;
       BlastedPeople.blastY[i] = y;
       BlastedPeople.kick[i] = 0;
@@ -738,8 +760,22 @@ export class Detonator extends GameObject {
       BlastedPeople.liftedKick[i] = 0;
       BlastedPeople.kickWatchMs[i] = KICK_WATCH_MS; // last: the person reads its kick once the rest is written
     }
+    if (MEGA) explodeOverTheCrowd(people, preset, size);
     Box2d.explode({ x, y, radius: pushRadius, impulsePerLength: impulsePerLengthFor(coreKickOf(blastRadius)) });
   }
+}
+
+/** ?mega=1: what a blast looks like, again and again over the arena, on people picked at random. */
+function explodeOverTheCrowd(people, preset, size) {
+  for (let shown = 1; shown < people.length / MEGA_PEOPLE_PER_BLAST; shown++) {
+    const i = people[Math.floor(Math.random() * people.length)];
+    explode(Transform.x[i], Transform.y[i], preset, { size });
+  }
+}
+
+/** ?mega=1: a kick (px/s) that bursts even the toughest person, as the panel's knobs are now. */
+function megaKickSpeed() {
+  return LpcBlastSettings.burstKick[0] * (1 + LpcBlastSettings.toughnessSpread[0]) * MEGA_KICK;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

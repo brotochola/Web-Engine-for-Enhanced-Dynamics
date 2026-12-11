@@ -10,6 +10,10 @@
 //     explode(). FrameGuide keeps the LPC frame under the mouse while the panel shows it.
 //   - The vertex shader moves the fire, smoke, dust and embers (GPU particles), the particle worker moves the
 //     sparks and debris, and the renderer draws the explosion layers (see explosions.js).
+//
+// Knobs (query parameters of the page):
+//   ?chaos=<n>   n blasts a second all over the view, from the first frame, always in the same places: many blasts
+//                overlapping among the props, with no mouse (films, measures)
 
 import WEED from '/src/index.js';
 import {
@@ -32,6 +36,9 @@ const WORLD_HEIGHT = 15360;
 /** Camera zoom. Every world pixel is drawn as PIXEL_ZOOM × PIXEL_ZOOM screen pixels. */
 const PIXEL_ZOOM = 2;
 const AUTO_BLAST_EVERY_MS = { min: 1100, max: 2400 };
+/** ?chaos=: blasts a second, and the presets they take in turn (all of the fire palette: the layer has one palette). */
+const CHAOS_PER_SECOND = Math.max(0, parseFloat(WEED.params?.get('chaos') ?? '') || 0);
+const CHAOS_PRESETS = ['fireball', 'grenade', 'barrel', 'chain', 'napalm'].map((key) => PRESETS[key]);
 /** The LPC frame guide's layer, over everything. */
 const GUIDE_LAYER = 'guide';
 /** Props on the ground, by weight. Each is a texture in textures/, standing on its bottom edge. */
@@ -100,6 +107,9 @@ export class Detonator extends GameObject {
     this.preset = PRESET_LIST[0]; // the picked preset, as tuned in the panel
     this.palette = null; // the palette the field layer has
     this.untilAutoBlastMs = 0;
+    this.chaosBlasts = 0; // ?chaos= blasts set off so far
+    this.chaosMs = 0;
+    this.chaosRandom = seededRandom(0xc4a05);
     this.pixelZoom = PIXEL_ZOOM; // the zoom the camera and the explosion layers have
   }
 
@@ -146,8 +156,21 @@ export class Detonator extends GameObject {
       }
     }
 
+    if (CHAOS_PER_SECOND > 0) this.chaos(deltaTime);
+
     // Smoke, embers, follow-up blasts and ground flames that start later.
     updateExplosions(deltaTime);
+  }
+
+  /** ?chaos=: the blasts due by now, anywhere in the view, the same places on every run. */
+  chaos(deltaTime) {
+    this.chaosMs += deltaTime;
+    const view = Camera.getViewportBounds();
+    for (; this.chaosBlasts < this.chaosMs * 0.001 * CHAOS_PER_SECOND; this.chaosBlasts++) {
+      const x = view.left + view.width * (0.05 + 0.9 * this.chaosRandom());
+      const y = view.top + view.height * (0.1 + 0.85 * this.chaosRandom());
+      this.detonate(CHAOS_PRESETS[this.chaosBlasts % CHAOS_PRESETS.length], x, y);
+    }
   }
 
   /** The panel's Pixel size: the camera zooms about the view's center, and the explosion layers follow. */
@@ -253,8 +276,7 @@ export class BlastforgeScene extends Scene {
  * the view, where the first blast goes off: a tree just in front of it and one behind.
  */
 function spawnProps() {
-  let seed = 0x1b1a57;
-  const next = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const next = seededRandom(0x1b1a57);
   const total = PROP_KINDS.reduce((sum, [, weight]) => sum + weight, 0);
   const pick = () => {
     let r = next() * total;
@@ -274,6 +296,11 @@ function spawnProps() {
       Prop.spawn({ x: px, y: py, kind: pick() });
     }
   }
+}
+
+/** Numbers from 0 to 1, the same ones for the same seed. */
+function seededRandom(seed) {
+  return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
 function randomBetween({ min, max }) {
