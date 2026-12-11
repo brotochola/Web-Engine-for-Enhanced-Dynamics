@@ -47,6 +47,8 @@ ParticleEmitter.emit({
 });
 ```
 
+The pool of light is centred where the particle is drawn, so a spark high up lights the place it is seen at. Its size does not change with the height, and it is kept to within about 2 % of the radius you give. An oblique camera squashes it on the floor, as a lamp's. The particles of a hidden layer do not light, and a layer's `alpha` dims their light too.
+
 ## A lit line
 
 Every particle of an emit lights, so a beam or a trail lights only as many samples as it has particles. With `toX` and `toY` the particles stand evenly along a line, so a few of them light all of it:

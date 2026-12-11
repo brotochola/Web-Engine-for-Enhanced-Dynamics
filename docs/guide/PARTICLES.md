@@ -2,7 +2,7 @@
 
 `ParticleEmitter.emit(config)` throws a burst of particles: sparks, smoke, blood, debris, dust, rain, a column of fire. It returns how many it emitted.
 
-An emit writes one row of 144 bytes: the ranges its particles are drawn from, a seed and the time. From then on the renderer's vertex shader works out every particle from that row each frame, from its index and its age. So an emit costs about the same for 1 particle as for 4 000, nothing runs on the CPU for a particle once it is emitted, and hundreds of thousands are cheap. The CPU pays by the emit, not by the particle.
+An emit writes one row of 176 bytes: the ranges its particles are drawn from, a seed, the time and the place they stay inside. From then on the renderer's vertex shader works out every particle from that row each frame, from its index and its age. So an emit costs about the same for 1 particle as for 4 000, nothing runs on the CPU for a particle once it is emitted, and hundreds of thousands are cheap. The CPU pays by the emit, not by the particle.
 
 In exchange, a particle cannot be read or changed after it is emitted. It does not collide with anything, cannot be queried and is not saved. For something the game must follow (a bullet, a pickup, a thing that hurts) use an entity or a decoration.
 
@@ -37,11 +37,11 @@ const emitted = ParticleEmitter.emit({
 });
 ```
 
-`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticles` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (a custom worker, and the engine's own).
+`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticles` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (only the page and the logic workers can).
 
 ## The keys of an emit
 
-Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). One number of `rng()` is drawn for the emit's seed (one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A literal `emit` ignores a key it does not know; `define` throws a `TypeError` for one.
+Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A literal `emit` ignores a key it does not know; `define` throws a `TypeError` for one.
 
 Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms); `gravity` px per frame²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation` degrees; `spread` radians; `angularVelocity` degrees per ms. A speed in px/s is `speed / 60`.
 
@@ -49,7 +49,7 @@ Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms)
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `layer` | a layer's name | the entities' layer | Where the particles are kept and drawn ([Layers](#layers)) |
+| `layer` | a layer's name or id | the entities' layer | Where the particles are kept and drawn ([Layers](#layers)) |
 | `count` | number or range | 1 | How many; rounded |
 | `x`, `y` | number or range | 0 | Where, in world px; y points down the screen |
 | `z` | number or range | 0 | Height above the floor, px, positive up (as `Transform.z`) |
@@ -68,7 +68,7 @@ Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms)
 | `vz` | number or range | 0 | Velocity up, px per frame, positive up |
 | `gravity` | number | 0.15 (flat: 0) | px per frame². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
 | `drag` | number or range | 0 | Air drag, 1/s: velocities decay as e^(-drag·t) |
-| `lifespan` | number or range, ms | 1000 | How long each lives |
+| `lifespan` | number or range, ms | 1000 | How long each lives. `Infinity` has no end, nor has any life past 17 minutes: such a particle keeps its room. At 0 or less it is never drawn |
 | `delay` | number or range, ms | 0 | Each is born this long after the emit: a range makes a column that keeps coming |
 
 ### The floor
@@ -82,7 +82,7 @@ A particle with height lands at z 0. These keys say what it does there (ignored 
 | `bounceFriction` | 0 to 1, number or range | 0.7 | The share of its ground speed a rebound keeps (kept to hundredths) |
 | `stayOnTheFloor` | boolean | false | It is stamped into the decals where it landed, as it looked then (turned as it was drawn), and is gone |
 | `despawnOnGroundContact` | boolean | false | It is gone at once |
-| `fadeOnTheFloor` | ms | 0 | It fades out over this long (kept in steps of 16 ms), then is gone |
+| `fadeOnTheFloor` | ms | 0 | It fades out over this long (kept in steps of 16 ms, up to 65 520), then is gone |
 | `blendMode` | `DECAL_STAMPS_BLEND_MODE`: 0 normal, 1 multiply | 0 | How the stain it leaves blends with the floor |
 
 With none of the three it rests where it landed until its `lifespan` ends.
@@ -106,12 +106,12 @@ With none of the three it rests where it landed until its `lifespan` ends.
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `texture` | a name, or a list of up to 8 names | | The picture. With a list, each particle takes one at random: `texture: ['muzzle1', 'muzzle2']` |
+| `texture` | a name, or a list of up to 8 names | a white circle | The picture. With a list, each particle takes one at random: `texture: ['muzzle1', 'muzzle2']` |
 | `spritesheet`, `animation` | names | | A frame of a spritesheet's animation. Both are needed: with only one, the particles draw `texture` |
-| `frame` | number, or a list of up to 8 numbers | 0 | That frame of the animation. A list is cycled over the particle's life |
+| `frame` | number, or a list of up to 8 numbers | 0 | That frame of the animation; a negative one counts from the end (-1 is the last). A list is cycled over the particle's life |
 | `anim` | `'cycle'` or `'random'` | `'cycle'` | With a list of frames: `'random'` gives each particle one of them |
 
-A frame's own name works as a `texture` too. Names are looked up once per emit; a preset looks them up again when the atlas changes.
+A frame's own name works as a `texture` too. In a list, what is past the eighth is left out. Names are looked up once per emit; a preset looks them up again when the atlas changes.
 
 A number or range is kept as a low end and a width, and every number but `x`, `y` and `gravity` as a half float: about three significant digits, so a lifespan of 3 000 ms is kept to within 2 ms.
 
@@ -282,7 +282,7 @@ ParticleEmitter.emit({
 
 ## Seen from straight above
 
-Where the camera looks straight down (`camera: { pitch: 90 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. The scene's `particle` keys set the curve:
+Where the camera looks straight down (`camera: { pitch: 90 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. A camera that looks from the side (`pitch: 0`) has no height to draw either, and does the same: there, give `flat: true` to what moves up and down the screen. The scene's `particle` keys set the curve:
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -425,7 +425,7 @@ class Campfire extends GameObject {
 
 ## Capacity and limits
 
-- **Capacity.** The entities' layer holds `particle.maxParticles`, a layer of its own its `maxParticles` (default 100000). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
+- **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
 
   | `maxParticles` | Ring of each thread |
   | --- | --- |
@@ -436,7 +436,7 @@ class Campfire extends GameObject {
 - **Particles drawn.** A ring's capacity is how many particles of its emits it draws at once: those that have not ended and can be in view. What has ended, or is outside the view, takes no room. Past the capacity the oldest are left out (the newest are drawn), and one warning says so: `ParticleEmitter: "smoke" has more particles alive in view than this ring draws (131072): the oldest are left out.`
 - **One emit.** An emit of more particles than the ring's capacity is cut to it, with one warning.
 - **Emits alive at once.** A ring keeps one row of 176 bytes for each emit alive: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). Only emits whose particles are still alive count, so a burst of short sparks does not cut a long smoke short. Make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
-- **Which threads emit.** The page, a logic worker and the particle worker. A custom worker, the pre-render and the renderer workers cannot: the emit warns once and does nothing.
+- **Which threads emit.** The page and each logic worker. No other worker can (a custom worker, the engine's own): the emit warns once and does nothing.
 - **Time.** Particles age by `Time.simNowMs`, the scene's clock: a pause or a hitstop stops them, and `Time.scale` slows them.
 - **Debugging.** `GpuParticles.stats('smoke')` gives, for each thread's ring, its `capacity`, the particles (`published`) and emits (`calls`) it has taken, and how many times live particles were lost (`overflows`); it takes no name for the entities' layer. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` says where one particle is now, with `evaluateGpuParticle` from `tests/reference/gpuParticleEval.mjs`, which is the vertex shader's math in JavaScript.
 

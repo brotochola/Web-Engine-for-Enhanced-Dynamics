@@ -1384,7 +1384,7 @@ export interface ParticleEmitConfig {
   gravity?: number;
   /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
   drag?: WeedNumOrRange;
-  /** ms each particle lives. Default 1000. */
+  /** ms each particle lives. `Infinity`, or anything past 17 minutes, has no end; at 0 or less it is never drawn. Default 1000. */
   lifespan?: WeedNumOrRange;
   /** Each particle is born this many ms after the emit: a range makes a column that keeps coming. Default 0. */
   delay?: WeedNumOrRange;
@@ -1400,7 +1400,8 @@ export interface ParticleEmitConfig {
   tint?: WeedParticleColorOp;
   /**
    * The particle lights the floor around it, in its own tint and alpha: the light's reach in world px, up to 1024. Needs
-   * `lighting: { particleLights: true }` in the scene's config (off: it does nothing, and a dev check warns once). Every particle of the emit lights. Default 0.
+   * `lighting: { enabled: true, particleLights: true }` in the scene's config (off: it does nothing, and a dev check warns
+   * once). Every particle of the emit lights. Default 0.
    */
   lightRadius?: WeedNumOrRange;
   /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
@@ -1420,13 +1421,16 @@ export interface ParticleEmitConfig {
   flipX?: boolean;
   /** Mirror the picture. Default false. */
   flipY?: boolean;
-  /** A texture name, or a list of up to 8 names: each particle takes one at random. */
+  /** A texture name, or a list of up to 8 names (the rest are left out): each particle takes one at random. Default: a white circle. */
   texture?: string | readonly string[];
   /** With `animation`: the spritesheet whose frame is drawn. With only one of them the particles draw `texture`. */
   spritesheet?: string;
   /** With `spritesheet`: the animation whose frame is drawn. */
   animation?: string;
-  /** That frame of the animation (default 0), or a list of up to 8 frames cycled over the particle's life (`anim: 'random'`: one each). */
+  /**
+   * That frame of the animation (default 0; a negative one counts from the end), or a list of up to 8 frames (the rest are
+   * left out) cycled over the particle's life (`anim: 'random'`: one each).
+   */
   frame?: number | readonly number[];
   /** With a list of frames: 'cycle' (default) or 'random', one of them for each particle. */
   anim?: 'cycle' | 'random';
@@ -1440,7 +1444,10 @@ export interface ParticleEmitConfig {
   stayOnTheFloor?: boolean;
   /** At the floor it is gone at once. Default false. */
   despawnOnGroundContact?: boolean;
-  /** At the floor it fades out over this many ms (kept in steps of 16), then is gone. Default 0. With none of the three it rests there until its lifespan ends. */
+  /**
+   * At the floor it fades out over this many ms (kept in steps of 16, up to 65 520), then is gone. Default 0. With none of
+   * the three it rests there until its lifespan ends.
+   */
   fadeOnTheFloor?: number;
   /** How the stain of a particle that stays blends with the floor: 0 normal, 1 multiply ({@link DECAL_STAMPS_BLEND_MODE}). Default 0. */
   blendMode?: number;
@@ -3774,9 +3781,10 @@ export interface LayerSceneConfigEntry {
    */
   heightMap?: string | { png: string; maxHeight: number };
   /**
-   * `kind: LAYER_KIND.PARTICLES`: the capacity of each thread that emits (the page and each logic worker): its ring holds the next power of two of it, at least 64. A ring draws that many particles at once: those of
-   * its emits that have not ended and can be in view; past it the oldest are left out (and a warning says so once). What
-   * is off screen or has ended takes no room. Default 100000.
+   * `kind: LAYER_KIND.PARTICLES`: the capacity of each thread that emits (the page and each logic worker): its ring holds
+   * the next power of two of it, at least 64. A ring draws that many particles at once: those of its emits that have not
+   * ended and can be in view; past it the oldest are left out (and a warning says so once). What is off screen or has
+   * ended takes no room. Default 100000.
    */
   maxParticles?: number;
   /**
@@ -5963,7 +5971,10 @@ export declare class ParticleEmitter {
 export declare class GpuParticles {
   /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
   static writerSlot: number;
+  /** The rings of each layer: the page's and each logic worker's. */
   static writers: number;
+  /** Whether the scene's particles light it (`lighting.enabled` and `lighting.particleLights`). */
+  static lights: boolean;
   static readonly layers: ReadonlyArray<object | null>;
   /** A layer's memory by name or id; the entities' layer's when left out. Null: it holds no particles. */
   static layerOf(layer?: string | number): object | null;
@@ -5983,10 +5994,10 @@ export declare class GpuParticles {
     slot: number,
     evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number; fade: number }) => object,
   ): object | null;
-  /** The scene's config (its `layers`, `particle` and `camera`): the memory of every layer that holds particles. */
+  /** The scene's config (its `layers`, `particle`, `camera` and `lighting`): the memory of every layer that holds particles. */
   static initializeFromConfig(config: SceneConfig, numberOfLogicWorkers?: number): typeof GpuParticles;
-  static getSerializableData(): { writers: number; layers: object[] };
-  static initializeFromBuffers(data: { writers: number; layers: object[] } | null | undefined): void;
+  static getSerializableData(): { writers: number; lights: boolean; layers: object[] };
+  static initializeFromBuffers(data: { writers: number; lights: boolean; layers: object[] } | null | undefined): void;
   static reset(): void;
 }
 

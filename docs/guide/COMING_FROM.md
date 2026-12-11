@@ -9,7 +9,7 @@ WeedJS uses ideas you already know (entities, components, scenes, physics callba
 | Main thread (the page) | The `Scene` class, the DOM, input listeners | `preload`, `create`, `createNewGame`, `update`, the scene's `onMessage(data)`, the HTML HUD |
 | Logic workers (1…N) | Every entity's `tick` and callbacks | your `GameObject` subclasses |
 | Physics worker | Box2D (WebAssembly) | none; you push bodies with forces and impulses |
-| Spatial, particle, pre-render, render workers | Neighbors, particles, sprite queues, drawing | none |
+| Spatial, particle, pre-render, render workers | Neighbors, bullets and decals, sprite queues, drawing | none |
 
 What follows from that:
 

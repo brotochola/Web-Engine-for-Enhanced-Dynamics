@@ -513,7 +513,7 @@ Each layer that holds particles (the entities' layer when `particle.maxParticles
 | Calls            | `callRows * 32` bytes          | One row per emit, for the CPU: its first particle, its count, when the last of them is gone, the box they stay inside        |
 
 - **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticles`, at least 64.
-- **Rows:** `callRows` is the capacity up to 8 192 and half of it above, never more than 524 288. An emit takes one row, and one more for each 4 096 particles.
+- **Rows:** `callRows` is the capacity up to 8 192 and half of it above, never more than 131 072. An emit takes one row, and one more for each 4 096 particles.
 - **Order:** the writer fills a row, then publishes the count with `Atomics.store`, so a reader never sees half an emit.
 
 | Writer                                                        | Reader                                                |
@@ -552,7 +552,7 @@ Every worker family writes its own stats SAB. Main thread reads them for DebugUI
 
 Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Render → Spatial → Particles → Audio.
 
-All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 39, particle 15, physics 51, spatial 16, logic 18, pre-render 21 floats per worker slot.
+All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 43, particle 15, physics 51, spatial 17, logic 18, pre-render 21 floats per worker slot.
 
 Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`**. DebugUI Performance tab shows **Step**, then **FPS**, then worker-specific fields. With capped FPS (~60), Step is the load signal. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step; always 0 on the renderer) and `IDLE_MS` (wall ms between the end of the previous frame and the start of this one, not part of `STEP_MS`).
 

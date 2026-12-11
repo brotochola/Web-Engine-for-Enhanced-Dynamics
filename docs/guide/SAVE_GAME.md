@@ -1,6 +1,6 @@
 # Save Game (sparse serializable entities)
 
-WeedJS saves **active, opt-in entities** plus world buffers that are not per-entity SoA: camera, sun, joints, LiquidFun, sparse DECALS tiles, shared resources, chains, extra collider fixtures, custom meshes, nav walkability, `Time.scale` and the sim clock (`Time.simNowMs`), and in-flight tweens. It does **not** dump whole entity SharedArrayBuffer pools, decorations, CPU particles, bullets, playing sounds, or the Box2D WASM heap.
+WeedJS saves **active, opt-in entities** plus world buffers that are not per-entity SoA: camera, sun, joints, LiquidFun, sparse DECALS tiles, shared resources, chains, extra collider fixtures, custom meshes, nav walkability, `Time.scale` and the sim clock (`Time.simNowMs`), and in-flight tweens. It does **not** dump whole entity SharedArrayBuffer pools, decorations, particles, bullets, playing sounds, or the Box2D WASM heap.
 
 ## Opt-in
 
