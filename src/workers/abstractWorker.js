@@ -217,7 +217,9 @@ export class AbstractWorker {
     this.workerPorts = new Map(); // Map<workerName, MessagePort>
 
     // Bind methods
-    this.gameLoop = this.gameLoop.bind(this);
+    // The next frame's callback. Not gameLoop itself: requestAnimationFrame passes its timestamp, which gameLoop would
+    // take for `resuming`, and every frame would drop its input as one after a pause does.
+    this._nextFrame = () => this.gameLoop();
     // N-128: the fixed-rate frame's timer, which clears its id before the loop asks for the next one.
     this._fixedTick = () => {
       this.timeoutId = null;
@@ -489,9 +491,9 @@ export class AbstractWorker {
     }
     if (this.noLimitFPS) {
       // Run as fast as possible while still yielding to event loop
-      this.timeoutId = setTimeout(this.gameLoop, 2);
+      this.timeoutId = setTimeout(this._nextFrame, 2);
     } else {
-      this.rafId = requestAnimationFrame(this.gameLoop);
+      this.rafId = requestAnimationFrame(this._nextFrame);
     }
   }
 

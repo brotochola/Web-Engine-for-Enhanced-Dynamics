@@ -9,6 +9,7 @@ import { Keyboard } from '../../src/core/keyboard.js';
 import { Mouse } from '../../src/core/mouse.js';
 import { dropPausedPresses } from '../../src/core/pausedInput.js';
 import { Scene } from '../../src/core/scene.js';
+import { loadWorker } from '../bench/workerHarness.mjs';
 
 const SPACE = 0;
 const pointer = (buttons) => ({ pointerId: 1, pointerType: 'mouse', button: 0, buttons, clientX: 0, clientY: 0, currentTarget: null });
@@ -103,4 +104,53 @@ test('a worker that resumes starts from the keys as they are', () => {
   Keyboard.updateEdgeFlags();
   assert.equal(Keyboard.isPressed(' '), true);
   Keyboard.initialize(null, null);
+});
+
+// Each frame of a worker is asked of requestAnimationFrame, whose timestamp gameLoop took for `resuming`: every frame
+// dropped its input, and a click or a key was never pressed in a logic worker.
+test("a worker's running frames see the presses made between them; the one that resumes does not", async () => {
+  const worker = await loadWorker('logicWorker.js', 'logicWorker');
+  const saved = { raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  let next = null;
+  globalThis.requestAnimationFrame = (cb) => { next = cb; return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  Mouse.initialize(new SharedArrayBuffer(Mouse.BUFFER_SIZE));
+  Mouse.reset();
+  Mouse.isDebugToolActive = false;
+  const keys = new Int32Array(2);
+  Keyboard.initialize(keys, { ' ': SPACE });
+  const press = () => {
+    Mouse.pointerDown(pointer(1));
+    Mouse.pointerUp(pointer(0));
+    keys[1 + SPACE]++;
+  };
+  const seen = [];
+  const own = { update: worker.update, reportFPS: worker.reportFPS };
+  worker.update = () => {
+    Mouse.updateEdgeFlags();
+    seen.push([Mouse.isButton0Pressed, Keyboard.isPressed(' ')]);
+  };
+  worker.reportFPS = () => {};
+  worker.needsGameScripts = true;
+  worker.noLimitFPS = false;
+  worker.fixedFps = 0;
+  try {
+    worker.startGameLoop();
+    press();
+    next(16.7);
+    next(33.3);
+    worker.pause();
+    press();
+    worker.resume();
+    press();
+    next(66.7);
+    assert.deepEqual(seen, [[false, false], [true, true], [false, false], [false, false], [true, true]]);
+  } finally {
+    worker.pause();
+    Object.assign(worker, own);
+    globalThis.requestAnimationFrame = saved.raf;
+    globalThis.cancelAnimationFrame = saved.caf;
+    Mouse._data = null;
+    Keyboard.initialize(null, null);
+  }
 });
