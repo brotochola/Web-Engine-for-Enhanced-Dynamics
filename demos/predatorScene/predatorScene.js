@@ -80,11 +80,13 @@ const PREDATOR_SOLDIER_POOL = Math.max(10000, Math.ceil(6000 * predatorCrowd()))
 // read every 100 ms), live flashes peaked at about 630 at crowd 1, 1 700 at crowd 2.5 and 4 200 at crowd 5: every soldier
 // in view fires in the first seconds, and a bigger crowd's fight lasts longer (crowd 1's is under 10 flashes after 7 s).
 // Live particles peaked at about 24 000, 32 000 and 54 000 over every thread, and each logic worker has room for
-// PREDATOR_MAX_PARTICLES of its own: one alone could throw the whole fight's. Crowd 5's fight still fills its Flash pool
+// PREDATOR_MAX_PARTICLES of its own: one alone could throw the whole fight's. The emits ask for more: a worker's ring has
+// a row for every two particles, and holds every emit since the oldest alive. At crowd 1 that is up to 16 000 emits in
+// the first second, at crowd 2.5 120 000: more than any ring holds well, so a crowd like that loses its oldest smoke. Crowd 5's fight still fills its Flash pool
 // at moments, as it fills its bullets' pool and impacts and Box2D's contact events: a crowd past the scene's capacity.
 // The Flash pool counts in the entity ids' width: with it, the pools take 32-bit ids past crowd 2.8, not 3.
 const PREDATOR_FLASH_POOL = Math.ceil((1024 * Math.max(1, predatorCrowd())) / 256) * 256;
-const PREDATOR_MAX_PARTICLES = Math.ceil(16000 * Math.max(2, predatorCrowd()));
+const PREDATOR_MAX_PARTICLES = Math.max(65536, Math.ceil(16000 * predatorCrowd()));
 
 /**
  * E-546: Box2D's own memory (physics.wasmMemoryMB) for the crowd, or 0 for the engine's default (128 MB) up to crowd
@@ -210,7 +212,7 @@ export class PredatorScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: predatorNoLimitFPS,
-      // More than the fight's peak at every crowd (N-331: 32 000 up to crowd 2, 40 000 at 2.5, 80 000 at 5).
+      // More than the fight's peak at every crowd (N-331), and room for its emits at crowd 1.
       maxParticles: PREDATOR_MAX_PARTICLES,
       decals: true,
       decalsTileSize: 256,

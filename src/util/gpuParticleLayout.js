@@ -172,7 +172,7 @@ export const GPU_CALL = Object.freeze({
   MIN_X_F: 4, MIN_Y_F: 5, MAX_X_F: 6, MAX_Y_F: 7, // the world px they can be drawn in over their lives, height and all
 });
 
-/** Most call rows per ring, the emits of one thread that can be alive at once: 23 MB of them. */
+/** Most call rows per ring, the emits of one thread from the oldest alive to the newest: 23 MB of them. */
 const MAX_CALL_ROWS = 1 << 17;
 /** Up to this many, a ring has a call row a particle; a larger one has one every two. */
 const CALL_ROWS_EACH = 8192;

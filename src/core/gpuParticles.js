@@ -374,7 +374,7 @@ export class GpuParticles {
       ring.oldestLive = (ring.oldestLive + 1) >>> 0;
     }
     if (((calls - ring.oldestLive) >>> 0) <= ring.readableCalls) return;
-    this.lost(info, ring, `wrote over emits whose particles were still alive: a thread has ${ring.callRows} of them at once here. Emit more particles a call, or raise its maxParticles.`);
+    this.lost(info, ring, `wrote over emits whose particles were still alive: a thread's ring holds ${ring.callRows} emits here, from the oldest alive to the newest. Emit more particles a call, or raise its maxParticles.`);
   }
 
   /** Particles of `ring` still alive were lost: counted, and said once a layer and thread. */
