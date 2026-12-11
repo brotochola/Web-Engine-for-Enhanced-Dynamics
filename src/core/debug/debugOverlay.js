@@ -38,10 +38,10 @@ const PANEL_DEFS = [
   ['navigation', '🧭', 'Nav', NavigationPanel],
 ];
 
-/** The most particles the scene's layers hold, 0 without any. A layer's rings (one a thread) are all of one size. */
+/** The most particles the scene's layers hold, 0 without any: every thread's ring of each. */
 function particleCapacity() {
   let sum = 0;
-  for (const layer of GpuParticles.layers) sum += layer?.rings[0].capacity ?? 0;
+  for (const layer of GpuParticles.layers) for (const ring of layer?.rings ?? []) sum += ring.capacity;
   return sum;
 }
 

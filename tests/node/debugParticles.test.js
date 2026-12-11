@@ -64,10 +64,10 @@ test('the particles drawn over what every layer holds, and only a Paint button',
     layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4000 } },
   }, 321);
   try {
-    // A layer rounds up to a power of two: 1 024 among the entities and 4 096 of smoke.
-    assert.equal(chip.textContent, 'Particles: 👁   321 / 5_120');
+    // A thread's part of a layer rounds up to a power of two: 1 024 among the entities and 4 096 of smoke, for three threads.
+    assert.equal(chip.textContent, 'Particles: 👁    321 / 15_360');
     assert.equal(chip.style.display, '');
-    assert.equal(block.countEl.textContent, 'vis 321 / 5_120');
+    assert.equal(block.countEl.textContent, 'vis 321 / 15_360');
     assert.equal(block.wrap.style.display, '');
     assert.equal(block.paintBtn.style.display, '');
     assert.deepEqual([block.eraseBtn, block.clearBtn, block.inspectBtn], [null, null, null]);
@@ -80,8 +80,8 @@ test('the particles drawn over what every layer holds, and only a Paint button',
 test('a scene with particles in a layer of its own only: the count, and no Paint', () => {
   const { block, chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } } }, 0);
   try {
-    assert.equal(chip.textContent, 'Particles: 👁     0 / 4_096');
-    assert.equal(block.countEl.textContent, 'vis 0 / 4_096');
+    assert.equal(chip.textContent, 'Particles: 👁      0 / 12_288');
+    assert.equal(block.countEl.textContent, 'vis 0 / 12_288');
     assert.equal(block.paintBtn.style.display, 'none');
   } finally {
     GpuParticles.reset();

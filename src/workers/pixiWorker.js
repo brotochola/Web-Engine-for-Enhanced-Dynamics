@@ -245,7 +245,6 @@ function drawnBlendMode(container) {
 }
 
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
-import { Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
@@ -403,7 +402,7 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesGlowBatch = null;
     this.spriteMesh = null; // entitiesBatch.mesh alias for layer refs
     this.spriteGlowMesh = null; // entitiesGlowBatch.mesh
-    // WebGL: the rings' record textures, made and filled here (E-157); null until the first GPU particle layer.
+    // WebGL: the integer textures made and filled here (E-157): the sprites' statics, the animations' clips. Null until the first.
     this._gpuRecordTextureOps = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
@@ -1847,7 +1846,6 @@ class PixiRenderer extends AbstractWorker {
     gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
-  /** What the GPU particles' rings keep on WebGL (gpuRingArray.js), made for the first layer; null: WebGPU, buffers. */
   /**
    * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
    * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
