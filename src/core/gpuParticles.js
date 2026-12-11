@@ -112,8 +112,8 @@ export class GpuParticles {
 
   /** A layer's memory: every thread's ring holds `maxParticles`. One that never emits never touches its own. */
   static _makeLayer(layer, maxParticles, layerConfig, { camera, particle }) {
-    if (!(maxParticles >= 0 && maxParticles <= MOST_PARTICLES)) {
-      throw new RangeError(`The "${layer.name}" layer's maxParticles must be a number up to ${MOST_PARTICLES}, got ${maxParticles}`);
+    if (!Number.isInteger(maxParticles) || maxParticles < 1 || maxParticles > MOST_PARTICLES) {
+      throw new RangeError(`The "${layer.name}" layer's maxParticles must be a whole number from 1 to ${MOST_PARTICLES}, got ${maxParticles}`);
     }
     const layout = gpuLayerLayout(new Array(this.writers).fill(gpuRingCapacity(maxParticles)));
     // DX-WORLD3D 1e: what a px of height does on the screen, for every thread that emits into the layer and for its

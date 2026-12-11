@@ -13,6 +13,7 @@ import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { createDecalMemory } from '../../src/util/decalMemory.js';
 import {
   GPU_CALL, GPU_CALL_WORDS, GPU_FLAG, GPU_FRAME_MS, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_RING,
+  GPU_STAMP_HOLD_FRAMES,
 } from '../../src/util/gpuParticleLayout.js';
 import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { seededRandom } from '../../src/util/utils.js';
@@ -388,6 +389,51 @@ test('the particle worker\'s tick stamps them into the tiles, exactly as the sam
     own.worker.flushDecalStamps();
     assert.ok(own.pixels.some((v) => v !== 0));
     assert.ok(Buffer.from(own.pixels).equals(Buffer.from(gpu.pixels)), 'the same tiles, to the byte');
+  } finally {
+    console.warn = warn;
+    restore();
+  }
+});
+
+test('with particle.decals off nothing is stamped and nothing throws, and a particle that stays still ends at its landing', { concurrency: false }, async () => {
+  const { restore, ring } = setup();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    // A worker of its own: the one loadWorker gives is the one the tests above bound to a decal kernel.
+    const loaded = await loadWorker('particleWorker.js', 'particleWorker');
+    const worker = new loaded.constructor(globalThis.self);
+    const clockData = new SharedArrayBuffer(CLOCK_BYTES);
+    new Float32Array(clockData, 0, 1)[0] = 1;
+    await initWorker(worker, {
+      config: { worldWidth: 1024, worldHeight: 1024, particle: { decals: false } },
+      globalEntityCount: 16,
+      buffers: { clockData },
+      extra: { gpuParticles: GpuParticles.getSerializableData() },
+    });
+    GpuParticles.writerSlot = 0;
+    Time._setSimNow(1000);
+    // They fall 40 px in some 22 frames and stay where they land, in a scene that keeps no floor to stamp them into.
+    emit({ count: 50, x: { min: 100, max: 900 }, y: 300, z: 40, gravity: 0.2, lifespan: 60000 });
+    const landing = (1e7 - floorWalk(1e7, 40, 0, 0.2, 0, ring.recipeBits[GPU_RECIPE.FLOOR]).rest + 1) * GPU_FRAME_MS;
+    let stamped = 0;
+    for (let frame = 0; frame < 90; frame++) {
+      Time._advanceSimNow(GPU_FRAME_MS);
+      worker.update(GPU_FRAME_MS, 1);
+      stamped += worker.particlesStampedThisFrame;
+    }
+    assert.equal(stamped, 0, 'no stamps');
+    assert.equal(worker._gpuDecalStamps.update(), 0);
+    assert.equal(worker._gpuDecalStamps._waiting.count, 0, 'and none waiting for its landing');
+
+    // The particle still ends where it lands: drawn still for the frames the stamp would take, then gone.
+    const rec = new Float32Array(GPU_RECORD_FLOATS);
+    gpuParticleRecords(ring, 0, 0, 1, rec, new Uint32Array(rec.buffer), 0);
+    const born = rec[GPU_REC.BIRTH];
+    assert.equal(evaluateGpuParticle(rec, 0, born + landing + (GPU_STAMP_HOLD_FRAMES - 1) * GPU_FRAME_MS, {}).alive, true, 'drawn as it landed');
+    assert.equal(evaluateGpuParticle(rec, 0, born + landing + (GPU_STAMP_HOLD_FRAMES + 1) * GPU_FRAME_MS, {}).alive, false, 'then gone');
+    const end = ring.calls[GPU_CALL.END_F] - born;
+    assert.ok(end >= landing && end < landing + 2000, `the call ends at ${end} ms, its particles land at ${landing} ms, not at their life of 60 000 ms`);
   } finally {
     console.warn = warn;
     restore();

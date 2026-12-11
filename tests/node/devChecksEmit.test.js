@@ -80,3 +80,24 @@ test('E6: animation or frame without spritesheet, or a spritesheet without anima
     { texture: 'spark' },
   ]), [], 'together they are silent');
 });
+
+test('a lifespan of 0 or less, or no number, is named once: its particles are over before they are drawn', () => {
+  const NO_LIFE = (what, ms) => `WeedJS: ParticleEmitter: an emit${what} has a lifespan of ${ms} ms: its particles are over before they are drawn. ` +
+    'Give it ms above 0, or Infinity for no end.';
+  assert.deepEqual(warningsOf([{ lifespan: 0 }, { lifespan: 0 }]), [NO_LIFE('', 0)]);
+  assert.deepEqual(warningsOf([{ texture: 'spark', lifespan: -5 }]), [NO_LIFE(' of spark', -5)]);
+  assert.deepEqual(warningsOf([{ texture: 'a', lifespan: NaN }]), [NO_LIFE(' of a', NaN)]);
+  assert.deepEqual(warningsOf([{ texture: 'b', lifespan: { min: -50, max: 0 } }]), [NO_LIFE(' of b', 0)], 'a range is named for its longest');
+  assert.deepEqual(warningsOf([{ lifespan: 1 }, { lifespan: 70000 }, { lifespan: Infinity }, {}, { lifespan: { min: -100, max: 200 } }]), [], 'a life of any ms above 0, and none given');
+  assert.deepEqual(warningsOf([{ lifespan: 0 }], false), [], 'off, nothing is said');
+});
+
+test('a list of 0 textures or of more than 8 is named once; a list of 1 to 8 is silent', () => {
+  const names = (count) => Array.from({ length: count }, (_, k) => `frame${k}`);
+  const LIST = (count, rest) => `WeedJS: ParticleEmitter: an emit's list of textures has ${count} names and takes 1 to 8: ${rest}`;
+  assert.deepEqual(warningsOf([{ texture: [] }, { texture: [] }]), [LIST(0, 'its particles draw no picture of yours.')]);
+  assert.deepEqual(warningsOf([{ texture: names(9) }, { texture: names(9) }]), [LIST(9, 'the ones past 8 are never drawn.')]);
+  assert.deepEqual(warningsOf([{ texture: names(8) }, { texture: names(1) }, { texture: names(5) }]), [], '1 to 8 names');
+  assert.deepEqual(warningsOf([{ texture: names(9), spritesheet: 'hero', animation: 'walk' }]), [], 'with a spritesheet the list is not read');
+  assert.deepEqual(warningsOf([{ texture: [] }], false), [], 'off, nothing is said');
+});

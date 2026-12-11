@@ -138,6 +138,20 @@ test('validateSceneSharedBufferConfig rejects one cell past the spatial ceiling'
   );
 });
 
+test('validateSceneSharedBufferConfig takes particle.maxParticles from 0 to 1 048 575 and refuses any other', () => {
+  const sceneOf = (maxParticles) => createValidationScene({ config: { particle: { maxParticles } } });
+  for (const maxParticles of [0, 1, 20000, 1048575]) {
+    assert.doesNotThrow(() => validateSceneSharedBufferConfig(sceneOf(maxParticles)), `${maxParticles}`);
+  }
+  for (const maxParticles of [1048576, 3e9, Infinity, -1, 1.5, NaN]) {
+    assert.throws(
+      () => validateSceneSharedBufferConfig(sceneOf(maxParticles)),
+      /particle\.maxParticles must be an integer in \[0, 1048575\]/,
+      `${maxParticles}`,
+    );
+  }
+});
+
 test('computeAutoMaxVisibleRenderables matches pool formula', () => {
   const scene = createValidationScene({
     totalEntityCount: 100,

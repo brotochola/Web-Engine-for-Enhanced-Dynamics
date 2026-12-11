@@ -514,3 +514,37 @@ test('gpuParticleLandings gives each particle\'s landing as it is drawn', { conc
     restore();
   }
 });
+
+test('a call whose particles stay ends no sooner than the last of their landings, with a range of drag that starts at none as with drag all through', { concurrency: false }, () => {
+  const COUNT = 500;
+  const landings = (drag) => {
+    const restore = setup(1024);
+    try {
+      assert.equal(emit({ count: COUNT, z: 200, stayOnTheFloor: true, drag }), COUNT);
+      const { records, recordBits } = drawnRecords();
+      const out = new Float64Array(COUNT * GPU_LANDING_FIELDS);
+      gpuParticleLandings(records, recordBits, COUNT, out);
+      let landed = 0;
+      let last = 0;
+      for (let k = 0; k < COUNT; k++) {
+        const age = out[k * GPU_LANDING_FIELDS + GPU_LANDING.AGE];
+        if (age === Infinity) continue;
+        landed++;
+        last = Math.max(last, age);
+      }
+      return { landed, last, end: ring().calls[GPU_CALL.END_F] - records[GPU_REC.BIRTH] };
+    } finally {
+      restore();
+    }
+  };
+  for (const [what, drag] of [['drag all through', { min: 1, max: 5 }], ['a range of drag from none', { min: 0, max: 5 }]]) {
+    const { landed, last, end } = landings(drag);
+    assert.equal(landed, COUNT, `${what}: every particle lands in its life`);
+    assert.ok(last > 1500, `${what}: the dragged ones come down slowly (${last} ms)`);
+    assert.ok(end >= last, `${what}: the call ends at ${end} ms, its last landing is at ${last} ms`);
+  }
+  const free = landings(0);
+  assert.equal(free.landed, COUNT);
+  assert.ok(free.end >= free.last, `no drag: the call ends at ${free.end} ms, its last landing is at ${free.last} ms`);
+  assert.ok(free.end < 5000, `no drag: it ends with the last flight, not at its life of 60 000 ms (${free.end} ms)`);
+});

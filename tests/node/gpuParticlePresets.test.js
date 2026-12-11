@@ -10,9 +10,11 @@ import { Transform } from '../../src/components/transform.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { devChecksOn, setDevChecks } from '../../src/core/debug/devChecks.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_WORDS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
+import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { installAtlas } from '../helpers/atlas.mjs';
 
@@ -230,6 +232,94 @@ test('define keeps a copy of its config, and throws on a key emit does not read'
     for (const key of read) ParticleEmitter.define({ layer: 'smoke', [key]: undefined });
     assert.ok(read.size > 35, `${read.size} keys read`);
   } finally {
+    endScene();
+  }
+});
+
+test('every key emit reads is one define takes, and every key define lists is read by some emit', () => {
+  startScene();
+  try {
+    installAtlas({ animations: { puff: 1, spark: 1 }, sheets: { fire: { animations: { burn: 3 } } } });
+    // The list is in the TypeError of a key that is not one: EMIT_KEYS is not exported.
+    const listed = (() => {
+      try {
+        ParticleEmitter.define({ nope: 1 });
+      } catch (error) {
+        assert.ok(error instanceof TypeError);
+        return error.message.match(/\(([^()]*)\)$/)[1].split(', ');
+      }
+      return [];
+    })();
+    assert.ok(listed.length > 30 && listed.includes('layer') && listed.includes('rotS'), `${listed.length} keys listed`);
+
+    // Configs that between them take every branch of the compile: flat and heighted, a line, a heading and an angle, a facing
+    // from dirX and dirY or from rotC and rotS, a sheet's frames, one scale and two, a list of textures.
+    const configs = [
+      {
+        flat: true, count: { min: 2, max: 3 }, x: { min: 0, max: 5 }, y: 1, vx: 1, vy: -1, gravity: 0.1, drag: 1, lifespan: 500, delay: 10,
+        scale: { from: 1, to: 2 }, alpha: 0.5, tint: 0xff0000, lightRadius: 20, rotation: 10, angularVelocity: 1, flipX: true, flipY: true,
+        blendMode: 1, texture: 'puff',
+      },
+      { z: 10, vz: 1, stayOnTheFloor: true, despawnOnGroundContact: true, fadeOnTheFloor: 100, bounces: 2, bounciness: 0.4, bounceFriction: 0.5, texture: 'spark' },
+      { dirX: 1, dirY: 0, speed: 2, spread: 0.2, faceDirection: true },
+      { angleXY: 30, speed: 1 },
+      { x: 0, y: 0, toX: 100, toY: 50, count: 4 },
+      { speed: 1, rotC: 1, rotS: 0 },
+      { dirX: 0, dirY: 1, faceDirection: true },
+      { rotC: 0, rotS: 1 },
+      { spritesheet: 'fire', animation: 'burn', frame: [0, 1, 2], anim: 'random' },
+      { scaleX: 2, scaleY: 1 },
+      { scale: 2 },
+      { texture: ['puff', 'spark'] },
+    ];
+    const read = new Set();
+    for (const config of configs) {
+      const seen = new Proxy({ layer: 'smoke', ...config }, {
+        get: (target, key) => {
+          if (typeof key === 'string') read.add(key);
+          return target[key];
+        },
+      });
+      ParticleEmitter.emit(seen);
+    }
+    assert.deepEqual([...read].filter((key) => !listed.includes(key)), [], 'read by an emit, and a preset refuses it');
+    assert.deepEqual(listed.filter((key) => !read.has(key)), [], 'listed, and no emit reads it');
+    for (const key of listed) assert.doesNotThrow(() => ParticleEmitter.define({ layer: 'smoke', [key]: undefined }), key);
+  } finally {
+    endScene();
+  }
+});
+
+test('a preset is checked at its first emit, with the z and the vz that emit gives it: on the floor is said once', () => {
+  startScene();
+  const warn = console.warn;
+  const said = [];
+  console.warn = (message) => said.push(String(message));
+  const checking = devChecksOn();
+  setDevChecks(true);
+  try {
+    // A speed along a heading, and no height of its own: it would stop on its first frame, on the floor.
+    const config = { layer: 'smoke', texture: 'puff', angleXY: { min: 0, max: 360 }, speed: 3 };
+    const saidBy = (emit) => {
+      resetWarnOnce();
+      said.length = 0;
+      emit(ParticleEmitter.define(config));
+      return [...said];
+    };
+    assert.deepEqual(saidBy((preset) => ParticleEmitter.emitPreset(preset, 10, 10, 20, 2)), [], 'a z given by emitPreset');
+    assert.deepEqual(saidBy((preset) => ParticleEmitter.withVz(2).emitPreset(preset, 10, 10, undefined, 2)), [], 'a vz given by withVz');
+    const floor = saidBy((preset) => ParticleEmitter.withVz(0).emitPreset(preset, 10, 10, 0, 2));
+    assert.equal(floor.length, 1, 'a z of 0 and a vz of 0 are the floor');
+    const neither = saidBy((preset) => {
+      ParticleEmitter.emitPreset(preset, 10, 10, undefined, 2);
+      ParticleEmitter.emitPreset(preset, 10, 10, undefined, 2);
+    });
+    assert.equal(neither.length, 1, 'neither a z nor a vz: said once for two emits');
+    assert.match(neither[0], /an emit of puff has z unset \(0\) and no vz: its particles are on the floor/);
+  } finally {
+    console.warn = warn;
+    setDevChecks(checking);
+    resetWarnOnce();
     endScene();
   }
 });

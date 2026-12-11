@@ -194,3 +194,24 @@ test('explainHit names both sides and the 3% rule for a slower physics step', as
   assert.match(text, /\+6\.6%/);
   assert.match(text, /WORSE/);
 });
+
+test('the renderer writes VISIBLE_PARTICLES with the detailed stats off: what the particle layers drew', async () => {
+  const { cloneWorker, loadWorker } = await import('../bench/workerHarness.mjs');
+  const { RENDERER_STATS } = await import('../../src/util/workersUtils.js');
+  const px = cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+  const stats = new Float32Array(64).fill(-1);
+  px.stats = stats;
+  px.collectDetailedStats = false;
+  px.particleLayers.drawn = 1234;
+  px.reportFPS();
+  assert.equal(stats[RENDERER_STATS.VISIBLE_PARTICLES], 1234);
+  assert.equal(stats[RENDERER_STATS.DRAW_CALLS], -1, 'the detailed stats are off');
+  px.particleLayers.drawn = 0;
+  px.reportFPS();
+  assert.equal(stats[RENDERER_STATS.VISIBLE_PARTICLES], 0, 'and a frame that draws none says so');
+  px.collectDetailedStats = true;
+  px.particleLayers.drawn = 77;
+  px.reportFPS();
+  assert.equal(stats[RENDERER_STATS.VISIBLE_PARTICLES], 77);
+  assert.notEqual(stats[RENDERER_STATS.DRAW_CALLS], -1, 'the detailed stats are on');
+});

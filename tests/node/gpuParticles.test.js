@@ -279,6 +279,36 @@ test('scale, alpha, tint, rotation and spin tween between their ends, over their
   }
 });
 
+test('scaleX alone or scaleY alone is the size of both axes, so the picture keeps its aspect; scale wins over both', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const { QUAD_OUT } = PARTICLE_EASE;
+    const bothAxes = (rec) => [rec[GPU_REC.SCALE_X_FROM], rec[GPU_REC.SCALE_X_TO], rec[GPU_REC.SCALE_Y_FROM], rec[GPU_REC.SCALE_Y_TO]];
+    const first = (cfg) => {
+      const row = callsOf();
+      emit({ count: 3, x: 0, y: 0, ...cfg });
+      return drawn(row, 0);
+    };
+    for (const axis of ['scaleX', 'scaleY']) {
+      assert.deepEqual(bothAxes(first({ [axis]: 3 })), [3, 3, 3, 3], `${axis} alone, a number`);
+      const tween = first({ [axis]: { from: 1, to: 2, ease: QUAD_OUT } });
+      assert.deepEqual(bothAxes(tween), [1, 2, 1, 2], `${axis} alone, over a life`);
+      assert.equal(easeOf(tween, PARTICLE_EASE_SHIFT.SCALEX), QUAD_OUT);
+      assert.equal(easeOf(tween, PARTICLE_EASE_SHIFT.SCALEY), QUAD_OUT, `${axis} alone: its ease is both axes'`);
+      // A range is drawn once for the particle: the other axis takes the same draw.
+      const row = callsOf();
+      emit({ count: 100, x: 0, y: 0, [axis]: { min: 0.5, max: 2 } });
+      const ranged = drawnFrom(row, 100);
+      assert.ok(ranged.every((rec) => rec[GPU_REC.SCALE_X_FROM] === rec[GPU_REC.SCALE_Y_FROM]), `${axis} alone, a range`);
+      assert.ok(new Set(ranged.map((rec) => rec[GPU_REC.SCALE_X_FROM])).size > 50, 'drawn for each particle');
+    }
+    assert.deepEqual(bothAxes(first({ scale: 2, scaleX: 5, scaleY: 7 })), [2, 2, 2, 2], 'scale, not the stretched picture');
+    assert.deepEqual(bothAxes(first({ scaleX: 5, scaleY: 7 })), [5, 5, 7, 7], 'with both and no scale the picture is stretched');
+  } finally {
+    restore();
+  }
+});
+
 test('the floor\'s keys reach the particle: bounces, their share and friction, fading, staying, despawning', { concurrency: false }, () => {
   const restore = setup();
   try {
@@ -376,6 +406,27 @@ test('a ring holds all of maxParticles, up to the next power of two; a call row 
   assert.equal(layout.rings[1].headerByte % 64, 0);
   assert.ok(layout.rings[1].recipesByte >= layout.rings[0].callsByte + 64 * 32);
   assert.equal(layout.bytes, 64 + 64 * (144 + 32) + 64 + 128 * (144 + 32), 'a header, then a recipe and a call row for each');
+});
+
+test('a layer holds 1 to 16 777 216 particles in each ring; any other maxParticles is refused, and none is 100 000', { concurrency: false }, () => {
+  try {
+    for (const maxParticles of [0, -1, 1.5, NaN, Infinity, 3e9, (1 << 24) + 1]) {
+      assert.throws(() => setup(layerOf(maxParticles)), { name: 'RangeError', message: /maxParticles/ }, `maxParticles ${maxParticles}`);
+    }
+    for (const [maxParticles, capacity] of [[1, 64], [1000, 1024], [1048575, 1 << 20], [undefined, 131072]]) {
+      const restore = setup(layerOf(maxParticles));
+      try {
+        assert.equal(ring().capacity, capacity, `maxParticles ${maxParticles}`);
+        assert.equal(emit({ count: 3, x: 0, y: 0 }), 3);
+      } finally {
+        restore();
+      }
+    }
+  } finally {
+    GpuParticles.reset();
+    Layer.reset();
+    Time.unbind();
+  }
 });
 
 test('the layer kind has no render queue and takes no CPU subscriptions', { concurrency: false }, () => {
@@ -624,6 +675,79 @@ test('delay: a particle is unborn until its delay has passed', { concurrency: fa
     assert.equal(evaluateGpuParticle(rec, 0, 301, {}).alive, true);
     assert.equal(evaluateGpuParticle(rec, 0, 801, {}).alive, false);
     assert.ok(Math.abs(callRow(0).end - 801) < 0.01, 'the call ends with its last death');
+  } finally {
+    restore();
+  }
+});
+
+test('a lifespan of 0, under 0 or NaN is over at once: the call ends at its birth and no particle is ever alive', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const labelOf = (lifespan) => (typeof lifespan === 'object' ? JSON.stringify(lifespan) : String(lifespan));
+    for (const lifespan of [0, -5, NaN, -Infinity, { min: -50, max: -10 }]) {
+      const row = callsOf();
+      assert.equal(emit({ count: 20, x: 0, y: 0, lifespan }), 20, `${labelOf(lifespan)}: the particles are emitted`);
+      const first = drawn(row, 0);
+      assert.ok(callRow(row).end - first[GPU_REC.BIRTH] <= 1.01, `${labelOf(lifespan)}: the call ends at its birth, not at ${callRow(row).end}`);
+      for (let index = 0; index < 20; index++) {
+        const rec = drawn(row, index);
+        assert.ok(rec[GPU_REC.LIFE] <= 0, `${labelOf(lifespan)}: a life of ${rec[GPU_REC.LIFE]} ms`);
+        for (const after of [0, 1, 500, 1e6]) {
+          assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + after, {}).alive, false, `${labelOf(lifespan)}: alive ${after} ms after its birth`);
+        }
+      }
+    }
+  } finally {
+    restore();
+  }
+});
+
+test('a lifespan range that starts under 0 draws the lives it says; the ones under 0 are never alive', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: { min: -100, max: 200 } }), 500);
+    const all = drawnFrom(0, 500);
+    const lives = all.map((rec) => rec[GPU_REC.LIFE]);
+    checkRange('life', lives, -100, 200);
+    const under = all.filter((rec) => rec[GPU_REC.LIFE] < 0);
+    const over = all.filter((rec) => rec[GPU_REC.LIFE] > 2);
+    assert.ok(under.length > 100 && over.length > 200, `${under.length} lives under 0 and ${over.length} over 2 ms`);
+    for (const rec of under) {
+      for (const after of [0, 1, 100]) assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + after, {}).alive, false, `a life of ${rec[GPU_REC.LIFE]} ms, ${after} ms on`);
+    }
+    for (const rec of over) {
+      assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + 1, {}).alive, true, `a life of ${rec[GPU_REC.LIFE]} ms is alive at 1 ms`);
+      assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + rec[GPU_REC.LIFE] + 1, {}).alive, false, `and gone at its end`);
+    }
+    assert.ok(Math.abs(callRow(0).end - all[0][GPU_REC.BIRTH] - 201) < 0.01, 'the call ends with the longest life that can be drawn');
+  } finally {
+    restore();
+  }
+});
+
+test('a lifespan of 70 000 ms lives 70 s, and Infinity or one past 17 minutes never ends', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const alive = (rec, ms) => evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + ms, {}).alive;
+    // A life is kept in steps of 16 ms and three digits: a minute and more is kept to within a step or two.
+    for (const [lifespan, tolerance] of [[70000, 32], [1000000, 600]]) {
+      const row = callsOf();
+      emit({ count: 5, x: 0, y: 0, lifespan });
+      const rec = drawn(row, 0);
+      assert.ok(Math.abs(rec[GPU_REC.LIFE] - lifespan) <= tolerance, `${lifespan} ms is a life of ${rec[GPU_REC.LIFE]}`);
+      const end = callRow(row).end - rec[GPU_REC.BIRTH];
+      assert.ok(Math.abs(end - lifespan) <= tolerance + 1, `${lifespan} ms: the call ends at ${end} ms`);
+      assert.equal(alive(rec, lifespan - 2 * tolerance), true, `${lifespan} ms: alive a little before it ends`);
+      assert.equal(alive(rec, lifespan + 2 * tolerance), false, `${lifespan} ms: gone a little after it`);
+    }
+    for (const lifespan of [Infinity, 2e6, 1e12]) {
+      const row = callsOf();
+      emit({ count: 5, x: 0, y: 0, lifespan });
+      assert.equal(callRow(row).end, Infinity, `${lifespan} ms: the call has no end`);
+      const rec = drawn(row, 0);
+      assert.equal(rec[GPU_REC.LIFE], Infinity);
+      assert.equal(alive(rec, 1e9), true, `${lifespan} ms: alive a million seconds on`);
+    }
   } finally {
     restore();
   }

@@ -192,3 +192,22 @@ test('any run of calls, ends, views and frames gives the list that reading every
     restore();
   }
 });
+
+test('a call with no life is not in the list once its millisecond is over; one that never ends stays in it', { concurrency: false }, () => {
+  const { emit, frame, restore } = setup(1 << 14);
+  try {
+    for (const lifespan of [0, -5, NaN]) emit(10, { lifespan });
+    emit(3, { lifespan: 70000 }); // row 3
+    emit(2, { lifespan: Infinity }); // row 4
+    Time._advanceSimNow(2);
+    assert.deepEqual(frame(), [[3, 3], [4, 2]], 'only the calls with a life');
+    Time._advanceSimNow(69000);
+    assert.deepEqual(frame(), [[3, 3], [4, 2]], 'a life of 70 000 ms is listed at 69 s');
+    Time._advanceSimNow(2000);
+    assert.deepEqual(frame(), [[4, 2]], 'and over by 71 s');
+    Time._advanceSimNow(1e9);
+    assert.deepEqual(frame(), [[4, 2]], 'an endless one is listed for good');
+  } finally {
+    restore();
+  }
+});
