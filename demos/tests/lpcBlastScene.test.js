@@ -5,38 +5,49 @@ import { readFileSync } from 'node:fs';
 import '../../tests/helpers/registerWebRoot.mjs';
 
 // The LPC Blast demo (demos/lpcBlastScene): the people it loads (demos/img/lpc), only with the actions it plays, the
-// body parts a burst throws (their atlas frames and where they start on the body, from the real files), each part's spin
-// and life past its landing (the particle worker stamps it turned as it lands, after the blood), the guts (pink, a burst
-// only) and the blood and their heading, a burst in the air, the red bleeding in flight, on landing and on hits, and the
-// knobs' defaults against the blasts' kicks. The flight, the push, the hits, the light and the stains are seen in Chromium.
+// body parts a burst throws (their atlas frames and where they start on the body, from the real files), each part's
+// spin (the particle worker stamps it turned as it lands, after the blood), the guts (pink, a burst only) and the blood
+// and their heading, a burst in the air, the red bleeding in flight, on landing and on hits, the gore layer (every emit
+// goes into it with a lifespan past its flight, and its ring holds 300 people bursting at once) and the knobs' defaults
+// against the blasts' kicks. The flight, the push, the hits, the light and the stains are seen in Chromium.
 
 const WEED = (await import('../../src/index.js')).default;
 const { lpcPieceAsset, pieceSheetJson, LPC_DIRECTIONS } = await import('../../src/core/animationClips.js');
 const { decodeLpc } = await import('../../src/core/lpcFile.js');
 const { AdobeAnimRegistry } = await import('../../src/core/adobeAnimRegistry.js');
 const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
+const { GpuParticles } = await import('../../src/core/gpuParticles.js');
 const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
+const { LAYER_KIND } = await import('../../src/util/configDefaults.js');
+const { GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuLogicWriterSlot, gpuRingCapacities, gpuWriterCount } =
+  await import('../../src/util/gpuParticleLayout.js');
 const {
-  BLOOD_DARK, BLOOD_RED, FRAME_MS, GUTS_PINK, GUTS_RED, blownParts, bleedInFlight, bleedOnHit, bleedOnLanding,
-  burstIntoGibs, framesUntilLanding,
+  BLOOD_DARK, BLOOD_RED, FRAME_MS, GORE_LAYER, GORE_LIFESPAN_MS, GUTS_PINK, GUTS_RED, blownParts, bleedInFlight,
+  bleedOnHit, bleedOnLanding, burstIntoGibs,
 } = await import('../../demos/lpcBlastScene/gore.js');
 const {
-  ACTIONS_PLAYED, DEFAULT_PEOPLE, EXCLUDED_ACTIONS, KNOBS, LPC_PEOPLE, LpcBlastScene, PRESET_LIST, Person, blastRadiusOf,
-  coreKickOf, pickPeople,
+  ACTIONS_PLAYED, DEFAULT_PEOPLE, EXCLUDED_ACTIONS, GORE_MAX_PARTICLES, GORE_PARTICLES_PER_BODY, GORE_PEOPLE_AT_ONCE,
+  KNOBS, LPC_PEOPLE, LpcBlastScene, PRESET_LIST, Person, blastRadiusOf, coreKickOf, pickPeople,
 } = await import('../../demos/lpcBlastScene/lpcBlastScene.js');
 
-/** The scene's default people as the engine reads them, with the actions it plays only: name -> { doc, asset }. */
-const PEOPLE = new Map();
-for (const name of DEFAULT_PEOPLE) {
-  const { doc } = await decodeLpc(readFileSync(new URL(`../img/lpc/${name}.lpc`, import.meta.url)));
-  PEOPLE.set(name, { doc, asset: lpcPieceAsset(name, doc, EXCLUDED_ACTIONS) });
+/** These people as the engine reads them, with the actions the scene plays only: name -> { doc, asset }. */
+async function loadPeople(names) {
+  const people = new Map();
+  for (const name of names) {
+    const { doc } = await decodeLpc(readFileSync(new URL(`../img/lpc/${name}.lpc`, import.meta.url)));
+    people.set(name, { doc, asset: lpcPieceAsset(name, doc, EXCLUDED_ACTIONS) });
+  }
+  return people;
 }
 
-/** The people registered as the scene's assets while `run` runs (blownParts reads the registry, as in a worker). */
-async function withPeople(run) {
-  for (const [name, { asset }] of PEOPLE) AdobeAnimRegistry.register(name, asset);
+/** The scene's default people. */
+const PEOPLE = await loadPeople(DEFAULT_PEOPLE);
+
+/** `people` registered as the scene's assets while `run` runs (blownParts reads the registry, as in a worker). */
+async function withPeople(run, people = PEOPLE) {
+  for (const [name, { asset }] of people) AdobeAnimRegistry.register(name, asset);
   try {
     return await run();
   } finally {
@@ -144,6 +155,37 @@ test('a character without blown parts bursts into blood alone, with one warning'
   assert.match(lines[0], /ghost has no parts\.blown/);
 });
 
+/**
+ * The frame (at 60 fps) on which a heighted particle lands for good, stepped as the particle worker steps a CPU
+ * particle (wasm/particleIntegrate.c, its heighted pass), which the GPU particles' floor follows: gravity first, then
+ * it moves while in the air (z > 0); on the floor, falling, it bounces while it has bounces and the rebound beats two
+ * frames of gravity, else it lands.
+ * @param {number} z height, px of height (positive up)
+ * @param {number} vz px of height/frame (positive up)
+ * @param {number} gravity px of height/frame², taken from vz
+ * @param {number} bounces
+ * @param {number} bounciness
+ * @returns {number}
+ */
+function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
+  const minRebound = gravity > 0.025 ? gravity * 2 : 0.05;
+  for (let frame = 1; frame < 10000; frame++) {
+    vz -= gravity;
+    if (z > 0) {
+      z += vz;
+      continue;
+    }
+    if (bounces > 0 && vz < 0 && -vz * bounciness > minRebound) {
+      bounces--;
+      vz = -vz * bounciness;
+      z = vz;
+      continue;
+    }
+    return frame;
+  }
+  return 10000;
+}
+
 test('framesUntilLanding steps a particle as the particle worker does: fall, bounce, land', () => {
   // From 10 px up, at rest: z = 10 - 0.1 k (k + 1) reaches the floor on frame 10, which lands it on frame 11.
   assert.equal(framesUntilLanding(10, 0, 0.2, 0, 0.5), 11);
@@ -154,12 +196,12 @@ test('framesUntilLanding steps a particle as the particle worker does: fall, bou
   assert.ok(framesUntilLanding(10, 4, 0.2, 0, 0) > 40);
 });
 
-/** Runs `run({ emits, stamps })` with ParticleEmitter.emit and Decal.stamp caught (each config copied as emitted). */
+/** Runs `run({ emits, stamps })` with ParticleEmitter.emitGpu and Decal.stamp caught (configs copied as emitted). */
 async function catchGore(run) {
   const emits = [];
   const stamps = [];
-  const saved = { emit: ParticleEmitter.emit, stamp: Decal.stamp };
-  ParticleEmitter.emit = (cfg) => {
+  const saved = { emitGpu: ParticleEmitter.emitGpu, stamp: Decal.stamp };
+  ParticleEmitter.emitGpu = (cfg) => {
     emits.push(structuredClone(cfg));
     return cfg.count;
   };
@@ -170,12 +212,14 @@ async function catchGore(run) {
   try {
     await run({ emits, stamps });
   } finally {
-    ParticleEmitter.emit = saved.emit;
+    ParticleEmitter.emitGpu = saved.emitGpu;
     Decal.stamp = saved.stamp;
   }
 }
 
-const topOf = (cfg) => (typeof cfg.z === 'number' ? cfg.z : cfg.z.max);
+/** A key's highest value: the number itself, or a range's top. */
+const highest = (value) => (typeof value === 'number' ? value : value.max);
+const topOf = (cfg) => highest(cfg.z);
 const sameTint = (cfg, tone) => cfg.tint?.min === tone.min && cfg.tint?.max === tone.max;
 /** Whether an emit is red blood: all a person bleeding (in flight, landing, on a hit) shows. Pink is guts. */
 const isRed = (cfg) => sameTint(cfg, BLOOD_RED) || sameTint(cfg, BLOOD_DARK);
@@ -202,7 +246,6 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       const lastDrop = Math.max(...drops.map((cfg) => framesUntilLanding(cfg.z.max, cfg.vz.max, cfg.gravity, 0, 0)));
       for (const part of parts) {
         const landing = framesUntilLanding(part.z, part.vz, part.gravity, part.bounces, part.bounciness);
-        assert.ok(part.lifespan > landing * FRAME_MS && part.lifespan <= 65535, `${part.texture} lives past its landing`);
         assert.ok(landing > lastDrop, `${part.texture} lands on frame ${landing}, after the blood (${lastDrop})`);
         assert.deepEqual(part.rotation, { min: 0, max: 360 }, `${part.texture} starts at any angle`);
         const spin = Math.abs(part.angularVelocity);
@@ -287,6 +330,89 @@ test('a hard hit sprays blood at the contact toward what was hit, the harder the
     }
     assert.ok(bleedOnHit({ ...hit, speed: 660 }) > atThreshold * 2, 'three times as fast sprays over twice as much');
   });
+});
+
+test('every gore emit is heighted, goes into the gore layer, stays on the floor and outlives its flight', async () => {
+  // A particle still in the air when its life ends is never stamped, so the one lifespan must cover every flight. The
+  // engine ends a call that stays on the floor with its last flight, so it costs nothing to make it long. The people: one
+  // thrown by a blast at the panel's defaults, launching and at the top of its flight; thrown by two blasts, going up;
+  // and one far higher than any blast throws a person (the vertical speeds here are px/s).
+  const launchVz = KNOBS.liftPerKick.value * KNOBS.burstKick.value * (1 + KNOBS.toughnessSpread.value);
+  const topOfFlight = launchVz ** 2 / (2 * KNOBS.gravityZ.value);
+  const people = [
+    { z: 0, vz: launchVz },
+    { z: topOfFlight, vz: 0 },
+    { z: topOfFlight, vz: 2 * launchVz },
+    { z: 10 * topOfFlight, vz: 0 },
+  ];
+  const blood = KNOBS.bloodAmount.max;
+  await catchGore(async ({ emits }) => {
+    await withPeople(() => {
+      for (const person of people) {
+        // A burst of the most gore (a kick twice the threshold) at the panel's most Blood, from this height.
+        const where = { x: 500, y: 400, z: person.z, character: 'w01', direction: 'left' };
+        burstIntoGibs({ ...where, kickX: 1000, kickY: 0, gibKick: 500, bloodAmount: blood });
+        bleedInFlight({ x: 100, y: 200, ...person, vx: 300, vy: -60, dtMs: 1000, amount: blood });
+        bleedOnHit({ x: 10, y: 20, z: person.z, nx: 0, ny: 1, speed: 2000, threshold: 220, amount: blood });
+      }
+      // A hard landing: the hardest splash.
+      bleedOnLanding({ x: 0, y: 0, vx: 200, vy: 0, impactSpeed: 2000, amount: blood });
+    });
+    const holdMs = GPU_STAMP_HOLD_FRAMES * FRAME_MS;
+    assert.ok(emits.length > 0);
+    for (const cfg of emits) {
+      const what = `${cfg.texture} from ${topOf(cfg).toFixed(0)} px up`;
+      assert.equal(cfg.layer, GORE_LAYER, what);
+      assert.equal(cfg.heighted, true, what);
+      assert.equal(cfg.stayOnTheFloor, true, what);
+      assert.equal(cfg.lifespan, GORE_LIFESPAN_MS, `${what}: one lifespan for all`);
+      const { gravity, bounces = 0, bounciness = 0 } = cfg;
+      const landing = framesUntilLanding(topOf(cfg), highest(cfg.vz), gravity, bounces, bounciness);
+      const needed = landing * FRAME_MS + holdMs;
+      assert.ok(cfg.lifespan >= needed, `${what} lands on frame ${landing}: needs ${needed} ms, lives ${cfg.lifespan}`);
+    }
+  });
+});
+
+test('the gore layer is GPU particles sorted with the entities, its ring big enough for 300 bursts', async () => {
+  const scene = new LpcBlastScene({});
+  const layer = scene.config.layers[GORE_LAYER];
+  assert.equal(layer.kind, LAYER_KIND.GPU_PARTICLES);
+  assert.equal(layer.sortWithEntities, true);
+  assert.equal(scene.config.renderer.ySort, true, 'a layer sorted with the entities needs the entities to y-sort');
+  // The most particles, and the most calls, a body throws, at the panel's default Blood and the most gore: every
+  // person, facing every way.
+  let mostParticles = 0;
+  let mostCalls = 0;
+  const everyone = await loadPeople(LPC_PEOPLE);
+  await catchGore(async ({ emits }) => {
+    await withPeople(() => {
+      for (const name of everyone.keys()) {
+        for (const direction of LPC_DIRECTIONS) {
+          const where = { x: 500, y: 400, character: name, direction, kickX: 1000, kickY: 0, gibKick: 500 };
+          const callsBefore = emits.length;
+          const particles = burstIntoGibs({ ...where, bloodAmount: KNOBS.bloodAmount.value });
+          mostParticles = Math.max(mostParticles, particles);
+          mostCalls = Math.max(mostCalls, emits.length - callsBefore);
+        }
+      }
+    }, everyone);
+  });
+  assert.equal(mostParticles, GORE_PARTICLES_PER_BODY, 'GORE_PARTICLES_PER_BODY is the most any body throws');
+  // The people tick on the logic workers: the ring of the first one is what a burst fills.
+  assert.equal(scene.numberOfLogicWorkers, 1, 'the sum below is for one logic worker (more split the ring)');
+  const writers = gpuWriterCount(scene.numberOfLogicWorkers);
+  const shares = GpuParticles._ringShares(layer.gpuRings, scene.numberOfLogicWorkers, writers);
+  const logicRing = gpuRingCapacities(layer.maxParticles, writers, shares)[gpuLogicWriterSlot(0)];
+  const wanted = GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY;
+  assert.ok(logicRing >= wanted, `the ring draws ${logicRing} particles, ${GORE_PEOPLE_AT_ONCE} bodies are ${wanted}`);
+  assert.ok(logicRing / 2 < wanted, 'and it is the next power of two, no larger');
+  // A ring has a call row for every particle up to 8 192 and one every two after that, less the rows of its largest
+  // call: the bursts' calls fit in them, or the writer would write over bodies still alive.
+  const [{ readableCalls: rows }] = gpuLayerLayout([logicRing]).rings;
+  assert.ok(GORE_PEOPLE_AT_ONCE * mostCalls <= rows, `${GORE_PEOPLE_AT_ONCE} bodies of ${mostCalls} calls, ${rows} call rows`);
+  assert.equal(layer.maxParticles, GORE_MAX_PARTICLES);
+  assert.equal(scene.config.particle.maxParticles, 0, 'no CPU particles: the explosions are GPU ones too');
 });
 
 test('people listen for hard hits; Box2D reports every hit the panel\'s bleeding speed can ask for', () => {

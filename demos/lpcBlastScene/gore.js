@@ -12,16 +12,23 @@
 // forearms, thighs, shins, per direction; sideways the far arm is hidden). Each part is a frame of the atlas of its own
 // name, `${character}_part_blown_${direction}_${fragment}`: a particle can draw it, and the decal stamp can stamp it.
 //
-// Everything here is a CPU particle with height (ParticleEmitter.emit): it starts in the air (z > 0), falls with
-// gravity, may bounce, and when it lands for good (`stayOnTheFloor`) the particle worker stamps it into the decals and
-// frees it, turned as it was drawn when it landed. So the parts and the blood stay on the ground as stains, like
-// Blastforge's debris, each part at the angle its spin left it. A stain stamped later covers one stamped before: the
-// parts are thrown higher than the blood, so they land after it and lie on top of it, where they can be seen.
+// Everything here is a GPU particle with height (ParticleEmitter.emitGpu with `heighted: true`) in the gore layer: it
+// starts in the air (z > 0), falls with gravity and may bounce. When it lands for good (`stayOnTheFloor`) the particle
+// worker stamps it into the decals, turned as it was drawn when it landed, and the particle is gone a few frames later.
+// So the parts and the blood stay on the ground as stains, like Blastforge's debris, each part at the angle its spin
+// left it. A stain stamped later covers one stamped before: the parts are thrown higher than the blood, so they land
+// after it and lie on top of it, where they can be seen.
 //
-// The engine draws these particles and stamps them, but cannot be asked where a particle is (no read-back) nor have one
-// particle leave others behind (no trails). The parts' blood trails work around that: each flying part is thrown
-// together with a few drops on the same heading, slower. They fly in a line behind the part and land in a line behind
-// where it lands. A flying person is an entity, so its trail is plain: a few drops from where it is, every frame.
+// GPU particles are worked out in the renderer from the recipe a call writes (ranges and one seed: the numbers are
+// drawn on the GPU), so a burst costs a call, not its particles, and nothing after it: hundreds of people can burst in
+// one tick (300 people are about 300 000 particles; the CPU's pool held 65 000). The price is that nothing reads a
+// particle back. A call whose particles stay on the floor leaves the layer's ring with its last flight, so one long
+// lifespan does for every particle here (see "Lifespan").
+//
+// The engine cannot be asked where a particle is nor have one particle leave others behind (no trails). The parts'
+// blood trails work around that: each flying part is thrown together with a few drops on the same heading, slower.
+// They fly in a line behind the part and land in a line behind where it lands. A flying person is an entity, so its
+// trail is plain: a few drops from where it is, every frame.
 //
 // Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds. Heights and
 // vertical speeds are px of height, positive up (Transform.z's), so a person's height passes straight in. They were
@@ -30,7 +37,10 @@
 
 import WEED from '/src/index.js';
 
-const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint } = WEED;
+const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint, LAYER_KIND } = WEED;
+
+/** The GPU particles layer the gore goes into (goreLayers() makes it). */
+export const GORE_LAYER = 'gore';
 
 const FPS = 60;
 export const FRAME_MS = 1000 / FPS;
@@ -43,10 +53,26 @@ const fromScreen = (min, max) => ({ min: min / HEIGHT_SCALE_Y, max: max / HEIGHT
  * down in under a second.
  */
 export const GORE_GRAVITY = 0.2 / HEIGHT_SCALE_Y;
-/** A particle's lifespan is a Uint16 of ms. */
-const MAX_LIFESPAN_MS = 65535;
-/** A drop's lifespan, ms: far more than any drop here takes to land (about 1 s at most), when it is stamped and freed. */
-const DROP_LIFESPAN_MS = 5000;
+
+/**
+ * The gore's layer, for a scene's static config.layers: GPU particles that sort with the entities, each by its own
+ * place on the floor, so a person standing in front of a part hides it and a part in front of a person hides them.
+ * @param {object} options
+ * @param {number} options.zIndex where it draws among the other sorted layers
+ * @param {number} options.maxParticles how many particles the layer draws at once (those in view), in all
+ */
+export function goreLayers({ zIndex, maxParticles }) {
+  return {
+    [GORE_LAYER]: {
+      kind: LAYER_KIND.GPU_PARTICLES,
+      zIndex,
+      maxParticles,
+      // The people tick, bleed and burst on the logic workers: their rings get the calls, the others a few.
+      gpuRings: { main: 0, logic: 1, particle: 0 },
+      sortWithEntities: true,
+    },
+  };
+}
 
 // Parts
 /** A part leaves at this share of the kick the blast gave the body (px/s): parts fly less far than a thrown body. */
@@ -72,8 +98,6 @@ const PART_BOUNCE_FRICTION = 0.45;
 /** How fast a part spins, degrees per ms, either way: one to three turns a second. */
 const PART_SPIN_MIN = 0.36;
 const PART_SPIN_MAX = 1.08;
-/** Lifespan past the landing a part is given, ms: room for a slower frame rate, which lands it a little later. */
-const LIFESPAN_MARGIN_MS = 3000;
 
 // Textures: built-ins, tinted.
 /** An 8×8 white disc: a drop. Small drops look like pixel art at the camera's zoom. */
@@ -133,6 +157,25 @@ const CHEST_Z = 22 / HEIGHT_SCALE_Y;
 /** How far either way of it the drops start, px of height. */
 const CHEST_SPREAD_Z = 6 / HEIGHT_SCALE_Y;
 
+// Where on the body each kind of burst drop starts, px of height above the feet.
+const MIST_Z = Object.freeze(fromScreen(8, 34));
+const SPRAY_Z = Object.freeze(fromScreen(10, 30));
+const SPLAT_Z = Object.freeze(fromScreen(12, 26));
+const CHUNK_Z = Object.freeze(fromScreen(12, 30));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Lifespan
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Every gore particle's lifespan, 10 s: longer than any flight here, so a particle is never still in the air when its
+ * life ends (it would vanish without a stain). It costs nothing to give: the engine ends a call whose particles stay on
+ * the floor with the last flight it works out from the call's own heights and speeds (drag not counted), a few frames
+ * after the last lands, so the lifespan does not keep the ring and no height of person or strength of blast needs
+ * another number.
+ */
+export const GORE_LIFESPAN_MS = 10000;
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The parts of a character
 // ---------------------------------------------------------------------------------------------------------------------
@@ -169,46 +212,14 @@ export function blownParts(character, direction) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// When a part lands
-// ---------------------------------------------------------------------------------------------------------------------
-
-/**
- * The frame (at 60 fps) on which a heighted particle lands for good, stepped as the particle worker steps it
- * (wasm/particleIntegrate.c, its heighted pass): gravity first, then it moves while in the air (z > 0); on the floor,
- * falling, it bounces while it has bounces and the rebound beats two frames of gravity, else it lands.
- * @param {number} z height, px of height (positive up)
- * @param {number} vz px of height/frame (positive up)
- * @param {number} gravity px of height/frame², taken from vz
- * @param {number} bounces
- * @param {number} bounciness
- * @returns {number}
- */
-export function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
-  const minRebound = gravity > 0.025 ? gravity * 2 : 0.05;
-  for (let frame = 1; frame < 10000; frame++) {
-    vz -= gravity;
-    if (z > 0) {
-      z += vz;
-      continue;
-    }
-    if (bounces > 0 && vz < 0 && -vz * bounciness > minRebound) {
-      bounces--;
-      vz = -vz * bounciness;
-      z = vz;
-      continue;
-    }
-    return frame;
-  }
-  return 10000;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // The particles' configs
 // ---------------------------------------------------------------------------------------------------------------------
 
-// emit() copies the fields it reads, so each kind of particle has one config object, reused for every emit. The drops'
-// `count` and `tint` are set per emit by emitInTones().
+// emitGpu() reads a config as it is called and keeps nothing of it, so each kind of particle has one config object,
+// reused for every emit. The drops' `count` and `tint` are set per emit by emitInTones().
 const partConfig = {
+  layer: GORE_LAYER,
+  heighted: true,
   count: 1,
   texture: '',
   x: 0,
@@ -218,7 +229,7 @@ const partConfig = {
   vy: 0,
   vz: 0,
   gravity: GORE_GRAVITY,
-  lifespan: 1000,
+  lifespan: GORE_LIFESPAN_MS,
   rotation: { min: 0, max: 360 },
   angularVelocity: 0,
   bounces: PART_BOUNCES,
@@ -230,13 +241,15 @@ const partConfig = {
 /** A drop config: a heading (dirX, dirY) with a spread, or plain velocities, filled in by each caller. */
 function dropConfig(fields) {
   return {
+    layer: GORE_LAYER,
+    heighted: true,
     count: 0,
     texture: DROP_TEXTURE,
     x: { min: 0, max: 0 },
     y: { min: 0, max: 0 },
     z: { min: 0, max: 0 },
     gravity: GORE_GRAVITY,
-    lifespan: DROP_LIFESPAN_MS,
+    lifespan: GORE_LIFESPAN_MS,
     scale: { min: 0.2, max: 0.6 },
     tint: BLOOD_DARK,
     alpha: { min: 0.85, max: 1 },
@@ -256,12 +269,6 @@ const trailConfig = dropConfig({
   vz: { min: 0, max: 0 },
   scale: { min: 0.2, max: 0.55 },
 });
-
-// Where on the body each kind of drop starts, px of height above the feet.
-const MIST_Z = Object.freeze(fromScreen(8, 34));
-const SPRAY_Z = Object.freeze(fromScreen(10, 30));
-const SPLAT_Z = Object.freeze(fromScreen(12, 26));
-const CHUNK_Z = Object.freeze(fromScreen(12, 30));
 
 // The blood of a burst goes along the push. The vertical speeds are lower than the parts' (PART_LIFT): it lands first.
 const mistConfig = dropConfig({
@@ -434,10 +441,6 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   // start in the air (z > 0), or it counts as landed at once.
   const z = Math.max(1, -piece.y / HEIGHT_SCALE_Y + feetZ);
 
-  // It lives past its landing, where the particle worker stamps it: framesUntilLanding() steps it as the worker does.
-  const landingMs = framesUntilLanding(z, vz, GORE_GRAVITY, PART_BOUNCES, PART_BOUNCINESS) * FRAME_MS;
-  const lifespan = Math.min(MAX_LIFESPAN_MS, Math.round(landingMs + LIFESPAN_MARGIN_MS));
-
   const p = partConfig;
   p.texture = piece.texture;
   p.x = x + piece.x;
@@ -446,9 +449,8 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   p.vx = dx * speed;
   p.vy = dy * speed;
   p.vz = vz;
-  p.lifespan = lifespan;
   p.angularVelocity = random(PART_SPIN_MIN, PART_SPIN_MAX) * (Math.random() < 0.5 ? -1 : 1);
-  let emitted = ParticleEmitter.emit(p);
+  let emitted = ParticleEmitter.emitGpu(p);
 
   // The trail: drops on the same heading, slower and lower, landing in a line behind the part.
   const t = trailConfig;
@@ -500,7 +502,7 @@ export function bleedInFlight({ x, y, z, vx, vy, vz, dtMs, amount = 1 }) {
   const rise = Math.max(0, vz / FPS) * 0.5;
   drops.vz.min = rise - 0.3 / HEIGHT_SCALE_Y;
   drops.vz.max = rise + 0.8 / HEIGHT_SCALE_Y;
-  return ParticleEmitter.emit(drops);
+  return ParticleEmitter.emitGpu(drops);
 }
 
 /**
@@ -584,7 +586,7 @@ function emitInTones(config, count, tones) {
     if (n <= 0) continue;
     config.count = n;
     config.tint = tint;
-    emitted += ParticleEmitter.emit(config);
+    emitted += ParticleEmitter.emitGpu(config);
   }
   return emitted;
 }

@@ -17,7 +17,8 @@
 //   - StreetLamp: the lamp posts whose light and shadows (the 3D light mode) fall on the people.
 //   - gore.js throws the parts and the blood, and makes people bleed: a thrown person leaves a trail of drops and a
 //     splash where it lands, and a person that hits another or a lamp post faster than the panel's speed bleeds at the
-//     contact (Box2D's contact-hit events: Person.onCollisionHit).
+//     contact (Box2D's contact-hit events: Person.onCollisionHit). They are GPU particles in a layer of their own, so
+//     hundreds of people can burst in one tick.
 //
 // How hard a blast pushed a person: what Box2D did, read back. Box2d.explode() changes the bodies' velocities but says
 // nothing of how much it gave each one, and the push is the change: a person still sliding from the last blast, or
@@ -60,7 +61,8 @@ import {
 } from '../blastforgeScene/explosions.js';
 import { PRESETS } from '../blastforgeScene/explosionPresets.js';
 import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
-import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs } from './gore.js';
+import { allActionsBut } from '../img/lpc/fileActions.js';
+import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs, goreLayers } from './gore.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, RigidBody, Collider, Transform } = WEED;
 const { SpriteRenderer, LightEmitter, ShadowCaster, Flash, Box2d, Mouse, Keyboard, Camera, CollisionListener } = WEED;
@@ -80,26 +82,8 @@ export const DEFAULT_PEOPLE = [...LPC_PEOPLE.slice(0, 12), ...POLICE];
 
 /** The actions a person plays. */
 export const ACTIONS_PLAYED = ['idle', 'walk', 'fall_forward', 'blast_launch', 'blast_fly', 'blast_land', 'get_up'];
-/**
- * Every action demos/img/lpc's files have (the generator's export of 2026-12-08). The scene loads only ACTIONS_PLAYED
- * (and the parts): the rest is each character's excludedActions, so their pieces take no room in the atlas. An action a
- * later export adds loads until it is listed here.
- */
-const LPC_FILE_ACTIONS = [
-  'shotgun_walk', 'shotgun_run', 'shotgun_shoot', 'shotgun_aim', 'shotgun_aim_walk', 'shotgun_aim_back', 'shotgun_butt',
-  'm16_walk', 'm16_run', 'm16_shoot', 'm16_aim', 'm16_aim_walk', 'm16_aim_back', 'm16_butt',
-  'ak47_walk', 'ak47_run', 'ak47_shoot', 'ak47_aim', 'ak47_aim_walk', 'ak47_aim_back', 'ak47_butt',
-  'pistol_walk', 'pistol_run', 'pistol_shoot', 'pistol_aim', 'pistol_aim_walk', 'pistol_aim_back', 'pistol_whip',
-  'revolver_walk', 'revolver_run', 'revolver_shoot', 'revolver_aim', 'revolver_aim_walk', 'revolver_aim_back',
-  'revolver_whip', 'fall_forward', 'fall_backward', 'get_up', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin',
-  'walk_look_up', 'walk_look_left', 'walk_look_down', 'walk_look_right', 'run_look_up', 'run_look_left', 'run_look_down',
-  'run_look_right', 'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right', 'phone_look_idle',
-  'phone_idle', 'phone_look_walk', 'phone_walk', 'hands_up', 'kneel_hands_up', 'hit_front', 'hit_back', 'talk', 'guard',
-  'jab', 'cross', 'kick', 'shove', 'baton_strike', 'bag_walk', 'bag_idle', 'panic_run', 'cower', 'hurt_walk',
-  'blast_launch', 'blast_fly', 'blast_land', 'spellcast', 'thrust', 'walk', 'slash', 'shoot', 'hurt', 'climb', 'idle',
-  'jump', 'sit', 'emote', 'run', 'watering', 'combat', '1h_slash', '1h_backslash', '1h_halfslash',
-];
-export const EXCLUDED_ACTIONS = LPC_FILE_ACTIONS.filter((action) => !ACTIONS_PLAYED.includes(action));
+/** The rest of the files' actions: their pieces take no room in the atlas. */
+export const EXCLUDED_ACTIONS = allActionsBut(ACTIONS_PLAYED);
 /** ?allActions=1: no action excluded. */
 const ALL_ACTIONS = WEED.params?.get('allActions') === '1';
 
@@ -782,6 +766,22 @@ function megaKickSpeed() {
 // Scene
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** How many people can burst in one tick and still have every particle of their gore drawn, and every call kept. */
+export const GORE_PEOPLE_AT_ONCE = 300;
+/**
+ * The most particles one body throws: at the panel's default Blood (2×) and a kick twice the burst threshold (the most
+ * gore burstIntoGibs gives), 12 parts (the most any of the 47 people has) with their trails, bits of guts, and the
+ * mist, spray and splats of blood. The test counts it again for every person.
+ */
+export const GORE_PARTICLES_PER_BODY = 1067;
+/**
+ * The gore layer's particles: 300 × 1 067 = 320 100. The people tick on the logic workers, so goreLayers() gives them
+ * the rings; the scene runs one logic worker (the default), whose ring is all of maxParticles (with more, each takes
+ * its share), rounded down to a power of two. A ring draws that many particles at once (those in view, of calls that
+ * have not ended): the next power of two up from the sum, 2^19 = 524 288; 2^18 would draw the gore of 245 people.
+ */
+export const GORE_MAX_PARTICLES = 2 ** Math.ceil(Math.log2(GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY));
+
 /** ?<name>=<number>: a knob's start value from the page's query, else its default. */
 function knobFromQuery(param, knob) {
   const v = parseFloat(WEED.params?.get(param) ?? '');
@@ -799,11 +799,7 @@ export class LpcBlastScene extends Scene {
     // offers: the knob picks among them. People walking into each other meet at 48 px/s at most, under it.
     physics: { hitEventThreshold: KNOBS.bleedHitSpeed.min },
     particle: {
-      // A burst throws about 300 to 700 particles (parts, guts, blood), a flying person about 70 drops a second, a blast
-      // a few hundred sparks and debris: a mega blast bursting a crowd of 40 at once stays far under this, and it keeps
-      // the pool's ids 16-bit.
-      maxParticles: 65000,
-      decals: true, // landed parts and blood stay on the ground (the scorch is the ground layer's own picture)
+      decals: true, // landed parts, blood and debris stay on the ground (the scorch is the ground layer's own picture)
       decalsResolution: 1, // one decal texel per world pixel: the parts' stains as sharp as the parts
     },
     // The 3D light mode: LPC art's camera (see ART_FLOOR_SCALE_Y), the lamps' shadows from shadow maps, at night.
@@ -824,6 +820,9 @@ export class LpcBlastScene extends Scene {
     layers: {
       [GROUND_LAYER]: groundLayer({ worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT }),
       ...explosionLayers({ pixelZoom: PIXEL_ZOOM, palette: PRESET_LIST[DEFAULT_PRESET].palette }),
+      // Under the explosions' field (3.5): a blast's fire and smoke pass over the blood, not the other way round. Where
+      // a pixel is solid, which is nearly all of the gore, the depth decides and this order does not matter.
+      ...goreLayers({ zIndex: 3.4, maxParticles: GORE_MAX_PARTICLES }),
     },
   };
 
