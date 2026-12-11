@@ -18,9 +18,10 @@ const MARGIN = 64;
 export class RayStressDriver extends GameObject {
   static components = [];
 
-  onSpawned({ seed = 0xc0de1234, backend = 'weedjs', singleCasts = SINGLE_CASTS_PER_TICK, casts = CASTS_PER_TICK } = {}) {
+  onSpawned({ seed = 0xc0de1234, backend = 'weedjs', singleCasts = SINGLE_CASTS_PER_TICK, casts = CASTS_PER_TICK, kind = '' } = {}) {
     this._singleCasts = singleCasts | 0;
     this._casts = casts > 0 ? casts | 0 : CASTS_PER_TICK;
+    this._kind = kind;
     this.x = -10000;
     this.y = -10000;
     this._seed = seed >>> 0;
@@ -114,6 +115,35 @@ export class RayStressDriver extends GameObject {
     this._sink = sink;
   }
 
+  /** Every cast of the tick of one kind, so a change to that call is not diluted by the other three. */
+  _tickOneKind(kind, pairs, rays, cursor, casts) {
+    let sink = this._sink;
+    if (kind === 'sight') {
+      for (let i = 0; i < casts; i++) {
+        const k = ((cursor + i) % PAIR_COUNT) * 2;
+        if (Ray.hasLineOfSight(pairs[k], pairs[k + 1])) sink++;
+      }
+    } else if (kind === 'linecast') {
+      for (let i = 0; i < casts; i++) {
+        const k = ((cursor + i) % PAIR_COUNT) * 2;
+        if (Ray.linecastBetweenEntities(pairs[k], pairs[k + 1]).blocked) sink++;
+      }
+    } else if (kind === 'cast') {
+      for (let i = 0; i < casts; i++) {
+        const k = ((cursor + i) % LONG_RAY_COUNT) * 4;
+        sink += Ray.cast(rays[k], rays[k + 1], rays[k + 2], rays[k + 3]);
+      }
+    } else if (kind === 'castAll') {
+      for (let i = 0; i < casts; i++) {
+        const k = ((cursor + i) % LONG_RAY_COUNT) * 4;
+        sink += Ray.castAll(rays[k], rays[k + 1], rays[k + 2], rays[k + 3], Infinity, 4).length;
+      }
+    } else {
+      throw new Error(`rayStress: unknown ?kind=${kind} (sight, linecast, cast or castAll)`);
+    }
+    this._sink = sink;
+  }
+
   _tickBox2d(pairs, rays, cursor, half) {
     const batch = this._batchRays;
     const ent = this._batchEnt;
@@ -193,6 +223,8 @@ export class RayStressDriver extends GameObject {
       this._tickBox2dSingle(pairs, cursor);
     } else if (this._backend === 'box2d') {
       this._tickBox2d(pairs, rays, cursor, half);
+    } else if (this._kind) {
+      this._tickOneKind(this._kind, pairs, rays, cursor, this._casts);
     } else {
       this._tickWeedjs(pairs, rays, cursor, half);
     }
