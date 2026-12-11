@@ -179,24 +179,6 @@ const optimization = {
     ]
 };
 
-// Babel loader config
-const babelLoader = {
-    test: /\.js$/,
-    exclude: [/node_modules/, /src[\\/]vendor[\\/]/],
-    use: {
-        loader: 'babel-loader',
-        options: {
-            compact: true,
-            presets: [
-                ['@babel/preset-env', {
-                    targets: { browsers: ['> 1%', 'last 2 versions', 'not dead'] },
-                    modules: false
-                }]
-            ]
-        }
-    }
-};
-
 // The engine's code for the single-file bundles: the workers, and the page's code (DX-BUNDLE, see pageEntry).
 // The scene workers' shared modules are extracted once into workers/worker_common.min.js (import-scripts), which the
 // page's code uses too. buildBundle.js embeds that chunk once and rewrites the workers' importScripts URL to a blob URL
@@ -218,7 +200,6 @@ const workersConfig = {
     },
     target: 'webworker',
     module: {
-        rules: [babelLoader],
         // One chunk per entry: a dynamic import (the debug overlay, the save code) is part of its importer's chunk.
         parser: { javascript: { dynamicImportMode: 'eager' } },
     },
@@ -262,7 +243,7 @@ const workersConfig = {
     },
     // N-251: modules and loaders by the path they were found at, not through a symlink (and Node's own resolution the
     // same way: buildBundle.js runs webpack with --preserve-symlinks). A worktree whose node_modules is a junction to
-    // the main folder's resolved babel-loader and style-loader's runtime into the main folder, and those paths went
+    // the main folder's resolved its loaders and style-loader's runtime into the main folder, and those paths went
     // into module identifiers and assets, so its bundles differed from the main folder's build of the same sources.
     resolveLoader: { symlinks: false },
 };

@@ -53,8 +53,7 @@ async function buildWebpack({ kernels, dir }) {
   common.test = (module, { chunkGraph }) => sharedInProduct(module, {
     chunkGraph: { getModuleChunksIterable: (m) => [...chunkGraph.getModuleChunksIterable(m)].filter((c) => !own.has(c.name)) },
   });
-  // The kernel's own files go through the loader the engine's do.
-  config.module.rules.push({ test: (file) => file.startsWith(TESTS_DIR), use: [config.module.rules[0].use, path.join(here, 'd8', 'kernelSource.mjs')] });
+  config.module.rules = [{ test: (file) => file.startsWith(TESTS_DIR), use: path.join(here, 'd8', 'kernelSource.mjs') }];
   config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^node:/, (resource) => {
     const file = path.join(dir, `${resource.request.replace(/\W/g, '_')}.stub.mjs`);
     fs.writeFileSync(file, nodeStub(resource.request));

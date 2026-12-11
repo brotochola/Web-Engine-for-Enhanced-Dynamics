@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.18.363",
+  "version": "0.18.364",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -215,8 +215,6 @@
   "homepage": "https://web-engine-for-enhanced-dynamics.vercel.app/demos/",
   "devDependencies": {
     "@babel/core": "^7.24.0",
-    "@babel/preset-env": "^7.24.0",
-    "babel-loader": "^9.1.3",
     "cross-env": "^7.0.3",
     "css-loader": "^6.10.0",
     "esbuild": "^0.27.3",

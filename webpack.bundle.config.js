@@ -68,22 +68,6 @@ const umdConfig = {
     module: {
         rules: [
             {
-                test: /\.js$/,
-                exclude: [/node_modules/, /src[\\/]vendor[\\/]/, /\.worker\.bundled\.js$/],
-                use: {
-                    loader: 'babel-loader',
-                    options: {
-                        compact: true,
-                        presets: [
-                            ['@babel/preset-env', {
-                                targets: { browsers: ['> 1%', 'last 2 versions', 'not dead'] },
-                                modules: false
-                            }]
-                        ]
-                    }
-                }
-            },
-            {
                 test: /\.css$/,
                 use: ['style-loader', 'css-loader']
             },
@@ -144,7 +128,7 @@ const umdConfig = {
     },
     // N-251: modules and loaders by the path they were found at, not through a symlink (and Node's own resolution the
     // same way: buildBundle.js runs webpack with --preserve-symlinks). A worktree whose node_modules is a junction to
-    // the main folder's resolved babel-loader and style-loader's runtime into the main folder, and those paths went
+    // the main folder's resolved its loaders and style-loader's runtime into the main folder, and those paths went
     // into module identifiers and assets, so its bundles differed from the main folder's build of the same sources.
     resolveLoader: { symlinks: false },
 };
