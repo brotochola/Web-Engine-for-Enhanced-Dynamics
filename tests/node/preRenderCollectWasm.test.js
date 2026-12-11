@@ -162,7 +162,21 @@ const CASES = [
   { name: 'Y-sort, a full collector', skipCull: true, rot: 0, maxItems: 1000, sortY: true },
   { name: 'Y-sort on halves and negative zeros (Math.round)', skipCull: true, rot: 0, sortY: true, halves: true },
   { name: 'Y-sort before the emit kernel\'s texture tables (no frame sizes)', skipCull: false, rot: 0, sortY: true, noTables: true },
+  // E-609: nothing culled and a list in order, so the kernel takes four consecutive ids at a time where it can.
+  { name: 'runs of ids', skipCull: true, rot: 0, runs: 0.93 },
+  { name: 'runs of ids, every sprite alike', skipCull: true, rot: 0, runs: 1, plain: true },
+  { name: 'runs of ids, masked sprites through collectRenderable', skipCull: true, rot: 0, masked: true, runs: 0.93 },
+  { name: 'runs of ids, a full collector', skipCull: true, rot: 0, maxItems: 1002, runs: 0.93 },
+  { name: 'runs of ids, no layer mask column', skipCull: true, rot: 0, bare: true, runs: 0.93 },
+  { name: 'few runs of ids', skipCull: true, rot: 0, runs: 0.4 },
+  { name: 'runs of ids under a cull', skipCull: false, rot: 0, runs: 0.93 },
+  { name: 'runs of ids with bodies and a Y-sort', skipCull: true, rot: 0, runs: 0.93, sortY: true, bodies: {} },
 ];
+
+/** Sprites that are all the same to the collect but for their poses: every four ids are a run it takes. */
+function plain(m) {
+  for (const name of ['tActive', 'sActive', 'sVisible', 'sheet']) m.views[name].fill(1);
+}
 
 /** Y-sort with no texture metadata: the emit kernel holds no frame sizes, and the JS has none. */
 function beforeTables(pre) {
@@ -204,6 +218,13 @@ for (const c of CASES) {
       if (c.list) {
         const rng = mulberry32(99);
         const ids = Uint16Array.from({ length: N }, (_, i) => i).filter(() => rng() < 0.7).sort(() => rng() - 0.5);
+        Query.queryActiveEntities = () => ids;
+      }
+      if (c.plain) plain(m);
+      if (c.runs) {
+        // A query's list, as a type's active entities give it: in order, the dead ones left out.
+        const rng = mulberry32(55);
+        const ids = Uint32Array.from({ length: N }, (_, i) => i).filter(() => rng() < c.runs);
         Query.queryActiveEntities = () => ids;
       }
       pre._castAloft = c.land !== undefined;
@@ -323,6 +344,62 @@ test('DX-ONEPATH: the collect says when every pose it wrote into the queue was t
     pre.renderQueueX = new Float32Array(1);
     assert.equal(frame(), false, 'not the queue\'s columns');
   } finally {
+    Layer.reset();
+  }
+});
+
+// E-609: the same word for the rows a run writes: each pose column, in each of the four lanes, by its bits.
+test('the collect sees one changed pose word in any lane of a run, by its bits', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const realQuery = Query.queryActiveEntities;
+  try {
+    const m = collectMemory(pre, N, N, {});
+    const v = m.views;
+    const fx = Layer.get('fx').id;
+    fill(m, 78, { masked: null });
+    plain(m);
+    v.z.fill(0);
+    camera(pre, { skipCull: true, rot: 0 });
+    const ids = Uint32Array.from({ length: N }, (_, i) => i);
+    Query.queryActiveEntities = () => ids;
+    const kernel = await bindCollect(m);
+    pre.renderQueueX = pre._collectPx;
+    const same = () => {
+      pre._renderableCount = 0;
+      pre.visibleEntitiesCount = 0;
+      pre._customLayerCollectors = { [fx]: customLayerCollector(N) };
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      assert.equal(pre._renderableCount, N);
+      return pre._collectSame;
+    };
+    same();
+    assert.equal(same(), true);
+    for (const [k, name] of ['x', 'y', 'rotC', 'rotS', 'z'].entries()) {
+      for (let lane = 0; lane < 4; lane++) {
+        const i = 400 + 16 * k + lane;
+        v[name][i] = 0.625 + lane;
+        assert.equal(same(), false, `${name}, lane ${lane}: changed`);
+        assert.equal(same(), true, `${name}, lane ${lane}: stayed`);
+      }
+    }
+    // -0 over 0 is another word in every column but the rotation's sine, which is queued as 0 for both (and for NaN).
+    v.z[800] = -0;
+    assert.equal(same(), false, 'z: -0');
+    v.rotS[801] = 0;
+    same();
+    for (const zero of [-0, NaN]) {
+      v.rotS[801] = zero;
+      assert.equal(same(), true, `the sine ${Object.is(zero, -0) ? '-0' : zero}`);
+    }
+    v.x[802] = NaN;
+    assert.equal(same(), false, 'x: NaN');
+    assert.equal(same(), true, 'x: the same NaN');
+  } finally {
+    Query.queryActiveEntities = realQuery;
     Layer.reset();
   }
 });
