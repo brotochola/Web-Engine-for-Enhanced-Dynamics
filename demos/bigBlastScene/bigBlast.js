@@ -1,0 +1,284 @@
+// bigBlast.js – one explosion made of as many particles as asked for: bigBlast(x, y, { particles, radius }).
+//
+// Every particle is a GPU particle with a height (heighted) in a layer that sorts with the entities: its x and y are its
+// place on the floor, so each of its pixels is hidden by what stands nearer the camera and hides what stands behind it.
+//
+//   fire    glowing puffs that burst from the middle and die in a second, and embers that rain for longer
+//   column  the smoke that climbs from the middle and opens on top
+//   ring    the dust that rolls along the floor, around whatever stands there
+//   dirt    solid clods that fly and are gone where they land
+//
+// More particles are not a bigger blast but a finer one: each puff is drawn smaller, so that the smoke covers the same
+// screen the same number of times. The GPU then fills about as many pixels with 10 000 particles as with a million, and
+// what grows is the particles themselves.
+//
+// An emitGpu call draws each particle from its ranges, so a part is thrown as a few dozen calls, one per lobe, each with
+// a push of its own: that is what gives a cloud its lumps.
+import WEED from '/src/index.js';
+
+const { ParticleEmitter, Decal, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
+
+const FIRE_LAYER = 'blastFire';
+const SMOKE_LAYER = 'blastSmoke';
+const DIRT_LAYER = 'blastDirt';
+
+/** What a blast is made of, as shares of its particles. */
+const FIRE_SHARE = 0.2;
+const EMBER_SHARE = 0.05;
+const COLUMN_SHARE = 0.25;
+const RING_SHARE = 0.25;
+const DIRT_SHARE = 0.25;
+
+const TAU = Math.PI * 2;
+/** The floor is seen at an angle: a circle on it is drawn this much flatter. */
+const SQUASH = 0.6;
+const FPS = 60;
+
+const PUFF_TEXTURE = 'smokePuff';
+const PUFF_PX = 96; // its width
+const CLOD_TEXTURE = '_whiteCircle'; // built-in, 8 × 8
+
+/** The puffs' picture, for a scene's static assets.textures. */
+export const bigBlastTextures = { [PUFF_TEXTURE]: '/demos/img/smokePuff.png' };
+
+/**
+ * The layers of the blasts, for a scene's static config.layers: they hold `maxParticles` at once between the three.
+ * Past that the oldest are left out.
+ */
+export function bigBlastLayers(maxParticles) {
+  const layer = (zIndex, share, blendMode) => ({
+    kind: LAYER_KIND.GPU_PARTICLES,
+    zIndex, // among the entities: which layer's see-through pixels go over the others'
+    maxParticles: Math.round(maxParticles * share),
+    gpuRings: { main: 0, logic: 1, particle: 0 }, // blasts are set off from a logic worker
+    sortWithEntities: true,
+    blendMode,
+  });
+  return {
+    [DIRT_LAYER]: layer(3.4, DIRT_SHARE, BLEND_MODES.NORMAL),
+    [SMOKE_LAYER]: layer(3.5, COLUMN_SHARE + RING_SHARE, BLEND_MODES.NORMAL),
+    [FIRE_LAYER]: layer(3.6, FIRE_SHARE + EMBER_SHARE, BLEND_MODES.ADD),
+  };
+}
+
+/**
+ * Set off a blast. From a logic worker.
+ * @param {number} x
+ * @param {number} y
+ * @param {object} blast
+ * @param {number} blast.particles how many particles it throws
+ * @param {number} blast.radius px: the fireball's; the dust reaches about two and a half times as far
+ */
+export function bigBlast(x, y, { particles, radius }) {
+  emitGlow(x, y, radius);
+  emitFire(x, y, Math.round(particles * FIRE_SHARE), radius);
+  emitEmbers(x, y, Math.round(particles * EMBER_SHARE) - 1, radius); // the glow is one of them
+  emitColumn(x, y, Math.round(particles * COLUMN_SHARE), radius);
+  emitRing(x, y, Math.round(particles * RING_SHARE), radius);
+  emitDirt(x, y, Math.round(particles * DIRT_SHARE), radius);
+  stampScorch(x, y, radius);
+}
+
+/** The light of the blast on the floor: one wide flat glow. */
+function emitGlow(x, y, radius) {
+  const scale = (radius * 7) / PUFF_PX;
+  ParticleEmitter.emitGpu({
+    layer: FIRE_LAYER,
+    count: 1,
+    x,
+    y,
+    texture: PUFF_TEXTURE,
+    scaleX: scale,
+    scaleY: scale * SQUASH,
+    tint: 0xff9a40,
+    alpha: { from: 0.9, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
+    lifespan: 900,
+  });
+}
+
+/** The fireball: lobes thrown every way, up most of all, that stop short in the air and burn out. */
+function emitFire(x, y, count, radius) {
+  const drag = 4;
+  const puff = puffScale(count, 2.5 * radius * radius, 9);
+  for (const { n, angle } of lobes(count, 40)) {
+    const reach = radius * random(0.15, 0.85);
+    const climb = radius * random(0.1, 1.1);
+    emitPuffs({
+      layer: FIRE_LAYER,
+      count: n,
+      x: around(x, radius * 0.12),
+      y: around(y, radius * 0.12 * SQUASH),
+      z: { min: 0, max: radius * 0.25 },
+      ...push(angle, reach, climb, drag, radius * 0.35),
+      drag,
+      gravity: climbForever(30, drag),
+      delay: { min: 0, max: 160 },
+      lifespan: { min: 350, max: 1300 },
+      scale: { from: { min: puff * 0.5, max: puff }, to: puff * 1.7, ease: PARTICLE_EASE.QUAD_OUT },
+      tint: { from: 0xffe2a0, to: 0xb02800 },
+      alpha: { from: 0.34, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+    });
+  }
+}
+
+/** Embers: points of light thrown high, that fall slowly and go out. */
+function emitEmbers(x, y, count, radius) {
+  const drag = 1.2;
+  for (const { n, angle } of lobes(count, 16)) {
+    emitPuffs({
+      layer: FIRE_LAYER,
+      count: n,
+      x: around(x, radius * 0.2),
+      y: around(y, radius * 0.2 * SQUASH),
+      z: { min: 0, max: radius * 0.3 },
+      ...push(angle, radius * random(0.4, 1.8), radius * random(1, 2.4), drag, radius * 0.6),
+      drag,
+      gravity: 0.03,
+      lifespan: { min: 900, max: 4200 },
+      scale: { min: 0.05, max: 0.11 },
+      tint: { from: 0xffd070, to: 0xff3000 },
+      alpha: { from: 1, to: 0, ease: PARTICLE_EASE.CUBIC_IN },
+    });
+  }
+}
+
+/** The smoke: it comes out for a second after the flash, climbs, and opens the higher it gets. */
+function emitColumn(x, y, count, radius) {
+  const drag = 1.1;
+  const puff = puffScale(count, 3 * radius * radius, 12);
+  for (const { n, angle } of lobes(count, 56)) {
+    const height = Math.random(); // 0 the foot of the column, 1 its top
+    emitPuffs({
+      layer: SMOKE_LAYER,
+      count: n,
+      x: around(x, radius * 0.22),
+      y: around(y, radius * 0.22 * SQUASH),
+      z: { min: 0, max: radius * 0.35 },
+      ...push(angle, radius * (0.1 + 0.9 * height * Math.random()), radius * (0.3 + 1.9 * height), drag, radius * 0.22),
+      drag,
+      gravity: climbForever(22, drag),
+      delay: { min: 60, max: 1000 },
+      lifespan: { min: 2500, max: 7000 },
+      scale: { from: { min: puff * 0.5, max: puff }, to: puff * 2.2, ease: PARTICLE_EASE.QUAD_OUT },
+      tint: { from: { min: 0x4a3a30, max: 0x6e5a48 }, to: { min: 0x2c2a2c, max: 0x6c6a6c } },
+      alpha: { from: 0.5, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+    });
+  }
+}
+
+/** The dust: a ring that runs along the floor and slows down. */
+function emitRing(x, y, count, radius) {
+  const drag = 1.7;
+  const puff = puffScale(count, 9 * radius * radius, 6);
+  for (const { n, angle } of lobes(count, 64)) {
+    emitPuffs({
+      layer: SMOKE_LAYER,
+      count: n,
+      x: around(x + Math.cos(angle) * radius * 0.3, radius * 0.12),
+      y: around(y + Math.sin(angle) * radius * 0.3 * SQUASH, radius * 0.12 * SQUASH),
+      z: { min: 1, max: radius * 0.08 },
+      ...push(angle, radius * random(1.1, 2.3), radius * 0.06, drag, radius * 0.3),
+      drag,
+      gravity: climbForever(5, drag),
+      delay: { min: 0, max: 120 },
+      lifespan: { min: 2200, max: 6500 },
+      scale: { from: { min: puff * 0.4, max: puff * 0.8 }, to: puff * 2, ease: PARTICLE_EASE.QUAD_OUT },
+      tint: { from: { min: 0x8a7050, max: 0xb89c74 }, to: 0x8c8070 },
+      alpha: { from: 0.42, to: 0, ease: PARTICLE_EASE.QUAD_IN },
+    });
+  }
+}
+
+/** The dirt: solid clods in jets that go up and come down, and last as long as their flight. */
+function emitDirt(x, y, count, radius) {
+  const gravity = 0.16; // px a frame, every frame
+  for (const { n, angle } of lobes(count, 60)) {
+    const up = Math.sqrt(2 * gravity * radius * random(0.3, 1.8)); // the speed that reaches that height
+    const flightFrames = (2 * up) / gravity;
+    const out = (radius * random(0.5, 2.4)) / flightFrames;
+    ParticleEmitter.emitGpu({
+      layer: DIRT_LAYER,
+      heighted: true,
+      count: n,
+      x: around(x, radius * 0.2),
+      y: around(y, radius * 0.2 * SQUASH),
+      z: { min: 0, max: radius * 0.1 },
+      vx: around(Math.cos(angle) * out, out * 0.4),
+      vy: around(Math.sin(angle) * out * SQUASH, out * 0.4 * SQUASH),
+      vz: around(up, up * 0.25),
+      gravity,
+      lifespan: around((flightFrames / FPS) * 1000, flightFrames * 4),
+      texture: CLOD_TEXTURE,
+      scale: { min: 0.12, max: 0.4 },
+      tint: { min: 0x2e2012, max: 0x7a5c3a },
+    });
+  }
+}
+
+/** The burnt floor: a few dark stains, one over another. */
+function stampScorch(x, y, radius) {
+  for (let k = 0; k < 14; k++) {
+    const away = radius * 0.6 * Math.random();
+    const angle = Math.random() * TAU;
+    const scale = (radius * random(0.5, 1.1)) / PUFF_PX;
+    Decal.stamp({
+      x: x + Math.cos(angle) * away,
+      y: y + Math.sin(angle) * away * SQUASH,
+      texture: PUFF_TEXTURE,
+      scaleX: scale,
+      scaleY: scale * SQUASH,
+      tint: 0x14100a,
+      alpha: 0.5,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** One call of soft puffs, each turned any way and with a height. */
+function emitPuffs(cfg) {
+  cfg.heighted = true;
+  cfg.texture = PUFF_TEXTURE;
+  cfg.rotation = { min: 0, max: 360 };
+  ParticleEmitter.emitGpu(cfg);
+}
+
+/** `count` particles split between at most `most` lobes, each towards its own part of the circle. */
+function lobes(count, most) {
+  const n = Math.min(most, count);
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    out.push({
+      n: Math.floor(((k + 1) * count) / n) - Math.floor((k * count) / n),
+      angle: ((k + Math.random()) / n) * TAU,
+    });
+  }
+  return out;
+}
+
+/**
+ * The speeds that carry a lobe `reach` px along the floor towards `angle` and `climb` px up before its drag (1/s) stops
+ * it, each particle up to `spread` px off.
+ */
+function push(angle, reach, climb, drag, spread) {
+  const speedFor = (px) => (px * drag) / FPS;
+  return {
+    vx: around(speedFor(Math.cos(angle) * reach), speedFor(spread)),
+    vy: around(speedFor(Math.sin(angle) * reach * SQUASH), speedFor(spread * SQUASH)),
+    vz: { min: speedFor(Math.max(climb - spread, 0)), max: speedFor(climb + spread) },
+  };
+}
+
+/** The gravity that, with that drag, ends up lifting a particle at `pxPerSecond`. */
+const climbForever = (pxPerSecond, drag) => -(pxPerSecond / FPS) * (drag / FPS);
+
+/** How big each of `count` puffs is drawn so that together they cover `area` px² `times` over. */
+function puffScale(count, area, times) {
+  const px = Math.sqrt((area * times) / Math.max(count, 1));
+  return Math.min(Math.max(px, 2.5), 200) / PUFF_PX;
+}
+
+const random = (min, max) => min + (max - min) * Math.random();
+const around = (center, half) => ({ min: center - half, max: center + half });
