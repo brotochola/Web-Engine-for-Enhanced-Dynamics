@@ -23,10 +23,11 @@ lights, and please choose which. Now the same line that draws the spark draws it
 about it. With sixteen thousand sparks lit, the card spends 3.8 ms on their light where it spent 4.5, and the three
 workers that used to feed it take half the time.
 
-**Then I deleted.** Two thousand lines of the engine's JavaScript, two and a half thousand of C, eight thousand of tests, and 28 KB of the bundle. The best feeling there is. What is left has one name, `emit`, and one page in the guide.
+**Then I deleted.** Two thousand lines of the engine's JavaScript, two and a half thousand of C, seven and a half thousand
+of tests, and 28 KB of the bundle. The best feeling there is. What is left has one name, `emit`, and one page in the guide.
 
-**What I checked before letting it go:** every demo filmed before and after, both graphics cards, both ways to draw. They look the same. In Predator's biggest fight the worker
-that prepares each frame went from 10.8 to 6.4 ms, the one that draws it from 8.6 to 5.6, and the game's own logic from 11.3 to 8.5.
+**What I checked before letting it go:** every demo filmed before and after, both graphics cards, both ways to draw. They look the
+same. In Predator's biggest fight the worker that prepares each frame went from 10.8 to 6.4 ms, the one that draws it from 8.6 to 5.6, and the game's own logic from 11.3 to 8.5.
 The card pays for a part of it, some 0.8 ms more a frame, and I take that trade any day: the workers were the limit, not the
 card. Even a single spark a frame is cheaper than it was.
 
