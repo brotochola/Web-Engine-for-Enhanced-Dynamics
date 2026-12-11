@@ -244,8 +244,8 @@ test('blendMode is in the row, for the decal its particles leave', { concurrency
   }
 });
 
-test('lightRadius: its two ends beside the tint, and the box holds the light', { concurrency: false }, () => {
-  startScene();
+test('lightRadius: its two ends beside the tint, and the box holds the light where the particles light the scene', { concurrency: false }, () => {
+  startScene({ lighting: { enabled: true, particleLights: true } });
   try {
     const lights = (lightRadius) => {
       const p = particlesOf(() => ParticleEmitter.emit({ x: 100, y: 100, tint: 0x112233, lightRadius }));
@@ -262,6 +262,9 @@ test('lightRadius: its two ends beside the tint, and the box holds the light', {
     assert.deepEqual([two.low, two.high], [gpuLightBits(40), gpuLightBits(400)]);
     assert.equal(lights(5000).high, 255, 'the largest, at the most');
     assert.equal(lights(0.01).high, 1, 'a light however small is a light');
+    startScene();
+    const unlit = lights(120);
+    assert.ok(unlit.box[0] > 50 && unlit.box[2] < 150, `no light is drawn, so none widens the box: ${unlit.box}`);
   } finally {
     endScene();
   }

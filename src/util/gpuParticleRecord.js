@@ -154,7 +154,10 @@ function aim(heading, turns, count, rec, o) {
  */
 function turnToFacing(heading, aimed, count, rec, o) {
   const own = aimed || heading !== 0;
-  const facing = own ? Math.atan2(HALF[heading >>> 16], HALF[heading & 0xffff]) : 0;
+  const x = HALF[heading & 0xffff];
+  const y = HALF[heading >>> 16];
+  if (own && x === 0 && y === 0) return; // a heading of no length faces nowhere, as in the shaders
+  const facing = own ? Math.atan2(y, x) : 0;
   for (let p = 0, at = o; p < count; p++, at += GPU_RECORD_FLOATS) {
     const angle = aimed ? facing + rec[at + GPU_REC.VY] : own ? facing : Math.atan2(rec[at + GPU_REC.VY], rec[at + GPU_REC.VX]);
     rec[at + GPU_REC.ROT_FROM] += angle;

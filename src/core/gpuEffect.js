@@ -292,7 +292,7 @@ export class GpuEffect {
     /** How many of its words the particles read. */
     this.used = 0;
     this.heighted = false;
-    /** It comes down to the floor: heighted, pulled down, and no drag. */
+    /** All of it comes down to the floor: heighted, pulled down, and no drag. */
     this.falls = false;
     /** It is gone once it is at the floor (stayOnTheFloor, despawnOnGroundContact). */
     this.leaves = false;
@@ -352,7 +352,8 @@ export class GpuEffect {
     floats[at + GPU_RECIPE.GRAVITY_F] = gravity;
     range(this, RANGE.DRAG, cfg.drag, 0);
     range(this, RANGE.LIFE, cfg.lifespan, 1000);
-    if (!(high[RANGE.LIFE] < 65504)) words[at + GPU_RECIPE.LIFE] = 0x7c00; // endless: a half float's infinity, no span
+    if (high[RANGE.LIFE] >= 65504) words[at + GPU_RECIPE.LIFE] = 0x7c00; // endless: a half float's infinity, no span
+    else if (!(high[RANGE.LIFE] > 0)) this._endAtOnce();
     range(this, RANGE.DELAY, cfg.delay, 0);
 
     let floor = 0;
@@ -528,6 +529,13 @@ export class GpuEffect {
     return GPU_RECIPE_HAS.FACE;
   }
 
+  /** A life that is no number, or under 0, is one of 0: over at once. */
+  _endAtOnce() {
+    this.low[RANGE.LIFE] = 0;
+    this.high[RANGE.LIFE] = 0;
+    this.words[this.at + GPU_RECIPE.LIFE] = 0;
+  }
+
   /** The parts of the box no emit changes: how long it moves and how far its gravity takes it. */
   _boundMotion(gravity) {
     const { low, high, box } = this;
@@ -537,7 +545,7 @@ export class GpuEffect {
     const dragged = drag >= GPU_FLIGHT.DRAG_MIN;
     const pull = gravity < 0 ? -gravity : gravity;
     const free = (pull * (life * life + life)) / 2;
-    this.falls = this.heighted && gravity > 0 && !dragged;
+    this.falls = this.heighted && gravity > 0 && !(high[RANGE.DRAG] >= GPU_FLIGHT.DRAG_MIN);
     box[BOX.LIFE] = life;
     box[BOX.REACH] = dragged ? (1 - Math.exp(-drag * life)) / drag : life;
     box[BOX.PULLED] = dragged ? Math.min(free, (pull / drag) * life) : free;

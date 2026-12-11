@@ -204,7 +204,7 @@ export function writeGpuCall(effect, ring, row, info) {
     above = up * reach + box[BOX.PULLED];
     below = down * reach;
   }
-  half = Math.max(half, box[BOX.LIGHT]);
+  if (info.lights) half = Math.max(half, box[BOX.LIGHT]);
 
   // Those that leave at the floor are gone with the last flight; an endless life has no other end.
   const end = effect.leaves ? Math.min(life, moving + GPU_STAMP_HOLD_FRAMES) : life;

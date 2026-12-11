@@ -10,7 +10,7 @@
 import { Layer } from './layer.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Time } from './timeScale.js';
-import { checkEmit } from './debug/devChecks.js';
+import { checkEmit, checkPreset } from './debug/devChecks.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { ARG_COUNT, EMIT_ARGS, clearEmitArgs } from './emitArgs.js';
 import { GPU_CALL_BIRTH, writeAlong, writeGpuCall } from './gpuCallRow.js';
@@ -36,6 +36,8 @@ import {
 const EPOCH_REBASE_MS = 60000;
 /** Particles of a layer whose config says no `maxParticles`. */
 const LAYER_PARTICLES = 100000;
+/** The most a layer can hold a thread. */
+const MOST_PARTICLES = 1 << 24;
 
 /** The keys of an emit's config: a preset refuses any other, so a typo in one shows. */
 export const EMIT_KEYS = new Set([
@@ -73,7 +75,7 @@ function bindRing(sab, r) {
     recipeBits: new Uint32Array(sab, r.recipesByte, recipeWords),
     calls: new Float32Array(sab, r.callsByte, callWords),
     callBits: new Uint32Array(sab, r.callsByte, callWords),
-    // writer-side: the oldest call that may still be alive, and the absolute time the last of them all ends
+    // writer-side: the oldest call that may still be alive, and the sim ms the last of them all ends
     oldestLive: 0,
     liveUntil: new Float64Array(1).fill(-Infinity),
   };
@@ -86,7 +88,7 @@ export class GpuParticles {
   static writers = 0;
   /** Whether the scene's particles light it (lighting.particleLights): an emit's lightRadius is drawn. */
   static lights = false;
-  /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, pixelSnap: boolean, heightScaleY: number, growth: number, fade: number }>} */
+  /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, heightScaleY: number, growth: number, fade: number, lights: boolean }>} */
   static _layers = [];
   static _warned = new Set();
   /**
@@ -110,6 +112,9 @@ export class GpuParticles {
 
   /** A layer's memory: every thread's ring holds `maxParticles`. One that never emits never touches its own. */
   static _makeLayer(layer, maxParticles, layerConfig, { camera, particle }) {
+    if (!(maxParticles >= 0 && maxParticles <= MOST_PARTICLES)) {
+      throw new RangeError(`The "${layer.name}" layer's maxParticles must be a number up to ${MOST_PARTICLES}, got ${maxParticles}`);
+    }
     const layout = gpuLayerLayout(new Array(this.writers).fill(gpuRingCapacity(maxParticles)));
     // DX-WORLD3D 1e: what a px of height does on the screen, for every thread that emits into the layer and for its
     // renderer. It draws a particle higher up; in a view where height points at the camera (straight down, or from the
@@ -123,10 +128,10 @@ export class GpuParticles {
       layout,
       sortWithEntities: layerConfig.sortWithEntities === true,
       look: lookPassesOf(layerConfig.shader).length > 0,
-      pixelSnap: layerConfig.pixelSnap === true,
       heightScaleY,
       growth: towardsCamera * (particle?.zenithalScaleFactor ?? PARTICLE_DEFAULTS.zenithalScaleFactor),
       fade: towardsCamera * Math.max(0, particle?.zenithalAlphaFade ?? PARTICLE_DEFAULTS.zenithalAlphaFade),
+      lights: this.lights,
     });
   }
 
@@ -246,7 +251,6 @@ export class GpuParticles {
     }
     preset.info = this._emitLayer(config.layer);
     if (preset.info === null) return;
-    checkEmit(config, this.lights);
     preset.effect.compile(config);
     preset.layers = this._layers;
     preset.atlas = SpriteSheetRegistry.atlas;
@@ -269,6 +273,7 @@ export class GpuParticles {
       clearEmitArgs();
       return 0;
     }
+    checkPreset(preset, this.lights);
     const ring = info.rings[this.writerSlot];
     const { box } = effect;
     let count = EMIT_ARGS[ARG_COUNT];

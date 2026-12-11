@@ -10,6 +10,8 @@
 import { warnOnce } from '../../util/dxWarn.js';
 import { keyDistance } from '../../util/configKeys.js';
 import { ENGINE_INSTANCE_KEYS } from '../save/instanceFields.js';
+import { ARG_DIR_X, ARG_VZ, ARG_Z, EMIT_ARGS } from '../emitArgs.js';
+import { GPU_MAX_FRAMES } from '../../util/gpuParticleLayout.js';
 
 let on = false;
 /** (entity index) → its class's name; gameObject.js sets it (this module cannot import it: a cycle). */
@@ -486,9 +488,20 @@ const moves = (v) => {
   return (lo !== undefined && lo !== 0) || (hi !== undefined && hi !== 0);
 };
 
+/** The presets already checked. */
+const checkedPresets = new WeakSet();
+
+/** checkEmit of a preset, at its first emit: what that emit gives it (EMIT_ARGS) counts. */
+export function checkPreset(preset, lights) {
+  if (!on || preset.config === null || checkedPresets.has(preset)) return;
+  checkedPresets.add(preset);
+  checkEmit(preset.config, lights);
+}
+
 /**
- * An emit's config. E5: particles with height all born on the floor (z ≤ 0, or unset: z is px of height, positive up), with
- * nothing to lift them and a speed along it, stop at once: they landed. E6: a key that does nothing without another.
+ * An emit's config, with the arguments and the overrides it was given. E5: particles with height all born on the floor
+ * (z ≤ 0, or unset: z is px of height, positive up), with nothing to lift them and a speed along it, stop at once: they
+ * landed. E6: a key that does nothing without another. A life no particle has, and a list of textures no emit can use.
  * @param {object} cfg
  * @param {boolean} lights whether the scene's particles light it
  */
@@ -507,20 +520,38 @@ export function checkEmit(cfg, lights) {
       );
     }
   } else {
-    const zMax = maxOf(cfg.z);
-    const onFloor = cfg.z == null || (zMax !== undefined && zMax <= 0);
-    const lifted = moves(cfg.vz) || cfg.gravity < 0;
+    const zGiven = EMIT_ARGS[ARG_Z] || 0; // an emitPreset's, over the preset's own
+    const zMax = cfg.z == null ? zGiven : maxOf(cfg.z) + zGiven;
+    const onFloor = zMax <= 0;
+    const lifted = moves(cfg.vz) || EMIT_ARGS[ARG_VZ] > 0 || cfg.gravity < 0;
     // speed counts with a direction (dirX and dirY, or angleXY); otherwise vx and vy do.
-    const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined;
+    const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined || isNum(EMIT_ARGS[ARG_DIR_X]);
     if (onFloor && !lifted && (aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy))) {
       warnOnce(
         subject,
         'emit-on-floor',
-        `ParticleEmitter: an emit${what} has z ${cfg.z == null ? 'unset (0)' : '0 or less'} and no vz: its particles are on ` +
+        `ParticleEmitter: an emit${what} has z ${cfg.z == null && zGiven === 0 ? 'unset (0)' : '0 or less'} and no vz: its particles are on ` +
           'the floor, so they stop on their first frame. Give them a z or a vz above 0 (px of height), or flat: true for ' +
           'particles in the screen plane.',
       );
     }
+  }
+  const longest = cfg.lifespan == null ? 1000 : typeof cfg.lifespan === 'number' ? cfg.lifespan : maxOf(cfg.lifespan);
+  if (!(longest > 0)) {
+    warnOnce(
+      subject,
+      'emit-no-life',
+      `ParticleEmitter: an emit${what} has a lifespan of ${longest} ms: its particles are over before they are drawn. ` +
+        'Give it ms above 0, or Infinity for no end.',
+    );
+  }
+  if (Array.isArray(cfg.texture) && !cfg.spritesheet && (cfg.texture.length === 0 || cfg.texture.length > GPU_MAX_FRAMES)) {
+    warnOnce(
+      subject,
+      'emit-texture-list',
+      `ParticleEmitter: an emit's list of textures has ${cfg.texture.length} names and takes 1 to ${GPU_MAX_FRAMES}: ` +
+        (cfg.texture.length === 0 ? 'its particles draw no picture of yours.' : `the ones past ${GPU_MAX_FRAMES} are never drawn.`),
+    );
   }
   if (!lights && maxOf(cfg.lightRadius) > 0) {
     warnOnce(
