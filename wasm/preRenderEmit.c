@@ -23,6 +23,9 @@
 #include <wasm_simd128.h>
 
 #define INLINE static inline __attribute__((always_inline))
+
+#include "idRuns.h"
+
 /* No frame: a texture id is under the atlas's frames (frameIds.js ATLAS_FRAME_IDS_MAX), and 2^24 - 1 stays exact as the
    float the keyed statics send it as (gpuPack.c record_words), so a shader's table lookup leaves it out. */
 #define INVALID_TEXTURE 0xffffffu
@@ -1566,6 +1569,143 @@ INLINE uint32_t word_differs(const void *at, const void *v) {
   __builtin_memcpy(&b, v, 4);
   return a ^ b;
 }
+/* What a moved frame's texture is found by, and where it goes (keyedDirty 0 without keyed frames). */
+typedef struct {
+  const uint32_t *sheetSpan;
+  const int32_t *sheetMap, *frameCount, *frameStart;
+  const uint16_t *sheet;
+  uint32_t sheets, anims;
+  uint32_t *texture, *lastTexture;
+  uint16_t *pFrame;
+  uint8_t *keyedDirty;
+} repair_t;
+
+/* E-98g: row i, whose sprite idx shows another frame than this buffer holds, gets that frame's texture. 0 when the full emit
+   must decide (no animation, or a frame past its end). */
+INLINE int repair_row(const repair_t *k, uint32_t i, int32_t idx, uint32_t anim, uint32_t frame) {
+  const int32_t g = global_anim(k->sheetSpan, k->sheetMap, k->sheets, k->sheet[idx], anim);
+  if (g < 0 || (uint32_t)g >= k->anims) return 0;
+  if ((int32_t)frame >= k->frameCount[g]) return 0;
+  const uint32_t tex = (uint32_t)(k->frameStart[g] + (int32_t)frame);
+  k->texture[i] = tex;
+  if (k->lastTexture) k->lastTexture[idx] = tex;
+  if (k->keyedDirty) __atomic_fetch_or(&k->keyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
+  k->pFrame[i] = (uint16_t)frame;
+  return 1;
+}
+
+/* E-609: the columns persist_run reads (keyedDirty may be 0). */
+typedef struct {
+  const uint8_t *cType, *pType, *dirty, *keyedDirty, *inherit, *animated;
+  const int32_t *cIndex, *pEntity;
+  const uint16_t *anim, *pAnim, *frame, *pFrame;
+} stand_t;
+
+/* Whether rows i .. i + 3 are four sprites of consecutive ids that this buffer holds as they are, with the transform's facing
+   and no animation: where the collect wrote the poses into the queue and a row has neither order nor shadow terms, they
+   leave the walk nothing to write. Their keyed flags are or-ed into *flagged. Else 0: one by one they say what is not. */
+INLINE int persist_run(const stand_t *k, uint32_t i, uint32_t *flagged) {
+  const uint32_t e = (uint32_t)k->cIndex[i];
+  const v128_t ids = wasm_v128_load(k->cIndex + i);
+  const v128_t moved = wasm_v128_or(wasm_v128_xor(ids, run_of(e)), wasm_v128_xor(ids, wasm_v128_load(k->pEntity + i)));
+  /* Sprites all four, so e .. e + 3 are entities (another type's index may lie past their columns). */
+  if (wasm_v128_any_true(moved) || (four8(k->cType + i) | four8(k->pType + i)) != 0) return 0;
+  const uint32_t odd = four8(k->animated + e) | four8(k->dirty + e);
+  const uint64_t drawn = (four16(k->anim + e) ^ four16(k->pAnim + i)) | (four16(k->frame + e) ^ four16(k->pFrame + i));
+  if ((odd | drawn) != 0 || !all_four(four8(k->inherit + e))) return 0;
+  if (k->keyedDirty) *flagged |= four8(k->keyedDirty + e);
+  return 1;
+}
+
+/* Every run of four from row i on, up to the first four that are none; returns the rows passed. */
+INLINE uint32_t persist_runs(const stand_t *k, uint32_t i, uint32_t n, uint32_t *flagged) {
+  const uint32_t first = i;
+  uint32_t flags = 0;
+  while (n - i >= RUN && persist_run(k, i, &flags)) i += RUN;
+  *flagged |= (flags | (flags >> 8) | (flags >> 16) | (flags >> 24)) & 0xffu;
+  return i - first;
+}
+
+/* What persist_plain leaves persist_walk in counts[]. */
+enum { PLAIN_OTHERS, PLAIN_REPAIRED, PLAIN_ANIMATED, PLAIN_FLAGGED, PLAIN_OWN_FACING };
+
+/* persist_walk's row loop for a plain scene: `keyed` a constant, as there. */
+INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  const uint8_t *cType = PTR(const uint8_t, C_TYPE);
+  const int32_t *cIndex = PTR(const int32_t, C_INDEX);
+  const uint8_t *pType = PTR(const uint8_t, P_TYPE);
+  const int32_t *pEntity = PTR(const int32_t, P_ENTITY);
+  uint16_t *pFrame = PTR(uint16_t, P_FRAME);
+  const uint16_t *pAnim = PTR(const uint16_t, P_ANIM);
+  const uint8_t *sDirty = PTR(const uint8_t, S_DIRTY);
+  uint8_t *sKeyedDirty = keyed ? PTR(uint8_t, S_KEYED_DIRTY) : 0;
+  const uint8_t *sInherit = PTR(const uint8_t, S_INHERIT);
+  const uint8_t *sAnimated = PTR(const uint8_t, S_ANIMATED);
+  const uint16_t *sAnim = PTR(const uint16_t, S_ANIM);
+  const uint16_t *aFrame = PTR(const uint16_t, A_FRAME);
+  uint32_t *animated = PTR(uint32_t, R_FOREIGN);
+  uint32_t *counts = PTR(uint32_t, R_COUNTS);
+  const stand_t stand = {cType, pType, sDirty, sKeyedDirty, sInherit, sAnimated, cIndex, pEntity, sAnim, pAnim, aFrame, pFrame};
+  const repair_t repair = {PTR(const uint32_t, T_SHEET_SPANS), PTR(const int32_t, T_SHEET_MAP), PTR(const int32_t, T_FRAME_COUNT),
+                           PTR(const int32_t, T_FRAME_START), PTR(const uint16_t, S_SHEET), t[T_SHEETS], t[T_ANIMS],
+                           PTR(uint32_t, Q_TEXTURE), PTR(uint32_t, A_LAST_TEX), pFrame, sKeyedDirty};
+  uint32_t others = 0;
+  uint32_t repaired = 0;
+  uint32_t nAnimated = 0;
+  uint32_t flagged = 0;
+  uint32_t ownFacing = 0;
+  uint32_t wait = RUN;
+  uint32_t i = 0;
+  while (i < n) {
+    const uint32_t taken = persist_runs(&stand, i, n, &flagged);
+    i += taken;
+    wait = run_wait(wait, taken);
+    const uint32_t end = n - i > wait ? i + wait : n;
+    for (; i < end; i++) {
+      const uint32_t ty = cType[i];
+      const int32_t idx = cIndex[i];
+      if (pType[i] != ty || pEntity[i] != idx) return PERSIST_MISS;
+      if (ty == 6) return PERSIST_MISS;
+      if (ty != 0) {
+        others++;
+        continue;
+      }
+      if (sDirty[idx]) return PERSIST_MISS;
+      if (keyed) flagged |= sKeyedDirty[idx];
+      const uint32_t anim = sAnim[idx];
+      if (pAnim[i] != anim) return PERSIST_MISS;
+      const uint32_t frame = aFrame[idx];
+      if (pFrame[i] != frame) {
+        if (!repair_row(&repair, i, idx, anim, frame)) return PERSIST_MISS;
+        repaired++;
+      }
+      if (!sInherit[idx]) {
+        PTR(float, Q_ROT_C)[i] = PTR(const float, S_ROT_C)[idx];
+        PTR(float, Q_ROT_S)[i] = PTR(const float, S_ROT_S)[idx];
+        ownFacing = 1;
+      }
+      if (sAnimated[idx]) animated[nAnimated++] = i;
+    }
+  }
+  counts[PLAIN_OTHERS] = others;
+  counts[PLAIN_REPAIRED] = repaired;
+  counts[PLAIN_ANIMATED] = nAnimated;
+  counts[PLAIN_FLAGGED] = flagged;
+  counts[PLAIN_OWN_FACING] = ownFacing;
+  return 0;
+}
+
+/* E-609: the check of persist_walk where its rows have nothing to write but a facing of their own or a repaired texture: the
+   collect wrote the poses into the queue, and no row has order or shadow terms. Sprites of consecutive ids go four at a time.
+   A function of its own (exported, or wasm-opt could put it into its caller), so the other scenes' loop keeps its registers
+   and this one has few. PERSIST_MISS, or 0 and what it found in counts[]. */
+__attribute__((noinline, export_name("persist_plain")))
+uint32_t persist_plain(uint32_t table, uint32_t n) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  return t[Q_KEY] != 0 && t[S_KEYED_DIRTY] != 0 ? plain_walk(table, n, 1) : plain_walk(table, n, 0);
+}
+
 /* `keyed` a constant, a copy of the walk each: its test in the row loop cost the frames without keys 6 to 16 % (E-557). */
 INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags, double deltaSeconds,
                              double band, const int keyed) {
@@ -1657,7 +1797,18 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   uint32_t others = count - n;
   uint32_t repaired = 0;
   uint32_t nAnimated = 0;
-  for (uint32_t i = 0; i < n; i++) {
+  const repair_t repair = {sheetSpan, sheetMap, frameCount, frameStart, sSheet, nSheets, nAnims, qTexture, aLastTex, pFrame,
+                           keyed ? sKeyedDirty : 0};
+  const int plain = inQueue && !sortKey && !shadows && !kSeen && sDirty;
+  if (plain) {
+    if (persist_plain(table, n) == PERSIST_MISS) return PERSIST_MISS;
+    others += counts[PLAIN_OTHERS];
+    repaired = counts[PLAIN_REPAIRED];
+    nAnimated = counts[PLAIN_ANIMATED];
+    flagged = counts[PLAIN_FLAGGED];
+    ownFacing = counts[PLAIN_OWN_FACING];
+  }
+  for (uint32_t i = plain ? n : 0; i < n; i++) {
     const uint32_t ty = cType[i];
     const int32_t idx = cIndex[i];
     if (pType[i] != ty || pEntity[i] != idx) return PERSIST_MISS;
@@ -1673,14 +1824,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (pAnim[i] != anim) return PERSIST_MISS;
     const uint32_t frame = aFrame[idx];
     if (pFrame[i] != frame) {
-      const int32_t g = global_anim(sheetSpan, sheetMap, nSheets, sSheet[idx], anim);
-      if (g < 0 || (uint32_t)g >= nAnims) return PERSIST_MISS;
-      if ((int32_t)frame >= frameCount[g]) return PERSIST_MISS;
-      const uint32_t tex = (uint32_t)(frameStart[g] + (int32_t)frame);
-      qTexture[i] = tex;
-      if (aLastTex) aLastTex[idx] = tex;
-      if (keyed) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
-      pFrame[i] = (uint16_t)frame;
+      if (!repair_row(&repair, i, idx, anim, frame)) return PERSIST_MISS;
       repaired++;
     }
     if (inQueue) {
