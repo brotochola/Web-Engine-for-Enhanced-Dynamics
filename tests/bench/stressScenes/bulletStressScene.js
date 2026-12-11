@@ -5,7 +5,6 @@ import { BulletStressDriver } from './bullets/bulletStressDriver.js';
 const { Scene, Camera } = WEED;
 
 const SEED = 0xb011e7;
-const INTERIOR = 240;
 const WALL = 48;
 const WORLD_W = 4000;
 const WORLD_H = 3000;
@@ -28,6 +27,15 @@ const BULLETS = (() => {
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : 40000;
   } catch {
     return 40000;
+  }
+})();
+
+/** ?props=N (default 240): the shapes inside the walls. 8 000 circles and boxes are a crowd, many in each grid cell. */
+const PROPS = (() => {
+  try {
+    return Math.floor(Number(new URLSearchParams(globalThis.location?.search || '').get('props'))) || 240;
+  } catch {
+    return 240;
   }
 })();
 
@@ -64,14 +72,14 @@ export class BulletStressScene extends Scene {
       noLimitFPS: false,
       gravity: { x: 0, y: 0 },
       // Ten triangles a compound, 16 points a chain: room for every prop to be either.
-      ...(PIECES ? { maxFixturePoolSize: INTERIOR * 10, maxChainPoints: INTERIOR * 16 } : {}),
+      ...(PIECES ? { maxFixturePoolSize: PROPS * 10, maxChainPoints: PROPS * 16 } : {}),
     },
     particle: { maxParticles: 0, decals: false },
     bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,
-      maxVisibleRenderables: BULLETS + 2000,
+      maxVisibleRenderables: BULLETS + Math.max(2000, PROPS),
     },
     lighting: { enabled: false },
   };
@@ -81,7 +89,7 @@ export class BulletStressScene extends Scene {
   };
 
   static entities = [
-    [RayStressEntity, INTERIOR + 4],
+    [RayStressEntity, PROPS + 4],
     [BulletStressDriver, 8],
   ];
 
@@ -126,7 +134,7 @@ export class BulletStressScene extends Scene {
     });
 
     const inner = WALL + 80;
-    for (let i = 0; i < INTERIOR; i++) {
+    for (let i = 0; i < PROPS; i++) {
       RayStressEntity.spawn({
         x: inner + rng() * (WORLD_W - 2 * inner),
         y: inner + rng() * (WORLD_H - 2 * inner),

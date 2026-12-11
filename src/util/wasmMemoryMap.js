@@ -138,9 +138,11 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp]
  * @param {null | { decorations: number, buckets: number }} [sway]
  * @param {number} [pixiRows] rows of Pixi's plain sprite batch when Pixi packs it with gpuPack.wasm (W9d), else 0
- * @param {null | { entities: number, transformBytes: number, colliderBytes: number }} [collect] the sprite collect's
- *   blocks (W4b, a scene without physics); a component with 0 bytes gets no block (E-520: the decoration collect's list,
- *   collect.decorations, is laid after every region: renderQueueMemory.js withDecorationListRegion)
+ * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
+ *   chainBytes?: number }} [collect] the sprite collect's
+ *   blocks (W4b, a scene without physics), with the colliders' fixtures and chain points; a component or a pool with 0
+ *   bytes gets no block (E-520: the decoration collect's list, collect.decorations, is laid after every region:
+ *   renderQueueMemory.js withDecorationListRegion)
  * @param {null | { preRender: boolean, pixi: boolean }} [painter] the painter sort's state (W10
  *   `painterRadix.wasm`) for each worker that sorts the main queue, one set each (painterStateRegions):
  *   `preRenderPainter*` owned by pre-render, `pixiPainter*` by Pixi, so the kernel reads the sort keys where
@@ -322,8 +324,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'collectResults', owner: 'pre-render', bytes: 16 },
     );
     // W19: the bullet pool's block and the bullet tick's regions too (bulletTickClient.js): the active list (u16) and
-    // the impact records it writes, the slots it returns, its table, results; and the fixtures and chain points of the
-    // colliders it casts at.
+    // the impact records it writes, the slots it returns, its table, results.
     const b = collect.bullets;
     if (b) {
       regions.push(
@@ -334,10 +335,13 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'bulletReturned', owner: 'particle', bytes: (b.bullets | 0) * 4 },
         { name: 'bulletTable', owner: 'particle', bytes: BULLET_TABLE_SLOTS * 4 },
         { name: 'bulletResults', owner: 'particle', bytes: 16 },
-        { name: 'colliderFixtures', owner: 'logic writes; every worker reads (ColliderFixture)', bytes: b.fixtureBytes | 0 },
-        { name: 'chainPoints', owner: 'logic writes; every worker reads (ChainPoints)', bytes: b.chainBytes | 0 },
       );
     }
+    // The rest of the colliders' shapes, for the kernels that cast at them.
+    regions.push(
+      { name: 'colliderFixtures', owner: 'logic writes; every worker reads (ColliderFixture)', bytes: collect.fixtureBytes | 0 },
+      { name: 'chainPoints', owner: 'logic writes; every worker reads (ChainPoints)', bytes: collect.chainBytes | 0 },
+    );
     // W2b: with physics and walls (lighting.walls), LightOccluder's block, pre-render's visibility regions (W2a's
     // memory, placed here: visibilityMemory.js) and the gather kernel's table, results and event records
     // (visibilityGatherClient.js), so the gather reads every column it needs in this memory.
@@ -425,6 +429,13 @@ export const COLLECT_TABLE_SLOTS = 64;
 
 /** Room for the bullet tick's column table (bulletTickClient.js BULLET_TICK_SLOTS). */
 export const BULLET_TABLE_SLOTS = 64;
+
+/** Room for the ray casts' column table (rayClient.js RAY_TABLE_COLUMNS), and after it a lane for each worker that casts:
+ * a ray and its hit's distance, a cache line. */
+export const RAY_TABLE_SLOTS = 64;
+export const RAY_LANES = 64;
+export const RAY_LANE_DOUBLES = 8;
+export const RAY_TABLE_BYTES = RAY_TABLE_SLOTS * 4 + RAY_LANES * RAY_LANE_DOUBLES * 8;
 
 /** Room for the visibility gather's column table (visibilityGatherClient.js GATHER_SLOTS). */
 export const GATHER_TABLE_SLOTS = 64;

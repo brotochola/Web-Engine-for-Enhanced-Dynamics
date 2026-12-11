@@ -19,7 +19,7 @@ import { ChainPoints } from './chainPoints.js';
 // calls a body that takes integers and objects, and is small enough to inline into the game code
 // that calls it. Not inlined, every double argument of a call from game code was a heap number.
 const RAY = new Float64Array(9);
-const RAY_X = 0;
+const RAY_X = 0; // RAY_X to RAY_MAX are the kernel's order too (wasm/rayCast.c)
 const RAY_Y = 1;
 const RAY_DIR_X = 2; // unit direction
 const RAY_DIR_Y = 3;
@@ -41,6 +41,9 @@ const SHAPE_DIST = new Float64Array(1);
 const CIRCLE_CENTER = new Float64Array(2);
 // The grid cell a ray from outside the grid enters it in (_enterGrid).
 const ENTRY_CELL = new Int32Array(2);
+
+/** hasLineOfSight's linecast writes here, not in the borrowed result a game may be reading. */
+const SIGHT_RESULT = { blocked: false, entityIndex: -1, distance: Infinity };
 
 /** castAll: the farthest of the hits it keeps, or -1 before the first. */
 const TOP_FAR = new Float64Array(1);
@@ -105,6 +108,12 @@ export class Ray {
     entityIndex: -1,
     distance: Infinity,
   };
+  // The kernels (wasm/rayCast.c), null where they are not connected (rayClient.js): whether two entities see each other,
+  // and the closest hit on a ray. The byte of their column table, and the doubles this thread passes a ray in.
+  static _sightKernel = null;
+  static _castKernel = null;
+  static _kernelTable = 0;
+  static _kernelLane = new Float64Array(8);
   static _tempHitsArray = []; // Reusable array for castAll
   /** castAll's result objects, kept across calls (the borrowed array is cut to each call's count). */
   static _tempHitSlots = [];
@@ -276,12 +285,12 @@ export class Ray {
   }
 
   /**
-   * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _traverseGrid with no exclusions,
+   * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _closestHit with no exclusions,
    * the farthest hit kept the ray's length (CR-25: the DDA walk written once).
    */
   static _castUnitDir(mask) {
     RAY[RAY_MAX] = RAY[RAY_LEN];
-    Ray._traverseGrid(null, mask, -1, -1);
+    Ray._closestHit(null, mask, -1, -1);
     const hit = TRAVERSE_HIT[0];
     return hit !== -1 && TRAVERSE_DIST[0] !== 0 ? hit : -1;
   }
@@ -368,7 +377,7 @@ export class Ray {
     ray[RAY_DIR_X] = dirX;
     ray[RAY_DIR_Y] = dirY;
     ray[RAY_LEN] = rayLength;
-    Ray._traverseGrid(null, mask, excludeEntity);
+    Ray._closestHit(null, mask, excludeEntity ?? -1, -1);
 
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -509,7 +518,7 @@ export class Ray {
   static _linecastFromRay(excludeEntities, mask, result, excludeA, excludeB) {
     const ray = RAY;
     ray[RAY_MAX] = ray[RAY_LEN];
-    Ray._traverseGrid(excludeEntities, mask, excludeA, excludeB);
+    Ray._closestHit(excludeEntities, mask, excludeA, excludeB);
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
       result.blocked = true;
@@ -568,7 +577,7 @@ export class Ray {
     ray[RAY_TO_X] = x2;
     ray[RAY_TO_Y] = y2;
     ray[RAY_MAX] = rayLength;
-    Ray._traverseGrid(null, mask, entityIndexA, entityIndexB);
+    Ray._closestHit(null, mask, entityIndexA, entityIndexB);
 
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -605,7 +614,6 @@ export class Ray {
    * @returns {boolean} true if clear line of sight, false if blocked
    */
   static hasLineOfSight(entityIndexA, entityIndexB, mask = 0xFFFFFFFF) {
-    // E-583: the first blocker answers; which one is closest (linecastBetweenEntities) is not asked.
     return Ray.collectDetailedStats
       ? Ray._hasLineOfSightTimed(entityIndexA, entityIndexB, mask | 0)
       : Ray._hasLineOfSightImpl(entityIndexA, entityIndexB, mask | 0);
@@ -621,33 +629,15 @@ export class Ray {
   }
 
   /**
-   * hasLineOfSight's body: the segment A→B as linecastBetweenEntities traces it, true when no collider (A and B left
-   * out) crosses it within its length. The same answer as !linecastBetweenEntities(a, b, mask).blocked
-   * (rayLosCrowdMicrobench.mjs and rayLineOfSight.test.js hold them equal), found by stopping at the first blocker.
+   * hasLineOfSight's body: the kernel's answer (E-607, wasm/rayCast.c) where it is connected, in the logic workers and
+   * the custom workers; the linecast's anywhere else (the page, a scene without a grid). They are the same answer
+   * (rayWasm.test.js).
    * @private
    */
   static _hasLineOfSightImpl(entityIndexA, entityIndexB, mask) {
-    const x1 = Transform.x[entityIndexA];
-    const y1 = Transform.y[entityIndexA];
-    const x2 = Transform.x[entityIndexB];
-    const y2 = Transform.y[entityIndexB];
-
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const distSq = dx * dx + dy * dy;
-    if (distSq === 0) return true;
-
-    const rayLength = Math.sqrt(distSq);
-    const ray = RAY;
-    ray[RAY_X] = x1;
-    ray[RAY_Y] = y1;
-    ray[RAY_DIR_X] = dx / rayLength;
-    ray[RAY_DIR_Y] = dy / rayLength;
-    ray[RAY_LEN] = rayLength;
-    ray[RAY_TO_X] = x2;
-    ray[RAY_TO_Y] = y2;
-    ray[RAY_MAX] = rayLength;
-    return !Ray._traverseGridAnyHit(mask, entityIndexA, entityIndexB);
+    const kernel = Ray._sightKernel;
+    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask) !== 0;
+    return !Ray._linecastBetweenEntitiesImpl(entityIndexA, entityIndexB, mask, SIGHT_RESULT).blocked;
   }
 
   /**
@@ -894,6 +884,34 @@ export class Ray {
   }
 
   /**
+   * The closest hit on the ray in RAY (origin, unit direction, length, end, and RAY_MAX, the farthest one kept), to
+   * TRAVERSE_HIT and TRAVERSE_DIST: by the kernel (E-614, wasm/rayCast.c) where it is connected, in the logic workers and
+   * the custom workers; by the same walk in JavaScript on the page, in a scene without a grid, and for a ray that leaves
+   * out a list of entities. The answers are the same (rayWasm.test.js).
+   * @private
+   */
+  static _closestHit(excludeEntities, mask, excludeA, excludeB) {
+    const kernel = Ray._castKernel;
+    if (kernel === null || excludeEntities) {
+      Ray._traverseGrid(excludeEntities, mask, excludeA, excludeB);
+      return;
+    }
+    const lane = Ray._kernelLane;
+    for (let k = 0; k <= RAY_MAX; k++) lane[k] = RAY[k];
+    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB);
+    TRAVERSE_HIT[0] = hit;
+    TRAVERSE_DIST[0] = lane[RAY_MAX];
+    TRAVERSE_HIT[1] = hit !== -1 && Collider.fixtureCount[hit] > 0 ? Ray._fixtureHit(hit) : -1;
+  }
+
+  /** The piece of a compound polygon that the ray in RAY meets first, or -1. @private */
+  static _fixtureHit(entityIndex) {
+    RAY[RAY_SHAPE_MAX] = RAY[RAY_LEN];
+    Ray._shapeRayDistance(entityIndex);
+    return Ray._lastFixtureIndex;
+  }
+
+  /**
    * Internal: Traverse grid and find first hit
    * Shared logic for castWithInfo and the linecasts. Traces the ray in RAY (origin, unit direction,
    * length, end, and RAY_MAX, the farthest hit kept); the hit goes to TRAVERSE_HIT and TRAVERSE_DIST.
@@ -999,120 +1017,6 @@ export class Ray {
     TRAVERSE_HIT[0] = closestHit;
     TRAVERSE_HIT[1] = closestFi;
     TRAVERSE_DIST[0] = closestDist;
-  }
-
-  /**
-   * Internal: whether anything crosses the ray in RAY within RAY_MAX (excludeA and excludeB left out): _traverseGrid's
-   * walk over the same cells, ending at the first collider hit instead of looking for the closest one. In Predator's
-   * fight a soldier's ray to a civilian is mostly blocked in the first cell, where the closest-hit walk tested every
-   * collider of a cell holding up to 64 (E-583). A collider in two cells may be tested twice: the same miss again, so no
-   * stamp is kept.
-   * @private
-   */
-  static _traverseGridAnyHit(rayMask, excludeA, excludeB) {
-    const ray = RAY;
-    const xFrom = ray[RAY_X];
-    const yFrom = ray[RAY_Y];
-    const dirX = ray[RAY_DIR_X];
-    const dirY = ray[RAY_DIR_Y];
-    const xTo = ray[RAY_TO_X];
-    const yTo = ray[RAY_TO_Y];
-    const maxDist = ray[RAY_MAX];
-    ray[RAY_SHAPE_MAX] = maxDist;
-    const invCellSize = Grid.invCellSize;
-    const gridCols = Grid.gridWidth;
-    const gridRows = Grid.gridHeight;
-    const cellSize = Grid.cellSize;
-
-    let startCellX = Math.floor(xFrom * invCellSize);
-    let startCellY = Math.floor(yFrom * invCellSize);
-    if (startCellX < 0 || startCellX >= gridCols || startCellY < 0 || startCellY >= gridRows) {
-      if (Ray._enterGrid(maxDist)) {
-        startCellX = ENTRY_CELL[0];
-        startCellY = ENTRY_CELL[1];
-      }
-    }
-    const endCellX = Math.floor(xTo * invCellSize);
-    const endCellY = Math.floor(yTo * invCellSize);
-
-    const stepX = dirX >= 0 ? 1 : -1;
-    const stepY = dirY >= 0 ? 1 : -1;
-
-    let tMaxX, tMaxY;
-    if (dirX !== 0) {
-      const nextBoundaryX = (stepX > 0 ? startCellX + 1 : startCellX) * cellSize;
-      tMaxX = Math.abs((nextBoundaryX - xFrom) / dirX);
-    } else {
-      tMaxX = INF;
-    }
-
-    if (dirY !== 0) {
-      const nextBoundaryY = (stepY > 0 ? startCellY + 1 : startCellY) * cellSize;
-      tMaxY = Math.abs((nextBoundaryY - yFrom) / dirY);
-    } else {
-      tMaxY = INF;
-    }
-
-    const tDeltaX = dirX !== 0 ? cellSize / Math.abs(dirX) : INF;
-    const tDeltaY = dirY !== 0 ? cellSize / Math.abs(dirY) : INF;
-
-    let currentCellX = startCellX;
-    let currentCellY = startCellY;
-
-    const maxSteps = gridCols + gridRows;
-    let steps = 0;
-
-    while (steps++ < maxSteps) {
-      if (
-        currentCellX >= 0 &&
-        currentCellX < gridCols &&
-        currentCellY >= 0 &&
-        currentCellY < gridRows
-      ) {
-        if (Ray._cellHasHit(currentCellY * gridCols + currentCellX, rayMask, excludeA, excludeB)) return true;
-      }
-
-      // The segment ends inside this cell: nothing past it counts (_traverseGrid's early-out with no hit yet).
-      if (maxDist <= (tMaxX < tMaxY ? tMaxX : tMaxY)) break;
-
-      if (currentCellX === endCellX && currentCellY === endCellY) break;
-
-      if (tMaxX < tMaxY) {
-        currentCellX += stepX;
-        tMaxX += tDeltaX;
-      } else {
-        currentCellY += stepY;
-        tMaxY += tDeltaY;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Whether a collider of the cell (excludeA and excludeB left out, active, in rayMask) crosses the ray in RAY before
-   * RAY_SHAPE_MAX: _checkCellEntities' tests, ending at the first hit.
-   * @private
-   */
-  static _cellHasHit(cellIndex, rayMask, excludeA, excludeB) {
-    const count = Grid.getCellCount(cellIndex);
-    if (count === 0) return false;
-    const cellBase = Grid.getCellBase(cellIndex);
-    const gridEntities = Grid._gridEntities;
-    const active = Transform.active;
-    const colliderActive = Collider.active;
-    const cCollisionLayer = Collider.collisionLayer;
-    const maxDist = RAY[RAY_SHAPE_MAX];
-    for (let i = 0; i < count; i++) {
-      const entityIndex = gridEntities[cellBase + i];
-      if (entityIndex === excludeA || entityIndex === excludeB) continue;
-      if (!active[entityIndex]) continue;
-      if (!colliderActive[entityIndex]) continue;
-      if (!((1 << (cCollisionLayer[entityIndex] & 31)) & rayMask)) continue;
-      Ray._shapeRayDistance(entityIndex);
-      const distance = SHAPE_DIST[0];
-      if (distance >= 0 && distance < maxDist) return true;
-    }
-    return false;
   }
 
   /**

@@ -17,6 +17,7 @@ import { noteEntityType } from '../core/entityTypes.js';
 import { Transform } from '../components/transform.js';
 import { CustomWorker } from '../core/customWorker.js';
 import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRoutes.js';
+import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Messages } from '../core/messages.js';
 import { Mouse } from '../core/mouse.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -131,10 +132,13 @@ class CustomWorkerHost extends AbstractWorker {
     bindRemoteRealm(this);
     this._bindEntityRealm();
 
+    await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+
     // create() may use RigidBody and the pose: with physics, it runs once Box2D's fields are bound (box2dReady).
     this._initDone = true;
     if (this._earlyBox2dReady !== null) {
       super.handleCustomMessage(this._earlyBox2dReady);
+      connectRayKernel();
       this._earlyBox2dReady = null;
     }
     if (this._weedPoseBound || this._box2dReady) await this._createGame();
@@ -147,6 +151,7 @@ class CustomWorkerHost extends AbstractWorker {
   handleCustomMessage(data) {
     super.handleCustomMessage(data);
     if (data?.msg !== 'box2dReady') return;
+    connectRayKernel();
     this._box2dReady = true;
     if (!this._initDone) this._earlyBox2dReady = data;
     // During the init, its end creates (it reads _box2dReady); after it, create now. _createGame reports a throw.
