@@ -69,7 +69,7 @@ export class Detonator extends GameObject {
     if (this.untilNextMs > 0) return;
     this.untilNextMs += AUTO_MS;
     const view = Camera.getViewportBounds();
-    this.blastAt(view.left + view.width * (0.2 + 0.6 * Math.random()), view.top + view.height * (0.35 + 0.5 * Math.random()));
+    this.blastAt(view.left + view.width * (0.15 + 0.5 * Math.random()), view.top + view.height * (0.45 + 0.4 * Math.random()));
   }
 
   blastAt(x, y) {
@@ -131,7 +131,7 @@ export class BigBlastScene extends Scene {
       const thing = i < TURNING_THINGS.length ? TURNING_THINGS[i] : TURNING_THINGS[i % 2];
       FieldThing.spawn({ ...this.somewhere(), thing, facing: this.rng() * Math.PI * 2 });
     }
-    sowGrass(this.rng, GRASS_TUFTS, WORLD_WIDTH, WORLD_HEIGHT);
+    sowGrass(this.rng, GRASS_TUFTS, WORLD_WIDTH, WORLD_HEIGHT, 0.5);
   }
 
   somewhere() {

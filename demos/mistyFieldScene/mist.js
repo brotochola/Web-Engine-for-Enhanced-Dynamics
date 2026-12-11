@@ -1,7 +1,7 @@
 // mist.js – the air of the Misty Field: everything in it that is a GPU particle.
 //
-//   the carpet      thousands of soft puffs lying on the floor for as long as the scene lasts, turning slowly where they
-//                   are. They hide the feet of whoever walks behind them
+//   the carpet      thousands of soft flat puffs lying on the floor for as long as the scene lasts. They hide the feet of
+//                   whoever walks behind them
 //   drifting banks  wider, flatter puffs the wind carries along, that thin out and go
 //   breath, steps   a little vapour where a person or a cow breathes, and where a foot stirs the mist
 //   fires           flames, the sparks they throw and their smoke
@@ -19,7 +19,7 @@ const VAPOUR_LAYER = 'vapour'; // breath and steps: many calls, gone in two seco
 const SPARK_LAYER = 'sparks'; // flames, sparks and fireflies: what glows
 
 const PUFF_TEXTURE = 'smokePuff';
-const MIST_COLOR = { min: 0xc8d6ea, max: 0xf2f6ff };
+const MIST_COLOR = { min: 0xd4e2ff, max: 0xffffff };
 /** The carpet stays: ten hours is longer than anybody looks. */
 const CARPET_LIFE_MS = 10 * 3600 * 1000;
 
@@ -73,11 +73,11 @@ export function layMistCarpet(rng, count, worldWidth, worldHeight) {
       z: { min: 2, max: 12 },
       lifespan: CARPET_LIFE_MS,
       texture: PUFF_TEXTURE,
-      scale: { min: 0.45, max: 0.95 },
-      rotation: { min: 0, max: 360 },
-      angularVelocity: { min: -0.006, max: 0.006 }, // 6 degrees a second: it seems to boil
+      scaleX: { min: 0.8, max: 1.7 },
+      scaleY: { min: 0.32, max: 0.58 }, // low: it reaches the knees
+      rotation: { min: -7, max: 7 },
       tint: MIST_COLOR,
-      alpha: { min: 0.1, max: 0.3 },
+      alpha: { min: 0.2, max: 0.49 }, // under 0.5 no pixel is solid, so each puff is drawn once, not twice
     });
   }
 }
