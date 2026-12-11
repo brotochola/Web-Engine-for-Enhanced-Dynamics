@@ -1723,30 +1723,61 @@ function settleLiveNames(exports, names) {
   }
 }
 
-function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
+/**
+ * Evaluate a scene or entity script in a bundled (blob) worker, which cannot
+ * import(): rewrite it as a function body and run it with the engine names.
+ * Registers nothing; returns its exports.
+ * @param {string} scriptText
+ * @param {string} scriptPath
+ * @param {object} globalContext the worker global (self)
+ * @returns {object} exports
+ */
+export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
   const exports = {};
-  const names = collectDeclaredNames(scriptText);
-  // `const { Scene, GameObject } = WEED` (the guide's line) repeats wrapper parameters: as a var it may.
-  let body =
-    `var window = globalContext.window || globalContext;\n` +
-    `var self = globalContext.self || globalContext;\n` +
-    `var globalThis = globalContext.globalThis || globalContext;\n` +
-    liveNamesPrologue(names) +
-    scriptText.replace(BLOB_WEED_DESTRUCTURE, 'var$1');
+  const esModule = isEsModuleScript(scriptText);
+  // Every declared name is live from the start (an inline module exports nothing; the transform's own exports come
+  // at the end, after any top-level await).
+  let names;
+  let body;
+  if (esModule) {
+    // The transform keeps 'use strict' first.
+    const STRICT = "'use strict';\n";
+    const transformed = transformBlobScript(scriptText, scriptPath);
+    names = collectDeclaredNames(transformed);
+    body = STRICT + liveNamesPrologue(names) + transformed.slice(STRICT.length);
+  } else {
+    names = collectDeclaredNames(scriptText);
+    // `const { Scene, GameObject } = WEED` (the guide's line) repeats wrapper parameters: as a var it may.
+    body =
+      `var window = globalContext.window || globalContext;\n` +
+      `var self = globalContext.self || globalContext;\n` +
+      `var globalThis = globalContext.globalThis || globalContext;\n` +
+      liveNamesPrologue(names) +
+      scriptText.replace(BLOB_WEED_DESTRUCTURE, 'var$1');
+  }
   const inWorker = typeof window === 'undefined';
-  // No import or export, yet a module: an inline <script type="module"> may await at its top level.
+  // A top-level await (an inline module's `await game.loadScene(…)`, with or without an import or export) needs an
+  // async function; the loader reads the names where it stops.
   const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
   if (topLevelAwait) body = `return (async function(){\n${body}\n})();`;
 
+  // Build the wrapper with WEED globals as function parameters, for
+  // scripts that use engine names without destructuring them.
   let wrapper;
   try {
-    wrapper = new Function(...BLOB_WRAPPER_PARAMS, 'globalContext', body);
+    // A module may declare a globalContext of its own, so only a classic script's body has the parameter.
+    wrapper = esModule
+      ? new Function(...BLOB_WRAPPER_PARAMS, body)
+      : new Function(...BLOB_WRAPPER_PARAMS, 'globalContext', body);
   } catch (compileError) {
+    // N-96: a syntax the transform left (it was `export default`) failed here, outside the evaluation's report, and
+    // the loader's retries are quiet in workers: the first sign was an importer's "X is not defined".
     console.error(`  ✗ Error compiling ${scriptPath} for a bundled worker:`, compileError);
     throw compileError;
   }
 
-  const g = globalContext;
+  // Workers set self.WEED (workerWeed.js) and the same names on self.
+  const g = globalContext; // shorthand for getting classes
   const baseWeed = g.WEED || g;
   const stubGameEngine = inWorker
     ? class GameEngine { constructor() {} async loadScene() { return false; } destroy() {} }
@@ -1757,6 +1788,7 @@ function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
   if (inWorker) {
     g.GameEngine = stubGameEngine;
   }
+
   let rest = null;
   try {
     rest = wrapper(
@@ -1812,135 +1844,7 @@ function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
     );
   } catch (evalError) {
     console.error(`  ✗ Error evaluating ${scriptPath}:`, evalError);
-    console.error('First 500 chars of classic script:', scriptText.substring(0, 500));
-    throw evalError;
-  } finally {
-    if (inWorker) {
-      g.GameEngine = prevGameEngine;
-    }
-  }
-
-  if (topLevelAwait && rest && typeof rest.then === 'function') {
-    rest.catch((error) => console.warn(`WeedJS: ${scriptPath} after its top-level await, in a worker:`, error));
-  }
-  // The script's names on globalContext too: the next classic script reads them as globals.
-  settleLiveNames(exports, names);
-  for (const [k, v] of Object.entries(exports)) globalContext[k] = v;
-  return exports;
-}
-
-/**
- * Evaluate a scene or entity script in a bundled (blob) worker, which cannot
- * import(): rewrite it as a function body and run it with the engine names.
- * Registers nothing; returns its exports.
- * @param {string} scriptText
- * @param {string} scriptPath
- * @param {object} globalContext the worker global (self)
- * @returns {object} exports
- */
-export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
-  if (!isEsModuleScript(scriptText)) {
-    return evaluateClassicBlobScript(scriptText, scriptPath, globalContext);
-  }
-
-  // Create a module-like wrapper that captures exports
-  // We need to handle ES module syntax (export class, export const, etc.)
-  const exports = {};
-
-  // Every declared name is live from the start (an inline module exports nothing; the transform's own exports come
-  // at the end, after any top-level await). The transform keeps 'use strict' first.
-  const STRICT = "'use strict';\n";
-  let transformedScript = transformBlobScript(scriptText, scriptPath);
-  const names = collectDeclaredNames(transformedScript);
-  transformedScript = STRICT + liveNamesPrologue(names) + transformedScript.slice(STRICT.length);
-  const inWorker = typeof window === 'undefined';
-  // A top-level await (an inline module's `await game.loadScene(…)`) needs an async function; the loader reads the
-  // names where it stops.
-  const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
-  if (topLevelAwait) {
-    transformedScript = `return (async function(){\n${transformedScript}\n})();`;
-  }
-
-  // Build the wrapper with WEED globals as function parameters, for
-  // scripts that use engine names without destructuring them.
-  let moduleWrapper;
-  try {
-    moduleWrapper = new Function(...BLOB_WRAPPER_PARAMS, transformedScript);
-  } catch (compileError) {
-    // N-96: a syntax the transform left (it was `export default`) failed here, outside the evaluation's report, and
-    // the loader's retries are quiet in workers: the first sign was an importer's "X is not defined".
-    console.error(`  ✗ Error compiling ${scriptPath} for a bundled worker:`, compileError);
-    throw compileError;
-  }
-
-  // Workers set self.WEED (workerWeed.js) and the same names on self.
-  const g = globalContext; // shorthand for getting classes
-  const baseWeed = g.WEED || g;
-  const stubGameEngine = inWorker
-    ? class GameEngine { constructor() {} async loadScene() { return false; } destroy() {} }
-    : null;
-  const WEED = inWorker && baseWeed !== g ? { ...baseWeed, GameEngine: stubGameEngine } : baseWeed;
-  const e = WEED.enums || {};
-  const prevGameEngine = g.GameEngine;
-  if (inWorker) {
-    g.GameEngine = stubGameEngine;
-  }
-
-  let rest = null;
-  try {
-    rest = moduleWrapper(
-      exports, WEED,
-      g.GameObject || WEED.GameObject,
-      g.Component || WEED.Component,
-      g.SharedResource || WEED.SharedResource,
-      g.FSM || WEED.FSM,
-      g.FSMState || WEED.FSMState,
-      g.Transform || WEED.Transform,
-      g.RigidBody || WEED.RigidBody,
-      g.Collider || WEED.Collider,
-      g.SpriteRenderer || WEED.SpriteRenderer,
-      g.ParticleComponent || WEED.ParticleComponent,
-      g.ShadowCaster || WEED.ShadowCaster,
-      g.LightEmitter || WEED.LightEmitter,
-      g.FlashComponent || WEED.FlashComponent,
-      g.DecorationComponent || WEED.DecorationComponent,
-      g.ParticleEmitter || WEED.ParticleEmitter,
-      g.DecorationPool || WEED.DecorationPool,
-      g.Flash || WEED.Flash,
-      g.Box2d || WEED.Box2d,
-      g.Decal || WEED.Decal,
-      g.Query || WEED.Query,
-      g.LiquidFun || WEED.LiquidFun,
-      g.Decoration || WEED.Decoration,
-      g.Mouse || WEED.Mouse,
-      g.Camera || WEED.Camera,
-      g.NavGrid || WEED.NavGrid,
-      g.Ray || WEED.Ray,
-      g.ShapeType || e.ShapeType,
-      g.rng || WEED.rng,
-      g.randomColor || WEED.randomColor,
-      g.distanceSq2D || WEED.distanceSq2D,
-      g.getDirectionFromAngle || WEED.getDirectionFromAngle,
-      g.getDirection8FromVector || WEED.getDirection8FromVector,
-      g.containerRadius || WEED.containerRadius,
-      g.SpriteSheetRegistry || WEED.SpriteSheetRegistry,
-      g.Keyboard || WEED.Keyboard,
-      g.SoundManager || WEED.SoundManager,
-      g.CollisionListener || WEED.CollisionListener,
-      g.CameraInOutListener || WEED.CameraInOutListener,
-      g.JointBreakListener || WEED.JointBreakListener,
-      g.Grab || WEED.Grab,
-      e.BLEND_MODES,
-      e.DEFAULT_LAYERS,
-      e.CAMERA_TYPES,
-      e.DECAL_STAMPS_BLEND_MODE,
-      e.DEBUG_FLAGS,
-      e.DEBUG_SELECTED_ENTITY_OFFSET,
-      blobDefault
-    );
-  } catch (evalError) {
-    console.error(`  ✗ Error evaluating ${scriptPath}:`, evalError);
-    console.error('First 500 chars of transformed script:', transformedScript.substring(0, 500));
+    console.error('First 500 chars of the script:', scriptText.substring(0, 500));
     throw evalError;
   } finally {
     if (inWorker) {
@@ -1952,6 +1856,8 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
     rest.catch((error) => console.warn(`WeedJS: ${scriptPath} after its top-level await, in a worker:`, error));
   }
   settleLiveNames(exports, names);
+  // A classic script's names on globalContext too: the next classic script reads them as globals.
+  if (!esModule) for (const [k, v] of Object.entries(exports)) globalContext[k] = v;
   return exports;
 }
 
