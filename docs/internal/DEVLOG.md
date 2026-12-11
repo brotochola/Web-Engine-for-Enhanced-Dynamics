@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (past midnight) — A Bake for Anybody
+
+**I wanted whoever installs the engine to bake their game without installing anything else.** The bake was a script of this
+repository that drives a browser through Playwright. It is not in the npm package, so nobody else could run it, and that same
+evening the old bakes had stopped loading, with a message that named the script. It is a button now: the debug bar, the
+Scene tab, Bake, pick a folder. The script is the same code from the command line, and the three demos come out of both
+byte for byte the same.
+
+**Half the weight, with no library.** Chrome writes a lossless WebP in a hurry and has no knob for it. The same encoder
+told to take its time holds the LPC Crowd in 4.5 MB where it took 8.1, the same pixels, and the browser even opens it faster.
+They offered me a package for that and I said no. The picture is an ordinary file: whoever wants it smaller uses
+whatever they have, and the engine does not need to know.
+
 ## Thursday 10 December 2026 (evening) — Two Files Instead of Forty-Nine
 
 **I wanted anybody to open the LPC Crowd and see people walking, not a loading screen.** It had a baked atlas, and it

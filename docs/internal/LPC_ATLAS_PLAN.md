@@ -105,6 +105,19 @@ Decided by: 24 packed test scenes and the three bakes, told by name (frames, ani
 all as before. The whole cold pack (`atlasBuildProbe.mjs`, four runs a side) got faster with it: the crowd 3 912 to 3 127 ms,
 Little City 1 553 to 1 427, Buenos Aires 925 to 860.
 
+### 6. Anybody bakes, and a smaller picture (DX-BAKEUI; the owner, 10 December: no new dependency)
+
+- `npm run bake:atlas` is not in the npm package and needs Playwright: a game made with `npm i @weed.js/engine` could not bake, and
+  version 2 of the file asks it to. The bake is the engine's now (`src/core/atlas/atlasBake.js`): the debug UI's Scene tab
+  writes it to a folder, and the script is the same code from the command line. The production bundles do not carry it.
+- The browser's WebP encoder takes a fixed, quick effort. The same format with all of it (ffmpeg's, which is Google's libwebp):
+  LPC Crowd's picture 8.07 to 4.48 MB, Predator's 1.31 to 0.85, Little City's 9.02 to 9.95, so that one keeps the browser's. The
+  texels Chrome decodes are the same bytes, and faster: 345 to 237 ms, and 47 to 36. `--ffmpeg` does it in the script; the engine
+  asks nobody for it. Left out: `sharp` (20 MB of binaries a platform) and libwebp built to wasm, both the same encoder.
+
+Decided by: the three demos baked with the button, equal byte for byte to the script's; a scene with maps and an `.lpc` baked from
+the debug bundle and loaded back, the same frames and maps, with no loose file asked for.
+
 ## Results
 
 `loadWaterfall.mjs`, three runs a side, medians to the first draw, installed Chrome on the GTX 1650, served from the same
@@ -113,7 +126,7 @@ the review), the rest at 631d1eb1.
 
 | Scene | Before | After |
 | --- | --- | --- |
-| LPC Crowd, baked: downloaded | 96.5 MB, 49 files | 11.4 MB, 2 files |
+| LPC Crowd, baked: downloaded | 96.5 MB, 49 files | 7.8 MB, 2 files (11.4 before step 6) |
 | LPC Crowd, baked: first visit / second | 8.06 / 7.76 s | 2.13 / 2.11 s |
 | LPC Crowd, `?baked=0`: first visit / second | 10.83 / 10.65 s | 5.46 / 2.46 s |
 | LPC Crowd, baked: the page's process / the GPU's (one run) | 2 877 / 794 MB | 2 203 / 878 MB |

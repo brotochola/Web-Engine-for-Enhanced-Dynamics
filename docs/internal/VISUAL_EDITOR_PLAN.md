@@ -158,7 +158,7 @@ The engine's rules in `CLAUDE.md` apply to every item. In addition:
 | Hot reload | Method swap in place; otherwise page reload + full restore | `src/core/debug/hotReload.js`, `hotSwap.js`; SSE in `server/node_server.js` | A path for scene files |
 | Content as data | Only ad hoc JSON (`littleCity` houses, `demos/trees_and_rocks.json`) and code arrays (platformer `defs`) | `demos/` | A scene file format |
 | Writing files | Nothing | `server/node_server.js` is read-only | Save and list routes |
-| Atlas bake | Headless Chrome via Playwright | `scripts/bakeBigAtlas.mjs` | Bake from the running editor |
+| Atlas bake | `bakeAtlas(sources, config)` on the page; the debug UI's Scene tab writes it to a folder | `src/core/atlas/atlasBake.js`, `src/core/debug/panels/atlasSection.js` | A button of the editor's own |
 
 Behaviours that shape the design:
 

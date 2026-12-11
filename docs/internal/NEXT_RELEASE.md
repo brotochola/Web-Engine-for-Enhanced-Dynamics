@@ -6,11 +6,13 @@ empties it.
 In the next release (since v0.18.0):
 
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
-  `{ data: '….bin', image: '….webp' }`, no longer `{ json, png, maps }`. `npm run bake:atlas` writes them and prints the line
-  for the scene. An older bake does not load: the error says so, with the command.
+  `{ data: '….bin', image: '….webp' }`, no longer `{ json, png, maps }`. An older bake does not load, and the error says how
+  to bake again.
+- **A game bakes its atlas from the debug UI** (DX-BAKEUI): the Scene tab's **Bake** packs the scene's atlas and writes its files in a
+  folder you pick. It took the engine's repository before: `npm run bake:atlas` is not in the npm package.
 - **A scene with a baked atlas downloads nothing else of it** (N-566): the `textures`, `spritesheets`, `LpcCharacters` and
   `AdobeAnimateAnimations` beside `bigAtlas` are the list it was baked from. A list that changed since warns. The LPC Crowd
-  demo went from 96 MB to 11, and from 8.1 s to 2.1 to its first frame (GTX 1650, served from the same machine).
+  demo went from 96 MB to 8, and from 8.1 s to 2.1 to its first frame (GTX 1650, served from the same machine).
 - **The atlas of a scene with `.lpc` or Adobe characters is kept for the next visit** (N-539), as any other: the 47
   characters packed on the spot take 5.5 s the first time (10.8 before) and 2.5 s from then on.
 - **A large atlas packs in a fraction of a second** (N-539, E-604, E-605). The time grew with the square of the pictures: the
@@ -22,7 +24,7 @@ In the next release (since v0.18.0):
   `assets.shareNormalsWithinDegrees` (15 by default) says how alike; 0 shares identical maps only.
 - **Gone from `SpriteSheetRegistry`**, the loader's own pieces: `register`, `registerProxy`, `setDecalFrameMapping`,
   `frameDimensions`, `decalFrameNameToId`, `buildFrameDimensionArrays`, `MaxRectsPacker`, `createBigAtlas` (a scene's
-  `assets` make its atlas, and `npm run bake:atlas` a baked one), `getFrameDimensions` and `getFrameDimensionsById` (the same
+  `assets` make its atlas, and the debug UI bakes it), `getFrameDimensions` and `getFrameDimensionsById` (the same
   as `frameSizeOf`, with a new object a call); and from `Scene`, `prepareAdobeAnimateAssets` and
   `finalizeAdobeAnimateAssets`. `Scene.bigAtlasJson` describes the atlas by name.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
