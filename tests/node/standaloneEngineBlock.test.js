@@ -88,9 +88,9 @@ test('without physics the engine block is a memory of its own, with the render-q
   assert.equal(standaloneBlock({ ...scene(), _physicsEnabled: true }), null, 'with physics the block is Box2D\'s');
 });
 
-// E-607: every column of the line of sight's kernel is in that block, so a logic worker's init connects it. With physics
+// E-607, E-614: every column of the ray casts' kernels is in that block, so a logic worker's init connects them. With physics
 // the block is Box2D's and the pose comes with box2dReady; the regions are the same.
-test('a logic worker connects Ray.hasLineOfSight\'s kernel on the scene\'s own buffers, shapes and all', async () => {
+test('a logic worker connects Ray\'s kernels on the scene\'s own buffers, shapes and all', async () => {
   const s = scene();
   Object.assign(s.config.physics, { maxFixturePoolSize: 40, maxChainPoints: 50 });
   s.config.bullet.maxBullets = 0;
@@ -99,7 +99,7 @@ test('a logic worker connects Ray.hasLineOfSight\'s kernel on the scene\'s own b
   await quietly(() => createSceneSharedBuffers(s));
   const { memory, layout } = s.renderQueueMemory;
   const { collect } = layout;
-  assert.ok(collect.sightTableByte % 64 === 0 && collect.sightTableByte > Math.max(collect.fixtureByte, collect.chainByte));
+  assert.ok(collect.rayTableByte % 64 === 0 && collect.rayTableByte > Math.max(collect.fixtureByte, collect.chainByte));
   const logic = await loadWorker('logicWorker.js', 'logicWorker');
   const warn = console.warn;
   const warnings = [];
@@ -128,8 +128,8 @@ test('a logic worker connects Ray.hasLineOfSight\'s kernel on the scene\'s own b
   } finally {
     console.warn = warn;
   }
-  assert.ok(Ray._sight !== null, `the kernel is connected ${warnings.join('\n')}`);
-  assert.equal(Ray._sightTable, collect.sightTableByte);
+  assert.ok(Ray._sightKernel !== null, `the kernel is connected ${warnings.join('\n')}`);
+  assert.equal(Ray._kernelTable, collect.rayTableByte);
   Transform.active.fill(1);
   Collider.active.fill(1);
   Collider.shapeType.fill(1);

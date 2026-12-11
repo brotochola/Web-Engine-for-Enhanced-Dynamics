@@ -1,7 +1,7 @@
 /**
- * Ray's kernel on a world that a bench or a test laid out in plain arrays (the columns of Transform, Collider,
+ * Ray's kernels on a world that a bench or a test laid out in plain arrays (the columns of Transform, Collider,
  * ColliderFixture and ChainPoints, and the grid): copies them into one shared memory, as the engine block holds them,
- * points the classes at the copies and connects the kernel there, as a logic worker does. Columns the world left out are
+ * points the classes at the copies and connects the kernels there, as a logic worker does. Columns the world left out are
  * made as a spawn leaves them (no turn, no polygon, no pieces).
  */
 import { Transform } from '../../src/components/transform.js';
@@ -9,9 +9,9 @@ import { Collider } from '../../src/components/collider.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
-import { loadLineOfSight } from '../../src/core/lineOfSightClient.js';
+import { loadRayKernel } from '../../src/core/rayClient.js';
 import { Ray } from '../../src/core/ray.js';
-import { SIGHT_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { RAY_TABLE_BYTES } from '../../src/util/wasmMemoryMap.js';
 
 const VERTS = 8;
 
@@ -36,7 +36,7 @@ export async function connectRays() {
   const columns = ENTITY_COLUMNS.map(([of, name, Ctor, each = 1, value = 0]) => [of, name, of[name] ?? new Ctor(n * each).fill(value)]);
   columns.push(...POOL_COLUMNS.filter(([of, name]) => of[name]).map(([of, name]) => [of, name, of[name]]));
   columns.push([Grid, '_gridCounts', Grid._gridCounts]);
-  let bytes = 64 + SIGHT_TABLE_SLOTS * 4;
+  let bytes = 64 + RAY_TABLE_BYTES;
   const at = columns.map(([, , from]) => {
     const byte = bytes;
     bytes = (bytes + from.byteLength + 63) & ~63;
@@ -50,6 +50,6 @@ export async function connectRays() {
   });
   const { _gridCounts: cells, _gridEntities: ids } = Grid;
   Grid._gridEntities = new ids.constructor(memory.buffer, cells.byteOffset, ids.length);
-  await loadLineOfSight(memory, { sightTableByte: 64 });
-  if (Ray._sight === null) throw new Error('rayKernelWorld: the kernel is not connected');
+  await loadRayKernel(memory, { rayTableByte: 64 });
+  if (Ray._sightKernel === null) throw new Error('rayKernelWorld: the kernels are not connected');
 }

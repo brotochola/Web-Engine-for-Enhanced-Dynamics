@@ -430,8 +430,12 @@ export const COLLECT_TABLE_SLOTS = 64;
 /** Room for the bullet tick's column table (bulletTickClient.js BULLET_TICK_SLOTS). */
 export const BULLET_TABLE_SLOTS = 64;
 
-/** Room for the line of sight's column table (lineOfSightClient.js LINE_OF_SIGHT_SLOTS). */
-export const SIGHT_TABLE_SLOTS = 64;
+/** Room for the ray casts' column table (rayClient.js RAY_TABLE_COLUMNS), and after it a lane for each worker that casts:
+ * a ray and its hit's distance, a cache line. */
+export const RAY_TABLE_SLOTS = 64;
+export const RAY_LANES = 64;
+export const RAY_LANE_DOUBLES = 8;
+export const RAY_TABLE_BYTES = RAY_TABLE_SLOTS * 4 + RAY_LANES * RAY_LANE_DOUBLES * 8;
 
 /** Room for the visibility gather's column table (visibilityGatherClient.js GATHER_SLOTS). */
 export const GATHER_TABLE_SLOTS = 64;

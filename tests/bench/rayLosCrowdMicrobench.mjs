@@ -7,7 +7,7 @@
  * the squad most of them are blocked by the soldiers in between.
  *
  * Cases (each reports ops/s, one op one ray, and a checksum, the clear rays):
- *   losCrowd       Ray.hasLineOfSight over the soldiers' rays, the call the scan makes: the kernel (wasm/lineOfSight.c) on
+ *   losCrowd       Ray.hasLineOfSight over the soldiers' rays, the call the scan makes: the kernel (wasm/rayCast.c) on
  *                  the crowd's columns in a shared memory, as in a logic worker.
  *   linecastCrowd  Ray.linecastBetweenEntities over the same rays (the closest blocker, for reference).
  * Before timing, every ray's hasLineOfSight is checked against !linecastBetweenEntities(...).blocked, against the

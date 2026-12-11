@@ -1,6 +1,6 @@
 /* A ray against a collider's rare shapes, as Ray's JS tests them (src/core/ray.js, src/core/chainPoints.js): a polygon, a
-   compound polygon (ColliderFixture) and a chain (ChainPoints). The bullet tick (bulletTick.c) and the line of sight
-   (lineOfSight.c) include it. Its includer names, before the include, the column table's slots of the two pools:
+   compound polygon (ColliderFixture) and a chain (ChainPoints). The bullet tick (bulletTick.c) and Ray's casts
+   (rayCast.c) include it. Its includer names, before the include, the column table's slots of the two pools:
    F_ACTIVE, F_NEXT, F_VERT_COUNT, F_VX, F_VY, F_NX, F_NY, F_HEAD and F_MAX (a value: the pool's size, which bounds a walk
    whose list another worker is relinking), and P_XY, P_BEGIN, P_COUNT, P_LOOP. Doubles from float32 inputs, as the JS. */
 #include <stdint.h>

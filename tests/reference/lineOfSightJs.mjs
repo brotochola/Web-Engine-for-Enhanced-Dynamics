@@ -1,5 +1,5 @@
 // Ray.hasLineOfSight in JavaScript as it ran before E-607 (E-583's walk, which ends at the first collider hit), in plain
-// doubles: what wasm/lineOfSight.c must answer, ray for ray (tests/node/lineOfSightWasm.test.js).
+// doubles: what wasm/rayCast.c must answer, ray for ray (tests/node/rayWasm.test.js).
 // Where these rules differ from the bullet tick's (bulletTickJs.mjs): a ray that starts inside a circle misses it, one that
 // starts inside a box meets its far side, and a trigger blocks like any collider.
 

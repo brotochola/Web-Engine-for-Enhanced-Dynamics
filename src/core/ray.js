@@ -19,7 +19,7 @@ import { ChainPoints } from './chainPoints.js';
 // calls a body that takes integers and objects, and is small enough to inline into the game code
 // that calls it. Not inlined, every double argument of a call from game code was a heap number.
 const RAY = new Float64Array(9);
-const RAY_X = 0;
+const RAY_X = 0; // RAY_X to RAY_MAX are the kernel's order too (wasm/rayCast.c)
 const RAY_Y = 1;
 const RAY_DIR_X = 2; // unit direction
 const RAY_DIR_Y = 3;
@@ -108,9 +108,12 @@ export class Ray {
     entityIndex: -1,
     distance: Infinity,
   };
-  /** hasLineOfSight's kernel and the byte of its column table; null where it is not connected (lineOfSightClient.js). */
-  static _sight = null;
-  static _sightTable = 0;
+  // The kernels (wasm/rayCast.c), null where they are not connected (rayClient.js): whether two entities see each other,
+  // and the closest hit on a ray. The byte of their column table, and the doubles this thread passes a ray in.
+  static _sightKernel = null;
+  static _castKernel = null;
+  static _kernelTable = 0;
+  static _kernelLane = new Float64Array(8);
   static _tempHitsArray = []; // Reusable array for castAll
   /** castAll's result objects, kept across calls (the borrowed array is cut to each call's count). */
   static _tempHitSlots = [];
@@ -282,12 +285,12 @@ export class Ray {
   }
 
   /**
-   * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _traverseGrid with no exclusions,
+   * The first entity on the ray in RAY (origin, unit direction, length, end), or -1: _closestHit with no exclusions,
    * the farthest hit kept the ray's length (CR-25: the DDA walk written once).
    */
   static _castUnitDir(mask) {
     RAY[RAY_MAX] = RAY[RAY_LEN];
-    Ray._traverseGrid(null, mask, -1, -1);
+    Ray._closestHit(null, mask, -1, -1);
     const hit = TRAVERSE_HIT[0];
     return hit !== -1 && TRAVERSE_DIST[0] !== 0 ? hit : -1;
   }
@@ -374,7 +377,7 @@ export class Ray {
     ray[RAY_DIR_X] = dirX;
     ray[RAY_DIR_Y] = dirY;
     ray[RAY_LEN] = rayLength;
-    Ray._traverseGrid(null, mask, excludeEntity);
+    Ray._closestHit(null, mask, excludeEntity ?? -1, -1);
 
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -515,7 +518,7 @@ export class Ray {
   static _linecastFromRay(excludeEntities, mask, result, excludeA, excludeB) {
     const ray = RAY;
     ray[RAY_MAX] = ray[RAY_LEN];
-    Ray._traverseGrid(excludeEntities, mask, excludeA, excludeB);
+    Ray._closestHit(excludeEntities, mask, excludeA, excludeB);
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
       result.blocked = true;
@@ -574,7 +577,7 @@ export class Ray {
     ray[RAY_TO_X] = x2;
     ray[RAY_TO_Y] = y2;
     ray[RAY_MAX] = rayLength;
-    Ray._traverseGrid(null, mask, entityIndexA, entityIndexB);
+    Ray._closestHit(null, mask, entityIndexA, entityIndexB);
 
     const hitE = TRAVERSE_HIT[0];
     if (hitE !== -1) {
@@ -626,14 +629,14 @@ export class Ray {
   }
 
   /**
-   * hasLineOfSight's body: the kernel's answer (E-607, wasm/lineOfSight.c) where it is connected, in the logic workers and
+   * hasLineOfSight's body: the kernel's answer (E-607, wasm/rayCast.c) where it is connected, in the logic workers and
    * the custom workers; the linecast's anywhere else (the page, a scene without a grid). They are the same answer
-   * (lineOfSightWasm.test.js).
+   * (rayWasm.test.js).
    * @private
    */
   static _hasLineOfSightImpl(entityIndexA, entityIndexB, mask) {
-    const sight = Ray._sight;
-    if (sight !== null) return sight(Ray._sightTable, entityIndexA, entityIndexB, mask) !== 0;
+    const kernel = Ray._sightKernel;
+    if (kernel !== null) return kernel(Ray._kernelTable, entityIndexA, entityIndexB, mask) !== 0;
     return !Ray._linecastBetweenEntitiesImpl(entityIndexA, entityIndexB, mask, SIGHT_RESULT).blocked;
   }
 
@@ -878,6 +881,34 @@ export class Ray {
     ENTRY_CELL[0] = Math.min(cols - 1, Math.max(0, Math.floor((x + dirX * near) * Grid.invCellSize)));
     ENTRY_CELL[1] = Math.min(rows - 1, Math.max(0, Math.floor((y + dirY * near) * Grid.invCellSize)));
     return true;
+  }
+
+  /**
+   * The closest hit on the ray in RAY (origin, unit direction, length, end, and RAY_MAX, the farthest one kept), to
+   * TRAVERSE_HIT and TRAVERSE_DIST: by the kernel (E-614, wasm/rayCast.c) where it is connected, in the logic workers and
+   * the custom workers; by the same walk in JavaScript on the page, in a scene without a grid, and for a ray that leaves
+   * out a list of entities. The answers are the same (rayWasm.test.js).
+   * @private
+   */
+  static _closestHit(excludeEntities, mask, excludeA, excludeB) {
+    const kernel = Ray._castKernel;
+    if (kernel === null || excludeEntities) {
+      Ray._traverseGrid(excludeEntities, mask, excludeA, excludeB);
+      return;
+    }
+    const lane = Ray._kernelLane;
+    for (let k = 0; k <= RAY_MAX; k++) lane[k] = RAY[k];
+    const hit = kernel(Ray._kernelTable, lane.byteOffset, mask, excludeA, excludeB);
+    TRAVERSE_HIT[0] = hit;
+    TRAVERSE_DIST[0] = lane[RAY_MAX];
+    TRAVERSE_HIT[1] = hit !== -1 && Collider.fixtureCount[hit] > 0 ? Ray._fixtureHit(hit) : -1;
+  }
+
+  /** The piece of a compound polygon that the ray in RAY meets first, or -1. @private */
+  static _fixtureHit(entityIndex) {
+    RAY[RAY_SHAPE_MAX] = RAY[RAY_LEN];
+    Ray._shapeRayDistance(entityIndex);
+    return Ray._lastFixtureIndex;
   }
 
   /**
