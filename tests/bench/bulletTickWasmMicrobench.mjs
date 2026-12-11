@@ -8,6 +8,7 @@
  *   storm    40 000 live bullets at 1500 px/s, one frame (the scene's pool, full), against circles and boxes
  *   sparse   4 000 live bullets in the same pool of 40 000 (the walk over idle slots)
  *   pieces   40 000 live bullets against compound polygons of three pieces and chains
+ *   crowd    40 000 live bullets against 8 000 circles and boxes, a crowd: many of them in each cell
  *
  *   js            the tick in JS
  *   wasm          bullet_tick
@@ -47,13 +48,15 @@ const CASES = {
   storm: { live: POOL },
   sparse: { live: 4000 },
   pieces: { live: POOL, pieces: true },
+  crowd: { live: POOL, props: 8000 },
 };
 
 export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_tick') {
   const c = CASES[caseName];
+  const props = c.props ?? INTERIOR;
   const size = {
-    bullets: POOL, entities: INTERIOR + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: IMPACTS,
-    ...(c.pieces ? { fixtures: INTERIOR * 3, chainPoints: INTERIOR * 5 } : null),
+    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: IMPACTS,
+    ...(c.pieces ? { fixtures: props * 3, chainPoints: props * 5 } : null),
   };
   const w = bulletWorld(size);
   const v = w.views;
@@ -76,7 +79,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   box(2, WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
   box(3, WORLD_W - WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
   const inner = WALL * 2;
-  for (let k = 0; k < INTERIOR; k++) {
+  for (let k = 0; k < props; k++) {
     const e = 4 + k;
     const x = inner + rng() * (WORLD_W - 2 * inner);
     const y = inner + rng() * (WORLD_H - 2 * inner);
