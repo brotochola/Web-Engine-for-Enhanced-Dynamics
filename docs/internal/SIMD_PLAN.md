@@ -35,13 +35,25 @@ Every gain is an estimate from reading; the premises are records.
 
 1. **Kernel first**, from the microbench named: today's code against the variant, the same output by checksum, in d8 or
    Chrome. Node's V8 is older and misleads (R-2436). Under 1.2 times, the row closes.
-2. **One sitting for the cheap rows together**, 4 pairs a row, each in its own stress scene, with Predator at crowd 2.5 once
-   as the guard. A row stays if its kernel won, its answers are the same and no worker is 3 % worse.
-3. **A large row reads its premise again before any code** (E-608: the split by pass in Chrome). If the share is not there,
+2. **Then a small stress scene that does that one thing** (the owner, 2026-12-11), not only a big scene where it has a
+   share: one worker, one load knob, nothing else running. The table below names each one. A row that has none gets one,
+   in a commit of its own before the change.
+3. **One sitting for the cheap rows together**, 4 pairs a row, with Predator at crowd 2.5 once as the guard. A row stays
+   if its kernel won, its answers are the same and no worker is 3 % worse.
+4. **A large row reads its premise again before any code** (E-608: the split by pass in Chrome). If the share is not there,
    it closes.
-4. A variant for some scenes is a loop of its own, chosen once a call. It never goes as a branch into a loop that other
+5. A variant for some scenes is a loop of its own, chosen once a call. It never goes as a branch into a loop that other
    scenes run.
-5. One path at the end: the old loop leaves if the new one covers it.
+6. One path at the end: the old loop leaves if the new one covers it.
+
+| Row | Its small scene (`tests/bench/stressScenes/`) | Knobs |
+| --- | --- | --- |
+| E-607, E-614 | `rayStressScene` | `?kind=sight\|linecast\|cast\|castAll&casts=N&obstacles=N` |
+| E-611 | `bulletStressScene` | `?shapes=pieces&bullets=N` |
+| E-613 | `neighborAggregatesStressScene` | `?entities=N` |
+| E-609 | `bunnyMarkStressScene` | `?bunnies=N` |
+| E-610 | `compoundVisPolyStressScene` | `?ringSegments=N` |
+| E-608 | `liquidFunStressScene` | `?water=N` |
 
 ## E-608 — LiquidFun finds its contacts on particles sorted by cell
 
