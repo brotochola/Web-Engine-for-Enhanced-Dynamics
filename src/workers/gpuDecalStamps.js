@@ -1,8 +1,8 @@
-// The decals GPU particles leave where they land (emitGpu's stayOnTheFloor). Nothing reads a GPU particle back: the
+// The decals GPU particles leave where they land (emit's stayOnTheFloor). Nothing reads a GPU particle back: the
 // renderer works it out every frame from its call's recipe and holds it still for GPU_STAMP_HOLD_FRAMES once it has
 // landed. So the particle worker works out the same particle from the same recipe, once, as soon as the call is
 // published: when and where it lands and how it looks by then. That waits for its time (waitingStamps.js), and the
-// kernel that stamps the CPU particles that land stamps it, into the tiles that saves and Decal.getColor read.
+// decals' kernel (wasm/decalStamp.c) stamps it, into the tiles that saves and Decal.getColor read.
 //
 // A burst publishes its calls in one tick and starts landing a fifth of a second later, so it is drawn over the next
 // ticks. A particle that lands before its turn is stamped when the turn comes: late, and as it landed.
@@ -195,9 +195,8 @@ export class GpuDecalStamps {
       floats[at + WAITING.ROTATION] = VALUE[0] + spun;
       const tint = REC_BITS[b + GPU_REC.TINT_FROM_T];
       const tintTo = REC_BITS[b + GPU_REC.TINT_TO_T];
-      words[at + WAITING.TINT] = tint === tintTo
-        ? tint
-        : lerpRgb(tint, tintTo, applyParticleEase(progress, (eases >>> PARTICLE_EASE_SHIFT.TINT) & 15));
+      const landed = tint === tintTo ? tint : lerpRgb(tint, tintTo, applyParticleEase(progress, (eases >>> PARTICLE_EASE_SHIFT.TINT) & 15));
+      words[at + WAITING.TINT] = landed | (eases & GPU_FLAG.DECAL_MULTIPLIES);
       const frames = ((eases & GPU_FLAG.FRAMES_MASK) >>> GPU_FLAG.FRAMES_SHIFT) + 1;
       const frame = frames === 1 ? 0 : Math.min(Math.floor(progress * frames), frames - 1);
       const pair = REC_BITS[b + GPU_REC.TEX01_T + (frame >> 1)];

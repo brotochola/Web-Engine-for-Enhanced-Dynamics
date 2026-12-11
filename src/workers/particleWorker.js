@@ -1,10 +1,6 @@
-// particle_worker.js - Dedicated worker for particle physics, navigation, and derived properties
-// Handles: particle physics, blood decals, decoration sway, flowfields, A*, walkability, derived properties
+// particle_worker.js - Dedicated worker for bullets, decals, decorations and navigation
+// Handles: bullet physics, blood decals, decoration sway, flowfields, A*, walkability, derived properties
 
-import { ParticleComponent as ParticleComponentImport } from '../components/particleComponent.js';
-import { ParticleEmitter as ParticleEmitterImport } from '../core/particleEmitter.js';
-import { bindParticleIntegrate, integrateParticlesWasm } from './particleIntegrateClient.js';
-import { bindParticleLists, buildActiveParticleListWasm, buildParticleListsWasm } from './particleListsClient.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool as DecorationPoolImport } from '../core/decorationPool.js';
 import { DecorationSpatial as DecorationSpatialImport } from '../core/decorationSpatial.js';
@@ -54,13 +50,10 @@ import {
   _boundsResult as _boundsResultImport,
   _cellRangeResult as _cellRangeResultImport,
 } from '../util/colliderUtils.js';
-import { cameraHeightScaleY } from '../util/cameraView.js';
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
-const ParticleComponent = ParticleComponentImport;
-const ParticleEmitter = ParticleEmitterImport;
 const DecorationComponent = DecorationComponentImport;
 const DecorationPool = DecorationPoolImport;
 const DecorationSpatial = DecorationSpatialImport;
@@ -507,11 +500,11 @@ class PathRequestQueue {
 }
 
 /**
- * ParticleWorker - Handles particle physics, navigation, and derived properties
+ * ParticleWorker - Handles bullets, decals, decorations, navigation, and derived properties
  *
  * Responsibilities:
- * 1. Particle physics (movement, gravity, lifetime, ground collision)
- * 2. Blood decal stamping
+ * 1. Bullet physics
+ * 2. Blood decal stamping (the GPU particles' landings among them)
  * 3. Decoration sway animation
  * 4. Navigation (flowfields, A*, walkability grid)
  * 5. Derived properties (speed) — sleeping owned by Box2D
@@ -523,15 +516,9 @@ class ParticleWorker extends AbstractWorker {
 
     this.needsGameScripts = false;
 
-    // Particle system
-    this.maxParticles = 0;
-    this.activeParticleCount = 0;
-    this.particlesStampedThisFrame = 0;
-    this.buildActiveVisibleTimeThisFrame = 0;
-    this.particlePhysicsTimeThisFrame = 0;
-    this.decalStampTimeThisFrame = 0;
-
     // Blood decals
+    this.particlesStampedThisFrame = 0;
+    this.decalStampTimeThisFrame = 0;
     this.decalsEnabled = false;
     this.decalsTileSize = 256;
     this.decalsTilePixelSize = 256;
@@ -541,10 +528,6 @@ class ParticleWorker extends AbstractWorker {
     this.decalsTotalTiles = 0;
     this.decalsTilesRGBA = null;
     this.decalsTilesDirty = null;
-    // E-336: an empty list of the stamp list's class (initialize binds the integrate's, Uint32Array past 65 535
-    // particles): from null V8 typed the field Any.
-    this.particlesToStamp = new Uint16Array(0);
-    this.particlesToStampCount = 0;
     this.decalTextures = {};
 
     // Decoration sway
@@ -623,12 +606,6 @@ class ParticleWorker extends AbstractWorker {
 
     this._rbActive = null;
 
-    // Active particle tracking
-    this.activeParticleIndices = null;
-    // The WASM integrate (E-79) and list build (E-80), bound in initialize on the particle memory.
-    this._wasmIntegrate = null;
-    this._wasmLists = null;
-
     // Screen visibility (camera bounds)
     this.canvasWidth = 0;
     this.canvasHeight = 0;
@@ -689,16 +666,6 @@ class ParticleWorker extends AbstractWorker {
     // N-112: the visible bullets' published list, the same way (tickAllBullets writes it each frame).
     this.visibleBulletsCtl = new Int32Array(0);
     this.visibleBulletsCopies = [];
-    // N-113: the visible particles' published list, the same way (the list kernel writes a copy given its byte).
-    this.visibleParticlesCtl = new Int32Array(0);
-    this.visibleParticlesCopies = [];
-    // N-136: the active particles' published list, the same way; the integrate reads the indices of the copy the kernel
-    // wrote that frame (a view of each copy's indices, made at init).
-    this.activeParticlesCtl = new Int32Array(0);
-    this.activeParticlesCopies = [];
-    this._activeIndexViews = [];
-    // The fraction of a ms the particles' lives are behind the frames' time (updateParticlePhysics); -0 is a double.
-    this._particleLifeCarry = -0;
   }
 
   /**
@@ -706,16 +673,11 @@ class ParticleWorker extends AbstractWorker {
    */
   async initialize(data) {
     // console.log('[PARTICLE WORKER] Starting initialize()...');
-    // The particle worker's ring in every GPU particle layer (the last one).
-    GpuParticles.writerSlot = GpuParticles.particleWorkerSlot;
-
     // Initialize stats buffer
     if (data.buffers.particleStats) {
       this.stats = createStatsWriter(data.buffers.particleStats, PARTICLE_STATS);
     }
 
-    // Get max particles from config
-    this.maxParticles = data.maxParticles || 0;
     this.maxDecorations = data.maxDecorations || 0;
     this._decorationScreenScratch = new Uint32Array(this.maxDecorations);
     this._decoSnapPos = new Int32Array(this.maxDecorations);
@@ -734,32 +696,12 @@ class ParticleWorker extends AbstractWorker {
       this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
     }
 
-    // console.log(`[PARTICLE WORKER] Max particles: ${this.maxParticles}, Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
+    // console.log(`[PARTICLE WORKER] Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
 
     // SST-2: the kernels bind side by side (none needs another's), awaited together at the end of initialize; each
     // one's result is taken where it lands.
     const kernelBinds = [];
 
-    // Initialize particle arrays
-    if (this.maxParticles > 0 && data.buffers.componentData.ParticleComponent) {
-      // E-129: slot ids are u32 past 65 535 particles, in every list.
-      const ParticleSlots = PoolSlotArray(this.maxParticles);
-      if (!data.particleMemory || !data.particleLayout) throw new Error('particles without the particle memory (createParticleMemory)');
-      // E-80: the integrate's input is the published active list, which is in the particle memory.
-      this.activeParticleIndices = new ParticleSlots(data.particleMemory.buffer, data.particleLayout.indicesByte, this.maxParticles);
-      // N-136: each published copy's indices, after its count.
-      const slotBytes = ParticleSlots.BYTES_PER_ELEMENT;
-      this._activeIndexViews = this.activeParticlesCopies.map((c) => new ParticleSlots(c.buffer, c.byteOffset + slotBytes, this.maxParticles));
-      // E-79: the integrate in WASM on the particle memory; its stamp list is a view of it.
-      kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles).then((integrate) => {
-        this._wasmIntegrate = integrate;
-        this.particlesToStamp = integrate.stamp;
-      }));
-      // E-80: the active and visible lists built in WASM, with the kernel's float32 screen test.
-      kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent).then((lists) => {
-        this._wasmLists = lists;
-      }));
-    }
     // W22: the sway kernel, bound below when the scene laid its regions out (a worker initialized again drops
     // the last one).
     this._swayWasm = null;
@@ -981,19 +923,8 @@ class ParticleWorker extends AbstractWorker {
     // reset below so a frame that services nothing publishes 0 rather than the last
     // frame's count.
     this.flowfieldsServicedThisFrame = 0;
-    this.buildActiveVisibleTimeThisFrame = 0;
-    this.particlePhysicsTimeThisFrame = 0;
     this.decalStampTimeThisFrame = 0;
-
-    // Build active particle list AND calculate visibility in one fused pass
-    // Writes to: activeParticlesData SAB, visibleParticlesData SAB, isItOnScreen flags
-    const shouldProfile = this.collectDetailedStats;
-    let startTime = shouldProfile ? performance.now() : 0;
     this._frameCamValid = false;
-    this.buildActiveAndVisibleParticleLists();
-    if (shouldProfile) {
-      this.buildActiveVisibleTimeThisFrame += performance.now() - startTime;
-    }
 
     // Parented decorations: world x/y/rotation (before culling uses x/y)
     this.refreshActiveDecorationSnapshot();
@@ -1007,19 +938,9 @@ class ParticleWorker extends AbstractWorker {
       this.tickAllBullets(deltaTime, dtRatio);
     }
 
-    // Clear stamp collection
-    this.clearParticleStampList();
-
-    // Update particle physics and collect particles to stamp
-    startTime = shouldProfile ? performance.now() : 0;
-    this.activeParticleCount = this.updateParticlePhysics(deltaTime, dtRatio);
-    if (shouldProfile) {
-      this.particlePhysicsTimeThisFrame += performance.now() - startTime;
-    }
-
-    // Stamp collected particles onto blood decal tiles
-    startTime = shouldProfile ? performance.now() : 0;
-    this.stampCollectedParticles();
+    // Stamp the decals of this frame's landings onto their tiles
+    const shouldProfile = this.collectDetailedStats;
+    const startTime = shouldProfile ? performance.now() : 0;
     this.particlesStampedThisFrame += this._gpuDecalStamps.update();
     // E-351: the method and this worker, not an arrow over them: that was a context and a closure every frame.
     const ringStamps = Decal.drainStampRing(this.stampParticleToTile, this);
@@ -1046,7 +967,7 @@ class ParticleWorker extends AbstractWorker {
   }
 
   // ========================================
-  // PARTICLE PHYSICS
+  // DECORATION LISTS AND SCREEN TEST
   // ========================================
 
   refreshActiveDecorationSnapshot() {
@@ -1091,7 +1012,7 @@ class ParticleWorker extends AbstractWorker {
   }
 
   /**
-   * PAR-CAM: calculateCameraScreenBounds once per update(); reuse for particles/decos/bullets.
+   * PAR-CAM: calculateCameraScreenBounds once per update(); reuse for decos/bullets.
    * Culls against the camera pre-render draws (followEntity snapped to the
    * latched pose), not the eased SAB x/y, or a fast follow culls the leading
    * edge while it is still on screen.
@@ -1112,91 +1033,6 @@ class ParticleWorker extends AbstractWorker {
       this._cameraBounds,
       cam.rotation
     );
-  }
-
-  /**
-   * Build active particle list AND calculate screen visibility in a single fused pass.
-   * Writes to:
-   * - activeParticlesData SAB: [count, idx0, idx1, ...] - all active particles
-   * - visibleParticlesData SAB: [count, idx0, idx1, ...] - active particles that are on-screen
-   * - isItOnScreen[i] flags for each particle
-   * - this.activeParticleIndices (local copy for physics update)
-   *
-   * Fused pass: one scan of maxParticles instead of separate active + visibility loops.
-   */
-  buildActiveAndVisibleParticleLists() {
-    if (this.maxParticles === 0) return;
-
-    // CPU emitter pool only. LiquidFun lives on its own render SAB.
-    const maxParticles = this.maxParticles;
-
-    // Camera not ready: the active list alone (no visibility to test), and an empty visible list.
-    if (!this.cameraData) {
-      const active = this._backActiveParticles();
-      const copy = this._backVisibleParticles();
-      this.activeParticleCount = buildActiveParticleListWasm(this._wasmLists, maxParticles);
-      if (active >= 0) publishList(this.activeParticlesCtl, active);
-      if (copy >= 0) publishList(this.visibleParticlesCtl, copy);
-      return;
-    }
-
-    const cameraBounds = this._frameCameraBounds();
-    if (!cameraBounds) return;
-
-    // _frameCameraBounds filled _drawnCam this frame. A turned camera tests each
-    // particle in view space, not in the box around the view (E-51b).
-    const rotation = this._drawnCam.rotation;
-    const active = this._backActiveParticles();
-    const copy = this._backVisibleParticles();
-    this.activeParticleCount = buildParticleListsWasm(
-      this._wasmLists,
-      maxParticles,
-      cameraBounds,
-      rotation,
-      this.canvasWidth,
-      this.canvasHeight,
-      this.cullingRatio,
-      cameraHeightScaleY(this.config),
-    );
-    if (active >= 0) publishList(this.activeParticlesCtl, active);
-    if (copy >= 0) publishList(this.visibleParticlesCtl, copy);
-    // if (activeCount !== this._lastLoggedActiveCount) {
-    //   this._lastLoggedActiveCount = activeCount;
-    //   const x0 = ParticleComponent.x ? ParticleComponent.x[0] : 0;
-    //   const y0 = ParticleComponent.y ? ParticleComponent.y[0] : 0;
-    //   console.log(`[particle_worker] Active particles: ${activeCount}, Visible: ${visibleData ? visibleData[0] : 0}, particle[0]=(${x0}, ${y0}), cam=(${cameraX.toFixed(1)}, ${cameraY.toFixed(1)}, z=${zoom.toFixed(2)})`);
-    // }
-  }
-
-  /**
-   * N-136: the active particle list's copy the kernel writes this frame, one Pixi does not hold, published once the
-   * kernel returns; the integrate then reads that copy's indices. -1 when the worker was handed one list.
-   */
-  _backActiveParticles() {
-    const ctl = this.activeParticlesCtl;
-    if (ctl.length === 0) return -1;
-    const copy = backPublishedList(ctl);
-    const list = this.activeParticlesCopies[copy];
-    const indices = this._activeIndexViews[copy];
-    this.activeParticlesData = list;
-    this.activeParticleIndices = indices;
-    this._wasmLists.activeListByte = list.byteOffset;
-    this._wasmIntegrate.indicesByte = indices.byteOffset;
-    return copy;
-  }
-
-  /**
-   * N-113: the visible particle list's copy the kernel writes this frame, one pre-render does not hold (the binding
-   * told its byte), published once the kernel returns; -1 when the worker was handed one list.
-   */
-  _backVisibleParticles() {
-    const ctl = this.visibleParticlesCtl;
-    if (ctl.length === 0) return -1;
-    const copy = backPublishedList(ctl);
-    const list = this.visibleParticlesCopies[copy];
-    this.visibleParticlesData = list;
-    this._wasmLists.visibleListByte = list.byteOffset;
-    return copy;
   }
 
   /**
@@ -1660,117 +1496,9 @@ class ParticleWorker extends AbstractWorker {
     if (copy >= 0) publishList(ctl, copy);
   }
 
-  clearParticleStampList() {
-    this.particlesToStampCount = 0;
-  }
-
-  /**
-   * The whole ms the particles' lives and floor fades (Uint16 columns) advance this frame, its fraction carried to the
-   * next. Cut off every frame, 144 Hz made a 500 ms life 580 ms, and under 1 ms a frame (slow motion, an uncapped
-   * worker) none ended.
-   */
-  _particleLifeMs(deltaTime) {
-    const lived = this._particleLifeCarry + deltaTime;
-    const ms = Math.floor(lived);
-    this._particleLifeCarry = lived - ms;
-    return ms;
-  }
-
-  updateParticlePhysics(deltaTime, dtRatio) {
-    if (this.maxParticles === 0) return 0;
-    // No time passed (Time.scale 0): a step would still land a particle that is on the floor with its bounce ahead.
-    if (dtRatio === 0) return this.activeParticleCount;
-
-    // E-79: the integrate in WASM (tests/node/particleIntegrateWasm.test.js holds it to the JS one it replaced).
-    const { activeCount, stampedCount } = integrateParticlesWasm(
-      this._wasmIntegrate,
-      ParticleComponent,
-      this.activeParticleCount,
-      this._particleLifeMs(deltaTime),
-      dtRatio,
-      this.decalsEnabled && this.particlesToStamp,
-    );
-
-    this.particlesToStampCount = stampedCount;
-    return activeCount;
-  }
-
   // ========================================
   // BLOOD DECAL STAMPING
   // ========================================
-
-  stampCollectedParticles() {
-    const n = this.particlesToStampCount;
-    if (n === 0) return;
-    const list = this.particlesToStamp;
-    const b = this._decalWasm;
-    if (!this.decalsEnabled || b === null) {
-      // Nothing stamps (stampParticleToTile left out every stamp without the kernel): the particles go back to the pool.
-      for (let i = 0; i < n; i++) ParticleEmitter.returnToPool(list[i]);
-      this.particlesStampedThisFrame = this.decalsEnabled ? n : 0;
-      return;
-    }
-
-    // E-336: each particle's W26 record, written here from its columns as stampParticleToTile writes it. Passed to
-    // stampParticleToTile, its five doubles crossed a call TurboFan left out (that callee also holds a warning, a Set
-    // and a flush): 63-76 KB/s of heap numbers in Predator (R-1100).
-    const particleX = ParticleComponent.x;
-    const particleY = ParticleComponent.y;
-    const particleTint = ParticleComponent.baseTint;
-    const particleScaleX = ParticleComponent.scaleX;
-    const particleScaleY = ParticleComponent.scaleY;
-    const particleTextureId = ParticleComponent.textureId;
-    const particleAlpha = ParticleComponent.alpha;
-    const particleBlendMode = ParticleComponent.blendMode;
-    // Its turn as it is drawn, so a particle that lands turned stays turned on the floor.
-    const particleRotC = ParticleComponent.rotC;
-    const particleRotS = ParticleComponent.rotS;
-    // And flipped if it was: the scale's sign, as preRenderEmit.c draws it.
-    const particleFlipX = ParticleComponent.flipX;
-    const particleFlipY = ParticleComponent.flipY;
-    const textures = this.decalTextures;
-    const f64 = b.f64;
-    const u32 = b.u32;
-    const f32 = b.f32;
-    const maxStamps = b.maxStamps;
-    let k = b.count;
-    for (let i = 0; i < n; i++) {
-      const p = list[i];
-      const textureId = particleTextureId[p];
-      const texture = textures[textureId];
-      if (texture) {
-        const byte = texture.wasmByte;
-        if (byte >= 0) {
-          if (k === maxStamps) {
-            b.count = k;
-            this.flushDecalStamps();
-            k = b.count;
-          }
-          const f = k * 9;
-          const u = k * 18;
-          f64[f] = particleX[p];
-          f64[f + 1] = particleY[p];
-          f64[f + 2] = particleFlipX[p] ? -particleScaleX[p] : particleScaleX[p];
-          f64[f + 3] = particleFlipY[p] ? -particleScaleY[p] : particleScaleY[p];
-          // Drawn opaque past 1 (gpuPack.c packed_tint clamps), so stamped opaque: the blend would add its colour twice.
-          f64[f + 4] = particleAlpha[p] > 1 ? 1 : particleAlpha[p];
-          u32[u + 10] = particleTint[p];
-          u32[u + 11] = particleBlendMode[p] === 1 ? 1 : 0;
-          u32[u + 12] = byte;
-          u32[u + 13] = texture.width;
-          u32[u + 14] = texture.height;
-          f32[u + 15] = particleRotC[p];
-          f32[u + 16] = particleRotS[p];
-          k++;
-        } else {
-          this._decalTextureNotInMemory(textureId);
-        }
-      }
-      ParticleEmitter.returnToPool(p);
-    }
-    b.count = k;
-    this.particlesStampedThisFrame = n;
-  }
 
   /** A decal texture the decal memory left out (no pixels to stamp): its stamps are skipped, with one warning. */
   _decalTextureNotInMemory(textureId) {
@@ -1784,7 +1512,7 @@ class ParticleWorker extends AbstractWorker {
     const texture = this.decalTextures[textureId];
     if (!texture) return;
     // W26: a record for decalStamp.wasm (written here, so no double crosses a call), stamped at the flush.
-    // stampCollectedParticles and waitingStamps.js write the same record inline: a change here goes there too.
+    // waitingStamps.js writes the same record inline: a change here goes there too.
     const b = this._decalWasm;
     if (b === null) return;
     // The memory holds every well-formed texture (createDecalMemory): one it left out has no pixels to stamp.
@@ -2215,7 +1943,6 @@ class ParticleWorker extends AbstractWorker {
   reportFPS() {
     if (!this.stats) return;
     this._writeFrameMeters(PARTICLE_STATS);
-    this.stats[PARTICLE_STATS.ACTIVE_PARTICLES] = this.activeParticleCount;
     this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;
     this.stats[PARTICLE_STATS.ACTIVE_BULLETS] = this.activeBulletsData ? this.activeBulletsData[0] : 0;
     this.stats[PARTICLE_STATS.ACTIVE_DECORATIONS] = this._activeDecorationSnapshotCount || 0;
@@ -2228,15 +1955,12 @@ class ParticleWorker extends AbstractWorker {
     this.stats[PARTICLE_STATS.FLOWFIELDS_SERVICED] = this.flowfieldsServicedThisFrame;
     this.stats[PARTICLE_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
     if (!this.collectDetailedStats) return;
-    this.stats[PARTICLE_STATS.TOTAL_PARTICLES] = this.maxParticles;
     this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;
     this.stats[PARTICLE_STATS.DECAL_STAMP_MS] = this.decalStampTimeThisFrame;
     this.stats[PARTICLE_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
     this.stats[PARTICLE_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
     this.stats[PARTICLE_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
     this.stats[PARTICLE_STATS.MSG_MS] = this.messageTimeThisFrame;
-    this.stats[PARTICLE_STATS.BUILD_ACTIVE_VISIBLE_MS] = this.buildActiveVisibleTimeThisFrame;
-    this.stats[PARTICLE_STATS.PARTICLE_PHYSICS_MS] = this.particlePhysicsTimeThisFrame;
   }
 }
 

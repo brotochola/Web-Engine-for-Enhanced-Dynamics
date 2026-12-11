@@ -14,7 +14,7 @@ import { MESSAGE_HOLD_FRAMES, MESSAGE_STAMP_PENDING } from '../../src/core/messa
 import { SoundManager } from '../../src/core/soundManager.js';
 import { popFl4, popU16, pushFl4, pushU16, resetFl4, resetU16 } from '../../src/util/atomicFreeList.js';
 import {
-  DECORATION_INNER_Z_MAX, DECORATION_INNER_Z_MIN, DECORATION_Y_SORT_SCALE, ENTITY_GLOW_SORT_BIAS, PARTICLE_EASE, PARTICLE_SORT_BIAS,
+  DECORATION_INNER_Z_MAX, DECORATION_INNER_Z_MIN, DECORATION_Y_SORT_SCALE, ENTITY_GLOW_SORT_BIAS, PARTICLE_EASE,
 } from '../../src/util/configDefaults.js';
 import {
   ENTITY_ID_WIDTH_16, ENTITY_ID_WIDTH_32, MAX_ENTITIES_U16, MAX_ENTITIES_U32, SPATIAL_STAMP_FRAME_MASK, bindEntityIdWidth,
@@ -35,9 +35,9 @@ const largest = (values) => Math.max(...Object.values(values));
 test('the painter\'s key: zIndex over the pixel row over innerZ, exact as the float the queue holds', () => {
   const K = DECORATION_Y_SORT_SCALE;
   const key = (zIndex, y, inner, worldHeight) => Math.fround(orderSortKey(spriteYSortKey(y, K) + inner, zIndex, true, zSortBand(worldHeight)));
-  // What sorts inside a pixel row (a decoration's innerZ, a particle, a glow) stays inside it.
-  for (const inner of [DECORATION_INNER_Z_MIN, DECORATION_INNER_Z_MAX, PARTICLE_SORT_BIAS, ENTITY_GLOW_SORT_BIAS]) assert.ok(Math.abs(inner) < K);
-  // The rows with an innerZ are at zIndex 0 (decorations, particles): one step of it shows up to 131 071 px from y 0.
+  // What sorts inside a pixel row (a decoration's innerZ, a glow) stays inside it.
+  for (const inner of [DECORATION_INNER_Z_MIN, DECORATION_INNER_Z_MAX, ENTITY_GLOW_SORT_BIAS]) assert.ok(Math.abs(inner) < K);
+  // The rows with an innerZ are at zIndex 0 (decorations): one step of it shows up to 131 071 px from y 0.
   for (const y of [0, 3000, 100000, 131071]) {
     for (const s of [1, -1]) {
       assert.ok(key(0, s * y, 0, 131071) < key(0, s * y, 1, 131071) && key(0, s * y, -1, 131071) < key(0, s * y, 0, 131071), `innerZ at y ${s * y}`);

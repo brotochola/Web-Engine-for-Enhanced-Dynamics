@@ -68,7 +68,7 @@ function reference(q, opts, capacity) {
     for (let j = 0; j < GPU_POSE_FLOATS; j++) pose[k * GPU_POSE_FLOATS + j] = rowsU32[k * GPU_SPRITE_FLOATS + POSE_FROM_ROW[j]];
     for (let j = 0; j < GPU_STATIC_FLOATS; j++) stat[k * GPU_STATIC_FLOATS + j] = rowsU32[k * GPU_SPRITE_FLOATS + STATIC_FROM_ROW[j]];
   }
-  return { n, pose, stat, particles: ctx.particleCount };
+  return { n, pose, stat };
 }
 
 function sameWords(want, got, label) {
@@ -103,7 +103,6 @@ test('packSplitRows holds the 15-float row\'s terms', () => {
       const ctx = makePackContext(s.q, opts, cap, {});
       const n = packSplitRows(s.q, ctx, pose, stat, new Uint32Array(stat.buffer), cap);
       assert.equal(n, ref.n, `${label}: rows`);
-      assert.equal(ctx.particleCount, ref.particles, `${label}: particles`);
       sameWords(ref.pose, words(pose, n * GPU_POSE_FLOATS), `${label}: pose`);
       sameWords(ref.stat, words(stat, n * GPU_STATIC_FLOATS), `${label}: statics`);
     }
@@ -119,7 +118,6 @@ test('the pose alone matches, and the oracle declines what the fast path does no
   const jsCtx = makePackContext(q, opts, N, {});
   assert.equal(packSplitRows(q, jsCtx, pose, null, null, N), ref.n);
   sameWords(ref.pose, words(pose, ref.n * GPU_POSE_FLOATS), 'pose');
-  assert.equal(jsCtx.particleCount, ref.particles, 'particles');
 
   const declined = (o) => packSplitRows(q, makePackContext(q, o, N, {}), new Float32Array(N * 4), null, null, N);
   assert.equal(declined({ space: GPU_SPACE_SCREEN, zoom: 1 }), -1, 'screen space');

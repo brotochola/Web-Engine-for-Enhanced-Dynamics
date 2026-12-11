@@ -4,7 +4,8 @@
  * the entities' instances, after their colour draws, colour off: each solid pixel (alpha 0.5 and up, lightEdges.js
  * entityMarkGlsl) writes the floor place of the sprite it belongs to, whatever the depth held, in the painter's order, so
  * a pixel keeps the place of the sprite on top there. No colour draw changes, so neither does the order among sprites, and
- * the caller shows it only while such a layer has live particles.
+ * the caller shows it only while such a layer has live particles. A sprite that reaches none of them is left out (uParticles,
+ * the box they are in): no pixel of theirs reads its place.
  *
  * For a view whose entities write no pixel depth (pixelDepth.js: an oblique camera with height maps, faces or walls writes
  * its own, which the particles test as it is). The depth is that module's formula, at band 0 and painter step 0, of the
@@ -78,7 +79,8 @@ const depthText = (terms) => `  float band = 0.0;
 export function placeMarkVertex(source) {
   const what = 'the place mark\'s sprite vertex shader';
   const declared = replaceOnce(source, 'uniform vec4 uTileWorld;\n',
-    'uniform vec4 uTileWorld;\nuniform vec4 uDepth; // pixelDepth.js pixelDepthTerms\nuniform vec4 uZones; // placeMark.js entityZones; z: the entity count\n', what);
+    'uniform vec4 uTileWorld;\nuniform vec4 uDepth; // pixelDepth.js pixelDepthTerms\nuniform vec4 uZones; // placeMark.js entityZones; z: the entity count\n' +
+    'uniform vec4 uParticles; // min x, min y, max x, max y of the world the particles are in\n', what);
   return replaceOnce(declared, POSITION_GLSL, `${POSITION_GLSL}${DEPTH_FOOT_GLSL}
   // An entity's sprite sorts by its lower edge (util/sortIndexByKey.js spriteSortFootY), a layer of a piece by its root.
   if (!weedPieceRow && aInstSlot < uZones.z && aInstAnchor != vec2(0.5, 1.0)) {
@@ -87,13 +89,20 @@ export function placeMarkVertex(source) {
   }
 ${depthText('uDepth')}  float instance = float(gl_InstanceID);
   gl_Position.z = instance < uZones.x ? 1.0 : (instance >= uZones.y ? -1.0 : (${DEPTH_FORMULA_FACES}) * 2.0 - 1.0);
+  // The circle round its picture, turned as it is; a sheared one always draws.
+  vec2 middle = (aInstTrim.xy + 0.5 * aInstTrim.zw - aInstAnchor * aInstSize) * aInstScale;
+  middle = vec2(middle.x * c - middle.y * s, middle.x * s + middle.y * c) + aInstXY;
+  float reach = 0.5 * length(aInstTrim.zw * aInstScale);
+  if (!isShear && (any(lessThan(middle + reach, uParticles.xy)) || any(greaterThan(middle - reach, uParticles.zw)))) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  }
 `, what);
 }
 
 /** placeMarkVertex for instancedSprite.wgsl. */
 export function placeMarkWgsl(source) {
   const what = 'the place mark\'s sprite WGSL';
-  let out = replaceOnce(source, '  uTileWorld: vec4<f32>,\n', '  uTileWorld: vec4<f32>,\n  uDepth: vec4<f32>,\n  uZones: vec4<f32>,\n', what);
+  let out = replaceOnce(source, '  uTileWorld: vec4<f32>,\n', '  uTileWorld: vec4<f32>,\n  uDepth: vec4<f32>,\n  uZones: vec4<f32>,\n  uParticles: vec4<f32>,\n', what);
   out = replaceOnce(out, '  @location(1) aInstXY: vec2<f32>,\n',
     '  @location(1) aInstXY: vec2<f32>,\n  @builtin(instance_index) weedInstance: u32,\n', what);
   const depth = depthText('uniforms.uDepth').replace(/^ {2}float /gm, '  let ');
@@ -103,6 +112,12 @@ export function placeMarkWgsl(source) {
   }
 ${depth}  let instance = f32(weedInstance);
   out.position.z = select(select(${DEPTH_FORMULA_FACES}, 0.0, instance >= uniforms.uZones.y), 1.0, instance < uniforms.uZones.x);
+  var middle = (aInstTrim.xy + 0.5 * aInstTrim.zw - aInstAnchor * aInstSize) * aInstScale;
+  middle = vec2<f32>(middle.x * c - middle.y * s, middle.x * s + middle.y * c) + aInstXY;
+  let reach = 0.5 * length(aInstTrim.zw * aInstScale);
+  if (!isShear && (any(middle + reach < uniforms.uParticles.xy) || any(middle - reach > uniforms.uParticles.zw))) {
+    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+  }
 `, what);
 }
 
@@ -133,10 +148,12 @@ export class PlaceMark {
   constructor({ label, webgpu, shaders, fragment, poseBlock, gbuf, tileWorld, resources, geometry }) {
     this._terms = new Float32Array(4);
     this._zones = new Float32Array([0, NO_ZONE, 0, 0]);
+    this._particles = new Float32Array(4);
     this._uniforms = new UniformGroup({
       uTileWorld: { value: tileWorld, type: 'vec4<f32>' },
       uDepth: { value: this._terms, type: 'vec4<f32>' },
       uZones: { value: this._zones, type: 'vec4<f32>' },
+      uParticles: { value: this._particles, type: 'vec4<f32>' },
     });
     const name = `${label}-place`;
     const program = webgpu
@@ -172,12 +189,14 @@ export class PlaceMark {
    * @param {import('../vendor/pixi.min.js').Geometry} geometry
    * @param {Float32Array} zones entityZones
    * @param {number} entityCount the pool's: a key under it is an entity's
+   * @param {Float32Array} particles min x, min y, max x, max y of the world the particles are in
    */
-  show(geometry, zones, entityCount) {
+  show(geometry, zones, entityCount, particles) {
     const z = this._zones;
     z[0] = zones[0];
     z[1] = zones[1];
     z[2] = entityCount;
+    this._particles.set(particles);
     this._uniforms.update();
     if (this._mesh.geometry !== geometry) this._mesh.geometry = geometry;
     this.host.visible = true;

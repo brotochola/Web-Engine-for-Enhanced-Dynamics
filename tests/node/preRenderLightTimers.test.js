@@ -233,7 +233,7 @@ test('VISIBLE_LIGHTS_MS is documented as a peer, not inside COLLECT_MS or VISIBI
   // neither -- and if someone later "tidies" it into COLLECT_MS, the containment has to
   // be checked rather than assumed.
   const src = code(worker);
-  const update = src.slice(src.indexOf('collectVisibleParticles();'), src.indexOf('this.publishFrame();'));
+  const update = src.slice(src.indexOf('collectVisibleLiquidFun();'), src.indexOf('this.publishFrame();'));
   const collectClose = update.indexOf('collectTimeThisFrame = performance.now() - started;');
   const callAt = update.indexOf('this.collectVisibleLights();');
   const visOpen = update.indexOf('buildVisibilityPolygons();');

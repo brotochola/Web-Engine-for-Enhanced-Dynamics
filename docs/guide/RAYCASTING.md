@@ -170,7 +170,7 @@ import { layerMask } from '@weed.js/engine';
 // Only hit terrain (0) and enemies (4)
 Ray.cast(x, y, tx, ty, Infinity, layerMask([0, 4]));
 
-// Hit everything except bullets (2) and particles (5)
+// Hit everything except bullets (2) and pickups (5)
 Ray.hasLineOfSight(a, b, ~layerMask([2, 5]));
 
 // Bitwise shorthand (no import needed)

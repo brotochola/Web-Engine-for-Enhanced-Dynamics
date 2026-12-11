@@ -3,7 +3,7 @@
  * engine's GPU particle shaders with each particle's place on the floor. A particle stands at its ground y (a heighted
  * one's height is in z, so it does not move it), and its depth is that place by pixelDepth.js's formula, which the sprites'
  * pixels have written (their pixel depth, or placeMark.js in a view without it): one floor step nearer than a sprite on
- * the same row, so it stands in front of it, as the CPU particles' sort key puts them.
+ * the same row, so it stands in front of it.
  *
  * Nothing is sorted: a solid pixel (alpha 0.5 and up) writes its depth, so the solid ones sort themselves, and a soft one
  * is hidden by what stands in front of it. Two soft ones over each other blend in the order they were emitted.
@@ -14,11 +14,12 @@
  *     draws the same particles into a small texture (PLACES_SCALE) of the places they stand at: each adds its place times
  *     its cover, and its cover, with the picture's blend, so their quotient is the mean place of what shows there
  *     (placedPicture.js reads it). Places are from the middle of the view, where a 16-bit float holds them finest.
+ * Beside them, in a scene whose particles light it, any layer has GPU_PARTICLE_PASS.LIGHT (gpuParticleLights.js).
  */
 import { DEPTH_FORMULA_FACES, PIXEL_DEPTH_FLOOR_STEPS, PIXEL_DEPTH_PAINTER_STEPS } from './pixelDepth.js';
 import { replaceOnce } from './shaderEdit.js';
 
-export const GPU_PARTICLE_PASS = Object.freeze({ COLOUR: 'colour', SOLID: 'solid', SOFT: 'soft', PLACES: 'places' });
+export const GPU_PARTICLE_PASS = Object.freeze({ COLOUR: 'colour', SOLID: 'solid', SOFT: 'soft', PLACES: 'places', LIGHT: 'light' });
 
 /**
  * Texels of the places' texture a canvas px, along a side. Clouds are soft and wide, so one for 16 px shows the same. The

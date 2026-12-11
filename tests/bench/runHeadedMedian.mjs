@@ -92,7 +92,7 @@ function summaryForSeries(values, runs) {
 }
 
 function recordWorkersFromReport(j, workerAcc) {
-  const extraKeys = ['GPU_CASTERS', 'GPU_SHADOW_LIGHTS', 'VISIBLE_ENTITIES', 'RENDER_QUEUE_SIZE', 'ACTIVE_PARTICLES'];
+  const extraKeys = ['GPU_CASTERS', 'GPU_SHADOW_LIGHTS', 'VISIBLE_ENTITIES', 'RENDER_QUEUE_SIZE', 'VISIBLE_PARTICLES'];
   for (const w of j.workers || []) {
     if (!workerAcc[w.id]) {
       workerAcc[w.id] = { fps: [], stepMs: [], bodyCount: [], extra: Object.create(null) };

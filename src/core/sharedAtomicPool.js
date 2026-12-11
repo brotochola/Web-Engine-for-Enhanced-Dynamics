@@ -1,12 +1,12 @@
 // SharedAtomicPool.js - Base class for thread-safe object pools
-// Provides atomic free list operations shared by ParticleEmitter, DecorationPool, BulletPool, Joint
+// Provides atomic free list operations shared by DecorationPool, BulletPool, Joint
 //
 // THREAD SAFETY:
 // - freeList and freeListTop are backed by SharedArrayBuffer
 // - The free list is a lock-free Treiber stack (see atomicFreeList.js):
 //   freeListTop[0] is the CAS-updated packed head, freeListTop[1] the free
 //   count, and freeList holds the per-slot next links
-// - E-129: a pool whose slot ids follow its maximum (slotIdsFromMax: particles,
+// - E-129: a pool whose slot ids follow its maximum (slotIdsFromMax:
 //   decorations, bullets) takes the FL4 stack past 65 535 slots: Uint32 links,
 //   freeListTop[0] the head, [2] the free count. initializeFreeList binds the
 //   operations once; up to 65 535 slots they are the u16 stack's, as always.

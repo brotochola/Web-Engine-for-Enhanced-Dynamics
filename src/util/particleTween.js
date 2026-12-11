@@ -9,17 +9,7 @@ import { randomRange, randomColor } from './utils.js';
 /** @typedef {{ from: number, to: number, tween: boolean, ease: number }} ParticleTweenResult */
 /** @typedef {{ from: number, to: number, tween: boolean, ease: number }} ParticleColorTweenResult */
 
-export const PARTICLE_TWEEN = Object.freeze({
-  ALPHA: 1,
-  SCALEX: 2,
-  SCALEY: 4,
-  TINT: 8,
-  ROT: 16,
-  /** The tweened properties do not share one ease: ParticleComponent.easeIds holds each one's. */
-  MIXED_EASE: 32,
-});
-
-/** Bit offset of each property's 4-bit ease in ParticleComponent.easeIds (read with PARTICLE_TWEEN.MIXED_EASE). */
+/** Bit offset of each property's 4-bit ease in a GPU particle's eases word (GPU_RECIPE.EASES). */
 export const PARTICLE_EASE_SHIFT = Object.freeze({
   ALPHA: 0,
   SCALEX: 4,
@@ -48,15 +38,6 @@ const EXPO_INOUT_LUT = buildExpoLut((t) =>
     ? 0.5 * Math.pow(2, 20 * t - 10)
     : 1 - 0.5 * Math.pow(2, -20 * t + 10)
 );
-
-/**
- * The EXPO ease tables (in, out, in-out) as this module samples them. The WASM integrate (E-79)
- * copies these, so both paths read the same values: Math.pow may round differently by engine.
- * @returns {Float32Array[]}
- */
-export function expoLutTables() {
-  return [EXPO_IN_LUT, EXPO_OUT_LUT, EXPO_INOUT_LUT];
-}
 
 /**
  * @param {Float32Array} lut

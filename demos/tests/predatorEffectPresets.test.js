@@ -3,15 +3,13 @@ import assert from 'node:assert/strict';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// E-538: Predator's emit and flash call sites moved to presets (demos/predatorScene/effectPresets.js) draw what they
-// drew. Each game object's real method runs against the code it had before (kept here as the reference: the literal
-// configs and the call site's own random draws, in their order), from the same seed, on the same particle and flash
-// columns: every particle column and every flash's light must come out the same, and the generator must stand at the
-// same number after (the same draws). The literal emits of the reference go through today's emitter, whose literal
-// path writes what main da2b8eb5's did (tests/node/particleEmitPresetParity.test.js). What a method does besides its
-// effects (sounds, a kick to a body, an animation) is stubbed on both sides: none of it draws from the generator.
+// E-538: Predator's emits and flashes come from presets (demos/predatorScene/effectPresets.js). Each game object's real
+// method runs against its effect written out as a literal emit, with the call site's own random draws in their order,
+// from the same seed: every particle must be drawn with the same numbers (its record, as the shaders read its call),
+// every flash's light must come out the same, and the generator must stand at the same number after (the same draws).
+// What a method does besides its effects (sounds, a kick to a body, an animation) is stubbed on both sides: none of it
+// draws from the generator.
 
-const { ParticleComponent } = await import('../../src/components/particleComponent.js');
 const { Transform } = await import('../../src/components/transform.js');
 const { Collider } = await import('../../src/components/collider.js');
 const { LightEmitter } = await import('../../src/components/lightEmitter.js');
@@ -19,6 +17,10 @@ const { FlashComponent } = await import('../../src/components/flashComponent.js'
 const { RigidBody } = await import('../../src/components/rigidBody.js');
 const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
 const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
+const { GpuParticles } = await import('../../src/core/gpuParticles.js');
+const { CLOCK_BYTES, Time } = await import('../../src/core/timeScale.js');
+const { GPU_CALL, GPU_CALL_WORDS, GPU_RECORD_FLOATS, GPU_RING } = await import('../../src/util/gpuParticleLayout.js');
+const { gpuParticleRecords } = await import('../../src/util/gpuParticleRecord.js');
 const { Flash } = await import('../../src/core/flash.js');
 const { GameObject } = await import('../../src/core/gameObject.js');
 const { Layer } = await import('../../src/core/layer.js');
@@ -46,11 +48,11 @@ const { TallLight } = await import('../predatorScene/gameObjects/tallLight.js');
 const { Tree } = await import('../predatorScene/gameObjects/tree.js');
 const { Player } = await import('../predatorScene/gameObjects/player.js');
 
-const POOL = 512;
+/** The logic worker's: this thread emits as the one that runs the game objects. */
+const WRITER_SLOT = 1;
 /** Entities 0..15 are the game's (shooters, fires, barrels); 16..31 are flashes. */
 const ENTITIES = 32;
 const FLASH_START = 16;
-const PARTICLE_COLUMNS = Object.keys(ParticleComponent.ARRAY_SCHEMA);
 const LIGHT_COLUMNS = Object.keys(LightEmitter.ARRAY_SCHEMA);
 const FLASH_COLUMNS = Object.keys(FlashComponent.ARRAY_SCHEMA);
 
@@ -64,11 +66,9 @@ function stub(owner, key, value) {
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(POOL)), POOL);
-  ParticleComponent.particleCount = POOL;
-  ParticleEmitter.reset();
-  ParticleEmitter.initialize(POOL);
-  ParticleEmitter.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
+  GpuParticles.initializeFromConfig({ particle: { maxParticles: 8192 }, renderer: { ySort: true } }, 1);
+  GpuParticles.writerSlot = WRITER_SLOT;
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   SpriteSheetRegistry.clearForSceneUnload();
   installAtlas({
     animations: { _whiteCircle: 1, blood: 1, square: 1, smoke: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1 },
@@ -107,13 +107,27 @@ function restore() {
     const [owner, key, value] = saved.pop();
     owner[key] = value;
   }
+  GpuParticles.reset();
+  Layer.reset();
+  Time.unbind();
 }
 
-/** Run `fn` from `seed` on fresh columns: every particle column, every flash's light and life, the generator's next. */
+/** The particles of the calls written from `firstCall` on, as the shaders draw them: GPU_RECORD_FLOATS words each. */
+function particlesSince(ring, firstCall) {
+  const words = [];
+  for (let call = firstCall; call < ring.header[GPU_RING.CALLS]; call++) {
+    const row = call & (ring.callRows - 1);
+    const count = ring.callBits[row * GPU_CALL_WORDS + GPU_CALL.COUNT];
+    const records = new Float32Array(count * GPU_RECORD_FLOATS);
+    const bits = new Uint32Array(records.buffer);
+    gpuParticleRecords(ring, row, 0, count, records, bits, 0);
+    words.push(...bits);
+  }
+  return words;
+}
+
+/** Run `fn` from `seed`: every particle it emits, every flash's light and life, the generator's next. */
 function run(seed, fn) {
-  for (const key of PARTICLE_COLUMNS) ParticleComponent[key].fill(0);
-  ParticleComponent.rotC.fill(1);
-  ParticleEmitter.resetFreeListInterleaved(1);
   for (const key of LIGHT_COLUMNS) LightEmitter[key].fill(0);
   for (const key of FLASH_COLUMNS) FlashComponent[key].fill(0);
   for (let i = FLASH_START; i < ENTITIES; i++) {
@@ -123,9 +137,10 @@ function run(seed, fn) {
   nextFlash = FLASH_START;
   PersonComponent.dead.fill(0);
   globalThis.rng = seededRandom(seed, 'predatorEffects');
+  const ring = GpuParticles.layerOf().rings[WRITER_SLOT];
+  const firstCall = ring.header[GPU_RING.CALLS];
   fn();
-  const out = { next: rng() };
-  for (const key of PARTICLE_COLUMNS) out[`particle.${key}`] = Array.from(ParticleComponent[key]);
+  const out = { next: rng(), particles: particlesSince(ring, firstCall) };
   for (const key of LIGHT_COLUMNS) out[`light.${key}`] = Array.from(LightEmitter[key]);
   for (const key of FLASH_COLUMNS) out[`flash.${key}`] = Array.from(FlashComponent[key]);
   out.flashX = Array.from(Transform.x.subarray(FLASH_START));
@@ -133,24 +148,26 @@ function run(seed, fn) {
   return out;
 }
 
-function assertSame(old, now, label) {
-  assert.equal(now.next, old.next, `${label}: the generator's next number (the same draws)`);
-  for (const key of Object.keys(old)) {
-    const a = old[key];
-    const b = now[key];
+const drewSomething = (out) => out.particles.length > 0 || out['light.active'].some((v) => v === 1);
+
+function assertSame(literal, shipped, label) {
+  assert.equal(shipped.next, literal.next, `${label}: the generator's next number (the same draws)`);
+  for (const key of Object.keys(literal)) {
+    const a = literal[key];
+    const b = shipped[key];
     if (!Array.isArray(a)) continue;
+    assert.equal(b.length, a.length, `${label}: ${key}`);
     for (let k = 0; k < a.length; k++) {
-      if (!Object.is(a[k], b[k])) assert.fail(`${label}: ${key}[${k}] is ${b[k]}, was ${a[k]}`);
+      if (!Object.is(a[k], b[k])) assert.fail(`${label}: ${key}[${k}] is ${b[k]}, the literal's ${a[k]}`);
     }
   }
-  assert.ok(old['particle.active'].some((v) => v === 1) || old['light.active'].some((v) => v === 1) || label.includes('may skip'),
-    `${label}: the case drew something`);
+  assert.ok(drewSomething(literal) || label.includes('may skip'), `${label}: the case drew something`);
 }
 
-/** Each site: the old code (the reference), the new (the game object's method as shipped), and its inputs. */
+/** Each site: its effect as a literal emit (the reference) and the game object's method as shipped. */
 const SITES = {
   'Person.recieveDamage (wound blood)': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const damage = 0.2 + k * 0.05;
       ParticleEmitter.emit({
         count: Math.floor(damage * (rng() * 10 + 4)), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: 30,
@@ -159,10 +176,10 @@ const SITES = {
         tint: { min: 0xaaaaaa, max: 0xffffff }, stayOnTheFloor: true,
       });
     },
-    now: (i, k) => Person.recieveDamage(i, 0.2 + k * 0.05, 0, 0),
+    shipped: (i, k) => Person.recieveDamage(i, 0.2 + k * 0.05, 0, 0),
   },
   'Person.die (death blood)': {
-    old: (i) => {
+    literal: (i) => {
       void ['dolor1', 'dolor2', 'dolor3', 'dolor4'][(rng() * 4) | 0];
       ParticleEmitter.emit({
         count: Math.floor(10 + rng() * 5), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: 10,
@@ -171,28 +188,25 @@ const SITES = {
         tint: { min: 0xaaaaaa, max: 0xffffff }, stayOnTheFloor: true,
       });
     },
-    now: (i) => Person.die(i),
+    shipped: (i) => Person.die(i),
   },
   'Person.shoot (muzzle sprites and flash, its lines)': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const a = k * 0.61;
       const shotDirX = Math.cos(a);
       const shotDirY = Math.sin(a);
       const muzzleX = Transform.x[i] + shotDirX * 20;
       const muzzleY = Transform.y[i] + shotDirY * 20;
       const muzzleHeightPx = 34;
-      for (let n = 0; n < 2; n++) {
-        ParticleEmitter.emit({
-          count: 1, x: muzzleX, y: muzzleY + 1, texture: 'muzzle' + Math.floor(rng() * 3 + 1),
-          scaleX: rng() * 0.5 + 0.5, scaleY: rng() * 0.5 + 0.5, rotC: shotDirX, rotS: shotDirY,
-          alpha: rng() * 0.5 + 0.5, anchorX: 0, anchorY: 0.5, z: muzzleHeightPx, gravity: 0, lifespan: 50, speed: 0,
-        });
-      }
+      ParticleEmitter.emit({
+        count: 2, x: muzzleX, y: muzzleY + 1, z: muzzleHeightPx, texture: ['muzzle1', 'muzzle2', 'muzzle3'],
+        scaleX: { min: 0.5, max: 1 }, scaleY: { min: 0.5, max: 1 }, alpha: { min: 0.5, max: 1 },
+        rotC: shotDirX, rotS: shotDirY, gravity: 0, lifespan: 50,
+      });
       Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
     },
-    // person.js's two lines (Person.shoot itself needs a weapon, a target and the bullet pool): since E-589 the two
-    // sprites are one emit of two, which must write what the two emits of one wrote.
-    now: (i, k) => {
+    // person.js's two lines (Person.shoot itself needs a weapon, a target and the bullet pool).
+    shipped: (i, k) => {
       const a = k * 0.61;
       const shotDirX = Math.cos(a);
       const shotDirY = Math.sin(a);
@@ -204,7 +218,7 @@ const SITES = {
     },
   },
   'Person.shootingSparks': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const dirX = Math.cos(k);
       const dirY = Math.sin(k);
       ParticleEmitter.emit({
@@ -215,10 +229,10 @@ const SITES = {
         despawnOnGroundContact: true,
       });
     },
-    now: (i, k) => Person.shootingSparks(Math.cos(k), Math.sin(k), Transform.x[i], Transform.y[i], 34),
+    shipped: (i, k) => Person.shootingSparks(Math.cos(k), Math.sin(k), Transform.x[i], Transform.y[i], 34),
   },
   'Fire.emitSparks (may skip)': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const radius = Collider.radius[i];
       const fadeFactor = 0.7 + (k % 4) * 0.1;
       if (rng() > 0.4 * fadeFactor) return;
@@ -232,10 +246,10 @@ const SITES = {
         tint: { min: 0xffff00, max: 0xffbb00 }, alpha: { min: 0.8 * fadeFactor, max: 1 * fadeFactor },
       });
     },
-    now: (i, k) => Fire.emitSparks(i, Collider.radius[i], 0.7 + (k % 4) * 0.1),
+    shipped: (i, k) => Fire.emitSparks(i, Collider.radius[i], 0.7 + (k % 4) * 0.1),
   },
   'Fire.emitSmoke (may skip)': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const radius = Collider.radius[i];
       const fadeFactor = 0.7 + (k % 4) * 0.1;
       if (rng() > 0.3 * fadeFactor) return;
@@ -249,10 +263,10 @@ const SITES = {
         alpha: { from: { min: 0.15 * fadeFactor, max: 0.3 * fadeFactor }, to: 0 },
       });
     },
-    now: (i, k) => Fire.emitSmoke(i, Collider.radius[i], 0.7 + (k % 4) * 0.1),
+    shipped: (i, k) => Fire.emitSmoke(i, Collider.radius[i], 0.7 + (k % 4) * 0.1),
   },
   'Explosion.emitSparks (may skip)': {
-    old: (i) => {
+    literal: (i) => {
       const radius = Collider.radius[i];
       if (rng() > 0.4) return;
       ParticleEmitter.emit({
@@ -265,10 +279,10 @@ const SITES = {
         texture: 'square', tint: { min: 0xffff00, max: 0xffbb00 }, alpha: { min: 0.8, max: 1 }, stayOnTheFloor: false,
       });
     },
-    now: (i) => Explosion.emitSparks(i),
+    shipped: (i) => Explosion.emitSparks(i),
   },
   'Explosion.emitSmoke (may skip)': {
-    old: (i) => {
+    literal: (i) => {
       if (rng() > 0.3) return;
       const radius = Collider.radius[i];
       ParticleEmitter.emit({
@@ -279,10 +293,10 @@ const SITES = {
         tint: { min: 0xaaaaaa, max: 0x666666 }, alpha: { from: { min: 0.15, max: 0.3 }, to: 0 },
       });
     },
-    now: (i) => Explosion.emitSmoke(i),
+    shipped: (i) => Explosion.emitSmoke(i),
   },
   'Lootable.emitSparks': {
-    old: (i) => {
+    literal: (i) => {
       const radius = Collider.radius[i];
       ParticleEmitter.emit({
         count: Math.floor(rng() * radius) + radius * 0.5,
@@ -295,10 +309,10 @@ const SITES = {
         alpha: { min: 0.8, max: 1 }, stayOnTheFloor: false,
       });
     },
-    now: (i) => Lootable.emitSparks(i),
+    shipped: (i) => Lootable.emitSparks(i),
   },
   'Barrel.onGotShot': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const hitX = Transform.x[i] + k;
       const hitY = Transform.y[i] - k;
       void (rng() > 0.5);
@@ -314,10 +328,10 @@ const SITES = {
       const strength = rng() * 1000 + 1000;
       Flash.spawnIndex({ x: hitX, y: hitY, lifespan: 18, color: 0xffee00, radius: 10 * Math.sqrt(strength), glow: strength / 50000, elevation: 20 });
     },
-    now: (i, k) => Barrel.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
+    shipped: (i, k) => Barrel.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'Rock.onGotShot': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const hitX = Transform.x[i] + k;
       const hitY = Transform.y[i] - k;
       void (rng() > 0.5);
@@ -329,18 +343,18 @@ const SITES = {
         stayOnTheFloor: false, despawnOnGroundContact: true,
       });
     },
-    now: (i, k) => Rock.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
+    shipped: (i, k) => Rock.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'House.onGotShot': {
-    old: (i, k) => wallHitReference(i, k, false),
-    now: (i, k) => House.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
+    literal: (i, k) => wallHitReference(i, k, false),
+    shipped: (i, k) => House.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'TallLight.onGotShot': {
-    old: (i, k) => wallHitReference(i, k, true),
-    now: (i, k) => TallLight.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
+    literal: (i, k) => wallHitReference(i, k, true),
+    shipped: (i, k) => TallLight.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'Tree.onGotShot': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const hitX = Transform.x[i] + k;
       const hitY = Transform.y[i] - k;
       const radius = Collider.radius[i];
@@ -354,21 +368,21 @@ const SITES = {
         texture: '_whiteCircle', tint: { min: 0x4A3728, max: 0xC4A484 }, alpha: 1, stayOnTheFloor: true,
       });
     },
-    now: (i, k) => Tree.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
+    shipped: (i, k) => Tree.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'Player.shoot (may skip)': {
-    old: (i, k) => {
+    literal: (i, k) => {
       const self = { x: Transform.x[i], y: Transform.y[i], vx: k % 2 ? 1 : -1 };
       if (rng() > 0.5) return;
       Flash.spawn({
         x: self.x + (self.vx > 0 ? 35 : -35), y: self.y - 35, z: 0, lifespan: 17, color: 0xffbb11, radius: 1581, glow: 0.5, elevation: 35,
       });
     },
-    now: (i, k) => Player.prototype.shoot.call({ x: Transform.x[i], y: Transform.y[i], vx: k % 2 ? 1 : -1 }, 0, 0),
+    shipped: (i, k) => Player.prototype.shoot.call({ x: Transform.x[i], y: Transform.y[i], vx: k % 2 ? 1 : -1 }, 0, 0),
   },
 };
 
-/** House's and TallLight's onGotShot before E-538 (the lamp post draws its clang's sound first). */
+/** House's and TallLight's onGotShot (the lamp post draws its clang's sound first). */
 function wallHitReference(i, k, clang) {
   const damage = 0.1 + k * 0.07;
   const hitX = Transform.x[i] + k;
@@ -385,17 +399,17 @@ function wallHitReference(i, k, clang) {
 }
 
 for (const [name, site] of Object.entries(SITES)) {
-  test(`${name} draws what it drew before its presets`, { concurrency: false }, () => {
+  test(`${name} draws what its effect written out draws`, { concurrency: false }, () => {
     setup();
     try {
       let drew = 0;
       for (let k = 0; k < 64; k++) {
         const i = k % FLASH_START;
         const seed = 538_000 + k * 7919;
-        const old = run(seed, () => site.old(i, k));
-        const now = run(seed, () => site.now(i, k));
-        assertSame(old, now, `${name}, case ${k}`);
-        if (old['particle.active'].some((v) => v === 1) || old['light.active'].some((v) => v === 1)) drew++;
+        const literal = run(seed, () => site.literal(i, k));
+        const shipped = run(seed, () => site.shipped(i, k));
+        assertSame(literal, shipped, `${name}, case ${k}`);
+        if (drewSomething(literal)) drew++;
       }
       assert.ok(drew >= 6, `${name}: only ${drew} of 64 cases drew anything`);
     } finally {

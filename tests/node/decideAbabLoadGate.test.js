@@ -234,20 +234,20 @@ test('the band never drops below 5%', () => {
 // 4. The floor is still a floor
 // ---------------------------------------------------------------------------
 
-test('ACTIVE_PARTICLES keeps its floor', () => {
+test('VISIBLE_PARTICLES keeps its floor', () => {
   // Predator emits ~100 particles. The floor predates E-32 and must survive it -
   // the fix is additive, not a replacement of the existing guard.
   const pairs = pairsWithLoad(
     'preRender',
     [7.0, 7.0, 7.0, 7.0],
     [7.0, 7.0, 7.0, 7.0],
-    'ACTIVE_PARTICLES',
+    'VISIBLE_PARTICLES',
     [100, 110, 90, 100],
     [200, 180, 220, 190],
   );
   const d = decideAbab(pairs, 'preRender');
-  assert.equal(d.load.ACTIVE_PARTICLES.mutedBy, 'floor');
-  assert.ok(!d.reasons.some((r) => r.includes('ACTIVE_PARTICLES')));
+  assert.equal(d.load.VISIBLE_PARTICLES.mutedBy, 'floor');
+  assert.ok(!d.reasons.some((r) => r.includes('VISIBLE_PARTICLES')));
 });
 
 test('a base under the floor still fails when the other side is above it', () => {
@@ -255,13 +255,13 @@ test('a base under the floor still fails when the other side is above it', () =>
     'preRender',
     [7.0, 7.0, 7.0, 7.0],
     [7.0, 7.0, 7.0, 7.0],
-    'ACTIVE_PARTICLES',
+    'VISIBLE_PARTICLES',
     [100, 110, 90, 100],
     [5000, 5100, 4900, 5000],
   );
   const d = decideAbab(pairs, 'preRender');
-  assert.notEqual(d.load.ACTIVE_PARTICLES.mutedBy, 'floor');
-  assert.ok(d.reasons.some((r) => r.includes('ACTIVE_PARTICLES')));
+  assert.notEqual(d.load.VISIBLE_PARTICLES.mutedBy, 'floor');
+  assert.ok(d.reasons.some((r) => r.includes('VISIBLE_PARTICLES')));
   assert.equal(d.verdict, 'FAIL (load)');
 });
 
@@ -272,13 +272,13 @@ test('a floored key comes back under the gate once its base is large enough', ()
     'preRender',
     [7.0, 7.0, 7.0, 7.0],
     [7.0, 7.0, 7.0, 7.0],
-    'ACTIVE_PARTICLES',
+    'VISIBLE_PARTICLES',
     [50000, 50010, 49990, 50000],
     [60000, 60010, 59990, 60000],
   );
   const d = decideAbab(pairs, 'preRender');
-  assert.notEqual(d.load.ACTIVE_PARTICLES.mutedBy, 'floor');
-  assert.ok(d.reasons.some((r) => r.includes('ACTIVE_PARTICLES')));
+  assert.notEqual(d.load.VISIBLE_PARTICLES.mutedBy, 'floor');
+  assert.ok(d.reasons.some((r) => r.includes('VISIBLE_PARTICLES')));
 });
 
 // ---------------------------------------------------------------------------

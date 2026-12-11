@@ -10,16 +10,16 @@ const WEED = (await import('../../src/index.js')).default;
 const { ParticleEmitter, Decal } = WEED;
 const { bigBlast, bigBlastLayers } = await import('../../demos/bigBlastScene/bigBlast.js');
 
-/** The emitGpu calls of one blast. */
+/** The emits of one blast. */
 function callsOf(particles, radius = 240) {
-  const saved = { emitGpu: ParticleEmitter.emitGpu, stamp: Decal.stamp };
+  const saved = { emit: ParticleEmitter.emit, stamp: Decal.stamp };
   const calls = [];
-  ParticleEmitter.emitGpu = (cfg) => calls.push(structuredClone(cfg));
+  ParticleEmitter.emit = (cfg) => calls.push(structuredClone(cfg));
   Decal.stamp = () => 1;
   try {
     bigBlast(1000, 800, { particles, radius });
   } finally {
-    Object.assign(ParticleEmitter, { emitGpu: saved.emitGpu });
+    Object.assign(ParticleEmitter, { emit: saved.emit });
     Object.assign(Decal, { stamp: saved.stamp });
   }
   return calls;
@@ -42,7 +42,7 @@ test('a blast throws the particles asked for, whatever their number, in a few hu
 });
 
 test('every particle but the glow on the floor has a height, so it sorts by its place on the floor', () => {
-  const flat = callsOf(20000).filter((cfg) => cfg.heighted !== true);
+  const flat = callsOf(20000).filter((cfg) => cfg.flat === true);
   assert.deepEqual(flat.map((cfg) => cfg.count), [1]);
 });
 

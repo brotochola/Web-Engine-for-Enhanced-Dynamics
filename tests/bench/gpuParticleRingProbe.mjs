@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GPU particle rings over a window (E-161): for every GPU_PARTICLES layer of a running scene, each writer ring's
+ * GPU particle rings over a window (E-161): for every PARTICLES layer of a running scene, each writer ring's
  * groups, records and overflows a second, read from the ring headers on the main thread (GpuParticles.layers).
  * Headed Chrome, the source, detailed stats off. The bench runner's timings say what the frame costs; this says how
  * many groups the calls made and whether writers lapped live particles.

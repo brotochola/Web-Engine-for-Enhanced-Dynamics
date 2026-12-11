@@ -4,7 +4,6 @@ import { Mouse } from '../../mouse.js';
 import { Transform } from '../../../components/transform.js';
 import { Collider } from '../../../components/collider.js';
 import { DecorationComponent } from '../../../components/decorationComponent.js';
-import { ParticleComponent } from '../../../components/particleComponent.js';
 import { BulletComponent } from '../../../components/bulletComponent.js';
 import { Grid } from '../../grid.js';
 import { Camera } from '../../camera.js';
@@ -90,7 +89,7 @@ export class ToolManager {
     this._onToolMouseUp = null;
     this._onToolMouseMove = null;
 
-    this._particleCfg = { x: 0, y: 0, count: 1, texture: '_whiteCircle', lifespan: 90, scale: 1.2 };
+    this._particleCfg = { flat: true, x: 0, y: 0, count: 1, texture: '_whiteCircle', lifespan: 90, scale: 1.2 };
     this._bulletCfg = { x: 0, y: 0, vx: 12, vy: 0, damage: 0, ownerId: 0xffff, texture: 'bullet', scale: 1 };
   }
 
@@ -304,7 +303,7 @@ export class ToolManager {
         cfg.x = x;
         cfg.y = y;
         cfg.count = 1;
-        ParticleEmitter.emitFlat(cfg);
+        ParticleEmitter.emit(cfg);
       } else if (kind === 'bullet') {
         const cfg = this._bulletCfg;
         cfg.x = x;
@@ -316,29 +315,12 @@ export class ToolManager {
 
   _despawnPoolIndex(kind, idx) {
     if (kind === 'decoration') DecorationPool.despawn(idx);
-    else if (kind === 'particle') {
-      if (ParticleComponent.active && ParticleComponent.active[idx]) {
-        ParticleComponent.active[idx] = 0;
-        ParticleEmitter.returnToPool(idx);
-      }
-    } else if (kind === 'bullet') {
-      BulletPool.despawn(idx);
-    }
+    else if (kind === 'bullet') BulletPool.despawn(idx);
   }
 
   clearPool(kind) {
     if (kind === 'decoration') {
       DecorationPool.despawnAll();
-      return;
-    }
-    if (kind === 'particle') {
-      const active = ParticleComponent.active;
-      if (!active) return;
-      for (let i = 0; i < active.length; i++) {
-        if (!active[i]) continue;
-        active[i] = 0;
-        ParticleEmitter.returnToPool(i);
-      }
       return;
     }
     if (kind === 'bullet') {
@@ -574,7 +556,7 @@ export class ToolManager {
   }
 
   _populatePoolInspector(kind, index) {
-    const Comp = kind === 'decoration' ? DecorationComponent : kind === 'particle' ? ParticleComponent : BulletComponent;
+    const Comp = kind === 'decoration' ? DecorationComponent : BulletComponent;
     if (this._inspectorFloat) this._inspectorFloat.setTitle(kind + ' Inspector');
     this._setInfoText(kind, index, '');
     this._fillComponentSections([Comp]);
@@ -678,11 +660,7 @@ export class ToolManager {
     if (!this._inspectorPanelVisible) return;
 
     if (this.selectedPoolKind) {
-      const Comp = this.selectedPoolKind === 'decoration'
-        ? DecorationComponent
-        : this.selectedPoolKind === 'particle'
-          ? ParticleComponent
-          : BulletComponent;
+      const Comp = this.selectedPoolKind === 'decoration' ? DecorationComponent : BulletComponent;
       const idx = this.selectedPoolIndex;
       if (!Comp.active || !Comp.active[idx]) {
         this.clearSelection();
@@ -865,10 +843,6 @@ export class ToolManager {
       active = DecorationComponent.active;
       xs = DecorationComponent.x;
       ys = DecorationComponent.y;
-    } else if (kind === 'particle') {
-      active = ParticleComponent.active;
-      xs = ParticleComponent.x;
-      ys = ParticleComponent.y;
     } else {
       active = BulletComponent.active;
       xs = BulletComponent.x;

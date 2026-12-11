@@ -29,11 +29,11 @@ const SHADERS = {
 };
 const EVERYWHERE = new Float32Array([-1e9, -1e9, 1e9, 1e9]);
 
-function setup(opts = {}, maxParticles = 64) {
-  const layers = { smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles, gpuRings: { main: 1, logic: 0, particle: 0 } } };
+function setup(opts = {}, maxParticles = 128) {
+  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   const shared = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(shared, 0, 1)[0] = 1;
@@ -60,7 +60,7 @@ function setup(opts = {}, maxParticles = 64) {
   };
 }
 
-const emit = (count, lifespan = 5000, extra = {}) => ParticleEmitter.emitGpu({ layer: 'smoke', count, x: 0, y: 0, lifespan, ...extra });
+const emit = (count, lifespan = 5000, extra = {}) => ParticleEmitter.emit({ layer: 'smoke', count, x: 0, y: 0, lifespan, ...extra });
 /** What each Buffer.update of `buffer` sends: [first item, items]. */
 function updatesOf(buffer, itemBytes) {
   const sent = [];
@@ -175,7 +175,7 @@ test('WebGL: the ring\'s arrays are textures, sent the same pieces', { concurren
     assert.deepEqual(Object.keys(draw.geometry.attributes), ['aQuad'], 'the corner is the only attribute');
   } finally {
     restore();
-    assert.ok(textures.made.length === 6 && textures.made.every((source) => source.destroyed), 'the two textures of the three rings go with the layer');
+    assert.ok(textures.made.length === 4 && textures.made.every((source) => source.destroyed), 'the two textures of the two rings go with the layer');
   }
 });
 

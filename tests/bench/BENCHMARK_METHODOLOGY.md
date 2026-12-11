@@ -11,7 +11,7 @@ measured (the catalog, the kernels, the stress scenes) is
 then reads every worker's stats for the measured window and writes one JSON report.
 
 - **What it reads.** Each worker publishes its stats in shared memory every frame: `STEP_MS` (the wall time
-  of its `update()`), `WAIT_MS`, the load counts (`BODY_COUNT`, `ACTIVE_PARTICLES`, `VISIBLE_ENTITIES`,
+  of its `update()`), `WAIT_MS`, the load counts (`BODY_COUNT`, `VISIBLE_PARTICLES`, `VISIBLE_ENTITIES`,
   `RENDER_QUEUE_SIZE`, …) and, with detailed stats on, its sub-timers (`COLLECT_MS`, `EMIT_MS`, `BOX2D_MS`,
   …). The runner samples them every 100 ms (`--sample-interval-ms`) and reports, per worker, the average of
   the samples (`statsSamplesAverage`), grouped by kind (`workersByType`). A sample is the last frame's

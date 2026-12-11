@@ -31,7 +31,7 @@ const TIME_ORIGIN = performance.timeOrigin;
  * E-174: the wall time of this realm's current frame (ms since the epoch), noted by its frame loop
  * (AbstractWorker._runFrame, Scene's loop through _stepSimFrame); NaN in a realm that runs none. A running clock's
  * read took the wall time from performance.now() (about 170 ns in Chrome 156, 320 with timeOrigin), which more than
- * doubled a busy emitGpu caller's call; the hold it serves is a hundred milliseconds, far coarser than a frame.
+ * doubled a busy emit caller's call; the hold it serves is a hundred milliseconds, far coarser than a frame.
  */
 // N-158: a worker's frame loop writes [0] itself (a setter would take the time as an argument, a heap number where the
 // loop does not inline it).

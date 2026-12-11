@@ -1,8 +1,8 @@
 // A scene's shared buffers for the pool-width tests (E-129): createSceneSharedBuffers on a scene of 16 entities (or `entities`)
-// with the particle, decoration and bullet pools asked for, the default WASM switches unless `wasm` says
+// with the decoration and bullet pools asked for, the default WASM switches unless `wasm` says
 // otherwise, and the stated decoration attachments, sway grid and world. `physics: false` is a scene without physics,
 // with RigidBody and Collider as a Scene always has them (the bullets' kernel needs them). The main thread's statics
-// (ParticleEmitter, DecorationPool, DecorationSpatial, BulletPool and the components) end up bound to them.
+// (DecorationPool, DecorationSpatial, BulletPool and the components) end up bound to them.
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
@@ -17,7 +17,7 @@ class Holder extends GameObject {}
 Holder.components = [SpriteRenderer];
 
 /**
- * @param {{ entities?: number, staggeredUpdates?: boolean, particles?: number, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
+ * @param {{ entities?: number, staggeredUpdates?: boolean, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
  *   swayBuckets?: number, world?: [number, number], cellSize?: number, physics?: boolean }} [opts]
  */
 export function buildPoolScene(opts = {}) {
@@ -42,7 +42,7 @@ export function buildPoolScene(opts = {}) {
         worldHeight,
         canvasWidth: 1920,
         canvasHeight: 1080,
-        particle: { maxParticles: opts.particles ?? 0, decals: false, swayFrequencyBuckets: opts.swayBuckets ?? 0 },
+        particle: { maxParticles: 0, decals: false, swayFrequencyBuckets: opts.swayBuckets ?? 0 },
         decoration: { maxDecorations: opts.decorations ?? 0, maxAttachedDecorationsPerEntity: opts.maxAttached ?? 0, swayDecimation: 1 },
         bullet: { maxBullets: opts.bullets ?? 0, maxImpactsPerFrame: 64 },
         physics: { maxJoints: 0, ...(noPhysics ? { enabled: false } : null) },

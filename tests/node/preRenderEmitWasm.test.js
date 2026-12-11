@@ -9,9 +9,8 @@
 // longer than the queue. W4d: with BulletComponent in the memory, the bullet and trail rows too (hidden,
 // short and -0 trails, offsets, a bullet without a first frame). With LightEmitter and Transform there, the glow rows
 // (hidden by their scale or their alpha, NaN and -0 roots and offsets, every glow strength, the entity's zIndex). With
-// ParticleComponent there (the particle memory placed in it), the particle rows (zenithal, flat and plain, flipped,
-// the alpha fade on and off, the white circle and a texture past the animations). With the LiquidFun render buffer
-// and pre-render's previous positions there, the LiquidFun rows (interpolated or not, with and without baseAlpha).
+// the LiquidFun render buffer and pre-render's previous positions there, the LiquidFun rows (interpolated or not, with
+// and without baseAlpha).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -19,7 +18,6 @@ import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Layer } from '../../src/core/layer.js';
@@ -28,7 +26,6 @@ import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQue
 import { depthFootCode } from '../reference/renderMathJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
-import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
 import { liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 import {
   bindPreRenderEmit,
@@ -42,14 +39,12 @@ import {
   EMIT_WARN_DECO_START,
   EMIT_WARN_NO_ANIM,
   EMIT_WARN_NO_START,
-  EMIT_WARN_PARTICLE_START,
   EMIT_WARN_LF_START,
   EMIT_Y_SORT,
   bumpEmitDecorationEpoch,
   writeEmitBulletColumns,
   writeEmitColumns,
   writeEmitGlowColumns,
-  writeEmitParticleColumns,
   writeEmitLiquidFunColumns,
   writeEmitTextures,
   writePersistColumns,
@@ -130,7 +125,7 @@ function textureMetadata() {
   };
 }
 
-async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persist = false, bullets = false, lights = false, particles = false, alphaFade = 0, liquidFun = false, interpolate = false, noBaseAlpha = false, customLayer = false, keyed = false, keyedDecorations = false, keyedLiquidFun = false, keyedParticles = false, faces = false, feet = false }) {
+async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persist = false, bullets = false, lights = false, liquidFun = false, interpolate = false, noBaseAlpha = false, customLayer = false, keyed = false, keyedDecorations = false, keyedLiquidFun = false, faces = false, feet = false }) {
   const caps = gpuQueueCaps(maxItems, { enabled: false });
   // W4d: with `bullets`, BulletComponent in the memory where the scene puts it (the bullet tick's regions, W19).
   // With `lights`, LightEmitter in the emit's blocks and Transform's pose in the collect's (a scene without physics).
@@ -151,7 +146,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
     lightBytes: lights ? LightEmitter.getBufferSize(N) : 0,
-    particleBytes: particles ? particleMemoryBytes(POOL, ParticleComponent.getBufferSize(POOL)) : 0,
     liquidFun: liquidFun ? { maxCount: LFN, renderBytes: liquidFunRenderByteSize(LFN) } : null,
     customLayers: customLayer ? [{ layerId: CL, maxItems: CLMAX, queueBytes: computeBufferSize(CLMAX) }] : [],
     // E-177: with `keyed`, the keyed frames' resync header (and the main queue's key column and flags bound).
@@ -160,14 +154,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     keyedDecorations: keyed && keyedDecorations ? DECOS : 0,
     // E-194: with `keyedLiquidFun` too, the LiquidFun particles' records (keyed by index past the decorations).
     keyedLiquidFun: keyed && liquidFun && keyedLiquidFun ? LFN : 0,
-    // E-492: with `keyedParticles` too, the particle slots (keyed by slot past the LiquidFun particles, no records).
-    keyedParticles: keyed && particles && keyedParticles ? POOL : 0,
   }, null, null, false, collect);
   const e = m.layout.emit;
-  // With `particles`, the particle memory in its region of this one, as the scene places it.
-  const pm = particles
-    ? createParticleMemory(POOL, ParticleComponent.getBufferSize(POOL), { memory: m.memory, baseByte: e.particleMemoryByte, bytes: e.particleMemoryBytes })
-    : null;
   const buffers = {
     componentData: {
       ...coreComponentData(N),
@@ -176,7 +164,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
       DecorationComponent: m.buffer,
       // What the rows of other types read in the JS run (the kernel leaves those rows to it).
       LightEmitter: lights ? m.buffer : new SharedArrayBuffer(LightEmitter.getBufferSize(N)),
-      ParticleComponent: particles ? m.buffer : new SharedArrayBuffer(ParticleComponent.getBufferSize(POOL)),
       BulletComponent: bullets ? m.buffer : new SharedArrayBuffer(BulletComponent.getBufferSize(POOL)),
     },
     componentDataByte: {
@@ -185,7 +172,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
       DecorationComponent: e.decorationByte,
       ...(bullets ? { BulletComponent: m.layout.collect.bullets.componentByte } : {}),
       ...(lights ? { LightEmitter: e.lightEmitterByte } : {}),
-      ...(particles ? { ParticleComponent: pm.layout.componentByte } : {}),
     },
     // With `liquidFun`, the render buffer in its region of the memory, as the scene places it.
     ...(liquidFun ? { liquidFunRender: m.buffer, liquidFunRenderByte: e.liquidFunRenderByte } : {}),
@@ -201,7 +187,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     buffers,
     extra: {
       maxDecorations: DECOS,
-      maxParticles: POOL,
       maxBullets: POOL,
       liquidFunMaxCount: liquidFun ? LFN : 0,
       textureMetadata: meta,
@@ -245,10 +230,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   }
   assert.equal(SpriteRenderer.scaleX.buffer, m.buffer, 'SpriteRenderer is in the memory');
   assert.equal(LightEmitter.color.buffer === m.buffer, lights, `LightEmitter is ${lights ? '' : 'not '}in the memory`);
-  assert.equal(ParticleComponent.x.buffer === m.buffer, particles, `ParticleComponent is ${particles ? '' : 'not '}in the memory`);
-  worker.zenithalMaxHeight = 220;
-  worker.zenithalScaleFactor = 0.5;
-  worker.zenithalAlphaFade = alphaFade;
   if (liquidFun) {
     assert.equal(worker.liquidFun.x.buffer, m.buffer, 'the LiquidFun render buffer is in the memory');
     assert.equal(worker._prevLfX.buffer, m.buffer, 'and the previous positions');
@@ -374,27 +355,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     Transform.z[i] = i % 4 === 0 ? 0 : i % 7 === 0 ? -0 : (i % 37) * 3.5 - 10;
   }
 
-  // Particles: zenithal (heights above and below the floor, -0, NaN), zenithal and flat, flat, plain; flipped either way;
-  // texture 0 (the white circle), an animation, one past the animations.
-  const rp = rng(seed ^ 0x9a27);
-  const pc = ParticleComponent;
-  for (let s = 0; s < POOL; s++) {
-    pc.x[s] = rp() * 4000;
-    pc.y[s] = rp() * 3000;
-    pc.z[s] = s % 13 === 0 ? NaN : s % 9 === 0 ? -0 : s % 5 === 0 ? rp() * 30 : -rp() * 400;
-    pc.scaleX[s] = 0.1 + rp() * 2;
-    pc.scaleY[s] = 0.1 + rp() * 2;
-    pc.flipX[s] = s % 3 === 0 ? 1 : 0;
-    pc.flipY[s] = s % 4 === 0 ? 1 : 0;
-    pc.rotC[s] = Math.cos(s * 0.9);
-    pc.rotS[s] = Math.sin(s * 0.9);
-    pc.alpha[s] = rp();
-    pc.tint[s] = (rp() * 0xffffff) >>> 0;
-    pc.textureId[s] = s % 6 === 0 ? 0 : s % 11 === 0 ? meta.animationFrameStart.length + 5 : 1 + (s % 10);
-    pc.viewMode[s] = s % 2 === 0 ? 1 : 0;
-    pc.flat[s] = s % 7 === 0 ? 1 : 0;
-  }
-
   // LiquidFun particles: interpolated from a previous position (the first 12 with `interpolate`) or not, a baseAlpha
   // (missing on a second run), texture 0, an animation, one past the animations.
   if (liquidFun) {
@@ -427,7 +387,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   const types = [];
   const indices = [];
   let other = 0;
-  let pnext = 0;
   let lfnext = 0;
   // E-177: with `keyed`, each sprite an entity of its own, as the emit writes one row an entity (the same draws, so the
   // other rows are the same).
@@ -441,11 +400,10 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
       indices.push(keyed ? unique[un++ % N] : pickEntity);
     }
     else if (pick < (bullets ? 0.75 : 0.92)) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
-    else if (particles && k % 3 === 1) { types.push(1); indices.push(pnext++ % POOL); }
     else if (liquidFun && k % 3 === 2) { types.push(7); indices.push(lfnext++ % LFN); }
     else if (lights && k % 3 !== 0) { types.push(3); indices.push((k * 7919) % N); }
-    else if (bullets) { types.push([1, 3, 4, 5][other % 4]); indices.push((other >> 2) % POOL); other++; }
-    else { types.push([1, 3, 4, 5][k % 4]); indices.push(k % POOL); }
+    else if (bullets) { types.push([3, 4, 5][other % 3]); indices.push(Math.floor(other / 3) % POOL); other++; }
+    else { types.push([3, 4, 5][k % 3]); indices.push(k % POOL); }
   }
   const qViews = () => ({ x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ });
   const q = qViews();
@@ -479,7 +437,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
 
   const b = await bindPreRenderEmit(m.memory, e);
   assert.ok(writeEmitTextures(b, meta), 'the metadata fits the tables');
-  return { worker, m, b, source, types, indices, count, maxItems, snapshot, restore, ySort, bullets, lights, particles, liquidFun, interpolate, customLayer, keyed };
+  return { worker, m, b, source, types, indices, count, maxItems, snapshot, restore, ySort, bullets, lights, liquidFun, interpolate, customLayer, keyed };
 }
 
 /** DX-GPUANIM phase 4: preRenderEmit.c half_bits (a positive float's f16 bits, the mantissa truncated; 0 otherwise). */
@@ -638,9 +596,8 @@ function hex(bytes, at, n) {
 }
 
 /**
- * Both sides wrote a NaN in the float word at byte `at`. A zenithal particle's NaN height gives a NaN alpha: V8's
- * Math.min and Math.max make the CPU's own NaN for it (sign set on x64, clear on ARM), the kernel keeps its input's. A NaN
- * is a NaN whatever its bits (v0.17's measure:all of world3d: these tests failed on Linux and Windows ARM).
+ * Both sides wrote a NaN in the float word at byte `at`. A NaN is a NaN whatever its bits: the CPU's own has its sign
+ * set on x64 and clear on ARM, and the JS and the kernel may make it at different operations.
  */
 function bothNaN(a, b, at) {
   const nan = (bytes) => Number.isNaN(new DataView(bytes.buffer, bytes.byteOffset + at, 4).getFloat32(0, true));
@@ -666,7 +623,7 @@ async function runCase(t, opts) {
   const n = Math.min(count, maxItems);
   /** The rows the kernel writes: sprites and decorations, and (W4d) bullets and trails with their component in the memory. */
   const ours = (type) => type === 0 || type === 2 || (k.bullets && (type === 4 || type === 5)) || (k.lights && type === 3)
-    || (k.particles && type === 1) || (k.liquidFun && type === 7);
+    || (k.liquidFun && type === 7);
   if (k.liquidFun) {
     // The LiquidFun rows reach every case the kernel copies.
     const seen = new Set();
@@ -678,20 +635,6 @@ async function runCase(t, opts) {
     }
     const expected = ['at its position', 'no texture', 'texture', 'white', ...(k.interpolate ? ['interpolated'] : [])];
     assert.deepEqual([...seen].sort(), expected.sort());
-  }
-  if (k.particles) {
-    // The particle rows reach every branch the kernel copies.
-    const seen = new Set();
-    for (let r = 0; r < n; r++) {
-      if (types[r] !== 1) continue;
-      const s = k.indices[r];
-      const zen = s % 2 === 0;
-      const flat = s % 7 === 0;
-      seen.add(zen && !flat ? 'zenithal' : zen ? 'zenithal flat' : flat ? 'flat' : 'plain');
-      seen.add(s % 6 === 0 ? 'white' : s % 11 === 0 ? 'no texture' : 'texture');
-      if (s % 3 === 0 && s % 4 === 0) seen.add('flipped both');
-    }
-    assert.deepEqual([...seen].sort(), ['flat', 'flipped both', 'no texture', 'plain', 'texture', 'white', 'zenithal', 'zenithal flat']);
   }
   if (k.lights) {
     // The glow rows reach every case the kernel copies.
@@ -744,7 +687,7 @@ async function runCase(t, opts) {
     assert.equal(written, n);
     // The kernel's warnings: not the builtin lookups, nor a bullet's when the bullet rows are left to the JS.
     const kernelWarn = (w) => !w.startsWith('name:') && (k.bullets || !w.startsWith('frameStart:bullet:'))
-      && (k.particles || !w.startsWith('frameStart:particle:')) && (k.liquidFun || !w.startsWith('frameStart:liquidFun:'));
+      && (k.liquidFun || !w.startsWith('frameStart:liquidFun:'));
     jsFrames.push({ snap: k.snapshot(), warns: warns.filter(kernelWarn).sort() });
   }
   worker._warnMissingTexture = realWarn;
@@ -780,8 +723,6 @@ async function runCase(t, opts) {
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource), 'every column is in the memory');
     assert.equal(writeEmitBulletColumns(b, BulletComponent, worker._resolveBuiltinTextureId('_bulletTrail')), k.bullets, 'the bullet columns');
     assert.equal(writeEmitGlowColumns(b, LightEmitter, Transform, worker._resolveBuiltinTextureId('_lightHalo')), k.lights, 'the glow columns');
-    assert.equal(writeEmitParticleColumns(b, ParticleComponent, worker._resolveBuiltinTextureId('_whiteCircle'),
-      worker.zenithalMaxHeight, worker.zenithalScaleFactor, worker.zenithalAlphaFade), k.particles, 'the particle columns');
     const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
     assert.equal(writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
       worker._resolveBuiltinTextureId('_whiteCircle')), k.liquidFun, 'the LiquidFun columns');
@@ -891,7 +832,6 @@ function warnKey(worker, idx, kind) {
   }
   if (kind === EMIT_WARN_DECO_START) return `frameStart:decoration:${DecorationComponent.textureId[idx]}`;
   if (kind === EMIT_WARN_BULLET_START) return `frameStart:bullet:${BulletComponent.textureId[idx]}`;
-  if (kind === EMIT_WARN_PARTICLE_START) return `frameStart:particle:${ParticleComponent.textureId[idx]}`;
   if (kind === EMIT_WARN_LF_START) return `frameStart:liquidFun:${worker.liquidFun.textureId[idx]}`;
   return `kind ${kind}`;
 }
@@ -1424,7 +1364,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
     { ySort: false, keyed: true, seed: 0x331 },
     { ySort: true, keyed: true, keyedDecorations: true, faces: true, allColumns: true, seed: 0x332 },
     { ySort: true, faces: true },
-    { ySort: true, bullets: true, lights: true, particles: true, seed: 0x320 },
+    { ySort: true, bullets: true, lights: true, seed: 0x320 },
   ];
   for (const opts of cases) {
     const k = await setup(opts);
@@ -1471,8 +1411,6 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
         }
         writeEmitBulletColumns(b, BulletComponent, w._resolveBuiltinTextureId('_bulletTrail'));
         writeEmitGlowColumns(b, LightEmitter, Transform, w._resolveBuiltinTextureId('_lightHalo'));
-        writeEmitParticleColumns(b, ParticleComponent, w._resolveBuiltinTextureId('_whiteCircle'),
-          w.zenithalMaxHeight, w.zenithalScaleFactor, w.zenithalAlphaFade);
         const tilesDirty = w.renderQueueTileMode !== null && (w._faces || w._tiledTileColumns.has(w.renderQueueTileMode));
         const flags = EMIT_SORT_KEY | (k.ySort ? EMIT_Y_SORT : 0) | (tilesDirty ? EMIT_TILES_DIRTY : 0) | EMIT_BOUNDS;
         assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n, `frame ${f}: rows`);
@@ -1511,17 +1449,11 @@ test('the emit kernel writes the glow rows emitSpriteQueue writes, LightEmitter 
   await runCase(t, { ySort: false, lights: true, bullets: true, seed: 0x6108 });
 });
 
-test('the emit kernel writes the particle rows emitSpriteQueue writes, the particle memory in the render-queue memory', async (t) => {
-  await runCase(t, { ySort: true, particles: true, seed: 0x9a71 });
-  await runCase(t, { ySort: false, particles: true, alphaFade: 0.8, seed: 0x9a72 });
-  await runCase(t, { ySort: true, particles: true, lights: true, bullets: true, alphaFade: 2.5, seed: 0x9a73 });
-});
-
 test('the emit kernel writes the LiquidFun rows emitSpriteQueue writes, its render buffer in the render-queue memory', async (t) => {
   await runCase(t, { ySort: true, liquidFun: true, interpolate: true, seed: 0x1f01 });
   await runCase(t, { ySort: false, liquidFun: true, interpolate: false, seed: 0x1f02 });
-  // Without baseAlpha (the JS multiplies by 1), with particles in the memory too.
-  await runCase(t, { ySort: true, liquidFun: true, interpolate: true, particles: true, noBaseAlpha: true, seed: 0x1f03 });
+  // Without baseAlpha (the JS multiplies by 1).
+  await runCase(t, { ySort: true, liquidFun: true, interpolate: true, noBaseAlpha: true, seed: 0x1f03 });
 });
 
 // Close-out group B. A custom sprite layer's queue goes through the same emit (buildCustomLayerQueues): its collector
@@ -1530,7 +1462,7 @@ test('the emit kernel writes the LiquidFun rows emitSpriteQueue writes, its rend
 // the JS loop against the kernel, from the same start: the layer's queue and the animation state.
 test('a custom layer\'s queue through the emit kernel is the one the JS writes', async (t) => {
   for (const ySort of [true, false]) {
-    const k = await setup({ ySort, bullets: true, lights: true, particles: true, liquidFun: true, customLayer: true, seed: ySort ? 0xc1a1 : 0xc1a2 });
+    const k = await setup({ ySort, bullets: true, lights: true, liquidFun: true, customLayer: true, seed: ySort ? 0xc1a1 : 0xc1a2 });
     const { worker, m } = k;
     const entry = worker._customLayerEntries[0];
     assert.ok(entry && entry.layerId === CL, 'the worker made the layer');
@@ -1786,7 +1718,7 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
   // Every row type's columns in the memory, as the scene lays them (close-out group B): the kernel writes every row.
   const cases = [[true, 0x9a74, false], [false, 0xc0ffee, false], [true, 0xdecade, true], [false, 0xb2b, true]];
   for (const [ySort, seed, liquidFun] of cases) {
-    const k = await setup({ ySort, bullets: true, lights: true, particles: true, liquidFun, interpolate: liquidFun, alphaFade: 0.6, seed });
+    const k = await setup({ ySort, bullets: true, lights: true, liquidFun, interpolate: liquidFun, seed });
     const { worker, source } = k;
     const bound = worker._emitWasm;
     assert.ok(bound, 'the worker bound the kernel at init');
@@ -2101,7 +2033,7 @@ test('persist_frame misses on a frame with an Adobe root, which it held last tim
 async function runWiredPersist(t, cases, casters) {
   for (const { ySort, seed } of cases) {
     // Every row type's columns in the memory, as the scene lays them: a persist frame's other rows go through the kernel too.
-    const k = await setup({ ySort, seed, persist: true, bullets: true, lights: true, particles: true, liquidFun: true, interpolate: true });
+    const k = await setup({ ySort, seed, persist: true, bullets: true, lights: true, liquidFun: true, interpolate: true });
     // No ShadowCaster: its columns unbound, as in a scene that never registered it (the next setup binds them).
     if (!casters) for (const c of ['active', 'heightMultiplier', 'anchorOffsetX', 'anchorOffsetY']) ShadowCaster[c] = null;
     await withPersistOrder(ySort, async () => {
@@ -2423,46 +2355,14 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
   recs.set(saved);
 });
 
-// E-492: with the keyed particle slots laid out, a particle row's key is its slot past the keyed LiquidFun particles,
-// marked on every row (Pixi's keyed pack sends its statics only where its texture does not hold them); without them, and
-// past them, the row has no key.
-test('E-492: the emit keys a particle by its slot past the keyed LiquidFun particles, every row marked', async () => {
-  for (const keyedParticles of [true, false]) {
-    const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, particles: true, keyedParticles });
-    const { worker: w, b, source, count, maxItems } = k;
-    assert.equal(b.pKeyedCount, keyedParticles ? POOL : 0, 'the keyed slots');
-    assert.equal(b.pKeyBase, N + DECOS, 'past the keyed decorations (no LiquidFun particles here)');
-    const n = Math.min(count, maxItems);
-    const kernelSource = { ...source, persist: true };
-    SpriteRenderer.keyedDirty.fill(1);
-    for (let f = 0; f < 3; f++) {
-      w._clockNow = clockAt(f);
-      assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-      assert.ok(writeEmitParticleColumns(b, ParticleComponent, w._resolveBuiltinTextureId('_whiteCircle'),
-        w.zenithalMaxHeight, w.zenithalScaleFactor, w.zenithalAlphaFade));
-      const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-      assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-      let rows = 0;
-      for (let r = 0; r < n; r++) {
-        if (w._renderableType[r] !== 1) continue;
-        rows++;
-        const p = w._renderableIndex[r];
-        const want = keyedParticles ? ((N + DECOS + p) | KEY_CHANGED) >>> 0 : 0xffffffff;
-        if (w.renderQueueKey[r] !== want) assert.fail(`frame ${f} row ${r}: particle ${p}'s key ${w.renderQueueKey[r]}, not ${want}`);
-      }
-      assert.ok(rows > 20, `frame ${f}: particle rows drawn (${rows})`);
-    }
-  }
-});
-
-// N-220: the gate slots of the bullets, glows, particles and LiquidFun (bActive, lColor, pcX, lfX) were written only by
+// N-220: the gate slots of the bullets, glows and LiquidFun (bActive, lColor, lfX) were written only by
 // their own column writers, and a frame whose table only writeEmitColumns wrote (the persist path's callers, the ASan
 // harness) read what an earlier frame left there: an address past the memory trapped emit_rows in trail_row. Every
 // table now starts its frame with the gates shut; a writer opens its own.
-test('N-220: a frame through writeEmitColumns alone reads no stale gate (bullets, glows, particles, LiquidFun)', async () => {
-  const GATES = ['bActive', 'lColor', 'pcX', 'lfX'];
+test('N-220: a frame through writeEmitColumns alone reads no stale gate (bullets, glows, LiquidFun)', async () => {
+  const GATES = ['bActive', 'lColor', 'lfX'];
   const SLOT = Object.fromEntries(GATES.map((name) => [name, EMIT_SLOTS.indexOf(name)]));
-  const k = await setup({ ySort: true, bullets: true, lights: true, particles: true });
+  const k = await setup({ ySort: true, bullets: true, lights: true });
   const { worker: w, b, source, count, maxItems } = k;
   const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
   const frame = () => {

@@ -8,7 +8,8 @@ Engine-focused notes for the current `src/` architecture.
 |---|---|
 | Entity indices | `config.entityIdWidth` **'auto'** (default): `Uint16` (`0..65534`) while the scene's pools hold at most 65535 entities, `Uint32` past that, ceiling **1048575**. `16` or `32` forces one |
 | Total pooled entities | `65535` at 16-bit ids, `1048575` at 32, with physics too (Box2D's tables are sized from the scene: about 1.1 KB of Box2D memory a body, so raise `physics.wasmMemoryMB` with the count) |
-| Particle / decoration / bullet pools | `particle.maxParticles`, `decoration.maxDecorations`, `bullet.maxBullets`, each up to **1048575**. A pool of at most 65535 keeps `Uint16` slot ids (`0..65534`); past that it takes `Uint32` ones, decided per pool from its own maximum, whatever `entityIdWidth` is |
+| Decoration / bullet pools | `decoration.maxDecorations`, `bullet.maxBullets`, each up to **1048575**. A pool of at most 65535 keeps `Uint16` slot ids (`0..65534`); past that it takes `Uint32` ones, decided per pool from its own maximum, whatever `entityIdWidth` is |
+| Particles | `particle.maxParticles` (the entities' layer, up to **1048575**) and a particle layer's `maxParticles`. A particle has no slot id: each thread that emits has a ring of the next power of two of it ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)) |
 | QuerySystem component mask width | `64` components |
 | QuerySystem entity-type mask width | `64` entity types |
 | Spatial grid cells | No 65535 cap. The neighbor-cell cache is `Uint16` until `totalCells > 65535`, then `Uint32` |
@@ -906,7 +907,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `spatialWorker` | 1..N | Grid rebuild + neighbor lists |
 | `physics` (classic) | 0..1 | Box2D **3.2.0** WASM host + contact/joint sync. **0** when `physics.enabled` is `false` |
 | `logicWorker` | 1..N | Entity tick + callbacks + lifecycle |
-| `particleWorker` | 1 | Particles, decals, nav, visibility buffers |
+| `particleWorker` | 1 | Decals, nav, bullets, visibility buffers |
 | `preRenderWorker` | 1 | Animation + render queue build. One writer; there is no `numberOfPreRenderWorkers` |
 | `pixiWorker` | 1 | OffscreenCanvas/Pixi draw |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |
@@ -1232,7 +1233,7 @@ Which blend a layer draws with depends on how many passes it takes. `blendMode` 
 | Sprite layer without a look, MESH layer without a look, world-rect layer | one pass, straight to the screen | that pass | that pass instead, when the config sets it |
 | Sprite or LiquidFun layer with a look, MESH layer with a look | the contents into the layer's render texture, then the look over the screen | the look's pass | the contents' pass (default normal) |
 | MESH layer with `alphaBySun` or `sunProjected` and no look | the fill into a render texture, composed once | the composite | the fill (default normal) |
-| GPU particle layer | one pass | that pass | — |
+| Particle layer | one pass | that pass | — |
 
 So `fx: { blendMode: BLEND_MODES.ADD }` is an additive sprite layer, and `shader: { containerBlend }` is only for the pass into a render texture. (Up to 0.14, a layer drawn in one pass ignored `blendMode` and drew with `containerBlend`, normal by default.)
 
@@ -1350,7 +1351,7 @@ layers: {
 - **`resolution`** on a pass, over 0 and up to 1 (default 1), is its target's size over the layer's. The last pass draws
   the layer, at the layer's own `resolution`.
 - The layer's uniforms are every pass's. `scaleMode` is how each one samples what it reads.
-- SPRITES, MESH, DENSITY, COMPUTE, GPU_PARTICLES and SCREEN layers take passes; a `worldRect` layer and the scenery kinds
+- SPRITES, MESH, DENSITY, COMPUTE, PARTICLES and SCREEN layers take passes; a `worldRect` layer and the scenery kinds
   do not (an error at load).
 
 The platformer's bloom is these two passes.
@@ -1410,18 +1411,18 @@ Two ways to fill a shader layer’s density RT:
 | Path | Enum | How density is built |
 |------|------|----------------------|
 | **Sprite density** (default) | `LAYER_DENSITY_SOURCE.SPRITES` | Route sprites / `LiquidFun.emit({ texture, scale, layer: 'name' })` into the layer queue; atlas kernel (`_metaball` / `_lightGradient`). |
-| **Buffer density** | `LAYER_DENSITY_SOURCE.LIQUID_FUN` | Engine reads LiquidFun HEAP **and** CPU ParticleEmitter poses whose `layerMask` includes this layer; procedural soft kernels (no atlas, no type-7/type-1 queue). |
+| **Buffer density** | `LAYER_DENSITY_SOURCE.LIQUID_FUN` | Engine reads the LiquidFun particles whose `layerMask` includes this layer; procedural soft kernels (no atlas, no type-7 queue). |
 
 Look fragment is unchanged: samples `uTexture` (density) and applies threshold / foam / color. Author only the look frag + uniforms; engine owns the splat when configured.
 
 ### Compute layers (`LAYER_COMPUTE_SOURCE`)
 
-WebGPU-only. A compute layer has `maxItems: 0` (no sprite queue). The look draws a fullscreen field; colliders whose `layerMask` includes that name are packed into storage buffers. `shader.maxParticles > 0` also packs layer particles (LiquidFun HEAP + CPU ParticleEmitter, `x,y,vx,vy`) into the engine `particles` SSBO. Scene declares textures, extra buffers, and the pass graph. Bind layouts are inferred from WGSL `@group`/`@binding` (optional `compute.layouts` override). Engine packs bodies (and particles when capped), sizes storage textures from the canvas (optional `compute.size.scale`), writes a 16-float Frame prefix (time, camera, zoom, canvas, world, previous camera, particleCount), dispatches, and pins the `look: true` texture as `uTexture`. Look shaders that declare `uTime` / `uCameraPos` / `uZoom` / `uCanvasSize` / `uWorldSize` / `uViewSize` / `uDt` are filled every frame. See [`COMPUTE_LAYERS.md`](./COMPUTE_LAYERS.md).
+WebGPU-only. A compute layer has `maxItems: 0` (no sprite queue). The look draws a fullscreen field; colliders whose `layerMask` includes that name are packed into storage buffers. `shader.maxParticles > 0` also packs the layer's LiquidFun particles (`x,y,vx,vy`) into the engine `particles` SSBO. Scene declares textures, extra buffers, and the pass graph. Bind layouts are inferred from WGSL `@group`/`@binding` (optional `compute.layouts` override). Engine packs bodies (and particles when capped), sizes storage textures from the canvas (optional `compute.size.scale`), writes a 16-float Frame prefix (time, camera, zoom, canvas, world, previous camera, particleCount), dispatches, and pins the `look: true` texture as `uTexture`. Look shaders that declare `uTime` / `uCameraPos` / `uZoom` / `uCanvasSize` / `uWorldSize` / `uViewSize` / `uDt` are filled every frame. See [`COMPUTE_LAYERS.md`](./COMPUTE_LAYERS.md).
 
 ```javascript
 this.setLayer('fire');
 this.setFeedBits(1); // scene bit 0 (burning boxes ignite); engine ORs static onto bit 1
-// shader.maxParticles > 0: LiquidFun + CPU particles with that bit also feed the same compute layer
+// shader.maxParticles > 0: LiquidFun particles with that bit also feed the same compute layer
 ```
 
 
@@ -1489,7 +1490,7 @@ Layer.get('dulceDeLeche').setSplatRadius(56); // live kernel size
 | `LAYER_SPLAT_FALLOFF` | `QUADRATIC` (`0` active), `SMOOTHSTEP` / `GAUSSIAN` (reserved; normalize accepts, splat FS still uses quadratic in v1) | Soft-disk alpha curve |
 | `LAYER_SCALE_MODE` | `LINEAR` (`0`), `NEAREST` (`1`) — Pixi string only at RT create | Pixi upsample filter when `resolution < 1` (not MSAA/FXAA) |
 | `LAYER_FEEDER_KIND` | `NONE` `BUILTIN` `SPRITES` `DENSITY` `COMPUTE` `MESH` — `Uint8` in layer config SAB | How a layer consumes subscriptions |
-| `LAYER_KIND` | `sprites` `cover` `static` `tiling` `tilemap` `density` `compute` `mesh` `decals` `shadows` `lighting` | Layer content / pipeline kind |
+| `LAYER_KIND` | `sprites` `cover` `static` `tiling` `tilemap` `density` `compute` `mesh` `particles` `screen` `decals` `shadows` `lighting` | Layer content / pipeline kind |
 
 v1 is an LF-only density layer (mixed sprites on the same layer are ignored). Debug Layers panel shows **Density: liquidFun**; shader `(none)` still bypasses the look pass and shows the raw density RT.
 
@@ -1597,13 +1598,13 @@ const name = this.layerName;   // 'water', 'entities', etc.
 
 ### Routing Particles, Decorations, and Bullets to Layers
 
-Any renderable type can subscribe via `layer` / `layers`:
+Decorations and bullets subscribe via `layer` / `layers`. A particle names the layer that holds it in its emit's `layer`: a `LAYER_KIND.PARTICLES` layer, which has no sprite queue and no subscribers:
 
 ```javascript
 WEED.ParticleEmitter.emit({
   x: this.x, y: this.y,
   texture: 'spark',
-  layer: 'foregroundFx',
+  layer: 'foregroundFx', // a layer of kind LAYER_KIND.PARTICLES
 });
 
 WEED.Decoration.spawn({
@@ -1622,7 +1623,7 @@ WEED.BulletPool.spawn({
 this.lightEmitter.glowLayer = 'glow';
 ```
 
-Omit `layer`/`layers` → entities bit. See `docs/guide/LAYER_ROUTING.md`.
+Omit `layer`/`layers` → entities bit; a particle with no `layer` is one of the entities' layer (`particle.maxParticles`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
 
 ### Sprite size (`setDisplaySize` / `fitToSprite`)
 
@@ -2022,10 +2023,11 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 // getViewportBounds) use that drawn camera; the Camera.x/y/zoom getters read the SAB.
 // lookAheadSec is seconds × vy — 1 at fall speed is a huge Y slam.
 
-// Particles — pick mode at call site (see docs/guide/PARTICLES.md)
-// emit: heighted, z px of height above the floor (positive up, as Transform.z), drawn z × heightScaleY up
-// emitZenithal: heighted, height → scale (scene zenithal* knobs)
-// emitFlat: no ground, gravity on vy, screenY = y
+// Particles (see docs/guide/PARTICLES.md)
+// emit: a particle has height: z px above the floor (positive up, as Transform.z), drawn z × heightScaleY up,
+//   a floor at z 0, and stands among the sprites by the y of its floor. Where the camera looks straight down
+//   (camera.pitch 90) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
+// flat: true: no height and no floor, gravity on vy, drawn where its y is
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
@@ -2037,17 +2039,13 @@ WEED.ParticleEmitter.emit({
   stayOnTheFloor: true,
   layer: 'sparks',
 });
-WEED.ParticleEmitter.emitFlat({
+WEED.ParticleEmitter.emit({
+  flat: true,
   x: this.x, y: this.y,
   texture: '_whiteCircle',
+  angleXY: { min: 0, max: 360 },
   speed: { min: 1, max: 4 },
   lifespan: 300,
-});
-WEED.ParticleEmitter.emitZenithal({
-  x: this.x, y: this.y, z: 80,
-  texture: 'blood',
-  speed: { min: 2, max: 10 },
-  stayOnTheFloor: true,
 });
 // A burst fired again and again (a shot's sparks) is a preset: defined once, at module level, then emitted with what
 // varies (x, y, z, count, dirX, dirY; undefined keeps the preset's). The same particles as the literal emit, nothing
@@ -2172,7 +2170,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | An `.lpc` frame that must cast as drawn, not as the light's side (a body lying on the floor: its other directions lie another way) | the generator writes `"shadow": { "view": "fromCamera" }` on it (in `character-extended.json`'s `frames`), on frames gone over 45° or more (`tilt`) or turned 45° or more (`turn`); `{ "view": "fromLight" }` says the default, anything else fails the load. `shadowCaster.setSprite({ view })` overrides it for an entity |
 | A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale, view })` and `baseRadius`; `setHeightMap()`, `setLathe()`, `setSprite({ frame })`, `orient: 'fixed'` and `anchorX` / `anchorY` without a frame throw ("A character of layers", in "How each asset casts") |
 | No shadow | `this.shadowCaster.clear()` |
-| Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
+| Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.particleLights: true`, [PARTICLE_LIGHTS.md](./PARTICLE_LIGHTS.md)), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
 | A sprite lit as the surface it shows | `heightMap` / `normalMap` on its sheet, or `reliefMap` (a bump map from a 2D tool) |
 | A floor in relief under the lamps (cobbles, kerbs, tiles) | `normalMap` or `heightMap` on its `assets.tilemaps` entry, or on a `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer beside its `texture`, or `shader.normalFragment` on a shader floor (no switch) |
@@ -3047,7 +3045,7 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Physics: `subStepCount = 4`
 - Spatial: `cellSize = 128`
 - Logic: `staggeredUpdates = false`
-- Renderer: `maxVisibleRenderables` defaults to auto (pool sum + particles/decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
+- Renderer: `maxVisibleRenderables` defaults to auto (pool sum + decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
 - Renderer: sprite frames are keyed and always on (no option). Each sprite's statics stay on the GPU by key (a texture on WebGL, a storage buffer on WebGPU) and a frame sends only the poses and the statics that changed; a scene whose rows pass what the GPU holds does not load, and the error says which limit to lower (`renderer.maxVisibleRenderables`, the entity pools, `decoration.maxDecorations`)
 - Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
 - Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one bus named `main` unless `audio.channels` says otherwise
@@ -3114,8 +3112,8 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
   ```
 - Do not write an empty `tick(){}`. If the type has no tick override, or `static tickInterval = 0`, logic workers skip that type's active list. `CameraInOutListener` still visits. Collision / hit / impact callbacks still run. Do not assign `this.tick` on an instance.
 - Optional batch: define `static tickAll(list, count, dtRatio)` and do **not** override `tick()`. The logic worker packs this worker's live indices and calls `tickAll` once. Write SoA (`SpriteRenderer.alpha[list[i]]`), not `this.spriteRenderer`. A sprite whose statics you write that way (alpha, tint, scale, anchor, sprite, animation, tiles) needs `SpriteRenderer.renderDirty[i] = 1` and `SpriteRenderer.keyedDirty[i] = 1`, what `markDirty()` sets: without them, frames that reuse the last queue draw the old values. The animation's rate has its call, `SpriteRenderer.setAnimationSpeed(i, speed)`, and a body's velocity `RigidBody.setVelocity(i, vx, vy)`. Positions need nothing. If both `tick` and `tickAll` exist, instance `tick` wins. A `tickAll` type that lists `CameraInOutListener` keeps `tickAll`: its `onScreenEnter` / `onScreenExit` run after the ticks, with no instance in their static form. `tickInterval` works as for `tick()`: with `static tickInterval = 4` and `logic.staggeredUpdates` on, each frame's `list` holds the quarter of the entities `tick()` would tick on that frame, so each one comes once in 4 frames. `dtRatio` is the frame's, as `tick()` gets it: scale by the interval what accumulates between calls. A type with FSM components and neither `tick()` nor `tickAll` ticks this way, its `tickAll` being `FSM.tickAll` (see State machines).
-- Use particles/decorations for short-lived or static visuals instead of full entities.
-- Particle and bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `particle.maxParticles` or `bullet.maxBullets` when they appear. A bullet gives its slot back when it hits, or when it has left the world and the screen; one standing still lives until `BulletPool.despawn(i)`.
+- Use particles/decorations for short-lived or static visuals instead of full entities. A particle cannot be read back: for something the game must follow, use an entity or a decoration.
+- Bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `bullet.maxBullets` when they appear. A particle layer's capacity is finite too: past it the oldest particles in view are left out, with one warning ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)). A bullet gives its slot back when it hits, or when it has left the world and the screen; one standing still lives until `BulletPool.despawn(i)`.
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
 - Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.

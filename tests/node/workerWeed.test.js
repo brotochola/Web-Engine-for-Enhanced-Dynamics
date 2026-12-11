@@ -53,7 +53,7 @@ let {
   enums: { ShapeType },
 } = WEED;
 const { BLEND_MODES } = enums;
-const { CAMERA_TYPES } = WEED.enums;
+const { SPRITE_TILE_MODE } = WEED.enums;
 const { a } = other; const { Time } = WEED;
 export class S extends Base {}
 `,
@@ -68,7 +68,7 @@ var {
   enums: { ShapeType },
 } = WEED;
 var { BLEND_MODES } = enums;
-var { CAMERA_TYPES } = WEED.enums;
+var { SPRITE_TILE_MODE } = WEED.enums;
 const { a } = other; var { Time } = WEED;
 class S extends Base {}
 

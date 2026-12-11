@@ -339,8 +339,8 @@ export class MamushkaBox extends GameObject {
 
   onGotShot(damage, hitX, hitY) {
     this.takeHit(damage);
-    // const layerId = Layer.getId('fx');
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: { min: 4, max: 8 },
       x: hitX,
       y: hitY,
@@ -352,7 +352,7 @@ export class MamushkaBox extends GameObject {
       texture: '_whiteCircle',
       tint: { min: 0xaaffff, max: 0xffffff },
       alpha: { from: { min: 0.5, max: 0.95 }, to: 0 },
-      // layerId: layerId >= 0 ? layerId : 0,
+      layer: 'fx',
     });
   }
 

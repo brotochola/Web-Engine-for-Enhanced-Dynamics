@@ -1,4 +1,4 @@
-// LiquidFun.js — Box2D liquidfun-c particle physics API (not Weed CPU ParticleEmitter).
+// LiquidFun.js — Box2D liquidfun-c particle physics API (not ParticleEmitter, whose particles have no bodies).
 
 import { Box2dCommandRing } from '../box2d/box2dCommandRing.js';
 import {
@@ -508,7 +508,7 @@ export class LiquidFun {
   }
 
   /**
-   * Emit box or circle particle group via command ring. Never CPU ParticleEmitter pool.
+   * Emit box or circle particle group via command ring.
    * @param {Object} options — same fields as createParticleBox/Circle; `shape: 'box'|'circle'`
    */
   static emit(options) {

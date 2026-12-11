@@ -73,7 +73,6 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     _renderCameraY: 0,
     _cameraInitialized: false,
     _poseSnap: false,
-    _gpuClockStart: 0,
     _injectedDeltaTime: 0,
     _framePacer: new GpuFramePacer(),
     _pacedTick: false,
@@ -127,7 +126,7 @@ test('B-01: release happens on the normal (GPU available) path too', { concurren
   // Stub the draw passes so update() reaches its finally without a GPU.
   ctx.ensureCameraBeforeFirstFrame = () => {};
   ctx.updateCameraTransform = () => {};
-  ctx.updateGpuParticleLayers = () => {};
+  ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
   ctx.decalTiles = { update() {} };
@@ -161,7 +160,7 @@ test('B-01: not presenting releases immediately inside consumeNextRenderQueue', 
   const ctx = makeContext({ sync, gpuLive: true, presenting: false });
   ctx.ensureCameraBeforeFirstFrame = () => {};
   ctx.updateCameraTransform = () => {};
-  ctx.updateGpuParticleLayers = () => {};
+  ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
   ctx.decalTiles = { update() {} };
@@ -194,7 +193,7 @@ test('B-01: catch-up after an outage walks forward one frame at a time', { concu
   const drawStubs = () => {
     ctx.ensureCameraBeforeFirstFrame = () => {};
     ctx.updateCameraTransform = () => {};
-    ctx.updateGpuParticleLayers = () => {};
+    ctx.particleLayers = { update() {} };
     ctx.syncLayerAlphaFromSharedState = () => {};
     ctx.syncLayerPresentationFromSharedState = () => {};
     ctx.decalTiles = { update() {} };
@@ -248,7 +247,7 @@ function drawableContext(sync) {
   const ctx = makeContext({ sync, gpuLive: true });
   ctx.ensureCameraBeforeFirstFrame = () => {};
   ctx.updateCameraTransform = () => {};
-  ctx.updateGpuParticleLayers = () => {};
+  ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
   ctx.decalTiles = { update() {} };
@@ -340,7 +339,7 @@ function decalOrderContext({ webgpu, uploaded }) {
   ctx._setReadBuffer = () => { order.push('queue'); };
   ctx.ensureCameraBeforeFirstFrame = () => {};
   ctx.updateCameraTransform = () => { order.push('camera'); };
-  ctx.updateGpuParticleLayers = () => {};
+  ctx.particleLayers = { update() {} };
   ctx.syncLayerAlphaFromSharedState = () => {};
   ctx.syncLayerPresentationFromSharedState = () => {};
   ctx.shouldDrawFrameLockedPasses = () => false;

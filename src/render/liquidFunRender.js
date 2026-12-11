@@ -1,5 +1,5 @@
 /**
- * Thin LiquidFun render SAB. Not ParticleComponent. Size = physics.liquidFun.maxCount.
+ * Thin LiquidFun render SAB. Size = physics.liquidFun.maxCount.
  * px/py are the previous-frame position (snapshotted in weedjsPost.js's
  * syncLiquidFunParticlesToSharedBuffers right before x/y get overwritten with
  * this step's new values) - they feed preRender.interpolation 'interpolate'

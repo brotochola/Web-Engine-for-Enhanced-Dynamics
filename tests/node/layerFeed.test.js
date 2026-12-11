@@ -7,11 +7,10 @@ import {
 } from '../../src/util/configDefaults.js';
 import {
   syncColliderFeed,
-  syncParticleFeed,
   colliderFeedCount,
-  particleFeedCount,
   visitColliderFeed,
 } from '../../src/util/layerFeed.js';
+import { resetWarnOnce } from '../../src/util/dxWarn.js';
 
 const BUILT_IN = {
   decals: {},
@@ -92,19 +91,26 @@ test('syncColliderFeed: overflow warns once and drops extra', () => {
   }
 });
 
-test('syncParticleFeed: density layer list; clear on mask 0', () => {
-  withLayers(
-    {
-      oil: { shader: { fragment: 'f', densitySource: LAYER_DENSITY_SOURCE.LIQUID_FUN, maxParticles: 8 } },
-    },
-    () => {
-      const oilId = Layer.getId('oil');
-      const bit = 1 << oilId;
-      syncParticleFeed(3, 0, bit);
-      syncParticleFeed(4, 0, bit);
-      assert.equal(particleFeedCount(oilId), 2);
-      syncParticleFeed(3, bit, 0);
-      assert.equal(particleFeedCount(oilId), 1);
-    },
-  );
+test('a density layer keeps no list, and its shader.maxParticles is said to do nothing', () => {
+  const warns = [];
+  const prev = console.warn;
+  console.warn = (msg) => warns.push(String(msg));
+  resetWarnOnce();
+  try {
+    const density = (more) => ({ shader: { fragment: 'f', densitySource: LAYER_DENSITY_SOURCE.LIQUID_FUN, ...more } });
+    withLayers({ oil: density() }, () => {
+      const oil = Layer.getId('oil');
+      syncColliderFeed(3, 0, 1 << oil);
+      assert.equal(colliderFeedCount(oil), 0);
+      assert.deepEqual(listOf(oil), []);
+    });
+    // A compute layer's sizes its particles buffer.
+    withLayers({ fire: { shader: { fragment: 'f', compute: 's', maxParticles: 8 } } }, () => {});
+    assert.deepEqual(warns, []);
+    withLayers({ oil: density({ maxParticles: 8 }) }, () => {});
+    assert.equal(warns.length, 1);
+    assert.match(warns[0], /config\.layers\.oil\.shader\.maxParticles is not a key of a density layer/);
+  } finally {
+    console.warn = prev;
+  }
 });

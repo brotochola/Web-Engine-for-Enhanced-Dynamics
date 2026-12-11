@@ -80,8 +80,20 @@ function copyField(count, rec, from, to) {
   for (let p = 0, at = 0; p < count; p++, at += GPU_RECORD_FLOATS) rec[to + at] = rec[from + at];
 }
 
-/** Each particle's draw `k` between two tints, into a field of its record: each channel rounded, as the CPU's. */
-function drawTint(low, high, k, count, recBits, o) {
+/** Records whose recipe turns nothing. */
+function clearTurns(count, rec, o) {
+  for (let p = 0, at = o; p < count; p++, at += GPU_RECORD_FLOATS) {
+    rec[at + GPU_REC.ROT_FROM] = 0;
+    rec[at + GPU_REC.ROT_TO] = 0;
+    rec[at + GPU_REC.SPIN_FROM] = 0;
+    rec[at + GPU_REC.SPIN_TO] = 0;
+  }
+}
+
+/** Each particle's draw `k` between two tints, into a field of its record: each channel rounded. */
+function drawTint(lowBits, highBits, k, count, recBits, o) {
+  const low = lowBits & 0xffffff; // the light's radius is over it
+  const high = highBits & 0xffffff;
   if (low === high) {
     for (let p = 0, at = o; p < count; p++, at += GPU_RECORD_FLOATS) recBits[at] = low;
     return;
@@ -97,6 +109,13 @@ function drawTint(low, high, k, count, recBits, o) {
     const t = DRAWS[p];
     recBits[at] = (Math.round(red + redder * t) << 16) | (Math.round(green + greener * t) << 8) | Math.round(blue + bluer * t);
   }
+}
+
+/** The ground each particle of a line starts from: as many of its steps on as its index and one more. */
+function stepPlace(step, index, count, rec, o) {
+  const from = LOW[0];
+  const width = HALF[step] * SPAN_PX;
+  for (let p = 0, at = o; p < count; p++, at += GPU_RECORD_FLOATS) rec[at] = from + fround(width * (index + p + 1));
 }
 
 /** The ground each particle starts from: the recipe's point, and its share of the span. */
@@ -126,6 +145,23 @@ function aim(heading, turns, count, rec, o) {
     }
     rec[at + GPU_REC.VX] = (dirX * c - dirY * s) * speed;
     rec[at + GPU_REC.VY] = (dirX * s + dirY * c) * speed;
+  }
+}
+
+/**
+ * The rotations from where each particle faces (HAS.FACE), with its speed and turn, or its velocity, still in VX and VY:
+ * the heading turned, the recipe's own facing, or where it goes.
+ */
+function turnToFacing(heading, aimed, count, rec, o) {
+  const own = aimed || heading !== 0;
+  const x = HALF[heading & 0xffff];
+  const y = HALF[heading >>> 16];
+  if (own && x === 0 && y === 0) return; // a heading of no length faces nowhere, as in the shaders
+  const facing = own ? Math.atan2(y, x) : 0;
+  for (let p = 0, at = o; p < count; p++, at += GPU_RECORD_FLOATS) {
+    const angle = aimed ? facing + rec[at + GPU_REC.VY] : own ? facing : Math.atan2(rec[at + GPU_REC.VY], rec[at + GPU_REC.VX]);
+    rec[at + GPU_REC.ROT_FROM] += angle;
+    rec[at + GPU_REC.ROT_TO] += angle;
   }
 }
 
@@ -169,14 +205,30 @@ export function gpuParticleRecords(ring, row, from, count, rec, recBits, o) {
   const has = bits[b + GPU_RECIPE.FRAME_0_HAS] >>> 16;
 
   const spans = bits[b + GPU_RECIPE.SPAN_XY];
+  const line = (has & GPU_RECIPE_HAS.LINE) !== 0;
   LOW[0] = ring.recipes[b + GPU_RECIPE.X_F];
-  drawPlace(spans & 0xffff, GPU_DRAW.X, count, rec, o + GPU_REC.X0);
+  if (line) stepPlace(spans & 0xffff, from, count, rec, o + GPU_REC.X0);
+  else drawPlace(spans & 0xffff, GPU_DRAW.X, count, rec, o + GPU_REC.X0);
   LOW[0] = ring.recipes[b + GPU_RECIPE.Y_F];
-  drawPlace(spans >>> 16, GPU_DRAW.Y, count, rec, o + GPU_REC.Y0);
+  if (line) stepPlace(spans >>> 16, from, count, rec, o + GPU_REC.Y0);
+  else drawPlace(spans >>> 16, GPU_DRAW.Y, count, rec, o + GPU_REC.Y0);
   const turn = bits[b + GPU_RECIPE.TURN];
   drawIn(bits[b + GPU_RECIPE.SPEED], GPU_DRAW.SPEED, count, rec, o + GPU_REC.VX);
   drawIn(turn, GPU_DRAW.TURN, count, rec, o + GPU_REC.VY);
-  if ((has & GPU_RECIPE_HAS.AIMED) !== 0) aim(bits[b + GPU_RECIPE.DIR], turn >>> 16 !== 0, count, rec, o);
+  const heading = bits[b + GPU_RECIPE.DIR];
+  const aimed = (has & GPU_RECIPE_HAS.AIMED) !== 0;
+  if ((has & GPU_RECIPE_HAS.TURNS) !== 0) {
+    drawIn(bits[b + GPU_RECIPE.ROT], GPU_DRAW.ROT, count, rec, o + GPU_REC.ROT_FROM);
+    if ((has & GPU_RECIPE_HAS.ROT_TO) !== 0) drawIn(bits[b + GPU_RECIPE.ROT_TO], GPU_DRAW.ROT_TO, count, rec, o + GPU_REC.ROT_TO);
+    else copyField(count, rec, o + GPU_REC.ROT_FROM, o + GPU_REC.ROT_TO);
+    drawIn(bits[b + GPU_RECIPE.SPIN], GPU_DRAW.SPIN, count, rec, o + GPU_REC.SPIN_FROM);
+    if ((has & GPU_RECIPE_HAS.SPIN_TO) !== 0) drawIn(bits[b + GPU_RECIPE.SPIN_TO], GPU_DRAW.SPIN_TO, count, rec, o + GPU_REC.SPIN_TO);
+    else copyField(count, rec, o + GPU_REC.SPIN_FROM, o + GPU_REC.SPIN_TO);
+  } else {
+    clearTurns(count, rec, o);
+  }
+  if ((has & GPU_RECIPE_HAS.FACE) !== 0) turnToFacing(heading, aimed, count, rec, o);
+  if (aimed) aim(heading, turn >>> 16 !== 0, count, rec, o);
 
   drawIn(bits[b + GPU_RECIPE.Z], GPU_DRAW.Z, count, rec, o + GPU_REC.Z0);
   drawIn(bits[b + GPU_RECIPE.VZ], GPU_DRAW.VZ, count, rec, o + GPU_REC.VZ);
@@ -202,21 +254,12 @@ export function gpuParticleRecords(ring, row, from, count, rec, recBits, o) {
   drawTint(bits[b + GPU_RECIPE.TINT], bits[b + GPU_RECIPE.TINT_MAX], GPU_DRAW.TINT, count, recBits, o + GPU_REC.TINT_FROM_T);
   if ((has & GPU_RECIPE_HAS.TINT_TO) !== 0) drawTint(bits[b + GPU_RECIPE.TINT_TO], bits[b + GPU_RECIPE.TINT_TO_MAX], GPU_DRAW.TINT_TO, count, recBits, o + GPU_REC.TINT_TO_T);
   else copyField(count, recBits, o + GPU_REC.TINT_FROM_T, o + GPU_REC.TINT_TO_T);
-  if ((has & GPU_RECIPE_HAS.TURNS) !== 0) {
-    drawIn(bits[b + GPU_RECIPE.ROT], GPU_DRAW.ROT, count, rec, o + GPU_REC.ROT_FROM);
-    if ((has & GPU_RECIPE_HAS.ROT_TO) !== 0) drawIn(bits[b + GPU_RECIPE.ROT_TO], GPU_DRAW.ROT_TO, count, rec, o + GPU_REC.ROT_TO);
-    else copyField(count, rec, o + GPU_REC.ROT_FROM, o + GPU_REC.ROT_TO);
-    drawIn(bits[b + GPU_RECIPE.SPIN], GPU_DRAW.SPIN, count, rec, o + GPU_REC.SPIN_FROM);
-    if ((has & GPU_RECIPE_HAS.SPIN_TO) !== 0) drawIn(bits[b + GPU_RECIPE.SPIN_TO], GPU_DRAW.SPIN_TO, count, rec, o + GPU_REC.SPIN_TO);
-    else copyField(count, rec, o + GPU_REC.SPIN_FROM, o + GPU_REC.SPIN_TO);
-  }
 
   // What is the call's, and what each particle's draws are taken to.
   const birth = ring.recipes[b + GPU_RECIPE.BIRTH_F];
   const gravity = ring.recipes[b + GPU_RECIPE.GRAVITY_F];
   const floor = bits[b + GPU_RECIPE.FLOOR];
   const eases = bits[b + GPU_RECIPE.EASES];
-  const turns = (has & GPU_RECIPE_HAS.TURNS) !== 0;
   const frames = (has & GPU_RECIPE_HAS.FRAMES) !== 0;
   const frames01 = (bits[b + GPU_RECIPE.FRAME_0_HAS] & 0xffff) | (frames ? bits[b + GPU_RECIPE.FRAME_1] << 16 : 0);
   const frames23 = frames ? bits[b + GPU_RECIPE.FRAMES_23] : 0;
@@ -228,12 +271,6 @@ export function gpuParticleRecords(ring, row, from, count, rec, recBits, o) {
     rec[at + GPU_REC.LIFE] *= LIFE_MS;
     const delay = rec[at + GPU_REC.BIRTH];
     rec[at + GPU_REC.BIRTH] = birth + (delay > 0 ? delay * LIFE_MS : 0);
-    if (!turns) {
-      rec[at + GPU_REC.ROT_FROM] = 0;
-      rec[at + GPU_REC.ROT_TO] = 0;
-      rec[at + GPU_REC.SPIN_FROM] = 0;
-      rec[at + GPU_REC.SPIN_TO] = 0;
-    }
     recBits[at + GPU_REC.FLOOR_T] = floor;
     recBits[at + GPU_REC.EASES_T] = eases;
     recBits[at + GPU_REC.TEX01_T] = frames01;

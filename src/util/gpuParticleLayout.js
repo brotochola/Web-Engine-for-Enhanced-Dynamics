@@ -1,12 +1,12 @@
-// GPU particles (LAYER_KIND.GPU_PARTICLES): the shared memory one GPU layer lives in. What a writer leaves is a row a
-// call of emitGpu, its recipe: the ranges its particles' numbers are drawn from, a seed and the birth. Every thread that
+// GPU particles (LAYER_KIND.PARTICLES): the shared memory one GPU layer lives in. What a writer leaves is a row a
+// call of emit, its recipe: the ranges its particles' numbers are drawn from, a seed and the birth. Every thread that
 // needs a particle draws the same numbers from the seed and the particle's index in its call: the vertex shaders, each
 // frame (src/shaders/gpuParticle.*), and gpuParticleRecord.js, the same in JS. So a burst of 240 000 particles is written
 // and sent as its calls, not as its particles (E-640, recipes against records: 45 ms of CPU to 11 on LPC Blast's
 // small calls, and the GPU draws them at the same rate or faster).
 //
-// Weed's rule is one writer per shared region, so each layer has one ring per writer thread (the main thread, each logic
-// worker, the particle worker). A ring is a header, its recipes (what the GPU reads) and its calls (what the CPU reads of
+// Weed's rule is one writer per shared region, so each layer has one ring per thread that runs game code (the main
+// thread, each logic worker). A ring is a header, its recipes (what the GPU reads) and its calls (what the CPU reads of
 // them: which particles, when the last is gone, where they can be).
 //
 // Counters are absolute (uint32, wrapping): `published` counts every particle a ring ever took, slot = count &
@@ -28,10 +28,14 @@ export const GPU_RECIPE_WORDS = GPU_RECIPE_TEXELS * 4;
  */
 export const GPU_RECIPE = Object.freeze({
   BIRTH_F: 0, SEED: 1, LIFE: 2, DELAY: 3, // ms on the ring's epoch, uint32; no delay is 0
-  X_F: 4, Y_F: 5, SPAN_XY: 6, DIR: 7, // the low ends, the two spans; dirX and dirY, half floats
+  // The low ends, and the two spans (HAS.LINE: the first one's start, and a step of the line); dirX and dirY, half floats
+  // (HAS.FACE without AIMED: where the particles face, 0 0 for where they go).
+  X_F: 4, Y_F: 5, SPAN_XY: 6, DIR: 7,
   SPEED: 8, TURN: 9, Z: 10, VZ: 11, // with HAS.AIMED px/frame along DIR turned by TURN (rad); without, vx and vy
   DRAG: 12, SCALE_X: 13, ALPHA: 14, GRAVITY_F: 15,
-  TINT: 16, TINT_MAX: 17, EASES: 18, FRAME_0_HAS: 19, // tints 0xRRGGBB; GPU_REC's eases; the first frame, the HAS bits over it
+  // Tints 0xRRGGBB, the light's radius over them (its low end and its high one, gpuLightBits); GPU_REC's eases; the first
+  // frame, the HAS bits over it.
+  TINT: 16, TINT_MAX: 17, EASES: 18, FRAME_0_HAS: 19,
   SCALE_X_TO: 20, SCALE_Y: 21, SCALE_Y_TO: 22, ALPHA_TO: 23,
   TINT_TO: 24, TINT_TO_MAX: 25, FLOOR: 26, BOUNCE_SPANS: 27, // GPU_REC's floor; what the bounces' draws add to it, at its shifts
   ROT: 28, ROT_TO: 29, SPIN: 30, SPIN_TO: 31, // rad, rad/ms
@@ -46,6 +50,8 @@ export const GPU_RECIPE_HAS = Object.freeze({
   TURNS: 128, ROT_TO: 256, SPIN_TO: 512,
   FRAMES: 1024, // more frames than one, cycled over its life
   FRAME_PICK: 2048, // each particle keeps one of them
+  LINE: 4096, // the particles stand a step apart, from the line's start on
+  FACE: 8192, // the rotation starts from the heading each was launched along (AIMED), or from DIR
 });
 /**
  * The HAS bits whose fields are in the sixth vec4. TINT_TO's are in the seventh, with the floor's, which a particle reads
@@ -57,8 +63,18 @@ export const GPU_RECIPE_HAS_MORE = 2 | 4 | 8 | 16;
 export const GPU_DRAW = Object.freeze({
   X: 0, Y: 1, SPEED: 2, TURN: 3, Z: 4, VZ: 5, DRAG: 6, LIFE: 7, SCALE_X: 8, ALPHA: 9, TINT: 10,
   SCALE_X_TO: 11, SCALE_Y: 12, SCALE_Y_TO: 13, ALPHA_TO: 14, TINT_TO: 15, ROT: 16, ROT_TO: 17, SPIN: 18, SPIN_TO: 19,
-  DELAY: 20, FRAME: 21, BOUNCES: 22, BOUNCINESS: 23, FRICTION: 24,
+  DELAY: 20, FRAME: 21, BOUNCES: 22, BOUNCINESS: 23, FRICTION: 24, LIGHT: 25,
 });
+
+/** The largest radius a particle's light can have, px: 8 bits hold its square root's share of this one's. */
+export const GPU_LIGHT_MOST_PX = 1024;
+
+/** A light's radius as a recipe keeps it: 0 to 255, 0 for none; the smallest one there is takes 1. */
+export function gpuLightBits(radius) {
+  if (!(radius > 0)) return 0;
+  const bits = Math.round(255 * Math.sqrt(Math.min(radius, GPU_LIGHT_MOST_PX) / GPU_LIGHT_MOST_PX));
+  return bits > 0 ? bits : 1;
+}
 
 /** A particle's word: its call's slot over its index in the call, so a call row holds 4 096 particles. */
 export const GPU_WORD_INDEX_BITS = 12;
@@ -89,6 +105,7 @@ export const GPU_FLAG = Object.freeze({
   FLIP_Y: 1 << 26,
   FRAMES_SHIFT: 27, // 3 bits: frame count - 1 (1-8 frames, cycled over life)
   FRAMES_MASK: 7 << 27,
+  DECAL_MULTIPLIES: 1 << 31, // the decal it leaves multiplies what the floor has (blendMode); the shaders do not read it
 });
 
 /**
@@ -109,8 +126,8 @@ export const GPU_FLOOR = Object.freeze({
 });
 
 /**
- * The floor's rule, the CPU's (wasm/particleIntegrate.c) in closed form: gpuParticleLanding.js and both shaders hold
- * these numbers. A flight ends on the first whole frame at the floor, as the CPU steps it: a rebound's speed is
+ * The floor's rule, a stepped flight's in closed form (tests/reference/steppedParticles.mjs steps one):
+ * gpuParticleLanding.js and both shaders hold these numbers. A flight ends on the first whole frame at the floor: a rebound's speed is
  * gravity times that count of frames, so a fraction of one would change the height of the next bounce, and with it how
  * many there are.
  */
@@ -155,8 +172,8 @@ export const GPU_CALL = Object.freeze({
   MIN_X_F: 4, MIN_Y_F: 5, MAX_X_F: 6, MAX_Y_F: 7, // the world px they can be drawn in over their lives, height and all
 });
 
-/** Most call rows per ring (2^19 recipes are 75 MB: inside WebGPU's default storage binding, 128 MB). */
-const MAX_CALL_ROWS = 1 << 19;
+/** Most call rows per ring, the emits of one thread from the oldest alive to the newest: 23 MB of them. */
+const MAX_CALL_ROWS = 1 << 17;
 /** Up to this many, a ring has a call row a particle; a larger one has one every two. */
 const CALL_ROWS_EACH = 8192;
 
@@ -165,9 +182,9 @@ export function gpuCallRows(capacity) {
   return Math.min(Math.max(Math.min(capacity, CALL_ROWS_EACH), capacity >> 1), MAX_CALL_ROWS);
 }
 
-/** Writer slots: 0 = main thread, 1..L = logic workers 0..L-1, L+1 = the particle worker. */
+/** Writer slots: 0 = main thread, 1..L = logic workers 0..L-1. */
 export function gpuWriterCount(numberOfLogicWorkers) {
-  return Math.max(1, numberOfLogicWorkers | 0) + 2;
+  return Math.max(1, numberOfLogicWorkers | 0) + 1;
 }
 
 /** The writer slot of logic worker `index`. */
@@ -175,38 +192,11 @@ export function gpuLogicWriterSlot(index) {
   return 1 + (index | 0);
 }
 
-/** The largest power of two <= n (n >= 1). */
-function floorPow2(n) {
-  let p = 1;
-  while (p * 2 <= n) p *= 2;
-  return p;
-}
-
-/**
- * Particles per ring: `maxParticles` split by `shares` (writer slot -> weight; missing weights are 1). Each ring is a
- * power of two, at least 64, so slot = count & (capacity - 1) stays right when the uint32 counts wrap.
- * `rings` is the writer count.
- * @param {number} maxParticles
- * @param {number} rings
- * @param {number[]|null} [shares]
- * @returns {number[]}
- */
-export function gpuRingCapacities(maxParticles, rings, shares = null) {
-  const n = Math.max(1, rings | 0);
-  const total = Math.max(64 * n, maxParticles | 0);
-  const w = new Array(n);
-  let sum = 0;
-  for (let r = 0; r < n; r++) {
-    const s = shares && Number.isFinite(shares[r]) && shares[r] >= 0 ? shares[r] : 1;
-    w[r] = s;
-    sum += s;
-  }
-  const caps = new Array(n);
-  for (let r = 0; r < n; r++) {
-    const want = sum > 0 ? Math.floor((total * w[r]) / sum) : 64;
-    caps[r] = floorPow2(Math.max(64, want));
-  }
-  return caps;
+/** Particles of a ring that holds `maxParticles`: a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
+export function gpuRingCapacity(maxParticles) {
+  let capacity = 64;
+  while (capacity < maxParticles) capacity *= 2;
+  return capacity;
 }
 
 /**
@@ -235,7 +225,7 @@ export function gpuLayerLayout(capacities) {
   return { bytes: Math.max(64, at), rings };
 }
 
-/** Frames of age per ms: the unit CPU particles move in (velocities per frame, gravity per frame²). */
+/** Ms a frame of age: the unit of an emit's speeds (px/frame) and gravity (px/frame²). */
 export const GPU_FRAME_MS = 16.67;
 
 /**

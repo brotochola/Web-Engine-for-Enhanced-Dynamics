@@ -45,11 +45,11 @@ test('buildMemoryUsageSummary counts a buffer held under several keys once', () 
   const summary = buildMemoryUsageSummary({
     neighborData: memory,
     gridBuffer: memory,
-    componentData: { Particle: new SharedArrayBuffer(64), Alias: memory },
+    componentData: { Decoration: new SharedArrayBuffer(64), Alias: memory },
   });
   assert.equal(summary.totalBytes, 4096 + 64);
   assert.equal(summary.bufferCount, 2);
-  assert.deepEqual(summary.flatBreakdown, { neighborData: 4096, 'componentData.Particle': 64 });
+  assert.deepEqual(summary.flatBreakdown, { neighborData: 4096, 'componentData.Decoration': 64 });
 });
 
 test('buildMemoryUsageSummary returns the empty summary for missing buffers', () => {
@@ -112,13 +112,11 @@ test('formatBytes preserves the existing scene formatting', () => {
 test('buildSceneMemoryUsageReport includes component allocation metadata', () => {
   class ReportTransform {}
   class ReportRigidBody {}
-  class ReportParticleComponent {}
 
   const scene = {
     totalEntityCount: 12,
     config: {
-      particle: { maxParticles: 20 },
-      decoration: { maxDecorations: 0 },
+      decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 0 },
     },
     registeredClasses: [
@@ -129,7 +127,7 @@ test('buildSceneMemoryUsageReport includes component allocation metadata', () =>
       componentData: {
         ReportTransform: new SharedArrayBuffer(48),
         ReportRigidBody: new SharedArrayBuffer(96),
-        ParticleComponent: new SharedArrayBuffer(160),
+        DecorationComponent: new SharedArrayBuffer(160),
       },
       neighborData: new SharedArrayBuffer(24),
     },
@@ -156,13 +154,13 @@ test('buildSceneMemoryUsageReport includes component allocation metadata', () =>
   assert.equal(report.componentAllocations.ReportRigidBody.estimatedUnusedFormatted, '56.00 B');
   assert.equal(report.componentAllocations.ReportRigidBody.dedicatedPool, false);
 
-  assert.equal(report.componentAllocations.ParticleComponent.bytes, 160);
-  assert.equal(report.componentAllocations.ParticleComponent.capacity, 20);
-  assert.equal(report.componentAllocations.ParticleComponent.entityTypeCount, 0);
-  assert.equal(report.componentAllocations.ParticleComponent.entityPoolSlots, 0);
-  assert.equal(report.componentAllocations.ParticleComponent.estimatedUsedSlots, 20);
-  assert.equal(report.componentAllocations.ParticleComponent.estimatedUnusedSlots, 0);
-  assert.equal(report.componentAllocations.ParticleComponent.dedicatedPool, true);
+  assert.equal(report.componentAllocations.DecorationComponent.bytes, 160);
+  assert.equal(report.componentAllocations.DecorationComponent.capacity, 20);
+  assert.equal(report.componentAllocations.DecorationComponent.entityTypeCount, 0);
+  assert.equal(report.componentAllocations.DecorationComponent.entityPoolSlots, 0);
+  assert.equal(report.componentAllocations.DecorationComponent.estimatedUsedSlots, 20);
+  assert.equal(report.componentAllocations.DecorationComponent.estimatedUnusedSlots, 0);
+  assert.equal(report.componentAllocations.DecorationComponent.dedicatedPool, true);
 });
 
 test('buildSceneMemoryUsageReport reads Box2D HEAP used from physics stats', () => {

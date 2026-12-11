@@ -4,7 +4,15 @@
 // what counts out of it. What the list had in the last frame, from its start on, is not written or sent again: a layer
 // that holds its particles costs a look at each call.
 
-import { GPU_CALL, GPU_CALL_WORDS, GPU_WORD_INDEX_BITS } from '../util/gpuParticleLayout.js';
+import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_WORD_INDEX_BITS } from '../util/gpuParticleLayout.js';
+
+/** `box` grown to hold the one of the call at `c`. */
+function growBox(box, floats, c) {
+  if (floats[c + GPU_CALL.MIN_X_F] < box[0]) box[0] = floats[c + GPU_CALL.MIN_X_F];
+  if (floats[c + GPU_CALL.MIN_Y_F] < box[1]) box[1] = floats[c + GPU_CALL.MIN_Y_F];
+  if (floats[c + GPU_CALL.MAX_X_F] > box[2]) box[2] = floats[c + GPU_CALL.MAX_X_F];
+  if (floats[c + GPU_CALL.MAX_Y_F] > box[3]) box[3] = floats[c + GPU_CALL.MAX_Y_F];
+}
 
 export class RingCalls {
   /** @param {object} ring one of GpuParticles' rings */
@@ -15,6 +23,8 @@ export class RingCalls {
     this.count = 0;
     /** The words from here on are new in this frame's list. */
     this.changedFrom = 0;
+    /** Min x, min y, max x, max y of the world the calls in view stay in; empty (min over max) with none. */
+    this.box = new Float32Array([Infinity, Infinity, -Infinity, -Infinity]);
     /** Particles that should be in the list and did not fit, the oldest ones. */
     this.left = 0;
     /** Calls read so far, an absolute count. */
@@ -24,6 +34,7 @@ export class RingCalls {
     this._liveCount = 0;
     /** Those of them in view this frame. */
     this._seen = new Uint32Array(ring.callRows);
+    this._seenCount = 0;
     /** The calls in the list, and the first particle of each that is. */
     this._listed = new Uint32Array(ring.callRows);
     this._listedFrom = new Uint32Array(ring.callRows);
@@ -46,6 +57,11 @@ export class RingCalls {
     const { callRows, readableCalls, epoch, capacity, calls: floats, callBits: bits } = this.ring;
     const live = this._live;
     const seen = this._seen;
+    const box = this.box;
+    box[0] = Infinity;
+    box[1] = Infinity;
+    box[2] = -Infinity;
+    box[3] = -Infinity;
     const now = clock[0] - epoch[0];
     const known = this._liveCount;
     const fresh = Math.min((calls - this.taken) >>> 0, readableCalls);
@@ -61,12 +77,23 @@ export class RingCalls {
       if (floats[c + GPU_CALL.MIN_X_F] > view[2] || floats[c + GPU_CALL.MAX_X_F] < view[0]) continue;
       if (floats[c + GPU_CALL.MIN_Y_F] > view[3] || floats[c + GPU_CALL.MAX_Y_F] < view[1]) continue;
       seen[n++] = call;
+      growBox(box, floats, c);
       particles += bits[c + GPU_CALL.COUNT];
     }
     this.taken = calls;
     this._liveCount = stay;
+    this._seenCount = n;
     this.left = Math.max(0, particles - capacity);
     return n;
+  }
+
+  /** Whether a call in view has a light (an emit's lightRadius). */
+  lit() {
+    const { callRows, recipeBits } = this.ring;
+    for (let k = 0; k < this._seenCount; k++) {
+      if (recipeBits[(this._seen[k] & (callRows - 1)) * GPU_RECIPE_WORDS + GPU_RECIPE.TINT_MAX] >= 0x1000000) return true;
+    }
+    return false;
   }
 
   /** The words of the first `n` calls of `_seen`, less the `left` oldest particles. */

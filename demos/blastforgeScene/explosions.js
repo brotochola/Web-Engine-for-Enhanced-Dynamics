@@ -2,12 +2,12 @@
 //
 // explode(x, y, preset) sets off three kinds of particles:
 //
-//   Field puffs: fire, smoke and dust. GPU particles (ParticleEmitter.emitGpu) in the explosionField layer, which
+//   Field puffs: fire, smoke and dust. Particles (ParticleEmitter.emit) in the explosionField layer, which
 //   adds them up into a low-resolution texture. The layer's look shader (shaders/explosionField.frag) turns that sum
 //   into banded, dithered, lit pixel art. A puff's tint is data, not a color: red adds heat, green adds smoke, blue
 //   adds dust.
 //
-//   Pieces: embers, sparks and debris. GPU particles too, in explosionPieces, drawn as hard pixels. Sparks and debris
+//   Pieces: embers, sparks and debris. Particles too, in explosionPieces, drawn as hard pixels. Sparks and debris
 //   fly up, fall, bounce and land; debris leaves a decal where it lands.
 //
 //   Both layers sort with the entities: each pixel shows the puff nearest the camera there, and whatever stands in
@@ -17,11 +17,11 @@
 //   The ground (blastGround.js): each blast lights it, bends it with a shockwave, makes it shimmer with heat and
 //   scorches it. The field takes the same lights and shockwaves.
 //
-// A GPU emit is one call for many particles, each drawn from ranges, so a blast is a few dozen calls: one per
+// An emit is one call for many particles, each drawn from ranges, so a blast is a few dozen calls: one per
 // fireball lobe, smoke billow, dust-ring sector, jet of sparks... What goes together (how fast a spark flies and how long
 // it is) is chosen per call: a call draws each of its ranges on its own.
 //
-// Height: the GPU particles that rise are `heighted`. A puff's x and y are where it is on the floor and z is how high it is
+// Height: the puffs that do not rise are `flat`. A rising puff's x and y are where it is on the floor and z is how high it is
 // (px, positive up; this scene's camera is flat, so a px of z is drawn one px higher). Its push along the floor is
 // vx and vy, flattened by SQUASH because the ground is seen at an angle. What lifts it is `gravity`, which acts on
 // z: a negative gravity pulls up, and with drag a puff settles to the rise speed -gravity / drag (riseGravity).
@@ -34,7 +34,7 @@
 // 1/s, delays and lifespans are milliseconds.
 //
 // What the engine does not have yet, worked around where it matters:
-//   - GPU particles have no sideways acceleration: wind is a push at launch that their drag slows, so smoke and
+//   - Particles have no sideways acceleration: wind is a push at launch that their drag slows, so smoke and
 //     embers use a low drag and get the push that covers the drift.
 //   - Shader layers render into 8-bit textures, so puffs are written at half strength and never below 4/255.
 //   - The palette is 16 separate vec3 uniforms: layer uniforms have no arrays.
@@ -84,14 +84,11 @@ const here = (path) => `/demos/blastforgeScene/${path}`;
  */
 export function explosionLayers({ pixelZoom, palette }) {
   const resolution = 1 / pixelZoom;
-  // Explosions are set off from a logic worker: its rings get nearly all the records.
-  const gpuRings = { main: 0.02, logic: 1, particle: 0.02 };
   return {
     [FIELD_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex: 3.5, // where it draws while the entities do not y-sort; among them, the order of the sorted layers
-      maxParticles: 140000,
-      gpuRings,
+      maxParticles: 131072,
       sortWithEntities: true, // each pixel among the entities, by the floor place of the puff it shows
       resolution,
       scaleMode: LAYER_SCALE_MODE.NEAREST,
@@ -114,10 +111,9 @@ export function explosionLayers({ pixelZoom, palette }) {
       },
     },
     [PIECES_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex: 3.55, // over the field, where the layers sort with the entities too
-      maxParticles: 40000, // a mega blast throws some 10 000 sparks and chunks with its follow-ups: three at once
-      gpuRings,
+      maxParticles: 32768, // a mega blast throws some 10 000 sparks and chunks with its follow-ups: three at once
       sortWithEntities: true,
       resolution,
       scaleMode: LAYER_SCALE_MODE.NEAREST,
@@ -621,13 +617,13 @@ function scheduleFollowUps(blast) {
 
 /**
  * One emit of field puffs: glow sprites that fade out over their life. Those that rise have a height; the others stay flat
- * on the floor, where they can drift (a heighted particle at the floor has landed, and rests).
+ * on the floor, where they can drift (a particle with height at the floor has landed, and rests).
  */
 function emitField(cfg) {
   cfg.layer = FIELD_LAYER;
   cfg.texture = GLOW_TEXTURE;
-  cfg.heighted = cfg.gravity < 0;
-  ParticleEmitter.emitGpu(cfg);
+  cfg.flat = !(cfg.gravity < 0);
+  ParticleEmitter.emit(cfg);
 }
 
 /** One emit of embers: 1.2 px dots, hot to cool. */
@@ -642,8 +638,7 @@ function emitEmber({ from, to, ...cfg }) {
 function emitPieces(cfg) {
   cfg.layer = PIECES_LAYER;
   cfg.texture = PIECE_TEXTURE;
-  cfg.heighted = true;
-  ParticleEmitter.emitGpu(cfg);
+  ParticleEmitter.emit(cfg);
 }
 
 // ---------------------------------------------------------------------------
@@ -666,7 +661,7 @@ function fieldStrength(count, puffRadius, area, target) {
 }
 
 /**
- * The gravity that, with `drag` (1/s), settles to rising at `pxPerSecond`: a heighted particle with drag d under
+ * The gravity that, with `drag` (1/s), settles to rising at `pxPerSecond`: a particle with drag d under
  * gravity g (negative pulls up) reaches the vertical speed -g / d. px/frame².
  */
 function riseGravity(pxPerSecond, drag) {

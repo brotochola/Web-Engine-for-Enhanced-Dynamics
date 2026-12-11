@@ -7,7 +7,6 @@
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/contactsMicrobench.mjs --variants base,myvariant
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/audioSlotMicrobench.mjs --variants base,l3 --rounds 4
- *   node tests/bench/runKernelVariants.mjs --script tests/bench/particleIntegrateWasmMicrobench.mjs --variants wasm,wasm-f32 -- --case spin
  *
  * Arguments after `--` go to every run of the bench, after its --variant and --output.
  */

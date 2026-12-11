@@ -183,10 +183,10 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
   if (mem !== null && typeof applyLampFramesWasm === 'function') {
     const tableByte = mem.place(4 * mem.client.GPU_PACK_COLUMNS.length * 4);
     const indexByte = mem.place(64);
-    const particlesByte = mem.place(144);
+    const resultsByte = mem.place(144);
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;
     const b = await mem.client.bindGpuPack(mem.memory, {
-      tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, ...mem.sun.layout(keyedSunByte),
+      tableByte, tableSlots: 4, indexByte, indexCap: 16, resultsByte, ...mem.sun.layout(keyedSunByte),
     });
     const cols = {
       active: dsActive, mode: dsMode, dirs, anims, sheets, orients: null, kinds: null, frames, aimX, aimY, facingFrom, facing,

@@ -145,7 +145,7 @@ function frame(px) {
   px.releaseRenderQueueIfHeld = () => {};
   px.ensureCameraBeforeFirstFrame = () => {};
   px.updateCameraTransform = () => {};
-  px.updateGpuParticleLayers = () => {};
+  px.particleLayers = { update() {} };
   px.syncLayerAlphaFromSharedState = () => {};
   px.syncLayerPresentationFromSharedState = () => {};
   px.shouldDrawFrameLockedPasses = () => false;

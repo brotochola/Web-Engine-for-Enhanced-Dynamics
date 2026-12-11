@@ -2,9 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
-import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { buildActiveListBuffers, updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs';
 import {
   tickDecorationSwayBuffers,
   checksumRot,
@@ -69,40 +66,4 @@ test('decoration sway scan matches compact snapshot checksum', () => {
     1e-6,
     'sway checksum'
   );
-});
-
-test('particle occupancy two-pass: flag scan then physics', () => {
-  const max = 32;
-  const sab = new SharedArrayBuffer(ParticleComponent.getBufferSize(max));
-  ParticleComponent.initializeArrays(sab, max);
-  ParticleEmitter.initialize(max);
-  ParticleEmitter.initializeFreeList(new SharedArrayBuffer(max * 2), new SharedArrayBuffer(8));
-  ParticleEmitter.resetFreeListInterleaved();
-  ParticleComponent.active.fill(0);
-  const live = [];
-  for (let i = 0; i < max; i++) {
-    if (i % 5 !== 0) continue;
-    const idx = ParticleEmitter.acquireIndex();
-    ParticleComponent.active[idx] = 1;
-    ParticleComponent.x[idx] = 10;
-    ParticleComponent.vx[idx] = 60;
-    ParticleComponent.flat[idx] = 1;
-    ParticleComponent.lifespan[idx] = 65535;
-    live.push(idx);
-  }
-  const localIndices = new Uint16Array(max);
-  const built = buildActiveListBuffers(max, ParticleComponent.active, localIndices, null, live.length);
-  assert.equal(built, live.length);
-  updateParticlePhysicsBuffers(
-    ParticleComponent,
-    localIndices,
-    built,
-    1000 / 60,
-    1,
-    false,
-    null,
-  );
-  for (const i of live) {
-    assertApprox(ParticleComponent.x[i], 10 + 60, 1e-3, `particle x[${i}]`);
-  }
 });

@@ -8,7 +8,6 @@
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { poolSlotBytes } from './poolSlotWidth.js';
-import { publishedListBytes } from './publishedList.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -97,7 +96,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - gpuA, gpuB: the GPU queue's two buffers (gpuQueueLayout.js), packed by pre-render, uploaded by Pixi;
  * - packIndices: the pack's index scratch, for index lists kept outside this memory (u32);
  * - packTables: one column table per queue the pack reads (u32 byte offsets, gpuPackClient.js);
- * - packResults: the kernel's particle count (u32), then the opaque rows' cover and the G-buffer words' block.
+ * - packResults: the kernel's counts (four u32), then the opaque rows' cover and the G-buffer words' block.
  * With `emit` (E-112, the emit kernel `preRenderEmit.wasm`), what pre-render's emit reads and writes:
  * - spriteRenderer, shadowCaster, decorations: those components' blocks (Component.initializeArrays at
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
@@ -170,9 +169,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'lightEmitter', owner: 'every worker (LightEmitter)', bytes: emit.lightBytes | 0 },
       // BulletComponent when the bullet tick's regions (W19, with the collect's) do not hold it.
       { name: 'emitBullets', owner: 'every worker (BulletComponent)', bytes: emit.bulletBytes | 0 },
-      // The particle memory's regions (particleMemory.js, laid out there): ParticleComponent, its lists and the
-      // particle kernels' scratch, so the emit kernel reads the particles where the particle worker writes them.
-      { name: 'particleMemory', owner: 'particle (particleMemory.js); every worker reads', bytes: emit.particleBytes | 0 },
       // The LiquidFun render buffer (liquidFunRender.js; physics writes it) and pre-render's previous positions of
       // its particles (_prevLfX, _prevLfY), so the emit kernel writes the LiquidFun rows.
       { name: 'liquidFunRender', owner: 'physics writes; pre-render reads (liquidFunRender.js)', bytes: emit.liquidFun ? emit.liquidFun.renderBytes | 0 : 0 },
@@ -186,7 +182,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },
       { name: 'emitTable', owner: 'pre-render', bytes: EMIT_TABLE_SLOTS * 4 },
-      // The emit's doubles (preRenderEmit.c E_PARAMS): the zenithal particles' height terms.
+      // The emit's doubles (preRenderEmit.c E_PARAMS).
       { name: 'emitParams', owner: 'pre-render', bytes: EMIT_PARAM_DOUBLES * 8 },
       { name: 'emitPersistType', owner: 'pre-render', bytes: 2 * n },
       { name: 'emitPersistEntity', owner: 'pre-render', bytes: 2 * n * 4 },
@@ -617,47 +613,6 @@ export const NAV_MAX_BUCKETS = 65536;
 export const NAV_QUOTIENT_BYTES = 190;
 /** Room for the nav kernel's column table (navFlowfieldClient.js FLOWFIELD_SLOTS). */
 export const NAV_TABLE_SLOTS = 24;
-
-/**
- * The particle memory (E-79 `particleIntegrate.wasm`, E-80 `particleLists.wasm`, created by
- * particleMemory.js). The ParticleComponent lays its columns out from byte 0 of its buffer in every
- * worker (Component.initializeArrays), so this memory starts with the component and has no guard:
- * the kernels take every column's offset from JS. After it:
- * - activeList, visibleList: published lists (publishedList.js; N-113, N-136): a header, then three
- *   copies of u16 [count, index …] with room for one index past the count; the kernel writes a copy
- *   their reader does not hold, Pixi takes the published active one, pre-render the visible one,
- *   and the integrate reads the indices of the active copy the kernel wrote that frame;
- * - stamp: stayOnTheFloor particles to stamp (u16);
- * - flat, heighted: the integrate's scratch lists (u16, 65 536 each);
- * - dead: the indices JS returns to the pool after the call, in order (u16);
- * - trig, trigAngle: particles whose angle needs Math.cos / Math.sin, and those angles (u16, f64);
- * - luts: the EXPO ease tables, copied from particleTween.js (f32);
- * - columns: one u32 byte offset per column the kernel reads; results: four i32.
- * E-129: past 65 535 particles every list and scratch list above is u32, and flat and heighted are the
- * pool's size (poolSlotBytes); up to 65 535 the regions are the 16-bit ones above.
- * @param {number} maxParticles
- * @param {number} componentBytes ParticleComponent.getBufferSize(maxParticles)
- * @param {number} lutFloats every EXPO table's entries together
- */
-export function particleMemoryRegions(maxParticles, componentBytes, lutFloats) {
-  const n = maxParticles | 0;
-  const s = poolSlotBytes(n);
-  const scratch = s === 2 ? 65536 : n;
-  return layoutRegions([
-    { name: 'component', owner: 'every worker (the ParticleComponent views)', bytes: componentBytes },
-    { name: 'activeList', owner: 'particle; Pixi reads', bytes: publishedListBytes(n, 1) },
-    { name: 'visibleList', owner: 'particle; pre-render reads', bytes: publishedListBytes(n, 1) },
-    { name: 'stamp', owner: 'particle', bytes: n * s },
-    { name: 'flat', owner: 'particle', bytes: scratch * s },
-    { name: 'heighted', owner: 'particle', bytes: scratch * s },
-    { name: 'dead', owner: 'particle', bytes: n * s },
-    { name: 'trig', owner: 'particle', bytes: n * s },
-    { name: 'trigAngle', owner: 'particle', bytes: n * 8 },
-    { name: 'luts', owner: 'particle, read only', bytes: lutFloats * 4 },
-    { name: 'columns', owner: 'particle, read only', bytes: CACHE_LINE_BYTES * 4 },
-    { name: 'results', owner: 'particle', bytes: 16 },
-  ]);
-}
 
 /**
  * The mesh batches' row and vertex record bytes: colliderFillBatch.js COLLIDER_FILL_STRIDE and MESH_UV_VERT_STRIDE

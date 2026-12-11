@@ -40,7 +40,6 @@ function url(port, backend, post, amount, last = '') {
     dt: '16.67',
     minActive: '1',
     minLiquidFun: '0',
-    minParticles: '0',
     zoom: '1',
     auto: '0',
     post: String(post),

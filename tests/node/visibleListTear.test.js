@@ -3,13 +3,11 @@
 // were not drawn that frame: in Conurbano-weed decorations blinked while the camera moved. A real particle worker in
 // a thread of its own writes the decoration list (or the bullet list) with the camera alternating between two views,
 // as fast as it goes; a real pre-render on the main thread, bound by its own init path, collects it as fast as it
-// goes, and every collect must be one view's list whole: the same indices, each once. N-113: the visible particle
-// list had the same race (the list kernel writes it in the particle memory); it is published the same way.
+// goes, and every collect must be one view's list whole: the same indices, each once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Layer } from '../../src/core/layer.js';
@@ -45,7 +43,7 @@ function classify(pre, marks, sizes, seen, gen) {
 }
 
 function componentOf(kind) {
-  return kind === 'decorations' ? 'DecorationComponent' : kind === 'particles' ? 'ParticleComponent' : 'BulletComponent';
+  return kind === 'decorations' ? 'DecorationComponent' : 'BulletComponent';
 }
 
 /** The writer's buffers for `kind`, as sceneWorkerBootstrap hands them over. */
@@ -61,19 +59,6 @@ function writerBuffers(scene, kind) {
       active: b.activeDecorationsData,
       activeLock: b.activeDecorationsLock,
       visible: b.visibleDecorationsData,
-    };
-  }
-  if (kind === 'particles') {
-    return {
-      ...common,
-      freeList: b.particleFreeList,
-      freeListTop: b.particleFreeListTop,
-      active: b.activeParticlesData,
-      visible: b.visibleParticlesData,
-      activeByte: b.activeParticlesByte | 0,
-      visibleByte: b.visibleParticlesByte | 0,
-      memory: scene.particleMemory.memory,
-      layout: scene.particleMemory.layout,
     };
   }
   return { init: bulletWorkerInit(scene) };
@@ -92,9 +77,7 @@ async function bootReader(scene, kind, n) {
       globalEntityCount: scene.totalEntityCount,
       ...(kind === 'decorations'
         ? { maxDecorations: n, visibleDecorationsData: b.visibleDecorationsData }
-        : kind === 'particles'
-          ? { maxParticles: n, visibleParticlesData: b.visibleParticlesData, visibleParticlesByte: b.visibleParticlesByte }
-          : { maxBullets: n, visibleBulletsData: b.visibleBulletsData }),
+        : { maxBullets: n, visibleBulletsData: b.visibleBulletsData }),
       buffers: {
         componentData: { [Component]: b.componentData[Component] },
         componentDataByte: { [Component]: b.componentDataByte?.[Component] | 0 },
@@ -102,8 +85,6 @@ async function bootReader(scene, kind, n) {
     }),
   );
   pre.renderQueueEnabled = true;
-  // The particle collect's pool size, which pre-render's own init takes (initializeCommonBuffers does not).
-  if (kind === 'particles') pre.maxParticles = n;
   pre._decorationZoomAlpha = 1;
   pre._customLayerCollectors = null;
   pre._spriteSortArrays = null;
@@ -155,12 +136,7 @@ async function race(t, kind, scene) {
             pre.visibleDecorationsCount = 0;
             pre.collectVisibleDecorations();
           }
-        : kind === 'particles'
-          ? () => {
-              pre.visibleParticlesCount = 0;
-              pre.collectVisibleParticles();
-            }
-          : () => pre.collectVisibleBullets();
+        : () => pre.collectVisibleBullets();
     const seen = new Uint32Array(N);
     const done = next();
     writer.postMessage('go');
@@ -206,24 +182,6 @@ test('pre-render collects one whole bullet list while the particle worker ticks 
     assert.ok(BulletPool.spawn({ x: 5 + k * 2, y: 100, vx: 0, vy: 0, damage: 1, ownerId: 0 }) >= 0);
   }
   const { reads, torn, switches, frames } = await race(t, 'bullets', scene);
-  assert.equal(torn, 0, `${torn} of ${reads} collects were no view's list whole (${frames} writes)`);
-  assert.ok(switches >= 30, `the reader saw the list change under it (${switches} times in ${reads} reads, ${frames} writes)`);
-});
-
-test('pre-render collects one whole particle list while the particle worker writes the next (N-113)', async (t) => {
-  const scene = buildPoolScene({ particles: N, world: [9000, 2000] });
-  // Particles that stand still: nothing integrates them, and the list kernel lists them against the camera. Each on
-  // the entities layer, as an emit puts it (the collect skips a particle on none), in the reader's layer setup.
-  Layer.reset();
-  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort: false }, lighting: {} }, true);
-  const entities = Layer.entitiesMask();
-  for (let k = 0; k < N; k++) {
-    ParticleComponent.active[k] = 1;
-    ParticleComponent.x[k] = 5 + k * 2;
-    ParticleComponent.y[k] = 100;
-    ParticleComponent.layerMask[k] = entities;
-  }
-  const { reads, torn, switches, frames } = await race(t, 'particles', scene);
   assert.equal(torn, 0, `${torn} of ${reads} collects were no view's list whole (${frames} writes)`);
   assert.ok(switches >= 30, `the reader saw the list change under it (${switches} times in ${reads} reads, ${frames} writes)`);
 });

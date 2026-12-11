@@ -21,10 +21,10 @@ const callOf = (word) => word >>> GPU_WORD_INDEX_BITS;
 const indexOf = (word) => word & (GPU_CALL_PARTICLES - 1);
 
 function setup(maxParticles) {
-  const layers = { smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles, gpuRings: { main: 1, logic: 0, particle: 0 } } };
+  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -103,7 +103,7 @@ test('the calls that ended and those out of view are not in the list, wherever t
 test('a particle moving into view is drawn from its call\'s birth on: the box holds its whole path', { concurrency: false }, () => {
   const { emit, frame, restore } = setup(1 << 14);
   try {
-    emit(100, { x: -1000, y: 0, vx: 10, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
+    emit(100, { flat: true, x: -1000, y: 0, vx: 10, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
     assert.equal(frame(new Float32Array([1500, -50, 1600, 50])).length, 1);
     assert.equal(frame(new Float32Array([2500, -50, 2600, 50])).length, 0);
   } finally {
@@ -188,6 +188,25 @@ test('any run of calls, ends, views and frames gives the list that reading every
       const rows = new Set(soon.map((call) => call.row)); // within a step of their end: either is right
       assert.deepEqual(runs.filter(([row]) => !rows.has(row)), expected.map((call) => [call.row, call.count]), `frame ${f}`);
     }
+  } finally {
+    restore();
+  }
+});
+
+test('a call with no life is not in the list once its millisecond is over; one that never ends stays in it', { concurrency: false }, () => {
+  const { emit, frame, restore } = setup(1 << 14);
+  try {
+    for (const lifespan of [0, -5, NaN]) emit(10, { lifespan });
+    emit(3, { lifespan: 70000 }); // row 3
+    emit(2, { lifespan: Infinity }); // row 4
+    Time._advanceSimNow(2);
+    assert.deepEqual(frame(), [[3, 3], [4, 2]], 'only the calls with a life');
+    Time._advanceSimNow(69000);
+    assert.deepEqual(frame(), [[3, 3], [4, 2]], 'a life of 70 000 ms is listed at 69 s');
+    Time._advanceSimNow(2000);
+    assert.deepEqual(frame(), [[4, 2]], 'and over by 71 s');
+    Time._advanceSimNow(1e9);
+    assert.deepEqual(frame(), [[4, 2]], 'an endless one is listed for good');
   } finally {
     restore();
   }

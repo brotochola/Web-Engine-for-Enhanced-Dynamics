@@ -7,7 +7,6 @@ import { Collider } from '../../../components/collider.js';
 import { SpriteRenderer } from '../../../components/spriteRenderer.js';
 import { LightEmitter } from '../../../components/lightEmitter.js';
 import { DecorationComponent } from '../../../components/decorationComponent.js';
-import { ParticleComponent } from '../../../components/particleComponent.js';
 import { BulletComponent } from '../../../components/bulletComponent.js';
 import { Mouse } from '../../mouse.js';
 import { Grid } from '../../grid.js';
@@ -1309,12 +1308,6 @@ export class PhysicsDebugRenderer {
         }
       }
       return;
-    } else if (kind === 'particle') {
-      if (!ParticleComponent.active || !ParticleComponent.active[index]) return;
-      x = ParticleComponent.x[index];
-      y = ParticleComponent.y[index];
-      w = 12 * Math.abs(ParticleComponent.scaleX[index] || 1);
-      h = 12 * Math.abs(ParticleComponent.scaleY[index] || 1);
     } else if (kind === 'bullet') {
       if (!BulletComponent.active || !BulletComponent.active[index]) return;
       x = BulletComponent.x[index];
@@ -1326,7 +1319,7 @@ export class PhysicsDebugRenderer {
     }
     const sx = (x - camera.x) * zoom;
     const sy = (y - camera.y) * zoom;
-    ctx.strokeStyle = kind === 'bullet' ? 'rgba(255, 160, 60, 1)' : 'rgba(250, 140, 220, 1)';
+    ctx.strokeStyle = 'rgba(255, 160, 60, 1)';
     ctx.lineWidth = 2;
     ctx.strokeRect(sx - w * 0.5 * zoom, sy - h * 0.5 * zoom, w * zoom, h * zoom);
     ctx.fillStyle = ctx.strokeStyle;

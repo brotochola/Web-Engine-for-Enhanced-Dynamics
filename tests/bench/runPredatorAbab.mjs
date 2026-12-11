@@ -189,7 +189,7 @@ const LOAD_KEYS = [
   'BODY_COUNT',
   'GPU_CASTERS',
   'GPU_SHADOW_LIGHTS',
-  'ACTIVE_PARTICLES',
+  'VISIBLE_PARTICLES',
   // F-06. The probe keys. Without these the gate cannot tell whether a
   // hypothesis's own code path ran, and `spritePackStressScene` demonstrated
   // why that matters: it produced VISIBLE_ENTITIES of 734 and then 11 139 -
@@ -274,7 +274,7 @@ const PRESENTED_KEY = 'MAIN_FPS';
 const DRAWN_KEY = 'DRAWN_FPS';
 const GPU_BOUND = 0.9;
 
-const LOAD_GATE_MIN = { ACTIVE_PARTICLES: 1000, DECAL_TILES_DIRTY: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
+const LOAD_GATE_MIN = { VISIBLE_PARTICLES: 1000, DECAL_TILES_DIRTY: 8, FLOWFIELDS_COMPUTED: 1, FLOWFIELDS_SERVICED: 1, PATHS_COMPUTED: 1 };
 /**
  * A throughput owner's family: the keys that move with it when it does, muted from the load-drift check with
  * it. The serviced flowfields are the computed ones plus the cache hits (E-37): with every request a miss, as

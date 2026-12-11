@@ -55,7 +55,7 @@ Each component allocation includes:
 - `entityPoolSlots` — total entity slots belonging to those classes
 - `bytesPerSlot` — approximate bytes per slot
 - `estimatedUnusedSlots` / `estimatedUnusedBytes` — dense slots allocated for entity types that do not use the component
-- `dedicatedPool` — true for non-entity pools such as particles, decorations, and bullets
+- `dedicatedPool` — true for the non-entity pools: decorations and bullets
 
 The `estimatedUnused*` fields are an estimate for entity-indexed dense components. They are not a bug by themselves; they are a signal for design work. Skipping unused optional SABs reduces that waste without sparse storage.
 

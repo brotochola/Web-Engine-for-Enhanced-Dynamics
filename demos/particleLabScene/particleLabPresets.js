@@ -1,13 +1,14 @@
 // particleLabPresets.js — UI state blobs for Particle Lab show-off presets.
-// Each preset is a flat `ui` object (+ mode). Scene.rebuildEmitCfg() maps it to ParticleEmitter config.
+// Each preset is a flat `ui` object and the mode it is made for (particleLabScene.js MODES). Scene.rebuildEmitCfg() maps
+// it to ParticleEmitter config.
 
 /** @typedef {Record<string, number|boolean|string>} ParticleLabUi */
 
-/** @type {Record<string, { label: string, mode: 'emit'|'emitZenithal'|'emitFlat', ui: ParticleLabUi }>} */
+/** @type {Record<string, { label: string, mode: 'heightUp'|'heightFromAbove'|'flat', ui: ParticleLabUi }>} */
 export const PARTICLE_LAB_PRESETS = {
   blood: {
     label: 'Blood',
-    mode: 'emitZenithal',
+    mode: 'heightFromAbove',
     ui: {
       texture: 'blood',
       spray: false,
@@ -57,7 +58,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   explosion: {
     label: 'Explosion',
-    mode: 'emit',
+    mode: 'heightUp',
     ui: {
       texture: '_whiteCircle',
       spray: false,
@@ -107,7 +108,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   sparks: {
     label: 'Sparks',
-    mode: 'emitFlat',
+    mode: 'flat',
     ui: {
       texture: '_whiteCircle',
       spray: false,
@@ -157,7 +158,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   smoke: {
     label: 'Smoke',
-    mode: 'emit',
+    mode: 'heightUp',
     ui: {
       texture: 'cloud',
       spray: true,
@@ -207,7 +208,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   fountain: {
     label: 'Fountain',
-    mode: 'emit',
+    mode: 'heightUp',
     ui: {
       texture: '_whiteCircle',
       spray: true,
@@ -257,7 +258,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   confetti: {
     label: 'Confetti',
-    mode: 'emitFlat',
+    mode: 'flat',
     ui: {
       texture: '_whiteCircle',
       spray: false,
@@ -307,7 +308,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   snow: {
     label: 'Snow',
-    mode: 'emitZenithal',
+    mode: 'heightFromAbove',
     ui: {
       texture: '_whiteCircle',
       spray: true,
@@ -357,7 +358,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   magic: {
     label: 'Magic',
-    mode: 'emit',
+    mode: 'heightUp',
     ui: {
       texture: '_whiteCircle',
       spray: false,
@@ -407,7 +408,7 @@ export const PARTICLE_LAB_PRESETS = {
 
   muzzle: {
     label: 'Muzzle',
-    mode: 'emit',
+    mode: 'heightUp',
     ui: {
       texture: '_whiteCircle',
       spray: false,

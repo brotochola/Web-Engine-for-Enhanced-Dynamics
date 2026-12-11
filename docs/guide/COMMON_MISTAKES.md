@@ -47,7 +47,12 @@ A few mistakes are not warned about: the engine does the right thing instead. Th
 
 | Mistake | What happened | What the engine says |
 | --- | --- | --- |
-| `ParticleEmitter.emit({ angleXY, speed })` (or `vx`, `vy`, `vz`) with `z` unset, 0 or less | A heighted particle at `z <= 0` is on the floor, and lands on its first step: it never moves | Give `z` a value above 0, or use `emitFlat`. (Run time.) |
+| `ParticleEmitter.emit({ angleXY, speed })` (or `vx`, `vy`) with `z` unset, 0 or less, and no `vz` or negative `gravity` | A particle with height that starts at the floor lies there: it never moves | Give it a `z` or a `vz` above 0 (px of height), or `flat: true` for particles on the screen plane. (Run time.) |
+| `flat: true` with `z`, `vz` or the floor's keys (`bounces`, `bounciness`, `bounceFriction`, `stayOnTheFloor`, `despawnOnGroundContact`, `fadeOnTheFloor`) | Ignored: a flat particle has no height and no floor | Take `flat` out, or those keys. (Run time.) |
+| `ParticleEmitter.emit` with no `layer` in a scene whose `particle.maxParticles` is 0, or with a `layer` that is not a `LAYER_KIND.PARTICLES` layer | Nothing is emitted; it returns 0 | Set `particle.maxParticles`, or name a particle layer. (Run time.) |
+| An emit of more particles than the layer's ring holds, or more particles alive in view than it draws | The emit is cut to the ring; the oldest particles are left out | Raise `maxParticles`. (Run time.) |
+| `ParticleEmitter.define({ lifespn: 300 })`, a key an emit does not read | A `TypeError` when the preset is defined | The key, and the keys an emit reads. |
+| `lightRadius` in an emit in a scene without `lighting: { particleLights: true }` | The particles do not light | Turn `particleLights` on. (Run time.) |
 | `animation` or `frame` without `spritesheet`, or a `spritesheet` without `animation` | Ignored: the particles draw the texture (texture id 0 without one) | Add what is missing. (Run time.) |
 
 ## Input

@@ -110,6 +110,7 @@ async function programs(srcUrl, file) {
   const lamp = await m('render/lampShadowMap.js');
   const volume = await m('render/volumeShadowMap.js');
   const particles = await m('render/gpuParticleDepth.js');
+  const particleLights = await m('render/gpuParticleLights.js');
   const { mipmapBiasSource } = await m('render/mipmapBias.js');
   const { withTwinGlsl } = await m('render/twinTexel.js');
   const f = (name) => withShaderChunks(file(name));
@@ -176,6 +177,8 @@ async function programs(srcUrl, file) {
     'sorted particle WGSL': () => particles.sortedParticleWgsl(f('gpuParticle.wgsl'), 'solid'),
     'particle places vertex': () => particles.particlePlacesVertex(f('gpuParticle.vert.glsl')),
     'particle places WGSL': () => particles.particlePlacesWgsl(f('gpuParticle.wgsl')),
+    'particle light vertex': () => particleLights.particleLightVertex(f('gpuParticle.vert.glsl')),
+    'particle light WGSL': () => particleLights.particleLightWgsl(f('gpuParticle.wgsl')),
   };
 }
 

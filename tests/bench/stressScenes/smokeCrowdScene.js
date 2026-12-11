@@ -104,9 +104,8 @@ export class Smoker extends GameObject {
   /** The column: puffs that start thick and small at the fire, and rise with the wind, wider and thinner. */
   puffs({ x, y }, count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'smoke',
-      heighted: true,
       count,
       x: { min: x - 9, max: x + 9 },
       y: { min: y - 9, max: y + 9 },
@@ -126,9 +125,8 @@ export class Smoker extends GameObject {
 
   embers({ x, y }, count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'embers',
-      heighted: true,
       count,
       x: { min: x - 9, max: x + 9 },
       y: { min: y - 9, max: y + 9 },
@@ -148,9 +146,8 @@ export class Smoker extends GameObject {
   /** Thin and close to the floor, over the whole view, drifting with the wind. */
   mist(count) {
     if (count === 0) return;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: 'smoke',
-      heighted: true,
       count,
       x: { min: LEFT - 80, max: LEFT + VIEW_W },
       y: { min: TOP, max: TOP + VIEW_H + 30 },
@@ -181,9 +178,9 @@ export class SmokeCrowdScene extends Scene {
     lighting: { enabled: false },
     layers: {
       [GROUND_LAYER]: groundLayer({ worldWidth: W, worldHeight: H }),
-      smoke: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.5, maxParticles: 131072, sortWithEntities: SORT },
+      smoke: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticles: 131072, sortWithEntities: SORT },
       // Over the smoke and adding their light: a solid ember would cut the smoke behind it out of the cloud.
-      embers: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.6, maxParticles: 65536, sortWithEntities: SORT, blendMode: BLEND_MODES.ADD },
+      embers: { kind: LAYER_KIND.PARTICLES, zIndex: 3.6, maxParticles: 65536, sortWithEntities: SORT, blendMode: BLEND_MODES.ADD },
     },
   };
 

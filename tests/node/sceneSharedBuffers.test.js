@@ -138,6 +138,20 @@ test('validateSceneSharedBufferConfig rejects one cell past the spatial ceiling'
   );
 });
 
+test('validateSceneSharedBufferConfig takes particle.maxParticles from 0 to 1 048 575 and refuses any other', () => {
+  const sceneOf = (maxParticles) => createValidationScene({ config: { particle: { maxParticles } } });
+  for (const maxParticles of [0, 1, 20000, 1048575]) {
+    assert.doesNotThrow(() => validateSceneSharedBufferConfig(sceneOf(maxParticles)), `${maxParticles}`);
+  }
+  for (const maxParticles of [1048576, 3e9, Infinity, -1, 1.5, NaN]) {
+    assert.throws(
+      () => validateSceneSharedBufferConfig(sceneOf(maxParticles)),
+      /particle\.maxParticles must be an integer in \[0, 1048575\]/,
+      `${maxParticles}`,
+    );
+  }
+});
+
 test('computeAutoMaxVisibleRenderables matches pool formula', () => {
   const scene = createValidationScene({
     totalEntityCount: 100,
@@ -149,8 +163,8 @@ test('computeAutoMaxVisibleRenderables matches pool formula', () => {
       renderer: { maxVisibleRenderables: null },
     },
   });
-  // 100 + 50 + 20 + 10*2 + 0 glow + 0 adobe
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 190);
+  // 100 + 20 + 10*2 + 0 glow + 0 adobe: the particles are drawn without a queue row
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 140);
 });
 
 test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a LightEmitter class, not every entity', () => {
@@ -178,7 +192,7 @@ test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a Li
   assert.equal(computeAutoMaxVisibleRenderables(scene), 100);
 });
 
-test('computeAutoMaxVisibleRenderables counts decorations and particles once, and every LightEmitter pool', () => {
+test('computeAutoMaxVisibleRenderables counts decorations once, and every LightEmitter pool', () => {
   const scene = createValidationScene({
     totalEntityCount: 300,
     registeredClasses: [
@@ -186,14 +200,13 @@ test('computeAutoMaxVisibleRenderables counts decorations and particles once, an
       { class: class Flash {}, startIndex: 100, count: 200, components: [LightEmitter, FlashComponent] },
     ],
     config: {
-      particle: { maxParticles: 50 },
       decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 0 },
       lighting: { enabled: true },
     },
   });
-  // 300 entities + 50 + 20 once each + 300 glow rows
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 50 + 20 + 300);
+  // 300 entities + 20 decorations + 300 glow rows
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 20 + 300);
 });
 
 test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {
@@ -249,8 +262,8 @@ test('resolveMaxVisibleRenderables auto-fills null', () => {
       renderer: { maxVisibleRenderables: null },
     },
   });
-  assert.equal(resolveMaxVisibleRenderables(scene), 190);
-  assert.equal(scene.config.renderer.maxVisibleRenderables, 190);
+  assert.equal(resolveMaxVisibleRenderables(scene), 140);
+  assert.equal(scene.config.renderer.maxVisibleRenderables, 140);
 });
 
 test('a custom sprite layer\'s queue buffers and collector are regions of the render-queue memory', () => {

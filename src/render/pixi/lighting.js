@@ -2,7 +2,7 @@
  * N-256 PW-6 (with PW-9's second half): the renderer's light pass, moved out of pixiWorker.js as it was. The lights
  * this frame shows (computeVisibleLights) and their data texture and screen tiles; the light pass itself
  * (createLightingSystem, updateLighting, renderLightingToTexture) and the targets and meshes it draws into and with;
- * the LiquidFun and particle light splats; the walls' rows (lighting.walls); the face map and the G-buffer targets it
+ * the LiquidFun light splat and the particles' lights (particleLayers.js); the walls' rows (lighting.walls); the face map and the G-buffer targets it
  * reads (DX-FACES, DX-GBUF); the unshaded composite (DX-UNSHADED); the light edges (DX-LIGHTEDGES). The shadow maps'
  * outputs it binds (the lamps' map target, its tiles and fades, the sun's terms) are its fields; the shadow maps
  * (shadowMaps.js) write them through the holder.
@@ -15,20 +15,18 @@
 
 import { Collider } from '../../components/collider.js';
 import { LightEmitter } from '../../components/lightEmitter.js';
-import { ParticleComponent } from '../../components/particleComponent.js';
 import { SpriteRenderer } from '../../components/spriteRenderer.js';
 import { Transform } from '../../components/transform.js';
 import { DecorationPool } from '../../core/decorationPool.js';
 import { Layer } from '../../core/layer.js';
+import { GpuParticles } from '../../core/gpuParticles.js';
 import { LiquidFun } from '../../core/liquidFun.js';
 import { Query } from '../../core/query.js';
 import { Sun } from '../../core/sun.js';
 import {
-  PARTICLE_DEFAULTS,
   lampShadowAlphaOf,
   lightBehindWallsOf,
   normalShadingOf,
-  resolveZenithalMaxHeight,
 } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import {
@@ -76,8 +74,7 @@ import {
   uploadLightTilesGpu,
   writeLightTileUniforms,
 } from '../lightTiles.js';
-import { LF_SPLAT_STRIDE, LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
-import { packParticleLights } from '../particleLightSplat.js';
+import { LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
 import { PixiFloorNormals } from './floorNormalPass.js';
 import { towardsSunInFloor } from '../sunShadowMap.js';
@@ -208,35 +205,6 @@ export class PixiLighting {
       resolution: 1,
       canvasW: 0,
       canvasH: 0,
-    };
-    this.particleLightSplat = null;
-    this.particleLightOpts = {
-      zoom: 1,
-      cameraX: 0,
-      cameraY: 0,
-      cameraRot: 0,
-      resolution: 1,
-      canvasW: 0,
-      canvasH: 0,
-      zenithalMaxHeight: PARTICLE_DEFAULTS.zenithalMaxHeight,
-      zenithalAlphaFade: 0,
-      heightScaleY: 1,
-      layerVisible: null,
-      layerAlpha: null,
-      max: 256,
-    };
-    this.particleLightViews = {
-      active: null,
-      lightSqrt: null,
-      x: null,
-      y: null,
-      z: null,
-      alpha: null,
-      tint: null,
-      flat: null,
-      viewMode: null,
-      renderOnly: null,
-      layerMask: null,
     };
     // OPTIMIZED: Preallocated RGB object to avoid allocation per light per frame
     this.rgbResult = { r: 0, g: 0, b: 0 };
@@ -475,8 +443,8 @@ export class PixiLighting {
     const unshadedShaders = this.worker._useWebGpu ? !!this.worker._engineShaders?.sprite : !!this.worker._engineShaders?.spriteVert;
     this.unshadedOn = !!this.worker.entitiesBatch?.gbuf && unshadedShaders;
     if (this.worker.entitiesBatch) this.worker.entitiesBatch.unshadedOn = this.unshadedOn;
-    // Low-res lighting, liquid field splats, or particle lights need an RT target.
-    const needRt = this.worker.lightingResolution < 1.0 || this.worker.liquidFunMaxCount > 0 || this.worker._particleLightsEnabled || facesOn
+    // Low-res lighting, liquid field splats or particles that light need an RT target.
+    const needRt = this.worker.lightingResolution < 1.0 || this.worker.liquidFunMaxCount > 0 || GpuParticles.lights || facesOn
       || this.unshadedOn;
     if (needRt) {
       const lw = rtPixelSize(this.worker.canvasWidth, this.worker.lightingResolution);
@@ -588,7 +556,7 @@ export class PixiLighting {
   }
 
   /**
-   * The light pass into the light's target, and what draws into it after (the LiquidFun and the particle lights), then the
+   * The light pass into the light's target, and what draws into it after (the LiquidFun lights), then the
    * unshaded pass.
    * @param {import('./lightTick.js').PixiLightTick|null} [tick] DX-LIGHTTICK: on a frame whose tick computes no light, the
    *   target as computed moved with the camera instead (followCamera); a hidden lighting layer computes it on the first
@@ -619,7 +587,9 @@ export class PixiLighting {
         renderOptions.clearColor = this.worker._clearTransparent;
         this.worker._submitRender(renderOptions);
         this._renderLiquidFunLightingField();
-        this._renderParticleLightingField();
+        if (GpuParticles.lights) {
+          this.worker.particleLayers.drawLights(this.lightingRT, this.lightingPixelScale || this.worker.lightingResolution);
+        }
       }
       // The unshaded sprites are this frame's, every frame.
       if (this.unshadedOn) this._renderUnshaded();
@@ -1050,7 +1020,7 @@ export class PixiLighting {
 
 
   /**
-   * An additive light splat (LiquidFun lit groups, particle lights), or null
+   * An additive light splat (LiquidFun lit groups), or null
    * when the light-splat shaders are missing.
    */
   _createLightSplat(capacity, label) {
@@ -1112,12 +1082,6 @@ export class PixiLighting {
     this.lfLightSplat = this._createLightSplat(cap, 'lf-light-splat');
   }
 
-  createParticleLightSplat(maxLights) {
-    const cap = maxLights | 0;
-    if (cap <= 0 || !this.worker._particleLightsEnabled) return;
-    this.particleLightSplat = this._createLightSplat(cap, 'particle-light-splat');
-  }
-
   _renderLiquidFunLightingField() {
     const splat = this.lfLightSplat;
     if (!splat || !this.lightingRT) return;
@@ -1133,52 +1097,6 @@ export class PixiLighting {
     o.canvasH = this.worker.canvasHeight;
     const packed = splat.uploadLitGroups(views, groups, o);
     if (packed <= 0) return;
-    this._drawLightSplat(splat, o.resolution);
-  }
-
-  _renderParticleLightingField() {
-    const splat = this.particleLightSplat;
-    if (!splat || !this.lightingRT) return;
-    const active = this.worker._takeActiveParticles();
-    const lightSqrt = ParticleComponent.lightSqrt;
-    if (!active || !(active[0] > 0) || !lightSqrt) return;
-    const o = this.particleLightOpts;
-    o.zoom = this.worker._renderZoom;
-    o.cameraX = this.worker._renderCameraX;
-    o.cameraY = this.worker._renderCameraY;
-    o.cameraRot = this.worker._renderCameraRot || 0;
-    o.resolution = this.lightingPixelScale || this.worker.lightingResolution;
-    o.canvasW = this.worker.canvasWidth;
-    o.canvasH = this.worker.canvasHeight;
-    const pcfg = this.worker.config && this.worker.config.particle;
-    o.zenithalMaxHeight = resolveZenithalMaxHeight(pcfg);
-    o.zenithalAlphaFade = pcfg && pcfg.zenithalAlphaFade > 0 ? pcfg.zenithalAlphaFade : 0;
-    // DX-WORLD3D 1e: a heighted particle lights where it is drawn, its z x heightScaleY above its floor point.
-    o.heightScaleY = this.worker._heightScaleY >= 0 ? this.worker._heightScaleY : 1;
-    o.layerVisible = Layer._visible;
-    o.layerAlpha = Layer._alpha;
-    o.max = this.worker._particleLightMax;
-    const views = this.particleLightViews;
-    views.active = active;
-    views.lightSqrt = lightSqrt;
-    views.x = ParticleComponent.x;
-    views.y = ParticleComponent.y;
-    views.z = ParticleComponent.z;
-    views.alpha = ParticleComponent.alpha;
-    views.tint = ParticleComponent.tint;
-    views.flat = ParticleComponent.flat;
-    views.viewMode = ParticleComponent.viewMode;
-    views.renderOnly = ParticleComponent.renderOnly;
-    views.layerMask = ParticleComponent.layerMask;
-    const packed = packParticleLights(splat.data, splat.dataU32, splat.capacity, views, o);
-    if (packed <= 0) {
-      splat.geometry.instanceCount = 0;
-      splat.mesh.visible = false;
-      return;
-    }
-    splat.buffer.update(packed * LF_SPLAT_STRIDE);
-    splat.geometry.instanceCount = packed;
-    splat.mesh.visible = true;
     this._drawLightSplat(splat, o.resolution);
   }
 

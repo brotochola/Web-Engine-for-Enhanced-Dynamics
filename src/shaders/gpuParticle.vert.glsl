@@ -1,4 +1,4 @@
-// GPU particles (LAYER_KIND.GPU_PARTICLES): every frame each particle is computed from its emitGpu call's recipe, its
+// GPU particles (LAYER_KIND.PARTICLES): every frame each particle is computed from its emit call's recipe, its
 // index in the call and its age; nothing is uploaded but new calls. src/util/gpuParticleLayout.js lays the recipe out.
 // Its numbers are drawn as in src/util/gpuParticleRecord.js and moved as in tests/reference/gpuParticleEval.mjs:
 // tests/node/gpuParticleRecord.test.js runs this text against both.
@@ -14,6 +14,9 @@ uniform vec4 uColor;          // the mesh's group color, premultiplied: its alph
 uniform highp sampler2D uTexLut;
 uniform highp sampler2D uAnimStart;
 uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
+// Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
+// z: the floor's y scale, for the particles' lights (gpuParticleLights.js).
+uniform vec4 uTowardsCamera;
 
 out vec2 vLocal;
 out vec4 vColor;
@@ -25,7 +28,7 @@ flat out float vPage;
 const uint HAS_AIMED = 1u, HAS_SCALE_X_TO = 2u, HAS_SCALE_Y = 4u, HAS_SCALE_Y_TO = 8u, HAS_ALPHA_TO = 16u;
 const uint HAS_MORE = 30u; // those four: their fields are in the sixth texel
 const uint HAS_TINT_TO = 32u, HAS_BOUNCE_SPANS = 64u, HAS_TURNS = 128u, HAS_ROT_TO = 256u, HAS_SPIN_TO = 512u;
-const uint HAS_FRAME_PICK = 2048u;
+const uint HAS_FRAME_PICK = 2048u, HAS_LINE = 4096u, HAS_FACE = 8192u;
 // GPU_DRAW: which of a particle's draws each number is
 const uint DRAW_X = 0u, DRAW_Y = 1u, DRAW_SPEED = 2u, DRAW_TURN = 3u, DRAW_Z = 4u, DRAW_VZ = 5u, DRAW_DRAG = 6u;
 const uint DRAW_LIFE = 7u, DRAW_SCALE_X = 8u, DRAW_ALPHA = 9u, DRAW_TINT = 10u, DRAW_SCALE_X_TO = 11u;
@@ -106,12 +109,12 @@ float travel(float p0, float v0, float a, float d, float t) {
   return p0 + terminal * t + (v0 - terminal) * (1.0 - exp(-d * t)) / d;
 }
 
-// The floor of a heighted particle, the CPU's rule (wasm/particleIntegrate.c) from its birth and its age: the numbers
-// are gpuParticleLayout.js GPU_FLOOR and GPU_FLIGHT, and gpuParticleLanding.js walks the same flights for the decals.
+// The floor of a heighted particle, from its birth and its age: the numbers are gpuParticleLayout.js GPU_FLOOR and
+// GPU_FLIGHT, and gpuParticleLanding.js walks the same flights for the decals.
 //
 // The whole frames a flight takes from height z0 at speed vz to the floor; 1e9: it does not come down. Without drag,
 // the root of travel(); with it, Newton from the sooner of two bounds: the flight without drag, and the line it falls
-// along in the end (4 steps: within 2e-5 frames, 5e-3 in float32). Whole, as the CPU steps: the count of frames makes
+// along in the end (4 steps: within 2e-5 frames, 5e-3 in float32). Whole: a flight is stepped, and the count of frames makes
 // the speed it lands at. An end on a whole frame is that frame, whichever way a float rounds it.
 float flightFrames(float z0, float vz, float g, float d) {
   bool dragged = d >= 1e-5;
@@ -141,7 +144,7 @@ vec3 floorWalk(float t, float z0, float vz, float g, float d, uint floorBits) {
   uint bounces = (floorBits >> 12u) & 15u;
   float friction = float((floorBits >> 16u) & 127u) / 100.0;
   float bounciness = float((floorBits >> 24u) & 127u) / 100.0;
-  float euler = d < 1e-5 ? g : 0.0; // the CPU's frame takes gravity from vz before it moves; a dragged flight is exact
+  float euler = d < 1e-5 ? g : 0.0; // a frame takes gravity from vz before it moves; a dragged flight is exact
   float weakest = max(2.0002 * g, 0.050005);
   float run = 0.0;
   float ground = 1.0; // the share of its ground speed it has left
@@ -195,18 +198,24 @@ void main() {
   float d = drawIn(base, body.x, DRAW_DRAG);
   float g = uintBitsToFloat(body.w);
   vec2 spans = unpackHalf2x16(start.z);
-  float x0 = uintBitsToFloat(start.x) + spans.x * 16.0 * draw(base, DRAW_X);
-  float y0 = uintBitsToFloat(start.y) + spans.y * 16.0 * draw(base, DRAW_Y);
+  // The steps of the line it stands on, or its share of the two spans.
+  vec2 steps = vec2(float((particle & 4095u) + 1u));
+  if ((has & HAS_LINE) == 0u) steps = vec2(draw(base, DRAW_X), draw(base, DRAW_Y));
+  float x0 = uintBitsToFloat(start.x) + spans.x * 16.0 * steps.x;
+  float y0 = uintBitsToFloat(start.y) + spans.y * 16.0 * steps.y;
   float vx = drawIn(base, motion.x, DRAW_SPEED);
   float vy = drawIn(base, motion.y, DRAW_TURN);
+  vec2 facing = unpackHalf2x16(start.w); // where HAS_FACE turns it
   if ((has & HAS_AIMED) != 0u) {
     // They are a speed, and a turn from the heading.
-    vec2 heading = unpackHalf2x16(start.w);
     float speed = vx;
     float turnCos = cos(vy);
     float turnSin = sin(vy);
-    vx = (heading.x * turnCos - heading.y * turnSin) * speed;
-    vy = (heading.x * turnSin + heading.y * turnCos) * speed;
+    facing = vec2(facing.x * turnCos - facing.y * turnSin, facing.x * turnSin + facing.y * turnCos);
+    vx = facing.x * speed;
+    vy = facing.y * speed;
+  } else if (facing.x == 0.0 && facing.y == 0.0) {
+    facing = vec2(vx, vy);
   }
   float x = travel(x0, vx, 0.0, d, t);
   float y = travel(y0, vy, heighted ? 0.0 : g, d, t);
@@ -227,7 +236,7 @@ void main() {
       x = x0 + vx * walk.x;
       y = y0 + vy * walk.x;
       z = walk.y;
-      // It lands, as on the CPU, the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
+      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
       // still for 16 frames, until its decal is in its place (stayOnTheFloor); or fades (fadeOnTheFloor); or lies
       // there.
       float landed = min(age, (t - walk.z + 1.0) * 16.67);
@@ -258,7 +267,9 @@ void main() {
     }
     if ((has & HAS_ALPHA_TO) != 0u) alpha = mix(alpha, drawIn(base, ends.w, DRAW_ALPHA_TO), easeOf(alphaLp, bits & 15u));
   }
-  alpha *= lit;
+  alpha *= lit * (1.0 - min(z * uTowardsCamera.y, 1.0));
+  sx *= 1.0 + z * uTowardsCamera.x;
+  sy *= 1.0 + z * uTowardsCamera.x;
   if ((bits & 0x2000000u) != 0u) sx = -sx;
   if ((bits & 0x4000000u) != 0u) sy = -sy;
   vec3 rgb = mix(rgbOf(look.x), rgbOf(look.y), draw(base, DRAW_TINT));
@@ -275,6 +286,13 @@ void main() {
     if ((has & HAS_SPIN_TO) != 0u) spin = mix(spin, drawIn(base, turns.w, DRAW_SPIN_TO), easeOf(lp, (bits >> 20u) & 15u));
     angle += spin * age;
   }
+  float c = cos(angle);
+  float s = sin(angle);
+  if ((has & HAS_FACE) != 0u && (facing.x != 0.0 || facing.y != 0.0)) {
+    facing = normalize(facing);
+    c = facing.x * cos(angle) - facing.y * sin(angle);
+    s = facing.y * cos(angle) + facing.x * sin(angle);
+  }
 
   // Its frame: the first, or where it is through them in its life, or (HAS_FRAME_PICK) the one it drew.
   uint frames = ((bits >> 27u) & 7u) + 1u;
@@ -287,7 +305,7 @@ void main() {
     if (f == 1u) anim = int(ids.w);
     else anim = int((f & 1u) == 1u ? (pair >> 16u) : (pair & 65535u));
   }
-  // Animation index (as CPU particles store it) -> the atlas lookup's texture id.
+  // Animation index -> the atlas lookup's texture id.
   ivec2 animSize = textureSize(uAnimStart, 0);
   int tid = -1;
   if (anim < animSize.x * animSize.y) tid = int(texelFetch(uAnimStart, ivec2(anim % animSize.x, anim / animSize.x), 0).r + 0.5);
@@ -312,8 +330,6 @@ void main() {
   if (uGpuParticles.y > 0.5) center = floor(center) + 0.5;
   vec2 content = trim.xy + aQuad * trim.zw;
   vec2 local = (content - 0.5 * size) * vec2(sx, sy);
-  float c = cos(angle);
-  float s = sin(angle);
   vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   vec3 clip = mvp * vec3(world, 1.0);

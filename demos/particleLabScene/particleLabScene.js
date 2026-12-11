@@ -1,4 +1,8 @@
 // particleLabScene.js — ParticleEmitter playground: presets + sliders + click/spray
+//
+// A particle's height is drawn by the scene's camera: this one looks straight down, where a higher particle is larger.
+// particleLabTiltedScene.js is the same lab with a camera that draws it higher up the picture. A camera is a scene's for
+// as long as it runs, so a mode or a preset made for the other one loads the other scene, with the panel as it was.
 
 import WEED from '/src/index.js';
 import {
@@ -11,10 +15,11 @@ const { Scene, Camera, Mouse, ParticleEmitter, PARTICLE_EASE } = WEED;
 
 const EASE_KEYS = Object.keys(PARTICLE_EASE);
 const TEXTURES = ['_whiteCircle', 'blood', 'cloud', 'smoke'];
+/** How the particles are emitted; those with a height name the scene whose camera draws it so. */
 const MODES = [
-  { value: 'emit', label: 'Topdown (emit)' },
-  { value: 'emitZenithal', label: 'Zenithal' },
-  { value: 'emitFlat', label: 'Flat' },
+  { value: 'heightUp', label: 'Height, drawn up the picture', scene: 'particleLabTiltedScene.js' },
+  { value: 'heightFromAbove', label: 'Height, seen from above', scene: 'particleLabScene.js' },
+  { value: 'flat', label: 'Flat, no height', scene: null },
 ];
 
 const PANEL_CSS =
@@ -57,7 +62,11 @@ export class ParticleLabScene extends Scene {
       maxVisibleRenderables: 10000,
     },
     lighting: { enabled: false },
+    camera: { pitch: 90 },
   };
+
+  /** This scene's file, as the modes name it. */
+  static file = 'particleLabScene.js';
 
   static assets = {
     textures: {
@@ -70,13 +79,14 @@ export class ParticleLabScene extends Scene {
   // Pool of 1 (never spawned): physics host needs Transform/RigidBody/Collider SABs.
   static entities = [[ParticleLabStub, 1]];
 
-  create() {
+  /** @param {{ mode: string, presetName: string, ui: object, zoom: number } | null} lab as the other camera's scene left it */
+  create(lab) {
     Camera.centerOn(this.config.worldWidth / 2, this.config.worldHeight / 2);
-    Camera.setZoom(1);
+    Camera.setZoom(lab?.zoom ?? 1);
 
-    this.mode = 'emitZenithal';
-    this.presetName = 'blood';
-    this.ui = cloneUi(PARTICLE_LAB_PRESETS.blood.ui);
+    this.presetName = lab?.presetName ?? 'blood';
+    this.mode = lab?.mode ?? PARTICLE_LAB_PRESETS.blood.mode;
+    this.ui = lab?.ui ?? cloneUi(PARTICLE_LAB_PRESETS.blood.ui);
     // Default ease if preset omitted it
     if (this.ui.ease == null) this.ui.ease = 'LERP';
 
@@ -88,7 +98,7 @@ export class ParticleLabScene extends Scene {
     this.rebuildEmitCfg();
     this._buildPanel();
     this._buildHint();
-    this._highlightPreset('blood');
+    this._highlightPreset(this.presetName);
   }
 
   update() {
@@ -112,9 +122,7 @@ export class ParticleLabScene extends Scene {
     }
     if (!fire) return;
 
-    const fn = ParticleEmitter[this.mode];
-    if (typeof fn !== 'function') return;
-    fn.call(ParticleEmitter, { ...this.emitCfg, x: Mouse.x, y: Mouse.y });
+    ParticleEmitter.emit({ ...this.emitCfg, x: Mouse.x, y: Mouse.y });
   }
 
   async destroy() {
@@ -139,7 +147,9 @@ export class ParticleLabScene extends Scene {
       gravity: u.gravity,
     };
 
-    if (this.mode !== 'emitFlat') {
+    if (this.mode === 'flat') {
+      cfg.flat = true;
+    } else {
       cfg.z = { min: u.zMin, max: u.zMax };
       cfg.vz = { min: u.vzMin, max: u.vzMax };
       cfg.stayOnTheFloor = !!u.stayOnTheFloor;
@@ -189,6 +199,15 @@ export class ParticleLabScene extends Scene {
     this.rebuildEmitCfg();
     this._syncPanelFromUi();
     this._highlightPreset(name);
+    this._loadSceneOfMode();
+  }
+
+  /** The other camera's scene, when the mode is drawn by that one. */
+  _loadSceneOfMode() {
+    const { scene } = MODES.find(({ value }) => value === this.mode);
+    if (scene === null || scene === this.constructor.file) return;
+    const { mode, presetName, ui } = this;
+    this.game.loadScene(new URL(scene, import.meta.url).href, { data: { mode, presetName, ui, zoom: Camera.zoom } });
   }
 
   // ── DOM ───────────────────────────────────────────────────────────────────
@@ -316,7 +335,7 @@ export class ParticleLabScene extends Scene {
 
     this._floorBlock = document.createElement('div');
     panel.appendChild(this._floorBlock);
-    this._floorBlock.appendChild(this._section('Floor (heighted)'));
+    this._floorBlock.appendChild(this._section('Floor (with a height)'));
     this._addCheck(this._floorBlock, 'Stay on floor (decal)', 'stayOnTheFloor');
     this._addCheck(this._floorBlock, 'Despawn on ground', 'despawnOnGroundContact');
     this._addSlider(this._floorBlock, 'Fade on floor ms', 'fadeOnTheFloor', 0, 3000, 50);
@@ -458,6 +477,7 @@ export class ParticleLabScene extends Scene {
         this.ui[field] = select.value;
       }
       this._onUiChange();
+      if (field === 'mode') this._loadSceneOfMode();
     });
     row.appendChild(name);
     row.appendChild(select);
@@ -484,7 +504,7 @@ export class ParticleLabScene extends Scene {
   }
 
   _updateFloorDisabled() {
-    const flat = this.mode === 'emitFlat';
+    const flat = this.mode === 'flat';
     for (const block of [this._zBlock, this._floorBlock]) {
       if (!block) continue;
       block.style.opacity = flat ? '0.35' : '1';
@@ -503,7 +523,7 @@ export class ParticleLabScene extends Scene {
 
   _refreshStatus() {
     if (!this._statusEl) return;
-    this._statusEl.textContent = `${this.mode} · ${this.presetName} · pool ${this.config.particle.maxParticles}`;
+    this._statusEl.textContent = `${this.mode} · ${this.presetName} · up to ${this.config.particle.maxParticles}`;
   }
 
   _fmt(n, step) {

@@ -4,7 +4,7 @@ import { WeldBreakBox } from './gameObjects/weldBreakBox.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import WEED from '/src/index.js';
 
-const { Joint, Camera, BLEND_MODES } = WEED;
+const { Joint, Camera, BLEND_MODES, LAYER_KIND } = WEED;
 
 /** Tuned so stacks hold under self-weight; heavy drop / mouse toss can snap welds. */
 const WELD_FORCE_THRESHOLD = 50e8;
@@ -34,7 +34,7 @@ export class WeldBreakScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 4000,
+      maxParticles: 0, // the sparks have a layer of their own
       decals: false,
     },
 
@@ -58,10 +58,10 @@ export class WeldBreakScene extends WEED.Scene {
     // Sparks on top of ENTITIES (zIndex 3); below LIGHTING (4) if enabled later
     layers: {
       sparks: {
+        kind: LAYER_KIND.PARTICLES,
+        maxParticles: 2048, // every weld of the arch snapping at once throws some 1 100
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,
-        maxItems: 2000,
-        ySort: false,
       },
     },
   };

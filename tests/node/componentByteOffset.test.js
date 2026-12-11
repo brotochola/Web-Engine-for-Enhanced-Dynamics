@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import { initializeComponentViews } from '../../src/util/utils.js';
 import { coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -28,7 +27,7 @@ function bindAt(C, at) {
   return { buffer, bytes, offsets: new Map(views(C).map((v) => [v, v.byteOffset])) };
 }
 
-for (const C of [ShadowCaster, SpriteRenderer, ParticleComponent, MeshRenderer]) {
+for (const C of [ShadowCaster, SpriteRenderer, MeshRenderer]) {
   test(`${C.name}: bound at a byte offset, every view moves with it and stays in its block`, () => {
     const at0 = bindAt(C, 0);
     const base = [...at0.offsets.values()];

@@ -32,7 +32,6 @@ import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
-import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
 import { DecorationPool } from './decorationPool.js';
@@ -605,7 +604,7 @@ class Scene extends SceneCore {
         visibleEntities: 0,
         visibleParticles: 0,
       },
-      particle: { fps: 0, active: 0, total: 0 },
+      particle: { fps: 0 },
     };
     // Initialize spatial worker stats
     for (let i = 0; i < this.numberOfSpatialWorkers; i++) {

@@ -37,6 +37,8 @@ const PAD_SAMPLES = 48;
 const HILL_AMP = 900;
 const MOTOR_SPEED = 1000;
 const MOTOR_TORQUE = 80e8;
+/** Alive at once in the fire's layer and in the smoke's: a lit rocket keeps some 200 puffs of smoke and 40 of fire. */
+const ROCKET_PARTICLES = 8192;
 const MODE_EDITOR = 'editor';
 const MODE_PLAY = 'play';
 
@@ -77,7 +79,7 @@ export class BadPiggiesScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 40000,
+      maxParticles: 0, // the rockets' fire and smoke have layers of their own
       decals: false,
     },
 
@@ -121,12 +123,12 @@ export class BadPiggiesScene extends Scene {
         zIndex: 0,
       },
       smoke: {
+        kind: LAYER_KIND.PARTICLES,
+        maxParticles: ROCKET_PARTICLES,
         zIndex: 3.4,
         blendMode: BLEND_MODES.NORMAL,
         resolution: 0.5,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
-        maxItems: 8000,
-        ySort: false,
         // shader: {
         //   // fragment: 'metaball',
         //   containerBlend: BLEND_MODES.ADD,
@@ -167,12 +169,12 @@ export class BadPiggiesScene extends Scene {
         },
       },
       fire: {
+        kind: LAYER_KIND.PARTICLES,
+        maxParticles: ROCKET_PARTICLES,
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,
         resolution: 0.5,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
-        maxItems: 8000,
-        ySort: false,
         shader: {
           fragment: 'fireBlob',
           containerBlend: BLEND_MODES.ADD,

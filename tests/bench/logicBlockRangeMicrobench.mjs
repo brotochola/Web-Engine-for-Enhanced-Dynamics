@@ -41,8 +41,7 @@ const shipped = logicBlockRange;
  *
  * Returns the SAME object every call, so a caller that keeps the result across
  * frames sees it change under it. That is the same non-reentrancy contract
- * `packSpriteLayer` and `particleIntegrate` already accept in this codebase
- * ("P4: reused across calls ... same non-reentrancy assumption").
+ * `packSpriteLayer` already accepts in this codebase.
  */
 const _range = { start: 0, end: 0 };
 function intoRange(out, count, workerIndex, workerCount) {

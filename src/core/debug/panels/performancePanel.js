@@ -5,7 +5,6 @@ import { SoundManager } from '../../soundManager.js';
 import { formatNumber } from '../../../util/utils.js';
 import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
-import { ParticleEmitter } from '../../particleEmitter.js';
 import { GameObject } from '../../gameObject.js';
 import { PoolSlotArray } from '../../../util/poolSlotWidth.js';
 import { bindPublishedList, peekPublishedCount } from '../../../util/publishedList.js';
@@ -99,7 +98,8 @@ export class PerformancePanel extends DebugPanel {
     this.elements.perfGameObjects = this._poolChip('#4ade80', 'Game objects: -- / -- (👁 --)');
     poolRow.appendChild(this.elements.perfGameObjects);
 
-    this.elements.perfParticles = this._poolChip('#fb923c', 'Particles: -- / -- (👁 --)');
+    this.elements.perfParticles = this._poolChip('#fb923c', 'Particles: 👁 -- / --');
+    this.elements.perfParticles.title = 'Drawn this frame / the most the scene\'s layers hold';
     poolRow.appendChild(this.elements.perfParticles);
 
     this.elements.perfDecorations = this._poolChip('#34d399', 'Decorations: -- / -- (👁 --)');
@@ -413,22 +413,14 @@ export class PerformancePanel extends DebugPanel {
   _bindPoolLists() {
     const buffers = this.debugUI.scene?.buffers;
     const config = this.debugUI.scene?.config;
-    // The count of a pool's list, at the pool's slot width (E-129: u32 past 65 535). The particle lists may sit
-    // in the particle memory at a byte offset (E-80).
-    const listView = (sab, byte, max) => (sab ? new (PoolSlotArray(max | 0))(sab, byte | 0, 1) : null);
-    const particles = config?.particle?.maxParticles;
     const bullets = config?.bullet?.maxBullets;
-    this._activeParticles = listView(buffers?.activeParticlesData, buffers?.activeParticlesByte, particles);
-    this._activeBullets = listView(buffers?.activeBulletsData, 0, bullets);
+    // The count of the active list, at the pool's slot width (E-129: u32 past 65 535).
+    const active = buffers?.activeBulletsData;
+    this._activeBullets = active ? new (PoolSlotArray(bullets | 0))(active, 0, 1) : null;
     // The visible bullets and decorations are published lists (N-112): the count of the copy published last.
     const published = (sab, max) => (sab ? bindPublishedList(sab, max | 0) : null);
     this._visibleBullets = published(buffers?.visibleBulletsData, bullets);
     this._visibleDecorations = published(buffers?.visibleDecorationsData, config?.decoration?.maxDecorations);
-    // N-113: the visible particles' published list, in the particle memory at a byte, each copy a slot longer.
-    const visibleParticles = buffers?.visibleParticlesData;
-    this._visibleParticles = visibleParticles
-      ? bindPublishedList(visibleParticles, particles | 0, buffers.visibleParticlesByte | 0, 1)
-      : null;
   }
 
   _listCount(list) {
@@ -490,17 +482,14 @@ export class PerformancePanel extends DebugPanel {
       this._preRenderVisible(preRenderViews),
     );
 
-    this._writePoolLine(
-      this.elements.perfParticles,
-      pv,
-      'activeP',
-      'totalP',
-      'visibleP',
-      'Particles',
-      this._listCount(this._activeParticles),
-      ParticleEmitter.maxCount | 0,
-      this._publishedCount(this._visibleParticles),
-    );
+    const drawn = (stats.workerStatViews?.renderer?.[RENDERER_STATS.VISIBLE_PARTICLES] || 0) | 0;
+    const capacity = this.debugUI.caps.particles;
+    if (this.elements.perfParticles && (drawn !== pv.drawnP || capacity !== pv.capacityP)) {
+      pv.drawnP = drawn;
+      pv.capacityP = capacity;
+      const total = formatNumber(capacity);
+      this.elements.perfParticles.textContent = 'Particles: 👁 ' + padCount(drawn, total.length) + ' / ' + total;
+    }
 
     this._writePoolLine(
       this.elements.perfDecorations,

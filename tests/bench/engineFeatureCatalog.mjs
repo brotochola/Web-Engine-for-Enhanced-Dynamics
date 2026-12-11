@@ -69,64 +69,17 @@ export const ENGINE_FEATURES = [
     id: 'emit',
     name: 'Particle emit',
     module: 'src/core/particleEmitter.js',
-    kernel: { script: 'tests/bench/particleEmitMicrobench.mjs', opsKey: 'cases.emitFlat_burst.opsPerSec' },
+    kernel: null,
     scene: {
       key: 'particleEmit',
       path: '/tests/bench/stressScenes/particleEmitStressScene.js',
       exportName: 'ParticleEmitStressScene',
+      since: '662431cc', // emit's `flat`
       headed: false,
       kind: 'stress',
     },
-    primary: ['particle_STEP_MS'],
-    load: ['ACTIVE_PARTICLES'],
-    protocolCeiling: 'Uint16 particle pool (maxParticles 65535); particle step stays ~2.2 ms',
-  },
-  {
-    id: 'integrate',
-    name: 'Particle integrate',
-    // particleIntegrate.wasm only (the JS integrate is tests/reference/particleIntegrate.mjs): the kernel's microbench,
-    // its shipped float32 form.
-    module: 'src/workers/particleIntegrateClient.js',
-    kernel: { script: 'tests/bench/particleIntegrateWasmMicrobench.mjs', opsKey: 'cases.integrate.opsPerSec' },
-    scene: {
-      key: 'particleIntegrate',
-      path: '/tests/bench/stressScenes/particleIntegrateStressScene.js',
-      exportName: 'ParticleIntegrateStressScene',
-      headed: false,
-      kind: 'stress',
-    },
-    primary: ['particle_STEP_MS'],
-    load: ['ACTIVE_PARTICLES'],
-    protocolCeiling: 'Uint16 particle pool (maxParticles 65535); particle step stays ~2.2 ms',
-  },
-  {
-    id: 'particleLists',
-    name: 'Particle active and visible lists',
-    // particleLists.wasm's float32 build, the particle worker's default (the microbench's default variant), on 65 000
-    // live particles with the whole world in view: every full block on screen.
-    module: 'src/workers/particleListsClient.js',
-    kernel: {
-      script: 'tests/bench/particleListsWasmMicrobench.mjs',
-      opsKey: 'cases.stress.opsPerSec',
-      touches: ['wasm/particleLists.c', 'src/wasm/engine.wasm'],
-    },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'particleListsZoomed',
-    name: 'Particle lists, a quarter in view',
-    // The same build with about a quarter of the particles in view, in no order.
-    module: 'src/workers/particleListsClient.js',
-    kernel: {
-      script: 'tests/bench/particleListsWasmMicrobench.mjs',
-      opsKey: 'cases.zoomed.opsPerSec',
-      touches: ['wasm/particleLists.c', 'src/wasm/engine.wasm'],
-    },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
+    primary: ['logic0_STEP_MS'],
+    load: ['VISIBLE_PARTICLES'],
   },
   {
     id: 'spatial',
@@ -487,7 +440,7 @@ export const ENGINE_FEATURES = [
       kind: 'gameplay',
     },
     primary: ['particle_STEP_MS', 'spatialMax_STEP_MS', 'logic0_STEP_MS'],
-    load: ['BODY_COUNT', 'ACTIVE_PARTICLES'],
+    load: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
   {
     id: 'decalBlit',
@@ -870,17 +823,6 @@ export const ENGINE_FEATURES = [
     // DX-DECOSKEW: the same pass over 40 000 still, unturned pieces, every other one sheared (skewY) where the columns
     // exist; a rev without them places the same pieces unsheared.
     kernel: { script: 'tests/bench/attachedSwayMicrobench.mjs', opsKey: 'cases.walls.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'layerFeedParticles',
-    name: 'Particle feed lists, add and remove',
-    module: 'src/util/layerFeed.js',
-    // E-354: syncParticleFeed churning 6 000 particles out of and into a LiquidFun density layer's feed (8 192 long),
-    // a quarter of them also in a compute layer's particle feed.
-    kernel: { script: 'tests/bench/layerFeedMicrobench.mjs', opsKey: 'cases.particles.opsPerSec' },
     scene: null,
     primary: ['particle_STEP_MS'],
     load: [],

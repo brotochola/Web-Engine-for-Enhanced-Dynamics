@@ -139,10 +139,10 @@ async function setup(seed) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += N * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   return {
     rng, q, b, order, zOrder, flags, selfShadow, zIndex, decoOwner, rows, slots, updates, texUpdates, gbufOut,
     held: { heldByte: held.byteOffset, heldKeys: HELD_KEYS, marksByte: marks.byteOffset, markRows: N },

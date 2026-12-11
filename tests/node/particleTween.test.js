@@ -4,7 +4,6 @@
  */
 import assert from 'assert';
 import {
-  PARTICLE_TWEEN,
   resolveParticleOp,
   resolveParticleColorOp,
   applyParticleEase,
@@ -95,7 +94,5 @@ assert.strictEqual(resolveEaseId(PARTICLE_EASE.CUBIC_IN), PARTICLE_EASE.CUBIC_IN
   assert.strictEqual(mid, 0x808080);
 }
 
-assert.strictEqual(PARTICLE_TWEEN.ALPHA, 1);
-assert.strictEqual(PARTICLE_TWEEN.ROT, 16);
 
 console.log('particleTween.test.js OK');

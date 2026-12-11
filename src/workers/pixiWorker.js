@@ -15,7 +15,6 @@ import { RigidBody } from '../components/rigidBody.js';
 
 import { Collider } from '../components/collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
-import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -48,7 +47,7 @@ import { applyMipmapBias } from '../render/mipmapBias.js';
 import { RepeatPrograms } from '../render/repeatPrograms.js';
 import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { registerTwinLevelsUpload } from '../render/twinLevels.js';
-import { applyPixelSnap } from '../render/pixelSnap.js';
+import { applyParticleSnap, applyPixelSnap } from '../render/pixelSnap.js';
 import { gbufWanted, writeGbufWords } from '../render/gbufWord.js';
 import { unshadedQuadPositions } from '../render/unshadedComposite.js';
 import {
@@ -69,7 +68,6 @@ import { createViews as createRenderQueueViews, createRenderQueueCameraViews } f
 import {
   GPU_HDR_SPRITE,
   GPU_HDR_GLOW,
-  GPU_HDR_PARTICLE,
   GPU_HDR_FLAGS,
   GPU_QUEUE_VERSION,
   GPU_HDR_VERSION,
@@ -87,7 +85,6 @@ import {
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
-import { takePublishedList } from '../util/publishedList.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
 import {
   InstancedSpriteBatch,
@@ -102,7 +99,6 @@ import {
 } from '../render/instancedSpriteBatch.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { keyedColumnTextures } from '../render/sunShadowMap.js';
-import { resolveParticleLights } from '../render/particleLightSplat.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { releasePixiBindGroupsOnResource } from '../render/releasePixiBindGroups.js';
 import { rtPixelSize } from '../render/gpuShadowCasters.js';
@@ -192,6 +188,7 @@ import { PixiLighting } from '../render/pixi/lighting.js';
 import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
+import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
@@ -248,10 +245,7 @@ function drawnBlendMode(container) {
 }
 
 import { RENDERER_STATS, createStatsWriter } from '../util/workersUtils.js';
-import { Time } from '../core/timeScale.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { RingTextures } from '../render/gpuRingArray.js';
-import { cameraViewBox } from '../render/viewBox.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
 import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
@@ -317,8 +311,6 @@ const PIXI = Object.freeze({
 
 /** E-475: the longest the worker waits for its programs' links before it reports ready (a driver that never answers). */
 const LINK_AHEAD_WAIT_MS = 20000;
-/** Screen px round the view in which GPU particles are drawn too (updateGpuParticleLayers). */
-const GPU_PARTICLE_VIEW_MARGIN = 32;
 /** N-458: how long the renderer's boot waits for a WebGL context lost while it ran. */
 const BOOT_RESTORE_WAIT_MS = 10000;
 
@@ -410,21 +402,14 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesGlowBatch = null;
     this.spriteMesh = null; // entitiesBatch.mesh alias for layer refs
     this.spriteGlowMesh = null; // entitiesGlowBatch.mesh
-    /** @type {GpuParticleLayerBatch[]} */
-    this._gpuParticleBatches = [];
-    // WebGL: the rings' record textures, made and filled here (E-157); null until the first GPU particle layer.
+    // WebGL: the integer textures made and filled here (E-157): the sprites' statics, the animations' clips. Null until the first.
     this._gpuRecordTextureOps = null;
-    this._ringTexturesGl = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
     // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
     // layers': keyedFollowerOptions), which a new clip table re-points with it.
     this._keyedFollowers = [];
-    // The sim clock of updateGpuParticleLayers: a typed array, so no double crosses a call.
-    this._gpuClock = new Float64Array(1);
-    // The world in view, for the GPU particles worth drawing (updateGpuParticleLayers).
-    this._gpuParticleView = new Float32Array(4);
     this._rqIdxEntity = null;
     this._rqIdxGlow = null;
     /** SST-0: true until the first frame drawn once the game runs posts this worker's load marks. */
@@ -464,14 +449,9 @@ class PixiRenderer extends AbstractWorker {
     this._gpuCastersThisFrame = 0;
     this._gpuShadowLightsThisFrame = 0;
 
-    // Entity / particle / decoration rendering goes through the render queue
+    // Entity / decoration rendering goes through the render queue
     // (see updateSpritesFromRenderQueue). Animation/texture selection happens in
     // pre_render_worker, which writes resolved textureIds into the queue.
-    this.maxParticles = 0;
-    // N-136: the active particles' published list (header and three copies, bound at init); empty when the worker was
-    // handed one list.
-    this.activeParticlesCtl = new Int32Array(0);
-    this.activeParticlesCopies = [];
     this.maxDecorations = 0;
     this.visibleDecorationCount = 0;
 
@@ -485,7 +465,6 @@ class PixiRenderer extends AbstractWorker {
     // Draw call tracking
     this.drawCallCount = 0;
     this.visibleEntityCount = 0;
-    this.visibleParticleCount = 0;
 
     // ========================================
     // RENDER QUEUE SYSTEM (DOUBLE BUFFERED)
@@ -721,8 +700,6 @@ class PixiRenderer extends AbstractWorker {
       indices: null,
       indexCount: 0,
     };
-    this._particleLightsEnabled = false;
-    this._particleLightMax = 0;
     this._rtRenderOpts = {
       container: null,
       target: null,
@@ -745,6 +722,7 @@ class PixiRenderer extends AbstractWorker {
     this._colliderFillLayerCount = -1;
     // N-256 PW-3: the custom layers' runtimes, targets, look shaders and compute passes (src/render/pixi/customLayers.js).
     this.customLayers = new PixiCustomLayers(this);
+    this.particleLayers = new PixiParticleLayers(this);
     this.sortedParticles = new PixiSortedParticles(this);
     // N-256: the custom layers' look shaders, made, swapped and unbound (src/render/pixi/lookShaders.js).
     this.lookShaders = new PixiLookShaders(this);
@@ -1011,11 +989,12 @@ class PixiRenderer extends AbstractWorker {
       this.stats[RENDERER_STATS.SCENERY_COUNT] = sceneryN;
       this.stats[RENDERER_STATS.MESH_FILL_INSTANCES] = this.customLayers.meshFillInstancesThisFrame;
       this.stats[RENDERER_STATS.MESH_RT_DRAWS] = this.customLayers.meshRtDrawsThisFrame;
+      this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
       if (this.collectDetailedStats) {
         this.stats[RENDERER_STATS.DRAW_CALLS] = this.drawCallCount;
 
         const totalVisibleSprites =
-          this.visibleEntityCount + this.visibleParticleCount + this.visibleDecorationCount;
+          this.visibleEntityCount + this.particleLayers.drawn + this.visibleDecorationCount;
 
         const instancedBatchCount =
           (this.entitiesBatch ? 1 : 0) +
@@ -1026,7 +1005,6 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.DECORATION_SPRITES] = instancedBatchCount;
         this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
         this.stats[RENDERER_STATS.VISIBLE_ENTITIES] = this.visibleEntityCount;
-        this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.visibleParticleCount;
         this.stats[RENDERER_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
         this.stats[RENDERER_STATS.MSG_MS] = this.messageTimeThisFrame;
         this.stats[RENDERER_STATS.LIGHTS_MS] = this.lightsTimeThisFrame;
@@ -1398,7 +1376,7 @@ class PixiRenderer extends AbstractWorker {
   // ========================================
   /**
    * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
-   * ySort) + glow (add). Particles, decorations, bullets, adobe pieces, and
+   * ySort) + glow (add). Decorations, bullets, adobe pieces, and
    * liquid share the entity list — same painter as a custom sprite layer.
    * Type 3 = light glow (_lightGlow) — separate ADD batch avoids gray halos.
    */
@@ -1415,7 +1393,6 @@ class PixiRenderer extends AbstractWorker {
     if (!entitiesShown) {
       this.entitiesBatch.hide();
       this.visibleEntityCount = 0;
-      this.visibleParticleCount = 0;
       const glowId = Layer.get('lightGlows')?.id;
       const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
       if (!glowOn) {
@@ -1489,7 +1466,6 @@ class PixiRenderer extends AbstractWorker {
         this.entitiesBatch.hide();
         this.visibleEntityCount = 0;
       }
-      this.visibleParticleCount = gpu.header[GPU_HDR_PARTICLE] | 0;
       // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were). DX-ONEPATH step
       // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
       // frame kept from before keeps its words.
@@ -1567,7 +1543,6 @@ class PixiRenderer extends AbstractWorker {
     spec.writeGlow = glowBatch ? this._writeEntityGlow : null;
     const packed = packSpriteLayer(spec);
     this.visibleEntityCount = packed.sprite;
-    this.visibleParticleCount = splitGlow ? packed.splitParticles : 0;
     if (this.entitiesBatch.gbuf && packed.sprite > 0) this._commitPixiGbuf(packed.spriteIndices, packed.sprite);
     if (!splitGlow && !glowBatch && this.spriteGlowMesh) this.spriteGlowMesh.visible = false;
     // DBG-1: entities hidden with their glows shown come here for the glows: the pack wrote (and showed) the entities too.
@@ -1754,8 +1729,8 @@ class PixiRenderer extends AbstractWorker {
       if (cl.batch) cl.batch.setAtlasSource(src);
       if (cl.fillBatch) cl.fillBatch.setAtlasSource(src);
       if (cl.uvFillBatch) cl.uvFillBatch.setAtlasSource(src);
-      if (cl.gpu) cl.gpu.setTextures(src, this.assets.texLutSource, this.assets.gpuAnimStartSource);
     }
+    this.particleLayers.setTextures(src);
     this._bindLutToBatches();
   }
 
@@ -1871,12 +1846,6 @@ class PixiRenderer extends AbstractWorker {
     gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
-  /** What the GPU particles' rings keep on WebGL (gpuRingArray.js), made for the first layer; null: WebGPU, buffers. */
-  _ringTextures() {
-    if (!this._useWebGpu && this._ringTexturesGl === null) this._ringTexturesGl = new RingTextures(this.pixiApp.renderer);
-    return this._ringTexturesGl;
-  }
-
   /**
    * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
    * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
@@ -1967,23 +1936,6 @@ class PixiRenderer extends AbstractWorker {
     }
   }
 
-  /** Every frame: the GPU particles emitted since the last one up, and what each ring draws in this view. */
-  updateGpuParticleLayers() {
-    const batches = this._gpuParticleBatches;
-    if (batches.length === 0) return;
-    Time.readSimNowInto(this._gpuClock, 0);
-    const zoom = this._renderZoom || 1;
-    const view = this._gpuParticleView;
-    cameraViewBox(view, this._renderCameraX, this._renderCameraY, this.canvasWidth / zoom, this.canvasHeight / zoom, this._renderCameraRot || 0);
-    // A particle's call ends and stands where its numbers say within a frame of them; a few screen px are wider still.
-    const margin = GPU_PARTICLE_VIEW_MARGIN / Math.min(1, zoom);
-    view[0] -= margin;
-    view[1] -= margin;
-    view[2] += margin;
-    view[3] += margin;
-    for (let i = 0; i < batches.length; i++) batches[i].update(this._gpuClock, view);
-  }
-
   _entityYSort() {
     return !!(Layer._ySorting && Layer.entitiesId != null && Layer._ySorting[Layer.entitiesId]);
   }
@@ -2035,7 +1987,7 @@ class PixiRenderer extends AbstractWorker {
       tableSlots: layout.pixiTableSlots | 0 || layout.tableSlots,
       indexByte: layout.pixiIndexByte,
       indexCap: layout.indexCap,
-      particlesByte: layout.pixiParticlesByte,
+      resultsByte: layout.pixiResultsByte,
     });
     const rows = layout.pixiInstanceRows | 0;
     if (rows > 0 && rows >= (this.renderQueueMaxItems | 0)) {
@@ -2070,10 +2022,6 @@ class PixiRenderer extends AbstractWorker {
           poseRecordsByte: layout.pixiKeyPoseRecordsByte ?? -1,
           poseRecordCap: layout.pixiKeyPoseRecordCap | 0,
           extraByte: layout.pixiKeyExtraByte ?? -1,
-          // N-521: the keyed CPU particles' short held words (particleKeys keys from particleKeyBase; -1: none).
-          particleHeldByte: layout.pixiKeyParticleHeldByte ?? -1,
-          particleKeyBase: layout.pixiKeyParticleBase | 0,
-          particleKeys: layout.pixiKeyParticles | 0,
         }
       : null;
   }
@@ -2917,7 +2865,7 @@ class PixiRenderer extends AbstractWorker {
       }
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
-      this.updateGpuParticleLayers();
+      this.particleLayers.update();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
       // N-518: the decal tiles go up after the queue wait. Before it (E-339, with a flush) the scan and the claims ran
@@ -3159,17 +3107,6 @@ class PixiRenderer extends AbstractWorker {
   /* =====================
 LIGHTING SYSTEM SETUP
 ===================== */
-
-  /**
-   * N-136. The active particle list the light field walks: the copy the particle worker published last, held until
-   * the next take, so the particle worker writes the next lists elsewhere; the one list it was handed when nothing is
-   * published (a test).
-   */
-  _takeActiveParticles() {
-    const ctl = this.activeParticlesCtl;
-    if (ctl.length === 0) return this.activeParticlesData;
-    return this.activeParticlesCopies[takePublishedList(ctl)];
-  }
 
   /* =====================
 COMPUTE VISIBLE LIGHTS (used by updateLighting shader)
@@ -3865,6 +3802,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         if (built !== null) builds.push(built);
       }
     }
+    this.particleLayers.buildPipelinesAhead(ahead, canvas, this.lighting.lightingRT);
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
       ahead(this.lighting.lightingMesh, this.lighting.lightingMesh.shader, this.lighting.lightingMesh.geometry, this.lighting.lightingRT, 'normal');
@@ -4058,13 +3996,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: GPU particle layers (LAYER_KIND.GPU_PARTICLES): their shaders, fetched only in a
+   * N-256 PW-2, initialize's step: GPU particle layers (LAYER_KIND.PARTICLES): their shaders, fetched only in a
    * scene that has one.
    */
   async _fetchParticleShaders(data) {
     const sh = this._engineShaders;
     const shaderFetches = [];
-    // GPU particle layers (LAYER_KIND.GPU_PARTICLES): their programs, only in a scene that has one.
+    // GPU particle layers (LAYER_KIND.PARTICLES): their programs, only in a scene that has one.
     if (data.gpuParticles?.layers?.length) {
       if (this._useWebGpu) {
         shaderFetches.push(
@@ -4084,6 +4022,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         );
       }
       await Promise.all(shaderFetches);
+      if (this.atlasScaleMode === 'nearest') applyParticleSnap(sh, this._useWebGpu, this.pixelSnapCorners);
       loadMark('particle shaders fetched');
     }
   }
@@ -4143,14 +4082,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: the mesh pose lists and the particle, decoration and light counts from the shared
+   * N-256 PW-2, initialize's step: the mesh pose lists and the decoration and light counts from the shared
    * buffers.
    */
   _bindRendererViews(data) {
     // Note: Component arrays are automatically initialized by AbstractWorker.initializeAllComponents()
     // This includes Transform, RigidBody, SpriteRenderer, and all custom components
 
-    // Note: ParticleComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     const meshPoses = data.buffers.meshPoseLists;
     if (meshPoses && meshPoses.length === 2) {
       const cap = data.buffers.meshPoseCapacity | 0;
@@ -4159,11 +4097,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._meshQueueStamp = new Int32Array(n);
       this._meshQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
     }
-    this.maxParticles = data.maxParticles || 0;
-    if (data.buffers.componentData.ParticleComponent && this.maxParticles > 0) {
-      debugWorkerLog(`PIXI WORKER: ParticleComponent initialized for ${this.maxParticles} particles`);
-    }
-
     // Note: DecorationComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     this.maxDecorations = data.maxDecorations || 0;
     if (data.buffers.componentData.DecorationComponent && this.maxDecorations > 0) {
@@ -4449,16 +4382,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           ? lightingConfig.maxShadowCastingLights
           : LIGHTING_DEFAULTS.maxShadowCastingLights;
       this.liquidFunMaxCount = data.liquidFunMaxCount | 0;
-      const particleLights = resolveParticleLights(lightingConfig.maxParticleLights);
-      if (particleLights.warning) console.warn(`PIXI WORKER: ${particleLights.warning}`);
-      this._particleLightsEnabled = particleLights.enabled;
-      this._particleLightMax = particleLights.max;
 
       // Create lighting mesh (full-screen quad with multiply blend)
       // Shadows are now sprites, not in shader
       this.lighting.createLightingSystem();
       this.lighting.createLiquidFunLightSplat(this.liquidFunMaxCount);
-      this.lighting.createParticleLightSplat(this._particleLightMax);
 
       debugWorkerLog(
         `PIXI WORKER: Lighting system enabled (baseAmbient: ${this.baseAmbient}, maxLights: ${this.maxLights}, shadowLights: ${this.maxShadowCastingLights}, resolution: ${this.lightingResolution}, shadowResolution: ${this.shadowResolution})`
@@ -4489,7 +4417,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     // Debug visualization is handled by DebugUI on the page thread
     // This removes ~400 lines of debug rendering code from pixi_worker
 
-    // Entity / particle / decoration sprites come from the render queue
+    // Entity / decoration / bullet sprites come from the render queue
     // (see updateSpritesFromRenderQueue); no per-slot sprite arrays in this worker.
 
     // ========================================
@@ -4512,7 +4440,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     debugWorkerLog('PIXI WORKER: Initialization complete, waiting for start signal...');
     debugWorkerLog(
-      `PIXI WORKER: Instanced rendering ready (entities: ${this.globalEntityCount} slots, particles: ${this.maxParticles} slots, decorations: ${this.maxDecorations} slots)`
+      `PIXI WORKER: Instanced rendering ready (entities: ${this.globalEntityCount} slots, decorations: ${this.maxDecorations} slots)`
     );
 
     // Note: Game loop will start when "start" message is received from Scene

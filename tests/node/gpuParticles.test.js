@@ -1,4 +1,4 @@
-// emitGpu: a call is one row of its ring, and its particles are drawn from that row (src/util/gpuParticleRecord.js, the
+// emit: a call is one row of its ring, and its particles are drawn from that row (src/util/gpuParticleRecord.js, the
 // same draws the vertex shaders make). So these tests read the row (GPU_CALL), draw a particle and read its numbers
 // (GPU_REC), and walk it with the reference evaluator (tests/reference/gpuParticleEval.mjs).
 import test from 'node:test';
@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { installAtlas } from '../helpers/atlas.mjs';
@@ -31,22 +30,22 @@ import {
   GPU_STAMP_HOLD_FRAMES,
   gpuCallRows,
   gpuLayerLayout,
-  gpuRingCapacities,
+  gpuRingCapacity,
   gpuWriterCount,
 } from '../../src/util/gpuParticleLayout.js';
 import { evaluateGpuParticle, gpuTravel } from '../reference/gpuParticleEval.mjs';
-import { updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs';
+import { SteppedParticles } from '../reference/steppedParticles.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
-/** A layer whose main-thread ring has all of `maxParticles` (the logic and particle rings keep their 64). */
-const bigRing = (maxParticles) => ({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles, gpuRings: { main: 1, logic: 0, particle: 0 } });
+/** A layer of particles, as many as `maxParticles` in each thread's ring. */
+const layerOf = (maxParticles) => ({ kind: LAYER_KIND.PARTICLES, maxParticles });
 
 /** A scene with one GPU layer, the clock bound and this realm writing ring `slot`, its camera's heightScaleY given. */
-function setup(layer = { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
+function setup(layer = { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
   const layers = { smoke: layer };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
-  GpuParticles.initializeFromConfig(layers, logic, heightScaleY);
+  GpuParticles.initializeFromConfig({ layers, camera: { heightScaleY } }, logic);
   GpuParticles.writerSlot = slot;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -60,7 +59,7 @@ function setup(layer = { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }, {
 }
 
 const ring = (slot = 0) => GpuParticles.layerOf('smoke').rings[slot];
-const emit = (cfg) => ParticleEmitter.emitGpu({ layer: 'smoke', ...cfg });
+const emit = (cfg) => ParticleEmitter.emit({ layer: 'smoke', flat: true, ...cfg });
 
 /** The messages console.warn got while `run` ran. */
 function warnings(run) {
@@ -155,7 +154,7 @@ test('seededRandom fills a batch with the numbers as many calls return, and rngF
 });
 
 test('a call draws one number for its seed, however many particles it has; its particles are drawn from the seed', { concurrency: false }, () => {
-  const restore = setup(bigRing(1 << 16));
+  const restore = setup(layerOf(1 << 16));
   try {
     assert.equal(drawsOf(() => emit({ count: 1, x: 0, y: 0 })), 1, 'a call, a seed');
     assert.equal(drawsOf(() => emit({ count: 4000, x: { min: 0, max: 99 }, y: 0, speed: 1, angleXY: { min: 0, max: 360 } })), 1);
@@ -280,17 +279,47 @@ test('scale, alpha, tint, rotation and spin tween between their ends, over their
   }
 });
 
+test('scaleX alone or scaleY alone is the size of both axes, so the picture keeps its aspect; scale wins over both', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const { QUAD_OUT } = PARTICLE_EASE;
+    const bothAxes = (rec) => [rec[GPU_REC.SCALE_X_FROM], rec[GPU_REC.SCALE_X_TO], rec[GPU_REC.SCALE_Y_FROM], rec[GPU_REC.SCALE_Y_TO]];
+    const first = (cfg) => {
+      const row = callsOf();
+      emit({ count: 3, x: 0, y: 0, ...cfg });
+      return drawn(row, 0);
+    };
+    for (const axis of ['scaleX', 'scaleY']) {
+      assert.deepEqual(bothAxes(first({ [axis]: 3 })), [3, 3, 3, 3], `${axis} alone, a number`);
+      const tween = first({ [axis]: { from: 1, to: 2, ease: QUAD_OUT } });
+      assert.deepEqual(bothAxes(tween), [1, 2, 1, 2], `${axis} alone, over a life`);
+      assert.equal(easeOf(tween, PARTICLE_EASE_SHIFT.SCALEX), QUAD_OUT);
+      assert.equal(easeOf(tween, PARTICLE_EASE_SHIFT.SCALEY), QUAD_OUT, `${axis} alone: its ease is both axes'`);
+      // A range is drawn once for the particle: the other axis takes the same draw.
+      const row = callsOf();
+      emit({ count: 100, x: 0, y: 0, [axis]: { min: 0.5, max: 2 } });
+      const ranged = drawnFrom(row, 100);
+      assert.ok(ranged.every((rec) => rec[GPU_REC.SCALE_X_FROM] === rec[GPU_REC.SCALE_Y_FROM]), `${axis} alone, a range`);
+      assert.ok(new Set(ranged.map((rec) => rec[GPU_REC.SCALE_X_FROM])).size > 50, 'drawn for each particle');
+    }
+    assert.deepEqual(bothAxes(first({ scale: 2, scaleX: 5, scaleY: 7 })), [2, 2, 2, 2], 'scale, not the stretched picture');
+    assert.deepEqual(bothAxes(first({ scaleX: 5, scaleY: 7 })), [5, 5, 7, 7], 'with both and no scale the picture is stretched');
+  } finally {
+    restore();
+  }
+});
+
 test('the floor\'s keys reach the particle: bounces, their share and friction, fading, staying, despawning', { concurrency: false }, () => {
   const restore = setup();
   try {
     const floorOf = (rec) => bitsOf(rec, GPU_REC.FLOOR_T);
     const bouncesOf = (rec) => (floorOf(rec) >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES;
     const shareOf = (rec, shift) => (floorOf(rec) >>> shift) & GPU_FLOOR.SHARE_MASK;
-    const flight = { heighted: true, count: 200, x: 0, y: 300, z: { min: 20, max: 40 }, vz: { min: 0, max: 2 }, gravity: 0.1, lifespan: 20000 };
+    const flight = { flat: false, count: 200, x: 0, y: 300, z: { min: 20, max: 40 }, vz: { min: 0, max: 2 }, gravity: 0.1, lifespan: 20000 };
     const bouncing = { bounces: { min: 0, max: 2 }, bounciness: { min: 0.45, max: 0.5 }, bounceFriction: 0.6 };
     emit({ ...flight, ...bouncing, fadeOnTheFloor: 800, stayOnTheFloor: true });
     emit({ ...flight, despawnOnGroundContact: true, bounces: 2 });
-    warnings(() => emit({ ...flight, heighted: false, bounces: 2, stayOnTheFloor: true }));
+    warnings(() => emit({ ...flight, flat: true, bounces: 2, stayOnTheFloor: true }));
     emit({ ...flight });
     emit({ ...flight, ...bouncing });
 
@@ -363,19 +392,15 @@ test('frames: a list cycles over life, anim random keeps one per particle, a nam
   }
 });
 
-test('ring capacities are powers of two, split by the writers\' shares; a call row is 144 + 32 bytes', () => {
-  assert.equal(gpuWriterCount(3), 5, 'main, three logic workers, the particle worker');
-  const caps = gpuRingCapacities(100000, 3);
-  for (const c of caps) assert.equal(c & (c - 1), 0, `${c} is a power of two`);
-  assert.ok(caps.reduce((a, b) => a + b, 0) <= 100000);
-  const weighted = gpuRingCapacities(4096, 3, [0, 1, 0]);
-  assert.deepEqual(weighted, [64, 4096, 64], 'a zero share still gets the 64-particle minimum');
+test('a ring holds all of maxParticles, up to the next power of two; a call row is 144 + 32 bytes', () => {
+  assert.equal(gpuWriterCount(3), 4, 'main and three logic workers');
+  assert.deepEqual([1, 64, 65, 4096, 100000, 2 ** 22].map(gpuRingCapacity), [64, 64, 128, 4096, 131072, 2 ** 22]);
 
   assert.equal(GPU_RECIPE_WORDS * 4, 144, 'a recipe: nine vec4 of 32 bits');
   assert.equal(GPU_CALL_WORDS * 4, 32);
   // A ring has a call row for every particle up to 8 192 (so calls of one particle fit), and one every two after that.
   assert.deepEqual([64, 4096, 8192, 16384, 1 << 16].map(gpuCallRows), [64, 4096, 8192, 8192, 1 << 15]);
-  assert.equal(gpuCallRows(2 ** 30), 1 << 19, 'at most 2^19: its recipes are 75 MB');
+  assert.equal(gpuCallRows(2 ** 30), 1 << 17, 'at most 2^17: 23 MB a ring');
   const layout = gpuLayerLayout([64, 128]);
   assert.deepEqual(layout.rings.map((r) => r.callRows), [64, 128]);
   assert.equal(layout.rings[1].headerByte % 64, 0);
@@ -383,21 +408,42 @@ test('ring capacities are powers of two, split by the writers\' shares; a call r
   assert.equal(layout.bytes, 64 + 64 * (144 + 32) + 64 + 128 * (144 + 32), 'a header, then a recipe and a call row for each');
 });
 
+test('a layer holds 1 to 16 777 216 particles in each ring; any other maxParticles is refused, and none is 100 000', { concurrency: false }, () => {
+  try {
+    for (const maxParticles of [0, -1, 1.5, NaN, Infinity, 3e9, (1 << 24) + 1]) {
+      assert.throws(() => setup(layerOf(maxParticles)), { name: 'RangeError', message: /maxParticles/ }, `maxParticles ${maxParticles}`);
+    }
+    for (const [maxParticles, capacity] of [[1, 64], [1000, 1024], [1048575, 1 << 20], [undefined, 131072]]) {
+      const restore = setup(layerOf(maxParticles));
+      try {
+        assert.equal(ring().capacity, capacity, `maxParticles ${maxParticles}`);
+        assert.equal(emit({ count: 3, x: 0, y: 0 }), 3);
+      } finally {
+        restore();
+      }
+    }
+  } finally {
+    GpuParticles.reset();
+    Layer.reset();
+    Time.unbind();
+  }
+});
+
 test('the layer kind has no render queue and takes no CPU subscriptions', { concurrency: false }, () => {
   const restore = setup();
   try {
     const layer = Layer.get('smoke');
-    assert.equal(layer.kind ?? layer._kind, LAYER_KIND.GPU_PARTICLES);
+    assert.equal(layer.kind ?? layer._kind, LAYER_KIND.PARTICLES);
     assert.equal(Layer._hasRenderQueue[layer.id], 0);
     const meta = Layer.getSerializableData().layers?.[layer.id] ?? Layer._metadata.layers[layer.id];
-    assert.equal(meta.kind, LAYER_KIND.GPU_PARTICLES);
+    assert.equal(meta.kind, LAYER_KIND.PARTICLES);
     assert.deepEqual(meta.gpuParticles, { sortWithEntities: false, pixelSnap: false });
   } finally {
     restore();
   }
 });
 
-test('emitGpu writes one call row, then publishes the counts', { concurrency: false }, () => {
+test('emit writes one call row, then publishes the counts', { concurrency: false }, () => {
   const restore = setup();
   try {
     Time._advanceSimNow(5000);
@@ -431,7 +477,7 @@ test('emitGpu writes one call row, then publishes the counts', { concurrency: fa
 });
 
 test('a call is one publish: its rows and its particles are whole before the count that makes them visible, stored once', { concurrency: false }, () => {
-  const restore = setup(bigRing(1 << 14));
+  const restore = setup(layerOf(1 << 14));
   const store = Atomics.store;
   try {
     const r = ring(0);
@@ -454,7 +500,7 @@ test('a call is one publish: its rows and its particles are whole before the cou
 });
 
 test('a call over 4096 particles is several rows, each with a seed of its own; a call costs its rows, not its particles', { concurrency: false }, () => {
-  const restore = setup(bigRing(1 << 16));
+  const restore = setup(layerOf(1 << 16));
   try {
     const r = ring(0);
     const cfg = { x: { min: 0, max: 100 }, y: 300, vx: { min: -2, max: 2 }, vy: -1, lifespan: 1000 };
@@ -488,7 +534,7 @@ test('a call over 4096 particles is several rows, each with a seed of its own; a
   }
 });
 
-test('emitGpu throws on an ease that is not a PARTICLE_EASE value, before it publishes', { concurrency: false }, () => {
+test('emit throws on an ease that is not a PARTICLE_EASE value, before it publishes', { concurrency: false }, () => {
   const restore = setup();
   try {
     Time._advanceSimNow(5000);
@@ -521,42 +567,25 @@ test('a count that is a range is drawn, a count of nothing writes nothing', { co
   }
 });
 
-test('a flat GPU particle is where the CPU integrate puts the same particle, frame after frame', { concurrency: false }, () => {
+test('a flat particle is where the steps put it, frame after frame', { concurrency: false }, () => {
   const restore = setup();
-  const prev = {};
-  for (const key of Object.keys(ParticleComponent.ARRAY_SCHEMA)) prev[key] = ParticleComponent[key];
   try {
-    ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(4)), 4);
-    ParticleEmitter.reset();
-    ParticleEmitter.initialize(4);
-    ParticleEmitter.initializeFreeList(new SharedArrayBuffer(8), new SharedArrayBuffer(8));
-    ParticleEmitter.resetFreeListInterleaved(1);
-    const cfg = {
+    emit({
       count: 1, x: 10, y: 20, vx: 2.5, vy: -6, gravity: 0.2, lifespan: 2000,
       scale: { from: 0.5, to: 2, ease: PARTICLE_EASE.CUBIC_OUT }, alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-    };
-    ParticleComponent.particleCount = 4;
-    ParticleEmitter.emitFlat(cfg);
-    emit(cfg);
-    let cpu = -1;
-    for (let i = 0; i < 4; i++) if (ParticleComponent.active[i]) cpu = i;
-    const one = new Uint16Array([cpu]);
+    });
     const rec = drawn(0, 0);
+    const stepped = new SteppedParticles(rec, 1);
     const out = {};
     for (let f = 1; f <= 90; f++) {
-      updateParticlePhysicsBuffers(ParticleComponent, one, 1, GPU_FRAME_MS, 1, false, null);
+      stepped.step(GPU_FRAME_MS);
       evaluateGpuParticle(rec, 0, f * GPU_FRAME_MS, out);
       assert.ok(out.alive);
-      assert.ok(Math.abs(out.x - ParticleComponent.x[cpu]) < 1e-3, `x at frame ${f}: ${out.x} vs ${ParticleComponent.x[cpu]}`);
-      assert.ok(Math.abs(out.y - ParticleComponent.y[cpu]) < 1e-3, `y at frame ${f}: ${out.y} vs ${ParticleComponent.y[cpu]}`);
-      // The CPU ages in whole ms (a Uint16 that truncates): its tweens are where the GPU's are at that age.
-      evaluateGpuParticle(rec, 0, ParticleComponent.currentLife[cpu], out);
-      assert.ok(Math.abs(out.scaleX - ParticleComponent.scaleX[cpu]) < 1e-5, `scale at frame ${f}`);
-      assert.ok(Math.abs(out.alpha - ParticleComponent.alpha[cpu]) < 1e-5, `alpha at frame ${f}`);
+      for (const [name, value] of [['x', out.x], ['y', out.y], ['scaleX', out.scaleX], ['alpha', out.alpha]]) {
+        assert.ok(Math.abs(value - stepped[name][0]) < 1e-3, `${name} at frame ${f}: ${value} vs ${stepped[name][0]}`);
+      }
     }
   } finally {
-    ParticleEmitter.reset();
-    for (const [key, value] of Object.entries(prev)) ParticleComponent[key] = value;
     restore();
   }
 });
@@ -564,7 +593,7 @@ test('a flat GPU particle is where the CPU integrate puts the same particle, fra
 test('a heighted GPU particle rises like a CPU one, lands, and rests where it landed', { concurrency: false }, () => {
   const restore = setup();
   try {
-    emit({ heighted: true, x: 0, y: 300, z: 2, vz: 1.5, gravity: 0.01, lifespan: 60000 });
+    emit({ flat: false, x: 0, y: 300, z: 2, vz: 1.5, gravity: 0.01, lifespan: 60000 });
     const rec = drawn();
     const out = {};
     // z is px of height, positive up (Transform.z's): vz -= g; z += vz each frame: z(t) = z0 + vz·t - g·(t² + t)/2
@@ -583,7 +612,7 @@ test('a heighted GPU particle rises like a CPU one, lands, and rests where it la
     assert.equal(out.y, 300, 'on the floor it is drawn at its ground point');
 
     // A particle born under the floor is born on it.
-    emit({ heighted: true, count: 100, x: 0, y: 0, z: { min: -10, max: 10 }, lifespan: 1000 });
+    emit({ flat: false, count: 100, x: 0, y: 0, z: { min: -10, max: 10 }, lifespan: 1000 });
     const heights = drawnFrom(1, 100).map((r) => r[GPU_REC.Z0]);
     assert.ok(Math.min(...heights) === 0 && Math.max(...heights) > 5);
   } finally {
@@ -594,7 +623,7 @@ test('a heighted GPU particle rises like a CPU one, lands, and rests where it la
 test('a heighted particle that stays on the floor or despawns there is drawn until it lands, and a few frames more', { concurrency: false }, () => {
   const restore = setup();
   try {
-    const fall = { heighted: true, x: 0, y: 300, z: 20, vz: 0, gravity: 0.2, lifespan: 10000 };
+    const fall = { flat: false, x: 0, y: 300, z: 20, vz: 0, gravity: 0.2, lifespan: 10000 };
     emit({ ...fall, stayOnTheFloor: true });
     emit({ ...fall, despawnOnGroundContact: true });
     emit({ ...fall, fadeOnTheFloor: 400 });
@@ -651,11 +680,84 @@ test('delay: a particle is unborn until its delay has passed', { concurrency: fa
   }
 });
 
+test('a lifespan of 0, under 0 or NaN is over at once: the call ends at its birth and no particle is ever alive', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const labelOf = (lifespan) => (typeof lifespan === 'object' ? JSON.stringify(lifespan) : String(lifespan));
+    for (const lifespan of [0, -5, NaN, -Infinity, { min: -50, max: -10 }]) {
+      const row = callsOf();
+      assert.equal(emit({ count: 20, x: 0, y: 0, lifespan }), 20, `${labelOf(lifespan)}: the particles are emitted`);
+      const first = drawn(row, 0);
+      assert.ok(callRow(row).end - first[GPU_REC.BIRTH] <= 1.01, `${labelOf(lifespan)}: the call ends at its birth, not at ${callRow(row).end}`);
+      for (let index = 0; index < 20; index++) {
+        const rec = drawn(row, index);
+        assert.ok(rec[GPU_REC.LIFE] <= 0, `${labelOf(lifespan)}: a life of ${rec[GPU_REC.LIFE]} ms`);
+        for (const after of [0, 1, 500, 1e6]) {
+          assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + after, {}).alive, false, `${labelOf(lifespan)}: alive ${after} ms after its birth`);
+        }
+      }
+    }
+  } finally {
+    restore();
+  }
+});
+
+test('a lifespan range that starts under 0 draws the lives it says; the ones under 0 are never alive', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: { min: -100, max: 200 } }), 500);
+    const all = drawnFrom(0, 500);
+    const lives = all.map((rec) => rec[GPU_REC.LIFE]);
+    checkRange('life', lives, -100, 200);
+    const under = all.filter((rec) => rec[GPU_REC.LIFE] < 0);
+    const over = all.filter((rec) => rec[GPU_REC.LIFE] > 2);
+    assert.ok(under.length > 100 && over.length > 200, `${under.length} lives under 0 and ${over.length} over 2 ms`);
+    for (const rec of under) {
+      for (const after of [0, 1, 100]) assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + after, {}).alive, false, `a life of ${rec[GPU_REC.LIFE]} ms, ${after} ms on`);
+    }
+    for (const rec of over) {
+      assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + 1, {}).alive, true, `a life of ${rec[GPU_REC.LIFE]} ms is alive at 1 ms`);
+      assert.equal(evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + rec[GPU_REC.LIFE] + 1, {}).alive, false, `and gone at its end`);
+    }
+    assert.ok(Math.abs(callRow(0).end - all[0][GPU_REC.BIRTH] - 201) < 0.01, 'the call ends with the longest life that can be drawn');
+  } finally {
+    restore();
+  }
+});
+
+test('a lifespan of 70 000 ms lives 70 s, and Infinity or one past 17 minutes never ends', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const alive = (rec, ms) => evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + ms, {}).alive;
+    // A life is kept in steps of 16 ms and three digits: a minute and more is kept to within a step or two.
+    for (const [lifespan, tolerance] of [[70000, 32], [1000000, 600]]) {
+      const row = callsOf();
+      emit({ count: 5, x: 0, y: 0, lifespan });
+      const rec = drawn(row, 0);
+      assert.ok(Math.abs(rec[GPU_REC.LIFE] - lifespan) <= tolerance, `${lifespan} ms is a life of ${rec[GPU_REC.LIFE]}`);
+      const end = callRow(row).end - rec[GPU_REC.BIRTH];
+      assert.ok(Math.abs(end - lifespan) <= tolerance + 1, `${lifespan} ms: the call ends at ${end} ms`);
+      assert.equal(alive(rec, lifespan - 2 * tolerance), true, `${lifespan} ms: alive a little before it ends`);
+      assert.equal(alive(rec, lifespan + 2 * tolerance), false, `${lifespan} ms: gone a little after it`);
+    }
+    for (const lifespan of [Infinity, 2e6, 1e12]) {
+      const row = callsOf();
+      emit({ count: 5, x: 0, y: 0, lifespan });
+      assert.equal(callRow(row).end, Infinity, `${lifespan} ms: the call has no end`);
+      const rec = drawn(row, 0);
+      assert.equal(rec[GPU_REC.LIFE], Infinity);
+      assert.equal(alive(rec, 1e9), true, `${lifespan} ms: alive a million seconds on`);
+    }
+  } finally {
+    restore();
+  }
+});
+
 /**
  * Every particle of the call `cfg` makes, walked over its life: where it was outside the call's box, and when it was alive
  * after the call's end. `extent` is how far the sprite reaches from its centre at scale 1, along each of its axes.
  */
-function walkCall(cfg, { heightScaleY = 1, layer = bigRing(1 << 15), step = 40, horizon = 12000, extent = 0 } = {}) {
+function walkCall(cfg, { heightScaleY = 1, layer = layerOf(1 << 15), step = 40, horizon = 12000, extent = 0 } = {}) {
   const restore = setup(layer, { heightScaleY });
   try {
     assert.ok(emit(cfg) > 0);
@@ -699,24 +801,24 @@ function walkCall(cfg, { heightScaleY = 1, layer = bigRing(1 << 15), step = 40, 
 /** Calls of every kind of motion: the box and the end of each must hold its particles. Lives are whole 16 ms (a half float). */
 const WALKED = {
   'a heighted burst that stays on the floor (LPC Blast\'s gore)': {
-    heighted: true, count: 150, x: { min: 100, max: 300 }, y: 50, z: { min: 10, max: 30 }, dirX: 1, dirY: 0, spread: 0.45,
+    flat: false, count: 150, x: { min: 100, max: 300 }, y: 50, z: { min: 10, max: 30 }, dirX: 1, dirY: 0, spread: 0.45,
     speed: { min: 1, max: 4 }, vz: { min: 1, max: 4 }, gravity: 0.26, lifespan: 10000, scale: { min: 0.2, max: 0.6 },
     stayOnTheFloor: true, bounces: { min: 0, max: 2 }, bounciness: { min: 0.3, max: 0.5 }, bounceFriction: 0.5,
   },
   'heighted puffs that despawn on the ground': {
-    heighted: true, despawnOnGroundContact: true, count: 150, x: 0, y: 0, z: { min: 0, max: 20 }, vz: { min: -2, max: 6 },
+    flat: false, despawnOnGroundContact: true, count: 150, x: 0, y: 0, z: { min: 0, max: 20 }, vz: { min: -2, max: 6 },
     gravity: 0.3, lifespan: 6000, angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 3 },
   },
   'heighted, dragged, bouncing and fading on the floor': {
-    heighted: true, fadeOnTheFloor: 400, drag: { min: 0.5, max: 1.5 }, bounces: 3, gravity: 0.2, z: 40, vz: 3, count: 150,
+    flat: false, fadeOnTheFloor: 400, drag: { min: 0.5, max: 1.5 }, bounces: 3, gravity: 0.2, z: 40, vz: 3, count: 150,
     x: { min: -50, max: 50 }, y: 200, vx: { min: -3, max: 3 }, vy: { min: -3, max: 3 }, lifespan: 4000,
   },
   'heighted, thrown down, bouncing high': {
-    heighted: true, bounces: 4, bounciness: 0.9, gravity: 0.3, z: 50, vz: { min: -5, max: -1 }, count: 100,
+    flat: false, bounces: 4, bounciness: 0.9, gravity: 0.3, z: 50, vz: { min: -5, max: -1 }, count: 100,
     x: 0, y: 100, vx: { min: -2, max: 2 }, vy: 1, lifespan: 5000,
   },
   'heighted puffs that rise (negative gravity)': {
-    heighted: true, gravity: -0.05, z: { min: 0, max: 10 }, vz: { min: 0, max: 0.5 }, count: 100, x: 0, y: 300,
+    flat: false, gravity: -0.05, z: { min: 0, max: 10 }, vz: { min: 0, max: 0.5 }, count: 100, x: 0, y: 300,
     vx: { min: -1, max: 1 }, vy: { min: -1, max: 1 }, lifespan: 3008, scale: { from: 0.5, to: 2 },
   },
   'a flat burst with drag, gravity, a delay, tweens, a turn and a spin': {
@@ -788,7 +890,7 @@ test('the box holds the whole sprite: turned, spinning, and with a BACK ease tak
 test('on a tilted camera the box holds every heighted particle where the shader draws it', { concurrency: false }, () => {
   const heightScaleY = 0.5;
   const found = walkCall({
-    heighted: true, count: 200, x: 0, y: 500, z: { min: 0, max: 40 }, vz: { min: 0, max: 6 }, gravity: 0.05, lifespan: 3008,
+    flat: false, count: 200, x: 0, y: 500, z: { min: 0, max: 40 }, vz: { min: 0, max: 6 }, gravity: 0.05, lifespan: 3008,
   }, { heightScaleY, step: 25 });
   assert.deepEqual(found.outside, []);
   assert.ok(found.top < 500 - 40 * heightScaleY, 'they rose above where they were born');
@@ -796,7 +898,7 @@ test('on a tilted camera the box holds every heighted particle where the shader 
 });
 
 test('a writer that writes over calls still alive counts an overflow; a count past the ring is cut; each warns once', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);
@@ -821,7 +923,7 @@ test('a writer that writes over calls still alive counts an overflow; a count pa
       assert.equal(overflowsOf(r), 2);
     });
     assert.equal(lapped.length, 1, 'one warning for both overflows');
-    assert.match(lapped[0], /wrote over calls whose particles were still alive.*64 emitGpu calls.*fewer, larger calls/);
+    assert.match(lapped[0], /wrote over emits whose particles were still alive.* holds 64 emits.*more particles a call/);
     const cut = warnings(() => {
       assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: 10 }), 64, 'cut to the ring');
       assert.equal(emit({ count: 500, x: 0, y: 0, lifespan: 10 }), 64);
@@ -835,7 +937,7 @@ test('a writer that writes over calls still alive counts an overflow; a count pa
 test('small calls every tick for long lives do not lap a ring that has rows for them', { concurrency: false }, () => {
   // A call per entity per tick: 2048 calls of two particles over 33 s, each alive for a minute. The ring has rows for all
   // of them.
-  let restore = setup(bigRing(4096));
+  let restore = setup(layerOf(4096));
   try {
     const warned = warnings(() => {
       for (let tick = 0; tick < 2048; tick++) {
@@ -853,7 +955,7 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
   }
   // Calls of one particle are a row each: a ring up to 8 192 particles has a row for every one, less the last ones the
   // writer may be on while a reader reads (the rows of the largest call).
-  restore = setup(bigRing(4096));
+  restore = setup(layerOf(4096));
   try {
     assert.equal(ring().callRows, 4096);
     assert.equal(ring().readableCalls, 4095);
@@ -865,7 +967,7 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
     restore();
   }
   // A larger ring has a row every two particles: its calls of one particle run out of rows before it runs out of room.
-  restore = setup(bigRing(16384));
+  restore = setup(layerOf(16384));
   try {
     assert.equal(ring().callRows, 8192);
     assert.equal(ring().readableCalls, 8188, 'a call of the whole ring is four rows');
@@ -874,12 +976,12 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
     const warned = warnings(() => emit({ x: 0, y: 0, lifespan: 60000 }));
     assert.equal(overflowsOf(), 1, 'the next call is past the rows');
     assert.equal(warned.length, 1);
-    assert.match(warned[0], /wrote over calls whose particles were still alive.*8192 emitGpu calls.*fewer, larger calls/);
+    assert.match(warned[0], /wrote over emits whose particles were still alive.* holds 8192 emits.*more particles a call/);
   } finally {
     restore();
   }
   // Calls of two particles fill the ring and the rows together.
-  restore = setup(bigRing(16384));
+  restore = setup(layerOf(16384));
   try {
     for (let tick = 0; tick < 8188; tick++) emit({ count: 2, x: tick, y: 0, lifespan: 60000 });
     assert.equal(overflowsOf(), 0);
@@ -890,7 +992,7 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
 });
 
 test('a burst of short calls does not cut a long smoke short: the writer counts rows, not the span of particles', { concurrency: false }, () => {
-  const restore = setup(bigRing(4096));
+  const restore = setup(layerOf(4096));
   try {
     const warned = warnings(() => {
       emit({ count: 3000, x: 0, y: 0, lifespan: 60000 }); // the smoke: most of the ring's particles, alive for a minute
@@ -932,7 +1034,7 @@ test('a quiet ring moves its epoch to now, so float32 births stay precise', { co
 });
 
 test('a ring that moves its epoch does not warn of an overflow that did not happen', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);
@@ -977,52 +1079,51 @@ test('where a particle is now: GpuParticles.evaluate draws it from its call', { 
   }
 });
 
-test('emitGpu refuses a thread without a ring and a layer that is not GPU, and warns about CPU-only keys once', { concurrency: false }, () => {
+test('emit refuses a thread without a ring and a layer without particles, and says so once', { concurrency: false }, () => {
   const restore = setup(undefined, { slot: -1 });
   try {
     const warned = warnings(() => {
       assert.equal(emit({ x: 0, y: 0 }), 0);
       GpuParticles.writerSlot = 0;
-      assert.equal(ParticleEmitter.emitGpu({ layer: 'entities', x: 0, y: 0 }), 0);
-      assert.equal(emit({ x: 0, y: 0, wind: 1 }), 1);
-      assert.equal(emit({ x: 0, y: 0, wind: 1 }), 1);
+      for (let k = 0; k < 2; k++) assert.equal(ParticleEmitter.emit({ layer: 'lighting', x: 0, y: 0 }), 0);
+      for (let k = 0; k < 2; k++) assert.equal(ParticleEmitter.emit({ x: 0, y: 0 }), 0);
     });
     assert.equal(warned.length, 3, warned.join('\n'));
-    assert.match(warned[2], /wind/);
+    assert.match(warned[0], /main thread or a logic worker/);
+    assert.match(warned[1], /"lighting" is not a layer of particles/);
+    assert.match(warned[2], /particle\.maxParticles/);
   } finally {
     restore();
   }
 });
 
-test('z, vz and the floor\'s keys without heighted warn once: emitGpu defaults to emitFlat\'s model', { concurrency: false }, () => {
-  const restore = setup();
+test('an emit with no layer goes among the entities, in a scene that holds particles there', { concurrency: false }, () => {
+  Layer.reset();
+  Layer.initializeFromConfig({}, BUILT_INS);
+  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: 1000 }, renderer: { ySort: true } });
+  GpuParticles.writerSlot = 0;
+  globalThis.rng = seededRandom(1, 'entities');
   try {
-    assert.deepEqual(
-      warnings(() => emit({ x: 0, y: 0, heighted: true, z: 10, vz: 1, bounces: 2, stayOnTheFloor: true })),
-      [],
-      'heighted: z, vz and the floor\'s keys are used',
-    );
-    const warned = warnings(() => {
-      emit({ x: 0, y: 0, z: 10 });
-      emit({ x: 0, y: 0, vz: 1 });
-      emit({ x: 0, y: 0, bounces: 2 });
-    });
-    assert.equal(warned.length, 1, warned.join('\n'));
-    assert.match(warned[0], /heighted: true/);
-    assert.match(warned[0], /bounces/);
+    assert.equal(ParticleEmitter.emit({ count: 3, x: 5, y: 6, z: 10 }), 3);
+    const info = GpuParticles.layerOf();
+    assert.equal(info, GpuParticles.layerOf('entities'));
+    assert.equal(info.id, Layer.entitiesId);
+    assert.equal(info.sortWithEntities, true, 'they stand among the sprites where those sort by y');
+    assert.equal(info.rings[0].capacity, 1024);
+    assert.equal(GpuParticles.stats()[0].published, 3);
   } finally {
-    restore();
+    GpuParticles.reset();
+    Layer.reset();
   }
 });
 
-test('workers bind the main thread\'s memories; the particle worker writes the last ring', { concurrency: false }, () => {
+test('workers bind the main thread\'s memories', { concurrency: false }, () => {
   const restore = setup(undefined, { logic: 2 });
   try {
     const data = GpuParticles.getSerializableData();
-    assert.equal(data.writers, 4);
+    assert.equal(data.writers, 3);
     emit({ x: 0, y: 0 });
     GpuParticles.initializeFromBuffers(structuredClone(data));
-    assert.equal(GpuParticles.particleWorkerSlot, 3);
     const r = GpuParticles.layerOf('smoke').rings[0];
     assert.equal(publishedOf(r), 1, 'the same memory');
     assert.equal(callsOf(r), 1);

@@ -1,15 +1,15 @@
 // GPU particles in JavaScript: the closed form the vertex shaders (src/shaders/gpuParticle.*) evaluate, for the tests
 // and as the function GpuParticles.evaluate takes ("where is that particle now?", debugging). It takes a particle's
 // numbers once drawn: a record (gpuParticleLayout.js GPU_REC), which src/util/gpuParticleRecord.js makes from its call's
-// recipe. A GPU particle moves the way a CPU particle does at whole frames, by semi-implicit Euler (v += a; p += v), so
-// without drag
+// recipe. A particle is where a stepped one (steppedParticles.mjs) is at whole frames, by semi-implicit Euler (v += a;
+// p += v), so without drag
 //   p(t) = p0 + v0·t + a·(t² + t) / 2              t = age in frames (ms / 16.67)
 // and with drag d (per frame) the exact solution of dv/dt = a - d·v:
 //   p(t) = p0 + (a/d)·t + (v0 - a/d)·(1 - e^(-d·t)) / d
 // Flat: gravity on y. Heighted: the ground point (x, y) moves without gravity, the height z with it (px of height,
 // positive up, as Transform.z: gravity takes from vz), drawn z x heightScaleY higher (the camera's). It lands, bounces,
-// rests and fades by the CPU's rule (wasm/particleIntegrate.c), walked flight by flight from its birth. Eases are
-// applyParticleEase (the CPU's: its expo eases sample a 256-entry table; the shaders compute them exactly, within
+// rests and fades by the stepped one's rule, walked flight by flight from its birth. Eases are applyParticleEase (its
+// expo eases sample a 256-entry table; the shaders compute them exactly, within
 // 1e-3).
 
 import { applyParticleEase } from '../../src/util/particleTween.js';
@@ -108,6 +108,8 @@ function lerpRgb(from, to, e) {
   return (r << 16) | (g << 8) | b;
 }
 
+const STILL = { growth: 0, fade: 0 };
+
 /**
  * Evaluate the record at `base` (a float index into `rec`) at `nowMs` on its ring's epoch.
  * @param {Float32Array} rec
@@ -115,11 +117,13 @@ function lerpRgb(from, to, e) {
  * @param {number} nowMs
  * @param {object} [out]
  * @param {number} [heightScaleY=1] the camera's: screen px a px of height rises (y is drawn z times it higher)
+ * @param {{ growth: number, fade: number }} [towards] a camera that height points at: how much larger and fainter a px
+ *   of it makes the particle
  * @returns {{ alive: boolean, x: number, y: number, groundY: number, z: number, rest: number, bounced: number,
  *   scaleX: number, scaleY: number, alpha: number, tint: number, rotation: number, frame: number, textureId: number }}
  *   rest: the frames since it came to rest on the floor, -1 before
  */
-export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1) {
+export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1, towards = STILL) {
   const birth = rec[base + GPU_REC.BIRTH];
   const life = rec[base + GPU_REC.LIFE];
   let ageMs = nowMs - birth;
@@ -180,9 +184,11 @@ export function evaluateGpuParticle(rec, base, nowMs, out = {}, heightScaleY = 1
   out.groundY = y;
   out.z = z;
   out.y = y - z * heightScaleY;
-  out.alpha = (rec[base + GPU_REC.ALPHA_FROM] + (rec[base + GPU_REC.ALPHA_TO] - rec[base + GPU_REC.ALPHA_FROM]) * ease(0, alphaLp)) * lit;
+  out.alpha = (rec[base + GPU_REC.ALPHA_FROM] + (rec[base + GPU_REC.ALPHA_TO] - rec[base + GPU_REC.ALPHA_FROM]) * ease(0, alphaLp)) * lit * (1 - Math.min(z * towards.fade, 1));
   out.scaleX = rec[base + GPU_REC.SCALE_X_FROM] + (rec[base + GPU_REC.SCALE_X_TO] - rec[base + GPU_REC.SCALE_X_FROM]) * ease(4);
   out.scaleY = rec[base + GPU_REC.SCALE_Y_FROM] + (rec[base + GPU_REC.SCALE_Y_TO] - rec[base + GPU_REC.SCALE_Y_FROM]) * ease(8);
+  out.scaleX *= 1 + z * towards.growth;
+  out.scaleY *= 1 + z * towards.growth;
   out.tint = lerpRgb(floatBits(rec[base + GPU_REC.TINT_FROM_T]), floatBits(rec[base + GPU_REC.TINT_TO_T]), ease(12));
   const rot = rec[base + GPU_REC.ROT_FROM] + (rec[base + GPU_REC.ROT_TO] - rec[base + GPU_REC.ROT_FROM]) * ease(16);
   const spin = rec[base + GPU_REC.SPIN_FROM] + (rec[base + GPU_REC.SPIN_TO] - rec[base + GPU_REC.SPIN_FROM]) * ease(20);

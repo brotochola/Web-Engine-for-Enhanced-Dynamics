@@ -8870,9 +8870,9 @@
       "area": "particle",
       "kind": "dx",
       "result": "",
-      "next": "A sideways acceleration in the GPU record and the closed form (with drag); drag in the CPU integrate; tests against the JS evaluator.",
+      "next": "A sideways acceleration in the emit's row and the closed form (with drag, which every particle has since DX-ONEEMIT); tests of the two shaders against the JS evaluator.",
       "id": "DX-GPWIND",
-      "title": "Wind for GPU particles, drag for CPU particles",
+      "title": "Wind for particles",
       "status": "blocked",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
@@ -27794,7 +27794,7 @@
       "id": "N-503",
       "kind": "dx",
       "area": "particle",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "Particles keep a second camera model: a TOPDOWN/ZENITHAL view per emitter and three particle.zenithal* keys beside config.camera (pitch, heightScaleY); derive the particle projection from the scene's camera and remove the second model",
       "aliases": [
@@ -27804,9 +27804,9 @@
       ],
       "refs": [],
       "records": [],
-      "result": "",
-      "statusText": "RENDER_KNOBS_REVIEW.md's recommendation 7 (2026-12-01), outside DX-ONEPATH's approved steps (step 0 took items 1-4 and 6). Filed as its own row when DX-ONEPATH closed.",
-      "next": "An API change: propose to the owner which keys and emitter fields go and what a scene that set them sees; then the particle and pre-render projection in one path, captures of the particle scenes against main."
+      "result": "An emitter has no view of its own: the particle's height is drawn as the scene's camera sees it (cameraView.js), a camera straight down makes it larger and fainter.",
+      "statusText": "Done with DX-ONEEMIT, 2026-12-11: CAMERA_TYPES and emitZenithal are gone. particle.zenithalMaxHeight, zenithalScaleFactor and zenithalAlphaFade stay: they are the shape of that growth, not a second camera.",
+      "next": ""
     },
     {
       "id": "N-504",
@@ -29851,7 +29851,7 @@
       "id": "DX-GPUPARITY",
       "kind": "dx",
       "area": "particles",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "What only CPU particles do, for GPU particles (phase 3 of DX-PARTICLEOPTIONS)",
       "aliases": [
@@ -29859,16 +29859,18 @@
         "phase 3 particles"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
-      "statusText": "Asked for by the owner, 2026-12-11: GPU particles get all that CPU particles have, measured and tested.",
-      "next": "Particles that light (lightRadius), the zenithal view, faceDirection, rotC / rotS, a list of textures, the decal's blendMode, emitAlongLine, several layers and renderOnly (first whether any scene needs them), and soft smoke sorted among itself. Each with a parity test of GLSL, WGSL and the JS twin, and a small scene of its own."
+      "records": [
+        "R-2473"
+      ],
+      "result": "Parity on both backends, each with a test of the two shaders against the JS twin. Lights: 16 000 cost the GTX 1650 3.8 ms where the CPU splat cost 4.5, and the workers that fed it half the time.",
+      "statusText": "Done 2026-12-11, with DX-ONEEMIT.",
+      "next": ""
     },
     {
       "id": "DX-ONEEMIT",
       "kind": "dx",
       "area": "particles",
-      "status": "blocked",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "One emit: every particle on the GPU, and the CPU path deleted (phase 4 of DX-PARTICLEOPTIONS)",
       "aliases": [
@@ -29876,10 +29878,12 @@
         "delete ParticleComponent"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
-      "statusText": "Asked for by the owner, 2026-12-11. Waits for DX-GPUPARITY.",
-      "next": "The demos one by one, Predator last and no worse in any worker; a few sparks a frame measured too, where the CPU is cheap and a GPU layer adds a draw. Then ParticleComponent, the integrator and lists in C and the CPU half of the emitter go, and emitGpu becomes emit, no alias."
+      "records": [
+        "R-2474"
+      ],
+      "result": "Predator's big fight: pre-render 10.81 to 6.41 ms, renderer 8.56 to 5.58, logic 11.25 to 8.55, physics 12.05 to 9.43, spatial 7.45 to 6.29; GTX 1650 2.1 to 2.9 ms at full clock. One shot a frame is cheaper too. src -2 000 code lines, C -2 459, tests -7 434, the bundle -28 KB.",
+      "statusText": "Done 2026-12-11. Left open: the lamp's halo over a particle (N-640), the unused rings' textures (E-647), the particle worker's free time (E-646).",
+      "next": ""
     },
     {
       "id": "E-617",
@@ -30172,6 +30176,59 @@
       "next": ""
     },
     {
+      "id": "E-646",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The particle worker is mostly idle since the particles are the GPU's: give it work another worker does now",
+      "aliases": [
+        "particle worker free time",
+        "particleWorker idle",
+        "share the particle worker"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "The owner's question, 2026-12-11. What is left in it: decorations' sway and lists, the decals' landings and stamps, RigidBody.speed. In Predator's big fight it takes 3.7 ms a step (decorations, mostly), in a scene without them next to nothing.",
+      "next": "Three candidates, none measured: (1) a part of spatial's neighbour search (its longest worker in Predator's calm); (2) a part of pre-render, such as the casters' or the lamps' lists; (3) no particle worker at all where it has nothing to do, its work shared out, for machines of 4 cores. Start with a trace of who waits for whom in Predator and in a scene of one kind of load."
+    },
+    {
+      "id": "E-647",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "On WebGL every ring of a particle layer has its textures, also those of a thread that never emits: about 9.5 MB a ring at 100 000 particles",
+      "aliases": [
+        "unused particle rings",
+        "particle ring textures"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found in the review of DX-ONEEMIT, 2026-12-11. A layer has one ring for the main thread and one for each logic worker; most scenes emit from one of them.",
+      "next": "Make a ring's textures at its first emit, if the frame they are made in does not hitch (an empty texture of that size, then rows as they come); on WebGPU the same for its buffers."
+    },
+    {
+      "id": "N-640",
+      "kind": "bug",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A lamp's halo (or any soft pixel of an entity) that stands in front of a particle is drawn under it",
+      "aliases": [
+        "halo under particles",
+        "glow behind particles",
+        "soft sprites and particles"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen in the films of DX-ONEEMIT, 2026-12-11 (the zenithal particle scene: blood in the air near the lamp loses its glow). The particles are drawn after the entities and test the place mark, which holds only pixels of alpha 0.5 and up; the CPU particles stood in the painter's queue and the halo was drawn over them. In the guide and in NEXT_RELEASE.md.",
+      "next": "The halos in a draw of their own after the particles, tested against the place mark (they are additive, so their order among themselves does not matter): only while a sorted layer has live particles and a halo is near them. Measure its draw in Predator's night fight."
+    },
+    {
       "id": "E-650",
       "kind": "speed",
       "area": "particle",
@@ -30197,6 +30254,41 @@
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
       "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
+    },
+    {
+      "id": "E-651",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Predator's whole fight on WebGPU draws fewer frames with every particle on the GPU: 50 to 55 a second against 58",
+      "aliases": [
+        "WebGPU Predator particles fps",
+        "particles WebGPU slower"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found filming old against new before DX-ONEEMIT's merge, 2026-12-11 (installed Chrome, GTX 1650, 1280 x 720, 9 s from the scene's start): 57.7, 57.8, 58.6 old, 50.2, 54.6, 54.9 new. On WebGL the same films gave 57.7 and 57.0 old, 59.3 and 58.7 new. Films, not a sitting; the new side's rings hold 65 536 particles and lose none, the old pool ran out in some runs.",
+      "next": "Take both sides' STEP_MS and GPU passes on WebGPU (webgpuFrameRecorder.mjs) in the first seconds, where each logic worker throws about 100 000 particles. First suspects: the buffer writes of the recipes (one a ring and frame, or one a call) and the place mark's second draw."
+    },
+    {
+      "id": "E-652",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A long-lived emit holds its ring: rows are used in order, so every short emit made after it keeps its row until it ends",
+      "aliases": [
+        "particle ring span",
+        "carry live emits",
+        "ring rows long-lived smoke"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
+      "next": "Either carry a live emit's row forward when the writer reaches it (each recipe has its own seed, so its particles stay the same; the decals' reader must not stamp it twice, and soft particles keep their order), or two rings a thread by lifespan. 176 bytes a row: 121 600 rows are 21 MB a thread, 32 500 are 6."
     }
   ],
   "records": [
@@ -53448,6 +53540,24 @@
       "title": "E-203: the setters mark the GPU's copy, hand-written columns do not count (owner)",
       "verdict": "note",
       "text": "The owner's call for E-203, 2026-12-11: games do not write a decoration's columns by hand (`DecorationComponent.tint[i] = …`); they use the facade or the setters by index (`Decoration.setTint(i, tint)`), which exist already. So the GPU's copy is marked by the setters alone and nothing looks for a hand-written column. The guide says so. No demo writes a world decoration's columns."
+    },
+    {
+      "id": "R-2473",
+      "date": "2026-12-11",
+      "time": "14:54",
+      "timeFrom": "recorded",
+      "title": "GPU particles do all the CPU ones did: lights with no cap, the view from above, facing, lists of textures, lines, decals that multiply, the pixel snap",
+      "verdict": "kept",
+      "text": "**GPU particles do all that CPU particles did.** Each of these is one key of the emit's row, with a parity test of the GLSL, the WGSL and the JS twin (`gpuParticleRecord.js`, `gpuParticleEval.js`), and the same numbers as the CPU's for one seed:\n\n- `lightRadius`: one more pass of the layer's particles into the light's target (`gpuParticleLights.js`), with no cap. It was a CPU splat with a cap of 256 by default.\n- A camera straight down: height makes a particle larger and fainter (`emitZenithal`'s curve), from the scene's camera and no longer a view of the emitter (N-503).\n- `faceDirection`, `rotC` and `rotS`, a list of `texture`, a decal's `blendMode`, `toX` and `toY` (a line of particles), presets with `with*`.\n- `pixelSnap` and a nearest atlas snap them to the art's pixels.\n- Not carried over: `layers` (several layers an emit), `renderOnly` and an emit that feeds a `DENSITY` or `COMPUTE` layer. No demo used them.\n\n**Lights, GTX 1650, WebGL, the light draw alone at 16 000 lit particles, two runs each:** the CPU splat 4.74 and 4.30 ms; the pass 4.56 and 4.05; with the pixels past the radius discarded 3.82 and 3.76. **CPU, 2 000 sparks, 4 pairs:** renderer 0.90 to 0.65 ms, pre-render 0.60 to 0.21, particle 0.21 to 0.04.\n\nA light's GPU time read without its clock says nothing: the card lowers it under a light load (345 to 1 300 MHz in these runs), so every number here is of runs at the same load, and ms times clock where two sides differ."
+    },
+    {
+      "id": "R-2474",
+      "date": "2026-12-11",
+      "time": "14:54",
+      "timeFrom": "recorded",
+      "title": "One emit, every particle on the GPU, the CPU path deleted: Predator's big fight -18 to -41 % in five workers, the GPU pays about 0.8 ms",
+      "verdict": "kept",
+      "text": "**`ParticleEmitter.emit` is the only way to throw a particle, and the GPU computes every one.** Gone: `ParticleComponent` and its pool, `wasm/particleIntegrate.c` and the list kernels, the particles' half of pre-render's collect, sort and pack, Pixi's light splat, `emitFlat`, `emitZenithal`, `emitAlongLine`, `emitGpu`, `defineGpu`, `sortY`, `gpuRings`, `maxPainterSplits`.\n\n**Predator in a big fight** (`crowd=2.5&mix=1`, GTX 1650 machine, 4 pairs against d76eda6d, STEP less WAIT, ms):\n\n| worker | before | after | paired |\n| --- | --- | --- | --- |\n| pre-render | 10.814 | 6.411 | -41.1 % |\n| renderer | 8.563 | 5.582 | -36.1 % |\n| logic | 11.252 | 8.546 | -25.8 % |\n| physics | 12.050 | 9.434 | -23.5 % |\n| spatial | 7.452 | 6.288 | -18.0 % |\n| particle | 4.130 | 3.740 | not judged |\n\nThe runner marks it \"FAIL (load)\": the queue went from 59 180 to 27 108 rows because the particles left it, which is the change itself; casters rose 9 % and lamps 10 % (another seeded fight: an emit takes one number from `rng()` now). **From its save, 4 pairs, 12 particles in view:** neutral in every worker (logic 0.673 to 0.702, spatial 3.140 to 3.304, pre-render 1.849 to 1.846, renderer 0.994 to 1.028).\n\n**One shot a frame** (`particleEmitStressScene ?shots=1`, 4 pairs), where the CPU path was cheapest: renderer 0.450 to 0.361 ms, pre-render 0.252 to 0.148, particle 0.116 to 0.026, logic 0.107 to 0.090. There is no load where the old path won.\n\n**The GPU pays.** GTX 1650, WebGL, ms a frame in draws times the clock over 1 500 MHz, 3 rounds: the big fight 2.13 to 2.95 (4.44 ms at 720 MHz, 4.87 at 960); Predator's calm 2.16 to 1.63 (clocks of 960 and 525: a tie); one shot a frame 0.13 to 0.16. The big fight pays for the place mark (the sprites near the particles drawn a second time, depth only: about +0.4) and for the particles' own vertices (some 89 000 in the calls in view). **Radeon iGPU, WebGL, 2 rounds:** the big fight 6.96 and 7.48 to 8.30 and 7.87 ms. **No change:** Blastforge `?chaos=3` (GTX 4.50 to 4.37, Radeon 6.92 to 6.78), GPU Galaxy at 4 million on the GTX (11.05 to 10.76), LPC Blast `?crowd=300&mega=1` in every worker.\n\n**An emit's call** (Node, kernel, noisy machine): 660 to 807 ns against 805 to 868 for the old `emitGpu`. Predator's shot from a preset 6.1 to 3.5 µs, wall chips 2.9 to 0.75, blood 2.3 to 0.65.\n\n**Size, against main with the same build:** `src/` 115 087 to 113 095 lines of code (and 695 of comments and blanks), C 2 459 lines fewer, tests 7 434 fewer; `engine.wasm` 444 582 to 413 872 bytes; the production ESM bundle 1 688 280 to 1 660 574 bytes (gzipped 1 267 731 to 1 246 484).\n\n**What got worse:** the GPU above; a lamp's halo in front of a particle is drawn under it (N-640); an emit no longer feeds a density or a compute layer; the debug UI no longer erases, picks or inspects single particles; on WebGL a ring of a thread that never emits still has its textures (E-647).\n\nChecked: both suites, every demo that throws particles filmed before and after (WebGL; WebGPU for Predator's night fight, Blastforge, LPC Blast and the terrain's laser), two reviews of the whole diff."
     },
     {
       "id": "R-2490",

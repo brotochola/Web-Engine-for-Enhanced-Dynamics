@@ -30,9 +30,8 @@ A new game: [`START.md`](./START.md), three files to copy into an empty folder a
 | [`LIQUIDFUN.md`](./LIQUIDFUN.md) | Fluids on Box2D, flags, body collision |
 | [`LAYER_ROUTING.md`](./LAYER_ROUTING.md) | Render layers, backgrounds, custom layer rules |
 | [`COMPUTE_LAYERS.md`](./COMPUTE_LAYERS.md) | WebGPU compute layers, body pack, pass layouts |
-| [`PARTICLES.md`](./PARTICLES.md) | ParticleEmitter modes, presets (a burst defined once, emitted per shot), physics versus view, decals |
-| [`GPU_PARTICLES.md`](./GPU_PARTICLES.md) | `emitGpu`: particles computed in the vertex shader, GPU particle layers |
-| [`PARTICLE_LIGHTS.md`](./PARTICLE_LIGHTS.md) | Opt-in particle lights, height pose, fill-rate cap |
+| [`PARTICLES.md`](./PARTICLES.md) | `ParticleEmitter.emit`: every key, height and the floor, flat particles, layers, presets (a burst defined once, emitted per shot), capacity, decals |
+| [`PARTICLE_LIGHTS.md`](./PARTICLE_LIGHTS.md) | `lightRadius`: particles that light the floor, opt-in, cost |
 | [`FLASHES.md`](./FLASHES.md) | `Flash.spawn`, flash presets, `castShadows`, the light budget |
 | [`TILEMAP.md`](./TILEMAP.md) | Tiled JSON, shared tile data, queries, GID page meshes |
 | [`RAYCASTING.md`](./RAYCASTING.md) | Grid raycasts, line of sight, layer masks |

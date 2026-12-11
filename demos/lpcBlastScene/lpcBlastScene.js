@@ -17,7 +17,7 @@
 //   - StreetLamp: the lamp posts whose light and shadows (the 3D light mode) fall on the people.
 //   - gore.js throws the parts and the blood, and makes people bleed: a thrown person leaves a trail of drops and a
 //     splash where it lands, and a person that hits another or a lamp post faster than the panel's speed bleeds at the
-//     contact (Box2D's contact-hit events: Person.onCollisionHit). They are GPU particles in a layer of their own, so
+//     contact (Box2D's contact-hit events: Person.onCollisionHit). They are particles in a layer of their own, so
 //     hundreds of people can burst in one tick.
 //
 // How hard a blast pushed a person: what Box2D did, read back. Box2d.explode() changes the bodies' velocities but says
@@ -458,8 +458,8 @@ export class Person extends GameObject {
   }
 
   /**
-   * In the air: gravity first, then the height (Transform.z, which the figure takes as its child), as the particle
-   * worker steps a heighted particle; it lands at 0. It bleeds all the way, and splashes blood where it lands.
+   * In the air: gravity first, then the height (Transform.z, which the figure takes as its child), as a particle with
+   * height flies; it lands at 0. It bleeds all the way, and splashes blood where it lands.
    */
   fly(i, deltaTimeMs) {
     const s = deltaTimeMs * 0.001;
@@ -776,12 +776,10 @@ export const GORE_PEOPLE_AT_ONCE = 300;
  */
 export const GORE_PARTICLES_PER_BODY = 1067;
 /**
- * The gore layer's particles: 300 × 1 067 = 320 100. The people tick on the logic workers, so goreLayers() gives them
- * the rings; the scene runs one logic worker (the default), whose ring is all of maxParticles (with more, each takes
- * its share), rounded down to a power of two. A ring draws that many particles at once (those in view, of calls that
- * have not ended): the next power of two up from the sum, 2^19 = 524 288; 2^18 would draw the gore of 245 people.
+ * The gore layer's particles, 320 100: how many it draws at once (those in view, of calls that have not ended) of the
+ * people a logic worker ticks, and the scene runs one (the default). The engine rounds it up to a power of two.
  */
-export const GORE_MAX_PARTICLES = 2 ** Math.ceil(Math.log2(GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY));
+export const GORE_MAX_PARTICLES = GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY;
 
 /** ?<name>=<number>: a knob's start value from the page's query, else its default. */
 function knobFromQuery(param, knob) {

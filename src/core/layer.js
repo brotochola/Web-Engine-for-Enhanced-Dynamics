@@ -10,7 +10,8 @@
 //
 // LAYER ROUTING:
 // - Renderables subscribe via layerMask (Uint16, bit = Layer.id). See Layer.resolveSubscriptions.
-// - GameObject.setLayer / setLayers; emit/spawn `layer` / `layers`.
+// - GameObject.setLayer / setLayers; the `layer` / `layers` of a spawn, a decoration, a bullet or a LiquidFun.emit.
+//   (A ParticleEmitter particle lives in one layer of its own memory: gpuParticles.js.)
 // - Each layer's config picks the pipeline (sprites, density splat, compute pack).
 //
 // THREAD SAFETY:
@@ -46,6 +47,7 @@ import {
     writeTextureUpload,
 } from './layerTextureUpload.js';
 import { SharedResource } from './sharedResource.js';
+import { warnOnce } from '../util/dxWarn.js';
 
 /**
  * CR-19: the layers' config buffer, one column of MAX_LAYERS per entry in buffer order; null pads to 4 bytes. Layer's
@@ -152,16 +154,6 @@ export class Layer {
     /** E-354: per layer, the feed list's slot index (Int32Array: pairs of index + 1 and slot, 0 empty), or null. */
     static _feedSlots = [];
     static _feedOverflowWarned = 0;
-
-    /** Same shape as above, for ParticleComponent pool indices (density + compute-particle layers). */
-    static _particleFeedCountSAB = null;
-    static _particleFeedCount = null; // Int32Array[MAX_LAYERS]
-    static _particleFeedLock = null; // Int32Array[MAX_LAYERS] spinlocks (same SAB, second half)
-    static _particleFeedIndexSABs = [];
-    static _particleFeedIndices = [];
-    static _particleFeedMax = [];
-    static _particleFeedSlots = [];
-    static _particleFeedOverflowWarned = 0;
 
     // Per-layer uniform SABs (only for layers with shaders)
     static _uniformSABs = [];     // SharedArrayBuffer[] indexed by layer id
@@ -826,11 +818,6 @@ export class Layer {
         this._feedMax = [];
         this._feedSlots = [];
         this._feedOverflowWarned = 0;
-        this._particleFeedIndexSABs = [];
-        this._particleFeedIndices = [];
-        this._particleFeedMax = [];
-        this._particleFeedSlots = [];
-        this._particleFeedOverflowWarned = 0;
     }
 
     static initializeFromConfig(layersConfig = {}, builtInLayers = {}) {
@@ -849,7 +836,6 @@ export class Layer {
         this._configSAB = new SharedArrayBuffer(this._getConfigSABSize());
         this._createConfigViews(this._configSAB);
         this._bindFeedCountSAB(new SharedArrayBuffer(this.MAX_LAYERS * 8));
-        this._bindParticleFeedCountSAB(new SharedArrayBuffer(this.MAX_LAYERS * 8));
 
         // Register built-in pipeline layers (decals, castedShadows, entities, lighting)
         for (const [name, config] of Object.entries(builtInLayers)) {
@@ -895,7 +881,7 @@ export class Layer {
                 densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN
                 || compute
                 || kind === LAYER_KIND.MESH
-                || kind === LAYER_KIND.GPU_PARTICLES
+                || kind === LAYER_KIND.PARTICLES
                 || kind === LAYER_KIND.SCREEN
                 || takesNoSprites(config)
                 || isSceneryKind(kind)
@@ -911,28 +897,11 @@ export class Layer {
                 this._feedSlots[layer.id] = Layer._feedSlotView(sab, maxBodies);
             }
 
-            // Density-splat layers and compute layers with maxParticles > 0 (e.g. a
-            // BOX2D_BODIES compute layer that also packs LiquidFun/CPU particles for
-            // its own heat/fuel pass) both need a dense ParticleComponent feed list.
-            // `compute.maxParticles` already threads an explicit `shader.maxParticles`
-            // through regardless of computeSource; density-only layers have no
-            // `compute` block at all, so fall back to an explicit value or the shared
-            // default cap.
-            const explicitMaxParticles =
-                Number.isFinite(config.shader?.maxParticles) && config.shader.maxParticles > 0
-                    ? (config.shader.maxParticles | 0)
-                    : 0;
-            const needsParticleFeed =
-                densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN || (compute && compute.maxParticles > 0);
-            if (needsParticleFeed) {
-                const maxParticles = compute && compute.maxParticles > 0
-                    ? compute.maxParticles
-                    : (explicitMaxParticles || COMPUTE_LAYER_DEFAULT_MAX_PARTICLES);
-                const psab = new SharedArrayBuffer(maxParticles * 4 + Layer._feedSlotEntries(maxParticles) * 8);
-                this._particleFeedIndexSABs[layer.id] = psab;
-                this._particleFeedIndices[layer.id] = new Uint32Array(psab, 0, maxParticles);
-                this._particleFeedMax[layer.id] = maxParticles;
-                this._particleFeedSlots[layer.id] = Layer._feedSlotView(psab, maxParticles);
+            // shader.maxParticles sizes a compute layer's particles buffer; a density layer has none.
+            if (!compute && densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN && config.shader.maxParticles !== undefined) {
+                warnOnce(`layers.${name}`, 'densityMaxParticles',
+                    `config.layers.${name}.shader.maxParticles is not a key of a density layer, so it does nothing: `
+                    + 'physics.liquidFun.maxCount is how many particles it can splat.');
             }
 
             if (config.shader) {
@@ -1008,7 +977,7 @@ export class Layer {
             || kind === LAYER_KIND.TILING || kind === LAYER_KIND.TILEMAP
             || kind === LAYER_KIND.SPRITES || kind === LAYER_KIND.DENSITY
             || kind === LAYER_KIND.COMPUTE || kind === LAYER_KIND.MESH
-            || kind === LAYER_KIND.GPU_PARTICLES
+            || kind === LAYER_KIND.PARTICLES
             || kind === LAYER_KIND.SCREEN
             || kind === LAYER_KIND.DECALS
             || kind === LAYER_KIND.SHADOWS || kind === LAYER_KIND.LIGHTING) {
@@ -1256,18 +1225,6 @@ export class Layer {
         }
     }
 
-    /** Same shape as {@link Layer._bindFeedCountSAB}, for the ParticleComponent feed lists. */
-    static _bindParticleFeedCountSAB(sab) {
-        this._particleFeedCountSAB = sab || null;
-        this._particleFeedCount = null;
-        this._particleFeedLock = null;
-        if (!sab) return;
-        this._particleFeedCount = new Int32Array(sab, 0, this.MAX_LAYERS);
-        if (sab.byteLength >= this.MAX_LAYERS * 8) {
-            this._particleFeedLock = new Int32Array(sab, this.MAX_LAYERS * 4, this.MAX_LAYERS);
-        }
-    }
-
     /**
      * E-354: entries in a feed list's slot index, for a list of `cap`: a power of two at least twice the list (an
      * open-addressing table kept at most half full).
@@ -1335,7 +1292,7 @@ export class Layer {
     }
 
     /**
-     * How this layer consumes subscribed particles/colliders.
+     * How this layer consumes what subscribes to it.
      * @param {number} layerId
      * @returns {number} {@link LAYER_FEEDER_KIND}
      */
@@ -1351,7 +1308,7 @@ export class Layer {
         if (!layer || !this._feederKind) return;
         let kind = LAYER_FEEDER_KIND.BUILTIN;
         if (isSceneryKind(layer._kind)) kind = LAYER_FEEDER_KIND.NONE;
-        else if (layer._kind === LAYER_KIND.GPU_PARTICLES) kind = LAYER_FEEDER_KIND.NONE;
+        else if (layer._kind === LAYER_KIND.PARTICLES) kind = LAYER_FEEDER_KIND.NONE;
         else if (layer._kind === LAYER_KIND.MESH) kind = LAYER_FEEDER_KIND.MESH;
         else if (layer._compute) kind = LAYER_FEEDER_KIND.COMPUTE;
         else if (layer._sharedPictures) kind = LAYER_FEEDER_KIND.NONE;
@@ -1433,7 +1390,7 @@ export class Layer {
         }
         if (kind === LAYER_SUBSCRIBE_KIND.GAME_OBJECT && this.feederKind(id) === LAYER_FEEDER_KIND.DENSITY) {
             this._warnSubscription(
-                `layer: Layer "${name}" is density (particles splat it); colliders are not splat`
+                `layer: Layer "${name}" is density (LiquidFun particles splat it); colliders are not splat`
             );
         }
         return id;
@@ -1502,7 +1459,7 @@ export class Layer {
             if (!hasSpriteQueue) mask |= this.entitiesMask();
             return mask;
         }
-        // N-3: a particle whose every layer is unknown is drawn with the
+        // N-3: one whose every layer is unknown (a decoration, a bullet, a LiquidFun particle) is drawn with the
         // entities, as a game object is, instead of never. An empty list stays 0.
         if (mask === 0 && missed) return this.entitiesMask();
         return mask;
@@ -1709,7 +1666,7 @@ export class Layer {
                 maxItems: isBuiltIn
                     || densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN
                     || layer._kind === LAYER_KIND.MESH
-                    || layer._kind === LAYER_KIND.GPU_PARTICLES
+                    || layer._kind === LAYER_KIND.PARTICLES
                     || layer._kind === LAYER_KIND.SCREEN
                     || takesNoSprites(config)
                     || isSceneryKind(layer._kind)
@@ -1743,8 +1700,8 @@ export class Layer {
                 // DX-FLOORNORMALS: a shader floor's normals for the light (src/render/floorNormals.js): its reference, the
                 // loader puts its source in.
                 shaderNormalFragment: worldRectOf(config.shader) ? config.shader.normalFragment || null : null,
-                // LAYER_KIND.GPU_PARTICLES: the rings are GpuParticles' (gpuParticles.js); these are the draw options.
-                gpuParticles: layer._kind === LAYER_KIND.GPU_PARTICLES
+                // LAYER_KIND.PARTICLES: the rings are GpuParticles' (gpuParticles.js); these are the draw options.
+                gpuParticles: layer._kind === LAYER_KIND.PARTICLES
                     ? {
                         sortWithEntities: config.sortWithEntities === true,
                         pixelSnap: config.pixelSnap === true,
@@ -1852,9 +1809,6 @@ export class Layer {
             feedCountSAB: this._feedCountSAB,
             feedIndexSABs: this._feedIndexSABs,
             feedMax: this._feedMax,
-            particleFeedCountSAB: this._particleFeedCountSAB,
-            particleFeedIndexSABs: this._particleFeedIndexSABs,
-            particleFeedMax: this._particleFeedMax,
         };
     }
 
@@ -1955,19 +1909,6 @@ export class Layer {
             this._feedSlots[i] = Layer._feedSlotView(sab, this._feedMax[i] | 0);
         }
 
-        this._particleFeedCountSAB = data.particleFeedCountSAB || null;
-        this._bindParticleFeedCountSAB(this._particleFeedCountSAB);
-        this._particleFeedIndexSABs = data.particleFeedIndexSABs || [];
-        this._particleFeedMax = data.particleFeedMax || [];
-        this._particleFeedIndices = [];
-        this._particleFeedSlots = [];
-        for (let i = 0; i < this._particleFeedIndexSABs.length; i++) {
-            const sab = this._particleFeedIndexSABs[i];
-            if (!sab) continue;
-            this._particleFeedIndices[i] = Layer._feedListView(sab, this._particleFeedMax[i] | 0);
-            this._particleFeedSlots[i] = Layer._feedSlotView(sab, this._particleFeedMax[i] | 0);
-        }
-
         this.initialized = true;
         this._computeSpriteQueueBits();
     }
@@ -2000,9 +1941,6 @@ export class Layer {
         this._feedCountSAB = null;
         this._feedCount = null;
         this._feedLock = null;
-        this._particleFeedCountSAB = null;
-        this._particleFeedCount = null;
-        this._particleFeedLock = null;
         this._metadata = null;
         this._allCache = [];
         this._allCacheCount = -1;

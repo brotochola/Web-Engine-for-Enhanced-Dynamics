@@ -120,10 +120,7 @@ async function sampleMode(browser, baseUrl, mode) {
               const count = views.count[0] | 0;
               for (let slot = 0; slot < count; slot++) {
                 if (views.type[slot] === 1) {
-                  // type 1 = particle batch (CPU ParticleComponent + LiquidFun
-                  // both write type 1 for GPU depth purposes - this scene
-                  // never spawns CPU particles, so any type-1 row here is our
-                  // one LiquidFun particle).
+                  // Type 1 is a LiquidFun particle's row: this scene's one particle.
                   particleCount++;
                   samples.push({ t: performance.now() - start, y: views.y[slot], poseReady });
                   break;

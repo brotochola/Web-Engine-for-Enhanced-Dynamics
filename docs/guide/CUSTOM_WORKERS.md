@@ -117,8 +117,8 @@ export class SlowMathWorker extends CustomWorker {
 What a logic worker's game code can: read and write components and `SharedResource`s, `GameObject.get(i)` (the
 instance is made on first use), `Enemy.spawn(config)` and `Enemy.despawn(i)` (the index is taken at once, and a logic
 worker sets the entity up for the next frame, as for the page), `RigidBody` calls (Box2D's command ring takes any
-writer), `Camera`, `Keyboard`, `rng()`. GPU particles are emitted from the page, a logic worker or the particle
-worker; a custom worker's `ParticleEmitter.emitGpu` warns and does nothing.
+writer), `Camera`, `Keyboard`, `rng()`. Particles are emitted from the page or a logic worker; a custom
+worker's `ParticleEmitter.emit` warns and does nothing.
 
 ## The rules
 

@@ -4,7 +4,6 @@
 
 import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
-import { ParticleComponent as ParticleComponentImport } from '../components/particleComponent.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
@@ -81,12 +80,9 @@ import { GpuParticles } from '../core/gpuParticles.js';
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
-    CAMERA_TYPES,
     DECORATION_Y_SORT_SCALE,
     ENTITY_GLOW_SORT_BIAS,
-    PARTICLE_SORT_BIAS,
     MAX_POLYGON_VERTICES,
-    resolveZenithalMaxHeight,
 } from '../util/configDefaults.js';
 import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_SPRITES_PRERENDER } from '../render/rendererBackend.js';
 import { Layer } from '../core/layer.js';
@@ -109,7 +105,6 @@ import {
     writeEmitAdobeColumns,
     writeEmitBulletColumns,
     writeEmitGlowColumns,
-    writeEmitParticleColumns,
     writeEmitLiquidFunColumns,
     writeEmitColumns,
     writeEmitTextures,
@@ -124,7 +119,6 @@ import {
     EMIT_SORT_KEY,
     EMIT_TILES_DIRTY,
     EMIT_WARN_BULLET_START,
-    EMIT_WARN_PARTICLE_START,
     EMIT_WARN_LF_START,
     EMIT_WARN_NO_ANIM,
     EMIT_WARN_NO_START,
@@ -164,7 +158,6 @@ import { memoryFence } from '../util/memoryFence.js';
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
-const ParticleComponent = ParticleComponentImport;
 const DecorationComponent = DecorationComponentImport;
 const BulletComponent = BulletComponentImport;
 const Transform = TransformImport;
@@ -627,7 +620,7 @@ const EMPTY_I16 = new Int16Array(0);
  * E-07. Kinds of animation-row source, as numeric tags.
  *
  * `emitSpriteQueue` resolves one animation id per queued row. The label used to be
- * passed as a pre-built template string (`particle:${pAnimIdx}` and three siblings)
+ * passed as a pre-built template string (`liquidFun:${pAnimIdx}` and two siblings)
  * and is read ONLY on the two warning branches of `_resolveAnimFrameStart`. Passing
  * a tag instead means the string is built only when a frame is already reporting a
  * missing texture, where the cost is irrelevant.
@@ -636,12 +629,11 @@ const EMPTY_I16 = new Int16Array(0);
  * concatenations per frame in a loop that runs 20 000 times per frame.
  */
 const ANIM_LABEL_TAG = Object.freeze({
-    PARTICLE: 0,
-    LIQUID_FUN: 1,
-    DECORATION: 2,
-    BULLET: 3,
+    LIQUID_FUN: 0,
+    DECORATION: 1,
+    BULLET: 2,
 });
-const ANIM_LABEL_NAMES = Object.freeze(['particle', 'liquidFun', 'decoration', 'bullet']);
+const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration', 'bullet']);
 
 /**
  * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
@@ -784,7 +776,7 @@ function formatAnimLabel(kind, animIdx) {
 const Y_SORT_K = DECORATION_Y_SORT_SCALE;
 // The sort key of the renderable being collected (E-86). collectRenderable and _writeRenderable are
 // too big for TurboFan to inline into the collect loops, and the key passed as an argument was a
-// heap number per visible particle, bullet, decoration and glow. Callers write it here first.
+// heap number per visible bullet, decoration and glow. Callers write it here first.
 // Sprites (types 0 and 6) need none: _writeRenderable stores their drawn Y.
 const COLLECT_Y = new Float64Array(1);
 // N-450: the y the painter sorts the decoration being collected at (world px, before the key's rounding and innerZ; NaN
@@ -800,13 +792,13 @@ const DECO_LAST_PARENT = new Float64Array(1);
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
  * Responsibilities:
- * 1. Entity visibility; consume particle/decoration visible lists from particle_worker
+ * 1. Entity visibility; consume decoration/bullet visible lists from particle_worker
  * 2. Animation frame advancement for entities
  * 3. Building main render queue (sortKey for the CPU painter)
  * 4. Building the shadow casters' rows (the sun's, and the stamps for each casting lamp's tile)
  *
  * Data Flow:
- * - Reads: Transform, SpriteRenderer, ParticleComponent, DecorationComponent, LightEmitter, ShadowCaster
+ * - Reads: Transform, SpriteRenderer, DecorationComponent, LightEmitter, ShadowCaster
  * - Writes: Render queue SAB (consumed by pixi_worker), Shadow queue SAB
  */
 class PreRenderWorker extends AbstractWorker {
@@ -833,7 +825,6 @@ class PreRenderWorker extends AbstractWorker {
 
         // Entity and particle counts
         this.globalEntityCount = 0;
-        this.maxParticles = 0;
         this.liquidFun = null;
         this.liquidFunMaxCount = 0;
         // HEAP prev pose latch (replaces thin SAB px/py after zero-copy bind)
@@ -1360,7 +1351,6 @@ class PreRenderWorker extends AbstractWorker {
         this._addPackSortMs = null;
         this._writePackedSprites = null;
         this._writePackedGlow = null;
-        this._packParticles = 0;
         this._packDst = null;
         this._packQ = null;
         // N-112: the visible decorations' published list (header and three copies, bound at init); empty when the
@@ -1370,9 +1360,6 @@ class PreRenderWorker extends AbstractWorker {
         // N-112: the visible bullets' published list, the same way.
         this.visibleBulletsCtl = new Int32Array(0);
         this.visibleBulletsCopies = [];
-        // N-113: the visible particles' published list, the same way.
-        this.visibleParticlesCtl = new Int32Array(0);
-        this.visibleParticlesCopies = [];
     }
 
     _warnOnce(flagName, message) {
@@ -1528,7 +1515,6 @@ class PreRenderWorker extends AbstractWorker {
         this.globalEntityCount = data.globalEntityCount || 0;
         this._childMark = new Uint8Array(this.globalEntityCount);
         this._childMarkedCount = 0;
-        this.maxParticles = data.maxParticles || 0;
         this.liquidFunMaxCount = data.liquidFunMaxCount || 0;
         if (data.buffers?.liquidFunRender && this.liquidFunMaxCount > 0) {
             this.liquidFun = bindLiquidFunRender(data.buffers.liquidFunRender, this.liquidFunMaxCount, data.buffers.liquidFunRenderByte | 0);
@@ -1540,12 +1526,6 @@ class PreRenderWorker extends AbstractWorker {
         }
         this.maxDecorations = data.maxDecorations || 0;
         this.maxBullets = data.maxBullets || 0;
-
-        // Zenithal projection curve (scene-level). Mode is per-particle (viewMode).
-        const particleConfig = this.config.particle || {};
-        this.zenithalMaxHeight = resolveZenithalMaxHeight(particleConfig);
-        this.zenithalScaleFactor = particleConfig.zenithalScaleFactor ?? 0.5;
-        this.zenithalAlphaFade = particleConfig.zenithalAlphaFade ?? 0;
 
         // Store viewport dimensions
         this.canvasWidth = this.config.canvasWidth;
@@ -1775,7 +1755,7 @@ class PreRenderWorker extends AbstractWorker {
                 // shadows and sun casters; without them nothing is stamped).
                 this._stampWasm = stampBound;
                 this._stampScan = stampBound !== null ? stampScanTarget(stampBound) : null;
-                this._gpuCounts = { sprite: 0, glow: 0, sun: 0, stamp: 0, particle: 0 };
+                this._gpuCounts = { sprite: 0, glow: 0, sun: 0, stamp: 0 };
                 this._gpuPainter = this._ySort && this._gpuPainterWasm ? createWasmPainterState(this._gpuPainterWasm) : null;
             }
 
@@ -2277,7 +2257,6 @@ class PreRenderWorker extends AbstractWorker {
         const detail = this.collectDetailedStats;
         let started = 0;
         if (detail) started = performance.now();
-        this.collectVisibleParticles();
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
         this._findFlyers();
@@ -2424,59 +2403,6 @@ class PreRenderWorker extends AbstractWorker {
         const zoom = b.zoom;
         return -b.cameraOffsetX >= b.minX && worldW * zoom - b.cameraOffsetX <= b.maxX
             && -b.cameraOffsetY >= b.minY && worldH * zoom - b.cameraOffsetY <= b.maxY;
-    }
-
-    /**
-     * Collect visible particles for render queue.
-     * Uses visibleParticlesData SAB populated by particle_worker.
-     */
-    collectVisibleParticles() {
-        if (this.maxParticles === 0) return;
-
-        const visibleData = this._takeVisibleParticles();
-        if (!visibleData) return;
-
-        const visibleCount = visibleData[0];
-        // renderOnly particles are drawn by their compute layer. Dropped here,
-        // before they take a collector slot or a queue row.
-        const renderOnly = ParticleComponent.renderOnlyLive &&
-            Atomics.load(ParticleComponent.renderOnlyLive, 0) > 0
-            ? ParticleComponent.renderOnly
-            : null;
-        if (!Layer.anyYSorting()) {
-            // A particle's key orders it only in a layer that y-sorts: orderSortKey keeps the zIndex alone otherwise,
-            // and the emit writes no key. With none this frame they all take one key, and none is computed (its
-            // floor and loads cost pre-render 3 % with 65 000 particles in view), in a loop of its own.
-            COLLECT_Y[0] = 0;
-            for (let idx = 0; idx < visibleCount; idx++) {
-                const i = visibleData[1 + idx];
-                if (renderOnly && renderOnly[i]) continue;
-                this.collectRenderable(1, i);
-                this.visibleParticlesCount++;
-            }
-            return;
-        }
-        const y = ParticleComponent.y;
-        const z = ParticleComponent.z;
-        const flat = ParticleComponent.flat;
-        const viewMode = ParticleComponent.viewMode;
-
-        for (let idx = 0; idx < visibleCount; idx++) {
-            const i = visibleData[1 + idx];
-            if (renderOnly && renderOnly[i]) continue;
-            const isZenithal =
-                viewMode &&
-                viewMode[i] === CAMERA_TYPES.ZENITHAL &&
-                !(flat && flat[i]);
-            // Heighted and flat particles sort by their ground row, as a sprite sorts by its feet: a spark in
-            // the air is in front of the tree it flies in front of, though it is drawn z x heightScaleY higher. The
-            // row is spriteYSortKey's Math.round(y) written as floor(y + 0.5): the same for every float32 y (the sum
-            // is exact in double), and Math.round here cost pre-render 10 % with 38 000 particles in view. A zenithal
-            // one sorts by its height (DX-WORLD3D 1e: z, px of height, positive up): the higher on top.
-            COLLECT_Y[0] = isZenithal ? z[i] : Math.floor(y[i] + 0.5) * Y_SORT_K + PARTICLE_SORT_BIAS;
-            this.collectRenderable(1, i);
-            this.visibleParticlesCount++;
-        }
     }
 
     collectVisibleLiquidFun() {
@@ -2876,8 +2802,6 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * Collect visible decorations for render queue.
      * Uses visibleDecorationsData SAB from particle_worker.
-     * (Grid membership is maintained for light queries; collect stays on the
-     * particle visible list so decoration load matches the linear path.)
      * A world-owned decoration sorts at its y plus its sortOffsetY (0 unless set). An
      * attached one sorts at its parent's own key (N-110: the parent sprite's foot line
      * on the drawn pose, rounded, in its zIndex band), plus its sortOffsetY, so its
@@ -2903,7 +2827,7 @@ class PreRenderWorker extends AbstractWorker {
         }
         if (!Layer.anyYSorting()) {
             // A key orders a decoration only in a layer that y-sorts (the emit writes none otherwise): with none this
-            // frame they all take one key and none is made, in a loop of its own, as the particles do. N-450: nor a
+            // frame they all take one key and none is made, in a loop of its own. N-450: nor a
             // foot (the depth stands each where it is drawn).
             COLLECT_Y[0] = 0;
             COLLECT_FOOT[0] = NaN;
@@ -3034,13 +2958,6 @@ class PreRenderWorker extends AbstractWorker {
         const ctl = this.visibleDecorationsCtl;
         if (ctl.length === 0) return this.visibleDecorationsData;
         return this.visibleDecorationsCopies[takePublishedList(ctl)];
-    }
-
-    /** N-113. The visible particle list to collect, as _takeVisibleDecorations takes the decorations'. */
-    _takeVisibleParticles() {
-        const ctl = this.visibleParticlesCtl;
-        if (ctl.length === 0) return this.visibleParticlesData;
-        return this.visibleParticlesCopies[takePublishedList(ctl)];
     }
 
     /** N-112. The visible bullet list to collect, as _takeVisibleDecorations takes the decorations'. */
@@ -3183,7 +3100,6 @@ class PreRenderWorker extends AbstractWorker {
 
         let mask = 0;
         if (type === 0) mask = SpriteRenderer.layerMask ? SpriteRenderer.layerMask[index] | 0 : 0;
-        else if (type === 1) mask = ParticleComponent.layerMask ? ParticleComponent.layerMask[index] | 0 : 0;
         else if (type === 7) mask = this.liquidFun?.layerMask?.[index] | 0;
         else if (type === 2) mask = DecorationComponent.layerMask ? DecorationComponent.layerMask[index] | 0 : 0;
         else if (type === 3) {
@@ -3197,9 +3113,9 @@ class PreRenderWorker extends AbstractWorker {
             mask = P.layerMask ? P.layerMask[index] | 0 : 0;
         }
 
-        const isParticle = type === 1 || type === 7;
+        const isLiquid = type === 7;
         if (!mask) {
-            if (isParticle) return;
+            if (isLiquid) return;
             mask = Layer.entitiesMask();
         }
 
@@ -3215,7 +3131,7 @@ class PreRenderWorker extends AbstractWorker {
             wroteSprite = true;
             bits ^= lsb;
         }
-        if (!wroteSprite && !isParticle) {
+        if (!wroteSprite && !isLiquid) {
             this._writeRenderable(type, index, Layer.entitiesId);
         }
     }
@@ -3902,19 +3818,17 @@ class PreRenderWorker extends AbstractWorker {
      * E-112, W4c. preRenderEmit.wasm's column table for this frame; false when the kernel cannot take the
      * frame (no texture tables yet, a column outside its memory), and the JS runs it. W4d: with BulletComponent
      * in the memory the kernel writes the bullet and trail rows too, the trail's texture `trailTexture`; else
-     * they are left to the JS. With LightEmitter and Transform there, the glow rows too; with ParticleComponent, the
-     * particle rows.
+     * they are left to the JS. With LightEmitter and Transform there, the glow rows too.
      */
     _writeEmitTable(source, trailTexture) {
         const b = this._emitWasm;
         if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, DecorationComponent, source)) return false;
         writeEmitBulletColumns(b, BulletComponent, trailTexture);
         writeEmitGlowColumns(b, LightEmitter, Transform, this._resolveBuiltinTextureId('_lightHalo'));
-        const white = this._resolveBuiltinTextureId('_whiteCircle');
-        writeEmitParticleColumns(b, ParticleComponent, white, this.zenithalMaxHeight, this.zenithalScaleFactor, this.zenithalAlphaFade);
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
-        writeEmitLiquidFunColumns(b, this.liquidFun, this._prevLfX, this._prevLfY, lfPrev, this._poseAlpha, white);
+        writeEmitLiquidFunColumns(b, this.liquidFun, this._prevLfX, this._prevLfY, lfPrev, this._poseAlpha,
+            this._resolveBuiltinTextureId('_whiteCircle'));
         // W27, DX-GPUANIM phase 6: piece roots go in the kernel when its tables hold the registry's assets and the
         // piece components are in the memory (else it declines a frame with one), on a queue whose texture column is
         // the source's length.
@@ -4072,10 +3986,6 @@ class PreRenderWorker extends AbstractWorker {
         }
         if (kind === EMIT_WARN_BULLET_START) {
             this._resolveAnimFrameStart(BulletComponent.textureId[idx], ANIM_LABEL_TAG.BULLET);
-            return;
-        }
-        if (kind === EMIT_WARN_PARTICLE_START) {
-            this._resolveAnimFrameStart(ParticleComponent.textureId[idx], ANIM_LABEL_TAG.PARTICLE);
             return;
         }
         if (kind === EMIT_WARN_LF_START) {
@@ -4958,7 +4868,6 @@ class PreRenderWorker extends AbstractWorker {
                     n = 0;
                 }
             }
-            this._packParticles = ctx ? (ctx.particleCount | 0) : 0;
             return n;
         };
         this._writePackedGlow = (opts) => {
@@ -5032,14 +4941,13 @@ class PreRenderWorker extends AbstractWorker {
         const count = q.count | 0;
         const res = this._gpuSpritesResult
             || (this._gpuSpritesResult = {
-                sprite: 0, glow: 0, particle: 0, flags: 0,
+                sprite: 0, glow: 0, flags: 0,
             });
         this._packKeyedDeclined = false;
         this._packKeyedUsed = false;
         if (this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER || count <= 0 || !caps) {
             res.sprite = 0;
             res.glow = 0;
-            res.particle = 0;
             res.flags = 0;
             return res;
         }
@@ -5052,7 +4960,6 @@ class PreRenderWorker extends AbstractWorker {
         const noGlow = this._frameGlowRows === 0;
         this._packDst = dst;
         this._packQ = q;
-        this._packParticles = 0;
         const spec = this._gpuPackSpec;
         spec.count = count;
         spec.type = typeArr;
@@ -5070,7 +4977,6 @@ class PreRenderWorker extends AbstractWorker {
         const packed = packSpriteLayer(spec);
         res.sprite = packed.sprite;
         res.glow = packed.glow;
-        res.particle = this._packParticles | 0;
         res.flags = packed.flags
             | (this._packKeyedUsed ? GPU_FLAG_KEYED : 0)
             | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
@@ -5099,7 +5005,6 @@ class PreRenderWorker extends AbstractWorker {
         const counts = this._gpuCounts || (this._gpuCounts = {});
         counts.sprite = sprites.sprite | 0;
         counts.glow = sprites.glow | 0;
-        counts.particle = sprites.particle | 0;
         counts.sun = shadows.sun | 0;
         counts.stamp = shadows.stamp | 0;
         counts.stampLights = shadows.stampLights | 0;

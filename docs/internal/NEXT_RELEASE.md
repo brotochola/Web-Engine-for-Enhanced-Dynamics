@@ -5,25 +5,50 @@ empties it.
 
 In the next release (since v0.18.0):
 
-- **GPU particles sort with the entities one by one** (DX-PARTICLEOPTIONS): on a layer with `sortWithEntities` each pixel
-  stands where its own particle does, its `y` on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back,
-  with any number of explosions. Each call sorted as one item before, and clouds that touched on screen sorted as one.
-  Two see-through particles over each other still blend in the order they were emitted.
-  - **`emitGpu` takes no `sortY`**, and `renderer.maxPainterSplits` is gone: there is nothing to cut. What rises from its place on the floor
-    is `heighted: true`, with its height in `z` and its climb in `vz`; a particle that flew up by moving its `y` now sorts as if it
-    walked away from the camera.
-- **GPU particles have a floor**: `emitGpu` takes `bounces`, `bounciness`, `bounceFriction`, `stayOnTheFloor` (a decal, as
-  `emit`'s), `despawnOnGroundContact` and `fadeOnTheFloor`. A `heighted` one that comes down **rests where it lands**; it went
-  on sliding before. A scene whose particles are all GPU ones needs no
-  `particle.maxParticles`, decals included.
-- **A burst costs what its calls do, not its particles**: an `emitGpu` call writes one row for up to 4 096 of them, and the GPU draws
-  each particle's numbers. A seeded game sees other particles than before: a call takes one number from `rng()`, not
-  several a particle.
-- **GPU particles have presets**: `ParticleEmitter.defineGpu(config)` reads the config once, and `emitPreset` emits it in half the
-  time of `emitGpu`, with no garbage. The config's `x`, `y` and `z` are counted from where the emit is. `withVz`, `withFlip` and the
-  factors act on GPU presets, and now on `emitGpu` too.
-- **`maxParticles` of a GPU layer is how many it draws at once**, in view, of calls that have not ended. Past it the oldest are left
-  out, with one warning. `GpuParticles.stats(layer)` says `calls` where it said `groups`.
+- **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
+  `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
+  4 096 particles and nothing runs on the CPU for them afterwards: the GPU draws each one's numbers from the row, every frame. What a game
+  changes (the keys are in [PARTICLES.md](../guide/PARTICLES.md)):
+
+  | Before | Now |
+  | --- | --- |
+  | `emitGpu({ layer, heighted: true, … })` | `emit({ layer, … })`: height and a floor are the default |
+  | `emitGpu({ layer, … })`, `emitFlat({ … })` | `emit({ flat: true, … })`: in the screen plane, no height, no floor, gravity 0 unless given |
+  | `emitZenithal({ … })` | `emit({ … })`: a camera that looks straight down (`heightScaleY: 0`) makes what is high larger and fainter |
+  | `emitAlongLine({ x0, y0, x1, y1, … })` | `emit({ flat: true, x, y, toX, toY, count, … })`: `count` is 1 unless given (it was 8) |
+  | `defineFlat({ … })`, `defineZenithal({ … })` | `define({ flat: true, … })`, `define({ … })` |
+  | `layers: ['a', 'b']`, `renderOnly` | an emit for each layer |
+  | `LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) | `LAYER_KIND.PARTICLES` (`'particles'`) |
+  | a `SPRITES` layer an emit named | a `LAYER_KIND.PARTICLES` layer with a `maxParticles` of its own |
+  | `sortY`, `gpuRings`, `renderer.maxPainterSplits` | gone: nothing to set |
+  | `lighting.maxParticleLights: 256` | `lighting.particleLights: true`, with no cap |
+  | `CAMERA_TYPES`, `PARTICLE_SORT_BIAS` | gone: the view is the camera's |
+
+  - **An emit with no `layer` goes among the entities**, sorted by its place on the floor where `renderer.ySort` is on and over
+    the sprites where it is not. `particle.maxParticles` is how many of those each thread that emits has room for (0: none).
+  - **A layer's `maxParticles` is for each thread that emits**, rounded up to a power of two: how many of its particles are
+    drawn at once, in view. Past it the oldest are left out, with one warning. It was shared out between the threads and
+    rounded down.
+  - **Nothing reads a particle back**: `ParticleComponent.x[i]` and the pool's counts have no successor. The debug UI
+    says how many are drawn and no longer erases them, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look
+    over a particle layer does what a density layer of sprites did). `shader.maxParticles` of a density layer does nothing
+    now and warns: `physics.liquidFun.maxCount` is its limit.
+  - **A seeded game sees other particles than before**: an emit takes one number from `rng()` (one for every
+    4 096 particles, and one for a `count` range), not several a particle.
+  - **The floor**: a particle with no `vz` and no `z` is born on it and stays where it is; with a `vz` above 0 it takes off
+    (it stopped on its first frame). One that comes down rests where it lands. `stayOnTheFloor` (a decal) and
+    `despawnOnGroundContact` are as they were. `bounces` goes to 15 (it went to 255), `bounciness` and `bounceFriction` are
+    kept to hundredths and to 1 at most, and `fadeOnTheFloor` in steps of 16 ms, up to 65.5 s.
+  - **`lifespan: 0` is over at once**; it meant no end. `Infinity` is no end, and so is any life past 17 minutes.
+  - **`rotation` adds to the facing**: it is counted from `faceDirection`, or from `rotC` and `rotS`, which left it out. And
+    `faceDirection` with only `vx` and `vy` turns the picture to where the particle goes; it did nothing.
+  - **A preset's own `x`, `y` and `z` are kept**: what `emitPreset` is given is added to them; it took their place.
+    Presets and the overrides (`withVz`, `withScaleFactor`…) reach every particle; `emitGpu` had neither.
+- **Particles sort with the entities one by one** (DX-PARTICLEOPTIONS): each pixel stands where its own particle does, its `y`
+  on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back, with any number of explosions.
+  Two see-through particles over each other blend in the order they were emitted, and a lamp's halo in front of a particle is
+  drawn under it.
+- **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
   a crowd, cows and camp fires in the mist before sunrise.
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
@@ -95,9 +120,9 @@ In the next release (since v0.18.0):
   entities. `Ray.cast` and `Ray.castAll` with a target farther than `maxDist` look as far as `maxDist`, as the guide
   says (they answered no hit); `castWithInfo` still refuses a longer ray.
 - **Particles live the time they are given** (N-555): a 500 ms life lasted 533 ms at 60 Hz and 580 at 144, and in slow
-  motion none ended. Effects tuned by eye end a little sooner. A `lifespan` or `fadeOnTheFloor` past 65 s is held there
-  (70 000 ms lasted 4.5 s), a spinning particle starts from the facing it was given, and a hitstop no longer lands the
-  ones that bounce.
+  motion none ended. Effects tuned by eye end a little sooner. A `lifespan` past 65 s lasts what it says (70 000 ms
+  lasted 4.5 s), a spinning particle starts from the facing it was given, and a hitstop no longer lands the ones that
+  bounce.
 - **Queries read each scene's own components** (N-555): in a second scene `Query.query([Health])` could return entities
   of another component. A query for a component no entity of the scene has finds nothing (it was left out of the query,
   so `[Armor]` returned everyone). A component that extends another one has its own id and its own columns.
@@ -147,8 +172,7 @@ In the next release (since v0.18.0):
   bullets, neighbours, lights and the debug drawing looked for it unturned.
 - **An entity that comes back to a spatial worker, or gets its `visualRange` back, sees its neighbours at once** (N-555);
   it could have an old list, or none, for up to 12 frames.
-- **A particle `lifespan` drawn under 1 ms, or negative, ends at once** (N-555); it lived 65 s or for ever, and kept its
-  slot. 0 as a number and Infinity still mean no end.
+- **A particle `lifespan` drawn under 1 ms, or negative, ends at once** (N-555); it lived 65 s or for ever.
 - **`navigation.cellSize` may have a fraction** (N-555): the part cut off it left a strip at the world's right and bottom
   with no paths.
 - **A ray that starts far outside the world reaches what is in it** (N-555); it answered no hit, and a line of sight from
@@ -184,9 +208,9 @@ In the next release (since v0.18.0):
 - **LiquidFun** (N-559). Two workers that emit at once no longer take each other's tint, lifespan or user data.
   `createParticle`'s `tint` paints the sprite, and black is black. A group that is split or extracted keeps its light.
 - **State machines** (N-559). A state class used by two FSMs is said by name: its `this.fsm` can be only one of them.
-- **Layers and GPU particles** (N-559). With `Camera.setAngle` a layer keeps its parallax. A tilemap's `cache: false` works
-  in `config.layers`. An `i32` uniform reaches a compute layer as an integer. GPU particles that turn or overshoot are
-  not cut at the edge of the screen.
+- **Layers and particles** (N-559). With `Camera.setAngle` a layer keeps its parallax. A tilemap's `cache: false` works
+  in `config.layers`. An `i32` uniform reaches a compute layer as an integer. Particles that turn or overshoot are not
+  cut at the edge of the screen.
 - **Sheets exported with trimming draw each frame in its place** (N-559). The engine read where the cut frame was in the
   sheet and not where it had been in the picture, so each frame was centred on what was left of it: an explosion jumped
   up to 73 pixels from one frame to the next. Anchors and sizes are the untrimmed frame's now, so **a game that moved
@@ -211,9 +235,8 @@ In the next release (since v0.18.0):
 - **Bullets** (N-559). One that leaves the world without a hit gives its slot back: after `bullet.maxBullets` misses
   nobody could shoot. `onGotShot` hears `ownerId` -1 for a bullet with no shooter, not some entity's id.
 - **Particles and decals of one frame of a sheet are drawn** (N-559): `spritesheet` with `animation` and `frame`, or a
-  frame's name, in a particle, a GPU particle or a mesh drew nothing. A flipped particle lands flipped on the floor, and
-  `Decal.stamp` takes a negative scale. One with an alpha past 1 lands in its own colour, not a brighter one. A `lifespan` of
-  NaN ends at once.
+  frame's name, in a particle or a mesh drew nothing. A flipped particle lands flipped on the floor, and
+  `Decal.stamp` takes a negative scale. One with an alpha past 1 lands in its own colour, not a brighter one.
 - **Meshes** (N-559). `tint`, `alpha`, `setTileWorld` and `setLayer` of an entity reach its mesh on the screen, and a mesh
   that fills its collider follows the collider's new size, shape and offset.
 - **Tilemaps** (N-559). A map whose tileset is a file of its own (Tiled's default) draws its tiles. An isometric map, a
@@ -224,7 +247,7 @@ In the next release (since v0.18.0):
   same files go online. `npm create weed-game` was never published and its package is gone.
 - **Coin Rush's side walls hold their whole height:** the player could leave the world through their lower half.
 - **A particle high in the air is drawn while it is in the view** (N-561), not while its floor point is: the top of a smoke
-  column whose foot is under the screen went missing. One high over the top of the screen is no longer queued.
+  column whose foot is under the screen went missing.
 - **`meshRenderer.setPolygon` and `collider.makePolygon` take an outline closed by its first point again**, as map and vector
   formats write it, and a polygon `makePolygon` refuses leaves the collider the one it had (it kept half of the new one).
 - **A free camera starts where the camera is** (N-564): `Camera.setFree(true)` after a `centerOn` flew to the world's corner
@@ -262,7 +285,7 @@ In the next release (since v0.18.0):
   entity could not be hurt, and was told as the one who shot. New column `BulletComponent.ownerLife`.
 - **Tiled's layer groups load**: the tile layers inside a group were skipped. They come in the order Tiled draws them,
   hidden or faded with their groups.
-- **`count: 0` is none**: `Decal.stamp` and `ParticleEmitter.emitAlongLine` took it as one.
+- **`count: 0` is none**: `Decal.stamp` took it as one.
 - **`Layer` uniforms take typed arrays**: a `Float32Array` was ignored without a word and the uniform stayed as it was.
 - **An `.lpc` action the character lacks is told once**, with the list of the ones it has; a mistyped name did nothing.
 - **`sway = true` after `sway = false` gives a decoration the sway it was spawned with**: one spawned with `swaySkew` came

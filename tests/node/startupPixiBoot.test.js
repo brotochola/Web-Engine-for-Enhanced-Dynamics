@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Application, GlProgram, RendererType } from '../../src/vendor/pixi.min.js';
+import { GpuParticles } from '../../src/core/gpuParticles.js';
+import { Layer } from '../../src/core/layer.js';
 import { AbstractWorker } from '../../src/workers/abstractWorker.js';
 import { coreComponentData, loadWorker, postedMessages, quietly } from '../bench/workerHarness.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -202,6 +204,39 @@ test("the renderer starts Pixi on the boot's canvas, and an 'init' that comes fi
     pixi.restore();
   }
 });
+
+for (const particles of [false, true]) {
+  test(`a scene of pixel art starts ${particles ? 'with particles, which snap to the pixels as the sprites do' : 'without particles'}`, async () => {
+    const pixi = fakePixiInit();
+    pixi.release();
+    try {
+      const px = await freshRenderer();
+      const start = postedMessages().length;
+      const boot = bootMessage(pageCanvas());
+      boot.config.renderer.atlasScaleMode = 'nearest';
+      const init = initMessage();
+      if (particles) {
+        Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
+        GpuParticles.initializeFromConfig({ particle: { maxParticles: 1000 }, renderer: { ySort: true } });
+        init.gpuParticles = GpuParticles.getSerializableData();
+      }
+      await quietly(async () => {
+        post(px, boot);
+        post(px, init);
+        await until(() => since(start, 'workerReady').length + since(start, 'error').length > 0, 'the worker ready');
+      });
+      assert.deepEqual(since(start, 'error'), []);
+      const snaps = (source) => source?.split('vec2 weedSnapXY(').length - 1;
+      assert.equal(snaps(px._engineShaders.spriteVert), 1);
+      if (particles) assert.equal(snaps(px._engineShaders.gpuParticleVert), 1);
+      else assert.equal(px._engineShaders.gpuParticleVert, undefined, 'no particle shader is fetched');
+    } finally {
+      pixi.restore();
+      GpuParticles.reset();
+      Layer.reset();
+    }
+  });
+}
 
 test("a boot that fails is reported by initialize, as Pixi's init failing was", async () => {
   const px = await freshRenderer();

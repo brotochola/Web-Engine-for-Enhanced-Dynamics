@@ -1,6 +1,6 @@
 /**
- * Dense per-layer feeder lists for compute / density packers.
- * Mask writes are rare; packers walk O(feeders) not O(pool).
+ * The compute layers' dense lists of the colliders that feed them.
+ * Mask writes are rare; the packer (box2dBodyPack.js) walks O(feeders), not O(pool).
  *
  * E-354: each list has a slot index after it in its buffer (Layer._feedSlotView): an open-addressing table, linear
  * probing, of pairs (pool index + 1, the list slot holding it), so an add checks for the index and a remove finds it
@@ -82,7 +82,7 @@ function removeIndexed(indices, countArr, lock, layerId, index, table) {
 }
 
 /** E-354: addToList through the slot index: a member found in the table, a new one appended and entered. */
-function addIndexed(indices, countArr, lock, cap, overflowKey, layerId, index, warnLabel, table) {
+function addIndexed(indices, countArr, lock, cap, layerId, index, table) {
   const mask = (table.length >> 1) - 1;
   const key1 = index + 1;
   acquireLayerLock(lock, layerId);
@@ -94,10 +94,7 @@ function addIndexed(indices, countArr, lock, cap, overflowKey, layerId, index, w
   const n = Atomics.load(countArr, layerId);
   if (n >= cap) {
     releaseLayerLock(lock, layerId);
-    if (!Layer[overflowKey]) {
-      Layer[overflowKey] = 1;
-      console.warn(`${warnLabel}: overflow (max=${cap})`);
-    }
+    warnOverflow(cap);
     return;
   }
   indices[n] = index;
@@ -105,6 +102,12 @@ function addIndexed(indices, countArr, lock, cap, overflowKey, layerId, index, w
   table[(e << 1) + 1] = n;
   Atomics.store(countArr, layerId, n + 1);
   releaseLayerLock(lock, layerId);
+}
+
+function warnOverflow(cap) {
+  if (Layer._feedOverflowWarned) return;
+  Layer._feedOverflowWarned = 1;
+  console.warn(`syncColliderFeed: overflow (max=${cap})`);
 }
 
 function removeFromList(indices, countArr, lock, layerId, index, table) {
@@ -130,11 +133,11 @@ function removeFromList(indices, countArr, lock, layerId, index, table) {
   releaseLayerLock(lock, layerId);
 }
 
-function addToList(indices, countArr, lock, feedMax, overflowKey, layerId, index, warnLabel, table) {
+function addToList(indices, countArr, lock, feedMax, layerId, index, table) {
   if (!indices || !countArr) return;
   const cap = (feedMax && feedMax[layerId]) | 0;
   if (table) {
-    addIndexed(indices, countArr, lock, cap, overflowKey, layerId, index, warnLabel, table);
+    addIndexed(indices, countArr, lock, cap, layerId, index, table);
     return;
   }
   acquireLayerLock(lock, layerId);
@@ -147,10 +150,7 @@ function addToList(indices, countArr, lock, feedMax, overflowKey, layerId, index
   }
   if (n >= cap) {
     releaseLayerLock(lock, layerId);
-    if (!Layer[overflowKey]) {
-      Layer[overflowKey] = 1;
-      console.warn(`${warnLabel}: overflow (max=${cap})`);
-    }
+    warnOverflow(cap);
     return;
   }
   indices[n] = index;
@@ -187,63 +187,12 @@ export function syncColliderFeed(index, oldMask, newMask) {
   while (set) {
     const lsb = set & -set;
     const id = 31 - Math.clz32(lsb);
-    if (lists[id]) addToList(lists[id], counts, locks, maxs, '_feedOverflowWarned', id, i, 'syncColliderFeed', slots[id]);
+    if (lists[id]) addToList(lists[id], counts, locks, maxs, id, i, slots[id]);
     set ^= lsb;
   }
 }
 
-/**
- * Sync ParticleComponent index into density / compute-particle feed lists.
- * @param {number} index
- * @param {number} oldMask
- * @param {number} newMask
- */
-export function syncParticleFeed(index, oldMask, newMask) {
-  const i = index | 0;
-  const oldM = oldMask & 0xffff;
-  const newM = newMask & 0xffff;
-  if (oldM === newM) return;
-  const lists = Layer._particleFeedIndices;
-  const counts = Layer._particleFeedCount;
-  const locks = Layer._particleFeedLock;
-  const maxs = Layer._particleFeedMax;
-  const slots = Layer._particleFeedSlots;
-  // The changed bits, the cleared ones then the set ones, each lowest first. Written out, with no callbacks: two
-  // closures a call made garbage on every spawn and despawn.
-  let cleared = oldM & ~newM;
-  while (cleared) {
-    const lsb = cleared & -cleared;
-    const id = 31 - Math.clz32(lsb);
-    if (lists[id]) removeFromList(lists[id], counts, locks, id, i, slots[id]);
-    cleared ^= lsb;
-  }
-  let set = newM & ~oldM;
-  while (set) {
-    const lsb = set & -set;
-    const id = 31 - Math.clz32(lsb);
-    if (lists[id]) addToList(lists[id], counts, locks, maxs, '_particleFeedOverflowWarned', id, i, 'syncParticleFeed', slots[id]);
-    set ^= lsb;
-  }
-}
-
-function snapshotList(indices, counts, lock, layerId, scratchRef) {
-  if (!indices || !counts) return null;
-  acquireLayerLock(lock, layerId);
-  const n = Atomics.load(counts, layerId);
-  let scratch = scratchRef.buf;
-  if (scratch.length < n) {
-    scratch = new Uint32Array(n < 64 ? 64 : n);
-    scratchRef.buf = scratch;
-  }
-  for (let f = 0; f < n; f++) scratch[f] = indices[f];
-  releaseLayerLock(lock, layerId);
-  return n;
-}
-
-const _colliderScratchRef = { buf: new Uint32Array(0) };
-const _particleScratchRef = { buf: new Uint32Array(0) };
-const _colliderSnap = { indices: null, count: 0 };
-const _particleSnap = { indices: null, count: 0 };
+const _colliderSnap = { indices: new Uint32Array(0), count: 0 };
 
 /**
  * Copy collider feed indices out from under the layer spinlock.
@@ -252,37 +201,21 @@ const _particleSnap = { indices: null, count: 0 };
  */
 export function snapshotColliderFeed(layerId) {
   const id = layerId | 0;
-  const n = snapshotList(
-    Layer._feedIndices[id],
-    Layer._feedCount,
-    Layer._feedLock,
-    id,
-    _colliderScratchRef,
-  );
-  if (n == null) return null;
-  _colliderSnap.indices = _colliderScratchRef.buf;
+  const indices = Layer._feedIndices[id];
+  const counts = Layer._feedCount;
+  if (!indices || !counts) return null;
+  const lock = Layer._feedLock;
+  acquireLayerLock(lock, id);
+  const n = Atomics.load(counts, id);
+  let copy = _colliderSnap.indices;
+  if (copy.length < n) {
+    copy = new Uint32Array(n < 64 ? 64 : n);
+    _colliderSnap.indices = copy;
+  }
+  for (let f = 0; f < n; f++) copy[f] = indices[f];
+  releaseLayerLock(lock, id);
   _colliderSnap.count = n;
   return _colliderSnap;
-}
-
-/**
- * Copy particle feed indices out from under the layer spinlock.
- * @param {number} layerId
- * @returns {{ indices: Uint32Array, count: number } | null}
- */
-export function snapshotParticleFeed(layerId) {
-  const id = layerId | 0;
-  const n = snapshotList(
-    Layer._particleFeedIndices[id],
-    Layer._particleFeedCount,
-    Layer._particleFeedLock,
-    id,
-    _particleScratchRef,
-  );
-  if (n == null) return null;
-  _particleSnap.indices = _particleScratchRef.buf;
-  _particleSnap.count = n;
-  return _particleSnap;
 }
 
 /**
@@ -301,13 +234,6 @@ export function visitColliderFeed(layerId, visitor) {
 /** Test helper: live feeder count for a compute layer. */
 export function colliderFeedCount(layerId) {
   const counts = Layer._feedCount;
-  if (!counts) return 0;
-  return Atomics.load(counts, layerId | 0);
-}
-
-/** Test helper: live particle feeder count for a density/compute layer. */
-export function particleFeedCount(layerId) {
-  const counts = Layer._particleFeedCount;
   if (!counts) return 0;
   return Atomics.load(counts, layerId | 0);
 }

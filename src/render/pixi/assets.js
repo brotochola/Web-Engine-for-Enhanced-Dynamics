@@ -62,7 +62,7 @@ export class PixiAssets {
     this.mapsTableHeight = 1;
     // E-500: whether some frame of the table has heights (MAPS_HEIGHTS); none: the entities' opaque pass is one program.
     this.mapsTableHeights = false;
-    // GPU particle layers (LAYER_KIND.GPU_PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
+    // GPU particle layers (LAYER_KIND.PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
     this.gpuAnimStartSource = null;
     this.gpuAnimStartRgba = new Float32Array(0);
     this.gpuAnimStartWidth = 0;
@@ -563,7 +563,7 @@ export class PixiAssets {
   }
 
   /**
-   * GPU particles store a texture as CPU particles do, an animation's index or a frame's id; their vertex shader maps it
+   * GPU particles store a texture as an animation's index or a frame's id; their vertex shader maps it
    * to the atlas lookup's id through this table (textureIdStart, 0 = the white circle, as the emit kernel does).
    */
   rebuildGpuAnimStartLookup() {

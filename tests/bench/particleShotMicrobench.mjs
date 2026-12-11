@@ -16,51 +16,38 @@
  *          alpha, the sparks' count);
  * preset:  the same emits from presets defined once (ParticleEmitter.define), as the game calls them since E-538: the
  *          texture list and the ranges drawn in the engine, the per-shot values as emitPreset's arguments.
- * Both forms write the same columns from the same seed (the checksums are equal).
+ * Both forms write the same rows from the same seed, but for the draws the literal makes in the game's code.
  *
  * Reports ops/s, the bytes V8 allocated per op over --ops ops (its heap counters with GC observed: no count when a GC
- * ran in between) and a checksum of the particle columns after 64 ops from the seed. The pool is recycled whenever it
- * runs low, outside the timed calls' own work. Warm-up: the same op many times (a normal compile, not OSR).
+ * ran in between) and a checksum of the rows 64 ops from the seed wrote. The sim clock goes a frame on every op, so an
+ * old call is over by the time the ring comes round to it. Warm-up: the same op many times (a normal compile, not OSR).
  * --check: the checksum and the bytes per op, no timing.
  */
 import v8 from 'node:v8';
 import { PerformanceObserver } from 'node:perf_hooks';
 
-import { ParticleComponent } from '../../src/components/particleComponent.js';
+import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Layer } from '../../src/core/layer.js';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { GPU_CALL_WORDS, GPU_RECIPE_WORDS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { installAtlas } from '../helpers/atlas.mjs';
 import { seededRandom, rng } from '../../src/util/utils.js';
-import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
+import { checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
-const POOL = 4096;
-/** Recycle the whole pool when fewer slots than this are free (a shot takes at most 21). */
-const LOW_WATER = 256;
+const MAX_PARTICLES = 4096;
+const FRAME_MS = 1000 / 60;
 const SEED = 0x5eed538;
 
 function setup() {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-  ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(POOL)), POOL);
-  ParticleComponent.particleCount = POOL;
-  ParticleEmitter.reset();
-  ParticleEmitter.initialize(POOL);
-  ParticleEmitter.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
-  ParticleEmitter.resetFreeListInterleaved(1);
+  GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: MAX_PARTICLES }, renderer: { ySort: true } });
+  GpuParticles.writerSlot = 0;
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
   globalThis.rng = seededRandom(SEED, 'particleShot');
   // Predator's particle textures, at the indices a bigAtlas gives them (getTextureId's lookups as in the game).
   installAtlas({ animations: { _whiteCircle: 1, blood: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, square: 1 } });
-}
-
-/** Every live particle back to the pool, as the particle worker returns them when they die. */
-function recycle() {
-  const active = ParticleComponent.active;
-  for (let i = 0; i < POOL; i++) {
-    if (active[i]) {
-      active[i] = 0;
-      ParticleEmitter.returnToPool(i);
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -78,8 +65,6 @@ function literalShot(muzzleX, muzzleY, shotDirX, shotDirY, muzzleHeightPx) {
     rotC: shotDirX,
     rotS: shotDirY,
     alpha: rng() * 0.5 + 0.5,
-    anchorX: 0,
-    anchorY: 0.5,
     z: muzzleHeightPx,
     gravity: 0,
     lifespan: 50,
@@ -95,8 +80,6 @@ function literalShot(muzzleX, muzzleY, shotDirX, shotDirY, muzzleHeightPx) {
     rotC: shotDirX,
     rotS: shotDirY,
     alpha: rng() * 0.5 + 0.5,
-    anchorX: 0,
-    anchorY: 0.5,
     z: muzzleHeightPx,
     gravity: 0,
     lifespan: 50,
@@ -270,52 +253,34 @@ function makeOp(caseName, form) {
       ? () => {
           const s = slot++ & (SLOTS - 1);
           sink += calls.shot(PX[s], PY[s], DX[s], DY[s], 34);
-          if (ParticleEmitter.getFreeCount() < LOW_WATER) recycle();
+          Time._advanceSimNow(FRAME_MS);
         }
       : caseName === 'chips'
         ? () => {
             const s = slot++ & (SLOTS - 1);
             sink += calls.chips(PX[s], PY[s], 0.15 + (s & 7) * 0.1);
-            if (ParticleEmitter.getFreeCount() < LOW_WATER) recycle();
+            Time._advanceSimNow(FRAME_MS);
           }
         : caseName === 'blood'
           ? () => {
               const s = slot++ & (SLOTS - 1);
               sink += calls.blood(PX[s], PY[s], 0.4 + (s & 3) * 0.2);
-              if (ParticleEmitter.getFreeCount() < LOW_WATER) recycle();
+              Time._advanceSimNow(FRAME_MS);
             }
           : null;
   if (!op) throw new Error(`unknown --case ${caseName} (shot, chips, blood)`);
   return { op, sink: () => sink };
 }
 
-/**
- * N-479: a tween column (rotFrom, rotTo, tintFrom) holds meaning only for a tweened or spinning particle (tweenMask or
- * hasAngularVel): the others' entries count as 0, whatever a slot's last particle left there.
- */
-function tweenedOnly(column) {
-  const c = ParticleComponent;
-  const out = column.slice();
-  for (let i = 0; i < out.length; i++) if (c.tweenMask[i] === 0 && c.hasAngularVel[i] === 0) out[i] = 0;
-  return out;
-}
-
-/** A checksum of what 64 ops from the seed wrote: the columns a spawn writes, over the whole pool. */
+/** A checksum of the rows 64 ops from the seed wrote: their recipes and their calls. */
 function checksumOf(caseName, form) {
   setup();
   const { op } = makeOp(caseName, form);
   for (let k = 0; k < 64; k++) op();
-  const c = ParticleComponent;
-  let h = 0;
-  for (const name of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'gravity', 'scaleX', 'scaleY', 'alpha', 'rotC', 'rotS']) {
-    h = (Math.imul(h, 31) + checksumFloats(c[name])) >>> 0;
-  }
-  for (const name of ['rotFrom', 'rotTo']) h = (Math.imul(h, 31) + checksumFloats(tweenedOnly(c[name]))) >>> 0;
-  for (const name of ['active', 'lifespan', 'tint', 'textureId', 'tweenMask', 'stayOnTheFloor', 'despawnOnGroundContact', 'layerMask']) {
-    h = (Math.imul(h, 31) + checksumInts(c[name])) >>> 0;
-  }
-  h = (Math.imul(h, 31) + checksumInts(tweenedOnly(c.tintFrom))) >>> 0;
-  return h >>> 0;
+  const ring = GpuParticles.layerOf().rings[0];
+  const rows = ring.header[GPU_RING.CALLS];
+  const recipes = checksumInts(ring.recipeBits.subarray(0, rows * GPU_RECIPE_WORDS));
+  return (Math.imul(recipes, 31) + checksumInts(ring.callBits.subarray(0, rows * GPU_CALL_WORDS))) >>> 0;
 }
 
 /** Bytes V8 allocated per op over `ops` ops, from its heap counters; null when a GC ran in between. */

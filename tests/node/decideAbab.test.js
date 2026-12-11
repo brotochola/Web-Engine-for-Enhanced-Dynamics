@@ -116,7 +116,7 @@ test('every LOAD_KEY the workers publish is extracted, not a hand-picked few', (
     workers: [
       {
         type: 'particle',
-        statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000, ACTIVE_PARTICLES: 0 },
+        statsSamplesAverage: { STEP_MS: 1.36, ACTIVE_DECORATIONS: 65000 },
       },
       {
         type: 'preRender',

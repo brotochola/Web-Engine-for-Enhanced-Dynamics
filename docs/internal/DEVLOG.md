@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (afternoon) — One Way to Throw a Spark
+
+**I had two particle engines and I only wanted one.** The old one moved every spark by hand: a pool, a worker that stepped them, a list to
+sort them, a place in the queue for each. The new one writes a line, "from here, this many, this fast, this colour", and the graphics card works
+out the rest. The only thing the old one still did better was standing in the right place among the people, and since this morning the
+new one does that too. So why keep two?
+
+**Because the old one knew seven tricks the new one did not**, and a game uses them. Sparks that point where they fly. A picture picked from a few.
+A world seen straight from above, where what is high is bigger. A stain that multiplies the floor. A line of particles
+from here to there. And light: a spark that lights the ground under it. One by one, each with a test that the two kinds of
+shader and the plain JavaScript give the same number.
+
+**The lights were the nice surprise.** The old way read every spark back, packed it, and sent it to the card, so there was a limit: 256
+lights, and please choose which. Now the same line that draws the spark draws its light. No limit, and nobody on the CPU knows
+about it. With sixteen thousand sparks lit, the card spends 3.8 ms on their light where it spent 4.5, and the three
+workers that used to feed it take half the time.
+
+**Then I deleted.** Two thousand lines of the engine's JavaScript, two and a half thousand of C, seven and a half thousand
+of tests, and 28 KB of the bundle. The best feeling there is. What is left has one name, `emit`, and one page in the guide.
+
+**What I checked before letting it go:** every demo filmed before and after, both graphics cards, both ways to draw. They look the
+same. In Predator's biggest fight the worker that prepares each frame went from 10.8 to 6.4 ms, the one that draws it from 8.6 to 5.6, and the game's own logic from 11.3 to 8.5.
+The card pays for a part of it, some 0.8 ms more a frame, and I take that trade any day: the workers were the limit, not the
+card. Even a single spark a frame is cheaper than it was.
+
+**One thing got worse, and I write it here so I do not forget it.** The glow of a street lamp no longer shines over a drop of blood that
+flies behind it. It is on the list.
+
 ## Friday 11 December 2026 (midday) — The Fast Tool That Made a Slow Game
 
 **Packing the engine into one file took a minute, and there is a tool that does it in a quarter of a second.** I tried it two weeks ago and

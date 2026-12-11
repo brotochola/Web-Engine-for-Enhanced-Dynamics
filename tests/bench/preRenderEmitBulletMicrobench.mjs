@@ -102,7 +102,6 @@ export async function setupBulletEmit({ trails = false, seed = 0xb011e7 } = {}) 
     buffers,
     extra: {
       maxDecorations: 1,
-      maxParticles: 1,
       maxBullets: POOL,
       textureMetadata: textureMetadata(),
       renderQueueMemory: m.memory,

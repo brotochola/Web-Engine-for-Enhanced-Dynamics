@@ -15,7 +15,6 @@ import {
   LAYER_SCALE_MODE,
   SPRITE_TILE_MODE,
   DEFAULT_LAYERS,
-  CAMERA_TYPES,
   PARTICLE_EASE,
 } from './util/configDefaults.js';
 import { DECAL_STAMPS_BLEND_MODE } from './core/particleEmitter.js';
@@ -37,7 +36,6 @@ export const enums = Object.freeze({
   LAYER_SCALE_MODE,
   SPRITE_TILE_MODE,
   DEFAULT_LAYERS,
-  CAMERA_TYPES,
   PARTICLE_EASE,
   DECAL_STAMPS_BLEND_MODE,
   DEBUG_FLAGS,

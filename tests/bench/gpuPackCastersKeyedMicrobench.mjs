@@ -94,7 +94,7 @@ async function setup(rows, entities) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += rows * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   // DX-ONEPATH item 4: ShadowCaster's columns by entity, the records' region and the update list (a row each at most).
   let ways = null;
@@ -121,7 +121,7 @@ async function setup(rows, entities) {
   if (top > buf.byteLength) throw new Error('gpuPackCastersKeyedMicrobench: the memory is too small');
   // Pre-render's binding (its index region holds a row a queue row).
   const b = await client.bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, casterWaysByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, resultsByte, casterWaysByte,
     casterWaysEntities: ways !== null ? entities : 0,
   });
   return { q, b, dst, idx, rng, ways };

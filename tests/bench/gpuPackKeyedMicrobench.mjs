@@ -25,27 +25,18 @@
  *            not the words' columns, so a tree whose pack says copies none after the first.
  *   - keyedGbufStatics: E-455 step 3's, without bands: each slot's word in its statics update, none a drawn instance,
  *            nothing to copy (keyed.gbufStatics, where the tree's pack has the form: it says so in keyed.gbufInStatics).
- * E-193: `particles` (a fraction of the rows, 0 for none) makes the queue's last rows CPU particles as Predator emits
- * them since E-492: keyed by slot (keys past the sprites', ascending), every one marked every frame, a third of them a
- * new alpha each frame (the rest send nothing, their statics held). Predator crowd 2.5 by night draws about 2 000 of
- * 9 000 rows so (`--rows 9000 --particles 0.22 --dirty 0.04 --marked texture`), light3d about 5 000 of 41 000.
  * The keyed pack gets its marks (E-193's scratch, a bit a row), which a tree without them ignores.
  * E-361: `evict` (MB, 0 for none) walks a buffer of that size between frames (outside the timed call, a word a 64-byte
  * line), so a frame finds the memory's lines where Pixi's frame finds them, out of the caches, and not where the frame
  * before left them: the held words (48 bytes a key) a texture-only mark reads are then a miss each, as in the scene
  * (keyedPackProbe --mode texalternate: 0.33-0.49 ms a call for 3 300-3 700 marks in Predator crowd 2.5 light3d). Predator
- * light3d's shape: `--rows 44000 --entities 90000 --dirty 0.08 --marked texture --particles 0.12 --evict 16`. The keyed
- * pack also gets the held texture words (one u32 a key, after the rest), which a tree without them ignores.
+ * light3d's shape: `--rows 44000 --entities 90000 --dirty 0.08 --marked texture --evict 16`. The keyed pack also gets
+ * the held texture words (one u32 a key, after the rest), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--particles 0] [--particle-change 0.333] [--particle-held 1] [--gbuf [bands]] [--evict 0]
- *     [--frames 61]
- *     [--output path]
- * N-521: `--order queue` draws the queue's order with no index list (the particles stress scene's shape), and
- * `--particle-change` is the share of particles given a new alpha each frame (0: every marked particle holds still, so the
- * pack compares them all and sends none). `--particle-held 0` packs without the particles' short held words
- * (keyed.particleHeldByte 0), which a tree that has them compares four still particle rows at once against; the pack
- * gets its results' words (keyed.extraByte) and the held texture words as Pixi lays them out (two words a key).
+ *     [--marked [texture]] [--gbuf [bands]] [--evict 0] [--frames 61] [--output path]
+ * `--order queue` draws the queue's order with no index list. The pack gets its results' words (keyed.extraByte) and the
+ * held texture words as Pixi lays them out (two words a key).
  * `--change tint` makes each frame's changes flip a row's tint instead of its texture (keyedPackStressScene's churn: the
  * statics' colour word alone changes).
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
@@ -65,8 +56,6 @@ const KEYLESS = 200;
 const ROW_WORDS = 16;
 // E-361 (DX-GPUANIM phase 4): the held texture words a key (gpuPackClient.js GPU_KEYED_HELD_TEX_WORDS).
 const HELD_TEX_WORDS = 2;
-// N-521: a particle's short held words (gpuPackClient.js GPU_KEYED_PARTICLE_HELD_WORDS).
-const PARTICLE_HELD_WORDS = 4;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -78,12 +67,12 @@ function mulberry32(seed) {
   };
 }
 
-export async function setup(rows, entities, orderKind, particleRows = 0) {
+export async function setup(rows, entities, orderKind) {
   const keyRows = entities + rows;
   // E-492: and the held words (keyRows * 48 bytes); E-193: the marks; E-361: the held texture words (keyRows * 8);
-  // DX-ONEPATH: the results' words; N-521: the particles' short held words (16 bytes a particle).
+  // DX-ONEPATH: the results' words.
   const bytes = rows * 160 + keyRows * ROW_WORDS * 4 + rows * ROW_WORDS * 4 + entities * 4 + rows * 8 + keyRows * 48 + rows
-    + keyRows * 8 + keyRows / 256 + particleRows * 16 + (2 << 20);
+    + keyRows * 8 + keyRows / 256 + (2 << 20);
   const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) + 16, maximum: 32768, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -102,13 +91,10 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
     tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, rows), key: alloc(Uint32Array, rows),
   };
-  // The sprites' keys: distinct entities, ascending in the queue's order, as the emit writes them. E-193: the particle
-  // rows (the queue's last) keyed past them by slot, marked.
-  const spriteRows = rows - particleRows;
-  const spriteKeys = entities - particleRows;
+  // The sprites' keys: distinct entities, ascending in the queue's order, as the emit writes them.
   const picked = new Uint8Array(entities);
-  for (let left = Math.min(spriteRows, spriteKeys); left > 0;) {
-    const e = (rng() * spriteKeys) | 0;
+  for (let left = Math.min(rows, entities); left > 0;) {
+    const e = (rng() * entities) | 0;
     if (picked[e] === 0) {
       picked[e] = 1;
       left--;
@@ -116,13 +102,8 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   }
   let e = 0;
   for (let i = 0; i < rows; i++) {
-    if (i < spriteRows) {
-      while (e < spriteKeys && picked[e] === 0) e++;
-      q.key[i] = e < spriteKeys ? e++ : KEY_NONE;
-    } else {
-      q.key[i] = (spriteKeys + i - spriteRows + KEY_CHANGED) >>> 0;
-      q.type[i] = 1;
-    }
+    while (e < entities && picked[e] === 0) e++;
+    q.key[i] = e < entities ? e++ : KEY_NONE;
     q.x[i] = rng() * 4000;
     q.y[i] = rng() * 3000;
     q.scaleX[i] = q.scaleY[i] = 0.5 + rng();
@@ -170,7 +151,7 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += rows * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   // E-387: the entity columns the G-buffer words read and the words' region, after the rest (whose places stay as they
   // were), from a generator of their own (the queue stays the same); the batch's own copy of the words.
@@ -195,18 +176,14 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   const heldTex = alloc(Uint32Array, keyRows * HELD_TEX_WORDS);
   // DX-ONEPATH: the keyed pack's results' words (gpuPackClient.js keyedExtraWords), for a tree whose pack takes them.
   const extra = alloc(Uint32Array, 16 + Math.ceil(Math.ceil(keyRows / 1024) / 32));
-  // N-521: the particles' short held words (their keys spriteKeys to entities), a bit a key and a state word after them,
-  // for a tree whose pack takes them.
-  const particleHeld = alloc(Uint32Array, Math.max(1, particleRows) * PARTICLE_HELD_WORDS + ((particleRows + 31) >>> 5) + 1);
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, resultsByte,
   });
   return {
     q, b, order, drawRows, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
-    zIndex, gbufOut, gbufData, held, keyRows, marks, spriteRows, heldTex, extra, particleHeld, particleRows,
-    particleKeyBase: spriteKeys,
+    zIndex, gbufOut, gbufData, held, keyRows, marks, heldTex, extra,
   };
 }
 
@@ -242,10 +219,10 @@ export function framesMs(change, pack, frames, warm = 20) {
 }
 
 export async function run({
-  rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false, particles = 0,
-  evict = 0, particleChange = 1 / 3, particleHeld = 1, changeKind = 'texture',
+  rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false,
+  evict = 0, changeKind = 'texture',
 } = {}) {
-  const s = await setup(rows | 0, entities | 0, order, Math.round((rows | 0) * Math.max(0, Math.min(1, +particles))));
+  const s = await setup(rows | 0, entities | 0, order);
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
   const evictWords = Math.max(0, Math.round(+evict * 262144));
   const evictBuf = new Uint32Array(evictWords);
@@ -258,7 +235,7 @@ export async function run({
     }
     evictSink = x;
   };
-  // N-521: `queue` draws the queue's own order with no index list (a scene without a painter or an entity list).
+  // `queue` draws the queue's own order with no index list (a scene without a painter or an entity list).
   const opts = order === 'queue' ? { space: GPU_SPACE_WORLD, type: s.q.type }
     : { space: GPU_SPACE_WORLD, indices: s.order, indexCount: rows, type: s.q.type };
   const ctx = () => makePackContext(s.q, opts, rows, {});
@@ -271,17 +248,11 @@ export async function run({
     if (marked) for (let m = 0; m < changes; m++) if (s.q.key[marks[m]] !== KEY_NONE) s.q.key[marks[m]] = (s.q.key[marks[m]] & ~markBits) >>> 0;
     for (let m = 0; m < changes; m++) {
       const i = (s.rng() * rows) | 0;
-      // N-521: `--change tint` flips the row's tint instead (keyedPackStressScene's churn: the statics' colour word alone).
+      // `--change tint` flips the row's tint instead (keyedPackStressScene's churn: the statics' colour word alone).
       if (changeKind === 'tint') s.q.tint[i] = (s.q.tint[i] ^ 0x00ff00ff) >>> 0;
       else s.q.textureId[i] = (s.q.textureId[i] + 1) & 63;
       if (marked && s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | markBits) >>> 0;
       marks[m] = i;
-    }
-    // E-193: the particles, every one marked, a third (particleChange) with a new alpha.
-    for (let i = s.spriteRows; i < rows; i++) {
-      if (s.q.key[i] === KEY_NONE) continue;
-      s.q.key[i] = ((s.q.key[i] & ~KEY_TEX_ONLY) | KEY_CHANGED) >>> 0;
-      if (s.rng() < particleChange) s.q.alpha[i] = s.rng();
     }
   };
   const cases = {};
@@ -295,12 +266,10 @@ export async function run({
       heldByte: s.held.byteOffset, heldKeys: s.keyRows, marksByte: s.marks.byteOffset, markRows: rows,
       // E-361: the held texture words, for a tree whose pack takes them.
       heldTexByte: s.heldTex.byteOffset,
-      // DX-ONEPATH: the results' words; N-521: the particles' short held words (0: packed without them).
+      // DX-ONEPATH: the results' words.
       extraByte: s.extra.byteOffset, recordLimit: 4294967295,
-      particleHeldByte: particleHeld && s.particleRows > 0 ? s.particleHeld.byteOffset : 0,
-      particleKeyBase: s.particleKeyBase, particleKeys: particleHeld ? s.particleRows : 0,
     };
-    // The held words as Pixi starts them (zeros; N-521: the short ones none), for a tree that resets them.
+    // The held words as Pixi starts them (zeros), for a tree that resets them.
     if (client.resetKeyedHeld) client.resetKeyedHeld(s.b.buffer, keyed);
     let updates = 0;
     let texUpdates = 0;
@@ -374,7 +343,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    particles: +particles || 0, particleChange, particleHeld: particleHeld ? 1 : 0, evict: +evict || 0, change: changeKind, cases,
+    evict: +evict || 0, change: changeKind, cases,
   };
 }
 
@@ -394,10 +363,7 @@ if (fromCli) {
     frames: Number(args.frames ?? 61),
     marked: args.marked === 'texture' ? 'texture' : Boolean(args.marked),
     gbuf: args.gbuf === 'bands' ? 'bands' : Boolean(args.gbuf),
-    particles: Number(args.particles ?? 0),
     evict: Number(args.evict ?? 0),
-    particleChange: Number(args['particle-change'] ?? 1 / 3),
-    particleHeld: Number(args['particle-held'] ?? 1),
     changeKind: args.change === 'tint' ? 'tint' : 'texture',
   });
   for (const [name, c] of Object.entries(report.cases)) {

@@ -1,9 +1,9 @@
 import { fillQueueIndices, splitGlowQueueIndices } from './gpuQueueLayout.js';
 import { orderPainterSlotsWasm, radixSortIndicesWasm } from './painterRadixClient.js';
 
-const packResult = { sprite: 0, glow: 0, splitParticles: 0, flags: 0, spriteIndices: null };
-/** The glow split's counts: entity rows, glow rows, particle rows among the entity rows. */
-const splitCounts = new Int32Array(3);
+const packResult = { sprite: 0, glow: 0, flags: 0, spriteIndices: null };
+/** The glow split's counts: entity rows, glow rows. */
+const splitCounts = new Int32Array(2);
 
 /** The painter's order through its kernel (W10, painterRadixClient.js; a state always carries one). */
 function painterOrder(painter, idxE, n, keysU32) {
@@ -45,7 +45,7 @@ function orderSpriteIndices(opts, painter, keysU32, indices, n, dense, addSortMs
  * interpolation. The returned object is reused; read it before the next call.
  *
  * @param {object} spec
- * @returns {{ sprite: number, glow: number, splitParticles: number, flags: number, spriteIndices: Uint32Array|null }}
+ * @returns {{ sprite: number, glow: number, flags: number, spriteIndices: Uint32Array|null }}
  */
 export function packSpriteLayer(spec) {
     const count = spec.count | 0;
@@ -60,17 +60,15 @@ export function packSpriteLayer(spec) {
 
     opts.sortKey = null;
     if (spec.depthMode != null) opts.depthMode = spec.depthMode;
-    let splitParticles = 0;
     let glowN = 0;
 
     if (spec.splitGlow && spec.idxEntity) {
         const idxE = spec.idxEntity;
         const idxG = spec.idxGlow;
-        // E-456: the entity list, the glow list and the particle count in one pass over the queue.
+        // E-456: the entity list and the glow list in one pass over the queue.
         splitGlowQueueIndices(typeArr, count, idxE, idxG, splitCounts);
         const ne = splitCounts[0];
         const ng = splitCounts[1];
-        splitParticles = splitCounts[2];
         flags |= orderSpriteIndices(opts, painter, keysU32, idxE, ne, false, addSortMs, sortedFlag);
         const spriteN = spec.writeSprites(opts) | 0;
         // The sprites' order (queue rows; null: row k), for the caller's per-row words (the G-buffer's).
@@ -95,7 +93,6 @@ export function packSpriteLayer(spec) {
         }
         packResult.sprite = spriteN;
         packResult.glow = glowN;
-        packResult.splitParticles = splitParticles;
         packResult.flags = flags;
         return packResult;
     }
@@ -127,7 +124,6 @@ export function packSpriteLayer(spec) {
     }
     packResult.sprite = spriteN;
     packResult.glow = glowN;
-    packResult.splitParticles = splitParticles;
     packResult.flags = flags;
     return packResult;
 }

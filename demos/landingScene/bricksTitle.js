@@ -70,6 +70,7 @@ const PLAIN_LAYERS = ['entities'];
 /** The trail dot a fast brick leaves, one config per worker. */
 const TRAIL = {
   layer: TRAILS_LAYER,
+  flat: true,
   count: 1,
   x: 0,
   y: 0,
@@ -204,7 +205,7 @@ export class Brick extends GameObject {
     TRAIL.tint.from = tint;
     TRAIL.tint.to = tint;
     TRAIL.scale.from = this.collider.width * 0.08;
-    ParticleEmitter.emitGpu(TRAIL);
+    ParticleEmitter.emit(TRAIL);
   }
 }
 

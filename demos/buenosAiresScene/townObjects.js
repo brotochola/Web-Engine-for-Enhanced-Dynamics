@@ -357,11 +357,11 @@ export class SemaforoLuz extends GameObject {
 const DROPS_PER_SECOND = 45;
 const BATCH_MS = 100;
 /**
- * px of height a metre (a heighted particle's z, as Transform.z): the camera draws a px of height META.CZ screen px
- * tall (its heightScaleY), so a metre of height, HEIGHT_PX_PER_M px on the screen, is this many.
+ * px of height a metre (a particle's z, as Transform.z): the camera draws a px of height META.CZ screen px tall (its
+ * heightScaleY), so a metre of height, HEIGHT_PX_PER_M px on the screen, is this many.
  */
 const HEIGHT_Z_PER_M = HEIGHT_PX_PER_M / META.CZ;
-/** Gravity in px of height per frame² (the GPU particles' unit): 9.8 m/s², 60 frames a second. */
+/** Gravity in px of height per frame² (the particles' unit): 9.8 m/s², 60 frames a second. */
 const WATER_GRAVITY = (9.8 * HEIGHT_Z_PER_M) / 3600;
 
 /** The upward speed (px of height a frame, positive up) that lifts a drop `metres` above the spout. */
@@ -380,7 +380,7 @@ export class Fuente extends Prop {
   static forceProcessOnLogicWorker = 0;
   static components = [RigidBody, Collider, SpriteRenderer, ShadowCaster, LightEmitter, LightHours, PropState];
 
-  /** The emitGpu config of its batches, built in onSpawned. */
+  /** The emit config of its batches, built in onSpawned. */
   batch = null;
   /** Whole ms since its last batch. */
   sinceBatchMs = 0;
@@ -404,7 +404,7 @@ export class Fuente extends Prop {
     const jetX = this.x + (spoutX - objectAnchor(object)[0] * frameWidth) * scale * mirror;
     const spoutOnScreen = heightAboveAnchor(object, spoutY); // screen px above the entity's point
     const fallOnScreen = Math.max(1, spoutOnScreen - heightAboveAnchor(object, cupY));
-    // In px of height (a heighted particle's z): screen px over the camera's heightScaleY, META.CZ.
+    // In px of height (a particle's z): screen px over the camera's heightScaleY, META.CZ.
     const spoutHeight = spoutOnScreen / META.CZ;
     const fall = fallOnScreen / META.CZ;
     const highest = riseSpeed(1.15);
@@ -413,7 +413,6 @@ export class Fuente extends Prop {
     const lifeMs = (v) => ((v + Math.sqrt(v * v + 2 * WATER_GRAVITY * fall)) / WATER_GRAVITY) * (1000 / 60);
     return {
       layer: 'water',
-      heighted: true,
       count: 0,
       x: { min: jetX - 1, max: jetX + 1 },
       y: this.y,
@@ -439,6 +438,6 @@ export class Fuente extends Prop {
     batch.count = Math.round((this.sinceBatchMs * DROPS_PER_SECOND) / 1000);
     batch.delay.max = this.sinceBatchMs;
     this.sinceBatchMs = 0;
-    ParticleEmitter.emitGpu(batch);
+    ParticleEmitter.emit(batch);
   }
 }

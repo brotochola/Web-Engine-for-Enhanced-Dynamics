@@ -1,5 +1,5 @@
-// Pool slot ids (E-129): the particle, decoration and bullet pools. Each pool sizes its slot ids from its own
-// maximum (particle.maxParticles, decoration.maxDecorations, bullet.maxBullets), once: where the scene makes its
+// Pool slot ids (E-129): the decoration and bullet pools. Each pool sizes its slot ids from its own
+// maximum (decoration.maxDecorations, bullet.maxBullets), once: where the scene makes its
 // buffers (sceneSharedBuffers.js) and where each worker binds them, since every worker is given the maximum. Up
 // to 65 535 slots the ids are 16-bit: the arrays, buffers and code the pools have always had. Past that they are
 // 32-bit, up to MAX_POOL_SLOTS, the ceiling of the FL4 free list's 20-bit index (atomicFreeList.js). Bind-time

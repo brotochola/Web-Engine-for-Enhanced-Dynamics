@@ -12,18 +12,18 @@
 // forearms, thighs, shins, per direction; sideways the far arm is hidden). Each part is a frame of the atlas of its own
 // name, `${character}_part_blown_${direction}_${fragment}`: a particle can draw it, and the decal stamp can stamp it.
 //
-// Everything here is a GPU particle with height (ParticleEmitter.emitGpu with `heighted: true`) in the gore layer: it
-// starts in the air (z > 0), falls with gravity and may bounce. When it lands for good (`stayOnTheFloor`) the particle
-// worker stamps it into the decals, turned as it was drawn when it landed, and the particle is gone a few frames later.
-// So the parts and the blood stay on the ground as stains, like Blastforge's debris, each part at the angle its spin
-// left it. A stain stamped later covers one stamped before: the parts are thrown higher than the blood, so they land
-// after it and lie on top of it, where they can be seen.
+// Everything here is a particle with height (ParticleEmitter.emit) in the gore layer: it starts in the air (z > 0),
+// falls with gravity and may bounce. When it lands for good (`stayOnTheFloor`) the particle worker stamps it into the
+// decals, turned as it was drawn when it landed, and the particle is gone a few frames later. So the parts and the blood
+// stay on the ground as stains, like Blastforge's debris, each part at the angle its spin left it. A stain stamped later
+// covers one stamped before: the parts are thrown higher than the blood, so they land after it and lie on top of it,
+// where they can be seen.
 //
-// GPU particles are worked out in the renderer from the recipe a call writes (ranges and one seed: the numbers are
-// drawn on the GPU), so a burst costs a call, not its particles, and nothing after it: hundreds of people can burst in
-// one tick (300 people are about 300 000 particles; the CPU's pool held 65 000). The price is that nothing reads a
-// particle back. A call whose particles stay on the floor leaves the layer's ring with its last flight, so one long
-// lifespan does for every particle here (see "Lifespan").
+// Particles are worked out in the renderer from the recipe a call writes (ranges and one seed: the numbers are drawn on
+// the GPU), so a burst costs a call, not its particles, and nothing after it: hundreds of people can burst in one tick
+// (300 people are about 300 000 particles). The price is that nothing reads a particle back. A call whose particles stay
+// on the floor leaves the layer's ring with its last flight, so one long lifespan does for every particle here (see
+// "Lifespan").
 //
 // The engine cannot be asked where a particle is nor have one particle leave others behind (no trails). The parts'
 // blood trails work around that: each flying part is thrown together with a few drops on the same heading, slower.
@@ -39,7 +39,7 @@ import WEED from '/src/index.js';
 
 const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint, LAYER_KIND } = WEED;
 
-/** The GPU particles layer the gore goes into (goreLayers() makes it). */
+/** The particle layer the gore goes into (goreLayers() makes it). */
 export const GORE_LAYER = 'gore';
 
 const FPS = 60;
@@ -55,20 +55,18 @@ const fromScreen = (min, max) => ({ min: min / HEIGHT_SCALE_Y, max: max / HEIGHT
 export const GORE_GRAVITY = 0.2 / HEIGHT_SCALE_Y;
 
 /**
- * The gore's layer, for a scene's static config.layers: GPU particles that sort with the entities, each by its own
+ * The gore's layer, for a scene's static config.layers: particles that sort with the entities, each by its own
  * place on the floor, so a person standing in front of a part hides it and a part in front of a person hides them.
  * @param {object} options
  * @param {number} options.zIndex where it draws among the other sorted layers
- * @param {number} options.maxParticles how many particles the layer draws at once (those in view), in all
+ * @param {number} options.maxParticles how many particles of each logic worker's people it draws at once (those in view)
  */
 export function goreLayers({ zIndex, maxParticles }) {
   return {
     [GORE_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex,
       maxParticles,
-      // The people tick, bleed and burst on the logic workers: their rings get the calls, the others a few.
-      gpuRings: { main: 0, logic: 1, particle: 0 },
       sortWithEntities: true,
     },
   };
@@ -221,19 +219,18 @@ export function readyToBurst(character) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 // A burst throws its parts and drops in some 50 emits, and hundreds of people may burst in one tick, so everything a burst
-// throws is a preset: ParticleEmitter.defineGpu works a config out once, and each emit gives only what varies (the place,
+// throws is a preset: ParticleEmitter.define works a config out once, and each emit gives only what varies (the place,
 // the heading, how many, how fast). A preset's x, y and z are from where the emit is.
 //
 // What a person bleeds in flight, landing or on a hit is a few emits a frame, each with ranges of its own: one config
-// object a kind, filled in and given to emitGpu(), which reads it as it is called and keeps nothing of it. The drops'
+// object a kind, filled in and given to emit(), which reads it as it is called and keeps nothing of it. The drops'
 // `count` and `tint` are set per emit by emitInTones().
 
 /** A body part on its way: its texture, and the way it spins (out from the body's middle). Its speed is 1: the emit's factor. */
 function thrownPart(texture, xOnBody) {
   const way = xOnBody < 0 ? -1 : 1;
-  return ParticleEmitter.defineGpu({
+  return ParticleEmitter.define({
     layer: GORE_LAYER,
-    heighted: true,
     texture,
     y: { min: -1.5, max: 1.5 },
     speed: 1,
@@ -252,7 +249,6 @@ function thrownPart(texture, xOnBody) {
 function dropConfig(fields) {
   return {
     layer: GORE_LAYER,
-    heighted: true,
     count: 0,
     texture: DROP_TEXTURE,
     gravity: GORE_GRAVITY,
@@ -267,7 +263,7 @@ function dropConfig(fields) {
 
 /** A preset a tone of the drops `fields` describe, each with its share of them. */
 function dropsInTones(tones, fields) {
-  return tones.map(({ tint, share }) => ({ share, preset: ParticleEmitter.defineGpu({ ...dropConfig(fields), tint }) }));
+  return tones.map(({ tint, share }) => ({ share, preset: ParticleEmitter.define({ ...dropConfig(fields), tint }) }));
 }
 
 // What a burst throws. A range of `speed` is in shares of the speed the emit gives. The vertical speeds are lower than
@@ -426,8 +422,8 @@ function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore, bloo
   const speed = partSpeed * random(PART_SPEED_RANGE.min, PART_SPEED_RANGE.max);
   const vz = random(PART_LIFT.min, PART_LIFT.max) * Math.sqrt(Math.sqrt(gore));
   // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (its
-  // place on the frame, screen px down, as px of height up) and the feet's own, in the air. A heighted particle must
-  // start in the air (z > 0), or it counts as landed at once.
+  // place on the frame, screen px down, as px of height up) and the feet's own; over the floor, though a piece of the
+  // feet reaches a little under them.
   const z = Math.max(1, -piece.y / HEIGHT_SCALE_Y + feetZ);
 
   const fromX = x + piece.x;
@@ -472,7 +468,7 @@ export function bleedInFlight({ x, y, z, vx, vy, vz, dtMs, amount = 1 }) {
   const rise = Math.max(0, vz / FPS) * 0.5;
   drops.vz.min = rise - 0.3 / HEIGHT_SCALE_Y;
   drops.vz.max = rise + 0.8 / HEIGHT_SCALE_Y;
-  return ParticleEmitter.emitGpu(drops);
+  return ParticleEmitter.emit(drops);
 }
 
 /**
@@ -566,7 +562,7 @@ function emitInTones(config, count, tones) {
     if (n <= 0) continue;
     config.count = n;
     config.tint = tint;
-    emitted += ParticleEmitter.emitGpu(config);
+    emitted += ParticleEmitter.emit(config);
   }
   return emitted;
 }

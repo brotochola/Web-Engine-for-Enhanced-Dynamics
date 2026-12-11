@@ -11,13 +11,13 @@ const { ParticleEmitter, seededRandom } = WEED;
 const mist = await import('../../demos/mistyFieldScene/mist.js');
 
 function callsOf(emit) {
-  const saved = ParticleEmitter.emitGpu;
+  const saved = ParticleEmitter.emit;
   const calls = [];
-  ParticleEmitter.emitGpu = (cfg) => calls.push(structuredClone(cfg));
+  ParticleEmitter.emit = (cfg) => calls.push(structuredClone(cfg));
   try {
     emit();
   } finally {
-    ParticleEmitter.emitGpu = saved;
+    ParticleEmitter.emit = saved;
   }
   return calls;
 }

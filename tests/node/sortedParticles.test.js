@@ -1,4 +1,4 @@
-// The GPU particle layers among the entities (src/render/pixi/sortedParticles.js), on the real Pixi worker (workerHarness)
+// The particles among the entities (src/render/pixi/sortedParticles.js, particleLayers.js), on the real Pixi worker (workerHarness)
 // with real batches, its renderer not booted: where their draws go in the stage, what shows each frame, and that a look
 // layer's places and their target are made when drawn and let go of with the picture.
 import { test } from 'node:test';
@@ -8,7 +8,6 @@ import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
-import { GpuParticleLayerBatch } from '../../src/render/gpuParticleBatch.js';
 import { GPU_PARTICLE_PASS } from '../../src/render/gpuParticleDepth.js';
 import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { NO_ZONE } from '../../src/render/placeMark.js';
@@ -55,17 +54,18 @@ function entitiesBatch(webgpu) {
   });
 }
 
-const EVERYWHERE = new Float32Array([-1e9, -1e9, 1e9, 1e9]);
-
-/** The worker with two sorted layers, `blood` (plain) and `fire` (a look over additive puffs), and the entities' batch. */
-function setup(webgpu, ySort = true) {
+/**
+ * The worker with two sorted layers, `blood` (plain) and `fire` (a look over additive puffs), the entities' batch, and as
+ * many particles of their own (`particles`).
+ */
+function setup(webgpu, ySort = true, particles = 0) {
   const layers = {
-    blood: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
-    fire: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
+    blood: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
+    fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers, renderer: { ySort }, particle: { maxParticles: particles } });
   GpuParticles.writerSlot = 0;
   GpuParticles.layerOf('fire').look = true;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
@@ -79,6 +79,7 @@ function setup(webgpu, ySort = true) {
   px.canvasWidth = 1280;
   px.canvasHeight = 720;
   px._renderZoom = 1;
+  px._renderCameraX = 0;
   px._renderCameraY = 0;
   px._layerRuntime = Object.create(null);
   px._newQueueThisFrame = 1;
@@ -90,22 +91,20 @@ function setup(webgpu, ySort = true) {
     renderer: {},
     stage: new Container(),
   };
+  px._engineShaders = SHADERS;
+  px.assets.resolveAtlasSource = () => Texture.WHITE.source;
+  px.assets.texLutSource = Texture.WHITE.source;
+  px.assets.gpuAnimStartSource = Texture.WHITE.source;
+  px.particleLayers.batches = []; // the clone shares the array
+  px.particleLayers._textures = webgpu ? null : fakeRingTextures();
+  px._registerLayerDisplayObject('entities', px._entitiesRoot);
   const drawn = [];
   px._submitRender = (what) => drawn.push({ container: what.container, target: what.target, scale: what.transform.a });
   const list = [];
   for (const name of ['blood', 'fire']) {
     const info = GpuParticles.layerOf(name);
     const blend = info.look ? 'add' : 'normal';
-    const gpu = new GpuParticleLayerBatch({
-      info,
-      sorted: px.sortedParticles.takes(info, blend),
-      look: info.look,
-      textures: webgpu ? null : fakeRingTextures(),
-      shaders: SHADERS,
-      lutSource: Texture.WHITE.source,
-      animStartSource: Texture.WHITE.source,
-      blendMode: blend,
-    });
+    const gpu = px.particleLayers.makeBatch(info, { blend, look: info.look, label: name });
     const cl = { layerId: info.id, layerName: name, gpu, rt: null, rtOut: null, displaySprite: null };
     if (info.look) {
       cl.rt = RenderTexture.create({ width: 640, height: 360 });
@@ -116,11 +115,10 @@ function setup(webgpu, ySort = true) {
     list.push(cl);
   }
   px.customLayers.list = list;
+  px.particleLayers.initEntities();
   px.sortedParticles.init();
   const drawFrame = () => {
-    const now = new Float64Array(1);
-    Time.readSimNowInto(now, 0);
-    for (const cl of list) cl.gpu.update(now, EVERYWHERE);
+    px.particleLayers.update();
     px.sortedParticles.update();
   };
   return { px, blood: list[0], fire: list[1], drawFrame, drawn };
@@ -136,7 +134,7 @@ const shown = (px) => {
   walk(px._entitiesRoot);
   return out;
 };
-const emit = (layer) => ParticleEmitter.emitGpu({ layer, count: 4, x: 100, y: 200, lifespan: 5000 });
+const emit = (layer) => ParticleEmitter.emit({ layer, count: 4, x: 100, y: 400, lifespan: 5000 });
 
 for (const webgpu of [false, true]) {
   const api = webgpu ? 'WebGPU' : 'WebGL';
@@ -185,6 +183,20 @@ for (const webgpu of [false, true]) {
     assert.deepEqual([...mark._zones], [0, NO_ZONE, 8, 0], 'all at zIndex 0; the entity count');
   });
 
+  test(`${api}: the mark is drawn where the particles in view are, and everywhere under a look`, { concurrency: false }, () => {
+    const { px, blood, drawFrame } = setup(webgpu);
+    px.entitiesBatch.mesh.visible = true;
+    emit('blood');
+    drawFrame();
+    const mark = px.entitiesBatch.placeMark;
+    const [minX, minY, maxX, maxY] = blood.gpu.rings.find((ring) => ring.calls.count > 0).calls.box;
+    assert.ok(minX < maxX && minY < maxY);
+    assert.deepEqual([...mark._particles], [minX - 2, minY - 2, maxX + 2, maxY + 2].map(Math.fround), 'two screen px wider');
+    emit('fire');
+    drawFrame();
+    assert.ok(mark._particles[0] < -1e29 && mark._particles[3] > 1e29, 'a look may put a pixel anywhere');
+  });
+
   test(`${api}: a look layer's places go into a small texture, made when first drawn and let go of with its picture`, { concurrency: false }, () => {
     const { px, fire, drawFrame, drawn } = setup(webgpu);
     px._renderZoom = 2;
@@ -212,6 +224,24 @@ for (const webgpu of [false, true]) {
     assert.notEqual(layer.places, places, 'the next draw makes them again');
   });
 
+  test(`${api}: an emit with no layer draws among the sprites, its alpha the layer's own`, { concurrency: false }, () => {
+    const { px, blood, drawFrame } = setup(webgpu, true, 128);
+    px.entitiesBatch.mesh.visible = true;
+    emit(undefined);
+    px._entitiesRoot.alpha = 0.5;
+    drawFrame();
+    const { gpu } = px.particleLayers.entities;
+    assert.equal(gpu.drawnParticles, 4);
+    assert.equal(px.particleLayers.drawn, 4, 'what the stats say');
+    const [solid, soft] = gpu.passes.map((pass) => pass.container);
+    assert.ok(solid.visible && soft.visible, 'both draws, in the root of the entities');
+    assert.deepEqual([solid.alpha, soft.alpha], [1, 1], 'the root has the alpha of the layer already');
+    assert.equal(blood.gpu.passes[0].container.visible, false);
+    emit('blood');
+    drawFrame();
+    assert.equal(px.particleLayers.drawn, 8);
+  });
+
   test(`${api}: made again with the layers, the old draws leave the entities' root`, { concurrency: false }, () => {
     const { px, fire } = setup(webgpu);
     px.sortedParticles.drawPlaces(fire);
@@ -236,6 +266,18 @@ test('without the entities\' y-sort a layer draws at its zIndex and says so once
   } finally {
     console.warn = warn;
   }
+});
+
+test('where the entities do not sort by y their own particles draw over the sprites, and nothing is said', { concurrency: false }, (t) => {
+  const { px, drawFrame } = setup(false, false, 128);
+  const warn = t.mock.method(console, 'warn', () => {});
+  emit(undefined);
+  drawFrame();
+  const { gpu } = px.particleLayers.entities;
+  assert.deepEqual(gpu.passes.map((pass) => pass.kind), [GPU_PARTICLE_PASS.COLOUR]);
+  assert.deepEqual(px._entitiesRoot.children, [px.entitiesBatch.mesh, gpu.container]);
+  assert.equal(gpu.drawnParticles, 4);
+  assert.equal(warn.mock.callCount(), 0);
 });
 
 test('a look layer whose particles blend another way draws at its zIndex: places add up only as normal and add do', () => {

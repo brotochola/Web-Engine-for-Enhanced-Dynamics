@@ -81,7 +81,7 @@ export class PlanetPhysicsScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 4000,
+      maxParticles: 0, // the fx layer holds them all
       decals: false,
     },
 
@@ -120,8 +120,7 @@ export class PlanetPhysicsScene extends Scene {
       shadows: false,
       baseAmbient: 0,
       maxPolygonVertices: 5000,
-      // No maxParticleLights: they were left out when the old wall pass could not draw them. The light pass with walls
-      // draws them now; turning them on is still to be tried here.
+      // particleLights stays off: the laser's light among the planet's walls is still to be tried here.
       sun: { enabled: false },
     },
 
@@ -168,10 +167,10 @@ export class PlanetPhysicsScene extends Scene {
         },
       },
       fx: {
+        kind: LAYER_KIND.PARTICLES,
+        maxParticles: 4096, // the ship's laser (destructibleTerrainScene's)
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
-        maxItems: 4000,
-        ySort: false,
       },
     },
 

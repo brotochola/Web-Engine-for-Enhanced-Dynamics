@@ -939,7 +939,7 @@ export function seededRandom(seed, workerId) {
   };
   // rng() steps this state itself when this generator is globalThis.rng (E-168).
   fn._state = state;
-  // The next `n` numbers into out[start…], the ones `n` calls would return. A batch consumer (emitGpu) draws
+  // The next `n` numbers into out[start…], the ones `n` calls would return. A batch consumer draws
   // them this way: each double returned from a call TurboFan does not inline is boxed.
   fn.fill = function (out, start, n) {
     let s = state[0];
@@ -1292,13 +1292,13 @@ export function calculateSpeed(vx, vy) {
 /** Wrapper params in loadSingleScript — must not emit `const X = ...` for these. */
 const BLOB_SCRIPT_PARAM_NAMES = new Set([
   'exports', 'WEED', 'GameObject', 'Component', 'FSM', 'FSMState', 'Transform', 'RigidBody',
-  'Collider', 'SpriteRenderer', 'ParticleComponent', 'ShadowCaster', 'LightEmitter',
+  'Collider', 'SpriteRenderer', 'ShadowCaster', 'LightEmitter',
   'FlashComponent', 'DecorationComponent', 'ParticleEmitter', 'DecorationPool', 'Flash',
   'Box2d', 'Decal', 'Query', 'LiquidFun', 'Decoration',
   'Mouse', 'Camera', 'NavGrid', 'Ray', 'ShapeType', 'rng', 'randomColor', 'distanceSq2D',
   'getDirectionFromAngle', 'getDirection8FromVector', 'containerRadius', 'SpriteSheetRegistry',
   'Keyboard', 'SoundManager', 'CollisionListener', 'CameraInOutListener', 'JointBreakListener',
-  'Grab', 'BLEND_MODES', 'DEFAULT_LAYERS', 'CAMERA_TYPES', 'DECAL_STAMPS_BLEND_MODE',
+  'Grab', 'BLEND_MODES', 'DEFAULT_LAYERS', 'DECAL_STAMPS_BLEND_MODE',
   'DEBUG_FLAGS', 'DEBUG_SELECTED_ENTITY_OFFSET', '__blobDefault',
 ]);
 
@@ -1664,12 +1664,12 @@ export const blobModules = new Map();
 export const BLOB_WRAPPER_PARAMS = Object.freeze([
   'exports', 'WEED',
   'GameObject', 'Component', 'SharedResource', 'FSM', 'FSMState', 'Transform', 'RigidBody', 'Collider',
-  'SpriteRenderer', 'ParticleComponent', 'ShadowCaster', 'LightEmitter', 'FlashComponent',
+  'SpriteRenderer', 'ShadowCaster', 'LightEmitter', 'FlashComponent',
   'DecorationComponent', 'ParticleEmitter', 'DecorationPool', 'Flash', 'Box2d', 'Decal', 'Query', 'LiquidFun', 'Decoration', 'Mouse', 'Camera',
   'NavGrid', 'Ray', 'ShapeType', 'rng', 'randomColor', 'distanceSq2D', 'getDirectionFromAngle', 'getDirection8FromVector',
   'containerRadius', 'SpriteSheetRegistry', 'Keyboard', 'SoundManager',
   'CollisionListener', 'CameraInOutListener', 'JointBreakListener', 'Grab',
-  'BLEND_MODES', 'DEFAULT_LAYERS', 'CAMERA_TYPES', 'DECAL_STAMPS_BLEND_MODE',
+  'BLEND_MODES', 'DEFAULT_LAYERS', 'DECAL_STAMPS_BLEND_MODE',
   'DEBUG_FLAGS', 'DEBUG_SELECTED_ENTITY_OFFSET', '__blobDefault',
 ]);
 
@@ -1802,7 +1802,6 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
       g.RigidBody || WEED.RigidBody,
       g.Collider || WEED.Collider,
       g.SpriteRenderer || WEED.SpriteRenderer,
-      g.ParticleComponent || WEED.ParticleComponent,
       g.ShadowCaster || WEED.ShadowCaster,
       g.LightEmitter || WEED.LightEmitter,
       g.FlashComponent || WEED.FlashComponent,
@@ -1835,7 +1834,6 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
       g.Grab || WEED.Grab,
       e.BLEND_MODES,
       e.DEFAULT_LAYERS,
-      e.CAMERA_TYPES,
       e.DECAL_STAMPS_BLEND_MODE,
       e.DEBUG_FLAGS,
       e.DEBUG_SELECTED_ENTITY_OFFSET,
@@ -2008,12 +2006,11 @@ export function initializeComponentViews(
 ) {
   let initializedCount = 0;
 
-  // These use dedicated pool sizes (maxParticles / maxDecorations / maxBullets), not globalEntityCount.
+  // These use dedicated pool sizes (maxDecorations / maxBullets), not globalEntityCount.
   // They are absent from componentPools, so pool?.count || defaultEntityCount would use the entity count
   // and recreate views larger than the SharedArrayBuffer (RangeError). AbstractWorker.initializeCommonBuffers
   // already connects them to the correct SABs.
   const poolSizedComponentNames = new Set([
-    'ParticleComponent',
     'DecorationComponent',
     'BulletComponent',
   ]);

@@ -10,6 +10,8 @@
 import { warnOnce } from '../../util/dxWarn.js';
 import { keyDistance } from '../../util/configKeys.js';
 import { ENGINE_INSTANCE_KEYS } from '../save/instanceFields.js';
+import { ARG_DIR_X, ARG_VZ, ARG_Z, EMIT_ARGS } from '../emitArgs.js';
+import { GPU_MAX_FRAMES } from '../../util/gpuParticleLayout.js';
 
 let on = false;
 /** (entity index) → its class's name; gameObject.js sets it (this module cannot import it: a cycle). */
@@ -477,40 +479,89 @@ function minOf(v) {
   if (v && typeof v === 'object' && (isNum(v.min) || isNum(v.max))) return Math.min(isNum(v.min) ? v.min : Infinity, isNum(v.max) ? v.max : Infinity);
   return undefined;
 }
+/** The keys of a particle's height and its floor. */
+const FLOOR_KEYS = ['z', 'vz', 'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor'];
+
 const moves = (v) => {
   const lo = minOf(v);
   const hi = maxOf(v);
   return (lo !== undefined && lo !== 0) || (hi !== undefined && hi !== 0);
 };
 
+/** The presets already checked. */
+const checkedPresets = new WeakSet();
+
+/** checkEmit of a preset, at its first emit: what that emit gives it (EMIT_ARGS) counts. */
+export function checkPreset(preset, lights) {
+  if (!on || preset.config === null || checkedPresets.has(preset)) return;
+  checkedPresets.add(preset);
+  checkEmit(preset.config, lights);
+}
+
 /**
- * A CPU emit's config. E5: heighted particles all born on the floor (z ≤ 0, or unset: z is px of height, positive up)
- * with a velocity stop on their first step: the integrate lands them. E6: animation or frame without what they need
- * are ignored.
- * @param {object} cfg the merged config
- * @param {boolean} flat emitFlat's particles (no floor)
+ * An emit's config, with the arguments and the overrides it was given. E5: particles with height all born on the floor
+ * (z ≤ 0, or unset: z is px of height, positive up), with nothing to lift them and a speed along it, stop at once: they
+ * landed. E6: a key that does nothing without another. A life no particle has, and a list of textures no emit can use.
+ * @param {object} cfg
+ * @param {boolean} lights whether the scene's particles light it
  */
-export function checkEmit(cfg, flat) {
+export function checkEmit(cfg, lights) {
   if (!on || !cfg) return;
   const subject = `emit:${cfg.texture ?? ''}:${cfg.spritesheet ?? ''}:${cfg.animation ?? ''}`;
-  if (!flat) {
-    const zMax = maxOf(cfg.z);
-    const onFloor = cfg.z == null || (zMax !== undefined && zMax <= 0);
-    // speed counts with a direction (dirX and dirY, or angleXY), as _spawn reads it; otherwise vx and vy do.
-    const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined;
-    const flies = aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy);
-    if (onFloor && (flies || moves(cfg.vz))) {
+  const what = cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : '';
+  if (cfg.flat === true) {
+    const floorKeys = FLOOR_KEYS.filter((key) => cfg[key] !== undefined);
+    if (floorKeys.length > 0) {
+      warnOnce(
+        subject,
+        'emit-flat-floor',
+        `ParticleEmitter: an emit${what} is flat: true and sets ${floorKeys.join(', ')}, which it ignores: flat particles ` +
+          'have no height and no floor. Take flat out, or those keys.',
+      );
+    }
+  } else {
+    const zGiven = EMIT_ARGS[ARG_Z] || 0; // an emitPreset's, over the preset's own
+    const zMax = cfg.z == null ? zGiven : maxOf(cfg.z) + zGiven;
+    const onFloor = zMax <= 0;
+    const lifted = moves(cfg.vz) || EMIT_ARGS[ARG_VZ] > 0 || cfg.gravity < 0;
+    // speed counts with a direction (dirX and dirY, or angleXY); otherwise vx and vy do.
+    const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined || isNum(EMIT_ARGS[ARG_DIR_X]);
+    if (onFloor && !lifted && (aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy))) {
       warnOnce(
         subject,
         'emit-on-floor',
-        `ParticleEmitter: an emit${cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : ''} ` +
-          `has z ${cfg.z == null ? 'unset (0)' : '0 or less'}: a heighted particle at z <= 0 is on the floor, so it ` +
-          'stops on its first step. Give z a value above 0 (its height, px: in the air), or use emitFlat for particles in ' +
-          'the screen plane.',
+        `ParticleEmitter: an emit${what} has z ${cfg.z == null && zGiven === 0 ? 'unset (0)' : '0 or less'} and no vz: its particles are on ` +
+          'the floor, so they stop on their first frame. Give them a z or a vz above 0 (px of height), or flat: true for ' +
+          'particles in the screen plane.',
       );
     }
   }
-  // _spawn draws a spritesheet frame only with spritesheet and animation both set; otherwise the texture.
+  const longest = cfg.lifespan == null ? 1000 : typeof cfg.lifespan === 'number' ? cfg.lifespan : maxOf(cfg.lifespan);
+  if (!(longest > 0)) {
+    warnOnce(
+      subject,
+      'emit-no-life',
+      `ParticleEmitter: an emit${what} has a lifespan of ${longest} ms: its particles are over before they are drawn. ` +
+        'Give it ms above 0, or Infinity for no end.',
+    );
+  }
+  if (Array.isArray(cfg.texture) && !cfg.spritesheet && (cfg.texture.length === 0 || cfg.texture.length > GPU_MAX_FRAMES)) {
+    warnOnce(
+      subject,
+      'emit-texture-list',
+      `ParticleEmitter: an emit's list of textures has ${cfg.texture.length} names and takes 1 to ${GPU_MAX_FRAMES}: ` +
+        (cfg.texture.length === 0 ? 'its particles draw no picture of yours.' : `the ones past ${GPU_MAX_FRAMES} are never drawn.`),
+    );
+  }
+  if (!lights && maxOf(cfg.lightRadius) > 0) {
+    warnOnce(
+      subject,
+      'emit-light-off',
+      `ParticleEmitter: an emit${what} sets lightRadius, and this scene's particles do not light it: set ` +
+        'lighting: { enabled: true, particleLights: true } in its config.',
+    );
+  }
+  // It draws a spritesheet frame only with spritesheet and animation both set; otherwise the texture.
   const drawn = cfg.texture ? `texture ${cfg.texture}` : 'texture id 0';
   if ((cfg.animation !== undefined || cfg.frame !== undefined) && !cfg.spritesheet) {
     warnOnce(

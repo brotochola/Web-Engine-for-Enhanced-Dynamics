@@ -69,9 +69,9 @@ async function setup(seed) {
   top += 4 * 18 * 4;
   const indexByte = (top = (top + 15) & ~15);
   top += N * 4;
-  const particlesByte = top;
+  const resultsByte = top;
   top += 16;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   return { q, rows, pack };
 }
 
