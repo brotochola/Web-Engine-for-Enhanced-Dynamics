@@ -29485,6 +29485,26 @@
       "result": "Bundles: no gain (webpack 18 % slower under Bun). Kernels: Bun 1.4 to 3.9x Node on setters, Atomics and rays, 0.6x on tilemap and component lookups; in d8 (Chrome's V8) the rays' gap is 6 to 18 %.",
       "statusText": "Filed 2026-12-11, the owner's idea. The bundles are answered (no gain); the tests as they are do not run under Bun (node:test's nested test() is missing); fifteen kernels read. Safari is not a supported browser (2026-11-24, N-451): a kernel's reading under Bun says how JavaScriptCore takes our code, it does not decide a change that Chrome's V8 reads otherwise.",
       "next": "Read any gap in d8 before believing it: Node's V8 is older than Chrome's (the rays' gap was mostly that). Not read in d8 yet: the setters (in Node, writing the value already held is slower than a new one) and the Atomics kernels (treiber, messageRing). The suite under Bun only if the kernels there become a habit: its nested test() calls are what stops it."
+    },
+    {
+      "id": "E-607",
+      "kind": "wasm",
+      "area": "logic",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Ray.hasLineOfSight in C with an f32x4 screen over the cell: one call a ray, the same answers",
+      "aliases": [
+        "rays in wasm",
+        "line of sight wasm",
+        "_traverseGridAnyHit in C"
+      ],
+      "refs": [],
+      "records": [
+        "R-2437"
+      ],
+      "result": "Kernel only (2026-12-11, d8 16.1): 715 -> 217 ns a ray on Predator's circles (3.3x), 1 100 -> 293 with a third boxes (3.75x); plain C 1.4x to 1.5x. No scene yet.",
+      "statusText": "Screened on its kernel 2026-12-11 at the owner's word; nothing in the engine. Building it waits for his yes: he had closed the move to wasm that day.",
+      "next": "If the owner says yes: the kernel beside bulletTick.c's shape tests (compounds and chains with them), the 32-bit id form, a ray from outside the grid, parity tests against the JS, then Predator's opening fight (crowd 2.75, fresh, 2 s warm-up, 6 s window) and the gate at crowd 2.5. The JS path goes if it is kept (one path). The same screen would serve the bullet tick's cast and linecasts: each its own kernel first."
     }
   ],
   "records": [
@@ -52479,6 +52499,15 @@
       "title": "Fifteen kernels under Bun and Node: setters, Atomics and rays 1.4 to 3.9x faster, lookups and some wasm slower; in d8 the rays' gap shrinks to 6 to 18 %: it was Node's older V8",
       "verdict": "note",
       "text": "Fifteen engine kernels (16 runs a side) under Node 24.14.1 (V8 13.6) and Bun 1.3.13 (JavaScriptCore), 3 rounds alternated after one thrown away, 2026-12-11 03:11 to 03:15; then rayMicrobench alone in d8 16.1.137 release too, 5 rounds of the three alternated, about 03:21. A copy of a3cdb75d, SITTING.lock held. Speeds are Bun against Node, medians of ops/s.\n- **Bun faster:** setters moving 2.65x, same 3.91x, walking 1.52x; the free list (treiber) 2.49x and 2.34x, acquire_only 2.57x; messageRing 1.72x to 2.59x with one writer; rays 1.38x to 1.58x in all six cases; particle emits 1.05x to 2.28x; fillQueueIndices 1.63x.\n- **Level or slower:** spatialWorker frame 0.97x, bullets 0.94x to 1.02x, angularSweep 0.87x to 0.98x, decorationCollect 0.95x to 1.22x; wasm: particleIntegrate 1.12x, preRenderEmit 0.84x to 0.86x, navFlowfield 0.77x; gameObjectAccess 0.63x and 0.64x, tileMap 0.58x to 0.80x, messageRing with four writers 0.74x (rounds overlap).\n- **Not counted:** gpuQueuePack's casters 0.06x with another checksum: that kernel packs with tests/reference/gpuPackJs.mjs, not engine code; cause not looked for.\n- **Rays in Chrome's V8:** d8 is 1.27x to 1.39x Node, and Bun only 1.06x to 1.18x d8 (hasLineOfSight: Node 2.54, d8 3.45, Bun 3.87 million a second; castAll 0.57, 0.75, 0.89). d8 ran the kernel bundled by d8/build.mjs, Node and Bun from source.\nVerdict: the rays' gap was mostly Node's older V8, so it is no lead for Chrome: what is left on hasLineOfSight (12 %) is under 3 % of logic in Predator's fight, with rays at 25 % of it (R-2186). A gap between Bun and Node says nothing about Chrome until d8 has run the kernel; the setters and the Atomics cases have not been through d8."
+    },
+    {
+      "id": "R-2437",
+      "date": "2026-12-11",
+      "time": "03:31",
+      "timeFrom": "recorded",
+      "title": "hasLineOfSight in C on Predator's rays: 3.3x the JS in d8 with a SIMD screen (715 -> 217 ns a ray), 1.5x without; the same answers on 88 000 rays; no scene yet",
+      "verdict": "note",
+      "text": "The owner asked whether the rays could be C; he opened it for this kernel alone (the move to wasm was closed on 2026-12-11, after R-2433). A trial outside the repo: the whole of hasLineOfSight in one call a ray (entity indices and the mask in, 0 or 1 out: no double crosses), built with buildWasm.mjs's flags, on rayLosCrowdMicrobench's world and rays (6 000 soldiers, 3 000 civilians, 24 000 rays, 87 % blocked), every column of both sides in one shared wasm memory. d8 16.1.137 release, 3 processes of 15 alternated rounds, 2026-12-11 03:30 to 03:31, SITTING.lock held; medians of the 3.\n- **Predator's circles:** JS 715 ns a ray, C 486 (1.47x), C with an f32x4 screen 217 (3.3x), faster in 15 of 15 rounds in every process. Node 24: 665, 488, 225.\n- **A third of them boxes, half of those turned:** JS 1 100, C 765 (1.44x), with the screen 293 (3.75x).\n- **The same answers:** 44 000 rays a world (the 24 000 and 20 000 between any two entities), none differs, in d8 and in Node.\n- **The crossing:** 24 000 rays in one call against one call a ray: 1 to 2 % in d8. So Q4's reason to leave the game's rays in JS (one ray a call loses to the boundary) does not hold for a ray of hundreds of ns.\n- **Where the gain is:** the screen tests four candidates at once in float32 with slack (distance to the line against the radius, or half the width plus half the height for a box) and hands what it keeps to the exact double test, so the answer stays exact. Plain C alone is under the 1.5x agreed as the bar.\n- **Left to the JS in the trial:** compound polygons, chains, a ray that starts outside the grid; 16-bit entity ids only.\nNot measured: any scene. Rays were 25 % of logic in Predator's opening fight on 2026-11-29 (R-2186; the scene's load has changed since, R-2418): 3.3x there would be about 17 % of logic in the fight, and nothing when it is calm. Predator's capacity was then set by physics, not logic (R-2183)."
     }
   ],
   "leads": [
