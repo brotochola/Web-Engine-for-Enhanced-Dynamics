@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPixelSnap, pixelSnapGlsl, pixelSnapWgsl } from '../../src/render/pixelSnap.js';
+import { applyPixelSnap, particleSnapGlsl, particleSnapWgsl, pixelSnapGlsl, pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const read = readEngineShader;
@@ -23,15 +23,28 @@ test('N-271, N-302: the sprite sources snap their drawn corners (axis-aligned) o
   assert.throws(() => pixelSnapGlsl('void main() {}'), /pixel snap/);
 });
 
-test('N-271: applyPixelSnap changes the backend\'s sprite sources once', () => {
-  const gl = { spriteVert: read('instancedSprite.vert.glsl'), sprite: 'untouched' };
+test('the particles snap as the sprites do: the corners of an unturned one, the middle of a turned one', () => {
+  const corner = 'local.x * c - local.y * s, local.x * s + local.y * c';
+  const vert = particleSnapGlsl(read('gpuParticle.vert.glsl'));
+  assert.equal(count(vert, 'vec2 weedSnapXY(vec2 v)'), 1);
+  assert.ok(vert.includes(`vec2 world = weedSnapWorld(center, vec2(${corner}), abs(s) < 1e-4);`));
+  const wgsl = particleSnapWgsl(read('gpuParticle.wgsl'));
+  assert.equal(count(wgsl, 'fn weedSnapXY('), 1);
+  assert.ok(wgsl.includes(`let world = weedSnapWorld(center, vec2<f32>(${corner}), abs(s) < 1e-4);`));
+  assert.ok(particleSnapGlsl(read('gpuParticle.vert.glsl'), false).includes(`vec2(${corner}), false);`), 'pixelSnapCorners false');
+});
+
+test('N-271: applyPixelSnap changes the backend\'s sprite and particle sources once', () => {
+  const gl = { spriteVert: read('instancedSprite.vert.glsl'), gpuParticleVert: read('gpuParticle.vert.glsl'), sprite: 'untouched' };
   applyPixelSnap(gl, false);
   applyPixelSnap(gl, false);
   assert.equal(count(gl.spriteVert, 'vec2 weedSnapXY('), 1);
+  assert.equal(count(gl.gpuParticleVert, 'vec2 weedSnapXY('), 1);
   assert.equal(gl.sprite, 'untouched');
-  const gpu = { sprite: read('instancedSprite.wgsl') };
+  const gpu = { sprite: read('instancedSprite.wgsl'), gpuParticle: read('gpuParticle.wgsl') };
   applyPixelSnap(gpu, true);
   assert.equal(count(gpu.sprite, 'fn weedSnapXY('), 1);
+  assert.equal(count(gpu.gpuParticle, 'fn weedSnapXY('), 1);
 });
 
 /** weedSnapXY as the shaders write it (column-major mat3: m[col][row]), in float64. */
@@ -107,10 +120,10 @@ test('N-302: corners on the grid leave no seam between pieces edge to edge at a 
 });
 
 test('N-302: renderer.pixelSnapCorners false snaps every sprite\'s origin, its size on screen kept', () => {
-  const gl = { spriteVert: read('instancedSprite.vert.glsl') };
+  const gl = { spriteVert: read('instancedSprite.vert.glsl'), gpuParticleVert: read('gpuParticle.vert.glsl') };
   applyPixelSnap(gl, false, false);
   assert.ok(gl.spriteVert.includes('vec2 world = weedSnapWorld(aInstXY, isShear ? sheared : spun, false);'));
-  const gpu = { sprite: read('instancedSprite.wgsl') };
+  const gpu = { sprite: read('instancedSprite.wgsl'), gpuParticle: read('gpuParticle.wgsl') };
   applyPixelSnap(gpu, true, false);
   assert.ok(gpu.sprite.includes('let world = weedSnapWorld(aInstXY, select(spun, sheared, isShear), false);'));
 });

@@ -12,7 +12,7 @@
  * origin kept its fractional size on screen, and wherever that size's fraction was under a half (16 px pieces at zoom
  * 1.2 or 1.45) neighbours left a column of background between them, every few pieces. Such a sprite is a pixel wider or
  * narrower from place to place, as pixel art at a fractional zoom has to be. A turned or sheared sprite still rounds its
- * origin and keeps its shape.
+ * origin and keeps its shape. The GPU particles snap the same way, round the middle of their picture.
  */
 import { replaceOnce } from './shaderEdit.js';
 
@@ -85,9 +85,26 @@ export function pixelSnapWgsl(source, corners = true) {
   return out;
 }
 
+/** gpuParticle.vert.glsl on the pixel grid, as a sprite. */
+export function particleSnapGlsl(source, corners = true) {
+  const what = 'the pixel snap (the particles\' vertex shader)';
+  return replaceOnce(replaceOnce(source, 'void main() {', `${SNAP_GLSL}\nvoid main() {`, what),
+    'vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
+    `vec2 world = weedSnapWorld(center, vec2(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'});`, what);
+}
+
+/** gpuParticle.wgsl on the pixel grid, as a sprite. */
+export function particleSnapWgsl(source, corners = true) {
+  const what = 'the pixel snap (the particles\' WGSL)';
+  return replaceOnce(replaceOnce(source, '@vertex', `${SNAP_WGSL}\n@vertex`, what),
+    'let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;',
+    `let world = weedSnapWorld(center, vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c), ${corners ? `abs(s) < ${SNAP_SQUARE_SIN}` : 'false'});`, what);
+}
+
 /**
- * The engine's sprite source with the snap, in place: WebGL's spriteVert, WebGPU's sprite. Every sprite program (indexed,
- * by row, G-buffer, pixel depth, the opaque pass) is made from it.
+ * The engine's sprite and particle sources with the snap, in place: WebGL's spriteVert and gpuParticleVert, WebGPU's
+ * sprite and gpuParticle. Every sprite program (indexed, by row, G-buffer, pixel depth, the opaque pass) and every particle
+ * pass is made from them.
  * @param {Record<string, string>} shaders the Pixi worker's engine shaders
  * @param {boolean} webgpu
  * @param {boolean} [corners] renderer.pixelSnapCorners: an axis-aligned sprite's corners on the grid (default), else its origin
@@ -96,4 +113,6 @@ export function applyPixelSnap(shaders, webgpu, corners = true) {
   const key = webgpu ? 'sprite' : 'spriteVert';
   if (typeof shaders[key] !== 'string' || shaders[key].includes('weedSnapXY')) return;
   shaders[key] = webgpu ? pixelSnapWgsl(shaders[key], corners) : pixelSnapGlsl(shaders[key], corners);
+  if (webgpu) shaders.gpuParticle = particleSnapWgsl(shaders.gpuParticle, corners);
+  else shaders.gpuParticleVert = particleSnapGlsl(shaders.gpuParticleVert, corners);
 }
