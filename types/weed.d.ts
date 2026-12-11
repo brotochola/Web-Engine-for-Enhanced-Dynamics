@@ -3702,14 +3702,17 @@ export interface LayerSceneConfigEntry {
   heightMap?: string | { png: string; maxHeight: number };
   /**
    * `kind: LAYER_KIND.GPU_PARTICLES`: particles across the writer rings (main thread, each logic worker, particle worker),
-   * split by `gpuRings`; each ring rounds down to a power of two. Default 100000.
+   * split by `gpuRings`; each ring rounds down to a power of two. A ring draws that many particles at once: those of
+   * its calls that have not ended and can be in view; past it the oldest are left out (and a warning says so once).
+   * What is off screen or has ended takes no room. Default 100000.
    */
   maxParticles?: number;
   /** `kind: LAYER_KIND.GPU_PARTICLES`: weights of the writer rings' shares of `maxParticles` (default 1 each): put the share where you emit. */
   gpuRings?: { main?: number; logic?: number; particle?: number };
   /**
-   * `kind: LAYER_KIND.GPU_PARTICLES` with `renderer.ySort`: every emitGpu call joins the entities' y-sort painter as
-   * one item at its ground y (`sortY`), so trees in front of it hide it. Off: the layer draws at its zIndex.
+   * `kind: LAYER_KIND.GPU_PARTICLES` with `renderer.ySort`: each particle stands among the entities at its ground `y`
+   * (a heighted one's height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the
+   * layer draws at its zIndex.
    */
   sortWithEntities?: boolean;
   /** `kind: LAYER_KIND.GPU_PARTICLES`: snap each particle's center to the pixel grid. */
@@ -5992,9 +5995,13 @@ export declare class ParticleEmitter extends SharedAtomicPool {
     config: Omit<ParticleEmitConfig, 'x' | 'y'> & { x0: number; y0: number; x1: number; y1: number },
   ): number;
   /**
-   * GPU particles into a `LAYER_KIND.GPU_PARTICLES` layer: written once, computed in the vertex shader after that.
-   * No CPU cost per frame; nothing reads them back (no collisions, decals or floor) and they are not saved. From the
-   * main thread, a logic worker or the particle worker. Returns the particles written.
+   * GPU particles into a `LAYER_KIND.GPU_PARTICLES` layer: a call writes one row (its ranges, a seed, the time) and the
+   * vertex shader works each particle out from it. A call costs a call, not its particles (a ring has a row for every
+   * particle up to 8 192 and one every two after that, 144 + 32 bytes each: large calls are cheaper than many small
+   * ones). No CPU cost per frame; nothing reads them back (no collisions) and they are not saved. With
+   * `heighted: true` they land, bounce, rest, fade, despawn and stamp decals as {@link ParticleEmitter.emit}'s do.
+   * One number of `rng()` is drawn for each call's seed (per 4 096 particles): the particles' own numbers are drawn on
+   * the GPU from it. From the main thread, a logic worker or the particle worker. Returns the particles written.
    */
   static emitGpu(config: ParticleGpuEmitConfig): number;
   static reset(): void;
@@ -6002,20 +6009,32 @@ export declare class ParticleEmitter extends SharedAtomicPool {
 
 /** {@link ParticleEmitter.emitGpu}: the closed-form keys of {@link ParticleEmitConfig}, plus the GPU ones. */
 export interface ParticleGpuEmitConfig extends Omit<ParticleEmitConfig,
-  'fadeOnTheFloor' | 'stayOnTheFloor' | 'despawnOnGroundContact' | 'bounces' | 'bounciness' | 'bounceFriction'
-  | 'layer' | 'layers' | 'renderOnly' | 'lightRadius' | 'blendMode' | 'rotC' | 'rotS' | 'gravity'> {
+  'layer' | 'layers' | 'renderOnly' | 'lightRadius' | 'blendMode' | 'rotC' | 'rotS' | 'gravity'> {
   /** A `LAYER_KIND.GPU_PARTICLES` layer's name or id. */
   layer: string | number;
-  /** emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (px of height, positive up; gravity takes from `vz`), drawn `z` times the camera's `heightScaleY` higher. No floor: `z` stops at 0. Default false (emitFlat's model: gravity on `vy`). */
+  /**
+   * emit's height model: the ground point moves, `z` / `vz` / `gravity` act on the height (px of height, positive up;
+   * gravity takes from `vz`), drawn `z` times the camera's `heightScaleY` higher. At the floor it bounces, then rests
+   * where it landed, or goes as `stayOnTheFloor`, `despawnOnGroundContact` or `fadeOnTheFloor` say. One thrown up from
+   * `z: 0` takes off (emit's counts as landed). Default false (emitFlat's model: gravity on `vy`, no floor).
+   */
   heighted?: boolean;
+  /** Heighted: as emit's, rounded and kept to 0-15 (emit's go to 255). */
+  bounces?: WeedNumOrRange;
+  /** Heighted: as emit's, kept in hundredths, 0-1. Default 0.5. */
+  bounciness?: WeedNumOrRange;
+  /** Heighted: as emit's, kept in hundredths, 0-1. Default 0.7. */
+  bounceFriction?: WeedNumOrRange;
+  /** Heighted: as emit's, ms kept in steps of 16. */
+  fadeOnTheFloor?: number;
+  /** Heighted: as emit's, drawn still for 16 frames more than emit's, while its decal takes its place. */
+  stayOnTheFloor?: boolean;
   /** px/frame². Default 0.15 heighted, 0 flat (as emit / emitFlat). */
   gravity?: number;
   /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
   drag?: WeedNumOrRange;
   /** Each particle is born this many ms after the call. Default 0. */
   delay?: WeedNumOrRange;
-  /** The group's ground y among the entities (`sortWithEntities`). Default: the middle of `y`. */
-  sortY?: number;
 }
 
 /** The rings behind `LAYER_KIND.GPU_PARTICLES` layers (gpuParticles.js); emit with {@link ParticleEmitter.emitGpu}. */
@@ -6026,9 +6045,12 @@ export declare class GpuParticles {
   static readonly particleWorkerSlot: number;
   static readonly layers: ReadonlyArray<object | null>;
   static layerOf(layer: string | number): object | null;
-  /** Per writer ring: capacity, records and groups ever published, and times live records were written over. */
-  static stats(layer: string | number): Array<{ capacity: number; published: number; groups: number; overflows: number }> | null;
-  /** Where record `slot` of writer ring `ring` is now, through an evaluator such as gpuParticleEval's. */
+  /**
+   * Per writer ring: `capacity` (the particles it draws at once), the `published` particles and `calls` it ever took,
+   * and the `overflows`: times live particles were lost, a call written over or more in view than `capacity`.
+   */
+  static stats(layer: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
+  /** Where particle `slot` of writer ring `ring` is now (slot = its count & (capacity - 1)), by gpuParticleEval's. */
   static evaluate(layer: string | number, ring: number, slot: number, evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object): object | null;
   /** `heightScaleY`: the camera's (screen px a px of a heighted particle's height rises). Default 1. */
   static initializeFromConfig(layersConfig: Record<string, LayerSceneConfigEntry>, numberOfLogicWorkers?: number, heightScaleY?: number): typeof GpuParticles;

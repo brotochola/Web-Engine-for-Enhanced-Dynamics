@@ -73,7 +73,7 @@ export function packSpriteLayer(spec) {
         splitParticles = splitCounts[2];
         flags |= orderSpriteIndices(opts, painter, keysU32, idxE, ne, false, addSortMs, sortedFlag);
         const spriteN = spec.writeSprites(opts) | 0;
-        // The sprites' order (queue rows; null: row k), read by the y-sort proxies (gpuParticleProxies.js).
+        // The sprites' order (queue rows; null: row k), for the caller's per-row words (the G-buffer's).
         packResult.spriteIndices = opts.indices;
         if (spec.afterSprites) spec.afterSprites(spriteN, opts.indices);
         const glowOpen = spec.glowCapacity == null || spec.glowCapacity < 0 || spec.glowCapacity > 0;

@@ -30,10 +30,8 @@ async function opaqueAllowedAt(alpha) {
   px.renderQueueCount = null;
   px._gpuQueueRead = null;
   px._opaqueOn = true;
-  px._entityChunksActive = false;
   px.screenLayers.shown = () => false;
   px._refusePackedFrame = () => 0;
-  px._proxiesOn = false;
   px.entitiesGlowBatch = null;
   px._entitiesRoot = { alpha };
   px.entitiesBatch = {

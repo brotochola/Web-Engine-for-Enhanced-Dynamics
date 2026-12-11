@@ -1,0 +1,252 @@
+// The GPU particle layers among the entities (src/render/pixi/sortedParticles.js), on the real Pixi worker (workerHarness)
+// with real batches, its renderer not booted: where their draws go in the stage, what shows each frame, and that a look
+// layer's places and their target are made when drawn and let go of with the picture.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { GpuParticles } from '../../src/core/gpuParticles.js';
+import { Layer } from '../../src/core/layer.js';
+import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { GpuParticleLayerBatch } from '../../src/render/gpuParticleBatch.js';
+import { GPU_PARTICLE_PASS } from '../../src/render/gpuParticleDepth.js';
+import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { NO_ZONE } from '../../src/render/placeMark.js';
+import { RenderStep } from '../../src/render/renderStep.js';
+import { LAYER_KIND } from '../../src/util/configDefaults.js';
+import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
+import { seededRandom } from '../../src/util/utils.js';
+import { Container, DOMAdapter, RenderTexture, Sprite, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
+import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+
+// GlProgram probes shader precision on a canvas; Node has none, and a context of null is enough.
+globalThis.OffscreenCanvas ??= class {
+  getContext() {
+    return null;
+  }
+};
+
+const shared = await loadWorker('pixiWorker.js', 'pixiRenderer');
+DOMAdapter.set(WebWorkerAdapter);
+
+const SHADERS = {
+  ...spriteGlslShaders(),
+  sprite: readEngineShader('instancedSprite.wgsl'),
+  gpuParticle: readEngineShader('gpuParticle.wgsl'),
+  gpuParticleVert: readEngineShader('gpuParticle.vert.glsl'),
+  gpuParticleFrag: readEngineShader('gpuParticle.frag.glsl'),
+  gpuParticleFragAdd: readEngineShader('gpuParticleAdditive.frag.glsl'),
+};
+
+function entitiesBatch(webgpu) {
+  const texture = (bits, width, height, label) => new TextureSource({ width, height, label });
+  return new InstancedSpriteBatch({
+    capacity: 16,
+    label: 'entities',
+    split: true,
+    useWebGpu: webgpu,
+    shaders: SHADERS,
+    depthTest: false,
+    depthMask: false,
+    statics: webgpu
+      ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
+      : { maxSize: 16384, make: texture, upload() {}, scatter() {} },
+  });
+}
+
+const EVERYWHERE = new Float32Array([-1e9, -1e9, 1e9, 1e9]);
+
+/** The worker with two sorted layers, `blood` (plain) and `fire` (a look over additive puffs), and the entities' batch. */
+function setup(webgpu, ySort = true) {
+  const layers = {
+    blood: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
+    fire: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
+  };
+  Layer.reset();
+  Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
+  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.writerSlot = 0;
+  GpuParticles.layerOf('fire').look = true;
+  const clock = new SharedArrayBuffer(CLOCK_BYTES);
+  new Float32Array(clock, 0, 1)[0] = 1;
+  Time.bind(clock);
+  globalThis.rng = seededRandom(5, 'sorted-particles');
+
+  const px = cloneWorker(shared);
+  px.config = { renderer: { ySort }, worldHeight: 720 };
+  px._useWebGpu = webgpu;
+  px.canvasWidth = 1280;
+  px.canvasHeight = 720;
+  px._renderZoom = 1;
+  px._renderCameraY = 0;
+  px._layerRuntime = Object.create(null);
+  px._newQueueThisFrame = 1;
+  px.globalEntityCount = 8;
+  px.entitiesBatch = entitiesBatch(webgpu);
+  px._entitiesRoot = new Container();
+  px._entitiesRoot.addChild(px.entitiesBatch.mesh);
+  px.pixiApp = {
+    renderer: {},
+    stage: new Container(),
+  };
+  const drawn = [];
+  px._submitRender = (what) => drawn.push({ container: what.container, target: what.target, scale: what.transform.a });
+  const list = [];
+  for (const name of ['blood', 'fire']) {
+    const info = GpuParticles.layerOf(name);
+    const blend = info.look ? 'add' : 'normal';
+    const gpu = new GpuParticleLayerBatch({
+      info,
+      sorted: px.sortedParticles.takes(info, blend),
+      look: info.look,
+      textures: webgpu ? null : fakeRingTextures(),
+      shaders: SHADERS,
+      lutSource: Texture.WHITE.source,
+      animStartSource: Texture.WHITE.source,
+      blendMode: blend,
+    });
+    const cl = { layerId: info.id, layerName: name, gpu, rt: null, rtOut: null, displaySprite: null };
+    if (info.look) {
+      cl.rt = RenderTexture.create({ width: 640, height: 360 });
+      cl.rtOut = RenderTexture.create({ width: 640, height: 360 });
+      cl.displaySprite = new Sprite(cl.rtOut);
+    }
+    px._registerLayerDisplayObject(name, cl.displaySprite ?? (gpu.sorted ? new Container() : gpu.container), false);
+    list.push(cl);
+  }
+  px.customLayers.list = list;
+  px.sortedParticles.init();
+  const drawFrame = () => {
+    const now = new Float64Array(1);
+    Time.readSimNowInto(now, 0);
+    for (const cl of list) cl.gpu.update(now, EVERYWHERE);
+    px.sortedParticles.update();
+  };
+  return { px, blood: list[0], fire: list[1], drawFrame, drawn };
+}
+
+const shown = (px) => {
+  const out = [];
+  const walk = (node) => {
+    if (!node.visible) return;
+    if (node.children.length === 0 && !(node instanceof RenderStep)) out.push(node.label);
+    else for (const child of node.children) walk(child);
+  };
+  walk(px._entitiesRoot);
+  return out;
+};
+const emit = (layer) => ParticleEmitter.emitGpu({ layer, count: 4, x: 100, y: 200, lifespan: 5000 });
+
+for (const webgpu of [false, true]) {
+  const api = webgpu ? 'WebGPU' : 'WebGL';
+
+  test(`${api}: nothing live, nothing beside the entities; then the mark and each live layer's draws, after the sprites`, { concurrency: false }, () => {
+    const { px, blood, fire, drawFrame } = setup(webgpu);
+    const batch = px.entitiesBatch;
+    batch.mesh.visible = true;
+    batch.mesh.geometry.instanceCount = 3;
+    drawFrame();
+    assert.deepEqual(shown(px), [batch.mesh.label]);
+    assert.equal(fire.displaySprite.renderable, false, 'its full-screen picture is not on the stage');
+
+    emit('blood');
+    drawFrame();
+    const [solid, soft] = blood.gpu.passes.map((pass) => pass.container);
+    assert.deepEqual(shown(px).slice(0, 2), [batch.mesh.label, 'entities-place'], 'the mark right after the sprites');
+    assert.ok(solid.visible && soft.visible);
+    assert.equal(blood.gpu.drawnParticles, 4);
+    assert.ok(blood.gpu.passes[0].state.depthMask && !blood.gpu.passes[1].state.depthMask, 'the solid pixels write their depth');
+
+    emit('fire');
+    px._layerRuntime.fire.alpha = 0.5;
+    drawFrame();
+    const picture = px.sortedParticles.layers[1].picture;
+    assert.equal(picture.soft.visible, true);
+    assert.equal(picture.soft.alpha, 0.5, 'the layer\'s alpha');
+    assert.equal(picture.soft.zIndex, 3);
+    assert.equal(soft.zIndex, 4, 'the soft draws go by the layers\' zIndex');
+
+    Layer._visible[blood.layerId] = 0;
+    Layer._visible[fire.layerId] = 0;
+    drawFrame();
+    assert.deepEqual(shown(px), [batch.mesh.label], 'hidden layers draw nothing, nor the mark');
+  });
+
+  test(`${api}: the particles' view is the mark's, and the zones come from the frame's keys only where a sprite has a zIndex`, { concurrency: false }, () => {
+    const { px, blood, drawFrame } = setup(webgpu);
+    px.entitiesBatch.mesh.visible = true;
+    emit('blood');
+    px._renderCameraY = 300;
+    drawFrame();
+    const mark = px.entitiesBatch.placeMark;
+    assert.deepEqual([...mark._terms], [...blood.gpu._floorTerms]);
+    assert.equal(mark._terms[2], 300 - 1024, 'the view\'s top less the margin');
+    assert.deepEqual([...mark._zones], [0, NO_ZONE, 8, 0], 'all at zIndex 0; the entity count');
+  });
+
+  test(`${api}: a look layer's places go into a small texture, made when first drawn and let go of with its picture`, { concurrency: false }, () => {
+    const { px, fire, drawFrame, drawn } = setup(webgpu);
+    px._renderZoom = 2;
+    emit('fire');
+    drawFrame();
+    const sorted = px.sortedParticles;
+    const layer = sorted.layers[1];
+    assert.equal(layer.places, null);
+    sorted.drawPlaces(fire);
+    const places = layer.places;
+    assert.equal(places.source.format, 'rg16float');
+    assert.deepEqual([places.width, places.height], [80, 45], 'a sixteenth of the canvas');
+    const pass = fire.gpu.passes[1];
+    assert.deepEqual(drawn, [{ container: pass.container, target: places, scale: 2 / 16 }], 'the same particles, the camera into it');
+    assert.equal(fire.gpu.drawnParticles, 4);
+    assert.equal(fire.gpu.rings[0].uniforms.uniforms.uPlacesPad, 4, 'half of one of its texels, in world px');
+    assert.equal(layer.picture.soft.shader.resources.uPlaces, places.source);
+    sorted.drawPlaces(fire);
+    assert.equal(layer.places, places, 'kept');
+    const source = places.source;
+    sorted.releaseTarget(fire);
+    assert.equal(source.destroyed, true);
+    assert.equal(layer.picture.soft.shader.resources.uTexture, Texture.EMPTY.source, 'off the old picture');
+    sorted.drawPlaces(fire);
+    assert.notEqual(layer.places, places, 'the next draw makes them again');
+  });
+
+  test(`${api}: made again with the layers, the old draws leave the entities' root`, { concurrency: false }, () => {
+    const { px, fire } = setup(webgpu);
+    px.sortedParticles.drawPlaces(fire);
+    const places = px.sortedParticles.layers[1].places.source;
+    px.sortedParticles.destroyAll();
+    assert.equal(places.destroyed, true);
+    assert.deepEqual(px._entitiesRoot.children, [px.entitiesBatch.mesh]);
+    px.sortedParticles.update(); // no layers: nothing to do
+  });
+}
+
+test('without the entities\' y-sort a layer draws at its zIndex and says so once a layer', { concurrency: false }, () => {
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (text) => warnings.push(text);
+  try {
+    const { px, blood } = setup(false, false);
+    assert.equal(blood.gpu.sorted, false);
+    assert.deepEqual(blood.gpu.passes.map((pass) => pass.kind), [GPU_PARTICLE_PASS.COLOUR]);
+    assert.equal(px.sortedParticles.layers.length, 0);
+    assert.equal(warnings.filter((text) => text.includes('sortWithEntities needs renderer.ySort')).length, 2);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('a look layer whose particles blend another way draws at its zIndex: places add up only as normal and add do', () => {
+  const { px } = setup(false);
+  const warn = console.warn;
+  let said = '';
+  console.warn = (text) => { said = text; };
+  try {
+    assert.equal(px.sortedParticles.takes(GpuParticles.layerOf('fire'), 'screen'), false);
+    assert.match(said, /containerBlend/);
+  } finally {
+    console.warn = warn;
+  }
+});

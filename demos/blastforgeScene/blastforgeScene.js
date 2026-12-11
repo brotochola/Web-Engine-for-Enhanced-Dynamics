@@ -1,15 +1,16 @@
 // blastforgeScene.js – Blastforge's pixel-art explosions as a Weed.js scene.
 //
 // Click the ground (or press Space) to set off the preset picked in the panel. Trees, rocks, barrels and crates
-// stand on the ground, y-sorted; each blast's fire and smoke is sorted among them (the field layer's
-// sortWithEntities), so whatever stands in front of a blast hides it.
+// stand on the ground, y-sorted; each pixel of a blast's fire, smoke, dust, embers, sparks and debris is sorted among them
+// (the sortWithEntities of its two layers), by the floor place of the particle it shows: whatever stands in front
+// of a puff hides it, and a puff in front hides what stands behind.
 //
 // Who does what:
 //   - The panel (main thread, blastforgePanel.js) writes its choices into BlastSettings.
 //   - Detonator runs on a logic worker. It reads the mouse, the keyboard and BlastSettings in tick() and calls
 //     explode(). FrameGuide keeps the LPC frame under the mouse while the panel shows it.
-//   - The vertex shader moves the fire, smoke, dust and embers (GPU particles), the particle worker moves the
-//     sparks and debris, and the renderer draws the explosion layers (see explosions.js).
+//   - The vertex shader moves every particle (all GPU particles), the particle worker stamps the debris that landed
+//     into the decals, and the renderer draws the explosion layers (see explosions.js).
 //
 // Knobs (query parameters of the page):
 //   ?chaos=<n>   n blasts a second all over the view, from the first frame, always in the same places: many blasts
@@ -202,7 +203,6 @@ export class BlastforgeScene extends Scene {
     // the blasts among them.
     renderer: { backend: 'webgl', atlasScaleMode: 'nearest', ySort: true },
     particle: {
-      maxParticles: 500000, // sparks and debris; fire, smoke, dust and embers are GPU particles
       decals: true, // landed debris (the ground keeps the scorch marks: blastGround.js)
       decalsResolution: 1, // one decal texel per world pixel
     },

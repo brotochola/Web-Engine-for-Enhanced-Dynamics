@@ -20,7 +20,10 @@ import {
   ENTITY_ID_WIDTH_16, ENTITY_ID_WIDTH_32, MAX_ENTITIES_U16, MAX_ENTITIES_U32, SPATIAL_STAMP_FRAME_MASK, bindEntityIdWidth,
   packPair, unpackPair,
 } from '../../src/util/entityIdWidth.js';
-import { GPU_FLAG, GPU_MAX_FRAMES, PROXY_KIND } from '../../src/util/gpuParticleLayout.js';
+import {
+  GPU_CALL, GPU_CALL_PARTICLES, GPU_CALL_WORDS, GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_MAX_FRAMES, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS,
+  GPU_RECIPE_HAS_MORE, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_RING, GPU_WORD_INDEX_BITS, gpuCallRows,
+} from '../../src/util/gpuParticleLayout.js';
 import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, pushListUpdates } from '../../src/util/listUpdateRing.js';
 import * as messageRing from '../../src/util/messageRing.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
@@ -121,9 +124,61 @@ test('a particle\'s eases and a GPU particle\'s flags share a word', () => {
     frames,
   });
   assert.equal(GPU_FLAG.FRAMES_MASK, maskOf(frames));
-  // Two texture ids a word (an atlas animation's index), and a proxy's kind over its layer (a Uint8).
+  // Two texture ids a word (an atlas animation's index).
   checkLayout('GPU particle textures', 32, { even: [0, 16, COLUMN_ANIMATION_INDEX_MAX], odd: [16, 16, COLUMN_ANIMATION_INDEX_MAX] });
-  checkLayout('proxy kind and layer', 32, { layer: [0, 8, 255], kind: [8, 8, largest(PROXY_KIND)] });
+});
+
+/** The values of a table are the numbers 0 to count - 1, each once: no two names are the same word. */
+function checkNumbered(word, table, count) {
+  assert.deepEqual(Object.values(table).sort((a, b) => a - b), Array.from({ length: count }, (_, k) => k), word);
+}
+
+test('a GPU call\'s recipe, its call row and its ring header: every word has one name', () => {
+  checkNumbered('recipe words', GPU_RECIPE, GPU_RECIPE_WORDS);
+  checkNumbered('a drawn particle\'s floats', GPU_REC, GPU_RECORD_FLOATS);
+  checkNumbered('draws', GPU_DRAW, Object.keys(GPU_DRAW).length);
+  checkNumbered('call row words', GPU_CALL, GPU_CALL_WORDS);
+  // The header is Int32 slots, and the epoch a Float64 after them (in slots: twice its index).
+  checkNumbered('ring counts', { published: GPU_RING.PUBLISHED, calls: GPU_RING.CALLS, overflow: GPU_RING.OVERFLOW, epochGen: GPU_RING.EPOCH_GEN }, 4);
+  assert.ok(GPU_RING.EPOCH_F64 * 2 >= 4 && GPU_RING.EPOCH_F64 * 2 + 2 <= 16, 'the epoch is after the counts, inside the 64-byte header');
+  assert.equal(GPU_RECIPE_WORDS * 4, 144);
+  assert.equal(GPU_CALL_WORDS * 4, 32);
+});
+
+test('a GPU recipe\'s words: a frame under what the call has, the ranges, and the floor with the draws that add to it', () => {
+  // The first frame's id under the HAS bits; each of those a bit of its own, those with fields in the sixth to eighth texel
+  // among them.
+  const has = Object.values(GPU_RECIPE_HAS).reduce((sum, bit) => sum | bit, 0);
+  checkFlags('what a recipe has', 16, GPU_RECIPE_HAS);
+  assert.equal(GPU_RECIPE_HAS_MORE & ~has, 0, 'the bits whose fields are in the sixth texel are HAS bits');
+  checkLayout('GPU recipe: the first frame and what the call has', 32, { frame: [0, 16, COLUMN_ANIMATION_INDEX_MAX], has: [16, 16, has] });
+  // A range, and the two spans of x and y, are two half floats a word.
+  checkLayout('GPU recipe: a range', 32, { low: [0, 16, 0xffff], span: [16, 16, 0xffff] });
+
+  const floor = {
+    fade: [0, 12, GPU_FLOOR.FADE_MASK],
+    bounces: [GPU_FLOOR.BOUNCES_SHIFT, 4, GPU_FLOOR.MAX_BOUNCES],
+    friction: [GPU_FLOOR.FRICTION_SHIFT, 7, GPU_FLOOR.SHARE_ONE],
+    stay: [Math.log2(GPU_FLOOR.STAY), 1, 1],
+    bounciness: [GPU_FLOOR.BOUNCINESS_SHIFT, 7, GPU_FLOOR.SHARE_ONE],
+    despawn: [Math.log2(GPU_FLOOR.DESPAWN >>> 0), 1, 1],
+  };
+  checkLayout('GPU particle floor', 32, floor);
+  assert.equal(GPU_FLOOR.FADE_MASK, maskOf(floor.fade));
+  assert.equal(GPU_FLOOR.SHARE_MASK, 2 ** 7 - 1);
+  // A drawn particle keeps the word in a float, so bits 23 to 30 are never all 1: no NaN, whose bits need not be kept.
+  const fullest = floor.fade[2] | (floor.bounces[2] << floor.bounces[0]) | (floor.friction[2] << floor.friction[0]) | GPU_FLOOR.STAY
+    | (floor.bounciness[2] << floor.bounciness[0]);
+  assert.notEqual((fullest >>> 23) & 255, 255);
+});
+
+test('a GPU particle\'s word: its index in its call under the call\'s row', () => {
+  assert.equal(GPU_CALL_PARTICLES, 2 ** GPU_WORD_INDEX_BITS);
+  // The most rows a ring has, whatever its size.
+  checkLayout('GPU particle word', 32, {
+    index: [0, GPU_WORD_INDEX_BITS, GPU_CALL_PARTICLES - 1],
+    callRow: [GPU_WORD_INDEX_BITS, 32 - GPU_WORD_INDEX_BITS, gpuCallRows(2 ** 40) - 1],
+  });
 });
 
 test('LiquidFun\'s emit command, through the ring', () => {

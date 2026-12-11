@@ -77,7 +77,6 @@ import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../uti
 import { Time } from '../core/timeScale.js';
 import { clockTime } from '../util/animationClock.js';
 import { GpuParticles } from '../core/gpuParticles.js';
-import { PROXY_CAMERA, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, proxyView } from '../render/gpuParticleProxies.js';
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
@@ -1341,16 +1340,6 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuCounts = null;
         this._gpuShadowsResult = null;
         this._gpuSpritesResult = null;
-        // GPU particle groups in the y-sort painter (gpuParticleProxies.js): the split memory's halves, A and B,
-        // when a GPU layer sorts with the entities and this worker packs them; null otherwise.
-        this._proxyHalves = null;
-        this._proxyCollector = null;
-        // The proxies' camera, culled view and sim clock (gpuParticleProxies.js proxyView): typed arrays, so no
-        // double crosses a call.
-        this._proxyCamera = new Float64Array(6);
-        this._proxyView = new Float64Array(4);
-        this._proxyClock = new Float64Array(1);
-        this._proxyDroppedWarned = false;
         this._stampLightCmp = stampLightOrder;
         // Stamp lights and their scratch: first written when a light first shows.
         this._stampLights = null;
@@ -1581,10 +1570,6 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuPackCtx = {};
         this._zBand = zSortBand(this.config.worldHeight || 0);
         this._glowLayerAlpha = 1;
-        if (GpuParticles.proxySab && this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER) {
-            this._proxyHalves = bindProxyHalves(GpuParticles.proxySab);
-            this._proxyCollector = new ProxyCollector();
-        }
 
         // ========================================
         // RENDER QUEUE - Initialize (DOUBLE BUFFERED)
@@ -1867,13 +1852,15 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._facesWatch = resolveFaces(this.config?.lighting).enabled;
         this._faces = false;
+        const sortedParticles = GpuParticles.sortsWithEntities(this.config);
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
         {
             // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
-            // which stands an owned decoration on its owner's line where heights show.
+            // which stands an owned decoration on its owner's line where heights show. And for the depth GPU particles
+            // among the entities test, whatever the camera.
             const wantDepth = this.config?.renderer?.pixelDepth;
             const heights = cameraHeightScaleY(this.config) > 0;
-            this._depthFeet = wantDepth === true
+            this._depthFeet = sortedParticles || wantDepth === true
                 || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
                 || (this._gbufOn && heights);
         }
@@ -5035,7 +5022,7 @@ class PreRenderWorker extends AbstractWorker {
         const count = q.count | 0;
         const res = this._gpuSpritesResult
             || (this._gpuSpritesResult = {
-                sprite: 0, glow: 0, particle: 0, flags: 0, indices: null,
+                sprite: 0, glow: 0, particle: 0, flags: 0,
             });
         this._packKeyedDeclined = false;
         this._packKeyedUsed = false;
@@ -5044,7 +5031,6 @@ class PreRenderWorker extends AbstractWorker {
             res.glow = 0;
             res.particle = 0;
             res.flags = 0;
-            res.indices = null;
             return res;
         }
         this._bindGpuPackWriters();
@@ -5078,7 +5064,6 @@ class PreRenderWorker extends AbstractWorker {
         res.flags = packed.flags
             | (this._packKeyedUsed ? GPU_FLAG_KEYED : 0)
             | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
-        res.indices = packed.spriteIndices;
         return res;
     }
 
@@ -5091,7 +5076,6 @@ class PreRenderWorker extends AbstractWorker {
         const q = this._gpuSoAFromBound();
         if ((this._emitWriteCount | 0) > (q.count | 0)) q.count = this._emitWriteCount | 0;
         const sprites = this._packGpuSprites(dst, q, this._allowGpuPainter());
-        if (this._proxyHalves !== null) this._writeProxies(q, sprites);
         // DX-ONEPATH step 1(c): a keyed frame's words are the keyed pack's (in the instances' region, or in the statics).
         const gbuf = this._gbufOn && this._packKeyedUsed && this._packKeyedGbuf;
         if (detail) {
@@ -5119,45 +5103,6 @@ class PreRenderWorker extends AbstractWorker {
         counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : 0;
         writeGpuQueueHeader(dst.header, counts, counts.flags);
         if (detail) this.shadowQTimeThisFrame = performance.now() - tShadows;
-    }
-
-    /**
-     * The frame's GPU particle groups among the entities (gpuParticleProxies.js), into the split half of the
-     * queue buffer being written: each group with the packed entity it is drawn before. Nothing listed when the
-     * entities are not y-sorted (the layers then draw at their zIndex).
-     */
-    _writeProxies(q, sprites) {
-        const half = this._proxyHalves[this._queueBuf & 1];
-        const collector = this._proxyCollector;
-        // Packed in painter order (or nothing packed): Pixi commits only such a frame when the entities y-sort.
-        const ordered = (sprites.sprite | 0) === 0 || (sprites.flags & GPU_FLAG_SORTED) !== 0;
-        let n = 0;
-        if (this._entitySortY && ordered) {
-            Time.readSimNowInto(this._proxyClock, 0);
-            n = collector.collect(GpuParticles.layers, this._proxyClock, this._proxyFrameView());
-        }
-        if (n === 0) {
-            half.header[1] = 0;
-            Atomics.store(half.header, 0, 0);
-            return;
-        }
-        collector.write(half, q.sortKey, sprites.indices, sprites.sprite | 0);
-        if (collector.dropped > 0 && !this._proxyDroppedWarned) {
-            this._proxyDroppedWarned = true;
-            console.warn(`[PRE_RENDER] ${collector.dropped} GPU particle groups past the ${PROXY_MAX_ENTRIES} a frame among the entities are not drawn`);
-        }
-    }
-
-    _proxyFrameView() {
-        if (!this.cameraData) return null;
-        const cam = this._proxyCamera;
-        cam[PROXY_CAMERA.X] = this._frameCameraX;
-        cam[PROXY_CAMERA.Y] = this._frameCameraY;
-        cam[PROXY_CAMERA.ZOOM] = this._frameCameraZoom;
-        cam[PROXY_CAMERA.ROT] = this._frameCameraRot || 0;
-        cam[PROXY_CAMERA.CANVAS_W] = this.canvasWidth;
-        cam[PROXY_CAMERA.CANVAS_H] = this.canvasHeight;
-        return proxyView(this._proxyView, cam);
     }
 
     /** The visible-light lists hold n ids or more; they grow only when the scene holds more lights than ever. */

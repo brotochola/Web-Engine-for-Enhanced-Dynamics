@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { gpuParticleGpuProgram, gpuParticleStorageWgsl } from '../../src/render/gpuParticleBatch.js';
+import { gpuParticleGpuProgram } from '../../src/render/gpuParticleBatch.js';
 import { Buffer, Geometry, GpuEncoderSystem, GpuProgram, PipelineSystem } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 // N-470: Pixi's WebGPU encoder binds a draw's vertex buffers by the attribute names PipelineSystem.getBufferNamesToBind
 // gives, cached by the geometry's layout and the program's attribute locations (scripts/buildPixi.mjs
-// attributeNamesKeyed). A GPU particle layer reading its records from storage (E-570) draws a mesh whose one attribute
+// attributeNamesKeyed). A GPU particle layer reading its particles from storage (E-570) draws a mesh whose one attribute
 // is aQuad, laid out as a screen quad's aPosition: the barrio on WebGPU threw in every frame
 // ("Cannot read properties of undefined (reading 'buffer')" in setGeometry). Pixi's own encoder and pipeline system
 // here, a fake pass that logs what is bound.
@@ -30,7 +30,7 @@ const quadProgram = () =>
 
 /** The GPU particle layer's WebGPU program as the batch makes it where its rings fit a storage buffer. */
 const particleProgram = () =>
-  gpuParticleGpuProgram(GpuProgram, gpuParticleStorageWgsl(readEngineShader('gpuParticle.wgsl')), 'mainFrag', 'n470-particles', true);
+  gpuParticleGpuProgram(GpuProgram, readEngineShader('gpuParticle.wgsl'), 'mainFrag', 'n470-particles', true);
 
 /** A geometry of one float32x2 attribute, 8 bytes a vertex, as the screen quads and the particles' stand-in mesh are. */
 const oneAttribute = (name, label) =>

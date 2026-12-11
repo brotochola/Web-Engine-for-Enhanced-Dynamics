@@ -193,7 +193,6 @@ function layerRecord(layerId, extra = {}) {
 
 test('look layers of one size share their picture\'s target and keep their outputs; a MESH layer and a shown picture have their own', async () => {
   const { px, released } = await pixiWith({}, {});
-  px._proxyLayers = [];
   const custom = px.customLayers;
   const a = layerRecord(10);
   const b = layerRecord(11);
@@ -252,7 +251,6 @@ test('a shared picture is sampled as each layer samples it', async () => {
 
 test('N-465: initialize run again lets go of every layer target, shared or own, and the layers\' sprites', async () => {
   const { px, released } = await pixiWith({}, {});
-  px._proxyLayers = [];
   const custom = px.customLayers;
   const look = layerRecord(10);
   const mesh = layerRecord(11, { fillBatch: {}, sharesTargets: false });

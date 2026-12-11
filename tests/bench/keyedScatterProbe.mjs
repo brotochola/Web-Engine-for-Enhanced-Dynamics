@@ -12,9 +12,7 @@
  * "samePrev" were sent by the keyed frame before too), or hit a key the mirror had not seen yet ("unknown": the hook
  * came after its last update). A full update that changed only the texture word counts in "texWordOnly" too, and a
  * keyless one that changed its slot's words to words some keyless row sent the keyed frame before in "movedOnly" (its
- * slot, its draw slot, moved: a key of its own would have sent nothing; a hash of the words, so a guess). GPU-particle
- * proxies (gpuParticleProxies.js) are groups drawn in the entity batch's gaps: they have no queue row and no statics, so
- * they never reach this scatter.
+ * slot, its draw slot, moved: a key of its own would have sent nothing; a hash of the words, so a guess).
  *
  * `--mode time` installs only the timers: the scatter call's CPU time (Pixi's worker), the keyed upload's
  * (_uploadKeyed: the pack, the copies, the scatter, the poses) and, on WebGL where EXT_disjoint_timer_query_webgl2 is

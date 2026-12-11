@@ -5,36 +5,39 @@
 //   Field puffs: fire, smoke and dust. GPU particles (ParticleEmitter.emitGpu) in the explosionField layer, which
 //   adds them up into a low-resolution texture. The layer's look shader (shaders/explosionField.frag) turns that sum
 //   into banded, dithered, lit pixel art. A puff's tint is data, not a color: red adds heat, green adds smoke, blue
-//   adds dust. The layer sorts with the entities, so a tree standing in front of a blast hides it.
+//   adds dust.
 //
-//   Embers: GPU particles too, in explosionEmbers, drawn as hard pixels.
+//   Pieces: embers, sparks and debris. GPU particles too, in explosionPieces, drawn as hard pixels. Sparks and debris
+//   fly up, fall, bounce and land; debris leaves a decal where it lands.
 //
-//   Pieces: sparks and debris. CPU particles (ParticleEmitter.emit) in explosionPieces, also hard pixels. They have
-//   height: they fly up, fall, bounce and land. Debris leaves a decal where it lands. They stay on the CPU because
-//   GPU particles have no floor.
+//   Both layers sort with the entities: each pixel shows the puff nearest the camera there, and whatever stands in
+//   front of that puff hides it (a tree in front of a blast hides its far side; its near side hides the tree). What
+//   decides it is a puff's place on the floor, its x and y.
 //
 //   The ground (blastGround.js): each blast lights it, bends it with a shockwave, makes it shimmer with heat and
 //   scorches it. The field takes the same lights and shockwaves.
 //
 // A GPU emit is one call for many particles, each drawn from ranges, so a blast is a few dozen calls: one per
-// fireball lobe, smoke billow, dust-ring sector... The CPU emits are one call per particle. GPU particles slow down
-// with `drag`, start later with `delay`, and rise through `gravity` (with drag, a negative gravity gives a steady
-// rise speed of gravity / drag), all in the vertex shader: nothing is scheduled on the CPU but follow-up blasts,
-// which updateExplosions(deltaMs) sets off, so the worker that calls explode() must also call updateExplosions()
-// every tick. Everything follows game time and pauses when the game does.
+// fireball lobe, smoke billow, dust-ring sector, jet of sparks... What goes together (how fast a spark flies and how long
+// it is) is chosen per call: a call draws each of its ranges on its own.
+//
+// Height: the GPU particles that rise are `heighted`. A puff's x and y are where it is on the floor and z is how high it is
+// (px, positive up; this scene's camera is flat, so a px of z is drawn one px higher). Its push along the floor is
+// vx and vy, flattened by SQUASH because the ground is seen at an angle. What lifts it is `gravity`, which acts on
+// z: a negative gravity pulls up, and with drag a puff settles to the rise speed -gravity / drag (riseGravity).
+// Rising does not move a puff's place on the floor, so smoke keeps sorting where it stands. Drag, `delay` and the
+// rise are all computed in the vertex shader: nothing is scheduled on the CPU but follow-up blasts, which
+// updateExplosions(deltaMs) sets off, so the worker that calls explode() must also call updateExplosions() every
+// tick. Everything follows game time and pauses when the game does.
 //
 // Units: presets use px, px/s and seconds. Particles move in px per frame at 60 fps, gravity is px/frame², drag is
 // 1/s, delays and lifespans are milliseconds.
 //
 // What the engine does not have yet, worked around where it matters:
-//   - CPU particles have no drag: a spark or a chunk of debris gets the steady speed that covers the distance a
-//     dragged one would (draggedDistance).
 //   - GPU particles have no sideways acceleration: wind is a push at launch that their drag slows, so smoke and
 //     embers use a low drag and get the push that covers the drift.
 //   - Shader layers render into 8-bit textures, so puffs are written at half strength and never below 4/255.
 //   - The palette is 16 separate vec3 uniforms: layer uniforms have no arrays.
-//   - A look layer among the entities is drawn in regions, one per cloud of overlapping groups, sorted at the
-//     cloud's furthest-back group: a chain reaction's blasts all sort at the first one's ground y.
 
 import WEED from '/src/index.js';
 import { addBlastEffects, effectUniforms, scorchGround, setBlastLightColor, updateBlastEffects } from './blastGround.js';
@@ -42,7 +45,6 @@ import { addBlastEffects, effectUniforms, scorchGround, setBlastLightColor, upda
 const { ParticleEmitter, Camera, Layer, BLEND_MODES, LAYER_KIND, LAYER_SCALE_MODE, PARTICLE_EASE } = WEED;
 
 export const FIELD_LAYER = 'explosionField';
-export const EMBERS_LAYER = 'explosionEmbers';
 export const PIECES_LAYER = 'explosionPieces';
 
 const GLOW_TEXTURE = 'explosionGlow'; // textures/softCircle.png, 64×64
@@ -87,10 +89,10 @@ export function explosionLayers({ pixelZoom, palette }) {
   return {
     [FIELD_LAYER]: {
       kind: LAYER_KIND.GPU_PARTICLES,
-      zIndex: 3.5, // where it draws while the entities do not y-sort
+      zIndex: 3.5, // where it draws while the entities do not y-sort; among them, the order of the sorted layers
       maxParticles: 140000,
       gpuRings,
-      sortWithEntities: true, // each blast among the entities, at its ground y
+      sortWithEntities: true, // each pixel among the entities, by the floor place of the puff it shows
       resolution,
       scaleMode: LAYER_SCALE_MODE.NEAREST,
       blendMode: BLEND_MODES.NORMAL,
@@ -111,23 +113,16 @@ export function explosionLayers({ pixelZoom, palette }) {
         },
       },
     },
-    [EMBERS_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
-      zIndex: 3.55,
-      maxParticles: 16384,
-      gpuRings,
-      resolution,
-      scaleMode: LAYER_SCALE_MODE.NEAREST,
-      blendMode: BLEND_MODES.NORMAL,
-      shader: { fragment: 'crispPixels', containerBlend: BLEND_MODES.NORMAL },
-    },
     [PIECES_LAYER]: {
-      zIndex: 3.6,
+      kind: LAYER_KIND.GPU_PARTICLES,
+      zIndex: 3.55, // over the field, where the layers sort with the entities too
+      maxParticles: 40000, // a mega blast throws some 10 000 sparks and chunks with its follow-ups: three at once
+      gpuRings,
+      sortWithEntities: true,
       resolution,
       scaleMode: LAYER_SCALE_MODE.NEAREST,
       blendMode: BLEND_MODES.NORMAL,
-      maxItems: 20000,
-      ySort: false,
+      // Under a look shader a sorted layer's pixels are placed as they are blended: 'normal' or 'add'.
       shader: { fragment: 'crispPixels', containerBlend: BLEND_MODES.NORMAL },
     },
   };
@@ -159,7 +154,7 @@ export const explosionAssetsWgsl = {
  */
 export function setExplosionPixelZoom(pixelZoom) {
   const resolution = 1 / pixelZoom;
-  for (const name of [FIELD_LAYER, EMBERS_LAYER, PIECES_LAYER]) Layer.get(name).resolution = resolution;
+  for (const name of [FIELD_LAYER, PIECES_LAYER]) Layer.get(name).resolution = resolution;
   Layer.get(FIELD_LAYER).setUniform('uLayerResolution', resolution);
 }
 
@@ -214,10 +209,10 @@ export function updateExplosions(deltaMs) {
  * @param {number} [options.size=1] - Scales the whole blast.
  * @param {number} [options.amount=1] - Scales the number of puffs.
  * @param {number} [options.wind=0] - Sideways push on fire, smoke, dust and embers, px/s.
- * @param {number} [options.sortY=y] - The ground y the blast's fire and smoke sort at among the entities.
  */
-export function explode(x, y, preset, { size = 1, amount = 1, wind = 0, sortY = y } = {}) {
-  const blast = { x, y, sortY, preset, size, amount, wind, palette: preset.palette, radius: Math.max(2, preset.radius * size) };
+export function explode(x, y, preset, { size = 1, amount = 1, wind = 0 } = {}) {
+  const radius = Math.max(2, preset.radius * size);
+  const blast = { x, y, preset, size, amount, wind, palette: preset.palette, radius };
 
   emitFlash(blast);
   emitFireball(blast);
@@ -235,7 +230,7 @@ export function explode(x, y, preset, { size = 1, amount = 1, wind = 0, sortY = 
 }
 
 /** A short hot disc at the center: seven puffs, 12 ms apart. */
-function emitFlash({ x, y, sortY, preset, radius }) {
+function emitFlash({ x, y, preset, radius }) {
   if (preset.flash <= 0) return;
   emitField({
     count: 7,
@@ -250,7 +245,6 @@ function emitFlash({ x, y, sortY, preset, radius }) {
     },
     alpha: { from: 0.55 / FIELD_SCALE, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
     tint: fieldColor(1, 0, 0),
-    sortY,
   });
 }
 
@@ -307,7 +301,6 @@ function emitFireball(blast) {
           ease: PARTICLE_EASE.QUAD_IN,
         },
         alpha: { from: { min: strength * peak * 0.85, max: strength * peak * 1.15 }, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-        sortY: blast.sortY,
       });
     }
   });
@@ -372,7 +365,6 @@ function emitSmoke(blast) {
       },
       tint: fieldColor(0, 1, 0),
       alpha: { from: { min: strength * 0.7, max: strength * 1.3 }, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
-      sortY: blast.sortY,
     });
   }
 }
@@ -411,7 +403,6 @@ function emitDustRing(blast) {
       },
       tint: fieldColor(0, 0, 1),
       alpha: { from: { min: strength * 0.7, max: strength * 1.3 }, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
-      sortY: blast.sortY,
     });
   }
 }
@@ -472,7 +463,7 @@ function emitGroundFire(blast) {
         x: around(x + cx * radius, cell),
         y: around(y + cy * radius * SQUASH, cell * SQUASH),
         vx: around(perFrame(wind), perFrame(6)),
-        vy: -perFrame(rise), // already at its rise speed
+        vz: perFrame(rise), // thrown straight up, already at its rise speed
         drag: 2,
         gravity: riseGravity(rise, 2),
         delay,
@@ -488,7 +479,6 @@ function emitGroundFire(blast) {
           ease: PARTICLE_EASE.QUAD_IN,
         },
         alpha: { from: (gFl / FIELD_SCALE) * peak, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-        sortY: blast.sortY,
       });
     });
     // Now and then a flame leaves smoke, or an ember.
@@ -498,9 +488,9 @@ function emitGroundFire(blast) {
       emitField({
         count: smokeN,
         x: around(x, radius * 0.6),
-        y: around(y - 4, radius * 0.6 * SQUASH),
+        y: around(y, radius * 0.6 * SQUASH),
+        z: 4, // starts a little above the flames' base
         vx: around(perFrame(wind), perFrame(8)),
-        vy: 0,
         drag: 1.5,
         gravity: riseGravity(p.rise * 1.3 + 8, 1.5),
         delay,
@@ -508,7 +498,6 @@ function emitGroundFire(blast) {
         scale: { from: (ss * 0.5) / GLOW_RADIUS, to: { min: (ss * 1.2) / GLOW_RADIUS, max: (ss * 2.4) / GLOW_RADIUS }, ease: PARTICLE_EASE.QUAD_OUT },
         tint: fieldColor(0, 1, 0),
         alpha: { from: (0.42 * p.smokeDensity) / FIELD_SCALE, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
-        sortY: blast.sortY,
       });
     }
     const emberN = Math.round(n * 0.02);
@@ -529,37 +518,38 @@ function emitGroundFire(blast) {
   }
 }
 
-/** Sparks: thrown up and out, they bounce once and fade on the floor. */
+/**
+ * Sparks: streaks thrown up and out, they bounce once and fade on the floor. One emit per jet, a few sparks that fly
+ * much alike: how fast a jet flies decides how long its sparks are, and where it flies, how they are turned.
+ */
 function emitSparks(blast) {
   const { x, y, preset: p, size, radius, palette } = blast;
-  const count = Math.round(p.sparks * Math.sqrt(blast.amount) * size);
-  for (let i = 0; i < count; i++) {
-    const seconds = random(0.25, 0.9);
-    const angle = Math.random() * TAU;
+  const perJet = splitIntoJets(Math.round(p.sparks * Math.sqrt(blast.amount) * size), 48);
+  for (let k = 0; k < perJet.length; k++) {
+    const seconds = random(0.3, 0.8);
+    const angle = ((k + Math.random()) / perJet.length) * TAU;
     const launchSpeed = p.sparkSpeed * size * (0.25 + 0.95 * Math.pow(Math.random(), 0.7));
-    // A Blastforge spark slows down with drag; CPU particles have none, so this one keeps the speed that covers
-    // the same distance.
+    // A Blastforge spark slows down with drag. These keep the one speed that covers the same distance: without drag
+    // their call ends when the last one has landed, not at their lifespan.
     const speed = draggedDistance(launchSpeed, random(1.8, 3), seconds) / seconds;
     const vx = Math.cos(angle) * speed;
     const vy = Math.sin(angle) * speed * SQUASH;
-    const up = random(20, 150) * size;
+    const up = random(30, 140) * size;
     const length = clamp(Math.sqrt(launchSpeed * launchSpeed + up * up) * 0.03, 1.2, 7);
-    emitPiece({
-      x: x + gauss() * radius * 0.2,
-      y: y + gauss() * radius * 0.15,
-      z: Math.max(1, random(0, radius * 0.3)),
-      vx: perFrame(vx),
-      vy: perFrame(vy),
-      vz: perFrame(up),
+    emitPieces({
+      count: perJet[k],
+      x: around(x, radius * 0.3),
+      y: around(y, radius * 0.2),
+      z: { min: 1, max: Math.max(1, radius * 0.3) },
+      vx: around(perFrame(vx), perFrame(speed * 0.3)),
+      vy: around(perFrame(vy), perFrame(speed * 0.3 * SQUASH)),
+      vz: around(perFrame(up), perFrame(up * 0.3)),
       gravity: perFrameSquared(260 * Math.sqrt(size)),
-      seconds,
-      startLength: length,
-      endLength: Math.max(1.2, length * 0.4),
-      thickness: Math.random() < 0.3 ? 2 : 1.4,
-      angle: (Math.atan2(vy - up, vx) * 180) / Math.PI,
-      from: palette.fire[6 - ((Math.random() * 2) | 0)],
-      to: palette.fire[1],
-      ease: PARTICLE_EASE.LERP,
+      lifespan: ms(seconds * 0.8, seconds * 1.2),
+      scaleX: { from: length / PIECE_SIZE, to: Math.max(1.2, length * 0.4) / PIECE_SIZE },
+      scaleY: (Math.random() < 0.3 ? 2 : 1.4) / PIECE_SIZE,
+      rotation: (Math.atan2(vy - up, vx) * 180) / Math.PI,
+      tint: { from: palette.fire[6 - ((Math.random() * 2) | 0)], to: palette.fire[1] },
       bounces: 1,
       bounciness: 0.3,
       bounceFriction: 0.6,
@@ -568,31 +558,28 @@ function emitSparks(blast) {
   }
 }
 
-/** Debris: chunks that leave hot, cool to rock, bounce, and stay on the ground as decals. */
+/** Debris: chunks that leave hot, cool to rock, bounce, and stay on the ground as decals. One emit per jet, of one size. */
 function emitDebris(blast) {
   const { x, y, preset: p, size, radius, palette } = blast;
-  const count = Math.round(p.debris * size);
+  const perJet = splitIntoJets(Math.round(p.debris * size), 24);
   const rock = palette.smoke[1];
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * TAU;
-    const speed = draggedDistance(random(50, 230) * size, random(0.4, 1), 1); // about one second in the air
+  for (let k = 0; k < perJet.length; k++) {
+    const angle = ((k + Math.random()) / perJet.length) * TAU;
+    const speed = draggedDistance(random(60, 210) * size, random(0.4, 1), 1); // about one second in the air
+    const up = random(110, 250) * Math.sqrt(size);
     const chunk = Math.max(1, Math.round(random(1, 3.2) * Math.min(1.4, Math.sqrt(size)))) + 0.2;
-    emitPiece({
-      x: x + gauss() * radius * 0.2,
-      y: y + gauss() * radius * 0.15,
-      z: Math.max(1, random(0, radius * 0.2)),
-      vx: perFrame(Math.cos(angle) * speed),
-      vy: perFrame(Math.sin(angle) * speed * SQUASH),
-      vz: perFrame(random(90, 280) * Math.sqrt(size)),
+    emitPieces({
+      count: perJet[k],
+      x: around(x, radius * 0.3),
+      y: around(y, radius * 0.2),
+      z: { min: 1, max: Math.max(1, radius * 0.2) },
+      vx: around(perFrame(Math.cos(angle) * speed), perFrame(speed * 0.35)),
+      vy: around(perFrame(Math.sin(angle) * speed * SQUASH), perFrame(speed * 0.35 * SQUASH)),
+      vz: around(perFrame(up), perFrame(up * 0.2)),
       gravity: perFrameSquared(520 * Math.sqrt(size)),
-      seconds: random(1.8, 2.6), // lands in about 1.5 s; the last landing stamps and removes it
-      startLength: chunk,
-      endLength: chunk,
-      thickness: chunk,
-      angle: 0,
-      from: p.fire > 0 ? palette.fire[5] : rock,
-      to: rock,
-      ease: PARTICLE_EASE.CUBIC_OUT, // mostly rock by the time it lands
+      lifespan: ms(1.8, 2.6), // lands in about 1.5 s; the last landing stamps and removes it
+      scale: chunk / PIECE_SIZE,
+      tint: { from: p.fire > 0 ? palette.fire[5] : rock, to: rock, ease: PARTICLE_EASE.CUBIC_OUT }, // mostly rock by the time it lands
       bounces: { min: 1, max: 2 },
       bounciness: 0.35,
       bounceFriction: 0.55,
@@ -606,10 +593,7 @@ function stampScorch({ x, y, preset: p, size, radius }) {
   scorchGround(x, y, radius, p.scorch * Math.min(1, size * 1.2));
 }
 
-/**
- * Chain-reaction presets set off smaller blasts around the first one. Their smoke merges with the first one's into
- * one cloud, and a merged cloud sorts as one item, so they all sort at the first blast's ground y.
- */
+/** Chain-reaction presets set off smaller blasts around the first one, each at its own place on the floor. */
 function scheduleFollowUps(blast) {
   const p = blast.preset;
   const count = Math.round(p.secondary);
@@ -626,7 +610,6 @@ function scheduleFollowUps(blast) {
           size,
           amount: blast.amount,
           wind: blast.wind,
-          sortY: blast.sortY,
         }),
     });
   }
@@ -636,73 +619,31 @@ function scheduleFollowUps(blast) {
 // Emitting
 // ---------------------------------------------------------------------------
 
-/** One emit of field puffs: flat glow sprites that fade out over their life. */
+/**
+ * One emit of field puffs: glow sprites that fade out over their life. Those that rise have a height; the others stay flat
+ * on the floor, where they can drift (a heighted particle at the floor has landed, and rests).
+ */
 function emitField(cfg) {
   cfg.layer = FIELD_LAYER;
   cfg.texture = GLOW_TEXTURE;
+  cfg.heighted = cfg.gravity < 0;
   ParticleEmitter.emitGpu(cfg);
 }
 
 /** One emit of embers: 1.2 px dots, hot to cool. */
 function emitEmber({ from, to, ...cfg }) {
-  cfg.layer = EMBERS_LAYER;
-  cfg.texture = PIECE_TEXTURE;
   cfg.drag = 1;
   cfg.scale = 1.2 / PIECE_SIZE;
   cfg.tint = { from, to, ease: PARTICLE_EASE.QUAD_IN };
-  ParticleEmitter.emitGpu(cfg);
+  emitPieces(cfg);
 }
 
-// emit() copies the fields it reads, so one config object is reused for every piece.
-const pieceConfig = {
-  count: 1,
-  x: 0,
-  y: 0,
-  z: 0,
-  vx: 0,
-  vy: 0,
-  vz: 0,
-  gravity: 0,
-  lifespan: 1000,
-  texture: PIECE_TEXTURE,
-  layer: PIECES_LAYER,
-  alpha: 1,
-  rotation: 0,
-  tint: { from: 0, to: 0, ease: 0 },
-  scaleX: { from: 1, to: 1, ease: 0 },
-  scaleY: 1,
-  bounces: undefined,
-  bounciness: undefined,
-  bounceFriction: undefined,
-  fadeOnTheFloor: 0,
-  stayOnTheFloor: false,
-};
-
-/** One piece: a hard-edged dot or streak with height (z, px: positive up, as Transform.z) that lands. Sizes in px. */
-function emitPiece(piece) {
-  const c = pieceConfig;
-  c.x = piece.x;
-  c.y = piece.y;
-  c.z = piece.z ?? 0;
-  c.vx = piece.vx;
-  c.vy = piece.vy;
-  c.vz = piece.vz ?? 0;
-  c.gravity = piece.gravity;
-  c.lifespan = lifespanMs(piece.seconds);
-  c.scaleX.from = piece.startLength / PIECE_SIZE;
-  c.scaleX.to = piece.endLength / PIECE_SIZE;
-  c.scaleX.ease = piece.ease;
-  c.scaleY = piece.thickness / PIECE_SIZE;
-  c.rotation = piece.angle;
-  c.tint.from = piece.from;
-  c.tint.to = piece.to;
-  c.tint.ease = piece.ease;
-  c.bounces = piece.bounces;
-  c.bounciness = piece.bounciness;
-  c.bounceFriction = piece.bounceFriction;
-  c.fadeOnTheFloor = piece.fadeOnTheFloor ?? 0;
-  c.stayOnTheFloor = piece.stayOnTheFloor ?? false;
-  ParticleEmitter.emit(c);
+/** One emit of embers, sparks or debris: hard-edged dots or streaks with a height above the floor. */
+function emitPieces(cfg) {
+  cfg.layer = PIECES_LAYER;
+  cfg.texture = PIECE_TEXTURE;
+  cfg.heighted = true;
+  ParticleEmitter.emitGpu(cfg);
 }
 
 // ---------------------------------------------------------------------------
@@ -725,8 +666,8 @@ function fieldStrength(count, puffRadius, area, target) {
 }
 
 /**
- * The gravity that, with `drag` (1/s), settles to rising at `pxPerSecond`: a particle with drag d under gravity g
- * reaches the speed g / d. px/frame².
+ * The gravity that, with `drag` (1/s), settles to rising at `pxPerSecond`: a heighted particle with drag d under
+ * gravity g (negative pulls up) reaches the vertical speed -g / d. px/frame².
  */
 function riseGravity(pxPerSecond, drag) {
   return -perFrame(pxPerSecond) * (drag / FPS);
@@ -739,23 +680,30 @@ function splitCount(count, parts) {
   return out;
 }
 
+/** How many of `count` pieces each jet throws: six or so, more when that would take more than `most` jets. */
+function splitIntoJets(count, most) {
+  return count === 0 ? [] : splitCount(count, Math.min(Math.ceil(count / 6), most)).filter((n) => n > 0);
+}
+
 /** Packs field amounts (0-1) into a tint: red = heat, green = smoke, blue = dust. */
 function fieldColor(heat, smoke, dust) {
   return (toByte(heat) << 16) | (toByte(smoke) << 8) | toByte(dust);
 }
 
-/** Distance, px, that a particle launched at `speed` px/s covers in `seconds` with `drag` per second. */
+/**
+ * Distance, px, that a particle launched at `speed` px/s covers in `seconds` with `drag` per second. Sparks and debris
+ * fly at the steady speed that covers it: an emit's own drag would slow their fall too.
+ */
 function draggedDistance(speed, drag, seconds) {
   return (speed * (1 - Math.exp(-drag * seconds))) / drag;
 }
 
 /** A range of `half` either side of `center`. */
 const around = (center, half) => ({ min: center - half, max: center + half });
-/** A lifespan range in ms, from seconds. Lifespans are stored as Uint16 milliseconds on the CPU, floats on the GPU. */
+/** A lifespan range in ms, from seconds. */
 const ms = (minSeconds, maxSeconds) => ({ min: minSeconds * 1000, max: maxSeconds * 1000 });
 const perFrame = (pxPerSecond) => pxPerSecond / FPS;
 const perFrameSquared = (pxPerSecondSquared) => pxPerSecondSquared / (FPS * FPS);
-const lifespanMs = (seconds) => clamp(Math.round(seconds * 1000), 1, 65535);
 
 const random = (min, max) => min + (max - min) * Math.random();
 /** Roughly normal, mean 0, spread about 1. */

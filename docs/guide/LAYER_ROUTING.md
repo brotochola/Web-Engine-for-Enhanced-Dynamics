@@ -90,7 +90,7 @@ Sprite-queue bits: collect **once per bit**. Density bits: splat pose, no type-7
 
 MESH layers draw by `zIndex`, like any layer. Inside one layer rows paint in entity-slot order, which is not spawn order: what must sit on top of another mesh goes on a higher layer. Textured meshes draw after solid ones of their layer.
 
-`kind: LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emitGpu({ layer })` writes it, into rings per writer thread, and the vertex shader draws each particle from its spawn record ([GPU_PARTICLES.md](./GPU_PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each emit call is drawn among the entities at its ground y instead of at the layer's zIndex.
+`kind: LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emitGpu({ layer })` writes it, into rings per writer thread, and the vertex shader draws each particle from its spawn record ([GPU_PARTICLES.md](./GPU_PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
 
 **LiquidFun / CPU particles** are the same mask inputs. Density splat and compute pack both. Only the simulator differs.
 

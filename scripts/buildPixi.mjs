@@ -338,7 +338,7 @@ function patchPixiDrawGarbage() {
         );
       });
       patchModule(build, /[\\/]scene[\\/]mesh[\\/]gpu[\\/]GpuMeshAdapter\.mjs$/, (src, file) => {
-        // firstInstance is there from the start: instanceRangeDraw.js sets it around a ranged draw and puts it back.
+        // One options object, kept. firstInstance is in it from the start, since the encoder reads it: one shape for every draw.
         src = replaceOnce(
           src,
           'class GpuMeshAdapter {\n',

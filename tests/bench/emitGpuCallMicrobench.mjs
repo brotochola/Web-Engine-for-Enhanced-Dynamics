@@ -7,11 +7,12 @@
  *   node tests/bench/emitGpuCallMicrobench.mjs [--calls 4096] [--running] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/emitGpuCallMicrobench.mjs [--args '{"running":true}']
  *
- * A round is a frame's worth of calls; between rounds the sim clock moves 16.67 ms (lockstep), so records end as in a
- * game and the ring does not lap live ones. `running` starts the sim clock instead (Time._startSimClock), as a running
- * scene has it, and each round notes a frame's wall time as a worker's frame loop does (FRAME_WALL, E-174,
- * where the tree has it).
- * Reports the median ms of 50 rounds of `calls` calls, ns a call, and a checksum (the records the calls wrote).
+ * A round is a frame's worth of calls; between rounds the sim clock moves 16.67 ms (lockstep), so calls end as in a
+ * game and the ring does not lap live ones (it has a call row and a particle for every one alive at the default
+ * `calls`: `setup`). `running` starts the sim clock instead (Time._startSimClock), as a running scene has it, and each
+ * round notes a frame's wall time as a worker's frame loop does (FRAME_WALL, E-174, where the tree has it).
+ * Reports the median ms of 50 rounds of `calls` calls, ns a call, a checksum (the particles the calls wrote) and a hash
+ * of the rows the first round wrote (their recipes and call rows, bit for bit).
  * Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
  */
 import { GpuParticles } from '../../src/core/gpuParticles.js';
@@ -19,13 +20,21 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, FRAME_WALL, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
-import { GPU_RING } from '../../src/util/gpuParticleLayout.js';
+import { GPU_CALL_WORDS, GPU_RECIPE_WORDS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 
 const LAYER = 'sparks';
 
-function setup(running) {
-  const layers = { [LAYER]: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 1 << 18 } };
+/**
+ * The calls one round makes live for up to 90 frames: 215 000 call rows and 240 000 particles (the four sites), or in the
+ * galaxy case 300 frames of 256 particles a call. The main thread's ring holds them, so no call laps a live one.
+ */
+const RING_PARTICLES = 1 << 19;
+const GALAXY_RING_PARTICLES = 1 << 21;
+
+function setup(running, galaxy) {
+  const maxParticles = galaxy ? GALAXY_RING_PARTICLES : RING_PARTICLES;
+  const layers = { [LAYER]: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles, gpuRings: { main: 1, logic: 0, particle: 0 } } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig(layers, 1);
@@ -45,7 +54,7 @@ const spark = {
   alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0xff8800 },
 };
 const smoke = { layer: LAYER, count: 1, x: 0, y: 0, speed: 0.5, angleXY: 270, drag: 0.3, lifespan: 1500, delay: { min: 0, max: 16 } };
-const dust = { layer: LAYER, count: 1, x: 0, y: 0, vx: { min: -1, max: 1 }, vy: 0, z: 0, vz: 2, gravity: 0.2, lifespan: 700 };
+const dust = { layer: LAYER, count: 1, heighted: true, x: 0, y: 0, vx: { min: -1, max: 1 }, vy: 0, z: 0, vz: 2, gravity: 0.2, lifespan: 700 };
 const SITES = [trail, spark, smoke, dust];
 
 /**
@@ -80,12 +89,13 @@ function emitRound(calls) {
   return written;
 }
 
-/** FNV-1a over the records the first round wrote (their bits, not their count), so variants can be told apart. */
-function recordsHash(written) {
-  const bits = GpuParticles.layerOf(LAYER).rings[0].recordBits;
-  const words = Math.min(bits.length, written * (bits.length / GpuParticles.layerOf(LAYER).rings[0].capacity));
+/** FNV-1a over the rows the first round wrote (the bits of their recipes and call rows), so variants can be told apart. */
+function rowsHash() {
+  const ring = GpuParticles.layerOf(LAYER).rings[0];
+  const rows = Math.min(ring.callRows, Atomics.load(ring.header, GPU_RING.CALLS) >>> 0);
   let h = 0x811c9dc5;
-  for (let i = 0; i < words; i++) h = Math.imul(h ^ bits[i], 0x01000193) >>> 0;
+  for (let i = 0; i < rows * GPU_RECIPE_WORDS; i++) h = Math.imul(h ^ ring.recipeBits[i], 0x01000193) >>> 0;
+  for (let i = 0; i < rows * GPU_CALL_WORDS; i++) h = Math.imul(h ^ ring.callBits[i], 0x01000193) >>> 0;
   return h;
 }
 
@@ -98,14 +108,14 @@ export function run({ calls = 4096, running = false, rounds = 50, reps = 7, gala
   galaxyMode = !!galaxyCase;
   galaxyAngle = 0;
   galaxy.count = count;
-  setup(running);
+  setup(running, galaxyMode);
   const frame = () => {
     if (!running) Time._advanceSimNow(16.67);
     else FRAME_WALL[0] = performance.timeOrigin + performance.now();
   };
   try {
     const checksum = emitRound(calls);
-    const hash = recordsHash(checksum);
+    const hash = rowsHash();
     frame();
     warm(() => {
       emitRound(64);
@@ -146,6 +156,6 @@ if (fromCli) {
   const galaxyCli = !!args.galaxy;
   const report = run({ calls: Number(args.calls ?? (galaxyCli ? 16 : 4096)), running: !!args.running, galaxy: galaxyCli, count: Number(args.count ?? 256) });
   console.log(`~${report.nsPerCall.toFixed(1)} ns an emitGpu call (${report.calls} calls a round, clock ${report.running ? 'running' : 'stepped'})`);
-  console.log(`checksum ${report.checksum} records hash ${report.hash}` + (report.feature === 'emit-gpu-galaxy' ? ` | ~${report.nsPerParticle.toFixed(2)} ns a particle (${report.calls} calls of ${report.checksum / report.calls} a round)` : ''));
+  console.log(`checksum ${report.checksum} rows hash ${report.hash}` +(report.feature === 'emit-gpu-galaxy' ? ` | ~${report.nsPerParticle.toFixed(2)} ns a particle (${report.calls} calls of ${report.checksum / report.calls} a round)` : ''));
   if (args.output) writeReport(String(args.output), report);
 }

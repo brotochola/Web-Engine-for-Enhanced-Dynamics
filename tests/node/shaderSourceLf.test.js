@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { shaderSourceLf } from '../../src/render/rendererBackend.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { faceMapVertex, faceMapWgsl } from '../../src/render/faceMap.js';
-import { gpuParticleTextureVertex } from '../../src/render/gpuParticleBatch.js';
+import { sortedParticleVertex } from '../../src/render/gpuParticleDepth.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 /** A shader of src/shaders as LF (whatever this clone's checkout wrote) and as the CR LF a Windows clone had. */
@@ -26,7 +26,7 @@ test('a CR LF sprite shader read through shaderSourceLf rewrites as its LF copy 
   assert.equal(spriteIndexedWgsl(shaderSourceLf(wgsl.crlf)), spriteIndexedWgsl(wgsl.lf));
   assert.equal(faceMapWgsl(shaderSourceLf(wgsl.crlf)), faceMapWgsl(wgsl.lf));
   const particle = shader('gpuParticle.vert.glsl');
-  assert.equal(gpuParticleTextureVertex(shaderSourceLf(particle.crlf)), gpuParticleTextureVertex(particle.lf));
+  assert.equal(sortedParticleVertex(shaderSourceLf(particle.crlf)), sortedParticleVertex(particle.lf));
 });
 
 test('shaderSourceLf returns LF text as it is and reads a lone CR as a line end', () => {

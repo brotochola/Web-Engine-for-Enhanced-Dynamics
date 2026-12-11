@@ -1047,12 +1047,25 @@ export class ParticleEmitter extends SharedAtomicPool {
 
   /**
    * GPU particles: written once into a LAYER_KIND.GPU_PARTICLES layer and computed in the vertex shader from then
-   * on. No CPU cost per frame, and no 65 535 ceiling; in exchange nothing reads them back (no collisions, no
-   * decals, no floor), and they are not saved. `layer` names the GPU layer. The keys of emit / emitFlat where the
-   * motion has a closed form, plus `heighted` (emit's height model; default flat), `drag` (1/s), `delay` (ms) and
-   * `sortY` (the group's ground y among the entities, with the layer's `sortWithEntities`). Any thread that runs
-   * game code can call it: the main thread, a logic worker, the particle worker. It has its own config path: the
-   * with* overrides are not read by it.
+   * on. No CPU cost per frame, and no 65 535 ceiling; in exchange nothing reads them back (no collisions), and they
+   * are not saved. `layer` names the GPU layer. The keys of emit / emitFlat where the motion has a closed form, plus
+   * `heighted` (emit's height model; default flat), `drag` (1/s) and `delay` (ms). A heighted particle lands as
+   * emit's does at 60 frames a second, by the same keys: `bounces` (at most 15), `bounciness` and `bounceFriction`
+   * (to hundredths), `stayOnTheFloor` (a decal), `despawnOnGroundContact`, `fadeOnTheFloor` (to 16 ms); without
+   * them it rests where it lands.
+   *
+   * A call costs a call, not its particles: it writes one row of its ring (144 bytes of recipe, 32 of what the CPU
+   * keeps), however many particles it has (a call of more than 4 096 takes a row each 4 096). A ring has a row for
+   * every particle up to 8 192 and one every two after that, so large calls are cheaper than many small ones, and a
+   * writer that outruns its rows writes over its oldest calls (counted in GpuParticles.stats, warned once). Calls that
+   * stay or despawn at the floor free their rows with their last landing (not with drag: at `lifespan`).
+   *
+   * Randomness: one number of `rng()` is drawn for each row's seed (and one first for a `count` range); every
+   * number of a particle is drawn on the GPU from that seed and its index in the call, so it is the same on every
+   * frame and thread. Ranges are kept as half floats (about three digits).
+   *
+   * Any thread that runs game code can call it: the main thread, a logic worker, the particle worker. It has its own
+   * config path: the with* overrides are not read by it.
    * @param {Object} config
    * @returns {number} particles written
    */

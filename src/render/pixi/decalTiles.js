@@ -16,6 +16,7 @@
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { Buffer, BufferUsage, Geometry, GlProgram, GpuProgram, Mesh, Shader, TextureSource } from '../../vendor/pixi.min.js';
 import { premultiplyDecalTile } from '../decalPremultiplyClient.js';
+import { cameraViewBox } from '../viewBox.js';
 import { gpuProgramFromWgsl } from '../webgpu/pixiMeshWgsl.js';
 import { createDecalArrayTexture, writeRgba8Layers } from '../webgpu/pinGpuTexture.js';
 
@@ -77,6 +78,8 @@ export class PixiDecalTiles {
     // yet): only stamped tiles in it are drawn. E-552: and whether a tile was stamped since the instances were built.
     this.stamped = new Uint8Array(0);
     this.view = new Int32Array([-1, -1, -1, -1]);
+    /** The world in view this frame, px. */
+    this.viewBox = new Float64Array(4);
     this.instancesDirty = false;
     // E-270: the run of tiles the next upload takes, premultiplied, one after another: its tiles so far and the first's slot.
     this.run = new Uint8ClampedArray(0);
@@ -184,26 +187,12 @@ export class PixiDecalTiles {
     const z = zoom || 1;
     const w = (this.worker.canvasWidth || 0) / z;
     const h = (this.worker.canvasHeight || 0) / z;
-    let x0 = cameraX;
-    let y0 = cameraY;
-    let x1 = cameraX + w;
-    let y1 = cameraY + h;
-    if (rot) {
-      const cx = cameraX + w * 0.5;
-      const cy = cameraY + h * 0.5;
-      const c = Math.abs(Math.cos(rot));
-      const s = Math.abs(Math.sin(rot));
-      const hw = (w * c + h * s) * 0.5;
-      const hh = (w * s + h * c) * 0.5;
-      x0 = cx - hw;
-      x1 = cx + hw;
-      y0 = cy - hh;
-      y1 = cy + hh;
-    }
-    const tx0 = Math.max(0, Math.min(tilesX - 1, Math.floor(x0 / size)));
-    const tx1 = Math.max(0, Math.min(tilesX - 1, Math.floor(x1 / size)));
-    const ty0 = Math.max(0, Math.min(tilesY - 1, Math.floor(y0 / size)));
-    const ty1 = Math.max(0, Math.min(tilesY - 1, Math.floor(y1 / size)));
+    const box = this.viewBox;
+    cameraViewBox(box, cameraX, cameraY, w, h, rot);
+    const tx0 = Math.max(0, Math.min(tilesX - 1, Math.floor(box[0] / size)));
+    const ty0 = Math.max(0, Math.min(tilesY - 1, Math.floor(box[1] / size)));
+    const tx1 = Math.max(0, Math.min(tilesX - 1, Math.floor(box[2] / size)));
+    const ty1 = Math.max(0, Math.min(tilesY - 1, Math.floor(box[3] / size)));
     const view = this.view;
     if (!this.instancesDirty && view[0] === tx0 && view[1] === ty0 && view[2] === tx1 && view[3] === ty1) return;
     view[0] = tx0;
