@@ -29915,6 +29915,231 @@
       "result": "Kept 2026-12-11: pre-render 3.17 → 2.00 ms with a tenth of 200 000 sprites in view.",
       "statusText": "Filed 2026-12-11, seen while building E-609: the cull reads Transform in every mode, so a float32 screen over four consecutive ids could help scenes E-609 does not reach. Not timed.",
       "next": ""
+    },
+    {
+      "id": "DX-AUDIO",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Sound that a battle does not turn into a buzz: sounds declared once, heard from the camera with the square of the distance, voices that live, pause, a low-pass by zoom",
+      "aliases": [
+        "audio plan",
+        "sound plan",
+        "SoundManager redesign",
+        "Predator buzz"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#DX-AUDIO"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Asked by the owner on 2026-12-11, plan only: docs/internal/AUDIO_PLAN.md, steps AU-0 to AU-9. He decided the short play(name, x, y, z), the ear at the camera, the square of the distance, and that the engine never pauses sound on its own.",
+      "next": "AU-0 and AU-1 first. The owner says when it starts."
+    },
+    {
+      "id": "AU-0",
+      "kind": "tool",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A fight rendered to a WAV in Node through the real SoundManager and mixer, with how much it repeats itself and how much of the frame rate is in it",
+      "aliases": [
+        "offline audio render",
+        "sound render tool"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-0"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Tried on 2026-12-11 as a throwaway script: it found why Predator buzzes without opening a browser.",
+      "next": "Its own commit, before the steps it judges."
+    },
+    {
+      "id": "AU-1",
+      "kind": "bug",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A sound takes its pitch from the game's rng(), and only when it is near the camera: where the camera looks changes the game's next random numbers",
+      "aliases": [
+        "sound rng",
+        "audio determinism"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-1"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Found by reading, 2026-12-11 (SoundManager._playIn returns before _resolveRateRange for a sound out of earshot). Matters to a seeded game, a replay and a networked one.",
+      "next": "A generator of its own for SoundManager, one word a thread."
+    },
+    {
+      "id": "AU-2",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A sound declared once in static audios (channel, volume, pitch, radius, minimum time, several recordings) and played with play(name, x, y, z) in place of nine arguments",
+      "aliases": [
+        "play signature",
+        "sound variants",
+        "static audios"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-2"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner said yes to the new play on 2026-12-11. No alias; the demos move with it.",
+      "next": "After AU-1. The owner sees the final names before the merge."
+    },
+    {
+      "id": "AU-3",
+      "kind": "bug",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Many copies of one shot sound like an engine: 128 voices of one recording start together and again every 0.4 s, all on the 60 Hz of the frames",
+      "aliases": [
+        "Predator buzz",
+        "minMsBetweenPlays",
+        "sound cooldown"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-3"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "The owner hears it at the start of Predator. Rendered in Node 2026-12-11, 1 500 guns: the loudness repeats itself 0.79 every 415 ms; 0.11 with one shot every 45 ms, starts spread in the frame and more varied pitch and volume. He says it is much better. Fewer voices alone do not fix it, and the compressor never acts.",
+      "next": "A minimum time between plays of a sound (the louder one gets through) and a random start inside the frame. After AU-2."
+    },
+    {
+      "id": "AU-4",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Sound heard from the camera: x, y and height, the volume falling with the square of the distance to a radius per sound, the lights' curve",
+      "aliases": [
+        "3d sound",
+        "sound radius",
+        "sound attenuation",
+        "sound height"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-4"
+      ],
+      "records": [
+        "R-2468"
+      ],
+      "result": "",
+      "statusText": "Today a sound is equally loud anywhere on screen and has no height. Rendered 2026-12-11, one near gun among 250 far ones: 1 of its 12 shots sounds today, 12 of 12 with the square.",
+      "next": "After AU-3. The halving distance (a fifth of the radius to start) and the pan are chosen by ear."
+    },
+    {
+      "id": "AU-5",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Living voices: a playing sound follows its entity and the camera, changes volume and pitch, and fades out instead of being cut",
+      "aliases": [
+        "voice handle",
+        "follow sound",
+        "looping sound position"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-5"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Volume and pan are worked out once, at the start; a loop out of earshot when it starts never sounds.",
+      "next": "The mixer works the curve out every block and reads the entity's Transform. After AU-4."
+    },
+    {
+      "id": "AU-6",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "SoundManager.pauseAll({ except }) and resumeAll(), and pause and resume of one channel",
+      "aliases": [
+        "pause sounds",
+        "resume sounds"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-6"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner, 2026-12-11: each developer decides what a pause does to the sound; the engine gives the calls and does nothing on its own.",
+      "next": "After AU-5 (the fade)."
+    },
+    {
+      "id": "AU-7",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A low-pass per channel that closes as the camera zooms out (zoomedOutCutoffHz), and by hand (cutoffHz)",
+      "aliases": [
+        "lowpass",
+        "muffled sound",
+        "cutoff"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-7"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner likes it (2026-12-11). Per channel, so that music and buttons stay clear from high up.",
+      "next": "After AU-4."
+    },
+    {
+      "id": "AU-8",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Music that goes down by itself while another channel is loud, and comes back (quieterUnder); off unless asked for",
+      "aliases": [
+        "ducking",
+        "sidechain"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-8"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Proposed 2026-12-11, not decided: the owner hears it first.",
+      "next": "After AU-7."
+    },
+    {
+      "id": "AU-9",
+      "kind": "feature",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Predator's sound set again on the new calls, and a crowd's steps as one loop in LPC Crowd",
+      "aliases": [
+        "crowd footsteps",
+        "army footsteps loop"
+      ],
+      "refs": [
+        "AUDIO_PLAN.md#AU-9"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The steps of everyone who walks near the camera as one voice whose volume and place follow them, in demo code.",
+      "next": "After AU-5. Needs a recording of steps."
     }
   ],
   "records": [
@@ -53117,6 +53342,15 @@
       "title": "EB-2: esbuild as the minifier is 8 to 13 % heavier, dropped; a faster shader stripper, no Babel and both builds at once take a build from 59 to 23 s",
       "verdict": "kept",
       "text": "EB-2 (2026-12-11, this PC): esbuild as the minifier fails on size; the build got its speed from three other changes.\n- **esbuild minifying webpack's output** (terser-webpack-plugin's own esbuildMinify, no Babel): the production worker pass 21.0 -> 4.0 s, but the code 2 643 -> 2 736 KB raw and 798 -> 859 KB gzip (+7.6 %); with class names kept, which the engine needs, 2 836 and 899 (+12.7 %). The bar was 5 %. It does not remove the unused functions and classes inside a module's scope, which Terser does (the page's chunk 290 -> 335 KB). A player's download is not worth our seconds: dropped, no scene run.\n- **Babel out:** its targets support everything the engine writes, so it only printed the code again. Statement by statement the worker pass is the same with and without it (59 615 statements in the workers and their common chunk, none different; in the page only a module's number), 21.0 -> 13.3 s a pass. babel-loader and @babel/preset-env leave package.json.\n- **The shader stripper:** each needle's tails and heads kept once, under the character that meets the edge, and matched once a text instead of once a pass of the loop: 9.1 -> 3.3 s, the output the same byte for byte.\n- **The debug and the production build at once**, each worker pass in a folder of its own.\n- **Whole build: 59 -> 23 s** (23.9 and 22.8).\n- Not done: webpack's filesystem cache (1.5 s a pass when nothing changed, 6 s after an edit, but 27.6 s cold): a cache that can be stale is not worth it in what makes a release."
+    },
+    {
+      "id": "R-2468",
+      "date": "2026-12-11",
+      "time": "14:04",
+      "timeFrom": "recorded",
+      "title": "Why Predator's opening fight sounds like an engine, and what the square of the distance does, rendered in Node",
+      "verdict": "note",
+      "text": "Rendered offline in Node through the real SoundManager and mixer (no browser, a throwaway script), gunfire only: Predator's machine gun recording (0.42 s), 5 shots a second a gun, its `sfx` channel, the guns' number a guess. 1 500 guns: 126 voices at once, the loudness repeats itself 0.79 every 415 ms and carries 24 % of the frame rate's 60 Hz (3 % around it). Starts spread in the frame: 0.82 and 4 %. 24 voices: 0.75 and 22 %. One shot every 45 ms: 0.15 and 21 %. Both, with more varied pitch and volume: 0.11 and 2 %. The compressor's gain never left 1. One near gun among 250 far ones, with the minimum time in: 1 of its 12 shots sounds with today's flat volume, 10 with the distance, 12 with its square (the burst 5.7 dB over the rest). The owner, by ear, on the last row of the first set: \"mucho mejor\". Not heard in the browser, without screams, hits and explosions."
     }
   ],
   "leads": [
