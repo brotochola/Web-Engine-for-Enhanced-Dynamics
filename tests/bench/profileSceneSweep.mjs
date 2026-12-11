@@ -100,6 +100,7 @@ function sceneArgs(name, opts) {
 
 /** Modules that export more than one scene: the one the sweep runs (the heaviest variant). */
 export const SCENE_EXPORTS = {
+  bunnyMarkStressScene: 'BunnyMarkStressCScene',
   bulletStormScene: 'BulletStormScene3W',
   painterMoveStressScene: 'PainterMoveReinsertScene',
   painterAdobeStressScene: 'PainterAdobe1WReinsertScene',

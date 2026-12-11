@@ -78,6 +78,7 @@
         "persist_take_dirty",
         "persist_remember",
         "persist_seen",
+        "persist_plain",
         "stamp_light_range",
         "sway_decorations_f32x4",
         "sway_decorations_f32x4_u32",
@@ -98,6 +99,7 @@
         "any_nonzero",
         "collect_decorations",
         "collect_roots",
+        "collect_plain",
         "bullet_tick_lean",
         "bullet_tick_lean_ids32",
         "bullet_tick_lean_slots32",
@@ -267,7 +269,8 @@
         "persist_frame",
         "persist_take_dirty",
         "persist_remember",
-        "persist_seen"
+        "persist_seen",
+        "persist_plain"
       ],
       "maxMemoryPages": 32768,
       "test": true,
@@ -351,7 +354,8 @@
         "collect_sprites_turned_aloft",
         "any_nonzero",
         "collect_decorations",
-        "collect_roots"
+        "collect_roots",
+        "collect_plain"
       ],
       "maxMemoryPages": 32768,
       "test": true,

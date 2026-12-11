@@ -15,6 +15,8 @@
    A sprite in the air (z not 0) out of the view may cast its shadow into it, and casters are made from the queue's rows
    alone: collect_sprites_aloft and collect_sprites_turned_aloft queue those too. They are the walk of a frame where
    something has a z and casts, so that the others' carries no test for it.
+   E-609: with nothing culled, sprites with neither body nor sort line go four at a time where their ids are consecutive
+   (collect_plain).
    E-520: collect_decorations is collectVisibleDecorations' loop the same way, for the decorations with no parent that go
    to the main collector alone (a barrio's house faces: R-1360 found their cost is the count of pieces, and the JS collect
    was ~40 ns a decoration); an attached one, or one a custom layer takes, is handed back.
@@ -24,6 +26,8 @@
 #include "anyBits.h"
 
 #define INLINE static inline __attribute__((always_inline))
+
+#include "idRuns.h"
 
 enum {
   L_LIST,      /* the sprite query's entity list, or 0 for a scan of every index */
@@ -411,6 +415,84 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
   return count;
 }
 
+/* Four words of a collector column taken from four entities; the bits that differ from the ones overwritten are or-ed into
+   *differs (put_pose's word, for four rows). */
+INLINE void put_four(float *at, v128_t v, v128_t *differs) {
+  *differs = wasm_v128_or(*differs, wasm_v128_xor(wasm_v128_load(at), v));
+  wasm_v128_store(at, v);
+}
+
+/* List positions idx .. idx + 3 as queue_sprite queues each with no body and no sort line, a column at a time, when they are
+   four consecutive ids, each active, visible, with a sheet and no layer mask. Else 0, with nothing written: they go one by
+   one. */
+INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, v128_t *differs) {
+  const uint32_t i = k->list32[idx];
+  const v128_t ids = run_of(i);
+  if (!wasm_i32x4_all_true(wasm_i32x4_eq(ids, wasm_v128_load(k->list32 + idx)))) return 0;
+  if (!all_four(four8(k->tActive + i) & four8(k->sActive + i) & four8(k->sVisible + i))) return 0;
+  if (k->sMask && four16(k->sMask + i) != 0) return 0;
+  if (!wasm_i16x8_all_true(wasm_v128_load64_splat(k->sSheet + i))) return 0;
+  const v128_t s = wasm_v128_load(k->rotS + i);
+  put_four(k->oX + n, wasm_v128_load(k->x + i), differs);
+  put_four(k->oPy + n, wasm_v128_load(k->y + i), differs);
+  put_four(k->oRc + n, wasm_v128_load(k->rotC + i), differs);
+  /* or0: 0, -0 and NaN are not over 0 either way. */
+  put_four(k->oRs + n, wasm_v128_and(s, wasm_f32x4_gt(wasm_f32x4_abs(s), wasm_f32x4_splat(0.0f))), differs);
+  put_four(k->oZ + n, wasm_v128_load(k->z + i), differs);
+  wasm_v128_store(k->oY + n, wasm_f32x4_splat(keyY));
+  __builtin_memset(k->oType + n, 0, 4);
+  wasm_v128_store(k->oIndex + n, ids);
+  return 1;
+}
+
+/* Every run of four from list position idx on, up to the first four that are none; returns the positions taken. */
+INLINE uint32_t queue_runs(const cols_t *k, uint32_t idx, uint32_t count, uint32_t maxItems, float keyY, uint32_t *differs) {
+  const uint32_t first = (uint32_t)k->res[0];
+  uint32_t n = first;
+  v128_t d = wasm_i32x4_splat(0);
+  while (count - idx >= RUN && n + RUN <= maxItems && queue_run(k, idx, n, keyY, &d)) {
+    idx += RUN;
+    n += RUN;
+  }
+  k->res[0] = (int32_t)n;
+  k->res[1] += (int32_t)(n - first);
+  *differs |= (uint32_t)wasm_v128_any_true(d);
+  return n - first;
+}
+
+/* E-609: collect_sprites' walk where nothing is culled and no sprite has a body or a sort line, its sprites four at a time
+   where they can be. A function of its own (exported, or wasm-opt would put it into its one caller): the loops of the
+   other scenes keep their registers. */
+__attribute__((noinline, export_name("collect_plain")))
+uint32_t collect_plain(uint32_t table, uint32_t from, uint32_t count, uint32_t maxItems, double keyYd) {
+  const cols_t k = columns(table);
+  const float keyY = (float)keyYd;
+  /* A 32-bit list, and every column a run loads. */
+  const int runs = k.list32 && k.wide && k.sSheet && k.rotC && k.rotS;
+  uint32_t differs = 0;
+  uint32_t wait = RUN;
+  uint32_t idx = from;
+  while (idx < count) {
+    uint32_t end = count;
+    if (runs) {
+      const uint32_t taken = queue_runs(&k, idx, count, maxItems, keyY, &differs);
+      idx += taken;
+      wait = run_wait(wait, taken);
+      if (count - idx > wait) end = idx + wait;
+    }
+    for (; idx < end; idx++) {
+      const uint32_t i = ENTITY(idx);
+      if (!k.tActive[i] || !k.sActive[i]) continue;
+      if (!queue_sprite(&k, i, keyY, maxItems, 0.0, 0.0, 0, 0, &differs)) {
+        k.res[3] |= (int32_t)(differs != 0u);
+        return idx;
+      }
+    }
+  }
+  k.res[3] |= (int32_t)(differs != 0u);
+  return count;
+}
+
 /* From list position `from` to `count`; returns `count` when it walked them all, or the position of a sprite the
    JS must collect. skipCull queues without the test. alpha and sortK serve MODE_BODIES and MODE_SORT_Y. liftK: the screen
    px a px of height lifts a sprite (DX-WORLD3D: heightScaleY times the zoom). */
@@ -421,6 +503,7 @@ uint32_t collect_sprites(uint32_t table, uint32_t from, uint32_t count, uint32_t
                          uint32_t mode, double alpha, double sortK, double liftK) {
 #define WALK(B, S) walk(table, from, count, maxItems, skipCull, keyYd, zoom, offX, offY, minX, maxX, minY, maxY, \
                         alpha, sortK, liftK, B, S, 0, (land_t){0.0, 0.0, 0.0, 0.0})
+  if (skipCull && (mode & 3) == 0) return collect_plain(table, from, count, maxItems, keyYd);
   switch (mode & 3) {
     case MODE_BODIES: return WALK(1, 0);
     case MODE_SORT_Y: return WALK(0, 1);
