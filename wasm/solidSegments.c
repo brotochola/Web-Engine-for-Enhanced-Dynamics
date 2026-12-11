@@ -8,8 +8,8 @@
    the caller clears the bins (clearPolarBins) and the flag.
 
    collect_solid_f32x4 is the export Chrome kept from the screen (wasm/test/solidSegments.c, the module
-   solidSegmentsVariants, which keeps every variant timed), the same code, bit for bit
-   (tests/node/solidSegmentsWasm.test.js compares them). No atan2: the bins are uniform in angle, 64 to each
+   solidSegmentsVariants, which keeps every variant timed), with its edges four at a time since E-610
+   (solidEdgesFour.h): the same bins, bit for bit (tests/node/solidSegmentsWasm.test.js compares them). No atan2: the bins are uniform in angle, 64 to each
    octant, so an end's bin is its octant and a search of tan(k pi / 256) for min(|dx|, |dy|) / max(|dx|, |dy|)
    (pseudo_bin). The angles did three more things: the swap (a front-facing edge always takes it, its cross
    product is the JS's own facing test), the 1e-4 span cutoff (a cross/dot test of the two ends) and the wrap
@@ -199,6 +199,8 @@ INLINE int stamp_span(int32_t start, int32_t end, const Edge *e, int32_t owner, 
   return stamped;
 }
 
+#include "solidEdgesFour.h"
+
 __attribute__((export_name("collect_solid_f32x4")))
 int32_t collect_solid_f32x4(uint32_t ctxByte, uint32_t segByte, uint32_t chainByte, int32_t n, double entityX,
                             double entityY, double rotC, double rotS, double offX, double offY, double lightX,
@@ -229,7 +231,43 @@ int32_t collect_solid_f32x4(uint32_t ctxByte, uint32_t segByte, uint32_t chainBy
   Edge e;
   e.lx = lightX;
   e.ly = lightY;
-  for (int32_t q = 0; q < n; q++) {
+  four_t four;
+  four.seg = seg;
+  four.chain = chain;
+  four.dist = dist;
+  four.own = own;
+  four.cosC = cosC;
+  four.sinC = sinC;
+  four.cosF = cosF;
+  four.sinF = sinF;
+  four.originX = originX;
+  four.originY = originY;
+  four.rotC = rotC;
+  four.rotS = rotS;
+  four.lightX = lightX;
+  four.lightY = lightY;
+  four.owner = owner;
+  const int by4 = four_begin(&four, radiusSq);
+  /* Edges four at a time; the ones of the last four that float could not answer (`alone`, from chain position at4) and
+     the ones past the last four go through the body below, in double. */
+  uint32_t alone = 0;
+  int32_t at4 = 0;
+  int32_t next = 0;
+  for (;;) {
+    int32_t q;
+    if (alone) {
+      q = at4 + __builtin_ctz(alone);
+      alone &= alone - 1u;
+    } else if (by4 && next + 4 <= n) {
+      at4 = next;
+      next += 4;
+      alone = four_edges(&four, at4, &hit, &stamped);
+      continue;
+    } else if (next < n) {
+      q = next++;
+    } else {
+      break;
+    }
     const uint32_t o = (uint32_t)chain[q] * 4u;
     double x0;
     double y0;
