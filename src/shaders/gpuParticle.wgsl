@@ -6,6 +6,7 @@
 struct GpuParticleUniforms {
   uGpuParticles: vec4<f32>, // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
   // Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
+  // z: the floor's y scale, for the particles' lights (gpuParticleLights.js).
   uTowardsCamera: vec4<f32>,
 }
 @group(2) @binding(0) var uTexture: texture_2d_array<f32>;

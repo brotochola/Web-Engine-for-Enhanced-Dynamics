@@ -5,25 +5,41 @@ empties it.
 
 In the next release (since v0.18.0):
 
-- **GPU particles sort with the entities one by one** (DX-PARTICLEOPTIONS): on a layer with `sortWithEntities` each pixel
-  stands where its own particle does, its `y` on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back,
-  with any number of explosions. Each call sorted as one item before, and clouds that touched on screen sorted as one.
-  Two see-through particles over each other still blend in the order they were emitted.
-  - **`emitGpu` takes no `sortY`**, and `renderer.maxPainterSplits` is gone: there is nothing to cut. What rises from its place on the floor
-    is `heighted: true`, with its height in `z` and its climb in `vz`; a particle that flew up by moving its `y` now sorts as if it
-    walked away from the camera.
-- **GPU particles have a floor**: `emitGpu` takes `bounces`, `bounciness`, `bounceFriction`, `stayOnTheFloor` (a decal, as
-  `emit`'s), `despawnOnGroundContact` and `fadeOnTheFloor`. A `heighted` one that comes down **rests where it lands**; it went
-  on sliding before. A scene whose particles are all GPU ones needs no
-  `particle.maxParticles`, decals included.
-- **A burst costs what its calls do, not its particles**: an `emitGpu` call writes one row for up to 4 096 of them, and the GPU draws
-  each particle's numbers. A seeded game sees other particles than before: a call takes one number from `rng()`, not
-  several a particle.
-- **GPU particles have presets**: `ParticleEmitter.defineGpu(config)` reads the config once, and `emitPreset` emits it in half the
-  time of `emitGpu`, with no garbage. The config's `x`, `y` and `z` are counted from where the emit is. `withVz`, `withFlip` and the
-  factors act on GPU presets, and now on `emitGpu` too.
-- **`maxParticles` of a GPU layer is how many it draws at once**, in view, of calls that have not ended. Past it the oldest are left
-  out, with one warning. `GpuParticles.stats(layer)` says `calls` where it said `groups`.
+- **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
+  `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
+  4 096 particles and nothing runs on the CPU for them afterwards: the GPU draws each one's numbers from the row, every frame. What a game
+  changes (the keys are in [PARTICLES.md](../guide/PARTICLES.md)):
+
+  | Before | Now |
+  | --- | --- |
+  | `emitGpu({ layer, heighted: true, … })` | `emit({ layer, … })`: height and a floor are the default |
+  | `emitGpu({ layer, … })`, `emitFlat({ … })` | `emit({ flat: true, … })`: in the screen plane, no height, no floor, gravity 0 unless given |
+  | `emitZenithal({ … })` | `emit({ … })`: a camera that looks straight down (`heightScaleY: 0`) makes what is high larger and fainter |
+  | `emitAlongLine({ x0, y0, x1, y1, … })` | `emit({ flat: true, x, y, toX, toY, … })` |
+  | `defineGpu`, `defineFlat`, `defineZenithal` | `define` |
+  | `layers: ['a', 'b']`, `renderOnly` | an emit for each layer |
+  | a `SPRITES` layer an emit named | a `LAYER_KIND.GPU_PARTICLES` layer with a `maxParticles` of its own |
+  | `sortY`, `gpuRings`, `renderer.maxPainterSplits` | gone: nothing to set |
+  | `lighting.maxParticleLights: 256` | `lighting.particleLights: true`, with no cap |
+  | `CAMERA_TYPES` | gone: the view is the camera's |
+
+  - **An emit with no `layer` goes among the entities**, sorted by its place on the floor where `renderer.ySort` is on and over
+    the sprites where it is not. `particle.maxParticles` is how many of those each thread that emits has room for (0: none).
+    Every layer's `maxParticles` is how many particles of one thread it draws at once, in view; past it the oldest
+    are left out, with one warning.
+  - **Nothing reads a particle back**: `ParticleComponent.x[i]` and the pool's counts have no successor. The debug UI
+    does not pick, erase or count them, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look over a
+    particle layer does what a density layer of sprites did).
+  - **A seeded game sees other particles than before**: an emit takes one number from `rng()`, not several a particle.
+  - **The floor**: a particle with no `vz` and no `z` is born on it and stays where it is. One that comes down rests where it
+    lands. `bounces`, `bounciness`, `bounceFriction`, `stayOnTheFloor` (a decal), `despawnOnGroundContact` and
+    `fadeOnTheFloor` are as they were.
+- **Particles sort with the entities one by one** (DX-PARTICLEOPTIONS): each pixel stands where its own particle does, its `y`
+  on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back, with any number of explosions.
+  Two see-through particles over each other blend in the order they were emitted.
+- **Presets write no garbage**: `define(config)` reads the config once, and `emitPreset` emits it in about half the time of
+  `emit`. The config's `x`, `y` and `z` are counted from where the emit is. `withVz`, `withFlip` and the factors act on both.
+- **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
   a crowd, cows and camp fires in the mist before sunrise.
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
