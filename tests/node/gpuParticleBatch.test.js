@@ -175,7 +175,7 @@ test('WebGL: the ring\'s arrays are textures, sent the same pieces', { concurren
     assert.deepEqual(Object.keys(draw.geometry.attributes), ['aQuad'], 'the corner is the only attribute');
   } finally {
     restore();
-    assert.ok(textures.made.length === 6 && textures.made.every((source) => source.destroyed), 'the two textures of the three rings go with the layer');
+    assert.ok(textures.made.length === 4 && textures.made.every((source) => source.destroyed), 'the two textures of the two rings go with the layer');
   }
 });
 

@@ -363,14 +363,14 @@ test('frames: a list cycles over life, anim random keeps one per particle, a nam
 });
 
 test('a ring holds all of maxParticles, up to the next power of two; a call row is 144 + 32 bytes', () => {
-  assert.equal(gpuWriterCount(3), 5, 'main, three logic workers, the particle worker');
+  assert.equal(gpuWriterCount(3), 4, 'main and three logic workers');
   assert.deepEqual([1, 64, 65, 4096, 100000, 2 ** 22].map(gpuRingCapacity), [64, 64, 128, 4096, 131072, 2 ** 22]);
 
   assert.equal(GPU_RECIPE_WORDS * 4, 144, 'a recipe: nine vec4 of 32 bits');
   assert.equal(GPU_CALL_WORDS * 4, 32);
   // A ring has a call row for every particle up to 8 192 (so calls of one particle fit), and one every two after that.
   assert.deepEqual([64, 4096, 8192, 16384, 1 << 16].map(gpuCallRows), [64, 4096, 8192, 8192, 1 << 15]);
-  assert.equal(gpuCallRows(2 ** 30), 1 << 19, 'at most 2^19: its recipes are 75 MB');
+  assert.equal(gpuCallRows(2 ** 30), 1 << 17, 'at most 2^17: 23 MB a ring');
   const layout = gpuLayerLayout([64, 128]);
   assert.deepEqual(layout.rings.map((r) => r.callRows), [64, 128]);
   assert.equal(layout.rings[1].headerByte % 64, 0);
@@ -965,7 +965,7 @@ test('emit refuses a thread without a ring and a layer without particles, and sa
       for (let k = 0; k < 2; k++) assert.equal(ParticleEmitter.emit({ x: 0, y: 0 }), 0);
     });
     assert.equal(warned.length, 3, warned.join('\n'));
-    assert.match(warned[0], /main thread, a logic worker or the particle worker/);
+    assert.match(warned[0], /main thread or a logic worker/);
     assert.match(warned[1], /"lighting" is not a layer of particles/);
     assert.match(warned[2], /particle\.maxParticles/);
   } finally {
@@ -993,14 +993,13 @@ test('an emit with no layer goes among the entities, in a scene that holds parti
   }
 });
 
-test('workers bind the main thread\'s memories; the particle worker writes the last ring', { concurrency: false }, () => {
+test('workers bind the main thread\'s memories', { concurrency: false }, () => {
   const restore = setup(undefined, { logic: 2 });
   try {
     const data = GpuParticles.getSerializableData();
-    assert.equal(data.writers, 4);
+    assert.equal(data.writers, 3);
     emit({ x: 0, y: 0 });
     GpuParticles.initializeFromBuffers(structuredClone(data));
-    assert.equal(GpuParticles.particleWorkerSlot, 3);
     const r = GpuParticles.layerOf('smoke').rings[0];
     assert.equal(publishedOf(r), 1, 'the same memory');
     assert.equal(callsOf(r), 1);

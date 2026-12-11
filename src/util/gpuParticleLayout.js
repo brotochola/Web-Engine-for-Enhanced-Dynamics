@@ -5,8 +5,8 @@
 // and sent as its calls, not as its particles (E-640, recipes against records: 45 ms of CPU to 11 on LPC Blast's
 // small calls, and the GPU draws them at the same rate or faster).
 //
-// Weed's rule is one writer per shared region, so each layer has one ring per writer thread (the main thread, each logic
-// worker, the particle worker). A ring is a header, its recipes (what the GPU reads) and its calls (what the CPU reads of
+// Weed's rule is one writer per shared region, so each layer has one ring per thread that runs game code (the main
+// thread, each logic worker). A ring is a header, its recipes (what the GPU reads) and its calls (what the CPU reads of
 // them: which particles, when the last is gone, where they can be).
 //
 // Counters are absolute (uint32, wrapping): `published` counts every particle a ring ever took, slot = count &
@@ -172,8 +172,8 @@ export const GPU_CALL = Object.freeze({
   MIN_X_F: 4, MIN_Y_F: 5, MAX_X_F: 6, MAX_Y_F: 7, // the world px they can be drawn in over their lives, height and all
 });
 
-/** Most call rows per ring (2^19 recipes are 75 MB: inside WebGPU's default storage binding, 128 MB). */
-const MAX_CALL_ROWS = 1 << 19;
+/** Most call rows per ring, the emits of one thread that can be alive at once: 23 MB of them. */
+const MAX_CALL_ROWS = 1 << 17;
 /** Up to this many, a ring has a call row a particle; a larger one has one every two. */
 const CALL_ROWS_EACH = 8192;
 
@@ -182,9 +182,9 @@ export function gpuCallRows(capacity) {
   return Math.min(Math.max(Math.min(capacity, CALL_ROWS_EACH), capacity >> 1), MAX_CALL_ROWS);
 }
 
-/** Writer slots: 0 = main thread, 1..L = logic workers 0..L-1, L+1 = the particle worker. */
+/** Writer slots: 0 = main thread, 1..L = logic workers 0..L-1. */
 export function gpuWriterCount(numberOfLogicWorkers) {
-  return Math.max(1, numberOfLogicWorkers | 0) + 2;
+  return Math.max(1, numberOfLogicWorkers | 0) + 1;
 }
 
 /** The writer slot of logic worker `index`. */

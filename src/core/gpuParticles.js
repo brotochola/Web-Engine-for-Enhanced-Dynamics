@@ -4,8 +4,8 @@
 //
 // Particles belong to a layer: the entities' (`particle.maxParticles` in the scene's config: an emit with no `layer`), or
 // one of LAYER_KIND.GPU_PARTICLES. Each has one SharedArrayBuffer (gpuParticleLayout.js) with a ring for each thread that
-// can emit (main, each logic worker, the particle worker). A thread only ever touches its own ring, so there are no locks:
-// it writes a call's row (gpuCallRow.js), then publishes the counts.
+// runs game code (main, each logic worker). A thread only ever touches its own ring, so there are no locks: it writes a
+// call's row (gpuCallRow.js), then publishes the counts.
 
 import { Layer } from './layer.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
@@ -82,7 +82,7 @@ function bindRing(sab, r) {
 export class GpuParticles {
   /** This realm's ring in every layer that has particles (gpuParticleLayout writer slots); -1 = this thread cannot emit. */
   static writerSlot = -1;
-  /** Writer rings per layer (gpuWriterCount): main, each logic worker, the particle worker. */
+  /** Writer rings per layer (gpuWriterCount): main, each logic worker. */
   static writers = 0;
   /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, pixelSnap: boolean, heightScaleY: number, growth: number, fade: number }>} */
   static _layers = [];
@@ -149,11 +149,6 @@ export class GpuParticles {
     this._warned.clear();
     this.writers = data?.writers | 0;
     for (const info of data?.layers || []) this._bindLayer(info);
-  }
-
-  /** The particle worker's writer slot (the last ring). */
-  static get particleWorkerSlot() {
-    return this.writers - 1;
   }
 
   static reset() {
@@ -339,7 +334,7 @@ export class GpuParticles {
       return null;
     }
     if (this.writerSlot < 0 || !info.rings[this.writerSlot]) {
-      this._warnOnce('writer', 'ParticleEmitter: particles are emitted from the main thread, a logic worker or the particle worker');
+      this._warnOnce('writer', 'ParticleEmitter: particles are emitted from the main thread or a logic worker');
       return null;
     }
     return info;

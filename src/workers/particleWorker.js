@@ -702,9 +702,6 @@ class ParticleWorker extends AbstractWorker {
    */
   async initialize(data) {
     // console.log('[PARTICLE WORKER] Starting initialize()...');
-    // The particle worker's ring in every GPU particle layer (the last one).
-    GpuParticles.writerSlot = GpuParticles.particleWorkerSlot;
-
     // Initialize stats buffer
     if (data.buffers.particleStats) {
       this.stats = createStatsWriter(data.buffers.particleStats, PARTICLE_STATS);
