@@ -198,6 +198,83 @@ export function bulletWorld({
   };
 }
 
+const SHAPES = { box: 0, circle: 1, polygon: 2 };
+
+/** A convex polygon of n sides about (cx, cy), as points. */
+export function ring(n, r, cx = 0, cy = 0) {
+  return Array.from({ length: n }, (_, k) => {
+    const a = (k / n) * Math.PI * 2;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  });
+}
+
+/** Every entity of `bulletWorld(size)` at a random place and turn, on a random layer, its collider of a random kind. */
+export function fillColliders(w, rng, size) {
+  const v = w.views;
+  const W = size.cols * size.cellSize;
+  const H = size.rows * size.cellSize;
+  for (let e = 0; e < size.entities; e++) {
+    const x = rng() * W;
+    const y = rng() * H;
+    const a = rng() * 6.3;
+    v.tActive[e] = rng() < 0.95 ? 1 : 0;
+    v.tX[e] = x;
+    v.tY[e] = y;
+    v.tRotC[e] = Math.cos(a);
+    v.tRotS[e] = Math.sin(a);
+    v.tLife[e] = (rng() * 200000) | 0;
+    v.cActive[e] = rng() < 0.97 ? 1 : 0;
+    v.cLayer[e] = (rng() * 8) | 0;
+    v.cOffX[e] = rng() < 0.2 ? [0, -0, NaN][(rng() * 3) | 0] : (rng() - 0.5) * 6;
+    v.cOffY[e] = rng() < 0.2 ? [0, -0, NaN][(rng() * 3) | 0] : (rng() - 0.5) * 6;
+    v.cTrigger[e] = rng() < 0.1 ? 1 : 0;
+    const pieces = size.fixtures > 0 ? rng() : 1;
+    const kind = rng();
+    let half;
+    if (pieces < 0.25) {
+      const r = 5 + rng() * 14;
+      const n = 1 + ((rng() * 4) | 0);
+      w.compound(e, Array.from({ length: n }, (_, k) => ring(3 + ((rng() * 6) | 0), r, (k - 1) * r * 1.8, rng() * 8)));
+      half = r * 5 + 10;
+    } else if (pieces < 0.5) {
+      const r = 8 + rng() * 40;
+      const n = 2 + ((rng() * 7) | 0); // two points are no chain, three only a closed one
+      const points = ring(n, r);
+      w.chain(e, rng() < 0.5 ? points : points.reverse(), rng() < 0.5);
+      half = r + 6;
+    } else if (kind < 0.4) {
+      v.cShape[e] = SHAPES.circle;
+      v.cRadius[e] = 4 + rng() * 30;
+      half = v.cRadius[e] + 6;
+    } else if (kind < 0.75) {
+      v.cShape[e] = SHAPES.box;
+      v.cWidth[e] = 6 + rng() * 60;
+      v.cHeight[e] = 6 + rng() * 60;
+      half = Math.max(v.cWidth[e], v.cHeight[e]) * 0.5 + 6;
+    } else {
+      v.cShape[e] = SHAPES.polygon;
+      const n = 3 + ((rng() * 6) | 0);
+      const r = 6 + rng() * 30;
+      v.cPolyCount[e] = n;
+      for (let k = 0; k < n; k++) {
+        const a0 = (k / n) * Math.PI * 2;
+        const a1 = ((k + 1) / n) * Math.PI * 2;
+        const x0 = Math.cos(a0) * r;
+        const y0 = Math.sin(a0) * r;
+        const ex = Math.cos(a1) * r - x0;
+        const ey = Math.sin(a1) * r - y0;
+        const l = Math.sqrt(ex * ex + ey * ey);
+        v.cPvx[e * 8 + k] = x0;
+        v.cPvy[e * 8 + k] = y0;
+        v.cPnx[e * 8 + k] = ey / l;
+        v.cPny[e * 8 + k] = -ex / l;
+      }
+      half = r + 6;
+    }
+    w.insert(e, x, y, half);
+  }
+}
+
 /** The bullet tick's variants (one walk, the same bytes): the engine ships bullet_tick_lean, the others are the test
  * module's (N-303 CR-11). */
 export const BULLET_TICK_VARIANTS = ['bullet_tick', 'bullet_tick_hoist', 'bullet_tick_nostamp', 'bullet_tick_lean'];

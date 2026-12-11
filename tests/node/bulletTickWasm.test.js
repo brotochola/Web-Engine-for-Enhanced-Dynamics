@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { BULLET_TICK_VARIANTS, bindBullets, bulletWorld } from '../bench/bulletTickKernel.mjs';
+import { BULLET_TICK_VARIANTS, bindBullets, bulletWorld, fillColliders } from '../bench/bulletTickKernel.mjs';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
@@ -16,81 +16,13 @@ const SIZE = { bullets: 4000, entities: 1500, cols: 24, rows: 16, cellSize: 128,
 const SIZE_16 = SIZE;
 /** The same, its entities a mix of every shape: some polygons compound, some chains (open and closed). */
 const SIZE_PIECES = { ...SIZE, fixtures: SIZE.entities * 4, chainPoints: SIZE.entities * 8 };
-const SHAPES = { box: 0, circle: 1, polygon: 2 };
-
-/** A convex polygon of n sides about (cx, cy), as points. */
-function ring(n, r, cx = 0, cy = 0) {
-  return Array.from({ length: n }, (_, k) => {
-    const a = (k / n) * Math.PI * 2;
-    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
-  });
-}
 
 function fill(w, seed, SIZE = SIZE_16) {
   const rng = mulberry32(seed);
   const v = w.views;
   const W = SIZE.cols * SIZE.cellSize;
   const H = SIZE.rows * SIZE.cellSize;
-  for (let e = 0; e < SIZE.entities; e++) {
-    const x = rng() * W;
-    const y = rng() * H;
-    const a = rng() * 6.3;
-    v.tActive[e] = rng() < 0.95 ? 1 : 0;
-    v.tX[e] = x;
-    v.tY[e] = y;
-    v.tRotC[e] = Math.cos(a);
-    v.tRotS[e] = Math.sin(a);
-    v.tLife[e] = (rng() * 200000) | 0;
-    v.cActive[e] = rng() < 0.97 ? 1 : 0;
-    v.cLayer[e] = (rng() * 8) | 0;
-    v.cOffX[e] = rng() < 0.2 ? [0, -0, NaN][(rng() * 3) | 0] : (rng() - 0.5) * 6;
-    v.cOffY[e] = rng() < 0.2 ? [0, -0, NaN][(rng() * 3) | 0] : (rng() - 0.5) * 6;
-    v.cTrigger[e] = rng() < 0.1 ? 1 : 0;
-    const pieces = SIZE.fixtures > 0 ? rng() : 1;
-    const kind = rng();
-    let half;
-    if (pieces < 0.25) {
-      const r = 5 + rng() * 14;
-      const n = 1 + ((rng() * 4) | 0);
-      w.compound(e, Array.from({ length: n }, (_, k) => ring(3 + ((rng() * 6) | 0), r, (k - 1) * r * 1.8, rng() * 8)));
-      half = r * 5 + 10;
-    } else if (pieces < 0.5) {
-      const r = 8 + rng() * 40;
-      const n = 2 + ((rng() * 7) | 0); // two points are no chain, three only a closed one
-      const points = ring(n, r);
-      w.chain(e, rng() < 0.5 ? points : points.reverse(), rng() < 0.5);
-      half = r + 6;
-    } else if (kind < 0.4) {
-      v.cShape[e] = SHAPES.circle;
-      v.cRadius[e] = 4 + rng() * 30;
-      half = v.cRadius[e] + 6;
-    } else if (kind < 0.75) {
-      v.cShape[e] = SHAPES.box;
-      v.cWidth[e] = 6 + rng() * 60;
-      v.cHeight[e] = 6 + rng() * 60;
-      half = Math.max(v.cWidth[e], v.cHeight[e]) * 0.5 + 6;
-    } else {
-      v.cShape[e] = SHAPES.polygon;
-      const n = 3 + ((rng() * 6) | 0);
-      const r = 6 + rng() * 30;
-      v.cPolyCount[e] = n;
-      for (let k = 0; k < n; k++) {
-        const a0 = (k / n) * Math.PI * 2;
-        const a1 = ((k + 1) / n) * Math.PI * 2;
-        const x0 = Math.cos(a0) * r;
-        const y0 = Math.sin(a0) * r;
-        const ex = Math.cos(a1) * r - x0;
-        const ey = Math.sin(a1) * r - y0;
-        const l = Math.sqrt(ex * ex + ey * ey);
-        v.cPvx[e * 8 + k] = x0;
-        v.cPvy[e * 8 + k] = y0;
-        v.cPnx[e * 8 + k] = ey / l;
-        v.cPny[e * 8 + k] = -ex / l;
-      }
-      half = r + 6;
-    }
-    w.insert(e, x, y, half);
-  }
+  fillColliders(w, rng, SIZE);
   for (let i = 0; i < SIZE.bullets; i++) {
     const a = rng() * 6.3;
     const speed = 200 + rng() * 2400;
