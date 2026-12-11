@@ -278,6 +278,53 @@ export function fillColliders(w, rng, size) {
   }
 }
 
+// Worlds for `barelyMet`: the cells' size, the largest shape and the longest ray in cells. The last are small shapes far
+// from the origin, where a float32 coordinate is coarse beside them.
+export const BARELY_WORLDS = [[128, 30, 1], [2048, 700, 1], [65536, 9000, 1], [1048576, 200000, 1], [1048576, 30, 0.0002]];
+export const BARELY_GROUP = 16;
+
+/**
+ * Groups of 16: a ray's two ends, and fourteen colliders in the cells it crosses, at the edge of it. With `level`, all
+ * with their near side at one distance along it instead, give or take a hair. Returns the rays, as they were before their
+ * ends were rounded to float32: [x, y, dx, dy, length].
+ */
+export function barelyMet(world, rng, size, reach, span, level = false) {
+  const v = world.views;
+  const { cellSize } = size;
+  const rays = [];
+  for (let e = 0; e < size.entities; e += BARELY_GROUP) {
+    const angle = rng() * 6.3;
+    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+    const length = (0.05 + rng()) * cellSize * span;
+    const x = (3 + rng() * (size.cols - 6)) * cellSize;
+    const y = (3 + rng() * (size.rows - 6)) * cellSize;
+    rays.push([x, y, dx, dy, length]);
+    for (let k = 0; k < BARELY_GROUP; k++) {
+      const i = e + k;
+      const r = (0.1 + rng()) * reach;
+      const turn = rng() * 6.3;
+      const hair = (rng() - 0.5) * r * 2 ** -(8 + rng() * 16); // in or out by a share of its size
+      const place = rng();
+      // At the side of the ray, or past one of its ends.
+      const t = level ? length / 2 + r + hair : place < 0.7 ? rng() * length : place < 0.85 ? length + r + hair : -r - hair;
+      const side = !level && place < 0.7 ? (r + hair) * (rng() < 0.5 ? 1 : -1) : 0;
+      v.tActive[i] = 1;
+      v.cActive[i] = k < 2 ? 0 : 1;
+      v.cShape[i] = rng() < 0.6 ? 1 : 0;
+      v.cRadius[i] = r;
+      v.cWidth[i] = v.cHeight[i] = r * 2;
+      v.tX[i] = k === 0 ? x : k === 1 ? x + dx * length : x + dx * t - dy * side;
+      v.tY[i] = k === 0 ? y : k === 1 ? y + dy * length : y + dy * t + dx * side;
+      // A box squares up to the ray, or shows it a corner.
+      const square = v.cShape[i] === 0 && (level || rng() < 0.7);
+      v.tRotC[i] = square ? dx : Math.cos(turn);
+      v.tRotS[i] = square ? dy : Math.sin(turn);
+      if (k > 1) world.insert(i, v.tX[i], v.tY[i], r * 1.5);
+    }
+  }
+  return rays;
+}
+
 /** The bullet tick's variants (one walk, the same bytes): the engine ships bullet_tick_lean, the others are the test
  * module's (N-303 CR-11). */
 export const BULLET_TICK_VARIANTS = ['bullet_tick', 'bullet_tick_hoist', 'bullet_tick_nostamp', 'bullet_tick_lean'];

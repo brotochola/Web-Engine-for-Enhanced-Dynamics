@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bulletWorld, fillColliders } from '../bench/bulletTickKernel.mjs';
+import { BARELY_GROUP as GROUP, BARELY_WORLDS, barelyMet, bulletWorld, fillColliders } from '../bench/bulletTickKernel.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { hasLineOfSightJs } from '../reference/lineOfSightJs.mjs';
 import { Transform } from '../../src/components/transform.js';
@@ -106,52 +106,7 @@ test('rays from outside the grid, and along an axis, are answered as the JavaScr
 
 // The screen drops a shape before its exact test. Shapes that a ray barely meets, or barely misses, at the ends and at
 // the side, in worlds where a float32 coordinate is coarse: it may never drop one that the exact test takes.
-// The cells' size, the largest shape and the longest ray, in cells: the last are small shapes far from the origin.
-const WORLDS = [[128, 30, 1], [2048, 700, 1], [65536, 9000, 1], [1048576, 200000, 1], [1048576, 30, 0.0002]];
-const GROUP = 16;
 const BARELY = { ...SIZE, perCell: 200, entities: 1600, fixtures: 0, chainPoints: 0 };
-
-/**
- * Groups of 16: a ray's two ends, and fourteen colliders in the cells it crosses, at the edge of it. With `level`, all
- * with their near side at one distance along it instead, give or take a hair. Returns the rays, as they were before their
- * ends were rounded to float32: [x, y, dx, dy, length].
- */
-function barelyMet(world, rng, size, reach, span, level = false) {
-  const v = world.views;
-  const { cellSize } = size;
-  const rays = [];
-  for (let e = 0; e < size.entities; e += GROUP) {
-    const angle = rng() * 6.3;
-    const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
-    const length = (0.05 + rng()) * cellSize * span;
-    const x = (3 + rng() * (size.cols - 6)) * cellSize;
-    const y = (3 + rng() * (size.rows - 6)) * cellSize;
-    rays.push([x, y, dx, dy, length]);
-    for (let k = 0; k < GROUP; k++) {
-      const i = e + k;
-      const r = (0.1 + rng()) * reach;
-      const turn = rng() * 6.3;
-      const hair = (rng() - 0.5) * r * 2 ** -(8 + rng() * 16); // in or out by a share of its size
-      const place = rng();
-      // At the side of the ray, or past one of its ends.
-      const t = level ? length / 2 + r + hair : place < 0.7 ? rng() * length : place < 0.85 ? length + r + hair : -r - hair;
-      const side = !level && place < 0.7 ? (r + hair) * (rng() < 0.5 ? 1 : -1) : 0;
-      v.tActive[i] = 1;
-      v.cActive[i] = k < 2 ? 0 : 1;
-      v.cShape[i] = rng() < 0.6 ? 1 : 0;
-      v.cRadius[i] = r;
-      v.cWidth[i] = v.cHeight[i] = r * 2;
-      v.tX[i] = k === 0 ? x : k === 1 ? x + dx * length : x + dx * t - dy * side;
-      v.tY[i] = k === 0 ? y : k === 1 ? y + dy * length : y + dy * t + dx * side;
-      // A box squares up to the ray, or shows it a corner.
-      const square = v.cShape[i] === 0 && (level || rng() < 0.7);
-      v.tRotC[i] = square ? dx : Math.cos(turn);
-      v.tRotS[i] = square ? dy : Math.sin(turn);
-      if (k > 1) world.insert(i, v.tX[i], v.tY[i], r * 1.5);
-    }
-  }
-  return rays;
-}
 
 /** One collider of each group at a time (the others on another layer) decides its ray: ask(group, collider) for each. */
 function oneByOne(w, ask) {
@@ -166,7 +121,7 @@ function oneByOne(w, ask) {
 }
 
 test('the screen never drops a collider that the ray barely meets, in a world of any size', async () => {
-  for (const [cellSize, reach, span] of WORLDS) {
+  for (const [cellSize, reach, span] of BARELY_WORLDS) {
     const rng = mulberry32(cellSize);
     const size = { ...BARELY, cellSize };
     const w = await connected(size, (world) => barelyMet(world, rng, size, reach, span));
@@ -236,7 +191,7 @@ test('every cast but castAll hits what the JavaScript hits, at the same distance
 });
 
 test('the closest of colliders that the ray barely meets, or meets almost together, is the JavaScript\'s', async () => {
-  for (const [cellSize, reach, span] of WORLDS) {
+  for (const [cellSize, reach, span] of BARELY_WORLDS) {
     const size = { ...BARELY, cellSize };
     for (const level of [false, true]) {
       const rng = mulberry32(cellSize + level);

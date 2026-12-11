@@ -32,6 +32,7 @@ enum {
 };
 
 #include "rayShapes.h"
+#include "rayScreen.h"
 
 /* Math.min and Math.max: NaN if either is, and -0 below +0. */
 INLINE double js_min(double a, double b) {
@@ -62,6 +63,36 @@ typedef struct {
   int32_t gridCols, gridRows;
   uint32_t cellByteSize;
 } world_t;
+
+/* The columns of the table; the grid's numbers and the mask are the caller's. */
+INLINE world_t world_of(uint32_t *t) {
+  world_t w = { 0 };
+  w.t = t;
+  w.tActive = PTR(const uint8_t, T_ACTIVE);
+  w.life = PTR(const int32_t, T_LIFE);
+  w.x = PTR(const float, T_X);
+  w.y = PTR(const float, T_Y);
+  w.rotC = PTR(const float, T_ROT_C);
+  w.rotS = PTR(const float, T_ROT_S);
+  w.cActive = PTR(const uint8_t, C_ACTIVE);
+  w.cShape = PTR(const uint8_t, C_SHAPE);
+  w.cLayer = PTR(const uint8_t, C_LAYER);
+  w.cTrigger = PTR(const uint8_t, C_TRIGGER);
+  w.offX = PTR(const float, C_OFF_X);
+  w.offY = PTR(const float, C_OFF_Y);
+  w.radius = PTR(const float, C_RADIUS);
+  w.width = PTR(const float, C_WIDTH);
+  w.height = PTR(const float, C_HEIGHT);
+  w.polyCount = PTR(const uint8_t, C_POLY_COUNT);
+  w.fixtureCount = PTR(const uint16_t, C_FIXTURE_COUNT);
+  w.pvx = PTR(const float, C_PVX);
+  w.pvy = PTR(const float, C_PVY);
+  w.pnx = PTR(const float, C_PNX);
+  w.pny = PTR(const float, C_PNY);
+  w.grid = PTR(const uint8_t, G_GRID);
+  w.stamp = PTR(uint32_t, G_STAMP);
+  return w;
+}
 
 /* _shapeRayDistance for one entity: the distance, or -1 for a miss. */
 INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, double maxDist, const int hoist) {
@@ -155,6 +186,48 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
   return -1;
 }
 
+/* Whether a bullet may hit entity e of a cell, before its shape. */
+INLINE int can_hit(const world_t *w, uint32_t e, int32_t excludeA, uint32_t excludeLife) {
+  /* The shooter, unless it died since: its slot may be another entity's by now. */
+  if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) return 0;
+  if (!w->tActive[e]) return 0;
+  if (!w->cActive[e]) return 0;
+  return ((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask) != 0;
+}
+
+/* A cell of four ids or more, the only one that the float32 screen (rayScreen.h) pays in: the entity hit nearer than
+   `closest` (-1: none) and its distance, two doubles. Apart, so a sparse world's cells compile without it. */
+static __attribute__((noinline)) v128_t crowded_cell(uint32_t *t, const uint8_t *cell, double x, double y, double dx,
+                                                      double dy, double len, double closest, int32_t excludeA,
+                                                      uint32_t excludeLife, int32_t rayMask, int32_t wideIds) {
+  world_t w = world_of(t);
+  w.rayMask = rayMask;
+  const ray_t r = { x, y, dx, dy, len, dx != 0 ? 1 / dx : INF, dy != 0 ? 1 / dy : INF };
+  const screen_columns_t columns = screen_columns(t);
+  const screen_t screen = screen_ray(x, y, dx, dy, len);
+  v128_t past = screen_past(&screen, closest);
+  const uint32_t count = cell[0];
+  int32_t hit = -1;
+#define ID(k) (wideIds ? ((const uint32_t *)(cell + 4))[k] : (uint32_t)((const uint16_t *)(cell + 4))[k])
+  for (uint32_t k = 0; k < count; k += 4) {
+    /* Four at a time; the last one to three go straight to the exact test. */
+    uint32_t kept = k + 4 <= count ? screen_kept(&columns, &screen, past, ID(k), ID(k + 1), ID(k + 2), ID(k + 3))
+                                   : (1u << (count - k)) - 1;
+    for (; kept; kept &= kept - 1) {
+      const uint32_t e = ID(k + (uint32_t)__builtin_ctz(kept));
+      if (!can_hit(&w, e, excludeA, excludeLife)) continue;
+      const double d = shape_distance(&w, &r, e, closest, 1);
+      /* A trigger blocks nothing: the bullet flies through it. */
+      if (!(d >= 0 && d < closest) || w.cTrigger[e]) continue;
+      hit = (int32_t)e;
+      closest = d;
+      past = screen_past(&screen, d);
+    }
+  }
+#undef ID
+  return wasm_f64x2_make(hit, closest);
+}
+
 /* _traverseGrid with _checkCellEntities: the closest hit's entity (-1 for none) and its distance in *dist. */
 INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t excludeLife, double *dist,
                     const int hoist, const int wideIds, const int stamps) {
@@ -208,24 +281,27 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
       const uint32_t *ids32 = (const uint32_t *)(c + 4);
       int32_t cellHit = -1;
       double cellDist = closestDist;
-      for (uint32_t k = 0; k < count; k++) {
-        const uint32_t e = wideIds ? ids32[k] : (uint32_t)ids16[k];
-        /* The stamps only skip a test: a repeated test gives the same distance, which is not closer. */
-        if (stamps) {
-          if (w->stamp[e] == gen) continue;
-          w->stamp[e] = gen;
-        }
-        /* The shooter, unless it died since: its slot may be another entity's by now. */
-        if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) continue;
-        if (!w->tActive[e]) continue;
-        if (!w->cActive[e]) continue;
-        if (!((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask)) continue;
-        const double shapeMax = cellDist < r->len ? cellDist : r->len;
-        const double d = shape_distance(w, r, e, shapeMax, hoist);
-        /* A trigger blocks nothing: the bullet flies through it. */
-        if (d >= 0 && d < cellDist && !w->cTrigger[e]) {
-          cellDist = d;
-          cellHit = (int32_t)e;
+      if (count >= 4) {
+        const v128_t found = crowded_cell(w->t, c, r->x, r->y, r->dx, r->dy, r->len, cellDist, excludeA, excludeLife,
+                                          w->rayMask, wideIds);
+        cellHit = (int32_t)wasm_f64x2_extract_lane(found, 0);
+        cellDist = wasm_f64x2_extract_lane(found, 1);
+      } else {
+        for (uint32_t k = 0; k < count; k++) {
+          const uint32_t e = wideIds ? ids32[k] : (uint32_t)ids16[k];
+          /* The stamps only skip a test: a repeated test gives the same distance, which is not closer. */
+          if (stamps) {
+            if (w->stamp[e] == gen) continue;
+            w->stamp[e] = gen;
+          }
+          if (!can_hit(w, e, excludeA, excludeLife)) continue;
+          const double shapeMax = cellDist < r->len ? cellDist : r->len;
+          const double d = shape_distance(w, r, e, shapeMax, hoist);
+          /* A trigger blocks nothing: the bullet flies through it. */
+          if (d >= 0 && d < cellDist && !w->cTrigger[e]) {
+            cellDist = d;
+            cellHit = (int32_t)e;
+          }
         }
       }
       if (cellHit != -1) {
@@ -275,31 +351,7 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
   float *impacts = PTR(float, O_IMPACTS);
   uint32_t *returned = PTR(uint32_t, O_RETURNED);
   int32_t *res = PTR(int32_t, R_RESULTS);
-  world_t w;
-  w.t = t;
-  w.tActive = PTR(const uint8_t, T_ACTIVE);
-  w.life = PTR(const int32_t, T_LIFE);
-  w.x = PTR(const float, T_X);
-  w.y = PTR(const float, T_Y);
-  w.rotC = PTR(const float, T_ROT_C);
-  w.rotS = PTR(const float, T_ROT_S);
-  w.cActive = PTR(const uint8_t, C_ACTIVE);
-  w.cShape = PTR(const uint8_t, C_SHAPE);
-  w.cLayer = PTR(const uint8_t, C_LAYER);
-  w.cTrigger = PTR(const uint8_t, C_TRIGGER);
-  w.offX = PTR(const float, C_OFF_X);
-  w.offY = PTR(const float, C_OFF_Y);
-  w.radius = PTR(const float, C_RADIUS);
-  w.width = PTR(const float, C_WIDTH);
-  w.height = PTR(const float, C_HEIGHT);
-  w.polyCount = PTR(const uint8_t, C_POLY_COUNT);
-  w.fixtureCount = PTR(const uint16_t, C_FIXTURE_COUNT);
-  w.pvx = PTR(const float, C_PVX);
-  w.pvy = PTR(const float, C_PVY);
-  w.pnx = PTR(const float, C_PNX);
-  w.pny = PTR(const float, C_PNY);
-  w.grid = PTR(const uint8_t, G_GRID);
-  w.stamp = PTR(uint32_t, G_STAMP);
+  world_t w = world_of(t);
   w.rayMask = rayMask;
   w.invCellSize = invCellSize;
   w.cellSize = cellSize;

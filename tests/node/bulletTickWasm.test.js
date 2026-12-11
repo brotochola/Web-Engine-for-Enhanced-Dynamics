@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { BULLET_TICK_VARIANTS, bindBullets, bulletWorld, fillColliders } from '../bench/bulletTickKernel.mjs';
+import {
+  BARELY_GROUP, BARELY_WORLDS, BULLET_TICK_VARIANTS, barelyMet, bindBullets, bulletWorld, fillColliders,
+} from '../bench/bulletTickKernel.mjs';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
@@ -78,10 +80,14 @@ function run(w, size, dtRatio, tick, maxImpacts = size.impacts) {
   }
 }
 
-/** The same tick by the JS and by the kernel, from the same bytes. */
-async function compare(seed, { dtRatio = 1, variant, size = SIZE, maxImpacts, kernelOnly = false } = {}) {
+/** The same tick by the JS and by the kernel, from the same bytes: a world filled from `seed`. */
+function compare(seed, { size = SIZE, ...options } = {}) {
   const w = bulletWorld(size);
   fill(w, seed, size);
+  return bothTicks(w, size, options);
+}
+
+async function bothTicks(w, size, { dtRatio = 1, variant, maxImpacts, kernelOnly = false } = {}) {
   const start = save(w);
   const js = kernelOnly ? null : run(w, size, dtRatio, bulletTickJs, maxImpacts);
   restore(w, start);
@@ -112,6 +118,44 @@ test('compound polygons and chains, turned and off their entities, are hit as th
     const chains = hits.filter((e) => w.views.cShape[e] === 3).length;
     assert.ok(compounds > 10 && chains > 10, `both are hit (${compounds} compounds, ${chains} chains of ${hits.length})`);
     assert.deepEqual(wasm, js);
+  }
+});
+
+// The float32 screen before the exact tests (E-611, wasm/rayScreen.h) may never drop a collider that the bullet meets.
+test('a bullet hits the colliders it barely meets as the JS hits them, in a world of any size', async () => {
+  const size = { ...SIZE, entities: 1600, bullets: 1600 / BARELY_GROUP, perCell: 200 };
+  for (const [cellSize, reach, span] of BARELY_WORLDS) {
+    for (const level of [false, true]) {
+      const rng = mulberry32(cellSize + level);
+      const w = bulletWorld({ ...size, cellSize });
+      const v = w.views;
+      const rays = barelyMet(w, rng, { ...size, cellSize }, reach, span, level);
+      rays.forEach(([x, y, dx, dy, length], i) => {
+        v.bX[i] = x;
+        v.bY[i] = y;
+        v.bRotC[i] = dx;
+        v.bRotS[i] = dy;
+        v.bSpeed[i] = length * 60; // one frame of 1/60 s
+        v.bVx[i] = dx * v.bSpeed[i];
+        v.bVy[i] = dy * v.bSpeed[i];
+        v.bOwner[i] = i * BARELY_GROUP; // the first of its group, which is no collider
+      });
+      let hits = 0;
+      // One collider of each group alone, then all together.
+      for (let k = 2; k <= BARELY_GROUP; k++) {
+        v.bActive.fill(1);
+        rays.forEach(([x, y], i) => { v.bX[i] = x; v.bY[i] = y; });
+        for (let e = 0; e < size.entities; e++) {
+          const one = e % BARELY_GROUP;
+          v.cActive[e] = one === k || (k === BARELY_GROUP && one > 1) ? 1 : 0;
+        }
+        const { js, wasm } = await bothTicks(w, size);
+        assert.deepEqual(wasm, js, `cells of ${cellSize}, ${k === BARELY_GROUP ? 'all' : `collider ${k}`}`);
+        hits += js.returned.length;
+      }
+      // With `level` every collider is on its bullet's way.
+      assert.ok(level ? hits === 1500 : hits > 200 && hits < 1300, `cells of ${cellSize}: ${hits} hits of 1500`);
+    }
   }
 });
 
