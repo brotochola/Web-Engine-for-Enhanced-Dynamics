@@ -1,6 +1,6 @@
 // GPU particles (LAYER_KIND.GPU_PARTICLES): the shared memory one GPU layer lives in. A GPU particle is one
 // record written once, at spawn, by the thread that emits it; the renderer's vertex shader evaluates it from its
-// age (gpuParticleEval.js is the same math in JS). Weed's rule is one writer per shared region, so each layer has
+// age (tests/reference/gpuParticleEval.mjs is the same math in JS). Weed's rule is one writer per shared region, so each layer has
 // one ring per writer thread (the main thread, each logic worker, the particle worker). A ring is a header, its
 // records and its group table (one row per emitGpu call: the slots it wrote, when they live, where they are).
 //
@@ -108,11 +108,6 @@ export function gpuRingCapacities(maxParticles, rings, shares = null) {
     caps[r] = floorPow2(Math.max(64, want));
   }
   return caps;
-}
-
-/** Slot of absolute count `count` in a ring of `capacity` (a power of two). */
-export function gpuSlotOf(count, capacity) {
-  return (count & (capacity - 1)) >>> 0;
 }
 
 /**

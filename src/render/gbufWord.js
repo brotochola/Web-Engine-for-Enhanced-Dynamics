@@ -79,18 +79,6 @@ export function gbufWord(entity, flags, selfShadow) {
   return gbufEntityId(entity) + (flags & 63) * 65536 + (selfShadow & 3) * 4194304;
 }
 
-/** The word's parts, for tests: { id, normals, floor, unshaded, selfShadow }. */
-export function decodeGbufWord(word) {
-  const w = word >>> 0;
-  return {
-    id: w & GBUF_ID_MASK,
-    normals: (w >>> GBUF_FLAGS_SHIFT) & 3,
-    floor: ((w >>> GBUF_FLAGS_SHIFT) & GBUF_FLAGS.FLOOR) !== 0,
-    unshaded: ((w >>> GBUF_UNSHADED_BIT) & 1) !== 0,
-    selfShadow: (w >>> GBUF_SELF_SHIFT) & 3,
-  };
-}
-
 /** The words' third float for a row that stands on its own foot: under every world y. */
 export const GBUF_FOOT_NONE = -(2 ** 100);
 

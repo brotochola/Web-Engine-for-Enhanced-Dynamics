@@ -1675,11 +1675,6 @@ export class GameObject {
     this.prototype._componentAccessorsCreated = true;
   }
 
-  /** True when this type has a Box2D body (RigidBody and/or Collider). */
-  _hasBox2dBody() {
-    return !!(this._hasComponents.RigidBody || this._hasComponents.Collider);
-  }
-
   // ═══════════════════════════════════════════════════════════════════════════
   // PROPERTY ACCESSORS (GETTERS & SETTERS)
   // Grouped by component: Transform → RigidBody → SpriteRenderer → Collider
@@ -2161,10 +2156,6 @@ export class GameObject {
    */
   static setLayers(i, names) {
     applyLayerMaskAt(i, flagsAt(i), layersMaskOf(names));
-  }
-
-  _applyLayerMask(mask) {
-    applyLayerMaskAt(this.index, this._hasComponents, mask);
   }
 
   /**

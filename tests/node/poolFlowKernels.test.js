@@ -1,16 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { BulletPool } from '../../src/core/bulletPool.js';
 import { buildActiveListBuffers, updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs';
-import { Grid } from '../../src/core/grid.js';
-import { Transform } from '../../src/components/transform.js';
-import { Collider } from '../../src/components/collider.js';
-import { Ray } from '../../src/core/ray.js';
 import {
   tickDecorationSwayBuffers,
   checksumRot,
@@ -21,89 +15,6 @@ import {
 function assertApprox(actual, expected, eps, msg) {
   assert.ok(Math.abs(actual - expected) <= eps, msg || `${actual} vs ${expected}`);
 }
-
-function emptyGrid() {
-  Grid.cellSize = 128;
-  Grid.invCellSize = 1 / 128;
-  Grid.gridWidth = 4;
-  Grid.gridHeight = 4;
-  Grid.totalCells = 16;
-  Grid.maxEntitiesPerCell = 8;
-  Grid.cellByteSize = 4 + 8 * 2;
-  Grid._cellIdStride = Grid.cellByteSize / 2;
-  Grid._headerIds = 2;
-  const buf = new ArrayBuffer(Grid.totalCells * Grid.cellByteSize);
-  Grid._gridCounts = new Uint8Array(buf);
-  Grid._gridEntities = new Uint16Array(buf);
-  Transform.active = new Uint8Array(1);
-  Transform.x = new Float32Array(1);
-  Transform.y = new Float32Array(1);
-  Collider.active = new Uint8Array(1);
-  Collider.shapeType = new Uint8Array(1);
-  Collider.offsetX = new Float32Array(1);
-  Collider.offsetY = new Float32Array(1);
-  Collider.radius = new Float32Array(1);
-  Collider.width = new Float32Array(1);
-  Collider.height = new Float32Array(1);
-  Collider.collisionLayer = new Uint8Array(1);
-  Ray._rayGenStamp = new Uint32Array(1);
-}
-
-function tickBullets(pool, liveIndices, liveCount) {
-  BulletPool.initialize(pool);
-  const activeData = new Uint16Array(1 + pool);
-  const opts =
-    liveIndices != null
-      ? { liveIndices, liveCount: liveCount || 0 }
-      : undefined;
-  BulletPool.tick(1, activeData, null, null, 0, opts);
-  return activeData;
-}
-
-test('two-pass bullet collect matches fused scan checksum', () => {
-  const pool = 32;
-  emptyGrid();
-  const sab = new SharedArrayBuffer(BulletComponent.getBufferSize(pool));
-  BulletComponent.initializeArrays(sab, pool);
-  BulletComponent.bulletCount = pool;
-  BulletComponent.active.fill(0);
-  const liveSlots = [1, 7, 19, 30];
-  for (const i of liveSlots) {
-    BulletComponent.active[i] = 1;
-    BulletComponent.x[i] = 10 + i;
-    BulletComponent.y[i] = 5;
-    BulletComponent.prevX[i] = 10 + i;
-    BulletComponent.prevY[i] = 5;
-    BulletComponent.vx[i] = 600;
-    BulletComponent.vy[i] = 0;
-    BulletComponent.speed[i] = 600;
-    BulletComponent.bulletRotC[i] = 1;
-    BulletComponent.bulletRotS[i] = 0;
-    BulletComponent.damage[i] = 1;
-  }
-  const xBefore = liveSlots.map((i) => BulletComponent.x[i]);
-  tickBullets(pool, null, 0);
-  const fusedX = liveSlots.map((i) => BulletComponent.x[i]);
-  for (let n = 0; n < liveSlots.length; n++) {
-    assertApprox(fusedX[n], xBefore[n] + 600 / 60, 1e-4, `fused x[${liveSlots[n]}]`);
-  }
-
-  for (const i of liveSlots) BulletComponent.x[i] = 10 + i;
-  const scratch = new Uint16Array(pool);
-  const n = BulletPool.collectLiveIndices(scratch);
-  assert.equal(n, liveSlots.length);
-  tickBullets(pool, scratch, n);
-  for (let k = 0; k < liveSlots.length; k++) {
-    assertApprox(BulletComponent.x[liveSlots[k]], fusedX[k], 1e-4, `two-pass x[${liveSlots[k]}]`);
-  }
-
-  for (const i of liveSlots) BulletComponent.x[i] = 10 + i;
-  const given = new Uint16Array(liveSlots);
-  tickBullets(pool, given, given.length);
-  for (let k = 0; k < liveSlots.length; k++) {
-    assertApprox(BulletComponent.x[liveSlots[k]], fusedX[k], 1e-4, `live-given x[${liveSlots[k]}]`);
-  }
-});
 
 test('decoration sway scan matches compact snapshot checksum', () => {
   const pool = 64;

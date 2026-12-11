@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  LATHE_PROFILE_FLOATS, LATHE_RINGS, LATHE_TEXELS, latheProfileLayout, measureLatheProfile, writeLatheRow,
+  LATHE_PROFILE_FLOATS, LATHE_RINGS, LATHE_TEXELS, latheProfileLayout, measureLatheProfile,
 } from '../../src/render/latheProfile.js';
 import { FOOTPRINT_TEXELS, measureStandingBase } from '../../src/render/frameBase.js';
 
@@ -88,18 +88,6 @@ test('an empty frame has no profile (0 rings), and a profile is written where it
 test('the profiles\' texture: a profile a row of LATHE_TEXELS (the footprints\' shape), wrapped past the largest side', () => {
   assert.equal(LATHE_TEXELS, 1 + LATHE_RINGS / 2);
   assert.equal(LATHE_TEXELS, FOOTPRINT_TEXELS);
-  const profile = new Float32Array(LATHE_PROFILE_FLOATS);
-  measureLatheProfile(tree.opaque, TREE_W, TREE_H, measureStandingBase(tree.opaque, TREE_W, TREE_H), profile);
-  const texture = new Float32Array(4 * LATHE_PROFILE_FLOATS).fill(9);
-  writeLatheRow(texture, 2, profile);
-  assert.deepEqual(texture.subarray(2 * LATHE_PROFILE_FLOATS, 3 * LATHE_PROFILE_FLOATS), profile);
-  writeLatheRow(texture, 1, null);
-  assert.ok(texture.subarray(LATHE_PROFILE_FLOATS, 2 * LATHE_PROFILE_FLOATS).every((v) => v === 0));
-  // A row of another array of profiles.
-  const many = new Float32Array(2 * LATHE_PROFILE_FLOATS);
-  many.set(profile, LATHE_PROFILE_FLOATS);
-  writeLatheRow(texture, 0, many, LATHE_PROFILE_FLOATS);
-  assert.deepEqual(texture.subarray(0, LATHE_PROFILE_FLOATS), profile);
   assert.deepEqual(latheProfileLayout(3000), { perRow: 1, width: LATHE_TEXELS, height: 3000 });
   // 20 000 frames on a 4096 side: 5 a texture row, profile p at texel 9 (p % 5), row p / 5 (the same floats as one a row).
   const wide = latheProfileLayout(20000, 4096);

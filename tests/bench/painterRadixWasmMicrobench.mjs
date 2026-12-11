@@ -43,7 +43,8 @@
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { layoutRegions, NULL_GUARD_BYTES, painterStateLayout, painterStateRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from './benchMath.js';
-import { VARIANTS, loadPainterRadix, painterRadixVariant, wasmPainterState } from '../../src/render/painterRadixClient.js';
+import { wasmPainterState } from '../../src/render/painterRadixClient.js';
+import { VARIANTS, loadPainterVariants, painterRadixVariant } from '../reference/painterVariants.mjs';
 import { createPainterState, radixPainterOrder, reinsertChangedSlots } from '../reference/painterJs.mjs';
 
 export const SEED = 0x9a1e7;
@@ -194,7 +195,7 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
   const buffer = memory.buffer;
   const R = layout.regions;
   // Every variant: the test module (N-303 CR-11), unless the caller names one.
-  const kernel = await loadPainterRadix(memory, url ?? new URL('../fixtures/wasm/painterRadix.wasm', import.meta.url));
+  const kernel = await loadPainterVariants(memory, url);
 
   const data = {};
   for (const c of cases) {

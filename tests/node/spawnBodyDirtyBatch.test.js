@@ -14,7 +14,8 @@ import {
   markBodyDirty,
   openBodyDirtyBatch,
 } from '../../src/box2d/box2dBodySync.js';
-import { pushFreeIndex, resetFreeList } from '../../src/util/atomicFreeList.js';
+import { resetFreeList } from '../../src/util/atomicFreeList.js';
+import { pushFreeIndex } from '../helpers/freeList.mjs';
 
 // E-487. A spawn's window saved its marks and published them at its end, then its LIFECYCLE after its activation: two
 // publishes, four Atomics.or. The spawning slot's own marks now wait for the activation and go out with its LIFECYCLE

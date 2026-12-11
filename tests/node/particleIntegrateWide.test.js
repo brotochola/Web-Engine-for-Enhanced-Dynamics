@@ -18,7 +18,7 @@ import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { bindParticleIntegrate, integrateParticlesWasm } from '../../src/workers/particleIntegrateClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { compareIntegrateStates, INTEGRATE_COMPARED_COLUMNS, integrateF32Tolerance } from '../bench/particleIntegrateWasmMicrobench.mjs';
-import { instantiateKernel } from '../bench/wasmKernelHelpers.mjs';
+import { instantiateBothForms } from '../helpers/doubleKernels.mjs';
 import { liveSlots, particleBytes, randomParticle } from '../helpers/particlePoolStates.mjs';
 
 const pc = ParticleComponent;
@@ -69,7 +69,7 @@ const L32 = layoutOf('w', 4);
 const L16 = layoutOf('n', 2);
 // The shipped bind writes the column table and the EXPO tables; the bindings below take its place for each width.
 await bindParticleIntegrate(memory, L16, pc, SMALL);
-const k = instantiateKernel('particleIntegrate', memory);
+const k = instantiateBothForms('particleIntegrate', memory);
 
 function binding(name, L, Slot, n) {
   return {

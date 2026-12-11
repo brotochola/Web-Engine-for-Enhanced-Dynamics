@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Layer, reservedLookUniformFloatCount } from '../../src/core/layer.js';
+import { Layer } from '../../src/core/layer.js';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
@@ -1000,7 +1000,6 @@ test('compute FrameData is prefix + scene uniforms, not reserved look slots', ()
     );
     const fire = Layer.get('fire');
     const map = Layer._uniformMaps[fire.id];
-    assert.equal(reservedLookUniformFloatCount(), 18);
     assert.equal(map.uTime.offset, 0);
     assert.equal(map.uRise.offset, 18);
     assert.equal(map.uCellSize.offset, 19);

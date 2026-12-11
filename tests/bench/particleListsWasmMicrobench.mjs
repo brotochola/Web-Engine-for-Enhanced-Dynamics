@@ -7,13 +7,12 @@
  *
  *   base  buildActiveAndVisibleListBuffers / …Turned (tests/reference/particleIntegrate.mjs), with the
  *         worker's local index list and the two published lists, as the particle worker calls them
- *   wasm  buildParticleListsWasm (src/workers/particleListsClient.js): build_lists /
- *         build_lists_turned (wasm/particleLists.c, f64x2 on full 16-slot blocks) writing the
- *         published lists only, the integrate's input being the published active list; what the
- *         particle worker binds with wasm.particleListsF32 false
- *   wasm-f32x4  the same wrapper around build_lists_f32x4 / build_lists_turned_f32x4 (wasm/particleLists.c):
- *               the screen test in float32, four particles per f32x4 on a full block; what the worker
- *               binds by default (bindParticleLists' `f32`)
+ *   wasm  buildParticleListsWasm (src/workers/particleListsClient.js) around the double-precision build_lists /
+ *         build_lists_turned (wasm/test/particleListsDouble.c, f64x2 on full 16-slot blocks) writing the
+ *         published lists only, the integrate's input being the published active list
+ *   wasm-f32x4  the shipped builds, what the particle worker binds: the same wrapper around build_lists_f32x4 /
+ *               build_lists_turned_f32x4 (wasm/particleLists.c): the screen test in float32, four particles per
+ *               f32x4 on a full block
  *
  * Both run on the particle memory the scene builds (createParticleMemory). E-80's kernel sitting
  * also timed a scalar build (every particle alone, in double): f64x2 beat it 25/25 in the dense cases.
@@ -23,10 +22,10 @@
  * Cases, one process each variant (runKernelVariants.mjs alternates them and rejects a checksum that
  * differs; the checksum covers both lists and every isItOnScreen byte after each case). base and wasm
  * hash their own lists (E-80: identical). A float32 variant's test can put a particle within a float32
- * rounding of a box edge on the other side, so in its process the shipped kernel builds each case first
+ * rounding of a box edge on the other side, so in its process the double kernel builds each case first
  * and gives the checksum, then the variant builds the same case and compareListBuilds checks it: the same
  * active list, every flag the same except for particles within listFlipSlack of an edge, and the visible
- * list its flags in active-list order. The checksum is the shipped kernel's (wasm's) when every case
+ * list its flags in active-list order. The checksum is the double kernel's (wasm's) when every case
  * passes, and a string naming the first difference when one does not.
  *   stress  the scene's camera: zoom 0.3 at the origin on 1920 × 1080, the whole world in view
  *   zoomed  zoom 1 at the world's centre: about a quarter of the particles in view, in no order
@@ -43,6 +42,7 @@
  */
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { bindDoubleLists } from '../helpers/doubleKernels.mjs';
 import {
   buildActiveAndVisibleListBuffers,
   buildActiveAndVisibleListBuffersTurned,
@@ -63,14 +63,13 @@ export const LISTS_F32_EXPORTS = Object.freeze({
 });
 
 /**
- * The shipped bindings, as the particle worker makes them: `wasm` with wasm.particleListsF32 off (the double
- * builds), `wasm-f32x4` with it on (bindParticleLists' `f32`). buildParticleListsWasm calls either.
- * `f32: false` leaves the float32 binding out.
+ * The bindings buildParticleListsWasm calls: `wasm`, the double builds, and `wasm-f32x4`, the shipped ones as the
+ * particle worker binds them (left out with `f32: false`).
  */
 export async function bindListKernels(memory, layout, pc, { f32: withF32 = true } = {}) {
-  const wasm = await bindParticleLists(memory, layout, pc, { f32: false });
-  const out = { wasm };
+  const out = { wasm: await bindDoubleLists(memory, layout, pc) };
   if (!withF32) return out;
+  // A src/ before N-303's close-out takes the option; today's has no other form.
   out['wasm-f32x4'] = await bindParticleLists(memory, layout, pc, { f32: true });
   return out;
 }
@@ -81,7 +80,7 @@ const F32_STEP = 2 ** -24; // half a float32 step, relative
  * How close to an edge of the box a live particle's double screen coordinate must be for the float32 test
  * to see it on the other side: four times a first-order bound on the float32 rounding of the camera terms,
  * the products and sums, and the bound itself. Returns null when no edge is that close (its flag must
- * then match the shipped kernel's), else { dist, slack } for the nearest such edge. `cam` is a case's
+ * then match the double kernel's), else { dist, slack } for the nearest such edge. `cam` is a case's
  * camera (caseCamera): bounds, rotation, rc, rs, limW, limH, and the canvas size w, h.
  */
 export function listFlipSlack(x, y, height, cam) {
@@ -139,23 +138,23 @@ export function snapshotLists(activeData, visibleData, on, n) {
 }
 
 /**
- * A float32 build against the shipped one on the same positions: the same active list; every slot's flag
+ * A float32 build against the double one on the same positions: the same active list; every slot's flag
  * the same, except a live particle within listFlipSlack of an edge (counted in stats.flips, its distance
  * as a share of the slack in stats.worst); the visible list the live flags in active-list order. Returns
  * the first difference, or null.
  */
 export function compareListBuilds(ref, got, x, y, z, cam, stats = { flips: 0, worst: 0 }) {
-  if (ref.active.length !== got.active.length) return `active count: shipped ${ref.active[0]}, variant ${got.active[0]}`;
+  if (ref.active.length !== got.active.length) return `active count: double ${ref.active[0]}, variant ${got.active[0]}`;
   for (let k = 1; k < ref.active.length; k++) {
-    if (ref.active[k] !== got.active[k]) return `active[${k}]: shipped ${ref.active[k]}, variant ${got.active[k]}`;
+    if (ref.active[k] !== got.active[k]) return `active[${k}]: double ${ref.active[k]}, variant ${got.active[k]}`;
   }
   const live = new Uint8Array(ref.on.length);
   for (let k = 1; k < ref.active.length; k++) live[ref.active[k]] = 1;
   for (let i = 0; i < ref.on.length; i++) {
     if (ref.on[i] === got.on[i]) continue;
-    if (!live[i]) return `isItOnScreen[${i}] of a dead slot: shipped ${ref.on[i]}, variant ${got.on[i]}`;
+    if (!live[i]) return `isItOnScreen[${i}] of a dead slot: double ${ref.on[i]}, variant ${got.on[i]}`;
     const near = listFlipSlack(x[i], y[i], z[i], cam);
-    if (!near) return `isItOnScreen[${i}] at (${x[i]}, ${y[i]}), ${z[i]} high: shipped ${ref.on[i]}, variant ${got.on[i]}, no edge within the slack`;
+    if (!near) return `isItOnScreen[${i}] at (${x[i]}, ${y[i]}), ${z[i]} high: double ${ref.on[i]}, variant ${got.on[i]}, no edge within the slack`;
     stats.flips++;
     if (near.dist / near.slack > stats.worst) stats.worst = near.dist / near.slack;
   }
@@ -307,7 +306,7 @@ async function main() {
     pc.isItOnScreen.fill(0);
     let activeCount;
     if (f32) {
-      // The shipped kernel gives the checksum; the variant's build of the same case must agree with it.
+      // The double kernel gives the checksum; the variant's build of the same case must agree with it.
       build(c.n, c.camera, kernels.wasm);
       sum = Math.imul(sum ^ checksum(activeData, visibleData, c.n), 16777619) >>> 0;
       const ref = snapshotLists(activeData, visibleData, pc.isItOnScreen, c.n);
@@ -343,7 +342,7 @@ async function main() {
     counts,
     blocks,
     checksum: violation ?? sum,
-    // Float32 variants: flags that differ from the shipped kernel's, each within listFlipSlack of an edge.
+    // Float32 variants: flags that differ from the double kernel's, each within listFlipSlack of an edge.
     flips: f32 ? flipStats : null,
     wasmTier: tier,
     machine: machineState(),

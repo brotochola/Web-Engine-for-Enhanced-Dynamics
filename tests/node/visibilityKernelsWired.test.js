@@ -188,7 +188,6 @@ test('the scratch, the bins and the row\'s scratch are views on the visibility m
   const { pre } = await bootPreRender(scene);
   const k = pre._visSweep;
   assert.ok(k, 'the sweep kernel is bound');
-  assert.equal(k.variant, 'f32', 'the float32 export by default');
   const buffer = pre._visMemory.buffer;
   // The gather's lists, the polygon the sweep leaves with what each vertex's ray hit, the occluders' codes and the
   // polar bins' owners the rows are written from, and the row the kernel writes (every length it is copied by).
@@ -203,9 +202,6 @@ test('the scratch, the bins and the row\'s scratch are views on the visibility m
   for (const rows of pre._wallRowBuffers) assert.equal(rows.place.length, scene.entities, 'a row\'s place per entity');
   const bins = polarBinArrays();
   assert.ok(!bins.own && bins.dist.buffer === buffer && bins.owner.buffer === buffer, 'the polar bins are in the memory');
-
-  const simd = await bootPreRender(scene, { doubleSweep: true });
-  assert.equal(simd.pre._visSweep.variant, 'simd', 'doubleSweep: the double SIMD export');
 });
 
 for (const [name, wasm, relative] of [

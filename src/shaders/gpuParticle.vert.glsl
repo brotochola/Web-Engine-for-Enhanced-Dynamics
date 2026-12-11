@@ -1,5 +1,5 @@
 // GPU particles (LAYER_KIND.GPU_PARTICLES): every frame each particle is computed from its spawn record and its
-// age, nothing is uploaded but new records. src/util/gpuParticleEval.js is the same math in JS; the record layout
+// age, nothing is uploaded but new records. tests/reference/gpuParticleEval.mjs is the same math in JS; the record layout
 // is src/util/gpuParticleLayout.js (GPU_REC).
 in vec2 aQuad;      // corner, 0..1
 in vec4 aMove;      // x0, y0, vx, vy                    (px, px/frame)

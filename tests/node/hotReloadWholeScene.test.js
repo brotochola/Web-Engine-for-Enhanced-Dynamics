@@ -8,7 +8,7 @@ import { applySavePayloadToScene } from '../../src/core/save/saveGame.js';
 import { GameObject, bindLogicWorkerRef } from '../../src/core/gameObject.js';
 import { resetEntity, popEntity } from '../../src/util/atomicFreeList.js';
 import { savePopulation } from '../bench/saveEncodeMicrobench.mjs';
-import { entityTable } from '../helpers/saveTable.mjs';
+import { entityTable, restoreSave } from '../helpers/saveTable.mjs';
 
 // A hot reload must bring the whole scene back: every entity, serializable or
 // not (Boids lost all 40000 boids, Predator its barrels), each at its own index.
@@ -117,7 +117,7 @@ test('logic0 puts each entity back at its own index on a hot restore, and warns 
   console.warn = (...a) => warnings.push(a.join(' '));
   try {
     const records = [entityTable('Boid', [11, 12, 99, 98, 97])];
-    const reply = worker._restoreSave({ serializableClassNames: ['Boid'], entities: records, exactIndices: true });
+    const reply = restoreSave(worker, { serializableClassNames: ['Boid'], entities: records, exactIndices: true });
     assert.deepEqual(spawns, [11, 12, -1, -1, -1], 'own index when it is the class’s, else from the pool');
     assert.equal(reply.restored, 3);
     assert.equal(reply.failed, 2);
@@ -125,7 +125,7 @@ test('logic0 puts each entity back at its own index on a hot restore, and warns 
 
     spawns.length = 0;
     full = -10;
-    worker._restoreSave({ serializableClassNames: ['Boid'], entities: [entityTable('Boid', [11, 12])] });
+    restoreSave(worker, { serializableClassNames: ['Boid'], entities: [entityTable('Boid', [11, 12])] });
     assert.deepEqual(spawns, [-1, -1], 'a player save lets the pool choose');
     assert.deepEqual(hotFlags, [true, true, true, true, true, false, false], 'onSpawned is skipped on a hot restore only');
   } finally {
@@ -205,10 +205,10 @@ test('a hot restore pins each entity to its saved worker; the rest go where thei
   worker.processListUpdates = () => {};
   try {
     const entities = [entityTable('Manager', [0, 1])];
-    worker._restoreSave({ serializableClassNames: ['Manager'], entities, exactIndices: true, spawnPins: { indices: Uint32Array.of(0), workers: Int32Array.of(1) } });
+    restoreSave(worker, { serializableClassNames: ['Manager'], entities, exactIndices: true, spawnPins: { indices: Uint32Array.of(0), workers: Int32Array.of(1) } });
     assert.deepEqual(configs.map((c) => c.forceProcessOnLogicWorker), [1, undefined]);
     configs.length = 0;
-    worker._restoreSave({ serializableClassNames: ['Manager'], entities, exactIndices: true });
+    restoreSave(worker, { serializableClassNames: ['Manager'], entities, exactIndices: true });
     assert.deepEqual(configs.map((c) => c.forceProcessOnLogicWorker), [undefined, undefined], 'no pins saved: classes decide');
   } finally {
     GameObject._spawnAt = real.spawnAt;

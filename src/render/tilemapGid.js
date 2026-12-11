@@ -1,7 +1,7 @@
 /**
  * CPU contract for native GPU tilemaps.
- * Pages the Tiled GID SAB into RGBA8 (same 4 bytes, little-endian) and
- * decodes flip flags the same way the GLSL/WGSL fragment shaders do.
+ * Pages the Tiled GID SAB into RGBA8 (a GID's 4 bytes, little-endian) with
+ * the flip flags where the GLSL/WGSL fragment shaders read them.
  */
 
 /**
@@ -47,11 +47,6 @@ export function gidPageSize(pageRect) {
   const pageW = (pageRect.maxX | 0) - (pageRect.minX | 0);
   const pageH = (pageRect.maxY | 0) - (pageRect.minY | 0);
   return { pageW, pageH };
-}
-
-/** @param {number} pageW @param {number} pageH */
-export function gidPageByteLength(pageW, pageH) {
-  return (pageW | 0) * (pageH | 0) * 4;
 }
 
 /**
@@ -147,52 +142,6 @@ export function gidPageQuads(layers, mapW, pageRect, tileW, tileH, chunk = TILEM
 }
 
 /**
- * Pack a map-local tile rect into RGBA8 (byte-identical to Int32 little-endian).
- * @param {ArrayLike<number>} layerInt32 row-major mapW * mapH
- * @param {number} mapW
- * @param {{ minX: number, minY: number, maxX: number, maxY: number }} pageRect
- * @param {Uint8Array} outUint8
- * @returns {number} bytes written
- */
-export function packGidPageRgba8(layerInt32, mapW, pageRect, outUint8) {
-  const mw = mapW | 0;
-  const minX = pageRect.minX | 0;
-  const minY = pageRect.minY | 0;
-  const maxX = pageRect.maxX | 0;
-  const maxY = pageRect.maxY | 0;
-  const pageW = maxX - minX;
-  const pageH = maxY - minY;
-  const need = gidPageByteLength(pageW, pageH);
-  if (!outUint8 || outUint8.length < need) {
-    throw new Error(`packGidPageRgba8: out needs ${need} bytes`);
-  }
-  if (pageW <= 0 || pageH <= 0) return 0;
-  const cells = pageW * pageH;
-  if ((outUint8.byteOffset & 3) === 0 && typeof layerInt32.subarray === 'function') {
-    const out32 = new Uint32Array(outUint8.buffer, outUint8.byteOffset, cells);
-    let dest = 0;
-    for (let y = minY; y < maxY; y++) {
-      const row = y * mw + minX;
-      out32.set(layerInt32.subarray(row, row + pageW), dest);
-      dest += pageW;
-    }
-    return cells * 4;
-  }
-  let o = 0;
-  for (let y = minY; y < maxY; y++) {
-    const row = y * mw;
-    for (let x = minX; x < maxX; x++) {
-      const raw = layerInt32[row + x] >>> 0;
-      outUint8[o++] = raw & 255;
-      outUint8[o++] = (raw >>> 8) & 255;
-      outUint8[o++] = (raw >>> 16) & 255;
-      outUint8[o++] = (raw >>> 24) & 255;
-    }
-  }
-  return o;
-}
-
-/**
  * E-432: the most layers one draw composites over a page: a stack entry names its layer in 3 bits.
  */
 export const TILEMAP_GID_LAYERS_PER_DRAW = 8;
@@ -219,7 +168,7 @@ export function gidLayersPerDraw(pageH, maxSide) {
 
 /**
  * E-432: one draw's GID texture: each tile's stack of the layers that have a tile there, the top one first. Entry s of
- * the page's tile (x, y) is texel (x, s * pageH + y), RGBA8 as packGidPageRgba8 writes a GID, holding the GID with
+ * the page's tile (x, y) is texel (x, s * pageH + y), RGBA8 (the GID's 4 bytes, little-endian), holding the GID with
  * Tiled's flip flags and its layer's index in `layers` (0, the bottom one) at TILEMAP_GID_STACK_LAYER_SHIFT; a tile
  * with fewer entries than the depth ends with a 0. The shader reads a pixel's stack until an opaque texel or its end,
  * so a layer with no tile there costs it nothing (a texture with every layer's page in turn cost it a fetch a layer: on

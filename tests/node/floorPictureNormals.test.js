@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeNormalByte, floorBringsMaps, floorMapsProblem, pictureNormalPage, tilesetNormalPage } from '../../src/render/floorNormals.js';
+import { floorBringsMaps, floorMapsProblem, pictureNormalPage, tilesetNormalPage } from '../../src/render/floorNormals.js';
+import { decodeNormalByte } from '../reference/shaderReads.mjs';
 import { layerBringsFloorMaps, layerFloorMapsProblem, loadFloorPictures } from '../../src/core/floorPictureLoad.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { PixiScenery } from '../../src/render/pixi/scenery.js';

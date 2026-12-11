@@ -1,12 +1,12 @@
 /**
  * DBG-12: every lighting, sun and camera config key, and every layer kind, has a place in the debug UI or a line in
- * NOT_SHOWN with its reason (src/core/debug/debugUiCoverage.js), so a new option cannot land without either.
+ * NOT_SHOWN with its reason (tests/helpers/debugUiCoverage.mjs), so a new option cannot land without either.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { CAMERA_DEFAULTS, LAYER_KIND, LIGHTING_DEFAULTS, SUN_DEFAULTS } from '../../src/util/configDefaults.js';
-import { NOT_SHOWN, SUN_SHOWN } from '../../src/core/debug/debugUiCoverage.js';
+import { NOT_SHOWN, SUN_SHOWN } from '../helpers/debugUiCoverage.mjs';
 import { LIGHT_OPTIONS_NOT_SHOWN, lightingOptionRows } from '../../src/core/debug/panels/lightPanel.js';
 import { cameraProjectionText } from '../../src/core/debug/panels/cameraSection.js';
 import { layerDetailsText } from '../../src/core/debug/panels/layersPanel.js';

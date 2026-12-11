@@ -4,24 +4,22 @@
 // drives the stress scene's seeded emits under a camera that changes every few frames (none yet,
 // plain, turned, zoomed out), runs the worker's own list build and integrate each frame and posts
 // every frame's checksum of both published lists, every isItOnScreen byte and the particle state
-// (`sums`), and of the active list and the particle state alone (`activeSums`). `f32` false binds the double
-// build (build_lists) in the float32 one's place; left out, the worker's own (float32) stays. Each thread has
-// its own component statics.
+// (`sums`), and of the active list and the particle state alone (`activeSums`). `double` puts the double-precision
+// builds (doubleKernels.mjs) in the place of the worker's own. Each thread has its own component statics.
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { Camera } from '../../src/core/camera.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { bindParticleIntegrate } from '../../src/workers/particleIntegrateClient.js';
-import { bindParticleLists } from '../../src/workers/particleListsClient.js';
 import { createParticleMemory } from '../../src/util/particleMemory.js';
 import { poolFreeListTopBytes, poolSlotBytes } from '../../src/util/poolSlotWidth.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { checksum, emitConfig, PARTICLE_EASES } from '../bench/particleIntegrateWasmMicrobench.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installParticleJs } from '../reference/particleWorkerJs.mjs';
+import { bindDoubleIntegrate, bindDoubleLists } from './doubleKernels.mjs';
 
-const { lists, integrate, f32, n, frames, burst, perFrame } = workerData;
+const { lists, integrate, double, n, frames, burst, perFrame } = workerData;
 const W = 1280;
 const H = 720;
 // [zoom, x, y, rotation] for each run of five frames; null: the camera is not ready yet.
@@ -53,9 +51,9 @@ await initWorker(worker, {
   },
 });
 // The double integrate: its state is the JS integrate's bit for bit, so the lists alone decide the sums.
-worker._wasmIntegrate = await bindParticleIntegrate(mem.memory, mem.layout, ParticleComponent, n, { f32: false });
+worker._wasmIntegrate = await bindDoubleIntegrate(mem.memory, mem.layout, ParticleComponent, n);
 worker.particlesToStamp = worker._wasmIntegrate.stamp;
-if (f32 === false) worker._wasmLists = await bindParticleLists(mem.memory, mem.layout, ParticleComponent, { f32: false });
+if (double) worker._wasmLists = await bindDoubleLists(mem.memory, mem.layout, ParticleComponent);
 if (!lists || !integrate) installParticleJs(worker, { integrate: !integrate, lists: !lists });
 
 function camera(spec) {
@@ -114,7 +112,6 @@ parentPort.postMessage({
   sums,
   activeSums,
   lists: lists && Boolean(worker._wasmLists),
-  listsF32: worker._wasmLists ? worker._wasmLists.f32 : null,
   listsSlotBytes: worker._wasmLists ? worker._wasmLists.slotBytes : null,
   listClass: worker.activeParticlesData.constructor.name,
   maxIndex,

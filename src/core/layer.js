@@ -91,22 +91,6 @@ export const RESERVED_LOOK_UNIFORMS = {
     uGbufSize: { value: [0, 0], type: 'vec2<f32>' },
 };
 
-/**
- * SAB float count of {@link RESERVED_LOOK_UNIFORMS} with the same vec2/vec4 pad
- * as {@link Layer._allocateUniformSAB}.
- */
-export function reservedLookUniformFloatCount() {
-    let floatCount = 0;
-    const names = Object.keys(RESERVED_LOOK_UNIFORMS);
-    for (let i = 0; i < names.length; i++) {
-        const size = Layer._getUniformSize(RESERVED_LOOK_UNIFORMS[names[i]].type);
-        if (size === 2) floatCount = (floatCount + 1) & ~1;
-        else if (size >= 3) floatCount = (floatCount + 3) & ~3;
-        floatCount += size;
-    }
-    return floatCount;
-}
-
 /** Panel hint keys carried into metadata (LayersPanel widgets). */
 const UNIFORM_HINT_KEYS = ['min', 'max', 'step', 'label', 'tip', 'negate', 'widget'];
 

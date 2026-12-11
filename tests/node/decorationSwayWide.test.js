@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { compareSwayStates, setupSwayKernel, SWAY_SLOTS, swayDecorationsWasm, TRIG_IMPULSE } from '../bench/decorationSwayWasmMicrobench.mjs';
-import { instantiateKernel } from '../bench/wasmKernelHelpers.mjs';
+import { instantiateBothForms } from '../helpers/doubleKernels.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 import { DT, frameDelta, K_MAX, LIST_CAPS, N, PHASES, pickSnapshot, rng, scramble, setGrid, stateViews, useWideParents } from '../helpers/decorationSwayScenarios.mjs';
 
@@ -34,7 +34,7 @@ function firstDiff(a, b) {
 async function frames(each) {
   const s = await setupSwayKernel({ n: N, k: 100, kMax: K_MAX, listCap: 1024, seed: 0x5ee0, slotBytes: 4 });
   const w = s.worker;
-  const k = instantiateKernel('decorationSway', s.memory);
+  const k = instantiateBothForms('decorationSway', s.memory);
   const mem = new Uint8Array(s.buffer, 0, s.layout.bytes);
   const r = rng(0xdec1);
   let frame = 0;

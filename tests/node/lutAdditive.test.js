@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  TEX_LUT_FLOATS, TEX_LUT_RGBA_WIDTH, lutFlagTexels, packTextureLutRgba, textureLutLayout, textureLutPerRow,
+  TEX_LUT_FLOATS, TEX_LUT_RGBA_WIDTH, lutFlagTexels, packTextureLutRgba, textureLutLayout,
 } from '../../src/render/instancedSpriteBatch.js';
+import { textureLutPerRow } from '../reference/shaderReads.mjs';
 import { TEX_LUT_FLAG_BITS } from '../../src/render/frameBase.js';
 import { BUILTIN_TEXTURES } from '../../src/core/atlas/atlasBuiltins.js';
 import { readEngineShader } from './engineShaderSources.mjs';

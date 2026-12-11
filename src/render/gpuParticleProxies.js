@@ -14,7 +14,6 @@
 // target, keyed by the group furthest back.
 
 import { DECORATION_Y_SORT_SCALE, PARTICLE_SORT_BIAS } from '../util/configDefaults.js';
-import { orderSortKey, spriteYSortKey } from '../util/sortIndexByKey.js';
 import {
   GPU_GROUP, GPU_GROUP_WORDS, GPU_RING, PROXY, PROXY_ENTRY_WORDS, PROXY_HEADER_INTS, PROXY_KIND, PROXY_MAX_ENTRIES,
 } from '../util/gpuParticleLayout.js';
@@ -101,14 +100,6 @@ export function sortByKey(order, scratch, keys, n) {
     dst = t;
   }
   if (src !== order) for (let i = 0; i < n; i++) order[i] = src[i];
-}
-
-/**
- * The painter key of a group whose ground y is `sortY` (see the header), as the queue's Float32 column holds
- * keys. `band` is zSortBand(worldHeight).
- */
-export function groupSortKey(sortY, band) {
-  return Math.fround(orderSortKey(spriteYSortKey(sortY, DECORATION_Y_SORT_SCALE) + PARTICLE_SORT_BIAS, 0, true, band));
 }
 
 /** `a` with `old` copied to its start. */
@@ -234,8 +225,8 @@ export class ProxyCollector {
           const maxY = ring.groups[b + GPU_GROUP.MAX_Y_F];
           if (view !== null && (maxX < view[0] || minX > view[2] || maxY < view[1] || minY > view[3])) continue;
           if (n === this.cap) this._grow(n + 1);
-          // groupSortKey, written out: its double came back boxed from the call. floor(y + 0.5) is its
-          // Math.round for a float32 y, and the entities' zIndex band is 0.
+          // The header's key, as the queue's Float32 column holds keys, written out: a function's double came back boxed.
+          // floor(y + 0.5) is spriteYSortKey's Math.round for a float32 y, and the entities' zIndex band is 0.
           this.keys[n] = Math.fround(
             Math.floor(ring.groups[b + GPU_GROUP.SORT_Y_F] + 0.5) * DECORATION_Y_SORT_SCALE + PARTICLE_SORT_BIAS
           );

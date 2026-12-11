@@ -11,8 +11,8 @@ import {
   packColliderFill,
   packColliderFillPoseOnly,
   COLLIDER_FILL_FLOATS,
-  colliderFillCanSkipPack,
-  copyMeshFillPoseScratch,
+  colliderFillEpochsMatch,
+  trackMeshFillPose,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
 
@@ -367,23 +367,31 @@ skipViews.meshActive.fill(1);
 skipViews.meshVisible.fill(1);
 skipViews.rotC.fill(1);
 skipViews.fixtureRevision[0] = 7;
+// Every pose column, as Pixi's views have them: trackMeshFillPose's own loop, not the one for views short of a column.
+skipViews.liveX = new Float32Array(SKIP_N);
+skipViews.liveY = new Float32Array(SKIP_N);
+skipViews.liveRotC = new Float32Array(SKIP_N).fill(1);
+skipViews.liveRotS = new Float32Array(SKIP_N);
+skipViews.rbStatic = new Uint8Array(SKIP_N);
 const skipPrev = {};
-copyMeshFillPoseScratch(skipViews, skipPrev);
-if (!colliderFillCanSkipPack(skipViews, 7, skipPrev)) {
+trackMeshFillPose(skipViews, skipPrev);
+/** What customLayers.js asks each frame before it packs a MESH layer: nothing moved since skipPrev's frame. */
+const canSkipPack = () => trackMeshFillPose(skipViews, skipPrev) === 0 && colliderFillEpochsMatch(skipViews, 7);
+if (!canSkipPack()) {
   throw new Error('skip kernel expected a clean skip');
 }
-const skipTimed = timeIt('colliderFillCanSkipPack_6500', (iterations) => {
-  for (let i = 0; i < iterations; i++) colliderFillCanSkipPack(skipViews, 7, skipPrev);
+const skipTimed = timeIt('meshLayerSkip_6500', (iterations) => {
+  for (let i = 0; i < iterations; i++) canSkipPack();
 }, { iterations: 400, warmup: 40, reps: 5 });
 payload.skip = { pool: SKIP_N, ...skipTimed };
 
 skipViews.paintEpoch = new Uint32Array([7]);
 skipViews.lastPaintEpoch = 7;
-if (!colliderFillCanSkipPack(skipViews, 7, skipPrev)) {
+if (!canSkipPack()) {
   throw new Error('skip kernel expected a clean paintEpoch skip');
 }
-const skipEpochTimed = timeIt('colliderFillCanSkipPack_6500_epoch', (iterations) => {
-  for (let i = 0; i < iterations; i++) colliderFillCanSkipPack(skipViews, 7, skipPrev);
+const skipEpochTimed = timeIt('meshLayerSkip_6500_epoch', (iterations) => {
+  for (let i = 0; i < iterations; i++) canSkipPack();
 }, { iterations: 400, warmup: 40, reps: 5 });
 payload.skipEpoch = { pool: SKIP_N, ...skipEpochTimed };
 

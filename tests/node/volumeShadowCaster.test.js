@@ -207,24 +207,24 @@ test('a volume joins its layer and stays there when the entity changes layer', (
   volume(1).setBox(10, 10, 10);
   assert.ok(MeshRenderer.layerMask[1] & bit);
   const entity = { index: 1, _hasComponents: { MeshRenderer: true, ShadowCaster: true } };
-  GameObject.prototype._applyLayerMask.call(entity, Layer.entitiesMask());
+  GameObject.prototype.setLayers.call(entity, ['entities']);
   assert.equal(MeshRenderer.layerMask[1], Layer.entitiesMask() | bit);
   const plain = { index: 2, _hasComponents: { MeshRenderer: true } };
-  GameObject.prototype._applyLayerMask.call(plain, Layer.entitiesMask());
+  GameObject.prototype.setLayers.call(plain, ['entities']);
   assert.equal(MeshRenderer.layerMask[2], Layer.entitiesMask(), 'a mesh without a volume is routed as before');
 });
 
 test('an entity with no volume stays off the layer, where its collider would fill in black', () => {
   const bit = Layer.bit(Layer.get(VOLUME_LAYER).id);
   const entity = { index: 1, _hasComponents: { MeshRenderer: true, ShadowCaster: true } };
-  GameObject.prototype._applyLayerMask.call(entity, Layer.entitiesMask());
+  GameObject.prototype.setLayers.call(entity, ['entities']);
   assert.equal(MeshRenderer.layerMask[1] & bit, 0, 'never had a volume');
   const v = volume(1);
   v.setBox(10, 10, 10);
   assert.ok(MeshRenderer.layerMask[1] & bit);
   v.clear();
   assert.equal(MeshRenderer.layerMask[1] & bit, 0, 'cleared');
-  GameObject.prototype._applyLayerMask.call(entity, Layer.entitiesMask());
+  GameObject.prototype.setLayers.call(entity, ['entities']);
   assert.equal(MeshRenderer.layerMask[1] & bit, 0);
 });
 

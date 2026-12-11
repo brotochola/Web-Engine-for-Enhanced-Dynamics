@@ -21,8 +21,9 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { bindBodySyncBuffers } from '../../src/box2d/box2dBodySync.js';
 import { gatherEntityTable } from '../../src/core/save/entitySaveSnapshot.js';
-import { tableField } from '../helpers/saveTable.mjs';
-import { resetFreeList, getFreeListCount, popFreeIndex } from '../../src/util/atomicFreeList.js';
+import { restoreSave, tableField } from '../helpers/saveTable.mjs';
+import { resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import { popFreeIndex } from '../helpers/freeList.mjs';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
@@ -746,7 +747,7 @@ test('a saved game remaps parent: the child follows its parent at their new indi
   logic.processListUpdates = () => {};
   let reply;
   try {
-    reply = logic._restoreSave({
+    reply = restoreSave(logic, {
       serializableClassNames: ['Car', 'Light'],
       entities: records,
       chains: null,
@@ -1099,7 +1100,7 @@ test('a saved tree loads as a tree: a body-less root, two levels under it, and a
   try {
     for (const e of [root, a, b, car, arm]) e.despawn();
     logic._drainOrphanedChildren();
-    reply = logic._restoreSave({ serializableClassNames: names, entities: records, chains: null, fixtures: null, meshes: null });
+    reply = restoreSave(logic, { serializableClassNames: names, entities: records, chains: null, fixtures: null, meshes: null });
   } finally {
     for (const name of names) globalThis.self[name] = saved[name];
     logic.processListUpdates = saved.process;

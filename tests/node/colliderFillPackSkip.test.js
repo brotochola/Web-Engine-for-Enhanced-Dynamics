@@ -5,11 +5,16 @@ import {
   packColliderFill,
   COLLIDER_FILL_FLOATS,
   COLLIDER_FILL_PACK_FIRST_FRAME,
-  colliderFillCanSkipPack,
-  copyMeshFillPoseScratch,
+  colliderFillEpochsMatch,
+  trackMeshFillPose,
 } from '../../src/render/colliderFillBatch.js';
 
 const INV = 0xffff;
+
+/** What customLayers.js asks each frame before it packs a MESH layer: nothing moved since `prevPose`'s frame. */
+function canSkipPack(views, lastRevision, prevPose) {
+  return trackMeshFillPose(views, prevPose) === 0 && colliderFillEpochsMatch(views, lastRevision);
+}
 
 function makeViews({ entities, fixtures }) {
   const n = entities;
@@ -93,7 +98,7 @@ test('first frame always packs; unchanged revision+pose can skip', () => {
 
   const prevPose = {};
   assert.equal(
-    colliderFillCanSkipPack(views, COLLIDER_FILL_PACK_FIRST_FRAME, prevPose),
+    canSkipPack(views, COLLIDER_FILL_PACK_FIRST_FRAME, prevPose),
     false,
   );
 
@@ -101,9 +106,9 @@ test('first frame always packs; unchanged revision+pose can skip', () => {
   const packed = packColliderFill(out, 8, 0, views);
   assert.equal(packed, 2);
   const sum0 = checksumFloat(out, packed);
-  copyMeshFillPoseScratch(views, prevPose);
+  trackMeshFillPose(views, prevPose);
 
-  assert.equal(colliderFillCanSkipPack(views, 3, prevPose), true);
+  assert.equal(canSkipPack(views, 3, prevPose), true);
   assert.equal(checksumFloat(out, packed), sum0);
 });
 
@@ -118,12 +123,12 @@ test('fixture revision bump forces pack and checksum changes', () => {
   const packed0 = packColliderFill(out, 4, 0, views);
   const sum0 = checksumFloat(out, packed0);
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
+  trackMeshFillPose(views, prevPose);
 
   views.vertexX[0] = 10;
   views.vertexY[0] = 2;
   views.fixtureRevision[0] = 2;
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
 
   const packed1 = packColliderFill(out, 4, 0, views);
   assert.equal(packed1, packed0);
@@ -143,11 +148,11 @@ test('moving one entity forces pack', () => {
   views.fixtureRevision[0] = 4;
 
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
-  assert.equal(colliderFillCanSkipPack(views, 4, prevPose), true);
+  trackMeshFillPose(views, prevPose);
+  assert.equal(canSkipPack(views, 4, prevPose), true);
 
   views.x[1] = 3;
-  assert.equal(colliderFillCanSkipPack(views, 4, prevPose), false);
+  assert.equal(canSkipPack(views, 4, prevPose), false);
 });
 
 test('paintEpoch O(1) forces pack without scanning renderDirty', () => {
@@ -159,10 +164,10 @@ test('paintEpoch O(1) forces pack without scanning renderDirty', () => {
   views.paintEpoch = new Uint32Array([3]);
   views.lastPaintEpoch = 3;
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), true);
+  trackMeshFillPose(views, prevPose);
+  assert.equal(canSkipPack(views, 1, prevPose), true);
   views.paintEpoch[0] = 4;
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
 });
 
 test('renderDirty paint forces pack', () => {
@@ -173,10 +178,10 @@ test('renderDirty paint forces pack', () => {
   addTri(views, 0, 0, 0, 0, 2, 0, 0, 2);
   views.fixtureRevision[0] = 1;
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), true);
+  trackMeshFillPose(views, prevPose);
+  assert.equal(canSkipPack(views, 1, prevPose), true);
   views.meshDirty[0] = 1;
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
 });
 
 test('vertEpoch blocks skip without moving topology revision', () => {
@@ -191,13 +196,13 @@ test('vertEpoch blocks skip without moving topology revision', () => {
   views.meshVertEpoch[0] = 1;
   views.lastVertEpoch = 1;
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), true);
+  trackMeshFillPose(views, prevPose);
+  assert.equal(canSkipPack(views, 1, prevPose), true);
   Atomics.add(views.meshVertEpoch, 0, 1);
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
   views.lastVertEpoch = Atomics.load(views.meshVertEpoch, 0);
   views.meshGeomRevision[0] = 4;
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
 });
 
 test('presence change (hide mesh) forces pack', () => {
@@ -207,7 +212,7 @@ test('presence change (hide mesh) forces pack', () => {
   addTri(views, 0, 0, 0, 0, 2, 0, 0, 2);
   views.fixtureRevision[0] = 1;
   const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
+  trackMeshFillPose(views, prevPose);
   views.meshVisible[0] = 0;
-  assert.equal(colliderFillCanSkipPack(views, 1, prevPose), false);
+  assert.equal(canSkipPack(views, 1, prevPose), false);
 });

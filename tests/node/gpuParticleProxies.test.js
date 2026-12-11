@@ -19,7 +19,6 @@ import {
   PROXY_MAX_ENTRIES,
   ProxyCollector,
   bindProxyHalves,
-  groupSortKey,
   localProxyHalf,
   proxyView,
   upperBoundByKey,
@@ -92,8 +91,13 @@ test('upperBoundByKey: where a key goes in the packed order, after the instances
   assert.equal(upperBoundByKey(new Float32Array([1, 3, 3, 5, 9]), null, 5, Float64Array.of(3), 0), 3, 'no order: instance k is row k');
 });
 
-test('a group\'s key is a CPU particle\'s on its ground row: behind what stands lower, in front of that row', () => {
-  const k = groupSortKey(100, BAND);
+test('a group\'s key is a CPU particle\'s on its ground row: behind what stands lower, in front of that row', { concurrency: false }, () => {
+  const restore = setup();
+  emit({ sortY: 100 });
+  const collector = new ProxyCollector();
+  collector.collect(GpuParticles.layers, clockNow(), null);
+  restore();
+  const k = collector.keys[0];
   assert.equal(k, Math.fround(k), 'as the queue\'s Float32 column holds it');
   assert.equal(k, orderSortKey(spriteYSortKey(100, DECORATION_Y_SORT_SCALE) + PARTICLE_SORT_BIAS, 0, true, BAND));
   assert.ok(k > orderSortKey(spriteYSortKey(100, DECORATION_Y_SORT_SCALE), 0, true, BAND), 'after an entity on row 100');

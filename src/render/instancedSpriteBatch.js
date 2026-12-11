@@ -207,7 +207,7 @@ export const TEX_LUT_PAGE_STRIDE = 65536;
 /**
  * N-111. The LUT's most rows: WebGL 2's promised MAX_TEXTURE_SIZE, so the texture uploads on every GPU (SwiftShader's
  * limit is 8 192, a phone's often 4 096). Past it each row holds several textureIds; the shaders find how many from
- * textureSize(uTexLut).x (textureLutPerRow).
+ * textureSize(uTexLut).x (their lutPerRow).
  */
 export const TEX_LUT_MAX_ROWS = 2048;
 /**
@@ -225,11 +225,6 @@ export const TEX_LUT_TALL_ROWS = 8192;
  */
 export const TEX_LUT_GROUP_TEXELS = TEX_LUT_FLAGS_PER_ROW * TEX_LUT_RGBA_WIDTH + 2;
 
-/** The frames a row of a texture table `width` texels wide holds (what the shaders' lutPerRow computes). */
-export function textureLutPerRow(width) {
-  return width > TEX_LUT_GROUP_TEXELS ? Math.floor((width * TEX_LUT_FLAGS_PER_ROW) / TEX_LUT_GROUP_TEXELS) : Math.floor(width / TEX_LUT_RGBA_WIDTH);
-}
-
 /**
  * N-111. The LUT texture for `count` textureIds: `perRow` of them a row (1 until count passes `maxRows`; B3: at the
  * default `maxRows`, 96 a row from there up to TEX_LUT_TALL_ROWS rows), `width` texels
@@ -237,7 +232,7 @@ export function textureLutPerRow(width) {
  * frame is: lutFlagTexels) and `height` rows. textureId t is at texel (TEX_LUT_RGBA_WIDTH * (t % perRow), t / perRow), its
  * row's flags at (TEX_LUT_RGBA_WIDTH * perRow, t / perRow), its additive flags one texel on. DX-ONEPATH step 5: past
  * TEX_LUT_FLAGS_PER_ROW frames a row, perRow is whole groups of them and each group g has both flags texels, at
- * TEX_LUT_RGBA_WIDTH * perRow + 2g and one on (textureLutPerRow reads perRow back from the width).
+ * TEX_LUT_RGBA_WIDTH * perRow + 2g and one on (the shaders' lutPerRow reads perRow back from the width).
  * @param {number} count
  * @param {number} [maxRows]
  * @param {number} [flags] the flags texels a row (1, or 2 with the additive one)
@@ -2336,24 +2331,6 @@ export class InstancedSpriteBatch {
     }
     const aux = this._auxShaders();
     for (let i = 0; i < aux.length; i++) aux[i].resources.uMapsLut = source;
-  }
-
-  /** Match `_beginUpload` tileWorld when committing pre-packed rows. */
-  setTargetSpace(useScreen, cameraX, cameraY, screenScale) {
-    const tw = this._tileWorld;
-    if (!tw) return;
-    if (useScreen) {
-      tw[0] = cameraX || 0;
-      tw[1] = cameraY || 0;
-      const s = screenScale || 1;
-      tw[2] = s > 0 ? 1 / s : 1;
-      tw[3] = 1;
-    } else {
-      tw[0] = 0;
-      tw[1] = 0;
-      tw[2] = 1;
-      tw[3] = 0;
-    }
   }
 
   /**

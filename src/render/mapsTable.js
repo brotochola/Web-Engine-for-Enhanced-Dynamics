@@ -7,7 +7,7 @@
  * - z: the frame's marks, MAPS_* below (0: no maps at all);
  * - w: 0.
  * Every frame has its own window, also where several share a rectangle of the twin (the sheets that name the same map
- * files: their trims differ). The texture table's layout stays as every other reader has it (textureLutPerRow).
+ * files: their trims differ). The texture table's layout stays as every other reader has it (the shaders' lutPerRow).
  *
  * The atlas's tables give each frame with maps its window (atlasTables.js mapsAt, the twin page's texel of the frame's top
  * left) and every frame these marks (flags).

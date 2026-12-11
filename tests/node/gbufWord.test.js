@@ -7,11 +7,11 @@ import {
   GBUF_MAX_BANDS,
   GBUF_UNSHADED_BIT,
   SPRITE_NORMALS,
-  decodeGbufWord,
   gbufEntityId,
   gbufWanted,
   gbufWord,
   writeGbufWords, GBUF_FOOT_NONE } from '../../src/render/gbufWord.js';
+import { decodeGbufWord } from '../reference/shaderReads.mjs';
 
 test('a word holds its entity, flags and selfShadow, and every word is an exact float32', () => {
   for (const e of [0, 1, 65534, 65535, 70000, 1 << 20]) {

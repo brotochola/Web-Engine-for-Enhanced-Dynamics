@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { OCC_CIRCLE, OCC_POLY } from '../../src/render/visibility/angularSweep.js';
 import { writeOrientedBoxVerts } from '../reference/angularSweep.mjs';
 import { bindVisibilitySweep } from '../../src/render/visibility/visibilitySweepClient.js';
+import { bindDoubleSweep } from '../helpers/doubleKernels.mjs';
 import { createVisibilityMemory, visibilityMemoryBytes } from '../../src/util/visibilityMemory.js';
 import { mulberry32 } from '../bench/benchMath.js';
 
@@ -39,8 +40,8 @@ function loadLight(vm, rng, lx, ly) {
   return n;
 }
 
-async function lights(vm, f32) {
-  const k = await bindVisibilitySweep(vm, { maxVerts: OPTS.maxVerts, f32 });
+async function lights(vm, bind) {
+  const k = await bind(vm, { maxVerts: OPTS.maxVerts });
   const rng = mulberry32(0xb2b);
   const out = [];
   for (let l = 0; l < 200; l++) {
@@ -77,15 +78,15 @@ test('the visibility regions placed in another memory sit at the offset, the sam
 
 test('the shipped sweep on placed regions draws what it draws on a memory of its own', async () => {
   const bytes = visibilityMemoryBytes(OPTS);
-  for (const f32 of [true, false]) {
+  for (const bind of [bindVisibilitySweep, bindDoubleSweep]) {
     const own = createVisibilityMemory(OPTS);
     const host = new WebAssembly.Memory({ initial: Math.ceil((bytes + (3 << 20)) / 65536), maximum: 8192, shared: true });
     new Uint8Array(host.buffer).fill(0x5a); // the host's other bytes are not the visibility memory's zeros
     const placed = createVisibilityMemory(OPTS, { memory: host, baseByte: 3 << 20 });
     new Uint8Array(host.buffer, 3 << 20, bytes).fill(0);
-    const a = await lights(own, f32);
-    const b = await lights(placed, f32);
-    assert.deepEqual(b, a, f32 ? 'f32' : 'simd');
+    const a = await lights(own, bind);
+    const b = await lights(placed, bind);
+    assert.deepEqual(b, a, bind.name);
     assert.ok(a.some((p) => p[0] > 32), 'lights with occluders in view');
   }
 });

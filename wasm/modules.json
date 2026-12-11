@@ -45,17 +45,11 @@
         "order_batch_by_cell",
         "gather_batch_u32",
         "order_batch_by_cell_u32",
-        "integrate_batch",
         "integrate_batch_f32x4",
-        "integrate_batch_u32",
         "integrate_batch_f32x4_u32",
-        "build_lists",
-        "build_lists_turned",
         "build_active",
         "build_lists_f32x4",
         "build_lists_turned_f32x4",
-        "build_lists_u32",
-        "build_lists_turned_u32",
         "build_active_u32",
         "build_lists_f32x4_u32",
         "build_lists_turned_f32x4_u32",
@@ -82,12 +76,8 @@
         "persist_remember",
         "persist_seen",
         "stamp_light_range",
-        "sway_decorations",
         "sway_decorations_f32x4",
-        "sway_decorations_u32",
         "sway_decorations_f32x4_u32",
-        "sway_free",
-        "sway_free_u32",
         "sway_free_f32x4",
         "sway_free_f32x4_u32",
         "sway_trig",
@@ -113,7 +103,6 @@
         "painter_order_simd",
         "reinsert_simd_inplace",
         "sweep_light_f32",
-        "sweep_light_simd",
         "wall_row",
         "collect_solid_f32x4",
         "gather_light",
@@ -193,7 +182,7 @@
     },
     {
       "name": "particleIntegrate",
-      "source": "wasm/particleIntegrate.c",
+      "source": "wasm/test/particleIntegrateDouble.c",
       "output": "tests/fixtures/wasm/particleIntegrate.wasm",
       "exports": [
         "integrate_batch",
@@ -207,7 +196,7 @@
     },
     {
       "name": "particleLists",
-      "source": "wasm/particleLists.c",
+      "source": "wasm/test/particleListsDouble.c",
       "output": "tests/fixtures/wasm/particleLists.wasm",
       "exports": [
         "build_lists",
@@ -290,7 +279,7 @@
     },
     {
       "name": "decorationSway",
-      "source": "wasm/decorationSway.c",
+      "source": "wasm/test/decorationSwayDouble.c",
       "output": "tests/fixtures/wasm/decorationSway.wasm",
       "exports": [
         "sway_decorations",
@@ -459,7 +448,7 @@
     },
     {
       "name": "visibilitySweep",
-      "source": "wasm/visibilitySweep.c",
+      "source": "wasm/test/visibilitySweepDouble.c",
       "output": "tests/fixtures/wasm/visibilitySweep.wasm",
       "exports": [
         "sweep_light_f32",

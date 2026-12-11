@@ -20,19 +20,8 @@ import assert from 'node:assert/strict';
 import { orderSortKey, spriteYSortKey, zSortBand } from '../../src/util/sortIndexByKey.js';
 import { layoutRegions, NULL_GUARD_BYTES, painterStateLayout, painterStateRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import {
-  CORES,
-  INPLACE_VARIANTS,
-  PAINTER_VARIANT,
-  VARIANTS,
-  loadPainterRadix,
-  orderPainterSlotsWasm,
-  painterRadixVariant,
-  radixSortIndicesWasm,
-  resetWasmPainterState,
-  variantCore,
-  wasmPainterState,
-} from '../../src/render/painterRadixClient.js';
+import { PAINTER_VARIANT, orderPainterSlotsWasm, radixSortIndicesWasm, wasmPainterState } from '../../src/render/painterRadixClient.js';
+import { CORES, INPLACE_VARIANTS, VARIANTS, loadPainterVariants, painterRadixVariant, variantCore } from '../reference/painterVariants.mjs';
 import { createPainterState, orderPainterSlots, radixPainterOrder, radixSortIndicesBySortKey, reinsertChangedSlots } from '../reference/painterJs.mjs';
 
 const CAP = 20480;
@@ -55,8 +44,18 @@ const idxE = new Uint32Array(buffer, R.idxE.byte, CAP);
 const ws = wasmPainterState(buffer, painterStateLayout(R, 'w.', CAP));
 wasmPainterState(buffer, painterStateLayout(R, 'other.', 64));
 // Every variant: the test module (N-303 CR-11; engine.wasm ships PAINTER_VARIANT's three exports).
-const kernel = await loadPainterRadix(memory, new URL('../fixtures/wasm/painterRadix.wasm', import.meta.url));
+const kernel = await loadPainterVariants(memory);
 const variants = Object.fromEntries(VARIANTS.map((v) => [v, painterRadixVariant(kernel, v, buffer)]));
+
+/** Back to a cold state: its arrays 0 (the ordinal buffers are scratch every call writes first). */
+function resetWasmPainterState(state) {
+  for (const value of Object.values(state)) if (ArrayBuffer.isView(value)) value.fill(0);
+  state.ready = false;
+  state.n = 0;
+  state.gen = 0;
+  state.frame = 0;
+  state.orderGen = (state.orderGen + 1) | 0;
+}
 
 const ALL_REGIONS = Object.keys(R);
 const RADIX_WRITES = ['idx', 'w.Scratch', 'w.Hist', 'w.OrdsA', 'w.OrdsB'];

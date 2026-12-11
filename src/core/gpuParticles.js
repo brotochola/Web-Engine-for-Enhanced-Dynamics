@@ -1,6 +1,7 @@
 // GPU particles: emitted from any writer thread into LAYER_KIND.GPU_PARTICLES layers, then computed entirely in the
-// renderer's vertex shader from what they were born with (gpuParticleEval.js is the same math in JS). Nothing reads
-// them back: they do not collide, cannot be queried, are not saved, and cost nothing per frame on the CPU.
+// renderer's vertex shader from what they were born with (tests/reference/gpuParticleEval.mjs is the same math in
+// JS). Nothing reads them back: they do not collide, cannot be queried, are not saved, and cost nothing per frame on
+// the CPU.
 //
 // Memory (gpuParticleLayout.js): each GPU layer has one SharedArrayBuffer with one ring per writer thread (main,
 // each logic worker, the particle worker). A writer only ever touches its own ring, so there are no locks: it
@@ -884,7 +885,7 @@ export class GpuParticles {
    * @param {number} ring writer slot
    * @param {number} slot record slot in that ring
    * @param {(rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object} evaluate
-   *   gpuParticleEval.evaluateGpuParticle
+   *   the shader's math in JS: evaluateGpuParticle of tests/reference/gpuParticleEval.mjs
    */
   static evaluate(layer, ring, slot, evaluate) {
     const info = this.layerOf(layer);

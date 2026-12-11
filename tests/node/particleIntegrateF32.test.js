@@ -6,11 +6,11 @@
 // drift (a repeating dtRatio is the worst case: a particle whose step sits near a rounding midpoint takes the
 // same extra float32 step each cycle). After every frame the variants must hold:
 // - the same lists, deaths, free list (the order later spawns take), stamps, lifetimes, floor times and
-//   animation frames as the shipped kernel, exactly;
-// - every float within integrateF32Tolerance(60) of the shipped kernel's (particleIntegrateWasmMicrobench.mjs):
+//   animation frames as the double kernel, exactly;
+// - every float within integrateF32Tolerance(60) of the double kernel's (particleIntegrateWasmMicrobench.mjs):
 //   positions and velocities within max(1e-3 px, 60 float32 steps), one step a frame (0.015 px at 3 000 px);
 //   alpha and scale within max(1e-6, 8 steps); rotC and rotS within 2.5e-7; a tint channel within 1. None of
-//   it shows: positions move on a float32 grid the shipped kernel already rounds to every frame, a 256 px
+//   it shows: positions move on a float32 grid the double kernel already rounds to every frame, a 256 px
 //   sprite turned 2.5e-7 rad moves its corner 6e-5 px, an alpha of 1e-6 is 1/4000 of one 8-bit step.
 // The mixes: the stress scene's (heighted, seven eases) and its spin case (rotation and tint tweens, an
 // angular velocity: angles to 3e4 rad, a few past 2^20 * pi/2 for the trig list and a few NaN), particles that
@@ -170,7 +170,7 @@ function runMix(rig, mix, kernels, { dtSkew = {} } = {}) {
 const rigPromise = createIntegrateRig(N);
 
 for (const mix of ['tween', 'spin', 'floor', 'flat', 'bounce', 'mixed']) {
-  test(`float32 integrates stay within tolerance of the shipped kernel for 60 frames (${mix})`, async (t) => {
+  test(`float32 integrates stay within tolerance of the double kernel for 60 frames (${mix})`, async (t) => {
     const rig = await rigPromise;
     const r = runMix(rig, mix, rig.kernels);
     assert.equal(r.violation, null);

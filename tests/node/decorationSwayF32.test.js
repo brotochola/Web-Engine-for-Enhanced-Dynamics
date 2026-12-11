@@ -3,17 +3,17 @@
 // frames (tests/helpers/decorationSwayScenarios.mjs: Predator's grass, then random decorations through every
 // branch, bucket grids from 2 to 70 000, chunks of 1, 37 and 1024, the 32-bit parents), each through the bench's
 // wrapper (swayDecorationsWasm: the per-bucket Math.sin / Math.cos before, Math.sin / Math.cos for the trig list
-// after). Each frame starts from the shipped kernel's bytes; the sway writes rotC and rotS from the base rotation
+// after). Each frame starts from the double kernel's bytes; the sway writes rotC and rotS from the base rotation
 // every frame and keeps no float32 state of its own (bucket choice and impulse phase stay double), so frame by
 // frame is the whole story. compareSwayStates (decorationSwayWasmMicrobench.mjs) must pass:
-// - every column, the snapshot, the phase and bucket tables and the cache exactly as shipped (any NaN for NaN);
+// - every column, the snapshot, the phase and bucket tables and the cache exactly as the double's (any NaN for NaN);
 // - rotC and rotS within swayF32Slack: 2^-21 · (1 + |amplitude|) · (1 + |baseRotC| + |baseRotS|), 1.2e-6 for
 //   Predator's grass (4e-5 px at the tip of a 30 px blade);
 // - the same trig list, its sway angles within 2^-21 · (1 + |amplitude|), except a decoration whose angle is
 //   within that of 0.08 rad, which may cross the JS's own step there (cos 0.08 against 1, the jump every blade
 //   makes when its sway passes 0.08 rad) a frame early or late;
 // - except where swayF32Free holds nothing to compare: an infinite or NaN amplitude or base rotation, or a loop
-//   amplitude past 6.6e6 rad, where the shipped rotation is Math.cos of an angle no rounding defines (these
+//   amplitude past 6.6e6 rad, where the double rotation is Math.cos of an angle no rounding defines (these
 //   frames sway amplitudes of 3e38); how many of those differ goes to the diagnostics.
 // Two mutants must fail: the skew cosine 1.5 off by 1e-4 and the small-angle bound 0.08 moved to 0.07, both in
 // the binary (a mutant's sway_decorations_f32x4 against the unchanged binary's sway_decorations).
@@ -56,13 +56,13 @@ function kernelsOf(bytes, memory) {
 }
 
 /**
- * The scenario frames with the shipped kernel, then each float32 variant of `bytes` from the same bytes.
+ * The scenario frames with the double kernel, then each float32 variant of `bytes` from the same bytes.
  * Returns the first violation and what was seen.
  */
 async function runFrames(bytes = BINARY) {
   const s = await setupSwayKernel({ n: N, k: 100, kMax: K_MAX, listCap: 1024, seed: 0x5ee0 });
   const w = s.worker;
-  const shipped = s.b.sway;
+  const double = s.b.sway;
   const kernels = kernelsOf(bytes, s.memory);
   const r = rng(0xdec0);
   const mem = new Uint8Array(s.buffer, 0, s.layout.bytes);
@@ -84,7 +84,7 @@ async function runFrames(bytes = BINARY) {
       w.accumulatedTime += DT;
       const before = mem.slice();
       const cacheK = w._swayBucketCacheK;
-      s.b.sway = shipped;
+      s.b.sway = double;
       const n = swayDecorationsWasm(s.b, w, deltaTime);
       listed += Math.max(n, 0);
       const refTrig = trigOf(n);
@@ -104,11 +104,11 @@ async function runFrames(bytes = BINARY) {
       w._swayBucketCacheK = refCacheK;
     }
   }
-  s.b.sway = shipped;
+  s.b.sway = double;
   return { violation: null, stats, frame, listed };
 }
 
-test('float32 sways stay within tolerance of the shipped kernel, frame after frame', async (t) => {
+test('float32 sways stay within tolerance of the double kernel, frame after frame', async (t) => {
   const r = await runFrames();
   assert.equal(r.violation, null);
   assert.ok(r.frame > 100 && r.listed > 0, `${r.frame} frames, ${r.listed} trig-list entries`);

@@ -8,8 +8,8 @@ import { updateParticlePhysicsBuffers } from '../reference/particleIntegrate.mjs
 import { createIntegrateRig } from '../bench/particleIntegrateWasmMicrobench.mjs';
 
 // Floor bounces (ParticleEmitter.emit `bounces`, `bounciness`, `bounceFriction`): the same scenarios on the JS
-// reference integrate and on both shipped kernels (integrate_batch and integrate_batch_f32x4). The kernels' bit
-// parity with the reference over a whole population is particleIntegrateWasm.test.js's 'bounce' mix.
+// reference integrate and on both kernels (the double integrate_batch and the shipped integrate_batch_f32x4). The
+// double's bit parity with the reference over a whole population is particleIntegrateWasm.test.js's 'bounce' mix.
 
 const POOL = 64;
 
@@ -43,7 +43,7 @@ function jsSide() {
   };
 }
 
-/** A shipped kernel on the particle memory, as the particle worker binds it. */
+/** A kernel on the particle memory, as the particle worker binds it. */
 async function wasmSide(variant) {
   const restore = saveComponent();
   ParticleEmitter.reset();

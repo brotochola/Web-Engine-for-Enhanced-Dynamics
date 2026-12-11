@@ -16,8 +16,8 @@ import {
   TEX_LUT_RGBA_WIDTH,
   TEX_LUT_TALL_ROWS,
   textureLutLayout,
-  textureLutPerRow,
 } from '../../src/render/instancedSpriteBatch.js';
+import { textureLutPerRow } from '../reference/shaderReads.mjs';
 import { TEX_LUT_FLAGS_PER_ROW } from '../../src/render/frameBase.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');

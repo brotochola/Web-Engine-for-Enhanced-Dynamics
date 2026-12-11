@@ -744,17 +744,12 @@ class ParticleWorker extends AbstractWorker {
       const slotBytes = ParticleSlots.BYTES_PER_ELEMENT;
       this._activeIndexViews = this.activeParticlesCopies.map((c) => new ParticleSlots(c.buffer, c.byteOffset + slotBytes, this.maxParticles));
       // E-79: the integrate in WASM on the particle memory; its stamp list is a view of it.
-      // The kernel's float32 integrate (the double one is a test oracle: bind it with { f32: false }).
-      kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles, {
-        f32: true,
-      }).then((integrate) => {
+      kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles).then((integrate) => {
         this._wasmIntegrate = integrate;
         this.particlesToStamp = integrate.stamp;
       }));
       // E-80: the active and visible lists built in WASM, with the kernel's float32 screen test.
-      kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent, {
-        f32: true,
-      }).then((lists) => {
+      kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent).then((lists) => {
         this._wasmLists = lists;
       }));
     }
@@ -808,10 +803,7 @@ class ParticleWorker extends AbstractWorker {
         this._swayBucketCacheK = this._swayBuckets;
       }
       if (swayLayout) {
-        // The kernel's float32 sway.
-        kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout, {
-          f32: true,
-        }).then((sway) => {
+        kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout).then((sway) => {
           this._swayWasm = sway;
         }));
       }
@@ -952,11 +944,6 @@ class ParticleWorker extends AbstractWorker {
 
       case 'REQUEST_PATH': {
         this._requestPathCells(data.fromCell, data.toCell);
-        break;
-      }
-
-      case 'REBUILD': {
-        this.rebuildWalkability(data.staticEntities || []);
         break;
       }
 
@@ -1821,7 +1808,7 @@ class ParticleWorker extends AbstractWorker {
 
   /**
    * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: on the
-   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free, every
+   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free_f32x4, every
    * decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
    * cannot take does not sway, and the worker says why once (_swayRefused). The JS loops it replaced are
    * tests/reference/decorationSwayJs.mjs.
@@ -1867,7 +1854,7 @@ class ParticleWorker extends AbstractWorker {
 
   /**
    * The sway on the frequency grid: this frame's per-bucket Math.sin / Math.cos and the cache reset, then
-   * sway_decorations (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
+   * sway_decorations_f32x4 (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
    * decorations it listed (an impulse's sine, an angle of 0.08 rad or more), finished in C too.
    */
   _updateDecorationSwayBuckets(deltaTime, swayBaseAngle) {
@@ -2090,7 +2077,7 @@ class ParticleWorker extends AbstractWorker {
     }
   }
 
-  rebuildWalkability(staticEntities) {
+  rebuildWalkabilityFromIndices(entityIndices) {
     if (!this.scratch) return;
 
     // Invalidate FIRST: clears all READY slots and bumps the version before
@@ -2098,41 +2085,6 @@ class ParticleWorker extends AbstractWorker {
     // against the OLD walkability while the NEW one is being written.
     // Re-requests triggered by the cleared slots queue behind this handler
     // (same thread) and compute on the fully rebuilt grid.
-    NavGrid.invalidate();
-
-    const walkability = NavGrid.getWalkabilityArray();
-    const cellSize = NavGrid._cellSize;
-    const gridWidth = this.gridWidth;
-    const gridHeight = this.gridHeight;
-
-    walkability.fill(1);
-
-    for (let i = 0; i < staticEntities.length; i++) {
-      const entity = staticEntities[i];
-      const { x, y, width, height } = entity;
-
-      const startCellX = Math.floor(x / cellSize);
-      const startCellY = Math.floor(y / cellSize);
-      const endCellX = Math.ceil((x + (width || cellSize)) / cellSize);
-      const endCellY = Math.ceil((y + (height || cellSize)) / cellSize);
-
-      for (let cy = startCellY; cy < endCellY; cy++) {
-        for (let cx = startCellX; cx < endCellX; cx++) {
-          if (cx >= 0 && cx < gridWidth && cy >= 0 && cy < gridHeight) {
-            walkability[cy * gridWidth + cx] = 0;
-          }
-        }
-      }
-    }
-
-    this.cachedFlowfieldsCount = 0;
-    this.cachedPathsCount = 0;
-  }
-
-  rebuildWalkabilityFromIndices(entityIndices) {
-    if (!this.scratch) return;
-
-    // Invalidate FIRST - see rebuildWalkability for rationale
     NavGrid.invalidate();
 
     const walkability = NavGrid.getWalkabilityArray();

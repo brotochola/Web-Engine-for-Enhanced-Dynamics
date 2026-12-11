@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 import { collisionPairKey, collisionPairUnpack } from '../../src/util/utils.js';
 import {
   bindEntityIdWidth,
-  collisionPairKeyWide,
-  collisionPairUnpackWide,
   entityIdNone,
   maxEntitiesForWidth,
   MAX_ENTITIES_U16,
@@ -16,7 +14,8 @@ import { Joint } from '../../src/core/joint.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { decorationNoParent } from '../../src/core/decorationPool.js';
-import { popFreeIndex, pushFreeIndex, resetFreeList, popU16, resetU16, popEntity, resetEntity } from '../../src/util/atomicFreeList.js';
+import { resetFreeList, popU16, resetU16, popEntity, resetEntity } from '../../src/util/atomicFreeList.js';
+import { popFreeIndex, pushFreeIndex } from '../helpers/freeList.mjs';
 import { SharedAtomicPool } from '../../src/core/sharedAtomicPool.js';
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
 import { validateSceneSharedBufferConfig } from '../../src/util/sceneSharedBuffers.js';
@@ -356,20 +355,18 @@ test('fixture entity leftover: width 32 keeps entity 70000', () => {
   }
 });
 
-test('wide pair helper follows bound width', () => {
+test('the pair key follows the bound width', () => {
   bindEntityIdWidth(16);
-  assert.equal(collisionPairKeyWide(1, 2), pair0(1, 2));
   assert.equal(collisionPairKey(1, 2), pair0(1, 2));
   bindEntityIdWidth(32);
   try {
-    const key = collisionPairKeyWide(65536, 65537);
+    const key = collisionPairKey(65536, 65537);
     const out = { a: 0, b: 0 };
-    collisionPairUnpackWide(key, out);
+    collisionPairUnpack(key, out);
     assert.equal(out.a, 65536);
     assert.equal(out.b, 65537);
     assert.notEqual(key, pair0(0, 1));
     assert.equal(key, pair3Cantor(65536, 65537));
-    assert.equal(collisionPairKey(65536, 65537), pair3Cantor(65536, 65537));
   } finally {
     bindEntityIdWidth(16);
   }

@@ -2020,9 +2020,8 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * W2a. Make the visibility memory (src/util/visibilityMemory.js: the light's gather and polygon, the polar
-     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it (the float32 sweep; the
-     * double SIMD export is a test oracle). Returns the views the scratch binds to; a memory that cannot
-     * be made or a kernel that does not load is an error.
+     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it. Returns the views the
+     * scratch binds to; a memory that cannot be made or a kernel that does not load is an error.
      * W1: with a fixture pool the memory also holds the compound solids' outlines, and solidSegments.wasm rasters
      * them into its bins.
      * W2b: when the scene laid the gather's regions in the engine block with these options, the memory is placed
@@ -2056,7 +2055,7 @@ class PreRenderWorker extends AbstractWorker {
         // SST-2: the sweep, the solids' raster and the gather bound side by side (none needs another's); their errors
         // name the kernel (N-303 CR-21).
         const [sweep, solid, gather] = await Promise.all([
-            bindVisibilitySweep(vm, { maxVerts, f32: true }),
+            bindVisibilitySweep(vm, { maxVerts }),
             vm.layout.solidBytes > 0 ? bindSolidSegments(vm) : null,
             place ? bindVisibilityGather(memory, v, vm) : null,
         ]);
@@ -4285,7 +4284,7 @@ class PreRenderWorker extends AbstractWorker {
         const lightBrightness = LightEmitter.brightness;
         const lightDirC = LightEmitter.dirC;
         const lightDirS = LightEmitter.dirS;
-        // N-265: a light at the floor's height casts nothing into the lamps' map (lampCasts): it takes no tile and no slot
+        // N-265: a light at the floor's height casts nothing into the lamps' map: it takes no tile and no slot
         // of maxShadowCastingLights, and nothing is stamped for it.
         const lightElevation = LightEmitter.elevation;
         // DX-WORLD3D 1d: a source's height is its elevation over its entity's z (lampMap's tiles say the same).

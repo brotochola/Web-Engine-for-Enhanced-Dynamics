@@ -226,17 +226,6 @@ export function packLampTiles(rects, n, order, maxWidth) {
 export const LAMP_MAP_COLUMNS = 24;
 
 /**
- * Whether a lamp casts its shadows into the lamps' map: it has a tile, a height and a reach. The light pass's twin of the
- * programs' early out (a lamp at the floor's height lights everything that has height from below: it casts none).
- * @param {number} tile the stamp light index (-1: none)
- * @param {number} elevation
- * @param {number} reach
- */
-export function lampCasts(tile, elevation, reach) {
-  return tile >= 0 && elevation > 0 && reach > 0;
-}
-
-/**
  * The lamps' tile data texel of tile `t` (RGBA32F, one texel a tile in row 0, uLampTiles): the lamp's floor point (y
  * over groundScaleY), its height and the floor px round it the tile spans (its reach, or less of it: lampSpan); a tile
  * that casts nothing spans 0.

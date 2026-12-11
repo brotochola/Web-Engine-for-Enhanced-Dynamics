@@ -3,8 +3,6 @@
  * WebGL RT is top-origin; look-on-stage needs V flip. WebGPU matches NDC.
  */
 
-export const MESH_LOOK_UV_FLOATS = 8;
-
 /**
  * @param {boolean} flipV
  * @returns {Float32Array}

@@ -12,4 +12,3 @@ export const box2dQueryAABBAsync = R.box2dQueryAABBAsync;
 export const servicePendingQuery = R.servicePendingQuery;
 export const copyQuerySlots = R.copyQuerySlots;
 export const armPendingWake = R.armPendingWake;
-export const BOX2D_QUERY_AABB_DEFAULT_RESULT_CAP = R.DEFAULT_RESULT_CAP;

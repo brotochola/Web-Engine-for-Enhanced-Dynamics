@@ -320,8 +320,8 @@ export const ENGINE_FEATURES = [
     id: 'tilemapGid',
     name: 'Tilemap GPU GID pages',
     module: 'src/render/tilemapGid.js',
-    // packGidPageRgba8 is the GPU work per page; listGidPages is the cheap index walk.
-    kernel: { script: 'tests/bench/tilemapGidMicrobench.mjs', opsKey: 'cases.packGidPageRgba8.opsPerSec' },
+    // packGidStacksRgba8 is the work per page at load; listGidPages is the cheap index walk.
+    kernel: { script: 'tests/bench/tilemapGidMicrobench.mjs', opsKey: 'cases.packGidStacksRgba8.opsPerSec' },
     scene: {
       key: 'tilemapGid',
       path: '/tests/bench/stressScenes/tilemapCullStressScene.js',
@@ -331,7 +331,7 @@ export const ENGINE_FEATURES = [
     },
     primary: ['pixi_STEP_MS'],
     load: ['ENTITIES_PROCESSED'],
-    protocolCeiling: '64×64 GID map never spends 3 ms in pixi; kernel is packGidPageRgba8',
+    protocolCeiling: '64×64 GID map never spends 3 ms in pixi; kernel is packGidStacksRgba8',
   },
   {
     id: 'contactDrain',
@@ -443,8 +443,8 @@ export const ENGINE_FEATURES = [
     name: 'Bullet tick',
     module: 'src/core/bulletPool.js',
     kernel: {
-      script: 'tests/bench/bulletTickMicrobench.mjs',
-      opsKey: 'cases.tickCrowded.opsPerSec',
+      script: 'tests/bench/bulletTickWasmMicrobench.mjs',
+      opsKey: 'cases.storm.opsPerSec',
       informational: true,
     },
     scene: {

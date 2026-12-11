@@ -134,20 +134,19 @@ test('BulletPool.tick open field moves x += vx/60 at dtRatio 1', () => {
   }
 });
 
-test('BulletPool.tick liveIndices skips holes in a sparse pool', () => {
+test('BulletPool.tick skips the holes of a sparse pool', () => {
   const restore = setupPool(16);
   try {
     const a = BulletPool.spawn({ x: 10, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
     const b = BulletPool.spawn({ x: 20, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
     const c = BulletPool.spawn({ x: 30, y: 0, vx: 600, vy: 0, damage: 1, ownerId: 0 });
     BulletComponent.active[b] = 0;
-    const live = new Uint16Array([a, c]);
     const activeData = new Uint16Array(17);
-    BulletPool.tick(1, activeData, null, null, 0, { liveIndices: live, liveCount: 2 });
+    BulletPool.tick(1, activeData, null, null, 0);
     assertApprox(BulletComponent.x[a], 10 + 600 / 60);
     assertApprox(BulletComponent.x[c], 30 + 600 / 60);
     assertApprox(BulletComponent.x[b], 20);
-    assert.equal(activeData[0], 2);
+    assert.deepEqual([...activeData.subarray(0, 3)], [2, Math.min(a, c), Math.max(a, c)]);
   } finally {
     restore();
   }

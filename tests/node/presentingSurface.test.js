@@ -52,9 +52,9 @@ test('Scene.setPresenting(false) stops the sim clock: a hidden page stops every 
     Time._startSimClock();
     const { scene } = fakeScene();
     Scene.prototype.setPresenting.call(scene, true);
-    assert.equal(Time.simRunning, true, 'presenting again leaves it to the frame loop');
+    assert.equal(Time._simRun[0], 1, 'presenting again leaves it to the frame loop');
     Scene.prototype.setPresenting.call(scene, false);
-    assert.equal(Time.simRunning, false);
+    assert.equal(Time._simRun[0], 0);
     const held = Time.simNowMs;
     const end = performance.now() + 10;
     while (performance.now() < end);

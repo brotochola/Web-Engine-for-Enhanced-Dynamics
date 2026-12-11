@@ -143,15 +143,3 @@ export function EntityIdArray() {
 export function maxEntitiesForWidth(w = width) {
   return w === ENTITY_ID_WIDTH_32 ? MAX_ENTITIES_U32 : MAX_ENTITIES_U16;
 }
-
-export function collisionPairKeyWide(minE, maxE) {
-  // Stable function, not a rebound let: a predictable branch inlines; an
-  // indirect packPair call did not (kernel pair_bound slower than pair_if).
-  if (width === ENTITY_ID_WIDTH_32) return packCantor(minE, maxE);
-  return pack16(minE, maxE);
-}
-
-export function collisionPairUnpackWide(key, out) {
-  if (width === ENTITY_ID_WIDTH_32) return unpackCantor(key, out);
-  return unpack16(key, out);
-}

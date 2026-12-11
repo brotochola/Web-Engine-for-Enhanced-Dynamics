@@ -65,6 +65,11 @@ function rec(i) {
   return { entityIndex: i, entityType: 0, EntityClass: function E() {} };
 }
 
+/** The updates waiting in the queue's batches. */
+function pendingUpdates(w) {
+  return w.receivedListUpdates.reduce((n, batch) => n + batch.spawns.length + batch.despawns.length, 0);
+}
+
 function fill(n, start = 0) {
   const a = new Array(n);
   for (let i = 0; i < n; i++) a[i] = rec(start + i);
@@ -73,14 +78,14 @@ function fill(n, start = 0) {
 
 test('B-09: an empty queue drains to zero', { concurrency: false }, () => {
   const w = makeWorker();
-  assert.equal(w.getPendingListUpdateCount(), 0);
+  assert.equal(pendingUpdates(w), 0);
 });
 
 test('B-09: the first batch is queued, not coalesced', { concurrency: false }, () => {
   const w = makeWorker();
   assert.equal(w.enqueueListUpdateBatch(fill(3), []), 'queued');
   assert.equal(w.receivedListUpdates.length, 1);
-  assert.equal(w.getPendingListUpdateCount(), 3);
+  assert.equal(pendingUpdates(w), 3);
   assert.equal(w.listUpdatesCoalesced, 0);
 });
 
@@ -160,7 +165,7 @@ test('B-09: a batch larger than the per-batch cap still gets a wrapper', { concu
   const w = makeWorker();
   const r = w.enqueueListUpdateBatch(fill(MAX_BATCH_PENDING + 500), []);
   assert.equal(r, 'queued');
-  assert.equal(w.getPendingListUpdateCount(), MAX_BATCH_PENDING + 500, 'no records were lost');
+  assert.equal(pendingUpdates(w), MAX_BATCH_PENDING + 500, 'no records were lost');
 });
 
 test('B-09: a transient hiccup costs no allocation at all', { concurrency: false }, () => {
@@ -170,7 +175,7 @@ test('B-09: a transient hiccup costs no allocation at all', { concurrency: false
   for (let i = 0; i < 30; i++) w.enqueueListUpdateBatch(fill(4, i * 4), fill(2, i * 2));
 
   assert.equal(w.receivedListUpdates.length, 1, 'one batch wrapper for 30 messages');
-  assert.equal(w.getPendingListUpdateCount(), 180);
+  assert.equal(pendingUpdates(w), 180);
   assert.equal(w.listUpdatesCoalesced, 29);
   assert.equal(w.listUpdatesDropped, 0);
 });

@@ -17,6 +17,8 @@ import { writeBulletColumns } from './bulletTickClient.js';
 // E-286: one spawn's numbers from spawn() to its body (x, y, vx, vy, damage, ownerId, shooterEntityType, trailWidth,
 // scale, alpha, tint, anchorX, anchorY, offsetY, then the sprite's facing: cos, sin, angle).
 const SPAWN_IN = new Float64Array(17);
+// A tick's results where there is no kernel: its own layout (bulletTick.c R_RESULTS).
+const TICK_RESULTS = new Int32Array(3);
 // The layer subscription for Layer.resolveSubscriptions, which reads `layers` and `layer`; cleared after each spawn.
 const SPAWN_SUBSCRIPTION = { layers: undefined, layer: undefined };
 
@@ -384,21 +386,6 @@ export class BulletPool extends SharedAtomicPool {
   }
 
   /**
-   * Fill `out` with indices where `active[i]` is set. Kernel override only.
-   * @param {Uint16Array|Uint32Array} out (a Uint32Array past 65 535 bullets)
-   * @returns {number} live count
-   */
-  static collectLiveIndices(out) {
-    const active = BulletComponent.active;
-    const maxBullets = this.maxCount;
-    let n = 0;
-    for (let i = 0; i < maxBullets; i++) {
-      if (active[i]) out[n++] = i;
-    }
-    return n;
-  }
-
-  /**
    * Advance every active bullet one step: integrate, raycast prev→next, write
    * impacts, despawn on hit. A bullet that starts inside a collider hits it there (a trigger: flies on). Writes activeData[0] = live count.
    * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
@@ -409,114 +396,30 @@ export class BulletPool extends SharedAtomicPool {
    * @param {Int32Array|null} impactHeader
    * @param {Float32Array|null} impactData
    * @param {number} maxImpacts
-   * @param {{ speed?: Float32Array|null, excludeSet?: Set<number>|null, liveIndices?: Uint16Array|Uint32Array|null, liveCount?: number }} [opts] kernel-only
    * @returns {{ activeCount: number, impactWrite: number }}
    */
-  static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts, opts) {
-    // W19: the kernel takes the frame when it is bound, the call is the worker's own (no kernel options), the
-    // pool's list is at the kernel's width, its impact region holds the cap, and every column is in its memory. The
-    // loop below runs where it cannot read the grid (no spatial workers, or the spatial memory outside the engine
-    // block: no regions for it) and for the kernel-only options.
+  static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
+    // W19: the kernel takes the frame when it is bound, the pool's list is at the kernel's width, its impact region
+    // holds the cap, and every column is in its memory.
     const k = this._wasm;
-    if (k !== null && opts === undefined && activeData.BYTES_PER_ELEMENT === k.activeOut.BYTES_PER_ELEMENT
+    if (k !== null && activeData.BYTES_PER_ELEMENT === k.activeOut.BYTES_PER_ELEMENT
       && (maxImpacts | 0) <= k.impactCap
       && writeBulletColumns(k, BulletComponent, Transform, Collider, Grid)) {
       return this._tickWasm(dtRatio, activeData, impactHeader, impactData, maxImpacts);
     }
-    const bc = BulletComponent;
-    const maxBullets = this.maxCount;
-    const active = bc.active;
-    const x = bc.x;
-    const y = bc.y;
-    const prevX = bc.prevX;
-    const prevY = bc.prevY;
-    const vx = bc.vx;
-    const vy = bc.vy;
-    const bulletRotC = bc.bulletRotC;
-    const bulletRotS = bc.bulletRotS;
-    const damage = bc.damage;
-    const ownerId = bc.ownerId;
-    const ownerLife = bc.ownerLife;
-    const lives = Transform.life;
-    const shooterEntityType = bc.shooterEntityType;
-    const speed = opts && Object.prototype.hasOwnProperty.call(opts, 'speed') ? opts.speed : bc.speed;
-    const excludeSet = opts && opts.excludeSet != null ? opts.excludeSet : null;
-    const liveIndices = opts && opts.liveIndices != null ? opts.liveIndices : null;
-    const liveCount = opts && opts.liveCount ? opts.liveCount : 0;
-
+    // A scene without a grid for the kernel to read (no spatial workers, or their memory outside the engine block): each
+    // bullet as one the kernel hands back.
+    const res = TICK_RESULTS;
+    res[0] = 1;
+    res[1] = 0;
+    res[2] = impactHeader ? maxImpacts | 0 : 0;
+    const active = BulletComponent.active;
+    const count = this.maxCount;
     const dt = dtRatio * (1 / 60);
-    let activeWrite = 1;
-    let impactWrite = 0;
-    const impactCap = maxImpacts | 0;
-    const useSpeed = speed != null;
-    const useLive = liveIndices != null;
-    const iterCount = useLive ? liveCount | 0 : maxBullets;
-
-    for (let n = 0; n < iterCount; n++) {
-      const i = useLive ? liveIndices[n] : n;
-      if (!active[i]) continue;
-
-      const px = x[i];
-      const py = y[i];
-      prevX[i] = px;
-      prevY[i] = py;
-
-      const dx = vx[i] * dt;
-      const dy = vy[i] * dt;
-      x[i] = px + dx;
-      y[i] = py + dy;
-
-      let len;
-      if (useSpeed) {
-        len = speed[i] * dt;
-      } else {
-        const lenSq = dx * dx + dy * dy;
-        len = lenSq > 1e-12 ? Math.sqrt(lenSq) : 0;
-      }
-
-      if (len > 1e-6) {
-        // A shooter that died is left out no more: its slot may be another entity's by now.
-        let exclude = ownerId[i];
-        if (exclude < lives.length && (lives[exclude] & 0xffff) !== ownerLife[i]) exclude = -1;
-        if (excludeSet) {
-          excludeSet.clear();
-          excludeSet.add(ownerId[i]);
-          exclude = excludeSet;
-        }
-        const hit = Ray._linecastBullet(px, py, bulletRotC[i], bulletRotS[i], len, exclude);
-        if (hit.blocked && hit.entityIndex >= 0) {
-          const t = Math.min(hit.distance / len, 1);
-          const hitX = px + dx * t;
-          const hitY = py + dy * t;
-
-          if (impactHeader && impactWrite < impactCap) {
-            const base = impactWrite * 6;
-            impactData[base] = hit.entityIndex;
-            impactData[base + 1] = damage[i];
-            impactData[base + 2] = hitX;
-            impactData[base + 3] = hitY;
-            impactData[base + 4] = ownerId[i];
-            impactData[base + 5] = shooterEntityType[i] + ownerLife[i] * 256;
-            impactWrite++;
-          }
-          active[i] = 0;
-          this.returnToPool(i);
-          continue;
-        }
-      }
-
-      activeData[activeWrite++] = i;
+    for (let i = 0; i < count; i++) {
+      if (active[i]) this._tickOneJs(i, dt, activeData, impactData, res);
     }
-
-    activeData[0] = activeWrite - 1;
-    if (impactHeader) {
-      Atomics.store(impactHeader, 0, impactWrite);
-      Atomics.add(impactHeader, 1, 1);
-    }
-
-    this._tickResult.activeCount = activeWrite - 1;
-    this._tickResult.impactWrite = impactWrite;
-    return this._tickResult;
+    return this._endTick(activeData, impactHeader, res);
   }
 
   /**
@@ -546,23 +449,28 @@ export class BulletPool extends SharedAtomicPool {
       this._tickOneJs(stop, dt, k.activeOut, k.impacts, res);
       from = stop + 1;
     }
-    const activeWrite = res[0];
+    if (res[0] > 1) activeData.set(k.activeOut.subarray(1, res[0]), 1);
+    if (impactHeader && res[1] > 0) impactData.set(k.impacts.subarray(0, res[1] * 6));
+    return this._endTick(activeData, impactHeader, res);
+  }
+
+  /** The active list's count and the impacts' header, once both lists are written. */
+  static _endTick(activeData, impactHeader, res) {
+    const activeCount = res[0] - 1;
     const impactWrite = res[1];
-    if (activeWrite > 1) activeData.set(k.activeOut.subarray(1, activeWrite), 1);
-    activeData[0] = activeWrite - 1;
+    activeData[0] = activeCount;
     if (impactHeader) {
-      if (impactWrite > 0) impactData.set(k.impacts.subarray(0, impactWrite * 6));
       Atomics.store(impactHeader, 0, impactWrite);
       Atomics.add(impactHeader, 1, 1);
     }
-    this._tickResult.activeCount = activeWrite - 1;
+    this._tickResult.activeCount = activeCount;
     this._tickResult.impactWrite = impactWrite;
     return this._tickResult;
   }
 
   /**
-   * One bullet of tick()'s loop in JS, for a bullet the kernel handed back: the loop body, copied (the loop is hot),
-   * writing the kernel's lists through its results ([0] the next active slot, [1] impacts, [2] their cap).
+   * One bullet in JS: one the kernel hands back, or any in a scene without the kernel. Writes the active list and the
+   * impacts through the kernel's results ([0] the next active slot, [1] impacts, [2] their cap).
    */
   static _tickOneJs(i, dt, activeOut, impacts, res) {
     const bc = BulletComponent;
@@ -578,6 +486,7 @@ export class BulletPool extends SharedAtomicPool {
     y[i] = py + dy;
     const len = bc.speed[i] * dt;
     if (len > 1e-6) {
+      // A shooter that died is left out no more: its slot may be another entity's by now.
       const lives = Transform.life;
       let exclude = bc.ownerId[i];
       if (exclude < lives.length && (lives[exclude] & 0xffff) !== bc.ownerLife[i]) exclude = -1;

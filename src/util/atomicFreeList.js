@@ -167,30 +167,10 @@ export function bindEntityFreeList(width32) {
   }
 }
 
-/**
- * Init / tests only. Branches once on element size, then the concrete Treiber.
- * Entity spawn uses popEntity. Slot pools use popU16.
- */
+/** Init: branches once on element size, then the concrete Treiber. */
 export function resetFreeList(top, links, count, interleaveFactor = 8) {
   if (links.BYTES_PER_ELEMENT === 4) resetFl4(top, links, count, interleaveFactor);
   else resetU16(top, links, count, interleaveFactor);
-}
-
-export function popFreeIndex(top, links, startIndex = 0) {
-  if (links.BYTES_PER_ELEMENT === 4) return popFl4(top, links, startIndex);
-  return popU16(top, links, startIndex);
-}
-
-export function popFreeIndices(top, links, maxToPop, outArray, outOffset = 0, startIndex = 0) {
-  if (links.BYTES_PER_ELEMENT === 4) {
-    return popIndicesFl4(top, links, maxToPop, outArray, outOffset, startIndex);
-  }
-  return popIndicesU16(top, links, maxToPop, outArray, outOffset, startIndex);
-}
-
-export function pushFreeIndex(top, links, index, startIndex = 0) {
-  if (links.BYTES_PER_ELEMENT === 4) pushFl4(top, links, index, startIndex);
-  else pushU16(top, links, index, startIndex);
 }
 
 /**

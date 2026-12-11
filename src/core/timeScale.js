@@ -33,8 +33,8 @@ const TIME_ORIGIN = performance.timeOrigin;
  * read took the wall time from performance.now() (about 170 ns in Chrome 156, 320 with timeOrigin), which more than
  * doubled a busy emitGpu caller's call; the hold it serves is a hundred milliseconds, far coarser than a frame.
  */
-// N-158: a worker's frame loop writes [0] itself (Time._noteFrameWall takes the time as an argument, a heap number
-// where the loop does not inline it).
+// N-158: a worker's frame loop writes [0] itself (a setter would take the time as an argument, a heap number where the
+// loop does not inline it).
 export const FRAME_WALL = new Float64Array([NaN]);
 
 /** The wall time in ms since the epoch, comparable between threads. */
@@ -135,11 +135,6 @@ export class Time {
     this._simNow = null;
     this._simRun = null;
     FRAME_WALL[0] = NaN;
-  }
-
-  /** This realm's frame starts at `wall` (ms since the epoch): its clock reads take that time (E-174). */
-  static _noteFrameWall(wall) {
-    FRAME_WALL[0] = wall;
   }
 
   /**
@@ -247,12 +242,6 @@ export class Time {
       now[0] += step * sanitizeTimeScale(this.view[TIME_SCALE_INDEX]);
     }
     now[1] = wall;
-  }
-
-  /** Whether the sim clock runs on its own (started and not stopped). */
-  static get simRunning() {
-    const run = this._simRun;
-    return !!run && run[0] !== 0;
   }
 
   /** Start the sim clock from its current time (the scene's frame loop, after a load or a resume). */

@@ -260,17 +260,7 @@ function fanLocalVerts(out, outU32, base, written, maxOut, depthDenom, vx, vy, v
   return _fanOut;
 }
 
-/**
- * Grow reused pose/presence scratch for MF4 skip. No alloc when already large enough.
- * @param {object} prevPose
- * @param {number} entityCount
- */
-export function ensureMeshFillPoseScratch(prevPose, entityCount) {
-  const n = entityCount | 0;
-  if (!prevPose.x || prevPose.x.length < n || (prevPose.z ? prevPose.z.length : 0) < n) allocMeshFillPoseScratch(prevPose, n);
-  return prevPose;
-}
-
+/** A layer's record for `n` entities: what trackMeshFillPose compares each frame with. */
 function allocMeshFillPoseScratch(prevPose, n) {
   prevPose.x = new Float32Array(n);
   prevPose.y = new Float32Array(n);
@@ -283,7 +273,6 @@ function allocMeshFillPoseScratch(prevPose, n) {
 
 // DX-WORLD3D 1g: views without Transform.z (tests, tools) read this, so the loops below keep one shape.
 let _zeroZ = new Float32Array(0);
-const NO_Z_VIEWS = { z: null };
 
 /** The entities' Transform.z (world, px of height), or zeros when the views carry none that covers `n`. */
 function meshZColumn(views, n) {
@@ -354,79 +343,15 @@ function readMeshFillPose(i, views, source) {
   return MESH_POSE;
 }
 
-/**
- * Copy current mesh pose + presence into prevPose after a successful pack.
- * @param {object} views
- * @param {object} prevPose
- */
-export function copyMeshFillPoseScratch(views, prevPose) {
-  const n = views.entityCount | 0;
-  ensureMeshFillPoseScratch(prevPose, n);
-  const px = prevPose.x;
-  const py = prevPose.y;
-  const pc = prevPose.rotC;
-  const ps = prevPose.rotS;
-  const pz = prevPose.z;
-  const pa = prevPose.active;
-  const pv = prevPose.visible;
-  const active = views.meshActive;
-  const visible = views.meshVisible;
-  const vz = meshZColumn(views, n);
-  const hs = meshHeightScale(views);
-  for (let i = 0; i < n; i++) {
-    const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
-    px[i] = pose[0];
-    py[i] = pose[1];
-    pc[i] = pose[2];
-    ps[i] = pose[3];
-    pz[i] = vz[i] * hs;
-    pa[i] = active[i];
-    pv[i] = visible[i];
-  }
-}
-
-/**
- * True if any mesh-active/visible bit or Transform pose drifted vs prevPose.
- * @param {object} views
- * @param {object} prevPose
- */
-export function meshFillPoseOrPresenceChanged(views, prevPose) {
-  const n = views.entityCount | 0;
-  const px = prevPose && prevPose.x;
-  if (!px || px.length < n) return true;
-  const py = prevPose.y;
-  const pc = prevPose.rotC;
-  const ps = prevPose.rotS;
-  // A record from before DX-WORLD3D 1g held no lifts: every mesh on the floor.
-  const pz = prevPose.z && prevPose.z.length >= n ? prevPose.z : meshZColumn(NO_Z_VIEWS, n);
-  const pa = prevPose.active;
-  const pv = prevPose.visible;
-  const active = views.meshActive;
-  const visible = views.meshVisible;
-  const vz = meshZColumn(views, n);
-  const hs = meshHeightScale(views);
-  for (let i = 0; i < n; i++) {
-    const a = active[i] | 0;
-    const vis = visible[i] | 0;
-    if ((pa[i] | 0) !== a || (pv[i] | 0) !== vis) return true;
-    if (!a || !vis) continue;
-    const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
-    if (pose[0] !== px[i] || pose[1] !== py[i] || pose[2] !== pc[i] || pose[3] !== ps[i]) return true;
-    if (Math.fround(vz[i] * hs) !== pz[i]) return true;
-  }
-  return false;
-}
-
-/** trackMeshFillPose: a mesh's pose or an entity's presence moved (meshFillPoseOrPresenceChanged's question). */
+/** trackMeshFillPose: a mesh's pose or an entity's presence moved. */
 export const MESH_FILL_MOVED = 1;
 /** trackMeshFillPose: an entity's presence moved, so the packed rows are stale. Comes with MESH_FILL_MOVED. */
 export const MESH_FILL_PRESENCE_MOVED = 2;
 
 /**
- * A MESH layer's one pass over every entity per frame, where Pixi ran up to four (meshFillPoseOrPresenceChanged
- * twice, a presence scan and copyMeshFillPoseScratch), each deciding every pose again: decides the pose source of
- * each live, visible mesh once (meshFillPoseSource's tests, in its order), compares that pose and every entity's
- * presence with the layer's record (prevPose) as those compared them, and writes into the record what moved.
+ * A MESH layer's one pass over every entity per frame: decides the pose source of each live, visible mesh once
+ * (meshFillPoseSource's tests, in its order), compares that pose and every entity's presence with the layer's record
+ * (prevPose), and writes into the record what moved.
  * After it the record holds every entity's presence and every live, visible mesh's pose this frame, as the Float32
  * the pose table stores: uploadPoseTable takes those poses from it (framePose). A hidden mesh's pose is left as it
  * was, as nothing reads it: the compare skips a hidden mesh, and one shown again has moved its presence.
@@ -778,20 +703,8 @@ function readMeshGeomRevision(views) {
 }
 
 /**
- * True when pack+upload can be skipped.
- * ponytail: first frame and any fixture replace / mesh edit / pose / paint always pack.
- * @param {object} views
- * @param {number} lastRevision
- * @param {object} prevPose
- */
-export function colliderFillCanSkipPack(views, lastRevision, prevPose) {
-  if (!prevPose || !colliderFillEpochsMatch(views, lastRevision)) return false;
-  return !meshFillPoseOrPresenceChanged(views, prevPose);
-}
-
-/**
- * colliderFillCanSkipPack without its pose scan: true when the layer has packed and no fixture revision, mesh
- * revision, outset, vertex epoch or paint moved since. Pixi asks trackMeshFillPose about poses and presence.
+ * True when the layer has packed and no fixture revision, mesh revision, outset, vertex epoch or paint moved since:
+ * with trackMeshFillPose's 0 (no pose or presence moved), pack and upload can be skipped.
  * @param {object} views
  * @param {number} lastRevision
  */

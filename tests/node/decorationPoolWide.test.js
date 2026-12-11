@@ -22,9 +22,10 @@ import { SWAY_IMPULSE, SWAY_LOOP } from '../../src/util/decorationSway.js';
 import { MAX_POOL_SLOTS } from '../../src/util/poolSlotWidth.js';
 import { publishedListBytes } from '../../src/util/publishedList.js';
 import { alignToLine, SWAY_LIST_CAP } from '../../src/util/wasmMemoryMap.js';
-import { bindDecorationSway, TRIG_IMPULSE, TRIG_IMPULSE_U32 } from '../../src/workers/decorationSwayClient.js';
+import { TRIG_IMPULSE, TRIG_IMPULSE_U32 } from '../../src/workers/decorationSwayClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
+import { bindDoubleSway } from '../helpers/doubleKernels.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 
@@ -58,7 +59,7 @@ async function bootWorker(scene, double = false) {
     },
   });
   // The double sway (the JS sway's bits) bound in the float32 one's place, as the oracle.
-  if (double) worker._swayWasm = await bindDecorationSway(scene.renderQueueMemory.memory, scene.renderQueueMemory.layout.sway, { f32: false });
+  if (double) worker._swayWasm = await bindDoubleSway(scene.renderQueueMemory.memory, scene.renderQueueMemory.layout.sway);
   return worker;
 }
 
@@ -93,7 +94,7 @@ test('at 65 535 decorations the pool keeps the 16-bit buffers, links and sway', 
   assert.ok(worker.visibleDecorationsData instanceof Uint16Array && worker.activeDecorationsData instanceof Uint16Array);
   const s = worker._swayWasm;
   assert.ok(s, 'the worker bound the sway');
-  assert.deepEqual([s.slotBytes, s.f32, s.trigIndexMask, s.trigImpulse], [2, true, 0xffff, TRIG_IMPULSE]);
+  assert.deepEqual([s.slotBytes, s.trigIndexMask, s.trigImpulse], [2, 0xffff, TRIG_IMPULSE]);
 });
 
 test('200 000 decorations: 32-bit slots through the pool, the hash, attachments, culling and the sway', async (t) => {
@@ -150,7 +151,7 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
   assert.ok(worker._activeDecorationSnapshot instanceof Uint32Array);
   assert.ok(worker.visibleDecorationsData instanceof Uint32Array && worker.activeDecorationsData instanceof Uint32Array);
   const bound = worker._swayWasm;
-  assert.deepEqual([bound.slotBytes, bound.f32, bound.trigIndexMask, bound.trigImpulse], [4, false, 0x7fffffff, TRIG_IMPULSE_U32]);
+  assert.deepEqual([bound.slotBytes, bound.trigIndexMask, bound.trigImpulse], [4, 0x7fffffff, TRIG_IMPULSE_U32]);
   const cam = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(cam, 1920, 1080);
   cam[0] = 0.25;
@@ -203,9 +204,8 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
   }
   assert.ok(listed > 0 && listedImpulse > 0, `${listed} trig entries, ${listedImpulse} impulses`);
   t.diagnostic(`${live} live, ${visible[0]} in view, ${listed} trig entries (${listedImpulse} impulses)`);
-  // The default binds the float32 u32 sway.
-  const byDefault = await bootWorker(scene);
-  assert.deepEqual([byDefault._swayWasm.slotBytes, byDefault._swayWasm.f32], [4, true]);
+  // The worker's own sway at that width too.
+  assert.equal((await bootWorker(scene))._swayWasm.slotBytes, 4);
 });
 
 // DX-DECO1M: a million decorations. FL4's 20-bit index hands out every slot once (19 bits stopped at 524 287); the

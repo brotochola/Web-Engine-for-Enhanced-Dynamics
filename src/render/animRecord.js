@@ -14,25 +14,8 @@
 // (animRecordTexture in tests/reference/animRecord.mjs reads a record back that way, with ANIM_LOOP and ANIM_START_MASK:
 // word 4's bit 30 and its low 30 bits).
 
-import { fromHalf } from '../util/animationClock.js';
-
 /** Word 4's bit of a piece root's record (DX-GPUANIM phase 6): word 6's clip is then a global piece clip
  * (pieceClipTable.js), whose layers the GPU expands. A sprite's start stays under 2^30. */
 export const ANIM_PIECE = 0x80000000;
 export const ANIM_RECORD = 0x80000000;
 export const ANIM_CLIP_MAX = 0x7fff;
-
-/** Whether a statics word 6 is a record (not a texture's float bits). */
-export function isAnimRecord(word6) {
-  return (word6 & ANIM_RECORD) !== 0;
-}
-
-/** The clip (global animation) of a record's word 6. */
-export function animRecordClip(word6) {
-  return (word6 >>> 16) & ANIM_CLIP_MAX;
-}
-
-/** The rate (frames a ms) of a record's word 6. */
-export function animRecordRate(word6) {
-  return fromHalf(word6 & 0xffff);
-}

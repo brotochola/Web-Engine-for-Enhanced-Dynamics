@@ -1,4 +1,4 @@
-// E-76 W22: the double sway kernel (sway_decorations in src/wasm/engine.wasm, from wasm/decorationSway.c) against
+// E-76 W22: the double sway kernel (sway_decorations, from wasm/test/decorationSwayDouble.c) against
 // the JS sway it replaced (tests/reference/decorationSwayJs.mjs, its bucket path) on a real
 // particle worker, every array the sway reads in one shared memory as decorationSwayWasmMicrobench lays it
 // out, the kernel run through that bench's wrapper (swayDecorationsWasm: the per-bucket Math.sin / Math.cos
@@ -25,7 +25,7 @@ import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bucketFromSwayFrequency, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF } from '../../src/util/decorationSway.js';
 import { compareSwayStates, setupSwayKernel, SWAY_SLOTS, swayDecorationsWasm, TRIG_IMPULSE } from '../bench/decorationSwayWasmMicrobench.mjs';
-import { bindDecorationSway } from '../../src/workers/decorationSwayClient.js';
+import { bindDoubleSway } from '../helpers/doubleKernels.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 import {
   DT,
@@ -221,7 +221,7 @@ async function bootWired(k, double = false) {
     },
   });
   // The worker binds the float32 sway; the double one (sway_decorations, the JS sway's bits) is bound here, as the oracle.
-  if (double) worker._swayWasm = await bindDecorationSway(m.memory, m.layout.sway, { f32: false });
+  if (double) worker._swayWasm = await bindDoubleSway(m.memory, m.layout.sway);
   return { m, worker };
 }
 
@@ -235,7 +235,6 @@ test('updateDecorationSway through the kernel the worker binds writes what the J
   const { m, worker } = await bootWired(k, true);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel at init');
-  assert.equal(bound.f32, false, 'the double sway binds sway_decorations');
   for (const name of ['_activeDecorationSnapshot', '_phaseSin', '_phaseCos', '_bucketSin', '_bucketCos', '_swayBucketOf', '_swayBucketFreq']) {
     assert.equal(worker[name].buffer, m.buffer, `${name} is in the memory`);
   }
@@ -326,17 +325,16 @@ test('updateDecorationSway without a frequency grid runs sway_free, within its t
   t.diagnostic(`${calls} sway_free calls, ${rotationsCompared.n} rotations within the tolerance and not bit for bit`);
 });
 
-// The default, wasm.decorationSwayF32 on: the worker binds sway_decorations_f32x4, and its frames on the
+// The worker's own: it binds sway_decorations_f32x4, and its frames on the
 // worker's own path stay within compareSwayStates' tolerance (decorationSwayF32.test.js) of the same path
 // with the double sway, which the test above ties to the JS.
-test('wasm.decorationSwayF32 (default on) binds the float32 sway, within its tolerance on the worker path', async (t) => {
+test('the float32 sway the worker binds is within its tolerance on the worker path', async (t) => {
   const k = 100;
   const { m, worker } = await bootWired(k, null);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel at init');
-  assert.equal(bound.f32, true, 'the default binds sway_decorations_f32x4');
   const f32 = bound.sway;
-  const f64 = (await bindDecorationSway(m.memory, m.layout.sway, { f32: false })).sway;
+  const f64 = (await bindDoubleSway(m.memory, m.layout.sway)).sway;
   let trig = null;
   const run = (fn) => (...args) => {
     const n = fn(...args);
@@ -378,7 +376,7 @@ test('wasm.decorationSwayF32 (default on) binds the float32 sway, within its tol
   t.diagnostic(`${frames} frames: rotation error at most ${(stats.worst * 100).toFixed(0)} % of its slack, ${stats.stepFlips} across the 0.08 rad step`);
 });
 
-// E-505: without a frequency grid and with wasm.decorationSwayF32 (default on), the worker binds sway_free_f32x4, and
+// E-505: without a frequency grid the worker binds sway_free_f32x4, and
 // its frames on the worker's own path stay within compareSwayStates' tolerance of the same path with sway_free (which
 // the test above ties to the JS): the random frames above, then frames of the barrio's branches (loop and skew
 // decorations, amplitudes 0.01 to 0.05, frequencies 0.4 to 0.9, every one on screen), where it takes four at a time.
@@ -386,11 +384,9 @@ test('without a frequency grid the float32 sway binds sway_free_f32x4, within it
   const { m, worker } = await bootWired(0, null);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel without a grid');
-  assert.equal(bound.f32, true, 'the default binds the float32 sway');
   assert.equal(worker._swayBuckets, 0);
   const f32 = bound.free;
-  const f64 = (await bindDecorationSway(m.memory, m.layout.sway, { f32: false })).free;
-  assert.notEqual(f32, f64, 'sway_free_f32x4 is bound, not sway_free');
+  const f64 = (await bindDoubleSway(m.memory, m.layout.sway)).free;
   const none = { trig: new Uint32Array(0), value: new Float64Array(0) };
   const st = { worker };
   const r = rng(0x5ee4);

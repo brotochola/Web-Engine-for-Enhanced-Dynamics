@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W22): the particle worker's decoration sway in WASM (wasm/decorationSway.c, in src/wasm/engine.wasm, a
- * module) against the JS sway it replaced (tests/reference/decorationSwayJs.mjs), on a real particle worker with
+ * Kernel (E-76 W22): the particle worker's decoration sway in WASM (wasm/decorationSway.c, in src/wasm/engine.wasm,
+ * and its double-precision form, wasm/test/decorationSwayDouble.c) against the JS sway it replaced (tests/reference/decorationSwayJs.mjs), on a real particle worker with
  * Predator's grass.
  *
  *   js    the JS sway on the worker (updateDecorationSwayJs), as update() called it every frame: its bucket
  *         path
- *   wasm  ParticleWorker.updateDecorationSway with the kernel bound (worker._swayWasm, as its initialize binds
- *         it on the render-queue memory): the per-bucket Math.sin / Math.cos and the cache reset in JS, then
- *         the column table, one sway_decorations call, Math.sin / Math.cos for the decorations the kernel
+ *   wasm  ParticleWorker.updateDecorationSway with the double-precision kernel bound (worker._swayWasm, as its
+ *         initialize binds the shipped one on the render-queue memory): the per-bucket Math.sin / Math.cos and the
+ *         cache reset in JS, then the column table, one sway_decorations call, Math.sin / Math.cos for the decorations the kernel
  *         lists (none of Predator's). swayDecorationsWasm below is the same around a fixed table, for the
  *         parity test.
  *
@@ -27,19 +27,18 @@
  * worker's init the component block at a region of it (componentDataByte, the product's path) and moves
  * the worker's own arrays after it, so the JS and the kernel read and write the same bytes.
  *
- *   wasm-f32x4  the same call with sway_decorations_f32x4 (wasm/decorationSway.c) bound in the kernel's
- *               place, as the worker binds it by default (wasm.decorationSwayF32): the sway angle and its
- *               rotation in float32, four skew decorations per f32x4. (The float32 pass also timed a scalar
- *               float32 sway: -3.6 % against sway_decorations.) wasm is the double sway (the switch off).
+ *   wasm-f32x4  the shipped sway: the same call with sway_decorations_f32x4 (wasm/decorationSway.c), what the
+ *               worker binds: the sway angle and its rotation in float32, four skew decorations per f32x4.
+ *               (The float32 pass also timed a scalar float32 sway: -3.6 % against sway_decorations.)
  *
  * One variant per process, through runKernelVariants.mjs, which rejects a variant whose checksum differs.
  * The checksum covers rotC, rotS, sway, swayPhase, the bucket tables and the cache after each of the first
  * 8 frames. --check runs those frames only and prints the checksum: no warm-up, no timing. js and wasm hash
- * their own state (E-119: identical). A float32 variant runs those frames in lock-step with the shipped
- * kernel: each frame the shipped kernel sways from the shipped state and gives the hash, then the variant
+ * their own state (E-119: identical). A float32 variant runs those frames in lock-step with the double
+ * kernel: each frame the double kernel sways from its own state and gives the hash, then the variant
  * sways the same frame from the same bytes and compareSwayStates checks it (everything exact but rotC and
  * rotS, which take swayF32Slack, and the trig list, whose values take it too), and the run goes on from the
- * shipped state. The checksum is the shipped kernel's (wasm's) when every frame passes, and a string naming
+ * double kernel's state. The checksum is the double kernel's (wasm's) when every frame passes, and a string naming
  * the first difference when one does not.
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/decorationSwayWasmMicrobench.mjs --variants js,wasm --rounds 5
@@ -56,6 +55,7 @@ import { DecorationComponent } from '../../src/components/decorationComponent.js
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { SWAY_ANGLE_PER_MS, SWAY_LOOP, swayFrequencyForBucket } from '../../src/util/decorationSway.js';
+import { bindDoubleSway } from '../helpers/doubleKernels.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 import { bindDecorationSway, SWAY_SLOTS, TRIG_IMPULSE } from '../../src/workers/decorationSwayClient.js';
 import { layoutRegions, NULL_GUARD_BYTES } from '../../src/util/wasmMemoryMap.js';
@@ -73,7 +73,7 @@ export const SWAY_F32_EXPORTS = Object.freeze({ 'wasm-f32x4': 'sway_decorations_
 const SWAY_STEP_COS = 1 - Math.cos(0.08) + (0.08 - Math.sin(0.08));
 
 /**
- * How far a float32 sway may put a decoration's rotC or rotS from the shipped kernel's: a few float32
+ * How far a float32 sway may put a decoration's rotC or rotS from the double kernel's: a few float32
  * roundings of the angle (relative to the amplitude, since sin a cos p + cos a sin p can cancel) carried
  * through the rotation, 2^-21 · (1 + |amplitude|) · (1 + |baseRotC| + |baseRotS|): 1.2e-6 for Predator's
  * grass. The angle of a trig-list entry takes 2^-21 · (1 + |amplitude|).
@@ -86,7 +86,7 @@ export function swayF32Slack(amplitude, baseRotC, baseRotS) {
 
 /**
  * An infinite or NaN amplitude or base rotation, or a loop decoration's amplitude past 6.6e6 rad (where a
- * float32 rounding of the angle passes pi): the shipped rotation is then Math.cos / Math.sin of an angle no
+ * float32 rounding of the angle passes pi): the double rotation is then Math.cos / Math.sin of an angle no
  * rounding defines, or infinities whose NaN-ness follows its sign, so nothing holds the variant to it. Not a
  * value a scene sways by; the parity frames reach it with amplitudes of 3e38 and infinite bases.
  */
@@ -102,7 +102,7 @@ function close(a, b, slack) {
 }
 
 /**
- * A float32 sway frame against the shipped kernel's on the same bytes. `views` is the [name, view] list of
+ * A float32 sway frame against the double kernel's on the same bytes. `views` is the [name, view] list of
  * every array the sway reads or writes (the DecorationComponent columns by their names, the worker's
  * arrays), all in one buffer; `ref` and `got` are copies of that buffer after each kernel's frame, `refTrig`
  * and `gotTrig` their trig lists ({ trig, value } arrays, before the JS finished them). Every array must be
@@ -140,7 +140,7 @@ export function compareSwayStates(views, ref, got, refTrig, gotTrig, stats = { s
     const b = gotList.get(key);
     const slack = 2 ** -21 * (1 + Math.abs(amp[i]));
     if (a !== undefined && b !== undefined) {
-      if (impulse ? a !== b : !close(a, b, slack)) return `trig value of ${i}: shipped ${a}, variant ${b}`;
+      if (impulse ? a !== b : !close(a, b, slack)) return `trig value of ${i}: double ${a}, variant ${b}`;
       continue;
     }
     const v = a ?? b;
@@ -149,7 +149,7 @@ export function compareSwayStates(views, ref, got, refTrig, gotTrig, stats = { s
       continue;
     }
     if (impulse || !(Math.abs(Math.abs(v) - 0.08) <= slack)) {
-      return `decoration ${i} is in ${a === undefined ? 'the variant' : 'the shipped'} trig list only (${v})`;
+      return `decoration ${i} is in ${a === undefined ? 'the variant' : 'the double'} trig list only (${v})`;
     }
     stepped.add(i);
     stats.stepFlips++;
@@ -167,13 +167,13 @@ export function compareSwayStates(views, ref, got, refTrig, gotTrig, stats = { s
         let slack = swayF32Slack(amp[i], bc[i], bs[i]);
         if (stepped.has(i)) slack += SWAY_STEP_COS * (Math.abs(bc[i]) + Math.abs(bs[i]));
         if (!close(a[i], b[i], slack)) {
-          return `${name}[${i}]: shipped ${a[i]}, variant ${b[i]} (slack ${slack}; mode ${at(ref, 'sway')[i]}, amplitude ${amp[i]}, base ${bc[i]}, ${bs[i]})`;
+          return `${name}[${i}]: double ${a[i]}, variant ${b[i]} (slack ${slack}; mode ${at(ref, 'sway')[i]}, amplitude ${amp[i]}, base ${bc[i]}, ${bs[i]})`;
         }
         const err = Math.abs(a[i] - b[i]);
         if (err > 0 && err / slack > stats.worst) stats.worst = err / slack;
         if (Math.abs(amp[i]) <= 1 && err > (stats.worstAbs ?? 0)) stats.worstAbs = err;
       } else if (a instanceof Float32Array ? !(Object.is(a[i], b[i]) || (Number.isNaN(a[i]) && Number.isNaN(b[i]))) : a[i] !== b[i]) {
-        return `${name}[${i}]: shipped ${a[i]}, variant ${b[i]}`;
+        return `${name}[${i}]: double ${a[i]}, variant ${b[i]}`;
       }
     }
   }
@@ -326,12 +326,12 @@ export async function setupSwayKernel(opts = {}) {
 
 /**
  * Load the kernel onto `memory` through the client, on a layout of the bench's regions, and write its table.
- * `f32`: bindDecorationSway's (wasm.decorationSwayF32), off by default here: the double sway. `slotBytes` 4: the
+ * `f32`: the sway the engine ships; off by default here, the double one (doubleKernels.mjs). `slotBytes` 4: the
  * u32 sway on a u32 snapshot and list (E-129), with the trig list's impulse at bit 31.
  */
 export async function bindSwayKernel(memory, regions, worker, listCap = SWAY_LIST_CAP, { f32 = false, slotBytes = 2 } = {}) {
   if (!(listCap >= 1 && listCap * slotBytes <= regions.list.bytes)) throw new Error(`sway: a list of ${listCap} does not fit its region`);
-  const b = await bindDecorationSway(memory, {
+  const layout = {
     decorations: regions.trig.bytes / 4,
     buckets: regions.bucketSin.bytes / 4,
     listCap,
@@ -341,7 +341,9 @@ export async function bindSwayKernel(memory, regions, worker, listCap = SWAY_LIS
     tableByte: regions.table.byte,
     // The client binds the sway of this width (the _u32 one, with its trig bits, for 4).
     slotBytes,
-  }, { f32 });
+  };
+  // A src/ before N-303's close-out takes the option; today's binds the float32 sway and nothing else.
+  const b = f32 ? await bindDecorationSway(memory, layout, { f32: true }) : await bindDoubleSway(memory, layout);
   writeSwayTable(b, worker);
   return b;
 }
@@ -487,12 +489,12 @@ async function main() {
   const { worker, b } = s;
   let listed = 0;
   let lastListed = 0;
-  // js: the JS sway; else the shipped path with the kernel bound. Over the checksum frames the kernel's call counts
+  // js: the JS sway; else the worker's path with the kernel bound. Over the checksum frames the kernel's call counts
   // what it lists; the timed frames call it bare.
   worker._swayWasm = variant === 'js' ? null : b;
-  const shipped = b[slot];
-  // wasm-f32x4: the function the worker binds with wasm.decorationSwayF32 on (bindDecorationSway's `f32`).
-  const kernel = f32 ? (await bindSwayKernel(s.memory, s.regions, worker, b.listCap, { f32: true }))[slot] : shipped;
+  const double = b[slot];
+  // wasm-f32x4: the function the worker binds.
+  const kernel = f32 ? (await bindSwayKernel(s.memory, s.regions, worker, b.listCap, { f32: true }))[slot] : double;
   const counted = (fn, count) => (...callArgs) => {
     const n = fn(...callArgs);
     lastListed = n;
@@ -500,7 +502,7 @@ async function main() {
     return n;
   };
   const countedKernel = counted(kernel, true);
-  const countedShipped = counted(shipped, false);
+  const countedDouble = counted(double, false);
   b[slot] = countedKernel;
   const sway = variant === 'js' ? () => updateDecorationSwayJs(worker, DT) : () => worker.updateDecorationSway(DT);
   const frame = () => {
@@ -521,11 +523,11 @@ async function main() {
       checksum = hashSwayState(checksum, worker);
       continue;
     }
-    // The shipped kernel from the shipped state, then the variant from the same bytes; on from the former.
+    // The double kernel from its own state, then the variant from the same bytes; on from the former.
     worker.accumulatedTime += DT;
     const before = bytes.slice();
     const cacheK = worker._swayBucketCacheK;
-    b[slot] = countedShipped;
+    b[slot] = countedDouble;
     sway();
     const refTrig = trigList();
     checksum = hashSwayState(checksum, worker);

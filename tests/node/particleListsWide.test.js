@@ -22,7 +22,7 @@ import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 import { buildActiveParticleListWasm, buildParticleListsWasm } from '../../src/workers/particleListsClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { caseCamera, compareListBuilds, snapshotLists } from '../bench/particleListsWasmMicrobench.mjs';
-import { instantiateKernel } from '../bench/wasmKernelHelpers.mjs';
+import { instantiateBothForms } from '../helpers/doubleKernels.mjs';
 
 const N = 70007;
 const SMALL = 12007;
@@ -41,7 +41,7 @@ const active32 = new Uint32Array(memory.buffer, R.active32.byte, N + 2);
 const visible32 = new Uint32Array(memory.buffer, R.visible32.byte, N + 2);
 const active16 = new Uint16Array(memory.buffer, R.active16.byte, SMALL + 2);
 const visible16 = new Uint16Array(memory.buffer, R.visible16.byte, SMALL + 2);
-const k = instantiateKernel('particleLists', memory);
+const k = instantiateBothForms('particleLists', memory);
 
 /** buildParticleListsWasm's binding for a pair of exports and a pair of list regions. */
 function binding(build, buildTurned, buildActive, activeByte, visibleByte) {

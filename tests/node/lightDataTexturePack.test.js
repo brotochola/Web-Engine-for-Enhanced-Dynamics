@@ -3,10 +3,27 @@ import assert from 'node:assert/strict';
 import {
   LIGHT_DATA_TEX_HEIGHT,
   lightDataTextureFloatCount,
-  packLightDataTexel,
   clearUnusedLightDataTexels,
 } from '../../src/util/utils.js';
 import { readLightDataTexel } from '../reference/renderMathJs.mjs';
+
+/**
+ * Pack one light into the 2-row RGBA32F layout used by the lighting fragment shader.
+ * Row 0 texel i: x, y, intensity, 0
+ * Row 1 texel i: r, g, b, 0
+ */
+function packLightDataTexel(data, maxLights, lightIndex, x, y, intensity, r, g, b, rangeSq = 0) {
+  const i0 = lightIndex * 4;
+  data[i0] = x;
+  data[i0 + 1] = y;
+  data[i0 + 2] = intensity;
+  data[i0 + 3] = rangeSq;
+  const i1 = maxLights * 4 + lightIndex * 4;
+  data[i1] = r;
+  data[i1 + 1] = g;
+  data[i1 + 2] = b;
+  data[i1 + 3] = 0;
+}
 
 test('light data texture pack/read matches the RGBA32F layout (row 2: DX-SPOT\'s cones, row 3: N-212\'s fades)', () => {
   const maxLights = 4;

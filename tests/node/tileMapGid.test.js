@@ -8,10 +8,8 @@ import {
   TILED_GID_MASK,
   listGidPages,
   gidPageSize,
-  gidPageByteLength,
   gidPageHasTile,
   gidPageQuads,
-  packGidPageRgba8,
   packGidStacksRgba8,
   TILEMAP_GID_STACK_LAYER_SHIFT,
   TILEMAP_GID_STACK_GID_MAX,
@@ -60,42 +58,6 @@ test('listGidPages walks x then y for a 2x2 page grid', () => {
     [0, 2048, 2048, 2500],
     [2048, 2048, 3000, 2500],
   ]);
-});
-
-test('packGidPageRgba8 is byte-exact little-endian with the SAB Int32', () => {
-  const mapW = 5;
-  const mapH = 3;
-  const data = new Int32Array(mapW * mapH);
-  data[0] = 1;
-  data[1] = 42;
-  data[7] = (TILED_FLIP_H | 7) >> 0; // signed Int32 store of flip+gid
-  data[14] = 0;
-  const page = { minX: 1, minY: 1, maxX: 4, maxY: 3 };
-  const { pageW, pageH } = gidPageSize(page);
-  const out = new Uint8Array(gidPageByteLength(pageW, pageH));
-  assert.equal(packGidPageRgba8(data, mapW, page, out), out.length);
-  const at = (x, y) => {
-    const i = ((y - page.minY) * pageW + (x - page.minX)) * 4;
-    return unpackGidRgba8(out[i], out[i + 1], out[i + 2], out[i + 3]);
-  };
-  assert.equal(at(1, 1), data[1 * mapW + 1] >>> 0);
-  assert.equal(at(2, 1), data[1 * mapW + 2] >>> 0);
-  assert.equal(at(2, 1), (7 | TILED_FLIP_H) >>> 0);
-  assert.equal(at(3, 2), 0);
-});
-
-test('packGidPageRgba8 unaligned out uses the byte fallback', () => {
-  const data = new Int32Array([1, 2, 3, 4]);
-  const out = new Uint8Array(new ArrayBuffer(17), 1, 16);
-  assert.equal(packGidPageRgba8(data, 2, { minX: 0, minY: 0, maxX: 2, maxY: 2 }, out), 16);
-  assert.equal(unpackGidRgba8(out[0], out[1], out[2], out[3]), 1);
-  assert.equal(unpackGidRgba8(out[12], out[13], out[14], out[15]), 4);
-});
-
-test('packGidPageRgba8 throws if the out buffer is short', () => {
-  assert.throws(() => packGidPageRgba8(new Int32Array(4), 2, {
-    minX: 0, minY: 0, maxX: 2, maxY: 2,
-  }, new Uint8Array(3)));
 });
 
 test('decodeTiledGid strips flags and keeps the numeric gid', () => {

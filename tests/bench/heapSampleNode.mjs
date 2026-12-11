@@ -5,7 +5,7 @@
  * boxed as arguments to functions too big to inline (E-85), but not for tagged fields (E-66), so
  * Chrome (heapSampleWorkers.mjs) still decides.
  *
- *   node tests/bench/heapSampleNode.mjs [--interval 262144] [--top 15] -- tests/bench/bulletTickMicrobench.mjs --steps 100
+ *   node tests/bench/heapSampleNode.mjs [--interval 262144] [--top 15] -- tests/bench/bulletTickWasmMicrobench.mjs
  *
  * Everything after `--` is the script and its own arguments. Prints the top allocating functions in
  * MB and their callers. Sampling: a site is accurate to about the interval per sample, so compare

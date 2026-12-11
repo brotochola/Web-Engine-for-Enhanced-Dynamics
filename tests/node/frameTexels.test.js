@@ -8,7 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import '../helpers/atlasKernels.mjs';
-import { HEIGHT_UNITS, frameTwinTexels } from '../../src/render/spriteMaps.js';
+import { HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
+import { frameTwinTexels } from '../reference/frameTwinTexels.mjs';
+import { textureLutPerRow } from '../reference/shaderReads.mjs';
 import { atlasJsonOf } from '../../src/core/atlas/atlasJson.js';
 import { AtlasSheet } from '../../src/core/atlas/packedFrame.js';
 import { packedTables } from '../../src/core/atlas/packedTables.js';
@@ -18,7 +20,7 @@ import {
 } from '../../src/render/frameBase.js';
 import { frameAlphaKinds, frameSolidRect, frameSolidTexels } from '../reference/frameScan.mjs';
 import {
-  buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutPerRow, textureLutSolid, textureLutTexels,
+  buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutSolid, textureLutTexels,
 } from '../../src/render/instancedSpriteBatch.js';
 import { pixelDepthFragment, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { atlasTablesOf, packedFrame } from '../helpers/atlas.mjs';

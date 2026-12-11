@@ -334,39 +334,6 @@ export function encodeNormalByte(v) {
 }
 
 /**
- * A byte of a normal map as the light pass reads it: the bytes 127 and 128 both read 0 (a shader writing 0.5 lands on
- * either, as the GPU rounds 127.5), so a flat normal is exactly flat.
- */
-export function decodeNormalByte(b) {
-  const d = b - 127.5;
-  return Math.abs(d) <= 0.5 ? 0 : d / 127.5;
-}
-
-/**
- * A tile's normal as its tilemap cell draws it, Tiled's flips applied (tilemapGidNormal's twin, for the tests): the
- * pixel at a cell's (u, v) shows its tile's texel at D, then H, then V of it (tilemapGid.frag.glsl), so the picture's
- * gradient there is the tile's taken through V, then H, then D. x right and y up, as the page holds them.
- * @param {number} nx
- * @param {number} ny y up
- * @param {number} raw the cell's GID with Tiled's flip bits (H 0x80000000, V 0x40000000, D 0x20000000)
- * @param {number[]|Float32Array} out x, y
- */
-export function tileNormalInCell(nx, ny, raw, out) {
-  let x = nx;
-  let y = -ny; // y down, as the cell's uv
-  if ((raw & 0x40000000) !== 0) y = -y;
-  if ((raw & 0x80000000) !== 0) x = -x;
-  if ((raw & 0x20000000) !== 0) {
-    const t = x;
-    x = y;
-    y = t;
-  }
-  out[0] = x;
-  out[1] = -y;
-  return out;
-}
-
-/**
  * A floor layer's normalFragment (GLSL ES 3.00, a whole fragment shader like its `fragment`) for the floor normal target:
  * its main kept under another name and called by one that discards where it wrote alpha under 0.5 and writes the rest
  * opaque, so a layer with maps covers the ones under it where it says and nowhere else.

@@ -9,9 +9,8 @@
 // holds, are drawn in queue order, said once (painterRefused). The order is an index list the packs read; nothing
 // uploads it.
 //
-// The workers bind PAINTER_VARIANT; every variant stays exported for tests/node/painterRadixWasm.test.js and
-// tests/bench/painterRadixWasmMicrobench.mjs. Browser-safe (no node: imports), so a Chrome kernel module can
-// load it.
+// The workers bind PAINTER_VARIANT (the others: tests/reference/painterVariants.mjs). Browser-safe (no node: imports), so a
+// Chrome kernel module can load it.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { PAINTER_HIST_WORDS, PAINTER_SLOTS } from '../util/wasmMemoryMap.js';
@@ -47,56 +46,31 @@ export function painterSameSet(state, idxE, ne) {
 }
 
 export { PAINTER_HIST_WORDS, PAINTER_SLOTS };
-/** Radix variants: each has radix_sort_*, painter_order_* and reinsert_*. */
-export const CORES = ['scalar', 'kv8', 'kv11', 'adaptive', 'simd'];
-/**
- * Every variant; 'inplace' is the scalar radix with reinsert_inplace (its own merge), 'simd_inplace' the simd
- * radix with that merge (reinsert_simd_inplace).
- */
-export const VARIANTS = [...CORES, 'inplace', 'simd_inplace'];
-/** The variants whose reinsert merges inside `order` (they leave `merge` unwritten). */
-export const INPLACE_VARIANTS = ['inplace', 'simd_inplace'];
 /**
  * What the workers bind. Chrome chose simd's radix (predator-rebuild +247 %, stress-rebuild +163 %, stress-move
  * +54 %, reinsert +95 %; inplace's reinsert +102 %); simd_inplace is that radix with inplace's merge, which
  * writes no `merge` and copies nothing back. Both halves are bit-exact on their own; the pair is untimed.
  */
 export const PAINTER_VARIANT = 'simd_inplace';
-export const KERNEL_EXPORTS = [
-  ...CORES.map((c) => `radix_sort_${c}`),
-  ...CORES.map((c) => `painter_order_${c}`),
-  ...VARIANTS.map((v) => `reinsert_${v}`),
-];
+/** The radix PAINTER_VARIANT's rebuild and radix exports use. */
+const PAINTER_CORE = 'simd';
+const PAINTER_EXPORTS = [`radix_sort_${PAINTER_CORE}`, `painter_order_${PAINTER_CORE}`, `reinsert_${PAINTER_VARIANT}`];
 
-/** The radix a variant's rebuild and radix exports use. */
-export function variantCore(variant) {
-  if (variant === 'inplace') return 'scalar';
-  if (variant === 'simd_inplace') return 'simd';
-  return variant;
-}
-
-/** The three exports one variant calls. */
-export function variantExports(variant) {
-  const core = variantCore(variant);
-  return [`radix_sort_${core}`, `painter_order_${core}`, `reinsert_${variant}`];
-}
-
-/** The kernel's exports on `memory` (every variant's, or `exportNames`). */
-export function loadPainterRadix(memory, url = engineWasmUrl, exportNames = KERNEL_EXPORTS) {
+/** The kernel's exports on `memory`: the shipped variant's, or `exportNames`. */
+export function loadPainterRadix(memory, url = engineWasmUrl, exportNames = PAINTER_EXPORTS) {
   return loadWasmKernel('painterRadix', url, memory, exportNames);
 }
 
 /**
- * One variant's functions in the shipped functions' shapes, for states on `buffer` (the kernel memory's).
+ * A variant's functions in the shipped functions' shapes, for states on `buffer` (the kernel memory's).
  * Arrays are byte offsets into the memory (`idxEByte` 0 for the JS `null`); `keysByte` is the float32 sort
  * key column. A state's `kernel` is this object.
  * @param {Record<string, Function>} kernel loadPainterRadix's exports
- * @param {string} variant one of VARIANTS
+ * @param {string} variant
  * @param {SharedArrayBuffer | ArrayBuffer | null} [buffer]
+ * @param {string} [core] the radix the variant sorts with
  */
-export function painterRadixVariant(kernel, variant, buffer = null) {
-  if (!VARIANTS.includes(variant)) throw new Error(`painterRadix: no variant ${variant}`);
-  const core = variantCore(variant);
+export function painterRadixVariant(kernel, variant, buffer = null, core = PAINTER_CORE) {
   const radix = kernel[`radix_sort_${core}`];
   const order = kernel[`painter_order_${core}`];
   const reinsert = kernel[`reinsert_${variant}`];
@@ -167,25 +141,15 @@ export function wasmPainterState(buffer, layout, kernel = null) {
   };
 }
 
-/** Back to a cold state: its arrays 0 (the ordinal buffers are scratch every call writes first). */
-export function resetWasmPainterState(state) {
-  for (const value of Object.values(state)) if (ArrayBuffer.isView(value)) value.fill(0);
-  state.ready = false;
-  state.n = 0;
-  state.gen = 0;
-  state.frame = 0;
-  state.orderGen = (state.orderGen + 1) | 0;
-}
-
 /**
  * The kernel for one painter state of the render-queue memory (createRenderQueueMemory's layout.preRenderPainter
  * or layout.pixiPainter): PAINTER_VARIANT's exports.
  * @param {WebAssembly.Memory} memory
  * @param {{ rows: number, tableByte: number, idxEntityByte: number, idxGlowByte: number } & Record<string, number>} layout
  */
-export async function bindPainterRadix(memory, layout, variant = PAINTER_VARIANT) {
-  const exports = await loadPainterRadix(memory, engineWasmUrl, variantExports(variant));
-  return { kernel: painterRadixVariant(exports, variant, memory.buffer), layout };
+export async function bindPainterRadix(memory, layout) {
+  const exports = await loadPainterRadix(memory);
+  return { kernel: painterRadixVariant(exports, PAINTER_VARIANT, memory.buffer), layout };
 }
 
 /** A cold painter state on the binding's regions, sorted by its kernel. */

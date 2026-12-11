@@ -111,7 +111,6 @@ const OP_TWEEN = 0;
 const OP_EASE = 1;
 const OP_FROM = 2;
 const OP_TO = 5;
-const OP_SLOTS = 8;
 
 const ROW_NAMES = [
   'FLAT', 'VIEW',

@@ -10,5 +10,3 @@ export const writeLiquidFunUserDataAdd = R.writeAdd;
 export const writeLiquidFunUserDataSet = R.writeSet;
 export const applyLiquidFunUserDataList = R.applyLiquidFunUserDataList;
 export const LIQUIDFUN_USER_DATA_LIST_DEFAULT_INDEX_CAP = R.DEFAULT_INDEX_CAP;
-export const LIQUIDFUN_USER_DATA_LIST_MODE_ADD = R.MODE_ADD;
-export const LIQUIDFUN_USER_DATA_LIST_MODE_SET = R.MODE_SET;

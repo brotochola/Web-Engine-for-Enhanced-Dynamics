@@ -205,7 +205,6 @@ export class Grid {
     Grid._neighborData = null;
     Grid._cellSleepingBuffer = null;
     Grid._cellSleepingData = null;
-    Grid._markerArray = null;
     Grid._processedSet = null;
     Grid._idBytes = 2;
     NeighborAggregates._reset();
@@ -422,10 +421,6 @@ export class Grid {
   static _queryResults = new Uint16Array(16384);
   static _queryResultCount = 0;
   static _queryResultBox = { count: 0, entities: null };
-
-  // Zero-GC marker array for deduplication (lazy-initialized)
-  static _markerArray = null; // Int32Array for marking processed entities
-  static _markerCounter = 1; // Increments each query to avoid clearing array
 
   static getEntitiesInRadius(x, y, radius) {
     const results = Grid._queryResults;

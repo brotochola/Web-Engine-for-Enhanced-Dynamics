@@ -4,10 +4,10 @@
    light's polar bins hold a compound solid's boundary, clipVisibilityToPolar with mergeSweep and
    markSeenPolarOwners. One call per light (src/render/visibility/visibilitySweepClient.js).
 
-   The two exports Chrome kept from the screen (wasm/test/visibilitySweep.c, the module
-   visibilitySweepVariants, which keeps every variant timed): the same code, bit for bit
-   (tests/node/visibilitySweepWasm.test.js compares them).
-   - sweep_light_f32 (wasm.visibilitySweepF32, the default): the events keyed by mergeSweep's pseudoAngle of
+   The export Chrome kept from the screen (wasm/test/visibilitySweep.c, the module
+   visibilitySweepVariants, which keeps every variant timed), and its double form, the tests' oracle: the same code, bit
+   for bit (tests/node/visibilitySweepWasm.test.js compares them).
+   - sweep_light_f32: the events keyed by mergeSweep's pseudoAngle of
      each event's own direction (the E-63 direction the ray uses) instead of normalizeAngleSigned(atan2(...)),
      with no atan2 or asin per occluder (a quarter turn is exactly one pseudo unit, so a free gap that may
      need midpoints is found without an angle; only there are the two ends' angles taken). What the ray
@@ -17,7 +17,7 @@
      edges), except a polygon with an edge whose line passes next to the light (rays meet it at a sine
      under 1e-3), which keeps the double terms (f64x2 for a box). Circles, tangents and the vertex placement
      stay double. Gate: 1e-4 of each vertex's distance from the light, plus a float32 ulp.
-   - sweep_light_simd: the same in double (a box's ray test as two f64x2 halves). Gate: H-06's 1e-4 world
+   - sweep_light_simd (wasm/test/visibilitySweepDouble.c, from this code's MODE_SIMD): the same in double (a box's ray test as two f64x2 halves). Gate: H-06's 1e-4 world
      units plus a float32 ulp of the coordinate.
 
    Every array is a byte offset into the imported memory, in a table of u32 words (T_* below) that the
@@ -1095,12 +1095,6 @@ __attribute__((export_name("sweep_light_f32")))
 int32_t sweep_light_f32(uint32_t table, int32_t occCount, int32_t polar) {
   const double *c = sweep_consts(table);
   return sweep_light(table, c[C_ARG_LX], c[C_ARG_LY], c[C_ARG_RADIUS], occCount, polar, MODE_F32);
-}
-
-__attribute__((export_name("sweep_light_simd")))
-int32_t sweep_light_simd(uint32_t table, int32_t occCount, int32_t polar) {
-  const double *c = sweep_consts(table);
-  return sweep_light(table, c[C_ARG_LX], c[C_ARG_LY], c[C_ARG_RADIUS], occCount, polar, MODE_SIMD);
 }
 
 /* OL-11: a lamp's row for the light pass, from the polygon the sweep left at T_OUT_X / T_OUT_Y / T_OUT_OCC:

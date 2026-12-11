@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   packColliderFill,
   packColliderFillPoseOnly,
-  colliderFillCanSkipPack,
-  copyMeshFillPoseScratch,
+  colliderFillEpochsMatch,
   COLLIDER_FILL_FLOATS,
   MESH_UV_FILL_FLOATS,
   FILL_ROW,
@@ -602,11 +601,9 @@ test('mesh geometry revision blocks skip', () => {
   views.fixtureRevision = new Uint32Array([3]);
   views.meshGeomRevision = new Uint32Array([1]);
   views.lastMeshRevision = 1;
-  const prevPose = {};
-  copyMeshFillPoseScratch(views, prevPose);
-  assert.equal(colliderFillCanSkipPack(views, 3, prevPose), true);
+  assert.equal(colliderFillEpochsMatch(views, 3), true);
   views.meshGeomRevision[0] = 2;
-  assert.equal(colliderFillCanSkipPack(views, 3, prevPose), false);
+  assert.equal(colliderFillEpochsMatch(views, 3), false);
 });
 
 test('setMesh packs without a collider and rejects non-finite positions', () => {

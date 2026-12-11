@@ -66,7 +66,7 @@ The keys of `emit` / `emitFlat` wherever the motion has a closed form, plus four
 
 `t` is the age in frames (ms / 16.67), the unit CPU particles move in, so velocities and gravity mean the same thing for both. Without drag a GPU particle is where the CPU integrate puts the same particle at every whole frame (semi-implicit Euler's closed form, `p0 + v0·t + a·(t² + t)/2`); with drag it is the exact solution of dv/dt = a − drag·v. Heighted particles have no floor: `z` stops at 0, so give falling ones a life that ends near the ground, or keep them on the CPU.
 
-`src/util/gpuParticleEval.js` is the vertex shader's math in JavaScript. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` answers "where is that particle now?" while debugging.
+`tests/reference/gpuParticleEval.mjs`, in the engine's repository, is the vertex shader's math in JavaScript: copy it into your game to ask it. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` answers "where is that particle now?" while debugging.
 
 ### Units
 

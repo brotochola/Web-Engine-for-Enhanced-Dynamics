@@ -71,23 +71,9 @@ export function measureLatheProfile(opaque, w, h, base, out, at = 0, firstRow = 
 }
 
 /**
- * One profile into row `row` of the profiles' texture floats (LATHE_PROFILE_FLOATS a row), as writeFootprintRow writes a
- * footprint: `profile` from `from` (a row of another array, or a profile of its own); null writes an empty row (no lathe).
- * @param {Float32Array} out
- * @param {number} row
- * @param {Float32Array | null} profile
- * @param {number} [from]
- */
-export function writeLatheRow(out, row, profile, from = 0) {
-  const at = row * LATHE_PROFILE_FLOATS;
-  if (profile === null) out.fill(0, at, at + LATHE_PROFILE_FLOATS);
-  else out.set(profile.subarray(from, from + LATHE_PROFILE_FLOATS), at);
-}
-
-/**
  * The profiles' texture for `count` rows: one profile a texture row while they fit `maxSide`, else several side by side
  * (`perRow`), as the texture table wraps its ids. Profile p is at texel (LATHE_TEXELS · (p % perRow), p / perRow): the
- * same floats as row p of a texture LATHE_TEXELS wide, so writeLatheRow's rows need no other layout.
+ * same floats as row p of a texture LATHE_TEXELS wide.
  * @param {number} count
  * @param {number} [maxSide] the texture's largest side (MAX_TEXTURE_SIZE)
  * @returns {{ perRow: number, width: number, height: number }}
