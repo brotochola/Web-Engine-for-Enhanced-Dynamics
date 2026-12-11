@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { Collider } from '../../src/components/collider.js';
 import { Grid } from '../../src/core/grid.js';
 import { NeighborAggregates } from '../../src/core/neighborAggregates.js';
-import { publishAggregatesJs } from '../reference/neighborAggregates.mjs';
+import { publishAggregatesJs, sameAggregate } from '../reference/neighborAggregates.mjs';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
 
 // E-199 on the real SpatialWorker: a scene whose types ask for neighbour aggregates publishes, with each row, what
-// the JS reference computes from that row's candidates and poses; the other types' rows are the plain ones; a row
+// the JS reference computes from that row's candidates and poses (the sums to within sameAggregate's drift); the other types' rows are the plain ones; a row
 // cleared (its visualRange gone) takes its aggregates' counts to 0.
 
 const AGGREGATES = (c) => ({
@@ -60,13 +60,13 @@ test('the spatial worker publishes each row of a type with aggregates together w
     assert.deepEqual(row, Array.from(io.rows.subarray(a * stride, a * stride + 1 + io.rows[a * stride])), `${label}: row`);
     if (t.flags & 1) {
       assert.equal(NeighborAggregates.separationCount[a], ref.separationCount[a], `${label}: separationCount`);
-      assert.ok(Object.is(NeighborAggregates.separationX[a], ref.separationX[a]), `${label}: separationX`);
-      assert.ok(Object.is(NeighborAggregates.separationY[a], ref.separationY[a]), `${label}: separationY`);
+      assert.ok(sameAggregate('separationX', NeighborAggregates.separationX[a], ref.separationX[a]), `${label}: separationX`);
+      assert.ok(sameAggregate('separationY', NeighborAggregates.separationY[a], ref.separationY[a]), `${label}: separationY`);
     }
     if (t.flags & 2) {
       assert.equal(NeighborAggregates.cohesionCount[a], ref.cohesionCount[a], `${label}: cohesionCount`);
-      assert.ok(Object.is(NeighborAggregates.centroidX[a], ref.centroidX[a]), `${label}: centroidX`);
-      assert.ok(Object.is(NeighborAggregates.centroidY[a], ref.centroidY[a]), `${label}: centroidY`);
+      assert.ok(sameAggregate('centroidX', NeighborAggregates.centroidX[a], ref.centroidX[a]), `${label}: centroidX`);
+      assert.ok(sameAggregate('centroidY', NeighborAggregates.centroidY[a], ref.centroidY[a]), `${label}: centroidY`);
     }
     if (t.flags & 8) {
       const c = ref.nearestCount[a];

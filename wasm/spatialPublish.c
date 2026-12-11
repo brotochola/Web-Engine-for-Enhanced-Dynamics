@@ -12,9 +12,10 @@
    centroid and average velocity, and the K nearest of a type. Each aggregate is over the row it publishes,
    with the d² the publish already has. The layout of the table and of a type's config is
    src/util/neighborAggregatesSpec.js's (AGG_*); tests/reference/neighborAggregates.mjs is the same
-   arithmetic in JS, and tests/node/neighborAggregatesWasm.test.js holds the two to the bit. The plain
-   publish_batch is left as it was: a scene with no aggregates runs it. */
+   in JS, and tests/node/neighborAggregatesWasm.test.js holds the two together: the sums to within a float32's rounding or
+   two (E-613), the rest to the bit. The plain publish_batch is left as it was: a scene with no aggregates runs it. */
 #include <stdint.h>
+#include <wasm_simd128.h>
 
 #define INLINE static inline __attribute__((always_inline))
 
@@ -40,7 +41,7 @@
 #define AGG_F_VELOCITY 4u
 #define AGG_F_NEAREST 8u
 /* A neighbour this close (d² at most 1) has no direction to push from: separation leaves it out. */
-#define SEPARATION_MIN_D2 1.0
+#define SEPARATION_MIN_D2 1.0f
 
 INLINE void publish_row(uint32_t entityA, uint32_t maxNeighbors, const float *pos, const float *range,
                         const uint16_t *cand16, const uint32_t *cand32, uint16_t *neighbor16, uint32_t *neighbor32,
@@ -96,83 +97,206 @@ void publish_batch_u32(uint32_t batchCount, uint32_t maxNeighbors, uint32_t posB
   publish(batchCount, maxNeighbors, posByte, rangeByte, candByte, neighborByte, listByte, 1);
 }
 
-/* A type id range test: b in [lo, lo + span). "Any type" is lo 0, span 0xffffffff. */
-INLINE int in_range(uint32_t b, uint32_t lo, uint32_t span) { return (b - lo) < span; }
+/* "Any type" as a type's span: every id is one. */
+#define ANY_SPAN 0xffffffffu
 
-/* One row with its aggregates. sep, coh, vel and near are constants at each call (publish_agg's switch), so each
-   mix of aggregates is its own copy of the candidate loop, without a branch on what the type asked for. The output
-   columns come from the table (AGG_*), by entity; the nearest ones nearSlots per entity. */
+/* The lanes of `mask` whose id, in the candidate row from entry `at`, is of a type: in [lo, lo + span). */
+INLINE v128_t of_type(v128_t mask, const uint16_t *cand16, const uint32_t *cand32, uint32_t at, uint32_t lo,
+                      uint32_t span, const int wide) {
+  if (span == ANY_SPAN) return mask;
+  const v128_t ids = wide ? wasm_v128_load(cand32 + at) : wasm_u32x4_load16x4(cand16 + at);
+  return wasm_v128_and(mask, wasm_u32x4_lt(wasm_i32x4_sub(ids, wasm_u32x4_splat(lo)), wasm_u32x4_splat(span)));
+}
+
+/* The sum of the four lanes. */
+INLINE double lane_sum(v128_t v) {
+  v128_t pairs = wasm_f32x4_add(v, wasm_i32x4_shuffle(v, v, 2, 3, 2, 3));
+  return (double)wasm_f32x4_extract_lane(pairs, 0) + (double)wasm_f32x4_extract_lane(pairs, 1);
+}
+
+INLINE uint32_t lane_count(v128_t v) {
+  v128_t pairs = wasm_i32x4_add(v, wasm_i32x4_shuffle(v, v, 2, 3, 2, 3));
+  return wasm_u32x4_extract_lane(pairs, 0) + wasm_u32x4_extract_lane(pairs, 1);
+}
+
+/* The slack of a float32 test against the double one: its error is under 9 roundings (5.4e-7) of the value. A d² that
+   falls between the two limits is tested again in double. */
+#define LESS_SLACK (1.0f - 1e-6f)
+#define MORE_SLACK (1.0f + 1e-6f)
+
+/* Four columns, each lane's value from v at that lane's id. */
+#define LOAD_LANES(v, b0, b1, b2, b3)                                                                                  \
+  wasm_v128_load32_lane((v) + (b3),                                                                                    \
+                        wasm_v128_load32_lane((v) + (b2),                                                              \
+                                              wasm_v128_load32_lane((v) + (b1), wasm_v128_load32_zero((v) + (b0)), 1), \
+                                              2),                                                                      \
+                        3)
+
+/* One row with its aggregates, four candidates a step (E-613). sep, coh, vel and near are constants at each call
+   (publish_agg's switch), so each mix of aggregates is its own copy of the loop, without a branch on what the type asked
+   for. The output columns come from the table (AGG_*), by entity; the nearest ones nearSlots per entity.
+   The row and the nearest are what doubles say: the range's test runs in float32, and a step with a candidate too near
+   its limit to tell runs it again in double. The separation's and the cohesion's limits and their sums are float32's: a
+   neighbour within a rounding of a limit may fall on the other side of it, and the sums' last bits are not those of a sum
+   in row order. */
 INLINE void publish_row_agg(uint32_t entityA, uint32_t maxNeighbors, const float *pos, const float *range,
                             const uint16_t *cand16, const uint32_t *cand32, uint16_t *neighbor16, uint32_t *neighbor32,
                             const uint8_t *cfg, const uint32_t *table, const float *vx, const float *vy,
                             const int sep, const int coh, const int vel, const int near, const int wide) {
-  uint32_t stride = 1u + maxNeighbors;
-  double myX = pos[entityA * 4u];
-  double myY = pos[entityA * 4u + 1u];
-  double myRange = range[entityA];
-  uint32_t base = entityA * stride;
+  const uint32_t base = entityA * (1u + maxNeighbors);
   uint32_t candCount = wide ? cand32[base] : cand16[base];
+  if (candCount > maxNeighbors) candCount = maxNeighbors;
   uint32_t published = 0;
 
   const double *cfgD = (const double *)cfg;
   const uint32_t *cfgU = (const uint32_t *)(cfg + 32u);
-  const double sepR2 = cfgD[0];
-  const double sepFloor2 = cfgD[1];
-  const double sepFalloff = cfgD[2];
-  const double cohMin2 = cfgD[3];
-  const uint32_t sepLo = cfgU[1];
-  const uint32_t sepSpan = cfgU[2];
-  const uint32_t cohLo = cfgU[3];
-  const uint32_t cohSpan = cfgU[4];
-  const uint32_t nearLo = cfgU[5];
-  const uint32_t nearSpan = cfgU[6];
   const uint32_t nearK = cfgU[7];
   const uint32_t nearSlots = table[AGG_NEAR_SLOTS];
 
-  double sx = 0.0;
-  double sy = 0.0;
-  uint32_t sn = 0;
-  double cx = 0.0;
-  double cy = 0.0;
-  double vxs = 0.0;
-  double vys = 0.0;
-  uint32_t cn = 0;
+  const v128_t myX = wasm_v128_load32_splat(pos + entityA * 4u);
+  const v128_t myY = wasm_v128_load32_splat(pos + entityA * 4u + 1u);
+  const v128_t myRange = wasm_v128_load32_splat(range + entityA);
+  const v128_t one = wasm_f32x4_const_splat(1.0f);
+  const v128_t separationMinD2 = wasm_f32x4_const_splat(SEPARATION_MIN_D2);
+  const v128_t less = wasm_f32x4_const_splat(LESS_SLACK);
+  const v128_t more = wasm_f32x4_const_splat(MORE_SLACK);
+  const v128_t sepR2 = wasm_f32x4_splat((float)cfgD[0]);
+  const v128_t sepFloor2 = wasm_f32x4_splat((float)cfgD[1]);
+  const v128_t sepFalloff = wasm_f32x4_splat((float)cfgD[2]);
+  const v128_t cohMin2 = wasm_f32x4_splat((float)cfgD[3]);
+
+  v128_t sx = wasm_f32x4_const_splat(0.0f);
+  v128_t sy = sx;
+  v128_t cx = sx;
+  v128_t cy = sx;
+  v128_t vxs = sx;
+  v128_t vys = sx;
+  v128_t sn = sx;
+  v128_t cn = sx;
   uint32_t nn = 0;
   int32_t *nearId = (int32_t *)(uintptr_t)table[AGG_NEAR_ID] + entityA * nearSlots;
   float *nearD2 = (float *)(uintptr_t)table[AGG_NEAR_D2] + entityA * nearSlots;
 
-  for (uint32_t i = 0; i < candCount && published < maxNeighbors; i++) {
-    uint32_t b = wide ? cand32[base + 1u + i] : cand16[base + 1u + i];
-    double bx = pos[b * 4u];
-    double by = pos[b * 4u + 1u];
-    double dx = bx - myX;
-    double dy = by - myY;
-    double er = myRange + (double)pos[b * 4u + 2u];
-    double d2 = dx * dx + dy * dy;
-    if (d2 < er * er) {
-      if (wide) neighbor32[base + 1u + published] = b;
-      else neighbor16[base + 1u + published] = (uint16_t)b;
-      published++;
-      if (sep && in_range(b, sepLo, sepSpan) && d2 > SEPARATION_MIN_D2 && d2 < sepR2) {
-        /* The push away from b: its offset over d² (floored), times the falloff (1 without one). */
-        double w = 1.0 - d2 * sepFalloff;
-        double dd = d2 < sepFloor2 ? sepFloor2 : d2;
-        sx -= (dx * w) / dd;
-        sy -= (dy * w) / dd;
-        sn++;
+  for (uint32_t i = 0; i < candCount; i += 4u) {
+    const uint32_t at = base + 1u + i;
+    const uint32_t left = candCount - i;
+    const uint32_t b0 = wide ? cand32[at] : cand16[at];
+    uint32_t b1 = entityA;
+    uint32_t b2 = entityA;
+    uint32_t b3 = entityA;
+    v128_t live = wasm_i32x4_const_splat(-1);
+    if (__builtin_expect(left >= 4u, 1)) {
+      b1 = wide ? cand32[at + 1u] : cand16[at + 1u];
+      b2 = wide ? cand32[at + 2u] : cand16[at + 2u];
+      b3 = wide ? cand32[at + 3u] : cand16[at + 3u];
+    } else {
+      /* Past the list's end a lane holds the entity itself, and `live` leaves it out. */
+      if (left > 1u) b1 = wide ? cand32[at + 1u] : cand16[at + 1u];
+      if (left > 2u) b2 = wide ? cand32[at + 2u] : cand16[at + 2u];
+      live = wasm_i32x4_lt(wasm_i32x4_const(0, 1, 2, 3), wasm_i32x4_splat((int32_t)left));
+    }
+
+    /* Four [x, y, halfExtent, pad] as columns. */
+    const v128_t p0 = wasm_v128_load(pos + b0 * 4u);
+    const v128_t p1 = wasm_v128_load(pos + b1 * 4u);
+    const v128_t p2 = wasm_v128_load(pos + b2 * 4u);
+    const v128_t p3 = wasm_v128_load(pos + b3 * 4u);
+    const v128_t xy01 = wasm_i32x4_shuffle(p0, p1, 0, 4, 1, 5);
+    const v128_t xy23 = wasm_i32x4_shuffle(p2, p3, 0, 4, 1, 5);
+    const v128_t h01 = wasm_i32x4_shuffle(p0, p1, 2, 6, 3, 7);
+    const v128_t h23 = wasm_i32x4_shuffle(p2, p3, 2, 6, 3, 7);
+    const v128_t x = wasm_i32x4_shuffle(xy01, xy23, 0, 1, 4, 5);
+    const v128_t y = wasm_i32x4_shuffle(xy01, xy23, 2, 3, 6, 7);
+    const v128_t half = wasm_i32x4_shuffle(h01, h23, 0, 1, 4, 5);
+
+    const v128_t dx = wasm_f32x4_sub(x, myX);
+    const v128_t dy = wasm_f32x4_sub(y, myY);
+    const v128_t d2 = wasm_f32x4_add(wasm_f32x4_mul(dx, dx), wasm_f32x4_mul(dy, dy));
+    const v128_t er = wasm_f32x4_add(myRange, half);
+    const v128_t er2 = wasm_f32x4_mul(er, er);
+
+    /* The range's test at both ends of its slack: where the two disagree, float32 cannot tell. */
+    v128_t in = wasm_f32x4_lt(d2, wasm_f32x4_mul(er2, less));
+    const v128_t maybeIn = wasm_f32x4_lt(d2, wasm_f32x4_mul(er2, more));
+    if (__builtin_expect(wasm_v128_any_true(wasm_v128_andnot(maybeIn, in)), 0)) {
+      const v128_t myXd = wasm_f64x2_promote_low_f32x4(myX);
+      const v128_t myYd = wasm_f64x2_promote_low_f32x4(myY);
+      const v128_t myRangeD = wasm_f64x2_promote_low_f32x4(myRange);
+      const v128_t dxl = wasm_f64x2_sub(wasm_f64x2_promote_low_f32x4(x), myXd);
+      const v128_t dyl = wasm_f64x2_sub(wasm_f64x2_promote_low_f32x4(y), myYd);
+      const v128_t erl = wasm_f64x2_add(myRangeD, wasm_f64x2_promote_low_f32x4(half));
+      const v128_t dxh = wasm_f64x2_sub(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(x, x, 2, 3, 2, 3)), myXd);
+      const v128_t dyh = wasm_f64x2_sub(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(y, y, 2, 3, 2, 3)), myYd);
+      const v128_t erh = wasm_f64x2_add(myRangeD, wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(half, half, 2, 3, 2, 3)));
+      const v128_t d2l = wasm_f64x2_add(wasm_f64x2_mul(dxl, dxl), wasm_f64x2_mul(dyl, dyl));
+      const v128_t d2h = wasm_f64x2_add(wasm_f64x2_mul(dxh, dxh), wasm_f64x2_mul(dyh, dyh));
+      in = wasm_i32x4_shuffle(wasm_f64x2_lt(d2l, wasm_f64x2_mul(erl, erl)), wasm_f64x2_lt(d2h, wasm_f64x2_mul(erh, erh)), 0, 2, 4, 6);
+    }
+    in = wasm_v128_and(in, live);
+
+    /* Each id is written at the row's end, and the end moves past it only when it is in range. The last, short step
+       writes no id that is out: past a full row is the next entity's count. */
+    const uint32_t bits = wasm_i32x4_bitmask(in);
+    if (__builtin_expect(left < 4u, 0)) {
+      for (uint32_t m = bits; m != 0; m &= m - 1u) {
+        const uint32_t k = at + (uint32_t)__builtin_ctz(m);
+        if (wide) neighbor32[base + 1u + published] = cand32[k];
+        else neighbor16[base + 1u + published] = cand16[k];
+        published++;
       }
-      if (coh && in_range(b, cohLo, cohSpan) && d2 >= cohMin2) {
-        cx += bx;
-        cy += by;
-        if (vel) {
-          vxs += (double)vx[b];
-          vys += (double)vy[b];
-        }
-        cn++;
+    } else if (wide) {
+      neighbor32[base + 1u + published] = b0;
+      published += bits & 1u;
+      neighbor32[base + 1u + published] = b1;
+      published += (bits >> 1) & 1u;
+      neighbor32[base + 1u + published] = b2;
+      published += (bits >> 2) & 1u;
+      neighbor32[base + 1u + published] = b3;
+      published += bits >> 3;
+    } else {
+      neighbor16[base + 1u + published] = (uint16_t)b0;
+      published += bits & 1u;
+      neighbor16[base + 1u + published] = (uint16_t)b1;
+      published += (bits >> 1) & 1u;
+      neighbor16[base + 1u + published] = (uint16_t)b2;
+      published += (bits >> 2) & 1u;
+      neighbor16[base + 1u + published] = (uint16_t)b3;
+      published += bits >> 3;
+    }
+
+    if (sep) {
+      const v128_t push = of_type(wasm_v128_and(in, wasm_v128_and(wasm_f32x4_gt(d2, separationMinD2), wasm_f32x4_lt(d2, sepR2))), cand16, cand32, at, cfgU[1], cfgU[2], wide);
+      /* A type among many is seldom in the four: then there is nothing to divide. */
+      if (cfgU[2] == ANY_SPAN || wasm_v128_any_true(push)) {
+        /* The push away from each: its offset over d² (floored), times the falloff (1 without one). */
+        const v128_t w = wasm_f32x4_sub(one, wasm_f32x4_mul(d2, sepFalloff));
+        const v128_t q = wasm_v128_and(push, wasm_f32x4_div(w, wasm_f32x4_pmax(d2, sepFloor2)));
+        sx = wasm_f32x4_sub(sx, wasm_f32x4_mul(dx, q));
+        sy = wasm_f32x4_sub(sy, wasm_f32x4_mul(dy, q));
+        sn = wasm_i32x4_sub(sn, push);
       }
-      if (near && in_range(b, nearLo, nearSpan)) {
+    }
+    if (coh) {
+      const v128_t group = of_type(wasm_v128_and(in, wasm_f32x4_ge(d2, cohMin2)), cand16, cand32, at, cfgU[3], cfgU[4], wide);
+      cx = wasm_f32x4_add(cx, wasm_v128_and(group, dx));
+      cy = wasm_f32x4_add(cy, wasm_v128_and(group, dy));
+      cn = wasm_i32x4_sub(cn, group);
+      if (vel && wasm_v128_any_true(group)) {
+        vxs = wasm_f32x4_add(vxs, wasm_v128_and(group, LOAD_LANES(vx, b0, b1, b2, b3)));
+        vys = wasm_f32x4_add(vys, wasm_v128_and(group, LOAD_LANES(vy, b0, b1, b2, b3)));
+      }
+    }
+    if (near) {
+      /* Full slots take no one past the last of them: those lanes go at once. */
+      v128_t nearer = of_type(in, cand16, cand32, at, cfgU[5], cfgU[6], wide);
+      if (nn == nearK) nearer = wasm_v128_and(nearer, wasm_f32x4_le(d2, wasm_f32x4_mul(wasm_v128_load32_splat(nearD2 + nearK - 1u), more)));
+      for (uint32_t m = wasm_i32x4_bitmask(nearer); m != 0; m &= m - 1u) {
+        const uint32_t k = at + (uint32_t)__builtin_ctz(m);
+        const uint32_t b = wide ? cand32[k] : cand16[k];
+        const double bdx = (double)pos[b * 4u] - (double)pos[entityA * 4u];
+        const double bdy = (double)pos[b * 4u + 1u] - (double)pos[entityA * 4u + 1u];
         /* Insertion into the entity's K slots, ascending by d² as stored (float32); a tie keeps the row's order. */
-        float d2s = (float)d2;
+        const float d2s = (float)(bdx * bdx + bdy * bdy);
         uint32_t slot;
         if (nn < nearK) {
           slot = nn++;
@@ -195,17 +319,20 @@ INLINE void publish_row_agg(uint32_t entityA, uint32_t maxNeighbors, const float
   else neighbor16[base] = (uint16_t)published;
 
   if (sep) {
-    ((float *)(uintptr_t)table[AGG_SEP_X])[entityA] = (float)sx;
-    ((float *)(uintptr_t)table[AGG_SEP_Y])[entityA] = (float)sy;
-    ((uint16_t *)(uintptr_t)table[AGG_SEP_N])[entityA] = (uint16_t)sn;
+    ((float *)(uintptr_t)table[AGG_SEP_X])[entityA] = (float)lane_sum(sx);
+    ((float *)(uintptr_t)table[AGG_SEP_Y])[entityA] = (float)lane_sum(sy);
+    ((uint16_t *)(uintptr_t)table[AGG_SEP_N])[entityA] = (uint16_t)lane_count(sn);
   }
   if (coh) {
-    ((float *)(uintptr_t)table[AGG_COH_X])[entityA] = cn ? (float)(cx / (double)cn) : 0.0f;
-    ((float *)(uintptr_t)table[AGG_COH_Y])[entityA] = cn ? (float)(cy / (double)cn) : 0.0f;
-    ((uint16_t *)(uintptr_t)table[AGG_COH_N])[entityA] = (uint16_t)cn;
+    /* The centroid summed as offsets from the entity: small numbers, so float32 keeps their digits. */
+    const uint32_t count = lane_count(cn);
+    const double per = count ? 1.0 / (double)count : 0.0;
+    ((float *)(uintptr_t)table[AGG_COH_X])[entityA] = count ? (float)((double)pos[entityA * 4u] + lane_sum(cx) * per) : 0.0f;
+    ((float *)(uintptr_t)table[AGG_COH_Y])[entityA] = count ? (float)((double)pos[entityA * 4u + 1u] + lane_sum(cy) * per) : 0.0f;
+    ((uint16_t *)(uintptr_t)table[AGG_COH_N])[entityA] = (uint16_t)count;
     if (vel) {
-      ((float *)(uintptr_t)table[AGG_VEL_X])[entityA] = cn ? (float)(vxs / (double)cn) : 0.0f;
-      ((float *)(uintptr_t)table[AGG_VEL_Y])[entityA] = cn ? (float)(vys / (double)cn) : 0.0f;
+      ((float *)(uintptr_t)table[AGG_VEL_X])[entityA] = (float)(lane_sum(vxs) * per);
+      ((float *)(uintptr_t)table[AGG_VEL_Y])[entityA] = (float)(lane_sum(vys) * per);
     }
   }
   if (near) ((uint16_t *)(uintptr_t)table[AGG_NEAR_N])[entityA] = (uint16_t)nn;

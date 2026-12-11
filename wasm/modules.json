@@ -16,6 +16,7 @@
       "sources": [
         "wasm/spatialPublish.c",
         "wasm/spatialGather.c",
+        "wasm/colliderScan.c",
         "wasm/particleIntegrate.c",
         "wasm/particleLists.c",
         "wasm/gpuPack.c",
@@ -46,6 +47,7 @@
         "order_batch_by_cell",
         "gather_batch_u32",
         "order_batch_by_cell_u32",
+        "scan_colliders",
         "integrate_batch_f32x4",
         "integrate_batch_f32x4_u32",
         "build_active",
