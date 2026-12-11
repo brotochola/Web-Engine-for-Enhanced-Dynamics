@@ -102,9 +102,9 @@ function pausedSync(changes, teleportsInDrain = []) {
     function driveKinematicTargets(T) { calls.push('kinematic targets ' + T); }
     function childLinksLive() { return changes.links === true; }
     function prepareChildLinks(T) { calls.push('child links ' + T); }
-    function snapshotPrevPose(n) { calls.push('prev pose ' + n); }
+    function snapshotPrevPose() { calls.push('prev pose'); }
     function writeChildPoses() { calls.push('children'); }
-    function maybePublishPose(n) { calls.push('pose ' + n); }
+    function maybePublishPose() { calls.push('pose'); }
     function publishMovedBodies(slots, asleep, count, list, teleports, bits) {
       calls.push('moved ' + count + ' [' + Array.from(list.subarray(0, teleports)).join(',') + ']');
     }
@@ -123,8 +123,8 @@ test('a body spawned while paused is in Box2D before the queries are answered, a
   const { calls, weedjsSyncPaused } = pausedSync({ bodies: 1, commands: 0, joints: 0 });
   assert.equal(weedjsSyncPaused(), 1);
   assert.deepEqual(calls, [
-    'bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0', 'child links 0', 'prev pose 16', 'children',
-    'pose 16', 'moved 0 []',
+    'bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0', 'child links 0', 'prev pose', 'children',
+    'pose', 'moved 0 []',
   ]);
 });
 

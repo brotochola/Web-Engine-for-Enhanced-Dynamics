@@ -91,8 +91,6 @@
   let denseList = null;
   let densePositions = null;
   let denseCount = 0;
-  /** E-246: runs of consecutive slots that hold a body, kept by addDenseBody and removeDenseBody. */
-  let denseRuns = 0;
   let lastBodySyncVisited = 0;
   let bodyDirtyFlags = null;
   let bodyDirtyWords = null;
@@ -106,7 +104,7 @@
   let bornEntity = new Int32Array(64);
   let bornCount = 0;
   let bornRingMark = 0;
-  // Bumped in bumpBodyGeneration. publishPose skips per-body Atomics.load when it matches.
+  // Bumped with every body generation: while it stands still no slot changed life (publishPose, clearOldLives).
   let poseGenEpoch = null;
   let seenPoseGenEpoch = 0;
   let jointViews = null;
@@ -232,17 +230,12 @@
   let chainPeriodMs = NaN;
   let chainLastStart = NaN;
   let chainWaited = 0;
-  let poseBuffers = [null, null]; // { x, y, rotC, rotS } Float32Array views
-  // E-327: Box2D's rotation stamps (a word per block of 1 << rotationBlockShift slots: the epoch of the last export that
-  // wrote a rotation in it), the epoch word its exports stamp with (publishPose advances it), whether Box2D stamps (else
-  // the stamps are this worker's zeros and every publish copies every rotation), and the epoch each pose buffer was last
-  // published at (-1: copy every rotation).
-  let rotationStamps = new Int32Array(0);
+  // Each published buffer: its byte in Box2D's memory (x, y, rotC, rotS, a float a slot each) and views of its rotations.
+  let poseBuffers = [null, null];
+  // E-327: the epoch Box2D stamps a block of slots with when an export writes a rotation in it (publishPose advances it),
+  // and the epoch each pose buffer was last published at (-1: copy every rotation).
   let rotationEpoch = new Int32Array(1);
-  let rotationBlockShift = 6;
-  let rotationTracked = false;
   const poseRotationSince = new Int32Array([-1, -1]);
-  let poseCapacity = 0;
   let poseFrame = 0;
   let posePublishTotal = 0;
   let poseSkipTotal = 0;
@@ -419,7 +412,7 @@
     views.rotation = rotChan;
     views.rotC = rotCChan;
     views.rotS = rotSChan;
-    bindRotationStamps(sab, ready, n);
+    bindRotationEpoch(sab, ready);
     views.vx = vxChan;
     views.vy = vyChan;
     views.angularVelocity = angChan;
@@ -430,59 +423,36 @@
     seedPrevPose(count);
   }
 
-  /**
-   * E-327: Box2D's rotation stamps and their epoch (getReadyPayload's rotation fields), or this worker's zeros for n slots
-   * when the module has none (every publish then copies every rotation). Either way both pose buffers copy every
-   * rotation on their next publish.
-   */
-  function bindRotationStamps(sab, ready, n) {
-    const count = ready.rotationStampCount | 0;
-    if (count > 0 && (ready.rotationStampsByteOffset | 0) > 0 && (ready.rotationEpochByteOffset | 0) > 0) {
-      rotationStamps = new Int32Array(sab, ready.rotationStampsByteOffset, count);
-      rotationEpoch = new Int32Array(sab, ready.rotationEpochByteOffset, 1);
-      rotationBlockShift = ready.rotationBlockShift | 0;
-      rotationTracked = true;
-    } else {
-      rotationBlockShift = 6;
-      rotationStamps = new Int32Array((n + 63) >> 6);
-      rotationEpoch = new Int32Array(1);
-      rotationTracked = false;
-    }
-    poseRotationSince[0] = -1;
-    poseRotationSince[1] = -1;
+  // pose-publish-start (tests/node/posePublish.wasm.test.js runs this block as shipped, on the real module)
+  function bindRotationEpoch(sab, ready) {
+    rotationEpoch = new Int32Array(sab, ready.rotationEpochByteOffset, 1);
+    poseRotationSince.fill(-1);
   }
 
   function bindPosePublish(pose) {
     poseSync = null;
-    poseRotationSince[0] = -1;
-    poseRotationSince[1] = -1;
+    poseRotationSince.fill(-1);
     poseBuffers = [null, null];
-    poseCapacity = 0;
     poseFrame = 0;
+    // The wrapper writes both through bytes of its own memory, where every physics scene has them (box2dEngineBlock.js).
+    const heap = Module.HEAPF32.buffer;
+    if (!aliasesHeap(views.px.buffer, heap)) throw new Error('[weedjs-box2d] RigidBody.px is not in the memory of Box2D');
     if (!pose || !pose.sync || !pose.dataA || !pose.dataB) return;
     const n = pose.capacity | 0;
     if (!(n > 0)) return;
-    poseCapacity = n;
+    if (!aliasesHeap(pose.dataA, heap) || !aliasesHeap(pose.dataB, heap) || n !== Module._get_body_capacity()) {
+      throw new Error('[weedjs-box2d] the pose buffers are not in the memory of Box2D, a slot a body');
+    }
     poseSync = new Int32Array(pose.sync);
     latencyI32 = pose.latency && pose.latency.byteLength >= 16 ? new Int32Array(pose.latency, 0, 4) : null;
     chainI32 = pose.chain ? new Int32Array(pose.chain) : null;
     chainLogicWorkers = pose.logicWorkers | 0;
     chainSeen = chainI32 ? Atomics.load(chainI32, 0) : 0;
-    // 4 channels: x,y,rotC,rotS, from each buffer's byte (a region of Box2D's block, Phase 4; else 0).
-    const bytesPerBuf = n * 4 * 4;
-    for (let i = 0; i < 2; i++) {
-      const sab = i === 0 ? pose.dataA : pose.dataB;
-      const at = (i === 0 ? pose.dataAByte : pose.dataBByte) | 0;
-      poseBuffers[i] = {
-        x: new Float32Array(sab, at, n),
-        y: new Float32Array(sab, at + n * 4, n),
-        rotC: new Float32Array(sab, at + n * 8, n),
-        rotS: new Float32Array(sab, at + n * 12, n),
-      };
-      if (sab.byteLength < at + bytesPerBuf) {
-        console.warn('[weedjs-box2d] pose buffer too small', sab.byteLength, bytesPerBuf);
-      }
-    }
+    poseBuffers = [pose.dataAByte | 0, pose.dataBByte | 0].map((byte) => ({
+      byte,
+      rotC: new Float32Array(heap, byte + n * 8, n),
+      rotS: new Float32Array(heap, byte + n * 12, n),
+    }));
   }
 
   function seedPrevPose(count) {
@@ -495,191 +465,32 @@
     }
   }
 
-  // E-246: when the bodies sit in long runs of slots, publishPose and snapshotPrevPose walk the slots in order and copy
-  // each run of RUN_COPY_MIN or more slots with a body with set(), one call per column, instead of a load and a store per
-  // body and column in the dense list's order (which despawns and respawns shuffle). Shorter runs keep the per-slot copy:
-  // each set() makes subarray views, so a run must be long enough to pay for them.
-  const RUN_COPY_MIN = 256;
-  /** E-246: the slot walk pays when the average run holds this many bodies or more (scattered holes do not). */
-  const RUN_WALK_MIN = 32;
-
-  /**
-   * E-246: whether walking the slots beats the dense list: 3/4 of the slots or more with a body (the walk reads them in
-   * order, short runs too), or runs of RUN_WALK_MIN bodies or more on average (an entity pool's slots: Predator's 24 800
-   * bodies in 42 600 slots) with a quarter of the slots or more holding one, so the walk never crosses a vast empty table.
-   */
-  function slotsMostlyBodies() {
-    const has = densePositions;
-    if (has === null) return false;
-    const slots = has.length;
-    return denseCount * 4 >= slots * 3 || (denseCount * 4 >= slots && denseRuns * RUN_WALK_MIN <= denseCount);
+  /** Before world.step: where every body is, into px and py (pose_publish.c, the wrapper's walk of the slots that hold one). */
+  function snapshotPrevPose() {
+    Module._snapshot_previous_pose(views.px.byteOffset, views.py.byteOffset);
   }
 
   /**
-   * E-587: after a respawn, the slot walk also with half the slots or more holding a body, in runs however short: the
-   * dense list's generation check (an Atomics.load and a read of each body's two generations, in the order despawns and
-   * respawns shuffle) costs three to four times the walk's plain reads in order. Predator's fight leaves about 41 000
-   * bodies in 61 600 slots in up to 7 500 runs and respawns every frame: there publishPose took the dense list and cost
-   * 1.9-2.8 ms a step. Without a respawn the dense list's plain copy stays: with random holes and a list near slot order
-   * it beats the walk (publishPoseMicrobench at 55 % of the slots: 312-344 against 482-517 us).
+   * Every body's pose after the step into the buffer its readers are done with (Atomics seq): x, y, rotC, rotS.
+   * E-327: rotations only where they may have changed since that buffer was last published. Box2D stamps a block of slots
+   * with the epoch (rotationEpoch) whenever an export writes a rotation in it: the step's export of a body that turned,
+   * and every whole export (a command such as setRotationCS or a teleport, a body's creation at a respawn, a body that
+   * fell asleep). A block not stamped since is neither read nor written, so its lines stay shared in the readers' caches
+   * (Predator's people never turn: half of every publish was rotations rewritten with the values they held).
    */
-  function slotsHalfBodies() {
-    return densePositions !== null && denseCount * 2 >= densePositions.length;
-  }
-
-  /** Snapshot prev pose before world.step. Live bodies only (denseList). */
-  function snapshotPrevPose(entityCount) {
-    if (!views.px) return;
-    const list = denseList;
-    const x = views.x;
-    const y = views.y;
-    const px = views.px;
-    const py = views.py;
-    if (!list) {
-      const n = entityCount | 0;
-      const rb = views.rbActive;
-      for (let i = 0; i < n; i++) {
-        if (rb && !rb[i]) continue;
-        px[i] = x[i];
-        py[i] = y[i];
-      }
-      return;
-    }
-    if (slotsMostlyBodies()) {
-      snapshotPrevPoseBySlot(x, y, px, py);
-      return;
-    }
-    const n = denseCount | 0;
-    for (let d = 0; d < n; d++) {
-      const i = list[d];
-      px[i] = x[i];
-      py[i] = y[i];
-    }
-  }
-
-  /**
-   * N-217: the first slot from i on that holds a body (has[] at 0 or more), or slots. A loop of its own: nested in a slot
-   * walk's run loop, V8 put this skip in OSR and left that code at every run of bodies (6 580 times in 8 s in
-   * publishPoseBySlot at Predator crowd 2.5).
-   */
-  function firstBodySlot(has, i, slots) {
-    while (i < slots && has[i] < 0) i++;
-    return i;
-  }
-
-  /** N-217: the first slot from i on with no body, or slots (firstBodySlot's twin). */
-  function runEndSlot(has, i, slots) {
-    while (i < slots && has[i] >= 0) i++;
-    return i;
-  }
-
-  /** E-246: snapshotPrevPose over the slots in order, runs of bodies copied with set(). */
-  function snapshotPrevPoseBySlot(x, y, px, py) {
-    const has = densePositions;
-    const slots = has.length;
-    let i = 0;
-    while (i < slots) {
-      const start = firstBodySlot(has, i, slots);
-      i = runEndSlot(has, start, slots);
-      copyPrevRange(start, i, x, y, px, py);
-    }
-  }
-
-  /** E-246: slots [start, end) of x, y into the previous pose: with set() when the stretch is long. */
-  function copyPrevRange(start, end, x, y, px, py) {
-    if (end - start >= RUN_COPY_MIN) {
-      px.set(x.subarray(start, end), start);
-      py.set(y.subarray(start, end), start);
-      return;
-    }
-    for (let k = start; k < end; k++) {
-      px[k] = x[k];
-      py[k] = y[k];
-    }
-  }
-
-  /**
-   * Publish post-step Transform into double-buffered pose SAB (Atomics seq).
-   * SoA: x, y, rotC, rotS.
-   * E-327: rotations only where they may have changed since the buffer written now was last written. Box2D stamps a
-   * block of slots with the epoch (rotationEpoch) whenever an export writes a rotation in it: the step's export of a body
-   * that turned, and every whole export (a command such as setRotationCS or a teleport, a body's creation at a respawn,
-   * a body that fell asleep). A block stamped after the epoch this buffer was last published at (poseRotationSince) gets
-   * its rotations copied; the others are neither read nor written, so their lines stay shared in the readers' caches
-   * (Predator's people never turn: half of every publish was rotations rewritten with the values they held). Without
-   * Box2D's stamps (rotationTracked false) the stamps stay 0, the epochs -1, and every rotation is copied every time.
-   */
-  function publishPose(/* entityCount */) {
-    if (!poseSync || !poseBuffers[0] || !denseList) return;
+  function publishPose() {
+    if (!poseSync) return;
     const writeIdx = poseFrame & 1;
     const buf = poseBuffers[writeIdx];
-    const x = views.x;
-    const y = views.y;
-    const rotC = views.rotC;
-    const rotS = views.rotS;
-    const outX = buf.x;
-    const outY = buf.y;
-    const outC = buf.rotC;
-    const outS = buf.rotS;
-    const list = denseList;
-    const n = denseCount;
-    const stamps = rotationStamps;
-    const shift = rotationBlockShift;
-    const since = poseRotationSince[writeIdx];
     const epochNow = rotationEpoch[0] | 0;
-    const epoch = poseGenEpoch ? (Atomics.load(poseGenEpoch, 0) | 0) : 0;
-    // No epoch buffer: keep the per-body generation load. Matching epoch: nobody respawned.
-    // A skip must not latch the epoch, or the next frame would publish the stale slot.
-    const epochSame = poseGenEpoch ? epoch === (seenPoseGenEpoch | 0) : false;
-    let skipped = 0;
-    // E-246: nobody respawned, so every body publishes: by slot when most slots hold one. After a respawn (a crowd
-    // that dies and respawns does every frame) each body's generation is checked, in slot order too.
-    if (epochSame && slotsMostlyBodies()) publishPoseBySlot(x, y, rotC, rotS, outX, outY, outC, outS, since);
-    else if (!epochSame && bodyGeneration && seenBodyGeneration && (slotsMostlyBodies() || slotsHalfBodies())) {
-      skipped = publishPoseBySlotChecked(x, y, rotC, rotS, outX, outY, outC, outS, since);
-    } else for (let d = 0; d < n; d++) {
-      const i = list[d];
-      if (
-        !epochSame &&
-        bodyGeneration &&
-        seenBodyGeneration &&
-        (seenBodyGeneration[i] | 0) !== (Atomics.load(bodyGeneration, i) | 0)
-      ) {
-        skipped++;
-        continue;
-      }
-      outX[i] = x[i];
-      outY[i] = y[i];
-      if (((stamps[i >> shift] - since) | 0) > 0) {
-        outC[i] = rotC[i];
-        outS[i] = rotS[i];
-      }
-    }
-    // N-86: the fast path checked the epoch once, before a loop that takes about a millisecond. A slot despawned and
-    // respawned inside it got its old body's pose over the invalidation (rotC and rotS 0): put that back for every
-    // slot whose body is not the one this worker last saw, as the slow path would have skipped it.
-    // N-214: the epoch read again on every frame, not only after the fast path: a frame of Predator's warm-up never took
-    // that path (its crowd respawns), so TurboFan compiled the call with no feedback and that code deopted there each
-    // frame that did, never replaced (287 times in 8 s); its comparison too, for the same reason.
-    const epochAfter = poseGenEpoch ? (Atomics.load(poseGenEpoch, 0) | 0) : epoch;
-    const epochMoved = epochAfter !== epoch;
-    if (epochSame && epochMoved && bodyGeneration && seenBodyGeneration) {
-      for (let d = 0; d < n; d++) {
-        const i = list[d];
-        if ((seenBodyGeneration[i] | 0) === (Atomics.load(bodyGeneration, i) | 0)) continue;
-        outC[i] = 0;
-        outS[i] = 0;
-        // E-327: this buffer's next publish writes that rotation again (the next epoch is after this one).
-        stamps[i >> shift] = (epochNow + 1) | 0;
-        skipped++;
-      }
-    }
-    if (poseGenEpoch && skipped === 0) seenPoseGenEpoch = epoch;
+    Module._publish_pose(buf.byte, poseRotationSince[writeIdx]);
+    // N-86: read after the copy, so a slot that changed life while it ran is seen too. An epoch is done with once a
+    // publish finds no old life behind it.
+    const lives = poseGenEpoch ? Atomics.load(poseGenEpoch, 0) | 0 : 0;
+    if (lives !== seenPoseGenEpoch && clearOldLives(buf) === 0) seenPoseGenEpoch = lives;
     // E-327: stamps from here on carry the next epoch, after the one this buffer now holds everything up to.
-    if (rotationTracked) {
-      poseRotationSince[writeIdx] = epochNow;
-      rotationEpoch[0] = (epochNow + 1) | 0;
-    }
+    poseRotationSince[writeIdx] = epochNow;
+    rotationEpoch[0] = (epochNow + 1) | 0;
     // E-197: the slot's stamp before the frame that makes it readable.
     if (poseSync.length >= 4) poseSync[2 + writeIdx] = poseStamp;
     poseFrame++;
@@ -688,109 +499,29 @@
   }
 
   /**
-   * E-246: publishPose's copy over the slots in order, runs of bodies copied with set(). E-327: rotations only in the
-   * blocks stamped after `since`.
+   * The copy took every slot Box2D has a body in, also those despawned since the step's sync, maybe with a new entity in
+   * them by now: there the published rotation goes back to none (0, 0; box2dBodySync.js invalidatePoseSlot), and readers
+   * draw the slot from Transform until the next sync ends that body (the new one's creation stamps the block). Only marked
+   * slots are looked at: a despawn marks its slot before anybody can take it again, and only the sync takes a mark away.
+   * Returns how many.
    */
-  function publishPoseBySlot(x, y, rotC, rotS, outX, outY, outC, outS, since) {
-    const has = densePositions;
-    const slots = has.length;
-    let i = 0;
-    // N-217: no loop inside this one (each skip and each run's copy is a function of its own).
-    while (i < slots) {
-      const start = firstBodySlot(has, i, slots);
-      i = runEndSlot(has, start, slots);
-      copyPoseRange(start, i, x, y, rotC, rotS, outX, outY, outC, outS, since);
-    }
-  }
-
-  /**
-   * E-246: publishPose's copy over the slots in order after a respawn: a slot whose body is not the one this worker last
-   * saw (its generation moved) is skipped, as the dense list's loop skips it. Returns the slots skipped.
-   */
-  function publishPoseBySlotChecked(x, y, rotC, rotS, outX, outY, outC, outS, since) {
-    const has = densePositions;
-    const slots = has.length;
-    const gen = bodyGeneration;
-    const seen = seenBodyGeneration;
-    checkedSkipped = 0;
-    let i = 0;
-    // N-217: no loop inside this one (the skip and each run are functions of their own).
-    while (i < slots) {
-      i = publishCheckedRun(firstBodySlot(has, i, slots), slots, has, seen, gen, x, y, rotC, rotS, outX, outY, outC, outS, since);
-    }
-    return checkedSkipped;
-  }
-
-  /** N-217: publishPoseBySlotChecked's slots skipped this publish (publishCheckedRun counts them). */
-  let checkedSkipped = 0;
-
-  /**
-   * N-217: one run of bodies from slot i, copied in stretches between the slots whose body is not the one this worker
-   * last saw (counted in checkedSkipped). Returns the slot after the run.
-   */
-  function publishCheckedRun(i, slots, has, seen, gen, x, y, rotC, rotS, outX, outY, outC, outS, since) {
-    let start = i;
-    while (i < slots && has[i] >= 0) {
-      // A plain read: the writer bumps a generation (Atomics.add) before the epoch (Atomics.add), and publishPose read
-      // the epoch with Atomics.load first, so every bump behind that epoch is visible; one landing during this loop
-      // moves the epoch again and is caught on the next publish, as with Atomics.load here.
-      if ((seen[i] | 0) !== (gen[i] | 0)) {
-        copyPoseRange(start, i, x, y, rotC, rotS, outX, outY, outC, outS, since);
-        checkedSkipped++;
-        start = i + 1;
-      }
-      i++;
-    }
-    copyPoseRange(start, i, x, y, rotC, rotS, outX, outY, outC, outS, since);
-    return i;
-  }
-
-  /**
-   * E-246: slots [start, end) of the pose columns into the publish buffer: with set() when the stretch is long. E-327:
-   * rotations only in the blocks stamped after `since`.
-   */
-  function copyPoseRange(start, end, x, y, rotC, rotS, outX, outY, outC, outS, since) {
-    if (end - start >= RUN_COPY_MIN) {
-      outX.set(x.subarray(start, end), start);
-      outY.set(y.subarray(start, end), start);
-      copyStampedRotations(start, end, rotC, rotS, outC, outS, since);
-      return;
-    }
-    const stamps = rotationStamps;
-    const shift = rotationBlockShift;
-    for (let k = start; k < end; k++) {
-      outX[k] = x[k];
-      outY[k] = y[k];
-      if (((stamps[k >> shift] - since) | 0) > 0) {
-        outC[k] = rotC[k];
-        outS[k] = rotS[k];
+  function clearOldLives(buf) {
+    const words = bodyDirtyWords;
+    let cleared = 0;
+    for (let w = 0; w < words.length; w++) {
+      let marks = words[w];
+      while (marks !== 0) {
+        const i = (w << 5) + 31 - Math.clz32(marks & -marks);
+        marks &= marks - 1;
+        if (hasBody[i] !== 1 || seenBodyGeneration[i] === bodyGeneration[i]) continue;
+        buf.rotC[i] = 0;
+        buf.rotS[i] = 0;
+        cleared++;
       }
     }
+    return cleared;
   }
-
-  /**
-   * E-327: the rotations of slots [start, end) into the publish buffer, in each stretch of blocks stamped after `since`
-   * (one set() per column and stretch); the other blocks are not touched.
-   */
-  function copyStampedRotations(start, end, rotC, rotS, outC, outS, since) {
-    const stamps = rotationStamps;
-    const shift = rotationBlockShift;
-    const last = (end - 1) >> shift;
-    let b = start >> shift;
-    while (b <= last) {
-      if (((stamps[b] - since) | 0) <= 0) {
-        b++;
-        continue;
-      }
-      let e = b + 1;
-      while (e <= last && ((stamps[e] - since) | 0) > 0) e++;
-      const from = b << shift > start ? b << shift : start;
-      const to = e << shift < end ? e << shift : end;
-      outC.set(rotC.subarray(from, to), from);
-      outS.set(rotS.subarray(from, to), from);
-      b = e;
-    }
-  }
+  // pose-publish-end
 
   /**
    * Next pose write would overwrite the slot pre_render is still reading.
@@ -808,14 +539,14 @@
     statsF32[PS.POSE_PUBLISH_TOTAL] = posePublishTotal;
   }
 
-  function maybePublishPose(entityCount) {
+  function maybePublishPose() {
     posePublishTotal++;
     if (posePublishBlocked()) {
       poseSkipTotal++;
       notePosePublishStats();
       return;
     }
-    publishPose(entityCount);
+    publishPose();
     notePosePublishStats();
   }
 
@@ -1833,15 +1564,8 @@
     }
   }
 
-  /** E-246: 1 when slot i holds a body (out of range: none). */
-  function slotHasBody(i) {
-    return i >= 0 && i < densePositions.length && densePositions[i] >= 0;
-  }
-
   function addDenseBody(i) {
     if (densePositions[i] >= 0) return;
-    // A body between two runs joins them, next to one extends it, alone starts one.
-    denseRuns += 1 - (slotHasBody(i - 1) ? 1 : 0) - (slotHasBody(i + 1) ? 1 : 0);
     densePositions[i] = denseCount;
     denseList[denseCount++] = i;
   }
@@ -1856,7 +1580,6 @@
       densePositions[lastEntity] = position;
     }
     densePositions[i] = -1;
-    denseRuns -= 1 - (slotHasBody(i - 1) ? 1 : 0) - (slotHasBody(i + 1) ? 1 : 0);
   }
 
   function syncBodySlot(i, flags) {
@@ -3956,13 +3679,13 @@
       // driven to where their parents will be (a parent moved by moveKinematicTo has its velocity by then).
       driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
       prepareChildLinks(dt * (hostSteps > 1 ? hostSteps : 1));
-      snapshotPrevPose(entityCount);
+      snapshotPrevPose();
       applyAccelerations();
       cullLiquidFunOutsideWorld();
       stepWorld(dt, solverSteps);
       stopKinematicTargets();
       writeChildPoses();
-      maybePublishPose(entityCount);
+      maybePublishPose();
       afterStep();
       noteChainStep(stepStart);
       writePhysicsStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -3983,7 +3706,7 @@
     serviceLiquidFunExtract();
     driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
     prepareChildLinks(dt * (hostSteps > 1 ? hostSteps : 1));
-    snapshotPrevPose(entityCount);
+    snapshotPrevPose();
     applyAccelerations();
     const t4 = performance.now();
     cullLiquidFunOutsideWorld();
@@ -3991,7 +3714,7 @@
     stopKinematicTargets();
     const t5 = performance.now();
     writeChildPoses();
-    maybePublishPose(entityCount);
+    maybePublishPose();
     afterStep();
     const t6 = performance.now();
     noteChainStep(stepStart);
@@ -4276,7 +3999,6 @@
     denseList = allocDenseList(entityCount);
     densePositions = new Int32Array(entityCount);
     densePositions.fill(-1);
-    denseRuns = 0;
     seenBodyGeneration = new Int32Array(entityCount);
     bornSlot = new Int32Array(entityCount);
     bornCount = 0;
@@ -4387,9 +4109,9 @@
     if (changes === 0 && pendingTeleportCount === 0 && !childLinksLive()) return 0;
     // No time passes: a kinematic child is placed where its parent puts it (a teleported parent's moved it).
     prepareChildLinks(0);
-    snapshotPrevPose(entityCount);
+    snapshotPrevPose();
     writeChildPoses();
-    maybePublishPose(entityCount);
+    maybePublishPose();
     if (typeof publishMovedBodies === 'function') {
       publishMovedBodies(null, null, 0, pendingTeleportList, pendingTeleportCount, pendingTeleportBits);
     }
@@ -4556,45 +4278,6 @@
   }
 
 
-  function weedjsBindPoseBench(state) {
-    poseSync = state.poseSync;
-    poseBuffers = state.poseBuffers;
-    denseList = state.denseList;
-    denseCount = state.denseCount | 0;
-    if (state.densePositions) {
-      densePositions = state.densePositions;
-      denseRuns = 0;
-      for (let i = 0; i < densePositions.length; i++) {
-        if (densePositions[i] >= 0 && (i === 0 || densePositions[i - 1] < 0)) denseRuns++;
-      }
-    }
-    views = state.views;
-    bodyGeneration = state.bodyGeneration;
-    seenBodyGeneration = state.seenBodyGeneration;
-    poseFrame = state.poseFrame | 0;
-    poseGenEpoch = state.poseGenEpoch || null;
-    seenPoseGenEpoch = state.seenPoseGenEpoch | 0;
-    // E-327: the bench's rotation stamps and epoch as Box2D's (state.rotationStamps, rotationEpoch, rotationBlockShift),
-    // or none: every publish copies every rotation.
-    const n = views.x ? views.x.length : 0;
-    if (state.rotationStamps && state.rotationEpoch) {
-      rotationStamps = state.rotationStamps;
-      rotationEpoch = state.rotationEpoch;
-      rotationBlockShift = state.rotationBlockShift | 0 || 6;
-      rotationTracked = true;
-    } else {
-      rotationBlockShift = 6;
-      rotationStamps = new Int32Array((n + 63) >> 6);
-      rotationEpoch = new Int32Array(1);
-      rotationTracked = false;
-    }
-    poseRotationSince[0] = -1;
-    poseRotationSince[1] = -1;
-  }
-
-  globalThis.weedjsPublishPose = publishPose;
-  globalThis.weedjsSnapshotPrevPose = snapshotPrevPose;
-  globalThis.weedjsBindPoseBench = weedjsBindPoseBench;
   globalThis.weedjsSnapshotLiquidFun = weedjsSnapshotLiquidFun;
   globalThis.weedjsRestoreLiquidFun = weedjsRestoreLiquidFun;
   globalThis.weedjsEnableHostMode = weedjsEnableHostMode;

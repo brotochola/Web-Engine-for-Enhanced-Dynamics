@@ -36,3 +36,23 @@ test('spawn bump drops the previous pose in both buffers', () => {
   assert.equal(poseRotationLive(1, 0), true);
   bindBodySyncBuffers(null);
 });
+
+test('bumpBodyGeneration increments the shared epoch', () => {
+  const n = 4;
+  const buffers = {
+    bodyDirtyFlags: new SharedArrayBuffer(n * 4),
+    bodyDirtyWords: new SharedArrayBuffer(4),
+    bodyGeneration: new SharedArrayBuffer(n * 4),
+    bodyGenEpoch: new SharedArrayBuffer(4),
+  };
+  bindBodySyncBuffers(buffers);
+  const epoch = new Int32Array(buffers.bodyGenEpoch);
+  const gen = new Int32Array(buffers.bodyGeneration);
+  assert.equal(epoch[0], 0);
+  assert.equal(bumpBodyGeneration(1), 1);
+  assert.equal(Atomics.load(gen, 1), 1);
+  assert.equal(Atomics.load(epoch, 0), 1);
+  bumpBodyGeneration(1);
+  assert.equal(Atomics.load(epoch, 0), 2);
+  bindBodySyncBuffers(null);
+});
