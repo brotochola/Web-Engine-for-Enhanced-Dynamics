@@ -49,7 +49,7 @@ export class DestructibleTerrainScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 4000,
+      maxParticles: 0, // the fx layer holds them all
       decals: false,
     },
 
@@ -70,7 +70,7 @@ export class DestructibleTerrainScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.05,
-      maxParticleLights: 256,
+      particleLights: true, // the laser lights the rock
     },
 
     layers: {
@@ -92,10 +92,10 @@ export class DestructibleTerrainScene extends Scene {
         },
       },
       fx: {
+        kind: LAYER_KIND.GPU_PARTICLES,
+        maxParticles: 4096, // a held laser keeps up to 600 alive at its default cooldown; the panel takes it down to 4 ms
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
-        maxItems: 4000,
-        ySort: false,
       },
     },
 

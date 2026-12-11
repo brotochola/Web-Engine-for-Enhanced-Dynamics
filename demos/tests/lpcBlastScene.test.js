@@ -17,19 +17,18 @@ const { decodeLpc } = await import('../../src/core/lpcFile.js');
 const { AdobeAnimRegistry } = await import('../../src/core/adobeAnimRegistry.js');
 const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
 const { ARG_SPEED_FACTOR, ARG_VZ, EMIT_ARGS, clearEmitArgs } = await import('../../src/core/emitArgs.js');
-const { GpuParticles } = await import('../../src/core/gpuParticles.js');
 const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
 const { LAYER_KIND } = await import('../../src/util/configDefaults.js');
-const { GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuLogicWriterSlot, gpuRingCapacities, gpuWriterCount } =
+const { GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuRingCapacity } =
   await import('../../src/util/gpuParticleLayout.js');
 
 /** The config of each preset the gore defines, by its id: catchGore() reads what a burst throws from them. */
 const PRESET_CONFIGS = new Map();
-const defineGpu = ParticleEmitter.defineGpu;
-ParticleEmitter.defineGpu = function keepConfig(config) {
-  const id = defineGpu.call(this, config);
+const define = ParticleEmitter.define;
+ParticleEmitter.define = function keepConfig(config) {
+  const id = define.call(this, config);
   PRESET_CONFIGS.set(id, config);
   return id;
 };
@@ -168,10 +167,9 @@ test('a character without blown parts bursts into blood alone, with one warning'
 });
 
 /**
- * The frame (at 60 fps) on which a heighted particle lands for good, stepped as the particle worker steps a CPU
- * particle (wasm/particleIntegrate.c, its heighted pass), which the GPU particles' floor follows: gravity first, then
- * it moves while in the air (z > 0); on the floor, falling, it bounces while it has bounces and the rebound beats two
- * frames of gravity, else it lands.
+ * The frame (at 60 fps) on which a particle with height lands for good, a frame at a time: the rule its floor on the GPU
+ * stands for (tests/reference/steppedParticles.mjs). Gravity first, then it moves while in the air (z > 0) or rising; on
+ * the floor, falling, it bounces while it has bounces and the rebound beats two frames of gravity, else it lands.
  * @param {number} z height, px of height (positive up)
  * @param {number} vz px of height/frame (positive up)
  * @param {number} gravity px of height/frame², taken from vz
@@ -183,7 +181,7 @@ function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
   const minRebound = gravity > 0.025 ? gravity * 2 : 0.05;
   for (let frame = 1; frame < 10000; frame++) {
     vz -= gravity;
-    if (z > 0) {
+    if (z > 0 || vz > 0) {
       z += vz;
       continue;
     }
@@ -198,7 +196,7 @@ function framesUntilLanding(z, vz, gravity, bounces, bounciness) {
   return 10000;
 }
 
-test('framesUntilLanding steps a particle as the particle worker does: fall, bounce, land', () => {
+test('framesUntilLanding steps a particle: fall, bounce, land', () => {
   // From 10 px up, at rest: z = 10 - 0.1 k (k + 1) reaches the floor on frame 10, which lands it on frame 11.
   assert.equal(framesUntilLanding(10, 0, 0.2, 0, 0.5), 11);
   // A rebound weaker than two frames of gravity is a landing; a stronger one flies again.
@@ -229,8 +227,8 @@ function asEmitted(preset, x, y, z, count, dirX, dirY) {
 async function catchGore(run) {
   const emits = [];
   const stamps = [];
-  const saved = { emitGpu: ParticleEmitter.emitGpu, emitPreset: ParticleEmitter.emitPreset, stamp: Decal.stamp };
-  ParticleEmitter.emitGpu = (cfg) => {
+  const saved = { emit: ParticleEmitter.emit, emitPreset: ParticleEmitter.emitPreset, stamp: Decal.stamp };
+  ParticleEmitter.emit = (cfg) => {
     emits.push(structuredClone(cfg));
     return cfg.count;
   };
@@ -246,7 +244,7 @@ async function catchGore(run) {
   try {
     await run({ emits, stamps });
   } finally {
-    ParticleEmitter.emitGpu = saved.emitGpu;
+    ParticleEmitter.emit = saved.emit;
     ParticleEmitter.emitPreset = saved.emitPreset;
     Decal.stamp = saved.stamp;
   }
@@ -313,7 +311,7 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       burst(500, 40);
       const inAir = emits.map(topOf);
       assert.equal(inAir.length, onGround.length);
-      // (within 1 px: on the ground a part is started at least 1 px up, so a heighted particle is in the air)
+      // (within 1 px: on the ground a part is started at least 1 px up)
       inAir.forEach((z, k) => assert.ok(Math.abs(z - (onGround[k] + 40)) <= 1, `emit ${k}: ${onGround[k]} -> ${z}`));
     });
   });
@@ -367,7 +365,7 @@ test('a hard hit sprays blood at the contact toward what was hit, the harder the
   });
 });
 
-test('every gore emit is heighted, goes into the gore layer, stays on the floor and outlives its flight', async () => {
+test('every gore emit has a height, goes into the gore layer, stays on the floor and outlives its flight', async () => {
   // A particle still in the air when its life ends is never stamped, so the one lifespan must cover every flight. The
   // engine ends a call that stays on the floor with its last flight, so it costs nothing to make it long. The people: one
   // thrown by a blast at the panel's defaults, launching and at the top of its flight; thrown by two blasts, going up;
@@ -398,7 +396,7 @@ test('every gore emit is heighted, goes into the gore layer, stays on the floor 
     for (const cfg of emits) {
       const what = `${cfg.texture} from ${topOf(cfg).toFixed(0)} px up`;
       assert.equal(cfg.layer, GORE_LAYER, what);
-      assert.equal(cfg.heighted, true, what);
+      assert.notEqual(cfg.flat, true, what);
       assert.equal(cfg.stayOnTheFloor, true, what);
       assert.equal(cfg.lifespan, GORE_LIFESPAN_MS, `${what}: one lifespan for all`);
       const { gravity, bounces = 0, bounciness = 0 } = cfg;
@@ -409,7 +407,7 @@ test('every gore emit is heighted, goes into the gore layer, stays on the floor 
   });
 });
 
-test('the gore layer is GPU particles sorted with the entities, its ring big enough for 300 bursts', async () => {
+test('the gore layer is particles sorted with the entities, its ring big enough for 300 bursts', async () => {
   const scene = new LpcBlastScene({});
   const layer = scene.config.layers[GORE_LAYER];
   assert.equal(layer.kind, LAYER_KIND.GPU_PARTICLES);
@@ -434,11 +432,9 @@ test('the gore layer is GPU particles sorted with the entities, its ring big eno
     }, everyone);
   });
   assert.equal(mostParticles, GORE_PARTICLES_PER_BODY, 'GORE_PARTICLES_PER_BODY is the most any body throws');
-  // The people tick on the logic workers: the ring of the first one is what a burst fills.
-  assert.equal(scene.numberOfLogicWorkers, 1, 'the sum below is for one logic worker (more split the ring)');
-  const writers = gpuWriterCount(scene.numberOfLogicWorkers);
-  const shares = GpuParticles._ringShares(layer.gpuRings, scene.numberOfLogicWorkers, writers);
-  const logicRing = gpuRingCapacities(layer.maxParticles, writers, shares)[gpuLogicWriterSlot(0)];
+  // The people tick on one logic worker, whose ring is what a burst fills.
+  assert.equal(scene.numberOfLogicWorkers, 1);
+  const logicRing = gpuRingCapacity(layer.maxParticles);
   const wanted = GORE_PEOPLE_AT_ONCE * GORE_PARTICLES_PER_BODY;
   assert.ok(logicRing >= wanted, `the ring draws ${logicRing} particles, ${GORE_PEOPLE_AT_ONCE} bodies are ${wanted}`);
   assert.ok(logicRing / 2 < wanted, 'and it is the next power of two, no larger');
@@ -447,7 +443,7 @@ test('the gore layer is GPU particles sorted with the entities, its ring big eno
   const [{ readableCalls: rows }] = gpuLayerLayout([logicRing]).rings;
   assert.ok(GORE_PEOPLE_AT_ONCE * mostCalls <= rows, `${GORE_PEOPLE_AT_ONCE} bodies of ${mostCalls} calls, ${rows} call rows`);
   assert.equal(layer.maxParticles, GORE_MAX_PARTICLES);
-  assert.equal(scene.config.particle.maxParticles, 0, 'no CPU particles: the explosions are GPU ones too');
+  assert.equal(scene.config.particle.maxParticles, 0, 'none in the entities\' layer');
 });
 
 test('people listen for hard hits; Box2D reports every hit the panel\'s bleeding speed can ask for', () => {

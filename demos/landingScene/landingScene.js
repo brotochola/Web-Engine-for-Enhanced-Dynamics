@@ -138,8 +138,7 @@ export class LandingScene extends Scene {
       [TRAILS_LAYER]: {
         kind: LAYER_KIND.GPU_PARTICLES,
         zIndex: 2.8,
-        maxParticles: 131072,
-        gpuRings: { main: 0, logic: 1, particle: 0 }, // the bricks' ticks
+        maxParticles: 32768, // of each logic worker's bricks
         blendMode: BLEND_MODES.ADD,
       },
       [WATER_LAYER]: waterLayer(),

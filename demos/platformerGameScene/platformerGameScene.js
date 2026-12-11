@@ -2,10 +2,22 @@ import WEED from '/src/index.js';
 import { BluePlatformerPlayer } from './gameObjects/bluePlatformerPlayer.js';
 import { Platform } from './gameObjects/platform.js';
 
-const { Scene, Camera, Transform, BLEND_MODES } = WEED;
+const { Scene, Camera, Transform, BLEND_MODES, LAYER_KIND } = WEED;
 
 const BLOOM_LAYER = 'bloom';
 const BLOOM_RESOLUTION = 1;
+
+/** The glow of the player, the platforms and the player's dust. */
+const BLOOM_LOOK = {
+  // Two passes: the bright parts blurred along x at half size, then along y and added to the layer's picture.
+  passes: [{ fragment: 'bloomRows', resolution: 0.5 }, { fragment: 'bloomColumns' }],
+  containerBlend: BLEND_MODES.NORMAL,
+  uniforms: {
+    uThreshold: { value: 0.05, type: 'f32', min: 0, max: 1, step: 0.01, label: 'Threshold', tip: 'Luma below this does not bloom.' },
+    uIntensity: { value: 0.4, type: 'f32', min: 0, max: 4, step: 0.05, label: 'Intensity', tip: 'How strong the glow add is.' },
+    uBlurSize: { value: 12, type: 'f32', min: 1, max: 30, step: 1, label: 'Blur', tip: 'StackBlur radius in pixels (1–8).' },
+  },
+};
 
 export class PlatformerGameScene extends Scene {
   static config = {
@@ -27,7 +39,7 @@ export class PlatformerGameScene extends Scene {
     },
     particle: {
       noLimitFPS: false,
-      maxParticles: 9990,
+      maxParticles: 0, // the player's dust has a layer of its own
       decals: false,
     },
     renderer: {
@@ -56,16 +68,15 @@ export class PlatformerGameScene extends Scene {
         resolution: BLOOM_RESOLUTION,
         maxItems: 2048,
         ySort: false,
-        shader: {
-          // Two passes: the bright parts blurred along x at half size, then along y and added to the layer's picture.
-          passes: [{ fragment: 'bloomRows', resolution: 0.5 }, { fragment: 'bloomColumns' }],
-          containerBlend: BLEND_MODES.NORMAL,
-          uniforms: {
-            uThreshold: { value: 0.05, type: 'f32', min: 0, max: 1, step: 0.01, label: 'Threshold', tip: 'Luma below this does not bloom.' },
-            uIntensity: { value: 0.4, type: 'f32', min: 0, max: 4, step: 0.05, label: 'Intensity', tip: 'How strong the glow add is.' },
-            uBlurSize: { value: 12, type: 'f32', min: 1, max: 30, step: 1, label: 'Blur', tip: 'StackBlur radius in pixels (1–8).' },
-          },
-        },
+        shader: BLOOM_LOOK,
+      },
+      dust: {
+        kind: LAYER_KIND.GPU_PARTICLES,
+        maxParticles: 1024, // a run and a jump keep about 60 puffs alive, a hard landing adds some 50
+        zIndex: 3.51, // right over the player and the platforms
+        blendMode: BLEND_MODES.NORMAL,
+        resolution: BLOOM_RESOLUTION,
+        shader: BLOOM_LOOK,
       },
     },
   };

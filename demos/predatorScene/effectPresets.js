@@ -1,10 +1,9 @@
 // Predator's particle and flash presets (E-538). Each effect a game object fires again and again is defined once, when
 // this module loads (in every thread that imports it: each logic worker has its own), and fired with
 // ParticleEmitter.emitPreset / Flash.spawnPreset and what varies per shot. A preset emit makes no garbage: no config
-// object, no {min, max} objects, no texture name built per shot. The values are the ones the game objects wrote in
-// every emit's config before; what a call site still draws itself (a count, a height, a burst's vz or flip, a fire's
-// fade) it passes per emit, in the order it drew them before, so the game draws what it drew. Heights and vertical
-// speeds (z, vz) are px of height, positive up, as Transform.z.
+// object, no {min, max} objects, no texture name built per shot. What a call site draws itself (a count, a height, a
+// burst's vz or flip, a fire's fade) it passes per emit. Heights and vertical speeds (z, vz) are px of height, positive
+// up, as Transform.z.
 import { BulletPool, Flash, ParticleEmitter } from '/src/index.js';
 
 const ALL_AROUND = { min: 0, max: 360 };

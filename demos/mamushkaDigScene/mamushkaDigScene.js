@@ -7,7 +7,7 @@ import { buildOccupancy, packMamushkaRoots } from './mamushkaPack.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 import WEED from '/src/index.js';
 
-const { Transform, LiquidFun, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED;
+const { Transform, LiquidFun, Camera, BLEND_MODES, LAYER_KIND, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED;
 
 const MAX_PACK_ORDER = 6;
 const GRID_COLS = 120;
@@ -32,7 +32,7 @@ export class MamushkaDigScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 8000,
+      maxParticles: 0, // the fx layer holds them all
       decals: false,
     },
 
@@ -112,10 +112,10 @@ export class MamushkaDigScene extends WEED.Scene {
         // },
       },
       fx: {
+        kind: LAYER_KIND.GPU_PARTICLES,
+        maxParticles: 4096, // a held laser keeps up to 1 200 alive, the jetpack some 250
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
-        maxItems: 4000,
-        ySort: false,
       },
     },
   };

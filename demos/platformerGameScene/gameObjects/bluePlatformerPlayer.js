@@ -34,7 +34,8 @@ export class BluePlatformerPlayer extends GameObject {
   }
 
   emitPArticles() {
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: Math.floor(this.rigidBody.speed / 60),
       x: this.x,
       y: this.y,
@@ -44,7 +45,7 @@ export class BluePlatformerPlayer extends GameObject {
       lifespan: { min: 100, max: 500 },
       angleXY: { min: -180, max: 180 },
       speed: { min: 3, max: 5 },
-      layer: 'bloom',
+      layer: 'dust',
     });
   }
 
@@ -168,7 +169,8 @@ export class BluePlatformerPlayer extends GameObject {
   emitPArticlesAsIWalk() {
     if (this.platformerCharacterComponent.isItStandingOnPlatform > -1 && Math.abs(this.vx) > 0) {
       const randomOffset = rng() * 2 - 1
-      ParticleEmitter.emitFlat({
+      ParticleEmitter.emit({
+        flat: true,
         count: rng() * 3,
         x: this.x,
         y: this.y + randomOffset * 10 + 10,
@@ -178,14 +180,15 @@ export class BluePlatformerPlayer extends GameObject {
         lifespan: 300,
         angleXY: randomOffset,
         speed: { min: 0, max: -this.vx * 0.01 },
-        layer: 'bloom',
+        layer: 'dust',
       });
     }
   }
 
   emitPArticlesAsJump() {
 
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: rng() * 3,
       x: this.x,
       y: this.y,
@@ -195,7 +198,7 @@ export class BluePlatformerPlayer extends GameObject {
       lifespan: 300,
       angleXY: 0,
       speed: 0,
-      layer: 'bloom',
+      layer: 'dust',
     });
 
   }

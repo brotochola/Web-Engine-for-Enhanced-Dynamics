@@ -179,11 +179,12 @@ export class Ship extends GameObject {
     const beamDist = Math.sqrt((hx - ox) * (hx - ox) + (hy - oy) * (hy - oy));
     const numberOfParticles = beamDist > 150 ? 150 : beamDist / 10;
 
-    ParticleEmitter.emitAlongLine({
-      x0: ox,
-      y0: oy,
-      x1: hx,
-      y1: hy,
+    ParticleEmitter.emit({
+      flat: true,
+      x: ox,
+      y: oy,
+      toX: hx,
+      toY: hy,
       vx: { min: -0.5, max: 0.5 },
       vy: { min: -0.5, max: 0.5 },
       count: numberOfParticles,
@@ -197,7 +198,8 @@ export class Ship extends GameObject {
       layer: 'fx',
     });
     if (!didHit) return;
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: { min: 4, max: 8 },
       x: hx,
       y: hy,

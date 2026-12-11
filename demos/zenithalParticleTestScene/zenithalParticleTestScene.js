@@ -132,7 +132,7 @@ export class ZenithalParticleTestScene extends Scene {
 
     // --- Blood particles on click (only when not dragging) ---
     if (Mouse.isButton0Down && this._dragIdx == null) {
-      ParticleEmitter.emitZenithal({
+      ParticleEmitter.emit({
         x: Mouse.x,
         y: Mouse.y,
         // Random height / kick — fixed speed was painting a perfect landing ring

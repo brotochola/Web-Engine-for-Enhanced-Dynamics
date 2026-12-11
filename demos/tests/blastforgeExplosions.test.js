@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The Blastforge demo's explode(): every preset's GPU emits (fire, smoke, dust, embers) are accepted by GpuParticles
+// The Blastforge demo's explode(): every preset's emits (fire, smoke, dust, embers, sparks) are accepted by GpuParticles
 // with finite values, a few dozen calls per blast, and none says where it sorts: the renderer sorts each pixel by the
-// floor place (x, y) of the particle it shows. The puffs that rise, and the embers, are heighted particles; the rest
+// floor place (x, y) of the particle it shows. The puffs that rise, and the embers, have a height; the rest
 // stay flat on the floor. They must also be drawn where the explosions drew them before they had heights, when the rise
 // was a move in y: the tests below write that old model out and compare it, particle by particle, with the one the
-// vertex shader's JS twin evaluates, the particles drawn from their calls as the shader draws them. The CPU pieces and
-// shake are counted, not run; the scorch lands on the ground's picture, and the light and shockwave in the ground's and
+// vertex shader's JS twin evaluates, the particles drawn from their calls as the shader draws them. Stamps and
+// shakes do nothing here; the scorch lands on the ground's picture, and the light and shockwave in the ground's and
 // the field's slots. The draw is checked in Chromium.
 
 const { GpuParticles } = await import('../../src/core/gpuParticles.js');
@@ -43,8 +43,7 @@ function setup({ flatTwin = false } = {}) {
     [GROUND_LAYER]: groundLayer({ worldWidth: 2048, worldHeight: 1536 }),
   };
   if (flatTwin) {
-    const logicOnly = { main: 0, logic: 1, particle: 0 };
-    layers[FLAT_LAYER] = { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 9, maxParticles: 131072, gpuRings: logicOnly };
+    layers[FLAT_LAYER] = { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 9, maxParticles: 131072 };
   }
   // The textures the blasts name, as the scene's atlas has them.
   installAtlas({
@@ -57,7 +56,7 @@ function setup({ flatTwin = false } = {}) {
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   Layer.resolveSharedTextures(); // the ground's scorch picture, as the scene allocates it
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers }, 1);
   GpuParticles.writerSlot = 1; // the logic worker's ring, as the Detonator emits
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -65,32 +64,29 @@ function setup({ flatTwin = false } = {}) {
   globalThis.rng = seededRandom(9, 'blastforge');
   const calls = [];
   const pairs = []; // with a flat twin: where each call's rows are, and where its old version's are
-  const cpu = { emit: 0, stamp: 0, shake: 0 };
-  const saved = { emitGpu: ParticleEmitter.emitGpu, emit: ParticleEmitter.emit, stamp: Decal.stamp, shake: Camera.shake };
-  ParticleEmitter.emitGpu = (cfg) => {
+  const saved = { emit: ParticleEmitter.emit, stamp: Decal.stamp, shake: Camera.shake };
+  ParticleEmitter.emit = (cfg) => {
     calls.push(structuredClone(cfg));
     // (The sparks and the debris fall to the floor: they were never flat.)
-    if (!flatTwin || cfg.gravity > 0) return saved.emitGpu.call(ParticleEmitter, cfg);
+    if (!flatTwin || cfg.gravity > 0) return saved.emit.call(ParticleEmitter, cfg);
     const row = callRowsOf(cfg.layer);
     const generator = globalThis.rng._state;
     const generatorBefore = generator[0];
-    const count = saved.emitGpu.call(ParticleEmitter, cfg);
+    const count = saved.emit.call(ParticleEmitter, cfg);
     // The old call draws from the same generator state: the same seeds, so its particles are the same ones.
     generator[0] = generatorBefore;
     const flatRow = callRowsOf(FLAT_LAYER);
-    assert.equal(saved.emitGpu.call(ParticleEmitter, flatConfigOf(cfg)), count);
+    assert.equal(saved.emit.call(ParticleEmitter, flatConfigOf(cfg)), count);
     pairs.push({ cfg: calls[calls.length - 1], layer: cfg.layer, row, flatRow, count });
     return count;
   };
-  ParticleEmitter.emit = () => cpu.emit++;
-  Decal.stamp = () => cpu.stamp++;
-  Camera.shake = () => cpu.shake++;
+  Decal.stamp = () => 1;
+  Camera.shake = () => {};
   return {
     calls,
     pairs,
-    cpu,
     restore() {
-      Object.assign(ParticleEmitter, { emitGpu: saved.emitGpu, emit: saved.emit });
+      ParticleEmitter.emit = saved.emit;
       Decal.stamp = saved.stamp;
       Camera.shake = saved.shake;
       SpriteSheetRegistry.clearForSceneUnload();
@@ -144,8 +140,7 @@ const dragOf = (cfg) => centerOf(cfg.drag ?? 0);
  * -perFrame(rise)), and the smoke a flame leaves started 4 px up (y - 4).
  */
 function flatConfigOf(cfg) {
-  const flat = { ...cfg, layer: FLAT_LAYER };
-  delete flat.heighted;
+  const flat = { ...cfg, layer: FLAT_LAYER, flat: true };
   delete flat.z;
   delete flat.vz;
   if (cfg.vz !== undefined) {
@@ -196,7 +191,7 @@ function compareWithFlat(pairs) {
       for (const field of UNCHANGED_FIELDS) assert.equal(rec[field], old[field], `${where}: field ${field}`);
       // The puffs that rise (and the embers) have heights; the others are as flat as they were.
       const heighted = (bitsOf(rec, GPU_REC.EASES_T) & GPU_FLAG.HEIGHTED) !== 0;
-      assert.equal(heighted, cfg.heighted === true, where + ': heighted');
+      assert.equal(heighted, cfg.flat !== true, where + ': has a height');
       assert.ok((bitsOf(old, GPU_REC.EASES_T) & GPU_FLAG.HEIGHTED) === 0, where + ': the old one is flat');
       // Nothing starts on the floor going down, or below it: the height only grows, so a landing never touches it.
       const z0 = rec[GPU_REC.Z0];
@@ -230,18 +225,18 @@ function compareWithFlat(pairs) {
 // ---------------------------------------------------------------------------
 
 for (const [key, preset] of Object.entries(PRESETS)) {
-  const title = `${preset.name}: GPU emits are finite, heighted when they rise, and say nothing of sorting`;
+  const title = `${preset.name}: emits are finite, have a height when they rise, and say nothing of sorting`;
   test(title, { concurrency: false }, () => {
-    const { calls, cpu, restore } = setup();
+    const { calls, restore } = setup();
     try {
       explode(1000, 700, preset);
       assert.ok(calls.length > 0, 'something went off');
-      assert.ok(calls.length < 220, `${calls.length} GPU emits for one blast`);
+      assert.ok(calls.length < 220, `${calls.length} emits for one blast`);
       for (const cfg of calls) {
         finite(cfg, key);
         assert.ok([FIELD_LAYER, PIECES_LAYER].includes(cfg.layer));
         // A puff that rises has a height (x, y: the floor place, z: the height); one that does not is flat on the floor.
-        assert.equal(cfg.heighted, cfg.layer === PIECES_LAYER || cfg.gravity < 0, 'the puffs that rise are heighted');
+        assert.equal(cfg.flat !== true, cfg.layer === PIECES_LAYER || cfg.gravity < 0, 'the puffs that rise have a height');
         assert.ok(!('sortY' in cfg), 'the renderer sorts by the particles\' own floor place');
         const delay = cfg.delay?.min ?? cfg.delay ?? 0;
         assert.ok(delay >= 0);
@@ -269,7 +264,6 @@ for (const [key, preset] of Object.entries(PRESETS)) {
         .reduce((sum, c) => sum + c.count, 0);
       assert.equal(thrown(false), preset.sparks, 'every spark, fading on the floor');
       assert.equal(thrown(true), preset.debris, 'every chunk of debris, staying on it');
-      assert.equal(cpu.emit, 0, 'no CPU particles');
       if (preset.scorch > 0) assert.ok(ScorchMap.cells.some((v) => v > 0), 'a scorch mark on the ground picture');
     } finally {
       restore();
@@ -357,7 +351,7 @@ function assertRisesAt(calls, risePxPerSecond, what) {
     const speed = riseSpeedOf(cfg);
     const rises = `${what}: rises at ${speed} px/s, the old ones at ${lowest}-${highest}`;
     assert.ok(speed >= lowest * 0.999 && speed <= highest * 1.001, rises);
-    assert.equal(cfg.heighted, true, `${what}: a puff that rises is heighted`);
+    assert.notEqual(cfg.flat, true, `${what}: a puff that rises has a height`);
     assert.ok(cfg.gravity <= 0, `${what}: gravity ${cfg.gravity} pulls it down`);
   }
 }
@@ -400,7 +394,7 @@ test('the opening flash does not move: no push, no rise, no pull; it is a flat p
   assert.equal(flash.length, 1);
   const [cfg] = flash;
   assert.equal(cfg.count, 7);
-  assert.equal(cfg.heighted, false, 'it does not rise, so it has no height (a heighted one is pulled down)');
+  assert.equal(cfg.flat, true, 'it does not rise, so it has no height');
   for (const key of ['gravity', 'vx', 'vy', 'vz', 'z', 'speed', 'drag']) assert.equal(cfg[key], undefined, key);
 });
 
@@ -418,7 +412,7 @@ test('follow-up blasts go off in game time (updateExplosions), each at its place
     assert.ok(calls.every((cfg) => !('sortY' in cfg)), 'the follow-ups sort by their own particles');
     // Each blast opens with a flash of seven flat puffs, centered on it: the first one's on (500, 500), the follow-ups'
     // around it, further out than the first blast's own radius.
-    const flashes = calls.filter((cfg) => cfg.layer === FIELD_LAYER && cfg.count === 7 && cfg.heighted === false);
+    const flashes = calls.filter((cfg) => cfg.layer === FIELD_LAYER && cfg.count === 7 && cfg.flat === true);
     assert.equal(flashes.length, 1 + PRESETS.chain.secondary);
     const farFromFirst = PRESETS.chain.radius * 0.5;
     const away = flashes.filter((cfg) => Math.hypot(centerOf(cfg.x) - 500, centerOf(cfg.y) - 500) > farFromFirst);

@@ -21,7 +21,7 @@ test('an arm keeps its ring nearly full and never writes over a live dot, throug
   const layers = { galaxy: { ...GpuGalaxyScene.config.layers.galaxy, maxParticles: 8192 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers }, 1);
   GpuParticles.writerSlot = 1; // the logic worker's ring
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;

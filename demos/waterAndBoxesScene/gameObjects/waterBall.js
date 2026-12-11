@@ -16,7 +16,7 @@ const BASE_WATER_TINT = 0x0033ff;
 const SPLASH_TINT = 0xbbeeff;
 /** Tint scale only — world `physics.maximumLinearSpeed` clamps velocity. */
 const WATER_SPEED_REF = 7200;
-/** Particle worker still integrates in frame units (~px/frame @ 60Hz). Box2D vel is px/s. */
+/** Particles move in px a frame at 60 fps; Box2D's velocities are px/s. */
 const PX_PER_FRAME = 60;
 /** Ignore soft contacts (px/s relative). */
 const SPLASH_SPEED_MIN = 350;

@@ -56,7 +56,8 @@ export class MachineRocket extends GameObject {
     const tailX = this.x + nx * (ROCKET_LEN);
     const tailY = this.y + ny * (ROCKET_LEN);
 
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: { min: 1, max: 5 },
       x: tailX,
       y: tailY,
@@ -73,7 +74,8 @@ export class MachineRocket extends GameObject {
       layer: 'fire',
     });
 
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: 1,
       x: tailX,
       y: tailY,

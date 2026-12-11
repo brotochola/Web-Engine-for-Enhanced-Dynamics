@@ -1,7 +1,7 @@
 // bigBlast.js – one explosion made of as many particles as asked for: bigBlast(x, y, { particles, radius }).
 //
-// Every particle is a GPU particle with a height (heighted) in a layer that sorts with the entities: its x and y are its
-// place on the floor, so each of its pixels is hidden by what stands nearer the camera and hides what stands behind it.
+// Every particle but the glow has a height, in a layer that sorts with the entities: its x and y are its place on the
+// floor, so each of its pixels is hidden by what stands nearer the camera and hides what stands behind it.
 //
 //   fire    glowing puffs that burst from the middle and die in a second, and embers that rain for longer
 //   column  the smoke that climbs from the middle and opens on top
@@ -12,7 +12,7 @@
 // screen the same number of times. The GPU then fills about as many pixels with 10 000 particles as with a million, and
 // what grows is the particles themselves.
 //
-// An emitGpu call draws each particle from its ranges, so a part is thrown as a few dozen calls, one per lobe, each with
+// An emit draws each particle from its ranges, so a part is thrown as a few dozen calls, one per lobe, each with
 // a push and a shade of its own: that is what gives a cloud its lumps.
 import WEED from '/src/index.js';
 
@@ -50,7 +50,6 @@ export function bigBlastLayers(maxParticles) {
     kind: LAYER_KIND.GPU_PARTICLES,
     zIndex, // among the entities: which layer's see-through pixels go over the others'
     maxParticles: Math.round(maxParticles * share),
-    gpuRings: { main: 0, logic: 1, particle: 0 }, // blasts are set off from a logic worker
     sortWithEntities: true,
     blendMode,
   });
@@ -82,8 +81,9 @@ export function bigBlast(x, y, { particles, radius }) {
 /** The light of the blast on the floor: one wide flat glow. */
 function emitGlow(x, y, radius) {
   const scale = (radius * 7) / PUFF_PX;
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: FIRE_LAYER,
+    flat: true,
     count: 1,
     x,
     y,
@@ -198,9 +198,8 @@ function emitDirt(x, y, count, radius) {
     const up = Math.sqrt(2 * gravity * radius * random(0.3, 1.8)); // the speed that reaches that height
     const flightFrames = (2 * up) / gravity;
     const out = (radius * random(0.5, 2.4)) / flightFrames;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: DIRT_LAYER,
-      heighted: true,
       count: n,
       x: around(x, radius * 0.2),
       y: around(y, radius * 0.2 * SQUASH),
@@ -243,12 +242,11 @@ function stampScorch(x, y, radius) {
 // Helpers
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** One call of soft puffs, each turned any way and with a height. */
+/** One call of soft puffs, each turned any way. */
 function emitPuffs(cfg) {
-  cfg.heighted = true;
   cfg.texture = PUFF_TEXTURE;
   cfg.rotation = { min: 0, max: 360 };
-  ParticleEmitter.emitGpu(cfg);
+  ParticleEmitter.emit(cfg);
 }
 
 /** `count` particles split between at most `most` lobes, each towards its own part of the circle. */

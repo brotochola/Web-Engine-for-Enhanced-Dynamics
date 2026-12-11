@@ -155,7 +155,7 @@ export class Waterworks {
     this.streaksOwed = 0;
     this.mistOwed = 0;
     this.streaks = {
-      layer: FX_SMOKE, count: 0, x: { min: this.springX - 3, max: this.springX + 3 }, y: this.springY,
+      layer: FX_SMOKE, flat: true, count: 0, x: { min: this.springX - 3, max: this.springX + 3 }, y: this.springY,
       vx: { min: vx * 0.85, max: vx * 1.15 }, vy: { min: 0.5, max: 1.5 }, gravity: g,
       lifespan: { min: fallFrames * 16.7 * 0.92, max: fallFrames * 16.7 }, texture: 'fxGlow',
       scaleX: { from: 0.1, to: 0.16 }, scaleY: { from: 0.18, to: 0.5 },
@@ -163,7 +163,7 @@ export class Waterworks {
     };
     const landX = this.springX + vx * fallFrames;
     this.mist = {
-      layer: FX_SMOKE, count: 0, x: { min: landX - 16, max: landX + 16 }, y: { min: this.level + 14, max: this.level + 24 },
+      layer: FX_SMOKE, flat: true, count: 0, x: { min: landX - 16, max: landX + 16 }, y: { min: this.level + 14, max: this.level + 24 },
       angleXY: { min: 200, max: 340 }, speed: { min: 0.4, max: 1.6 }, drag: 1.5, gravity: -0.004,
       lifespan: { min: 700, max: 1300 }, rotation: { min: 0, max: 360 }, texture: 'fxPuff',
       scale: { from: 0.15, to: 0.55, ease: PARTICLE_EASE.QUAD_OUT },
@@ -211,8 +211,8 @@ export class Waterworks {
   /** The spring runs while the lake is near the camera. */
   update(deltaMs, near) {
     if (!near) return;
-    this.streaksOwed = this.emitGpu(this.streaks, this.streaksOwed + deltaMs * 0.16);
-    this.mistOwed = this.emitGpu(this.mist, this.mistOwed + deltaMs * 0.03);
+    this.streaksOwed = this.emitOwed(this.streaks, this.streaksOwed + deltaMs * 0.16);
+    this.mistOwed = this.emitOwed(this.mist, this.mistOwed + deltaMs * 0.03);
     this.springMs += deltaMs;
     // Real water too, a gush at a time: it lands in the lake and ripples it.
     while (this.springMs >= 90) {
@@ -234,11 +234,12 @@ export class Waterworks {
     }
   }
 
-  emitGpu(cfg, owed) {
+  /** Emits the whole particles of `owed` and returns the fraction left for the next frame. */
+  emitOwed(cfg, owed) {
     const n = Math.floor(owed);
     if (n > 0) {
       cfg.count = n;
-      ParticleEmitter.emitGpu(cfg);
+      ParticleEmitter.emit(cfg);
     }
     return owed - n;
   }

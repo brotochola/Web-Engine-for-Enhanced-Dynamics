@@ -1,25 +1,23 @@
-// fx.js – the landing page's fire, smoke and explosions, all GPU particles (ParticleEmitter.emitGpu): written once,
-// moved by the vertex shader. An explosion is a flash, a shock ring, a fireball of hot puffs and flame tongues that
-// cool from white to deep red, smoke billows that rise, turn and cool from brown to grey, and embers. A campfire is
-// flame tongues, a hot core, a glow on everything near, a column of smoke and sparks. The textures are soft and
-// procedural (img/glow, flame, puff, ring), not cartoon frames. Two layers: FX_SMOKE (normal blend) under FX_GLOW
-// (additive). The page emits them: its ring takes all the records.
+// fx.js – the landing page's fire, smoke and explosions, all particles (ParticleEmitter.emit): written once, moved by
+// the vertex shader. They are flat: this is a side view, where up is -y. An explosion is a flash, a shock ring, a
+// fireball of hot puffs and flame tongues that cool from white to deep red, smoke billows that rise, turn and cool from
+// brown to grey, and embers. A campfire is flame tongues, a hot core, a glow on everything near, a column of smoke and
+// sparks. The textures are soft and procedural (img/glow, flame, puff, ring), not cartoon frames. Two layers: FX_SMOKE
+// (normal blend) under FX_GLOW (additive). The page emits them.
 
 const { ParticleEmitter, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 
 export const FX_SMOKE = 'fxSmoke';
 export const FX_GLOW = 'fxGlow';
 
-/** The layers, for a scene's static config.layers. The page emits: its ring gets every record. */
+/** The layers, for a scene's static config.layers. */
 export function fxLayers({ maxSmoke = 65536, maxGlow = 131072 } = {}) {
-  const rings = { main: 1, logic: 0, particle: 0 };
   return {
-    [FX_SMOKE]: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.45, maxParticles: maxSmoke, gpuRings: rings },
+    [FX_SMOKE]: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.45, maxParticles: maxSmoke },
     [FX_GLOW]: {
       kind: LAYER_KIND.GPU_PARTICLES,
       zIndex: 5, // over burningBoxesScene's fire (4.9): a blast's fireball stays in front of what it lights
       maxParticles: maxGlow,
-      gpuRings: rings,
       blendMode: BLEND_MODES.ADD,
     },
   };
@@ -42,9 +40,13 @@ const range = (min, max) => ({ min, max });
 const ALL_WAYS = range(0, 360);
 const UP = range(262, 278); // angleXY: 270 is up (+y is down)
 
+function emit(cfg) {
+  cfg.flat = true;
+  ParticleEmitter.emit(cfg);
+}
+
 /** An explosion at world (x, y); s scales it (1 = a screen 1000 px high). Page only. */
 export function fxExplosion(x, y, s = 1) {
-  const emit = (cfg) => ParticleEmitter.emitGpu(cfg);
   // The flash, and the shock ring racing out.
   emit({
     layer: FX_GLOW, count: 2, x: around(x, 4 * s), y: around(y, 4 * s), speed: 0,
@@ -179,7 +181,7 @@ export class Campfire {
       this.owed[k] = owed - n;
       if (n > 0) {
         cfg.count = n;
-        ParticleEmitter.emitGpu(cfg);
+        emit(cfg);
       }
     }
   }

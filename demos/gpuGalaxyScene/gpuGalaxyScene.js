@@ -1,9 +1,10 @@
 // gpuGalaxyScene.js – as many GPU particles as the engine keeps alive at once: a spiral galaxy of additive dots.
 //
-// Each logic worker runs one Arm, and each Arm writes its own ring of the GPU particle layer (ParticleEmitter.emitGpu),
+// Each logic worker runs one Arm, and each Arm writes its own ring of the particle layer (ParticleEmitter.emit),
 // at the rate that keeps that ring full: every dot lives LIFE_MS, so the ring is rewritten once per life. The arms
 // turn, so the dots each one throws out lie on a spiral. The galaxy follows the mouse.
-//   ?particles=<n>       the layer's maxParticles, split between the arms (default 4 194 304)
+//   ?particles=<n>       the dots alive at once, split between the arms (default 4 194 304): each arm's share rounds up
+//                        to a power of two
 //   ?arms=<n>            logic workers, one arm each (default 4)
 //   ?backend=webgpu      Pixi's WebGPU backend, or webgl (default the engine's: WebGL here)
 //   ?batchMs=<n>         an arm throws its dots once every n ms of the clock, not every tick (default 0)
@@ -58,9 +59,10 @@ export class Arm extends GameObject {
     // The clock the dots age by (Time.simNowMs) at the last tick: an arm meters its dots on it, not on its own
     // worker's frame time, so a ring never holds more than a life of them.
     this.lastNowMs = NaN;
-    // The emitGpu config, made once: a tick sets its count, its source, its angle and its delay.
+    // The emit config, made once: a tick sets its count, its source, its angle and its delay.
     this.dots = {
       layer: LAYER,
+      flat: true,
       count: 0,
       x: 0,
       y: 0,
@@ -101,7 +103,7 @@ export class Arm extends GameObject {
     dots.angleXY.max = this.angle + SPREAD;
     this.sweptFrom = this.angle;
     dots.delay.max = dt;
-    ParticleEmitter.emitGpu(dots);
+    ParticleEmitter.emit(dots);
   }
 }
 
@@ -124,8 +126,7 @@ export class GpuGalaxyScene extends Scene {
       [LAYER]: {
         kind: LAYER_KIND.GPU_PARTICLES,
         zIndex: 3,
-        maxParticles: PARTICLES,
-        gpuRings: { main: 0, logic: 1, particle: 0 }, // only the arms emit
+        maxParticles: Math.ceil(PARTICLES / ARMS), // each thread has its own: an arm a logic worker
         blendMode: BLEND_MODES.ADD,
       },
     },
@@ -162,7 +163,8 @@ export class GpuGalaxyScene extends Scene {
     let total = 0;
     let at = 0;
     this._hudTimer = setInterval(() => {
-      const rings = GpuParticles.stats(LAYER);
+      // The page's ring is the first and the particle worker's the last; between them, one an arm.
+      const rings = GpuParticles.stats(LAYER)?.slice(1, 1 + ARMS);
       if (!rings) return;
       if (last === null) last = rings.map((ring) => ring.published);
       let capacity = 0;

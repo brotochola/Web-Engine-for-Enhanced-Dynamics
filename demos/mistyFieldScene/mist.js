@@ -32,15 +32,13 @@ export function mistLayers(carpetPuffs) {
     kind: LAYER_KIND.GPU_PARTICLES,
     zIndex, // which layer's see-through pixels go over the others'
     maxParticles,
-    gpuRings: { main: 0, logic: 1, particle: 0 },
     sortWithEntities: true,
     blendMode,
   });
   return {
     // A layer forgets its oldest calls as new ones come, so what lasts does not share one with what keeps coming: the
-    // carpet, sent once, is alone in its own, and the banks are apart from the hundreds of steps a second. The carpet's
-    // size is a power of two, as its ring rounds down to one.
-    [CARPET_LAYER]: layer(3.4, 2 ** Math.ceil(Math.log2(Math.max(carpetPuffs, 64))), BLEND_MODES.NORMAL),
+    // carpet, sent once, is alone in its own, and the banks are apart from the hundreds of steps a second.
+    [CARPET_LAYER]: layer(3.4, Math.max(carpetPuffs, 64), BLEND_MODES.NORMAL),
     [BANK_LAYER]: layer(3.45, 4096, BLEND_MODES.NORMAL),
     [VAPOUR_LAYER]: layer(3.5, 16384, BLEND_MODES.NORMAL),
     [SPARK_LAYER]: layer(3.6, 8192, BLEND_MODES.ADD),
@@ -63,9 +61,8 @@ export function layMistCarpet(rng, count, worldWidth, worldHeight) {
     if (puffs === 0) continue;
     const left = (cell % columns) * CELL_WIDTH;
     const top = Math.floor(cell / columns) * CELL_HEIGHT;
-    ParticleEmitter.emitGpu({
+    ParticleEmitter.emit({
       layer: CARPET_LAYER,
-      heighted: true,
       gravity: 0,
       count: puffs,
       x: { min: left, max: left + CELL_WIDTH },
@@ -106,9 +103,8 @@ function mistMap(rng, columns, rows) {
 
 /** Banks of mist born anywhere in the world: `count` of them. The wind takes them to the right. */
 export function driftMist(count, worldWidth, worldHeight) {
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: BANK_LAYER,
-    heighted: true,
     gravity: 0,
     count,
     x: { min: -200, max: worldWidth },
@@ -126,9 +122,8 @@ export function driftMist(count, worldWidth, worldHeight) {
 
 /** A breath in the cold, from a mouth at (x, y), `height` px over the floor, towards `heading` (radians). */
 export function breathe(x, y, height, heading) {
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: VAPOUR_LAYER,
-    heighted: true,
     count: 3,
     x,
     y,
@@ -149,9 +144,8 @@ export function breathe(x, y, height, heading) {
 
 /** A foot that stirs the mist at (x, y). */
 export function stirMist(x, y) {
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: VAPOUR_LAYER,
-    heighted: true,
     count: 2,
     x: spread(x, 6),
     y: spread(y + 1, 2),
@@ -172,9 +166,8 @@ export function stirMist(x, y) {
 
 /** A moment of a camp fire at (x, y): a lick of flame, its smoke, and now and then a few sparks. */
 export function feedFire(x, y) {
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: SPARK_LAYER,
-    heighted: true,
     count: 4,
     x: spread(x, 7),
     y: spread(y, 3),
@@ -189,9 +182,8 @@ export function feedFire(x, y) {
     tint: { from: 0xffd080, to: 0xff4810 },
     alpha: { from: 0.9, to: 0, ease: PARTICLE_EASE.QUAD_IN },
   });
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: BANK_LAYER,
-    heighted: true,
     count: 1,
     x: spread(x, 5),
     y: spread(y, 2),
@@ -208,9 +200,8 @@ export function feedFire(x, y) {
     alpha: { from: 0.42, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
   });
   if (Math.random() > 0.35) return;
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: SPARK_LAYER,
-    heighted: true,
     count: 3,
     x: spread(x, 5),
     y: spread(y, 2),
@@ -230,9 +221,8 @@ export function feedFire(x, y) {
 
 /** `count` fireflies anywhere in the world: each lights up, wanders a little and goes dark. */
 export function lightFireflies(count, worldWidth, worldHeight) {
-  ParticleEmitter.emitGpu({
+  ParticleEmitter.emit({
     layer: SPARK_LAYER,
-    heighted: true,
     gravity: 0,
     count,
     x: { min: 0, max: worldWidth },

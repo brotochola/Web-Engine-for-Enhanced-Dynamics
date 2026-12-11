@@ -158,7 +158,8 @@ export class Digger extends GameObject {
   }
 
   _emitJetpack() {
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: { min: 6, max: 12 },
       x: this.x,
       y: this.y + BODY_RADIUS * 0.7,
@@ -174,7 +175,8 @@ export class Digger extends GameObject {
       alpha: { min: 0.7, max: 1 },
       layer: 'fx',
     });
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: { min: 2, max: 5 },
       x: this.x,
       y: this.y + BODY_RADIUS * 0.9,
@@ -224,11 +226,12 @@ export class Digger extends GameObject {
     const beamDist = hit.hit ? hit.distance : LASER_RANGE;
     const numberOfParticles = beamDist > 150 ? 150 : beamDist / 10;
 
-    ParticleEmitter.emitAlongLine({
-      x0: muzzleX,
-      y0: muzzleY,
-      x1: hitX,
-      y1: hitY,
+    ParticleEmitter.emit({
+      flat: true,
+      x: muzzleX,
+      y: muzzleY,
+      toX: hitX,
+      toY: hitY,
       vx: { min: -0.5, max: 0.5 },
       vy: { min: -0.5, max: 0.5 },
       count: numberOfParticles,
@@ -242,7 +245,8 @@ export class Digger extends GameObject {
     });
 
     if (hit.hit) {
-      ParticleEmitter.emitFlat({
+      ParticleEmitter.emit({
+        flat: true,
         count: { min: 4, max: 8 },
         x: hitX,
         y: hitY,
