@@ -26,7 +26,7 @@ const { BLEND_MODES, LAYER_KIND } = await import('../../src/util/configDefaults.
 const {
   GPU_CALL, GPU_CALL_PARTICLES, GPU_CALL_WORDS, GPU_FLAG, GPU_FRAME_MS, GPU_RECORD_FLOATS, GPU_REC, GPU_RING,
 } = await import('../../src/util/gpuParticleLayout.js');
-const { gpuParticleRecord } = await import('../../src/util/gpuParticleRecord.js');
+const { gpuParticleRecords } = await import('../../src/util/gpuParticleRecord.js');
 const { evaluateGpuParticle } = await import('../../tests/reference/gpuParticleEval.mjs');
 const { FIELD_LAYER, PIECES_LAYER, explode, explosionLayers, updateExplosions } = await import('../../demos/blastforgeScene/explosions.js');
 const { PRESETS } = await import('../../demos/blastforgeScene/explosionPresets.js');
@@ -124,7 +124,7 @@ const callRowsOf = (layer) => Atomics.load(ringOf(layer).header, GPU_RING.CALLS)
 function drawnOf(ring, row, i) {
   const rec = new Float32Array(GPU_RECORD_FLOATS);
   const callRow = (row + (i / GPU_CALL_PARTICLES | 0)) & (ring.callRows - 1);
-  gpuParticleRecord(ring, callRow, i % GPU_CALL_PARTICLES, rec, new Uint32Array(rec.buffer), 0);
+  gpuParticleRecords(ring, callRow, i % GPU_CALL_PARTICLES, 1, rec, new Uint32Array(rec.buffer), 0);
   return rec;
 }
 const centerOf = (value) => (typeof value === 'number' ? value : (value.min + value.max) / 2);

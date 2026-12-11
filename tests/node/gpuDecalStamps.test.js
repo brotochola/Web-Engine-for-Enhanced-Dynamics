@@ -14,7 +14,7 @@ import { createDecalMemory } from '../../src/util/decalMemory.js';
 import {
   GPU_CALL, GPU_CALL_WORDS, GPU_FLAG, GPU_FRAME_MS, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_RING,
 } from '../../src/util/gpuParticleLayout.js';
-import { gpuParticleRecord } from '../../src/util/gpuParticleRecord.js';
+import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { DECAL_MAX_STAMPS } from '../../src/util/wasmMemoryMap.js';
 import { GpuDecalStamps } from '../../src/workers/gpuDecalStamps.js';
@@ -128,7 +128,7 @@ function expectedStamps(ring) {
   for (let call = Math.max(0, calls - ring.callRows); call < calls; call++) {
     const row = call & (ring.callRows - 1);
     for (let i = 0; i < ring.callBits[row * GPU_CALL_WORDS + GPU_CALL.COUNT]; i++) {
-      gpuParticleRecord(ring, row, i, rec, bits, 0);
+      gpuParticleRecords(ring, row, i, 1, rec, bits, 0);
       const walk = floorWalk(1e7, rec[GPU_REC.Z0], rec[GPU_REC.VZ], rec[GPU_REC.GRAVITY], rec[GPU_REC.DRAG], bits[GPU_REC.FLOOR_T]);
       const age = (1e7 - walk.rest + 1) * GPU_FRAME_MS;
       const at = evaluateGpuParticle(rec, 0, rec[GPU_REC.BIRTH] + age + 1e-3, {});

@@ -13,7 +13,7 @@ import { Time } from './timeScale.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { GPU_CALL_BIRTH, writeGpuRecipe } from './gpuParticleRecipe.js';
 import { LAYER_KIND } from '../util/configDefaults.js';
-import { gpuParticleRecord } from '../util/gpuParticleRecord.js';
+import { gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { rngFill } from '../util/utils.js';
 import {
   GPU_CALL,
@@ -343,7 +343,7 @@ export class GpuParticles {
       const index = (slot - r.callBits[c + GPU_CALL.FIRST]) & (r.capacity - 1);
       if (index >= r.callBits[c + GPU_CALL.COUNT]) continue;
       const rec = new Float32Array(GPU_RECORD_FLOATS);
-      gpuParticleRecord(r, row, index, rec, new Uint32Array(rec.buffer), 0);
+      gpuParticleRecords(r, row, index, 1, rec, new Uint32Array(rec.buffer), 0);
       return evaluate(rec, 0, Time.simNowMs - r.epoch[0], {}, info.heightScaleY);
     }
     return null;

@@ -17,7 +17,7 @@ import { GPU_LANDING, GPU_LANDING_FIELDS, gpuParticleLandings } from '../../src/
 import {
   GPU_CALL, GPU_CALL_WORDS, GPU_FLIGHT, GPU_FLOOR, GPU_FRAME_MS, GPU_REC, GPU_RECORD_FLOATS, GPU_RING, GPU_STAMP_HOLD_FRAMES,
 } from '../../src/util/gpuParticleLayout.js';
-import { gpuParticleRecord } from '../../src/util/gpuParticleRecord.js';
+import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { integrateParticlesWasm } from '../../src/workers/particleIntegrateClient.js';
 import { createIntegrateRig } from '../bench/particleIntegrateWasmMicrobench.mjs';
@@ -54,7 +54,7 @@ function drawnRecords() {
   for (let call = 0; call < r.header[GPU_RING.CALLS]; call++) {
     const first = r.callBits[call * GPU_CALL_WORDS + GPU_CALL.FIRST];
     const count = r.callBits[call * GPU_CALL_WORDS + GPU_CALL.COUNT];
-    for (let i = 0; i < count; i++) gpuParticleRecord(r, call, i, records, recordBits, (first + i) * GPU_RECORD_FLOATS);
+    for (let i = 0; i < count; i++) gpuParticleRecords(r, call, i, 1, records, recordBits, (first + i) * GPU_RECORD_FLOATS);
   }
   return { records, recordBits };
 }

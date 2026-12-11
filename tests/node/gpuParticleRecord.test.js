@@ -12,7 +12,7 @@ import {
   GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_UNIT, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_WORD_INDEX_BITS,
   GPU_WORD_ROW_SHIFT,
 } from '../../src/util/gpuParticleLayout.js';
-import { gpuParticleRecord } from '../../src/util/gpuParticleRecord.js';
+import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { halfValue, particleShader } from '../helpers/gpuParticleShaderRun.mjs';
@@ -153,7 +153,7 @@ for (const [name, shader] of SHADERS) {
         const index = Math.floor(rng() * (1 << GPU_WORD_INDEX_BITS));
         const slot = Math.floor(rng() * words.length);
         words[slot] = ((row << GPU_WORD_INDEX_BITS) | index) >>> 0;
-        gpuParticleRecord(ring, row, index, rec, recBits, 0);
+        gpuParticleRecords(ring, row, index, 1, rec, recBits, 0);
         const birth = rec[GPU_REC.BIRTH];
         const life = rec[GPU_REC.LIFE];
         for (const share of [-0.1, 0, rng(), rng(), 1.1]) {
@@ -221,7 +221,7 @@ for (const [name, shader] of SHADERS) {
       bits[GPU_RECIPE.DELAY] = 0;
       const index = Math.floor(rng() * 4096);
       words[0] = index;
-      gpuParticleRecord(ring, 0, index, rec, recBits, 0);
+      gpuParticleRecords(ring, 0, index, 1, rec, recBits, 0);
       const through = 0.75;
       const at = shader.run(ring, words, 0, rec[GPU_REC.BIRTH] + through * Math.min(rec[GPU_REC.LIFE], 1e5));
       const lp = rec[GPU_REC.LIFE] === Infinity ? 0 : through;
@@ -319,7 +319,7 @@ test('a particle\'s draws are even over their range, reach its ends, and no two 
     // Half of them seeds at random, as emitGpu draws them, half one after another: a seed need not be a good one.
     ring.recipeBits[GPU_RECIPE.SEED] = s & 1 ? s : rng() * 2 ** 32;
     for (let index = 0; index < particles; index++) {
-      gpuParticleRecord(ring, 0, index, rec, recBits, 0);
+      gpuParticleRecords(ring, 0, index, 1, rec, recBits, 0);
       for (let d = 0; d < READS_AS.length; d++) {
         const v = rec[READS_AS[d][1]] / READS_AS[d][2];
         if (v < least[d]) least[d] = v;
@@ -363,7 +363,7 @@ test('neighbours in a call, and the same particle of two calls, share nothing', 
     ring.recipeBits[GPU_RECIPE.SEED] = seed;
     const rows = READS_AS.map(() => new Float64Array(n));
     for (let index = 0; index < n; index++) {
-      gpuParticleRecord(ring, 0, index, rec, recBits, 0);
+      gpuParticleRecords(ring, 0, index, 1, rec, recBits, 0);
       READS_AS.forEach(([, field, unit], d) => { rows[d][index] = rec[field] / unit - 0.5; });
     }
     return rows;
@@ -422,7 +422,7 @@ test('a range\'s draws stay inside it and reach its ends: a point, a speed along
   const picked = new Map();
   let delayed = 0;
   for (let index = 0; index < 4096; index++) {
-    gpuParticleRecord(ring, 0, index, rec, recBits, 0);
+    gpuParticleRecords(ring, 0, index, 1, rec, recBits, 0);
     take('x', rec[GPU_REC.X0], 100, 164, 0.1);
     assert.equal(rec[GPU_REC.Y0], -50, 'a y of no span is that y');
     take('life', rec[GPU_REC.LIFE], 1600, 3200, 3);
@@ -453,6 +453,6 @@ test('a range\'s draws stay inside it and reach its ends: a point, a speed along
   for (const [id, n] of picked) assert.ok(Math.abs(n / 4096 - 1 / frames) < 0.04, `frame ${id}: ${n}`);
 
   bits[GPU_RECIPE.LIFE] = ENDLESS;
-  gpuParticleRecord(ring, 0, 3, rec, recBits, 0);
+  gpuParticleRecords(ring, 0, 3, 1, rec, recBits, 0);
   assert.equal(rec[GPU_REC.LIFE], Infinity, 'an endless life');
 });

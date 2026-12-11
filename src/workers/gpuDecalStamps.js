@@ -20,7 +20,7 @@ import {
   GPU_RECORD_FLOATS,
   GPU_RING,
 } from '../util/gpuParticleLayout.js';
-import { gpuParticleRecord } from '../util/gpuParticleRecord.js';
+import { GPU_RECORDS_MOST, gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { PARTICLE_EASE_SHIFT, applyParticleEase, lerpRgb } from '../util/particleTween.js';
 import { STAMP_TICK_MS, WAITING, WaitingStamps } from './waitingStamps.js';
 
@@ -34,7 +34,7 @@ const LEAST_DRAWN = 1024;
 const MOST_DRAWN = 12288;
 
 /** The particles drawn together, their numbers (GPU_REC) and their landings. */
-const BATCH = 128;
+const BATCH = GPU_RECORDS_MOST;
 const REC = new Float32Array(BATCH * GPU_RECORD_FLOATS);
 const REC_BITS = new Uint32Array(REC.buffer);
 const LANDINGS = new Float64Array(BATCH * GPU_LANDING_FIELDS);
@@ -97,11 +97,11 @@ class RingReader {
         if (n > 0 && callBits[c + GPU_CALL.EPOCH_GEN] !== epochGen) break;
         epochGen = callBits[c + GPU_CALL.EPOCH_GEN];
         const count = callBits[c + GPU_CALL.COUNT];
-        const end = Math.min(count, this.index + most - n);
-        for (; this.index < end; this.index++, n++) {
-          gpuParticleRecord(this.ring, row, this.index, REC, REC_BITS, n * GPU_RECORD_FLOATS);
-        }
-        if (end < count) break;
+        const taken = Math.min(count - this.index, most - n);
+        gpuParticleRecords(this.ring, row, this.index, taken, REC, REC_BITS, n * GPU_RECORD_FLOATS);
+        this.index += taken;
+        n += taken;
+        if (this.index < count) break;
       }
       this.call = (this.call + 1) >>> 0;
       this.index = 0;

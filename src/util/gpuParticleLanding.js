@@ -23,7 +23,7 @@ export const GPU_LANDING = Object.freeze({
 const { DRAG_MIN, DRAG_STEPS, SLACK, NEVER, MIN_REBOUND, MIN_REBOUND_FRAMES } = GPU_FLIGHT;
 
 /**
- * The landings of `count` particles, from their numbers as gpuParticleRecord draws them. A landing is the frame the CPU
+ * The landings of `count` particles, from their numbers as gpuParticleRecords draws them. A landing is the frame the CPU
  * runs its floor rule on, one after the particle reached the floor for the last time: when a particle that stays
  * is stamped, one that despawns is gone, and a fade has run for a frame.
  * @param {Float32Array} rec GPU_RECORD_FLOATS a particle (GPU_REC), from 0

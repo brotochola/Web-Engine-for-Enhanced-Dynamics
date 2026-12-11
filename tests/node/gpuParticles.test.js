@@ -14,7 +14,7 @@ import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { rngFill, seededRandom } from '../../src/util/utils.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
-import { gpuParticleRecord } from '../../src/util/gpuParticleRecord.js';
+import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import {
   GPU_CALL,
   GPU_CALL_PARTICLES,
@@ -78,7 +78,7 @@ function warnings(run) {
 /** Particle `index` of the call in row `row`, drawn from its recipe as the shaders draw it: GPU_REC's numbers, float32. */
 function drawn(row = 0, index = 0, r = ring()) {
   const rec = new Float32Array(GPU_RECORD_FLOATS);
-  gpuParticleRecord(r, row, index, rec, new Uint32Array(rec.buffer), 0);
+  gpuParticleRecords(r, row, index, 1, rec, new Uint32Array(rec.buffer), 0);
   return rec;
 }
 
