@@ -187,7 +187,7 @@ test('tilemapGid is a distinct scene from getTileId tilemap', () => {
   assert.match(driver, /Camera\.centerOn/);
   const gidSrc = fs.readFileSync(path.join(root, 'src/render/tilemapGid.js'), 'utf8');
   assert.match(gidSrc, /TILEMAP_GID_PAGE_TILES/);
-  assert.match(gidSrc, /packGidPageRgba8/);
+  assert.match(gidSrc, /packGidStacksRgba8/);
   // N-256 PW-5: the tilemap's pages are the scenery's (src/render/pixi/scenery.js).
   const scenery = fs.readFileSync(path.join(root, 'src/render/pixi/scenery.js'), 'utf8');
   assert.match(scenery, /_fillTilemapPages/);
