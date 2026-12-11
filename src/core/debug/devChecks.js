@@ -477,6 +477,9 @@ function minOf(v) {
   if (v && typeof v === 'object' && (isNum(v.min) || isNum(v.max))) return Math.min(isNum(v.min) ? v.min : Infinity, isNum(v.max) ? v.max : Infinity);
   return undefined;
 }
+/** The keys of a particle's height and its floor. */
+const FLOOR_KEYS = ['z', 'vz', 'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor'];
+
 const moves = (v) => {
   const lo = minOf(v);
   const hi = maxOf(v);
@@ -484,33 +487,41 @@ const moves = (v) => {
 };
 
 /**
- * A CPU emit's config. E5: heighted particles all born on the floor (z ≤ 0, or unset: z is px of height, positive up)
- * with a velocity stop on their first step: the integrate lands them. E6: animation or frame without what they need
- * are ignored.
- * @param {object} cfg the merged config
- * @param {boolean} flat emitFlat's particles (no floor)
+ * An emit's config. E5: particles with height all born on the floor (z ≤ 0, or unset: z is px of height, positive up), with
+ * nothing to lift them and a speed along it, stop at once: they landed. E6: a key that does nothing without another.
+ * @param {object} cfg
  */
-export function checkEmit(cfg, flat) {
+export function checkEmit(cfg) {
   if (!on || !cfg) return;
   const subject = `emit:${cfg.texture ?? ''}:${cfg.spritesheet ?? ''}:${cfg.animation ?? ''}`;
-  if (!flat) {
+  const what = cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : '';
+  if (cfg.flat === true) {
+    const floorKeys = FLOOR_KEYS.filter((key) => cfg[key] !== undefined);
+    if (floorKeys.length > 0) {
+      warnOnce(
+        subject,
+        'emit-flat-floor',
+        `ParticleEmitter: an emit${what} is flat: true and sets ${floorKeys.join(', ')}, which it ignores: flat particles ` +
+          'have no height and no floor. Take flat out, or those keys.',
+      );
+    }
+  } else {
     const zMax = maxOf(cfg.z);
     const onFloor = cfg.z == null || (zMax !== undefined && zMax <= 0);
-    // speed counts with a direction (dirX and dirY, or angleXY), as _spawn reads it; otherwise vx and vy do.
+    const lifted = moves(cfg.vz) || cfg.gravity < 0;
+    // speed counts with a direction (dirX and dirY, or angleXY); otherwise vx and vy do.
     const aimed = (cfg.dirX != null && cfg.dirY != null) || cfg.angleXY !== undefined;
-    const flies = aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy);
-    if (onFloor && (flies || moves(cfg.vz))) {
+    if (onFloor && !lifted && (aimed ? moves(cfg.speed) : moves(cfg.vx) || moves(cfg.vy))) {
       warnOnce(
         subject,
         'emit-on-floor',
-        `ParticleEmitter: an emit${cfg.texture ? ` of ${cfg.texture}` : cfg.spritesheet ? ` of ${cfg.spritesheet}` : ''} ` +
-          `has z ${cfg.z == null ? 'unset (0)' : '0 or less'}: a heighted particle at z <= 0 is on the floor, so it ` +
-          'stops on its first step. Give z a value above 0 (its height, px: in the air), or use emitFlat for particles in ' +
-          'the screen plane.',
+        `ParticleEmitter: an emit${what} has z ${cfg.z == null ? 'unset (0)' : '0 or less'} and no vz: its particles are on ` +
+          'the floor, so they stop on their first frame. Give them a z or a vz above 0 (px of height), or flat: true for ' +
+          'particles in the screen plane.',
       );
     }
   }
-  // _spawn draws a spritesheet frame only with spritesheet and animation both set; otherwise the texture.
+  // It draws a spritesheet frame only with spritesheet and animation both set; otherwise the texture.
   const drawn = cfg.texture ? `texture ${cfg.texture}` : 'texture id 0';
   if ((cfg.animation !== undefined || cfg.frame !== undefined) && !cfg.spritesheet) {
     warnOnce(

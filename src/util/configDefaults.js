@@ -101,7 +101,7 @@ export const LAYER_KIND = Object.freeze({
   DENSITY: 'density',
   COMPUTE: 'compute',
   MESH: 'mesh',
-  /** Particles computed in the vertex shader (ParticleEmitter.emitGpu). No render queue: rings per writer thread. */
+  /** Particles computed in the vertex shader (ParticleEmitter.emit). No render queue: rings per writer thread. */
   GPU_PARTICLES: 'gpuParticles',
   /**
    * DX-POST: a pass over the whole frame. Its shader is a look whose uTexture is everything drawn under it; several

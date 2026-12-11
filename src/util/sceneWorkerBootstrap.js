@@ -461,7 +461,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     keyIndexMap: scene.createKeyIndexMap(),
     spritesheetMetadata: SpriteSheetRegistry.serialize(),
     adobeAnimateMetadata: AdobeAnimRegistry.serialize(),
-    maxParticles: scene.config.particle.maxParticles,
+    maxParticles: 0,
     liquidFunMaxCount: scene.liquidFunMaxCount || 0,
     particleFreeList: scene.buffers.particleFreeList || null,
     particleFreeListTop: scene.buffers.particleFreeListTop || null,

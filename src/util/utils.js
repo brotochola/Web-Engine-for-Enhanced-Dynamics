@@ -939,7 +939,7 @@ export function seededRandom(seed, workerId) {
   };
   // rng() steps this state itself when this generator is globalThis.rng (E-168).
   fn._state = state;
-  // The next `n` numbers into out[start…], the ones `n` calls would return. A batch consumer (emitGpu) draws
+  // The next `n` numbers into out[start…], the ones `n` calls would return. A batch consumer draws
   // them this way: each double returned from a call TurboFan does not inline is boxed.
   fn.fill = function (out, start, n) {
     let s = state[0];

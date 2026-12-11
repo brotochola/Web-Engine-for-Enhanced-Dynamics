@@ -90,7 +90,7 @@ export class ToolManager {
     this._onToolMouseUp = null;
     this._onToolMouseMove = null;
 
-    this._particleCfg = { x: 0, y: 0, count: 1, texture: '_whiteCircle', lifespan: 90, scale: 1.2 };
+    this._particleCfg = { flat: true, x: 0, y: 0, count: 1, texture: '_whiteCircle', lifespan: 90, scale: 1.2 };
     this._bulletCfg = { x: 0, y: 0, vx: 12, vy: 0, damage: 0, ownerId: 0xffff, texture: 'bullet', scale: 1 };
   }
 
@@ -304,7 +304,7 @@ export class ToolManager {
         cfg.x = x;
         cfg.y = y;
         cfg.count = 1;
-        ParticleEmitter.emitFlat(cfg);
+        ParticleEmitter.emit(cfg);
       } else if (kind === 'bullet') {
         const cfg = this._bulletCfg;
         cfg.x = x;

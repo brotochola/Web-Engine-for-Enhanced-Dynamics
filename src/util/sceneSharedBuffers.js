@@ -3,7 +3,7 @@ import { debugWorkerLog } from './debugLog.js';
 import { clearEntityTypes } from '../core/entityTypes.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
 import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
-import { createParticleMemory, particleMemoryBytes } from './particleMemory.js';
+import { particleMemoryBytes } from './particleMemory.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
@@ -79,7 +79,6 @@ import {
 } from './workersUtils.js';
 import { createFrameClockBuffer } from './frameClock.js';
 import { createFrameTotalsBuffer } from './frameTotals.js';
-import { ParticleEmitter } from '../core/particleEmitter.js';
 import { liquidFunRenderByteSize } from '../render/liquidFunRender.js';
 import { liquidFunGroupsByteSize, LIQUIDFUN_GROUPS_MAX } from './liquidFunGroups.js';
 import { LiquidFun } from '../core/liquidFun.js';
@@ -323,48 +322,6 @@ function initializeCoreEntityAndComponentBuffers(scene) {
       : new SharedArrayBuffer(bufferSize);
     ComponentClass.initializeArrays(buffers.componentData[componentName], totalEntityCount, at | 0);
   }
-}
-
-function initializeParticleBuffers(scene) {
-  const { buffers, config } = scene;
-  const maxParticles = config.particle.maxParticles;
-  scene.particleMemory = null;
-
-  ParticleEmitter.reset();
-  LiquidFun.unbindSabs();
-
-  if (maxParticles <= 0) return;
-
-  const particleBufferSize = ParticleComponent.getBufferSize(maxParticles);
-  // E-79, E-80: the component lives in a shared WebAssembly.Memory (every worker's views are the same), where the
-  // integrate and list kernels run (createParticleMemory throws when it cannot be made). Close-out group B: in the
-  // render-queue memory's particle region when it has one, where the emit kernel reads the particles.
-  const rqm = scene.renderQueueMemory;
-  const at = rqm?.layout.emit?.particleMemoryByte ?? -1;
-  const place = at >= 0 ? { memory: rqm.memory, baseByte: at, bytes: rqm.layout.emit.particleMemoryBytes } : null;
-  scene.particleMemory = createParticleMemory(maxParticles, particleBufferSize, place);
-  buffers.componentData.ParticleComponent = scene.particleMemory.buffer;
-  buffers.componentDataByte.ParticleComponent = scene.particleMemory.layout.componentByte;
-  ParticleComponent.initializeArrays(buffers.componentData.ParticleComponent, maxParticles, scene.particleMemory.layout.componentByte);
-  ParticleComponent.particleCount = maxParticles;
-
-  const { freeList, freeListTop } = createSlotFreeListBuffers(
-    buffers,
-    'particleFreeList',
-    'particleFreeListTop',
-    maxParticles
-  );
-  resetFreeList(freeListTop, freeList, maxParticles, 1);
-
-  ParticleEmitter.initialize(maxParticles);
-  ParticleEmitter.initializeFreeList(buffers.particleFreeList, buffers.particleFreeListTop);
-
-  // The lists: two regions of the particle memory (the list kernel writes them there), published lists (N-136,
-  // N-113) whose readers view them at these bytes, their headers'.
-  buffers.activeParticlesData = scene.particleMemory.buffer;
-  buffers.visibleParticlesData = scene.particleMemory.buffer;
-  buffers.activeParticlesByte = scene.particleMemory.layout.activeListByte;
-  buffers.visibleParticlesByte = scene.particleMemory.layout.visibleListByte;
 }
 
 function initializeLiquidFunRenderBuffer(scene) {
@@ -895,9 +852,8 @@ export function initializeSceneLayers(scene) {
   // E-404: the glows' target, a share of the canvas (lighting.lightGlowResolution; the layer's resolution at run time).
   if (builtInLayers.lightGlows) builtInLayers.lightGlows.resolution = lightGlowResolutionOf(config.lighting);
   Layer.initializeFromConfig(config.layers, builtInLayers);
-  // GPU_PARTICLES layers: one memory each, a ring per writer thread; the main thread writes ring 0. A heighted particle
-  // is drawn its z times the camera's heightScaleY higher (DX-WORLD3D 1e).
-  GpuParticles.initializeFromConfig(config.layers, scene.numberOfLogicWorkers, cameraHeightScaleY(config));
+  // The particles' memory, a ring per thread that can emit; the main thread writes ring 0.
+  GpuParticles.initializeFromConfig(config, scene.numberOfLogicWorkers);
   GpuParticles.writerSlot = 0;
   scene._sceneLayersReady = true;
 }
@@ -1573,7 +1529,7 @@ export function createSceneSharedBuffers(scene) {
   validateSceneSharedBufferConfig(scene);
   initializeRenderQueueMemory(scene);
   initializeCoreEntityAndComponentBuffers(scene);
-  initializeParticleBuffers(scene);
+  LiquidFun.unbindSabs();
   initializeLiquidFunRenderBuffer(scene);
   initializeDecorationBuffers(scene);
   initializeBulletBuffers(scene);
@@ -1733,7 +1689,6 @@ export function teardownSceneSharedState(scene) {
   Joint.reset();
   ColliderFixture.reset();
   TileMap.reset();
-  ParticleEmitter.reset();
   Decal.bindStampRing(null);
   Decal.bindStampApply(null);
   Decal.bindAtlas(null);

@@ -1,4 +1,4 @@
-// The decals GPU particles leave where they land (emitGpu's stayOnTheFloor). Nothing reads a GPU particle back: the
+// The decals GPU particles leave where they land (emit's stayOnTheFloor). Nothing reads a GPU particle back: the
 // renderer works it out every frame from its call's recipe and holds it still for GPU_STAMP_HOLD_FRAMES once it has
 // landed. So the particle worker works out the same particle from the same recipe, once, as soon as the call is
 // published: when and where it lands and how it looks by then. That waits for its time (waitingStamps.js), and the

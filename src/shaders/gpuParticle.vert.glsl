@@ -1,4 +1,4 @@
-// GPU particles (LAYER_KIND.GPU_PARTICLES): every frame each particle is computed from its emitGpu call's recipe, its
+// GPU particles (LAYER_KIND.GPU_PARTICLES): every frame each particle is computed from its emit call's recipe, its
 // index in the call and its age; nothing is uploaded but new calls. src/util/gpuParticleLayout.js lays the recipe out.
 // Its numbers are drawn as in src/util/gpuParticleRecord.js and moved as in tests/reference/gpuParticleEval.mjs:
 // tests/node/gpuParticleRecord.test.js runs this text against both.

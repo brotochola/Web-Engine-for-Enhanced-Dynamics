@@ -1,4 +1,4 @@
-// An emitGpu config compiled: the recipe its particles' numbers are drawn from (gpuParticleLayout.js), in the GPU's own
+// An emit's config compiled: the recipe its particles' numbers are drawn from (gpuParticleLayout.js), in the GPU's own
 // units, and the numbers a call's end and box are worked out from. A literal emit compiles its config into one effect
 // every call; a preset has an effect of its own, compiled once. gpuCallRow.js writes a call from it.
 //
@@ -275,10 +275,10 @@ export class GpuEffect {
     this.compile(cfg);
   }
 
-  /** @param {object} cfg emitGpu's config */
+  /** @param {object} cfg emit's config */
   compile(cfg) {
     const { words, floats, at, low, high, box } = this;
-    const heighted = cfg.heighted === true;
+    const heighted = cfg.flat !== true;
     this.heighted = heighted;
 
     const count = cfg.count;

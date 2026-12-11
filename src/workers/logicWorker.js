@@ -536,7 +536,7 @@ class LogicWorker extends AbstractWorker {
     this.workerIndex = data.workerIndex || 0;
     // DX-MESSAGES: send()'s ports (the page's and the other logic workers'), when some type defines onMessage.
     Messages.bindPorts(data.messagePorts || null, this.workerIndex);
-    // This worker's ring in every GPU particle layer (ParticleEmitter.emitGpu).
+    // This worker's ring in every layer that has particles.
     GpuParticles.writerSlot = gpuLogicWriterSlot(this.workerIndex);
 
     // Initialize stats buffer for writing metrics (strided access for multi-worker)

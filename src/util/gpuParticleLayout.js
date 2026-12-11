@@ -1,5 +1,5 @@
 // GPU particles (LAYER_KIND.GPU_PARTICLES): the shared memory one GPU layer lives in. What a writer leaves is a row a
-// call of emitGpu, its recipe: the ranges its particles' numbers are drawn from, a seed and the birth. Every thread that
+// call of emit, its recipe: the ranges its particles' numbers are drawn from, a seed and the birth. Every thread that
 // needs a particle draws the same numbers from the seed and the particle's index in its call: the vertex shaders, each
 // frame (src/shaders/gpuParticle.*), and gpuParticleRecord.js, the same in JS. So a burst of 240 000 particles is written
 // and sent as its calls, not as its particles (E-640, recipes against records: 45 ms of CPU to 11 on LPC Blast's
@@ -175,38 +175,11 @@ export function gpuLogicWriterSlot(index) {
   return 1 + (index | 0);
 }
 
-/** The largest power of two <= n (n >= 1). */
-function floorPow2(n) {
-  let p = 1;
-  while (p * 2 <= n) p *= 2;
-  return p;
-}
-
-/**
- * Particles per ring: `maxParticles` split by `shares` (writer slot -> weight; missing weights are 1). Each ring is a
- * power of two, at least 64, so slot = count & (capacity - 1) stays right when the uint32 counts wrap.
- * `rings` is the writer count.
- * @param {number} maxParticles
- * @param {number} rings
- * @param {number[]|null} [shares]
- * @returns {number[]}
- */
-export function gpuRingCapacities(maxParticles, rings, shares = null) {
-  const n = Math.max(1, rings | 0);
-  const total = Math.max(64 * n, maxParticles | 0);
-  const w = new Array(n);
-  let sum = 0;
-  for (let r = 0; r < n; r++) {
-    const s = shares && Number.isFinite(shares[r]) && shares[r] >= 0 ? shares[r] : 1;
-    w[r] = s;
-    sum += s;
-  }
-  const caps = new Array(n);
-  for (let r = 0; r < n; r++) {
-    const want = sum > 0 ? Math.floor((total * w[r]) / sum) : 64;
-    caps[r] = floorPow2(Math.max(64, want));
-  }
-  return caps;
+/** Particles of a ring that holds `maxParticles`: a power of two, so slot = count & (capacity - 1) stays right when the counts wrap. */
+export function gpuRingCapacity(maxParticles) {
+  let capacity = 64;
+  while (capacity < maxParticles) capacity *= 2;
+  return capacity;
 }
 
 /**
