@@ -1,13 +1,12 @@
-// The floor of heighted GPU particles (emitGpu's bounces, bounciness, bounceFriction, stayOnTheFloor,
-// despawnOnGroundContact, fadeOnTheFloor). The CPU steps a particle to its landing (wasm/particleIntegrate.c); the vertex
-// shaders find it in closed form from its numbers. Held together here, each against the next: the CPU's kernel, the JS
+// The floor of the particles (emit's bounces, bounciness, bounceFriction, stayOnTheFloor, despawnOnGroundContact,
+// fadeOnTheFloor). The rule is a frame at a time (tests/reference/steppedParticles.mjs); the vertex shaders find a
+// particle's landing in closed form from its numbers. Held together here, each against the next: the steps, the JS
 // reference (tests/reference/gpuParticleEval.mjs), the two shaders' own functions (tests/helpers/gpuParticleShaderRun.mjs;
 // their whole main is gpuParticleRecord.test.js's), and the landings the decals are stamped by
 // (src/util/gpuParticleLanding.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
@@ -19,20 +18,19 @@ import {
 } from '../../src/util/gpuParticleLayout.js';
 import { gpuParticleRecords } from '../../src/util/gpuParticleRecord.js';
 import { seededRandom } from '../../src/util/utils.js';
-import { integrateParticlesWasm } from '../../src/workers/particleIntegrateClient.js';
-import { createIntegrateRig } from '../bench/particleIntegrateWasmMicrobench.mjs';
 import { particleShader } from '../helpers/gpuParticleShaderRun.mjs';
 import { evaluateGpuParticle, floorWalk, flightFrames, gpuTravel } from '../reference/gpuParticleEval.mjs';
+import { SteppedParticles } from '../reference/steppedParticles.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 /** A scene with one GPU layer whose main thread ring holds `capacity` particles, the clock bound. */
 function setup(capacity = 4096) {
-  const layers = { gore: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: capacity, gpuRings: { main: 1, logic: 0, particle: 0 } } };
+  const layers = { gore: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: capacity } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -60,7 +58,7 @@ function drawnRecords() {
 }
 /** The same, of the last one alone. */
 const lastRecord = () => drawnRecords().records.slice(-GPU_RECORD_FLOATS);
-const emit = (cfg) => ParticleEmitter.emitGpu({ layer: 'gore', heighted: true, x: 0, y: 0, lifespan: 60000, ...cfg });
+const emit = (cfg) => ParticleEmitter.emit({ layer: 'gore', x: 0, y: 0, lifespan: 60000, ...cfg });
 const between = (a, b) => a + (b - a) * rng();
 const whole = (a, b) => Math.floor(between(a, b + 1));
 /** A floor word, its shares in hundredths. */
@@ -72,7 +70,7 @@ const floorWord = ({ bounces = 0, up = 0, along = 0, fade = 0, stay = false, des
 // The word
 // --------------------------------------------------------------------------------------------------------------------
 
-test('emitGpu packs the floor\'s keys into a word, and each particle has them', { concurrency: false }, () => {
+test('emit packs the floor\'s keys into a word, and each particle has them', { concurrency: false }, () => {
   const restore = setup();
   const word = (cfg) => {
     emit({ count: 1, z: 10, ...cfg });
@@ -137,19 +135,13 @@ test('the floor\'s fields are apart from each other in 32 bits, and a full one i
   assert.ok(!Number.isNaN(new Float32Array(new Uint32Array([full]).buffer)[0]));
 });
 
-test('the floor\'s keys on a flat particle are ignored, with one warning', { concurrency: false }, () => {
+test('the floor\'s keys on a flat particle are ignored', { concurrency: false }, () => {
   const restore = setup();
-  const warn = console.warn;
-  const warned = [];
-  console.warn = (m) => warned.push(String(m));
   try {
-    for (const key of ['bounces', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor']) emit({ heighted: false, [key]: 2 });
+    for (const key of ['bounces', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor']) emit({ flat: true, [key]: 2 });
     const { recordBits } = drawnRecords();
     for (let k = 0; k < 4; k++) assert.equal(recordBits[k * GPU_RECORD_FLOATS + GPU_REC.FLOOR_T], 0);
-    assert.equal(warned.length, 1, warned.join('\n'));
-    assert.match(warned[0], /heighted: true/);
   } finally {
-    console.warn = warn;
     restore();
   }
 });
@@ -211,12 +203,12 @@ test('both shaders hold the layout\'s numbers', () => {
 });
 
 // --------------------------------------------------------------------------------------------------------------------
-// The CPU's rule
+// The rule, a frame at a time
 // --------------------------------------------------------------------------------------------------------------------
 
 /**
  * How near a particle's walk comes to a float's rounding deciding it, px or px/frame: the height at its flights' last two
- * frames (the CPU's sum is at the floor or not), and its rebounds against the weakest.
+ * frames (the sum of the steps is at the floor or not), and its rebounds against the weakest.
  */
 function closeCall(z0, vz, g, bounces, bounciness) {
   let margin = Infinity;
@@ -232,40 +224,7 @@ function closeCall(z0, vz, g, bounces, bounciness) {
   return margin;
 }
 
-/** The particle pool's memory, the shipped integrate bound to it; put back as it was by `restore`. */
-async function cpuSide(count) {
-  const previous = { particleCount: ParticleComponent.particleCount };
-  for (const key of Object.keys(ParticleComponent.ARRAY_SCHEMA)) previous[key] = ParticleComponent[key];
-  ParticleEmitter.reset();
-  const rig = await createIntegrateRig(count);
-  ParticleComponent.particleCount = count;
-  const binding = { ...rig.binding, integrate: rig.kernels['wasm-f32x4'] };
-  for (let i = 0; i < count; i++) binding.indices[i] = i;
-  return {
-    /** The particles of records 0..count-1, each in the slot of its record, with what the record holds. */
-    born(cfg) {
-      assert.equal(ParticleEmitter.emit({ count, x: 0, y: 0, z: 1, lifespan: 60000, ...cfg }), count);
-      const pc = ParticleComponent;
-      const { records, recordBits } = drawnRecords();
-      const copied = { x: 'X0', y: 'Y0', z: 'Z0', vx: 'VX', vy: 'VY', vz: 'VZ', gravity: 'GRAVITY', lifespan: 'LIFE' };
-      for (let i = 0; i < count; i++) {
-        const b = i * GPU_RECORD_FLOATS;
-        for (const [column, field] of Object.entries(copied)) pc[column][i] = records[b + GPU_REC[field]];
-        const word = recordBits[b + GPU_REC.FLOOR_T];
-        pc.bounces[i] = (word >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES;
-        pc.bounciness[i] = ((word >>> GPU_FLOOR.BOUNCINESS_SHIFT) & GPU_FLOOR.SHARE_MASK) / GPU_FLOOR.SHARE_ONE;
-        pc.bounceFriction[i] = ((word >>> GPU_FLOOR.FRICTION_SHIFT) & GPU_FLOOR.SHARE_MASK) / GPU_FLOOR.SHARE_ONE;
-      }
-    },
-    step: (ms) => integrateParticlesWasm(binding, ParticleComponent, count, ms, 1, false),
-    restore() {
-      ParticleEmitter.reset();
-      for (const [key, value] of Object.entries(previous)) ParticleComponent[key] = value;
-    },
-  };
-}
-
-const CPU_MIXES = {
+const MIXES = {
   // LPC Blast's burst: drops that stay where they fall, parts that bounce once.
   burst: () => ({ z: between(1, 45), vz: between(0, 8), gravity: 0.266, bounces: whole(0, 1), bounciness: 0.3, bounceFriction: 0.45 }),
   any: () => ({
@@ -274,27 +233,25 @@ const CPU_MIXES = {
   }),
 };
 
-for (const [mix, birth] of Object.entries(CPU_MIXES)) {
-  test(`${mix}: the closed form lands on the frame, at the place and after the bounces of the CPU's kernel`, { concurrency: false }, async (t) => {
+for (const [mix, birth] of Object.entries(MIXES)) {
+  test(`${mix}: the closed form lands on the frame, at the place and after the bounces of the steps`, { concurrency: false }, (t) => {
     const N = 8192;
     const FRAMES = 1500;
     const restore = setup(N);
-    const cpu = await cpuSide(N);
-    try {
+  try {
       for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 2000), y: between(0, 2000), vx: between(-8, 8), vy: between(-8, 8), ...birth() });
-      cpu.born();
       const { records, recordBits } = drawnRecords();
-      const pc = ParticleComponent;
+      const stepped = new SteppedParticles(records, N);
       const frame = new Int32Array(N); // the frame its floor rule ran on
       const hits = new Int32Array(N);
       const left = new Uint8Array(N);
       for (let f = 1; f <= FRAMES; f++) {
-        left.set(pc.bounces.subarray(0, N));
-        cpu.step(1);
+        left.set(stepped.bounces.subarray(0, N));
+        stepped.step(1);
         for (let i = 0; i < N; i++) {
           if (frame[i] !== 0) continue;
-          if (pc.z[i] === 0 && pc.vz[i] === 0) frame[i] = f;
-          else if (pc.bounces[i] < left[i]) hits[i]++;
+          if (stepped.z[i] === 0 && stepped.vz[i] === 0) frame[i] = f;
+          else if (stepped.bounces[i] < left[i]) hits[i]++;
         }
       }
       const out = {};
@@ -303,44 +260,41 @@ for (const [mix, birth] of Object.entries(CPU_MIXES)) {
       let other = 0;
       for (let i = 0; i < N; i++) {
         const b = i * GPU_RECORD_FLOATS;
-        assert.ok(frame[i] > 0, 'the CPU landed it');
+        assert.ok(frame[i] > 0, 'the steps landed it');
         const word = recordBits[b + GPU_REC.FLOOR_T];
         const [z0, vz, g] = [records[b + GPU_REC.Z0], records[b + GPU_REC.VZ], records[b + GPU_REC.GRAVITY]];
         evaluateGpuParticle(records, b, (FRAMES + 1) * GPU_FRAME_MS, out);
         const landed = Math.round(FRAMES + 1 - out.rest) + 1;
         const same = landed === frame[i] && out.bounced === hits[i];
         if (!same) other++;
-        // A sum of the CPU's a few float steps either side of the floor lands a frame sooner or later: not a difference of
+        // A sum a few float steps either side of the floor lands a frame sooner or later: not a difference of
         // rule, and its own frame rate moves it further.
-        if (closeCall(z0, vz, g, (word >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES, pc.bounciness[i]) < 0.02) {
+        if (closeCall(z0, vz, g, (word >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES, stepped.bounciness[i]) < 0.02) {
           close++;
           if (!same) continue;
         }
-        assert.ok(same, `particle ${i}: lands on ${landed} after ${out.bounced}, the CPU on ${frame[i]} after ${hits[i]}`);
-        const off = Math.max(Math.abs(out.x - pc.x[i]), Math.abs(out.groundY - pc.y[i]));
+        assert.ok(same, `particle ${i}: lands on ${landed} after ${out.bounced}, the steps on ${frame[i]} after ${hits[i]}`);
+        const off = Math.max(Math.abs(out.x - stepped.x[i]), Math.abs(out.groundY - stepped.y[i]));
         if (off > worst) worst = off;
       }
       t.diagnostic(`${mix}: ${other} of ${N} land on another frame, all of them close calls (${close}); place within ${worst.toExponential(2)} px`);
       assert.ok(other <= N * 0.005, `${other} of ${N} land elsewhere`);
-      // The CPU adds its step to a float32 every frame, at 2 048 to 4 096 px rounded by up to 1.2e-4 px, and the same way
+      // The steps add up in a float32 every frame, at 2 048 to 4 096 px rounded by up to 1.2e-4 px, and the same way
       // while it flies on: a tenth of a pixel in 800 frames. The closed form rounds once.
       assert.ok(worst < 0.1, `place off by ${worst} px`);
     } finally {
-      cpu.restore();
       restore();
     }
   });
 }
 
-test('frame after frame it is where the CPU has it, through its bounces and at rest', { concurrency: false }, async () => {
+test('frame after frame it is where the steps have it, through its bounces and at rest', { concurrency: false }, () => {
   const N = 256;
   const restore = setup(N);
-  const cpu = await cpuSide(N);
   try {
-    for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 500), y: between(0, 500), vx: between(-4, 4), vy: between(-4, 4), ...CPU_MIXES.burst(), bounces: 3, bounciness: 0.6 });
-    cpu.born();
+    for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 500), y: between(0, 500), vx: between(-4, 4), vy: between(-4, 4), ...MIXES.burst(), bounces: 3, bounciness: 0.6 });
     const { records } = drawnRecords();
-    const pc = ParticleComponent;
+    const stepped = new SteppedParticles(records, N);
     const out = {};
     const skipped = new Set();
     for (let i = 0; i < N; i++) {
@@ -349,23 +303,22 @@ test('frame after frame it is where the CPU has it, through its bounces and at r
     }
     assert.ok(skipped.size < N / 4);
     for (let f = 1; f <= 300; f++) {
-      cpu.step(1);
+      stepped.step(1);
       for (let i = 0; i < N; i++) {
         if (skipped.has(i)) continue;
         evaluateGpuParticle(records, i * GPU_RECORD_FLOATS, f * GPU_FRAME_MS, out);
-        // On the frame it reaches the floor the CPU leaves it a little under it; drawn on it here.
-        for (const [a, b, axis] of [[out.x, pc.x[i], 'x'], [out.groundY, pc.y[i], 'y'], [out.z, Math.max(0, pc.z[i]), 'z']]) {
-          assert.ok(Math.abs(a - b) < 0.01, `${axis} of ${i} at frame ${f}: ${a}, the CPU ${b}`);
+        // On the frame it reaches the floor the steps leave it a little under it; drawn on it here.
+        for (const [a, b, axis] of [[out.x, stepped.x[i], 'x'], [out.groundY, stepped.y[i], 'y'], [out.z, Math.max(0, stepped.z[i]), 'z']]) {
+          assert.ok(Math.abs(a - b) < 0.01, `${axis} of ${i} at frame ${f}: ${a}, the steps ${b}`);
         }
       }
     }
   } finally {
-    cpu.restore();
     restore();
   }
 });
 
-test('despawn, stay and fade end it when the CPU does; a fade starts from the alpha it landed with', { concurrency: false }, async () => {
+test('despawn, stay and fade end it when the steps do; a fade starts from the alpha it landed with', { concurrency: false }, () => {
   const N = 128;
   const alpha = { from: 1, to: 0.2, ease: PARTICLE_EASE.LERP };
   const cases = {
@@ -376,50 +329,47 @@ test('despawn, stay and fade end it when the CPU does; a fade starts from the al
   };
   for (const [name, flags] of Object.entries(cases)) {
     const restore = setup(N);
-    const cpu = await cpuSide(N);
-    try {
+  try {
       const held = name === 'stay' ? GPU_STAMP_HOLD_FRAMES : 0;
-      for (let i = 0; i < N; i++) emit({ count: 1, ...CPU_MIXES.burst(), vx: 1, lifespan: 5000, alpha, ...flags });
-      cpu.born({ alpha, ...flags });
+      for (let i = 0; i < N; i++) emit({ count: 1, ...MIXES.burst(), vx: 1, lifespan: 5000, alpha, ...flags });
       const { records } = drawnRecords();
-      const pc = ParticleComponent;
+      const stepped = new SteppedParticles(records, N);
       const out = {};
       let carry = 0;
       let ended = 0;
       const gone = new Int32Array(N);
       const goneGpu = new Int32Array(N);
       for (let f = 1; f <= 200; f++) {
-        // Whole ms with the fraction carried, as the particle worker ages them.
+        // Whole ms with the fraction carried.
         const ms = Math.floor(carry + GPU_FRAME_MS);
         carry += GPU_FRAME_MS - ms;
         // A particle freed keeps its slot's columns here: nothing is emitted over it.
-        for (let i = 0; i < N; i++) if (gone[i] === 0 && !pc.active[i]) gone[i] = f - 1;
-        cpu.step(ms);
+        for (let i = 0; i < N; i++) if (gone[i] === 0 && !stepped.active[i]) gone[i] = f - 1;
+        stepped.step(ms);
         for (let i = 0; i < N; i++) {
           evaluateGpuParticle(records, i * GPU_RECORD_FLOATS, (f + 1e-6) * GPU_FRAME_MS, out);
           if (!out.alive) {
             if (goneGpu[i] === 0) goneGpu[i] = f;
-          } else if (gone[i] === 0 && pc.active[i] && out.rest !== 0) {
-            // The CPU's ms and the steps of 16 the recipe keeps: within one ms of each, of 5 000 and of 320.
-            near(out.alpha, pc.alpha[i], 0.006, `${name}: alpha of ${i} at frame ${f}`);
+          } else if (gone[i] === 0 && stepped.active[i] && out.rest !== 0) {
+            // Whole ms here and the steps of 16 the recipe keeps: within one ms of each, of 5 000 and of 320.
+            near(out.alpha, stepped.alpha[i], 0.006, `${name}: alpha of ${i} at frame ${f}`);
           }
         }
       }
       for (let i = 0; i < N; i++) {
-        assert.ok(gone[i] > 0, `${name}: the CPU's ended`);
+        assert.ok(gone[i] > 0, `${name}: the stepped one ended`);
         near(goneGpu[i], gone[i] + held, 1, `${name}: particle ${i} is gone`);
         if (goneGpu[i] === gone[i] + held) ended++;
       }
       assert.ok(ended >= N * 0.9, `${name}: ${ended} of ${N} on the same frame`);
     } finally {
-      cpu.restore();
       restore();
     }
   }
 });
 
 // --------------------------------------------------------------------------------------------------------------------
-// What the CPU has no rule for
+// What the steps are not asked
 // --------------------------------------------------------------------------------------------------------------------
 
 test('without the floor\'s keys it lies where it landed until its life ends', { concurrency: false }, () => {
@@ -438,7 +388,7 @@ test('without the floor\'s keys it lies where it landed until its life ends', { 
       assert.equal(now.x, 100 + 2 * n, 'it does not slide');
       assert.equal(now.y, 50 + n);
       assert.equal(now.alpha, 1);
-      near(now.rotation, ((0.1 * Math.PI) / 180) * ms, 4e-3, 'it spins on, as on the CPU');
+      near(now.rotation, ((0.1 * Math.PI) / 180) * ms, 4e-3, 'it spins on');
     }
     assert.equal(at(4000).alive, false);
   } finally {

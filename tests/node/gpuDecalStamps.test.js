@@ -52,10 +52,10 @@ function recordingWorker() {
 
 /** A scene whose main thread ring holds `capacity` particles, its clock at `now`, and the stamps of a worker over it. */
 function setup({ capacity = 4096, now = 5000 } = {}) {
-  const layers = { gore: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: capacity, gpuRings: { main: 1, logic: 0, particle: 0 } } };
+  const layers = { gore: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: capacity } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -101,7 +101,7 @@ const scene = (options, body) => {
 
 const between = (a, b) => a + (b - a) * rng();
 const whole = (a, b) => Math.floor(between(a, b + 1));
-const emit = (cfg) => ParticleEmitter.emitGpu({ layer: 'gore', heighted: true, stayOnTheFloor: true, x: 0, y: 0, z: 20, gravity: 0.25, lifespan: 8000, ...cfg });
+const emit = (cfg) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, x: 0, y: 0, z: 20, gravity: 0.25, lifespan: 8000, ...cfg });
 
 /** The last call's particles cycle through these texture ids (there is no atlas here to name them). */
 function setFrames(ring, ids) {
@@ -181,7 +181,7 @@ test('every particle that stays leaves one stamp, as it looks when it lands, on 
       setFrames(ring, Array.from({ length: whole(1, 8) }, () => whole(1, TEXTURES - 1)));
     }
     // Those that leave none, at x 0: gone at the floor, resting or fading there, flat, or dead in the air.
-    for (const cfg of [{ despawnOnGroundContact: true }, { stayOnTheFloor: false }, { stayOnTheFloor: false, fadeOnTheFloor: 300 }, { heighted: false, vy: 1 }, { z: 300, lifespan: 300 }]) {
+    for (const cfg of [{ despawnOnGroundContact: true }, { stayOnTheFloor: false }, { stayOnTheFloor: false, fadeOnTheFloor: 300 }, { flat: true, vy: 1 }, { z: 300, lifespan: 300 }]) {
       emit({ count: 20, ...cfg });
     }
     for (let frame = 0; frame < 420; frame++) run(between(6, 27));

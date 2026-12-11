@@ -17,6 +17,7 @@ import {
   GPU_RECIPE_HAS,
   GPU_RECIPE_UNIT,
   GPU_RECIPE_WORDS,
+  gpuLightBits,
 } from '../util/gpuParticleLayout.js';
 import { PARTICLE_EASE_SHIFT, isFromToObject, resolveEaseId } from '../util/particleTween.js';
 
@@ -61,8 +62,11 @@ export const BOX = Object.freeze({
   BOUNCES: 7, BOUNCINESS: 8, // at the most; the bounciness a share
   HALF: 9, // half the sprite's diagonal at its largest, px
   DELAY: 10, // ms, at the longest
+  LIGHT: 11, // the radius of the light, px, at the largest
+  LINE_X: 12, LINE_Y: 13, // toX and toY from x and y, for those spread along a line
+  FACING: 14, // rad: rotC and rotS, when its recipe has no room for them
 });
-const BOX_NUMBERS = 11;
+const BOX_NUMBERS = 15;
 
 /**
  * Two numbers times HALF_SCALE, for packPair: a float that much smaller has a half's exponent in its own bits, so the
@@ -150,6 +154,13 @@ function overLife(effect, from, to, value, def) {
   return PARTICLE_EASE.LERP;
 }
 
+/** Range s, of rotations, counted from BOX.FACING. */
+function turnRange(effect, s) {
+  effect.low[s] += effect.box[BOX.FACING];
+  effect.high[s] += effect.box[BOX.FACING];
+  packRange(effect, s);
+}
+
 /** Whether an ease leaves 0 to 1 on the way. */
 function overshoots(ease) {
   return ease === PARTICLE_EASE.BACK_IN || ease === PARTICLE_EASE.BACK_OUT || ease === PARTICLE_EASE.BACK_INOUT;
@@ -165,6 +176,16 @@ function packTint(words, at, value) {
     words[at] = (value.min ?? 0xffffff) & 0xffffff;
     words[at + 1] = (value.max ?? 0xffffff) & 0xffffff;
   }
+}
+
+/** The light's radius, over the two tints at `at`. */
+function packLight(effect, at, value) {
+  const { words, box } = effect;
+  const least = typeof value === 'number' ? value : value.min ?? 0;
+  const most = typeof value === 'number' ? value : value.max ?? 0;
+  words[at] |= gpuLightBits(Math.min(least, most)) << 24;
+  words[at + 1] |= gpuLightBits(Math.max(least, most)) << 24;
+  box[BOX.LIGHT] = Math.max(least, most);
 }
 
 /** A whole number of range s's end, inside 0 to `most`. */
@@ -210,10 +231,11 @@ function frameHalf(id) {
   FRAME_HALF[0] = Math.max(FRAME_HALF[0], size !== null ? Math.sqrt(size.w * size.w + size.h * size.h) / 2 : UNKNOWN_HALF_DIAGONAL);
 }
 
-/** The ids of `cfg`'s frames (animation indices, as CPU particles store them) into FRAME_IDS; how many, 1 of them 0 for none. */
+/** The ids of `cfg`'s frames, or of its list of textures (animation indices), into FRAME_IDS; how many, 1 of them 0 for none. */
 function resolveFrames(cfg) {
   const { spritesheet, animation, frame, texture } = cfg;
   if (!spritesheet || animation === undefined) {
+    if (Array.isArray(texture)) return resolveTextures(texture);
     const { atlas } = SpriteSheetRegistry;
     if (lastTexture.known && texture === lastTexture.name && atlas === lastTexture.atlas) {
       FRAME_IDS[0] = lastTexture.id;
@@ -241,6 +263,20 @@ function resolveFrames(cfg) {
   return count;
 }
 
+/** resolveFrames for a list of textures, each particle's one of them. */
+function resolveTextures(names) {
+  lastTexture.known = false;
+  FRAME_HALF[0] = 0;
+  const count = Math.min(names.length, GPU_MAX_FRAMES);
+  for (let f = 0; f < count; f++) {
+    FRAME_IDS[f] = SpriteSheetRegistry.getTextureId(names[f]);
+    frameHalf(FRAME_IDS[f]);
+  }
+  if (count > 0) return count;
+  FRAME_IDS[0] = 0;
+  return 1;
+}
+
 /** One compiled config. The recipe's words are the GPU's, but the place, the birth and the seed, which a call writes. */
 export class GpuEffect {
   constructor() {
@@ -262,6 +298,10 @@ export class GpuEffect {
     this.leaves = false;
     /** It has a `speed`, so an emit that gives a heading throws it along it. */
     this.hasSpeed = false;
+    /** faceDirection: an emit that gives a heading turns it there, speed or none. */
+    this.faces = false;
+    /** Its particles stand along a line (toX, toY). */
+    this.along = false;
     /** The spread's two half floats, for an emit that gives a heading over an angleXY. */
     this.spreadLow = 0;
     this.spreadSpan = 0;
@@ -292,11 +332,19 @@ export class GpuEffect {
 
     readRange(this, RANGE.X, cfg.x, 0);
     readRange(this, RANGE.Y, cfg.y, 0);
-    PAIR[0] = (high[RANGE.X] - low[RANGE.X]) * (HALF_SCALE / SPAN_PX);
-    PAIR[1] = (high[RANGE.Y] - low[RANGE.Y]) * (HALF_SCALE / SPAN_PX);
-    packPair(words, at + GPU_RECIPE.SPAN_XY);
+    this.along = cfg.toX !== undefined || cfg.toY !== undefined;
+    if (this.along) {
+      this._compileLine(cfg);
+    } else {
+      PAIR[0] = (high[RANGE.X] - low[RANGE.X]) * (HALF_SCALE / SPAN_PX);
+      PAIR[1] = (high[RANGE.Y] - low[RANGE.Y]) * (HALF_SCALE / SPAN_PX);
+      packPair(words, at + GPU_RECIPE.SPAN_XY);
+    }
 
     let has = this._compileVelocity(cfg);
+    if (this.along) has |= GPU_RECIPE_HAS.LINE;
+    has |= this._compileFacing(cfg, (has & GPU_RECIPE_HAS.AIMED) !== 0);
+    const turned = box[BOX.FACING] !== 0;
     range(this, RANGE.Z, heighted ? cfg.z : 0, 0);
     range(this, RANGE.VZ, heighted ? cfg.vz : 0, 0);
     const gravity = cfg.gravity ?? (heighted ? 0.15 : 0);
@@ -327,6 +375,7 @@ export class GpuEffect {
     let eases = heighted ? GPU_FLAG.HEIGHTED : 0;
     if (cfg.flipX) eases |= GPU_FLAG.FLIP_X;
     if (cfg.flipY) eases |= GPU_FLAG.FLIP_Y;
+    if (cfg.blendMode === 1) eases |= GPU_FLAG.DECAL_MULTIPLIES;
     const scale = cfg.scale;
     const ownX = cfg.scaleX;
     const ownY = cfg.scaleY;
@@ -359,15 +408,21 @@ export class GpuEffect {
     } else {
       packTint(words, at + GPU_RECIPE.TINT, tint);
     }
+    box[BOX.LIGHT] = 0;
+    if (cfg.lightRadius !== undefined && cfg.lightRadius !== null) packLight(this, at + GPU_RECIPE.TINT, cfg.lightRadius);
     const rotation = cfg.rotation;
     const spin = cfg.angularVelocity;
     this.used = GPU_RECIPE.ROT;
-    if ((rotation !== undefined && rotation !== null) || (spin !== undefined && spin !== null)) {
+    if (turned || (rotation !== undefined && rotation !== null) || (spin !== undefined && spin !== null)) {
       has |= GPU_RECIPE_HAS.TURNS;
       this.used = GPU_RECIPE.FRAMES_23;
       const turns = overLife(this, RANGE.ROT, RANGE.ROT_TO, rotation, 0);
       const spins = overLife(this, RANGE.SPIN, RANGE.SPIN_TO, spin, 0);
-      if (turns >= TWEEN) has |= GPU_RECIPE_HAS.ROT_TO;
+      if (turned) turnRange(this, RANGE.ROT);
+      if (turns >= TWEEN) {
+        has |= GPU_RECIPE_HAS.ROT_TO;
+        if (turned) turnRange(this, RANGE.ROT_TO);
+      }
       if (spins >= TWEEN) has |= GPU_RECIPE_HAS.SPIN_TO;
       eases |= ((turns & 15) << PARTICLE_EASE_SHIFT.ROT) | ((spins & 15) << PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY);
     }
@@ -378,7 +433,8 @@ export class GpuEffect {
     if (frames > 1) {
       has |= GPU_RECIPE_HAS.FRAMES;
       this.used = GPU_RECIPE_WORDS;
-      if (cfg.anim === 'random') has |= GPU_RECIPE_HAS.FRAME_PICK;
+      // A list of textures is always each particle's own pick.
+      if (cfg.anim === 'random' || !cfg.spritesheet || cfg.animation === undefined) has |= GPU_RECIPE_HAS.FRAME_PICK;
       eases |= (frames - 1) << GPU_FLAG.FRAMES_SHIFT;
       for (let f = frames; f < GPU_MAX_FRAMES; f++) FRAME_IDS[f] = 0;
       words[at + GPU_RECIPE.FRAME_1] = FRAME_IDS[1];
@@ -429,6 +485,47 @@ export class GpuEffect {
     range(this, RANGE.VX, cfg.vx, 0);
     range(this, RANGE.VY, cfg.vy, 0);
     return 0;
+  }
+
+  /** Its particles along the line from (x, y) to (toX, toY), each a number: how far it goes. A call writes their steps. */
+  _compileLine(cfg) {
+    const { low, high, box } = this;
+    const x = low[RANGE.X];
+    const y = low[RANGE.Y];
+    const toX = cfg.toX ?? x;
+    const toY = cfg.toY ?? y;
+    box[BOX.LINE_X] = toX - x;
+    box[BOX.LINE_Y] = toY - y;
+    low[RANGE.X] = Math.min(x, toX);
+    high[RANGE.X] = Math.max(x, toX);
+    low[RANGE.Y] = Math.min(y, toY);
+    high[RANGE.Y] = Math.max(y, toY);
+  }
+
+  /**
+   * Where its particles face, after _compileVelocity: rotC and rotS, or with faceDirection the way each is launched, or
+   * dirX and dirY where they have no speed. Its rotation is counted from there. Returns the HAS bit; where DIR is the
+   * heading of a speed, rotC and rotS are BOX.FACING, for the rotation to take in.
+   */
+  _compileFacing(cfg, aimed) {
+    const { words, at, box } = this;
+    const { rotC, rotS } = cfg;
+    const own = rotC !== undefined && rotC !== null && rotS !== undefined && rotS !== null;
+    this.faces = !own && !!cfg.faceDirection;
+    box[BOX.FACING] = 0;
+    if (own && this.hasSpeed) {
+      box[BOX.FACING] = Math.atan2(rotS, rotC);
+      return 0;
+    }
+    if (!own && !this.faces) return 0;
+    const x = own ? rotC : cfg.dirX;
+    const y = own ? rotS : cfg.dirY;
+    if (!aimed && x != null && y != null) {
+      PAIR[0] = x * HALF_SCALE;
+      PAIR[1] = y * HALF_SCALE;
+      packPair(words, at + GPU_RECIPE.DIR);
+    }
+    return GPU_RECIPE_HAS.FACE;
   }
 
   /** The parts of the box no emit changes: how long it moves and how far its gravity takes it. */

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * E-172: ParticleEmitter.emitGpu called the way games call it per entity per tick: many small calls (one or two
- * particles) from four emit sites, each with its own config shape, on one GPU_PARTICLES layer's ring (no renderer).
+ * E-172: ParticleEmitter.emit called the way games call it per entity per tick: many small calls (one or two
+ * particles) from four emit sites, each with its own config shape, on one layer's ring (no renderer).
  * Times the shipped call: run it before and after a change to `_emit` (one process each, alternated).
  *
- *   node tests/bench/emitGpuCallMicrobench.mjs [--calls 4096] [--running] [--output path]
- *   node tests/bench/chromeKernel.mjs --module /tests/bench/emitGpuCallMicrobench.mjs [--args '{"running":true}']
+ *   node tests/bench/emitCallMicrobench.mjs [--calls 4096] [--running] [--output path]
+ *   node tests/bench/chromeKernel.mjs --module /tests/bench/emitCallMicrobench.mjs [--args '{"running":true}']
  *
  * A round is a frame's worth of calls; between rounds the sim clock moves 16.67 ms (lockstep), so calls end as in a
  * game and the ring does not lap live ones (it has a call row and a particle for every one alive at the default
@@ -34,27 +34,27 @@ const GALAXY_RING_PARTICLES = 1 << 21;
 
 function setup(running, galaxy) {
   const maxParticles = galaxy ? GALAXY_RING_PARTICLES : RING_PARTICLES;
-  const layers = { [LAYER]: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles, gpuRings: { main: 1, logic: 0, particle: 0 } } };
+  const layers = { [LAYER]: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
   Time.bind(clock);
-  globalThis.rng = seededRandom(7, 'emitGpuCall');
+  globalThis.rng = seededRandom(7, 'emitCall');
   Time._advanceSimNow(1000);
   if (running) Time._startSimClock();
 }
 
 /** Four emit sites, each with a config object of its own shape, reused call after call as games do. */
-const trail = { layer: LAYER, count: 1, x: 0, y: 0, vx: 0, vy: -1, lifespan: 900, scale: { from: 1, to: 0.2 } };
+const trail = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, vx: 0, vy: -1, lifespan: 900, scale: { from: 1, to: 0.2 } };
 const spark = {
-  layer: LAYER, count: 2, x: 0, y: 0, angleXY: { min: 0, max: 360 }, speed: { min: 1, max: 3 }, lifespan: 400,
+  layer: LAYER, flat: true, count: 2, x: 0, y: 0, angleXY: { min: 0, max: 360 }, speed: { min: 1, max: 3 }, lifespan: 400,
   alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0xff8800 },
 };
-const smoke = { layer: LAYER, count: 1, x: 0, y: 0, speed: 0.5, angleXY: 270, drag: 0.3, lifespan: 1500, delay: { min: 0, max: 16 } };
-const dust = { layer: LAYER, count: 1, heighted: true, x: 0, y: 0, vx: { min: -1, max: 1 }, vy: 0, z: 0, vz: 2, gravity: 0.2, lifespan: 700 };
+const smoke = { layer: LAYER, flat: true, count: 1, x: 0, y: 0, speed: 0.5, angleXY: 270, drag: 0.3, lifespan: 1500, delay: { min: 0, max: 16 } };
+const dust = { layer: LAYER, count: 1, x: 0, y: 0, vx: { min: -1, max: 1 }, vy: 0, z: 0, vz: 2, gravity: 0.2, lifespan: 700 };
 const SITES = [trail, spark, smoke, dust];
 
 /**
@@ -62,7 +62,7 @@ const SITES = [trail, spark, smoke, dust];
  * frame, scale, alpha and tint tweens), `--count` particles a call. With `--galaxy` every call is this one.
  */
 const galaxy = {
-  layer: LAYER, count: 256, x: 0, y: 0, angleXY: { min: 0, max: 0 }, speed: { min: 2.3, max: 2.8 }, drag: 0.32,
+  layer: LAYER, flat: true, count: 256, x: 0, y: 0, angleXY: { min: 0, max: 0 }, speed: { min: 2.3, max: 2.8 }, drag: 0.32,
   delay: { min: 0, max: 16.67 }, lifespan: 5000, scale: { from: 0.3, to: 0.16 }, alpha: { from: 0.1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
   tint: { from: 0x000000, to: 0x66ccff, ease: PARTICLE_EASE.QUAD_OUT },
 };
@@ -78,13 +78,13 @@ function emitRound(calls) {
       galaxy.angleXY.min = galaxyAngle - 8;
       galaxyAngle += 0.9;
       galaxy.angleXY.max = galaxyAngle + 8;
-      written += ParticleEmitter.emitGpu(galaxy);
+      written += ParticleEmitter.emit(galaxy);
       continue;
     }
     const cfg = SITES[i & 3];
     cfg.x = (i * 37) % 1920;
     cfg.y = (i * 53) % 1080;
-    written += ParticleEmitter.emitGpu(cfg);
+    written += ParticleEmitter.emit(cfg);
   }
   return written;
 }
@@ -135,7 +135,7 @@ export function run({ calls = 4096, running = false, rounds = 50, reps = 7, gala
     const overflow = Atomics.load(GpuParticles.layerOf(LAYER).rings[0].header, GPU_RING.OVERFLOW);
     const particles = galaxyMode ? calls * count : calls;
     return {
-      feature: galaxyMode ? 'emit-gpu-galaxy' : 'emit-gpu-call', calls, running, checksum, hash, ms, rounds,
+      feature: galaxyMode ? 'emit-galaxy' : 'emit-call', calls, running, checksum, hash, ms, rounds,
       nsPerCall: (ms / rounds / calls) * 1e6, nsPerParticle: (ms / rounds / particles) * 1e6, overflow,
     };
   } finally {
@@ -155,7 +155,7 @@ if (fromCli) {
   const args = parseArgs();
   const galaxyCli = !!args.galaxy;
   const report = run({ calls: Number(args.calls ?? (galaxyCli ? 16 : 4096)), running: !!args.running, galaxy: galaxyCli, count: Number(args.count ?? 256) });
-  console.log(`~${report.nsPerCall.toFixed(1)} ns an emitGpu call (${report.calls} calls a round, clock ${report.running ? 'running' : 'stepped'})`);
-  console.log(`checksum ${report.checksum} rows hash ${report.hash}` +(report.feature === 'emit-gpu-galaxy' ? ` | ~${report.nsPerParticle.toFixed(2)} ns a particle (${report.calls} calls of ${report.checksum / report.calls} a round)` : ''));
+  console.log(`~${report.nsPerCall.toFixed(1)} ns an emit (${report.calls} calls a round, clock ${report.running ? 'running' : 'stepped'})`);
+  console.log(`checksum ${report.checksum} rows hash ${report.hash}` +(report.feature === 'emit-galaxy' ? ` | ~${report.nsPerParticle.toFixed(2)} ns a particle (${report.calls} calls of ${report.checksum / report.calls} a round)` : ''));
   if (args.output) writeReport(String(args.output), report);
 }

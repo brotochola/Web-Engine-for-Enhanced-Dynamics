@@ -25,6 +25,7 @@ const SHADERS = NAMES.map((name) => [name, particleShader(name)]);
 const { LIFE_MS, SPAN_PX } = GPU_RECIPE_UNIT;
 const HAS = GPU_RECIPE_HAS;
 const ENDLESS = 0x7c00;
+const LINE_PX = 3000;
 const EXPO_EASES = [7, 8, 9]; // the CPU reads these from a table, within 1e-3 (gpuParticleEval.mjs)
 
 /** A number's half float bits, to the nearest. */
@@ -51,7 +52,7 @@ function memory(rows) {
 
 /**
  * A recipe at random with the given HAS bits: flat or heighted, its eases and what it does at the floor at random too.
- * Its scale's two sides share an ease where it has one scale, as emitGpu writes it.
+ * Its scale's two sides share an ease where it has one scale, as emit writes it.
  */
 function randomRecipe(ring, row, has, rng) {
   const between = (a, b) => a + (b - a) * rng();
@@ -68,9 +69,12 @@ function randomRecipe(ring, row, has, rng) {
   if (rng() < 0.4) set(GPU_RECIPE.DELAY, some(-100 / LIFE_MS, 800 / LIFE_MS)); // under 0 is none
   floats[b + GPU_RECIPE.X_F] = between(-4000, 4000);
   floats[b + GPU_RECIPE.Y_F] = between(-4000, 4000);
-  set(GPU_RECIPE.SPAN_XY, half(between(0, 300) / SPAN_PX) | (half(between(-300, 300) / SPAN_PX) << 16));
+  // The steps of a line of 4 096 particles, or a range's span.
+  const most = has & HAS.LINE ? LINE_PX / (1 << GPU_WORD_INDEX_BITS) : 300;
+  set(GPU_RECIPE.SPAN_XY, half(between(-most, most) / SPAN_PX) | (half(between(-most, most) / SPAN_PX) << 16));
   const heading = between(0, 7);
-  set(GPU_RECIPE.DIR, half(Math.cos(heading)) | (half(Math.sin(heading)) << 16));
+  // Without a speed along it, half of them face where they go (0 0).
+  if (has & HAS.AIMED || rng() < 0.5) set(GPU_RECIPE.DIR, half(Math.cos(heading)) | (half(Math.sin(heading)) << 16));
   set(GPU_RECIPE.SPEED, some(-6, 6));
   set(GPU_RECIPE.TURN, some(-3, 3));
   set(GPU_RECIPE.Z, some(-5, 80));
@@ -84,7 +88,7 @@ function randomRecipe(ring, row, has, rng) {
   set(GPU_RECIPE.SCALE_Y_TO, some(0, 3));
   set(GPU_RECIPE.ALPHA, some(0.2, 1));
   set(GPU_RECIPE.ALPHA_TO, some(0, 1));
-  for (const field of [GPU_RECIPE.TINT, GPU_RECIPE.TINT_MAX, GPU_RECIPE.TINT_TO, GPU_RECIPE.TINT_TO_MAX]) set(field, whole(0, 0xffffff));
+  for (const field of [GPU_RECIPE.TINT, GPU_RECIPE.TINT_MAX, GPU_RECIPE.TINT_TO, GPU_RECIPE.TINT_TO_MAX]) set(field, whole(0, 0xffffffff)); // a light's radius over it
   for (const field of [GPU_RECIPE.ROT, GPU_RECIPE.ROT_TO]) set(field, some(-6, 6));
   for (const field of [GPU_RECIPE.SPIN, GPU_RECIPE.SPIN_TO]) set(field, some(-0.01, 0.01));
   // Bounces to bounce 5 + 5 at most, and shares to 100: the least in FLOOR and what the draws add apart.
@@ -144,6 +148,7 @@ for (const [name, shader] of SHADERS) {
     const rec = new Float32Array(GPU_RECORD_FLOATS);
     const recBits = new Uint32Array(rec.buffer);
     const out = {};
+    const towards = { x: 0.01, y: 0.02, growth: 0.01, fade: 0.02 };
     const seen = { unborn: 0, dead: 0, gone: 0, air: 0, bounce: 0, rest: 0, flat: 0, endless: 0 };
     const drawn = new Set();
     for (const has of sets) {
@@ -158,8 +163,8 @@ for (const [name, shader] of SHADERS) {
         const life = rec[GPU_REC.LIFE];
         for (const share of [-0.1, 0, rng(), rng(), 1.1]) {
           const now = birth + share * (life === Infinity ? 20000 : life);
-          const at = shader.run(ring, words, slot, now);
-          evaluateGpuParticle(rec, 0, now, out);
+          const at = shader.run(ring, words, slot, now, towards);
+          evaluateGpuParticle(rec, 0, now, out, 1, towards);
           const where = `HAS ${has.toString(2)}, age ${now - birth} of ${life}, row ${row}, index ${index}`;
           for (const draw of shader.draws.keys()) drawn.add(draw);
           assert.equal(at !== null, out.alive, `drawn or not: ${where}`);
@@ -178,14 +183,16 @@ for (const [name, shader] of SHADERS) {
           seen[!heighted ? 'flat' : out.rest >= 0 ? 'rest' : out.bounced > 0 ? 'bounce' : 'air']++;
           if (life === Infinity) seen.endless++;
 
-          for (const [draw, value] of shader.draws) if (DRAWN_AS.has(draw)) ulps(value, rec[DRAWN_AS.get(draw)], `draw ${draw}, ${where}`);
+          // With FACE the record's rotations have where it faces in them: the sines below hold it.
+          const turned = (draw) => (has & HAS.FACE) !== 0 && (draw === GPU_DRAW.ROT || draw === GPU_DRAW.ROT_TO);
+          for (const [draw, value] of shader.draws) if (DRAWN_AS.has(draw) && !turned(draw)) ulps(value, rec[DRAWN_AS.get(draw)], `draw ${draw}, ${where}`);
           ulps(shader.draws.get(GPU_DRAW.LIFE) * LIFE_MS, life, `life, ${where}`);
           if (heighted) ulps(Math.max(shader.draws.get(GPU_DRAW.Z), 0), rec[GPU_REC.Z0], `z0, ${where}`);
 
           const t = (now - birth) / GPU_FRAME_MS;
           // The record's start is a float32 sum: its last bit is of the size of what it adds, a low end and a span.
           const low = (field) => Math.abs(ring.recipes[row * GPU_RECIPE_WORDS + field]);
-          const reach = (field, v) => 2 ** -22 * (low(field) + 300 + (Math.abs(v) + 1) * t);
+          const reach = (field, v) => 2 ** -22 * (low(field) + (has & HAS.LINE ? LINE_PX : 300) + (Math.abs(v) + 1) * t);
           const gravity = heighted ? 0 : Math.abs(rec[GPU_REC.GRAVITY]) * t * t * 1e-6;
           near(at.x, out.x, reach(GPU_RECIPE.X_F, rec[GPU_REC.VX]), `x, ${where}`);
           near(at.y, out.groundY, reach(GPU_RECIPE.Y_F, rec[GPU_REC.VY]) + gravity, `y, ${where}`);
@@ -194,17 +201,21 @@ for (const [name, shader] of SHADERS) {
           const eases = recBits[GPU_REC.EASES_T];
           const easing = (shift) => (EXPO_EASES.includes((eases >>> shift) & 15) ? 1e-3 : 1e-6);
           const flip = (flag) => (eases & flag ? -1 : 1);
-          near(at.sx * flip(GPU_FLAG.FLIP_X), out.scaleX, 4 * easing(PARTICLE_EASE_SHIFT.SCALEX), `scale x, ${where}`);
-          near(at.sy * flip(GPU_FLAG.FLIP_Y), out.scaleY, 4 * easing(PARTICLE_EASE_SHIFT.SCALEY), `scale y, ${where}`);
+          const larger = 1 + out.z * towards.growth;
+          near(at.sx * flip(GPU_FLAG.FLIP_X), out.scaleX, 4 * larger * easing(PARTICLE_EASE_SHIFT.SCALEX), `scale x, ${where}`);
+          near(at.sy * flip(GPU_FLAG.FLIP_Y), out.scaleY, 4 * larger * easing(PARTICLE_EASE_SHIFT.SCALEY), `scale y, ${where}`);
           near(at.alpha, out.alpha, 2 * easing(PARTICLE_EASE_SHIFT.ALPHA), `alpha, ${where}`);
           const spun = 0.04 * (now - birth) * easing(PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY);
-          near(at.angle, out.rotation, 25 * easing(PARTICLE_EASE_SHIFT.ROT) + spun, `angle, ${where}`);
+          const turn = 25 * easing(PARTICLE_EASE_SHIFT.ROT) + spun;
+          near(at.c, Math.cos(out.rotation), turn, `cosine, ${where}`);
+          near(at.s, Math.sin(out.rotation), turn, `sine, ${where}`);
           assert.equal(at.anim, out.textureId, `frame ${out.frame}, ${where}`);
         }
       }
     }
     for (const [kind, n] of Object.entries(seen)) assert.ok(n > 100, `${kind}: only ${n} of the sample`);
-    assert.deepEqual([...drawn].sort((a, b) => a - b), Object.values(GPU_DRAW).sort((a, b) => a - b), 'every draw was taken');
+    const draws = Object.values(GPU_DRAW).filter((draw) => draw !== GPU_DRAW.LIGHT); // the light pass's own
+    assert.deepEqual([...drawn].sort((a, b) => a - b), draws.sort((a, b) => a - b), 'every draw was taken');
   });
 
   test(`${name}: the tint is the record's to a step of 255, and what a recipe has not is not read`, () => {
@@ -246,18 +257,19 @@ test('both shaders hold the layout\'s numbers', () => {
   for (const name of NAMES) {
     const source = readEngineShader(name);
     const constants = Object.fromEntries([...source.matchAll(/\b((?:HAS|DRAW)_\w+) = (\d+)u/g)].map((m) => [m[1], Number(m[2])]));
-    for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], k, `${name}: DRAW_${key}`);
+    // LIGHT is the light pass's (gpuParticleLights.js).
+    for (const [key, k] of Object.entries(GPU_DRAW)) assert.equal(constants[`DRAW_${key}`], key === 'LIGHT' ? undefined : k, `${name}: DRAW_${key}`);
     assert.equal(constants.HAS_MORE, GPU_RECIPE_HAS_MORE, name);
     // FRAMES alone is not asked for: the count of frames says as much.
     for (const [key, bit] of Object.entries(HAS)) assert.equal(constants[`HAS_${key}`], key === 'FRAMES' ? undefined : bit, `${name}: HAS_${key}`);
-    assert.equal(Object.keys(constants).length, Object.keys(GPU_DRAW).length + Object.keys(HAS).length, `${name}: no other`);
+    assert.equal(Object.keys(constants).length, Object.keys(GPU_DRAW).length - 1 + Object.keys(HAS).length, `${name}: no other`);
     for (const key of Object.keys(constants)) assert.ok(source.split(new RegExp(`\\b${key}\\b`)).length > 2, `${name}: ${key} is read`);
 
     const has = (text) => assert.ok(source.includes(text), `${name}: ${text}`);
     has(`particle >> ${GPU_WORD_INDEX_BITS}u`);
     has(`particle & ${(1 << GPU_WORD_INDEX_BITS) - 1}u`);
-    has(`spans.x * ${SPAN_PX}.0 * draw(base, DRAW_X)`);
-    has(`spans.y * ${SPAN_PX}.0 * draw(base, DRAW_Y)`);
+    has(`spans.x * ${SPAN_PX}.0 * steps.x`);
+    has(`spans.y * ${SPAN_PX}.0 * steps.y`);
     has(`drawIn(base, when.z, DRAW_LIFE) * ${LIFE_MS}.0;`);
     has(`max(drawIn(base, when.w, DRAW_DELAY), 0.0) * ${LIFE_MS}.0;`);
     const field = (mask, shift) => mask * 2 ** shift;
@@ -316,7 +328,7 @@ test('a particle\'s draws are even over their range, reach its ends, and no two 
   const most = READS_AS.map(() => 0);
   const rng = seededRandom(5, 'seeds');
   for (let s = 0; s < seeds; s++) {
-    // Half of them seeds at random, as emitGpu draws them, half one after another: a seed need not be a good one.
+    // Half of them seeds at random, as emit draws them, half one after another: a seed need not be a good one.
     ring.recipeBits[GPU_RECIPE.SEED] = s & 1 ? s : rng() * 2 ** 32;
     for (let index = 0; index < particles; index++) {
       gpuParticleRecords(ring, 0, index, 1, rec, recBits, 0);

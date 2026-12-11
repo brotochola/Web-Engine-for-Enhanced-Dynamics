@@ -35,6 +35,10 @@ const BUILT_INS = {
   uint: Math.trunc, int: Math.trunc, u32: Math.trunc, i32: Math.trunc, float: Number, f32: Number,
   vec2: vector, vec3: vector, vec4: vector, ivec2: vector,
   mix: both((a, b, t) => a * (1 - t) + b * t),
+  normalize: (v) => {
+    const length = Math.sqrt(v.x * v.x + v.y * v.y);
+    return { x: v.x / length, y: v.y / length };
+  },
   scaled: (v, by) => ({ x: v.x * by, y: v.y * by, z: v.z * by }),
   select: (no, yes, when) => (when ? yes : no),
   floatOf, uintBitsToFloat: floatOf, unpackHalf2x16: halves, unpack2x16float: halves,
@@ -133,11 +137,11 @@ export function particleShader(name) {
   const made = new Function(...Object.keys(scope), `'use strict';
     ${constants}
     ${text}
-    function main(aQuad, instance, uGpuParticles, uWords) {
-      const uniforms = { uGpuParticles };
+    function main(aQuad, instance, uGpuParticles, uTowardsCamera, uWords) {
+      const uniforms = { uGpuParticles, uTowardsCamera };
       ${wgsl ? '' : 'const gl_InstanceID = instance; let vLocal, vColor, vAtlasUV, vPage, gl_Position;'}
       ${main}
-      return { x, y, z, sx, sy, alpha, rgb, angle, anim };
+      return { x, y, z, sx, sy, alpha, rgb, c, s, anim };
     }
     return { easeOf, travel, flightFrames, floorWalk, main };`)(...Object.values(scope));
 
@@ -145,13 +149,13 @@ export function particleShader(name) {
   return {
     easeOf: made.easeOf, travel: made.travel, flightFrames: made.flightFrames, floorWalk: made.floorWalk,
     draws, reads,
-    run(ring, words, slot, at) {
+    run(ring, words, slot, at, towards = { x: 0, y: 0 }) {
       draws.clear();
       reads.clear();
       bound.recipes = ring.recipeBits;
       bound.words = words;
       now.x = at;
-      return made.main({ x: 0, y: 0 }, slot, now, words) ?? null;
+      return made.main({ x: 0, y: 0 }, slot, now, towards, words) ?? null;
     },
   };
 }

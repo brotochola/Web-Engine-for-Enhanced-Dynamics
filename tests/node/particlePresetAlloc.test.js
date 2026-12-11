@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// E-538, E-541, E-542: an emit, a flash, a bullet from presets and a spatial play() allocate nothing. tests/helpers/particlePresetDriver.mjs
+// E-538, E-541, E-542, E-642: an emit, a flash, a bullet from presets and a spatial play() allocate nothing. tests/helpers/particlePresetDriver.mjs
 // fires Predator's shot (two muzzle sprites, the sparks, the muzzle's flash, the bullet, its sound) and a hit with every with* override, from presets, then
 // counts what 10 000 more of them allocate with V8's sampling heap profiler (a sample every 32 bytes on average,
 // objects a GC already collected included), in the engine's frames and the driver's.

@@ -24,6 +24,7 @@ import {
   GPU_FRAME_MS,
   GPU_RECIPE,
   GPU_RECIPE_HAS,
+  GPU_RECIPE_UNIT,
   GPU_RECIPE_WORDS,
   GPU_STAMP_HOLD_FRAMES,
 } from '../util/gpuParticleLayout.js';
@@ -62,13 +63,37 @@ function writeLook(effect, words, b) {
   words[b + GPU_RECIPE.EASES] = eases;
 }
 
+/** An emit's heading (EMIT_ARGS), into the recipe at word `b`. */
+function writeHeading(words, b) {
+  PAIR[0] = EMIT_ARGS[ARG_DIR_X] * HALF_SCALE;
+  PAIR[1] = EMIT_ARGS[ARG_DIR_Y] * HALF_SCALE;
+  packPair(words, b + GPU_RECIPE.DIR);
+}
+
+/**
+ * Row `row` of an emit along a line (toX, toY), written already: its particles are the `n` of the emit from `before` on,
+ * the first of them a step from the line's start and the last one a step from its end.
+ */
+export function writeAlong(effect, ring, row, before, n) {
+  const { box } = effect;
+  const stepX = box[BOX.LINE_X] / (n + 1);
+  const stepY = box[BOX.LINE_Y] / (n + 1);
+  const b = row * GPU_RECIPE_WORDS;
+  // The row has the line's least x and y: the start of one that goes the other way is its far end.
+  ring.recipes[b + GPU_RECIPE.X_F] += stepX * before - Math.min(box[BOX.LINE_X], 0);
+  ring.recipes[b + GPU_RECIPE.Y_F] += stepY * before - Math.min(box[BOX.LINE_Y], 0);
+  PAIR[0] = stepX * (HALF_SCALE / GPU_RECIPE_UNIT.SPAN_PX);
+  PAIR[1] = stepY * (HALF_SCALE / GPU_RECIPE_UNIT.SPAN_PX);
+  packPair(ring.recipeBits, b + GPU_RECIPE.SPAN_XY);
+}
+
 /**
  * `effect` into row `row` of `ring`, with EMIT_ARGS over it. The caller writes the rest of the row (GPU_CALL's FIRST,
  * COUNT and EPOCH_GEN, the SEED).
  * @param {import('./gpuEffect.js').GpuEffect} effect
  * @param {{ recipes: Float32Array, recipeBits: Uint32Array, calls: Float32Array }} ring
  * @param {number} row
- * @param {{ heightScaleY: number }} info the layer's
+ * @param {{ heightScaleY: number, growth: number }} info the layer's
  */
 export function writeGpuCall(effect, ring, row, info) {
   const { words: recipe, at, low, high, box, used } = effect;
@@ -90,7 +115,9 @@ export function writeGpuCall(effect, ring, row, info) {
 
   // The fastest it goes each way, px/frame, y down.
   const speedFactor = a[ARG_SPEED_FACTOR];
-  const turned = effect.hasSpeed && a[ARG_DIR_X] === a[ARG_DIR_X] && a[ARG_DIR_Y] === a[ARG_DIR_Y];
+  const headed = a[ARG_DIR_X] === a[ARG_DIR_X] && a[ARG_DIR_Y] === a[ARG_DIR_Y];
+  const turned = headed && effect.hasSpeed;
+  if (turned || (headed && effect.faces)) writeHeading(words, b);
   let left;
   let right;
   let up;
@@ -101,9 +128,6 @@ export function writeGpuCall(effect, ring, row, info) {
       const dirX = a[ARG_DIR_X];
       const dirY = a[ARG_DIR_Y];
       heading = Math.sqrt(dirX * dirX + dirY * dirY);
-      PAIR[0] = dirX * HALF_SCALE;
-      PAIR[1] = dirY * HALF_SCALE;
-      packPair(words, b + GPU_RECIPE.DIR);
       words[b + GPU_RECIPE.TURN] = effect.spreadLow | (effect.spreadSpan << 16);
       words[b + GPU_RECIPE.FRAME_0_HAS] = recipe[at + GPU_RECIPE.FRAME_0_HAS] | AIMED;
     }
@@ -171,6 +195,7 @@ export function writeGpuCall(effect, ring, row, info) {
     }
     const climb = gravity > 0 ? Math.min(rise * reach, (rise * rise) / (2 * gravity)) : rise * reach + box[BOX.PULLED];
     above = up * reach + (z + climb) * info.heightScaleY;
+    half *= 1 + (z + climb) * info.growth;
     below = down * reach;
   } else if (gravity > 0) {
     above = Math.min(up * reach, (up * up) / (2 * gravity));
@@ -179,6 +204,7 @@ export function writeGpuCall(effect, ring, row, info) {
     above = up * reach + box[BOX.PULLED];
     below = down * reach;
   }
+  half = Math.max(half, box[BOX.LIGHT]);
 
   // Those that leave at the floor are gone with the last flight; an endless life has no other end.
   const end = effect.leaves ? Math.min(life, moving + GPU_STAMP_HOLD_FRAMES) : life;

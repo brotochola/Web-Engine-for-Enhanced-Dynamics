@@ -5,6 +5,8 @@
 
 struct GpuParticleUniforms {
   uGpuParticles: vec4<f32>, // x: now (ms on this ring's epoch), y: pixel snap, z: the camera's heightScaleY
+  // Where height points at the camera: how much larger (x) and fainter (y) a px of it makes a particle. 0 elsewhere.
+  uTowardsCamera: vec4<f32>,
 }
 @group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
@@ -41,7 +43,7 @@ const HAS_AIMED = 1u; const HAS_SCALE_X_TO = 2u; const HAS_SCALE_Y = 4u; const H
 const HAS_ALPHA_TO = 16u;
 const HAS_MORE = 30u; // those four: their fields are in `ends`
 const HAS_TINT_TO = 32u; const HAS_BOUNCE_SPANS = 64u; const HAS_TURNS = 128u; const HAS_ROT_TO = 256u;
-const HAS_SPIN_TO = 512u; const HAS_FRAME_PICK = 2048u;
+const HAS_SPIN_TO = 512u; const HAS_FRAME_PICK = 2048u; const HAS_LINE = 4096u; const HAS_FACE = 8192u;
 // GPU_DRAW: which of a particle's draws each number is
 const DRAW_X = 0u; const DRAW_Y = 1u; const DRAW_SPEED = 2u; const DRAW_TURN = 3u; const DRAW_Z = 4u;
 const DRAW_VZ = 5u; const DRAW_DRAG = 6u; const DRAW_LIFE = 7u; const DRAW_SCALE_X = 8u; const DRAW_ALPHA = 9u;
@@ -215,18 +217,24 @@ fn mainVert(
   let d = drawIn(base, body.x, DRAW_DRAG);
   let g = bitcast<f32>(body.w);
   let spans = unpack2x16float(start.z);
-  let x0 = bitcast<f32>(start.x) + spans.x * 16.0 * draw(base, DRAW_X);
-  let y0 = bitcast<f32>(start.y) + spans.y * 16.0 * draw(base, DRAW_Y);
+  // The steps of the line it stands on, or its share of the two spans.
+  var steps = vec2<f32>(f32((particle & 4095u) + 1u));
+  if ((has & HAS_LINE) == 0u) { steps = vec2<f32>(draw(base, DRAW_X), draw(base, DRAW_Y)); }
+  let x0 = bitcast<f32>(start.x) + spans.x * 16.0 * steps.x;
+  let y0 = bitcast<f32>(start.y) + spans.y * 16.0 * steps.y;
   var vx = drawIn(base, motion.x, DRAW_SPEED);
   var vy = drawIn(base, motion.y, DRAW_TURN);
+  var facing = unpack2x16float(start.w); // where HAS_FACE turns it
   if ((has & HAS_AIMED) != 0u) {
     // They are a speed, and a turn from the heading.
-    let heading = unpack2x16float(start.w);
     let speed = vx;
     let turnCos = cos(vy);
     let turnSin = sin(vy);
-    vx = (heading.x * turnCos - heading.y * turnSin) * speed;
-    vy = (heading.x * turnSin + heading.y * turnCos) * speed;
+    facing = vec2<f32>(facing.x * turnCos - facing.y * turnSin, facing.x * turnSin + facing.y * turnCos);
+    vx = facing.x * speed;
+    vy = facing.y * speed;
+  } else if (facing.x == 0.0 && facing.y == 0.0) {
+    facing = vec2<f32>(vx, vy);
   }
   var x = travel(x0, vx, 0.0, d, t);
   var y = travel(y0, vy, select(g, 0.0, heighted), d, t);
@@ -278,7 +286,9 @@ fn mainVert(
     }
     if ((has & HAS_ALPHA_TO) != 0u) { alpha = mix(alpha, drawIn(base, ends.w, DRAW_ALPHA_TO), easeOf(alphaLp, bits & 15u)); }
   }
-  alpha *= lit;
+  alpha *= lit * (1.0 - min(z * uniforms.uTowardsCamera.y, 1.0));
+  sx *= 1.0 + z * uniforms.uTowardsCamera.x;
+  sy *= 1.0 + z * uniforms.uTowardsCamera.x;
   if ((bits & 0x2000000u) != 0u) { sx = -sx; }
   if ((bits & 0x4000000u) != 0u) { sy = -sy; }
   var rgb = mix(rgbOf(look.x), rgbOf(look.y), draw(base, DRAW_TINT));
@@ -294,6 +304,13 @@ fn mainVert(
     if ((has & HAS_ROT_TO) != 0u) { angle = mix(angle, drawIn(base, turns.y, DRAW_ROT_TO), easeOf(lp, (bits >> 16u) & 15u)); }
     if ((has & HAS_SPIN_TO) != 0u) { spin = mix(spin, drawIn(base, turns.w, DRAW_SPIN_TO), easeOf(lp, (bits >> 20u) & 15u)); }
     angle += spin * age;
+  }
+  var c = cos(angle);
+  var s = sin(angle);
+  if ((has & HAS_FACE) != 0u && (facing.x != 0.0 || facing.y != 0.0)) {
+    facing = normalize(facing);
+    c = facing.x * cos(angle) - facing.y * sin(angle);
+    s = facing.y * cos(angle) + facing.x * sin(angle);
   }
 
   // Its frame: the first, or where it is through them in its life, or (HAS_FRAME_PICK) the one it drew.
@@ -339,8 +356,6 @@ fn mainVert(
   if (uniforms.uGpuParticles.y > 0.5) { center = floor(center) + 0.5; }
   let content = trim.xy + aQuad * trim.zw;
   let local = (content - 0.5 * size) * vec2<f32>(sx, sy);
-  let c = cos(angle);
-  let s = sin(angle);
   let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let clip = mvp * vec3<f32>(world, 1.0);

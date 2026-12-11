@@ -2,16 +2,14 @@
 // of the preset fronts (particlePresetFronts.test.js, run with --print-bytecode) and the bytes the shot allocates
 // once V8 has optimized it (particlePresetAlloc.test.js: it prints one JSON line).
 //
-//   node tests/helpers/particlePresetDriver.mjs --alloc [--form preset|literal|gpu] [--warm N] [--settle N] [--ops N]
+//   node tests/helpers/particlePresetDriver.mjs --alloc [--form preset|literal] [--warm N] [--settle N] [--ops N]
 //
 // --settle N: after the warm-up, up to N shots more, until a window of them allocates nothing in the engine.
 // --form preset: the shot from presets (define once, emitPreset / spawnPreset and the with* overrides per shot).
 // --form literal: the same shot from literal configs, emit({...}) / spawnIndex({...}), as the control: the method sees
 // what a call allocates.
-// --form gpu: a shot's sparks and smoke from GPU presets (defineGpu), with the same overrides (gpuParticlePresets.test.js).
 import inspector from 'node:inspector/promises';
 
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { FlashComponent } from '../../src/components/flashComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -24,13 +22,11 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
-import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { SoundManager } from '../../src/core/soundManager.js';
 import { Camera } from '../../src/core/camera.js';
 import { seededRandom, rng } from '../../src/util/utils.js';
 import { installAtlas } from './atlas.mjs';
 
-const POOL = 4096;
 const FLASHES = 64;
 const BULLETS = 256;
 const SOUND_SLOTS = 64;
@@ -41,17 +37,21 @@ function argOf(name, fallback) {
 }
 
 const form = argOf('form', 'preset');
-/** The GPU layer of --form gpu. */
-const GPU_LAYERS = form === 'gpu' ? { blast: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 1 << 16 } } : {};
 
 Layer.reset();
-Layer.initializeFromConfig(GPU_LAYERS, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-ParticleComponent.initializeArrays(new SharedArrayBuffer(ParticleComponent.getBufferSize(POOL)), POOL);
-ParticleComponent.particleCount = POOL;
-ParticleEmitter.reset();
-ParticleEmitter.initialize(POOL);
-ParticleEmitter.initializeFreeList(new SharedArrayBuffer(POOL * 2), new SharedArrayBuffer(8));
-ParticleEmitter.resetFreeListInterleaved(1);
+Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+// A ring the shots go round every 600 or so: the writer looks over its old rows once a lap, and that code has to be warm too.
+GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: 1 << 12 }, renderer: { ySort: true } });
+GpuParticles.writerSlot = 0;
+const clock = new SharedArrayBuffer(CLOCK_BYTES);
+Time.bind(clock);
+const simNow = new Float64Array(clock, 8, 1);
+const simSeq = new Int32Array(clock, 4, 1);
+/** The sim clock a frame on, as its thread writes it (Time._advanceSimNow reads the wall too, which boxes a double). */
+function nextFrame() {
+  simNow[0] += 1000 / 60;
+  simSeq[0] += 2;
+}
 installAtlas({ animations: { _whiteCircle: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, bullet: 1 } });
 globalThis.rng = seededRandom(538, 'presetDriver');
 
@@ -122,23 +122,16 @@ const SPARKS = ParticleEmitter.define({
 const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
 const BULLET = BulletPool.define({ damage: 1, texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4 });
 
-// --form gpu: a spray that stays on the floor, and smoke that grows and fades.
-let gpuSparks = 0;
-let gpuSmoke = 0;
-if (form === 'gpu') {
-  GpuParticles.initializeFromConfig(GPU_LAYERS, 1);
-  GpuParticles.writerSlot = 0;
-  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
-  gpuSparks = ParticleEmitter.defineGpu({
-    layer: 'blast', heighted: true, texture: '_whiteCircle', x: { min: -4, max: 4 }, spread: 0.4, speed: { min: 0.5, max: 4 },
-    vz: { min: 1, max: 4 }, gravity: 0.3, lifespan: 4000, scale: { min: 0.2, max: 0.6 }, tint: { min: 0xffff00, max: 0xffffff },
-    rotation: { min: 0, max: 360 }, bounces: 1, stayOnTheFloor: true,
-  });
-  gpuSmoke = ParticleEmitter.defineGpu({
-    layer: 'blast', heighted: true, texture: '_whiteCircle', angleXY: { min: 0, max: 360 }, speed: 0.4, vz: 1, gravity: 0, drag: 1,
-    lifespan: { min: 500, max: 900 }, scale: { from: 0.5, to: { min: 2, max: 3 } }, alpha: { from: 0.8, to: 0 }, count: { min: 3, max: 6 },
-  });
-}
+// A spray that stays on the floor, and smoke that grows and fades.
+const BLOOD = ParticleEmitter.define({
+  texture: '_whiteCircle', x: { min: -4, max: 4 }, spread: 0.4, speed: { min: 0.5, max: 4 },
+  vz: { min: 1, max: 4 }, gravity: 0.3, lifespan: 4000, scale: { min: 0.2, max: 0.6 }, tint: { min: 0xffff00, max: 0xffffff },
+  rotation: { min: 0, max: 360 }, bounces: 1, stayOnTheFloor: true,
+});
+const SMOKE = ParticleEmitter.define({
+  texture: '_whiteCircle', angleXY: { min: 0, max: 360 }, speed: 0.4, vz: 1, gravity: 0, drag: 1,
+  lifespan: { min: 500, max: 900 }, scale: { from: 0.5, to: { min: 2, max: 3 } }, alpha: { from: 0.8, to: 0 }, count: { min: 3, max: 6 },
+});
 
 // What varies per shot, drawn ahead into typed arrays, so the driver's own code allocates nothing: a game's random
 // draws and arithmetic are the game's (a double it passes to a call TurboFan leaves out is boxed), and this measures
@@ -189,28 +182,17 @@ function presetShot(s) {
   sink += SoundManager.play('ametralladora_disparo', 0.33, 0.9, 1.1, 0, 0, x, y, 'sfx');
 }
 
-/** A hit from presets: every with* override (a fire's smoke, a barrel's sparks), and a flash with its own light. */
+/** A hit from presets: blood, smoke, every with* override (a fire's smoke, a barrel's sparks), a flash with its own light. */
 function presetHit(s) {
+  sink += ParticleEmitter.emitPreset(BLOOD, PX[s], PY[s], HEIGHT[s], SPARK_COUNT[s], DX[s], DY[s]);
+  sink += ParticleEmitter.emitPreset(SMOKE, PX[s], PY[s], HEIGHT[s]);
   sink += ParticleEmitter.withVz(VZ[s])
     .withFlip(FLIP_X[s] === 1, FLIP_Y[s] === 1)
     .withScaleFactor(FADE[s] * 1.5)
     .withAlphaFactor(FADE[s])
     .withSpeedFactor(1 + (s & 3) * 0.25)
-    .emitPreset(SPARKS, PX[s], PY[s], 10.5, 4, DX[s], DY[s]);
+    .emitPreset(SMOKE, PX[s], PY[s], 10.5, 4, DX[s], DY[s]);
   sink += Flash.withRadius(RADIUS[s]).withGlow(GLOW[s]).spawnPreset(MUZZLE_FLASH, PX[s], PY[s]);
-}
-
-/** A shot and a hit in GPU particles: the place, the heading and the count an emit gives, and every with* override. */
-function gpuShot(s) {
-  sink += ParticleEmitter.emitPreset(gpuSparks, PX[s], PY[s], HEIGHT[s], SPARK_COUNT[s], DX[s], DY[s]);
-  sink += ParticleEmitter.emitPreset(gpuSmoke, PX[s], PY[s], HEIGHT[s]);
-  sink += ParticleEmitter.withVz(VZ[s])
-    .withFlip(FLIP_X[s] === 1, FLIP_Y[s] === 1)
-    .withScaleFactor(FADE[s] * 1.5)
-    .withAlphaFactor(FADE[s])
-    .withSpeedFactor(1 + (s & 3) * 0.25)
-    .emitPreset(gpuSmoke, PX[s], PY[s], 10.5, 4, DX[s], DY[s]);
-  Time._advanceSimNow(1000 / 60);
 }
 
 /** The same shot from literal configs (the control). */
@@ -250,16 +232,6 @@ function literalHit(s) {
   sink += Flash.spawnIndex({ x: PX[s], y: PY[s], lifespan: 18, color: 0xffaa00, radius: RADIUS[s], glow: GLOW[s] });
 }
 
-function recycle() {
-  const active = ParticleComponent.active;
-  for (let i = 0; i < POOL; i++) {
-    if (active[i]) {
-      active[i] = 0;
-      ParticleEmitter.returnToPool(i);
-    }
-  }
-}
-
 /** The worklet's part: every sound slot ends (play() reclaims them from its bus list). */
 function endSounds() {
   const i32 = SoundManager._i32;
@@ -271,19 +243,17 @@ function recycleBullets() {
   for (let i = 0; i < BULLETS; i++) if (active[i]) BulletPool.despawn(i);
 }
 
-/** A shot and a hit, the pool recycled when it runs low. */
+/** A shot and a hit, a frame apart from the next. */
 function step() {
   const s = slot++ & (SLOTS - 1);
-  if (form === 'gpu') {
-    gpuShot(s);
-  } else if (form === 'literal') {
+  if (form === 'literal') {
     literalShot(s);
     literalHit(s);
   } else {
     presetShot(s);
     presetHit(s);
   }
-  if (ParticleEmitter.getFreeCount() < 256) recycle();
+  nextFrame();
   if ((slot & 127) === 0) recycleBullets();
   if ((slot & 15) === 0) endSounds();
 }

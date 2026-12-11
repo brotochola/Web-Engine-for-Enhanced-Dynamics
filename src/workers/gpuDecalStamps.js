@@ -195,9 +195,8 @@ export class GpuDecalStamps {
       floats[at + WAITING.ROTATION] = VALUE[0] + spun;
       const tint = REC_BITS[b + GPU_REC.TINT_FROM_T];
       const tintTo = REC_BITS[b + GPU_REC.TINT_TO_T];
-      words[at + WAITING.TINT] = tint === tintTo
-        ? tint
-        : lerpRgb(tint, tintTo, applyParticleEase(progress, (eases >>> PARTICLE_EASE_SHIFT.TINT) & 15));
+      const landed = tint === tintTo ? tint : lerpRgb(tint, tintTo, applyParticleEase(progress, (eases >>> PARTICLE_EASE_SHIFT.TINT) & 15));
+      words[at + WAITING.TINT] = landed | (eases & GPU_FLAG.DECAL_MULTIPLIES);
       const frames = ((eases & GPU_FLAG.FRAMES_MASK) >>> GPU_FLAG.FRAMES_SHIFT) + 1;
       const frame = frames === 1 ? 0 : Math.min(Math.floor(progress * frames), frames - 1);
       const pair = REC_BITS[b + GPU_REC.TEX01_T + (frame >> 1)];

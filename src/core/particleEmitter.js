@@ -86,6 +86,11 @@ export class ParticleEmitter {
     a[3] = count;
     a[4] = dirX;
     a[5] = dirY;
+    return this._emitCompiled(preset);
+  }
+
+  /** The core, by way of the class for the same reason as _emitArgs. */
+  static _emitCompiled(preset) {
     return GpuParticles._emitPreset(preset);
   }
 

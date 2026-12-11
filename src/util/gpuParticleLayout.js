@@ -28,10 +28,14 @@ export const GPU_RECIPE_WORDS = GPU_RECIPE_TEXELS * 4;
  */
 export const GPU_RECIPE = Object.freeze({
   BIRTH_F: 0, SEED: 1, LIFE: 2, DELAY: 3, // ms on the ring's epoch, uint32; no delay is 0
-  X_F: 4, Y_F: 5, SPAN_XY: 6, DIR: 7, // the low ends, the two spans; dirX and dirY, half floats
+  // The low ends, and the two spans (HAS.LINE: the first one's start, and a step of the line); dirX and dirY, half floats
+  // (HAS.FACE without AIMED: where the particles face, 0 0 for where they go).
+  X_F: 4, Y_F: 5, SPAN_XY: 6, DIR: 7,
   SPEED: 8, TURN: 9, Z: 10, VZ: 11, // with HAS.AIMED px/frame along DIR turned by TURN (rad); without, vx and vy
   DRAG: 12, SCALE_X: 13, ALPHA: 14, GRAVITY_F: 15,
-  TINT: 16, TINT_MAX: 17, EASES: 18, FRAME_0_HAS: 19, // tints 0xRRGGBB; GPU_REC's eases; the first frame, the HAS bits over it
+  // Tints 0xRRGGBB, the light's radius over them (its low end and its high one, gpuLightBits); GPU_REC's eases; the first
+  // frame, the HAS bits over it.
+  TINT: 16, TINT_MAX: 17, EASES: 18, FRAME_0_HAS: 19,
   SCALE_X_TO: 20, SCALE_Y: 21, SCALE_Y_TO: 22, ALPHA_TO: 23,
   TINT_TO: 24, TINT_TO_MAX: 25, FLOOR: 26, BOUNCE_SPANS: 27, // GPU_REC's floor; what the bounces' draws add to it, at its shifts
   ROT: 28, ROT_TO: 29, SPIN: 30, SPIN_TO: 31, // rad, rad/ms
@@ -46,6 +50,8 @@ export const GPU_RECIPE_HAS = Object.freeze({
   TURNS: 128, ROT_TO: 256, SPIN_TO: 512,
   FRAMES: 1024, // more frames than one, cycled over its life
   FRAME_PICK: 2048, // each particle keeps one of them
+  LINE: 4096, // the particles stand a step apart, from the line's start on
+  FACE: 8192, // the rotation starts from the heading each was launched along (AIMED), or from DIR
 });
 /**
  * The HAS bits whose fields are in the sixth vec4. TINT_TO's are in the seventh, with the floor's, which a particle reads
@@ -57,8 +63,18 @@ export const GPU_RECIPE_HAS_MORE = 2 | 4 | 8 | 16;
 export const GPU_DRAW = Object.freeze({
   X: 0, Y: 1, SPEED: 2, TURN: 3, Z: 4, VZ: 5, DRAG: 6, LIFE: 7, SCALE_X: 8, ALPHA: 9, TINT: 10,
   SCALE_X_TO: 11, SCALE_Y: 12, SCALE_Y_TO: 13, ALPHA_TO: 14, TINT_TO: 15, ROT: 16, ROT_TO: 17, SPIN: 18, SPIN_TO: 19,
-  DELAY: 20, FRAME: 21, BOUNCES: 22, BOUNCINESS: 23, FRICTION: 24,
+  DELAY: 20, FRAME: 21, BOUNCES: 22, BOUNCINESS: 23, FRICTION: 24, LIGHT: 25,
 });
+
+/** The largest radius a particle's light can have, px: 8 bits hold its square root's share of this one's. */
+export const GPU_LIGHT_MOST_PX = 1024;
+
+/** A light's radius as a recipe keeps it: 0 to 255, 0 for none; the smallest one there is takes 1. */
+export function gpuLightBits(radius) {
+  if (!(radius > 0)) return 0;
+  const bits = Math.round(255 * Math.sqrt(Math.min(radius, GPU_LIGHT_MOST_PX) / GPU_LIGHT_MOST_PX));
+  return bits > 0 ? bits : 1;
+}
 
 /** A particle's word: its call's slot over its index in the call, so a call row holds 4 096 particles. */
 export const GPU_WORD_INDEX_BITS = 12;
@@ -89,6 +105,7 @@ export const GPU_FLAG = Object.freeze({
   FLIP_Y: 1 << 26,
   FRAMES_SHIFT: 27, // 3 bits: frame count - 1 (1-8 frames, cycled over life)
   FRAMES_MASK: 7 << 27,
+  DECAL_MULTIPLIES: 1 << 31, // the decal it leaves multiplies what the floor has (blendMode); the shaders do not read it
 });
 
 /**

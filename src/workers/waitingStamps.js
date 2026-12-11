@@ -19,7 +19,7 @@ const MOST_TURNS = 0xffff;
 const WAITING_WORDS = 8;
 export const WAITING = Object.freeze({
   X: 0, Y: 1, SCALE_X: 2, SCALE_Y: 3, ALPHA: 4, ROTATION: 5, // floats: world px, a negative scale is a flip, rad
-  TINT: 6, TEXTURE: 7, // words: 0xRRGGBB; the texture's id, under the turns of the wheel it waits
+  TINT: 6, TEXTURE: 7, // words: 0xRRGGBB, under the bit of a stamp that multiplies; the texture's id, under the turns of the wheel it waits
 });
 
 export class WaitingStamps {
@@ -124,8 +124,8 @@ export class WaitingStamps {
       f64[f + 2] = floats[o + WAITING.SCALE_X];
       f64[f + 3] = floats[o + WAITING.SCALE_Y];
       f64[f + 4] = alpha > 1 ? 1 : alpha;
-      u32[u + 10] = words[o + WAITING.TINT];
-      u32[u + 11] = 0; // a GPU particle has no blend of its own (its layer has)
+      u32[u + 10] = words[o + WAITING.TINT] & 0xffffff;
+      u32[u + 11] = words[o + WAITING.TINT] >>> 31;
       u32[u + 12] = texture.wasmByte;
       u32[u + 13] = texture.width;
       u32[u + 14] = texture.height;

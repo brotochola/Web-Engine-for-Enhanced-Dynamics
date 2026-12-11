@@ -65,7 +65,7 @@ function setup(webgpu, ySort = true) {
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig(layers, 1);
+  GpuParticles.initializeFromConfig({ layers });
   GpuParticles.writerSlot = 0;
   GpuParticles.layerOf('fire').look = true;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
@@ -136,7 +136,7 @@ const shown = (px) => {
   walk(px._entitiesRoot);
   return out;
 };
-const emit = (layer) => ParticleEmitter.emitGpu({ layer, count: 4, x: 100, y: 200, lifespan: 5000 });
+const emit = (layer) => ParticleEmitter.emit({ layer, count: 4, x: 100, y: 200, lifespan: 5000 });
 
 for (const webgpu of [false, true]) {
   const api = webgpu ? 'WebGPU' : 'WebGL';

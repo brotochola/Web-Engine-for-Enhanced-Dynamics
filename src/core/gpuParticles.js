@@ -13,7 +13,7 @@ import { Time } from './timeScale.js';
 import { checkEmit } from './debug/devChecks.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { ARG_COUNT, EMIT_ARGS, clearEmitArgs } from './emitArgs.js';
-import { GPU_CALL_BIRTH, writeGpuCall } from './gpuCallRow.js';
+import { GPU_CALL_BIRTH, writeAlong, writeGpuCall } from './gpuCallRow.js';
 import { BOX, GpuEffect } from './gpuEffect.js';
 import { cameraHeightScaleY } from '../util/cameraView.js';
 import { LAYER_KIND, PARTICLE_DEFAULTS, resolveZenithalMaxHeight } from '../util/configDefaults.js';
@@ -39,24 +39,25 @@ const LAYER_PARTICLES = 100000;
 
 /** The keys of an emit's config: a preset refuses any other, so a typo in one shows. */
 export const EMIT_KEYS = new Set([
-  'layer', 'flat', 'count', 'x', 'y', 'z', 'dirX', 'dirY', 'speed', 'spread', 'angleXY', 'vx', 'vy', 'vz', 'gravity', 'drag',
-  'lifespan', 'delay', 'scale', 'scaleX', 'scaleY', 'alpha', 'tint', 'rotation', 'angularVelocity', 'flipX', 'flipY',
-  'texture', 'spritesheet', 'animation', 'frame', 'anim',
-  'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'despawnOnGroundContact', 'fadeOnTheFloor',
+  'layer', 'flat', 'count', 'x', 'y', 'z', 'toX', 'toY', 'dirX', 'dirY', 'speed', 'spread', 'angleXY', 'vx', 'vy', 'vz', 'gravity',
+  'drag', 'lifespan', 'delay', 'scale', 'scaleX', 'scaleY', 'alpha', 'tint', 'lightRadius', 'rotation', 'angularVelocity',
+  'faceDirection', 'rotC', 'rotS', 'flipX', 'flipY', 'texture', 'spritesheet', 'animation', 'frame', 'anim',
+  'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'blendMode', 'despawnOnGroundContact', 'fadeOnTheFloor',
 ]);
 
 /** The sim clock of the call, and the numbers it draws: typed arrays, so no double is boxed. */
 const NOW = new Float64Array(1);
 const DRAWN = new Float64Array(1);
-/** The config of a literal emit, compiled. */
-const LITERAL = new GpuEffect();
-
 /**
  * ParticleEmitter.define's presets, for as long as this thread's modules live. A preset is compiled on its first emit, and again once
  * the scene's layers or atlas are others: its layer and its textures are names.
  * @type {{ config: object, effect: GpuEffect, info: object | null, layers: object[] | null, atlas: object | null }[]}
  */
 const PRESETS = [];
+const makePreset = (config) => ({ config, effect: new GpuEffect(), info: null, layers: null, atlas: null });
+/** Preset 0: the config of a literal emit, compiled by it. */
+const LITERAL = makePreset(null);
+PRESETS.push(LITERAL);
 
 /** One ring's views. The writer's own state lives here too (only the owning realm writes it). */
 function bindRing(sab, r) {
@@ -205,12 +206,17 @@ export class GpuParticles {
     checkEmit(cfg);
     try {
       const ring = info.rings[this.writerSlot];
-      LITERAL.compileInto(ring, ring.header[GPU_RING.CALLS] & (ring.callRows - 1), cfg);
+      LITERAL.effect.compileInto(ring, ring.header[GPU_RING.CALLS] & (ring.callRows - 1), cfg);
     } catch (error) {
       clearEmitArgs();
       throw error;
     }
-    return this._emitEffect(LITERAL, info);
+    LITERAL.info = info;
+    LITERAL.layers = this._layers;
+    LITERAL.atlas = SpriteSheetRegistry.atlas;
+    const n = this._emitPreset(0);
+    LITERAL.layers = null; // 0 is nobody's preset: an emitPreset(0) throws
+    return n;
   }
 
   /**
@@ -224,7 +230,7 @@ export class GpuParticles {
     for (const key of Object.keys(config)) {
       if (!EMIT_KEYS.has(key)) throw new TypeError(`ParticleEmitter.define: "${key}" is not an emit key (${[...EMIT_KEYS].join(', ')})`);
     }
-    const preset = { config: structuredClone(config), effect: new GpuEffect(), info: null, layers: null, atlas: null };
+    const preset = makePreset(structuredClone(config));
     // One defined while its scene runs is ready for its first emit; a module's own are compiled by it.
     if (this.writerSlot >= 0 && this.layerOf(config.layer) !== null) this._compilePreset(preset);
     return PRESETS.push(preset) - 1;
@@ -233,6 +239,10 @@ export class GpuParticles {
   /** A preset's effect for the layers and the atlas of now. */
   static _compilePreset(preset) {
     const { config } = preset;
+    if (config === null) {
+      clearEmitArgs();
+      throw new TypeError("ParticleEmitter.emitPreset: 0 is not a preset (ParticleEmitter.define's id)");
+    }
     preset.info = this._emitLayer(config.layer);
     if (preset.info === null) return;
     checkEmit(config);
@@ -241,7 +251,11 @@ export class GpuParticles {
     preset.atlas = SpriteSheetRegistry.atlas;
   }
 
-  /** One emit of preset `k`, with EMIT_ARGS over it. */
+  /**
+   * One emit of preset `k` (0: the config _emit has just compiled), with EMIT_ARGS over it, into this thread's ring of its
+   * layer. The one core of every emit: past the 460 bytes of bytecode TurboFan inlines, so a game's code that emits ten
+   * presets pays the size of their fronts and no more (particlePresetFronts.test.js).
+   */
   static _emitPreset(k) {
     const preset = PRESETS[k];
     if (preset === undefined) {
@@ -249,31 +263,11 @@ export class GpuParticles {
       throw new TypeError(`ParticleEmitter.emitPreset: ${k} is not a preset (ParticleEmitter.define's id)`);
     }
     if (preset.layers !== this._layers || preset.atlas !== SpriteSheetRegistry.atlas) this._compilePreset(preset);
-    if (preset.info === null) {
+    const { effect, info } = preset;
+    if (info === null) {
       clearEmitArgs();
       return 0;
     }
-    return this._emitEffect(preset.effect, preset.info);
-  }
-
-  /** The layer an emit of this thread goes to, or null with the reason said once. */
-  static _emitLayer(layer) {
-    const info = this.layerOf(layer);
-    if (!info) {
-      this._warnOnce(`layer:${layer}`, layer === undefined
-        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticles in its config, or name a layer of LAYER_KIND.GPU_PARTICLES in the emit'
-        : `ParticleEmitter: "${layer}" is not a layer of particles (LAYER_KIND.GPU_PARTICLES)`);
-      return null;
-    }
-    if (this.writerSlot < 0 || !info.rings[this.writerSlot]) {
-      this._warnOnce('writer', 'ParticleEmitter: particles are emitted from the main thread, a logic worker or the particle worker');
-      return null;
-    }
-    return info;
-  }
-
-  /** One emit of a compiled effect, with EMIT_ARGS over it, into this thread's ring of the layer. */
-  static _emitEffect(effect, info) {
     const ring = info.rings[this.writerSlot];
     const { box } = effect;
     let count = EMIT_ARGS[ARG_COUNT];
@@ -325,11 +319,30 @@ export class GpuParticles {
       callBits[c + GPU_CALL.COUNT] = Math.min(n - before, GPU_CALL_PARTICLES);
       callBits[c + GPU_CALL.EPOCH_GEN] = epochGen;
     }
+    if (effect.along) {
+      for (let k = 0; k < rows; k++) writeAlong(effect, ring, (calls + k) & (ring.callRows - 1), k * GPU_CALL_PARTICLES, n);
+    }
     const end = ring.epoch[0] + ring.calls[row * GPU_CALL_WORDS + GPU_CALL.END_F];
     if (end > ring.liveUntil[0]) ring.liveUntil[0] = end;
     header[GPU_RING.PUBLISHED] = particles + n;
     Atomics.store(header, GPU_RING.CALLS, (calls + rows) | 0);
     return n;
+  }
+
+  /** The layer an emit of this thread goes to, or null with the reason said once. */
+  static _emitLayer(layer) {
+    const info = this.layerOf(layer);
+    if (!info) {
+      this._warnOnce(`layer:${layer}`, layer === undefined
+        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticles in its config, or name a layer of LAYER_KIND.GPU_PARTICLES in the emit'
+        : `ParticleEmitter: "${layer}" is not a layer of particles (LAYER_KIND.GPU_PARTICLES)`);
+      return null;
+    }
+    if (this.writerSlot < 0 || !info.rings[this.writerSlot]) {
+      this._warnOnce('writer', 'ParticleEmitter: particles are emitted from the main thread, a logic worker or the particle worker');
+      return null;
+    }
+    return info;
   }
 
   /** Births are float32 ms after the ring's epoch, so a quiet ring moves it to now (NOW[0]). */
@@ -371,7 +384,7 @@ export class GpuParticles {
    * @param {string|number} layer
    * @param {number} ring writer slot
    * @param {number} slot the particle's slot in that ring: its absolute count & (capacity - 1)
-   * @param {(rec: Float32Array, base: number, now: number, out: object, heightScaleY: number) => object} evaluate
+   * @param {(rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number, fade: number }) => object} evaluate
    *   the shader's math in JS: evaluateGpuParticle of tests/reference/gpuParticleEval.mjs
    */
   static evaluate(layer, ring, slot, evaluate) {
@@ -386,7 +399,7 @@ export class GpuParticles {
       if (index >= r.callBits[c + GPU_CALL.COUNT]) continue;
       const rec = new Float32Array(GPU_RECORD_FLOATS);
       gpuParticleRecords(r, row, index, 1, rec, new Uint32Array(rec.buffer), 0);
-      return evaluate(rec, 0, Time.simNowMs - r.epoch[0], {}, info.heightScaleY);
+      return evaluate(rec, 0, Time.simNowMs - r.epoch[0], {}, info.heightScaleY, info);
     }
     return null;
   }

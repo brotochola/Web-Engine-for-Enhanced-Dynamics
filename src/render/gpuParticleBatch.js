@@ -243,7 +243,11 @@ export class GpuParticleLayerBatch {
   }
 
   _uniforms() {
-    const uniforms = { uGpuParticles: { value: new Float32Array(4), type: 'vec4<f32>' } };
+    const { growth, fade } = this.info;
+    const uniforms = {
+      uGpuParticles: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uTowardsCamera: { value: new Float32Array([growth, fade, 0, 0]), type: 'vec4<f32>' },
+    };
     if (this.sorted) uniforms.uDepth = { value: this._floorTerms, type: 'vec4<f32>' };
     if (this.sorted && this.look) uniforms.uPlacesPad = { value: 0, type: 'f32' };
     return uniforms;

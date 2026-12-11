@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // E-538, E-541, E-542: the preset fronts and SoundManager.play, which a game calls per shot, stay small enough for V8 to inline them whatever the caller's budget
 // when they are passed a heap number (75 bytes of bytecode or less: setterBytecodeSize.test.js has the rule). Inlined,
 // they write their doubles into a Float64Array and call a core with the preset's id; left out, the caller boxes every
-// double it passes them. The cores (ParticleEmitter._emitRow, Flash._spawnRow, BulletPool._spawnIn) are past TurboFan's 460-byte inline
+// double it passes them. The cores (GpuParticles._emitPreset, Flash._spawnRow, BulletPool._spawnIn) are past TurboFan's 460-byte inline
 // size on purpose: a caller spends no more of its own inlining budget than a front's bytes (a front that inlined a
 // mid-sized core took a caller past its budget, and the caller then boxed what it passed: the E-538 driver, 114 bytes
 // a shot). The fronts read their scratch through the class, so a bundle (a module past its 255th context slot) does
@@ -62,7 +62,7 @@ test('the preset fronts stay under V8\'s inline size for a callee passed a heap 
 });
 
 test('the cores the fronts call are too big to inline, so a caller pays only for the front', () => {
-  for (const name of ['_emitRow', '_spawnRow', '_spawnIn']) {
+  for (const name of ['_emitPreset', '_spawnRow', '_spawnIn']) {
     const n = lengthOf(bytecodeLengths(name), name);
     assert.ok(n > INLINE_MAX, `${name} is ${n} bytes: TurboFan may inline it into a caller (over ${INLINE_MAX} it never does)`);
   }
