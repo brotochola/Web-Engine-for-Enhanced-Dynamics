@@ -30170,6 +30170,33 @@
       "result": "Kept 2026-12-11: no sway at preRender.hideDecorationsAtZoom or under; the first frame back writes the same bytes.",
       "statusText": "Found 2026-12-11 reading the code; done the same day on the owner's go.",
       "next": ""
+    },
+    {
+      "id": "E-650",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Decorations that spawn, despawn, move and change tint or alpha while the game runs: one change makes the particle worker redo its whole list",
+      "aliases": [
+        "decoration spawn",
+        "decoration despawn",
+        "decoration churn",
+        "spawnMany",
+        "decoration tint",
+        "decoration alpha",
+        "copyActiveSnapshot",
+        "blood on walls"
+      ],
+      "refs": [
+        "EXECUTION_PLAN.md#E-650"
+      ],
+      "records": [
+        "R-2490"
+      ],
+      "result": "",
+      "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
+      "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
     }
   ],
   "records": [
@@ -53421,6 +53448,15 @@
       "title": "E-203: the setters mark the GPU's copy, hand-written columns do not count (owner)",
       "verdict": "note",
       "text": "The owner's call for E-203, 2026-12-11: games do not write a decoration's columns by hand (`DecorationComponent.tint[i] = …`); they use the facade or the setters by index (`Decoration.setTint(i, tint)`), which exist already. So the GPU's copy is marked by the setters alone and nothing looks for a hand-written column. The guide says so. No demo writes a world decoration's columns."
+    },
+    {
+      "id": "R-2490",
+      "date": "2026-12-11",
+      "time": "14:53",
+      "timeFrom": "recorded",
+      "title": "E-650's premise in Node: one decoration spawned, despawned or moved costs the particle worker 3 to 4 ms at 336 000 live, 18 to 22 ms at a million",
+      "verdict": "note",
+      "text": "**The premise of E-650, measured in Node; nothing built, no browser.** A throwaway script on main (758027c1) with the engine's own `DecorationPool` and setters (`buildPoolScene`) and a real particle worker (`workerHarness`): one thread, world 18 540 x 8 550, a 1920 x 1080 view at zoom 1, 4 % of the decorations swaying, none attached, no texture names. Operations: the median of 40 rounds of 4 096 on random victims. Worker: `refreshActiveDecorationSnapshot` + `updateDecorationScreen` + `_swayKernelCount`, the median of 139 frames. Two runs.\n\n| Live | spawn ns | despawn ns | setPosition ns | setTint ns | setAlpha ns | frame after one despawn + spawn | after one setPosition | camera only |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| 20 000 | 410 / 336 | 170 / 154 | 91 / 106 | 9 / 8 | 7 / 7 | 0.095 / 0.122 ms | 0.058 / 0.064 | 0.004 / 0.004 |\n| 336 000 | 882 / 899 | 579 / 640 | 275 / 291 | 62 / 63 | 16 / 17 | 4.057 / 3.865 ms | 2.970 / 2.910 | 0.688 / 0.595 |\n| 1 000 000 | 966 / 1 013 | 699 / 704 | 331 / 346 | 71 / 70 | 19 / 19 | 21.263 / 21.963 ms | 17.668 / 17.900 | 3.884 / 3.931 |\n\n- At 336 000 the frame after a change splits into the copy 0.27 to 0.33 ms, the screen test with its index 2.90 to 2.98 (0.6 of it the test itself), the swaying list 0.61 to 0.81.\n- One changed decoration costs what a thousand in the same frame cost there: the rebuild is whole either way.\n- setTint ran before setAlpha on the same ids, so it paid their cache misses and setAlpha did not.\n- Not covered: several workers on the two locks, attached decorations, the texture's lookups, pre-render, Pixi and the GPU. E-650's step 0 measures them.\n- Found on the way: Buenos Aires' `litWindows.js` writes the alpha column of world-owned decorations by hand; E-203's row said no demo did. The row is corrected."
     }
   ],
   "leads": [
