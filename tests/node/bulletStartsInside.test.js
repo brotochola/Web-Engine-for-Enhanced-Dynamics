@@ -6,13 +6,16 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { Ray } from '../../src/core/ray.js';
 
 // A bullet whose step starts inside a collider hits it where it is: a muzzle that reaches into an enemy at arm's length.
+// Not a trigger: a zone the shooter stands in (Predator's rally point, as wide as its squad) took every shot fired in it.
 // It flew out of a circle's other side, and through a box longer than its step. In the JS tick and in the kernel; a
 // game's own ray still leaves the shape it starts in.
 
 const SIZE = { bullets: 4, entities: 3, cols: 8, rows: 8, cellSize: 128, perCell: 8, impacts: 4 };
 const CIRCLE = 1;
 const BOX = 0;
+const POLYGON = 2;
 const TARGET = 1;
+const ENEMY = 2;
 const X = 300;
 const Y = 300;
 
@@ -31,7 +34,29 @@ function world(target, [x, y, c = 1, s = 0], owner = 0) {
   v.cWidth[TARGET] = target.width ?? 0;
   v.cHeight[TARGET] = target.height ?? 0;
   v.cOffX[TARGET] = target.offsetX ?? 0;
+  v.cTrigger[TARGET] = target.trigger ? 1 : 0;
+  if (target.polygon) {
+    const sides = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+    const normals = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+    v.cPolyCount[TARGET] = 4;
+    for (let k = 0; k < 4; k++) {
+      const at = TARGET * 8 + k;
+      v.cPvx[at] = sides[k][0] * target.polygon;
+      v.cPvy[at] = sides[k][1] * target.polygon;
+      v.cPnx[at] = normals[k][0];
+      v.cPny[at] = normals[k][1];
+    }
+  }
   w.insert(TARGET, X, Y, 90);
+  if (target.enemyAt !== undefined) {
+    v.tActive[ENEMY] = v.cActive[ENEMY] = 1;
+    v.tX[ENEMY] = target.enemyAt;
+    v.tY[ENEMY] = Y;
+    v.tRotC[ENEMY] = 1;
+    v.cShape[ENEMY] = CIRCLE;
+    v.cRadius[ENEMY] = 10;
+    w.insert(ENEMY, target.enemyAt, Y, 10);
+  }
   v.bActive[0] = 1;
   v.bX[0] = x;
   v.bY[0] = y;
@@ -87,6 +112,22 @@ test('a bullet that starts inside a box hits it there, however far the other sid
 
 test('a bullet still leaves its own shooter alone', async () => {
   assert.equal(await shoot({ shape: CIRCLE, radius: 20 }, [X, Y], TARGET), null);
+});
+
+test('a bullet fired inside a trigger flies in it and out of it, and hits what is in there', async () => {
+  const zones = {
+    circle: { shape: CIRCLE, radius: 80, trigger: true },
+    box: { shape: BOX, width: 160, height: 160, trigger: true },
+    polygon: { shape: POLYGON, polygon: 80, trigger: true },
+  };
+  for (const [name, zone] of Object.entries(zones)) {
+    assert.equal(await shoot(zone, [X, Y]), null, `${name}: in the middle of it`);
+    assert.equal(await shoot(zone, [X + 75, Y]), null, `${name}: its step crosses the edge on the way out`);
+    assert.deepEqual(await shoot({ ...zone, enemyAt: X + 35 }, [X + 20, Y]), [ENEMY, X + 25, Y], `${name}: an enemy in it`);
+    assert.deepEqual(await shoot({ ...zone, enemyAt: X + 15 }, [X + 20, Y]), [ENEMY, X + 20, Y], `${name}: at arm's length`);
+    assert.deepEqual(await shoot({ ...zone, trigger: false }, [X, Y]), [TARGET, X, Y], `${name}: a solid one takes it`);
+    assert.deepEqual(await shoot(zone, [X - 85, Y]), [TARGET, X - 80, Y], `${name}: from outside, at its edge, as before`);
+  }
 });
 
 test("a game's ray leaves the circle it starts in, and meets the far side of a box", () => {

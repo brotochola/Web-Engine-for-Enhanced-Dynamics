@@ -39,6 +39,7 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     ['cFixtureCount', Uint16Array, entities],
     ['cPvx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPvy', Float32Array, entities * MAX_POLYGON_VERTICES],
     ['cPnx', Float32Array, entities * MAX_POLYGON_VERTICES], ['cPny', Float32Array, entities * MAX_POLYGON_VERTICES],
+    ['cTrigger', Uint8Array, entities],
     ['grid', Uint8Array, cols * rows * cellByteSize],
     ['activeOut', Slots, bullets + 1], ['impacts', Float32Array, impacts * 6],
     ['returned', Uint32Array, bullets], ['stamp', Uint32Array, entities],
@@ -93,6 +94,7 @@ export function bulletWorld({ bullets, entities, cols, rows, cellSize, perCell, 
     Collider.polyVertexY = v.cPvy;
     Collider.polyNormalX = v.cPnx;
     Collider.polyNormalY = v.cPny;
+    Collider.isTrigger = v.cTrigger;
     Grid.cellSize = cellSize;
     Grid.invCellSize = 1 / cellSize;
     Grid.gridWidth = cols;

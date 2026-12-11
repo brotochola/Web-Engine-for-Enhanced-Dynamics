@@ -1,6 +1,6 @@
 /* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) with its Ray._linecastBullet
-   (src/core/ray.js: a ray that hits the shape it starts in, at distance 0; _traverseGrid, _checkCellEntities, the circle, box and single-polygon tests) in one call per
-   frame. Each live bullet moves, casts its step through the spatial grid against the colliders there, and either
+   (src/core/ray.js: a ray that hits the shape it starts in, at distance 0, unless it is a trigger; _traverseGrid,
+   _checkCellEntities, the circle, box and single-polygon tests) in one call per frame. Each live bullet moves, casts its step through the spatial grid against the colliders there, and either
    hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays (the
    active list). Every column is a byte offset into one shared memory, from the table: Phase 4 lays the bullets,
    Transform, Collider and the grid in Box2D's block, where Transform's pose already is.
@@ -23,7 +23,7 @@ enum {
   R_RESULTS,   /* i32: [0] the active list's next slot, [1] impacts written, [2] their cap, [3] returned */
   T_ACTIVE, T_X, T_Y, T_ROT_C, T_ROT_S, T_LIFE,
   C_ACTIVE, C_SHAPE, C_LAYER, C_OFF_X, C_OFF_Y, C_RADIUS, C_WIDTH, C_HEIGHT,
-  C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY,
+  C_POLY_COUNT, C_FIXTURE_COUNT, C_PVX, C_PVY, C_PNX, C_PNY, C_TRIGGER,
   G_GRID,      /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
   G_STAMP,     /* u32 per entity: the ray that last tested it (Ray._rayGenStamp's role) */
   G_GEN,       /* a value: the last ray's number, kept here between calls */
@@ -58,7 +58,7 @@ typedef struct {
   const uint8_t *tActive;
   const int32_t *life;
   const float *x, *y, *rotC, *rotS;
-  const uint8_t *cActive, *cShape, *cLayer;
+  const uint8_t *cActive, *cShape, *cLayer, *cTrigger;
   const float *offX, *offY, *radius, *width, *height;
   const uint8_t *polyCount;
   const uint16_t *fixtureCount;
@@ -269,7 +269,8 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
         const double shapeMax = cellDist < r->len ? cellDist : r->len;
         const double d = shape_distance(w, r, e, shapeMax, hoist);
         if (d == -2) return -2;
-        if (d >= 0 && d < cellDist) {
+        /* Not a trigger that holds the start: a zone the bullet flies in. */
+        if (d >= 0 && d < cellDist && !(d == 0 && w->cTrigger[e])) {
           cellDist = d;
           cellHit = (int32_t)e;
         }
@@ -333,6 +334,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   w.cActive = PTR(const uint8_t, C_ACTIVE);
   w.cShape = PTR(const uint8_t, C_SHAPE);
   w.cLayer = PTR(const uint8_t, C_LAYER);
+  w.cTrigger = PTR(const uint8_t, C_TRIGGER);
   w.offX = PTR(const float, C_OFF_X);
   w.offY = PTR(const float, C_OFF_Y);
   w.radius = PTR(const float, C_RADIUS);

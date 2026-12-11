@@ -473,7 +473,8 @@ export class Ray {
 
   /**
    * linecastDir for a bullet's step: a collider that holds its start is hit there, at distance 0. A muzzle reaches into
-   * an enemy at arm's length, and the bullet flew out of its other side.
+   * an enemy at arm's length, and the bullet flew out of its other side. A trigger that holds it is not hit: a zone
+   * around the shooter (a rally point, a checkpoint) would take every shot fired in it.
    * @private
    */
   static _linecastBullet(x1, y1, dirX, dirY, rayLength, excludeEntities) {
@@ -1472,6 +1473,8 @@ export class Ray {
 
       // Track closest hit in this cell
       if (distance >= 0 && distance < closestDist) {
+        // A trigger that holds a bullet's start is a zone it flies in, not something in front of its muzzle.
+        if (distance === 0 && ray[RAY_INSIDE] === 0 && Collider.isTrigger[entityIndex] !== 0) continue;
         closestDist = distance;
         closestIndex = entityIndex;
         closestFi = Ray._lastFixtureIndex;

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-10",
+  "updated": "2026-12-11",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -29327,6 +29327,27 @@
       "next": "A CPU profile of the atlas worker first; a kernel counts its copy into wasm memory."
     },
     {
+      "id": "DX-BAKEUI",
+      "kind": "feature",
+      "area": "load",
+      "status": "kept",
+      "date": "2026-12-10",
+      "title": "A game bakes its atlas from the debug UI, with nothing to install, and a baked picture can be compressed harder",
+      "aliases": [
+        "bake button",
+        "atlasBake",
+        "sharp",
+        "ffmpeg"
+      ],
+      "refs": [],
+      "records": [
+        "R-2431"
+      ],
+      "result": "Bake button in the Scene tab, the script's files byte for byte; LPC Crowd's bake 11.4 -> 7.8 MB, Predator's picture 1.31 -> 0.85",
+      "statusText": "Asked by the owner on 2026-12-10: no new dependency for whoever installs the npm package, where npm run bake:atlas does not come. docs/internal/LPC_ATLAS_PLAN.md, step 6.",
+      "next": ""
+    },
+    {
       "id": "E-606",
       "kind": "speed",
       "area": "render",
@@ -52360,6 +52381,19 @@
       "text": "wasm/atlasFrameScan.c (trim, alphas, solid rectangle and hash in one pass): the crowd's frame scans 466 -> 104 ms. With E-604, the crowd's cold build 4 603 -> 3 205 ms and Buenos Aires's 1 062 -> 966. The same values as the JavaScript, kept in tests/reference. Kept.",
       "commits": [
         "b8327517"
+      ]
+    },
+    {
+      "id": "R-2431",
+      "date": "2026-12-11",
+      "time": "00:17",
+      "timeFrom": "recorded",
+      "title": "A game bakes its atlas from the debug UI, and two baked pictures weigh half",
+      "verdict": "kept",
+      "text": "The debug UI's Scene tab bakes the scene's atlas and writes it to a folder the developer picks (core/atlas/atlasBake.js, core/debug/panels/atlasSection.js); scripts/bakeBigAtlas.mjs is the same code from the command line. The three demos baked with the button are the script's files byte for byte, and a scene with maps and an .lpc baked from the debug bundle loads back with the same frames and maps, asking for no loose file. The production bundles do not carry it. The browser's lossless WebP takes a fixed, quick effort; the same format with all of it (ffmpeg's libwebp, lossless, level 6, quality 100): LPC Crowd 8.07 -> 4.48 MB, Predator 1.31 -> 0.85, the same bytes once Chrome decodes them, in 237 ms instead of 345 and 36 instead of 47 (medians of 9). Little City's grew with every setting tried (9.02 -> 9.95 MB at the best), so it keeps the browser's. Left out: sharp (20 MB of binaries a platform) and libwebp built to wasm; both are the same encoder, and the owner wants no new dependency. Kept.",
+      "commits": [
+        "c639cd1c",
+        "f960e3fa"
       ]
     }
   ],

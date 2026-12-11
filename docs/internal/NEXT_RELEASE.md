@@ -235,7 +235,8 @@ In the next release (since v0.18.0):
 - **Muted stays muted** until `SoundManager.setMuted(false)`: `setMasterVolume` and the next scene's own mix levels brought
   the sound back.
 - **A bullet born inside a body hits it**: fired with the muzzle in the enemy, it went out the other side with no hit. The
-  shooter's own body is left out, as before. `Ray.cast` and the rest still do not see what they start inside of.
+  shooter's own body is left out, as before, and so is a trigger it is born in: a zone around the shooter lets its shots
+  out. `Ray.cast` and the rest still do not see what they start inside of.
 - **A dead shooter's bullets hit the entity that takes its slot**, and `onGotShot` gives `ownerId` -1 for them: the new
   entity could not be hurt, and was told as the one who shot. New column `BulletComponent.ownerLife`.
 - **Tiled's layer groups load**: the tile layers inside a group were skipped. They come in the order Tiled draws them,

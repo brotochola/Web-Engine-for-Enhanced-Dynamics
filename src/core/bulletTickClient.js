@@ -21,7 +21,7 @@ export const BULLET_TICK_SLOTS = [
   'oActive', 'oImpacts', 'oReturned', 'results',
   'tActive', 'tX', 'tY', 'tRotC', 'tRotS', 'tLife',
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
-  'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny',
+  'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny', 'cTrigger',
   'gGrid', 'gStamp', 'gGen',
 ];
 const SLOT = Object.fromEntries(BULLET_TICK_SLOTS.map((name, k) => [name, k]));
@@ -122,6 +122,7 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.cPvy, Collider.polyVertexY, true, buffer);
   ok &= putColumn(t, SLOT.cPnx, Collider.polyNormalX, true, buffer);
   ok &= putColumn(t, SLOT.cPny, Collider.polyNormalY, true, buffer);
+  ok &= putColumn(t, SLOT.cTrigger, Collider.isTrigger, true, buffer);
   const counts = Grid._gridCounts;
   if (!counts || counts.buffer !== buffer || !(Grid._gridEntities instanceof Ids)) ok = 0;
   else t[SLOT.gGrid] = counts.byteOffset;

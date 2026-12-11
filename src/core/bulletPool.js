@@ -400,7 +400,7 @@ export class BulletPool extends SharedAtomicPool {
 
   /**
    * Advance every active bullet one step: integrate, raycast prev→next, write
-   * impacts, despawn on hit. A bullet that starts inside a collider hits it there. Writes activeData[0] = live count.
+   * impacts, despawn on hit. A bullet that starts inside a collider hits it there (a trigger: flies on). Writes activeData[0] = live count.
    * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
    * (util/impactRing.js's publishImpacts takes them).
    *
