@@ -13,6 +13,15 @@
  *             Y-sort on the foot line of anchors that are mostly not the feet; a straight camera over a world
  *             twice the view, about a quarter queued
  *
+ * A small view of a large world, the sprite query's list walked (E-618), the sprites strewn over it in no order:
+ *   far10, far50       10 % and 50 % of the sprites in view
+ *   far10Rows          10 %, and the sprites in rows over the world, so whole stretches of the list are out of the view
+ *   far10Holes         10 %, with half the sprites dead, so the list has few consecutive ids
+ *   far10Bodies, far10SortY, far10Both, far50Both
+ *                      the published poses interpolated, the Y-sort on the foot line, and the two
+ *   far10Turned        10 %, the camera turned 0.4 rad
+ *   all                every sprite in view, the cull on
+ *
  *   js    the JS collect (collectVisibleEntitiesJs) on the worker
  *   wasm  the shipped collectVisibleEntities, the kernel bound (_collectVisibleEntitiesWasm)
  *
@@ -40,6 +49,16 @@ const CASES = {
   cull: { skipCull: false, rot: 0, zoom: 0.5, world: 5, list: false },
   turned: { skipCull: false, rot: 0.4, zoom: 0.5, world: 5, list: false },
   predator: { skipCull: false, rot: 0, zoom: 1, world: 2, list: false, bodies: true, sortY: true },
+  far10: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true },
+  far50: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 1.6, list: true },
+  far10Rows: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, rows: true },
+  far10Holes: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, dead: 0.5 },
+  far10Bodies: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, bodies: true },
+  far10SortY: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, sortY: true },
+  far10Both: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, bodies: true, sortY: true },
+  far50Both: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 1.6, list: true, bodies: true, sortY: true },
+  far10Turned: { middle: true, skipCull: false, rot: 0.4, zoom: 1, world: 3.6, list: true },
+  all: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 1, list: true },
 };
 
 /** Predator's anchors: boids and clouds at the centre, people near the feet, rocks, grass at the feet. */
@@ -56,7 +75,7 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   for (let i = 0; i < N; i++) {
     v.tActive[i] = 1;
     v.x[i] = 8 + rng() * (w - 16);
-    v.y[i] = 8 + rng() * (h - 16);
+    v.y[i] = 8 + (c.rows ? i / N : rng()) * (h - 16);
     v.rotC[i] = 1;
     v.rotS[i] = 0;
     v.sActive[i] = 1;
@@ -75,8 +94,9 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   pre._skipCullMode = c.skipCull ? 1 : 0;
   pre.skipCull = c.skipCull;
   pre._frameCameraZoom = c.zoom;
-  pre._frameCameraX = w / 2;
-  pre._frameCameraY = h / 2;
+  // The camera's corner: the older cases' view starts at the world's middle, the others' has its middle there.
+  pre._frameCameraX = w / 2 - (c.middle ? 1920 / 2 : 0);
+  pre._frameCameraY = h / 2 - (c.middle ? 1080 / 2 : 0);
   pre._frameCameraRot = c.rot;
   pre.renderQueueEnabled = true;
   pre._entitySortY = false;

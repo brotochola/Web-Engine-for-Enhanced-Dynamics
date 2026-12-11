@@ -46,6 +46,8 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     // A piece component's columns (rootComponent), after the rest, whose places the sprites' bench times.
     ['rActive', Uint8Array, n], ['rVisible', Uint8Array, n], ['rHalfW', Float32Array, n], ['rHalfH', Float32Array, n],
     ['rScaleX', Float32Array, n], ['rScaleY', Float32Array, n], ['rMask', Uint16Array, n],
+    // The ids the cull's screen keeps (E-618), last for the same reason.
+    ['kept', Uint32Array, n],
   ];
   let top = 64;
   const offsets = {};
@@ -92,7 +94,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectZ = v.oZ;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
-  return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, tableByte: offsets.table, resultsByte: offsets.results } };
+  return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
 }
 
 /** AdobeAnimComponent with the columns the roots' collect reads on that memory. */

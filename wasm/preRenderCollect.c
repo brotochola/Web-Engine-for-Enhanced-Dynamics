@@ -17,6 +17,8 @@
    something has a z and casts, so that the others' carries no test for it.
    E-609: with nothing culled, sprites with neither body nor sort line go four at a time where their ids are consecutive
    (collect_plain).
+   E-618: with the cull on, collect_screen first leaves out of the list the sprites clearly off the view, and the walk takes
+   the ids it kept.
    E-520: collect_decorations is collectVisibleDecorations' loop the same way, for the decorations with no parent that go
    to the main collector alone (a barrio's house faces: R-1360 found their cost is the count of pieces, and the JS collect
    was ~40 ns a decoration); an attached one, or one a custom layer takes, is handed back.
@@ -156,6 +158,8 @@ INLINE cols_t columns(uint32_t table) {
   k.casts = PTR(const uint8_t, C_CASTS);
   return k;
 }
+
+#include "collectScreen.h"
 
 /* The square of the half extent the cull pads the view with (N-140, src/util/spriteCullReach.js): the sprite's reach from its
    anchor to its farthest corner, so a turn or a flip stays inside; the cached half bounds are half the drawn size,
@@ -491,6 +495,27 @@ uint32_t collect_plain(uint32_t table, uint32_t from, uint32_t count, uint32_t m
   }
   k.res[3] |= (int32_t)(differs != 0u);
   return count;
+}
+
+/* E-618: screens the list's first `count` sprites into `kept` (collectScreen.h), and returns how many it kept: `count` where
+   it left none out, or where a column it needs is not there (`kept` is then not to be read). The view in screen px, its middle
+   and half its size with the cull's margin, the camera's turn (1, 0 without one). `aloft`: a sprite off the floor is kept,
+   for its shadow may be in the view. */
+__attribute__((export_name("collect_screen")))
+uint32_t collect_screen(uint32_t table, uint32_t count, uint32_t kept, double zoom, double midX, double midY, double halfW,
+                        double halfH, double rc, double rs, double liftK, uint32_t aloft) {
+  const cols_t k = columns(table);
+  if (!k.list32 || !k.wide || !k.halfW || !k.halfH || !k.anchorX || !k.anchorY || !(zoom > 0.0)) return count;
+  const double px = 1.0 / zoom;
+  const double slack = VIEW_SLACK * px * (__builtin_fabs(midX) + __builtin_fabs(midY) + halfW + halfH);
+  const screen_view_t s = {
+    wasm_f32x4_splat((float)(midX * px)), wasm_f32x4_splat((float)(midY * px)),
+    wasm_f32x4_splat((float)(halfW * px + slack)), wasm_f32x4_splat((float)(halfH * px + slack)),
+    wasm_f32x4_splat((float)rc), wasm_f32x4_splat((float)rs),
+    wasm_f32x4_splat(aloft ? __FLT_MAX__ : (float)(__builtin_fabs(liftK) * px * (1.0 + SHARE_SLACK))),
+  };
+  uint32_t *out = (uint32_t *)(uintptr_t)kept;
+  return rs == 0.0 ? screen_list(&k, count, out, &s, 0) : screen_list(&k, count, out, &s, 1);
 }
 
 /* From list position `from` to `count`; returns `count` when it walked them all, or the position of a sprite the
