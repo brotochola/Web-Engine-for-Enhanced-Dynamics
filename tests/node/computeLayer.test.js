@@ -28,7 +28,6 @@ import {
 import { LiquidFun } from '../../src/core/liquidFun.js';
 import { liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 import { packLiquidFunParticles, PARTICLE_FLOATS } from '../../src/render/liquidFunParticlePack.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { syncColliderFeed } from '../../src/util/layerFeed.js';
 
 function subscribeCollider(index, layerId) {
@@ -753,18 +752,10 @@ test('packLiquidFunParticles: missing HEAP userData writes 0 (Q fire stays dark)
   }
 });
 
-test('packLiquidFunParticles: layerMask bit match; CPU particles; cap overflow', () => {
+test('packLiquidFunParticles: layerMask bit match; cap overflow', () => {
   const n = 4;
   const heap = makeLfHeap(n);
   const render = new SharedArrayBuffer(liquidFunRenderByteSize(n));
-  const prevPc = {
-    active: ParticleComponent.active,
-    x: ParticleComponent.x,
-    y: ParticleComponent.y,
-    vx: ParticleComponent.vx,
-    vy: ParticleComponent.vy,
-    layerMask: ParticleComponent.layerMask,
-  };
   try {
     LiquidFun.unbindSabs();
     LiquidFun.bindSabs({ render, maxCount: n });
@@ -791,33 +782,21 @@ test('packLiquidFunParticles: layerMask bit match; CPU particles; cap overflow',
     views.layerMask[0] = 0;
     views.layerMask[1] = 1 << 9;
     views.layerMask[2] = 1 << 3;
-    ParticleComponent.active = new Uint8Array([1, 1]);
-    ParticleComponent.x = new Float32Array([70, 80]);
-    ParticleComponent.y = new Float32Array([71, 90]);
-    ParticleComponent.vx = new Float32Array([1, 0]);
-    ParticleComponent.vy = new Float32Array([2, 0]);
-    ParticleComponent.layerMask = new Uint16Array([1 << 3, 0]);
     const out = new Float32Array(8 * PARTICLE_FLOATS);
     const packed = packLiquidFunParticles(3, out, 8);
-    assert.equal(packed.particleCount, 2);
+    assert.equal(packed.particleCount, 1);
     assert.equal(out[0], 5);
     assert.equal(out[1], 6);
-    assert.equal(out[8], 70);
-    assert.equal(out[9], 71);
     views.layerMask[0] = 1 << 3;
     const two = packLiquidFunParticles(3, out, 8);
-    assert.equal(two.particleCount, 3);
+    assert.equal(two.particleCount, 2);
+    assert.equal(out[0], 1);
+    assert.equal(out[8], 5);
     const capped = packLiquidFunParticles(3, out, 1);
     assert.equal(capped.particleCount, 1);
     assert.equal(packLiquidFunParticles(3, out, 0).particleCount, 0);
   } finally {
     LiquidFun.unbindSabs();
-    ParticleComponent.active = prevPc.active;
-    ParticleComponent.x = prevPc.x;
-    ParticleComponent.y = prevPc.y;
-    ParticleComponent.vx = prevPc.vx;
-    ParticleComponent.vy = prevPc.vy;
-    ParticleComponent.layerMask = prevPc.layerMask;
   }
 });
 

@@ -142,13 +142,15 @@ test('a GPU particle\'s recipe: the bits a call has and the draws a particle tak
   const constants = (source, prefix) => Object.fromEntries(
     [...source.matchAll(new RegExp(`\\b${prefix}_([A-Z0-9_]+) = (\\d+)u`, 'g'))].map(([, name, value]) => [name, Number(value)]),
   );
+  // LIGHT is the light pass's own draw: gpuParticleLights.js writes the layout's number into it.
+  const { LIGHT, ...draws } = GPU_DRAW;
   for (const name of ['gpuParticle.vert.glsl', 'gpuParticle.wgsl']) {
     const source = readEngineShader(name);
     const { MORE, ...bits } = constants(source, 'HAS');
     assert.ok(Object.keys(bits).length >= 8, `${name} has its bits`);
     assert.deepEqual(bits, Object.fromEntries(Object.keys(bits).map((bit) => [bit, GPU_RECIPE_HAS[bit]])), `${name}: HAS`);
     assert.equal(MORE, GPU_RECIPE_HAS_MORE, `${name}: the bits whose fields are in the sixth texel`);
-    assert.deepEqual(constants(source, 'DRAW'), GPU_DRAW, `${name}: DRAW`);
+    assert.deepEqual(constants(source, 'DRAW'), draws, `${name}: DRAW`);
   }
 });
 

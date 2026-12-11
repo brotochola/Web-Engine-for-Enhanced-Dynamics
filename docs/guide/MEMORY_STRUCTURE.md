@@ -126,7 +126,7 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 Compact index lists so workers iterate only alive/visible entities. No scanning full pools.
 
-Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Decoration and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernels' lists follow it.
+Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Decoration and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
 
 | Buffer                         | Size                               | Writer                           | Reader                        |
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
@@ -552,14 +552,14 @@ Every worker family writes its own stats SAB. Main thread reads them for DebugUI
 
 Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Render → Spatial → Particles → Audio.
 
-All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 39, particle 19, physics 51, spatial 16, logic 18, pre-render 21 floats per worker slot.
+All use a strided `Float32Array` layout. The stride is per schema (`STRIDE_FLOATS` in `src/util/workersUtils.js`): renderer 39, particle 15, physics 51, spatial 16, logic 18, pre-render 21 floats per worker slot.
 
 Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`**. DebugUI Performance tab shows **Step**, then **FPS**, then worker-specific fields. With capped FPS (~60), Step is the load signal. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step; always 0 on the renderer) and `IDLE_MS` (wall ms between the end of the previous frame and the start of this one, not part of `STEP_MS`).
 
 | Buffer            | Slots                    | Fields                                                                                                                                              |
 | ----------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rendererStats`   | 1                        | FPS, …, MSG_MS, **STEP_MS**; DRAW_CALLS, VISIBLE_*, SPRITES_CREATED, ACTIVE_DECORATIONS                                                             |
-| `particleStats`   | 1                        | FPS, …, MSG_MS, BUILD_ACTIVE_VISIBLE_MS, DECAL_STAMP_MS, **STEP_MS**; ACTIVE/TOTAL entities                                                         |
+| `particleStats`   | 1                        | FPS, PARTICLES_STAMPED, FLASHES_UPDATED, DECAL_STAMP_MS, MSG_MS, **STEP_MS**, WAIT_MS; active bullets & decorations, ACTIVE/TOTAL entities, navigation counts |
 | `physicsStats`    | 1                        | FPS, **STEP_MS**, MSG_MS, BODY_COUNT, JOINT_COUNT, CONTACT_*, SENSOR_*, WEED_JOINTS, subphase timings, HEAP_*, QUERY_WAKE_MS |
 | `spatialStats`    | N (1 per spatial worker) | FPS, …, MSG_MS, NEIGHBORS_REUSED, **STEP_MS**; NEIGHBOR_CHECKS, GRID_CELLS_CHECKED, ENTITIES_PROCESSED, REBUILD_MS, NEIGHBOR_MS                    |
 | `logicStats`      | N (1 per logic worker)   | FPS, ENTITIES_PROCESSED, SYSTEMS_EXECUTED, MSG_MS, **STEP_MS**; PAIR_COUNT (all tracked pairs, the same on every worker), PAIR_OWN (this worker's)        |

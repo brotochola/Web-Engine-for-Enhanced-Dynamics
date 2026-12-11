@@ -16,8 +16,6 @@ import {
   State,
 } from '../vendor/pixi.min.js';
 import { packLiquidFunLightSlabs } from './liquidFunLightSplat.js';
-import { ParticleComponent } from '../components/particleComponent.js';
-import { snapshotParticleFeed } from '../util/layerFeed.js';
 
 // E-241: a particle's x, y, tint and alpha reach _writeInst through this scratch, not as arguments. The method is over
 // TurboFan's inlining size for one that takes doubles, so each double argument was a heap number per particle per
@@ -133,7 +131,7 @@ export class LiquidFunDensitySplat {
   }
 
   /**
-   * Pack LiquidFun + CPU particle pose into instance buffer (screen-space for RT).
+   * Pack the LiquidFun particles of the layer into the instance buffer (screen-space for RT).
    * @param {object} views - LiquidFun.getViews()
    * @param {object} opts
    */
@@ -189,29 +187,6 @@ export class LiquidFunDensitySplat {
         INST[1] = yArr[i];
         INST[2] = packed;
         INST[3] = a;
-        this._writeInst();
-      }
-    }
-
-    const active = ParticleComponent.active;
-    const px = ParticleComponent.x;
-    const py = ParticleComponent.y;
-    if (active && px && py) {
-      const cpuMask = ParticleComponent.layerMask;
-      const cpuTint = ParticleComponent.tint;
-      const cpuAlpha = ParticleComponent.alpha;
-      const snap = snapshotParticleFeed(opts.layerId | 0);
-      const useFeed = !!snap;
-      const cpuN = useFeed ? snap.count : active.length;
-      const feedIdx = useFeed ? snap.indices : null;
-      for (let f = 0; f < cpuN && this._out < maxOut; f++) {
-        const i = feedIdx ? feedIdx[f] : f;
-        if (!active[i]) continue;
-        if (cpuMask && !(cpuMask[i] & want)) continue;
-        INST[0] = px[i];
-        INST[1] = py[i];
-        INST[2] = cpuTint ? cpuTint[i] : 0;
-        INST[3] = cpuAlpha ? cpuAlpha[i] : 1;
         this._writeInst();
       }
     }

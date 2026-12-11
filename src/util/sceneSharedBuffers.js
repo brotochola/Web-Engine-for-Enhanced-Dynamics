@@ -3,7 +3,6 @@ import { debugWorkerLog } from './debugLog.js';
 import { clearEntityTypes } from '../core/entityTypes.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
 import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
-import { particleMemoryBytes } from './particleMemory.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
@@ -16,7 +15,6 @@ import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
-import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
@@ -520,14 +518,13 @@ export function resolveMaxLights(scene) {
 
 /**
  * Never-overflow floor for the main ENTITIES render queue:
- * entities + particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
+ * entities + LiquidFun particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
  * piece expansion.
  * Shadows / custom layers use their own queues and are not included.
  */
 export function computeAutoMaxVisibleRenderables(scene) {
   const config = scene.config || {};
   const totalEntityCount = scene.totalEntityCount | 0;
-  const maxParticles = config.particle?.maxParticles | 0;
   const liquidFunMax = config.physics?.liquidFun?.enabled
     ? (config.physics.liquidFun.maxCount | 0)
     : 0;
@@ -554,7 +551,6 @@ export function computeAutoMaxVisibleRenderables(scene) {
 
   return (
     totalEntityCount +
-    maxParticles +
     liquidFunMax +
     maxDecorations +
     maxBullets * 2 +
@@ -564,8 +560,8 @@ export function computeAutoMaxVisibleRenderables(scene) {
 }
 
 /**
- * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration, LiquidFun and
- * particle slot's, then a slot a queue row) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
+ * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration slot's, a LiquidFun
+ * particle's, then a slot a queue row) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
  * sorts; 0 when neither. Scene.init asks the GPU only when this passes the portable limits.
  */
 export function staticsRowsNeeded(scene) {
@@ -577,7 +573,6 @@ export function staticsRowsNeeded(scene) {
       entities: scene.totalEntityCount,
       decorations: config.decoration?.maxDecorations | 0,
       liquidFun: config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0,
-      particles: config.particle?.maxParticles | 0,
       maxSprites,
       layerRows: customLayerRows(scene),
     });
@@ -886,7 +881,7 @@ export function customLayerQueueSpecs() {
 
 /**
  * The component blocks the emit memory holds: the scene's SpriteRenderer, ShadowCaster, decorations, LightEmitter,
- * DirectionalSprite (E-372), the particle memory and the LiquidFun render buffer; with
+ * DirectionalSprite (E-372) and the LiquidFun render buffer; with
  * Adobe Animate characters (W27), AdobeAnimComponent and room for the assets' tables, sized exactly from the assets
  * known before this memory is made (Scene._pieceCharacters; emitAdobeTablesBytes).
  */
@@ -895,7 +890,6 @@ function emitBlocks(scene) {
   const pools = scene.componentPools || {};
   const n = scene.totalEntityCount;
   const maxDecorations = config.decoration?.maxDecorations | 0;
-  const maxParticles = config.particle?.maxParticles | 0;
   const lfMax = config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0;
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
@@ -905,7 +899,7 @@ function emitBlocks(scene) {
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
-      entities: n, decorations: maxDecorations, liquidFun: lfMax, particles: maxParticles, maxSprites,
+      entities: n, decorations: maxDecorations, liquidFun: lfMax, maxSprites,
       layerRows: customLayerRows(scene),
     }, scene.gpuLimits ?? null);
   }
@@ -933,8 +927,6 @@ function emitBlocks(scene) {
     // DX-ONEPATH item 4: the caster ways pre-render's keyed caster scan holds by entity (renderQueueMemory.js
     // withCasterWaysRegion), in a keyed scene whose sun and lamps cast ShadowCaster's rows.
     casterWays: pixiKeyed && pools.ShadowCaster?.ComponentClass && config.lighting?.enabled && config.lighting?.shadows ? n : 0,
-    // The particle rows' ParticleComponent, in the particle memory's regions.
-    particleBytes: maxParticles > 0 ? particleMemoryBytes(maxParticles, ParticleComponent.getBufferSize(maxParticles)) : 0,
     // The LiquidFun rows' render buffer and previous positions.
     liquidFun: lfMax > 0 ? { maxCount: lfMax, renderBytes: liquidFunRenderByteSize(lfMax) } : null,
     // The custom sprite layers' queues and collectors (and the rows Pixi packs each into).
@@ -955,8 +947,6 @@ function emitBlocks(scene) {
     keyedDecorations,
     // E-194: and its LiquidFun particles, keyed by particle index past the decorations, where the texture holds them.
     keyedLiquidFun,
-    // E-492: and its particles, keyed by slot past the LiquidFun particles, so a particle that holds still sends nothing.
-    keyedParticles: pixiKeyed ? maxParticles : 0,
   };
 }
 
@@ -1642,7 +1632,6 @@ export function teardownSceneSharedState(scene) {
     }
   }
 
-  clearActiveFlags(ParticleComponent.active, scene.config.particle.maxParticles);
   clearActiveFlags(DecorationComponent.active, scene.config.decoration.maxDecorations);
   if (scene.config.bullet?.maxBullets > 0) {
     clearActiveFlags(BulletComponent.active, scene.config.bullet.maxBullets);
@@ -1711,7 +1700,7 @@ export function teardownSceneSharedState(scene) {
   // N-75: the components' views go with the scene. Transform's pose, RigidBody and the neighbour rows view Box2D's
   // memory (the engine block), the rest the scene's other memories, so a page that destroys the engine keeps none
   // of them alive. The next scene binds its own (scene.js clears the views of a component it does not pool).
-  for (const C of [Transform, RigidBody, Collider, SpriteRenderer, MeshRenderer, AdobeAnimComponent, LpcAnimComponent, ParticleComponent,
+  for (const C of [Transform, RigidBody, Collider, SpriteRenderer, MeshRenderer, AdobeAnimComponent, LpcAnimComponent,
     DecorationComponent, BulletComponent, ShadowCaster, VolumeShadowCaster, DirectionalSprite, FlashComponent, LightEmitter, LightOccluder]) {
     C.clearArrays();
   }

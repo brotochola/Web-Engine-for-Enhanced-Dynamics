@@ -256,7 +256,7 @@ fn mainVert(
       x = x0 + vx * walk.x;
       y = y0 + vy * walk.x;
       z = walk.y;
-      // It lands, as on the CPU, the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
+      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
       // still for 16 frames, until its decal is in its place (stayOnTheFloor); or fades (fadeOnTheFloor); or lies
       // there.
       let landed = min(age, (t - walk.z + 1.0) * 16.67);

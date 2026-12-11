@@ -61,9 +61,9 @@ async function setup(seed) {
   top += 4 * GPU_PACK_COLUMNS.length * 4;
   const indexByte = (top = (top + 15) & ~15);
   top += N * 4;
-  const particlesByte = top;
+  const resultsByte = top;
   top += 144;
-  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   return { q, b, dst, rng };
 }
 
@@ -109,7 +109,7 @@ test('one q object pointed at another queue each frame packs that queue', async 
   const b2 = await setup(5);
   // Queue B's columns on queue A's memory, so one binding sees both.
   const buf = a.b.buffer;
-  let top = a.b.particlesByte + 144; // past the client's scratch
+  let top = a.b.resultsByte + 144; // past the client's scratch
   const qB = { count: N };
   for (const [name, v] of Object.entries(b2.q)) {
     if (!ArrayBuffer.isView(v)) continue;

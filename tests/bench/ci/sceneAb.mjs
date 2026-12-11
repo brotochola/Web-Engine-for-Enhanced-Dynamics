@@ -44,7 +44,7 @@ export const SCENES = Object.freeze([
   { key: 'boids', path: '/demos/boidsScene/boidsScene.js', exportName: 'BoidsScene', query: '' },
   { key: 'balls', path: '/demos/ballsScene/ballsScene.js', exportName: 'BallsScene', query: '' },
   { key: 'littleCity', path: '/demos/littleCity/littleCityScene.js', exportName: 'LittleCityScene', query: '' },
-  { key: 'particles', path: '/tests/bench/stressScenes/particleIntegrateStressScene.js', exportName: 'ParticleIntegrateStressScene', query: '' },
+  { key: 'particleEmit', path: '/tests/bench/stressScenes/particleEmitStressScene.js', exportName: 'ParticleEmitStressScene', query: '' },
   { key: 'decals', path: '/tests/bench/stressScenes/decalStampStressScene.js', exportName: 'DecalStampStressScene', query: '' },
   { key: 'ray', path: '/tests/bench/stressScenes/rayStressScene.js', exportName: 'RayStressScene', query: '' },
 ]);
@@ -78,7 +78,7 @@ export function runScene(root, scene, o, out) {
     if (v > 0) ms[kind] = +v.toPrecision(5);
     if (m[`${kind}_FRAMES`] > 0) frames[kind] = m[`${kind}_FRAMES`];
   }
-  return { ms, frames, entities: m.VISIBLE_ENTITIES ?? null, queue: m.RENDER_QUEUE_SIZE ?? null, particles: m.ACTIVE_PARTICLES ?? null };
+  return { ms, frames, entities: m.VISIBLE_ENTITIES ?? null, queue: m.RENDER_QUEUE_SIZE ?? null, particles: m.VISIBLE_PARTICLES ?? null };
 }
 
 function main() {

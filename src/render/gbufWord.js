@@ -4,7 +4,7 @@
  *
  * x, the sprite's word:
  * - bits 0-15: its entity's id in the G-buffer, (entity % 65535) + 1; 0 for a row that is no entity (a decoration, a
- *   particle) or a frame whose rows were not matched to their entities: such a row is lit as it always was. N-273: a
+ *   LiquidFun particle) or a frame whose rows were not matched to their entities: such a row is lit as it always was. N-273: a
  *   decoration with an owner (DecorationComponent.owner: a house's walls) carries its owner's id, its other bits 0, so
  *   the owner's own shadow volume leaves its pixels lit, as an entity's own sprite;
  * - bits 16-21: SpriteRenderer.gbufFlags (normals, surface, unshaded: GBUF_FLAGS);
@@ -94,7 +94,7 @@ export const GBUF_FOOT_NONE = -(2 ** 100);
  * @param {number} n
  * @param {Uint32Array|Int32Array|null} order
  * @param {Uint32Array} rowKey the queue's key column
- * @param {number} entities the entity count (a key at or past it is a decoration's or a particle's)
+ * @param {number} entities the entity count (a key at or past it is a decoration's or a LiquidFun particle's)
  * @param {Uint8Array} flags SpriteRenderer.gbufFlags
  * @param {Uint8Array|null} selfShadow ShadowCaster.selfShadow
  * @param {Int16Array|null} zIndex SpriteRenderer.zIndex, when the order is the painter's

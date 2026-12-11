@@ -14,7 +14,7 @@ Each worker owns its data region so hot paths can avoid broad locking and per-fr
 | `spatialWorker`      |  0..N | Yes      | No                  | Spatial hash grid + neighbor lists. **0** skips worker and grid/neighbor SABs |
 | `physics` (classic)   |  0..1 | No       | No                  | Box2D 3.2.0 WASM host (`box2dWasm` + `physicsHost`), contacts, joints. **0** when `config.physics.enabled === false` |
 | `logicWorker`        |  1..N | Yes      | **Yes**             | Entity `tick()`, callbacks, lifecycle                    |
-| `particleWorker`     |     1 | No       | No                  | Bullets, decals, navigation, visibility lists            |
+| `particleWorker`     |     1 | No       | No                  | Bullets, decorations, decals, navigation, visibility lists |
 | `preRenderWorker`   |     1 | No       | No                  | Animation, visibility, render queue assembly             |
 | `pixiWorker`         |     1 | No       | No                  | PixiJS on OffscreenCanvas. Draws the frame.              |
 | `audioMixerProcessor` |     1 | No       | No                  | Real-time PCM mixing on audio thread (AudioWorklet)      |
@@ -172,11 +172,11 @@ Where your game code runs. Every entity's `tick()` executes here. Also handles c
 
 ### Particle Worker (1)
 
-The multitasker. Handles bullets, decals (the stamps of particles that land, and `Decal.stamp`), navigation computation, visibility lists, and derived rigid body values. It can emit particles too: the renderer works them out, not this worker.
+The multitasker. Handles bullets, decorations, decals (`Decal.stamp`'s and those of the particles that land), navigation computation, visibility lists, and derived rigid body values. It can emit particles too: the renderer works them out, not this worker.
 
 **What it does each frame:**
 
-1. Stamp decals onto tile buffers (from `Decal.stamp` and from particles that landed with `stayOnTheFloor`: see `docs/guide/PARTICLES.md`)
+1. Stamp decals onto tile buffers: `Decal.stamp`'s, and the particles that land (the GPU moves every particle: see `docs/guide/PARTICLES.md`)
 2. Tick bullets (movement, trail, screen visibility, impact detection → `impactBuffer`; the frame's impacts written after the last ones, then their count published via Atomics)
 3. Update decoration sway; resolve parented decorations from latched `posePublish` (no consume — pre_render owns `consumedFrame`)
 4. Build compact active + visible lists for decorations, bullets
@@ -449,7 +449,7 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
          ┌─────────────────────────────────────┐
          │          Particle Worker             │
          │                                      │
-         │  bullets, decals,                    │
+         │  bullets, decorations, decals,       │
          │  navigation, visibility lists,       │
          │  query results, impacts              │
          └──────────────────┬──────────────────┘

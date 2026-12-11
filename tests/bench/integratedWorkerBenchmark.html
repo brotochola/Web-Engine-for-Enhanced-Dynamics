@@ -157,7 +157,7 @@
 
     /**
      * --series-ms: the run as slices, warm-up included, each with every worker's exact window over it (frames, mean
-     * work, p95, longest, frames of 16 ms or more) and the particle worker's ACTIVE_PARTICLES at the slice's end: where
+     * work, p95, longest, frames of 16 ms or more) and the renderer's VISIBLE_PARTICLES at the slice's end: where
      * an emergent scene's load and tails were over time (E-583: Predator's opening fight). t is the slice's end, ms
      * from the scene's start. Null without the totals or without the option.
      */
@@ -170,16 +170,16 @@
         const prev = snaps[s - 1];
         const cur = snaps[s];
         const workers = {};
-        let activeParticles = null;
+        let visibleParticles = null;
         for (const w of cur.workers) {
           const before = prev.workers.find((p) => p.id === w.id);
           const ex = totalsWindow(before?.totals, w.totals);
           if (ex) workers[w.id] = [ex.frames, r2(ex.workMs), r2(ex.p95Ms), r2(ex.maxMs), ex.longFrames];
-          if (w.type === 'particle' && w.stats && Number.isFinite(w.stats.ACTIVE_PARTICLES)) {
-            activeParticles = Math.round(w.stats.ACTIVE_PARTICLES);
+          if (w.type === 'renderer' && w.stats && Number.isFinite(w.stats.VISIBLE_PARTICLES)) {
+            visibleParticles = Math.round(w.stats.VISIBLE_PARTICLES);
           }
         }
-        out.push({ t: Math.round(cur.takenAtMs - t0), activeParticles, workers });
+        out.push({ t: Math.round(cur.takenAtMs - t0), visibleParticles, workers });
       }
       return { columns: ['frames', 'workMs', 'p95Ms', 'maxMs', 'longFrames'], slices: out };
     }

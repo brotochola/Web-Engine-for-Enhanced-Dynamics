@@ -23,8 +23,7 @@ export function packLiquidFunLightSlabs(data, dataU32, capacity, views, groups, 
   }
   const cap = capacity | 0;
   if (cap <= 0) return 0;
-  // N-27: a turned camera (with a known canvas, as packParticleLights turns
-  // only then) has its own copy of this loop. Keeping the turn in here, setup
+  // N-27: a turned camera (with a known canvas) has its own copy of this loop. Keeping the turn in here, setup
   // or branch, slowed the unturned loop 21 % (review R8).
   if (opts.cameraRot && opts.canvasW > 0 && opts.canvasH > 0 && (opts.zoom ?? 1) > 0) {
     return packTurnedSlabs(data, dataU32, cap, views, groups, opts);
@@ -150,7 +149,7 @@ function packTurnedSlabs(data, dataU32, cap, views, groups, opts) {
   const canvasH = opts.canvasH;
   const rtW = canvasW * resolution;
   const rtH = canvasH * resolution;
-  // Turned about the canvas center, as packParticleLights does.
+  // Turned about the canvas center.
   const rot = opts.cameraRot;
   const camC = Math.cos(rot);
   const camS = Math.sin(rot);

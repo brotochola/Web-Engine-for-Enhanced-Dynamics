@@ -104,8 +104,8 @@ function makeQueue(alloc) {
 function bindPack(memory, alloc) {
   const tableByte = alloc(Uint32Array, 4 * 64).byteOffset;
   const indexByte = alloc(Uint32Array, N).byteOffset;
-  const particlesByte = alloc(Uint32Array, 64).byteOffset;
-  return bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const resultsByte = alloc(Uint32Array, 64).byteOffset;
+  return bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
 }
 
 /** A stand-in of the GPU: each texture or storage buffer's words, each ring buffer's words as its last update sent them. */

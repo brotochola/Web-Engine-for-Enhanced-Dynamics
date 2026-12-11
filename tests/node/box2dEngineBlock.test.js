@@ -22,7 +22,7 @@ test('the render-queue regions sit in a given memory from its byte, every region
   assert.ok(placed);
   assert.equal(placed.memory, memory);
   assert.equal(placed.buffer, memory.buffer);
-  for (const key of ['queueAByte', 'queueBByte', 'gpuAByte', 'gpuBByte', 'indexByte', 'tableByte', 'particlesByte']) {
+  for (const key of ['queueAByte', 'queueBByte', 'gpuAByte', 'gpuBByte', 'indexByte', 'tableByte', 'resultsByte']) {
     assert.equal(placed.layout[key], own.layout[key] + base, key);
   }
   assert.equal(createRenderQueueMemory(...ARGS, null, { memory, baseByte: base + 8 }), null, 'an unaligned byte is refused');

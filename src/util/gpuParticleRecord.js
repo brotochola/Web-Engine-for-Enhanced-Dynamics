@@ -90,7 +90,7 @@ function clearTurns(count, rec, o) {
   }
 }
 
-/** Each particle's draw `k` between two tints, into a field of its record: each channel rounded, as the CPU's. */
+/** Each particle's draw `k` between two tints, into a field of its record: each channel rounded. */
 function drawTint(lowBits, highBits, k, count, recBits, o) {
   const low = lowBits & 0xffffff; // the light's radius is over it
   const high = highBits & 0xffffff;

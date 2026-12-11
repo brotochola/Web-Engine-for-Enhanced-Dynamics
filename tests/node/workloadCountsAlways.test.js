@@ -53,15 +53,14 @@ test('physics writes BODY_COUNT / AWAKE / MOVED before the detailed-stats gate',
   assert.match(fn.slice(0, gate), /if \(!statsF32\) return;/);
 });
 
-test('particle writes ACTIVE_PARTICLES, PARTICLES_STAMPED, ACTIVE_BULLETS, and ACTIVE_DECORATIONS before the detailed-stats gate', () => {
+test('particle writes PARTICLES_STAMPED, ACTIVE_BULLETS, and ACTIVE_DECORATIONS before the detailed-stats gate', () => {
   const block = reportBlock(readSrc('src/workers/particleWorker.js'), 'reportFPS() {');
-  const active = block.indexOf('PARTICLE_STATS.ACTIVE_PARTICLES');
   const stamped = block.indexOf('PARTICLE_STATS.PARTICLES_STAMPED');
   const bullets = block.indexOf('PARTICLE_STATS.ACTIVE_BULLETS');
   const decos = block.indexOf('PARTICLE_STATS.ACTIVE_DECORATIONS');
   const gate = block.indexOf('if (!this.collectDetailedStats) return;');
-  assert.ok(active >= 0 && stamped >= 0 && bullets >= 0 && decos >= 0 && gate >= 0);
-  assert.ok(active < gate && stamped < gate && bullets < gate && decos < gate);
+  assert.ok(stamped >= 0 && bullets >= 0 && decos >= 0 && gate >= 0);
+  assert.ok(stamped < gate && bullets < gate && decos < gate);
 });
 
 test('physics writes HEAP_USED_KB before the detailed-stats gate', () => {
@@ -152,16 +151,16 @@ test('N-322: scoreboard load gate fails when a key the base counts as 0 is 1 or 
 test('scoreboard load gate fails when a load key cv is 50% or higher', async () => {
   const { workloadOk } = await import('../bench/measureLib.mjs');
   const noisy = {
-    ACTIVE_PARTICLES: { median: 80, cv: 0.75 },
+    VISIBLE_PARTICLES: { median: 80, cv: 0.75 },
     BODY_COUNT: { median: 200, cv: 0.01 },
   };
   const stable = {
-    ACTIVE_PARTICLES: { median: 80, cv: 0.02 },
+    VISIBLE_PARTICLES: { median: 80, cv: 0.02 },
     BODY_COUNT: { median: 200, cv: 0.01 },
   };
-  const miss = workloadOk(noisy, stable, ['BODY_COUNT', 'ACTIVE_PARTICLES']);
+  const miss = workloadOk(noisy, stable, ['BODY_COUNT', 'VISIBLE_PARTICLES']);
   assert.equal(miss.ok, false);
-  assert.ok(miss.drifts.some((d) => d.key === 'ACTIVE_PARTICLES' && /cv too high/.test(d.reason || '')));
+  assert.ok(miss.drifts.some((d) => d.key === 'VISIBLE_PARTICLES' && /cv too high/.test(d.reason || '')));
 });
 
 test('--headed-only forces headed only for named feature ids', async () => {

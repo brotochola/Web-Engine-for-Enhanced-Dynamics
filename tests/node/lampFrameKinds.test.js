@@ -138,7 +138,7 @@ async function lampFramesThroughKernel(c, rows) {
   const keyedSunByte = place(keyedSunRegionBytes(c.lights.length, words));
   const b = await bindGpuPack(memory, {
     tableByte: place(4 * GPU_PACK_COLUMNS.length * 4), tableSlots: 4, indexByte: place(64), indexCap: 16,
-    particlesByte: place(144), keyedSunByte, keyedSunLights: c.lights.length,
+    resultsByte: place(144), keyedSunByte, keyedSunLights: c.lights.length,
     keyedSunPoolByte: keyedSunByte + keyedSunRegionBytes(c.lights.length), keyedSunPoolWords: words,
   });
   const ran = c.mod.applyLampFramesWasm(b, stamp, n, lightIdx, c.lights, c.lights.length, 1, c.tables, c.proxy, c.starts,

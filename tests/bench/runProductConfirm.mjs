@@ -8,18 +8,16 @@
  *   node tests/bench/runProductConfirm.mjs
  *   node tests/bench/runProductConfirm.mjs --runs 5 --vs main
  */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
 import { pctDelta, writeJson } from './featureTournamentLib.mjs';
-import { fmtDeltaPct, measureSceneSide, renderCompareTable, workloadOk } from './measureLib.mjs';
+import { measureSceneSide, renderCompareTable, workloadOk } from './measureLib.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const EMIT_MICRO_REL = 'tests/bench/particleEmitMicrobench.mjs';
 const outRoot = path.join(repoRoot, 'tests/results/product-confirm');
 let MAIN_REV = '0695a8d';
 
@@ -45,7 +43,7 @@ const SCENES = {
     path: '/demos/predatorScene/predatorScene.js',
     exportName: 'PredatorScene',
     headed: true,
-    workload: ['BODY_COUNT', 'ACTIVE_PARTICLES'],
+    workload: ['BODY_COUNT', 'VISIBLE_PARTICLES'],
   },
 };
 
@@ -55,7 +53,6 @@ function parseArgs(argv) {
     warmupMs: DEFAULT_WARMUP_MS,
     durationMs: DEFAULT_DURATION_MS,
     skipScenes: false,
-    skipKernels: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -63,7 +60,6 @@ function parseArgs(argv) {
     else if (a === '--warmup-ms' && argv[i + 1]) out.warmupMs = parseInt(argv[++i], 10) || DEFAULT_WARMUP_MS;
     else if (a === '--duration-ms' && argv[i + 1]) out.durationMs = parseInt(argv[++i], 10) || DEFAULT_DURATION_MS;
     else if (a === '--skip-scenes') out.skipScenes = true;
-    else if (a === '--skip-kernels') out.skipKernels = true;
     else if (a === '--vs' && argv[i + 1]) out.vs = String(argv[++i]);
   }
   return out;
@@ -101,13 +97,7 @@ function measureScene(tag, scene, args, baseRoot) {
   };
 }
 
-function runEmitKernel(root, outPath) {
-  execFileSync(process.execPath, [path.join(root, EMIT_MICRO_REL), '--output', outPath], { cwd: root, stdio: 'inherit' });
-  const json = JSON.parse(fs.readFileSync(outPath, 'utf8'));
-  return { ok: true, ops: json.cases?.emitFlat_burst?.opsPerSec ?? null, json };
-}
-
-function decideProduct(scenes, kernel) {
+function decideProduct(scenes) {
   const reasons = [];
   let ballsBody = scenes.balls?.base?.BODY_COUNT?.median;
   if (scenes.balls?.ok && !(ballsBody > 0)) {
@@ -140,14 +130,6 @@ function decideProduct(scenes, kernel) {
       if (d == null) continue;
       workerHits.push({ scene: scene.scene, metric, base: b, hyp: h, deltaPct: d });
     }
-  }
-
-  if (kernel?.baseOps && kernel?.hypOps) {
-    const d = pctDelta(kernel.hypOps, kernel.baseOps);
-    kernel.deltaPct = d;
-    reasons.push(
-      `Kernel emitFlat ${kernel.baseOps.toFixed(0)} → ${kernel.hypOps.toFixed(0)} ops/s (${d == null ? 'n/a' : `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`}). P6 is a kernel claim.`
-    );
   }
 
   const loadFailed = reasons.some((r) => r.includes('load not comparable') || r.includes('BODY_COUNT is'));
@@ -188,7 +170,7 @@ function decideProduct(scenes, kernel) {
 }
 
 function writeReport(payload) {
-  const { args, scenes, kernel, decision } = payload;
+  const { args, scenes, decision } = payload;
   const lines = [];
   lines.push('# Product confirm: keep set versus main');
   lines.push('');
@@ -196,12 +178,12 @@ function writeReport(payload) {
   lines.push('');
   lines.push('## Setup');
   lines.push('');
-  lines.push('- Layers: Node kernel `emitFlat` and headed gameplay scenes (Balls and Predator).');
+  lines.push('- Layers: headed gameplay scenes (Balls and Predator).');
   lines.push(`- Runs: ${args.runs}. Warmup ${args.warmupMs} ms. Measure ${args.durationMs} ms.`);
   lines.push('- Visible window. Detailed stats off. Playwright retry: 1.');
   lines.push(`- Baseline: \`${MAIN_REV}\` plus the load-count patch (same counts, main's speed).`);
   lines.push(`- Treatment: the current keep tree. IDs: ${KEEP_IDS.join(', ')}.`);
-  lines.push('- Load is valid if `BODY_COUNT` (Balls) and `BODY_COUNT` plus `ACTIVE_PARTICLES` (Predator) stay within ±5% and each load key\'s cv is under 50%. If Balls has a median `BODY_COUNT` of 0, the report fails.');
+  lines.push('- Load is valid if `BODY_COUNT` (Balls) and `BODY_COUNT` plus `VISIBLE_PARTICLES` (Predator) stay within ±5% and each load key\'s cv is under 50%. If Balls has a median `BODY_COUNT` of 0, the report fails.');
   lines.push('');
   lines.push('## Numbers');
   lines.push('');
@@ -219,23 +201,12 @@ function writeReport(payload) {
       lines.push('');
       continue;
     }
-    const keys = ['BODY_COUNT', 'ACTIVE_PARTICLES', ...PRODUCT_WORKERS];
+    const keys = ['BODY_COUNT', 'VISIBLE_PARTICLES', ...PRODUCT_WORKERS];
     lines.push(renderCompareTable(row.base, row.hyp, keys));
     lines.push('');
     lines.push(row.workload.ok
       ? 'Load matches (within 5%).'
       : `Load does not match: ${row.workload.drifts.map((d) => d.key).join(', ')}.`);
-    lines.push('');
-  }
-  if (kernel) {
-    lines.push('### Kernel emitFlat');
-    lines.push('');
-    if (kernel.baseOps != null && kernel.hypOps != null) {
-      const d = kernel.deltaPct;
-      lines.push(`ops/s main ${kernel.baseOps.toFixed(0)}, keep ${kernel.hypOps.toFixed(0)} (${fmtDeltaPct(d)}). P6 is sold only as a kernel win.`);
-    } else {
-      lines.push(`Kernel incomplete: ${kernel.error || 'no ops'}`);
-    }
     lines.push('');
   }
   lines.push('## Verdict');
@@ -248,7 +219,7 @@ function writeReport(payload) {
   lines.push('');
   lines.push('## What we learned');
   lines.push('');
-  lines.push('The counts have to be written, and the fast physics path has to call writePhysicsStats. If a gameplay scene does not close load within ±5%, the product is not "faster than main" even when another scene wins. P6 is sold only as a kernel win.');
+  lines.push('The counts have to be written, and the fast physics path has to call writePhysicsStats. If a gameplay scene does not close load within ±5%, the product is not "faster than main" even when another scene wins.');
   lines.push('');
   const md = lines.join('\n');
   fs.writeFileSync(path.join(outRoot, 'report.md'), md);
@@ -262,21 +233,12 @@ function main() {
   const baseline = ensureRevWorktree(MAIN_REV);
   console.log(`baseline worktree ${baseline.root} (${baseline.sha.slice(0, 8)})`);
   const scenes = {};
-  let kernel = null;
-  if (!args.skipKernels) {
-    console.log('\n======== kernel emitFlat BASE ========');
-    const baseK = runEmitKernel(baseline.root, path.join(outRoot, 'emit-BASE.json'));
-    console.log('\n======== kernel emitFlat KEEP ========');
-    const hypK = runEmitKernel(repoRoot, path.join(outRoot, 'emit-KEEP.json'));
-    kernel = { baseOps: baseK.ops, hypOps: hypK.ops };
-    kernel.deltaPct = pctDelta(kernel.hypOps, kernel.baseOps);
-  }
   if (!args.skipScenes) {
     scenes.balls = measureScene('balls', SCENES.balls, args, baseline.root);
     scenes.predator = measureScene('predator', SCENES.predator, args, baseline.root);
   }
 
-  const decision = decideProduct(scenes, kernel);
+  const decision = decideProduct(scenes);
   const payload = {
     main: MAIN_REV,
     keepIds: KEEP_IDS,
@@ -290,7 +252,6 @@ function main() {
       thresholdPct: 3,
     },
     scenes,
-    kernel,
     decision,
     args,
   };

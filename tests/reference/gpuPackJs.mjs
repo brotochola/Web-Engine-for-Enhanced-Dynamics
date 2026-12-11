@@ -70,13 +70,11 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
   const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
   let base = 0;
   let out = 0;
-  let particles = 0;
   if (!useScreen && !filterTypes) {
     if (!shadowCast && fp === GPU_SPRITE_FLOATS) {
       for (let k = 0; k < scanCount; k++) {
         if (out >= cap) break;
         const i = useIndices ? indices[k] : k;
-        if (typeArr && typeArr[i] === 1) particles++;
 
         const depth = 1.0 - (out + 1) * invDepthDenom;
         let a = rqAlpha[i];
@@ -105,7 +103,6 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
         base += 15;
         out++;
       }
-      ctx.particleCount = particles;
       return out;
     }
     if (shadowCast && fp === GPU_CASTER_FLOATS) {
@@ -115,7 +112,6 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
       for (let k = 0; k < scanCount; k++) {
         if (out >= cap) break;
         const i = useIndices ? indices[k] : k;
-        if (typeArr && typeArr[i] === 1) particles++;
 
         const depth = 1.0 - (out + 1) * invDepthDenom;
         let a = rqAlpha[i];
@@ -151,7 +147,6 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
         base += 22;
         out++;
       }
-      ctx.particleCount = particles;
       return out;
     }
   }
@@ -164,7 +159,6 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
       if ((exclude0 >= 0 && t === exclude0) || (exclude1 >= 0 && t === exclude1)) continue;
     }
     if (out >= cap) break;
-    if (typeArr && typeArr[i] === 1) particles++;
 
     let x = rqX[i];
     let y = rqY[i];
@@ -230,7 +224,6 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
     base += fp;
     out++;
   }
-  ctx.particleCount = particles;
   return out;
 }
 
@@ -247,14 +240,12 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
   if (ctx.useScreen || ctx.filterTypes) return -1;
   const indices = ctx.indices;
   const useIndices = ctx.useIndices;
-  const typeArr = ctx.typeArr;
   const scanCount = ctx.scanCount | 0;
   const cap = capacity | 0;
   const rqX = q.x;
   const rqY = q.y;
   const rqRotC = q.rotC;
   const rqRotS = q.rotS;
-  let particles = 0;
   let base = 0;
   let out = 0;
   if (stat === null) {
@@ -262,7 +253,6 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
     for (let k = 0; k < scanCount; k++) {
       if (out >= cap) break;
       const i = useIndices ? indices[k] : k;
-      if (typeArr && typeArr[i] === 1) particles++;
       pose[base] = rqX[i];
       pose[base + 1] = rqY[i];
       pose[base + 2] = rqRotC[i];
@@ -270,7 +260,6 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
       base += GPU_POSE_FLOATS;
       out++;
     }
-    ctx.particleCount = particles;
     return out;
   }
   const depthDenom = ctx.depthDenom || 1;
@@ -292,7 +281,6 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
   for (let k = 0; k < scanCount; k++) {
     if (out >= cap) break;
     const i = useIndices ? indices[k] : k;
-    if (typeArr && typeArr[i] === 1) particles++;
 
     const depth = 1.0 - (out + 1) * invDepthDenom;
     let a = rqAlpha[i];
@@ -322,7 +310,6 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
     sBase += GPU_STATIC_FLOATS;
     out++;
   }
-  ctx.particleCount = particles;
   return out;
 }
 

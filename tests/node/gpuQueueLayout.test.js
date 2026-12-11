@@ -24,7 +24,7 @@ test('gpuQueue SAB views round-trip header and packed rows', () => {
   assert.ok(caps.maxStamp >= 2);
   const sab = new ArrayBuffer(computeGpuQueueBufferSize(caps));
   const views = createGpuQueueViews(sab, caps);
-  writeGpuQueueHeader(views.header, { sprite: 2, glow: 1, sun: 1, stamp: 0, particle: 1 }, 0);
+  writeGpuQueueHeader(views.header, { sprite: 2, glow: 1, sun: 1, stamp: 0 }, 0);
   assert.equal(views.header[GPU_HDR_SPRITE], 2);
   assert.equal(GPU_SPRITE_FLOATS, 15);
   assert.equal(GPU_CASTER_LIGHT_FLOAT, 18);
@@ -65,7 +65,6 @@ test('packInstancedRows writes 15 floats and packs tint+alpha', () => {
   assert.equal(dst.length >= GPU_SPRITE_FLOATS, true);
   const a8 = (0.5 * 255 + 0.5) | 0;
   assert.equal(dstU32[GPU_SPRITE_FLOATS + 9], (((a8 & 255) << 24) | 0x00ff00) >>> 0);
-  assert.equal(ctx.particleCount, 1);
 });
 
 test('fillQueueIndices skips glow type 3', () => {
@@ -108,7 +107,6 @@ test('indexed world pack matches sequential pack', () => {
   }, 8);
   packInstancedRows(q, ctxI, indexed, indexedU32, GPU_SPRITE_FLOATS, 8, false);
   assert.deepEqual(Array.from(indexed), Array.from(sequential));
-  assert.equal(ctxI.particleCount, 1);
 });
 
 test('shadow pack writes caster extras', () => {
@@ -213,10 +211,10 @@ test('makePackContext reuses the out object', () => {
     anchorY: new Float32Array([1]),
     type: new Uint8Array([0]),
   };
-  const out = { stale: true, particleCount: 99 };
+  const out = { stale: true, useScreen: true };
   const ctx = makePackContext(q, { space: 0, depthDenom: 4, type: q.type }, 4, out);
   assert.equal(ctx, out);
-  assert.equal(ctx.particleCount, 0);
+  assert.equal(ctx.useScreen, false);
   assert.equal(ctx.stale, true);
   const again = makePackContext(q, { space: 0, depthDenom: 8, type: q.type }, 8, out);
   assert.equal(again, out);

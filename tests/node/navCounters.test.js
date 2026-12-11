@@ -42,11 +42,11 @@ const worker = 'src/workers/particleWorker.js';
 
 test('the nav stat slots exist and the stride accounts for them', async () => {
   const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
-  assert.equal(S.FLOWFIELDS_COMPUTED, 16);
-  assert.equal(S.PATHS_COMPUTED, 17);
-  assert.equal(S.FLOWFIELDS_SERVICED, 18);
-  assert.equal(S.STRIDE_FLOATS, 19);
-  assert.equal(S.BUFFER_SIZE, 19 * 4);
+  assert.equal(S.FLOWFIELDS_COMPUTED, 12);
+  assert.equal(S.PATHS_COMPUTED, 13);
+  assert.equal(S.FLOWFIELDS_SERVICED, 14);
+  assert.equal(S.STRIDE_FLOATS, 15);
+  assert.equal(S.BUFFER_SIZE, 15 * 4);
 });
 
 test('every particle stat slot is distinct, integer, and inside the stride', async () => {
@@ -67,10 +67,9 @@ test('no pre-existing particle stat moved when the three slots were added', asyn
   // Renumbering would silently change what a saved sitting's sub-timer means.
   const { PARTICLE_STATS: S } = await import('../../src/util/workersUtils.js');
   const expected = {
-    FPS: 0, ACTIVE_PARTICLES: 1, TOTAL_PARTICLES: 2, PARTICLES_STAMPED: 3,
-    FLASHES_UPDATED: 4, DECAL_STAMP_MS: 5, ACTIVE_ENTITIES: 6, TOTAL_ENTITIES: 7,
-    MSG_MS: 8, BUILD_ACTIVE_VISIBLE_MS: 9, PARTICLE_PHYSICS_MS: 10, STEP_MS: 11,
-    ACTIVE_BULLETS: 12, ACTIVE_DECORATIONS: 13, WAIT_MS: 14, IDLE_MS: 15,
+    FPS: 0, PARTICLES_STAMPED: 1, FLASHES_UPDATED: 2, DECAL_STAMP_MS: 3,
+    ACTIVE_ENTITIES: 4, TOTAL_ENTITIES: 5, MSG_MS: 6, STEP_MS: 7,
+    ACTIVE_BULLETS: 8, ACTIVE_DECORATIONS: 9, WAIT_MS: 10, IDLE_MS: 11,
   };
   for (const [k, v] of Object.entries(expected)) {
     assert.equal(S[k], v, `${k} moved from slot ${v} to ${S[k]}`);

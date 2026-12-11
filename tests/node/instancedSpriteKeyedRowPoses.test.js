@@ -78,10 +78,10 @@ async function setup(seed, webgpu = false) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += N * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   // The record textures as the GPU holds them: each made from its bits, then the rows each upload sends. E-567: on WebGPU
   // the pose buffer as made (zeros) and then as each block write leaves it.
   const gpu = new Map();

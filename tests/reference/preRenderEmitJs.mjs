@@ -8,12 +8,11 @@
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
-import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { depthFootCode } from './renderMathJs.mjs';
-import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
+import { SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTURE_RADIUS } from '../../src/util/utils.js';
 
@@ -21,13 +20,12 @@ import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GLOW_RADIUS_SCALE, LIGHT_GRADIENT_TEXTUR
 const INVALID_TEXTURE_ID = 0xFFFFFF;
 const TILE_MODE_LOCAL = SPRITE_TILE_MODE.LOCAL;
 const ANIM_LABEL_TAG = Object.freeze({
-    PARTICLE: 0,
-    LIQUID_FUN: 1,
-    DECORATION: 2,
-    BULLET: 3,
+    LIQUID_FUN: 0,
+    DECORATION: 1,
+    BULLET: 2,
 });
 
-/** Stretch / skip tiling on non-entity queue rows (particles, adobe pieces, …). */
+/** Stretch / skip tiling on non-entity queue rows (LiquidFun particles, bullets, …). */
 function clearTileFields(ref, out) {
     if (ref.tileMode) ref.tileMode[out] = 0;
     if (ref.tileOffsetU) ref.tileOffsetU[out] = 0;
@@ -138,21 +136,6 @@ function emitSpriteQueue(deltaTime, source) {
     const srTileOffsetV = SpriteRenderer.tileOffsetV;
     const srBoundsHalfW = SpriteRenderer.boundsHalfW;
     const srBoundsHalfH = SpriteRenderer.boundsHalfH;
-
-    const particleX = ParticleComponent.x;
-    const particleY = ParticleComponent.y;
-    const particleZ = ParticleComponent.z;
-    const particleScaleX = ParticleComponent.scaleX;
-    const particleScaleY = ParticleComponent.scaleY;
-    const particleFlipX = ParticleComponent.flipX;
-    const particleFlipY = ParticleComponent.flipY;
-    const particleRotC = ParticleComponent.rotC;
-    const particleRotS = ParticleComponent.rotS;
-    const particleAlpha = ParticleComponent.alpha;
-    const particleTint = ParticleComponent.tint;
-    const particleTextureId = ParticleComponent.textureId;
-    const particleFlat = ParticleComponent.flat;
-    const particleViewMode = ParticleComponent.viewMode;
 
     const lightColor = LightEmitter.color;
     const lightRadius = LightEmitter.radius;
@@ -401,46 +384,6 @@ function emitSpriteQueue(deltaTime, source) {
                 }
             }
             rqTextureId[out] = tex;
-        } else if (type === 1) {
-            // === PARTICLE ===
-            rqX[out] = particleX[idx];
-            rqY[out] = particleY[idx];
-            // Zenithal: height → scale (and alpha). Never fold z into Y.
-            // Flat: y only. Else (topdown): its floor point y and its height z in the z column (DX-WORLD3D 1e: px of
-            // height, positive up), which the keyed lift draws z x heightScaleY higher.
-            if (particleViewMode && particleViewMode[idx] === CAMERA_TYPES.ZENITHAL && !(particleFlat && particleFlat[idx])) {
-                rqZ[out] = 0;
-                const height = particleZ[idx];
-                const heightFactor = 1 + (height / this.zenithalMaxHeight) * this.zenithalScaleFactor;
-                rqScaleX[out] = particleScaleX[idx] * heightFactor * (particleFlipX[idx] ? -1 : 1);
-                rqScaleY[out] = particleScaleY[idx] * heightFactor * (particleFlipY[idx] ? -1 : 1);
-                let a = particleAlpha[idx];
-                if (this.zenithalAlphaFade > 0) {
-                    const alphaFade = Math.min(1, (height / this.zenithalMaxHeight) * this.zenithalAlphaFade);
-                    a *= Math.max(0, 1 - alphaFade);
-                }
-                rqAlpha[out] = a;
-            } else if (particleFlat && particleFlat[idx]) {
-                rqZ[out] = 0;
-                rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
-                rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
-                rqAlpha[out] = particleAlpha[idx];
-            } else {
-                rqZ[out] = particleZ[idx];
-                rqScaleX[out] = particleScaleX[idx] * (particleFlipX[idx] ? -1 : 1);
-                rqScaleY[out] = particleScaleY[idx] * (particleFlipY[idx] ? -1 : 1);
-                rqAlpha[out] = particleAlpha[idx];
-            }
-            rqRotC[out] = particleRotC[idx];
-            rqRotS[out] = particleRotS[idx];
-            rqTint[out] = particleTint[idx];
-            const pAnimIdx = particleTextureId[idx];
-            rqTextureId[out] = pAnimIdx === 0
-                ? whiteCircleTextureId
-                : this._resolveAnimFrameStart(pAnimIdx, ANIM_LABEL_TAG.PARTICLE);
-            rqAnchorX[out] = 0.5;
-            rqAnchorY[out] = 0.5;
-            this._setQueueType(ref, out, 1, idx);
         } else if (type === 7) {
             const lf = this.liquidFun;
             if (

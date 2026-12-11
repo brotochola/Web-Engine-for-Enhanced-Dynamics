@@ -15,7 +15,6 @@ import { RigidBody } from '../components/rigidBody.js';
 
 import { Collider } from '../components/collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
-import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -69,7 +68,6 @@ import { createViews as createRenderQueueViews, createRenderQueueCameraViews } f
 import {
   GPU_HDR_SPRITE,
   GPU_HDR_GLOW,
-  GPU_HDR_PARTICLE,
   GPU_HDR_FLAGS,
   GPU_QUEUE_VERSION,
   GPU_HDR_VERSION,
@@ -87,7 +85,6 @@ import {
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
-import { takePublishedList } from '../util/publishedList.js';
 import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/meshPoseList.js';
 import {
   InstancedSpriteBatch,
@@ -453,14 +450,9 @@ class PixiRenderer extends AbstractWorker {
     this._gpuCastersThisFrame = 0;
     this._gpuShadowLightsThisFrame = 0;
 
-    // Entity / particle / decoration rendering goes through the render queue
+    // Entity / decoration rendering goes through the render queue
     // (see updateSpritesFromRenderQueue). Animation/texture selection happens in
     // pre_render_worker, which writes resolved textureIds into the queue.
-    this.maxParticles = 0;
-    // N-136: the active particles' published list (header and three copies, bound at init); empty when the worker was
-    // handed one list.
-    this.activeParticlesCtl = new Int32Array(0);
-    this.activeParticlesCopies = [];
     this.maxDecorations = 0;
     this.visibleDecorationCount = 0;
 
@@ -474,7 +466,6 @@ class PixiRenderer extends AbstractWorker {
     // Draw call tracking
     this.drawCallCount = 0;
     this.visibleEntityCount = 0;
-    this.visibleParticleCount = 0;
 
     // ========================================
     // RENDER QUEUE SYSTEM (DOUBLE BUFFERED)
@@ -999,6 +990,7 @@ class PixiRenderer extends AbstractWorker {
       this.stats[RENDERER_STATS.SCENERY_COUNT] = sceneryN;
       this.stats[RENDERER_STATS.MESH_FILL_INSTANCES] = this.customLayers.meshFillInstancesThisFrame;
       this.stats[RENDERER_STATS.MESH_RT_DRAWS] = this.customLayers.meshRtDrawsThisFrame;
+      this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
       if (this.collectDetailedStats) {
         this.stats[RENDERER_STATS.DRAW_CALLS] = this.drawCallCount;
 
@@ -1014,7 +1006,6 @@ class PixiRenderer extends AbstractWorker {
         this.stats[RENDERER_STATS.DECORATION_SPRITES] = instancedBatchCount;
         this.stats[RENDERER_STATS.VISIBLE_DECORATIONS] = this.visibleDecorationCount;
         this.stats[RENDERER_STATS.VISIBLE_ENTITIES] = this.visibleEntityCount;
-        this.stats[RENDERER_STATS.VISIBLE_PARTICLES] = this.particleLayers.drawn;
         this.stats[RENDERER_STATS.ACTIVE_DECORATIONS] = DecorationPool.getActiveCount();
         this.stats[RENDERER_STATS.MSG_MS] = this.messageTimeThisFrame;
         this.stats[RENDERER_STATS.LIGHTS_MS] = this.lightsTimeThisFrame;
@@ -1386,7 +1377,7 @@ class PixiRenderer extends AbstractWorker {
   // ========================================
   /**
    * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
-   * ySort) + glow (add). Particles, decorations, bullets, adobe pieces, and
+   * ySort) + glow (add). Decorations, bullets, adobe pieces, and
    * liquid share the entity list — same painter as a custom sprite layer.
    * Type 3 = light glow (_lightGlow) — separate ADD batch avoids gray halos.
    */
@@ -1403,7 +1394,6 @@ class PixiRenderer extends AbstractWorker {
     if (!entitiesShown) {
       this.entitiesBatch.hide();
       this.visibleEntityCount = 0;
-      this.visibleParticleCount = 0;
       const glowId = Layer.get('lightGlows')?.id;
       const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
       if (!glowOn) {
@@ -1477,7 +1467,6 @@ class PixiRenderer extends AbstractWorker {
         this.entitiesBatch.hide();
         this.visibleEntityCount = 0;
       }
-      this.visibleParticleCount = gpu.header[GPU_HDR_PARTICLE] | 0;
       // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were). DX-ONEPATH step
       // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
       // frame kept from before keeps its words.
@@ -1555,7 +1544,6 @@ class PixiRenderer extends AbstractWorker {
     spec.writeGlow = glowBatch ? this._writeEntityGlow : null;
     const packed = packSpriteLayer(spec);
     this.visibleEntityCount = packed.sprite;
-    this.visibleParticleCount = splitGlow ? packed.splitParticles : 0;
     if (this.entitiesBatch.gbuf && packed.sprite > 0) this._commitPixiGbuf(packed.spriteIndices, packed.sprite);
     if (!splitGlow && !glowBatch && this.spriteGlowMesh) this.spriteGlowMesh.visible = false;
     // DBG-1: entities hidden with their glows shown come here for the glows: the pack wrote (and showed) the entities too.
@@ -2001,7 +1989,7 @@ class PixiRenderer extends AbstractWorker {
       tableSlots: layout.pixiTableSlots | 0 || layout.tableSlots,
       indexByte: layout.pixiIndexByte,
       indexCap: layout.indexCap,
-      particlesByte: layout.pixiParticlesByte,
+      resultsByte: layout.pixiResultsByte,
     });
     const rows = layout.pixiInstanceRows | 0;
     if (rows > 0 && rows >= (this.renderQueueMaxItems | 0)) {
@@ -2036,10 +2024,6 @@ class PixiRenderer extends AbstractWorker {
           poseRecordsByte: layout.pixiKeyPoseRecordsByte ?? -1,
           poseRecordCap: layout.pixiKeyPoseRecordCap | 0,
           extraByte: layout.pixiKeyExtraByte ?? -1,
-          // N-521: the keyed CPU particles' short held words (particleKeys keys from particleKeyBase; -1: none).
-          particleHeldByte: layout.pixiKeyParticleHeldByte ?? -1,
-          particleKeyBase: layout.pixiKeyParticleBase | 0,
-          particleKeys: layout.pixiKeyParticles | 0,
         }
       : null;
   }
@@ -3126,17 +3110,6 @@ class PixiRenderer extends AbstractWorker {
 LIGHTING SYSTEM SETUP
 ===================== */
 
-  /**
-   * N-136. The active particle list the light field walks: the copy the particle worker published last, held until
-   * the next take, so the particle worker writes the next lists elsewhere; the one list it was handed when nothing is
-   * published (a test).
-   */
-  _takeActiveParticles() {
-    const ctl = this.activeParticlesCtl;
-    if (ctl.length === 0) return this.activeParticlesData;
-    return this.activeParticlesCopies[takePublishedList(ctl)];
-  }
-
   /* =====================
 COMPUTE VISIBLE LIGHTS (used by updateLighting shader)
 ===================== */
@@ -4110,14 +4083,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: the mesh pose lists and the particle, decoration and light counts from the shared
+   * N-256 PW-2, initialize's step: the mesh pose lists and the decoration and light counts from the shared
    * buffers.
    */
   _bindRendererViews(data) {
     // Note: Component arrays are automatically initialized by AbstractWorker.initializeAllComponents()
     // This includes Transform, RigidBody, SpriteRenderer, and all custom components
 
-    // Note: ParticleComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     const meshPoses = data.buffers.meshPoseLists;
     if (meshPoses && meshPoses.length === 2) {
       const cap = data.buffers.meshPoseCapacity | 0;
@@ -4126,11 +4098,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._meshQueueStamp = new Int32Array(n);
       this._meshQueuePose = new Float32Array(n * MESH_POSE_FLOATS);
     }
-    this.maxParticles = data.maxParticles || 0;
-    if (data.buffers.componentData.ParticleComponent && this.maxParticles > 0) {
-      debugWorkerLog(`PIXI WORKER: ParticleComponent initialized for ${this.maxParticles} particles`);
-    }
-
     // Note: DecorationComponent is automatically initialized by AbstractWorker.initializeCommonBuffers()
     this.maxDecorations = data.maxDecorations || 0;
     if (data.buffers.componentData.DecorationComponent && this.maxDecorations > 0) {
@@ -4451,7 +4418,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     // Debug visualization is handled by DebugUI on the page thread
     // This removes ~400 lines of debug rendering code from pixi_worker
 
-    // Entity / particle / decoration sprites come from the render queue
+    // Entity / decoration / bullet sprites come from the render queue
     // (see updateSpritesFromRenderQueue); no per-slot sprite arrays in this worker.
 
     // ========================================
@@ -4474,7 +4441,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     debugWorkerLog('PIXI WORKER: Initialization complete, waiting for start signal...');
     debugWorkerLog(
-      `PIXI WORKER: Instanced rendering ready (entities: ${this.globalEntityCount} slots, particles: ${this.maxParticles} slots, decorations: ${this.maxDecorations} slots)`
+      `PIXI WORKER: Instanced rendering ready (entities: ${this.globalEntityCount} slots, decorations: ${this.maxDecorations} slots)`
     );
 
     // Note: Game loop will start when "start" message is received from Scene

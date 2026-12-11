@@ -67,16 +67,14 @@ const ANIM_LABEL_NAMES = extractConst('ANIM_LABEL_NAMES');
 const formatAnimLabel = extractFn('formatAnimLabel', { ANIM_LABEL_NAMES });
 
 test('every tag round-trips to the exact string the old template produced', () => {
-  // The old call sites were literally these four templates. Byte equality here is
+  // The old call sites were literally these templates. Byte equality here is
   // the whole point: this is a performance change to a diagnostics path.
   const old = [
-    (i) => `particle:${i}`,
     (i) => `liquidFun:${i}`,
     (i) => `decoration:${i}`,
     (i) => `bullet:${i}`,
   ];
   const tags = [
-    ANIM_LABEL_TAG.PARTICLE,
     ANIM_LABEL_TAG.LIQUID_FUN,
     ANIM_LABEL_TAG.DECORATION,
     ANIM_LABEL_TAG.BULLET,
@@ -93,7 +91,7 @@ test('every tag round-trips to the exact string the old template produced', () =
 });
 
 test('tags and names line up one to one', () => {
-  assert.equal(ANIM_LABEL_NAMES.length, 4);
+  assert.equal(ANIM_LABEL_NAMES.length, 3);
   for (let t = 0; t < ANIM_LABEL_NAMES.length; t++) {
     assert.equal(ANIM_LABEL_NAMES[t], formatAnimLabel(t, 0).split(':')[0]);
   }
@@ -108,9 +106,9 @@ test('a literal string kind still passes through, for the name-based caller', ()
 test('a null / undefined animIdx renders exactly as template coercion did', () => {
   // `${null}` is "null" and `${undefined}` is "undefined". String() matches both,
   // but this is the kind of thing that silently changes a log line, so it is pinned.
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.PARTICLE, null), 'particle:null');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.PARTICLE, undefined), 'particle:undefined');
-  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.PARTICLE, -1), 'particle:-1');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, null), 'decoration:null');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, undefined), 'decoration:undefined');
+  assert.equal(formatAnimLabel(ANIM_LABEL_TAG.DECORATION, -1), 'decoration:-1');
 });
 
 // ------------------------------------------------------ the call-site shape ---
@@ -119,7 +117,6 @@ test('no per-row call site builds a template string any more', () => {
   // This is the regression that made the change necessary. If one comes back, the
   // allocation returns.
   for (const [line, pattern] of [
-    ['particle call site', /_resolveAnimFrameStart\(pAnimIdx,\s*`/],
     ['liquidFun call site', /_resolveAnimFrameStart\(lfAnimIdx,\s*`/],
     ['decoration call site', /_resolveAnimFrameStart\(dAnimIdx,\s*`/],
     ['bullet call site', /_resolveAnimFrameStart\(bAnimIdx,\s*`/],
@@ -128,17 +125,16 @@ test('no per-row call site builds a template string any more', () => {
   }
 });
 
-test('all four per-row call sites pass a tag, not a string', () => {
-  // Filter out the DEFINITION, which matches the same pattern. A first version
-  // counted it and reported "expected 4, found 5".
-  // Four: the decoration, bullet, particle and LiquidFun warnings the emit kernel hands back (_emitWarn). The
+test('the per-row call sites pass a tag, not a string', () => {
+  // Filter out the DEFINITION, which matches the same pattern.
+  // Three: the decoration, bullet and LiquidFun warnings the emit kernel hands back (_emitWarn). The
   // emit loop's own call sites left with the JS emit (close-out group B: tests/reference/preRenderEmitJs.mjs).
   const defIndex = src.indexOf('_resolveAnimFrameStart(animIdx, kind) {');
   const calls = [...src.matchAll(/_resolveAnimFrameStart\(([^,]+),\s*([^)]+)\)/g)]
     .map((m, i) => ({ arg: m[1].trim(), kind: m[2].trim(), at: m.index }))
     .filter((c) => c.at !== defIndex);
   const perRow = calls.filter((c) => c.arg !== 'map[name]');
-  assert.equal(perRow.length, 4, `expected 4 per-row call sites, found ${perRow.length}`);
+  assert.equal(perRow.length, 3, `expected 3 per-row call sites, found ${perRow.length}`);
   for (const c of perRow) {
     assert.match(c.kind, /^ANIM_LABEL_TAG\./, `${c.arg} does not pass a tag`);
   }
@@ -166,8 +162,8 @@ test('the label is only built on a warn path', () => {
 });
 
 test('the warn key no longer repeats the index', () => {
-  // Old: label was already "particle:123" and the key was `frameStart:${label}:${animIdx}`
-  // -> "frameStart:particle:123:123". The index appeared twice. The label now carries
+  // Old: label was already "bullet:123" and the key was `frameStart:${label}:${animIdx}`
+  // -> "frameStart:bullet:123:123". The index appeared twice. The label now carries
   // it once. Pin the corrected form so it cannot drift back.
   assert.ok(src.includes('`frameStart:${label}`'), 'warn key shape changed unexpectedly');
   assert.ok(!src.includes('`frameStart:${label}:${animIdx}`'), 'warn key repeats the index');

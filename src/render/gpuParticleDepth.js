@@ -3,7 +3,7 @@
  * engine's GPU particle shaders with each particle's place on the floor. A particle stands at its ground y (a heighted
  * one's height is in z, so it does not move it), and its depth is that place by pixelDepth.js's formula, which the sprites'
  * pixels have written (their pixel depth, or placeMark.js in a view without it): one floor step nearer than a sprite on
- * the same row, so it stands in front of it, as the CPU particles' sort key puts them.
+ * the same row, so it stands in front of it.
  *
  * Nothing is sorted: a solid pixel (alpha 0.5 and up) writes its depth, so the solid ones sort themselves, and a soft one
  * is hidden by what stands in front of it. Two soft ones over each other blend in the order they were emitted.

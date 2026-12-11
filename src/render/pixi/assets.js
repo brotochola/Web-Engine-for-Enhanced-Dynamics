@@ -563,7 +563,7 @@ export class PixiAssets {
   }
 
   /**
-   * GPU particles store a texture as CPU particles do, an animation's index or a frame's id; their vertex shader maps it
+   * GPU particles store a texture as an animation's index or a frame's id; their vertex shader maps it
    * to the atlas lookup's id through this table (textureIdStart, 0 = the white circle, as the emit kernel does).
    */
   rebuildGpuAnimStartLookup() {

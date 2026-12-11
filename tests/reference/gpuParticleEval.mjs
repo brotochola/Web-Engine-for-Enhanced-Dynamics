@@ -1,15 +1,15 @@
 // GPU particles in JavaScript: the closed form the vertex shaders (src/shaders/gpuParticle.*) evaluate, for the tests
 // and as the function GpuParticles.evaluate takes ("where is that particle now?", debugging). It takes a particle's
 // numbers once drawn: a record (gpuParticleLayout.js GPU_REC), which src/util/gpuParticleRecord.js makes from its call's
-// recipe. A GPU particle moves the way a CPU particle does at whole frames, by semi-implicit Euler (v += a; p += v), so
-// without drag
+// recipe. A particle is where a stepped one (steppedParticles.mjs) is at whole frames, by semi-implicit Euler (v += a;
+// p += v), so without drag
 //   p(t) = p0 + v0·t + a·(t² + t) / 2              t = age in frames (ms / 16.67)
 // and with drag d (per frame) the exact solution of dv/dt = a - d·v:
 //   p(t) = p0 + (a/d)·t + (v0 - a/d)·(1 - e^(-d·t)) / d
 // Flat: gravity on y. Heighted: the ground point (x, y) moves without gravity, the height z with it (px of height,
 // positive up, as Transform.z: gravity takes from vz), drawn z x heightScaleY higher (the camera's). It lands, bounces,
-// rests and fades by the CPU's rule (wasm/particleIntegrate.c), walked flight by flight from its birth. Eases are
-// applyParticleEase (the CPU's: its expo eases sample a 256-entry table; the shaders compute them exactly, within
+// rests and fades by the stepped one's rule, walked flight by flight from its birth. Eases are applyParticleEase (its
+// expo eases sample a 256-entry table; the shaders compute them exactly, within
 // 1e-3).
 
 import { applyParticleEase } from '../../src/util/particleTween.js';

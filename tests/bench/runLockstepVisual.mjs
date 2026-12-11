@@ -75,7 +75,6 @@ function sceneUrl(port, spec, { bundle, stepsOverride }) {
     dt: String(spec.dtMs),
     minActive: String(spec.minActive),
     minLiquidFun: String(spec.minLiquidFun),
-    minParticles: String(spec.minParticles),
     zoom: String(spec.zoom),
     auto: '0',
   });

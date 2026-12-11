@@ -2,7 +2,7 @@
 // renderer works it out every frame from its call's recipe and holds it still for GPU_STAMP_HOLD_FRAMES once it has
 // landed. So the particle worker works out the same particle from the same recipe, once, as soon as the call is
 // published: when and where it lands and how it looks by then. That waits for its time (waitingStamps.js), and the
-// kernel that stamps the CPU particles that land stamps it, into the tiles that saves and Decal.getColor read.
+// decals' kernel (wasm/decalStamp.c) stamps it, into the tiles that saves and Decal.getColor read.
 //
 // A burst publishes its calls in one tick and starts landing a fifth of a second later, so it is drawn over the next
 // ticks. A particle that lands before its turn is stamped when the turn comes: late, and as it landed.

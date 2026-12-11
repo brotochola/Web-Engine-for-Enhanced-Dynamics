@@ -72,7 +72,7 @@ export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) 
 }
 
 /**
- * Animation index -> the atlas lookup's texture id, as the emit kernel maps CPU particles (0 = `whiteTexture`).
+ * Animation index -> the atlas lookup's texture id (0 = `whiteTexture`).
  * Packed RGBA32F, the id in red, GPU_ANIM_LUT_WIDTH per row.
  * @param {number[]} animationFrameStart
  * @param {number} whiteTexture

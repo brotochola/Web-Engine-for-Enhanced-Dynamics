@@ -461,14 +461,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     keyIndexMap: scene.createKeyIndexMap(),
     spritesheetMetadata: SpriteSheetRegistry.serialize(),
     adobeAnimateMetadata: AdobeAnimRegistry.serialize(),
-    maxParticles: 0,
     liquidFunMaxCount: scene.liquidFunMaxCount || 0,
-    particleFreeList: scene.buffers.particleFreeList || null,
-    particleFreeListTop: scene.buffers.particleFreeListTop || null,
-    activeParticlesData: scene.buffers.activeParticlesData || null,
-    visibleParticlesData: scene.buffers.visibleParticlesData || null,
-    activeParticlesByte: scene.buffers.activeParticlesByte | 0,
-    visibleParticlesByte: scene.buffers.visibleParticlesByte | 0,
     maxDecorations: scene.config.decoration.maxDecorations,
     maxAttachedDecorationsPerEntity: scene.config.decoration.maxAttachedDecorationsPerEntity,
     decorationFreeList: scene.buffers.decorationFreeList || null,
@@ -652,8 +645,6 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     // Boot payload: pose SAB when physics is off. Workers bind once; ticks do not re-read this.
     weedPose: scene.weedPose || null,
     spatialPublishMemory: scene.spatialPublish?.memory || null,
-    particleMemory: scene.particleMemory?.memory || null,
-    particleLayout: scene.particleMemory?.layout || null,
     // E-76 W9: the render-queue memory, for pre-render's pack kernel.
     renderQueueMemory: scene.renderQueueMemory?.memory || null,
     renderQueueLayout: scene.renderQueueMemory?.layout || null,

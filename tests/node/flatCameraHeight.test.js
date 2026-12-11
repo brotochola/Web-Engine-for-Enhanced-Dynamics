@@ -53,7 +53,7 @@ async function drawn(useWebGpu, camera) {
   const flags = alloc(Uint8Array, N).fill(1);
   const gpuPack = await bindGpuPack(memory, {
     tableByte: alloc(Uint32Array, 4 * 32).byteOffset, tableSlots: 4,
-    indexByte: alloc(Uint32Array, N).byteOffset, indexCap: N, particlesByte: alloc(Uint32Array, 64).byteOffset,
+    indexByte: alloc(Uint32Array, N).byteOffset, indexCap: N, resultsByte: alloc(Uint32Array, 64).byteOffset,
   });
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'flat', useWebGpu, gpuPack, split: true, data: rows, keyed, gbuf: true,

@@ -50,8 +50,6 @@ PrecomputedCollisionListener.componentId = 20;
 class PrecomputedGrab {}
 PrecomputedGrab.componentId = 24;
 
-class PrecomputedParticleComponent {}
-PrecomputedParticleComponent.componentId = 21;
 
 class PrecomputedDecorationComponent {}
 PrecomputedDecorationComponent.componentId = 22;
@@ -158,7 +156,6 @@ test('definePrecomputedQueries covers all built-in entity components as single-c
       CameraInOutListener: PrecomputedCameraInOutListener,
       CollisionListener: PrecomputedCollisionListener,
       Grab: PrecomputedGrab,
-      ParticleComponent: PrecomputedParticleComponent,
       DecorationComponent: PrecomputedDecorationComponent,
       BulletComponent: PrecomputedBulletComponent,
     });
@@ -186,7 +183,6 @@ test('definePrecomputedQueries covers all built-in entity components as single-c
         'Transform',
       ]
     );
-    assert.equal(queryNames.has('ParticleComponent'), false);
     assert.equal(queryNames.has('DecorationComponent'), false);
     assert.equal(queryNames.has('BulletComponent'), false);
   } finally {

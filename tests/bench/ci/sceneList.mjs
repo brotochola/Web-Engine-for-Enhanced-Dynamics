@@ -16,7 +16,6 @@ import { DEMOS, SCENE_EXPORTS, STRESS } from '../profileSceneSweep.mjs';
 const QUERIES = Object.freeze({
   bunnyMarkScene: 'bunnies=60000',
   predatorScene: 'crowd=0.4&lightInterval=1',
-  particleIntegrateStressScene: 'tween=1',
 });
 
 /** Every scene's path, demos first. */

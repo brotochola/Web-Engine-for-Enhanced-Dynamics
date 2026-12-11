@@ -31,7 +31,6 @@ test('packSpriteLayer pulls glow type 3 out of the sprite list', () => {
   });
   assert.deepEqual(calls[0], ['sprites', 3, [0, 2, 4]]);
   assert.deepEqual(calls[1], ['glow', 2, [1, 3]]);
-  assert.equal(result.splitParticles, 1);
   assert.equal(result.sprite, 3);
   assert.equal(result.glow, 2);
 });
@@ -98,9 +97,9 @@ test('packSpriteLayer flags fewer than two rows as sorted when it has a painter'
   }
 });
 
-// E-456: the glow split's one pass writes the lists and the particle count the two filtered fills and the counting
-// loop wrote, and lists of different lengths keep each filter's own cap.
-test('splitGlowQueueIndices matches the two filtered fills and the particle count', async () => {
+// E-456: the glow split writes the lists of the two filtered fills, and lists of different lengths keep each filter's
+// own cap.
+test('splitGlowQueueIndices matches the two filtered fills', async () => {
   const { fillQueueIndices, splitGlowQueueIndices } = await import('../../src/render/gpuQueueLayout.js');
   let seed = 0x456;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -122,13 +121,11 @@ test('splitGlowQueueIndices matches the two filtered fills and the particle coun
     const refG = new Uint32Array(c.lenG);
     const ne = fillQueueIndices(type, c.count, -1, 3, refE);
     const ng = fillQueueIndices(type, c.count, 3, -1, refG);
-    let np = 0;
-    for (let k = 0; k < ne; k++) if (type[refE[k]] === 1) np++;
     const idxE = new Uint32Array(c.lenE);
     const idxG = new Uint32Array(c.lenG);
-    const out = new Int32Array(3);
+    const out = new Int32Array(2);
     assert.equal(splitGlowQueueIndices(type, c.count, idxE, idxG, out), ne, JSON.stringify(c));
-    assert.deepEqual(Array.from(out), [ne, ng, np], JSON.stringify(c));
+    assert.deepEqual(Array.from(out), [ne, ng], JSON.stringify(c));
     assert.deepEqual(Array.from(idxE.subarray(0, ne)), Array.from(refE.subarray(0, ne)), JSON.stringify(c));
     assert.deepEqual(Array.from(idxG.subarray(0, ng)), Array.from(refG.subarray(0, ng)), JSON.stringify(c));
   }

@@ -1,5 +1,5 @@
 // E-129: pool slot ids sized by the pool's maximum. poolSlotWidth.js's thresholds, and the free lists of the
-// particle, decoration and bullet pools (SharedAtomicPool with slotIdsFromMax):
+// decoration and bullet pools (SharedAtomicPool with slotIdsFromMax):
 // - up to 65 535 slots each binds the u16 Treiber stack it always had: a Uint16Array of links, an 8-byte head,
 //   popU16 / popIndicesU16 / pushU16 / resetU16, the head packed (tag << 16) | (index + 1), and a sequence of
 //   acquires and returns gives the indices the bare u16 functions give on a copy of the same buffers;
@@ -12,7 +12,6 @@ import assert from 'node:assert/strict';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Joint } from '../../src/core/joint.js';
-import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import {
   getFreeListCount,
   popFl4,
@@ -33,7 +32,7 @@ import {
 } from '../../src/util/poolSlotWidth.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 
-const POOLS = [ParticleEmitter, DecorationPool, BulletPool];
+const POOLS = [DecorationPool, BulletPool];
 
 test('poolSlotWidth: 16-bit up to 65 535 slots, 32-bit past it, up to the FL4 ceiling', () => {
   assert.equal(MAX_POOL_SLOTS_U16, 65535);
@@ -104,7 +103,6 @@ test('past 65 535 slots each pool binds FL4: every slot once, returned, acquired
     assert.ok(Pool.freeList instanceof Uint32Array && Pool.freeList.length === n, `${Pool.poolName}: Uint32 links`);
     assert.equal(Pool.freeListTop.length, 4, `${Pool.poolName}: a 16-byte head`);
     assert.equal(Pool._popSlot, popFl4);
-    if (Pool === ParticleEmitter) assert.ok(Pool._acquireBatch instanceof Uint32Array, 'the emit batch is 32-bit');
     const seen = new Uint8Array(n);
     const batch = new Uint32Array(997);
     let count = 0;
@@ -134,7 +132,6 @@ test('past 65 535 slots each pool binds FL4: every slot once, returned, acquired
     assert.ok([...again].every((i) => i % 3 === 0) && again.has(199998), 'the returned slots, past 65 535 too');
     Pool.reset();
     assert.equal(Pool._popSlot, popU16, `${Pool.poolName}: reset rebinds the u16 stack`);
-    if (Pool === ParticleEmitter) assert.ok(Pool._acquireBatch instanceof Uint16Array);
   }
 });
 

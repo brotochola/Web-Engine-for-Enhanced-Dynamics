@@ -170,8 +170,6 @@ export class PixiCustomLayers {
       (data.liquidFunMaxCount | 0) ||
       (this.worker.config?.physics?.liquidFun?.maxCount | 0) ||
       10000;
-    const particleMax =
-      (this.worker.config?.particle?.maxParticles | 0) || 0;
 
     const layerMetas = metadata.layers;
     for (let mi = 0; mi < layerMetas.length; mi++) {
@@ -309,7 +307,7 @@ export class PixiCustomLayers {
       let splatBatch = null;
       if (isLfDensity) {
         splatBatch = new LiquidFunDensitySplat({
-          capacity: Math.max(1, lfMax + particleMax),
+          capacity: Math.max(1, lfMax),
           label: `lf-splat-${layerName}`,
           blendMode: containerBlend,
           useWebGpu: this.worker._useWebGpu,

@@ -109,12 +109,12 @@ float travel(float p0, float v0, float a, float d, float t) {
   return p0 + terminal * t + (v0 - terminal) * (1.0 - exp(-d * t)) / d;
 }
 
-// The floor of a heighted particle, the CPU's rule (wasm/particleIntegrate.c) from its birth and its age: the numbers
-// are gpuParticleLayout.js GPU_FLOOR and GPU_FLIGHT, and gpuParticleLanding.js walks the same flights for the decals.
+// The floor of a heighted particle, from its birth and its age: the numbers are gpuParticleLayout.js GPU_FLOOR and
+// GPU_FLIGHT, and gpuParticleLanding.js walks the same flights for the decals.
 //
 // The whole frames a flight takes from height z0 at speed vz to the floor; 1e9: it does not come down. Without drag,
 // the root of travel(); with it, Newton from the sooner of two bounds: the flight without drag, and the line it falls
-// along in the end (4 steps: within 2e-5 frames, 5e-3 in float32). Whole, as the CPU steps: the count of frames makes
+// along in the end (4 steps: within 2e-5 frames, 5e-3 in float32). Whole: a flight is stepped, and the count of frames makes
 // the speed it lands at. An end on a whole frame is that frame, whichever way a float rounds it.
 float flightFrames(float z0, float vz, float g, float d) {
   bool dragged = d >= 1e-5;
@@ -144,7 +144,7 @@ vec3 floorWalk(float t, float z0, float vz, float g, float d, uint floorBits) {
   uint bounces = (floorBits >> 12u) & 15u;
   float friction = float((floorBits >> 16u) & 127u) / 100.0;
   float bounciness = float((floorBits >> 24u) & 127u) / 100.0;
-  float euler = d < 1e-5 ? g : 0.0; // the CPU's frame takes gravity from vz before it moves; a dragged flight is exact
+  float euler = d < 1e-5 ? g : 0.0; // a frame takes gravity from vz before it moves; a dragged flight is exact
   float weakest = max(2.0002 * g, 0.050005);
   float run = 0.0;
   float ground = 1.0; // the share of its ground speed it has left
@@ -236,7 +236,7 @@ void main() {
       x = x0 + vx * walk.x;
       y = y0 + vy * walk.x;
       z = walk.y;
-      // It lands, as on the CPU, the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
+      // It lands the frame after it came to rest. Then it is gone (despawnOnGroundContact); or holds
       // still for 16 frames, until its decal is in its place (stayOnTheFloor); or fades (fadeOnTheFloor); or lies
       // there.
       float landed = min(age, (t - walk.z + 1.0) * 16.67);
@@ -305,7 +305,7 @@ void main() {
     if (f == 1u) anim = int(ids.w);
     else anim = int((f & 1u) == 1u ? (pair >> 16u) : (pair & 65535u));
   }
-  // Animation index (as CPU particles store it) -> the atlas lookup's texture id.
+  // Animation index -> the atlas lookup's texture id.
   ivec2 animSize = textureSize(uAnimStart, 0);
   int tid = -1;
   if (anim < animSize.x * animSize.y) tid = int(texelFetch(uAnimStart, ivec2(anim % animSize.x, anim / animSize.x), 0).r + 0.5);

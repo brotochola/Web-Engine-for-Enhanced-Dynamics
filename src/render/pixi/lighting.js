@@ -556,7 +556,7 @@ export class PixiLighting {
   }
 
   /**
-   * The light pass into the light's target, and what draws into it after (the LiquidFun and the particle lights), then the
+   * The light pass into the light's target, and what draws into it after (the LiquidFun lights), then the
    * unshaded pass.
    * @param {import('./lightTick.js').PixiLightTick|null} [tick] DX-LIGHTTICK: on a frame whose tick computes no light, the
    *   target as computed moved with the camera instead (followCamera); a hidden lighting layer computes it on the first

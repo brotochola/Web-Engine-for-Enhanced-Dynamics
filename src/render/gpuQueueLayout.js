@@ -59,7 +59,6 @@ export const GPU_HDR_STAMP = 3;
  * records Pixi's ways table takes by key (src/render/pixi/casterWays.js). Was the light cookies' count until E-531.
  */
 export const GPU_HDR_CASTER_WAYS = 4;
-export const GPU_HDR_PARTICLE = 5;
 export const GPU_HDR_FLAGS = 6;
 export const GPU_HDR_VERSION = 7;
 export const GPU_HDR_STATIC_GEN = 8;
@@ -407,7 +406,6 @@ export function clearGpuQueueHeader(header) {
   header[GPU_HDR_SUN] = 0;
   header[GPU_HDR_STAMP] = 0;
   header[GPU_HDR_CASTER_WAYS] = 0;
-  header[GPU_HDR_PARTICLE] = 0;
   header[GPU_HDR_FLAGS] = 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;
   header[GPU_HDR_STATIC_GEN] = 0;
@@ -429,7 +427,6 @@ export function writeGpuQueueHeader(header, counts, flags) {
   header[GPU_HDR_SUN] = counts.sun | 0;
   header[GPU_HDR_STAMP] = counts.stamp | 0;
   header[GPU_HDR_CASTER_WAYS] = counts.casterWays | 0;
-  header[GPU_HDR_PARTICLE] = counts.particle | 0;
   header[GPU_HDR_FLAGS] = flags | 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;
   header[GPU_HDR_STATIC_GEN] = counts.staticGen | 0;
@@ -515,7 +512,6 @@ export function makePackContext(q, opts, capacity, out) {
     : count > capacity && !filterTypes
       ? capacity
       : count;
-  ctx.particleCount = 0;
   return ctx;
 }
 
@@ -582,31 +578,25 @@ export function fillQueueIndices(typeArr, count, includeType, excludeType, outId
 
 /** The light glows' row type in the render queue (the glow split's filter). */
 const GLOW_ROW_TYPE = 3;
-/** Particle rows, which the split counts among the entity rows. */
-const PARTICLE_ROW_TYPE = 1;
 
 /**
- * E-456: the glow split in one pass over the queue. Writes the entity list (every row but the light glows), the glow
- * list (the glows) and counts the particle rows of the entity list: out[0], out[1], out[2]. It replaces two filtered
- * fillQueueIndices calls and a counting loop, three reads of every row a frame (12.7 % of Pixi in keyedPackStressScene
- * with the G-buffer on). The lists and counts are the ones those three wrote.
+ * E-456: the glow split in one pass over the queue. Writes the entity list (every row but the light glows) and the glow
+ * list (the glows), their counts in out[0] and out[1]: the lists two filtered fillQueueIndices calls write, in one read
+ * of every row a frame instead of two.
  */
 export function splitGlowQueueIndices(typeArr, count, idxE, idxG, out) {
-  // Lists of different lengths cap the two filters differently: the three passes keep that exact.
-  if (!typeArr || !idxG || idxG.length !== idxE.length) return splitGlowThreePasses(typeArr, count, idxE, idxG, out);
+  // Lists of different lengths cap the two filters differently: the two passes keep that exact.
+  if (!typeArr || !idxG || idxG.length !== idxE.length) return splitGlowTwoPasses(typeArr, count, idxE, idxG, out);
   const cap = idxE.length;
   const nSrc = count | 0;
   const limit = nSrc < cap ? nSrc : cap;
   let ne = 0;
   let ng = 0;
-  let np = 0;
   for (let i = 0; i < limit; i++) {
-    const t = typeArr[i];
-    if (t === GLOW_ROW_TYPE) {
+    if (typeArr[i] === GLOW_ROW_TYPE) {
       idxG[ng++] = i;
     } else {
       idxE[ne++] = i;
-      if (t === PARTICLE_ROW_TYPE) np++;
     }
   }
   // After the loop, not before: a builtin call between the list's first use and the loop made TurboFan re-check its
@@ -615,22 +605,14 @@ export function splitGlowQueueIndices(typeArr, count, idxE, idxG, out) {
   _identityRows.delete(idxG);
   out[0] = ne;
   out[1] = ng;
-  out[2] = np;
   return ne;
 }
 
-/** The glow split as it was (two filtered fills and the particle count), for lists of different lengths. */
-function splitGlowThreePasses(typeArr, count, idxE, idxG, out) {
+/** The glow split with two filtered fills, for lists of different lengths. */
+function splitGlowTwoPasses(typeArr, count, idxE, idxG, out) {
   const ne = fillQueueIndices(typeArr, count, -1, GLOW_ROW_TYPE, idxE);
   const ng = idxG ? fillQueueIndices(typeArr, count, GLOW_ROW_TYPE, -1, idxG) : 0;
-  let np = 0;
-  if (typeArr) {
-    for (let k = 0; k < ne; k++) {
-      if (typeArr[idxE[k]] === PARTICLE_ROW_TYPE) np++;
-    }
-  }
   out[0] = ne;
   out[1] = ng;
-  out[2] = np;
   return ne;
 }

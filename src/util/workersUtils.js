@@ -27,6 +27,7 @@ export const RENDERER_STATS = Object.freeze({
   DECORATION_SPRITES: 4,
   VISIBLE_DECORATIONS: 5,
   VISIBLE_ENTITIES: 6,
+  /** GPU particles drawn this frame (always on: the benches' load key of a scene's particles). */
   VISIBLE_PARTICLES: 7,
   ACTIVE_DECORATIONS: 8,
   MSG_MS: 9,
@@ -103,27 +104,24 @@ export const RENDERER_STATS = Object.freeze({
 
 /**
  * Particle Worker Stats Schema
- * Single particle worker with particle counts.
+ * Single particle worker. GPU particles are counted where they are drawn: RENDERER_STATS.VISIBLE_PARTICLES.
  */
 export const PARTICLE_STATS = Object.freeze({
   FPS: 0,
-  ACTIVE_PARTICLES: 1,
-  TOTAL_PARTICLES: 2,
-  PARTICLES_STAMPED: 3,
-  FLASHES_UPDATED: 4,
-  DECAL_STAMP_MS: 5,
-  ACTIVE_ENTITIES: 6,
-  TOTAL_ENTITIES: 7,
-  MSG_MS: 8,
-  BUILD_ACTIVE_VISIBLE_MS: 9,
-  PARTICLE_PHYSICS_MS: 10,
-  STEP_MS: 11,
-  ACTIVE_BULLETS: 12,
-  ACTIVE_DECORATIONS: 13,
+  /** Decals stamped this frame: the particles' that landed and the other threads' Decal.stamp calls. */
+  PARTICLES_STAMPED: 1,
+  FLASHES_UPDATED: 2,
+  DECAL_STAMP_MS: 3,
+  ACTIVE_ENTITIES: 4,
+  TOTAL_ENTITIES: 5,
+  MSG_MS: 6,
+  STEP_MS: 7,
+  ACTIVE_BULLETS: 8,
+  ACTIVE_DECORATIONS: 9,
   /** Wall ms blocked on a sibling inside the step. See E-01. */
-  WAIT_MS: 14,
+  WAIT_MS: 10,
   /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
-  IDLE_MS: 15,
+  IDLE_MS: 11,
   /**
    * E-37. Flowfields actually COMPUTED this frame, not requested.
    *
@@ -138,9 +136,9 @@ export const PARTICLE_STATS = Object.freeze({
    * and only this one is the expensive one. Same reasoning as E-02's `ENTITIES_PROCESSED`
    * vs `VISIBLE_ENTITIES` pair.
    */
-  FLOWFIELDS_COMPUTED: 16,
+  FLOWFIELDS_COMPUTED: 12,
   /** E-37. Paths actually computed this frame. See FLOWFIELDS_COMPUTED. */
-  PATHS_COMPUTED: 17,
+  PATHS_COMPUTED: 13,
   /**
    * E-37. Flowfield requests serviced this frame, hits and misses alike.
    *
@@ -149,9 +147,9 @@ export const PARTICLE_STATS = Object.freeze({
    * `fill()`s and E-11 is real. One ratio instead of two raw counters, because the two
    * numbers are not interpretable on their own.
    */
-  FLOWFIELDS_SERVICED: 18,
-  STRIDE_FLOATS: 19,
-  BUFFER_SIZE: 19 * 4,
+  FLOWFIELDS_SERVICED: 14,
+  STRIDE_FLOATS: 15,
+  BUFFER_SIZE: 15 * 4,
 });
 
 export { PHYSICS_STATS };
@@ -240,7 +238,7 @@ export const LOGIC_STATS = Object.freeze({
 export const PRE_RENDER_STATS = Object.freeze({
   FPS: 0,
   VISIBLE_ENTITIES: 1,
-  VISIBLE_PARTICLES: 2,
+  VISIBLE_PARTICLES: 2, // LiquidFun's: GPU particles never enter the queue
   VISIBLE_DECORATIONS: 3,
   SHADOWS_UPDATED: 4,
   RENDER_QUEUE_SIZE: 5,
@@ -474,15 +472,12 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       LOAD_STAT,
       { key: 'FPS', label: 'Fps', format: fmtFps },
       { key: 'DECAL_STAMP_MS', label: 'Stamp', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'PARTICLE_PHYSICS_MS', label: 'Sim', format: fmtMs, kind: STAT_KIND.TIME },
       // E-37. COMPUTED / SERVICED is the flowfield LRU miss rate; the panel shows both
       // because either alone is not interpretable.
       { key: 'FLOWFIELDS_COMPUTED', label: 'FlowCalc', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'FLOWFIELDS_SERVICED', label: 'FlowReq', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'PATHS_COMPUTED', label: 'PathCalc', format: fmtNum, kind: STAT_KIND.COUNT },
-      { key: 'BUILD_ACTIVE_VISIBLE_MS', label: 'Lists', format: fmtMs, kind: STAT_KIND.TIME },
       REST_STAT,
-      { key: 'ACTIVE_PARTICLES', label: 'Active', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'PARTICLES_STAMPED', label: 'Stamped', format: fmtNum, kind: STAT_KIND.COUNT },
     ],
   },

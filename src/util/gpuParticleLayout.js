@@ -126,8 +126,8 @@ export const GPU_FLOOR = Object.freeze({
 });
 
 /**
- * The floor's rule, the CPU's (wasm/particleIntegrate.c) in closed form: gpuParticleLanding.js and both shaders hold
- * these numbers. A flight ends on the first whole frame at the floor, as the CPU steps it: a rebound's speed is
+ * The floor's rule, a stepped flight's in closed form (tests/reference/steppedParticles.mjs steps one):
+ * gpuParticleLanding.js and both shaders hold these numbers. A flight ends on the first whole frame at the floor: a rebound's speed is
  * gravity times that count of frames, so a fraction of one would change the height of the next bounce, and with it how
  * many there are.
  */
@@ -225,7 +225,7 @@ export function gpuLayerLayout(capacities) {
   return { bytes: Math.max(64, at), rings };
 }
 
-/** Frames of age per ms: the unit CPU particles move in (velocities per frame, gravity per frame²). */
+/** Ms a frame of age: the unit of an emit's speeds (px/frame) and gravity (px/frame²). */
 export const GPU_FRAME_MS = 16.67;
 
 /**

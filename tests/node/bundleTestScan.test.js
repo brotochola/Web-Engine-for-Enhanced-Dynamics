@@ -29,12 +29,12 @@ test('named import missing from the bundle is skipped', () => {
 });
 
 test("a worker thread's script is scanned too (N-72)", () => {
-  // particleIntegrateWasm.test.js imports nothing from src/; its worker helper does, and runs under the
+  // spatialKeptRowSkip.test.js imports nothing from src/; its worker helper does, and runs under the
   // same remap, so a bundle without those exports must skip the test rather than fail it.
-  const file = fileURLToPath(new URL('./particleIntegrateWasm.test.js', import.meta.url));
+  const file = fileURLToPath(new URL('./spatialKeptRowSkip.test.js', import.meta.url));
   const result = classifyTestPath(file, { repoRoot, exportNames: new Set(['Decal']) });
   assert.equal(result.ok, false);
-  assert.match(result.reason, /missing .*ParticleComponent/);
+  assert.match(result.reason, /missing .*createSpatialPublishMemory/);
 });
 
 test('readFile of a src/ path is skipped', () => {

@@ -12,8 +12,8 @@
  *     with only the marks of the particle rows the first call sent nothing for cleared: what those marks cost, warm;
  *   - `--mode touch`: before the call, the key column read at every 16th of the frame's queue rows (one word a cache
  *     line) and that walk's time, then the call's: the pack's time with the key lines brought over first;
- *   - E-566, `--mode alternate`: every other keyed frame, before the call, every keyed particle row's mark set (as E-492
- *     marked them all; put back after the call), so one battle times the frames as pre-render marked them against the
+ *   - E-566, `--mode alternate`: every other keyed frame, before the call, every keyed LiquidFun row's mark set (put
+ *     back after the call), so one battle times the frames as pre-render marked them against the
  *     same frames with every particle marked, each a first call where pre-render left the rows (the setting walk reads
  *     the type column and writes the particle rows' keys, which brings those key lines over for the marked side only);
  *     the two kinds of frame are reported apart;
@@ -25,7 +25,7 @@
  *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
  *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked;
  *     and how often a marked row's key is above the marked row's before it in the queue's order;
- *   - E-566: the marked particle rows (type 1, keyed: CPU particles and LiquidFun's) and how many of them the call sent
+ *   - E-566: the marked particle rows (type 1, keyed: LiquidFun's) and how many of them the call sent
  *     (their key in its updates or texture updates: their statics changed) or left (the texture held them already);
  *   - E-361: the keyed sprite rows (type 0) unmarked, texture-only marks (sent as a texture update, or held already),
  *     full marks (sent whole, sent as their texture word alone, or held already), and the updates and texture updates a
@@ -192,7 +192,7 @@ function installInWorker({ mode }) {
           const texAt = texHeldByte > 0 ? texHeldByte >>> 2 : (heldByte >>> 2) + 6;
           const texStride = texHeldByte > 0 ? 1 : 12;
           const tex = P.q.textureId;
-          let tu = u32[r + 2];
+          let tu = u32[r + 1];
           for (let j = 0; j < texCleared; j++) {
             const i = P.forcedRows[j];
             const w = (u32[keyAt + i] | KEY_CHANGED | KEY_TEX_ONLY) >>> 0;
@@ -207,7 +207,7 @@ function installInWorker({ mode }) {
               u32[texAt + s * texStride] = texW;
             }
           }
-          u32[r + 2] = tu;
+          u32[r + 1] = tu;
         }
       }
       // E-566: the keys the call sent (its updates, KEYED_ROW_WORDS u32 with the key at word 12, then its texture updates,
@@ -218,13 +218,13 @@ function installInWorker({ mode }) {
       const stamp = ++P.stamp;
       {
         const r = resultsByte >>> 2;
-        const ups = u32[r + 1];
+        const ups = u32[r];
         const upAt = updatesByte >>> 2;
         for (let j = 0; j < ups; j++) {
           const s = u32[upAt + j * 16 + 12];
           if (s < keys) P.sentStamp[s] = stamp;
         }
-        const tus = texByte ? u32[r + 2] : 0;
+        const tus = texByte ? u32[r + 1] : 0;
         const tuAt = texByte >>> 2;
         for (let j = 0; j < tus; j++) {
           const s = u32[tuAt + j * 2];
@@ -246,11 +246,10 @@ function installInWorker({ mode }) {
         const save0 = u32[r];
         const save1 = u32[r + 1];
         const save2 = u32[r + 2];
-        const save3 = u32[r + 3];
         const t1 = performance.now();
         call();
         P.repeatMs += performance.now() - t1;
-        if (u32[r + 1] !== 0 || u32[r + 2] !== 0) P.repeatSent = (P.repeatSent | 0) + 1;
+        if (u32[r] !== 0 || u32[r + 1] !== 0) P.repeatSent = (P.repeatSent | 0) + 1;
         // Then once more with no row marked (the key column's marks cleared for the call, then put back): the draw-order
         // loop alone, warm, and the rows without a key (which the held words already hold).
         const rows = P.q && P.q.count ? P.q.count | 0 : n;
@@ -278,7 +277,6 @@ function installInWorker({ mode }) {
         u32[r] = save0;
         u32[r + 1] = save1;
         u32[r + 2] = save2;
-        u32[r + 3] = save3;
       }
       P.calls++;
       P.rows += n;

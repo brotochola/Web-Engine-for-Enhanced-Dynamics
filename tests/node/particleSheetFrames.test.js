@@ -1,8 +1,8 @@
-// A particle of one frame of a sheet (emit's spritesheet + animation + frame, a list of them cycled over its life, or a
-// frame's own name as texture) is that frame on screen. Its texture id is the frame's, past the animations' (the ids the
-// decals number frames with), and what maps ids to pictures held the animations alone: a particle drew nothing in its
-// place, a mesh neither. The atlas installed by the real Scene, with decals and without, the ids emit writes, and the
-// renderer's table from an id to its picture.
+// A frame of a sheet as a picture of its own (a particle's, a decoration's or a mesh's texture: emit's spritesheet +
+// animation + frame, a list of them cycled over its life, or the frame's own name) is that frame on screen. Its texture id
+// is past the animations' (the ids the decals number frames with), and what maps ids to pictures once held the animations
+// alone: a particle drew nothing in its place, a mesh neither. The atlas installed by the real Scene, with decals and
+// without: the ids emit writes, the renderer's table from an id to its picture, and pre-render's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -13,6 +13,7 @@ import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Scene } from '../../src/core/scene.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { GPU_RECIPE, GPU_RECIPE_WORDS } from '../../src/util/gpuParticleLayout.js';
 import { atlasJson, installAtlas } from '../helpers/atlas.mjs';
 import { _paint, bindMeshPaint } from '../../src/render/colliderFillBatch.js';
@@ -77,6 +78,13 @@ for (const decals of [true, false]) {
     } finally {
       GpuParticles.reset();
       Layer.reset();
+    }
+  });
+
+  test(`pre-render's texture metadata maps a frame's id to that frame, decals ${decals ? 'on' : 'off'}`, { concurrency: false }, () => {
+    const { meta, textureOf } = install(decals);
+    for (const [name, frame] of [['rock1', 'rock1'], ['civil1_hurt_2', 'civil1_hurt_2'], ['civil1_hurt_3', 'civil1_hurt_3'], ['civil1_walk_0', 'civil1_walk_0'], ['civil1_walk', 'civil1_walk_0']]) {
+      assert.equal(textureOf[meta.animationFrameStart[SpriteSheetRegistry.getTextureId(name)]], frame, name);
     }
   });
 }

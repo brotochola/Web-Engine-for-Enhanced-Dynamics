@@ -3,7 +3,7 @@
 // blocks, both queue buffers, the collector, the animation state; see renderQueueMemoryRegions). emit_rows
 // writes the full emit's sprite and decoration rows with the JS's bits (W4d: the bullet and trail rows too, when
 // BulletComponent is in the memory, writeEmitBulletColumns; the glow rows when LightEmitter is, writeEmitGlowColumns; the
-// particle rows when ParticleComponent is, writeEmitParticleColumns; the LiquidFun rows when its render buffer is,
+// LiquidFun rows when its render buffer is,
 // writeEmitLiquidFunColumns); the rows of other types, the play-once ends and the
 // missing textures come back as lists, and pre-render acts on them in JS.
 // W4c: persist_frame (the check and the poses-only pass in one walk, E-116) and persist_remember are the
@@ -44,8 +44,7 @@ export const EMIT_SLOTS = [
   'bActive', 'bX', 'bY', 'bStartX', 'bStartY', 'bOffsetY', 'bScale', 'bAlpha', 'bTint', 'bTexture',
   'bSpriteRotC', 'bSpriteRotS', 'bRotC', 'bRotS', 'bTrailWidth', 'bAnchorX', 'bAnchorY', 'bTrailTexture',
   'lColor', 'lBrightness', 'lRadius', 'lGlowOffset', 'lGlow', 'tX', 'tY', 'lGlowTexture',
-  'pcX', 'pcY', 'pcZ', 'pcScaleX', 'pcScaleY', 'pcFlipX', 'pcFlipY', 'pcRotC', 'pcRotS', 'pcAlpha', 'pcTint',
-  'pcTexture', 'pcFlat', 'pcView', 'pcWhiteTexture', 'eParams',
+  'lfWhiteTexture', 'eParams',
   'lfX', 'lfY', 'lfScaleX', 'lfScaleY', 'lfAlpha', 'lfBaseAlpha', 'lfRotC', 'lfRotS', 'lfTint', 'lfTexture',
   'lfPrevX', 'lfPrevY', 'lfPrevCount',
   'qKey',
@@ -71,8 +70,6 @@ export const EMIT_SLOTS = [
   // N-450: DecorationComponent.depthFootDy, for the depth foot codes of the decoration rows that are no face (0: the
   // camera draws no pixel depth).
   'dDepthFoot',
-  // E-492: the key of particle slot 0 and how many particle slots are keyed (values; 0: particle rows keyless).
-  'pKeyBase', 'pKeyedCount',
   // DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; sRate above is animationRate) and the frame's
   // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
   // animStart and animWord), 0 where Pixi does not pick the frames.
@@ -117,8 +114,7 @@ export const EMIT_WARN_NO_ANIM = 0;
 export const EMIT_WARN_NO_START = 1;
 export const EMIT_WARN_DECO_START = 2;
 export const EMIT_WARN_BULLET_START = 3;
-export const EMIT_WARN_PARTICLE_START = 4;
-export const EMIT_WARN_LF_START = 5;
+export const EMIT_WARN_LF_START = 4;
 
 /** The component columns the kernel reads, by slot: [slot, component field]. */
 export const EMIT_SPRITE_COLUMNS = [
@@ -162,12 +158,6 @@ export const EMIT_GLOW_COLUMNS = [
   ['lGlowOffset', 'glowOffsetY'], ['lGlow', 'glow'], ['lOffsetX', 'offsetX'], ['lOffsetY', 'offsetY'],
   ['lGlowRadius', 'glowRadius'],
 ];
-/** The particle rows' ParticleComponent columns, by slot; flat and viewMode may be missing (emitSpriteQueue tests them). */
-export const EMIT_PARTICLE_COLUMNS = [
-  ['pcX', 'x'], ['pcY', 'y'], ['pcZ', 'z'], ['pcScaleX', 'scaleX'], ['pcScaleY', 'scaleY'], ['pcFlipX', 'flipX'],
-  ['pcFlipY', 'flipY'], ['pcRotC', 'rotC'], ['pcRotS', 'rotS'], ['pcAlpha', 'alpha'], ['pcTint', 'tint'], ['pcTexture', 'textureId'],
-];
-export const EMIT_PARTICLE_OPTIONAL_COLUMNS = [['pcFlat', 'flat'], ['pcView', 'viewMode']];
 /** The LiquidFun rows' render buffer columns, by slot (pre-render's liquidFun views; baseAlpha may be missing). */
 export const EMIT_LF_COLUMNS = [
   ['lfX', 'x'], ['lfY', 'y'], ['lfScaleX', 'scaleX'], ['lfScaleY', 'scaleY'], ['lfAlpha', 'alpha'], ['lfRotC', 'rotC'],
@@ -219,7 +209,7 @@ export async function bindPreRenderEmit(memory, emit) {
     layout: emit,
     table,
     tableByte: emit.tableByte,
-    // The emit's doubles (E_PARAMS), written with the particle columns.
+    // The emit's doubles (E_PARAMS), written with the LiquidFun columns.
     params: new Float64Array(buffer, emit.paramsByte, EMIT_PARAM_DOUBLES),
     // [piece instances (DX-GPUANIM phase 6: the roots the GPU expands), warnings, a tiled sprite, rows left to the JS];
     // persist_frame's own words (persistFrameWasm).
@@ -244,10 +234,6 @@ export async function bindPreRenderEmit(memory, emit) {
     // changed a static (its counter, lfStaticsSeen), Pixi asked for every statics again, or the texture tables changed.
     lfCheckedByte: emit.keyHeaderByte >= 0 && emit.lfCheckedByte >= 0 ? emit.lfCheckedByte : -1,
     lfCmpEpoch: 1,
-    // E-492: its particles, by slot past the keyed LiquidFun particles (0: keyless), every row marked (Pixi's keyed
-    // pack sends what its texture does not hold).
-    pKeyBase: (emit.entities | 0) + (emit.keyedDecorations | 0) + (emit.keyedLiquidFun | 0),
-    pKeyedCount: emit.keyHeaderByte >= 0 ? emit.keyedParticles | 0 : 0,
     lfStaticsSeen: -1,
     // E-312: the change frames' regions (-1: none) and the frames the next main-queue emit marks keys with (the queue
     // frame it writes and Pixi's last keyed one: setEmitKeyFrames).
@@ -499,13 +485,12 @@ function putSlot(b, slot, view, optional) {
  * @returns {boolean} false when a column the kernel needs is not in the memory: the JS emits the frame
  */
 export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, source) {
-  // N-220: the frame starts with the bullets', glows', particles' and LiquidFun's gates shut; each of their writers
+  // N-220: the frame starts with the bullets', glows' and LiquidFun's gates shut; each of their writers
   // (writeEmitBulletColumns …) opens its own. A table only this function wrote (the persist path's callers, a harness)
   // read whatever an earlier frame left there: an address past the memory trapped emit_rows in trail_row.
   const t = b.table;
   t[SLOT.bActive] = 0;
   t[SLOT.lColor] = 0;
-  t[SLOT.pcX] = 0;
   t[SLOT.lfX] = 0;
   if (!putSlot(b, 'cType', source.collectorType) || !putSlot(b, 'cIndex', source.collectorIndex) || !putSlot(b, 'cY', source.collectorY)) return false;
   if (!putSlot(b, 'stashX', source.stashX) || !putSlot(b, 'stashY', source.stashY) || !putSlot(b, 'stashRc', source.stashRotC) || !putSlot(b, 'stashRs', source.stashRotS)) return false;
@@ -568,10 +553,6 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.lfKeyedCount] = lfKeyed ? b.lfKeyedCount : 0;
   b.table[SLOT.lfChecked] = lfKeyed && b.lfCheckedByte >= 0 ? b.lfCheckedByte : 0;
   b.table[SLOT.lfCmpEpoch] = b.lfCmpEpoch;
-  // E-492: and its particle rows by slot.
-  const pKeyed = keyed && b.pKeyedCount > 0;
-  b.table[SLOT.pKeyBase] = pKeyed ? b.pKeyBase : 0;
-  b.table[SLOT.pKeyedCount] = pKeyed ? b.pKeyedCount : 0;
   // E-312: the change frames and the frames (keyed queues only; 0 keeps the old marks, this frame's changes alone).
   b.table[SLOT.kChange] = keyed && b.keyChangeByte >= 0 ? b.keyChangeByte : 0;
   b.table[SLOT.dChange] = decoKeyed && b.decoChangeByte >= 0 ? b.decoChangeByte : 0;
@@ -652,29 +633,6 @@ export function writeEmitGlowColumns(b, LightEmitter, Transform, glowTexture) {
 }
 
 /**
- * The particle rows' columns, their default texture and the zenithal terms, after writeEmitColumns: ParticleComponent
- * in the memory (the particle memory placed in it), or pcX 0 and emit_rows lists the particle rows for the JS.
- * @param {number} whiteTexture a particle's texture when its textureId is 0 (_resolveBuiltinTextureId('_whiteCircle'))
- * @param {number} maxHeight pre-render's zenithalMaxHeight
- * @param {number} scaleFactor zenithalScaleFactor
- * @param {number} alphaFade zenithalAlphaFade
- * @returns {boolean} whether the kernel writes the particle rows this frame
- */
-export function writeEmitParticleColumns(b, ParticleComponent, whiteTexture, maxHeight, scaleFactor, alphaFade) {
-  let ok = true;
-  for (let k = 0; ok && k < EMIT_PARTICLE_COLUMNS.length; k++) ok = putSlot(b, EMIT_PARTICLE_COLUMNS[k][0], ParticleComponent[EMIT_PARTICLE_COLUMNS[k][1]]);
-  for (let k = 0; ok && k < EMIT_PARTICLE_OPTIONAL_COLUMNS.length; k++) {
-    ok = putSlot(b, EMIT_PARTICLE_OPTIONAL_COLUMNS[k][0], ParticleComponent[EMIT_PARTICLE_OPTIONAL_COLUMNS[k][1]], true);
-  }
-  b.table[SLOT.pcWhiteTexture] = whiteTexture;
-  b.params[0] = maxHeight;
-  b.params[1] = scaleFactor;
-  b.params[2] = alphaFade;
-  if (!ok) b.table[SLOT.pcX] = 0;
-  return ok;
-}
-
-/**
  * The LiquidFun rows' columns, after writeEmitColumns: the render buffer's (`lf`, pre-render's liquidFun views; x, y
  * and alpha may view LiquidFun's heap) and the previous positions, all in the memory, or lfX 0 and emit_rows declines
  * a frame with a LiquidFun row.
@@ -683,7 +641,7 @@ export function writeEmitParticleColumns(b, ParticleComponent, whiteTexture, max
  * @param {Float32Array | null} prevY _prevLfY
  * @param {number} prevCount the rows to interpolate from prevX and prevY (0: none)
  * @param {number} poseAlpha the interpolation's alpha (_poseAlpha)
- * @param {number} whiteTexture a particle's texture when its textureId is 0
+ * @param {number} whiteTexture a particle's texture when its textureId is 0 (_resolveBuiltinTextureId('_whiteCircle'))
  * @returns {boolean} whether the kernel writes the LiquidFun rows this frame
  */
 export function writeEmitLiquidFunColumns(b, lf, prevX, prevY, prevCount, poseAlpha, whiteTexture) {
@@ -709,8 +667,8 @@ export function writeEmitLiquidFunColumns(b, lf, prevX, prevY, prevCount, poseAl
     b.table[SLOT.lfPrevY] = 0;
   }
   b.table[SLOT.lfPrevCount] = ok ? prevCount : 0;
-  b.table[SLOT.pcWhiteTexture] = whiteTexture;
-  b.params[3] = poseAlpha;
+  b.table[SLOT.lfWhiteTexture] = whiteTexture;
+  b.params[0] = poseAlpha;
   if (!ok) b.table[SLOT.lfX] = 0;
   return ok;
 }

@@ -1,6 +1,6 @@
 # Layer Routing & Scenery API
 
-How any renderable type (entity, particle, decoration, bullet, light glow) can target any rendering layer, and how scenery (cover, tiling, tilemap) is a scene-owned layer kind.
+How any renderable type (entity, decoration, bullet, light glow, LiquidFun particle) can target any rendering layer, where a `ParticleEmitter` particle goes, and how scenery (cover, tiling, tilemap) is a scene-owned layer kind.
 
 ---
 
@@ -68,21 +68,20 @@ Parallax is a property (0 = glued to camera, 1 = world), not a kind. Cover keeps
 
 Every renderable carries a **Uint16 `layerMask`**: bit `i` means subscribed to layer `i`. `Layer.resolveSubscriptions({ layer }` / `{ layers })` builds that mask. Each layer still decides what the bit means (sprite queue, density splat, compute pack).
 
-Omit `layer`/`layers` → entities bit. `layers: []` on particles → mask 0. GameObject `setLayers([])` → entities sprite, no compute.
+Omit `layer`/`layers` → entities bit. `layers: []` on a decoration, a bullet or a LiquidFun emit → mask 0 (drawn nowhere). GameObject `setLayers([])` → entities sprite, no compute.
 
 ### Renderable Types
 
 | Type | Renderable | Mask source | Omit |
 |------|-----------|-------------|------|
 | 0 | Entity | `SpriteRenderer.layerMask` (sprites) / `MeshRenderer.layerMask` (MESH fill) | entities bit (`setLayer` also ORs entities if feeder is not SPRITES) |
-| 1 | Particle | `ParticleComponent.layerMask` | entities bit |
 | 2 | Decoration | `DecorationComponent.layerMask` | entities bit |
 | 3 | Light Glow | `LightEmitter.glowLayer` (a layer name) or entity `layerMask` | entities |
 | 4 | Bullet | `BulletComponent.layerMask` | entities bit |
 | 5 | Bullet Trail | same as parent bullet | entities bit |
 | 7 | LiquidFun | thin SAB `layerMask` | entities bit |
 
-Sprite-queue bits: collect **once per bit**. Density bits: splat pose, no type-7/type-1 into that layer's sprite queue. Compute bits: pack particles (`x,y,vx,vy`) and/or colliders. See [COMPUTE_LAYERS.md](./COMPUTE_LAYERS.md).
+Sprite-queue bits: collect **once per bit**. Density bits: splat LiquidFun's particles, no type-7 into that layer's sprite queue. Compute bits: pack LiquidFun's particles (`x,y,vx,vy`) and/or colliders. See [COMPUTE_LAYERS.md](./COMPUTE_LAYERS.md).
 
 `kind: LAYER_KIND.SCREEN` (`'screen'`) is a pass over the whole frame drawn under it, with no sprite queue and nothing routed to it: [bible_of_weed_js.md, full-screen passes](./bible_of_weed_js.md#full-screen-passes-layer_kindscreen).
 
@@ -90,15 +89,14 @@ Sprite-queue bits: collect **once per bit**. Density bits: splat pose, no type-7
 
 MESH layers draw by `zIndex`, like any layer. Inside one layer rows paint in entity-slot order, which is not spawn order: what must sit on top of another mesh goes on a higher layer. Textured meshes draw after solid ones of their layer.
 
-`kind: LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emitGpu({ layer })` writes it, into rings per writer thread, and the vertex shader draws each particle from its spawn record ([GPU_PARTICLES.md](./GPU_PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
+`kind: LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emit({ layer })` writes it, into rings per writer thread, and the vertex shader works each particle out from its emit ([PARTICLES.md](./PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
 
-**LiquidFun / CPU particles** are the same mask inputs. Density splat and compute pack both. Only the simulator differs.
+**`ParticleEmitter` particles** subscribe to nothing: an emit goes to one layer. Without `layer` they are drawn among the entities (the scene's `particle.maxParticles`); `layer` names a layer of `kind: LAYER_KIND.GPU_PARTICLES`, and with any other name the emit does nothing and says so once on the console. They feed no density splat and no compute pass. For the look of a density layer (goo, fire, smoke out of soft discs), give the `GPU_PARTICLES` layer a `shader`.
 
 ### Setting subscriptions
 
-**Particles / LiquidFun:**
+**LiquidFun:**
 ```javascript
-ParticleEmitter.emit({ x, y, texture: 'spark', layer: 'foregroundFx' });
 LiquidFun.emit({ layer: 'oil', ... });
 LiquidFun.emit({ layers: ['oil', 'fire'] });
 ```
@@ -170,7 +168,7 @@ preRenderWorker:
   buildCustomLayerQueues()  --> per-layer sortKey, dispatch by type, write to per-layer SABs
 
 pixiWorker:
-  updateSpritesFromRenderQueue()  --> main SAB. Sprite zIndex is the coarse key. With renderer.ySort, Y orders inside that band and the painter reinserts. Emit order when ySort is off and every zIndex is 0. Particles and decorations share that list. Glow stays a later ADD batch, sorted by the same key.
+  updateSpritesFromRenderQueue()  --> main SAB. Sprite zIndex is the coarse key. With renderer.ySort, Y orders inside that band and the painter reinserts. Emit order when ySort is off and every zIndex is 0. LiquidFun particles and decorations share that list. Glow stays a later ADD batch, sorted by the same key.
   updateCustomLayers()            --> each layer SAB. Same CPU painter + one blend as ENTITIES when that layer has ySort.
 ```
 
@@ -343,9 +341,9 @@ ignore it. The setter throws unless the value is finite and above 0.
 
 ## Important Constraints
 
-- Items routed to a custom layer only Y-sort with other items in that same layer. A particle on a custom layer won't interleave with entities on the ENTITIES layer -- it renders at the custom layer's zIndex.
-- Decal stamping (`stayOnTheFloor`) always stamps to the built-in DECALS layer, regardless of the particle's `layerMask`. The particle's mask controls where it renders while alive; the decal destination is independent.
+- Items routed to a custom layer only Y-sort with other items in that same layer. A bullet on a custom layer won't interleave with entities on the ENTITIES layer -- it renders at the custom layer's zIndex. (A `GPU_PARTICLES` layer of `sortWithEntities` does.)
+- Decal stamping (`stayOnTheFloor`) always stamps to the built-in DECALS layer, whatever layer the particle is drawn in while it is in the air.
 - Scenery kinds and pipeline builtins except `entities` (`decals`, `castedShadows`, `lighting`) are not subscription targets (`Layer.resolveSubscriptions` warns and skips).
-- `LAYER_DENSITY_SOURCE.LIQUID_FUN` layers have **no** sprite render queue; subscribe particles with `layer: 'oil'` for density splat (LiquidFun HEAP and CPU ParticleEmitter). Density / compute / scale / feeder-kind enums are **ints** (`LAYER_FEEDER_KIND` lives in the layer config SAB).
+- `LAYER_DENSITY_SOURCE.LIQUID_FUN` layers have **no** sprite render queue; `LiquidFun.emit({ layer: 'oil' })` subscribes its particles to the density splat. Density / compute / scale / feeder-kind enums are **ints** (`LAYER_FEEDER_KIND` lives in the layer config SAB).
 - `Layer.MAX_LAYERS = 16`, so valid IDs are 0-15. Mask is `Uint16`.
 - Shader-layer density RTs are viewport-sized. The worker may convert instance XY to screen pixels for that pass; tiling still uses world coordinates (`uTileWorld`). There is no public `space` / `uploadSpace` layer config.

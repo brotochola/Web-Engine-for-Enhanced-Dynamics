@@ -12,7 +12,8 @@ export class SteadyEmitter extends GameObject {
   }
 
   tick() {
-    ParticleEmitter.emitFlat({
+    ParticleEmitter.emit({
+      flat: true,
       count: this._count,
       x: { min: this.x - 20, max: this.x + 20 },
       y: { min: this.y - 20, max: this.y + 20 },

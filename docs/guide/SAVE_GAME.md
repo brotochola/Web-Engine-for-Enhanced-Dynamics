@@ -247,7 +247,7 @@ LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper
   - The name is what counts: a thing you rename is one the save no longer finds.
   - What is gone is not swapped for another: a character, a sprite or a texture is not drawn (the entity is there, hidden until you give it a sprite), a clip gives way to its character's first, a layer to `entities` and a state to its FSM's `initial`. One warning names them all.
   - A number of these that you keep yourself (in a column of your own component, in a shared resource, in what `onSaveGame` returns) is saved as it is: keep the name, or set it again in `onLoadGame`. `Collider.collisionLayer` and `collisionMask` are your own numbers.
-- No decoration / CPU particle / bullet / playing-sound dumps.
+- No decoration / particle / bullet / playing-sound dumps.
 - Schema fingerprint mismatch warns once per type and component and applies best-effort: each saved field goes to the live field of the same name, as bits when its kind and length did not change, value by value (as far as both go) when they did. Adding `entityId: true` changes the fingerprint.
 - Cross-scene load is rejected (`payload.sceneName` must match).
 - Only format version `11` is accepted; any other version throws, naming it.

@@ -106,10 +106,10 @@ async function setup(seed) {
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
   top += N * 4;
-  const particlesByte = (top = (top + 63) & ~63);
+  const resultsByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, resultsByte });
   // A statics helper that keeps nothing but the last scatter's updates: this test reads the words alone (E-455 step 3:
   // a keyed frame without bands carries them in its slots' statics updates).
   const scattered = { updates: new Uint32Array(0) };
