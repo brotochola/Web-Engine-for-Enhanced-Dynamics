@@ -504,7 +504,7 @@ Persistent decals (blood, scorch marks, etc.) are stamped onto tile-based RGBA b
 
 ## 9b. Particle Layers
 
-Each layer that holds particles (the entities' layer when `particle.maxParticles` is above 0, and every `LAYER_KIND.GPU_PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
+Each layer that holds particles (the entities' layer when `particle.maxParticles` is above 0, and every `LAYER_KIND.PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
 
 | Region of a ring | Size                           | Content                                                                                                                   |
 | ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |

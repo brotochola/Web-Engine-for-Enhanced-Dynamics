@@ -21,7 +21,7 @@ const callOf = (word) => word >>> GPU_WORD_INDEX_BITS;
 const indexOf = (word) => word & (GPU_CALL_PARTICLES - 1);
 
 function setup(maxParticles) {
-  const layers = { smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles } };
+  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });

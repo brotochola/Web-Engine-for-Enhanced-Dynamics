@@ -1,4 +1,4 @@
-// The renderer's side of a GPU particle layer (LAYER_KIND.GPU_PARTICLES): an instanced quad a word of each writer ring's
+// The renderer's side of a GPU particle layer (LAYER_KIND.PARTICLES): an instanced quad a word of each writer ring's
 // list (gpuParticleLayout.js). A word names its particle's call and its index in it, and the vertex shader draws the
 // particle's numbers from the call's recipe and evaluates them at its age (src/shaders/gpuParticle.*).
 //

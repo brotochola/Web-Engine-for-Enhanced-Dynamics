@@ -102,7 +102,7 @@ export const LAYER_KIND = Object.freeze({
   COMPUTE: 'compute',
   MESH: 'mesh',
   /** Particles computed in the vertex shader (ParticleEmitter.emit). No render queue: rings per writer thread. */
-  GPU_PARTICLES: 'gpuParticles',
+  PARTICLES: 'particles',
   /**
    * DX-POST: a pass over the whole frame. Its shader is a look whose uTexture is everything drawn under it; several
    * SCREEN layers chain in zIndex order. They draw over every other layer. No render queue.
@@ -121,7 +121,7 @@ const SCENERY_KIND_SET = new Set([
 ]);
 
 const SKIP_SUBSCRIBE_KIND_SET = new Set([
-  LAYER_KIND.GPU_PARTICLES,
+  LAYER_KIND.PARTICLES,
   LAYER_KIND.SCREEN,
   LAYER_KIND.COVER,
   LAYER_KIND.STATIC,
@@ -148,7 +148,7 @@ export function isSkipSubscribeKind(kind) {
  * @enum {number}
  */
 export const LAYER_SUBSCRIBE_KIND = Object.freeze({
-  PARTICLE: 0,
+  PARTICLE: 0, // a LiquidFun particle, a decoration, a bullet
   GAME_OBJECT: 1,
 });
 

@@ -43,7 +43,7 @@ function setup({ flatTwin = false } = {}) {
     [GROUND_LAYER]: groundLayer({ worldWidth: 2048, worldHeight: 1536 }),
   };
   if (flatTwin) {
-    layers[FLAT_LAYER] = { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 9, maxParticles: 131072 };
+    layers[FLAT_LAYER] = { kind: LAYER_KIND.PARTICLES, zIndex: 9, maxParticles: 131072 };
   }
   // The textures the blasts name, as the scene's atlas has them.
   installAtlas({

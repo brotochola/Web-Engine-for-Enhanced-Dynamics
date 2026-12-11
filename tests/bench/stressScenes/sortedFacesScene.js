@@ -118,7 +118,7 @@ export class SortedFacesScene extends Scene {
     camera: { floorScaleY: GROUND, heightScaleY: HEIGHT },
     lighting: { enabled: false },
     layers: {
-      puff: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.5, maxParticles: 4096, sortWithEntities: true },
+      puff: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticles: 4096, sortWithEntities: true },
     },
   };
 

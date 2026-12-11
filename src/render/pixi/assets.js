@@ -62,7 +62,7 @@ export class PixiAssets {
     this.mapsTableHeight = 1;
     // E-500: whether some frame of the table has heights (MAPS_HEIGHTS); none: the entities' opaque pass is one program.
     this.mapsTableHeights = false;
-    // GPU particle layers (LAYER_KIND.GPU_PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
+    // GPU particle layers (LAYER_KIND.PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
     this.gpuAnimStartSource = null;
     this.gpuAnimStartRgba = new Float32Array(0);
     this.gpuAnimStartWidth = 0;

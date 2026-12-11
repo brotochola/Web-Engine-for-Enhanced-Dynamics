@@ -92,7 +92,7 @@ export class ParticleLightsStressScene extends Scene {
     particle: { decals: false },
     layers: {
       ground: { kind: LAYER_KIND.TILEMAP, tilemap: 'terrain', scale: 1, zIndex: 0.5 },
-      sparks: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 4.5, maxParticles: Math.max(1024, 2 * (LIT + UNLIT)), blendMode: BLEND_MODES.ADD },
+      sparks: { kind: LAYER_KIND.PARTICLES, zIndex: 4.5, maxParticles: Math.max(1024, 2 * (LIT + UNLIT)), blendMode: BLEND_MODES.ADD },
     },
     lighting: { enabled: true, baseAmbient: 0.12, resolution: query('light', 1), particleLights: true, sun: { enabled: false } },
   };

@@ -1348,7 +1348,7 @@ layers: {
 - **`resolution`** on a pass, over 0 and up to 1 (default 1), is its target's size over the layer's. The last pass draws
   the layer, at the layer's own `resolution`.
 - The layer's uniforms are every pass's. `scaleMode` is how each one samples what it reads.
-- SPRITES, MESH, DENSITY, COMPUTE, GPU_PARTICLES and SCREEN layers take passes; a `worldRect` layer and the scenery kinds
+- SPRITES, MESH, DENSITY, COMPUTE, PARTICLES and SCREEN layers take passes; a `worldRect` layer and the scenery kinds
   do not (an error at load).
 
 The platformer's bloom is these two passes.
@@ -1595,13 +1595,13 @@ const name = this.layerName;   // 'water', 'entities', etc.
 
 ### Routing Particles, Decorations, and Bullets to Layers
 
-Decorations and bullets subscribe via `layer` / `layers`. A particle names the layer that holds it in its emit's `layer`: a `LAYER_KIND.GPU_PARTICLES` layer, which has no sprite queue and no subscribers:
+Decorations and bullets subscribe via `layer` / `layers`. A particle names the layer that holds it in its emit's `layer`: a `LAYER_KIND.PARTICLES` layer, which has no sprite queue and no subscribers:
 
 ```javascript
 WEED.ParticleEmitter.emit({
   x: this.x, y: this.y,
   texture: 'spark',
-  layer: 'foregroundFx', // a layer of kind LAYER_KIND.GPU_PARTICLES
+  layer: 'foregroundFx', // a layer of kind LAYER_KIND.PARTICLES
 });
 
 WEED.Decoration.spawn({

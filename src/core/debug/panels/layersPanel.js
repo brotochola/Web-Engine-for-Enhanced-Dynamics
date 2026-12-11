@@ -14,7 +14,7 @@ function alphaBySunText(spec) {
 /**
  * DBG-4: a layer's read-only details line: what it is and how it draws (its kind, its target's resolution and upsample,
  * its queue size, where a look's density comes from, sun projection, alpha by the sun, a world rect painted once or
- * every frame, GPU particle options).
+ * every frame, a particle layer's options).
  */
 export function layerDetailsText(layer, meta) {
   const parts = [layer.builtIn ? `${layer.kind} (built-in)` : layer.kind];
@@ -28,10 +28,8 @@ export function layerDetailsText(layer, meta) {
     if (meta.alphaBySun) parts.push(`alphaBySun ${alphaBySunText(meta.alphaBySun)}`);
     if (meta.worldRect) parts.push(`worldRect ${meta.worldRect.width}×${meta.worldRect.height} ${meta.shaderCache ? 'cached' : 'direct'}`);
     if (meta.gpuParticles) {
-      let text = 'gpuParticles';
-      if (meta.gpuParticles.sortWithEntities) text += ' sortWithEntities';
-      if (meta.gpuParticles.pixelSnap) text += ' pixelSnap';
-      parts.push(text);
+      if (meta.gpuParticles.sortWithEntities) parts.push('sortWithEntities');
+      if (meta.gpuParticles.pixelSnap) parts.push('pixelSnap');
     }
   }
   return parts.join(' · ');

@@ -34,7 +34,7 @@ const GALAXY_RING_PARTICLES = 1 << 21;
 
 function setup(running, galaxy) {
   const maxParticles = galaxy ? GALAXY_RING_PARTICLES : RING_PARTICLES;
-  const layers = { [LAYER]: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles } };
+  const layers = { [LAYER]: { kind: LAYER_KIND.PARTICLES, maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });

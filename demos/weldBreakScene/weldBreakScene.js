@@ -58,7 +58,7 @@ export class WeldBreakScene extends WEED.Scene {
     // Sparks on top of ENTITIES (zIndex 3); below LIGHTING (4) if enabled later
     layers: {
       sparks: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         maxParticles: 2048, // every weld of the arch snapping at once throws some 1 100
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,

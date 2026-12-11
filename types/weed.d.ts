@@ -73,7 +73,7 @@ export const LAYER_KIND: Readonly<{
   COMPUTE: 'compute';
   MESH: 'mesh';
   /** A layer of its own for particles ({@link ParticleEmitter.emit}'s `layer`): a ring of emits for each thread that emits, no render queue. */
-  GPU_PARTICLES: 'gpuParticles';
+  PARTICLES: 'particles';
   /**
    * A pass over the whole frame: its look's `uTexture` is everything drawn under it (and `uScene`, when the look names
    * it, the frame before the first pass). SCREEN layers chain in zIndex order and draw over every other layer.
@@ -1335,7 +1335,7 @@ export type WeedParticleColorOp =
  */
 export interface ParticleEmitConfig {
   /**
-   * The layer that holds the particles: the name of a `LAYER_KIND.GPU_PARTICLES` layer (or its id). Default: the entities'
+   * The layer that holds the particles: the name of a `LAYER_KIND.PARTICLES` layer (or its id). Default: the entities'
    * layer, drawn among the sprites (sorted by the y of its floor with `renderer.ySort`, else after the sprites), whose
    * capacity is the scene's `particle.maxParticles`.
    */
@@ -3774,23 +3774,22 @@ export interface LayerSceneConfigEntry {
    */
   heightMap?: string | { png: string; maxHeight: number };
   /**
-   * `kind: LAYER_KIND.GPU_PARTICLES`: the capacity of each thread that emits (the page, each logic worker, the particle
-   * worker): its ring holds the next power of two of it, at least 64. A ring draws that many particles at once: those of
+   * `kind: LAYER_KIND.PARTICLES`: the capacity of each thread that emits (the page and each logic worker): its ring holds the next power of two of it, at least 64. A ring draws that many particles at once: those of
    * its emits that have not ended and can be in view; past it the oldest are left out (and a warning says so once). What
    * is off screen or has ended takes no room. Default 100000.
    */
   maxParticles?: number;
   /**
-   * `kind: LAYER_KIND.GPU_PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
+   * `kind: LAYER_KIND.PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
    * (its height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the layer draws at its
    * zIndex.
    */
   sortWithEntities?: boolean;
-  /** `kind: LAYER_KIND.GPU_PARTICLES`: snap each particle's center to the pixel grid. */
+  /** `kind: LAYER_KIND.PARTICLES`: snap each particle's center to the pixel grid. */
   pixelSnap?: boolean;
   ySort?: boolean;
   /**
-   * The layer's render target against the canvas (default 1). A shader layer draws its picture at it. A GPU_PARTICLES
+   * The layer's render target against the canvas (default 1). A shader layer draws its picture at it. A PARTICLES
    * layer under 1, with blend normal or add and not `sortWithEntities`, is drawn into a target that size and composed once
    * (soft smoke at 0.5 costs a quarter of the fill; the layer's alpha then applies to its picture as a whole).
    */
@@ -3818,7 +3817,7 @@ export interface LayerSceneConfigEntry {
      * The look in several passes, in place of `fragment`: each draws into a target the next one samples. `uTexture` is what
      * the pass before drew (the first one's is the layer's own picture, or the frame under a SCREEN layer), `uSource` what
      * the first one read, `uTexelSize` one over `uTexture`'s size in texels. The last pass draws the layer. For SPRITES,
-     * MESH, DENSITY, COMPUTE, GPU_PARTICLES and SCREEN layers, without `worldRect`.
+     * MESH, DENSITY, COMPUTE, PARTICLES and SCREEN layers, without `worldRect`.
      */
     passes?: LayerLookPass[];
     /**
@@ -5960,7 +5959,7 @@ export declare class ParticleEmitter {
   static withSpeedFactor(factor: number): typeof ParticleEmitter;
 }
 
-/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.GPU_PARTICLES` layer): a ring for each thread that emits. */
+/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */
 export declare class GpuParticles {
   /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
   static writerSlot: number;

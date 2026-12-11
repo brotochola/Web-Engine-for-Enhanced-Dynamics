@@ -38,10 +38,10 @@ import { SteppedParticles } from '../reference/steppedParticles.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 /** A layer of particles, as many as `maxParticles` in each thread's ring. */
-const layerOf = (maxParticles) => ({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles });
+const layerOf = (maxParticles) => ({ kind: LAYER_KIND.PARTICLES, maxParticles });
 
 /** A scene with one GPU layer, the clock bound and this realm writing ring `slot`, its camera's heightScaleY given. */
-function setup(layer = { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
+function setup(layer = { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 }, { slot = 0, logic = 1, heightScaleY = 1 } = {}) {
   const layers = { smoke: layer };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
@@ -382,10 +382,10 @@ test('the layer kind has no render queue and takes no CPU subscriptions', { conc
   const restore = setup();
   try {
     const layer = Layer.get('smoke');
-    assert.equal(layer.kind ?? layer._kind, LAYER_KIND.GPU_PARTICLES);
+    assert.equal(layer.kind ?? layer._kind, LAYER_KIND.PARTICLES);
     assert.equal(Layer._hasRenderQueue[layer.id], 0);
     const meta = Layer.getSerializableData().layers?.[layer.id] ?? Layer._metadata.layers[layer.id];
-    assert.equal(meta.kind, LAYER_KIND.GPU_PARTICLES);
+    assert.equal(meta.kind, LAYER_KIND.PARTICLES);
     assert.deepEqual(meta.gpuParticles, { sortWithEntities: false, pixelSnap: false });
   } finally {
     restore();
@@ -774,7 +774,7 @@ test('on a tilted camera the box holds every heighted particle where the shader 
 });
 
 test('a writer that writes over calls still alive counts an overflow; a count past the ring is cut; each warns once', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);
@@ -910,7 +910,7 @@ test('a quiet ring moves its epoch to now, so float32 births stay precise', { co
 });
 
 test('a ring that moves its epoch does not warn of an overflow that did not happen', { concurrency: false }, () => {
-  const restore = setup({ kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 });
+  const restore = setup({ kind: LAYER_KIND.PARTICLES, maxParticles: 64 });
   try {
     const r = ring(0);
     assert.equal(r.capacity, 64);

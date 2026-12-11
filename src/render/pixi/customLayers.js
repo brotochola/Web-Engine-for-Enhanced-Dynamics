@@ -181,7 +181,7 @@ export class PixiCustomLayers {
       const isMesh = config.kind === LAYER_KIND.MESH;
       // A shader floor by its worldRect alone: its pictures (shader.textures) are optional.
       const isWorldRect = !!config.worldRect;
-      const isGpu = config.kind === LAYER_KIND.GPU_PARTICLES;
+      const isGpu = config.kind === LAYER_KIND.PARTICLES;
       if (config.kind === LAYER_KIND.SCREEN) {
         this.worker.screenLayers.initLayer(config);
         continue;
@@ -382,7 +382,7 @@ export class PixiCustomLayers {
         volumeFloor: isMesh && config.volumeFloor === true,
         compute: null,
         lookSource: null,
-        // LAYER_KIND.GPU_PARTICLES: the layer's GpuParticleLayerBatch, or null.
+        // LAYER_KIND.PARTICLES: the layer's GpuParticleLayerBatch, or null.
         gpu: gpuBatch,
       };
 

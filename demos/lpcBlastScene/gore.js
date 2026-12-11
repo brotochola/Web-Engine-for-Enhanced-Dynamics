@@ -64,7 +64,7 @@ export const GORE_GRAVITY = 0.2 / HEIGHT_SCALE_Y;
 export function goreLayers({ zIndex, maxParticles }) {
   return {
     [GORE_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex,
       maxParticles,
       sortWithEntities: true,

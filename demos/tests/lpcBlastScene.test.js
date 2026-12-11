@@ -410,7 +410,7 @@ test('every gore emit has a height, goes into the gore layer, stays on the floor
 test('the gore layer is particles sorted with the entities, its ring big enough for 300 bursts', async () => {
   const scene = new LpcBlastScene({});
   const layer = scene.config.layers[GORE_LAYER];
-  assert.equal(layer.kind, LAYER_KIND.GPU_PARTICLES);
+  assert.equal(layer.kind, LAYER_KIND.PARTICLES);
   assert.equal(layer.sortWithEntities, true);
   assert.equal(scene.config.renderer.ySort, true, 'a layer sorted with the entities needs the entities to y-sort');
   // The most particles, and the most calls, a body throws, at the panel's default Blood and the most gore: every

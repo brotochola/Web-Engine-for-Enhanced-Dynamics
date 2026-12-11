@@ -881,7 +881,7 @@ export class Layer {
                 densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN
                 || compute
                 || kind === LAYER_KIND.MESH
-                || kind === LAYER_KIND.GPU_PARTICLES
+                || kind === LAYER_KIND.PARTICLES
                 || kind === LAYER_KIND.SCREEN
                 || takesNoSprites(config)
                 || isSceneryKind(kind)
@@ -977,7 +977,7 @@ export class Layer {
             || kind === LAYER_KIND.TILING || kind === LAYER_KIND.TILEMAP
             || kind === LAYER_KIND.SPRITES || kind === LAYER_KIND.DENSITY
             || kind === LAYER_KIND.COMPUTE || kind === LAYER_KIND.MESH
-            || kind === LAYER_KIND.GPU_PARTICLES
+            || kind === LAYER_KIND.PARTICLES
             || kind === LAYER_KIND.SCREEN
             || kind === LAYER_KIND.DECALS
             || kind === LAYER_KIND.SHADOWS || kind === LAYER_KIND.LIGHTING) {
@@ -1308,7 +1308,7 @@ export class Layer {
         if (!layer || !this._feederKind) return;
         let kind = LAYER_FEEDER_KIND.BUILTIN;
         if (isSceneryKind(layer._kind)) kind = LAYER_FEEDER_KIND.NONE;
-        else if (layer._kind === LAYER_KIND.GPU_PARTICLES) kind = LAYER_FEEDER_KIND.NONE;
+        else if (layer._kind === LAYER_KIND.PARTICLES) kind = LAYER_FEEDER_KIND.NONE;
         else if (layer._kind === LAYER_KIND.MESH) kind = LAYER_FEEDER_KIND.MESH;
         else if (layer._compute) kind = LAYER_FEEDER_KIND.COMPUTE;
         else if (layer._sharedPictures) kind = LAYER_FEEDER_KIND.NONE;
@@ -1666,7 +1666,7 @@ export class Layer {
                 maxItems: isBuiltIn
                     || densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN
                     || layer._kind === LAYER_KIND.MESH
-                    || layer._kind === LAYER_KIND.GPU_PARTICLES
+                    || layer._kind === LAYER_KIND.PARTICLES
                     || layer._kind === LAYER_KIND.SCREEN
                     || takesNoSprites(config)
                     || isSceneryKind(layer._kind)
@@ -1700,8 +1700,8 @@ export class Layer {
                 // DX-FLOORNORMALS: a shader floor's normals for the light (src/render/floorNormals.js): its reference, the
                 // loader puts its source in.
                 shaderNormalFragment: worldRectOf(config.shader) ? config.shader.normalFragment || null : null,
-                // LAYER_KIND.GPU_PARTICLES: the rings are GpuParticles' (gpuParticles.js); these are the draw options.
-                gpuParticles: layer._kind === LAYER_KIND.GPU_PARTICLES
+                // LAYER_KIND.PARTICLES: the rings are GpuParticles' (gpuParticles.js); these are the draw options.
+                gpuParticles: layer._kind === LAYER_KIND.PARTICLES
                     ? {
                         sortWithEntities: config.sortWithEntities === true,
                         pixelSnap: config.pixelSnap === true,

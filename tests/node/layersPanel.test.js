@@ -68,7 +68,7 @@ const LAYERS = {
   volumeShadows: { zIndex: 1.5, kind: LAYER_KIND.MESH, sunProjected: true, volumeFloor: true },
   props: { zIndex: 3.2 },
   trees: { zIndex: 3.5, ySort: true },
-  sparks: { zIndex: 6, kind: LAYER_KIND.GPU_PARTICLES, sortWithEntities: true },
+  sparks: { zIndex: 6, kind: LAYER_KIND.PARTICLES, sortWithEntities: true },
   water: { zIndex: 7, shader: { fragment: 'void main() {}' } },
   crt: { zIndex: 20, kind: LAYER_KIND.SCREEN, shader: { fragment: 'void main() {}' } },
 };
@@ -114,13 +114,13 @@ test('a row per registered layer, engine-made, SCREEN and GPU particle ones incl
   }
 });
 
-test('the details line says what a layer is: kind, target, queue, sun projection, GPU particle options', () => {
+test('the details line says what a layer is: kind, target, queue, sun projection, particle layer options', () => {
   const panel = setup();
   try {
     const details = (name) => controls(panel, name).details.textContent;
     // sunProjected takes alphaBySun 'shadow' unless its config says otherwise (normalizeAlphaBySun).
     assert.match(details('volumeShadows'), /^mesh · Res 1\.000x linear · sunProjected · volumeFloor · alphaBySun shadow$/);
-    assert.match(details('sparks'), /^gpuParticles · .* · gpuParticles sortWithEntities$/);
+    assert.match(details('sparks'), /^particles · .* · sortWithEntities$/);
     assert.match(details('trees'), /^sprites · Res 1\.000x linear · maxItems 5000$/);
     assert.match(details('water'), /Density sprites/);
     assert.match(details('crt'), /^screen /);

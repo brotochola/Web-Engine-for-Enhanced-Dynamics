@@ -1,4 +1,4 @@
-// GPU particles (LAYER_KIND.GPU_PARTICLES): the shared memory one GPU layer lives in. What a writer leaves is a row a
+// GPU particles (LAYER_KIND.PARTICLES): the shared memory one GPU layer lives in. What a writer leaves is a row a
 // call of emit, its recipe: the ranges its particles' numbers are drawn from, a seed and the birth. Every thread that
 // needs a particle draws the same numbers from the seed and the particle's index in its call: the vertex shaders, each
 // frame (src/shaders/gpuParticle.*), and gpuParticleRecord.js, the same in JS. So a burst of 240 000 particles is written

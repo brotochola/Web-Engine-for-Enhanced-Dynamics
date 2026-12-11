@@ -136,7 +136,7 @@ export class LandingScene extends Scene {
         },
       },
       [TRAILS_LAYER]: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 2.8,
         maxParticles: 32768, // of each logic worker's bricks
         blendMode: BLEND_MODES.ADD,

@@ -167,7 +167,7 @@ export class PlanetPhysicsScene extends Scene {
         },
       },
       fx: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         maxParticles: 4096, // the ship's laser (destructibleTerrainScene's)
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,

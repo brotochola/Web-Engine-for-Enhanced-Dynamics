@@ -61,7 +61,7 @@ function panels(config, drawn) {
 test('the particles drawn over what every layer holds, and only a Paint button', () => {
   const { block, chip } = panels({
     particle: { maxParticles: 1000 },
-    layers: { smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4000 } },
+    layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4000 } },
   }, 321);
   try {
     // A layer rounds up to a power of two: 1 024 among the entities and 4 096 of smoke.
@@ -78,7 +78,7 @@ test('the particles drawn over what every layer holds, and only a Paint button',
 });
 
 test('a scene with particles in a layer of its own only: the count, and no Paint', () => {
-  const { block, chip } = panels({ layers: { smoke: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 } } }, 0);
+  const { block, chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } } }, 0);
   try {
     assert.equal(chip.textContent, 'Particles: 👁     0 / 4_096');
     assert.equal(block.countEl.textContent, 'vis 0 / 4_096');

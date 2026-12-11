@@ -210,7 +210,7 @@ ParticleEmitter.emit({
 
 Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticles` (0, the default, is none: an emit there warns once and emits nothing).
 
-A particle layer of its own is a layer of `LAYER_KIND.GPU_PARTICLES`, and an emit names it. It can draw with another blend, at its own `zIndex`, and with a look shader:
+A particle layer of its own is a layer of `LAYER_KIND.PARTICLES`, and an emit names it. It can draw with another blend, at its own `zIndex`, and with a look shader:
 
 ```javascript
 const { Scene, LAYER_KIND, BLEND_MODES } = WEED;
@@ -221,13 +221,13 @@ export class MyScene extends Scene {
     particle: { maxParticles: 50000 }, // the entities' layer: an emit with no `layer`
     layers: {
       smoke: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3.5,
         maxParticles: 200000, // default 100000
         sortWithEntities: true, // optional: each particle stands among the sprites, at the y of its floor
       },
       fire: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3.6,
         maxParticles: 50000,
         blendMode: BLEND_MODES.ADD, // optional; an additive layer draws colour only, like glows
@@ -240,7 +240,7 @@ export class MyScene extends Scene {
 
 | Layer key | What it does |
 | --- | --- |
-| `kind` | `LAYER_KIND.GPU_PARTICLES` |
+| `kind` | `LAYER_KIND.PARTICLES` |
 | `maxParticles` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
 | `zIndex`, `blendMode`, `alpha` | As any layer's. `Layer.get('smoke').alpha = 0.5` at run time applies to its particles |
 | `sortWithEntities` | The layer's particles stand among the sprites (needs `renderer.ySort`) |

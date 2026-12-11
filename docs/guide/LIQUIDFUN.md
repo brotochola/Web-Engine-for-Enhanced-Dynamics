@@ -223,7 +223,7 @@ LiquidFun lagging rigid bodies by **1-2 frames is acceptable** for Weed — conf
 
 Thin render SAB size is `physics.liquidFun.maxCount`, not `particle.maxParticles`. Fields: `x, y, scaleX, scaleY, rotC, rotS, alpha, tint, textureId, layerMask`. No vx/vy/gravity/lifespan/z/flat/floor.
 
-`ParticleEmitter` particles never enter WASM, and they feed no density splat and no compute pack. For a fluid look out of emitted particles, with no physics, give a `LAYER_KIND.GPU_PARTICLES` layer a look shader ([PARTICLES.md](./PARTICLES.md)).
+`ParticleEmitter` particles never enter WASM, and they feed no density splat and no compute pack. For a fluid look out of emitted particles, with no physics, give a `LAYER_KIND.PARTICLES` layer a look shader ([PARTICLES.md](./PARTICLES.md)).
 
 `particle.maxParticles` = `ParticleEmitter`'s particles among the entities (0 in a scene of fluids alone). `physics.liquidFun.maxCount` = fluids.
 

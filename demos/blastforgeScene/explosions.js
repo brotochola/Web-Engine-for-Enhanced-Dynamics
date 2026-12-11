@@ -86,7 +86,7 @@ export function explosionLayers({ pixelZoom, palette }) {
   const resolution = 1 / pixelZoom;
   return {
     [FIELD_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex: 3.5, // where it draws while the entities do not y-sort; among them, the order of the sorted layers
       maxParticles: 131072,
       sortWithEntities: true, // each pixel among the entities, by the floor place of the puff it shows
@@ -111,7 +111,7 @@ export function explosionLayers({ pixelZoom, palette }) {
       },
     },
     [PIECES_LAYER]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex: 3.55, // over the field, where the layers sort with the entities too
       maxParticles: 32768, // a mega blast throws some 10 000 sparks and chunks with its follow-ups: three at once
       sortWithEntities: true,

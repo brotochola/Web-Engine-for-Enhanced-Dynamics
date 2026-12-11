@@ -69,7 +69,7 @@ export function assertLookPasses(layerName, builtIn, kind, shader) {
   if (shader.fragment) throw bad('shader.passes and shader.fragment are both set: the look is one or the other.');
   if (builtIn || isSceneryKind(kind) || kind === LAYER_KIND.DECALS || kind === LAYER_KIND.SHADOWS || kind === LAYER_KIND.LIGHTING
     || shader.worldRect) {
-    throw bad('shader.passes needs a look over the layer\'s own picture: a SPRITES, MESH, DENSITY, COMPUTE, GPU_PARTICLES or ' +
+    throw bad('shader.passes needs a look over the layer\'s own picture: a SPRITES, MESH, DENSITY, COMPUTE, PARTICLES or ' +
       'SCREEN layer, without worldRect.');
   }
   for (let i = 0; i < passes.length; i++) {

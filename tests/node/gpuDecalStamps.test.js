@@ -52,7 +52,7 @@ function recordingWorker() {
 
 /** A scene whose main thread ring holds `capacity` particles, its clock at `now`, and the stamps of a worker over it. */
 function setup({ capacity = 4096, now = 5000 } = {}) {
-  const layers = { gore: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: capacity } };
+  const layers = { gore: { kind: LAYER_KIND.PARTICLES, maxParticles: capacity } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers });

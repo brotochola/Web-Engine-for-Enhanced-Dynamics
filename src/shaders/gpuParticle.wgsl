@@ -1,4 +1,4 @@
-// GPU particles (LAYER_KIND.GPU_PARTICLES), WebGPU: the same evaluation as gpuParticle.vert.glsl, from the particle's
+// GPU particles (LAYER_KIND.PARTICLES), WebGPU: the same evaluation as gpuParticle.vert.glsl, from the particle's
 // call and its index in it (src/util/gpuParticleLayout.js) and its age. They are read from storage buffers by
 // instance_index: as instance attributes, their fetch bound the vertex stage on the GTX 1650 (E-570).
 // #include pixiGroups.wgsl

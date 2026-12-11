@@ -123,7 +123,7 @@ export class BadPiggiesScene extends Scene {
         zIndex: 0,
       },
       smoke: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         maxParticles: ROCKET_PARTICLES,
         zIndex: 3.4,
         blendMode: BLEND_MODES.NORMAL,
@@ -169,7 +169,7 @@ export class BadPiggiesScene extends Scene {
         },
       },
       fire: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         maxParticles: ROCKET_PARTICLES,
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,

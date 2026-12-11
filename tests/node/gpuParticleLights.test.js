@@ -30,8 +30,8 @@ const SHADERS = {
   gpuParticleFragAdd: readEngineShader('gpuParticleAdditive.frag.glsl'),
 };
 const LAYERS = {
-  sparks: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 256, blendMode: 'add' },
-  fire: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 256, shader: { fragment: 'fire' } },
+  sparks: { kind: LAYER_KIND.PARTICLES, maxParticles: 256, blendMode: 'add' },
+  fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 256, shader: { fragment: 'fire' } },
 };
 
 /** A scene with two layers of particles, the renderer's batches of them, and what it was told to draw. */

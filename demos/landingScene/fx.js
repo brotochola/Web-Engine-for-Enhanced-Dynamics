@@ -13,9 +13,9 @@ export const FX_GLOW = 'fxGlow';
 /** The layers, for a scene's static config.layers. */
 export function fxLayers({ maxSmoke = 65536, maxGlow = 131072 } = {}) {
   return {
-    [FX_SMOKE]: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.45, maxParticles: maxSmoke },
+    [FX_SMOKE]: { kind: LAYER_KIND.PARTICLES, zIndex: 3.45, maxParticles: maxSmoke },
     [FX_GLOW]: {
-      kind: LAYER_KIND.GPU_PARTICLES,
+      kind: LAYER_KIND.PARTICLES,
       zIndex: 5, // over burningBoxesScene's fire (4.9): a blast's fireball stays in front of what it lights
       maxParticles: maxGlow,
       blendMode: BLEND_MODES.ADD,

@@ -89,9 +89,9 @@ Sprite-queue bits: collect **once per bit**. Density bits: splat LiquidFun's par
 
 MESH layers draw by `zIndex`, like any layer. Inside one layer rows paint in entity-slot order, which is not spawn order: what must sit on top of another mesh goes on a higher layer. Textured meshes draw after solid ones of their layer.
 
-`kind: LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emit({ layer })` writes it, into rings per writer thread, and the vertex shader works each particle out from its emit ([PARTICLES.md](./PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
+`kind: LAYER_KIND.PARTICLES` (`'particles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emit({ layer })` writes it, into rings per writer thread, and the vertex shader works each particle out from its emit ([PARTICLES.md](./PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
 
-**`ParticleEmitter` particles** subscribe to nothing: an emit goes to one layer. Without `layer` they are drawn among the entities (the scene's `particle.maxParticles`); `layer` names a layer of `kind: LAYER_KIND.GPU_PARTICLES`, and with any other name the emit does nothing and says so once on the console. They feed no density splat and no compute pass. For the look of a density layer (goo, fire, smoke out of soft discs), give the `GPU_PARTICLES` layer a `shader`.
+**`ParticleEmitter` particles** subscribe to nothing: an emit goes to one layer. Without `layer` they are drawn among the entities (the scene's `particle.maxParticles`); `layer` names a layer of `kind: LAYER_KIND.PARTICLES`, and with any other name the emit does nothing and says so once on the console. They feed no density splat and no compute pass. For the look of a density layer (goo, fire, smoke out of soft discs), give the `PARTICLES` layer a `shader`.
 
 ### Setting subscriptions
 
@@ -341,7 +341,7 @@ ignore it. The setter throws unless the value is finite and above 0.
 
 ## Important Constraints
 
-- Items routed to a custom layer only Y-sort with other items in that same layer. A bullet on a custom layer won't interleave with entities on the ENTITIES layer -- it renders at the custom layer's zIndex. (A `GPU_PARTICLES` layer of `sortWithEntities` does.)
+- Items routed to a custom layer only Y-sort with other items in that same layer. A bullet on a custom layer won't interleave with entities on the ENTITIES layer -- it renders at the custom layer's zIndex. (A `PARTICLES` layer of `sortWithEntities` does.)
 - Decal stamping (`stayOnTheFloor`) always stamps to the built-in DECALS layer, whatever layer the particle is drawn in while it is in the air.
 - Scenery kinds and pipeline builtins except `entities` (`decals`, `castedShadows`, `lighting`) are not subscription targets (`Layer.resolveSubscriptions` warns and skips).
 - `LAYER_DENSITY_SOURCE.LIQUID_FUN` layers have **no** sprite render queue; `LiquidFun.emit({ layer: 'oil' })` subscribes its particles to the density splat. Density / compute / scale / feeder-kind enums are **ints** (`LAYER_FEEDER_KIND` lives in the layer config SAB).

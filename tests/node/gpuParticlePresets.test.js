@@ -20,7 +20,7 @@ const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 /** A scene with the GPU layers `names`, of which this thread writes the main ring. */
 function startScene(names = ['smoke'], animations = { puff: 1, spark: 1, flame: 3 }) {
-  const layers = Object.fromEntries(names.map((name) => [name, { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 4096 }]));
+  const layers = Object.fromEntries(names.map((name) => [name, { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 }]));
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers, camera: { heightScaleY: 0.75 } });

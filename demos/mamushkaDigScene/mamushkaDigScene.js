@@ -112,7 +112,7 @@ export class MamushkaDigScene extends WEED.Scene {
         // },
       },
       fx: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         maxParticles: 4096, // a held laser keeps up to 1 200 alive, the jetpack some 250
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,

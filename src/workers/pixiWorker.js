@@ -3998,13 +3998,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * N-256 PW-2, initialize's step: GPU particle layers (LAYER_KIND.GPU_PARTICLES): their shaders, fetched only in a
+   * N-256 PW-2, initialize's step: GPU particle layers (LAYER_KIND.PARTICLES): their shaders, fetched only in a
    * scene that has one.
    */
   async _fetchParticleShaders(data) {
     const sh = this._engineShaders;
     const shaderFetches = [];
-    // GPU particle layers (LAYER_KIND.GPU_PARTICLES): their programs, only in a scene that has one.
+    // GPU particle layers (LAYER_KIND.PARTICLES): their programs, only in a scene that has one.
     if (data.gpuParticles?.layers?.length) {
       if (this._useWebGpu) {
         shaderFetches.push(

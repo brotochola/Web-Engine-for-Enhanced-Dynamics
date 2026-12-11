@@ -3,7 +3,7 @@
 // emitted it (tests/reference/gpuParticleEval.mjs is the same math in JS).
 //
 // Particles belong to a layer: the entities' (`particle.maxParticles` in the scene's config: an emit with no `layer`), or
-// one of LAYER_KIND.GPU_PARTICLES. Each has one SharedArrayBuffer (gpuParticleLayout.js) with a ring for each thread that
+// one of LAYER_KIND.PARTICLES. Each has one SharedArrayBuffer (gpuParticleLayout.js) with a ring for each thread that
 // runs game code (main, each logic worker). A thread only ever touches its own ring, so there are no locks: it writes a
 // call's row (gpuCallRow.js), then publishes the counts.
 
@@ -102,7 +102,7 @@ export class GpuParticles {
     const entities = Layer.getById(Layer.entitiesId);
     if (inEntities > 0 && entities) this._makeLayer(entities, inEntities, { sortWithEntities: config.renderer?.ySort === true }, config);
     for (const [name, layerConfig] of Object.entries(config.layers || {})) {
-      const layer = layerConfig?.kind === LAYER_KIND.GPU_PARTICLES ? Layer.get(name) : null;
+      const layer = layerConfig?.kind === LAYER_KIND.PARTICLES ? Layer.get(name) : null;
       if (layer) this._makeLayer(layer, layerConfig.maxParticles ?? LAYER_PARTICLES, layerConfig, config);
     }
     return this;
@@ -335,8 +335,8 @@ export class GpuParticles {
     const info = this.layerOf(layer);
     if (!info) {
       this._warnOnce(`layer:${layer}`, layer === undefined
-        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticles in its config, or name a layer of LAYER_KIND.GPU_PARTICLES in the emit'
-        : `ParticleEmitter: "${layer}" is not a layer of particles (LAYER_KIND.GPU_PARTICLES)`);
+        ? 'ParticleEmitter: this scene holds no particles among its entities: set particle.maxParticles in its config, or name a layer of LAYER_KIND.PARTICLES in the emit'
+        : `ParticleEmitter: "${layer}" is not a layer of particles (LAYER_KIND.PARTICLES)`);
       return null;
     }
     if (this.writerSlot < 0 || !info.rings[this.writerSlot]) {

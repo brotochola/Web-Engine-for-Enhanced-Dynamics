@@ -18,7 +18,8 @@ In the next release (since v0.18.0):
   | `emitAlongLine({ x0, y0, x1, y1, … })` | `emit({ flat: true, x, y, toX, toY, … })` |
   | `defineGpu`, `defineFlat`, `defineZenithal` | `define` |
   | `layers: ['a', 'b']`, `renderOnly` | an emit for each layer |
-  | a `SPRITES` layer an emit named | a `LAYER_KIND.GPU_PARTICLES` layer with a `maxParticles` of its own |
+  | `LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) | `LAYER_KIND.PARTICLES` (`'particles'`) |
+  | a `SPRITES` layer an emit named | a `LAYER_KIND.PARTICLES` layer with a `maxParticles` of its own |
   | `sortY`, `gpuRings`, `renderer.maxPainterSplits` | gone: nothing to set |
   | `lighting.maxParticleLights: 256` | `lighting.particleLights: true`, with no cap |
   | `CAMERA_TYPES` | gone: the view is the camera's |
@@ -278,7 +279,7 @@ In the next release (since v0.18.0):
   entity could not be hurt, and was told as the one who shot. New column `BulletComponent.ownerLife`.
 - **Tiled's layer groups load**: the tile layers inside a group were skipped. They come in the order Tiled draws them,
   hidden or faded with their groups.
-- **`count: 0` is none**: `Decal.stamp` and `ParticleEmitter.emitAlongLine` took it as one.
+- **`count: 0` is none**: `Decal.stamp` took it as one.
 - **`Layer` uniforms take typed arrays**: a `Float32Array` was ignored without a word and the uniform stayed as it was.
 - **An `.lpc` action the character lacks is told once**, with the list of the ones it has; a mistyped name did nothing.
 - **`sway = true` after `sway = false` gives a decoration the sway it was spawned with**: one spawned with `swaySkew` came

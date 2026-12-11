@@ -29,7 +29,7 @@ export const mistTextures = { [PUFF_TEXTURE]: '/demos/img/smokePuff.png' };
 /** The layers of the mist, for a scene's static config.layers. `carpetPuffs`: what layMistCarpet will lay. */
 export function mistLayers(carpetPuffs) {
   const layer = (zIndex, maxParticles, blendMode) => ({
-    kind: LAYER_KIND.GPU_PARTICLES,
+    kind: LAYER_KIND.PARTICLES,
     zIndex, // which layer's see-through pixels go over the others'
     maxParticles,
     sortWithEntities: true,

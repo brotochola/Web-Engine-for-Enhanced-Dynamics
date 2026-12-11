@@ -118,7 +118,7 @@ this.setLayer('fire'); // crate sprite stays entities; collider packed into fire
 LiquidFun.emit({ layers: ['oil', 'fire'] }); // density splat + compute SSBO
 ```
 
-`ParticleEmitter.emit` does not feed a compute pass: the GPU works its particles out by itself, and only a layer of `kind: LAYER_KIND.GPU_PARTICLES` takes them. For fire or smoke made of emitted particles, give that layer a look shader, which reads the particles as its density ([PARTICLES.md](./PARTICLES.md)). For fuel in a simulation, feed it bodies (`setLayer`), LiquidFun particles or a buffer the game writes (`updateBuffer`).
+`ParticleEmitter.emit` does not feed a compute pass: the GPU works its particles out by itself, and only a layer of `kind: LAYER_KIND.PARTICLES` takes them. For fire or smoke made of emitted particles, give that layer a look shader, which reads the particles as its density ([PARTICLES.md](./PARTICLES.md)). For fuel in a simulation, feed it bodies (`setLayer`), LiquidFun particles or a buffer the game writes (`updateBuffer`).
 
 `setFeedBits(byte)` / `getFeedBits()` stay as opaque shader flags on the collider. Not membership.
 

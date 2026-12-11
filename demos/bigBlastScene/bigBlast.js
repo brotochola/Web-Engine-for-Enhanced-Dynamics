@@ -47,7 +47,7 @@ export const bigBlastTextures = { [PUFF_TEXTURE]: '/demos/img/smokePuff.png' };
  */
 export function bigBlastLayers(maxParticles) {
   const layer = (zIndex, share, blendMode) => ({
-    kind: LAYER_KIND.GPU_PARTICLES,
+    kind: LAYER_KIND.PARTICLES,
     zIndex, // among the entities: which layer's see-through pixels go over the others'
     maxParticles: Math.round(maxParticles * share),
     sortWithEntities: true,

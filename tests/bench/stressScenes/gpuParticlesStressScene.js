@@ -2,7 +2,7 @@ import WEED from '/src/index.js';
 
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResource, LAYER_KIND, BLEND_MODES, PARTICLE_EASE, rng } = WEED;
 
-// Particles among y-sorted "trees": smoke columns and fire in layers of their own (LAYER_KIND.GPU_PARTICLES) and bouncing
+// Particles among y-sorted "trees": smoke columns and fire in layers of their own (LAYER_KIND.PARTICLES) and bouncing
 // sparks in the entities', seen together. A visual check and a load knob for the renderer (`?columns=`, `?count=`).
 //   ?backend=webgl|webgpu   default webgl
 //   ?sort=0|1               the GPU layers' sortWithEntities (default 1): trees in front of a column hide it
@@ -205,7 +205,7 @@ export class GpuParticlesStressScene extends Scene {
     particle: { maxParticles: 4000 },
     layers: {
       smoke: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3.5,
         maxParticles: 120000,
         sortWithEntities: SORT,
@@ -213,7 +213,7 @@ export class GpuParticlesStressScene extends Scene {
         ...(LOOK ? { shader: { fragment: 'gpuSmokeLook', containerBlend: BLEND_MODES.ADD } } : {}),
       },
       fire: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3.6,
         maxParticles: 40000,
         blendMode: BLEND_MODES.ADD,
@@ -221,7 +221,7 @@ export class GpuParticlesStressScene extends Scene {
         ...RES_KEY,
       },
       trail: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3.7,
         maxParticles: 120000,
        

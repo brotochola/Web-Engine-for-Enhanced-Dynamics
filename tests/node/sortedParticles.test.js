@@ -60,8 +60,8 @@ function entitiesBatch(webgpu) {
  */
 function setup(webgpu, ySort = true, particles = 0) {
   const layers = {
-    blood: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
-    fire: { kind: LAYER_KIND.GPU_PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
+    blood: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
+    fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });

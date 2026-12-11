@@ -124,7 +124,7 @@ export class GpuGalaxyScene extends Scene {
     renderer: { backend: BACKEND },
     layers: {
       [LAYER]: {
-        kind: LAYER_KIND.GPU_PARTICLES,
+        kind: LAYER_KIND.PARTICLES,
         zIndex: 3,
         maxParticles: Math.ceil(PARTICLES / ARMS), // each thread has its own: an arm a logic worker
         blendMode: BLEND_MODES.ADD,
