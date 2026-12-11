@@ -29461,6 +29461,29 @@
       "result": "",
       "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
       "next": "Infer nothing and warn when the bottom contour is level or nearly so. The owner says when."
+    },
+    {
+      "id": "N-572",
+      "kind": "tools",
+      "area": "tools",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Run the kernels and the tests under Bun: its engine is JavaScriptCore, Safari's, so the kernels would read Safari indirectly; and see whether it makes our own work faster",
+      "aliases": [
+        "bun",
+        "JavaScriptCore",
+        "JSC",
+        "safari kernels",
+        "bun build",
+        "bun test"
+      ],
+      "refs": [],
+      "records": [
+        "R-2435"
+      ],
+      "result": "Bundles tried 2026-12-11: the same webpack build is 18 % slower under Bun (53.2 -> 62.7 s); Bun.build alone takes 0.12 s but gives the ES module workers N-172 dropped. Kernels not tried yet.",
+      "statusText": "Filed 2026-12-11, the owner's idea. The bundles are answered (no gain); the tests as they are do not run under Bun (node:test's nested test() is missing); the kernels are open. Safari is not a supported browser (2026-11-24, N-451): a kernel's reading under Bun says how JavaScriptCore takes our code, it does not decide a change that Chrome's V8 reads otherwise.",
+      "next": "(1) Which tests/bench/*Microbench.mjs start under Bun as they are (those that need V8's flags or natives do not). (2) Those kernels under Node and Bun, alternated, the cases' ratios side by side: look for cases where a kept variant loses under JavaScriptCore. Bun is not Safari: another JavaScriptCore build, no page, no GPU, its own worker threads, so kernels only, no scene and no waits between workers. (3) The suite only if (2) is worth keeping: the nested test() calls are what stops it. bun install (4.4 s against npm ci's 11.5) is the one gain seen; not worth a second lockfile by itself."
     }
   ],
   "records": [
@@ -52437,6 +52460,15 @@
       "title": "The pose publish and snapshot as a SIMD slot walk, screened on Boids' slots: 608 → 189 us; not built, the owner closed the move to WASM",
       "verdict": "screened",
       "text": "**A SIMD walk over the slots, screened in Node; not built: the owner closed the move to WASM (2026-12-11).**\n\nOn Boids' slots the bodies sit 5 in every 8 (65 000 slots, 40 625 bodies), so `slotsMostlyBodies()` is false and `publishPose` walks the dense list, which jumps through memory. A trial kernel reads `densePositions` 16 slots at a time and writes only the lanes with a body. Same output, two reader threads, median of 1 500 frames, 3 runs:\n\n| Slots | `publishPose` | `snapshotPrevPose` |\n|---|---|---|\n| Boids (5 of 8) | 398 → 107 us | 210 → 82 us |\n| Predator's fight (short runs, a respawn each frame) | 505 → 407 us | 441 → 203 us |\n| every slot | 168 → 75 us | 133 → 82 us |\n\nAbout 0.4 ms a frame in Boids (physics 9.7 ms a frame) in this bench, where the trace showed 1.6 ms for the two. No scene was timed. To reopen it: `densePositions`, `seenBodyGeneration` and `bodyGeneration` have to live in Box2D's memory."
+    },
+    {
+      "id": "R-2435",
+      "date": "2026-12-11",
+      "time": "03:06",
+      "timeFrom": "recorded",
+      "title": "Bun tried on our tools: the webpack build 18 % slower than under Node (53.2 -> 62.7 s), the same engine code; Bun.build alone 0.12 s, in the shape N-172 dropped; the suite does not run as it is; bun install 4.4 s against 11.5",
+      "verdict": "note",
+      "text": "The owner, 2026-12-11: run the tests and the kernels under Bun, which could measure Safari indirectly, and see whether it speeds up our own work; try the bundles first. Bun 1.3.13 against Node 24.14.1, this PC on AC power, a clone of 4b84a3cf in a scratch folder, SITTING.lock held for the builds, the bundlers and the installs (02:58 to 03:06). Nothing in the repo changed.\n- **The bundle build as it is (webpack, Babel, Terser), run by each** (scripts/buildBundle.js, its webpack child started by the same runtime; three bundles; 3 runs a side, alternated): Node 59.3, 53.2, 53.1 s; Bun 62.4, 62.7, 63.6 s: medians 53.2 -> 62.7 s, Bun 18 % slower. With every gzip layer inflated the engine's code is byte-identical; only the 16 KB wrapper's minified letters and the gzip differ (the production ESM bundle 1 660 246 -> 1 665 956 bytes, +0.3 %).\n- **The bundlers alone** (src/index.js and seven workers, minified ES modules with shared chunks, names kept; 5 runs a side, alternated; the bundles were not run, and wasm, shaders and Box2D were not embedded): Bun.build 0.12 s, esbuild 0.24 s (medians); 2 698 and 2 752 KB raw, 845 and 868 KB gzip. Either is a fraction of a second against webpack's 53, so what would save the time is leaving webpack, and Bun.build's shared chunks are ES modules like esbuild's: the shape N-172 dropped (workers 20-58 % slower in Predator at crowd 2.5; whole classic workers level but nearly twice the gzip size).\n- **Installing the packages** (no scripts, node_modules absent, 3 runs a side): bun install 6.8 s the first time, then 4.4; npm ci 12.0, 11.5, 11.3 s.\n- **The Node suite, 40 of its 884 files as they are** (one run each, at 02:52, before the lock and over another session's GPU sitting: the times are rough): Node 6.7 s, 245 pass; Bun 7.3 s, 118 pass, 28 fail, 23 errors. 22 of the errors are test() inside another test(), which Bun's node:test does not implement; one is v8.setFlagsFromString.\n- Starting an empty script: Bun about 100 ms, Node about 82 (3 runs each, the shell's own cost included).\nVerdict: Bun does not speed up the bundles; webpack under Node stays. The kernels under Bun are not tried yet and are what is left of the row."
     }
   ],
   "leads": [
