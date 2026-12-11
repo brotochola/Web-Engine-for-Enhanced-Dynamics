@@ -422,7 +422,6 @@ export class Grid {
   static _queryResultCount = 0;
   static _queryResultBox = { count: 0, entities: null };
 
-
   static getEntitiesInRadius(x, y, radius) {
     const results = Grid._queryResults;
     if (!Grid._gridCounts) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Decal } from '../../src/core/decal.js';
 import { stampToTileBuffers } from '../reference/decalStamp.mjs';
+import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 
 test('Decal.stamp returns 0 when stamp ring is unbound', { concurrency: false }, () => {
   Decal.bindStampRing(null);
@@ -10,7 +11,7 @@ test('Decal.stamp returns 0 when stamp ring is unbound', { concurrency: false },
   assert.equal(Decal.stamp({ x: 1, y: 2, texture: 'blood' }), 0);
 });
 
-test('Decal.enqueueStamp + drain paints a tile pixel', { concurrency: false }, () => {
+test('a stamp in the ring + drain paints a tile pixel', { concurrency: false }, () => {
   const tilesX = 1;
   const tilesY = 1;
   const tilePixelSize = 8;
@@ -24,7 +25,7 @@ test('Decal.enqueueStamp + drain paints a tile pixel', { concurrency: false }, (
   Decal.bindStampRing(sab);
   assert.equal(Decal.isStampRingBound(), true);
   assert.equal(
-    Decal.enqueueStamp(128, 128, 1, 8, 8, 0xffffff, 1, 0),
+    enqueueStamp(128, 128, 1, 8, 8, 0xffffff, 1, 0),
     true
   );
 
@@ -166,8 +167,8 @@ test('Decal.stamp enqueues each field as configured', { concurrency: false }, ()
 // E-351: the particle worker drains with its stampParticleToTile and itself (thisArg) instead of a closure a frame.
 test('Decal.drainStampRing calls onStamp with thisArg as this, each stamp as enqueued', { concurrency: false }, () => {
   Decal.bindStampRing(Decal.createStampRingSab(16));
-  assert.equal(Decal.enqueueStamp(10.5, 20.25, 3, 1.5, 2, 0x80ff00, 0.5, 1), true);
-  assert.equal(Decal.enqueueStamp(7, 8, 4, 1, 1, 0xffffff, 1, 0), true);
+  assert.equal(enqueueStamp(10.5, 20.25, 3, 1.5, 2, 0x80ff00, 0.5, 1), true);
+  assert.equal(enqueueStamp(7, 8, 4, 1, 1, 0xffffff, 1, 0), true);
   const worker = {
     stamps: [],
     stamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode) {

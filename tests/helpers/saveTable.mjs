@@ -34,3 +34,11 @@ export function tableField(table, component, field) {
   const f = c && c.fields.find((x) => x.name === field);
   return f ? f.values : undefined;
 }
+
+/**
+ * A restoreSave message through logic0's two halves back to back, as its handler runs them when no spawn is pinned to
+ * another worker. Returns the restoreSaveComplete reply.
+ */
+export function restoreSave(worker, data) {
+  return worker._restoreFinish(worker._restoreSpawn(data));
+}

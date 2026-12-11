@@ -36,7 +36,7 @@ const stampOpA = { from: 0, to: 0, tween: false, ease: 0 };
 const stampOpB = { from: 0, to: 0, tween: false, ease: 0 };
 // E-108. One stamp's doubles (x, y, scaleX, scaleY, alpha, the turn's cosine and sine) on their way into the ring:
 // through this array only integers cross the call, which made a heap number per double before.
-const STAMP_IN = new Float64Array(7);
+export const STAMP_IN = new Float64Array(7);
 // E-286. A plain stamp's numbers (x, y, scaleX, scaleY, alpha, tint, rotation in degrees, rotC, rotS: NaN when not
 // given), defaults applied, from stamp() to its body: stamp() is small enough to be inlined into the caller, and the
 // body never sees the options object, so escape analysis removes the literal games pass (allocated, with a heap number
@@ -205,19 +205,7 @@ export class Decal {
     return ((atlasRgba[off] << 24) | (atlasRgba[off + 1] << 16) | (atlasRgba[off + 2] << 8) | a) >>> 0;
   }
 
-  /** One stamp into the ring; rotC, rotS: the cosine and sine of its turn (upright when left out). */
-  static enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC = 1, rotS = 0) {
-    STAMP_IN[0] = x;
-    STAMP_IN[1] = y;
-    STAMP_IN[2] = scaleX;
-    STAMP_IN[3] = scaleY;
-    STAMP_IN[4] = alpha;
-    STAMP_IN[5] = rotC;
-    STAMP_IN[6] = rotS;
-    return this._enqueueStampIn(textureId, tint, blendMode);
-  }
-
-  /** enqueueStamp with the doubles already in STAMP_IN (E-108). */
+  /** One stamp into the ring, its doubles already in STAMP_IN (E-108). */
   static _enqueueStampIn(textureId, tint, blendMode) {
     if (!stampRingI32) return false;
     const cap = stampRingCap;

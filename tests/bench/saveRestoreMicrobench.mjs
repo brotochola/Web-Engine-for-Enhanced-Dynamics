@@ -10,7 +10,7 @@
  * - the codec: the body's encode, deflate, inflate and decode (encodeBinarySaveBody, deflateBytes, inflateBytes,
  *   decodeBinarySaveBody);
  * - the load of the decoded save into the same scene (applySavePayloadToScene with allTypes), logic0's side being a
- *   real logic worker: the restoreSave message's clone (postMessage's), logic0's handler (_restoreSave), its reply's
+ *   real logic worker: the restoreSave message's clone (postMessage's), logic0's handler (_restoreSpawn, _restoreFinish), its reply's
  *   clone, and the rest of the load (instance fields back, camera).
  *
  * The checksum is FNV-1a over the bytes of every saved column of every live entity after the load; `exact` says

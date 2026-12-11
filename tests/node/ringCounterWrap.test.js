@@ -22,6 +22,7 @@ import {
 } from '../../src/box2d/box2dCommandRing.js';
 import { createMessageInbox, createMessageViews, pushMessage, drainMessages } from '../../src/util/messageRing.js';
 import { Decal } from '../../src/core/decal.js';
+import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 import {
   createContactRingSab,
   bindContactRing,
@@ -159,8 +160,8 @@ test('the decal stamp ring keeps order and its full check across 2^31 (N-484)', 
     let sent = 0;
     let got = 0;
     for (let lap = 0; lap < 3; lap++) {
-      for (let k = 0; k < cap; k++) assert.equal(Decal.enqueueStamp(0, 0, sent++, 1, 1, 0xffffff, 1, 0), true);
-      assert.equal(Decal.enqueueStamp(0, 0, 999, 1, 1, 0xffffff, 1, 0), false, 'a full ring refuses across the wrap');
+      for (let k = 0; k < cap; k++) assert.equal(enqueueStamp(0, 0, sent++, 1, 1, 0xffffff, 1, 0), true);
+      assert.equal(enqueueStamp(0, 0, 999, 1, 1, 0xffffff, 1, 0), false, 'a full ring refuses across the wrap');
       Decal.drainStampRing((x, y, tint, scaleX, scaleY, textureId) => assert.equal(textureId, got++));
       assert.equal(got, sent);
     }

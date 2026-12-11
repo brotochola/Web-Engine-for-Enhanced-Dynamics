@@ -18,8 +18,8 @@ test('a subclass made after its parent has its own components, not the parent\'s
   for (const C of [Enemy, Boss]) GameObject._assignComponentClassMap(C);
   const enemy = new Enemy(0, {}, null, { page: true });
   const boss = new Boss(1, {}, null, { page: true });
-  assert.equal(enemy._hasBox2dBody(), false, 'the parent has no body');
-  assert.equal(boss._hasBox2dBody(), true, 'the subclass has its own (spawn and despawn read this)');
+  assert.ok(!enemy._hasComponents.RigidBody, 'the parent has no body');
+  assert.equal(boss._hasComponents.RigidBody, true, 'the subclass has its own');
   assert.equal(boss._hasComponents.SpriteRenderer, true, 'and its parent\'s');
   assert.ok(boss.rigidBody instanceof RigidBody, 'its getter makes the component');
   assert.equal(boss.rigidBody.index, 1);

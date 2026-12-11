@@ -35,6 +35,7 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 import { Decal } from '../../src/core/decal.js';
+import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 import { stampRotatedToTileBuffers, stampToTileBuffers } from '../reference/decalStamp.mjs';
 import { createDecalMemory } from '../../src/util/decalMemory.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -173,7 +174,7 @@ function drainedFrames(frames) {
       const alpha = 0.4 + rng() * 0.6;
       const tint = ((rng() * 0xffffff) | 0) >>> 0;
       const blendMode = i % 3 === 0 ? MULTIPLY : 0;
-      if (!Decal.enqueueStamp(x, y, BLOOD, scale, scale, tint, alpha, blendMode)) throw new Error('stamp ring full');
+      if (!enqueueStamp(x, y, BLOOD, scale, scale, tint, alpha, blendMode)) throw new Error('stamp ring full');
     }
     Decal.drainStampRing((x, y, tint, scaleX, scaleY, textureId, alpha, blendMode) => {
       fx.x[at] = x;

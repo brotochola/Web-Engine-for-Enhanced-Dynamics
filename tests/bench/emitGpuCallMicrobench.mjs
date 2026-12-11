@@ -9,7 +9,7 @@
  *
  * A round is a frame's worth of calls; between rounds the sim clock moves 16.67 ms (lockstep), so records end as in a
  * game and the ring does not lap live ones. `running` starts the sim clock instead (Time._startSimClock), as a running
- * scene has it, and each round notes a frame's wall time as a worker's frame loop does (Time._noteFrameWall, E-174,
+ * scene has it, and each round notes a frame's wall time as a worker's frame loop does (FRAME_WALL, E-174,
  * where the tree has it).
  * Reports the median ms of 50 rounds of `calls` calls, ns a call, and a checksum (the records the calls wrote).
  * Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
@@ -17,7 +17,7 @@
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { CLOCK_BYTES, FRAME_WALL, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
@@ -99,10 +99,9 @@ export function run({ calls = 4096, running = false, rounds = 50, reps = 7, gala
   galaxyAngle = 0;
   galaxy.count = count;
   setup(running);
-  const noteFrame = typeof Time._noteFrameWall === 'function';
   const frame = () => {
     if (!running) Time._advanceSimNow(16.67);
-    else if (noteFrame) Time._noteFrameWall(performance.timeOrigin + performance.now());
+    else FRAME_WALL[0] = performance.timeOrigin + performance.now();
   };
   try {
     const checksum = emitRound(calls);

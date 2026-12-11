@@ -1042,16 +1042,6 @@ class LogicWorker extends AbstractWorker {
     return 'dropped';
   }
 
-  /** Pending updates waiting to be folded into the SoA queues. */
-  getPendingListUpdateCount() {
-    const received = this.receivedListUpdates;
-    let n = 0;
-    for (let b = 0; b < received.length; b++) {
-      n += received[b].spawns.length + received[b].despawns.length;
-    }
-    return n;
-  }
-
   /**
    * E-208 (logic0): every other worker's list updates from its ring into this frame's queues, each class from its
    * type, in the order the worker wrote them.
@@ -3748,26 +3738,14 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Logic0 side of a save load: despawn the serializable types, respawn the
-   * saved entities, then chains, fixtures, meshes, tweens, id remaps and
-   * joints. Returns the restoreSaveComplete reply. With exactIndices (hot
-   * reload) each entity goes back to its own index when it can.
+   * Logic0 side of a save load, in two halves. This first one: despawn the serializable types, spawn the saved entities.
+   * A spawn pinned to another logic worker goes there with its row; `handedTo` names those workers. With exactIndices
+   * (hot reload) each entity goes back to its own index when it can. _restoreFinish, the second: chains, fixtures,
+   * meshes, tweens, id remaps and joints. N-327: a barrier stands between them when a pinned spawn went to another worker
+   * (_restoreBarrier).
    *
    * E-539: the entities come as one table per type (entitySaveSnapshot.js); each type's EntityRestorePlan matches its
    * saved columns to the live ones once for this load, and each spawn writes its row through it.
-   *
-   * N-327: the message runs the two halves with a barrier between them when pinned spawns went to another
-   * worker (_restoreSpawn, _restoreBarrier, _restoreFinish); this composition runs them back to back.
-   * @param {object} data restoreSave message
-   * @returns {object}
-   */
-  _restoreSave(data) {
-    return this._restoreFinish(this._restoreSpawn(data));
-  }
-
-  /**
-   * The load's first half: despawn the serializable types, spawn the saved entities. A spawn pinned to another
-   * logic worker goes there with its row; `handedTo` names those workers.
    * @param {object} data restoreSave message
    * @returns {object} the state _restoreFinish takes
    */

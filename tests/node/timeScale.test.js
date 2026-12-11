@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { AbstractWorker } from '../../src/workers/abstractWorker.js';
 import {
   CLOCK_BYTES,
+  FRAME_WALL,
   MAX_TIME_SCALE,
   SIM_CLOCK_HOLD_MS,
   SIM_CLOCK_MAX_STEP_MS,
@@ -195,7 +196,7 @@ function mainFrame() {
 
 /** A reader's frame starting now, as a worker's frame loop notes it (E-174: reads take their frame's wall time). */
 function readerFrame() {
-  Time._noteFrameWall(performance.timeOrigin + performance.now());
+  FRAME_WALL[0] = performance.timeOrigin + performance.now();
 }
 
 test('a running sim clock moves once a main frame, by the frame, at Time.scale; a stop freezes it', { concurrency: false }, () => {
@@ -204,7 +205,7 @@ test('a running sim clock moves once a main frame, by the frame, at Time.scale; 
   Time.bind(sab);
   try {
     mainFrame();
-    assert.equal(Time.simRunning, true, 'the first frame starts it');
+    assert.equal(Time._simRun[0], 1, 'the first frame starts it');
     const t0 = Time.simNowMs;
     busy(25);
     assert.equal(Time.simNowMs, t0, 'between frames it holds');
@@ -226,7 +227,7 @@ test('a running sim clock moves once a main frame, by the frame, at Time.scale; 
     assert.ok(fast >= 19 && fast < 60, `twice the frame at scale 2: ${fast}`);
     Time.scale = 1;
     Time._stopSimClock();
-    assert.equal(Time.simRunning, false);
+    assert.equal(Time._simRun[0], 0);
     const stopped = Time.simNowMs;
     busy(10);
     assert.equal(Time.simNowMs, stopped, 'a stop freezes it');

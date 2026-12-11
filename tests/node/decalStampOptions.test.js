@@ -5,6 +5,7 @@ import { Decal } from '../../src/core/decal.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resolveParticleColorOp, resolveParticleOp } from '../../src/util/particleTween.js';
 import { randomRange, rng, seededRandom } from '../../src/util/utils.js';
+import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
 
 // E-286: Decal.stamp is a small front that reads the options once and hands its bodies only their values (the numbers
 // of a plain stamp through a Float64Array), so a caller's literal can be removed once the front is inlined. Every
@@ -184,7 +185,7 @@ test('a plain stamp and a ranged one write the ring records the reference values
       globalThis.rng = seededRandom(0xe286, 'test');
       const want = [];
       referenceStamp(config, (x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) => {
-        Decal.enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC, rotS);
+        enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC, rotS);
       });
       want.push(...drain());
       assert.equal(n, want.length);
