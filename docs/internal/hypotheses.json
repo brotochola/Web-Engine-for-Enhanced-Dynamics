@@ -30254,6 +30254,41 @@
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
       "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
+    },
+    {
+      "id": "E-651",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Predator's whole fight on WebGPU draws fewer frames with every particle on the GPU: 50 to 55 a second against 58",
+      "aliases": [
+        "WebGPU Predator particles fps",
+        "particles WebGPU slower"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found filming old against new before DX-ONEEMIT's merge, 2026-12-11 (installed Chrome, GTX 1650, 1280 x 720, 9 s from the scene's start): 57.7, 57.8, 58.6 old, 50.2, 54.6, 54.9 new. On WebGL the same films gave 57.7 and 57.0 old, 59.3 and 58.7 new. Films, not a sitting; the new side's rings hold 65 536 particles and lose none, the old pool ran out in some runs.",
+      "next": "Take both sides' STEP_MS and GPU passes on WebGPU (webgpuFrameRecorder.mjs) in the first seconds, where each logic worker throws about 100 000 particles. First suspects: the buffer writes of the recipes (one a ring and frame, or one a call) and the place mark's second draw."
+    },
+    {
+      "id": "E-652",
+      "kind": "speed",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "A long-lived emit holds its ring: rows are used in order, so every short emit made after it keeps its row until it ends",
+      "aliases": [
+        "particle ring span",
+        "carry live emits",
+        "ring rows long-lived smoke"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
+      "next": "Either carry a live emit's row forward when the writer reaches it (each recipe has its own seed, so its particles stay the same; the decals' reader must not stamp it twice, and soft particles keep their order), or two rings a thread by lifespan. 176 bytes a row: 121 600 rows are 21 MB a thread, 32 500 are 6."
     }
   ],
   "records": [
