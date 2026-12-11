@@ -68,7 +68,7 @@ Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms)
 | `vz` | number or range | 0 | Velocity up, px per frame, positive up |
 | `gravity` | number | 0.15 (flat: 0) | px per frame². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
 | `drag` | number or range | 0 | Air drag, 1/s: velocities decay as e^(-drag·t) |
-| `lifespan` | number or range, ms | 1000 | How long each lives. `Infinity` has no end, nor has any life past 17 minutes: such a particle keeps its room. At 0 or less it is never drawn |
+| `lifespan` | number or range, ms | 1000 | How long each lives. `Infinity` has no end, nor has any life past 17 minutes (a range that reaches past them has no end for any of its particles): such a particle keeps its room. At 0 or less it is never drawn |
 | `delay` | number or range, ms | 0 | Each is born this long after the emit: a range makes a column that keeps coming |
 
 ### The floor
@@ -92,7 +92,7 @@ With none of the three it rests where it landed until its `lifespan` ends.
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
 | `scale` | number, range or over-life | 1 | Size of the picture, both axes |
-| `scaleX`, `scaleY` | the same | 1 | One axis each; with both and no `scale`, a stretched picture |
+| `scaleX`, `scaleY` | the same | 1 | Both, with no `scale`: one axis each, a stretched picture. One of them alone scales both axes |
 | `alpha` | number, range or over-life | 1 | Opacity |
 | `tint` | colour `0xRRGGBB`, `{ min, max }` (a colour drawn between the two) or over-life | `0xffffff` | Colour multiplied over the picture |
 | `rotation` | degrees, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
@@ -274,7 +274,7 @@ ParticleEmitter.emit({
 ```
 
 - **Where a particle stands.** At its y on the floor: where it is born, moved on by its own motion over the floor. Its height is in `z` and does not change where it stands, so the chimney's smoke stays on the chimney's row however high it rises, and a roof in front of the chimney hides it. A flat particle stands where it is drawn: one that climbs the screen also moves back among the sprites.
-- **Solid and soft pixels.** A pixel with alpha 0.5 or more is solid: it hides what stands behind it, and what stands in front hides it, exactly, whatever order the particles were emitted in. A softer pixel is hidden by what stands in front of it, and blends with whatever is drawn behind it in the order the particles were emitted: two soft puffs over each other blend in emission order, not by depth. An additive layer has only soft pixels: they add up, and what stands in front of them hides them. A particle drawn at an alpha under 0.5 is soft all over and is drawn once; over that it is drawn twice, so keep mist and thin smoke under it.
+- **Solid and soft pixels.** A pixel with alpha 0.5 or more is solid: it hides what stands behind it, and what stands in front hides it, exactly, whatever order the particles were emitted in. A softer pixel is hidden by what stands in front of it, and blends with whatever is drawn behind it in the order the particles were emitted: two soft puffs over each other blend in emission order, not by depth. An additive layer has only soft pixels: they add up, and what stands in front of them hides them. What is soft in an entity hides no particle: a lamp's halo (or any sprite's pixel under 0.5) that stands in front of a spark is drawn under it. A particle drawn at an alpha under 0.5 is soft all over and is drawn once; over that it is drawn twice, so keep mist and thin smoke under it.
 - **Look layers.** A layer with a look shader (`shader`, whose `containerBlend` must be `'normal'` or `'add'`) is sorted pixel by pixel too: the look runs over the particles as always, and each pixel of its finished picture stands where the particles under it do. Where two clouds overlap on screen and stand far apart on the floor, that pixel takes a place between them, so something standing between the clouds can be drawn wrongly there. When each cloud's own depth matters, keep the clouds in a layer without a look shader, or apart on screen. With another `containerBlend` the layer draws at its `zIndex` and says so once.
 - **Without `renderer.ySort`.** The entities' layer draws its particles after the sprites. A layer with `sortWithEntities` draws at its `zIndex` and warns once.
 - **Cost.** The particles test a depth that the sprites leave: while such particles are alive the sprites are drawn a second time, into the depth alone. A view whose sprites already write their pixel depth (`renderer.pixelDepth`) needs no second draw.
@@ -425,7 +425,7 @@ class Campfire extends GameObject {
 
 ## Capacity and limits
 
-- **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
+- **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
 
   | `maxParticles` | Ring of each thread |
   | --- | --- |
