@@ -3,6 +3,7 @@
 // This worker is purely visual - no physics or game logic
 
 import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
+import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { ParticleComponent as ParticleComponentImport } from '../components/particleComponent.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
@@ -2214,10 +2215,7 @@ class PreRenderWorker extends AbstractWorker {
         this.shadowsUpdatedThisFrame = 0;
         this._renderableCount = 0;
         this._entitySortY = this._entityYSort();
-        const zoom = this._frameCameraZoom;
-        if (zoom >= this.decorationFadeStartZoom) this._decorationZoomAlpha = 1;
-        else if (zoom <= this.decorationHideZoom) this._decorationZoomAlpha = 0;
-        else this._decorationZoomAlpha = (zoom - this.decorationHideZoom) / (this.decorationFadeStartZoom - this.decorationHideZoom);
+        this._decorationZoomAlpha = decorationZoomAlpha(this._frameCameraZoom, this.decorationFadeStartZoom, this.decorationHideZoom);
         this._emitWriteCount = 0;
         this._frameCameraBoundsValid = this.cameraData !== null;
         if (this._frameCameraBoundsValid) this.calculateCameraBounds();

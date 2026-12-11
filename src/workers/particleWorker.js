@@ -19,6 +19,7 @@ import {
   advanceImpulsePhase as advanceImpulsePhaseImport,
   swayFrequencyForBucket as swayFrequencyForBucketImport,
 } from '../util/decorationSway.js';
+import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { BulletPool as BulletPoolImport } from '../core/bulletPool.js';
 import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
 import { Transform as TransformImport } from '../components/transform.js';
@@ -550,6 +551,9 @@ class ParticleWorker extends AbstractWorker {
     this.maxDecorations = 0;
     this.swayDecimation = DECORATION_DEFAULTS.swayDecimation;
     this._swayFrameCounter = 0;
+    // E-645: the zooms pre-render fades and hides the decorations at (decorationZoom.js).
+    this.decorationFadeStartZoom = PRE_RENDER_DEFAULTS.startFadingDecorationsAtZoom;
+    this.decorationHideZoom = PRE_RENDER_DEFAULTS.hideDecorationsAtZoom;
     this._activeDecorationSnapshot = null;
     this._activeDecorationSnapshotCount = 0;
     // E-506: the snapshot's swaying decorations (sway not off), in its order, the list the sway kernels walk; its count,
@@ -932,6 +936,9 @@ class ParticleWorker extends AbstractWorker {
     this.canvasWidth = this.config.canvasWidth || 800;
     this.canvasHeight = this.config.canvasHeight || 600;
     this.cullingRatio = this.config.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio;
+    this.decorationFadeStartZoom =
+      this.config.preRender?.startFadingDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.startFadingDecorationsAtZoom;
+    this.decorationHideZoom = this.config.preRender?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom;
 
     await Promise.all(kernelBinds);
     // console.log('[PARTICLE WORKER] ✅ Initialize() completed!');
@@ -1821,11 +1828,13 @@ class ParticleWorker extends AbstractWorker {
    * decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
    * cannot take does not sway, and the worker says why once (_swayRefused). The JS loops it replaced are
    * tests/reference/decorationSwayJs.mjs.
+   * E-645: nothing sways while the zoom hides the decorations. They come back where they would be: a loop is a formula
+   * of the time, and an impulse holds its phase, as one off screen does.
    */
   updateDecorationSway(deltaTime = 0) {
     if (!this.maxDecorations || this.maxDecorations === 0 || !DecorationComponent.active) return;
     const activeCount = this._activeDecorationSnapshotCount;
-    if (activeCount === 0) return;
+    if (activeCount === 0 || this._decorationsHidden()) return;
     const swayBaseAngle = this.accumulatedTime * SWAY_ANGLE_PER_MS;
     if (this._swayBuckets > 1) {
       this._updateDecorationSwayBuckets(deltaTime, swayBaseAngle);
@@ -1834,6 +1843,12 @@ class ParticleWorker extends AbstractWorker {
     if (!this._swayReady()) return;
     const bound = this._swayWasm;
     bound.free(bound.tableByte, this._swayKernelCount(), deltaTime, swayBaseAngle);
+  }
+
+  /** E-645: whether this frame's zoom is one pre-render draws no decoration at. */
+  _decorationsHidden() {
+    const bounds = this._frameCameraBounds();
+    return bounds !== null && decorationZoomAlpha(bounds.zoom, this.decorationFadeStartZoom, this.decorationHideZoom) === 0;
   }
 
   /**

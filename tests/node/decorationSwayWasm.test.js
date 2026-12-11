@@ -22,6 +22,8 @@ import { DecorationComponent } from '../../src/components/decorationComponent.js
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
+import { Camera } from '../../src/core/camera.js';
+import { decorationZoomAlpha } from '../../src/util/decorationZoom.js';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bucketFromSwayFrequency, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF } from '../../src/util/decorationSway.js';
 import { compareSwayStates, setupSwayKernel, SWAY_SLOTS, swayDecorationsWasm, TRIG_IMPULSE } from '../bench/decorationSwayWasmMicrobench.mjs';
@@ -195,16 +197,16 @@ test('the sway kernel writes what _updateDecorationSwayBuckets writes, frame aft
 
 /**
  * A particle worker booted on a render-queue memory with the sway regions (as the scene makes it: the
- * decorations block, then the sway arrays), with `wasm` as its config's wasm block.
+ * decorations block, then the sway arrays), with `preRender` as its config's.
  */
-async function bootWired(k, double = false) {
+async function bootWired(k, double = false, preRender = {}) {
   const caps = gpuQueueCaps(64, { enabled: false });
   const m = createRenderQueueMemory(64, computeBufferSize(64), computeGpuQueueBufferSize(caps),
     { entities: 16, spriteBytes: 0, casterBytes: 0, decorationBytes: DecorationComponent.getBufferSize(N) }, null,
     { decorations: N, buckets: k });
   const worker = await loadWorker('particleWorker.js', 'particleWorker');
   await initWorker(worker, {
-    config: { particle: { swayFrequencyBuckets: k }, decoration: { maxDecorations: N } },
+    config: { particle: { swayFrequencyBuckets: k }, decoration: { maxDecorations: N }, preRender },
     globalEntityCount: 16,
     buffers: {
       componentData: { DecorationComponent: m.buffer },
@@ -455,4 +457,60 @@ test('a frame the sway kernel cannot take does not sway, and says so once', asyn
   } finally {
     console.error = error;
   }
+});
+
+// E-645: pre-render draws no decoration at preRender.hideDecorationsAtZoom and under, so the worker sways none there.
+// The frames it skips leave no trace: the first one back writes what it writes when none came before it, an impulse's
+// phase included.
+test('decorations the zoom hides do not sway, and come back where they would be', async () => {
+  const D = DecorationComponent;
+  const camera = new Float32Array(Camera.FLOAT_COUNT);
+  const HIDDEN_FRAMES = 9;
+  for (const k of [100, 0]) {
+    const { m, worker } = await bootWired(k, false, { startFadingDecorationsAtZoom: 1, hideDecorationsAtZoom: 0.5 });
+    Camera.initialize(camera, 800, 600);
+    worker.cameraData = camera;
+    const st = { worker };
+    const r = rng(0x645);
+    scramble(r, st, k || 2, 1, false);
+    pickSnapshot(r, st);
+    const mem = new Uint8Array(m.buffer);
+    const start = mem.slice();
+    const frame = (zoom) => {
+      camera[Camera.IDX_ZOOM] = zoom;
+      worker._frameCamValid = false; // as update() does each frame
+      worker.accumulatedTime += DT;
+      worker.updateDecorationSway(DT);
+    };
+    const columns = () => stateViews(st).map(([name, v]) => [name, v.slice()]);
+    const same = (expected, what) => stateViews(st).forEach(([name, v], c) => {
+      assert.equal(firstDiff(v, expected[c][1]), -1, `${k} buckets, ${what}: ${name}`);
+    });
+
+    worker.accumulatedTime = HIDDEN_FRAMES * DT;
+    frame(0.51);
+    const shown = columns();
+    let turned = 0;
+    for (let i = 0; i < N; i++) turned += D.active[i] && !Object.is(D.rotS[i], D.baseRotS[i]) ? 1 : 0;
+    assert.ok(turned > 100, `${turned} turned by the sway`);
+
+    mem.set(start);
+    worker._swayBucketCacheK = -1; // the bucket cache went back with the memory, and the swaying list
+    worker._swayingCopy = -1;
+    const before = columns();
+    worker.accumulatedTime = 0;
+    for (let f = 0; f < HIDDEN_FRAMES; f++) frame(f % 2 ? 0.5 : 0.1);
+    same(before, 'hidden');
+    frame(0.51);
+    same(shown, 'back');
+  }
+});
+
+test('the zoom fades the decorations from one threshold to the other; whole wins where the two meet', () => {
+  assert.equal(decorationZoomAlpha(1, 1, 0.5), 1);
+  assert.equal(decorationZoomAlpha(0.75, 1, 0.5), 0.5);
+  assert.equal(decorationZoomAlpha(0.5, 1, 0.5), 0);
+  assert.equal(decorationZoomAlpha(0.1, 1, 0.5), 0);
+  assert.equal(decorationZoomAlpha(0.5, 0.5, 0.5), 1);
+  assert.equal(decorationZoomAlpha(0.2, 0, 0.25), 1, 'never faded: startFadingDecorationsAtZoom 0');
 });
