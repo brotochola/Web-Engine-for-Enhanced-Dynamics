@@ -1,11 +1,26 @@
-// E-199: the neighbour aggregates of wasm/spatialPublish.c's publish_batch_agg, in JS, with the same arithmetic in
-// the same order (float32 inputs widened to double, the outputs rounded to float32 by their arrays), so the kernel's
-// outputs equal these bit for bit (tests/node/neighborAggregatesWasm.test.js). The row it publishes is the plain
-// publish's (publishFilteredNeighborsJs).
+// E-199: the neighbour aggregates of wasm/spatialPublish.c's publish_batch_agg, in JS, one neighbour at a time in double
+// (float32 inputs widened, the outputs rounded to float32 by their arrays). The kernel's rows, counts and nearest equal
+// these bit for bit; its sums are float32's, four neighbours at a time (E-613), and are these to within SUM_DRIFT
+// (tests/node/neighborAggregatesWasm.test.js). The row it publishes is the plain publish's (publishFilteredNeighborsJs).
 
 import { AGG_F_COHESION, AGG_F_NEAREST, AGG_F_SEPARATION, AGG_F_VELOCITY } from '../../src/util/neighborAggregatesSpec.js';
 
 const SEPARATION_MIN_D2 = 1;
+
+/** The most a sum of the kernel's may differ from this reference's, past one rounding of the value itself. */
+const SUM_DRIFT = Object.freeze({
+  separationX: 1e-6,
+  separationY: 1e-6,
+  centroidX: 1e-4,
+  centroidY: 1e-4,
+  averageVelocityX: 1e-4,
+  averageVelocityY: 1e-4,
+});
+
+/** Whether output `key` of the kernel is the reference's: to the bit, or within the sums' drift. */
+export function sameAggregate(key, kernel, reference) {
+  return Object.is(kernel, reference) || Math.abs(kernel - reference) <= SUM_DRIFT[key] + Math.abs(reference) * 2 ** -23;
+}
 
 /**
  * Entity a's row and aggregates, as publish_batch_agg writes them.
