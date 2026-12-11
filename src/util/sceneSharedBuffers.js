@@ -267,11 +267,11 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     // The neighbour search runs only in WASM (spatialGather, spatialPublish), on the publish memory. Phase 4: in the
     // spatial part of Box2D's block when there is one (sized from the same spec), else a memory of its own.
     // E-199: with the regions of the neighbour aggregates the scene's types ask for (the spec's fifth entry).
-    const [count, maxNeighbors, workers, grid, aggregates] = spatialPublishSpec(scene);
+    const [count, maxNeighbors, workers, grid, aggregates, colliderScan] = spatialPublishSpec(scene);
     const block = scene.box2dBlock;
     const place = block && block.spatialBytes > 0 ? { memory: block.memory, baseByte: block.spatialByte } : null;
-    scene.spatialPublish = (place && createSpatialPublishMemory(count, maxNeighbors, workers, grid, place, aggregates))
-      || createSpatialPublishMemory(count, maxNeighbors, workers, grid, null, aggregates);
+    scene.spatialPublish = (place && createSpatialPublishMemory(count, maxNeighbors, workers, grid, place, aggregates, colliderScan))
+      || createSpatialPublishMemory(count, maxNeighbors, workers, grid, null, aggregates, colliderScan);
     buffers.neighborData = scene.spatialPublish.buffer;
   } else {
     buffers.neighborData = null;
@@ -699,11 +699,11 @@ export function renderQueueMemorySpec(scene) {
   // The engine block: Box2D's with physics (where the bodies' poses are), a memory of its own without (close-out
   // group B), laid out the same way.
   const inBlock = !physics || Boolean(pools.RigidBody?.ComponentClass);
-  // W19: the bullet tick reads the pool, Transform, Collider and the spatial grid in the engine block, so its regions
-  // ride with these blocks; any pool size and id width (the kernel's _u32 forms).
+  // W19: the bullet tick reads the pool, Transform, Collider with its fixtures and chain points, and the spatial grid
+  // (when there is one) in the engine block, so its regions ride with these blocks; any pool size and id width (the
+  // kernel's _u32 forms).
   const maxBullets = config.bullet?.maxBullets | 0;
   const bullets = inBlock && maxBullets > 0
-    && spatialPublishSpec(scene) !== null
     ? {
         bullets: maxBullets,
         entities: n,
@@ -723,11 +723,15 @@ export function renderQueueMemorySpec(scene) {
   const wantsCollect = Boolean(emit) && (emit.spriteBytes > 0 || emit.lightBytes > 0);
   // The bullet and trail rows read BulletComponent: among the emit's blocks when the bullet tick's are not there.
   if (emit && maxBullets > 0 && !bullets) emit.bulletBytes = BulletComponent.getBufferSize(maxBullets);
+  const maxFixtures = config.physics?.maxFixturePoolSize | 0;
+  const maxChainPoints = config.physics?.maxChainPoints | 0;
   const collect = (wantsCollect || bullets || visibility) && pools.Transform?.ComponentClass && (!physics || inBlock)
     ? {
         entities: n,
         transformBytes: Transform.getBufferSize(n),
         colliderBytes: pools.Collider?.ComponentClass ? Collider.getBufferSize(n) : 0,
+        fixtureBytes: maxFixtures > 0 ? ColliderFixture.getBufferSize(maxFixtures, n) : 0,
+        chainBytes: maxChainPoints > 0 ? ChainPoints.getBufferSize(maxChainPoints, n) : 0,
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
         bullets,
         visibility,
@@ -787,14 +791,16 @@ export function sceneEntitySlots(registered) {
 
 /**
  * [entities, maxNeighbors, spatial workers, the grid's spec, the neighbour aggregates (E-199: resolveNeighborAggregates,
- * null when no type asks)]: createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
+ * null when no type asks), whether the spatial workers find what moved themselves (E-615: no physics worker)]:
+ * createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
  */
 export function spatialPublishSpec(scene) {
   const { config } = scene;
   const workers = config.spatial?.numberOfSpatialWorkers | 0;
   if (!(workers > 0)) return null;
-  const aggregates = resolveNeighborAggregates(scene.registeredClasses, { physics: config.physics?.enabled !== false });
-  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config), aggregates];
+  const physics = config.physics?.enabled !== false;
+  const aggregates = resolveNeighborAggregates(scene.registeredClasses, { physics });
+  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config), aggregates, !physics];
 }
 
 /**
@@ -854,6 +860,8 @@ function initializeRenderQueueMemory(scene) {
     if (c.rigidBodyByte >= 0) buffers.componentDataByte.RigidBody = c.rigidBodyByte;
     if (c.colliderByte >= 0) buffers.componentDataByte.Collider = c.colliderByte;
     if (c.visibility) buffers.componentDataByte.LightOccluder = c.visibility.occluderByte;
+    if (c.fixtureByte >= 0) buffers.componentDataByte.ColliderFixture = c.fixtureByte;
+    if (c.chainByte >= 0) buffers.componentDataByte.ChainPoints = c.chainByte;
   }
   const e = scene.renderQueueMemory?.layout.emit;
   if (!e) return;
@@ -1248,9 +1256,13 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   ColliderFixture.reset();
   const maxFixturePoolSize = config.physics.maxFixturePoolSize || 0;
   if (maxFixturePoolSize > 0) {
-    const fixtureBufferSize = ColliderFixture.getBufferSize(maxFixturePoolSize, totalEntityCount);
-    buffers.colliderFixtureData = new SharedArrayBuffer(fixtureBufferSize);
-    ColliderFixture.initializeArrays(buffers.colliderFixtureData, maxFixturePoolSize, totalEntityCount);
+    // In the engine block, where the kernels that cast at colliders read them; a buffer of their own in a scene without
+    // the collect's blocks there (physics without its worker).
+    const at = buffers.componentDataByte.ColliderFixture;
+    buffers.colliderFixtureData = at === undefined
+      ? new SharedArrayBuffer(ColliderFixture.getBufferSize(maxFixturePoolSize, totalEntityCount))
+      : scene.renderQueueMemory.buffer;
+    ColliderFixture.initializeArrays(buffers.colliderFixtureData, maxFixturePoolSize, totalEntityCount, at);
 
     const { freeList, freeListTop } = createUint16FreeListBuffers(
       buffers,
@@ -1271,9 +1283,11 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   const maxChainPoints = config.physics.maxChainPoints || 0;
   if (maxChainPoints > 0) {
     ChainPoints.lengthUnitsPerMeter = config.physics.lengthUnitsPerMeter || 100;
-    const chainBytes = ChainPoints.getBufferSize(maxChainPoints, totalEntityCount);
-    buffers.chainPointData = new SharedArrayBuffer(chainBytes);
-    ChainPoints.initializeArrays(buffers.chainPointData, maxChainPoints, totalEntityCount);
+    const at = buffers.componentDataByte.ChainPoints;
+    buffers.chainPointData = at === undefined
+      ? new SharedArrayBuffer(ChainPoints.getBufferSize(maxChainPoints, totalEntityCount))
+      : scene.renderQueueMemory.buffer;
+    ChainPoints.initializeArrays(buffers.chainPointData, maxChainPoints, totalEntityCount, at);
   }
 
   MeshGeometry.reset();
@@ -1476,6 +1490,9 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
       orderStride: publish ? publish.orderStride : 0,
       patternByte: publish ? publish.patternByte : 0,
       patternBytes: publish ? publish.patternBytes : 0,
+      // E-615: the collider scan's slices; 0 with a physics worker, which lists what moved.
+      colliderScanByte: publish ? publish.colliderScanByte : 0,
+      colliderScanStride: publish ? publish.colliderScanStride : 0,
       // E-199: the neighbour aggregates' spec and regions (null when no type asks for them).
       aggregates: publish ? publish.aggregates : null,
     };

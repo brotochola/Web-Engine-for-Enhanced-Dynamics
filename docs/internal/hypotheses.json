@@ -694,7 +694,8 @@
         "R-0582",
         "R-0587",
         "R-0620",
-        "R-0621"
+        "R-0621",
+        "R-2433"
       ]
     },
     {
@@ -4595,21 +4596,24 @@
     {
       "id": "W15",
       "title": "WASM W15, `publishPose` in C",
-      "status": "screened",
-      "statusText": "screened (ceiling) 1.8 %",
+      "status": "kept",
+      "statusText": "Open again 2026-12-11: the owner asked to test in SIMD what was dropped in plain C.",
       "date": "2026-10-22",
-      "result": "screened, ceiling. Q1 Predator: `publishPose` took 558 ms of the physics JS thread in the window, about 8 % of it; at 1.3× that is 1.8 %. …",
+      "result": "1.8 % of physics at an assumed 1.3 times in plain C (2026-10-22). As a SIMD walk of the slots, 3.2 times in Node on the slots of Boids (608 -> 189 us, R-2434): about 4 % of its physics. Not built.",
       "area": "physics",
       "kind": "wasm",
       "refs": [
-        "WASM_HYPOTHESES.md#W15"
+        "WASM_HYPOTHESES.md#W15",
+        "SIMD_PLAN.md#W15"
       ],
       "aliases": [],
       "records": [
         "R-0430",
-        "R-0694"
+        "R-0694",
+        "R-2434",
+        "R-2441"
       ],
-      "next": "The epoch fast path now runs (8c49f805, R-0694); a C copy is not pursued."
+      "next": "The trial kernel of R-2434 in d8, then densePositions, seenBodyGeneration and bodyGeneration in Box2D's memory, then a small scene of moving bodies."
     },
     {
       "id": "W20",
@@ -24262,7 +24266,8 @@
         "R-1851",
         "R-1900",
         "R-1905",
-        "R-2261"
+        "R-2261",
+        "R-2432"
       ]
     },
     {
@@ -28979,7 +28984,7 @@
       "records": [],
       "result": "",
       "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
-      "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene."
+      "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene. Later, from the SIMD read (2026-12-11, SIMD_PLAN.md): the \"keeps its direction\" test four entities a step, about 0.1 ms of logic."
     },
     {
       "id": "N-558",
@@ -29458,6 +29463,281 @@
       "result": "",
       "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
       "next": "Infer nothing and warn when the bottom contour is level or nearly so. The owner says when."
+    },
+    {
+      "id": "N-572",
+      "kind": "tools",
+      "area": "tools",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "Run the kernels and the tests under Bun: its engine is JavaScriptCore, Safari's, so the kernels would read Safari indirectly; and see whether it makes our own work faster",
+      "aliases": [
+        "bun",
+        "JavaScriptCore",
+        "JSC",
+        "safari kernels",
+        "bun build",
+        "bun test"
+      ],
+      "refs": [],
+      "records": [
+        "R-2435",
+        "R-2436"
+      ],
+      "result": "Bundles: no gain (webpack 18 % slower under Bun). Kernels: Bun 1.4 to 3.9x Node on setters, Atomics and rays, 0.6x on tilemap and component lookups; in d8 (Chrome's V8) the rays' gap is 6 to 18 %.",
+      "statusText": "Filed 2026-12-11, the owner's idea. The bundles are answered (no gain); the tests as they are do not run under Bun (node:test's nested test() is missing); fifteen kernels read. Safari is not a supported browser (2026-11-24, N-451): a kernel's reading under Bun says how JavaScriptCore takes our code, it does not decide a change that Chrome's V8 reads otherwise.",
+      "next": "Read any gap in d8 before believing it: Node's V8 is older than Chrome's (the rays' gap was mostly that). Not read in d8 yet: the setters (in Node, writing the value already held is slower than a new one) and the Atomics kernels (treiber, messageRing). The suite under Bun only if the kernels there become a habit: its nested test() calls are what stops it."
+    },
+    {
+      "id": "E-607",
+      "kind": "wasm",
+      "area": "logic",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "Ray.hasLineOfSight in C with an f32x4 screen over the cell: one call a ray, the same answers",
+      "aliases": [
+        "rays in wasm",
+        "line of sight wasm",
+        "_traverseGridAnyHit in C"
+      ],
+      "refs": [],
+      "records": [
+        "R-2437",
+        "R-2438"
+      ],
+      "result": "Kernel only (2026-12-11, d8 16.1): 715 -> 217 ns a ray on Predator's circles (3.3x), 1 100 -> 293 with a third boxes (3.75x); plain C 1.4x to 1.5x. No scene yet.",
+      "statusText": "Screened on its kernel 2026-12-11. The owner, the same day: yes, build it into the engine; the scene is measured when he says, not before. Until then it stays on its branch (opt/e607-los-simd).",
+      "next": "Build it: the kernel beside bulletTick.c's shape tests (compounds and chains with them), the 32-bit id form, a ray from outside the grid, parity tests against the JS; one path, the JS goes. Then, when the owner says: Predator's opening fight (crowd 2.75, fresh, 2 s warm-up, 6 s window) and the gate at crowd 2.5. It is kept for its kernel (3.3x) and a stress scene of rays, unless a worker of Predator is 3 % worse: the owner, 2026-12-11, judges by what any game can do, not by Predator's share. The same screen would serve the bullet tick's cast and linecasts: each its own kernel first."
+    },
+    {
+      "id": "DX-ESBUILD",
+      "kind": "dx",
+      "area": "build",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The bundles built with esbuild without losing their speed, in the kernels and in the scenes (N-172's question again, with a plan)",
+      "aliases": [
+        "esbuild plan",
+        "esbuild bundles",
+        "faster build",
+        "kernels through the build"
+      ],
+      "refs": [
+        "ESBUILD_PLAN.md#DX-ESBUILD"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11 at the owner's word; nothing built or measured. N-172 closed on a bundle 20-58 % slower (ES module chunks) or nearly twice the size (whole workers).",
+      "next": "EB-0: a way to run the kernels through a build, which must first see N-172's known loss; EB-1: split the 53 s between Terser, Babel and the rest; then EB-2: webpack stays, esbuild minifies and Babel goes. Waits for the owner to say when."
+    },
+    {
+      "id": "DX-SIMD",
+      "kind": "wasm",
+      "area": "all",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "SIMD where it can still pay: a plan of ten rows after E-607, each judged in a small scene that does only its one thing",
+      "aliases": [
+        "simd plan",
+        "more simd",
+        "lanes plan"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#DX-SIMD"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner, 2026-12-11: the goal is the best engine for whatever a game does with it, not Predator; the cheap SIMD changes are approved. Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. The gains on paper are in water, plain sprites and bullets. Every gain is an estimate; the premises are records.",
+      "next": "In order: E-614 and E-611 on the code of E-607, E-613, E-615, E-616, W15, E-609, E-610, with one sitting for the cheap ones; E-608 is large and its first read decides; E-612 is not worth its cost today."
+    },
+    {
+      "id": "E-608",
+      "kind": "wasm",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "LiquidFun's contact search over particles sorted by cell: 3 contiguous runs a particle instead of 9 hashed lists, then four lanes",
+      "aliases": [
+        "liquidfun contact search",
+        "liquidfun cell sort",
+        "FindContactsRange"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-608"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: the search is 60.7 % of the LiquidFun step in Node (2026-09-14); liquidFunStress ?water=1.5 physics 7.3 ms (R-2395). Estimate: physics -7 to -18 % there.",
+      "next": "Read the step's split by pass in Chrome, and its share of the physics worker, first. Then the kernel on liquidFunPassProfileMicrobench.mjs, scalar runs and lanes judged apart; the same contacts in the same order; both builds of the fork."
+    },
+    {
+      "id": "E-609",
+      "kind": "wasm",
+      "area": "pre-render",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "The sprite collect and the persist walk take four consecutive ids a step (plain sprites: no bodies, no y-sort)",
+      "aliases": [
+        "collect runs of ids",
+        "persist_walk lanes",
+        "bunnyMark collect simd"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-609"
+      ],
+      "records": [
+        "R-2445"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: collect 43.9 % and persist 17.0 % of bunnyMark's pre-render (R-0903), 5.9 ms at 350 000 sprites (R-1998). Estimate: -15 to -30 % there, nothing in Predator. The GPU limits bunnyMark first.",
+      "next": "Read bunnyMark's pre-render split again (its pack left since R-0903), then preRenderCollectWasmMicrobench's bunny case."
+    },
+    {
+      "id": "E-610",
+      "kind": "wasm",
+      "area": "pre-render",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "Compound solids: their edges placed, faced and ranged in lanes before the bins (today's lanes run over bins an edge barely fills)",
+      "aliases": [
+        "solidSegments edges simd",
+        "collect_solid lanes"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-610"
+      ],
+      "records": [
+        "R-2446"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: 48 % of compoundVisPoly's pre-render (R-1229), 7.5 ms (R-1776). Estimate: -8 to -14 % there; no demo is known to be held by it.",
+      "next": "A variant of collect_solid_f32x4 with two edges a step in f64x2, on solidSegmentsWasmMicrobench.mjs."
+    },
+    {
+      "id": "E-611",
+      "kind": "wasm",
+      "area": "particle",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "The bullets' cast with E-607's float32 screen, and polygon edges two at a time",
+      "aliases": [
+        "bullet cast simd",
+        "bulletTick screen",
+        "ray_polygon lanes"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-611"
+      ],
+      "records": [
+        "R-2440"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: particle 6.27 ms with compound props (R-2433), 3.7 with circles and boxes. Estimate: -10 to -20 % with compound props, nothing in Predator.",
+      "next": "After E-607 is merged: read the cast's share of the tick, then the screen (case storm) and the polygon edges (case pieces) judged apart on bulletTickWasmMicrobench.mjs."
+    },
+    {
+      "id": "E-612",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-11",
+      "title": "The neighbour gather's reject four candidates at a time, in an export of its own so Boids keeps its loop",
+      "aliases": [
+        "gather reject lanes",
+        "spatialGather simd"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-612"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: gather_batch 42.4 % of Predator's spatial (R-1100), before R-2418 changed the load. E-147 tried it inside the shared loop: Predator -1.8 %, Boids 3 % worse. Estimate: -2 to -5 %; a tie is likely.",
+      "next": "Not worth its cost today (a tie is likely). If it is reopened: the Chrome replay (spatialGatherReplayKernel.mjs) on a fresh Predator capture; no scene unless it reads 10 % or more."
+    },
+    {
+      "id": "E-613",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "Neighbour aggregates: one division a neighbour, then four neighbours a step",
+      "aliases": [
+        "publish_row_agg simd",
+        "aggregates lanes"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-613"
+      ],
+      "records": [
+        "R-2442"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: the aggregates add 3.04 ms per 100 000 boids (R-2101). Estimate: Boids spatial -2 to -4 %. Two lanes lost on a sister kernel; sums in lanes change the last bits.",
+      "next": "The scalar form with one division first, on neighborAggregatesMicrobench.mjs."
+    },
+    {
+      "id": "E-614",
+      "kind": "wasm",
+      "area": "logic",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "Ray.cast, castWithInfo, linecast* and castAll on E-607's kernel",
+      "aliases": [
+        "rays in C",
+        "linecast wasm",
+        "castAll wasm"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-614"
+      ],
+      "records": [
+        "R-2439"
+      ],
+      "result": "",
+      "statusText": "The owner, 2026-12-11: the goal is the best engine for whatever a game does with it, not Predator; the cheap SIMD changes are approved. Filed 2026-12-11 from the read for SIMD after E-607; nothing timed. About 85 % of rayStress's logic is the ray API (R-0701).",
+      "next": "Right after E-607, on its code: the closest hit, its distance as the far limit of the screen; castAll only if little code is its own. rayMicrobench.mjs, then rayStress in the shared sitting."
+    },
+    {
+      "id": "E-615",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "kept",
+      "date": "2026-12-11",
+      "title": "The scan for colliders that moved (no physics worker) compares its inputs with a copy of last time, four consecutive ids a step",
+      "aliases": [
+        "_scanColliderBounds simd",
+        "moved colliders scan"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-615"
+      ],
+      "records": [
+        "R-2443"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Premise: 61 % of stationarySpatialWide's spatial (R-1229), 2.3 ms at 145 000 entities (R-0988). Estimate: -20 to -40 % there; what every game without physics pays.",
+      "next": "A kernel: today, the comparison of inputs in JavaScript, and the same in lanes; the same changed list, NaN and -0 included. Then stationarySpatialWideScene."
+    },
+    {
+      "id": "E-616",
+      "kind": "wasm",
+      "area": "spatial",
+      "status": "dropped",
+      "date": "2026-12-11",
+      "title": "The grid rebuild drops the entities of other workers' rows four at a time (W6 and W7 tied in plain C)",
+      "aliases": [
+        "rebuildOwnedRows simd",
+        "grid rebuild screen"
+      ],
+      "refs": [
+        "SIMD_PLAN.md#E-616"
+      ],
+      "records": [
+        "R-2444"
+      ],
+      "result": "",
+      "statusText": "Filed 2026-12-11: the owner asked what was dropped in plain C that lanes could turn. Nothing built or timed. Every spatial worker reads every active entity and drops those of other rows, two in three with three workers. Premise: 29 % of the spatial frame in the bench (R-0685), 12.5 % in Predator (R-0508). Estimate: -3 to -10 % of spatial; nothing with one worker.",
+      "next": "Port today's JavaScript to the stale C copy of spatialRebuildWasmMicrobench.mjs (R-1248), add the reject in f32x4, time both with two and three workers."
     }
   ],
   "records": [
@@ -52395,6 +52675,153 @@
         "c639cd1c",
         "f960e3fa"
       ]
+    },
+    {
+      "id": "R-2432",
+      "date": "2026-12-11",
+      "time": "01:26",
+      "timeFrom": "recorded",
+      "title": "N-303: what only the tests used leaves src/ and the bundle (engine.wasm -58 KB, src/ -792 code lines), no cost measured",
+      "verdict": "kept-hygiene",
+      "text": "The owner asked why bullets have a JavaScript and a C path, and then that whatever only the tests use leave src/ and the bundle. Thirteen commits (1bb74c51 to 5ea6410f), none on a hot path but the bullet tick's:\n\n- Moved to tests/: the GPU particles' math in JS (gpuParticleEval), the painter sort's six unshipped variants, the helpers only the tests read (61 files touched), and the double-precision integrate, lists, sway and sweep kernels (wasm/test/*Double.c, bound by tests/helpers/doubleKernels.mjs).\n- Deleted: BulletPool.tick's JavaScript loop (one bullet's body stays: the kernel hands bullets back near compounds and chains, and a scene without a spatial grid has no kernel), particleWorker's REBUILD message, the single-page GID pack, the mesh pose helpers trackMeshFillPose replaced, ten class methods and names nobody read, and evaluateClassicBlobScript (merged into evaluateBlobModule).\n- Added: npm run test:play (predatorPlaySmoke.mjs) plays Predator in a browser, clicks, and looks at who the bullets hit: the two bugs that started this passed every suite.\n\nSizes: src/ 115 590 -> 114 798 code lines; engine.wasm 440 854 -> 382 513 B (115 118 -> 105 437 gzipped; 12 of 113 functions gone, 99 of the 101 left the same bytes); weed.prod.bundle.min.js 1 669 657 -> 1 654 688 B (1 254 358 -> 1 243 114 gzipped).\n\nKernels, 6dc63f6a's src/ against 5ea6410f's, Node, 7 rounds a side, medians, every checksum the same on both sides: bullets 373 -> 402 ops/s (4/7), integrate 511 -> 498 and spin 499 -> 513, particle lists +0.8 and +1.1 %, sway +1.9 %, free sway -0.8 %, visibility sweep +2.3 % and with polar bins +3.7 %, painter sort +0.4 to +4.9 %, decal stamp +1.5 %, tilemap +0.5 and +1.0 %, mesh fill -2.0 %. Four rows read 2.6 to 4.2 % lower (emit, integrate, visPoly, gameObjectAccess); again with 16 rounds they read -0.7, +1.1, -1.3 and +1.1 %: noise.\n\nPredator, installed Chrome on the GTX 1650, 4 pairs from one save: NEUTRAL. Every worker under the 6 ms floor (spatial 3.73 -> 3.90 ms, its pairs -0.21, +0.30, -0.04, +0.38, and none of its code changed; pre-render 2.10 -> 2.18; physics 1.72 -> 1.76; renderer 1.11 -> 1.16; logic 0.91 -> 0.85; particle 0.43 -> 0.41), 60.0 fps on both sides, load keys equal.\n\nSuites on 5ea6410f: node 4 650 of 4 654 (3 skipped; frameChainWait's \"four waits in a row\" failed on timing, as it does on main), demos 199/199, types, the wasm build's check, the bundle smokes and test:play green.\n\nSeen on the way, not touched: the sprite shader's uTileWorld is always (0, 0, 1, 0) now, so its screen-space branch looks dead; a plain InstancedSpriteBatch may have no user left.",
+      "commits": [
+        "33da84a7",
+        "ff6fef4d",
+        "40df6144",
+        "d6fb1a99",
+        "7937e684",
+        "15f0ab92",
+        "4a2500b9",
+        "461e138f",
+        "b13c50b5",
+        "5ea6410f"
+      ]
+    },
+    {
+      "id": "R-2433",
+      "date": "2026-12-11",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "The bullet tick takes compounds and chains in C, its JavaScript copy deleted: bulletStressScene ?shapes=pieces particle 12.404 → 6.272 ms (−49.4 %)",
+      "verdict": "kept",
+      "text": "**The bullet tick takes every shape in C; its JavaScript copy is gone.** `95b45519` (bench `5cda2b42`, scene knob `9de61254`).\n\nThe kernel handed the bullets near a compound polygon or a chain back to `BulletPool._tickOneJs`. It casts at them now, from the `ColliderFixture` and `ChainPoints` columns, which are regions of the engine block in a scene with bullets.\n\n- **Scene** (`bulletStressScene ?shapes=pieces`, 40 000 bullets, headless Chrome, 4 pairs): the particle worker 12.404 → 6.272 ms, −49.4 %, 4 of 4.\n- **The same scene with circles and boxes:** 3.667 → 3.785 ms, under the 6 ms floor, not judged: that path did not change.\n- **Kernel** (`bulletTickWasmMicrobench`, 12 rounds, checksums the same): pieces 58.8 → 134.7 ticks/s (+129 %, 12/12), sparse 2539 → 2778 (+9.4 %, 11/12), storm 349.8 → 362.8 (+3.7 %, 9/12).\n- **Parity:** bit for bit with `tests/reference/bulletTickJs.mjs`. In a browser the bullets hit compounds and chains, with physics and without it, and `npm run test:play` passes.\n\nKept: one path instead of two, and no scene pays for it."
+    },
+    {
+      "id": "R-2434",
+      "date": "2026-12-11",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "The pose publish and snapshot as a SIMD slot walk, screened on Boids' slots: 608 → 189 us; not built, the owner closed the move to WASM",
+      "verdict": "screened",
+      "text": "**A SIMD walk over the slots, screened in Node; not built: the owner closed the move to WASM (2026-12-11).**\n\nOn Boids' slots the bodies sit 5 in every 8 (65 000 slots, 40 625 bodies), so `slotsMostlyBodies()` is false and `publishPose` walks the dense list, which jumps through memory. A trial kernel reads `densePositions` 16 slots at a time and writes only the lanes with a body. Same output, two reader threads, median of 1 500 frames, 3 runs:\n\n| Slots | `publishPose` | `snapshotPrevPose` |\n|---|---|---|\n| Boids (5 of 8) | 398 → 107 us | 210 → 82 us |\n| Predator's fight (short runs, a respawn each frame) | 505 → 407 us | 441 → 203 us |\n| every slot | 168 → 75 us | 133 → 82 us |\n\nAbout 0.4 ms a frame in Boids (physics 9.7 ms a frame) in this bench, where the trace showed 1.6 ms for the two. No scene was timed. To reopen it: `densePositions`, `seenBodyGeneration` and `bodyGeneration` have to live in Box2D's memory."
+    },
+    {
+      "id": "R-2435",
+      "date": "2026-12-11",
+      "time": "03:06",
+      "timeFrom": "recorded",
+      "title": "Bun tried on our tools: the webpack build 18 % slower than under Node (53.2 -> 62.7 s), the same engine code; Bun.build alone 0.12 s, in the shape N-172 dropped; the suite does not run as it is; bun install 4.4 s against 11.5",
+      "verdict": "note",
+      "text": "The owner, 2026-12-11: run the tests and the kernels under Bun, which could measure Safari indirectly, and see whether it speeds up our own work; try the bundles first. Bun 1.3.13 against Node 24.14.1, this PC on AC power, a clone of 4b84a3cf in a scratch folder, SITTING.lock held for the builds, the bundlers and the installs (02:58 to 03:06). Nothing in the repo changed.\n- **The bundle build as it is (webpack, Babel, Terser), run by each** (scripts/buildBundle.js, its webpack child started by the same runtime; three bundles; 3 runs a side, alternated): Node 59.3, 53.2, 53.1 s; Bun 62.4, 62.7, 63.6 s: medians 53.2 -> 62.7 s, Bun 18 % slower. With every gzip layer inflated the engine's code is byte-identical; only the 16 KB wrapper's minified letters and the gzip differ (the production ESM bundle 1 660 246 -> 1 665 956 bytes, +0.3 %).\n- **The bundlers alone** (src/index.js and seven workers, minified ES modules with shared chunks, names kept; 5 runs a side, alternated; the bundles were not run, and wasm, shaders and Box2D were not embedded): Bun.build 0.12 s, esbuild 0.24 s (medians); 2 698 and 2 752 KB raw, 845 and 868 KB gzip. Either is a fraction of a second against webpack's 53, so what would save the time is leaving webpack, and Bun.build's shared chunks are ES modules like esbuild's: the shape N-172 dropped (workers 20-58 % slower in Predator at crowd 2.5; whole classic workers level but nearly twice the gzip size).\n- **Installing the packages** (no scripts, node_modules absent, 3 runs a side): bun install 6.8 s the first time, then 4.4; npm ci 12.0, 11.5, 11.3 s.\n- **The Node suite, 40 of its 884 files as they are** (one run each, at 02:52, before the lock and over another session's GPU sitting: the times are rough): Node 6.7 s, 245 pass; Bun 7.3 s, 118 pass, 28 fail, 23 errors. 22 of the errors are test() inside another test(), which Bun's node:test does not implement; one is v8.setFlagsFromString.\n- Starting an empty script: Bun about 100 ms, Node about 82 (3 runs each, the shell's own cost included).\nVerdict: Bun does not speed up the bundles; webpack under Node stays. The kernels under Bun are not tried yet and are what is left of the row."
+    },
+    {
+      "id": "R-2436",
+      "date": "2026-12-11",
+      "time": "03:22",
+      "timeFrom": "recorded",
+      "title": "Fifteen kernels under Bun and Node: setters, Atomics and rays 1.4 to 3.9x faster, lookups and some wasm slower; in d8 the rays' gap shrinks to 6 to 18 %: it was Node's older V8",
+      "verdict": "note",
+      "text": "Fifteen engine kernels (16 runs a side) under Node 24.14.1 (V8 13.6) and Bun 1.3.13 (JavaScriptCore), 3 rounds alternated after one thrown away, 2026-12-11 03:11 to 03:15; then rayMicrobench alone in d8 16.1.137 release too, 5 rounds of the three alternated, about 03:21. A copy of a3cdb75d, SITTING.lock held. Speeds are Bun against Node, medians of ops/s.\n- **Bun faster:** setters moving 2.65x, same 3.91x, walking 1.52x; the free list (treiber) 2.49x and 2.34x, acquire_only 2.57x; messageRing 1.72x to 2.59x with one writer; rays 1.38x to 1.58x in all six cases; particle emits 1.05x to 2.28x; fillQueueIndices 1.63x.\n- **Level or slower:** spatialWorker frame 0.97x, bullets 0.94x to 1.02x, angularSweep 0.87x to 0.98x, decorationCollect 0.95x to 1.22x; wasm: particleIntegrate 1.12x, preRenderEmit 0.84x to 0.86x, navFlowfield 0.77x; gameObjectAccess 0.63x and 0.64x, tileMap 0.58x to 0.80x, messageRing with four writers 0.74x (rounds overlap).\n- **Not counted:** gpuQueuePack's casters 0.06x with another checksum: that kernel packs with tests/reference/gpuPackJs.mjs, not engine code; cause not looked for.\n- **Rays in Chrome's V8:** d8 is 1.27x to 1.39x Node, and Bun only 1.06x to 1.18x d8 (hasLineOfSight: Node 2.54, d8 3.45, Bun 3.87 million a second; castAll 0.57, 0.75, 0.89). d8 ran the kernel bundled by d8/build.mjs, Node and Bun from source.\nVerdict: the rays' gap was mostly Node's older V8, so it is no lead for Chrome: what is left on hasLineOfSight (12 %) is under 3 % of logic in Predator's fight, with rays at 25 % of it (R-2186). A gap between Bun and Node says nothing about Chrome until d8 has run the kernel; the setters and the Atomics cases have not been through d8."
+    },
+    {
+      "id": "R-2437",
+      "date": "2026-12-11",
+      "time": "03:31",
+      "timeFrom": "recorded",
+      "title": "hasLineOfSight in C on Predator's rays: 3.3x the JS in d8 with a SIMD screen (715 -> 217 ns a ray), 1.5x without; the same answers on 88 000 rays; no scene yet",
+      "verdict": "note",
+      "text": "The owner asked whether the rays could be C; he opened it for this kernel alone (the move to wasm was closed on 2026-12-11, after R-2433). A trial outside the repo: the whole of hasLineOfSight in one call a ray (entity indices and the mask in, 0 or 1 out: no double crosses), built with buildWasm.mjs's flags, on rayLosCrowdMicrobench's world and rays (6 000 soldiers, 3 000 civilians, 24 000 rays, 87 % blocked), every column of both sides in one shared wasm memory. d8 16.1.137 release, 3 processes of 15 alternated rounds, 2026-12-11 03:30 to 03:31, SITTING.lock held; medians of the 3.\n- **Predator's circles:** JS 715 ns a ray, C 486 (1.47x), C with an f32x4 screen 217 (3.3x), faster in 15 of 15 rounds in every process. Node 24: 665, 488, 225.\n- **A third of them boxes, half of those turned:** JS 1 100, C 765 (1.44x), with the screen 293 (3.75x).\n- **The same answers:** 44 000 rays a world (the 24 000 and 20 000 between any two entities), none differs, in d8 and in Node.\n- **The crossing:** 24 000 rays in one call against one call a ray: 1 to 2 % in d8. So Q4's reason to leave the game's rays in JS (one ray a call loses to the boundary) does not hold for a ray of hundreds of ns.\n- **Where the gain is:** the screen tests four candidates at once in float32 with slack (distance to the line against the radius, or half the width plus half the height for a box) and hands what it keeps to the exact double test, so the answer stays exact. Plain C alone is under the 1.5x agreed as the bar.\n- **Left to the JS in the trial:** compound polygons, chains, a ray that starts outside the grid; 16-bit entity ids only.\nNot measured: any scene. Rays were 25 % of logic in Predator's opening fight on 2026-11-29 (R-2186; the scene's load has changed since, R-2418): 3.3x there would be about 17 % of logic in the fight, and nothing when it is calm. Predator's capacity was then set by physics, not logic (R-2183)."
+    },
+    {
+      "id": "R-2438",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-607: Ray.hasLineOfSight in C, logic −46 % in a small scene of sight rays",
+      "verdict": "kept",
+      "text": "**`Ray.hasLineOfSight` in C with a float32 screen: logic −46 % in a small scene of sight rays on this PC, −53 to −57 % on\nGitHub's machines; Predator level. Kept.** 2026-12-11. Built 4ade8ee6 (its rows: a conservative f32x4 test drops four\ncandidates of a cell at a time, the survivors take the exact double test; the grid, the pose and the colliders are read in\nthe engine block). Workers: logic and custom; the page and a scene without a grid answer by the JavaScript linecast.\n\n- **The small scene**, `rayStressScene ?kind=sight&casts=12288` (a new knob), this PC, Chrome, nothing drawn, 4 pairs:\n  logic 5.88 → 3.16 ms, 4 of 4. With E-614 on top (one sitting measured both).\n- **GitHub**, E-607 alone, Chromium: Linux 4.90 → 2.18 ms (6 VMs, two of them with 16 000 obstacles), ARM 4.48 → 2.16 (6),\n  Windows 3.28 → 1.49 (4): 16 of 16 VMs.\n- **Predator**, crowd 2.5, this PC, 4 pairs: neutral; logic 2.10 → 1.91 ms, under the floor. On GitHub's Windows VMs the crowd\n  read worse in every worker, 4 of 4 VMs; it was the moment of the fight each window caught (475 to 16 900 particles). Old\n  against old spread the same over 8 VMs, and new against old had more particles in 16 of 32 pairs.\n- **The answers in a live fight:** a build that answered each ray by the kernel and by the JavaScript walk before and after it,\n  Predator at crowds 2.75 and 1, Chrome: 876 000 rays, 0 different; 4 more where the world moved between the two walks.\n- **Suites** green on Linux, ARM and Windows. engine.wasm +8.8 KB (+2.2 KB gzip).\n\nWhy: in a crowd nearly every candidate of a cell is clearly off the ray, and the screen drops four for the cost of one."
+    },
+    {
+      "id": "R-2439",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-614: the casts and linecasts on E-607's kernel, logic −47 to −48 %",
+      "verdict": "kept",
+      "text": "**`Ray.cast`, `castWithInfo` and the linecasts on E-607's kernel: logic −47 to −48 % on this PC, −44 to −52 % on GitHub's\nmachines. Kept.** 2026-12-11. 6e2d4b60 and d11727e6: the same walk and screen, its far limit at the closest hit so far; the\nray and its hit's distance go through a lane of doubles, one a worker.\n\n| `rayStressScene`, 12 288 casts, logic | this PC, Chrome, 4 pairs | Linux | Windows | ARM |\n| --- | --- | --- | --- | --- |\n| `kind=linecast` | 7.69 → 4.00 ms, 4/4 | −45.6 % | −44.3 % | −48.7 % |\n| `kind=cast` | 6.57 → 3.50 ms, 4/4 | −48.3 % | −50.5 % | −51.9 % |\n| `kind=castAll` (stays in JavaScript) | not run | −1.7 % | not run | −0.6 % |\n\nThis PC against main; GitHub against E-607, 3 VMs a machine, all of them for it.\n\n- **A cell's last one to three ids have a loop of their own** (d11727e6): in one loop with the fours, ARM lost 7 % of\n  `hasLineOfSight`; apart it gains 9 to 10 % of `sight` and 7 to 11 % of `cast` there (3 of 3 VMs each); x64 level.\n- **Still JavaScript:** `castAll` (its list of hits would be code of its own), a linecast that leaves out a list of entities,\n  the page, a scene without a grid. So `_traverseGrid` stays.\n- engine.wasm +3.3 KB for E-614 and +4.1 KB for the loop apart."
+    },
+    {
+      "id": "R-2440",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-611: the bullets' cast with the float32 screen, particle −28 % in a crowd; polygon edges in pairs dropped",
+      "verdict": "kept",
+      "text": "**The bullets' cast with the float32 screen: the particle worker −28 % in a crowd of 8 000 props on this PC, −24 to −39 % on\nGitHub's; a sparse world level. Kept. Polygon edges two at a time: 1 to 6 % slower, dropped.** 2026-12-11.\n\n**(a) The screen**, d8e7cba9, in cells of four ids or more only (`crowded_cell`, apart, so sparse cells compile without it).\n- `bulletStressScene ?props=8000` (a new knob), this PC, Chrome, 4 pairs: particle 2.48 → 1.79 ms, 4 of 4. GitHub: x64 −32 to\n  −39 % (4 of 4 VMs), ARM −24 to −25 % (2 of 2).\n- Kernel (GitHub, ops/s): the new case `crowd` +69 % Linux, +79 % Windows, +31 % ARM; `storm` −0.3, −0.4, +1.2; `sparse` −1.1,\n  −1.8, +27.8; `pieces` −1.9, −1.5, −1.8.\n- The plan's scenes could not show it: with 240 props, 0.4 % of `storm`'s bullets start in a cell of four ids or more.\n- Bit for bit with `tests/reference/bulletTickJs.mjs`.\n\n**(b) Polygon edges two at a time**, dropped: `pieces` −5.8 % Linux, −5.1 % Windows, −1.3 % ARM, 9 of 9 VMs. The plain loop\nstops at the first edge that makes it a miss; in pairs it pays for more edges than it saves."
+    },
+    {
+      "id": "R-2441",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "W15: the pose publish in C, physics −14 % on Boids",
+      "verdict": "kept",
+      "text": "**The pose publish in C, four slots at a time: physics −14 % on Boids on this PC, −5 to −11 % on GitHub's machines; a scene\nof free bodies −2 to −4 % here, −4 to −10 % there. Kept.** 2026-12-11. Built 836f51b6, and in the Box2D fork 089b66b\n(`box2d/src/pose_publish.c`): the wrapper copies the published poses and the previous ones out of Box2D's state channels,\nin SIMD and in the plain build. About 380 lines of JavaScript left `weedjsPost.js`.\n\n- **This PC**, Chrome, a window that draws, 4 pairs. Boids: physics 4.62 → 3.98 ms, 4 of 4; no other worker worse.\n  `freeBodiesStressScene` (new: bodies that all move and never touch): 5.57 → 5.47, 3 of 4.\n- **GitHub**, Chromium: `freeBodiesStressScene` −4.4 to −9.9 % (9 VMs), Boids −5.2 to −11.4 % (6 VMs); the LiquidFun gate level.\n- **Kernel**: 2.0 to 4.5 times faster on Boids' slots, up to 7 with many bodies. With a handful of bodies, at most 15 µs a\n  step slower.\n- **Measure it drawing.** With nothing drawn, pre-render ran about 54 of 480 frames on this PC and physics skips most\n  publishes: Boids read only −3.8 % (3 of 4) and `liquidFunStress ?water=1.5` −1.4 %.\n\nWhy the row waited: plain C gained little over V8's loop. The gain is the lanes, and no call into JavaScript per column."
+    },
+    {
+      "id": "R-2442",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-613: neighbour aggregates four at a time, spatial −22 %",
+      "verdict": "kept",
+      "text": "**Neighbour aggregates four candidates at a time in float32: spatial 6.54 → 5.13 ms (−22 %) on this PC; GitHub's machines −31 % Linux, −24 % Windows, −13 % ARM.\nKept.** 2026-12-11. Built 46355d47.\n\n- **This PC**, Chrome, 4 pairs: the same scene, spatial 6.54 → 5.13 ms, 4 of 4. Boids (with E-615) 5.21 → 5.10, 3 of 4.\n- **GitHub**, `neighborAggregatesStressScene` (8 000 entities that only ask for aggregates), spatial: Linux 5.50 → 3.81 ms,\n  Windows 6.48 → 4.88, ARM 4.35 → 3.74; less on 6 of 6 VMs.\n- **Kernel**: Boids' flock 1.25 to 1.28 times on x86, 1.05 to 1.18 on ARM. Predator's mix, which asks for one type among many,\n  1.07 to 1.20 on x86 and 0.84 to 0.94 on ARM: 0.04 ms a frame more there.\n- **What changed in the answers**: rows, counts and the nearest are the same bits (a range float32 cannot tell is tested again\n  in double). The sums are float32's: at most 6e-8 in a separation, 6e-5 px in a centroid, 8e-6 in an average velocity.\n- engine.wasm +29 KB (+4.6 KB gzip): one loop for each mix of aggregates, as before, each longer.\n- The row's first idea, one division a neighbour instead of two, changed nothing: clang already made one."
+    },
+    {
+      "id": "R-2443",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-615: a kernel lists the colliders that moved without physics, spatial −7 %",
+      "verdict": "kept",
+      "text": "**Without a physics worker, a kernel lists the colliders whose columns changed: spatial 4.00 → 3.71 ms (−7 %) on this PC; GitHub's machines −14 % Linux, −12 %\nARM, −7 % Windows. Kept.** 2026-12-11. Built 37036e31 (`wasm/colliderScan.c`). The grid's rewrite worked out every\ncollider's bounds each frame; now it works out only the ones whose columns differ from a copy, compared four ids at a time.\n\n- **This PC**, Chrome, 4 pairs, `stationarySpatialWideScene`: spatial 4.00 → 3.71 ms, 4 of 4.\n- **GitHub**, the same scene (70 000 entities), spatial: Linux 3.97 → 3.43 ms, ARM 3.09 → 2.73, Windows 3.70 → 3.41; less on\n  7 of 7 VMs.\n- **Kernel**, the grid step of 60 000 circles: nothing moving 3.1 to 3.5 times faster, 5 % moving 1.8 to 2.0.\n- The same list in the same order, NaN and −0 included; a value written between the scan and the rewrite is seen too.\n- Costs 50 bytes an entity and spatial worker, only in a scene without physics. The same comparison in JavaScript was 0.97 to\n  1.29 times the old scan on circles, so the kernel is what is kept.\n- **Logic reads 0.08 to 0.3 ms longer in that scene** (this PC 1.67 → 1.83, 0 of 4 pairs less; 5 of 7 VMs), with no change in\n  its code. Taken as E-609's renderer: a worker beside one that ends earlier. That scene was not checked with a spin."
+    },
+    {
+      "id": "R-2444",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-616: the other spatial workers' entities dropped before the rebuild, 0.1 ms",
+      "verdict": "dropped",
+      "text": "**A kernel that drops the other spatial workers' entities before the grid rebuild: about 0.1 ms a worker at 60 000 entities,\nand only with two spatial workers or more. Dropped.** 2026-12-11. Built 14800d39, not merged.\n\n- `gridRebuildStressScene ?entities=60000` (two workers, every entity rewritten each frame), spatial, GitHub: Linux 1.66 →\n  1.55 ms (2 of 2 VMs), Windows 1.76 → 1.63 (3 of 3) and 2.30 → 2.35 (1 of 2), ARM 1.38 → 1.28 (3 of 5). At 20 000 entities\n  ARM was 0.02 to 0.04 ms slower.\n- The default is one spatial worker, which owns every row: the screen never runs there. 140 lines of C and 70 of JavaScript\n  for 0.1 ms in a configuration few choose are not worth keeping.\n- What would reopen it: a scene where the rebuild itself is over 3 ms a worker."
+    },
+    {
+      "id": "R-2445",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-609: plain sprites four ids at a time, pre-render 1.58 to 0.65 ms with 60 000 bunnies",
+      "verdict": "kept",
+      "text": "**Plain sprites four consecutive ids at a time, in the collect and in the persist walk: pre-render 1.58 → 0.65 ms with 60 000 bunnies on this PC; on GitHub's machines −39 %\nand then another −42 to −50 %. Kept.** 2026-12-11. Built b7b6404d (collect) and 511c8a44 (persist), with `wasm/idRuns.h`.\nA list holds each type's entities in order, so a type alive in full is one run of ids and its columns load as lanes, with no\ngather. Scenes that cull, have bodies or sort lines keep the loops they had.\n\n- **This PC**, Chrome, a window that draws, 4 pairs, `bunnyMarkStressScene ?bunnies=60000`: pre-render 1.58 → 0.65 ms, 4 of 4.\n- **GitHub**, the same scene, pre-render: collect 0.90 → 0.55 ms Linux, 1.13 → 0.68 ARM; then persist 1.22 → 0.59 Linux,\n  0.70 → 0.41 ARM (6 pairs, one VM each; two builds, the same picture).\n- **Kernels** (ops/s, six VMs): collect of a full list +278 to +354 %, with holes +118 to +130 %, half dead +6 to +8 %; the\n  culled, turned and Predator cases −0.8 to +0.8 %. Persist +388 to +490 % with nothing dead, +34 to +75 % with half dead.\n- After a try that finds no run the kernel waits 4, 8 … 256 rows before the next: a list with half its entities dead would\n  otherwise pay for tries that fail.\n- **The renderer beside it reads longer** on this PC, 1.34 → 1.54 ms, 0 of 4 pairs less, with no change in its code. It reads the\n  old time again (1.37 against 1.37) when pre-render spins for the 0.93 ms it saved: when the two run, not what they do.\n- **Predator** level: pre-render −1.3 to +0.6 % with the change, −0.1 to +1.6 % the same revision against itself (6 VMs)."
+    },
+    {
+      "id": "R-2446",
+      "date": "2026-12-11",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "E-610: compound solids' edges four at a time, pre-render −21 %",
+      "verdict": "kept",
+      "text": "**Compound solids: a solid's edges placed, faced and ranged four at a time before the bins: pre-render 2.23 → 1.76 ms (−21 %) on this PC; GitHub's machines −22 %\n(x64) and −30 % (ARM). Kept.** 2026-12-11. Built 0fa64eaa. Float from the light, with the bound of what float may move; an\nedge float cannot answer goes through the double body as before. The same bins and owners, bit for bit.\n\n- **This PC**, Chrome, a window that draws, 4 pairs, the same scene: pre-render 2.23 → 1.76 ms, 4 of 4.\n- **GitHub**, `compoundVisPolyStressScene ?ringSegments=64`, 6 pairs: pre-render 2.04 → 1.56 ms Linux, 2.63 → 1.85 ARM.\n- **Kernel** (64 segments, 24 lights, 6 VMs): 1.43 to 1.65 times faster.\n- **Predator** level: pre-render −1.3 to +0.6 % with the change, −0.1 to +1.6 % the same revision against itself (6 VMs)."
     }
   ],
   "leads": [

@@ -14,6 +14,7 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Layer } from '../../src/core/layer.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { buildBulletScene, bulletWorkerInit } from '../helpers/bulletWorker.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 // The race runs until the reader has seen the list change this many times (a few hundredths of a second when the
@@ -75,14 +76,7 @@ function writerBuffers(scene, kind) {
       layout: scene.particleMemory.layout,
     };
   }
-  return {
-    ...common,
-    freeList: b.bulletFreeList,
-    freeListTop: b.bulletFreeListTop,
-    active: b.activeBulletsData,
-    visible: b.visibleBulletsData,
-    impact: b.impactBuffer,
-  };
+  return { init: bulletWorkerInit(scene) };
 }
 
 /** A pre-render worker bound to the scene's `kind` buffers by its own init path, with an empty collector of `n` rows. */
@@ -206,7 +200,7 @@ test('pre-render collects one whole decoration list while the particle worker wr
 });
 
 test('pre-render collects one whole bullet list while the particle worker ticks the next', async (t) => {
-  const scene = buildPoolScene({ bullets: N, world: [9000, 2000] });
+  const scene = buildBulletScene(N, { world: [9000, 2000] });
   // Bullets that stand still: the tick moves none and casts no ray, and lists them against the camera.
   for (let k = 0; k < N; k++) {
     assert.ok(BulletPool.spawn({ x: 5 + k * 2, y: 100, vx: 0, vy: 0, damage: 1, ownerId: 0 }) >= 0);

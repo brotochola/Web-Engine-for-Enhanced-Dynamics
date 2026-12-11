@@ -8,28 +8,13 @@ import assert from 'node:assert/strict';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Camera } from '../../src/core/camera.js';
-import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
-import { buildPoolScene } from '../helpers/poolScene.mjs';
+import { bootBulletWorker, buildBulletScene } from '../helpers/bulletWorker.mjs';
 
 const MAX = 32;
 
 async function boot() {
-  const scene = buildPoolScene({ bullets: MAX });
-  const b = scene.buffers;
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
-  await initWorker(worker, {
-    config: scene.config,
-    globalEntityCount: scene.totalEntityCount,
-    buffers: { componentData: { BulletComponent: b.componentData.BulletComponent } },
-    extra: {
-      maxBullets: MAX,
-      bulletFreeList: b.bulletFreeList,
-      bulletFreeListTop: b.bulletFreeListTop,
-      activeBulletsData: b.activeBulletsData,
-      visibleBulletsData: b.visibleBulletsData,
-      impactBuffer: b.impactBuffer,
-    },
-  });
+  const scene = buildBulletScene(MAX);
+  const worker = await bootBulletWorker(scene);
   const cam = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(cam, 800, 600);
   cam[0] = 1;

@@ -383,7 +383,6 @@ function collectCase(S, c, k) {
 export default {
   name: 'preRenderCollect',
   sources: ['wasm/preRenderCollect.c'],
-  headers: ['wasm/anyBits.h'],
   exports: ['collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'collect_roots'],
 
   async groups(ctx) {

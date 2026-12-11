@@ -66,8 +66,9 @@ export class ColliderFixture extends SharedAtomicPool {
     return offset;
   }
 
-  static initializeArrays(buffer, maxFixtures, entityCount = 0) {
-    let offset = 0;
+  /** byteOffset: where the columns start when the buffer is the engine block (the bullet tick reads them there). */
+  static initializeArrays(buffer, maxFixtures, entityCount = 0, byteOffset = 0) {
+    let offset = byteOffset;
     const n = maxFixtures | 0;
     const align4 = (o) => Math.ceil(o / 4) * 4;
 

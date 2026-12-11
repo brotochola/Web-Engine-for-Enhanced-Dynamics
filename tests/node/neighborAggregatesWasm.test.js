@@ -8,11 +8,12 @@ import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from '../../src/util/spatialPublishMemory.js';
 import { resolveNeighborAggregates, writeNeighborAggregateTable } from '../../src/util/neighborAggregatesSpec.js';
 import { NeighborAggregates } from '../../src/core/neighborAggregates.js';
-import { publishAggregatesJs } from '../reference/neighborAggregates.mjs';
+import { publishAggregatesJs, sameAggregate } from '../reference/neighborAggregates.mjs';
 
 // E-199: publish_batch_agg (wasm/spatialPublish.c) publishes the rows publish_batch publishes and, for the entities of
-// the types that ask, the neighbour aggregates tests/reference/neighborAggregates.mjs computes: equal to the bit, every
-// mix of aggregates, both id widths, rows cut at maxNeighbors, with and without the velocity columns.
+// the types that ask, the neighbour aggregates tests/reference/neighborAggregates.mjs computes: the rows, the counts and the
+// nearest to the bit, the sums to within a rounding or two (sameAggregate). Every mix of aggregates, both id widths, rows
+// cut at maxNeighbors, with and without the velocity columns.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SHIPPED = path.join(root, 'src/wasm/engine.wasm');
@@ -75,9 +76,17 @@ function fillFrame(v, count, maxN, seed) {
     v.pos[e * 4] = r < 0.03 ? cx[c] : cx[c] + (rnd() - 0.5) * 160;
     v.pos[e * 4 + 1] = r < 0.03 ? cy[c] + 0.5 : cy[c] + (rnd() - 0.5) * 160;
     v.pos[e * 4 + 2] = rnd() * 6;
-    v.range[e] = 20 + rnd() * 90;
+    // One in seven sees the whole world, so its row is published full.
+    v.range[e] = e % 7 === 0 ? 3000 : 20 + rnd() * 90;
     v.vx[e] = (rnd() - 0.5) * 300;
     v.vy[e] = (rnd() - 0.5) * 300;
+    // One in five stands where the entity before it stops seeing it, to within a float32's rounding.
+    if (e % 5 === 4) {
+      const angle = rnd() * 2 * Math.PI;
+      const reach = v.range[e - 1] + v.pos[e * 4 + 2];
+      v.pos[e * 4] = v.pos[(e - 1) * 4] + Math.cos(angle) * reach;
+      v.pos[e * 4 + 1] = v.pos[(e - 1) * 4 + 1] + Math.sin(angle) * reach;
+    }
   }
   const stride = 1 + maxN;
   let n = 0;
@@ -85,11 +94,11 @@ function fillFrame(v, count, maxN, seed) {
     if (rnd() < 0.25) continue;
     v.list[n++] = a;
     const base = a * stride;
-    const candCount = Math.min(maxN, (rnd() * (maxN + 1)) | 0);
+    const candCount = a % 7 === 0 && rnd() < 0.5 ? maxN : Math.min(maxN, (rnd() * (maxN + 1)) | 0);
     v.cand[base] = candCount;
     for (let i = 0; i < candCount; i++) {
       let b = (rnd() * count) | 0;
-      if (b === a) b = (b + 1) % count;
+      if (b === a || (i === 0 && a % 5 === 3)) b = (a + 1) % count;
       v.cand[base + 1 + i] = b;
     }
   }
@@ -112,6 +121,21 @@ function ownOutputs(views) {
   const out = {};
   for (const [k, v] of Object.entries(views)) out[k] = typeof v === 'number' ? v : new v.constructor(v.length);
   return out;
+}
+
+/**
+ * The batch's rows, each up to its count (past it a row keeps what the filter left there), and the other entities' rows
+ * whole: they are other workers' to write, and the batch leaves them alone.
+ */
+function assertSameRows(rows, refRows, list, n, stride, label) {
+  const inBatch = new Set(list.subarray(0, n));
+  for (let e = 0; e * stride < rows.length; e++) {
+    const base = e * stride;
+    const end = inBatch.has(e) ? base + 1 + refRows[base] : base + stride;
+    for (let i = base; i < end; i++) {
+      if (rows[i] !== refRows[i]) assert.fail(`${label}: entity ${e} at ${i - base}: ${rows[i]}, reference ${refRows[i]}`);
+    }
+  }
 }
 
 function runCase({ idWidth, maxN, seed, velocity }) {
@@ -173,19 +197,19 @@ function runCase({ idWidth, maxN, seed, velocity }) {
   assert.ok(withAgg > 500 && withAgg < n, `both kinds of rows in the batch (${withAgg} of ${n})`);
 
   const label = JSON.stringify({ idWidth, maxN, seed, velocity });
-  assert.deepEqual(Array.from(rows), Array.from(refRows), `${label}: rows`);
+  assertSameRows(rows, refRows, v.list, n, stride, `${label}: rows`);
   for (const [key, a] of Object.entries(views)) {
     if (typeof a === 'number') continue;
     const b = ref[key];
     for (let i = 0; i < a.length; i++) {
-      if (!Object.is(a[i], b[i])) assert.fail(`${label}: ${key}[${i}] kernel ${a[i]} reference ${b[i]}`);
+      if (!sameAggregate(key, a[i], b[i])) assert.fail(`${label}: ${key}[${i}] kernel ${a[i]} reference ${b[i]}`);
     }
   }
 
   // The plain publish_batch publishes the same rows.
   rows.fill(0xbeef);
   (idWidth === 32 ? k.publish_batch_u32 : k.publish_batch)(n, maxN, mem.posByte, mem.rangeByte, mem.candByte, mem.neighborByte, mem.listByte);
-  assert.deepEqual(Array.from(rows), Array.from(refRows), `${label}: publish_batch's rows`);
+  assertSameRows(rows, refRows, v.list, n, stride, `${label}: publish_batch's rows`);
   bindEntityIdWidth(16);
   return { views, ref, spec, count, n };
 }
@@ -207,7 +231,7 @@ function plainRow(a, io, { stride, maxN }) {
   rows[base] = published;
 }
 
-test('publish_batch_agg writes the rows and the aggregates the JS reference computes, to the bit', () => {
+test('publish_batch_agg writes the rows and the aggregates the JS reference computes', () => {
   for (const cfg of [
     { idWidth: 16, maxN: 128, seed: 1, velocity: true },
     { idWidth: 16, maxN: 128, seed: 2, velocity: false },

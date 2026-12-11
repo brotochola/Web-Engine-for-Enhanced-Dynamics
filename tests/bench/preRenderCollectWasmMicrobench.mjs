@@ -5,6 +5,8 @@
  * memory (preRenderCollectKernel.mjs).
  *
  *   bunny     BunnyMark: skipCull, every sprite queued, the sprite query's list (copied into the memory)
+ *   holes     BunnyMark with one sprite in twenty dead, so the list's runs of consecutive ids are twenty long
+ *   sparse    half of them dead, so four ids in a row are one time in eight
  *   cull      a straight camera at zoom 0.5 over a world five times the view: about a fifth queued
  *   turned    the same camera turned 0.4 rad (E-51's copy of the loop)
  *   predator  Predator's collect (Phase 4): 60 % of the sprites on bodies, their published pose interpolated,
@@ -33,6 +35,8 @@ const SKEW = Number(ARGS.skew ?? 0) === 1;
 
 const CASES = {
   bunny: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true },
+  holes: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true, dead: 0.05 },
+  sparse: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true, dead: 0.5 },
   cull: { skipCull: false, rot: 0, zoom: 0.5, world: 5, list: false },
   turned: { skipCull: false, rot: 0.4, zoom: 0.5, world: 5, list: false },
   predator: { skipCull: false, rot: 0, zoom: 1, world: 2, list: false, bodies: true, sortY: true },
@@ -116,9 +120,10 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   }
   // BunnyMark's sprite query lists every bunny (32-bit ids past 65 535); the other cases scan every index. A query
   // hands back an empty list, never null (the worker reads its length): with no ids both collects scan every index.
-  const ids = Uint32Array.from({ length: N }, (_, i) => i);
+  const alive = mulberry32(seed ^ 0xdead);
+  const ids = Uint32Array.from({ length: N }, (_, i) => i).filter(() => !c.dead || alive() >= c.dead);
   const noList = new Uint32Array(0);
-  let listLength = N;
+  let listLength = ids.length;
   Query.queryActiveEntities = () => (c.list ? ids.subarray(0, listLength) : noList);
   const k = await bindCollect(m);
 
@@ -126,11 +131,11 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   const sized = (items, fn) => {
     pre._renderableCount = 0;
     pre.visibleEntitiesCount = 0;
-    listLength = items;
+    listLength = Math.min(items, ids.length);
     pre.globalEntityCount = items;
     fn();
     pre.globalEntityCount = N;
-    listLength = N;
+    listLength = ids.length;
     return pre._renderableCount;
   };
   const js = (items = N) => sized(items, () => collectVisibleEntitiesJs(pre));

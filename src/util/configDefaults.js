@@ -463,10 +463,9 @@ export const SPATIAL_DEFAULTS = Object.freeze({
 
 /**
  * WebAssembly kernels (E-76). The engine's kernels run only in WebAssembly: their JavaScript copies left src/
- * (close-out group B; tests/reference/ keeps them for the parity tests), except the bullet tick's: one bullet's body
- * stays for the bullets the kernel hands back and for a scene without a spatial grid (BulletPool.tick). No kernel has
- * a switch left: the float32 passes always run, the row writer and the rest too. A key set under `config.wasm` is
- * named once and ignored (Scene._applyConfigDefaults).
+ * (close-out group B; tests/reference/ keeps them for the parity tests). No kernel has a switch left: the float32 passes
+ * always run, the row writer and the rest too. A key set under `config.wasm` is named once and ignored
+ * (Scene._applyConfigDefaults).
  */
 export const WASM_DEFAULTS = Object.freeze({});
 

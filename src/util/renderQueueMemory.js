@@ -12,7 +12,8 @@
 // DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
 
 import {
-  alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
+  alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions, SWAY_LIST_CAP,
+  WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
   casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, keyedParticleHeldBytes, GPU_KEYED_POSE_RECORD_WORDS,
@@ -193,6 +194,22 @@ function withKeyedParticleHeldRegion(map, pixiExtra, emit) {
   const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
   return {
     regions: { ...map.regions, pixiKeyParticleHeld: { byte, bytes, owner: 'Pixi' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/**
+ * E-607: with the collect's columns, the layout `map` (withKeyedParticleHeldRegion's) and after every region of it the
+ * ray casts' column table and the workers' lanes (rayTable, rayClient.js), so no other region moves for them.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withRayTableRegion(map, collect) {
+  if (!collect) return map;
+  const byte = alignToLine(map.bytes);
+  const end = alignToLine(byte + RAY_TABLE_BYTES);
+  return {
+    regions: { ...map.regions, rayTable: { byte, bytes: RAY_TABLE_BYTES, owner: 'logic and custom workers: the same table, a lane each' } },
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
   };
@@ -466,6 +483,10 @@ function collectLayout(r, collect) {
     bodyPoseAByte: block(r.bodyPoseA),
     bodyPoseBByte: block(r.bodyPoseB),
     colliderByte: block(r.collider),
+    // ColliderFixture's and ChainPoints' columns, -1 in a scene without the pool.
+    fixtureByte: block(r.colliderFixtures),
+    chainByte: block(r.chainPoints),
+    rayTableByte: r.rayTable.byte,
     listByte: r.collectList.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
@@ -513,7 +534,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
  * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables, N-521's particles' short
- * held words). The ASan cases place
+ * held words, E-607's ray table). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -521,7 +542,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedParticleHeldRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), pixiExtra, emit);
+  return withRayTableRegion(withKeyedParticleHeldRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), pixiExtra, emit), collect);
 }
 
 function stampLayout(r, stamp) {

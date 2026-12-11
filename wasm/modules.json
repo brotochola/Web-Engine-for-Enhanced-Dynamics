@@ -16,6 +16,7 @@
       "sources": [
         "wasm/spatialPublish.c",
         "wasm/spatialGather.c",
+        "wasm/colliderScan.c",
         "wasm/particleIntegrate.c",
         "wasm/particleLists.c",
         "wasm/gpuPack.c",
@@ -27,6 +28,7 @@
         "wasm/navFlowfield.c",
         "wasm/preRenderCollect.c",
         "wasm/bulletTick.c",
+        "wasm/rayCast.c",
         "wasm/painterRadix.c",
         "wasm/visibilitySweep.c",
         "wasm/solidSegments.c",
@@ -45,6 +47,7 @@
         "order_batch_by_cell",
         "gather_batch_u32",
         "order_batch_by_cell_u32",
+        "scan_colliders",
         "integrate_batch_f32x4",
         "integrate_batch_f32x4_u32",
         "build_active",
@@ -75,6 +78,7 @@
         "persist_take_dirty",
         "persist_remember",
         "persist_seen",
+        "persist_plain",
         "stamp_light_range",
         "sway_decorations_f32x4",
         "sway_decorations_f32x4_u32",
@@ -95,10 +99,15 @@
         "any_nonzero",
         "collect_decorations",
         "collect_roots",
+        "collect_plain",
         "bullet_tick_lean",
         "bullet_tick_lean_ids32",
         "bullet_tick_lean_slots32",
         "bullet_tick_lean_u32",
+        "line_of_sight",
+        "line_of_sight_u32",
+        "ray_cast",
+        "ray_cast_u32",
         "radix_sort_simd",
         "painter_order_simd",
         "reinsert_simd_inplace",
@@ -260,7 +269,8 @@
         "persist_frame",
         "persist_take_dirty",
         "persist_remember",
-        "persist_seen"
+        "persist_seen",
+        "persist_plain"
       ],
       "maxMemoryPages": 32768,
       "test": true,
@@ -344,7 +354,8 @@
         "collect_sprites_turned_aloft",
         "any_nonzero",
         "collect_decorations",
-        "collect_roots"
+        "collect_roots",
+        "collect_plain"
       ],
       "maxMemoryPages": 32768,
       "test": true,
@@ -549,6 +560,20 @@
         "order_batch_by_cell_u32"
       ],
       "maxMemoryPages": 32768,
+      "test": true
+    },
+    {
+      "name": "liquidFunContactSearch",
+      "source": "wasm/test/liquidFunContactSearch.c",
+      "output": "tests/fixtures/wasm/liquidFunContactSearch.wasm",
+      "exports": [
+        "build_list",
+        "find_list",
+        "sort_cells",
+        "find_runs",
+        "find_lanes"
+      ],
+      "maxMemoryPages": 8192,
       "test": true
     }
   ]

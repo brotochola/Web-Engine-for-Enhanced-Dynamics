@@ -226,7 +226,7 @@ test('the block plan sizes the spatial part after the render-queue part', () => 
   assert.equal(withSpatial.bytes, withSpatial.queueBytes + withSpatial.spatialBytes);
 });
 
-test('W19: with physics the bodies part carries the bullet tick regions, for any pool with the spatial grid (no switch)', async () => {
+test('W19: with physics the bodies part carries the bullet tick regions, for any pool (no switch)', async () => {
   const { renderQueueMemorySpec } = await import('../../src/util/sceneSharedBuffers.js');
   const { Transform } = await import('../../src/components/transform.js');
   const { RigidBody } = await import('../../src/components/rigidBody.js');
@@ -237,7 +237,7 @@ test('W19: with physics the bodies part carries the bullet tick regions, for any
     totalEntityCount: 1000,
     componentPools: { Transform: { ComponentClass: Transform }, RigidBody: { ComponentClass: RigidBody } },
     config: {
-      physics: { enabled: true, wasmMemoryMB: 64 },
+      physics: { enabled: true, wasmMemoryMB: 64, maxFixturePoolSize: over.fixtures ?? 0, maxChainPoints: over.points ?? 0 },
       wasm: over.wasm || {},
       renderer: { maxVisibleRenderables: 500 },
       lighting: { enabled: false, shadows: false },
@@ -256,17 +256,33 @@ test('W19: with physics the bodies part carries the bullet tick regions, for any
   assert.equal(b.impacts, 128);
   // Past 65 535 bullets the kernel's 32-bit form runs (close-out group B): the regions are laid for it too.
   assert.equal(renderQueueMemorySpec(scene({ maxBullets: 70000 })).collect?.bullets?.bullets, 70000, 'a 32-bit pool gets the kernel');
-  assert.equal(renderQueueMemorySpec(scene({ spatial: 0 })).collect, null, 'no spatial grid, no cast');
+  assert.equal(renderQueueMemorySpec(scene({ spatial: 0 })).collect?.bullets?.bullets, 4000, 'without a spatial grid they fly');
+  assert.equal(renderQueueMemorySpec(scene({ maxBullets: 0 })).collect, null, 'no bullets');
+  // The shapes the bullets and the rays are cast at: a scene with fixtures or chains has their columns in the block too.
+  const { ColliderFixture } = await import('../../src/core/colliderFixture.js');
+  const { ChainPoints } = await import('../../src/core/chainPoints.js');
+  const bare = renderQueueMemorySpec(scene()).collect;
+  const shapes = renderQueueMemorySpec(scene({ fixtures: 300, points: 500 })).collect;
+  const poolBytes = { fixtureBytes: ColliderFixture.getBufferSize(300, 1000), chainBytes: ChainPoints.getBufferSize(500, 1000) };
+  assert.deepEqual([bare.fixtureBytes, bare.chainBytes], [0, 0]);
+  assert.deepEqual([shapes.fixtureBytes, shapes.chainBytes], [poolBytes.fixtureBytes, poolBytes.chainBytes]);
 
   const args = [500, 500 * 64, 4096, null, null, null, false];
   const withBullets = { entities: 1000, transformBytes: 3000, colliderBytes: 64000, rigidBodyBytes: 80000, bullets: b };
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 256, shared: true });
   const placed = createRenderQueueMemory(...args, withBullets, null, { memory, baseByte: 65536 });
-  const l = placed.layout.collect.bullets;
+  const c = placed.layout.collect;
+  const l = c.bullets;
   for (const key of ['componentByte', 'activeByte', 'impactsByte', 'returnedByte', 'tableByte', 'resultsByte']) {
     assert.ok(l[key] >= 65536 && l[key] % 64 === 0, key);
   }
   assert.ok(l.impactsByte >= l.activeByte + (4000 + 1) * 2 && l.returnedByte >= l.impactsByte + 128 * 24);
+  assert.deepEqual([c.fixtureByte, c.chainByte], [-1, -1], 'no pool, no region');
+  for (const bullets of [b, null]) {
+    const p = createRenderQueueMemory(...args, { ...withBullets, ...poolBytes, bullets }, null, { memory, baseByte: 65536 }).layout.collect;
+    assert.ok(p.fixtureByte % 64 === 0 && p.chainByte % 64 === 0 && p.chainByte >= p.fixtureByte + poolBytes.fixtureBytes,
+      bullets ? 'with bullets' : 'without them');
+  }
 });
 
 test('W2b: with physics and walls (lighting.walls) the bodies part carries LightOccluder, the visibility regions and the gather\'s', async () => {

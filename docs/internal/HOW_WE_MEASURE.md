@@ -472,6 +472,10 @@ verdict reads the median of those deltas.
 - **A regression the change cannot explain** gets one more sitting, with the rule decided before looking:
   if it repeats, the change goes. Check first that it is not drift, side bias or load (Q1 was dropped on
   two such sittings where every worker moved by the same 3 to 4 %; E-124 re-sits it).
+- **A worker that ends earlier can make another read longer**, with no change in that one's code: the two now run at
+  other moments. The check is one sitting: give the faster worker a busy wait of the time it saved (a `performance.now()`
+  loop at its frame's start, in a commit that is never merged). If the other worker goes back to its old time, it is no
+  regression. E-609: pre-render 1.58 → 0.65 ms and the renderer 1.34 → 1.54; with the wait, 1.37 against 1.37 (R-2445).
 - **A total is measured, not added.** A keep that crossed 3 % by a little probably read high: on another
   day the same change could have read 2 % and been written down as a tie. Near the threshold, the keeps are
   the readings that came out high, so their percentages, added up, overstate what a campaign gained. A

@@ -1,7 +1,10 @@
 // A scene's shared buffers for the pool-width tests (E-129): createSceneSharedBuffers on a scene of 16 entities (or `entities`)
 // with the particle, decoration and bullet pools asked for, the default WASM switches unless `wasm` says
-// otherwise, and the stated decoration attachments, sway grid and world. The main thread's statics
+// otherwise, and the stated decoration attachments, sway grid and world. `physics: false` is a scene without physics,
+// with RigidBody and Collider as a Scene always has them (the bullets' kernel needs them). The main thread's statics
 // (ParticleEmitter, DecorationPool, DecorationSpatial, BulletPool and the components) end up bound to them.
+import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -15,7 +18,7 @@ Holder.components = [SpriteRenderer];
 
 /**
  * @param {{ entities?: number, staggeredUpdates?: boolean, particles?: number, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
- *   swayBuckets?: number, world?: [number, number], cellSize?: number }} [opts]
+ *   swayBuckets?: number, world?: [number, number], cellSize?: number, physics?: boolean }} [opts]
  */
 export function buildPoolScene(opts = {}) {
   const log = console.log;
@@ -24,11 +27,16 @@ export function buildPoolScene(opts = {}) {
     Query.reset();
     const [worldWidth, worldHeight] = opts.world ?? [4000, 3000];
     const entities = opts.entities ?? 16;
+    const noPhysics = opts.physics === false;
     const scene = {
       totalEntityCount: entities,
       nextComponentId: 2,
       registeredClasses: [{ class: Holder, count: entities, startIndex: 0, entityType: 0, components: Holder.components }],
-      componentPools: { Transform: { ComponentClass: Transform }, SpriteRenderer: { ComponentClass: SpriteRenderer } },
+      componentPools: {
+        Transform: { ComponentClass: Transform },
+        SpriteRenderer: { ComponentClass: SpriteRenderer },
+        ...(noPhysics ? { RigidBody: { ComponentClass: RigidBody }, Collider: { ComponentClass: Collider } } : null),
+      },
       config: {
         worldWidth,
         worldHeight,
@@ -37,7 +45,7 @@ export function buildPoolScene(opts = {}) {
         particle: { maxParticles: opts.particles ?? 0, decals: false, swayFrequencyBuckets: opts.swayBuckets ?? 0 },
         decoration: { maxDecorations: opts.decorations ?? 0, maxAttachedDecorationsPerEntity: opts.maxAttached ?? 0, swayDecimation: 1 },
         bullet: { maxBullets: opts.bullets ?? 0, maxImpactsPerFrame: 64 },
-        physics: { maxJoints: 0 },
+        physics: { maxJoints: 0, ...(noPhysics ? { enabled: false } : null) },
         spatial: { cellSize: opts.cellSize ?? 128, maxNeighbors: 8, maxEntitiesPerCell: 8, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
         lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0 },
         logic: { staggeredUpdates: opts.staggeredUpdates === true },

@@ -43,18 +43,12 @@ function extra() {
       particleLayout: buffers.layout,
     };
   }
-  return {
-    maxBullets: n,
-    bulletFreeList: buffers.freeList,
-    bulletFreeListTop: buffers.freeListTop,
-    activeBulletsData: buffers.active,
-    visibleBulletsData: buffers.visible,
-    impactBuffer: buffers.impact,
-  };
+  return {};
 }
 
 const worker = await loadWorker('particleWorker.js', 'particleWorker');
-await initWorker(worker, {
+// The bullets' init comes whole (tests/helpers/bulletWorker.mjs): their tick reads more than the pool.
+await initWorker(worker, buffers.init ?? {
   config,
   globalEntityCount: 16,
   buffers: {

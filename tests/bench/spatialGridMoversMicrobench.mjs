@@ -62,7 +62,7 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
     maxEntitiesPerCell: 32,
     rowsPerBlock: 2,
   };
-  const k = await setupSpatialKernel({ n, workers: 1, spatial, publishMemory: 'product', wasm: {} });
+  const k = await setupSpatialKernel({ n, workers: 1, spatial, publishMemory: 'product', wasm: {}, noPhysics });
   const worker = k.workers[0];
   // A tree from before E-126 has the full rebuild only: `base` times it there (runKernelsVsRev).
   const hasMovers = typeof worker._rebuildGrid === 'function';

@@ -471,8 +471,8 @@ class Collider extends Component {
   }
 
   /**
-   * A sensor: events, no physical response. Box2D reads it when it makes the body, so a change makes the body again
-   * (N-131: a write after the body existed did nothing).
+   * A sensor: events, no physical response, and a bullet flies through it. Box2D reads it when it makes the body, so a
+   * change makes the body again (N-131: a write after the body existed did nothing).
    * @param {number} index
    * @param {boolean|number} on
    */

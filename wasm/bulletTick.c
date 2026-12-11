@@ -1,18 +1,14 @@
-/* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) with its Ray._linecastBullet
-   (src/core/ray.js: a ray that hits the shape it starts in, at distance 0, unless it is a trigger; _traverseGrid,
-   _checkCellEntities, the circle, box and single-polygon tests) in one call per frame. Each live bullet moves, casts its step through the spatial grid against the colliders there, and either
-   hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays (the
-   active list). Every column is a byte offset into one shared memory, from the table: Phase 4 lays the bullets,
-   Transform, Collider and the grid in Box2D's block, where Transform's pose already is.
-   Arithmetic as the JS does it: doubles from float32 inputs, each value stored as the typed array stores it.
-   A bullet whose cast meets a compound polygon or a chain goes back to the JS (its fixtures and chain points
-   stay there): the tick stops before writing anything for it and returns its position; the JS ticks that one
-   bullet and calls again from the next. The shipped lean variant also comes in 32-bit forms (close-out group B):
-   _ids32 when entity ids are 32-bit (the grid's ids and the owners), _slots32 past 65 535 bullets (the active list),
-   _u32 both. */
-#include <stdint.h>
-
-#define INLINE static inline __attribute__((always_inline))
+/* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) in one call per frame. Each live bullet moves,
+   casts its step through the spatial grid against the colliders there (circle, box, polygon, compound polygon, chain),
+   and either hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays
+   (the active list). A step that starts inside a shape hits it there, at distance 0. A trigger is never hit. Every
+   column is a byte offset into one shared memory, from the table: the bullets, Transform, Collider, its fixtures and
+   chain points and the grid are in the engine block. A scene without a spatial grid passes one of no cells: its bullets
+   only fly.
+   Arithmetic as Ray's JS does it (src/core/ray.js, src/core/chainPoints.js): doubles from float32 inputs, each value
+   stored as the typed array stores it; tests/reference/bulletTickJs.mjs is the same tick in JS, bit for bit. The shipped
+   lean variant also comes in 32-bit forms (close-out group B): _ids32 when entity ids are 32-bit (the grid's ids and the
+   owners), _slots32 past 65 535 bullets (the active list), _u32 both. */
 
 enum {
   B_ACTIVE, B_X, B_Y, B_PREV_X, B_PREV_Y, B_VX, B_VY, B_SPEED, B_ROT_C, B_ROT_S, B_DAMAGE, B_OWNER, B_SHOOTER,
@@ -27,19 +23,16 @@ enum {
   G_GRID,      /* the grid's first cell: [count:u8, pad:3, ids × maxEntitiesPerCell] per cell (u16, u32 with wideIds) */
   G_STAMP,     /* u32 per entity: the ray that last tested it (Ray._rayGenStamp's role) */
   G_GEN,       /* a value: the last ray's number, kept here between calls */
+  /* ColliderFixture: a compound polygon's convex pieces, a list per entity from its head (0xffff ends it). */
+  F_ACTIVE, F_NEXT, F_VERT_COUNT, F_VX, F_VY, F_NX, F_NY, F_HEAD,
+  F_MAX,       /* a value: the pool's size, which bounds a walk whose list another worker is relinking */
+  /* ChainPoints: x, y pairs, and each entity's first point, count and whether the last joins the first. */
+  P_XY, P_BEGIN, P_COUNT, P_LOOP,
   SLOT_COUNT
 };
 
-/* ShapeType (src/box2d/box2dConstantsImpl.js); the client checks these. */
-enum { SHAPE_BOX = 0, SHAPE_CIRCLE = 1, SHAPE_POLYGON = 2, SHAPE_CHAIN = 3 };
-#define MAX_POLYGON_VERTICES 8
-
-#define PTR(T, c) ((T *)(uintptr_t)t[c])
-
-static const double INF = __builtin_inf();
-
-/* `v || 0` on a number: 0, -0 and NaN become +0. */
-INLINE double or0(float v) { return (v == 0.0f || v != v) ? 0.0 : (double)v; }
+#include "rayShapes.h"
+#include "rayScreen.h"
 
 /* Math.min and Math.max: NaN if either is, and -0 below +0. */
 INLINE double js_min(double a, double b) {
@@ -71,46 +64,37 @@ typedef struct {
   uint32_t cellByteSize;
 } world_t;
 
-/* The ray's state as RAY holds it: origin, unit direction, length; with the hoisted variants, the box test's
-   reciprocals of the direction (the same value each candidate computes). */
-typedef struct { double x, y, dx, dy, len, invX, invY; } ray_t;
-
-/* rayPolygonIntersect (src/util/utils.js) on an entity's own vertices. */
-INLINE double ray_polygon(const ray_t *r, double polyX, double polyY, double cs, double sn, const float *vx,
-                          const float *vy, const float *nx, const float *ny, uint32_t count, uint32_t base,
-                          double maxDist) {
-  if (count < 3) return -1;
-  const double dx = r->x - polyX;
-  const double dy = r->y - polyY;
-  const double ox = cs * dx + sn * dy;
-  const double oy = -sn * dx + cs * dy;
-  const double rdx = cs * r->dx + sn * r->dy;
-  const double rdy = -sn * r->dx + cs * r->dy;
-  double tEnter = 0;
-  double tExit = maxDist;
-  for (uint32_t i = 0; i < count; i++) {
-    const double px = vx[base + i];
-    const double py = vy[base + i];
-    const double nnx = nx[base + i];
-    const double nny = ny[base + i];
-    const double denom = rdx * nnx + rdy * nny;
-    const double numer = (ox - px) * nnx + (oy - py) * nny;
-    if (denom > 1e-12) {
-      const double tt = -numer / denom;
-      if (tt < tExit) tExit = tt;
-    } else if (denom < -1e-12) {
-      const double tt = -numer / denom;
-      if (tt > tEnter) tEnter = tt;
-    } else if (numer > 0) {
-      return -1;
-    }
-    if (tEnter > tExit) return -1;
-  }
-  if (tEnter < 0) return -1;
-  return tEnter <= tExit ? tEnter : -1;
+/* The columns of the table; the grid's numbers and the mask are the caller's. */
+INLINE world_t world_of(uint32_t *t) {
+  world_t w = { 0 };
+  w.t = t;
+  w.tActive = PTR(const uint8_t, T_ACTIVE);
+  w.life = PTR(const int32_t, T_LIFE);
+  w.x = PTR(const float, T_X);
+  w.y = PTR(const float, T_Y);
+  w.rotC = PTR(const float, T_ROT_C);
+  w.rotS = PTR(const float, T_ROT_S);
+  w.cActive = PTR(const uint8_t, C_ACTIVE);
+  w.cShape = PTR(const uint8_t, C_SHAPE);
+  w.cLayer = PTR(const uint8_t, C_LAYER);
+  w.cTrigger = PTR(const uint8_t, C_TRIGGER);
+  w.offX = PTR(const float, C_OFF_X);
+  w.offY = PTR(const float, C_OFF_Y);
+  w.radius = PTR(const float, C_RADIUS);
+  w.width = PTR(const float, C_WIDTH);
+  w.height = PTR(const float, C_HEIGHT);
+  w.polyCount = PTR(const uint8_t, C_POLY_COUNT);
+  w.fixtureCount = PTR(const uint16_t, C_FIXTURE_COUNT);
+  w.pvx = PTR(const float, C_PVX);
+  w.pvy = PTR(const float, C_PVY);
+  w.pnx = PTR(const float, C_PNX);
+  w.pny = PTR(const float, C_PNY);
+  w.grid = PTR(const uint8_t, G_GRID);
+  w.stamp = PTR(uint32_t, G_STAMP);
+  return w;
 }
 
-/* _shapeRayDistance for one entity: the distance, -1 for a miss, or -2 when the shape stays JS. */
+/* _shapeRayDistance for one entity: the distance, or -1 for a miss. */
 INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, double maxDist, const int hoist) {
   const uint32_t shape = w->cShape[e];
   if (shape == SHAPE_CIRCLE) {
@@ -183,25 +167,68 @@ INLINE double shape_distance(const world_t *w, const ray_t *r, uint32_t e, doubl
     if (tmin > maxDist) return -1;
     return tmin;
   }
-  if (shape == SHAPE_POLYGON) {
-    if (w->fixtureCount && w->fixtureCount[e] > 0) return -2;
+  if (shape == SHAPE_POLYGON || shape == SHAPE_CHAIN) {
     const double ox = or0(w->offX[e]);
     const double oy = or0(w->offY[e]);
     const double c = w->rotC ? (double)w->rotC[e] : 1;
     const double s = w->rotS ? (double)w->rotS[e] : 0;
     const double entityX = (double)w->x[e] + c * ox - s * oy;
     const double entityY = (double)w->y[e] + s * ox + c * oy;
-    const uint32_t count = w->polyCount[e];
-    if (count < 3) return -1;
-    return ray_polygon(r, entityX, entityY, c, s, w->pvx, w->pvy, w->pnx, w->pny, count, e * MAX_POLYGON_VERTICES,
-                       maxDist);
+    if (shape == SHAPE_CHAIN) {
+      return chain_distance(w->t, e, r->x, r->y, r->dx, r->dy, entityX, entityY, c, s, maxDist);
+    }
+    if (w->fixtureCount && w->fixtureCount[e] > 0 && w->t[F_ACTIVE]) {
+      return compound_distance(w->t, e, r->x, r->y, r->dx, r->dy, entityX, entityY, c, s, maxDist);
+    }
+    return ray_polygon(r, entityX, entityY, c, s, w->pvx, w->pvy, w->pnx, w->pny, w->polyCount[e],
+                       e * MAX_POLYGON_VERTICES, maxDist);
   }
-  if (shape == SHAPE_CHAIN) return -2;
   return -1;
 }
 
-/* _traverseGrid with _checkCellEntities: the closest hit's entity (-1 for none, -2 when the JS must cast) and its
-   distance in *dist. */
+/* Whether a bullet may hit entity e of a cell, before its shape. */
+INLINE int can_hit(const world_t *w, uint32_t e, int32_t excludeA, uint32_t excludeLife) {
+  /* The shooter, unless it died since: its slot may be another entity's by now. */
+  if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) return 0;
+  if (!w->tActive[e]) return 0;
+  if (!w->cActive[e]) return 0;
+  return ((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask) != 0;
+}
+
+/* A cell of four ids or more, the only one that the float32 screen (rayScreen.h) pays in: the entity hit nearer than
+   `closest` (-1: none) and its distance, two doubles. Apart, so a sparse world's cells compile without it. */
+static __attribute__((noinline)) v128_t crowded_cell(uint32_t *t, const uint8_t *cell, double x, double y, double dx,
+                                                      double dy, double len, double closest, int32_t excludeA,
+                                                      uint32_t excludeLife, int32_t rayMask, int32_t wideIds) {
+  world_t w = world_of(t);
+  w.rayMask = rayMask;
+  const ray_t r = { x, y, dx, dy, len, dx != 0 ? 1 / dx : INF, dy != 0 ? 1 / dy : INF };
+  const screen_columns_t columns = screen_columns(t);
+  const screen_t screen = screen_ray(x, y, dx, dy, len);
+  v128_t past = screen_past(&screen, closest);
+  const uint32_t count = cell[0];
+  int32_t hit = -1;
+#define ID(k) (wideIds ? ((const uint32_t *)(cell + 4))[k] : (uint32_t)((const uint16_t *)(cell + 4))[k])
+  for (uint32_t k = 0; k < count; k += 4) {
+    /* Four at a time; the last one to three go straight to the exact test. */
+    uint32_t kept = k + 4 <= count ? screen_kept(&columns, &screen, past, ID(k), ID(k + 1), ID(k + 2), ID(k + 3))
+                                   : (1u << (count - k)) - 1;
+    for (; kept; kept &= kept - 1) {
+      const uint32_t e = ID(k + (uint32_t)__builtin_ctz(kept));
+      if (!can_hit(&w, e, excludeA, excludeLife)) continue;
+      const double d = shape_distance(&w, &r, e, closest, 1);
+      /* A trigger blocks nothing: the bullet flies through it. */
+      if (!(d >= 0 && d < closest) || w.cTrigger[e]) continue;
+      hit = (int32_t)e;
+      closest = d;
+      past = screen_past(&screen, d);
+    }
+  }
+#undef ID
+  return wasm_f64x2_make(hit, closest);
+}
+
+/* _traverseGrid with _checkCellEntities: the closest hit's entity (-1 for none) and its distance in *dist. */
 INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t excludeLife, double *dist,
                     const int hoist, const int wideIds, const int stamps) {
   uint32_t gen = 0;
@@ -254,25 +281,27 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
       const uint32_t *ids32 = (const uint32_t *)(c + 4);
       int32_t cellHit = -1;
       double cellDist = closestDist;
-      for (uint32_t k = 0; k < count; k++) {
-        const uint32_t e = wideIds ? ids32[k] : (uint32_t)ids16[k];
-        /* The stamps only skip a test: a repeated test gives the same distance, which is not closer. */
-        if (stamps) {
-          if (w->stamp[e] == gen) continue;
-          w->stamp[e] = gen;
-        }
-        /* The shooter, unless it died since: its slot may be another entity's by now. */
-        if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) continue;
-        if (!w->tActive[e]) continue;
-        if (!w->cActive[e]) continue;
-        if (!((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask)) continue;
-        const double shapeMax = cellDist < r->len ? cellDist : r->len;
-        const double d = shape_distance(w, r, e, shapeMax, hoist);
-        if (d == -2) return -2;
-        /* Not a trigger that holds the start: a zone the bullet flies in. */
-        if (d >= 0 && d < cellDist && !(d == 0 && w->cTrigger[e])) {
-          cellDist = d;
-          cellHit = (int32_t)e;
+      if (count >= 4) {
+        const v128_t found = crowded_cell(w->t, c, r->x, r->y, r->dx, r->dy, r->len, cellDist, excludeA, excludeLife,
+                                          w->rayMask, wideIds);
+        cellHit = (int32_t)wasm_f64x2_extract_lane(found, 0);
+        cellDist = wasm_f64x2_extract_lane(found, 1);
+      } else {
+        for (uint32_t k = 0; k < count; k++) {
+          const uint32_t e = wideIds ? ids32[k] : (uint32_t)ids16[k];
+          /* The stamps only skip a test: a repeated test gives the same distance, which is not closer. */
+          if (stamps) {
+            if (w->stamp[e] == gen) continue;
+            w->stamp[e] = gen;
+          }
+          if (!can_hit(w, e, excludeA, excludeLife)) continue;
+          const double shapeMax = cellDist < r->len ? cellDist : r->len;
+          const double d = shape_distance(w, r, e, shapeMax, hoist);
+          /* A trigger blocks nothing: the bullet flies through it. */
+          if (d >= 0 && d < cellDist && !w->cTrigger[e]) {
+            cellDist = d;
+            cellHit = (int32_t)e;
+          }
         }
       }
       if (cellHit != -1) {
@@ -294,12 +323,11 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
   return closestHit;
 }
 
-/* BulletPool.tick's loop from bullet `from` to `count`: returns `count` when it ticked them all, or the position of
-   a bullet the JS must tick. dt is dtRatio / 60 as the JS computes it. hoist: the box test's reciprocals once per
+/* The pool's first `count` bullets. dt is dtRatio / 60 as the JS computes it. hoist: the box test's reciprocals once per
    ray; stamps: skip an entity a ray already tested (Ray._rayGenStamp). Every variant writes the same bytes. */
-INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, double invCellSize, double cellSize,
-                     int32_t gridCols, int32_t gridRows, uint32_t cellByteSize, int32_t rayMask, const int hoist,
-                     const int stamps, const int wideIds, const int wideSlots) {
+INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, double cellSize, int32_t gridCols,
+                 int32_t gridRows, uint32_t cellByteSize, int32_t rayMask, const int hoist, const int stamps,
+                 const int wideIds, const int wideSlots) {
   uint32_t *t = (uint32_t *)(uintptr_t)table;
   uint8_t *active = PTR(uint8_t, B_ACTIVE);
   float *x = PTR(float, B_X);
@@ -323,31 +351,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   float *impacts = PTR(float, O_IMPACTS);
   uint32_t *returned = PTR(uint32_t, O_RETURNED);
   int32_t *res = PTR(int32_t, R_RESULTS);
-  world_t w;
-  w.t = t;
-  w.tActive = PTR(const uint8_t, T_ACTIVE);
-  w.life = PTR(const int32_t, T_LIFE);
-  w.x = PTR(const float, T_X);
-  w.y = PTR(const float, T_Y);
-  w.rotC = PTR(const float, T_ROT_C);
-  w.rotS = PTR(const float, T_ROT_S);
-  w.cActive = PTR(const uint8_t, C_ACTIVE);
-  w.cShape = PTR(const uint8_t, C_SHAPE);
-  w.cLayer = PTR(const uint8_t, C_LAYER);
-  w.cTrigger = PTR(const uint8_t, C_TRIGGER);
-  w.offX = PTR(const float, C_OFF_X);
-  w.offY = PTR(const float, C_OFF_Y);
-  w.radius = PTR(const float, C_RADIUS);
-  w.width = PTR(const float, C_WIDTH);
-  w.height = PTR(const float, C_HEIGHT);
-  w.polyCount = PTR(const uint8_t, C_POLY_COUNT);
-  w.fixtureCount = PTR(const uint16_t, C_FIXTURE_COUNT);
-  w.pvx = PTR(const float, C_PVX);
-  w.pvy = PTR(const float, C_PVY);
-  w.pnx = PTR(const float, C_PNX);
-  w.pny = PTR(const float, C_PNY);
-  w.grid = PTR(const uint8_t, G_GRID);
-  w.stamp = PTR(uint32_t, G_STAMP);
+  world_t w = world_of(t);
   w.rayMask = rayMask;
   w.invCellSize = invCellSize;
   w.cellSize = cellSize;
@@ -358,7 +362,7 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   int32_t impactWrite = res[1];
   const int32_t impactCap = res[2];
   int32_t back = res[3];
-  for (uint32_t i = from; i < count; i++) {
+  for (uint32_t i = 0; i < count; i++) {
     if (!active[i]) continue;
     const double px = x[i];
     const double py = y[i];
@@ -376,12 +380,6 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
         r.invY = rdy != 0 ? 1 / rdy : INF;
       }
       hit = cast(&w, &r, (int32_t)OWNER(i), ownerLife[i], &distance, hoist, wideIds, stamps);
-      if (hit == -2) {
-        res[0] = activeWrite;
-        res[1] = impactWrite;
-        res[3] = back;
-        return i;
-      }
     }
     prevX[i] = (float)px;
     prevY[i] = (float)py;
@@ -409,15 +407,14 @@ INLINE uint32_t tick(uint32_t table, uint32_t from, uint32_t count, double dt, d
   res[0] = activeWrite;
   res[1] = impactWrite;
   res[3] = back;
-  return count;
 }
 
-#define BULLET_TICK(name, hoist, stamps, wideIds, wideSlots)                                                  \
-  __attribute__((export_name(#name))) uint32_t name(uint32_t table, uint32_t from, uint32_t count, double dt,      \
-                                                    double invCellSize, double cellSize, int32_t gridCols,         \
-                                                    int32_t gridRows, uint32_t cellByteSize, int32_t rayMask) {    \
-    return tick(table, from, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, rayMask,         \
-                hoist, stamps, wideIds, wideSlots);                                                               \
+#define BULLET_TICK(name, hoist, stamps, wideIds, wideSlots)                                                       \
+  __attribute__((export_name(#name))) void name(uint32_t table, uint32_t count, double dt, double invCellSize,     \
+                                                double cellSize, int32_t gridCols, int32_t gridRows,               \
+                                                uint32_t cellByteSize, int32_t rayMask) {                          \
+    tick(table, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, rayMask, hoist, stamps,        \
+         wideIds, wideSlots);                                                                                      \
   }
 
 /* The shipped tick (hoisted, no stamps) and its 32-bit forms. The variants it beat (stamps, no hoist) are a test

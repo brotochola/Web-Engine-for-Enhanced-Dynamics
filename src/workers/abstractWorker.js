@@ -817,7 +817,8 @@ export class AbstractWorker {
       ColliderFixture.initializeArrays(
         data.fixtures.data,
         maxFixturePoolSize,
-        data.fixtures.entityCount || 0
+        data.fixtures.entityCount || 0,
+        data.fixtures.dataByte | 0
       );
       ColliderFixture.initialize(maxFixturePoolSize);
       ColliderFixture.initializeFreeList(data.fixtures.freeList, data.fixtures.freeListTop);
@@ -830,6 +831,7 @@ export class AbstractWorker {
         data.chains.data,
         data.chains.maxChainPoints | 0,
         data.chains.entityCount || 0,
+        data.chains.dataByte | 0,
       );
       this.reportLog(`initialized chain points for ${data.chains.maxChainPoints | 0} points`);
     }

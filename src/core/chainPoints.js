@@ -43,11 +43,12 @@ export class ChainPoints {
     return offset;
   }
 
-  static initializeArrays(buffer, maxPoints, entityCount) {
+  /** byteOffset: where the columns start when the buffer is the engine block (the bullet tick reads them there). */
+  static initializeArrays(buffer, maxPoints, entityCount, byteOffset = 0) {
     const n = maxPoints | 0;
     const e = entityCount | 0;
     const align4 = (o) => (o + 3) & ~3;
-    let offset = 0;
+    let offset = byteOffset;
     this.maxPoints = n;
     this.entityCount = e;
     this.xy = new Float32Array(buffer, offset, n * 2);

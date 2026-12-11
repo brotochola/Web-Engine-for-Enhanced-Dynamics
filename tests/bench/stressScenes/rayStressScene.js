@@ -4,7 +4,6 @@ import { RayStressEntity } from './ray/rayStressEntity.js';
 
 const { Scene, Camera } = WEED;
 
-const OBSTACLE_COUNT = 2000;
 const SEED = 0xc0ffee;
 
 /**
@@ -19,6 +18,12 @@ export const CASTS = (() => {
     return 3072;
   }
 })();
+
+const QUERY = new URLSearchParams(globalThis.location?.search || '');
+/** `?kind=sight|linecast|cast|castAll`: every cast of one kind (default: the four mixed). */
+const KIND = QUERY.get('kind') || '';
+/** `?obstacles=N` (default 2000) in the same world: more of them in each grid cell a ray walks. */
+const OBSTACLE_COUNT = Math.floor(Number(QUERY.get('obstacles'))) || 2000;
 
 export const stressSceneConfig = {
   requested: { casts: CASTS },
@@ -100,7 +105,7 @@ export class RayStressScene extends Scene {
       });
     }
 
-    RayStressDriver.spawn({ seed: SEED, casts: CASTS });
+    RayStressDriver.spawn({ seed: SEED, casts: CASTS, kind: KIND });
 
     Camera.centerOn(worldW * 0.5, worldH * 0.5);
     Camera.setZoom(0.45);

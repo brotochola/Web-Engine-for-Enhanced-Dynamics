@@ -1,13 +1,13 @@
-// The bullet tick in WASM (E-76 W19): loads bulletTick.wasm onto the memory where the scene keeps the bullets,
-// Transform, Collider and the spatial grid (Phase 4: Box2D's block), and points its column table at them each
-// frame. bullet_tick walks the pool as BulletPool.tick does; a bullet whose cast meets a compound polygon or a
-// chain is handed back for the JS tick.
+// The bullet tick in WASM (E-76 W19, wasm/bulletTick.c): loads it onto the engine block, where the scene keeps the
+// bullets, Transform, Collider with its fixtures and chain points, and the spatial grid, and points its column table at
+// them each frame.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { ShapeType } from '../box2d/box2dConstants.js';
 import { BULLET_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { putColliderColumns } from '../util/colliderColumns.js';
 import { putColumn } from '../util/wasmColumnTable.js';
 
 
@@ -23,6 +23,8 @@ export const BULLET_TICK_SLOTS = [
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny', 'cTrigger',
   'gGrid', 'gStamp', 'gGen',
+  'fActive', 'fNext', 'fVertCount', 'fVx', 'fVy', 'fNx', 'fNy', 'fHead', 'fMax',
+  'pXY', 'pBegin', 'pCount', 'pLoop',
 ];
 const SLOT = Object.fromEntries(BULLET_TICK_SLOTS.map((name, k) => [name, k]));
 if (BULLET_TICK_SLOTS.length > BULLET_TABLE_SLOTS) throw new Error('bulletTick: the column table outgrew its region');
@@ -73,14 +75,17 @@ export async function bindBulletTick(memory, layout, variant = BULLET_TICK_VARIA
     activeOut: new (wideSlots ? Uint32Array : Uint16Array)(buffer, layout.activeByte, layout.bullets + 1),
     impacts: new Float32Array(buffer, layout.impactsByte, layout.impacts * 6),
     impactCap: layout.impacts | 0,
+    // The grid's size as the tick takes it: no cells while the memory holds no grid (writeBulletColumns).
+    gridCols: 0,
+    gridRows: 0,
   };
 }
 
 /**
- * The column table for this frame. False when a column the tick reads or writes is not in the memory (or the
- * grid's ids or the owners are not at the bound width), and the JS tick runs instead.
+ * The column table for this frame. False when a column the tick reads or writes is not in the memory, or the owners are
+ * not at the bound width. A grid that is not there (a scene without spatial workers) is one of no cells.
  */
-export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid) {
+export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints) {
   const t = b.table;
   const buffer = b.buffer;
   // A column the scene has must be in the memory; one it lacks is 0, which the kernel reads as absent.
@@ -102,29 +107,13 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.bOwnerLife, bc.ownerLife, true, buffer);
   const Ids = b.wideIds ? Uint32Array : Uint16Array;
   if (!(bc.ownerId instanceof Ids)) ok = 0;
-  ok &= putColumn(t, SLOT.tActive, Transform.active, true, buffer);
-  ok &= putColumn(t, SLOT.tX, Transform.x, true, buffer);
-  ok &= putColumn(t, SLOT.tY, Transform.y, true, buffer);
-  ok &= putColumn(t, SLOT.tRotC, Transform.rotC, false, buffer);
-  ok &= putColumn(t, SLOT.tRotS, Transform.rotS, false, buffer);
+  ok &= putColliderColumns(t, SLOT, buffer, Transform, Collider, ColliderFixture, ChainPoints);
   ok &= putColumn(t, SLOT.tLife, Transform.life, true, buffer);
-  ok &= putColumn(t, SLOT.cActive, Collider.active, true, buffer);
-  ok &= putColumn(t, SLOT.cShape, Collider.shapeType, true, buffer);
-  ok &= putColumn(t, SLOT.cLayer, Collider.collisionLayer, true, buffer);
-  ok &= putColumn(t, SLOT.cOffX, Collider.offsetX, true, buffer);
-  ok &= putColumn(t, SLOT.cOffY, Collider.offsetY, true, buffer);
-  ok &= putColumn(t, SLOT.cRadius, Collider.radius, true, buffer);
-  ok &= putColumn(t, SLOT.cWidth, Collider.width, true, buffer);
-  ok &= putColumn(t, SLOT.cHeight, Collider.height, true, buffer);
-  ok &= putColumn(t, SLOT.cPolyCount, Collider.polyCount, true, buffer);
-  ok &= putColumn(t, SLOT.cFixtureCount, Collider.fixtureCount, false, buffer);
-  ok &= putColumn(t, SLOT.cPvx, Collider.polyVertexX, true, buffer);
-  ok &= putColumn(t, SLOT.cPvy, Collider.polyVertexY, true, buffer);
-  ok &= putColumn(t, SLOT.cPnx, Collider.polyNormalX, true, buffer);
-  ok &= putColumn(t, SLOT.cPny, Collider.polyNormalY, true, buffer);
   ok &= putColumn(t, SLOT.cTrigger, Collider.isTrigger, true, buffer);
   const counts = Grid._gridCounts;
-  if (!counts || counts.buffer !== buffer || !(Grid._gridEntities instanceof Ids)) ok = 0;
-  else t[SLOT.gGrid] = counts.byteOffset;
+  const gridHere = Boolean(counts) && counts.buffer === buffer && Grid._gridEntities instanceof Ids;
+  t[SLOT.gGrid] = gridHere ? counts.byteOffset : 0;
+  b.gridCols = gridHere ? Grid.gridWidth : 0;
+  b.gridRows = gridHere ? Grid.gridHeight : 0;
   return ok === 1;
 }

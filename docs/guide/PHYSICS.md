@@ -199,7 +199,7 @@ Live HEAP `Transform` mutates during solver substeps. Async readers must not sam
 | `poseDataA` / `poseDataB` | SoA `Float32` `x[N]`, `y[N]`, `rotC[N]`, `rotS[N]` (`N = totalEntityCount`) | Post-step display snapshot                                                |
 | `poseSync`                | `Int32[2]` `[readyFrame, consumedFrame]`                                    | Writer stores ready; pre_render latches `(ready-1)%2` and stores consumed |
 
-- **Writer:** `weedjsPost.publishPose` after `world.step` (dense body list → typed views; no alloc).
+- **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc).
 - **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes; `particleWorker` parent-follow latches without consume. Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
 - **Boot:** `readyFrame === 0` → fall back to live `Transform`.
 - **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
@@ -300,6 +300,10 @@ Box2D sees the same rules Weed stores on `Collider`:
 2. Else **`collisionLayer` / `collisionMask`**: mutual bit checks.
 
 See [Collision Filtering](./bible_of_weed_js.md#collision-filtering) in the bible.
+
+### Triggers
+
+`Collider.isTrigger = 1` makes a collider a sensor: it reports its contacts (`onCollisionEnter`, `onCollisionExit`) and blocks nothing. Bodies and `BulletPool` bullets go through it, from outside and from inside; `Ray` queries still meet it.
 
 ### Restitution & contact hits
 

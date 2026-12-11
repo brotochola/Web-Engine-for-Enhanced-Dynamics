@@ -6,6 +6,24 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 11 December 2026 (night) — A Test That Plays the Game
+
+**I wanted to click on the ground and see the squad go there.** It had stopped working, and the bullets flew through the
+civilians, and four thousand tests said everything was fine. Each one looked at a piece. Nobody played. Now one does: it opens
+Predator in a browser, clicks, and checks that the soldiers walk to the flag and who the bullets hit.
+
+**Then I asked why the bullets had two paths, and how much else did.** The answer was that the engine carried its own tests inside.
+Old JavaScript kept to compare with the C, and kernels in double precision that no game could call. All that lives with the
+tests now. The WebAssembly every game downloads went from 441 KB to 383, the engine runs exactly as fast, and there are 800 lines less
+to read the next time something breaks.
+
+**One path for the bullets.** The C took circles, boxes and simple polygons, and gave back to JavaScript every bullet near
+a wall made of pieces or a chain. Now it takes them all and the JavaScript is gone. With forty thousand bullets against walls like
+those, the worker that moves them went from 12.4 ms a frame to 6.3. Against plain walls it runs as it did.
+
+**And a trigger is not a wall.** It tells you who walked in, nothing more. A body went through one and a bullet did not: it died at
+the edge of a zone nobody can see. Now bullets go through too, and loot lying on the ground stops shielding people.
+
 ## Friday 11 December 2026 (past midnight) — A Bake for Anybody
 
 **I wanted whoever installs the engine to bake their game without installing anything else.** The bake was a script of this

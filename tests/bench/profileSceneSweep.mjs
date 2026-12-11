@@ -69,10 +69,10 @@ export const STRESS = [
   'spawnStormScene', 'contactDrainStressScene', 'bulletStressScene', 'bulletStormScene', 'painterSortStressScene',
   'painterMoveStressScene', 'painterAdobeStressScene', 'decalStampStressScene', 'decalBlitStressScene',
   'meshApiStressScene', 'decorationSwayStressScene', 'decoChurnStressScene', 'liquidFunStressScene',
-  'liquidFunManyShapesStressScene', 'tilemapStressScene', 'tilemapCullStressScene', 'navStressScene', 'rayStressScene',
+  'liquidFunManyShapesStressScene', 'liquidFunBodyCoupleStressScene', 'tilemapStressScene', 'tilemapCullStressScene', 'navStressScene', 'rayStressScene', 'neighborAggregatesStressScene',
   'queryAabbStressScene', 'renderQueueStressScene', 'spritePackStressScene', 'bunnyMarkStressScene',
   'ballsHeavyStressScene', 'tweenStressScene', 'audioStormScene', 'steadyCombatScene', 'textureUploadStressScene',
-  'sceneryCamStressScene', 'particleEmitStressScene', 'movedBodiesMixedScene', 'computeStressScene',
+  'sceneryCamStressScene', 'particleEmitStressScene', 'movedBodiesMixedScene', 'freeBodiesStressScene', 'computeStressScene',
   'cmdSamePoseStressScene',
   // The lights' and shadows' scenes (DX-LIGHT3D and before).
   'lampShadowStressScene', 'sunShadowMapStressScene', 'selfShadowStressScene', 'depthSortStressScene',
@@ -100,6 +100,7 @@ function sceneArgs(name, opts) {
 
 /** Modules that export more than one scene: the one the sweep runs (the heaviest variant). */
 export const SCENE_EXPORTS = {
+  bunnyMarkStressScene: 'BunnyMarkStressCScene',
   bulletStormScene: 'BulletStormScene3W',
   painterMoveStressScene: 'PainterMoveReinsertScene',
   painterAdobeStressScene: 'PainterAdobe1WReinsertScene',

@@ -149,8 +149,9 @@ if (taskName === 'tests') {
   const argv = [];
   for (const [k, v] of Object.entries(args)) {
     if (v === false) continue;
-    argv.push(`--${k}`);
-    if (v !== true) argv.push(String(v));
+    if (v === true) argv.push(`--${k}`);
+    else if (String(v).startsWith('--')) argv.push(`--${k}=${v}`); // apart, parseArgs takes it as the next flag
+    else argv.push(`--${k}`, String(v));
   }
   argv.push('--output', resultFile);
   if (taskName === 'scenes') argv.push('--shots', path.join(outDir, 'shots'));

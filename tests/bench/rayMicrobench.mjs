@@ -4,7 +4,8 @@
 // the spatial grid exactly like spatial_worker does (entity inserted into every
 // cell its AABB overlaps), then:
 //   1. Verifies Ray.linecastBetweenEntities against a brute-force reference.
-//   2. Times cast / linecast / castAll / hasLineOfSight / mask variants.
+//   2. Times cast / linecast / castAll / hasLineOfSight / mask variants, on the kernels (wasm/rayCast.c), as a logic worker
+//      runs them; castAll has none.
 //
 // Usage:
 //   node tests/bench/rayMicrobench.mjs
@@ -16,6 +17,7 @@ import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
 import { rayCircleIntersect, rayBoxIntersect } from '../../src/util/utils.js';
 import { mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
+import { connectRays } from './rayKernelWorld.mjs';
 
 const args = parseArgs();
 const WORLD_W = 4000;
@@ -98,6 +100,8 @@ for (let i = 0; i < ENTITY_COUNT; i++) {
     }
   }
 }
+
+await connectRays();
 
 function bruteForceClosest(x1, y1, x2, y2, maxDist, mask, excludeA = -1, excludeB = -1) {
   const dx = x2 - x1;

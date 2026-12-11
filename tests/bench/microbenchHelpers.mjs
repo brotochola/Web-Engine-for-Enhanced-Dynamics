@@ -129,7 +129,8 @@ export function timeIt(label, fn, opts = {}) {
 }
 
 /**
- * Minimal argv parser: `--key value`, `--flag`, positional ignored.
+ * Minimal argv parser: `--key value`, `--key=value` (the form for a value that starts with `--`), `--flag`, positional
+ * ignored.
  * Numbers coerced when the string is purely numeric.
  */
 export function parseArgs(argv = process.argv.slice(2)) {
@@ -137,13 +138,14 @@ export function parseArgs(argv = process.argv.slice(2)) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) continue;
-    const key = a.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) {
+    const eq = a.indexOf('=');
+    const key = eq < 0 ? a.slice(2) : a.slice(2, eq);
+    const next = eq < 0 ? argv[i + 1] : a.slice(eq + 1);
+    if (next === undefined || (eq < 0 && next.startsWith('--'))) {
       out[key] = true;
       continue;
     }
-    i++;
+    if (eq < 0) i++;
     // N-231: a value with a leading zero (an all-digit git sha, 09443713) stays a string: as a number it lost the zero
     // and named another revision.
     if (/^-?\d+(\.\d+)?$/.test(next) && !/^-?0\d/.test(next)) {

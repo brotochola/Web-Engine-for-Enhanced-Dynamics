@@ -211,7 +211,7 @@ One inbox per logic worker, made only when some entity type defines `onMessage` 
 
 ### `colliderFixtureData`
 
-Global pool of extra convex shapes (`physics.maxFixturePoolSize`, not per body). Layout: `ColliderFixture.getBufferSize(maxFixturePoolSize, entityCount)` — active, entity, next, vertCount, verts/normals (stride 8), `head[entity]`, revision.
+Global pool of extra convex shapes (`physics.maxFixturePoolSize`, not per body). Layout: `ColliderFixture.getBufferSize(maxFixturePoolSize, entityCount)` — active, entity, next, vertCount, verts/normals (stride 8), `head[entity]`, revision. In a scene with bullets (`bullet.maxBullets`) the pool, like the chain points' (`physics.maxChainPoints`), is a region of the engine block, where the bullet kernel reads the shapes it casts at; otherwise each has a buffer of its own.
 
 ### `colliderFixtureFreeList` / `colliderFixtureFreeListTop`
 
@@ -248,7 +248,7 @@ Post-step display snapshot so pre_render / particle parent-follow never sample l
 
 **Protocol:**
 
-1. Physics writes dense bodies into buffer `poseFrame % 2`, then `Atomics.store(poseSync, 0, ++poseFrame)` (+ optional notify) — **skip this write** when `poseFrame > consumedFrame` so the in-use slot is not overwritten (FPS-beat rewind). Still run `world.step`.
+1. Physics writes the slots that hold a body into buffer `poseFrame % 2`, then `Atomics.store(poseSync, 0, ++poseFrame)` (+ optional notify) — **skip this write** when `poseFrame > consumedFrame` so the in-use slot is not overwritten (FPS-beat rewind). Still run `world.step`.
 2. Pre_render latches `(ready - 1) % 2` when `ready > 0`, then `Atomics.store(poseSync, 1, ready)` (consume)
 3. Particle parent-follow latches the same ready buffer **without** storing consumed (pre_render owns consume). Logic latches without consume for `Camera.followEntity`.
 

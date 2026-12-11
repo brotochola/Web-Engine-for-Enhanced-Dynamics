@@ -96,6 +96,21 @@ function sourceText(source, rev) {
   return execFileSync('git', ['-C', repoRoot, 'show', `${rev}:${source}`], { encoding: 'utf8', maxBuffer: 64 << 20 });
 }
 
+/** The headers the sources include in quotes, and those that these include, as repo paths. */
+function includedHeaders(sources, rev) {
+  const found = [];
+  const read = [...sources];
+  for (const source of read) {
+    for (const [, name] of sourceText(source, rev).matchAll(/^#include "([^"]+)"/gm)) {
+      const header = path.posix.join(path.posix.dirname(source), name);
+      if (found.includes(header)) continue;
+      found.push(header);
+      read.push(header);
+    }
+  }
+  return found;
+}
+
 /** A revision's short hash (the build directory's name). */
 export function revHash(rev) {
   return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--short=8', `${rev}^{commit}`], { encoding: 'utf8' }).trim();
@@ -103,14 +118,13 @@ export function revHash(rev) {
 
 /**
  * Build kernel `name` from `sources` (repo paths) at revision `rev` (null: the working tree) with ASan, unless the
- * build directory already holds a build of the same inputs. `headers` (repo paths) are the headers the sources include:
- * copied beside them, not compiled.
- * @param {{ name: string, sources: string[], headers?: string[], exports: string[], rev?: string | null,
+ * build directory already holds a build of the same inputs. The headers the sources include are copied beside them.
+ * @param {{ name: string, sources: string[], exports: string[], rev?: string | null,
  *   log?: (s: string) => void }} spec
  * @returns {{ name: string, dir: string, mjs: string, wasm: string, rev: string | null, srcDir: string, built: boolean,
  *   sources: Array<{ repoPath: string, file: string }> }}
  */
-export function buildAsanKernel({ name, sources, headers = [], exports, rev = null, log = () => {} }) {
+export function buildAsanKernel({ name, sources, exports, rev = null, log = () => {} }) {
   const tag = rev ? `${name}@${revHash(rev)}` : name;
   const dir = path.join(asanResults, tag);
   const srcDir = path.join(dir, 'src');
@@ -123,7 +137,7 @@ export function buildAsanKernel({ name, sources, headers = [], exports, rev = nu
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
     return { repoPath, file };
   });
-  const headerFiles = headers.map((repoPath) => {
+  const headerFiles = includedHeaders(sources, rev).map((repoPath) => {
     const file = path.join(srcDir, path.basename(repoPath));
     const text = sourceText(repoPath, rev);
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);

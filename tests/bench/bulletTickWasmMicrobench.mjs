@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W19): the bullet tick in WASM (wasm/bulletTick.c; by default the variant the engine ships, wasm_lean)
- * against BulletPool.tick without it (a scene without a grid: Ray per bullet), on bulletStressScene's world: 4000 × 3000 px, cells of 128, 240 circles and boxes inside four
- * walls, every column in one shared memory (bulletTickKernel.mjs). Each run starts the pool from the same bytes.
+ * Kernel (E-76 W19): BulletPool.tick, whose loop is wasm/bulletTick.c (by default the variant the engine ships,
+ * wasm_lean), against the same tick in JS (tests/reference/bulletTickJs.mjs), on bulletStressScene's world: 4000 × 3000 px,
+ * cells of 128, 240 colliders inside four walls, every column in one shared memory (bulletTickKernel.mjs). Each run starts
+ * the pool from the same bytes.
  *
- *   storm    40 000 live bullets at 1500 px/s, one frame (the scene's pool, full)
+ *   storm    40 000 live bullets at 1500 px/s, one frame (the scene's pool, full), against circles and boxes
  *   sparse   4 000 live bullets in the same pool of 40 000 (the walk over idle slots)
+ *   pieces   40 000 live bullets against compound polygons of three pieces and chains
+ *   crowd    40 000 live bullets against 8 000 circles and boxes, a crowd: many of them in each cell
  *
- *   js            BulletPool.tick without the kernel
- *   wasm          bullet_tick, then the JS's returnToPool over the returned slots
+ *   js            the tick in JS
+ *   wasm          bullet_tick
  *   wasm_hoist    the same with the box test's reciprocals once per ray
  *   wasm_nostamp  without the stamps that skip an entity a ray already tested
  *   wasm_lean     both
@@ -20,11 +23,7 @@
 import { mulberry32 } from './benchMath.js';
 import { bindBullets, bulletWorld } from './bulletTickKernel.mjs';
 import { BulletPool } from '../../src/core/bulletPool.js';
-import { BulletComponent } from '../../src/components/bulletComponent.js';
-import { Transform } from '../../src/components/transform.js';
-import { Collider } from '../../src/components/collider.js';
-import { Grid } from '../../src/core/grid.js';
-import { writeBulletColumns } from '../../src/core/bulletTickClient.js';
+import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
 
 /** Bench variant name → the kernel's export. */
@@ -48,11 +47,17 @@ const SEED = 0xb011e7;
 const CASES = {
   storm: { live: POOL },
   sparse: { live: 4000 },
+  pieces: { live: POOL, pieces: true },
+  crowd: { live: POOL, props: 8000 },
 };
 
 export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_tick') {
   const c = CASES[caseName];
-  const size = { bullets: POOL, entities: INTERIOR + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: IMPACTS };
+  const props = c.props ?? INTERIOR;
+  const size = {
+    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: IMPACTS,
+    ...(c.pieces ? { fixtures: props * 3, chainPoints: props * 5 } : null),
+  };
   const w = bulletWorld(size);
   const v = w.views;
   const rng = mulberry32(seed);
@@ -74,11 +79,23 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   box(2, WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
   box(3, WORLD_W - WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
   const inner = WALL * 2;
-  for (let k = 0; k < INTERIOR; k++) {
+  for (let k = 0; k < props; k++) {
     const e = 4 + k;
     const x = inner + rng() * (WORLD_W - 2 * inner);
     const y = inner + rng() * (WORLD_H - 2 * inner);
-    if (rng() >= 0.7) {
+    if (c.pieces) {
+      v.tActive[e] = v.cActive[e] = 1;
+      v.tX[e] = x;
+      v.tY[e] = y;
+      const turn = rng() * Math.PI * 2;
+      v.tRotC[e] = Math.cos(turn);
+      v.tRotS[e] = Math.sin(turn);
+      const r = 8 + rng() * 16;
+      const square = (cx) => [[cx + r, r], [cx - r, r], [cx - r, -r], [cx + r, -r]].reverse();
+      if (k % 2 === 0) w.compound(e, [square(-2 * r), square(0), square(2 * r)]);
+      else w.chain(e, [[-3 * r, -r], [3 * r, -r], [4 * r, 0], [3 * r, r], [-3 * r, r]], true);
+      w.insert(e, x, y, r * 4.2);
+    } else if (rng() >= 0.7) {
       box(e, x, y, 12 + rng() * 28, 8 + rng() * 28);
     } else {
       v.tActive[e] = 1;
@@ -113,51 +130,33 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   const countReturn = () => {
     returnedCount++;
   };
-  const activeJs = new Uint16Array(POOL + 1);
+  const active = new Uint16Array(POOL + 1);
   const header = new Int32Array(2);
-  const impactsJs = new Float32Array(IMPACTS * 6);
+  const impacts = new Float32Array(IMPACTS * 6);
   const k = await bindBullets(w, kernel);
-  const dt = 1 / 60;
 
   // Several worlds share the components' statics (Chrome runs every variant in one page): each run binds its own.
   /** One tick of the first `bullets` slots from the starting bytes; returns the bullets left. */
-  const js = (bullets = POOL) => {
+  const run = (tick, bullets) => {
     w.bind();
     BulletPool.returnToPool = countReturn;
     restore();
     BulletPool.maxCount = bullets;
-    BulletPool.tick(1, activeJs, header, impactsJs, IMPACTS);
+    tick(bullets);
     BulletPool.maxCount = POOL;
-    return activeJs[0];
+    return active[0];
   };
-  const wasm = (bullets = POOL) => {
-    w.bind();
-    BulletPool.returnToPool = countReturn;
-    restore();
-    if (!writeBulletColumns(k, BulletComponent, Transform, Collider, Grid)) {
-      throw new Error('a column is not in the memory');
-    }
-    const res = k.results;
-    res[0] = 1;
-    res[1] = 0;
-    res[2] = IMPACTS;
-    res[3] = 0;
+  const jsTick = () => bulletTickJs(1, active, header, impacts, IMPACTS);
+  const wasmTick = (bullets) => {
+    BulletPool._wasm = k;
     readyBulletStamps(k, bullets);
-    k.tick(k.tableByte, 0, bullets, dt, Grid.invCellSize, Grid.cellSize, Grid.gridWidth, Grid.gridHeight,
-      Grid.cellByteSize, -1);
-    const back = res[3];
-    const returned = k.returned;
-    for (let n = 0; n < back; n++) BulletPool.returnToPool(returned[n]);
-    v.activeOut[0] = res[0] - 1;
-    return v.activeOut[0];
+    BulletPool.tick(1, active, header, impacts, IMPACTS);
   };
-  const hash = (variant) => {
+  const js = (bullets = POOL) => run(jsTick, bullets);
+  const wasm = (bullets = POOL) => run(wasmTick, bullets);
+  const hash = () => {
     let x = 2166136261;
-    const kernelRun = variant !== 'js';
-    const list = kernelRun ? v.activeOut : activeJs;
-    const impacts = kernelRun ? v.impacts : impactsJs;
-    const nImpacts = kernelRun ? k.results[1] : header[0];
-    const parts = [v.bActive, v.bX, v.bY, v.bPrevX, v.bPrevY, list.subarray(0, list[0] + 1), impacts.subarray(0, nImpacts * 6)];
+    const parts = [v.bActive, v.bX, v.bY, v.bPrevX, v.bPrevY, active.subarray(0, active[0] + 1), impacts.subarray(0, header[0] * 6)];
     for (const a of parts) {
       const bytes = new Uint8Array(a.buffer, a.byteOffset, a.length * a.BYTES_PER_ELEMENT);
       for (let i = 0; i < bytes.length; i++) x = Math.imul(x ^ bytes[i], 16777619) >>> 0;
@@ -208,7 +207,7 @@ export async function run(args = {}) {
       const op = s === 'js' ? b.js : b.wasm;
       b.resetReturned();
       op();
-      checksums[s] = Math.imul(checksums[s] ^ b.hash(s), 16777619) >>> 0;
+      checksums[s] = Math.imul(checksums[s] ^ b.hash(), 16777619) >>> 0;
       // Normal compiles, not OSR: short calls over the first 64 slots.
       for (let i = 0; i < 3000; i++) op(64);
       all[s][c] = op;
@@ -270,7 +269,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
       const op = variant === 'js' ? s.js : s.wasm;
       s.resetReturned();
       const left = op();
-      checksum = Math.imul(checksum ^ s.hash(variant), 16777619) >>> 0;
+      checksum = Math.imul(checksum ^ s.hash(), 16777619) >>> 0;
       // Normal compiles, not OSR: short calls over the first 64 slots.
       if (variant !== 'js') tier = await warmWasm(s.k.tick, () => op(64));
       else warmNormalCompile(() => op(64));
@@ -280,7 +279,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
     const report = {
       feature: 'bullet-tick-wasm',
       variant,
-      functions: ['BulletPool.tick', 'Ray.linecastDir', `bulletTick.${KERNELS[variant] || 'bullet_tick'}`],
+      functions: ['BulletPool.tick', `bulletTick.${KERNELS[variant] || 'bullet_tick'}`],
       pool: POOL,
       seed: SEED,
       checksum,

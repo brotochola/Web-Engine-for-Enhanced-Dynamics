@@ -106,7 +106,7 @@ test('the spatial grid lists a turned circle around its offset, on the full rebu
   const FULL = 1;
   const REWRITE = 2;
   for (const mode of [FULL, REWRITE]) {
-    const k = await setupSpatialKernel({ n: 8, workers: 1, still: true });
+    const k = await setupSpatialKernel({ n: 8, workers: 1, still: true, noPhysics: true });
     const worker = k.workers[0];
     worker._gridMoversMode = mode;
     Collider.offsetX[0] = 200;
@@ -117,6 +117,7 @@ test('the spatial grid lists a turned circle around its offset, on the full rebu
       Transform.rotC[0] = c;
       Transform.rotS[0] = s;
       k.frame();
+      if (mode === REWRITE && seen.length > 0) assert.equal(worker._gridMoversThisFrame, 1, 'the grid was rewritten, not rebuilt');
       seen.push(Array.from(worker.entityPosData.subarray(0, 2)));
     }
     assert.deepEqual(seen, [[1200, 1000], [1000, 1200], [800, 1000]], mode === FULL ? 'full' : 'rewrite');
