@@ -39,6 +39,17 @@ first frame in 1.73 s instead of 1.86, the barrio in 3.08 instead of 3.21. Givin
 neighbour search would buy almost nothing: a third neighbour worker in Boids takes the frame only from 6.0 to 5.6 ms. And the
 scaling curves say where Predator gives up first as the crowd grows: physics, from about 16 000 people.
 
+**At night, a sound is said once.** A game called `play` with nine numbers each time: volume, two pitches, loop, mute, x, y,
+the bus. Now the scene declares each sound once (`static audios`: its bus, its volume, its pitch range, whether it loops, and
+one or several recordings) and `play('shot', x, y)` says only where. A sound with four recordings plays a different one each
+time, never the same twice, and draws from its own dice, not the game's. A typo in a key or a bus stops the scene at load and
+names the sound, instead of a silence nobody notices.
+
+**And the Predator I had promised.** Predator's people are whole drawings, and a body lying down casts a standing shadow. So
+there is now "Predators LPC": Predator's map with LPC people, civilians running from police who shoot them. Whoever falls stays
+on the floor as a thing of the world, with the short shadow of a body lying down, under the sun and under each lamp. Four
+hundred people and sixteen police cost the renderer about 2 ms a frame.
+
 ## Friday 11 December 2026 (afternoon) — One Way to Throw a Spark
 
 **I had two particle engines and I only wanted one.** The old one moved every spark by hand: a pool, a worker that stepped them, a list to

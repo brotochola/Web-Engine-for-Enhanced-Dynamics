@@ -27709,7 +27709,7 @@
       "id": "N-491",
       "kind": "feature",
       "area": "demos",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-06",
       "title": "A copy of Predator with .lpc characters (they carry groundY), so its dead and falling bodies cast the floor shadows N-486 and N-489 give; the dead bodies stay entities, so they keep their shadows",
       "aliases": [
@@ -27718,7 +27718,9 @@
         "lpc Predator"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2529"
+      ],
       "result": "",
       "statusText": "The owner's idea, 2026-12-06 (ONE_PATH_REVIEW.md, step 6 of \"Open with the owner\": Predator stays as it is, its civil sheets are whole-frame with no floor row). A demo, not engine work: public APIs only.",
       "next": "Build it after N-489 v3 reaches main (the second DX-ONEPATH merge)."
@@ -53977,6 +53979,15 @@
       "title": "SST-10, the configured scenery built while preload, create and the world run; the rest checked and skipped",
       "verdict": "kept",
       "text": "**SST-10, the configured scenery beside the lifecycle (PR, 9b1f9be): the page posts config.layers' scenery (a tilemap's\npages) to the renderer and runs preload(), create(), the new game and the primes while the renderer builds it; the start\nwaits for its answer with the primes.** Before, the page waited for the renderer's answer before preload(): the\nwaterfall (loadWaterfall.mjs, cloud, headless Chromium on SwiftShader at about 4 fps, durations inflated) on Predator\n`light3d=1&hour=22`, source, read `workers` -> `layers content` 83 ms warm and 1 074 ms cold, the page idle; with the\nchange `layers content` lands inside the world phase warm (135 ms after the ready, overlapped) and after the primes cold\n(the headless renderer's cold build, 1.5 s on a busier machine, longer than the page's 0.9 s of lifecycle). No speed\nclaim from here: the PC times the first frame. Tests: configuredContentOverlap (the order: preload to the primes before\nthe renderer's answer, the start after it; no scenery, no wait), test:node green but waitMeterParity's timing flake\n(passes alone), test:demos 222/222.\n\nThe other leftovers, checked and skipped (no cost on the load's critical path to show):\n- circle patterns: 1.0 ms (cellSize 128) to 2.9 ms (64) cold in Node for radii 0..12, once per spatial worker, in\n  parallel, inside its init; spatial0 is never the last ready (Predator and the barrio: the renderer is, by 50 to 800 ms).\n- spritesheetMetadata: one structuredClone now 0.22 ms in the barrio (47 K chars of JSON, 646 KB of typed arrays) and\n  0.09 ms in Predator, in the browser; the 7.8 ms of R-1479 is gone. Only logic, the renderer and custom workers\n  deserialize it (pre-render reads its atlas's mapsSize), so spatial, physics and particle could go without, under 1 ms.\n- logic's per-class setup after box2dReady: logic0's initialized -> ready 17 to 20 ms headless, and every logic worker\n  is ready before the renderer: off the critical path.\n- per-pool fills: the page's `box2d block` -> `buffers` step 13 to 19 ms headless warm; its fills are a few\n  TypedArray.fill calls, nothing alone worth a change."
+    },
+    {
+      "id": "R-2529",
+      "date": "2026-12-12",
+      "time": "20:44",
+      "timeFrom": "recorded",
+      "title": "Predators LPC demo",
+      "verdict": "kept",
+      "text": "Built as its own demo, demos/predatorLpcScene (2bf60023, pushed): Predator's world (PredatorScene subclass: map, houses, trees, lamps, barrels) with its own .lpc people, since Predator's people check `Civilian.entityType` and a DirectionalSprite and an LpcAnimComponent cannot share an entity. 400 civilians stroll and run from 16 police who shoot them with Predator's pistol bullet; the shot fall with die_shot_gut / knockback / spin and stay entities lying on the floor, casting the lying shadow (tilt) under sun and lamps. footLength 3 (N-492). Predator itself unchanged.\n\nOne headless run (Playwright Chromium, --src, 8 s): renderer 2.12 ms, preRender 1.42, physics 0.91, logic 0.48 each, 60 fps. Filmed: D:/tmp/films/n491/day.mp4."
     }
   ],
   "leads": [
