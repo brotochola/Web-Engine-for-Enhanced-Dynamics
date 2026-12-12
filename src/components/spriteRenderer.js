@@ -1058,6 +1058,8 @@ export function flipBitAt(i, bits, bit, on) {
     AdobeAnimComponent.applyClipBounds(i);
   }
   if (followsFlip && LightEmitter.isFlippedX(i) !== wasFlipped) LightEmitter.mirrorX(i);
+  // E-597: a directional sprite's x flip is its direction's (the pass that put it back skips one that stands).
+  if (bit === 1 && (bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.redraw(i);
 }
 
 /** setFlip: flipX, then flipY unless `y` is undefined (any truthy value is on). */
@@ -1215,6 +1217,8 @@ export function setAnimationStateAt(i, bits, state) {
     SpriteRenderer.renderDirty[i] = 1;
     SpriteRenderer.keyedDirty[i] = 1;
   }
+  // E-597: a directional sprite draws its direction's animation (the pass that put it back skips one that stands).
+  if ((bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.redraw(i);
 }
 
 /** setAnimationSpeed: the rate in SETTER_ARGS[0]. */
