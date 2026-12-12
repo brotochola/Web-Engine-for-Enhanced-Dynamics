@@ -4105,6 +4105,9 @@ the L2 or L3 cache, or a curve steeper than linear (a sort, a quadratic pass), w
 no single sitting shows.
 **Plan:** each stress scene's own load knob at N = 1k, 2k … 64k (one short run each), STEP_MS per worker against N, the
 cost per 1000 entities and where it bends. Owner: a tool; findings become hypotheses.
+**Tool (2026-12-12):** `node tests/bench/runScalingCurve.mjs --scene boids --from 1000 --to 64000` (runCapacity's scenes
+and knobs, or `--scene-path … --knob …`): each worker's STEP_MS − WAIT_MS a load, its ms per 1000 entities and its knee (the
+first step costing 1.5 times the median of the steps under it). Headed by default; the curves themselves are still to run.
 
 ### E-225 GC pauses against the long frames
 
