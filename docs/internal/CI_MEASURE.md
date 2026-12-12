@@ -91,8 +91,10 @@ start to its end).
 
 1. **A and B run in the same VM, alternating.** VMs of one kind differ by 40 % and more; a difference between two VMs is
    never evidence. A VM is one observation: 8 of them or more a machine kind.
-2. **The A/A gives the limit.** A kernel's detection limit on a machine is 2.5 x the spread of its VMs / √VMs, as in
-   HOW_WE_MEASURE; a kernel whose limit is over the bar there is not read there.
+2. **The A/A gives the limit.** A kernel's detection limit on a machine is t x the spread of its VMs / √VMs, t Student's
+   for VMs - 1 degrees of freedom at the cover HOW_WE_MEASURE's 2.5 gives (2 VMs 51, 4 VMs 5.4, 8 VMs 3.3, many 2.5:
+   with few VMs their spread is itself a guess); a kernel whose limit is over the bar there is not read there. The VMs'
+   median is shown beside their mean from three VMs on (DX-CI, 2026-12-12).
 3. **A dropped idea reopens** when it wins 3 % or more, over the limit, on two CPU families. Its scene sitting on the
    reference machine decides.
 4. **A kept change is questioned** when it loses as much on two families. One that wins on x86 and loses on ARM goes to
