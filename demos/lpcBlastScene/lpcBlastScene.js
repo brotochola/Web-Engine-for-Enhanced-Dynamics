@@ -334,6 +334,8 @@ export class PersonFigure extends GameObject {
     this.lpcAnimComponent.facing = facingOfDirection(Math.max(0, DIRECTIONS.indexOf(startDirection)));
     // Its layers cast as drawn, at their own height (a character of layers: the guide's ShadowCaster).
     this.shadowCaster.setSprite({ heightScale: 1 });
+    // The bottom rows of the boots lie on the floor, so a standing person's shadow starts under both feet (N-492).
+    this.shadowCaster.footLength = 3;
   }
 }
 

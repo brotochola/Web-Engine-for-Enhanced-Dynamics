@@ -77,6 +77,8 @@ export class Walker extends GameObject {
 
   onSpawned({ character = 0 } = {}) {
     this.lpcAnimComponent.setAsset(CHARACTERS[character % CHARACTERS.length], 'idle', { playbackRate: between(0.85, 1.1) });
+    // The bottom rows of the boots lie on the floor, so the shadow starts under both feet (N-492).
+    this.shadowCaster.footLength = 3;
     const i = this.index;
     WalkerState.untilBreathMs[i] = between(0, 3000);
     WalkerState.untilStepMs[i] = between(0, 400);
