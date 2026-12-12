@@ -30211,7 +30211,9 @@
         "particle ring textures"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2499"
+      ],
       "result": "",
       "statusText": "Found in the review of DX-ONEEMIT, 2026-12-11. A layer has one ring for the main thread and one for each logic worker; most scenes emit from one of them.",
       "next": "Make a ring's textures at its first emit, if the frame they are made in does not hitch (an empty texture of that size, then rows as they come); on WebGPU the same for its buffers."
@@ -53681,6 +53683,18 @@
       "text": "**Built (aca36ae), not measured.** While a layer shows particles, the sprites' draws leave the halos (the texture table's additive frames) out and one draw after the particles adds them, testing the depth: the place mark's halo mesh (placeMark.js `halo`: the light's foot, one floor step nearer, none culled by the particles' box) without pixel depth; with it, a twin of the edge pass, whose depth already puts a halo in front of its post (N-462). Where the entities do not sort by y (zenithal), a twin of the colour draw adds the halos over the entities' own particles. Which instances a draw takes is its mesh's tint (uColor's rgb, which no sprite read): haloPass.js. Pictures, headless Chrome (SwiftShader, WebGL): zenithal particle scene and LPC Blast by night with blood up at the bulbs, old against new: the glow now goes over the blood behind it. Not seen: Predator light3d's pixel-depth path (its lamps stood under trees in every shot) and WebGPU. Cost not measured: the extra draw runs a vertex pass over every entity instance while particles show (as the place mark does); measure it in Predator's night fight. Known side effect: without the y-sort, a sprite queued after a lamp loses its place over the lamp's halo while particles show.",
       "commits": [
         "aca36ae"
+      ]
+    },
+    {
+      "id": "R-2499",
+      "date": "2026-12-12",
+      "time": "04:00",
+      "timeFrom": "recorded",
+      "title": "E-647 built: WebGL ring textures allocated at the first send",
+      "verdict": "note",
+      "text": "**Built, not measured on a GPU.** WebGL: RingTextures.make gives a ring's words and recipes textures one texel of storage; GpuRingArray.send allocates the whole texture (texImage2D, empty) before its first piece, once. A ring that never sends holds 2 texels instead of about 9.5 MB at 100 000 particles. Checked: gpuParticleBatch tests (the storage comes at the first send, once, and a never-sent ring keeps none), test:node, test:demos, and the zenithal scene's blood drawn in headless Chrome. Not done: the hitch of the first emit's allocation (one texImage2D with null of the ring's size) is not timed; WebGPU's buffers still take their size at once (Pixi's Buffer is made over the shared array).",
+      "commits": [
+        "7addcb5"
       ]
     }
   ],
