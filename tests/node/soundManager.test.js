@@ -2,6 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SoundManager } from '../../src/core/soundManager.js';
+import { SoundTable } from '../../src/core/soundTable.js';
+
+/** The slot layer below the sound table (AU-2): one recording with the volume, pitch range, loop and bus given. */
+function playAs(asset, volume, rateMin, rateMax, loop, x, y, bus) {
+  const f = SoundManager._playArgs;
+  f[3] = volume;
+  f[4] = rateMin;
+  f[5] = rateMax;
+  f[6] = x;
+  f[7] = y;
+  const channel = SoundManager._resolveChannel(bus);
+  if (channel < 0) return -1;
+  return SoundManager._playAssetIn(SoundManager._nameToId.get(asset), loop ? 1 : 0, channel);
+}
 
 function boot({ slots = 8, channels } = {}) {
   SoundManager.setEnabled(true);
@@ -25,11 +39,23 @@ function boot({ slots = 8, channels } = {}) {
   SoundManager._assignId('quiet');
   SoundManager._assignId('loud');
   SoundManager._assignId('soft');
+  SoundTable.clear();
+}
+
+/** Declare sounds as a scene's static audios does, without decoding (a worker's side of loadManifest). */
+async function declare(audios) {
+  const isWorker = SoundManager._isWorkerContext;
+  SoundManager._isWorkerContext = () => true;
+  try {
+    await SoundManager.loadManifest(audios);
+  } finally {
+    SoundManager._isWorkerContext = isWorker;
+  }
 }
 
 test('play, stop, stopSlot, and stopAll own the slot table', { concurrency: false }, () => {
   boot();
-  const slot = SoundManager.play('hit', 0.5, 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
+  const slot = playAs('hit', 0.5, 1, 1, 1, Number.NaN, Number.NaN, 'sfx');
   assert.equal(slot, 0);
   assert.equal(SoundManager.getActiveSlotCount(), 1);
   const voices = SoundManager.readPlayingVoices([]);
@@ -44,14 +70,14 @@ test('play, stop, stopSlot, and stopAll own the slot table', { concurrency: fals
   SoundManager.stopSlot(slot);
   assert.equal(SoundManager.getActiveSlotCount(), 0);
 
-  SoundManager.play('hit', 1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
-  SoundManager.play('quiet', 1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  playAs('hit', 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
+  playAs('quiet', 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   SoundManager.stop('hit');
   const left = SoundManager.readPlayingVoices([]);
   assert.equal(left.length, 1);
   assert.equal(left[0].name, 'quiet');
 
-  SoundManager.play('loud', 1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  playAs('loud', 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   SoundManager.stopAll();
   assert.equal(SoundManager.getActiveSlotCount(), 0);
 });
@@ -84,10 +110,10 @@ test('a bus at its cap still accepts a play after those slots were freed', { con
     slots: 2,
     channels: { sfx: { volume: 1, pan: 0, maxVoices: 1 } },
   });
-  const held = SoundManager.play('loud', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const held = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(held, 0);
   assert.equal(audioThreadRelease(held), SoundManager.STATE_PLAYING);
-  const next = SoundManager.play('soft', 0.1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const next = playAs('soft', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(next, 0);
   assert.equal(SoundManager.getActiveSlotCount(), 1);
   const voices = SoundManager.readPlayingVoices([]);
@@ -100,14 +126,14 @@ test('a full bus drops a quieter voice and counts it', { concurrency: false }, (
     slots: 4,
     channels: { sfx: { volume: 1, pan: 0, maxVoices: 1 } },
   });
-  const quiet = SoundManager.play('quiet', 0.2, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const quiet = playAs('quiet', 0.2, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(quiet, 0);
-  const loud = SoundManager.play('loud', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const loud = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(loud, 0);
   assert.equal(SoundManager.getActiveSlotCount(), 1);
   const replaced = SoundManager.readPlayingVoices([]);
   assert.equal(replaced[0].name, 'loud');
-  const dropped = SoundManager.play('soft', 0.1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const dropped = playAs('soft', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(dropped, -1);
   assert.equal(Atomics.load(SoundManager._i32, SoundManager.HEADER_DROPPED), 1);
   assert.equal(SoundManager.getActiveSlotCount(), 1);
@@ -137,13 +163,13 @@ function twoBuses() {
 
 test('a slot freed by the audio thread and re-claimed by another bus is not counted by its old bus', { concurrency: false }, () => {
   twoBuses();
-  const click = SoundManager.play('hit', 0.5, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+  const click = playAs('hit', 0.5, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   assert.equal(click, 0);
   assert.equal(audioThreadRelease(click), SoundManager.STATE_PLAYING);
-  const boom = SoundManager.play('loud', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const boom = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(boom, 0, 'sfx takes the lowest free slot, the one ui used to hold');
 
-  const next = SoundManager.play('quiet', 0.1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+  const next = playAs('quiet', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   assert.notEqual(next, -1, 'ui holds no voice, so a quiet click must not be dropped');
   assert.equal(Atomics.load(SoundManager._i32, SoundManager.HEADER_DROPPED), 0);
   const names = SoundManager.readPlayingVoices([]).map((v) => `${v.name}:${v.channelName}`).sort();
@@ -152,13 +178,13 @@ test('a slot freed by the audio thread and re-claimed by another bus is not coun
 
 test('a bus never steals a voice that another bus re-claimed', { concurrency: false }, () => {
   twoBuses();
-  const click = SoundManager.play('hit', 0.2, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+  const click = playAs('hit', 0.2, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   audioThreadRelease(click);
-  const boom = SoundManager.play('loud', 0.3, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const boom = playAs('loud', 0.3, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(boom, 0);
 
   // Louder than the stale cached quietest ui voice (0.2): the old code stole slot 0.
-  const louder = SoundManager.play('soft', 0.8, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+  const louder = playAs('soft', 0.8, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   assert.notEqual(louder, boom, 'the sfx voice on slot 0 must survive');
   const voices = SoundManager.readPlayingVoices([]);
   const onSlot0 = voices.find((v) => v.slot === 0);
@@ -172,7 +198,7 @@ test('a steal that loses the race to another bus hands the slot back untouched',
   twoBuses();
   const H = SoundManager.HEADER_SIZE;
   const i32 = SoundManager._i32;
-  const quiet = SoundManager.play('quiet', 0.2, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+  const quiet = playAs('quiet', 0.2, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   assert.equal(quiet, 0);
   const sfxBus = SoundManager._channelNameToIndex.get('sfx');
   const hitId = SoundManager._nameToId.get('hit');
@@ -193,7 +219,7 @@ test('a steal that loses the race to another bus hands the slot back untouched',
   };
   let got;
   try {
-    got = SoundManager.play('loud', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'ui');
+    got = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'ui');
   } finally {
     Atomics.compareExchange = realCas;
   }
@@ -207,15 +233,15 @@ test('a steal that loses the race to another bus hands the slot back untouched',
 
 test('a bus that re-claims its own freed slot keeps one list entry for it', { concurrency: false }, () => {
   boot({ slots: 4, channels: { sfx: { volume: 1, pan: 0, maxVoices: 2 } } });
-  const a = SoundManager.play('hit', 0.5, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
-  const b = SoundManager.play('quiet', 0.6, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const a = playAs('hit', 0.5, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
+  const b = playAs('quiet', 0.6, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.deepEqual([a, b], [0, 1]);
   audioThreadRelease(a);
-  const c = SoundManager.play('loud', 0.7, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const c = playAs('loud', 0.7, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(c, 0);
   // Bus is now full with b and c; a quieter play drops, a louder one replaces b (0.6).
-  assert.equal(SoundManager.play('soft', 0.1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx'), -1);
-  const d = SoundManager.play('soft', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  assert.equal(playAs('soft', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx'), -1);
+  const d = playAs('soft', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.equal(d, 1);
   const names = SoundManager.readPlayingVoices([]).map((v) => v.name).sort();
   assert.deepEqual(names, ['loud', 'soft']);
@@ -277,7 +303,7 @@ test('a sound far outside the camera takes no slot', { concurrency: false }, () 
     canvasHeight: 100,
     worldToScreenInPlace() {}, // screen = world
   };
-  const slot = SoundManager.play('hit', 1, 1, 1, 0, 0, 10000, 10000, 'sfx');
+  const slot = playAs('hit', 1, 1, 1, 0, 10000, 10000, 'sfx');
   assert.equal(slot, -1);
   assert.equal(SoundManager.getActiveSlotCount(), 0);
   delete globalThis.Camera;
@@ -288,13 +314,13 @@ test('E-46: a voice stopped from the host frees its place on a full bus', { conc
     slots: 4,
     channels: { sfx: { volume: 1, pan: 0, maxVoices: 2 } },
   });
-  const a = SoundManager.play('loud', 0.9, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
-  const b = SoundManager.play('loud', 0.8, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const a = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
+  const b = playAs('loud', 0.8, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.ok(a >= 0 && b >= 0);
   SoundManager.stopSlot(a);
   // The list still names the stopped slot. The stop bumped the release counter, so
   // the next play walks the list, finds the room and takes it instead of dropping.
-  const quiet = SoundManager.play('quiet', 0.1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  const quiet = playAs('quiet', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.notEqual(quiet, -1, 'the bus has room for a quiet voice');
   assert.equal(Atomics.load(SoundManager._i32, SoundManager.HEADER_DROPPED), 0);
   assert.equal(SoundManager.getActiveSlotCount(), 2);
@@ -321,7 +347,7 @@ test('AU-1: a pitch drawn between two rates leaves the game\'s rng() as it was, 
   try {
     const rates = new Set();
     for (let k = 0; k < 6; k++) {
-      const slot = SoundManager.play('hit', 1, 0.5, 2, 0, 0, Number.NaN, Number.NaN, 'sfx');
+      const slot = playAs('hit', 1, 0.5, 2, 0, Number.NaN, Number.NaN, 'sfx');
       const rate = SoundManager.readPlayingVoices([]).find((v) => v.slot === slot).pitch;
       assert.ok(rate >= 0.5 && rate <= 2, `rate ${rate}`);
       rates.add(rate);
@@ -332,4 +358,76 @@ test('AU-1: a pitch drawn between two rates leaves the game\'s rng() as it was, 
   } finally {
     globalThis.rng = before;
   }
+});
+
+test('AU-2: play(name, x, y) takes the bus, volume, pitch and loop the sound declared', { concurrency: false }, async () => {
+  boot({ channels: { sfx: { volume: 1, pan: 0, maxVoices: 8 }, ui: { volume: 1, pan: 0, maxVoices: 8 } } });
+  await declare({ click: { src: '/click.mp3', channel: 'ui', volume: 0.4, pitch: 1.5, loop: true }, plain: '/plain.mp3' });
+  const slot = SoundManager.play('click');
+  const voice = SoundManager.readPlayingVoices([]).find((v) => v.slot === slot);
+  assert.equal(voice.name, 'click');
+  assert.equal(voice.channelName, 'ui');
+  assert.ok(Math.abs(voice.volume - 0.4) < 1e-6, String(voice.volume));
+  assert.ok(Math.abs(voice.pitch - 1.5) < 1e-6, String(voice.pitch));
+  assert.equal(voice.loop, 1);
+  const plainSlot = SoundManager.play('plain');
+  const plain = SoundManager.readPlayingVoices([]).find((v) => v.slot === plainSlot);
+  assert.equal(plain.channelName, 'sfx');
+  assert.equal(plain.volume, 1);
+  assert.equal(SoundManager.play('nothing'), -1);
+  assert.equal(SoundManager.play(SoundManager.getSoundId('plain')) >= 0, true, 'its index plays it too');
+  SoundManager.stop('click');
+  assert.equal(SoundManager.readPlayingVoices([]).some((v) => v.name === 'click'), false);
+});
+
+test('AU-2: a sound of several recordings never plays the same one twice in a row, and draws nothing from rng()', { concurrency: false }, async () => {
+  const { seededRandom } = await import('../../src/util/utils.js');
+  boot({ slots: 64, channels: { sfx: { volume: 1, pan: 0, maxVoices: 64 } } });
+  await declare({ dolor: { src: ['/a.mp3', '/b.mp3', '/c.mp3'] } });
+  const before = globalThis.rng;
+  globalThis.rng = seededRandom(7);
+  const reference = seededRandom(7);
+  try {
+    const seen = new Set();
+    let last = '';
+    for (let k = 0; k < 40; k++) {
+      const slot = SoundManager.play('dolor');
+      const name = SoundManager.readPlayingVoices([]).find((v) => v.slot === slot).name;
+      assert.notEqual(name, last, `play ${k} repeated ${name}`);
+      last = name;
+      seen.add(name);
+      SoundManager.stopSlot(slot);
+    }
+    assert.deepEqual([...seen].sort(), ['dolor#0', 'dolor#1', 'dolor#2']);
+    assert.equal(globalThis.rng(), reference());
+  } finally {
+    globalThis.rng = before;
+  }
+  SoundManager.stop('dolor');
+  SoundManager.unload('dolor');
+  assert.equal(SoundManager.play('dolor'), -1, 'an unloaded sound plays no more');
+});
+
+test('AU-2: a key, a channel or a value that is not one throws when the scene loads, naming the sound', { concurrency: false }, async () => {
+  boot();
+  await assert.rejects(declare({ shot: { src: '/s.mp3', volumen: 1 } }), /audios\.shot has the key "volumen"/);
+  await assert.rejects(declare({ shot: { src: '/s.mp3', channel: 'musica' } }), /audios\.shot plays on channel "musica"/);
+  await assert.rejects(declare({ shot: { src: [] } }), /audios\.shot needs src/);
+  await assert.rejects(declare({ shot: { src: '/s.mp3', pitch: [2, 1] } }), /audios\.shot has pitch \[2, 1\]/);
+  await assert.rejects(declare({ shot: { src: '/s.mp3', loop: 1 } }), /audios\.shot has loop/);
+  await assert.rejects(declare(['/s.mp3']), /static audios is an object/);
+});
+
+test('AU-2: a worker gets the table at boot and plays the same sounds', { concurrency: false }, async () => {
+  boot({ channels: { sfx: { volume: 1, pan: 0, maxVoices: 8 }, ui: { volume: 1, pan: 0, maxVoices: 8 } } });
+  await declare({ click: { src: '/click.mp3', channel: 'ui', volume: 0.5 }, dolor: { src: ['/a.mp3', '/b.mp3'] } });
+  const table = structuredClone(SoundManager._exportSoundTable());
+  SoundTable.clear();
+  SoundManager._nameToId.clear();
+  SoundManager._importSoundTable(table);
+  const clickSlot = SoundManager.play('click');
+  const voice = SoundManager.readPlayingVoices([]).find((v) => v.slot === clickSlot);
+  assert.equal(voice.channelName, 'ui');
+  assert.equal(voice.volume, 0.5);
+  assert.ok(SoundManager.play('dolor') >= 0);
 });

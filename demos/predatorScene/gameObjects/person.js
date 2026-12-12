@@ -72,9 +72,6 @@ export class Person extends Lootable {
   // ==========================================
   // WEAPON DEFINITIONS - damage, cooldown (ms), range (px)
   // ==========================================
-  static WEAPON_SOUND_VOLUME = 0.33;
-  static WEAPON_SOUND_RATE_MIN = 0.9;
-  static WEAPON_SOUND_RATE_MAX = 1.1;
 
   static WEAPONS = {
     PISTOL: {
@@ -344,17 +341,7 @@ export class Person extends Lootable {
     BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, -muzzleHeightPx, vx, vy, i);
 
     if (weapon.sound) {
-      SoundManager.play(
-        weapon.sound,
-        Person.WEAPON_SOUND_VOLUME,
-        Person.WEAPON_SOUND_RATE_MIN,
-        Person.WEAPON_SOUND_RATE_MAX,
-        0,
-        0,
-        muzzleX,
-        muzzleY,
-        'sfx'
-      );
+      SoundManager.play(weapon.sound, muzzleX, muzzleY, muzzleHeightPx);
     }
 
     // Two muzzle sprites facing the shot (its direction turns them: no degree→trig round-trip), and the muzzle's flash.
@@ -450,9 +437,7 @@ export class Person extends Lootable {
 
     const x = Transform.x[i];
     const y = Transform.y[i];
-    const deathSounds = ['dolor1', 'dolor2', 'dolor3', 'dolor4'];
-    const deathSound = deathSounds[(rng() * deathSounds.length) | 0];
-    SoundManager.play(deathSound, 0.8, 0.9, 1.1, 0, 0, x, y, 'voice');
+    SoundManager.play('dolor', x, y);
 
     // 10 to 14 drops of blood, from 10 px up
     ParticleEmitter.emitPreset(DEATH_BLOOD, x, y, 10, Math.floor(10 + rng() * 5));

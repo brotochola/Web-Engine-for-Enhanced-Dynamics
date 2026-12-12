@@ -59,7 +59,7 @@ export class Fire extends GameObject {
     SpriteRenderer.setAnimationSpeed(i, FireComponent.baseAnimationSpeed[i]);
     // ?light3d=1: the flames are unshaded, no night or shadow darkens them (DX-UNSHADED).
     if (LIGHT3D) SpriteRenderer.setUnshaded(i, true);
-    SoundManager.play('explosion_de_fuego', 0.8, 0.9, 1.1, 0, 0, Transform.x[i], Transform.y[i], 'sfx');
+    SoundManager.play('explosion_de_fuego', Transform.x[i], Transform.y[i]);
   }
 
   /** Each frame, for the whole type at once: each fire burns one frame (a subclass's burn is its own: Bonfire). */

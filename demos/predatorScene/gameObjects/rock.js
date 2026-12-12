@@ -24,8 +24,7 @@ export class Rock extends GameObject {
 
   /** A bullet hit rock i: a stony clang and yellow sparks, from anywhere up the rock's height. */
   static onGotShot(i, damage, hitX, hitY, ownerId, shooterEntityType) {
-    const impactSound = rng() > 0.5 ? 'bala_golpea_metal' : 'bala_golpea_metal_2';
-    SoundManager.play(impactSound, 0.25, 0.85, 1.12, 0, 0, hitX, hitY, 'bullet_hits');
+    SoundManager.play('bala_golpea_metal', hitX, hitY);
 
     // 10 to 20 sparks from anywhere up the rock's height; the burst at one vz.
     const count = 10 + rng() * 10;

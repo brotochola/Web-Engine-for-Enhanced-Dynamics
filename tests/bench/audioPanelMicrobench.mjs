@@ -111,7 +111,7 @@ async function main() {
   const playing = new AudioPanel({ scene });
   playing.create();
   for (let i = 0; i < 200; i++) {
-    SoundManager.play('tone', 0.5, 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
+    SoundManager._playAsset('tone', 0.5, 1, 1, 'sfx');
   }
   playing.update();
   const checksum = playing._voiceRows.length;

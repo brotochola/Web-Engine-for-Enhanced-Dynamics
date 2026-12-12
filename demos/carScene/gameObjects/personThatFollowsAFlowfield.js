@@ -153,9 +153,7 @@ export class PersonThatFollowsAFlowfield extends GameObject {
     this.rigidBody.linearDamping = 0.9;
     PersonComponent.dead[this.index] = 1;
 
-    const deathSounds = ['dolor1', 'dolor2', 'dolor3', 'dolor4'];
-    const deathSound = deathSounds[(rng() * deathSounds.length) | 0];
-    SoundManager.play(deathSound, 0.8, 0.9, 1.1, 0, 0, this.x, this.y);
+    SoundManager.play('dolor', this.x, this.y);
 
     ParticleEmitter.emit({
       count: Math.floor(10 + rng() * 5),

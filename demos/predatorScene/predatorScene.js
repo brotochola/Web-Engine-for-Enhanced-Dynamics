@@ -532,19 +532,25 @@ export class PredatorScene extends WEED.Scene {
     },
   };
 
+  // Each sound once, with its bus, volume and pitch range: play(name, x, y) takes the rest from here. A sound with
+  // several recordings plays one of them each time, never the same twice in a row.
   static audios = {
-    ametralladora_disparo: '/demos/audios/ametralladora_disparo.mp3',
-    bala_golpea_metal: '/demos/audios/bala_golpea_metal.mp3',
-    bala_golpea_metal_2: '/demos/audios/bala_golpea_metal_2.mp3',
-    dolor1: '/demos/audios/dolor1.mp3',
-    dolor2: '/demos/audios/dolor2.mp3',
-    dolor3: '/demos/audios/dolor3.mp3',
-    dolor4: '/demos/audios/dolor4.mp3',
-    explosion_corta: '/demos/audios/explosion_corta.mp3',
-    explosion_de_fuego: '/demos/audios/explosion_de_fuego.mp3',
-    explosion_larga: '/demos/audios/explosion_larga.mp3',
-    golpe: '/demos/audios/golpe.mp3',
-    pistola_disparo: '/demos/audios/pistola_disparo.mp3',
+    ametralladora_disparo: { src: '/demos/audios/ametralladora_disparo.mp3', channel: 'sfx', volume: 0.33, pitch: [0.9, 1.1] },
+    pistola_disparo: { src: '/demos/audios/pistola_disparo.mp3', channel: 'sfx', volume: 0.33, pitch: [0.9, 1.1] },
+    bala_golpea_metal: {
+      src: ['/demos/audios/bala_golpea_metal.mp3', '/demos/audios/bala_golpea_metal_2.mp3'],
+      channel: 'bullet_hits',
+      volume: 0.25,
+      pitch: [0.85, 1.15],
+    },
+    dolor: {
+      src: ['/demos/audios/dolor1.mp3', '/demos/audios/dolor2.mp3', '/demos/audios/dolor3.mp3', '/demos/audios/dolor4.mp3'],
+      channel: 'voice',
+      volume: 0.8,
+      pitch: [0.9, 1.1],
+    },
+    explosion_corta: { src: '/demos/audios/explosion_corta.mp3', channel: 'sfx', pitch: [0.9, 1.1] },
+    explosion_de_fuego: { src: '/demos/audios/explosion_de_fuego.mp3', channel: 'sfx', volume: 0.8, pitch: [0.9, 1.1] },
   };
 
   // ========================================

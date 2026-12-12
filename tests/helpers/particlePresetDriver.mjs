@@ -23,6 +23,7 @@ import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { SoundManager } from '../../src/core/soundManager.js';
+import { SoundTable } from '../../src/core/soundTable.js';
 import { Camera } from '../../src/core/camera.js';
 import { seededRandom, rng } from '../../src/util/utils.js';
 import { installAtlas } from './atlas.mjs';
@@ -78,7 +79,12 @@ SoundManager.initializeSlotSAB({
   maxSlots: SOUND_SLOTS,
 });
 SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 32 } });
-SoundManager._assignId('ametralladora_disparo');
+// AU-2: the shot as Predator declares it (bus, volume, pitch range).
+SoundTable.build(
+  [{ name: 'ametralladora_disparo', volume: 0.33, pitchLo: 0.9, pitchHi: 1.1, loop: 0 }],
+  [SoundManager._resolveChannel('sfx')],
+  [[SoundManager._assignId('ametralladora_disparo')]],
+);
 const cameraData = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
 Camera.initialize(cameraData, 1280, 720);
 Camera.setWorldBounds(Infinity, Infinity);
@@ -179,7 +185,7 @@ function presetShot(s) {
   sink += Flash.spawnPreset(MUZZLE_FLASH, x, y, h);
   sink += ParticleEmitter.emitPreset(SPARKS, x, y + 1, h, SPARK_COUNT[s], dx, dy);
   sink += BulletPool.spawnPreset(BULLET, x, y, -h, dx * 800, dy * 800, s & 15);
-  sink += SoundManager.play('ametralladora_disparo', 0.33, 0.9, 1.1, 0, 0, x, y, 'sfx');
+  sink += SoundManager.play('ametralladora_disparo', x, y, 34);
 }
 
 /** A hit from presets: blood, smoke, every with* override (a fire's smoke, a barrel's sparks), a flash with its own light. */
@@ -218,7 +224,7 @@ function literalShot(s) {
     x, y, offsetY: -h, vx: DX[s] * 800, vy: DY[s] * 800, damage: 1, ownerId: s & 15, shooterEntityType: 0,
     texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4,
   });
-  sink += SoundManager.play('ametralladora_disparo', 0.33, 0.9, 1.1, 0, 0, x, y, 'sfx');
+  sink += SoundManager.play('ametralladora_disparo', x, y, 34);
 }
 
 function literalHit(s) {

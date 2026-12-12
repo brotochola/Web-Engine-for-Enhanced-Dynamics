@@ -20,6 +20,17 @@ import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
 import { spinPause } from '../util/spinPause.js';
+import {
+  parseSoundDeclarations,
+  SoundTable,
+  SOUND_CHANNEL,
+  SOUND_COUNT,
+  SOUND_DOUBLES,
+  SOUND_INTS,
+  SOUND_LAST,
+  SOUND_LOOP,
+  SOUND_START,
+} from './soundTable.js';
 
 /**
  * AU-1: the pitches' own generator (mulberry32, one word a thread), so a sound never draws from the game's rng(): a sound
@@ -36,12 +47,12 @@ function pitchDrawInto(out, at) {
   out[at] = ((r ^ (r >>> 14)) >>> 0) / 4294967296;
 }
 
-// E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the volume asked, 6 and 7
-// the world point (then its screen point): what play() was given; 4 rateMin, 5 rateMax (_playIn writes them), 8 the
-// spatial gain. No double crosses a call on play's path: the slot writers once built a closure over their arguments per
+// E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the sound's volume, 4 and 5
+// its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9 its height: what play() was
+// given; 8 the spatial gain. No double crosses a call on play's path: the slot writers once built a closure over their arguments per
 // play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a callee it leaves out or stored in a
 // scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
-const PLAY_F = new Float64Array(9);
+const PLAY_F = new Float64Array(10);
 
 export class SoundManager {
   static _enabled = true;
@@ -586,10 +597,13 @@ export class SoundManager {
 
   // ─── Sound ID mapping ──────────────────────────────────────────────────────
 
-  static importSoundIdMap(soundIdMap) {
+  /** A worker's copy of the scene's sounds and their recordings' ids (AU-2), from _exportSoundTable. */
+  static _importSoundTable(table) {
     this._nameToId.clear();
     this._idToName.length = 0;
+    SoundTable.importData(table ? table.sounds : null);
 
+    const soundIdMap = table ? table.assets : null;
     if (!soundIdMap || typeof soundIdMap !== 'object') return;
 
     for (const [name, idValue] of Object.entries(soundIdMap)) {
@@ -600,34 +614,54 @@ export class SoundManager {
     }
   }
 
-  static exportSoundIdMap() {
-    const out = {};
+  static _exportSoundTable() {
+    const assets = {};
     for (const [name, id] of this._nameToId) {
-      out[name] = id;
+      assets[name] = id;
     }
-    return out;
+    return { assets, sounds: SoundTable.exportData() };
   }
 
+  /** A declared sound's index (play takes it in place of the name), or -1. */
   static getSoundId(name) {
-    if (typeof name !== 'string') return -1;
-    const id = this._nameToId.get(name);
-    return typeof id === 'number' ? id : -1;
+    return typeof name === 'string' ? SoundTable.find(name) : -1;
   }
 
   // ─── Loading ──────────────────────────────────────────────────────────────
 
+  /**
+   * The scene's `static audios` (AU-2): every sound checked (a key, a channel or a value that is not one throws, naming
+   * it), its recordings loaded as assets (`name`, or `name#0`, `name#1` … for several), and the table play reads built.
+   */
   static async loadManifest(manifest) {
-    const entries = this._parseManifest(manifest);
+    const sounds = parseSoundDeclarations(manifest);
     const mainThread = !this._isWorkerContext();
     const loadPromises = [];
+    const channels = [];
+    const assetIds = [];
 
-    for (const [name, srcUrl] of entries) {
-      const id = this._assignId(name);
-      if (mainThread) {
-        this._beginAsset(id, name, srcUrl);
-        loadPromises.push(this._decodeAndSendToWorklet(id, srcUrl));
+    for (const sound of sounds) {
+      const channelIndex = this._resolveChannel(sound.channel);
+      if (channelIndex < 0) {
+        throw new Error(
+          `WeedJS: static audios.${sound.name} plays on channel "${sound.channel}", which audio.channels does not declare (${this.listChannels().join(', ')}).`
+        );
       }
+      channels.push(channelIndex);
+      const ids = [];
+      const several = sound.srcs.length > 1;
+      for (let k = 0; k < sound.srcs.length; k++) {
+        const assetName = several ? `${sound.name}#${k}` : sound.name;
+        const id = this._assignId(assetName);
+        ids.push(id);
+        if (mainThread) {
+          this._beginAsset(id, assetName, sound.srcs[k]);
+          loadPromises.push(this._decodeAndSendToWorklet(id, sound.srcs[k]));
+        }
+      }
+      assetIds.push(ids);
     }
+    SoundTable.build(sounds, channels, assetIds);
 
     if (loadPromises.length > 0) {
       await Promise.all(loadPromises);
@@ -637,56 +671,107 @@ export class SoundManager {
   // ─── Playback (works from both workers and main thread) ────────────────────
 
   /**
-   * Play a sound; its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus). volume defaults to 1, rateMin
-   * to 1, rateMax to rateMin, and worldX/worldY to none (not spatial): a number left out or not finite takes its default.
+   * Play a sound declared in `static audios` (AU-2): its channel, volume, pitch, loop and recordings are there. name is
+   * the sound's name or its getSoundId index; x and y its place in the world (left out or not finite: not spatial, a
+   * button's click); z its height (kept for AU-4: not heard yet). Its slot, or -1 (disabled, unknown, inaudible, or
+   * dropped by a full bus).
    *
-   * E-542: a front, so a caller out of inlining budget (a game object's shot) still inlines it. It writes what a game
-   * computes, the volume and the world point, into PLAY_F and passes the rest to _playIn: a double computed by the
-   * caller and passed to a call TurboFan leaves out is boxed, and the rates are constants in every caller here (each
-   * stored number costs 9 bytes of bytecode, an argument 3: keep it under the fronts test's size).
+   * E-542: a front, so a caller out of inlining budget (a game object's shot) still inlines it. It writes the doubles a
+   * game computes, the world point, into PLAY_F and passes the name to _playIn: a double computed by the caller and
+   * passed to a call TurboFan leaves out is boxed (each stored number costs 9 bytes of bytecode: keep it under the
+   * fronts test's size).
    */
-  static play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY, channel) {
+  static play(name, x, y, z) {
     const f = this._playArgs; // through the class: a bundle's module context would widen the operand
-    f[3] = volume;
-    f[6] = worldX;
-    f[7] = worldY;
-    return this._playIn(nameOrId, rateMin, rateMax, loop, mute, channel);
+    f[6] = x;
+    f[7] = y;
+    f[9] = z;
+    return this._playIn(name);
   }
 
-  /** play()'s core: the volume and world point in PLAY_F[3], [6], [7]; integers and the name across every call it makes. */
-  static _playIn(nameOrId, rateMin, rateMax, loop, mute, channel) {
+  /** play()'s core: the world point in PLAY_F[6], [7]; the sound's numbers from the table, one of its recordings. */
+  static _playIn(name) {
     if (!this._enabled) return -1;
+    const s = typeof name === 'number' ? (name < SoundTable.names.length ? name | 0 : -1) : SoundTable.find(name);
+    if (s < 0) return -1;
 
-    const soundDefId = this._resolveSoundId(nameOrId);
-    if (soundDefId < 0) return -1;
-
-    const channelIndex = this._resolveChannel(channel);
-    if (channelIndex < 0) return -1;
-
-    if (!this._computeSpatial()) return -1;
+    const ints = SoundTable.ints;
+    const b = s * SOUND_INTS;
+    const count = ints[b + SOUND_COUNT];
+    if (count <= 0) return -1;
+    let pick = 0;
+    if (count > 1) {
+      // One of its recordings, never the one before: a draw from the sound's own generator (AU-1), not the game's.
+      const last = ints[b + SOUND_LAST];
+      pitchDrawInto(PLAY_F, 1);
+      if (last < 0) {
+        pick = (PLAY_F[1] * count) | 0;
+      } else {
+        pick = (PLAY_F[1] * (count - 1)) | 0;
+        if (pick >= last) pick++;
+      }
+      ints[b + SOUND_LAST] = pick;
+    }
 
     const f = PLAY_F;
-    const volume = f[3];
-    const finalVolume = mute ? 0 : (Number.isFinite(volume) ? volume : 1) * f[8];
-    if (!mute && !(finalVolume > 0)) return -1;
-
-    f[0] = finalVolume;
-    f[4] = rateMin;
-    f[5] = rateMax;
-    this._resolveRateRange();
-    return this._writeSlot(soundDefId, !!loop, channelIndex);
+    const doubles = SoundTable.doubles;
+    const d = s * SOUND_DOUBLES;
+    f[3] = doubles[d];
+    f[4] = doubles[d + 1];
+    f[5] = doubles[d + 2];
+    return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL]);
   }
 
-  static stop(nameOrId) {
-    const soundDefId = this._resolveSoundId(nameOrId);
-    if (soundDefId < 0 || !this._i32) return;
+  /** A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. */
+  static _playAssetIn(assetId, loop, channelIndex) {
+    if (!this._computeSpatial()) return -1;
+    const f = PLAY_F;
+    const finalVolume = f[3] * f[8];
+    if (!(finalVolume > 0)) return -1;
+    f[0] = finalVolume;
+    this._resolveRateRange();
+    return this._writeSlot(assetId, loop === 1, channelIndex);
+  }
+
+  /**
+   * The debug UI's play: one recording by its asset name, with the volume, pitch, loop and bus given (a voice row plays
+   * again what it shows). Not spatial.
+   */
+  static _playAsset(assetName, volume, pitch, loop, channel) {
+    if (!this._enabled) return -1;
+    const id = this._nameToId.get(assetName);
+    const channelIndex = this._resolveChannel(channel);
+    if (id === undefined || channelIndex < 0) return -1;
+    const f = PLAY_F;
+    f[3] = volume;
+    f[4] = pitch;
+    f[5] = pitch;
+    f[6] = Number.NaN;
+    f[7] = Number.NaN;
+    return this._playAssetIn(id, loop ? 1 : 0, channelIndex);
+  }
+
+  /** The asset ids a name stops or unloads: a declared sound's recordings, or one recording by its asset name. */
+  static _assetIdsOf(name) {
+    const s = SoundTable.find(name);
+    if (s >= 0) {
+      const b = s * SOUND_INTS;
+      const start = SoundTable.ints[b + SOUND_START];
+      return Array.from(SoundTable.variants.subarray(start, start + SoundTable.ints[b + SOUND_COUNT]));
+    }
+    const id = this._nameToId.get(name);
+    return id === undefined ? [] : [id];
+  }
+
+  /** Stop every voice of a sound (all its recordings), or of one recording by its asset name. */
+  static stop(name) {
+    if (!this._i32) return;
+    const ids = this._assetIdsOf(name);
+    if (ids.length === 0) return;
 
     for (let s = 0; s < this._maxSlots; s++) {
       const b = this.HEADER_SIZE + s * this.SLOT_SIZE;
-      if (
-        Atomics.load(this._i32, b) === this.STATE_PLAYING &&
-        this._i32[b + 1] === soundDefId
-      ) {
+      if (Atomics.load(this._i32, b) === this.STATE_PLAYING && ids.includes(this._i32[b + 1])) {
         Atomics.store(this._i32, b, this.STATE_FREE);
       }
     }
@@ -707,20 +792,24 @@ export class SoundManager {
     if (chI) Atomics.add(chI, this.CHANNEL_RELEASED, 1);
   }
 
-  static unload(nameOrId) {
-    const soundDefId = this._resolveSoundId(nameOrId);
-    if (soundDefId < 0) return;
+  /** Unload a declared sound's recordings (it plays no more this scene). */
+  static unload(name) {
+    const ids = this._assetIdsOf(name);
+    if (ids.length === 0) return;
 
-    this.stop(nameOrId);
+    this.stop(name);
+    const s = SoundTable.find(name);
+    if (s >= 0) SoundTable.drop(s);
 
-    if (this._workletNode) {
-      this._workletNode.port.postMessage({ type: 'unload', id: soundDefId });
+    for (const id of ids) {
+      if (this._workletNode) {
+        this._workletNode.port.postMessage({ type: 'unload', id });
+      }
+      const assetName = this._idToName[id];
+      if (assetName) this._nameToId.delete(assetName);
+      this._idToName[id] = null;
+      this._removeAsset(id);
     }
-
-    const name = this._idToName[soundDefId];
-    if (name) this._nameToId.delete(name);
-    this._idToName[soundDefId] = null;
-    this._removeAsset(soundDefId);
   }
 
   static unloadMany(names) {
@@ -739,6 +828,7 @@ export class SoundManager {
     }
     this._idToName.length = 0;
     this._nameToId.clear();
+    SoundTable.clear();
     this._clearAssets();
   }
 
@@ -831,7 +921,7 @@ export class SoundManager {
     const dst = out || this._metricsScratch || (this._metricsScratch = this.createMetrics());
     dst.activeSlots = this.getActiveSlotCount();
     dst.maxSlots = this._maxSlots;
-    dst.loadedSounds = this._nameToId.size;
+    dst.loadedSounds = SoundTable.index.size;
     dst.dropped = this._i32 ? Atomics.load(this._i32, this.HEADER_DROPPED) : 0;
     dst.mixGain = this._f32 ? this._f32[this.HEADER_MIX_GAIN] : 0;
     dst.masterVolume = this._muted ? this._savedMasterVolume : (this._f32 ? this._f32[this.HEADER_MASTER_VOL] : 0);
@@ -1531,15 +1621,6 @@ export class SoundManager {
     f[1] = Number.isFinite(result) ? Math.max(0.25, Math.min(4, result)) : 1;
   }
 
-  static _resolveSoundId(nameOrId) {
-    if (typeof nameOrId === 'number' && Number.isInteger(nameOrId) && nameOrId >= 0) {
-      return nameOrId;
-    }
-    if (typeof nameOrId !== 'string') return -1;
-    const id = this._nameToId.get(nameOrId);
-    return typeof id === 'number' ? id : -1;
-  }
-
   static _assignId(name) {
     let id = this._nameToId.get(name);
     if (typeof id === 'number') return id;
@@ -1547,44 +1628,6 @@ export class SoundManager {
     this._nameToId.set(name, id);
     this._idToName[id] = name;
     return id;
-  }
-
-  static _extractSrc(definition) {
-    if (typeof definition === 'string') return definition;
-    if (Array.isArray(definition)) return definition[0];
-    if (definition.src) {
-      return Array.isArray(definition.src) ? definition.src[0] : definition.src;
-    }
-    return null;
-  }
-
-  static _parseManifest(manifest) {
-    const result = [];
-    if (!manifest) return result;
-
-    if (Array.isArray(manifest)) {
-      for (let i = 0; i < manifest.length; i++) {
-        const entry = manifest[i];
-        if (!entry) continue;
-        if (typeof entry === 'string') {
-          result.push([entry, entry]);
-          continue;
-        }
-        const name = entry.name || entry.id;
-        const src = this._extractSrc(entry);
-        if (name && src) result.push([name, src]);
-      }
-      return result;
-    }
-
-    if (typeof manifest === 'object') {
-      for (const [name, definition] of Object.entries(manifest)) {
-        const src = this._extractSrc(definition);
-        if (src) result.push([name, src]);
-      }
-    }
-
-    return result;
   }
 
   /**

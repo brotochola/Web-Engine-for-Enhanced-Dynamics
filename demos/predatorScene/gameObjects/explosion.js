@@ -78,7 +78,7 @@ export class Explosion extends GameObject {
     ExplosionComponent.justSpawned[i] = 1; // its first frame starts its time again (see blast)
     const x = Transform.x[i];
     const y = Transform.y[i];
-    SoundManager.play('explosion_corta', 1, 0.9, 1.1, 0, 0, x, y, 'sfx');
+    SoundManager.play('explosion_corta', x, y);
 
     // The mark goes down a little after the blast, where it went off: the timer keeps the place, not the index (an
     // explosion does not move, and its slot may hold another entity by the time a late timer runs).
