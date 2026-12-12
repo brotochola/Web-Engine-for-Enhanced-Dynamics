@@ -20,7 +20,10 @@ export class RingTextures {
     this._unit = this._gl.getParameter(this._gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1;
   }
 
-  /** An empty texture for `items` items (a power of two). */
+  /**
+   * A texture for `items` items (a power of two), its storage one texel until `allocate` (E-647: a ring whose thread never
+   * emits, such as most logic workers', holds none: about 9.5 MB a ring at 100 000 particles).
+   */
   make(shape, items, label) {
     const gl = this._gl;
     const row = Math.min(items, 1 << shape.rowShift);
@@ -31,14 +34,25 @@ export class RingTextures {
     });
     source.uploadMethodId = 'unknown';
     this._bound(source, () => {
-      const single = shape.channels === 1;
-      gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R32UI : gl.RGBA32UI, width, height, 0, single ? gl.RED_INTEGER : gl.RGBA_INTEGER, gl.UNSIGNED_INT, null);
+      this._storage(shape, 1, 1);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     });
     return source;
+  }
+
+  /** `source`'s whole storage (its width and height as made), empty; before its first `send`. */
+  allocate(source, shape) {
+    this._bound(source, () => this._storage(shape, source.width, source.height));
+  }
+
+  /** The bound texture's storage, empty. */
+  _storage(shape, width, height) {
+    const gl = this._gl;
+    const single = shape.channels === 1;
+    gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R32UI : gl.RGBA32UI, width, height, 0, single ? gl.RED_INTEGER : gl.RGBA_INTEGER, gl.UNSIGNED_INT, null);
   }
 
   /** Items [from, from + n) of `bits` into their texels of `source`, and no other: the rest may be half written. */
@@ -89,6 +103,8 @@ export class GpuRingArray {
     this._textures = textures;
     this._itemWords = shape.texels * shape.channels;
     this._items = bits.length / this._itemWords;
+    /** Whether the texture has its storage (E-647: from the ring's first send on); a buffer has it from the start. */
+    this.allocated = textures === null;
     /** What the shaders bind. */
     this.source = textures !== null
       ? textures.make(shape, this._items, label)
@@ -108,6 +124,10 @@ export class GpuRingArray {
 
   _sendPiece(from, n) {
     if (this._textures !== null) {
+      if (!this.allocated) {
+        this._textures.allocate(this.source, this._shape);
+        this.allocated = true;
+      }
       this._textures.send(this.source, this._shape, this._bits, from, n);
       return;
     }
