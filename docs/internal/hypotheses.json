@@ -30043,7 +30043,7 @@
       "id": "AU-3",
       "kind": "bug",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Many copies of one shot sound like an engine: 128 voices of one recording start together and again every 0.4 s, all on the 60 Hz of the frames",
       "aliases": [
@@ -30055,7 +30055,8 @@
         "AUDIO_PLAN.md#AU-3"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2530"
       ],
       "result": "",
       "statusText": "The owner hears it at the start of Predator. Rendered in Node 2026-12-11, 1 500 guns: the loudness repeats itself 0.79 every 415 ms; 0.11 with one shot every 45 ms, starts spread in the frame and more varied pitch and volume. He says it is much better. Fewer voices alone do not fix it, and the compressor never acts.",
@@ -53978,6 +53979,15 @@
       "title": "Predators LPC demo",
       "verdict": "kept",
       "text": "Built as its own demo, demos/predatorLpcScene (2bf60023, pushed): Predator's world (PredatorScene subclass: map, houses, trees, lamps, barrels) with its own .lpc people, since Predator's people check `Civilian.entityType` and a DirectionalSprite and an LpcAnimComponent cannot share an entity. 400 civilians stroll and run from 16 police who shoot them with Predator's pistol bullet; the shot fall with die_shot_gut / knockback / spin and stay entities lying on the floor, casting the lying shadow (tilt) under sun and lamps. footLength 3 (N-492). Predator itself unchanged.\n\nOne headless run (Playwright Chromium, --src, 8 s): renderer 2.12 ms, preRender 1.42, physics 0.91, logic 0.48 each, 60 fps. Filmed: D:/tmp/films/n491/day.mp4."
+    },
+    {
+      "id": "R-2530",
+      "date": "2026-12-12",
+      "time": "20:51",
+      "timeFrom": "recorded",
+      "title": "Minimum time between plays, starts spread",
+      "verdict": "kept",
+      "text": "Built and pushed (ed43c511). minMsBetweenPlays per declared sound in shared memory, on the mixer's own clock (channel header word 7, whole ms played); a play 1.5x as loud as the last gets through; default 45 ms for a play with a place, none without. Plays with a place start at a random moment of the next 16.7 ms (negative start cursor, counted up by the mixer).\n\naudioFightRender, Predator's machine gun, 1500 guns, same loudness (-20 dBFS): today's way repeats itself 0.53 every 417 ms, 5 % at 60 Hz (1 % around), 128 voices; through SoundManager.play with AU-3 (pitch 0.85-1.18, volume jitter 0.5 for the distances): 0.19 every 548 ms, 1 % at 60 Hz (1 % around), 15 voices. Files: D:\\claude\\plans\\audio-2026-12-11\\au3-antes.wav, au3-despues.wav.\n\nPre-click check: while the context is suspended the clock stands still, so a sound with a place fills at most one slot (plus louder plays) until the first click; loops and sounds without a place still queue as before."
     }
   ],
   "leads": [
