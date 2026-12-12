@@ -29490,7 +29490,7 @@
         "FOOTPRINT_COLLIDER_PLAN.md#N-571"
       ],
       "records": [
-        "R-2530"
+        "R-2531"
       ],
       "result": "",
       "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
@@ -53973,7 +53973,7 @@
       "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
     },
     {
-      "id": "R-2530",
+      "id": "R-2531",
       "date": "2026-12-12",
       "time": "23:47",
       "timeFrom": "recorded",
