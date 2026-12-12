@@ -1173,3 +1173,8 @@ Before it:
   throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
   the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
   `path` keys of a manifest entry are gone. `z` is accepted and not heard yet (AU-4).
+- **An `isometricPrism` picture seen front-on gets no prism, and the sheet warns** (N-571). When a wall faces the camera
+  (within 3° of it), the outline cannot tell the wall's height from the roof's depth: such a frame used to get no prism or a
+  wrong one silently. Now it gets none (no footprint, no maps: it is lit as a picture), and its sheet warns once, naming the
+  frames. Draw it turned 4° or more, or give its entity a volume by hand (`shadowCaster.setBox`, `addLevel`, `setHull`).
+

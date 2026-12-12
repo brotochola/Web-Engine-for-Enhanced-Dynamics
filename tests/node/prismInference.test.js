@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PRISM_TOLERANCE, inferPrism, prismMapsFor } from '../../src/core/atlas/prismInference.js';
+import { LEVEL_DEGREES, PRISM_TOLERANCE, inferPrism, prismMapsFor } from '../../src/core/atlas/prismInference.js';
 import { FOOTPRINT_MAX_VERTICES, readFootprint } from '../../src/render/frameBase.js';
 import { footprintNorthY } from '../reference/shaderReads.mjs';
 import { HEIGHT_UNITS, readHeights, readNormals } from '../../src/render/spriteMaps.js';
@@ -292,12 +292,12 @@ test('overhangs are drawn, not read as walls: a cornice wider than the walls, an
 
 // The hook (sourceFrames.js prismSheet): a spritesheet entry with isometricPrism: true is read at atlas build, its maps made
 // there and taken as a sheet's own (the twin page), its frames' footprints and contacts in the atlas json, as a render's.
-async function buildPrismSheet(entry, options) {
+async function buildPrismSheet(entry, options, pixels = diamondFrame()) {
   const { MemImage, memPng, packByName, withFetch, withMemCanvas } = await import('./startupAtlasFixtures.mjs');
-  const pixels = diamondFrame();
   for (let p = 0; p < W * H; p++) if (pixels.data[p * 4 + 3] !== 0) pixels.data.fill(200, p * 4, p * 4 + 3);
-  const image = new MemImage(W, H, pixels.data);
-  const json = { frames: { box: { frame: { x: 0, y: 0, w: W, h: H } } }, animations: { box: ['box'] } };
+  const { width, height } = pixels;
+  const image = new MemImage(width, height, pixels.data);
+  const json = { frames: { box: { frame: { x: 0, y: 0, w: width, h: height } } }, animations: { box: ['box'] } };
   const files = { '/iso.json': JSON.stringify(json), '/iso.png': memPng(image) };
   const assets = { spritesheets: { iso: { json: '/iso.json', png: '/iso.png', ...entry } } };
   const opts = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, ...options };
@@ -329,4 +329,85 @@ test('isometricPrism without a camera that shows height warns and leaves the she
     console.warn = warn;
   }
   assert.equal(seen.filter((m) => m.includes('isometricPrism needs a camera')).length, 1);
+});
+
+// N-571: a building seen front-on. A house of 10 x 3 m at 30 px a metre, walls of 3 m, turned `deg` degrees from the long
+// wall facing the camera, its plan's centre on the anchor; (fx, fy) shifts it off the pixel grid.
+const HOUSE_W = 340;
+const HOUSE_H = 300;
+function house(deg, fx = 0, fy = 0) {
+  const t = (deg * Math.PI) / 180;
+  const plan = [[-150, -45], [150, -45], [150, 45], [-150, 45]].map(([x, y]) => [x * Math.cos(t) - y * Math.sin(t), x * Math.sin(t) + y * Math.cos(t)]);
+  const pixels = region(HOUSE_W, HOUSE_H);
+  const ax = HOUSE_W / 2 + fx;
+  const ay = 200 + fy;
+  drawSolid(pixels, plan, 90, ax, ay);
+  return { pixels, plan, frame: { x: 0, y: 0, w: HOUSE_W, h: HOUSE_H }, spec: { ...SPEC, anchorX: ax / HOUSE_W, anchorY: ay / HOUSE_H } };
+}
+
+const areaOf = (poly) => Math.abs(poly.reduce((a, [x, y], k) => {
+  const [u, v] = poly[(k + 1) % poly.length];
+  return a + x * v - u * y;
+}, 0)) / 2;
+
+test('front-on (N-571): a wall facing the camera, or within LEVEL_DEGREES of it, gives no prism and says so, its maps left empty', () => {
+  for (const deg of [0, 1, 2, 3, 87, 88, 89, 90]) {
+    for (const [fx, fy] of [[0, 0], [0.3, 0.4], [0.7, 0.2]]) {
+      const { pixels, frame, spec } = house(deg, fx, fy);
+      const maps = prismMapsFor(pixels);
+      const prism = inferPrism(pixels, frame, null, spec, maps);
+      assert.ok(prism !== null && prism.frontOn === true, `${deg}° (${fx}, ${fy}): ${JSON.stringify(prism)}`);
+      assert.equal(prism.footprint, null);
+      assert.ok(Number.isNaN(prism.height));
+      assert.ok(maps.heights.data.every((v) => v === 0) && maps.normals.data.every((v) => v === 0), `${deg}°: no maps`);
+    }
+  }
+  assert.equal(LEVEL_DEGREES, 3);
+});
+
+test('front-on (N-571): the same house turned 4 to 86 degrees still reads its plan and walls', () => {
+  for (const deg of [4, 5, 10, 30, 45, 60, 75, 85, 86]) {
+    for (const [fx, fy] of [[0, 0], [0.3, 0.4], [0.7, 0.2]]) {
+      const { pixels, plan, frame, spec } = house(deg, fx, fy);
+      const prism = inferPrism(pixels, frame, null, spec);
+      assert.ok(prism !== null && prism.frontOn === undefined, `${deg}° (${fx}, ${fy}) shows a prism`);
+      const share = areaOf(prism.footprint) / areaOf(plan);
+      assert.ok(share > 0.8 && share < 1.05, `${deg}° (${fx}, ${fy}): ${(share * 100).toFixed(0)} % of the plan`);
+      assert.ok(Math.abs(prism.height - 90) < 0.15 * 90, `${deg}° (${fx}, ${fy}): ${prism.height.toFixed(1)} px high`);
+    }
+  }
+});
+
+test('front-on (N-571): an angled picture reads bit for bit what it read before the check (goldens from before it)', () => {
+  // The diamond and the longer box above, inferred by the code before N-571 (2026-12-12).
+  assert.deepEqual(inferPrism(diamondFrame(), { x: 0, y: 0, w: W, h: H }, null, SPEC),
+    { footprint: [[-40, -40], [-0.5, 0], [40, -40], [0.5, -80]], height: 32 });
+  const longer = region(90, 80);
+  drawSolid(longer, [[-20, -20], [0, 0], [50, -50], [30, -70]], 24, 30, 80);
+  assert.deepEqual(inferPrism(longer, { x: 0, y: 0, w: 90, h: 80 }, null, { ...SPEC, anchorX: 30 / 90 }),
+    { footprint: [[-20, -20], [0.5, 0], [50, -50], [29.5, -70]], height: 24 });
+});
+
+test('front-on (N-571): an isometric sheet warns once, naming the frame and the way out, and the frame stays a picture', async () => {
+  const seen = [];
+  const warn = console.warn;
+  console.warn = (m) => seen.push(String(m));
+  let packed;
+  let angled;
+  try {
+    const opts = { sceneFloorScaleY: CAM.floorScaleY, sceneHeightScaleY: CAM.heightScaleY };
+    const front = house(0).pixels;
+    for (let p = 0; p < front.width * front.height; p++) if (front.data[p * 4 + 3] !== 0) front.data.fill(200, p * 4, p * 4 + 3);
+    packed = await buildPrismSheet({ isometricPrism: true }, opts, front);
+    angled = await buildPrismSheet({ isometricPrism: true }, opts);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(packed.json.frames.iso_box.footprint, undefined, 'no footprint read');
+  assert.ok(Array.isArray(angled.json.frames.iso_box.footprint), 'an angled sheet as before');
+  const frontOn = seen.filter((m) => m.includes('front-on'));
+  assert.equal(frontOn.length, 1, seen.join('\n'));
+  assert.match(frontOn[0], /spritesheet "iso"/);
+  assert.match(frontOn[0], /"box"/);
+  assert.match(frontOn[0], /setBox/);
 });
