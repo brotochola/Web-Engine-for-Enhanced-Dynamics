@@ -17,10 +17,24 @@
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
 
 import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
-import { rngInto } from '../util/utils.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
 import { spinPause } from '../util/spinPause.js';
+
+/**
+ * AU-1: the pitches' own generator (mulberry32, one word a thread), so a sound never draws from the game's rng(): a sound
+ * near the camera drew one and a sound out of earshot did not, so where the camera looked changed the game's next numbers.
+ */
+const PITCH_STATE = new Int32Array([0x5eed50d]);
+
+/** The next pitch draw, in [0, 1), into out[at] (no double returned from a call). */
+function pitchDrawInto(out, at) {
+  const t = (PITCH_STATE[0] + 0x6d2b79f5) | 0;
+  PITCH_STATE[0] = t;
+  let r = Math.imul(t ^ (t >>> 15), 1 | t);
+  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+  out[at] = ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+}
 
 // E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the volume asked, 6 and 7
 // the world point (then its screen point): what play() was given; 4 rateMin, 5 rateMax (_playIn writes them), 8 the
@@ -1512,7 +1526,7 @@ export class SoundManager {
     const max = Number.isFinite(rateMax) ? rateMax : min;
     const low = min <= max ? min : max;
     const high = min <= max ? max : min;
-    rngInto(f, 1);
+    pitchDrawInto(f, 1);
     const result = low + f[1] * (high - low);
     f[1] = Number.isFinite(result) ? Math.max(0.25, Math.min(4, result)) : 1;
   }
