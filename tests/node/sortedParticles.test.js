@@ -10,6 +10,7 @@ import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { GPU_PARTICLE_PASS } from '../../src/render/gpuParticleDepth.js';
 import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { HALO_TINT } from '../../src/render/haloPass.js';
 import { NO_ZONE } from '../../src/render/placeMark.js';
 import { RenderStep } from '../../src/render/renderStep.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
@@ -97,6 +98,7 @@ function setup(webgpu, ySort = true, particles = 0) {
   px.assets.gpuAnimStartSource = Texture.WHITE.source;
   px.particleLayers.batches = []; // the clone shares the array
   px.particleLayers._textures = webgpu ? null : fakeRingTextures();
+  px.lighting.glowsInView = 0; // N-640: no light in view has a halo (the halo tests set one)
   px._registerLayerDisplayObject('entities', px._entitiesRoot);
   const drawn = [];
   px._submitRender = (what) => drawn.push({ container: what.container, target: what.target, scale: what.transform.a });
@@ -169,6 +171,46 @@ for (const webgpu of [false, true]) {
     Layer._visible[fire.layerId] = 0;
     drawFrame();
     assert.deepEqual(shown(px), [batch.mesh.label], 'hidden layers draw nothing, nor the mark');
+  });
+
+  // N-640: while a layer shows particles, the halos leave the sprites' draw for one after the particles' (haloPass.js).
+  test(`${api}: the halos after the live particles, at the mark's depth, and back in the sprites' draw without them`, { concurrency: false }, () => {
+    const { px, drawFrame } = setup(webgpu);
+    px._lightGlowAdd = false;
+    const batch = px.entitiesBatch;
+    batch.mesh.visible = true;
+    batch.mesh.geometry.instanceCount = 3;
+    drawFrame();
+    const halos = batch.placeMark.haloMesh;
+    const markBox = batch.placeMark._particles;
+    assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+    assert.equal(shown(px).includes(halos.label), false, 'no particles: the sprites draw their halos');
+    emit('blood');
+    drawFrame();
+    assert.equal(shown(px).includes(halos.label), false, 'no light in view with a halo: no halos\' draw');
+    assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+    assert.ok(Math.abs(markBox[0]) < 1e29 && Math.abs(markBox[2]) < 1e29, `nor the mark over the whole view: ${markBox}`);
+    px.lighting.glowsInView = 2;
+    drawFrame();
+    const drawn = shown(px);
+    assert.equal(drawn.at(-1), halos.label, 'last, after every particle draw');
+    assert.equal(batch.mesh.tint, HALO_TINT.SKIP);
+    assert.equal(halos.tint, HALO_TINT.ONLY);
+    assert.equal(halos.geometry, batch.mesh.geometry);
+    assert.equal(halos.state.depthTest, true, 'tested against the mark');
+    assert.equal(halos.state.depthMask, false);
+    assert.ok(markBox[0] < -1e29 && markBox[1] < -1e29 && markBox[2] > 1e29 && markBox[3] > 1e29,
+      `the mark holds every sprite, so a halo far from the particles stays behind what stands in front of it: ${markBox}`);
+    px._lightGlowAdd = true;
+    drawFrame();
+    assert.equal(shown(px).includes(halos.label), false, 'halos added over everything: none here');
+    assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+    assert.ok(Math.abs(markBox[0]) < 1e29 && Math.abs(markBox[2]) < 1e29, `without the halos, the mark only near the particles: ${markBox}`);
+    px._lightGlowAdd = false;
+    drawFrame();
+    px.sortedParticles.destroyAll();
+    assert.equal(batch.mesh.tint, HALO_TINT.ALL, 'let go of: the sprites draw their halos again');
+    assert.equal(halos.parent, null);
   });
 
   test(`${api}: the particles' view is the mark's, and the zones come from the frame's keys only where a sprite has a zIndex`, { concurrency: false }, () => {
@@ -275,9 +317,35 @@ test('where the entities do not sort by y their own particles draw over the spri
   drawFrame();
   const { gpu } = px.particleLayers.entities;
   assert.deepEqual(gpu.passes.map((pass) => pass.kind), [GPU_PARTICLE_PASS.COLOUR]);
-  assert.deepEqual(px._entitiesRoot.children, [px.entitiesBatch.mesh, gpu.container]);
+  const [mesh, particles, halos, ...rest] = px._entitiesRoot.children;
+  assert.ok(mesh === px.entitiesBatch.mesh && particles === gpu.container && rest.length === 0);
+  // N-640: the halos over the particles, as the colour draw's twin, which the colour draw leaves them to.
+  assert.equal(halos.label, 'entities-particles-halos');
   assert.equal(gpu.drawnParticles, 4);
   assert.equal(warn.mock.callCount(), 0);
+});
+
+test('without the y-sort the halos go over the entities\' own particles, in a twin of the sprites\' draw', { concurrency: false }, () => {
+  const { px, drawFrame } = setup(false, false, 128);
+  px._lightGlowAdd = false;
+  px.lighting.glowsInView = 1;
+  const batch = px.entitiesBatch;
+  batch.mesh.visible = true;
+  drawFrame();
+  assert.equal(batch.mesh.tint, HALO_TINT.ALL, 'no particles yet');
+  emit(undefined);
+  drawFrame();
+  const halos = px.particleLayers._halos;
+  const twin = halos.twin;
+  assert.ok(twin !== null && twin.visible && twin.parent === halos.host);
+  assert.equal(twin.shader, batch.mesh.shader);
+  assert.equal(twin.geometry, batch.mesh.geometry);
+  assert.equal(twin.tint, HALO_TINT.ONLY);
+  assert.equal(batch.mesh.tint, HALO_TINT.SKIP);
+  px.particleLayers.destroyAll();
+  assert.equal(twin.destroyed, true, 'the twin goes with the layers');
+  assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+  assert.equal(halos.host.destroyed, true);
 });
 
 test('a look layer whose particles blend another way draws at its zIndex: places add up only as normal and add do', () => {

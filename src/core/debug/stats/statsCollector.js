@@ -37,8 +37,6 @@ const PREV_START = Object.freeze({
   visibleGO: -1,
   drawnP: -1,
   capacityP: -1,
-  poolDrawnP: -1,
-  poolCapacityP: -1,
   activeD: -1,
   totalD: -1,
   visibleD: -1,
