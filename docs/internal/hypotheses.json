@@ -29987,7 +29987,7 @@
         "AUDIO_PLAN.md#AU-1"
       ],
       "records": [
-        "R-2498"
+        "R-2508"
       ],
       "result": "",
       "statusText": "Found by reading, 2026-12-11 (SoundManager._playIn returns before _resolveRateRange for a sound out of earshot). Matters to a seeded game, a replay and a networked one.",
@@ -30292,7 +30292,7 @@
       ],
       "refs": [],
       "records": [
-        "R-2499"
+        "R-2509"
       ],
       "result": "",
       "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
@@ -53633,7 +53633,7 @@
       "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
     },
     {
-      "id": "R-2498",
+      "id": "R-2508",
       "date": "2026-12-12",
       "time": "04:26",
       "timeFrom": "recorded",
@@ -53642,7 +53642,7 @@
       "text": "**kept** (a bug fix, off the hot path: the suites decide it). `SoundManager` draws its pitch from a generator of its own (mulberry32, one Int32 word a thread) instead of the game's `rng()`. Test `tests/node/soundManager.test.js` \"AU-1\": six plays between rates 0.5 and 2 leave the game's next `rng()` equal to a reference seeded the same; the pitch still varies. The test fails on the old code. test:node 4680 pass, 1 fail that main has too in the cloud container (#2708, particle presets allocate nothing); test:demos 222 pass. Cloud session, no scene run: the draw costs the same as rngInto."
     },
     {
-      "id": "R-2499",
+      "id": "R-2509",
       "date": "2026-12-12",
       "time": "04:26",
       "timeFrom": "recorded",
