@@ -20,7 +20,8 @@ let instance = 0;
 async function onPage(window, fetchImpl) {
   globalThis.window = window;
   globalThis.fetch = fetchImpl;
-  return import(`../../src/util/sceneWorkerBootstrap.js?page=${++instance}`);
+  // SST-14: the compile and its once-a-page state live in engineWasmPage.js (sceneWorkerBootstrap.js re-exports it).
+  return import(`../../src/util/engineWasmPage.js?page=${++instance}`);
 }
 
 const realFetch = globalThis.fetch;
