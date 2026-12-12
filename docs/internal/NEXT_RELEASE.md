@@ -46,8 +46,9 @@ In the next release (since v0.18.0):
     Presets and the overrides (`withVz`, `withScaleFactor`…) reach every particle; `emitGpu` had neither.
 - **Particles sort with the entities one by one** (DX-PARTICLEOPTIONS): each pixel stands where its own particle does, its `y`
   on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back, with any number of explosions.
-  Two see-through particles over each other blend in the order they were emitted, and a lamp's halo in front of a particle is
-  drawn under it.
+  Two see-through particles over each other blend in the order they were emitted. A lamp's halo in front of a particle shines
+  over it (N-640): while particles show, the halos are drawn after them, hidden only by what stands in front of them; where
+  the entities do not sort by y, the halos go over the entities' own particles.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
   a crowd, cows and camp fires in the mist before sunrise.

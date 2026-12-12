@@ -9,6 +9,7 @@ import { GpuParticles } from '../../core/gpuParticles.js';
 import { Layer } from '../../core/layer.js';
 import { Time } from '../../core/timeScale.js';
 import { GpuParticleLayerBatch } from '../gpuParticleBatch.js';
+import { HaloPass } from '../haloPass.js';
 import { RingTextures } from '../gpuRingArray.js';
 import { Container, Matrix } from '../../vendor/pixi.min.js';
 import { cameraViewBox } from '../viewBox.js';
@@ -25,6 +26,8 @@ export class PixiParticleLayers {
     this.batches = [];
     /** The entities' particles as the sorted ones are kept (SortedLayer's `cl`): a custom layer's runtime, what it reads. */
     this.entities = null;
+    /** @type {HaloPass|null} N-640: the entities' halos after their particles, where those do not sort among them. */
+    this._halos = null;
     /** How many particles the last frame drew. */
     this.drawn = 0;
     this._clock = new Float64Array(1);
@@ -75,7 +78,13 @@ export class PixiParticleLayers {
     if (!info) return;
     const gpu = this.makeBatch(info, { blend: 'normal', label: 'entities-particles' });
     this.entities = { gpu, layerId: info.id, layerName: info.name };
-    if (!gpu.sorted) this.worker._entitiesRoot.addChild(gpu.container);
+    if (gpu.sorted) return;
+    this.worker._entitiesRoot.addChild(gpu.container);
+    // N-640: the entities' halos over their particles (haloPass.js), right after them.
+    const host = new Container();
+    host.label = 'entities-particles-halos';
+    this.worker._entitiesRoot.addChild(host);
+    this._halos = new HaloPass(this.worker.entitiesBatch, null, host, false);
   }
 
   /** The atlas, its lookup or the animations' table was made again. */
@@ -102,6 +111,10 @@ export class PixiParticleLayers {
     for (let i = 0; i < batches.length; i++) {
       batches[i].update(this._clock, view);
       this.drawn += batches[i].drawnParticles;
+    }
+    const entities = this.entities;
+    if (this._halos !== null) {
+      this._halos.update(entities.gpu.drawnParticles > 0 && layerIsVisible(entities.layerId) && !worker._lightGlowAdd);
     }
   }
 
@@ -149,6 +162,13 @@ export class PixiParticleLayers {
     for (const batch of this.batches) batch.destroy();
     this.batches = [];
     this.entities = null;
+    if (this._halos !== null) {
+      const host = this._halos.host;
+      this._halos.destroy();
+      this._halos = null;
+      host.removeFromParent();
+      host.destroy();
+    }
     this.drawn = 0;
   }
 }

@@ -2282,6 +2282,8 @@ export class InstancedSpriteBatch {
       webgpu: this._useWebGpu,
       shaders,
       fragment: this._useWebGpu ? '' : pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders),
+      fragmentEntry: this._premultiplyAlpha ? 'mainFrag' : 'mainFragAdd',
+      blendMode: this.mesh.blendMode,
       poseBlock: this._poseBlock,
       gbuf: this.gbuf,
       tileWorld: this._tileWorld,
@@ -2300,7 +2302,8 @@ export class InstancedSpriteBatch {
   /** The programs that draw the batch's rows beside the colour ones: the edge twins, the opaque pass's two and the marks. */
   _passShaders() {
     return [this._edgeRowShader, this._opRowShader, this._opInnerRowShader, this._vdepthRowShader, this._markRowShader,
-      this.placeMark !== null ? this.placeMark.shader : null].filter((shader) => shader !== null);
+      this.placeMark !== null ? this.placeMark.shader : null, this.placeMark !== null ? this.placeMark.haloShader : null]
+      .filter((shader) => shader !== null);
   }
 
   setAtlasSource(source) {
