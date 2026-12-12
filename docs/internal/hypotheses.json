@@ -28542,7 +28542,7 @@
       "id": "N-537",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-09",
       "title": "A body lying on the floor casts another direction's drawing: FC-3 casts the light-facing direction's clip, and LPC's four lying drawings lie four ways. Fixed generically: ShadowCaster setSprite({ view }) and a .lpc frame's shadow.view",
       "aliases": [
@@ -28555,7 +28555,8 @@
       "refs": [],
       "records": [
         "R-2357",
-        "R-2360"
+        "R-2360",
+        "R-2524"
       ],
       "result": "",
       "statusText": "Found by the owner on lpcBlastScene 2026-12-09: a dead person's shadow showed a body lying another way. Since FC-3 (DX-LPCFACING) each light casts the clip of the action's direction that faces it; for standing frames that is the profile a side lamp should cast, but a fall's directions are different drawings (the head elsewhere). The owner's rule (lpc-is-a-prefab): no LPC exception in the engine; a generic knob, and the .lpc says per frame what it needs. Built 2026-12-09 (bd10b7ee): ShadowCaster.view (Uint8, bits 0-1 the sun, 2-3 the lamps; auto 0, fromLight 1, fromCamera 2) through setSprite({ view }) on the component, .sun and .lamps; DirectionalSprite's frame kernels (gpuPack.c keyed_sun_frame, lamp_frame_row) cast the frame drawn for fromCamera; a character of layers carries the view in its caster record's third word (CW_VIEW) and weedCastClip keeps the drawn clip for fromCamera, or for auto while the step drawn is marked (PIECE_STEP_VIEW_FROM_CAMERA, bit 14 of the count word); the .lpc reader takes a frame's shadow { view } into frameShadowView. The generator (characters.lpc 874e7faa21) marks frames with tilt or |turn| of 45 degrees or more: 42 distinct frames of 2034 in w01 (falls, deaths, blast flight and landing, get_up's first step, hurt's last two).",
@@ -53898,6 +53899,18 @@
       "title": "DX-ONEBUNDLE parked by the owner: the bundles stay as they are",
       "verdict": "parked",
       "text": "**Parked** by the owner, 2026-12-12 (\"dx-onebundle no, estacionala\"): the bundle set stays as it is; none of the options (A, four self-contained files, or the others in the row) is built. Reopen only at the owner's word."
+    },
+    {
+      "id": "R-2524",
+      "date": "2026-12-12",
+      "time": "19:17",
+      "timeFrom": "recorded",
+      "title": "N-537 closed: the 47 .lpc already carry shadow.view (owner's re-export 21099fdf); LPC Blast filmed old w01 against new",
+      "verdict": "kept",
+      "text": "**Closed.** The re-export the row waited for was done on 2026-12-09 in 21099fdf (the owner's commit): every one of demos/img/lpc's 47 files carries frames with `\"shadow\": { \"view\": \"fromCamera\" }` (checked by unzipping each, 2026-12-12). Film 2026-12-12 19:15, the main PC, installed Chrome headed (GTX 1650, WebGL), tests/bench/filmScene.mjs on LPC Blast ?people=w01&crowd=8&autoblast=2500, 9 s, left w01.lpc from 21099fdf~1, right today's (D:/tmp/films/n537-deadbody.mp4): both play clean (7 and 3 one-frame jumps, from the blasts' flashes). The two sides are not frame-locked and the blasts land on different people, so the film shows no regression rather than proving the lying shadow side by side; the reader and kernels are covered by lpcShadowView.test.js and castFramesParity (R-2357). Not done: the Radeon and WebGPU.",
+      "commits": [
+        "21099fdf"
+      ]
     }
   ],
   "leads": [
