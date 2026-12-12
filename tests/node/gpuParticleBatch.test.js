@@ -166,11 +166,15 @@ test('WebGL: the ring\'s arrays are textures, sent the same pieces', { concurren
   const textures = fakeRingTextures();
   const { draw, frame, restore } = setup({ textures });
   try {
+    frame();
+    assert.deepEqual(textures.allocated, [], 'E-647: no emit yet, no storage');
     emit(100);
     frame();
     emit(20);
     frame();
     assert.deepEqual(textures.sent, [['recipes', 0, 1], ['words', 0, 100], ['recipes', 1, 1], ['words', 100, 20]]);
+    // Of the two rings (the main thread's and a worker's), the one that emitted takes its storage, once an array.
+    assert.deepEqual(textures.allocated, ['recipes', 'words']);
     assert.equal(drawn(draw), 120);
     assert.deepEqual(Object.keys(draw.geometry.attributes), ['aQuad'], 'the corner is the only attribute');
   } finally {
@@ -241,7 +245,7 @@ test('E-488: a range of an array goes to its own texels and no other', () => {
   }
 });
 
-test('the WebGL textures are empty integer ones of whole rows, bound in the last unit, and the binding goes back', () => {
+test('the WebGL textures are empty integer ones of whole rows from their first send (one texel before), bound in the last unit, and the binding goes back', () => {
   const calls = [];
   const gl = new Proxy({
     getParameter: (name) => (name === 'MAX_COMBINED_TEXTURE_IMAGE_UNITS' ? 32 : 'before'),
@@ -257,11 +261,16 @@ test('the WebGL textures are empty integer ones of whole rows, bound in the last
   const recipes = new GpuRingArray(new Uint32Array(64 * GPU_RECIPE_WORDS), RECIPES_SHAPE, 'r', textures);
   words.send(4090, 10);
   assert.deepEqual(calls, [
+    ['bind', 'ours'], ['make', 'R32UI', 1, 1, 'RED_INTEGER', null], ['bind', 'before'],
+    ['bind', 'ours'], ['make', 'RGBA32UI', 1, 1, 'RGBA_INTEGER', null], ['bind', 'before'],
     ['bind', 'ours'], ['make', 'R32UI', 1024, 4, 'RED_INTEGER', null], ['bind', 'before'],
-    ['bind', 'ours'], ['make', 'RGBA32UI', 64 * 9, 1, 'RGBA_INTEGER', null], ['bind', 'before'],
     ['bind', 'ours'], ['send', 1018, 3, 6, 1], ['bind', 'before'],
     ['bind', 'ours'], ['send', 0, 0, 4, 1], ['bind', 'before'],
   ]);
+  assert.equal(recipes.allocated, false, 'E-647: never sent, never given its storage');
+  calls.length = 0;
+  words.send(0, 1);
+  assert.equal(calls.filter((call) => call[0] === 'make').length, 0, 'once');
   assert.ok(units.every((unit) => unit === 31));
   assert.equal(words.source.autoGarbageCollect, false);
   words.destroy();
