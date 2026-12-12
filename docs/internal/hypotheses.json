@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -26389,7 +26389,9 @@
         "light worker",
         "lighting.ownWorker"
       ],
-      "records": [],
+      "records": [
+        "R-2495"
+      ],
       "result": "",
       "next": "Deferred until DX-LIGHTTICK (lighting.updateInterval) is implemented and measured. If still needed later, run LW-0 (LIGHTING_WORKER_PLAN.md) before any code.",
       "id": "E-563",
@@ -28989,7 +28991,9 @@
         "resolveFacing columns"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2496"
+      ],
       "result": "",
       "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
       "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene. Later, from the SIMD read (2026-12-11, SIMD_PLAN.md): the \"keeps its direction\" test four entities a step, about 0.1 ms of logic."
@@ -30169,9 +30173,10 @@
       ],
       "records": [
         "R-2469",
-        "R-2470"
+        "R-2470",
+        "R-2494"
       ],
-      "result": "Kept 2026-12-11: no sway at preRender.hideDecorationsAtZoom or under; the first frame back writes the same bytes.",
+      "result": "Kept 2026-12-11: no sway at preRender.hideDecorationsAtZoom or under; the first frame back writes the same bytes. Timed: Predator crowd 2.5's particle worker 0.449 -> 0.103 ms (-77 %).",
       "statusText": "Found 2026-12-11 reading the code; done the same day on the owner's go.",
       "next": ""
     },
@@ -53627,6 +53632,33 @@
       "title": "DX-GPUBULLETS filed: bullets as GPU particles with a streak, unshaded, the CPU's ray kept; one GPU path with particles and decorations (owner)",
       "verdict": "note",
       "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
+    },
+    {
+      "id": "R-2494",
+      "date": "2026-12-11",
+      "time": "23:16",
+      "timeFrom": "recorded",
+      "title": "E-645 timed: Predator crowd 2.5's particle worker 0.449 -> 0.103 ms (-77 %, 4/4 pairs), no worker judged worse",
+      "verdict": "kept-hygiene",
+      "text": "**Timed: the particle worker 0.449 -> 0.103 ms a frame (-77 %, 4 of 4 pairs) in Predator at crowd 2.5, its default camera; no worker judged worse.** At `preRender.hideDecorationsAtZoom` and under, the particle worker no longer sways the decorations pre-render does not draw, and in that camera that was nearly all it did.\n\nrunPredatorAbab, headed, whole revisions (`--vs e3d7d2cb~1 --hyp-rev e3d7d2cb --full-rev`: the handoff's `758027c1~3` is e3d7d2cb itself), `--early`, 4 pairs, from the save at 20 s (38 003 entities), 2026-12-11 23:11-23:16. STEP_MS - WAIT_MS, median of each side, paired median:\n\n| worker | before | after | paired |\n| --- | --- | --- | --- |\n| particle | 0.449 | 0.103 | -77.2 % (4/4) |\n| logic | 1.344 | 1.360 | +1.3 % |\n| spatial | 4.582 | 4.593 | +1.1 % |\n| physics | 2.643 | 2.849 | +4.4 % (pairs +7.7, +1.1, -3.4, +22.9) |\n| renderer | 1.945 | 2.110 | +8.5 % (pairs +12.5, +16.5, -5.2, +4.4) |\n| pre-render | 3.451 | 3.516 | -0.3 % |\n\nEvery worker is under the 6 ms floor, so the runner judged none (NEUTRAL, below floor). Physics and the renderer run none of the changed code: physics follows the fight (pair 4's B had 2 818 bodies awake against 1 531), and the renderer's pairs go both ways at 2 ms. Noted, not chased. Expected about 20 % of the worker from R-1100's November trace; the worker has shed most of its other work since (the particles are the GPU's), so the sway was most of what was left."
+    },
+    {
+      "id": "R-2495",
+      "date": "2026-12-12",
+      "time": "13:56",
+      "timeFrom": "recorded",
+      "title": "E-563: the owner asks for LW-0 again on today's main; started",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-11: \"medí de nuevo cuando puedas\".** Started 2026-12-12: LW-0 of LIGHTING_WORKER_PLAN.md, measurement only, no code, on today's main. Predator light3d by night at crowd 2.5 and the barrio, at lighting.updateInterval 1 and 2 (DX-LIGHTTICK; the demos run at 2): pre-render's work after its emit (VISIBLE_LIGHTS_MS, SHADOW_Q_MS, VISIBILITY_MS), Pixi's LIGHTS_MS and SHADOWS_MS split into CPU packing and draw submission (a CPU trace), and how often Pixi's queue wait gives up (from the frame totals: a timeout turns the waits off for 120 frames). It settles R-1218's 6.46 ms (a frame-clock slot) against R-1878's 10.0 (STEP_MS)."
+    },
+    {
+      "id": "R-2496",
+      "date": "2026-12-12",
+      "time": "13:56",
+      "timeFrom": "recorded",
+      "title": "E-597: the owner asks for the facing pass to be built; started",
+      "verdict": "note",
+      "text": "**The owner, 2026-12-11: \"cuando puedas hacela, una vez terminado el otro agente\".** Started 2026-12-12, in this order: count how many entities a frame keep both their velocity and their facing in Predator crowd (crowd 2.5); a kernel of 40 000 entities with the columns out of cache; then the change (skip the entities that did not change, or read fewer columns), judged on the logic workers' STEP_MS - WAIT_MS in Predator crowd, its output bit-identical (a parity test)."
     }
   ],
   "leads": [
