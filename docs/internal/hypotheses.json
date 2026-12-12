@@ -28990,7 +28990,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2494"
+        "R-2494",
+        "R-2495"
       ],
       "result": "",
       "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
@@ -53640,6 +53641,18 @@
       "text": "**The count (facingStillCount.mjs, headless Chrome in a cloud container, Predator crowd 2.5, after 30 s, 30 samples a run, one a requestAnimationFrame):** 35 850 entities with a DirectionalSprite facing 'velocity'. Two runs: **96.5 % and 97.0 % of the samples stand** (speed 4 px/s or under: resolveFacing's first way out, keptOrPicked), **99.9 % keep their direction**, and 59 % and 95 % keep their velocity bit for bit (the share moves with the moment the run caught). So \"skip the entities whose velocity did not change\" would skip at most what standing already makes cheap; the cost is the visit itself: a standing entity still reads about 12 columns (Transform.active, mode, spritesheetId, directionIndex, facingFrom, RigidBody.active, vx, vy, animation, animationState, flip, notified). **Next:** not to visit them: a list of the entities that move or turn this frame (from physics' speeds, or a 'standing' bit the resolve keeps and the setters clear), so the pass walks 3 % of the crowd; parity test against today's pass (directions, animation states, flips, notifications). Then the kernel (40 000 entities, columns out of cache) and Predator crowd's logic STEP_MS − WAIT_MS on the owner's PC. Caveat: samples are the page's frames, not the logic worker's, and the crowd may have been calm.",
       "commits": [
         "5e69438"
+      ]
+    },
+    {
+      "id": "R-2495",
+      "date": "2026-12-12",
+      "time": "04:09",
+      "timeFrom": "recorded",
+      "title": "E-597 built: the facing pass skips who stands, parity kept, kernel −0.6 ms at 40 000",
+      "verdict": "note",
+      "text": "**Built, kernel only (not timed in a scene).** The logic worker's three facing loops leave out an entity that faces its velocity with a body, has a direction, and stands (speed ≤ FACING_MIN_SPEED), after reading facingFrom, RigidBody.active, vx, vy and directionIndex (and notified for the hook). setAnimationState and flip on a directional sprite now call DirectionalSprite.redraw, which puts back the direction's animation and flip that the pass used to re-assert every frame. Parity: tests/node/facingStandSkip.test.js, 64 entities × 400 frames (walk, stop, turn, pin, unpin, setGroup, setFacing, rotation, by-hand animation and flip), every frame's animationState, flip and directionIndex and every onDirectionChanged equal to resolving everyone; without redraw it fails. Kernel (directionalSpriteMicrobench --n 40000, cloud container, Node, 3 runs): standing crowd (31 of 32 stand) resolved whole 0.87–1.15 ms a frame, the skipping pass's floor (still3) 0.27–0.33 ms: about 0.6–0.8 ms less for 40 000 entities, columns in cache (the step writes them). Expected in Predator crowd 2.5 (36 000 facing entities over 2 logic workers): about 0.3 ms a worker; to be judged on the logic workers' STEP_MS − WAIT_MS on the owner's PC.",
+      "commits": [
+        "2166742"
       ]
     }
   ],
