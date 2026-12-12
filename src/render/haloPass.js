@@ -10,6 +10,8 @@
  *   - With pixel depth, the edge pass draws the halos (the opaque pass keeps no glowing pixel): a twin of its mesh, after
  *     the particles, draws them at the depth they already write (pixelDepth.js GLOW_IN_FRONT).
  *   - Without it, the entities' colour draw does, and the place mark's halo mesh (placeMark.js) draws them at its depth.
+ *     While it does, the mark covers every sprite of the view, not only those near the particles (sortedParticles.js): a
+ *     sprite in front of a halo far from any particle (a tree's crown before a lamp) must still hide it.
  *   - Where the particles do not sort among the entities (renderer.ySort off: they draw over them, in the entities' root),
  *     a twin of the colour draw adds the halos over the entities' own particles, as nothing has a depth there.
  */

@@ -142,14 +142,18 @@ export class PixiSortedParticles {
     box[3] = -EVERYWHERE;
     let live = false;
     for (let i = 0; i < layers.length; i++) if (this._updateLayer(layers[i], viewHeight)) live = true;
-    // The halos after the particles only where the scene sorts them among the entities (lighting.lightGlow 'sorted').
-    this._halos.update(live && !worker._lightGlowAdd);
+    // The halos after the particles only where the scene sorts them among the entities (lighting.lightGlow 'sorted'),
+    // and a light in view has one.
+    this._halos.update(live && !worker._lightGlowAdd && worker.lighting.glowsInView > 0);
     if (this._mark === null) return;
     const margin = BOX_MARGIN / (worker._renderZoom || 1);
     box[0] -= margin;
     box[1] -= margin;
     box[2] += margin;
     box[3] += margin;
+    // The halos drawn after the particles test the mark's depth: every sprite in front of one must be in it, near the
+    // particles or not, or a lamp behind a tree shines through its crown while a spark flies elsewhere (N-640).
+    if (this._halos.shown) this._boxEverywhere();
     if (live && marked && batch.mesh.visible) {
       this._mark.setView(view);
       this._mark.show(batch.mesh.geometry, this._zones, worker.globalEntityCount | 0, box);
@@ -197,10 +201,12 @@ export class PixiSortedParticles {
 
   /** The mark reaches a shown layer's particles; a look's picture may have pixels anywhere. */
   _growBox(gpu) {
-    if (!gpu.look) {
-      gpu.growBox(this._box);
-      return;
-    }
+    if (!gpu.look) gpu.growBox(this._box);
+    else this._boxEverywhere();
+  }
+
+  /** The mark over every sprite of the view. */
+  _boxEverywhere() {
     const box = this._box;
     box[0] = -EVERYWHERE;
     box[1] = -EVERYWHERE;

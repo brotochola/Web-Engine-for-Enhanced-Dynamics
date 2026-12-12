@@ -114,7 +114,8 @@ export class PixiParticleLayers {
     }
     const entities = this.entities;
     if (this._halos !== null) {
-      this._halos.update(entities.gpu.drawnParticles > 0 && layerIsVisible(entities.layerId) && !worker._lightGlowAdd);
+      this._halos.update(entities.gpu.drawnParticles > 0 && layerIsVisible(entities.layerId) && !worker._lightGlowAdd
+        && worker.lighting.glowsInView > 0);
     }
   }
 

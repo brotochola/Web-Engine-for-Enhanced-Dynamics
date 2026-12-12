@@ -98,6 +98,7 @@ function setup(webgpu, ySort = true, particles = 0) {
   px.assets.gpuAnimStartSource = Texture.WHITE.source;
   px.particleLayers.batches = []; // the clone shares the array
   px.particleLayers._textures = webgpu ? null : fakeRingTextures();
+  px.lighting.glowsInView = 0; // N-640: no light in view has a halo (the halo tests set one)
   px._registerLayerDisplayObject('entities', px._entitiesRoot);
   const drawn = [];
   px._submitRender = (what) => drawn.push({ container: what.container, target: what.target, scale: what.transform.a });
@@ -181,9 +182,15 @@ for (const webgpu of [false, true]) {
     batch.mesh.geometry.instanceCount = 3;
     drawFrame();
     const halos = batch.placeMark.haloMesh;
+    const markBox = batch.placeMark._particles;
     assert.equal(batch.mesh.tint, HALO_TINT.ALL);
     assert.equal(shown(px).includes(halos.label), false, 'no particles: the sprites draw their halos');
     emit('blood');
+    drawFrame();
+    assert.equal(shown(px).includes(halos.label), false, 'no light in view with a halo: no halos\' draw');
+    assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+    assert.ok(Math.abs(markBox[0]) < 1e29 && Math.abs(markBox[2]) < 1e29, `nor the mark over the whole view: ${markBox}`);
+    px.lighting.glowsInView = 2;
     drawFrame();
     const drawn = shown(px);
     assert.equal(drawn.at(-1), halos.label, 'last, after every particle draw');
@@ -192,10 +199,13 @@ for (const webgpu of [false, true]) {
     assert.equal(halos.geometry, batch.mesh.geometry);
     assert.equal(halos.state.depthTest, true, 'tested against the mark');
     assert.equal(halos.state.depthMask, false);
+    assert.ok(markBox[0] < -1e29 && markBox[1] < -1e29 && markBox[2] > 1e29 && markBox[3] > 1e29,
+      `the mark holds every sprite, so a halo far from the particles stays behind what stands in front of it: ${markBox}`);
     px._lightGlowAdd = true;
     drawFrame();
     assert.equal(shown(px).includes(halos.label), false, 'halos added over everything: none here');
     assert.equal(batch.mesh.tint, HALO_TINT.ALL);
+    assert.ok(Math.abs(markBox[0]) < 1e29 && Math.abs(markBox[2]) < 1e29, `without the halos, the mark only near the particles: ${markBox}`);
     px._lightGlowAdd = false;
     drawFrame();
     px.sortedParticles.destroyAll();
@@ -318,6 +328,7 @@ test('where the entities do not sort by y their own particles draw over the spri
 test('without the y-sort the halos go over the entities\' own particles, in a twin of the sprites\' draw', { concurrency: false }, () => {
   const { px, drawFrame } = setup(false, false, 128);
   px._lightGlowAdd = false;
+  px.lighting.glowsInView = 1;
   const batch = px.entitiesBatch;
   batch.mesh.visible = true;
   drawFrame();
