@@ -55,6 +55,7 @@ const scenes = [
   { name: '🪐 Planet Box2D', url: '/demos/planetPhysicsScene/planetPhysicsScene.js' },
   { name: 'platformer game', url: '/demos/platformerGameScene/platformerGameScene.js' },
   { name: '🐺 Predators', url: '/demos/predatorScene/predatorScene.js' },
+  { name: '🐺 Predators LPC', url: '/demos/predatorLpcScene/predatorLpcScene.js', export: 'PredatorLpcScene' },
   { name: '🌳 Tree', url: '/demos/proceduralTreeScene/proceduralTreeScene.js' },
   { name: '🌇 Sun Street', url: '/demos/sunStreetScene/sunStreetScene.js', export: 'SunStreetScene' },
   { name: '🐍 U Chain', url: '/demos/uChainScene/uChainScene.js' },
