@@ -311,3 +311,25 @@ test('a mute outlives the scene: the next one starts muted, at its own volume on
   assert.equal(SoundManager._f32[SoundManager.HEADER_MASTER_VOL], Math.fround(0.8));
   assert.equal(SoundManager._f32[SoundManager.HEADER_MIX_GAIN], 0.5);
 });
+
+test('AU-1: a pitch drawn between two rates leaves the game\'s rng() as it was, near the camera or out of earshot', { concurrency: false }, async () => {
+  const { seededRandom } = await import('../../src/util/utils.js');
+  boot();
+  const before = globalThis.rng;
+  globalThis.rng = seededRandom(42);
+  const reference = seededRandom(42);
+  try {
+    const rates = new Set();
+    for (let k = 0; k < 6; k++) {
+      const slot = SoundManager.play('hit', 1, 0.5, 2, 0, 0, Number.NaN, Number.NaN, 'sfx');
+      const rate = SoundManager.readPlayingVoices([]).find((v) => v.slot === slot).pitch;
+      assert.ok(rate >= 0.5 && rate <= 2, `rate ${rate}`);
+      rates.add(rate);
+      SoundManager.stopSlot(slot);
+    }
+    assert.ok(rates.size > 1, 'the pitch still varies');
+    assert.equal(globalThis.rng(), reference(), 'the game draws what it would have drawn');
+  } finally {
+    globalThis.rng = before;
+  }
+});
