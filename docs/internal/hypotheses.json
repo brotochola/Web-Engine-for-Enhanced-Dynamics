@@ -13218,7 +13218,7 @@
       "records": [
         "R-1252",
         "R-1824",
-        "R-2512"
+        "R-2521"
       ]
     },
     {
@@ -24376,7 +24376,7 @@
         "R-1508",
         "R-1513",
         "R-1518",
-        "R-2511"
+        "R-2520"
       ],
       "refs": [],
       "id": "SST-14",
@@ -28052,7 +28052,7 @@
       "date": "2026-12-07",
       "result": "",
       "records": [
-        "R-2514"
+        "R-2523"
       ]
     },
     {
@@ -30207,7 +30207,7 @@
       "refs": [],
       "records": [
         "R-2507",
-        "R-2513"
+        "R-2522"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-11. What is left in it: decorations' sway and lists, the decals' landings and stamps, RigidBody.speed. In Predator's big fight it takes 3.7 ms a step (decorations, mostly), in a scene without them next to nothing.",
@@ -53806,7 +53806,7 @@
       "text": "**E-646's premise numbers: the particle worker works 0.07 ms a frame in Predator crowd, 0.34 in the fight, 0.02 in Boids; it starts its frame about 16 ms late on 37 % of Predator's frames and on all of Boids'. The worker that gates the frame is the renderer in Predator (61-70 % of frames) and spatial in Boids (78 %).**\n\nrunFramePhase (installed Chrome, `--src`, 15 s warm-up, 6 s captured, 360 frames, 2026-12-12 14:50-14:51). \"Gates\" = the frames on which that worker finished last; \"finish\" = its end after the main thread's frame start.\n\n| | Predator `crowd=2.5` | Predator `crowd=2.5&mix=1` (fight) | Boids |\n| --- | --- | --- | --- |\n| critical path p50 / p95, ms | 11.39 / 16.49 | 7.03 / 17.50 | 5.93 / 18.08 |\n| who gates (share of frames) | renderer 61 %, particle 13 %, preRender 12 % | renderer 70 %, particle 9 %, spatial 6 % | spatial0 43 %, spatial1 35 % |\n| particle worker: work a frame p50 (p95) | 0.07 (0.11) ms | 0.34 (0.70) ms | 0.02 (0.03) ms |\n| particle worker: frames it starts over 4 ms late | 133 of 360 | 91 of 360 | 343 of 360 |\n| particle worker: frames it skipped | 105 | 83 | 63 |\n| spatial finish p50 (2 workers) | 5.8-6.0 ms | 1.8-1.9 ms | 5.8 ms |\n| preRender finish p50 | 9.25 ms | 5.23 ms | 1.54 ms |\n\n**Read:** the particle worker's \"gates\" are not work: it wakes about 16 ms after the frame starts and then works for 0.1 ms (likely a wait of 1 ms or more, which sleeps about 15 ms on Windows; its wait was not read). So work given to it must wake it by a notify, or it would be a frame late. Candidate (1), a third of spatial's neighbour search, is the one that would shorten a gating worker (Boids; Predator's calm has spatial at 6 ms under the renderer's 11): it is the same as `spatial.numberOfSpatialWorkers: 3` on a machine with a spare core, so that setting is the first thing to measure (Boids, spatial's STEP_MS and the critical path), before giving the particle worker any of spatial's work. Candidate (2), a part of pre-render, matters only in Predator's calm (preRender gates 12 %). The renderer, which gates most of Predator's frames, cannot be shared out."
     },
     {
-      "id": "R-2511",
+      "id": "R-2520",
       "date": "2026-12-12",
       "time": "18:53",
       "timeFrom": "recorded",
@@ -53815,7 +53815,7 @@
       "text": "**SST-14 (PR 22, origin/claude/sst14-worker-graph 1d387d64) timed on the main PC: warm source visits start faster, Predator by night's first frame 1 862 -> 1 729 ms (-7 %), the barrio 3 211 -> 3 077 (-4 %); logic0's `boot scripts` 1 400 -> 1 236 (-12 %) and 1 827 -> 1 576 (-14 %). Cold visits: Predator 2 189 -> 2 304 (+5 %), the barrio 4 230 -> 4 185 (a tie).**\n\nSitting 2026-12-12, the main PC on AC, source build, tests/bench/loadWaterfall.mjs (headed, 1920x1080, --visits cold,warm, 3 runs a call), main 0f2b8cea against the branch through `--root` (a worktree of 1d387d64), alternated, 3 rounds: 9 visits of each kind a side. Medians, ms after loadScene:\n\n| scene | visit | first draw main | first draw SST-14 | logic0 boot scripts main | SST-14 |\n| --- | --- | --- | --- | --- | --- |\n| Predator light3d=1&hour=22 | warm | 1 862 | 1 729 | 1 400 | 1 236 |\n| Predator light3d=1&hour=22 | cold | 2 189 | 2 304 | 1 492 | 1 356 |\n| Buenos Aires hour=22 | warm | 3 211 | 3 077 | 1 827 | 1 576 |\n| Buenos Aires hour=22 | cold | 4 230 | 4 185 | 2 015 | 1 750 |\n\nEvery warm visit of the branch beat main's median in Predator (9 of 9) and 8 of 9 in the barrio. Cold visits swing (a third of them 3.4-3.5 s in Predator and 7.3-7.4 s in the barrio on both sides, the first visit of each call): the boot scripts still end earlier there, the first frame does not follow because something else is on the cold critical path. The bundle does not see SST-14 (its workers fetch nothing)."
     },
     {
-      "id": "R-2512",
+      "id": "R-2521",
       "date": "2026-12-12",
       "time": "19:03",
       "timeFrom": "recorded",
@@ -53824,7 +53824,7 @@
       "text": "**E-224's curves on the main PC (headed installed Chrome, GTX 1650, `--src`, main b7e54d46, runScalingCurve.mjs from PR 20's branch, 6 s warm-up, 8 s window, one run a load). Boids, bunnyMark and keyedPack grow straight with no knee up to 64 000 / 160 000 (only keyedPack's logic doubles once, 4 000 -> 8 000, at 0.1-0.25 ms). Predator has the knees: physics and the renderer from crowd 0.5 -> 1, pre-render 1 -> 2, spatial and logic 2 -> 4; at crowd 4 physics (23 ms) and spatial (17.5 ms) no longer fit a 60 Hz frame (physics at 44 FPS).**\n\nSTEP_MS - WAIT_MS a frame, ms:\n\n| Boids (boids) | 1k | 2k | 4k | 8k | 16k | 32k | 64k | ms / 1000 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| spatial0 | 0.43 | 0.66 | 1.06 | 2.01 | 3.47 | 5.30 | 9.03 | 0.137 |\n| physics | 0.44 | 0.64 | 0.95 | 1.56 | 2.29 | 3.44 | 5.74 | 0.084 |\n| preRender | 0.32 | 0.45 | 0.69 | 1.34 | 1.68 | 1.42 | 1.62 | 0.021 |\n| logic (each of 4) | 0.06 | 0.08 | 0.10 | 0.15 | 0.23 | 0.44 | 0.56 | 0.008 |\n| renderer | 0.34 | 0.38 | 0.42 | 0.44 | 0.57 | 0.60 | 0.60 | 0.004 |\n\n| bunnyMark (bunnies) | 10k | 20k | 40k | 80k | 160k | ms / 1000 |\n| --- | --- | --- | --- | --- | --- | --- |\n| renderer | 0.58 | 0.81 | 1.12 | 1.93 | 3.03 | 0.016 |\n| logic0 | 0.18 | 0.30 | 0.51 | 0.88 | 1.47 | 0.009 |\n| preRender | 0.29 | 0.37 | 0.53 | 0.84 | 1.40 | 0.007 |\n\n| keyedPack (n) | 1k | 2k | 4k | 8k | 16k | 32k | 64k | ms / 1000 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| preRender | 0.26 | 0.32 | 0.41 | 0.62 | 0.98 | 1.57 | 2.50 | 0.036 |\n| renderer | 0.35 | 0.37 | 0.40 | 0.47 | 0.52 | 0.66 | 0.91 | 0.009 |\n| logic0 | 0.06 | 0.08 | 0.11 | 0.25 | 0.27 | 0.56 | 0.91 | 0.014 (knee 4k -> 8k, x2) |\n\n| Predator (crowd) | 0.25 | 0.5 | 1 | 2 | 4 | ms / 1000 | knee |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| physics | 0.80 | 1.26 | 3.04 | 6.97 | 22.97 | 0.370 | 0.5 -> 1 (x1.93) |\n| spatial0 | 1.20 | 2.39 | 4.15 | 6.42 | 17.52 | 0.272 | 2 -> 4 (x1.58) |\n| preRender | 0.90 | 1.20 | 1.66 | 4.41 | 10.43 | 0.159 | 1 -> 2 (x2.59) |\n| renderer | 0.79 | 0.87 | 1.24 | 2.63 | 6.46 | 0.095 | 0.5 -> 1 (x2.32) |\n| logic0 | 0.34 | 0.60 | 0.89 | 1.58 | 4.78 | 0.074 | 2 -> 4 (x2.32) |\n| particle | 0.12 | 0.20 | 0.34 | 0.11 | 0.19 | 0.001 | - |\n\nRead: the engine's per-feature stress scenes scale linearly on this PC; Predator's crowd is where the costs bend, physics first (Box2D's contacts grow faster than its bodies as the crowd packs), then pre-render. Predator's second spatial worker appears from crowd 2 (the scene adds it). One run a load: a curve, not an A/B; each point carries the noise of one 8 s window."
     },
     {
-      "id": "R-2513",
+      "id": "R-2522",
       "date": "2026-12-12",
       "time": "19:07",
       "timeFrom": "recorded",
@@ -53833,7 +53833,7 @@
       "text": "**E-646's first measure: Boids with a third spatial worker (what giving the idle particle worker a third of spatial's neighbour search would buy at best) shortens the frame's critical path only 6.0 -> 5.6 ms (p50, -6 %, 4 pairs of 4); spatial's finish 5.8 -> 5.3 ms. A third more threads takes 8 % off spatial's time, not 33 %: its work does not split that well (shared memory traffic, the rows' borders), so moving it to the particle worker would not pay for the wake-ups it needs (R-2507: that worker starts ~16 ms late unless notified).**\n\nSitting 2026-12-12 19:05-19:20, main PC on AC, installed Chrome headed, `--src`, main 491445d4, tests/bench/runFramePhase.mjs on Boids `?spatialWorkers=2` (the scene's own) against `=3` (the knob of 2d739f9a), 15 s warm-up, ~300 frames each, alternated ABAB:\n\n| pair | critical path p50 / p95, 2 workers | 3 workers | spatial finish p50, 2 | 3 |\n| --- | --- | --- | --- | --- |\n| 1 | 6.19 / 16.33 | 5.64 / 18.08 | 6.08 | 5.36 |\n| 2 | 6.03 / 17.79 | 5.60 / 17.73 | 5.86 | 5.32 |\n| 3 | 5.86 / 17.74 | 5.53 / 17.79 | 5.80 | 5.34 |\n| 4 | 5.96 / 17.09 | 5.68 / 17.32 | 5.84 | 5.47 |\n\nThe p95 does not move (the long frames are elsewhere). **So:** candidate (1) is not worth building; candidate (2), a part of pre-render, matters only in Predator's calm (pre-render gates 12 % of its frames). The particle worker stays as it is: its free time costs nothing, and no work found for it would shorten a gating worker by more than a few tenths of a ms."
     },
     {
-      "id": "R-2514",
+      "id": "R-2523",
       "date": "2026-12-12",
       "time": "19:07",
       "timeFrom": "recorded",
