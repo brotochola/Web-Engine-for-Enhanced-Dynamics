@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -29955,7 +29955,7 @@
       "id": "AU-0",
       "kind": "tool",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A fight rendered to a WAV in Node through the real SoundManager and mixer, with how much it repeats itself and how much of the frame rate is in it",
       "aliases": [
@@ -29966,7 +29966,8 @@
         "AUDIO_PLAN.md#AU-0"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2500"
       ],
       "result": "",
       "statusText": "Tried on 2026-12-11 as a throwaway script: it found why Predator buzzes without opening a browser.",
@@ -53627,6 +53628,14 @@
       "title": "DX-GPUBULLETS filed: bullets as GPU particles with a streak, unshaded, the CPU's ray kept; one GPU path with particles and decorations (owner)",
       "verdict": "note",
       "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
+    },
+    {
+      "id": "R-2500",
+      "date": "2026-12-12",
+      "time": "04:33",
+      "timeFrom": "recorded",
+      "title": "AU-0 built: the fight render tool and its first numbers",
+      "text": "**Built** (a tool; no product code changed). `tests/bench/audioFightRender.mjs`: guns through the real `SoundManager.play` and the worklet mixer in Node, a WAV out, and the measures: the loudness (RMS a millisecond) correlated with itself at 0.1..1 s, and the share of its variation at 60 ± 1 Hz beside the mean of the bands around it. Predator's machine gun, its `sfx` bus (0.7, 128 voices, compressor 0.5/15), 5 shots a second a gun, random phases, 6 s, the first second left out:\n- 1 500 guns, shots on the frame: repeats 0.50 every 433 ms; 5 % at 60 Hz (1 % around); 128 voices, 1 863 of 45 000 shots played (the rest refused: bus full, none quieter); bus compressor down to 0.71.\n- 1 500 guns, shots spread in the frame: 0.48; 0 %.\n- 24 guns: 0.28 every 201 ms; 11 % at 60 Hz.\n- 1 500 guns, spread, 45 ms minimum gap, pitch 0.8..1.25, volume 50..100 %: 0.24; 1 %.\nThe frame-rate line is the tool's to find (spreading the starts removes it); the repetition at 1 500 guns is lower than R-2468's throwaway script read (0.79), which this tool replaces: the guns' phases there were not random. Tests (`tests/node/audioFightRender.test.js`): a 5 Hz loudness reads 0.9+ at 200 ms; a 60 Hz one reads past half its variation; 100 guns on the frame show the line and spread starts halve it."
     }
   ],
   "leads": [
