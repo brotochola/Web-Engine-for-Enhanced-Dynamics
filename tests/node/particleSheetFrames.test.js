@@ -12,11 +12,13 @@ import { decalTexturesFrom } from '../../src/core/atlas/atlasFrames.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
-import { Scene } from '../../src/core/scene.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { GPU_RECIPE, GPU_RECIPE_WORDS } from '../../src/util/gpuParticleLayout.js';
 import { atlasJson, installAtlas } from '../helpers/atlas.mjs';
 import { _paint, bindMeshPaint } from '../../src/render/colliderFillBatch.js';
+// SST-14: the page's side of a Scene (Scene.init loads it; these tests call its methods without an init).
+await loadScenePage();
 
 /** Textures, then a sheet of two animations; the frames are listed in another order than the animations are. */
 function atlasSpec() {

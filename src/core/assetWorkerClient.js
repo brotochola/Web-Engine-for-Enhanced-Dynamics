@@ -6,7 +6,7 @@
 // OffscreenCanvas, a bundle built without it, a module that fails to load) gets null or an AssetWorkerUnavailable error,
 // and does the job on its own thread: the same code, the same result.
 
-import { compileEngineWasm } from '../util/sceneWorkerBootstrap.js';
+import { compileEngineWasm } from '../util/engineWasmPage.js';
 
 /** One token a page load, as the scene's workers have (sceneWorkerBootstrap.js WORKER_CACHE_BUST). */
 const CACHE_BUST = `?v=${Date.now()}`;

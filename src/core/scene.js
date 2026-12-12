@@ -65,30 +65,11 @@ import { Gamepad } from './gamepad.js';
 import Keyboard from './keyboard.js';
 import { dropPausedPresses } from './pausedInput.js';
 import { Flash } from './flash.js';
-import { BigAtlasInspector } from './bigAtlasInspector.js';
-import { atlasJsonOf } from './atlas/atlasJson.js';
-import { installSceneAtlas, loadSceneAtlas } from './sceneAtlas.js';
-import { loadTilemaps } from './tileMapLoad.js';
-import { loadFloorPictures } from './floorPictureLoad.js';
-import { buildTextureMetadata } from './atlas/textureMetadata.js';
 import { Camera } from './camera.js';
 import { Time, simClockStepMs } from './timeScale.js';
 import { Tween } from './tween.js';
-import {
-  buildMemoryUsageSummary,
-  buildSceneMemoryUsageReport,
-  getSharedBufferSize as getSharedBufferSizeFromBuffers,
-} from '../util/sceneBufferMemory.js';
-import {
-  createSceneSharedBuffers, lightsWanted, resolveMaxLights, sceneEntitySlots, staticsRowsNeeded, teardownSceneSharedState,
-} from '../util/sceneSharedBuffers.js';
-import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
-import {
-  bootSceneWorkers, createSceneWorkers, emitTexturesBeforeMemory, keyedSunPoolBeforeMemory, reserveBox2dBlock,
-} from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
-import { loadSceneFiles } from '../util/sceneFiles.js';
 import {
   bindFrameClock,
   publishFrame,
@@ -231,6 +212,23 @@ function declaredSceneConfig(SceneClass) {
 
 // DX-MESSAGES MSG-4: SceneCore holds what a scene class needs on every thread (Scene.send); the bundle's workers have
 // only it.
+// SST-14: the modules only the page's side uses (scenePage.js), loaded by Scene.init (or loadScenePage): a worker of a
+// source build evaluates this file through the scene module and never needs them.
+let pageModules = null;
+
+/** Loads the page's modules of a Scene (Scene.init does it first): a test that calls those methods without init awaits it. */
+export async function loadScenePage() {
+  if (pageModules === null) pageModules = await import('./scenePage.js');
+  return pageModules;
+}
+
+function scenePage() {
+  if (pageModules === null) {
+    throw new Error('WeedJS: this Scene method runs on the page after Scene.init (or `await loadScenePage()` from scene.js)');
+  }
+  return pageModules;
+}
+
 class Scene extends SceneCore {
   /** Steps onLoadProgress reports, in boot order (the asset ones overlap). */
   static LOAD_STEPS = Object.freeze([
@@ -1252,6 +1250,8 @@ class Scene extends SceneCore {
   // Initialize everything
   async init() {
     loadMark('scene init');
+    // SST-14: the page's modules (scenePage.js), which a worker evaluating this file never loads.
+    await loadScenePage();
     debugWorkerLog(`🎬 Scene ${this.constructor.name}: Initializing...`);
 
     // Check SharedArrayBuffer support: on the page too, a blank canvas says nothing
@@ -1273,7 +1273,7 @@ class Scene extends SceneCore {
     if (this.config.renderer.backend === null) {
       this.config.renderer.backend = await resolveDefaultRendererBackend(this.config, this.imageUrls?.shaders || {});
     }
-    const workersBooted = bootSceneWorkers(this);
+    const workersBooted = scenePage().bootSceneWorkers(this);
     // Awaited before the init messages; a failure is reported there.
     workersBooted.catch(() => {});
 
@@ -1307,32 +1307,32 @@ class Scene extends SceneCore {
     // N-145: a scene with no entity types (a menu, LiquidFun or decorations alone) keeps one entity slot no type
     // owns and nothing spawns, so every per-entity buffer is made: with none, the spatial publish memory and physics's
     // Transform, RigidBody and Collider views were missing and the load failed.
-    this.totalEntityCount = sceneEntitySlots(this.totalEntityCount);
+    this.totalEntityCount = scenePage().sceneEntitySlots(this.totalEntityCount);
     // A scene past a limit of the sprite pipeline (entities, piece clips and layers, a sprite that is also a piece
     // character) does not load, before the memory for it is made.
-    assertSceneLoadLimits(this);
+    scenePage().assertSceneLoadLimits(this);
     // The keyed statics table is as big as the GPU holds (rendererBackend.js keyedStaticsMax), and an automatic
     // lighting.maxLights as wide as its largest texture: the GPU is asked only by a scene whose rows or lights pass the
     // portable limits, before the render queue is sized.
-    this.gpuLimits = await gpuLimitsForScene(this.config, { rows: staticsRowsNeeded(this), lights: lightsWanted(this) });
-    resolveMaxLights(this);
+    this.gpuLimits = await gpuLimitsForScene(this.config, { rows: scenePage().staticsRowsNeeded(this), lights: scenePage().lightsWanted(this) });
+    scenePage().resolveMaxLights(this);
 
     // DX-ONEPATH decision 1: a render-queue memory of the engine's own is laid out with the sun frames' pool, sized from
     // the atlas's direction tables: without physics the assets are installed first (in Box2D's block the pool comes
     // once they are, a block of its own: createSceneWorkers).
     if (!this._physicsEnabled) {
-      await keyedSunPoolBeforeMemory(this);
-      await emitTexturesBeforeMemory(this);
+      await scenePage().keyedSunPoolBeforeMemory(this);
+      await scenePage().emitTexturesBeforeMemory(this);
     }
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
     // constructor registered, not the scripts above) and the characters' pieces.
-    await reserveBox2dBlock(this);
+    await scenePage().reserveBox2dBlock(this);
     loadMark('box2d block');
     // With physics and no block from it, the render-queue memory is the engine's own too.
     if (this._physicsEnabled && this.box2dBlock === null) {
-      await keyedSunPoolBeforeMemory(this);
-      await emitTexturesBeforeMemory(this);
+      await scenePage().keyedSunPoolBeforeMemory(this);
+      await scenePage().emitTexturesBeforeMemory(this);
     }
 
     this._warnSmallWorld();
@@ -1740,7 +1740,7 @@ class Scene extends SceneCore {
   }
 
   createSharedBuffers() {
-    createSceneSharedBuffers(this);
+    scenePage().createSceneSharedBuffers(this);
     if (!this._physicsEnabled) {
       // W4b: the pose's region of the render-queue memory when the collect kernel has one.
       const collect = this.renderQueueMemory?.layout.collect;
@@ -1787,7 +1787,7 @@ class Scene extends SceneCore {
    */
   _installBigAtlas(loaded) {
     const { atlas, imageBitmaps, mapsBitmap, decals, inspect, inspectMaps } = loaded;
-    installSceneAtlas(this, loaded);
+    scenePage().installSceneAtlas(this, loaded);
     this.loadedAtlas = { imageBitmaps, mapsBitmap };
     this.decalTextureData = decals;
     this.bigAtlasInspect = inspect;
@@ -1808,7 +1808,7 @@ class Scene extends SceneCore {
       };
 
       window.inspectBigAtlas = async () => {
-        BigAtlasInspector.show(await this.bigAtlasInspect(), this.bigAtlasJson, this.bigAtlasInspectMaps);
+        scenePage().BigAtlasInspector.show(await this.bigAtlasInspect(), this.bigAtlasJson, this.bigAtlasInspectMaps);
       };
     }
   }
@@ -1817,7 +1817,7 @@ class Scene extends SceneCore {
   get bigAtlasJson() {
     const { atlas } = SpriteSheetRegistry;
     if (atlas === null) return null;
-    if (this._atlasDescribed?.atlas !== atlas) this._atlasDescribed = { atlas, json: atlasJsonOf(atlas) };
+    if (this._atlasDescribed?.atlas !== atlas) this._atlasDescribed = { atlas, json: scenePage().atlasJsonOf(atlas) };
     return this._atlasDescribed.json;
   }
 
@@ -1835,14 +1835,14 @@ class Scene extends SceneCore {
 
   /** SST-11: each tilemap's JSON parsed and laid out in a tilemap worker (tileMapLoad.js); TileMap built over it. */
   async _loadTilemapsParallel(tilemaps) {
-    const { loaded, marks } = await loadTilemaps(tilemaps);
+    const { loaded, marks } = await scenePage().loadTilemaps(tilemaps);
     Object.assign(this.loadedTilemaps, loaded);
     this._takeWorkerLoadMarks('tilemap', marks);
   }
 
   /** DX-FLOORNORMALS: the tiling and static layers' floor maps made normal pages in tilemap workers (floorPictureLoad.js). */
   async _loadFloorPicturesParallel(layers, textures) {
-    const { loaded, marks } = await loadFloorPictures(layers, textures);
+    const { loaded, marks } = await scenePage().loadFloorPictures(layers, textures);
     Object.assign(this.loadedFloorPictures, loaded);
     this._takeWorkerLoadMarks('tilemap', marks);
   }
@@ -1972,7 +1972,7 @@ class Scene extends SceneCore {
       )
       : Promise.resolve();
 
-    const filesPromise = loadSceneFiles(imageUrls?.files).then((files) => {
+    const filesPromise = scenePage().loadSceneFiles(imageUrls?.files).then((files) => {
       this.files = files;
     });
 
@@ -1999,7 +1999,7 @@ class Scene extends SceneCore {
 
   /** The scene's atlas, loaded and not installed (sceneAtlas.js). */
   _loadAtlas(onCharacters) {
-    return loadSceneAtlas(this, onCharacters);
+    return scenePage().loadSceneAtlas(this, onCharacters);
   }
 
   async preloadAudios(audioManifest) {
@@ -2033,7 +2033,7 @@ class Scene extends SceneCore {
    * globalTextureId with and pixi_worker finds a texture with.
    */
   buildTextureMetadata() {
-    return buildTextureMetadata(SpriteSheetRegistry);
+    return scenePage().buildTextureMetadata(SpriteSheetRegistry);
   }
 
   setupWorkerCommunication() {
@@ -2074,7 +2074,7 @@ class Scene extends SceneCore {
   }
 
   async createWorkers() {
-    await createSceneWorkers(this);
+    await scenePage().createSceneWorkers(this);
   }
 
   handleMessageFromWorker(e) {
@@ -2962,7 +2962,8 @@ class Scene extends SceneCore {
 
     this.killWorkers();
 
-    teardownSceneSharedState(this);
+    // The page's state ends with the scene, whether or not its init ran (SST-14: the module loads here if it did not).
+    (await loadScenePage()).teardownSceneSharedState(this);
 
     this._releaseBootAssets();
 
@@ -3283,7 +3284,7 @@ class Scene extends SceneCore {
    * @returns {object} Detailed memory summary object
    */
   getMemoryUsageSummary() {
-    return buildMemoryUsageSummary(this.buffers);
+    return scenePage().buildMemoryUsageSummary(this.buffers);
   }
 
   /**
@@ -3293,7 +3294,7 @@ class Scene extends SceneCore {
    * @returns {object} Detailed memory report with componentAllocations
    */
   getMemoryUsageReport() {
-    return buildSceneMemoryUsageReport(this);
+    return scenePage().buildSceneMemoryUsageReport(this);
   }
 
   /**
@@ -3302,7 +3303,7 @@ class Scene extends SceneCore {
    * @returns {number|object} Total size in bytes, or object with {total, breakdown} if includeBreakdown is true
    */
   getSharedBufferSize(includeBreakdown = false) {
-    return getSharedBufferSizeFromBuffers(this.buffers, includeBreakdown);
+    return scenePage().getSharedBufferSizeFromBuffers(this.buffers, includeBreakdown);
   }
 }
 
