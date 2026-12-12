@@ -62,7 +62,8 @@ page, `tests/results/measure-all/<name>/page.md` (git-ignored), and its numbers 
   ([`shipped.mjs`](../../tests/bench/ci/shipped.mjs)), src/ of one against src/ of the other in the same VM (a sweep of
   `{ "revs": { a, b } }`). A kernel written for the second that does not run on the first is tried as it was then; one that
   runs neither way is listed, not left out. A kernel moved when it did by 3 % or more, past its machine's limit.
-- **Scenes**: eight scenes, each revision with its own, in Chromium with draw calls that do nothing
+- **Scenes**: eight scenes, each revision with its own, on Linux (x64 and ARM; not on Windows, whose VMs are overloaded:
+  bunnyMark's logic 10 ms against Linux's 0.6, R-2005; nor macOS), in Chromium with draw calls that do nothing
   ([`noDrawSource.mjs`](../../tests/bench/noDrawSource.mjs)): each worker's own time a frame, Pixi's uploads and state calls
   among it, on machines without a GPU ([`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs)). What the GPU takes is not in them,
   nor the frames on the screen. Until 2026-11-25 they ran with `--disable-gl-drawing-for-tests`, under which SwiftShader still
@@ -90,8 +91,10 @@ start to its end).
 
 1. **A and B run in the same VM, alternating.** VMs of one kind differ by 40 % and more; a difference between two VMs is
    never evidence. A VM is one observation: 8 of them or more a machine kind.
-2. **The A/A gives the limit.** A kernel's detection limit on a machine is 2.5 x the spread of its VMs / √VMs, as in
-   HOW_WE_MEASURE; a kernel whose limit is over the bar there is not read there.
+2. **The A/A gives the limit.** A kernel's detection limit on a machine is t x the spread of its VMs / √VMs, t Student's
+   for VMs - 1 degrees of freedom at the cover HOW_WE_MEASURE's 2.5 gives (2 VMs 51, 4 VMs 5.4, 8 VMs 3.3, many 2.5:
+   with few VMs their spread is itself a guess); a kernel whose limit is over the bar there is not read there. The VMs'
+   median is shown beside their mean from three VMs on (DX-CI, 2026-12-12).
 3. **A dropped idea reopens** when it wins 3 % or more, over the limit, on two CPU families. Its scene sitting on the
    reference machine decides.
 4. **A kept change is questioned** when it loses as much on two families. One that wins on x86 and loses on ARM goes to

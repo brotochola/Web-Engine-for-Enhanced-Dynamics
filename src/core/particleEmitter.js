@@ -89,10 +89,10 @@ export class ParticleEmitter {
     return this._emitCompiled(preset);
   }
 
-  /** The core, by way of the class for the same reason as _emitArgs. */
-  static _emitCompiled(preset) {
-    return GpuParticles._emitPreset(preset);
-  }
+  /** The core (GpuParticles._emitPreset), by way of the class for the same reason as _emitArgs. Bound, not a method that
+   * calls it: a wrapper TurboFan inlines counts toward emitPreset's 75 bytes, and past them a caller over its budget leaves
+   * emitPreset out and boxes the doubles it passes (particlePresetAlloc.test.js). */
+  static _emitCompiled = GpuParticles._emitPreset.bind(GpuParticles);
 
   /**
    * The next emit on this thread (emitPreset or emit) launches every particle at this vz, whatever its preset or config

@@ -28,7 +28,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-import { readJobs, sceneTable } from '../tests/bench/ci/collect.mjs';
+import { limitOf, readJobs, sceneTable } from '../tests/bench/ci/collect.mjs';
 import { publishedDist } from '../tests/bench/ci/publishedDist.mjs';
 import { areaOf } from '../tests/bench/ci/shipped.mjs';
 import { countLines } from './codeSize.mjs';
@@ -130,7 +130,8 @@ function requestOf(o, shaA, shaB, health) {
       args: { plan: 'ci-request.json', rounds: o.rounds, ...(o.only ? { only: o.only } : {}) } });
   }
   if (o.scenes) {
-    const real = machines.filter((m) => m !== 'mac' && m !== 'macIntel');
+    // Not on macOS (no scene runner there) nor on Windows (DX-CI, R-2005: its VMs are overloaded, bunnyMark's logic 10 ms against Linux's 0.6).
+    const real = machines.filter((m) => m !== 'mac' && m !== 'macIntel' && m !== 'win' && m !== 'winArm');
     jobs.push({ task: 'sceneAb', label: 'scenes', machines: real, vms: o.vms, args: { a: shaA, b: shaB, pairs: 3 } });
     // The same scenes from each revision's production bundle (N-172: the build is part of what ships).
     if (o.bundle) {
@@ -147,7 +148,6 @@ function requestOf(o, shaA, shaB, health) {
 }
 
 const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
-const sd = (v) => (v.length < 2 ? NaN : Math.sqrt(v.reduce((s, x) => s + (x - mean(v)) ** 2, 0) / (v.length - 1)));
 const median = (v) => {
   const s = [...v].sort((x, y) => x - y);
   return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2;
@@ -157,7 +157,8 @@ const pct = (log) => 100 * Math.expm1(log);
 /**
  * The kernels of a fetched result: { [label]: { area, kernel, machines: { [machine]: { n, log, limit, checksums, cpus, worst,
  * best } } } }, and those that did not run. A VM's number is the mean, over a kernel's rates, of ln(median b / median a): its
- * cases' cost alike. `limit`: 2.5 sd / sqrt(VMs), in the same logarithm. `worst` and `best`: the case that lost and the one
+ * cases' cost alike, `median` the VMs' median beside it. `limit`: t sd / sqrt(VMs) in the same logarithm (collect.mjs's
+ * limitOf: Student's t, wider with few VMs). `worst` and `best`: the case that lost and the one
  * that won most (the VMs' median), as { name, log }: a kernel's mean says nothing of one case ten times another.
  */
 export function readKernels(dir) {
@@ -204,7 +205,8 @@ export function readKernels(dir) {
     for (const m of Object.values(row.machines)) {
       m.n = m.vms.length;
       m.log = mean(m.vms);
-      m.limit = m.n > 1 ? (2.5 * sd(m.vms)) / Math.sqrt(m.n) : NaN;
+      m.median = median(m.vms);
+      m.limit = limitOf(m.vms);
       m.cpus = [...m.cpus];
       const cases = [...m.cases].map(([name, d]) => ({ name, log: median(d) })).sort((x, y) => x.log - y.log);
       m.worst = cases[0];
@@ -272,7 +274,8 @@ export function page({ a, b, shaA, shaB, factsA, factsB, kernels, scenes = null,
     const line = (r) => [r.label, r.area, ...machines.map((m) => {
       const x = r.machines[m];
       if (!x) return '';
-      return `${moved(x) ? '**' : ''}${signed(pct(x.log))}${moved(x) ? '**' : ''}${Number.isFinite(x.limit) ? ` ± ${(100 * Math.expm1(x.limit)).toFixed(1)}` : ''}`;
+      return `${moved(x) ? '**' : ''}${signed(pct(x.log))}${moved(x) ? '**' : ''}${Number.isFinite(x.limit) ? ` ± ${(100 * Math.expm1(x.limit)).toFixed(1)}` : ''}`
+        + (x.n > 2 ? ` (median ${signed(pct(x.median))})` : '');
     }), r.rates > 1 ? casesText(r, machines) : '', machines.some((m) => r.machines[m]?.differ) ? 'other results' : ''];
     const wide = (sign) => rows.filter((r) => machines.filter((m) => moved(r.machines[m]) === sign).length >= Math.min(2, machines.length))
       .sort((x, y) => sign * (mean(Object.values(y.machines).map((m) => m.log)) - mean(Object.values(x.machines).map((m) => m.log))));
@@ -288,7 +291,7 @@ export function page({ a, b, shaA, shaB, factsA, factsB, kernels, scenes = null,
   if (scenes && scenes.rows.length) {
     const name = (m) => MACHINE_NAMES[m] || m;
     const ms = [...new Set(scenes.rows.map((r) => r.machine))];
-    out.push('## Scenes', '', `Unit: STEP_MS less WAIT_MS, each worker's own ms a frame. - is better: less time a frame; + is worse. In Chromium without drawing, ${b} against ${a} in the same VM, the median of its pairs, then the VMs' mean (the ms shown are the VMs' median of each side, so a small change can read the other way in them). Bold: ${BAR_PCT} % or more, past the limit, of a worker that can be read. "few frames": it ran under 15 a second on a side (cold ones); "other frames": one side ran a quarter more than the other. A scene with a * is not the same on both sides (the list is below).`, '');
+    out.push('## Scenes', '', `Unit: STEP_MS less WAIT_MS, each worker's own ms a frame. - is better: less time a frame; + is worse. In Chromium without drawing, ${b} against ${a} in the same VM, the median of its pairs, then the VMs' mean, ± its limit (Student's t: wider with few VMs), and with three VMs or more their median (the ms shown are the VMs' median of each side, so a small change can read the other way in them). Bold: ${BAR_PCT} % or more, past the limit, of a worker that can be read. "few frames": it ran under 15 a second on a side (cold ones); "other frames": one side ran a quarter more than the other. A scene with a * is not the same on both sides (the list is below).`, '');
     const keys = [...new Set(scenes.rows.map((r) => `${r.scene}|${r.worker}`))];
     const changedOf = (scene) => scenes.rows.find((r) => r.scene === scene)?.changed ?? [];
     out.push(table(['scene', 'worker', ...ms.map((m) => `${name(m)}, STEP_MS (- better)`)], keys.map((key) => {
@@ -298,7 +301,8 @@ export function page({ a, b, shaA, shaB, factsA, factsB, kernels, scenes = null,
         if (!r) return '';
         const bold = !r.doubt && Math.abs(r.meanPct) >= BAR_PCT && Math.abs(r.log) > r.limit ? '**' : '';
         const frames = r.doubt ? ` (${r.doubt}: ${r.framesA} / ${r.framesB})` : '';
-        return `${r.aMs} > ${r.bMs} ms, ${bold}${signed(r.meanPct)}${bold}${r.limitPct === null ? '' : ` ± ${r.limitPct.toFixed(1)}`}${frames}`;
+        const med = r.n > 2 ? ` (median ${signed(r.medianPct)})` : '';
+        return `${r.aMs} > ${r.bMs} ms, ${bold}${signed(r.meanPct)}${bold}${r.limitPct === null ? '' : ` ± ${r.limitPct.toFixed(1)}`}${med}${frames}`;
       })];
     })));
     for (const scene of [...new Set(scenes.rows.map((r) => r.scene))]) {
