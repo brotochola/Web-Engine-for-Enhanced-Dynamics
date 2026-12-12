@@ -1173,3 +1173,9 @@ Before it:
   throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
   the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
   `path` keys of a manifest entry are gone. `z` is accepted and not heard yet (AU-4).
+- **A sound plays at most once in its minimum time, and the plays of a frame no longer start together** (AU-3). A sound
+  played with a place sounds at most once every 45 ms unless it declares `minMsBetweenPlays` (0: every play, as before);
+  a play inside it that is 1.5 times as loud as the last one sounds anyway. The time is one for the whole game, whichever
+  worker plays. A play with a place starts at a random moment of the next 16.7 ms (one without starts at once). Before the
+  player's first click a one-shot is skipped instead of waiting to start with all the others at the click; loops are kept.
+  A battle's gunfire is a lot sparser: 1 500 guns rendered in Node went from 1 858 shots heard in 6 s to some 120.
