@@ -8,7 +8,7 @@ import { resolveFloorScaleY, resolveHeightScaleY } from '../../util/cameraView.j
 import { ASSETS_DEFAULTS, unshadedGlowsOf } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
-import { compileEngineWasm } from '../../util/sceneWorkerBootstrap.js';
+import { compileEngineWasm } from '../../util/engineWasmPage.js';
 import { runJobOrHere } from '../assetWorkerClient.js';
 import { drawBuiltinTextures } from './atlasBuiltins.js';
 import { atlasKernelsFrom } from './atlasKernels.js';

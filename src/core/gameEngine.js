@@ -29,7 +29,7 @@ import {
 } from '../util/sceneScript.js';
 import { isTypingTarget } from '../util/typingTarget.js';
 import { loadMark } from '../util/loadMarks.js';
-import { compileEngineWasm } from '../util/sceneWorkerBootstrap.js';
+import { compileEngineWasm } from '../util/engineWasmPage.js';
 
 // N-301: how long a lost WebGL context may take to come back, and how soon a second loss after a restart is fatal.
 const GPU_RESTORE_WAIT_MS = 10000;

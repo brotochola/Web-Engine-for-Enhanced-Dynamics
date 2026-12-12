@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Scene } from '../../src/core/scene.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Grid } from '../../src/core/grid.js';
 import { DebugFlags, DEBUG_FLAGS } from '../../src/core/debug/debugFlags.js';
@@ -12,6 +12,8 @@ import {
   bindCommandRing,
   drainCommandRing,
 } from '../../src/box2d/box2dCommandRing.js';
+// SST-14: the page's side of a Scene (Scene.init loads it; these tests call its methods without an init).
+await loadScenePage();
 
 class Lamp extends GameObject {}
 

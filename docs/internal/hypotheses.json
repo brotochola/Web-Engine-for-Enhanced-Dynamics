@@ -24377,6 +24377,7 @@
         "R-1508",
         "R-1513",
         "R-1518",
+        "R-2514",
         "R-2520"
       ],
       "refs": [],
@@ -53911,6 +53912,15 @@
       "commits": [
         "21099fdf"
       ]
+    },
+    {
+      "id": "R-2514",
+      "date": "2026-12-12",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "SST-14: Scene's page-only modules load from init; a source worker evaluates 55 fewer modules (0.7 MB)",
+      "verdict": "kept-hygiene",
+      "text": "**Kept as hygiene** (no frame-time claim; the suites, the bundle smoke and a static count decide it; the start-up time is the owner's PC's to read). Two commits. (1) `engineWasmPage.js`: the page's engine.wasm compile (SST-2) in a module of its own, so GameEngine, the asset worker client and packedAtlas no longer import sceneWorkerBootstrap.js. (2) `scenePage.js`: what only the page's side of a Scene uses (shared buffers, the workers' start, the atlas, tilemaps, floor pictures, files, the memory report, BigAtlasInspector), loaded by Scene.init and destroy (`loadScenePage()`); a sync page method before them throws a clear error. Static import graph (each worker's file plus Predator's scene module, as a source build evaluates them): logic 313 modules / 3.8 MB -> 258 / 3.1 MB; spatial 308 / 3.7 -> 253 / 3.0; particle 313 / 3.7 -> 257 / 3.0; physics 301 / 3.5 -> 243 / 2.8; pre-render 318 / 4.0 -> 269 / 3.4; Pixi 388 / 5.6 -> 343 / 5.1. What a worker still gets from the scene that it does not use: scene.js itself (130 KB, the base class), gameEngine.js, saveGame and BigAtlasInspector through the index (about 25 modules, 350 KB). test:node green but the pre-existing #2708; test:demos 222; bundle built and smokeBundleBrowser OK (all 3; smokeNewGame not run: this container's Playwright wants another browser build). To read on the PC: loadWaterfall source, Predator and the barrio, warm, logic0's \"boot scripts\" and the first frame against main."
     }
   ],
   "leads": [

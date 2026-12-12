@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { Scene } from '../../src/core/scene.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
 import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../../src/util/sceneWorkerBootstrap.js';
 import { sceneEntitySlots } from '../../src/util/sceneSharedBuffers.js';
 import { collectWorkerScriptsToLoad } from '../../src/util/sceneScript.js';
@@ -17,6 +17,8 @@ import { compileWasmKernel } from '../../src/util/wasmKernel.js';
 import { engineWasmUrl } from '../../src/wasm/engine.js';
 import { takeLoadMarks } from '../../src/util/loadMarks.js';
 import { coreComponentData, initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
+// SST-14: the page's side of a Scene (Scene.init loads it; these tests call its methods without an init).
+await loadScenePage();
 
 const names = (marks) => marks.filter((_, i) => i % 2 === 0);
 
