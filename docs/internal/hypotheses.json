@@ -21736,7 +21736,8 @@
       "records": [
         "R-1251",
         "R-1457",
-        "R-1479"
+        "R-1479",
+        "R-2529"
       ]
     },
     {
@@ -53967,6 +53968,15 @@
       "title": "Each sound declared once; play(name, x, y, z)",
       "verdict": "kept",
       "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
+    },
+    {
+      "id": "R-2529",
+      "date": "2026-12-12",
+      "time": "23:49",
+      "timeFrom": "recorded",
+      "title": "SST-10, the configured scenery built while preload, create and the world run; the rest checked and skipped",
+      "verdict": "kept",
+      "text": "**SST-10, the configured scenery beside the lifecycle (PR, 9b1f9be): the page posts config.layers' scenery (a tilemap's\npages) to the renderer and runs preload(), create(), the new game and the primes while the renderer builds it; the start\nwaits for its answer with the primes.** Before, the page waited for the renderer's answer before preload(): the\nwaterfall (loadWaterfall.mjs, cloud, headless Chromium on SwiftShader at about 4 fps, durations inflated) on Predator\n`light3d=1&hour=22`, source, read `workers` -> `layers content` 83 ms warm and 1 074 ms cold, the page idle; with the\nchange `layers content` lands inside the world phase warm (135 ms after the ready, overlapped) and after the primes cold\n(the headless renderer's cold build, 1.5 s on a busier machine, longer than the page's 0.9 s of lifecycle). No speed\nclaim from here: the PC times the first frame. Tests: configuredContentOverlap (the order: preload to the primes before\nthe renderer's answer, the start after it; no scenery, no wait), test:node green but waitMeterParity's timing flake\n(passes alone), test:demos 222/222.\n\nThe other leftovers, checked and skipped (no cost on the load's critical path to show):\n- circle patterns: 1.0 ms (cellSize 128) to 2.9 ms (64) cold in Node for radii 0..12, once per spatial worker, in\n  parallel, inside its init; spatial0 is never the last ready (Predator and the barrio: the renderer is, by 50 to 800 ms).\n- spritesheetMetadata: one structuredClone now 0.22 ms in the barrio (47 K chars of JSON, 646 KB of typed arrays) and\n  0.09 ms in Predator, in the browser; the 7.8 ms of R-1479 is gone. Only logic, the renderer and custom workers\n  deserialize it (pre-render reads its atlas's mapsSize), so spatial, physics and particle could go without, under 1 ms.\n- logic's per-class setup after box2dReady: logic0's initialized -> ready 17 to 20 ms headless, and every logic worker\n  is ready before the renderer: off the critical path.\n- per-pool fills: the page's `box2d block` -> `buffers` step 13 to 19 ms headless warm; its fills are a few\n  TypedArray.fill calls, nothing alone worth a change."
     }
   ],
   "leads": [
