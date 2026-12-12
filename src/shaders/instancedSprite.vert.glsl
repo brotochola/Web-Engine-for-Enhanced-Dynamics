@@ -86,6 +86,9 @@ void main() {
     }
   }
   vColor = vec4(rgb, instA * uColor.a * weedAddSign);
+  // N-640: the halos drawn after the particles (render/haloPass.js). uColor's rgb, which no sprite reads, picks the
+  // instances: a mesh tinted HALO_TINT.SKIP draws none of the additive frames, one tinted HALO_TINT.ONLY only those.
+  if (weedAddSign < 0.0 ? uColor.g < 0.5 * uColor.a : uColor.r < 0.5 * uColor.a) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
   vWorld = uTileWorld.w > 0.5 ? world * uTileWorld.z + uTileWorld.xy : world;
   vAtlasUV = aInstUV;
   vRepeat = weedRepeats(aInstTileInv, aInstPage);

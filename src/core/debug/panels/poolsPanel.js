@@ -1,4 +1,5 @@
-// PoolsPanel.js — Decorations inspect + erase + clear; bullets paint + erase + clear; particles paint
+// PoolsPanel.js — Decorations inspect + erase + clear; bullets paint + erase + clear. The particles are no pool (the GPU
+// works them out): their count is on the Performance tab.
 
 import { createPanel, createRow, createStat, createButton, elem } from '../ui/debugDom.js';
 import { formatNumber } from '../../../util/utils.js';
@@ -20,8 +21,6 @@ export class PoolsPanel extends DebugPanel {
       erase: true,
       clear: true,
     });
-    this.elements.particleBlock = this._makeBlock('Particles', 'particle', { paint: true });
-    this.elements.particleBlock.countEl.title = 'Drawn this frame / the most the scene\'s layers hold';
     this.elements.bulletBlock = this._makeBlock('Bullets', 'bullet', {
       paint: true,
       erase: true,
@@ -74,7 +73,6 @@ export class PoolsPanel extends DebugPanel {
   }
 
   attach() {
-    this.elements.particleBlock.paintBtn.style.display = this.debugUI.caps.paintsParticles ? '' : 'none';
     this.updateInspectButtons();
   }
 
@@ -86,9 +84,6 @@ export class PoolsPanel extends DebugPanel {
     }
     if (e.decoBlock?.eraseBtn) {
       e.decoBlock.eraseBtn.classList.toggle('active', tools.poolEraserKind === 'decoration');
-    }
-    if (e.particleBlock?.paintBtn) {
-      e.particleBlock.paintBtn.classList.toggle('active', tools.poolPaintKind === 'particle');
     }
     if (e.bulletBlock?.paintBtn) {
       e.bulletBlock.paintBtn.classList.toggle('active', tools.poolPaintKind === 'bullet');
@@ -120,17 +115,6 @@ export class PoolsPanel extends DebugPanel {
         pv.decorationVisible = visible;
         pv.decorationSprites = sprites;
         e.decoBlock.extraEl.textContent = 'vis ' + formatNumber(visible) + ' · sprites ' + formatNumber(sprites);
-      }
-    }
-
-    const pMax = this.debugUI.caps.particles;
-    e.particleBlock.wrap.style.display = pMax > 0 ? '' : 'none';
-    if (pMax > 0) {
-      const drawn = rendererView ? (rendererView[RENDERER_STATS.VISIBLE_PARTICLES] || 0) | 0 : 0;
-      if (drawn !== pv.poolDrawnP || pMax !== pv.poolCapacityP) {
-        pv.poolDrawnP = drawn;
-        pv.poolCapacityP = pMax;
-        e.particleBlock.countEl.textContent = 'vis ' + formatNumber(drawn) + ' / ' + formatNumber(pMax);
       }
     }
 

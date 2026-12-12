@@ -57,7 +57,6 @@ export class DebugOverlay {
       physics: true,
       spatial: true,
       particles: 0,
-      paintsParticles: false,
       bullets: false,
       nav: false,
       lighting: false,
@@ -276,8 +275,6 @@ export class DebugOverlay {
       physics,
       spatial: !!(s && (s.numberOfSpatialWorkers | 0) > 0),
       particles: s ? particleCapacity() : 0,
-      // The painter emits into the entities' layer, which has particles when particle.maxParticles says so.
-      paintsParticles: !!s && GpuParticles.layerOf() !== null,
       bullets: (cfg?.bullet?.maxBullets | 0) > 0,
       nav: !!cfg?.navigation?.enabled,
       lighting: cfg?.lighting?.enabled === true,

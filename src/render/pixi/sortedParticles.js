@@ -10,6 +10,7 @@
  *   - A layer with a look draws them into its picture, as any look layer, and their places into a small texture
  *     (drawPlaces); then the finished picture goes there once (placedPicture.js).
  * Its display object on the stage (the one the layer's alpha, blend, visibility and zIndex are set on) draws nothing.
+ * N-640: last, while they show, the entities' halos, which their own draws then leave out (haloPass.js).
  */
 import { SpriteRenderer } from '../../components/spriteRenderer.js';
 import { GpuParticles } from '../../core/gpuParticles.js';
@@ -18,6 +19,7 @@ import { zSortBand } from '../../util/sortIndexByKey.js';
 import { Container, RenderTexture, Texture } from '../../vendor/pixi.min.js';
 import { FLOOR_VIEW, GPU_PARTICLE_PASS, PLACES_PAD, PLACES_SCALE } from '../gpuParticleDepth.js';
 import { pixelDepthTerms } from '../pixelDepth.js';
+import { HaloPass } from '../haloPass.js';
 import { PlacedPicture } from '../placedPicture.js';
 import { NO_ZONE, entityZones } from '../placeMark.js';
 import { layerIsVisible } from './layerHelpers.js';
@@ -57,6 +59,8 @@ export class PixiSortedParticles {
     /** @type {SortedLayer[]} */
     this.layers = [];
     this._mark = null;
+    /** @type {HaloPass|null} */
+    this._halos = null;
     this._root = null;
     /** This frame's view of the floor (FLOOR_VIEW). */
     this._view = new Float32Array(FLOOR_VIEW.WORDS);
@@ -100,7 +104,10 @@ export class PixiSortedParticles {
       if (layer.solid !== null) solids.addChild(layer.solid);
       softs.addChild(layer.soft);
     }
-    this._root.addChild(solids, softs);
+    const halos = new Container();
+    halos.label = 'sorted-particles-halos';
+    this._root.addChild(solids, softs, halos);
+    this._halos = new HaloPass(batch, this._mark, halos);
     this.worker._entitiesRoot.addChild(this._root);
   }
 
@@ -135,6 +142,8 @@ export class PixiSortedParticles {
     box[3] = -EVERYWHERE;
     let live = false;
     for (let i = 0; i < layers.length; i++) if (this._updateLayer(layers[i], viewHeight)) live = true;
+    // The halos after the particles only where the scene sorts them among the entities (lighting.lightGlow 'sorted').
+    this._halos.update(live && !worker._lightGlowAdd);
     if (this._mark === null) return;
     const margin = BOX_MARGIN / (worker._renderZoom || 1);
     box[0] -= margin;
@@ -242,6 +251,10 @@ export class PixiSortedParticles {
       if (layer.picture !== null) layer.picture.destroy();
     }
     this.layers = [];
+    if (this._halos !== null) {
+      this._halos.destroy();
+      this._halos = null;
+    }
     if (this._root === null) return;
     if (this._mark !== null) {
       this._mark.hide();
