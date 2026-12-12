@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { floorBringsMaps, floorMapsProblem, pictureNormalPage, tilesetNormalPage } from '../../src/render/floorNormals.js';
+import { floorBringsMaps, floorMapsProblem, pictureNormalPage, tilesetNormalPage, transparentEdge } from '../../src/render/floorNormals.js';
 import { decodeNormalByte } from '../reference/shaderReads.mjs';
 import { layerBringsFloorMaps, layerFloorMapsProblem, loadFloorPictures } from '../../src/core/floorPictureLoad.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
@@ -297,4 +297,21 @@ test('a layer shows another picture than its maps\' (no relief), its maps failed
   scenery = new PixiScenery(w);
   scenery.createStatic(3, 'ground', 'stones', 1, 1);
   assert.equal(w.added.length, 0, 'lighting off: no relief pass');
+});
+
+test('N-514: a picture whose edge is all transparent is named, so a tiling floor with maps asks for an opaque one', () => {
+  const w = 4;
+  const h = 3;
+  const opaque = () => new Uint8Array(w * h * 4).fill(255);
+  assert.equal(transparentEdge(opaque(), w, h), null);
+  const clearAt = (px, x, y) => { px[(y * w + x) * 4 + 3] = 0; };
+  let px = opaque();
+  for (let x = 0; x < w; x++) clearAt(px, x, h - 1);
+  assert.equal(transparentEdge(px, w, h), 'bottom');
+  px = opaque();
+  for (let y = 0; y < h; y++) clearAt(px, w - 1, y);
+  assert.equal(transparentEdge(px, w, h), 'right');
+  px = opaque();
+  for (let y = 0; y < h - 1; y++) clearAt(px, 0, y);
+  assert.equal(transparentEdge(px, w, h), null, 'one opaque texel keeps the column');
 });
