@@ -562,7 +562,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
         }
       : null,
     audio: {
-      soundIdMap: SoundManager.exportSoundIdMap(),
+      soundTable: SoundManager._exportSoundTable(),
       slotSAB: SoundManager.getSlotSABConfig(),
       channelMap: SoundManager.exportChannelMap(),
       channelSAB: SoundManager.getChannelSAB(),

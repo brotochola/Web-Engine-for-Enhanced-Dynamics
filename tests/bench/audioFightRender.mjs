@@ -335,6 +335,7 @@ export async function renderFight(options = {}) {
     const stats = { shots: 0, played: 0, gapped: 0, refused: 0, maxVoices: 0, minMasterGain: 1, minBusGain: 1 };
     const chF = SoundManager._channelF32;
     const busGainAt = SoundManager.CHANNEL_HEADER + 3;
+    const sfxBus = SoundManager._resolveChannel('sfx');
 
     const play = (vol, atSample) => {
       if (minGapMs > 0 && (atSample - lastShot) * 1000 < minGapMs * SAMPLE_RATE) {
@@ -342,7 +343,15 @@ export async function renderFight(options = {}) {
         return;
       }
       lastShot = atSample;
-      if (SoundManager.play(id, vol, lo, hi, 0, 0, Number.NaN, Number.NaN, 'sfx') >= 0) stats.played++;
+      // AU-2: play() takes the volume from the sound's declaration; the fight jitters it per shot, so it writes the
+      // play's numbers itself and takes the path below the table.
+      const f = SoundManager._playArgs;
+      f[3] = vol;
+      f[4] = lo;
+      f[5] = hi;
+      f[6] = Number.NaN;
+      f[7] = Number.NaN;
+      if (SoundManager._playAssetIn(id, 0, sfxBus) >= 0) stats.played++;
       else stats.refused++;
     };
 

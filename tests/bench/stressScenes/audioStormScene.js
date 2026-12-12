@@ -6,7 +6,7 @@
  * Raise PLAYS_PER_TICK if logic0's own work stays under the 6 ms floor. Freeze the knobs after that.
  */
 import WEED from '/src/index.js';
-import { AudioStormDriver } from './audio/audioStormDriver.js';
+import { AudioStormDriver, STORM_AUDIOS } from './audio/audioStormDriver.js';
 
 const { Scene, Camera } = WEED;
 
@@ -98,13 +98,7 @@ export class AudioStormScene extends Scene {
 
   static assets = { textures: {} };
 
-  static audios = {
-    golpe: '/demos/audios/golpe.mp3',
-    pistola_disparo: '/demos/audios/pistola_disparo.mp3',
-    explosion_corta: '/demos/audios/explosion_corta.mp3',
-    bala_golpea_metal: '/demos/audios/bala_golpea_metal.mp3',
-    explosion_larga: '/demos/audios/explosion_larga.mp3',
-  };
+  static audios = STORM_AUDIOS;
 
   static entities = [[AudioStormDriver, DRIVERS]];
 

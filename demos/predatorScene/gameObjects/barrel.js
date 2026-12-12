@@ -37,8 +37,7 @@ export class Barrel extends GameObject {
 
   /** A bullet hit barrel i: a metal clang, sparks, a kick from the hit, and a flash. */
   static onGotShot(i, damage, hitX, hitY, ownerId, shooterEntityType) {
-    const impactSound = rng() > 0.5 ? 'bala_golpea_metal' : 'bala_golpea_metal_2';
-    SoundManager.play(impactSound, 0.25, 0.85, 1.15, 0, 0, hitX, hitY, 'bullet_hits');
+    SoundManager.play('bala_golpea_metal', hitX, hitY);
 
     const radius = Collider.radius[i];
     // As many sparks as the barrel is wide and as fast, from anywhere up its height; the burst at one vz.

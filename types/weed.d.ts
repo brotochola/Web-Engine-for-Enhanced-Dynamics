@@ -2678,7 +2678,7 @@ export declare class Scene {
    */
   static config: SceneConfig;
   static assets: SceneAssetsManifest;
-  static audios: string[];
+  static audios: SoundManifest;
   /**
    * Entity pools: `[Class, count]` pairs. Plain arrays are accepted too, since JavaScript infers `[[Player, 2]]` as
    * `(number | typeof Player)[][]` rather than tuples (TypeScript users can write `as const`).
@@ -4128,17 +4128,25 @@ export interface SpriteSheetRuntimeData {
   artCamera: { floorScaleY: number; heightScaleY: number } | null;
 }
 
-export interface SoundManifestFileEntry {
-  name?: string;
-  id?: string;
-  src?: string;
-  url?: string;
-  path?: string;
+/**
+ * A sound declared once in `static audios` (AU-2): `play(name, x, y, z)` takes the rest from here. A key, a channel or a
+ * value that is not one throws when the scene loads, naming the sound.
+ */
+export interface SoundDeclaration {
+  /** One url, or several: each play picks one of them, never the one it played before. */
+  src: string | readonly string[];
+  /** A bus declared in `audio.channels`. Default: the first. */
+  channel?: string;
+  /** Default 1. */
+  volume?: number;
+  /** The playback rate, or a range `[lowest, highest]` each play draws from. Default 1. */
+  pitch?: number | readonly [number, number];
+  /** Plays until `stop(name)`. Default false. */
+  loop?: boolean;
 }
 
-export type SoundManifest =
-  | readonly (string | SoundManifestFileEntry)[]
-  | Record<string, string | SoundManifestFileEntry>;
+/** `static audios`: each sound by name, as a url or a {@link SoundDeclaration}. */
+export type SoundManifest = Record<string, string | SoundDeclaration>;
 
 export declare class TileMap {
   readonly id: number;
@@ -4260,29 +4268,19 @@ export declare class SoundManager {
   ): Promise<boolean>;
   static getSlotSABConfig(): SoundManagerSlotSABConfig | null;
   static initializeSlotSAB(config: SoundManagerSlotSABConfig | null | undefined): void;
-  static importSoundIdMap(soundIdMap: Record<string, number> | null | undefined): void;
-  static exportSoundIdMap(): Record<string, number>;
+  /** A declared sound's index (`play` takes it in place of the name), or -1. */
   static getSoundId(name: string): number;
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
-   * Play a sound; its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus). volume defaults to 1,
-   * rateMin to 1, rateMax to rateMin, worldX/worldY to none (not spatial): a number left out or not finite takes its
-   * default. channel is a bus name or index (default bus 0).
+   * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
+   * its place in the world (left out: not spatial, a button's click); z its height above the floor (not heard yet).
+   * Its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus).
    */
-  static play(
-    nameOrId: string | number,
-    volume?: number,
-    rateMin?: number,
-    rateMax?: number,
-    loop?: number | boolean,
-    mute?: number | boolean,
-    worldX?: number,
-    worldY?: number,
-    channel?: string | number
-  ): number;
-  static stop(nameOrId: string | number): void;
+  static play(name: string | number, x?: number, y?: number, z?: number): number;
+  /** Stop every voice of a declared sound. */
+  static stop(name: string): void;
   static stopAll(): void;
-  static unload(nameOrId: string | number): void;
+  static unload(name: string): void;
   static unloadMany(names: string[]): void;
   static unloadAll(): void;
   static reset(): void;

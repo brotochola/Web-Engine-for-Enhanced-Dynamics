@@ -81,9 +81,9 @@ class MyEntity extends GameObject {
 
   onCollisionEnter(otherIndex) {
     // Optional callback. One-shot events are where sounds belong.
-    // play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY)
-    // Spatial args (worldX/Y) enable distance attenuation + stereo pan.
-    SoundManager.play('hit', 0.4, 0.9, 1.1, 0, 0, this.x, this.y);
+    // play(name, x, y): the sound's bus, volume and pitch are declared once in the scene's static audios.
+    // x and y (its place in the world) enable distance attenuation + stereo pan.
+    SoundManager.play('hit', this.x, this.y);
   }
 
   onDespawned() {

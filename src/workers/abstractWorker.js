@@ -617,7 +617,7 @@ export class AbstractWorker {
     if (this._bootScripts === null) this.registerCoreClasses();
 
     // Initialize worker-side SoundManager (shared slot SAB + sound ID map)
-    SoundManager.importSoundIdMap(data.audio?.soundIdMap || null);
+    SoundManager._importSoundTable(data.audio?.soundTable || null);
     SoundManager.initializeSlotSAB(data.audio?.slotSAB || null);
     SoundManager.importChannelMap(data.audio?.channelMap || null);
     SoundManager.initializeChannelSAB(data.audio?.channelSAB || null);

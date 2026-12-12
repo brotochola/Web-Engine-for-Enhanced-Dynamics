@@ -180,7 +180,6 @@ const SITES = {
   },
   'Person.die (death blood)': {
     literal: (i) => {
-      void ['dolor1', 'dolor2', 'dolor3', 'dolor4'][(rng() * 4) | 0];
       ParticleEmitter.emit({
         count: Math.floor(10 + rng() * 5), texture: 'blood', x: Transform.x[i], y: Transform.y[i], z: 10,
         angleXY: { min: 0, max: 360 }, speed: { min: 0.7, max: 2 }, vz: { min: 0, max: 4 }, lifespan: 2000,
@@ -315,7 +314,6 @@ const SITES = {
     literal: (i, k) => {
       const hitX = Transform.x[i] + k;
       const hitY = Transform.y[i] - k;
-      void (rng() > 0.5);
       const radius = Collider.radius[i];
       ParticleEmitter.emit({
         count: Math.floor(rng() * radius) + radius * 0.5, x: hitX, y: hitY,
@@ -334,7 +332,6 @@ const SITES = {
     literal: (i, k) => {
       const hitX = Transform.x[i] + k;
       const hitY = Transform.y[i] - k;
-      void (rng() > 0.5);
       ParticleEmitter.emit({
         count: 10 + rng() * 10, x: hitX, y: hitY, z: rng() * SpriteRenderer.getOriginalHeight(i),
         angleXY: { min: 0, max: 360 }, speed: { min: 2, max: 4 }, rotation: { min: 0, max: 360 },
@@ -346,11 +343,11 @@ const SITES = {
     shipped: (i, k) => Rock.onGotShot(i, 1, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'House.onGotShot': {
-    literal: (i, k) => wallHitReference(i, k, false),
+    literal: (i, k) => wallHitReference(i, k),
     shipped: (i, k) => House.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'TallLight.onGotShot': {
-    literal: (i, k) => wallHitReference(i, k, true),
+    literal: (i, k) => wallHitReference(i, k),
     shipped: (i, k) => TallLight.onGotShot(i, 0.1 + k * 0.07, Transform.x[i] + k, Transform.y[i] - k, 0, 0),
   },
   'Tree.onGotShot': {
@@ -382,12 +379,11 @@ const SITES = {
   },
 };
 
-/** House's and TallLight's onGotShot (the lamp post draws its clang's sound first). */
-function wallHitReference(i, k, clang) {
+/** House's and TallLight's onGotShot (AU-2: the lamp post's clang picks its recording without the game's rng()). */
+function wallHitReference(i, k) {
   const damage = 0.1 + k * 0.07;
   const hitX = Transform.x[i] + k;
   const hitY = Transform.y[i] - k;
-  if (clang) void (rng() > 0.5);
   const count = Math.floor(damage * 8) + 3;
   ParticleEmitter.emit({
     count, texture: 'square', x: hitX, y: hitY, z: 20, angleXY: { min: 0, max: 360 }, speed: { min: 1.5, max: 4 },

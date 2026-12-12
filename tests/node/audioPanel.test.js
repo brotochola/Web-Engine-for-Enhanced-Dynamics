@@ -137,7 +137,7 @@ test('the audio panel pools voice rows, filters assets, and keeps a dragged fade
   const panel = new AudioPanel({ scene: { audioMetrics: metrics() } });
   panel.create();
   for (let i = 0; i < 3; i++) {
-    SoundManager.play('boom', 0.8, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+    SoundManager._playAsset('boom', 0.8, 1, 0, 'sfx');
   }
   panel.update();
   panel.update();

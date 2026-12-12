@@ -1165,3 +1165,11 @@ Before it:
 - **World decorations do not sway while the zoom hides them** (E-645): at `preRender.hideDecorationsAtZoom` and under, where
   none is drawn, the particle worker no longer works out the sway of those that hang from no entity. Zoom back in and a looping one is where it would have been; an
   `impulseSway` goes on from where it was.
+- **Each sound is declared once, and `play` takes only where it sounds** (AU-2). `static audios` is an object of
+  `name: url` or `name: { src, channel, volume, pitch, loop }`; `SoundManager.play(name, x, y, z)` replaces the
+  nine-argument `play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY, channel)`, which is gone (no alias).
+  `src` may list several recordings: each play takes one, never the one before. `pitch` is a rate or `[lowest, highest]`.
+  A key, a channel or a value that is not one throws when the scene loads, naming the sound. An array for `static audios`
+  throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
+  the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
+  `path` keys of a manifest entry are gone. `z` is accepted and not heard yet (AU-4).

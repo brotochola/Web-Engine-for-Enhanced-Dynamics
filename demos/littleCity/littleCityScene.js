@@ -206,10 +206,11 @@ export class LittleCityScene extends WEED.Scene {
   };
 
   static audios = {
-    dolor1: '/demos/audios/dolor1.mp3',
-    dolor2: '/demos/audios/dolor2.mp3',
-    dolor3: '/demos/audios/dolor3.mp3',
-    dolor4: '/demos/audios/dolor4.mp3',
+    dolor: {
+      src: ['/demos/audios/dolor1.mp3', '/demos/audios/dolor2.mp3', '/demos/audios/dolor3.mp3', '/demos/audios/dolor4.mp3'],
+      volume: 0.8,
+      pitch: [0.9, 1.1],
+    },
   };
 
   static assets = {

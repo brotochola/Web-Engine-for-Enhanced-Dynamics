@@ -11,6 +11,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Joint } from '../../src/core/joint.js';
 import { Grid } from '../../src/core/grid.js';
 import { SoundManager } from '../../src/core/soundManager.js';
+import { SoundTable } from '../../src/core/soundTable.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
@@ -383,17 +384,23 @@ function bootSounds(names) {
   const sab = new SharedArrayBuffer((SoundManager.HEADER_SIZE + slots * SoundManager.SLOT_SIZE) * 4);
   SoundManager.initializeSlotSAB({ sab, maxSlots: slots });
   const ids = names.map((name) => SoundManager._assignId(name));
+  // AU-2: each name a declared sound of one recording, on bus 0.
+  SoundTable.build(
+    names.map((name) => ({ name, volume: 1, pitchLo: 1, pitchHi: 1, loop: 0 })),
+    names.map(() => 0),
+    ids.map((id) => [id]),
+  );
   return ids;
 }
 
-test('SoundManager.getSoundId gives the id assigned to a name, and -1 for anything else', { concurrency: false }, () => {
+test('SoundManager.getSoundId gives the index of a declared sound, and -1 for anything else', { concurrency: false }, () => {
   const ids = bootSounds(['hit', 'quiet', 'loud']);
   assert.deepEqual(ids, [0, 1, 2]);
   assert.equal(SoundManager.getSoundId('hit'), ids[0]);
   assert.equal(SoundManager.getSoundId('loud'), ids[2]);
   assert.equal(SoundManager.getSoundId('missing'), -1);
   for (const notAName of [undefined, null, 1, {}, ['hit']]) assert.equal(SoundManager.getSoundId(notAName), -1);
-  assert.deepEqual(SoundManager.exportSoundIdMap(), { hit: 0, quiet: 1, loud: 2 });
+  assert.deepEqual(SoundManager._exportSoundTable().assets, { hit: 0, quiet: 1, loud: 2 });
 });
 
 test('SoundManager.unloadMany unloads each named sound and leaves the others', { concurrency: false }, () => {
@@ -403,10 +410,10 @@ test('SoundManager.unloadMany unloads each named sound and leaves the others', {
   assert.equal(SoundManager.getSoundId('soft'), -1);
   assert.equal(SoundManager.getSoundId('hit'), 0);
   assert.equal(SoundManager.getSoundId('loud'), 2);
-  assert.deepEqual(SoundManager.exportSoundIdMap(), { hit: 0, loud: 2 });
+  assert.deepEqual(SoundManager._exportSoundTable().assets, { hit: 0, loud: 2 });
   // Names it does not know are skipped, and a second call is harmless.
   SoundManager.unloadMany(['quiet', 'never-loaded', 'hit']);
-  assert.deepEqual(SoundManager.exportSoundIdMap(), { loud: 2 });
+  assert.deepEqual(SoundManager._exportSoundTable().assets, { loud: 2 });
 });
 
 test('SoundManager.unloadMany ignores a value that is not an array', { concurrency: false }, () => {
@@ -421,8 +428,8 @@ test('SoundManager.unloadMany stops a playing voice of the sound it unloads', { 
   SoundManager._f32[SoundManager.HEADER_MIX_GAIN] = 1;
   SoundManager._f32[SoundManager.HEADER_MASTER_VOL] = 1;
   SoundManager._ensureLevelsSab();
-  SoundManager.play('hit', 1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
-  SoundManager.play('quiet', 1, 1, 1, 0, 0, Number.NaN, Number.NaN, 'sfx');
+  SoundManager.play('hit');
+  SoundManager.play('quiet');
   assert.equal(SoundManager.getActiveSlotCount(), 2);
   SoundManager.unloadMany(['hit']);
   assert.equal(SoundManager.getActiveSlotCount(), 1);

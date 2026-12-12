@@ -10,7 +10,6 @@ const {
   LightEmitter,
   ShadowCaster,
   ParticleEmitter,
-  rng,
   randomColor,
   Flash,
   SoundManager,
@@ -91,8 +90,7 @@ export class TallLight extends GameObject {
 
   /** A bullet hit lamp post i: a metal clang, sparks where it hit, and a short flash. */
   static onGotShot(i, damage, hitX, hitY, ownerId, shooterEntityType) {
-    const impactSound = rng() > 0.5 ? 'bala_golpea_metal' : 'bala_golpea_metal_2';
-    SoundManager.play(impactSound, 0.25, 0.9, 1.15, 0, 0, hitX, hitY, 'bullet_hits');
+    SoundManager.play('bala_golpea_metal', hitX, hitY);
 
     // As many chips as the damage, from 20 px up, and a short flash.
     const count = Math.floor(damage * 8) + 3;

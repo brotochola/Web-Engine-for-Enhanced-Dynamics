@@ -252,7 +252,7 @@ class Scene extends SceneCore {
   // Static declarations - override these in subclasses (static config too: Scene.config itself is the running scene's,
   // SceneCore's getter)
   static assets = {};
-  static audios = [];
+  static audios = {}; // AU-2: name → url or { src, channel, volume, pitch, loop }
   static entities = []; // [[EntityClass, poolSize], ...]
   static sharedResources = []; // [[SharedResourceClass, schema], ...]
   static queries = []; // [[ComponentClass, ...], ...] custom active queries to precompute
@@ -317,7 +317,7 @@ class Scene extends SceneCore {
     this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
     this._assetLoads = null;
-    this.audioUrls = this.constructor.audios || [];
+    this.audioUrls = this.constructor.audios || {};
     this.loadedAudioNames = [];
     /**
      * N-312: the scene's own files (`static assets = { files }`) by name, as each entry reads it (an ArrayBuffer, a
@@ -2003,29 +2003,8 @@ class Scene extends SceneCore {
   }
 
   async preloadAudios(audioManifest) {
-    if (!audioManifest || (Array.isArray(audioManifest) && audioManifest.length === 0)) {
-      return [];
-    }
-
     await SoundManager.loadManifest(audioManifest);
-
-    const names = [];
-    if (Array.isArray(audioManifest)) {
-      for (let i = 0; i < audioManifest.length; i++) {
-        const entry = audioManifest[i];
-        if (!entry) continue;
-        if (typeof entry === 'string') names.push(entry);
-        else if (entry.name) names.push(entry.name);
-        else if (entry.id) names.push(entry.id);
-      }
-      return names;
-    }
-
-    if (typeof audioManifest === 'object') {
-      return Object.keys(audioManifest);
-    }
-
-    return names;
+    return audioManifest ? Object.keys(audioManifest) : [];
   }
 
   /**

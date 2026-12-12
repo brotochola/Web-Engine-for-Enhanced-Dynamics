@@ -663,17 +663,7 @@ export class AudioPanel extends DebugPanel {
     const play = createButton('Play', '', () => {
       if (!play._name) return;
       const pitch = play._pitch > 0 ? play._pitch : 1;
-      SoundManager.play(
-        play._name,
-        play._volume,
-        pitch,
-        pitch,
-        play._loop ? 1 : 0,
-        0,
-        Number.NaN,
-        Number.NaN,
-        play._channel,
-      );
+      SoundManager._playAsset(play._name, play._volume, pitch, play._loop, play._channel);
     });
     const stop = createButton('Stop', '', () => SoundManager.stopSlot(stop._slot));
     root.append(slot, name, bus, vol, progress.root, loop, play, stop);
@@ -762,7 +752,7 @@ export class AudioPanel extends DebugPanel {
     const size = document.createElement('span');
     const state = elem('span', 'debug-ui-audio-state');
     const play = createButton('Play', '', () => {
-      if (play._name) SoundManager.play(play._name, 1);
+      if (play._name) SoundManager._playAsset(play._name, 1, 1, 0, play._channel);
     });
     const stop = createButton('Stop', '', () => {
       if (stop._name) SoundManager.stop(stop._name);
@@ -784,6 +774,8 @@ export class AudioPanel extends DebugPanel {
     row.state.title = asset.error || '';
     row.play.disabled = asset.state !== 'ready';
     row.play._name = asset.name;
+    const bus = this._assetBus.get(asset.id);
+    row.play._channel = bus && bus !== '—' ? bus : '';
     row.stop._name = asset.name;
   }
 

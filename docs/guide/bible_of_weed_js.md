@@ -38,7 +38,7 @@ Every scene defines:
 
 - `static config` (engine settings)
 - `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
-- `static audios` (optional)
+- `static audios` (optional: each sound once, with its bus, volume, pitch and recordings; see "Sound")
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
@@ -2094,12 +2094,10 @@ WEED.normalizeAngle(angle)              // into [0, 2π]
 WEED.dot2(ax, ay, bx, by)               // ax*bx + ay*by
 WEED.randomUnitCS(out)                  // out.c, out.s = cos/sin of a random angle
 
-// Sound (works from both main thread and workers)
-WEED.SoundManager.play('hit', 0.8);                         // name, volume
-WEED.SoundManager.play('step', 0.5, 0.9, 1.1);             // random pitch 0.9–1.1
-WEED.SoundManager.play('engine', 1, 1, 1, 1);               // loop=1
-WEED.SoundManager.play('explosion', 1, 1, 1, 0, 0, x, y);  // spatial (worldX, worldY)
-WEED.SoundManager.stop('engine');
+// Sound (works from both main thread and workers): each sound is declared once in the scene's static audios
+WEED.SoundManager.play('click');                            // not spatial
+WEED.SoundManager.play('explosion', x, y);                  // its place in the world: pan and fade
+WEED.SoundManager.stop('engine');                           // every voice of it
 WEED.SoundManager.setMasterVolume(0.7);
 WEED.SoundManager.setMuted(true);                           // until setMuted(false): the next scene stays muted
 // Scene switches call SoundManager.reset() and keep the AudioContext alive.
@@ -2958,15 +2956,26 @@ audio: {
 - `maxVoices` is the most sounds that can play at once on that bus. A value below 1 or a missing one uses 128. The default `main` bus uses 32.
 - `compressor` is per bus. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
 
-Pick the bus with the last argument of `play`:
+Each sound is declared once in the scene's `static audios`, with its bus and the rest; `play` takes only where it is:
 
 ```javascript
-// play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY, channelName?)
-WEED.SoundManager.play('shot', 0.8, 0.95, 1.05, 0, 0, NaN, NaN, 'sfx');
-WEED.SoundManager.play('theme', 1, 1, 1, 1, 0, NaN, NaN, 'music');
+static audios = {
+  click: '/audio/click.mp3',                                        // bus 0, volume 1, pitch 1
+  shot: { src: '/audio/shot.mp3', channel: 'sfx', volume: 0.8, pitch: [0.95, 1.05] },
+  cry: { src: ['/audio/cry1.mp3', '/audio/cry2.mp3', '/audio/cry3.mp3'], channel: 'sfx' },
+  theme: { src: '/audio/theme.mp3', channel: 'music', loop: true },
+};
+
+// play(name, x, y, z): x and y its place in the world (left out: not spatial), z its height (not heard yet)
+WEED.SoundManager.play('shot', this.x, this.y);
+WEED.SoundManager.play('theme');
 ```
 
-It returns the slot, or -1 when nothing played (sound not loaded, bus name not declared, spatial source too far off screen, or the sound was dropped). Leave `worldX`/`worldY` as `NaN` for a non-spatial sound.
+- `src` with several recordings plays one of them each time, never the same twice in a row.
+- `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
+- A key, a bus or a value that is not one throws when the scene loads, naming the sound.
+
+`play` returns the slot, or -1 when nothing played (sound not declared, spatial source too far off screen, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
 When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 
