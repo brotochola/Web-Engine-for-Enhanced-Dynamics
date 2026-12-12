@@ -29477,7 +29477,7 @@
       "id": "N-571",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "An isometricPrism picture of a building seen front-on gets no prism, or a wrong one without a warning: its outline cannot tell the wall's height from the roof's depth",
       "aliases": [
@@ -29487,7 +29487,9 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-571"
       ],
-      "records": [],
+      "records": [
+        "R-2529"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
       "next": "Infer nothing and warn when the bottom contour is level or nearly so. The owner says when."
@@ -53967,6 +53969,18 @@
       "title": "Each sound declared once; play(name, x, y, z)",
       "verdict": "kept",
       "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
+    },
+    {
+      "id": "R-2529",
+      "date": "2026-12-12",
+      "time": "23:47",
+      "timeFrom": "recorded",
+      "title": "Front-on isometricPrism frames: no prism and a warning",
+      "verdict": "kept",
+      "text": "Fixed (Node, 2026-12-12; no speed claim: load time only). `inferPrism` now gives no prism when a side of the bottom contour (front corner to a floor corner) is within 3° of level or has no columns (`LEVEL_DEGREES`, half a row of raster slack), returning `{ footprint: null, frontOn: true }` with no maps written; `readSheet` warns once per sheet naming the frames and the ways out (draw it turned 4° or more, or `shadowCaster.setBox`/`addLevel`/`setHull`: the sheet's json has no height to point to yet, so the plan's \"a footprint and a height in the json\" is not offered).\n\nThe 10 x 3 m house (30 px/m, walls 3 m, the 2:1 camera and the barn's, three sub-pixel offsets): 0-3° and 87-90° now frontOn; 4-86° read 85-101 % of the area, heights within 14 %. Before: 1-3° read 69-86 % and up to 30 % too high, 87-89° silently. The three demo pictures (barn45, brickBuilding, cornerHouse) and the synthetic fixtures read bit for bit as before, maps included (goldens from origin/main in the tests).\n\nWhy: a front-on silhouette is a rectangle whose columns hold wall height plus roof depth, and no reading of the alpha separates them; warning beats a wrong solid.",
+      "commits": [
+        "af4cac9"
+      ]
     }
   ],
   "leads": [
