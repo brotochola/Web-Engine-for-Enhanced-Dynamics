@@ -28984,7 +28984,7 @@
       "id": "E-597",
       "kind": "speed",
       "area": "logic",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The facing pass is about half of Predator crowd's logic and reads about 14 columns an entity: a pass that skips the entities whose velocity and facing did not change, or fewer columns",
       "aliases": [
@@ -28995,11 +28995,12 @@
       "records": [
         "R-2496",
         "R-2500",
-        "R-2501"
+        "R-2501",
+        "R-2505"
       ],
       "result": "",
       "statusText": "Seen 2026-12-10 in N-548's traces (about 100 ms/s over both logic workers at the crowd's 3 times the people). Logic is not that scene's critical path, so it waits.",
-      "next": "Count how many entities a frame keep both their velocity and their facing; a kernel with the columns out of cache (40 000 entities) before any scene. Later, from the SIMD read (2026-12-11, SIMD_PLAN.md): the \"keeps its direction\" test four entities a step, about 0.1 ms of logic."
+      "next": "Done (R-2505)."
     },
     {
       "id": "N-558",
@@ -29886,7 +29887,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2474"
+        "R-2474",
+        "R-2502"
       ],
       "result": "Predator's big fight: pre-render 10.81 to 6.41 ms, renderer 8.56 to 5.58, logic 11.25 to 8.55, physics 12.05 to 9.43, spatial 7.45 to 6.29; GTX 1650 2.1 to 2.9 ms at full clock. One shot a frame is cheaper too. src -2 000 code lines, C -2 459, tests -7 434, the bundle -28 KB.",
       "statusText": "Done 2026-12-11. Left open: the lamp's halo over a particle (N-640), the unused rings' textures (E-647), the particle worker's free time (E-646).",
@@ -30196,16 +30198,18 @@
         "share the particle worker"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2507"
+      ],
       "result": "",
       "statusText": "The owner's question, 2026-12-11. What is left in it: decorations' sway and lists, the decals' landings and stamps, RigidBody.speed. In Predator's big fight it takes 3.7 ms a step (decorations, mostly), in a scene without them next to nothing.",
-      "next": "Three candidates, none measured: (1) a part of spatial's neighbour search (its longest worker in Predator's calm); (2) a part of pre-render, such as the casters' or the lamps' lists; (3) no particle worker at all where it has nothing to do, its work shared out, for machines of 4 cores. Start with a trace of who waits for whom in Predator and in a scene of one kind of load."
+      "next": "Measure spatial.numberOfSpatialWorkers 3 in Boids first (spatial STEP_MS and the critical path, runFramePhase): it does what candidate (1) would. Any work given to the particle worker must wake it by a notify: it starts 16 ms late on a third of Predator's frames (R-2507)."
     },
     {
       "id": "E-647",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "On WebGL every ring of a particle layer has its textures, also those of a thread that never emits: about 9.5 MB a ring at 100 000 particles",
       "aliases": [
@@ -30214,17 +30218,18 @@
       ],
       "refs": [],
       "records": [
-        "R-2499"
+        "R-2499",
+        "R-2504"
       ],
       "result": "",
       "statusText": "Found in the review of DX-ONEEMIT, 2026-12-11. A layer has one ring for the main thread and one for each logic worker; most scenes emit from one of them.",
-      "next": "Make a ring's textures at its first emit, if the frame they are made in does not hitch (an empty texture of that size, then rows as they come); on WebGPU the same for its buffers."
+      "next": "Done on WebGL (R-2504). Open: WebGPU still sizes its buffers at once (Pixi's Buffer is made over the shared array)."
     },
     {
       "id": "N-640",
       "kind": "bug",
       "area": "particle",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A lamp's halo (or any soft pixel of an entity) that stands in front of a particle is drawn under it",
       "aliases": [
@@ -30235,11 +30240,12 @@
       "refs": [],
       "records": [
         "R-2492",
-        "R-2498"
+        "R-2498",
+        "R-2503"
       ],
       "result": "",
       "statusText": "Seen in the films of DX-ONEEMIT, 2026-12-11 (the zenithal particle scene: blood in the air near the lamp loses its glow). The particles are drawn after the entities and test the place mark, which holds only pixels of alpha 0.5 and up; the CPU particles stood in the painter's queue and the halo was drawn over them. In the guide and in NEXT_RELEASE.md.",
-      "next": "The halos in a draw of their own after the particles, tested against the place mark (they are additive, so their order among themselves does not matter): only while a sorted layer has live particles and a halo is near them. Measure its draw in Predator's night fight."
+      "next": "Done (R-2503). Not done: the halos split by the particles' box, which would spare the full mark; it needs the box in the sprites' colour program."
     },
     {
       "id": "E-650",
@@ -30300,10 +30306,12 @@
         "ring rows long-lived smoke"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2506"
+      ],
       "result": "",
       "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
-      "next": "Either carry a live emit's row forward when the writer reaches it (each recipe has its own seed, so its particles stay the same; the decals' reader must not stamp it twice, and soft particles keep their order), or two rings a thread by lifespan. 176 bytes a row: 121 600 rows are 21 MB a thread, 32 500 are 6."
+      "next": "The owner decides: it only helps a battle's opening storm (R-2506: Predator's first 1-9 s lose about 150 000 emits a ring, none after; 32 500 live in a ring of 32 768, and the 65 536-particle draw limit is passed in the same seconds). If built: carry a live emit's row forward when the writer reaches it (each recipe has its own seed; the decals' reader must not stamp it twice; soft particles keep their order)."
     },
     {
       "id": "DX-GPUBULLETS",
@@ -53722,6 +53730,71 @@
       "commits": [
         "2166742"
       ]
+    },
+    {
+      "id": "R-2502",
+      "date": "2026-12-12",
+      "time": "14:13",
+      "timeFrom": "recorded",
+      "title": "DX-ONEEMIT's last films: waterAndBoxes, Misty Field (WebGL and WebGPU), GPU Galaxy and Blastforge chaos=3 old against new, no change",
+      "verdict": "note",
+      "text": "**The four demos nobody had filmed old against new after DX-ONEEMIT, filmed: no change but chance.** Old = d76eda6d (before DX-ONEEMIT), new = main at 91b4726f, installed Chrome on the GTX 1650, CDP screencast, about 60 fps both sides, no page error.\n\n- **waterAndBoxes** (WebGL): the same water, the same waves' look; the surface differs only where the two runs' bodies fell.\n- **mistyField**, WebGL and WebGPU: the same fire, embers, smoke, mist and light; the crowd stands elsewhere (its walk is random).\n- **gpuGalaxy** (mouse moved through it): the same arms, colours and trails; the caption reads \"4 194 304 drawn at most\" where it read 4 194 432.\n- **blastforge ?chaos=3**: the same fire, smoke, embers, debris and craters.\n\nNothing to show the owner: none changed."
+    },
+    {
+      "id": "R-2503",
+      "date": "2026-12-12",
+      "time": "14:43",
+      "timeFrom": "recorded",
+      "title": "N-640 merged and fixed: a halo far from the particles shone through the tree in front of it; the halos' pass costs 0.1-0.3 ms of GTX 1650 a frame",
+      "verdict": "kept",
+      "text": "**N-640 merged (PR 13, e1a4f3db) and fixed: a halo far from the particles shone through what stood in front of it.**\n\n**Films, old (631b7114) against the merge, installed Chrome, GTX 1650:** the zenithal particle scene (WebGL and WebGPU): the lamp's glow is now over the blood behind it, as the owner asked (R-2492). Predator by night (with and without light3d, WebGL and WebGPU), LPC Blast by night, and Predator with `?lightGlow=add` as the control: the same look, but for the moment each explosion was caught. LPC Blast cannot run on WebGPU (its ground's look shader is GLSL only).\n\n**The defect, found with a probe** (Predator `?hour=22&crowd=0.05`, the free camera on a lamp standing just behind a jacaranda): with no particle on screen the crown hides the lamp's halo, old and merge alike; one burst of particles 450 px to the left, and on the merge the halo glows pink over the crown. The halos' draw after the particles tests the place mark's depth, and the mark held only the sprites near the particles (its box), so a halo anywhere else had nothing in front of it. With light3d the pixel depth holds every sprite: no defect there (same probe).\n\n**The fix:** while the halos are drawn after the particles, the mark covers every sprite of the view (sortedParticles.js), and the halos' draw (and that full mark) runs only while a light in view has a halo (PixiLighting.glowsInView, counted in its visible lights' loop), so a scene without halos (by day) pays neither. Test: sortedParticles.test.js (the mark's box over the view with halos in view, near the particles without; no halos' draw with no halo in view); it fails without the fix.\n\n**GPU, ms a frame in draws** (glFrameRecorder --gpu-draws, GTX 1650, WebGL, medians; scaled = ms x clock / 1500 MHz):\n\n| Predator, 3 s windows | old (631b7114) | merge (e1a4f3db) | fix (de7c7ea3) |\n|---|---|---|---|\n| night fight, 3 rounds (sitting 1) raw / scaled | 5.019 / 2.455 | 5.308 / 2.622 | |\n| night fight + light3d, 3 rounds raw / scaled | 5.163 / 3.872 | 5.424 / 3.960 | |\n| night fight, 2 rounds (sitting 2) raw / scaled | 4.986 / 2.319 | 5.179 / 2.486 | 5.247 / 2.649 |\n| `?hour=22` calm, 2 rounds raw / scaled | 5.148 / 1.594 | 5.233 / 1.805 | 5.275 / 2.030 |\n\nThe GTX 1650 sat at 450-1155 MHz and about 35 % busy in every window: the driver lowers the clock to the work, so the raw ms barely move and the scaled ms follow the clock as much as the work. Read together: the merge's halos after the particles cost about 0.1-0.3 ms raw a frame (+3-6 %), and the full mark about 0.05 more. No frame waits on the GPU here (the renderer's STEP_MS is CPU work).\n\n**Not done:** the halos split by the particles' box (those near the particles after them, the rest in the sprites' draw), which would need no full mark; it needs the box in the sprites' colour program, whose uniform group every sprite program shares.",
+      "commits": [
+        "e1a4f3db",
+        "de7c7ea3"
+      ]
+    },
+    {
+      "id": "R-2504",
+      "date": "2026-12-12",
+      "time": "14:44",
+      "timeFrom": "recorded",
+      "title": "E-647 merged; the first send's allocation costs about 1.1 ms once a ring, for 9.6 MB of video memory a ring that never emits",
+      "verdict": "kept",
+      "text": "**E-647 merged (PR 14, c2e63ecc); the first send's allocation timed: about 1.1 ms once, on the frame a ring first emits, for about 9.6 MB of GPU memory each ring that never emits.**\n\n**The hitch** (scratch e647hitch.mjs: raw WebGL2 in the installed Chrome, GTX 1650, D3D11; one ring at 100 000 particles: a words texture R32UI 2048 x 512, 4 MB, and a recipes texture RGBA32UI 1024 x 352, 5.6 MB; each trial fresh textures, the send one row of each, a draw that reads both, then gl.finish(); 25 trials a side, alternated, 2 rounds, 2026-12-12 14:43-14:44):\n\n| | storage at load (before) | storage at the first send (E-647) |\n| --- | --- | --- |\n| first send, median (p90), round 1 | 0.3 (0.3) ms | 1.4 (1.6) ms |\n| first send, median (p90), round 2 | 0.3 (0.4) ms | 1.5 (1.6) ms |\n\nSo the storage costs about 1.1-1.2 ms, once a ring, on the Pixi worker's frame that first sends its rows: well under a frame at 60 Hz (Pixi's frame is 3-4 ms in Predator by night). Before, the same cost was paid at load for every ring, also the threads that never emit. **Kept.** WebGPU still sizes its buffers at once (Pixi's Buffer is made over the shared array): open.",
+      "commits": [
+        "c2e63ecc"
+      ]
+    },
+    {
+      "id": "R-2505",
+      "date": "2026-12-12",
+      "time": "14:47",
+      "timeFrom": "recorded",
+      "title": "E-597 measured: Predator crowd's logic STEP_MS - WAIT_MS 1.48 -> 1.02 ms (-31 %, 3 pairs of 4); kernel at 40 000 out of cache 0.95 -> 0.26 ms",
+      "verdict": "kept",
+      "text": "**E-597 measured on the owner's PC: Predator crowd's logic STEP_MS - WAIT_MS 1.48 -> 1.02 ms (-31 %, 3 pairs of 4); the 40 000-entity kernel with the columns out of cache 0.95 -> 0.26 ms. Kept (merged 751049e5).**\n\n**Kernel** (directionalSpriteMicrobench --n 40000, Node, this PC, 2026-12-12 14:43; `--cold` sweeps 32 MB between frames so the columns come from memory, as in a worker that touched other data; median of 7 runs of 60 frames, range in brackets; 2 rounds):\n\n| ms a frame, 40 000 entities | cold, round 1 | cold, round 2 | warm, round 1 | warm, round 2 |\n| --- | --- | --- | --- | --- |\n| ds4: everyone moves (resolved) | 1.311 (1.285-1.484) | 1.278 | 1.491 | 1.510 |\n| ds4still: 31 of 32 stand, resolved (the pass before E-597) | 0.964 (0.950-0.970) | 0.942 | 1.082 | 1.088 |\n| stand5: the logic worker's stand skip (E-597) | **0.257** (0.250-0.260) | **0.254** | **0.398** | **0.392** |\n| still3: the floor (a pass that reads one column) | 0.149 | 0.173 | 0.313 | 0.279 |\n\nstand5 gives the same directions, animation states and flips as ds4still (checked in the kernel). Cold: -0.70 ms for 40 000 entities, about 17 ns an entity; it reads 5 columns of a standing entity where the full resolve read about 12.\n\n**Scene** (runPredatorAbab --vs 3ab1132d --hyp-rev 2166742d --full-rev --pairs 4 --owner logic --query crowd=2.5, `--src`, installed Chrome, both sides from the same save, 10 s warm-up, 10 s measured, 2026-12-12 14:44-14:47). Logic STEP_MS - WAIT_MS, ms (logic0 / logic1):\n\n| pair | before | E-597 |\n| --- | --- | --- |\n| 1 | 1.34 / 1.33 | 1.64 / 1.21 |\n| 2 | 1.69 / 1.51 | 1.03 / 0.99 |\n| 3 | 1.48 / 1.41 | 0.96 / 0.96 |\n| 4 | 1.47 / 1.41 | 1.01 / 0.98 |\n| tool's median | 1.477 | **1.020** (-31 %) |\n\nLoad keys equal (38 002 bodies, 38 002 entities in view, 19 348 / 19 345 entities processed a worker). The other workers within noise (spatial 4.76 -> 4.79, preRender 3.62 -> 3.74, renderer 2.08 -> 2.08 ms). The tool says \"below the 6 ms floor, not judged\": the logic worker in Predator crowd is under 2 ms. Three pairs of four, 30-35 % each, with the kernel saying the same: kept without more pairs. Pair 1's logic0 (1.64) is the one exception.",
+      "commits": [
+        "751049e5",
+        "7b0b22c8"
+      ]
+    },
+    {
+      "id": "R-2506",
+      "date": "2026-12-12",
+      "time": "14:53",
+      "timeFrom": "recorded",
+      "title": "E-652 counted: emits are written over only in a battle's first seconds, about 150 000 a ring; there a long emit holds the ring, so carrying live rows forward would save most of them",
+      "verdict": "note",
+      "text": "**E-652's premise counted in Predator: emits are written over only in a battle's first seconds (1-9 s in the fight, 1-4 s calm), about 150 000 a ring, then none. There a long-lived emit does hold the ring (the 2026-12-11 count: 121 600 emits from the oldest alive to the newest, 32 500 of them alive), so carrying the live rows forward would save most of them, not all (32 500 live in a ring of 32 768). In the same seconds the ring's draw limit (65 536 particles) is passed too. After them, nothing to save.**\n\n**How** (scratch e652count.mjs: installed Chrome, `--src`, Predator, GpuParticles.stats('entities') a second at a time; OVERFLOW counts an emit made while the ring, from its oldest live emit to its newest, is full; 2026-12-12 14:47-14:53). Each thread that emits has a ring of 32 768 emits and draws 65 536 particles.\n\n| Predator | emits a second a ring | particles a second a ring | emits written over |\n| --- | --- | --- | --- |\n| `crowd=2.5`, seconds 20-50 | 1-2 | 8-17 | 0 |\n| `crowd=2.5&mix=1` (the fight), seconds 20-50 | about 2 000 | about 16 500 | 0 |\n| `crowd=1`, seconds 20-50 | 7-11 | 45-85 | 0 (none since the load) |\n| `crowd=2.5&mix=1`, seconds 0-30 from the load | 22 600-23 100 on average (so about 70 000 in seconds 1-9) | 160 000-164 000 on average | 145 000 and 153 000 (the two rings), all in seconds 1-9: 13 800-24 700 a second, then 0 |\n| `crowd=2.5`, seconds 0-30 from the load | 4 600-4 700 on average | 31 000 on average | 28 800 and 30 000, all in seconds 1-4, then 0 |\n\nBoth warnings show in those seconds: \"wrote over emits whose particles were still alive\" and \"more particles alive in view than this ring draws (65536)\". **So:** the change would only help a battle's opening storm, where the draw limit cuts the oldest particles anyway; whether the lost blood and smoke show on screen there was not looked at. The scene can also avoid it with fewer, larger emits in its opening, or a larger `maxParticles`. Left open for the owner: building it buys the first seconds of a storm and nothing after them."
+    },
+    {
+      "id": "R-2507",
+      "date": "2026-12-12",
+      "time": "14:51",
+      "timeFrom": "recorded",
+      "title": "E-646 premise: the particle worker works 0.02-0.34 ms a frame and starts 16 ms late on a third of Predator's frames; the renderer gates Predator, spatial gates Boids",
+      "verdict": "note",
+      "text": "**E-646's premise numbers: the particle worker works 0.07 ms a frame in Predator crowd, 0.34 in the fight, 0.02 in Boids; it starts its frame about 16 ms late on 37 % of Predator's frames and on all of Boids'. The worker that gates the frame is the renderer in Predator (61-70 % of frames) and spatial in Boids (78 %).**\n\nrunFramePhase (installed Chrome, `--src`, 15 s warm-up, 6 s captured, 360 frames, 2026-12-12 14:50-14:51). \"Gates\" = the frames on which that worker finished last; \"finish\" = its end after the main thread's frame start.\n\n| | Predator `crowd=2.5` | Predator `crowd=2.5&mix=1` (fight) | Boids |\n| --- | --- | --- | --- |\n| critical path p50 / p95, ms | 11.39 / 16.49 | 7.03 / 17.50 | 5.93 / 18.08 |\n| who gates (share of frames) | renderer 61 %, particle 13 %, preRender 12 % | renderer 70 %, particle 9 %, spatial 6 % | spatial0 43 %, spatial1 35 % |\n| particle worker: work a frame p50 (p95) | 0.07 (0.11) ms | 0.34 (0.70) ms | 0.02 (0.03) ms |\n| particle worker: frames it starts over 4 ms late | 133 of 360 | 91 of 360 | 343 of 360 |\n| particle worker: frames it skipped | 105 | 83 | 63 |\n| spatial finish p50 (2 workers) | 5.8-6.0 ms | 1.8-1.9 ms | 5.8 ms |\n| preRender finish p50 | 9.25 ms | 5.23 ms | 1.54 ms |\n\n**Read:** the particle worker's \"gates\" are not work: it wakes about 16 ms after the frame starts and then works for 0.1 ms (likely a wait of 1 ms or more, which sleeps about 15 ms on Windows; its wait was not read). So work given to it must wake it by a notify, or it would be a frame late. Candidate (1), a third of spatial's neighbour search, is the one that would shorten a gating worker (Boids; Predator's calm has spatial at 6 ms under the renderer's 11): it is the same as `spatial.numberOfSpatialWorkers: 3` on a machine with a spare core, so that setting is the first thing to measure (Boids, spatial's STEP_MS and the critical path), before giving the particle worker any of spatial's work. Candidate (2), a part of pre-render, matters only in Predator's calm (preRender gates 12 %). The renderer, which gates most of Predator's frames, cannot be shared out."
     }
   ],
   "leads": [
