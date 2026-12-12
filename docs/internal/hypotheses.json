@@ -24374,7 +24374,8 @@
         "R-1501",
         "R-1508",
         "R-1513",
-        "R-1518"
+        "R-1518",
+        "R-2508"
       ],
       "refs": [],
       "id": "SST-14",
@@ -53795,6 +53796,15 @@
       "title": "E-646 premise: the particle worker works 0.02-0.34 ms a frame and starts 16 ms late on a third of Predator's frames; the renderer gates Predator, spatial gates Boids",
       "verdict": "note",
       "text": "**E-646's premise numbers: the particle worker works 0.07 ms a frame in Predator crowd, 0.34 in the fight, 0.02 in Boids; it starts its frame about 16 ms late on 37 % of Predator's frames and on all of Boids'. The worker that gates the frame is the renderer in Predator (61-70 % of frames) and spatial in Boids (78 %).**\n\nrunFramePhase (installed Chrome, `--src`, 15 s warm-up, 6 s captured, 360 frames, 2026-12-12 14:50-14:51). \"Gates\" = the frames on which that worker finished last; \"finish\" = its end after the main thread's frame start.\n\n| | Predator `crowd=2.5` | Predator `crowd=2.5&mix=1` (fight) | Boids |\n| --- | --- | --- | --- |\n| critical path p50 / p95, ms | 11.39 / 16.49 | 7.03 / 17.50 | 5.93 / 18.08 |\n| who gates (share of frames) | renderer 61 %, particle 13 %, preRender 12 % | renderer 70 %, particle 9 %, spatial 6 % | spatial0 43 %, spatial1 35 % |\n| particle worker: work a frame p50 (p95) | 0.07 (0.11) ms | 0.34 (0.70) ms | 0.02 (0.03) ms |\n| particle worker: frames it starts over 4 ms late | 133 of 360 | 91 of 360 | 343 of 360 |\n| particle worker: frames it skipped | 105 | 83 | 63 |\n| spatial finish p50 (2 workers) | 5.8-6.0 ms | 1.8-1.9 ms | 5.8 ms |\n| preRender finish p50 | 9.25 ms | 5.23 ms | 1.54 ms |\n\n**Read:** the particle worker's \"gates\" are not work: it wakes about 16 ms after the frame starts and then works for 0.1 ms (likely a wait of 1 ms or more, which sleeps about 15 ms on Windows; its wait was not read). So work given to it must wake it by a notify, or it would be a frame late. Candidate (1), a third of spatial's neighbour search, is the one that would shorten a gating worker (Boids; Predator's calm has spatial at 6 ms under the renderer's 11): it is the same as `spatial.numberOfSpatialWorkers: 3` on a machine with a spare core, so that setting is the first thing to measure (Boids, spatial's STEP_MS and the critical path), before giving the particle worker any of spatial's work. Candidate (2), a part of pre-render, matters only in Predator's calm (preRender gates 12 %). The renderer, which gates most of Predator's frames, cannot be shared out."
+    },
+    {
+      "id": "R-2508",
+      "date": "2026-12-12",
+      "time": "18:53",
+      "timeFrom": "recorded",
+      "title": "SST-14 timed: warm first frame Predator by night -7 %, the barrio -4 %; boot scripts -12/-14 %; cold a tie",
+      "verdict": "kept",
+      "text": "**SST-14 (PR 22, origin/claude/sst14-worker-graph 1d387d64) timed on the main PC: warm source visits start faster, Predator by night's first frame 1 862 -> 1 729 ms (-7 %), the barrio 3 211 -> 3 077 (-4 %); logic0's `boot scripts` 1 400 -> 1 236 (-12 %) and 1 827 -> 1 576 (-14 %). Cold visits: Predator 2 189 -> 2 304 (+5 %), the barrio 4 230 -> 4 185 (a tie).**\n\nSitting 2026-12-12, the main PC on AC, source build, tests/bench/loadWaterfall.mjs (headed, 1920x1080, --visits cold,warm, 3 runs a call), main 0f2b8cea against the branch through `--root` (a worktree of 1d387d64), alternated, 3 rounds: 9 visits of each kind a side. Medians, ms after loadScene:\n\n| scene | visit | first draw main | first draw SST-14 | logic0 boot scripts main | SST-14 |\n| --- | --- | --- | --- | --- | --- |\n| Predator light3d=1&hour=22 | warm | 1 862 | 1 729 | 1 400 | 1 236 |\n| Predator light3d=1&hour=22 | cold | 2 189 | 2 304 | 1 492 | 1 356 |\n| Buenos Aires hour=22 | warm | 3 211 | 3 077 | 1 827 | 1 576 |\n| Buenos Aires hour=22 | cold | 4 230 | 4 185 | 2 015 | 1 750 |\n\nEvery warm visit of the branch beat main's median in Predator (9 of 9) and 8 of 9 in the barrio. Cold visits swing (a third of them 3.4-3.5 s in Predator and 7.3-7.4 s in the barrio on both sides, the first visit of each call): the boot scripts still end earlier there, the first frame does not follow because something else is on the cold critical path. The bundle does not see SST-14 (its workers fetch nothing)."
     }
   ],
   "leads": [
