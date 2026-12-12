@@ -1,11 +1,12 @@
 // soundTable.js — the scene's sounds, each declared once in `static audios` (AU-2).
 //
-// `static audios = { name: url, name: { src, channel, volume, pitch, loop } }`. `src` is one url or several: each play
-// picks one, never the one before. The table is plain typed arrays the main thread builds at load and every worker
-// copies at boot, so play(name, x, y, z) only looks the name up.
+// `static audios = { name: url, name: { src, channel, volume, pitch, loop, minMsBetweenPlays } }`. `src` is one url or
+// several: each play picks one, never the one before. The table is plain typed arrays the main thread builds at load and
+// every worker copies at boot, so play(name, x, y, z) only looks the name up. What every thread must see at once, when
+// the sound last sounded and how loud (AU-3), is in a shared buffer they all hold.
 
 /** The keys a declared sound takes: any other throws when the scene loads. */
-const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop']);
+const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsBetweenPlays']);
 
 /** Int32 fields of one sound: its first recording in `variants`, how many, its bus, loop (0/1), the last one picked. */
 export const SOUND_START = 0;
@@ -14,8 +15,14 @@ export const SOUND_CHANNEL = 2;
 export const SOUND_LOOP = 3;
 export const SOUND_LAST = 4;
 export const SOUND_INTS = 5;
-/** Float64 fields of one sound: volume, lowest pitch, highest pitch. */
-export const SOUND_DOUBLES = 3;
+/** Float64 fields of one sound: volume, lowest pitch, highest pitch, its minimum time between plays (NaN: not declared). */
+export const SOUND_DOUBLES = 4;
+export const SOUND_MIN_MS = 3;
+/**
+ * The shared words of one sound (AU-3): the output frame its last play started at (Int32, by the mixer's clock) and that
+ * play's volume (Float32, -1 before the first). One pair for the whole game, so a play on any thread counts for every other.
+ */
+export const SOUND_LIVE_WORDS = 2;
 
 function fail(name, what) {
   throw new Error(`WeedJS: static audios.${name} ${what}`);
@@ -29,25 +36,26 @@ function positiveNumber(name, key, value) {
 }
 
 /**
- * The declarations of `manifest` checked: [{ name, srcs, channel (bus name or ''), volume, pitchLo, pitchHi, loop }].
+ * The declarations of `manifest` checked: [{ name, srcs, channel (bus name or ''), volume, pitchLo, pitchHi, loop, minMs
+ * (NaN when not declared) }].
  * A key, a src or a value that is not one throws, naming the sound.
  */
 export function parseSoundDeclarations(manifest) {
   const out = [];
   if (!manifest) return out;
   if (typeof manifest !== 'object' || Array.isArray(manifest)) {
-    throw new Error('WeedJS: static audios is an object of name: url or name: { src, channel, volume, pitch, loop }.');
+    throw new Error('WeedJS: static audios is an object of name: url or name: { src, channel, volume, pitch, loop, minMsBetweenPlays }.');
   }
   for (const name of Object.keys(manifest)) {
     const def = manifest[name];
-    const sound = { name, srcs: null, channel: '', volume: 1, pitchLo: 1, pitchHi: 1, loop: 0 };
+    const sound = { name, srcs: null, channel: '', volume: 1, pitchLo: 1, pitchHi: 1, loop: 0, minMs: Number.NaN };
     if (typeof def === 'string') {
       sound.srcs = [def];
       out.push(sound);
       continue;
     }
     if (!def || typeof def !== 'object' || Array.isArray(def)) {
-      fail(name, 'is a url or { src, channel, volume, pitch, loop }.');
+      fail(name, 'is a url or { src, channel, volume, pitch, loop, minMsBetweenPlays }.');
     }
     for (const key of Object.keys(def)) {
       if (!SOUND_KEYS.has(key)) fail(name, `has the key "${key}": a sound takes ${[...SOUND_KEYS].join(', ')}.`);
@@ -73,6 +81,7 @@ export function parseSoundDeclarations(manifest) {
         sound.pitchLo = sound.pitchHi = positiveNumber(name, 'pitch', p);
       }
     }
+    if (def.minMsBetweenPlays !== undefined) sound.minMs = positiveNumber(name, 'minMsBetweenPlays', def.minMsBetweenPlays);
     if (def.loop !== undefined) {
       if (typeof def.loop !== 'boolean') fail(name, 'has loop that is not true or false.');
       sound.loop = def.loop ? 1 : 0;
@@ -90,6 +99,10 @@ export class SoundTable {
   static doubles = new Float64Array(0);
   /** The recordings' asset ids, sound after sound. */
   static variants = new Int32Array(0);
+  /** SOUND_LIVE_WORDS a sound, over one SharedArrayBuffer every thread holds (AU-3). */
+  static liveSab = new SharedArrayBuffer(0);
+  static liveI32 = new Int32Array(0);
+  static liveF32 = new Float32Array(0);
 
   /** From the checked declarations, their buses' indices and their recordings' asset ids (one array per sound). */
   static build(sounds, channelIndices, assetIds) {
@@ -101,6 +114,8 @@ export class SoundTable {
     this.ints = new Int32Array(n * SOUND_INTS);
     this.doubles = new Float64Array(n * SOUND_DOUBLES);
     this.variants = new Int32Array(total);
+    this._bindLive(new SharedArrayBuffer(n * SOUND_LIVE_WORDS * 4));
+    for (let s = 0; s < n; s++) this.liveF32[s * SOUND_LIVE_WORDS + 1] = -1;
     let at = 0;
     for (let s = 0; s < n; s++) {
       const sound = sounds[s];
@@ -117,6 +132,7 @@ export class SoundTable {
       this.doubles[d] = sound.volume;
       this.doubles[d + 1] = sound.pitchLo;
       this.doubles[d + 2] = sound.pitchHi;
+      this.doubles[d + SOUND_MIN_MS] = sound.minMs === undefined ? Number.NaN : sound.minMs;
       for (let k = 0; k < ids.length; k++) this.variants[at++] = ids[k];
     }
   }
@@ -137,9 +153,21 @@ export class SoundTable {
     this.build([], [], []);
   }
 
-  /** What a worker gets at boot (structured-clone friendly). */
+  static _bindLive(sab) {
+    this.liveSab = sab;
+    this.liveI32 = new Int32Array(sab);
+    this.liveF32 = new Float32Array(sab);
+  }
+
+  /** What a worker gets at boot (structured-clone friendly; `live` is shared, not copied). */
   static exportData() {
-    return { names: this.names.slice(), ints: this.ints.slice(), doubles: this.doubles.slice(), variants: this.variants.slice() };
+    return {
+      names: this.names.slice(),
+      ints: this.ints.slice(),
+      doubles: this.doubles.slice(),
+      variants: this.variants.slice(),
+      live: this.liveSab,
+    };
   }
 
   static importData(data) {
@@ -153,5 +181,13 @@ export class SoundTable {
     this.ints = Int32Array.from(data.ints);
     this.doubles = Float64Array.from(data.doubles);
     this.variants = Int32Array.from(data.variants);
+    const n = this.names.length;
+    if (data.live instanceof SharedArrayBuffer && data.live.byteLength >= n * SOUND_LIVE_WORDS * 4) {
+      this._bindLive(data.live);
+    } else {
+      // An old table or none: this thread's own words (its plays do not count for the others').
+      this._bindLive(new SharedArrayBuffer(n * SOUND_LIVE_WORDS * 4));
+      for (let s = 0; s < n; s++) this.liveF32[s * SOUND_LIVE_WORDS + 1] = -1;
+    }
   }
 }

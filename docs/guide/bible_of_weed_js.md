@@ -2961,7 +2961,7 @@ Each sound is declared once in the scene's `static audios`, with its bus and the
 ```javascript
 static audios = {
   click: '/audio/click.mp3',                                        // bus 0, volume 1, pitch 1
-  shot: { src: '/audio/shot.mp3', channel: 'sfx', volume: 0.8, pitch: [0.95, 1.05] },
+  shot: { src: '/audio/shot.mp3', channel: 'sfx', volume: 0.8, pitch: [0.95, 1.05], minMsBetweenPlays: 45 },
   cry: { src: ['/audio/cry1.mp3', '/audio/cry2.mp3', '/audio/cry3.mp3'], channel: 'sfx' },
   theme: { src: '/audio/theme.mp3', channel: 'music', loop: true },
 };
@@ -2973,9 +2973,18 @@ WEED.SoundManager.play('theme');
 
 - `src` with several recordings plays one of them each time, never the same twice in a row.
 - `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
+- `minMsBetweenPlays` is the least time between two plays of the sound, for the whole game (a play from any worker
+  counts). A play inside it is skipped, unless it is 1.5 times as loud as the last one: a near shot gets through after a
+  far one. The default is 45 ms for a play with a place and 0 for one without; 0 lets every play through. A thousand guns
+  firing then sound like a battle, not like one engine: without it, every voice starts in the same frame, all equally
+  loud, and they end together.
+- A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not start together (a
+  60 Hz buzz). One without a place, a button's click, starts at once.
+- Before the player's first click the browser keeps the audio stopped: a one-shot played then is skipped (it would start
+  with every other at the click); a loop is kept.
 - A key, a bus or a value that is not one throws when the scene loads, naming the sound.
 
-`play` returns the slot, or -1 when nothing played (sound not declared, spatial source too far off screen, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
+`play` returns the slot, or -1 when nothing played (sound not declared, spatial source too far off screen, inside its `minMsBetweenPlays`, a one-shot before the first click, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
 When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 

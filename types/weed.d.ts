@@ -4143,6 +4143,12 @@ export interface SoundDeclaration {
   pitch?: number | readonly [number, number];
   /** Plays until `stop(name)`. Default false. */
   loop?: boolean;
+  /**
+   * The least time between two plays of this sound, in ms, for the whole game (every thread); a play inside it is skipped
+   * unless it is 1.5 times as loud as the last one. Default: 45 for a play with a place, 0 for one without. 0 lets every
+   * play through.
+   */
+  minMsBetweenPlays?: number;
 }
 
 /** `static audios`: each sound by name, as a url or a {@link SoundDeclaration}. */
@@ -4273,8 +4279,9 @@ export declare class SoundManager {
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
    * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
-   * its place in the world (left out: not spatial, a button's click); z its height above the floor (not heard yet).
-   * Its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus).
+   * its place in the world (left out: not spatial, a button's click, which starts at once); z its height above the floor
+   * (not heard yet). A sound with a place starts at a random moment of the next 16.7 ms. Its slot, or -1 (disabled,
+   * unknown, inaudible, inside its `minMsBetweenPlays`, a one-shot before the player's first click, or dropped by a full bus).
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
   /** Stop every voice of a declared sound. */

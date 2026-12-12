@@ -31,6 +31,15 @@ var BUS_N = 8;
 var CH_RELEASED = 6;
 var releasedI32 = null;
 
+// AU-3: the words after the bus tails (SoundManager._liveBase, a parity test keeps them equal). The mixer counts its
+// blocks there, the clock every play's minimum time reads, and writes its sample rate once.
+var TAIL_META = 8;
+var LIST_CAP = 2048;
+var LIVE_BASE = CH_HEADER + BUS_N * CH_STRIDE + BUS_N * (TAIL_META + LIST_CAP);
+var LIVE_HEADER = 32;
+var LIVE_CLOCK = 0;
+var LIVE_RATE = 1;
+
 // The audio thread never takes the bus lock. FREE is enough; the host drops
 // dead list entries on the next play. Cursor is cleared only after the
 // exchange wins, so a stolen slot keeps the cursor the host just wrote.
@@ -98,7 +107,8 @@ function considerVoice(slots, gains, counts, bus, maxKeep, slot, gain) {
 
 function advanceVoice(i32, f32, b, len, pitch, loop, frames) {
   var cursor = f32[b + 6];
-  if (!(cursor >= 0)) cursor = 0;
+  // Below 0: a start spread inside the frame (AU-3), counted up to 0.
+  if (cursor !== cursor) cursor = 0;
   cursor += frames * pitch;
   if (loop) {
     if (len > 0 && cursor >= len) cursor %= len;
@@ -119,10 +129,23 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
   var ch1 = asset.nCh > 1 ? ch[1] : null;
   var start = f32[b + 6];
   var cursor = start;
-  if (!(cursor >= 0)) cursor = 0;
-  else if (loop && cursor >= len) cursor %= len;
+  var i0 = 0;
+  if (!(cursor >= 0)) {
+    if (cursor < 0) {
+      // AU-3: the sound starts later in this block, or in a later one: silence until its cursor reaches 0.
+      i0 = Math.ceil(-cursor / pitch);
+      if (i0 >= frames) {
+        if (f32[b + 6] === start) f32[b + 6] = cursor + frames * pitch;
+        return;
+      }
+      cursor += i0 * pitch;
+      if (cursor < 0) cursor = 0;
+    } else {
+      cursor = 0;
+    }
+  } else if (loop && cursor >= len) cursor %= len;
   var ended = false;
-  for (var i = 0; i < frames; i++) {
+  for (var i = i0; i < frames; i++) {
     if (cursor >= len) {
       if (loop) {
         cursor -= len;
@@ -190,6 +213,8 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._busL = [];
     this._busR = [];
     this._busFrames = 0;
+    /** AU-3: the clock's word in the channel buffer, or -1 when the buffer has no words after the bus tails. */
+    this._live = -1;
 
     this.port.onmessage = function (e) {
       var d = e.data;
@@ -207,6 +232,8 @@ class MixerProcessor extends AudioWorkletProcessor {
         this._chI32 = new Int32Array(d.channelSab);
         releasedI32 = this._chI32;
         this._chF32 = new Float32Array(d.channelSab);
+        this._live = this._chI32.length >= LIVE_BASE + LIVE_HEADER ? LIVE_BASE : -1;
+        if (this._live >= 0) Atomics.store(this._chI32, LIVE_BASE + LIVE_RATE, sampleRate | 0);
         this._channelCount = d.channelCount | 0;
         if (!(this._channelCount > 0)) this._channelCount = 1;
         this._setVoiceCap(d.voiceCap);
@@ -382,6 +409,7 @@ class MixerProcessor extends AudioWorkletProcessor {
     var f32 = this._f32;
     var chF = this._chF32;
     var chI = this._chI32;
+    if (this._live >= 0) Atomics.add(chI, this._live + LIVE_CLOCK, 1);
     var PI_4 = Math.PI * 0.25;
     var mixGain = f32[2];
     if (mixGain < 0) mixGain = 0;

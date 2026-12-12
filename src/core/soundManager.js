@@ -28,7 +28,9 @@ import {
   SOUND_DOUBLES,
   SOUND_INTS,
   SOUND_LAST,
+  SOUND_LIVE_WORDS,
   SOUND_LOOP,
+  SOUND_MIN_MS,
   SOUND_START,
 } from './soundTable.js';
 
@@ -47,12 +49,22 @@ function pitchDrawInto(out, at) {
   out[at] = ((r ^ (r >>> 14)) >>> 0) / 4294967296;
 }
 
-// E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the sound's volume, 4 and 5
-// its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9 its height: what play() was
-// given; 8 the spatial gain. No double crosses a call on play's path: the slot writers once built a closure over their arguments per
-// play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a callee it leaves out or stored in a
-// scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
-const PLAY_F = new Float64Array(10);
+// E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan, 10 the cursor it starts at: what _fillSlot stores. 3
+// the sound's volume, 4 and 5 its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9
+// its height: what play() was given; 8 the spatial gain. No double crosses a call on play's path: the slot writers once
+// built a closure over their arguments per play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a
+// callee it leaves out or stored in a scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
+const PLAY_F = new Float64Array(11);
+
+/**
+ * AU-3: the minimum time between two plays of a sound with a place that declares none. A battle's shots all equally loud
+ * otherwise fill every voice in one frame and end together (the plan's "engine"). Chosen by ear (AUDIO_PLAN.md, AU-3).
+ */
+const DEFAULT_MIN_MS = 45;
+/** AU-3: a play inside the minimum time sounds anyway when it is this many times as loud as the last one. */
+const LOUDER_THROUGH = 1.5;
+/** AU-3: a sound with a place starts at a random moment of the next this many ms (one 60 Hz frame). */
+const SPREAD_MS = 1000 / 60;
 
 export class SoundManager {
   static _enabled = true;
@@ -139,6 +151,20 @@ export class SoundManager {
   static _channelWarned = new Set();
   static _channelCount = 1;
   static _channelRev = 0;
+
+  // AU-3: words after the bus tails, in the same shared buffer. The header: the mixer's clock (blocks of 128 frames it has
+  // mixed), its sample rate, and whether the page's AudioContext is stopped (before the first click). Then
+  // LIVE_BUS_STRIDE words a bus, for the steps after it. audioMixerProcessor.js computes the same base (a parity test).
+  static LIVE_HEADER = 32;
+  static LIVE_BUS_STRIDE = 16;
+  static LIVE_CLOCK = 0;
+  static LIVE_RATE = 1;
+  static LIVE_STOPPED = 2;
+  /** Frames the mixer mixes a block (an AudioWorklet's render quantum). */
+  static BLOCK_FRAMES = 128;
+  static DEFAULT_MIN_MS = DEFAULT_MIN_MS;
+  static LOUDER_THROUGH = LOUDER_THROUGH;
+  static SPREAD_MS = SPREAD_MS;
 
   // Main-thread catalog. PCM itself stays in the worklet.
   static _assetRev = 0;
@@ -246,6 +272,10 @@ export class SoundManager {
     });
     this._workletNode.connect(this._audioCtx.destination);
     this.configureChannels(channels, masterCompressor);
+    // AU-3: until the player's first click the context is stopped; a one-shot played then would start with every other
+    // at that click. The listener goes with the context (dispose).
+    this._audioCtx.onstatechange = () => this._noteContextState();
+    this._noteContextState();
     this._postWorkletInit();
 
     debugWorkerLog(
@@ -325,8 +355,25 @@ export class SoundManager {
     return this._tailBase() + (bus | 0) * (this.TAIL_META + this.LIST_CAP);
   }
 
+  /** AU-3: the first word after the bus tails (the clock, the sample rate, the stopped flag, then the buses' words). */
+  static _liveBase() {
+    return this._tailBase() + this._tailWords();
+  }
+
+  static _liveWords() {
+    return this.LIVE_HEADER + this.MAX_CHANNELS * this.LIVE_BUS_STRIDE;
+  }
+
+  /** AU-3: the page's AudioContext stopped or running, into the word every play reads. */
+  static _noteContextState() {
+    const chI = this._channelI32;
+    if (!chI || chI.length < this._liveBase() + this._liveWords()) return;
+    const stopped = this._audioCtx && this._audioCtx.state !== 'running' ? 1 : 0;
+    Atomics.store(chI, this._liveBase() + this.LIVE_STOPPED, stopped);
+  }
+
   static _ensureChannelSab() {
-    const words = this._tailBase() + this._tailWords();
+    const words = this._liveBase() + this._liveWords();
     if (this._channelSab && this._channelI32 && this._channelI32.length >= words) return;
     this._channelSab = new SharedArrayBuffer(words * 4);
     this._channelI32 = new Int32Array(this._channelSab);
@@ -337,7 +384,7 @@ export class SoundManager {
   static _resetBusTails() {
     const i32 = this._channelI32;
     const f32 = this._channelF32;
-    if (!i32 || i32.length < this._tailBase() + this._tailWords()) return;
+    if (!i32 || i32.length < this._liveBase()) return;
     for (let bus = 0; bus < this.MAX_CHANNELS; bus++) {
       const t = this._tail(bus);
       i32[t] = 0;
@@ -719,18 +766,76 @@ export class SoundManager {
     f[3] = doubles[d];
     f[4] = doubles[d + 1];
     f[5] = doubles[d + 2];
-    return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL]);
+    return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL], s);
   }
 
-  /** A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. */
-  static _playAssetIn(assetId, loop, channelIndex) {
-    if (!this._computeSpatial()) return -1;
+  /**
+   * A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. `sound` is the
+   * declared sound it plays (its minimum time between plays, AU-3), or -1 for a recording alone (the debug UI).
+   */
+  static _playAssetIn(assetId, loop, channelIndex, sound) {
     const f = PLAY_F;
+    const placed = Number.isFinite(f[6]) && Number.isFinite(f[7]) ? 1 : 0;
+    if (!this._computeSpatial()) return -1;
     const finalVolume = f[3] * f[8];
     if (!(finalVolume > 0)) return -1;
     f[0] = finalVolume;
+    // AU-3: the mixer's clock stopped (no click yet): a one-shot would start with all the others at the click.
+    const chI = this._channelI32;
+    const live = this._liveBase();
+    const clocked = chI !== null && chI.length >= live + this.LIVE_HEADER;
+    if (clocked && loop !== 1 && Atomics.load(chI, live + this.LIVE_STOPPED) !== 0) return -1;
+    if (clocked && sound >= 0 && !this._passesMinTime(sound, placed, chI, live)) return -1;
     this._resolveRateRange();
-    return this._writeSlot(assetId, loop === 1, channelIndex);
+    f[10] = 0;
+    if (placed === 1) this._spreadStart(clocked ? chI[live + this.LIVE_RATE] : 0);
+    const slot = this._writeSlot(assetId, loop === 1, channelIndex);
+    f[10] = 0;
+    return slot;
+  }
+
+  /**
+   * AU-3: 1 when a play of `sound` (its volume in PLAY_F[0]) may sound now, and then it is the sound's last play, for every
+   * thread; 0 within the sound's minimum time of the last one, unless it is LOUDER_THROUGH times as loud (a near shot is
+   * not silenced by a far one). The clock is the mixer's count of blocks, not performance.now(). The times compared are
+   * the calls', not the spread starts': comparing those, the play that got through was the first whose start fell past
+   * the minimum time, late in its frame more often than early, and the 60 Hz came back (AU-0: 3 % at 60 Hz, 1 % around).
+   */
+  static _passesMinTime(sound, placed, chI, live) {
+    let ms = SoundTable.doubles[sound * SOUND_DOUBLES + SOUND_MIN_MS];
+    if (!(ms >= 0)) ms = placed === 1 ? DEFAULT_MIN_MS : 0;
+    if (!(ms > 0)) return 1;
+    let rate = chI[live + this.LIVE_RATE];
+    if (!(rate > 0)) rate = 48000;
+    const gap = (ms * rate) / 1000;
+    // In frames, wrapping like the words it is compared with (12 h at 48 kHz): only differences are read.
+    const start = (Atomics.load(chI, live + this.LIVE_CLOCK) * this.BLOCK_FRAMES) | 0;
+    const li = SoundTable.liveI32;
+    const lf = SoundTable.liveF32;
+    const w = sound * SOUND_LIVE_WORDS;
+    const volume = PLAY_F[0];
+    for (;;) {
+      const last = Atomics.load(li, w);
+      const since = (start - last) | 0;
+      // A last volume below 0: the sound never played.
+      if (lf[w + 1] >= 0 && since > -gap && since < gap && !(volume > LOUDER_THROUGH * lf[w + 1])) return 0;
+      if (Atomics.compareExchange(li, w, last, start) === last) {
+        lf[w + 1] = volume;
+        return 1;
+      }
+    }
+  }
+
+  /**
+   * AU-3: a sound with a place starts at a random moment of the next SPREAD_MS, not on the frame's edge with every other
+   * play of the frame (the 60 Hz buzz). The cursor the slot starts at, into PLAY_F[10]: below 0 by that wait in output
+   * frames times the pitch (PLAY_F[1]), in the recording's samples; the mixer counts it up to 0.
+   */
+  static _spreadStart(rate) {
+    const f = PLAY_F;
+    const r = rate > 0 ? rate : 48000;
+    pitchDrawInto(f, 10);
+    f[10] = -Math.floor(f[10] * r * (SPREAD_MS / 1000)) * f[1];
   }
 
   /**
@@ -748,7 +853,7 @@ export class SoundManager {
     f[5] = pitch;
     f[6] = Number.NaN;
     f[7] = Number.NaN;
-    return this._playAssetIn(id, loop ? 1 : 0, channelIndex);
+    return this._playAssetIn(id, loop ? 1 : 0, channelIndex, -1);
   }
 
   /** The asset ids a name stops or unloads: a declared sound's recordings, or one recording by its asset name. */
@@ -858,6 +963,7 @@ export class SoundManager {
     }
 
     if (this._audioCtx) {
+      this._audioCtx.onstatechange = null;
       try {
         await this._audioCtx.close();
       } catch (_) {
@@ -1112,7 +1218,7 @@ export class SoundManager {
     f32[b + 3] = PLAY_F[2];
     f32[b + 4] = PLAY_F[0];
     i32[b + 5] = loop ? 1 : 0;
-    f32[b + 6] = 0;
+    f32[b + 6] = PLAY_F[10];
     i32[b + 7] = channelIndex | 0;
     Atomics.store(i32, b, this.STATE_PLAYING);
   }
