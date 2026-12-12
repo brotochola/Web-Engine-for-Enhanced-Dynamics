@@ -29968,7 +29968,7 @@
       "id": "AU-0",
       "kind": "tool",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A fight rendered to a WAV in Node through the real SoundManager and mixer, with how much it repeats itself and how much of the frame rate is in it",
       "aliases": [
@@ -29979,7 +29979,8 @@
         "AUDIO_PLAN.md#AU-0"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2510"
       ],
       "result": "",
       "statusText": "Tried on 2026-12-11 as a throwaway script: it found why Predator buzzes without opening a browser.",
@@ -53859,6 +53860,14 @@
       "timeFrom": "recorded",
       "title": "E-652 waits for a sitting on the owner's PC: what to measure",
       "text": "**Pending measurement on the owner's PC** (the cloud session has no GPU and no Predator run). The choice between the two plans is decided by numbers, not by reading.\nWhat to measure, Predator's fight at crowd 2.5 (the case that cuts smoke today), installed Chrome, ABAB against main:\n1. Cut rows: how many live emits the writer overwrites a second (a counter in the particle worker), and the oldest smoke's age when cut. Today vs each plan; both plans should bring it to 0.\n2. Particle worker `STEP_MS − WAIT_MS` and the logic workers' emit cost: plan 1 (carry a live emit's row forward) adds a check on every row the writer reaches; plan 2 (two rings by lifespan) adds a choice per emit.\n3. GPU time of the particle draws (`glFrameRecorder.mjs --gpu-draws`, GTX 1650, and the Radeon): plan 2 draws two rings, plan 1 draws one with rows out of order.\n4. Memory: plan 2 adds about 6 MB a thread (32 500 rows × 176 bytes); plan 1 adds nothing.\n5. Pictures (`compareCaptures.mjs`): soft particles keep their order, decals stamped once.\nKeep the plan that ends the cuts with the smaller cost; if both are within the A/A limit, plan 1 (no memory)."
+    },
+    {
+      "id": "R-2510",
+      "date": "2026-12-12",
+      "time": "04:33",
+      "timeFrom": "recorded",
+      "title": "AU-0 built: the fight render tool and its first numbers",
+      "text": "**Built** (a tool; no product code changed). `tests/bench/audioFightRender.mjs`: guns through the real `SoundManager.play` and the worklet mixer in Node, a WAV out, and the measures: the loudness (RMS a millisecond) correlated with itself at 0.1..1 s, and the share of its variation at 60 ± 1 Hz beside the mean of the bands around it. Predator's machine gun, its `sfx` bus (0.7, 128 voices, compressor 0.5/15), 5 shots a second a gun, random phases, 6 s, the first second left out:\n- 1 500 guns, shots on the frame: repeats 0.50 every 433 ms; 5 % at 60 Hz (1 % around); 128 voices, 1 863 of 45 000 shots played (the rest refused: bus full, none quieter); bus compressor down to 0.71.\n- 1 500 guns, shots spread in the frame: 0.48; 0 %.\n- 24 guns: 0.28 every 201 ms; 11 % at 60 Hz.\n- 1 500 guns, spread, 45 ms minimum gap, pitch 0.8..1.25, volume 50..100 %: 0.24; 1 %.\nThe frame-rate line is the tool's to find (spreading the starts removes it); the repetition at 1 500 guns is lower than R-2468's throwaway script read (0.79), which this tool replaces: the guns' phases there were not random. Tests (`tests/node/audioFightRender.test.js`): a 5 Hz loudness reads 0.9+ at 200 ms; a 60 Hz one reads past half its variation; 100 guns on the frame show the line and spread starts halve it."
     }
   ],
   "leads": [
