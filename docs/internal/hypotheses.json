@@ -28256,7 +28256,7 @@
       "date": "2026-12-08",
       "result": "",
       "records": [
-        "R-2529"
+        "R-2530"
       ]
     },
     {
@@ -53971,7 +53971,7 @@
       "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
     },
     {
-      "id": "R-2529",
+      "id": "R-2530",
       "date": "2026-12-12",
       "time": "23:42",
       "timeFrom": "recorded",
