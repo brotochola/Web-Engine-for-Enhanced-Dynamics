@@ -337,6 +337,30 @@ export class DirectionalSprite extends Component {
     return dir;
   }
 
+  /**
+   * E-597: entity i's animation and flip back to what its direction draws, without moving its facing (resolve's last
+   * part): setAnimationState and flip call it on a directional sprite, since the logic worker's pass no longer resolves
+   * an entity that stands, and resolve used to put them back each frame.
+   */
+  static redraw(i) {
+    const mode = DirectionalSprite.mode[i];
+    if (mode === MODE_NONE) return;
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    if (!sheetId) return;
+    if (mode === MODE_PINNED) {
+      setState(i, DirectionalSprite.animation[i]);
+      return;
+    }
+    const t = tableOf(sheetId);
+    const count = t.count;
+    const dir = DirectionalSprite.directionIndex[i];
+    if (dir >= count) return;
+    const g = DirectionalSprite.animation[i];
+    const k = (g < t.groups.length ? g : 0) * count + dir;
+    setState(i, t.anim[k]);
+    if (t.hasFlip) flipX(i, t.flip[k] === 1);
+  }
+
   /** wrapAngle, for game code that compares facings. */
   static wrapAngle = wrapAngle;
 }

@@ -42,6 +42,7 @@ import {
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
+import { FACING_FROM, FACING_MIN_SPEED } from '../core/facingColumns.js';
 import { Camera } from '../core/camera.js';
 import { Tween } from '../core/tween.js';
 import { applyChains, applyFixtures, applyMeshes, applyTweens } from '../core/save/worldBufferSave.js';
@@ -257,6 +258,17 @@ function countHeld(map, target, delta) {
   if (n > 0) map.set(target, n);
   else map.delete(target);
 }
+
+
+/**
+ * E-597: a facing entity that faces its velocity and stands (resolveFacing's first way out) keeps the direction it has, and
+ * its resolve writes nothing: the pass leaves it out without the dozen columns a resolve reads. The setters that change
+ * what a resolve draws resolve at once (DirectionalSprite's, setAnimationState and flip on a directional sprite), so
+ * nothing waits for the pass. 97 % of Predator crowd's facing entities stand (R-2496).
+ */
+const STAND_VELOCITY = FACING_FROM.VELOCITY;
+const STAND_SPEED2 = FACING_MIN_SPEED * FACING_MIN_SPEED;
+const STAND_NONE = NO_DIRECTION;
 
 class LogicWorker extends AbstractWorker {
   constructor(selfRef) {
@@ -2779,9 +2791,19 @@ class LogicWorker extends AbstractWorker {
     const active = Transform.active;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
+    const facingFrom = C.facingFrom;
+    const body = RigidBody.active ?? null;
+    const vx = RigidBody.vx;
+    const vy = RigidBody.vy;
     for (let k = from; k < to; k++) {
       const e = bucket[k];
       if (active[e] === 0) continue;
+      // E-597: one that stands keeps its direction (STAND_VELOCITY).
+      if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
+        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
+        if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
+        continue;
+      }
       C.resolve(e);
       if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
@@ -2794,9 +2816,19 @@ class LogicWorker extends AbstractWorker {
     const active = Transform.active;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
+    const facingFrom = C.facingFrom;
+    const body = RigidBody.active ?? null;
+    const vx = RigidBody.vx;
+    const vy = RigidBody.vy;
     for (let idx = 0; idx < count; idx++) {
       const e = list[1 + idx];
       if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex || active[e] === 0) continue;
+      // E-597: one that stands keeps its direction (STAND_VELOCITY).
+      if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
+        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
+        if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
+        continue;
+      }
       C.resolve(e);
       if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
@@ -2807,9 +2839,19 @@ class LogicWorker extends AbstractWorker {
     const active = Transform.active;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
+    const facingFrom = C.facingFrom;
+    const body = RigidBody.active ?? null;
+    const vx = RigidBody.vx;
+    const vy = RigidBody.vy;
     for (let idx = from; idx < to; idx++) {
       const e = list[1 + idx];
       if (active[e] === 0) continue;
+      // E-597: one that stands keeps its direction (STAND_VELOCITY).
+      if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
+        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
+        if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
+        continue;
+      }
       C.resolve(e);
       if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
     }
