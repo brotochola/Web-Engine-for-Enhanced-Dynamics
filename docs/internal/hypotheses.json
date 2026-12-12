@@ -27736,7 +27736,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2295"
+        "R-2295",
+        "R-2526"
       ],
       "result": "",
       "statusText": "Seen by the owner 2026-12-06 night on lpcDeathScene fall_backward down (v3's film): \"un leve offset de tipo 8px arriba y a la derecha ... para que cuando está parado la sombra no esté despegada de uno de sus pies\". He proposed moving every shadow about 8 px towards the light. Proposed back: the card's bottom stays on the drawn feet and turns towards the light as it rises (over the legs), so both feet touch at any sun, zoom and size, and a side sun gives the feet a narrow shadow as real ones; a fixed shift depends on the sun's angle and the zoom and would lift a lying body's shadow off it. Every card shadow (sun and lamps, pieces and sprites, WebGL and WebGPU).",
@@ -30311,7 +30312,7 @@
       "id": "E-652",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "dropped",
       "date": "2026-12-11",
       "title": "A long-lived emit holds its ring: rows are used in order, so every short emit made after it keeps its row until it ends",
       "aliases": [
@@ -30322,7 +30323,8 @@
       "refs": [],
       "records": [
         "R-2509",
-        "R-2506"
+        "R-2506",
+        "R-2525"
       ],
       "result": "",
       "statusText": "Counted in Predator's fight, 2026-12-11, per logic worker: at crowd 1 up to 16 200 emits from the oldest alive to the newest with 6 300 of them alive; at crowd 2.5 121 600 with 32 500 alive; at crowd 5 102 900 with 27 900. Crowd 1 fits since the demo asks for 65 536 particles (32 768 rows). At crowd 2.5 the ring has 32 768 rows too and the oldest smoke is cut; the CPU's pool ran out there as well.",
@@ -53921,6 +53923,24 @@
       "title": "SST-14: Scene's page-only modules load from init; a source worker evaluates 55 fewer modules (0.7 MB)",
       "verdict": "kept-hygiene",
       "text": "**Kept as hygiene** (no frame-time claim; the suites, the bundle smoke and a static count decide it; the start-up time is the owner's PC's to read). Two commits. (1) `engineWasmPage.js`: the page's engine.wasm compile (SST-2) in a module of its own, so GameEngine, the asset worker client and packedAtlas no longer import sceneWorkerBootstrap.js. (2) `scenePage.js`: what only the page's side of a Scene uses (shared buffers, the workers' start, the atlas, tilemaps, floor pictures, files, the memory report, BigAtlasInspector), loaded by Scene.init and destroy (`loadScenePage()`); a sync page method before them throws a clear error. Static import graph (each worker's file plus Predator's scene module, as a source build evaluates them): logic 313 modules / 3.8 MB -> 258 / 3.1 MB; spatial 308 / 3.7 -> 253 / 3.0; particle 313 / 3.7 -> 257 / 3.0; physics 301 / 3.5 -> 243 / 2.8; pre-render 318 / 4.0 -> 269 / 3.4; Pixi 388 / 5.6 -> 343 / 5.1. What a worker still gets from the scene that it does not use: scene.js itself (130 KB, the base class), gameEngine.js, saveGame and BigAtlasInspector through the index (about 25 modules, 350 KB). test:node green but the pre-existing #2708; test:demos 222; bundle built and smokeBundleBrowser OK (all 3; smokeNewGame not run: this container's Playwright wants another browser build). To read on the PC: loadWaterfall source, Predator and the barrio, warm, logic0's \"boot scripts\" and the first frame against main."
+    },
+    {
+      "id": "R-2525",
+      "date": "2026-12-12",
+      "time": "19:19",
+      "timeFrom": "recorded",
+      "title": "E-652 dropped: carrying live emits forward would only save a battle's first 1-9 s, where the draw limit cuts the oldest particles anyway",
+      "verdict": "dropped",
+      "text": "**Dropped (2026-12-12, decided on the owner's word: \"hacelo vos\").** R-2506 counted it: emits are written over only in a battle's first 1-9 s (about 150 000 a ring), then none, and in those same seconds the ring's draw limit (65 536 particles) is passed, so the oldest particles are cut either way. Carrying a live emit's row forward would add a branch to the writer, a second stamp guard in the decals' reader and order care for soft particles, for nothing after the opening storm. A game that opens with a storm can use fewer, larger emits or a larger maxParticles."
+    },
+    {
+      "id": "R-2526",
+      "date": "2026-12-12",
+      "time": "19:22",
+      "timeFrom": "recorded",
+      "title": "N-492 looked at again: the gap under one boot is still there on today's main; a lower foot needs a new caster knob and the four piece shadow programs",
+      "verdict": "note",
+      "text": "**Still open, 2026-12-12.** Stills of m01 standing in lpcLightLab (installed Chrome, GTX 1650, WebGL, sun elevation 45; D:/tmp/films/n492/feet.png): at sun 135 and 45 the far boot's shadow starts a few sprite px off it, at 180 both touch; the anchor at 0.96 (12-08) did not close it. The owner's lower foot (the bottom ~3 cell px lie flat, the card stands from 0.95) cannot be tried from a scene: ShadowCaster.setSprite({ anchorY }) is refused on a character of layers by design. Building it means a generic knob the .lpc sets (e.g. a foot length in cell px, faded out by a fall's tilt, N-509) and the same change in the four piece shadow programs (sun and lamps, GLSL and WGSL: spriteIndexed.js PIECE_SUN, lampShadowMap.js), then captures on both GPUs and a GPU draw sitting. It is an API addition: the knob's name goes to the owner first."
     }
   ],
   "leads": [
