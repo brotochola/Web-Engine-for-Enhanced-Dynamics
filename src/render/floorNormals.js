@@ -202,8 +202,39 @@ export async function tilesetNormalPageFromBlobs({ name, color, normalMap = null
  * @returns {Promise<{ width: number, height: number, data: Uint8Array }>}
  */
 export async function pictureNormalPageFromBlobs({ name, color, normalMap = null, heightMap = null, maxHeight = 0, wrap = false }) {
-  return twinPixels(`layers.${name}`, 'picture', '', color, normalMap, heightMap,
-    (px, width, height) => pictureNormalPage({ ...px, maxHeight, width, height, wrap }));
+  return twinPixels(`layers.${name}`, 'picture', '', color, normalMap, heightMap, (px, width, height) => {
+    if (wrap) {
+      const edge = transparentEdge(px.color, width, height);
+      if (edge !== null) {
+        throw new Error(`WeedJS: layers.${name} repeats a picture whose ${edge} edge is transparent: the atlas trims it, ` +
+          'so the repeat would not be its maps\' size. A tiling floor with normalMap or heightMap takes an opaque picture.');
+      }
+    }
+    return pictureNormalPage({ ...px, maxHeight, width, height, wrap });
+  });
+}
+
+/**
+ * The first edge of a picture whose texels are all transparent (alpha 0, what the atlas trims), or null (N-514).
+ * @param {Uint8ClampedArray|Uint8Array} rgba width · height · 4
+ * @param {number} width
+ * @param {number} height
+ * @returns {'top'|'bottom'|'left'|'right'|null}
+ */
+export function transparentEdge(rgba, width, height) {
+  const clearRow = (y) => {
+    for (let x = 0; x < width; x++) if (rgba[(y * width + x) * 4 + 3] !== 0) return false;
+    return true;
+  };
+  const clearColumn = (x) => {
+    for (let y = 0; y < height; y++) if (rgba[(y * width + x) * 4 + 3] !== 0) return false;
+    return true;
+  };
+  if (clearRow(0)) return 'top';
+  if (clearRow(height - 1)) return 'bottom';
+  if (clearColumn(0)) return 'left';
+  if (clearColumn(width - 1)) return 'right';
+  return null;
 }
 
 /**
