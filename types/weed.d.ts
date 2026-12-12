@@ -5552,6 +5552,8 @@ export declare class ShadowCaster extends Component {
   static clear(index: number): void;
   static setOpacity(index: number, value: number): void;
   static setBaseRadius(index: number, value: number): void;
+  /** N-492: entity `index`'s footLength (whole px 0 to 15). */
+  static setFootLength(index: number, value: number): void;
   static setSelfShadow(index: number, value: boolean | 'auto' | 'off' | null): void;
   /** Its card for every light: standing on its base, the frame each light sees (`orient: 'fixed'`: along the object). */
   setSprite(options?: ShadowCasterSpriteOptions): this;
@@ -5639,6 +5641,12 @@ export declare class ShadowCaster extends Component {
    * far towards each light.
    */
   baseRadius: number;
+  /**
+   * N-492: a character of layers' foot length, whole px of its frames (0 to 15, rounded and clamped; 0 at spawn): the
+   * bottom rows of its layers lie on the floor where they are drawn before its card stands, so the shadow starts under
+   * both feet. A grounded pose (a fall, a body lying) is not changed.
+   */
+  footLength: number;
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     heightMultiplier: typeof Float32Array;

@@ -158,7 +158,8 @@ function fillColumns(cols, r) {
     // DX-LATHE: the cut asked on lathes and on other kinds alike; only a lathe's record carries it.
     cols.latheAlphaCut[e] = r() < 0.5 ? 1 : 0;
     // setSprite({ view }) for the sun and the lamps, 0 to 2 each (auto, fromLight, fromCamera); a plain caster asks none.
-    cols.view[e] = plain ? 0 : pick([0, 0, 0, 1, 2]) | (pick([0, 0, 0, 1, 2]) << 2);
+    // N-492: and a foot length in bits 4-7 (ShadowCaster.footLength).
+    cols.view[e] = plain ? 0 : pick([0, 0, 0, 1, 2]) | (pick([0, 0, 0, 1, 2]) << 2) | (pick([0, 0, 3, 15]) << 4);
     cols.orient[e] = plain ? 0 : r() < 0.3 ? 1 : 0;
     cols.opacity[e] = plain ? 1 : pick([1, 1, 0.5, 0.25, 0, -1, 2, NaN, 0.999, 0.002]);
     cols.baseRadius[e] = plain ? 0 : pick([0, 0, 12, 7.3, -4, 1e6]);

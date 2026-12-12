@@ -20,6 +20,7 @@ import { CASTER_ID_GLSL, CASTER_ID_WGSL, FIRST_LINE, MAP_TEXEL_WGSL } from './su
 import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { maplessBaseShader } from './frameBase.js';
+import { CAST_FOOT_GLSL, CAST_FOOT_WGSL } from './spriteIndexed.js';
 
 /** N-412: a render with no height map, by its base (frameBase.js baseIsMapless): it casts its card for the lamps. */
 const MAPLESS = maplessBaseShader('aInstBase');
@@ -417,6 +418,12 @@ ${lampOutBodyGlsl('wpLand', 'wpW', 'aQuad')}    return;
       wpTop.y *= weedPieceTiltK;
       wpBot.y *= weedPieceTiltK;
       foot = vec2(aInstXY.x + wpFrom.x, (aInstXY.y + wpFrom.y) * uGroundInvScaleY);
+    } else {
+      // N-492: a standing card stands from its foot length up (spriteIndexed.js CAST_FOOT_GLSL), the rows below it on the floor.
+      wpFrom = vec2(0.0, -${CAST_FOOT_GLSL} * abs(weedPieceScale.y));
+      wpTop -= wpFrom;
+      wpBot -= wpFrom;
+      foot = vec2(aInstXY.x, (aInstXY.y + wpFrom.y) * uGroundInvScaleY);
     }
     // DX-WORLD3D 1c: the column's heights from the caster's z (aInstShadow.w), nothing below it.
     float wpZT = aInstShadow.w - wpTop.y * wpK;
@@ -710,6 +717,12 @@ ${lampOutBodyWgsl('wpLand', 'wpW', 'aQuad')}  }
       wpTop.y *= weedCast.tiltK;
       wpBot.y *= weedCast.tiltK;
       foot = vec2<f32>(aInstXY.x + wpFrom.x, (aInstXY.y + wpFrom.y) * uniforms.uGroundInvScaleY);
+    } else {
+      // N-492: a standing card stands from its foot length up (lampPieceGlsl).
+      wpFrom = vec2<f32>(0.0, -${CAST_FOOT_WGSL} * abs(weedCast.scale.y));
+      wpTop -= wpFrom;
+      wpBot -= wpFrom;
+      foot = vec2<f32>(aInstXY.x, (aInstXY.y + wpFrom.y) * uniforms.uGroundInvScaleY);
     }
     // DX-WORLD3D 1c: the column's heights from the caster's z, nothing below it.
     let wpZT = aInstShadow.w - wpTop.y * wpK;

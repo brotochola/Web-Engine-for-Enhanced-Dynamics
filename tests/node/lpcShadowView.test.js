@@ -16,7 +16,7 @@ import {
   PIECE_STEP_VIEW_FROM_CAMERA,
 } from '../../src/render/pieceClipTable.js';
 import {
-  CASTER_WAY_VIEW, CASTER_WAY_VIEW_AUTO, CASTER_WAY_VIEW_FROM_CAMERA, CASTER_WAY_VIEW_LAMP_SHIFT,
+  CASTER_WAY_VIEW, CASTER_WAY_VIEW_AUTO, CASTER_WAY_VIEW_FROM_CAMERA, CASTER_WAY_VIEW_LAMP_SHIFT, CASTER_WAY_FOOT_SHIFT,
 } from '../../src/render/gpuQueueLayout.js';
 import { CAST_VIEW, ShadowCaster, resetShadowCasterWarns } from '../../src/components/shadowCaster.js';
 
@@ -172,4 +172,23 @@ test('setSprite({ view }) writes the view for every light or one light kind; any
   assert.equal(ShadowCaster.heightMultiplier[1], 1, 'nor anything else');
   assert.equal(ShadowCaster.sunKind[1], kind);
   assert.ok(warns.some((m) => /view is 'auto', 'fromLight' or 'fromCamera', not 'camera'/.test(m)), warns.join('\n'));
+});
+
+test('N-492: footLength rides in the view column\'s bits 4-7, whole px 0 to 15, and leaves the views alone', (t) => {
+  const saved = Object.fromEntries(Object.keys(ShadowCaster.ARRAY_SCHEMA).map((k) => [k, ShadowCaster[k]]));
+  for (const [k, Ctor] of Object.entries(ShadowCaster.ARRAY_SCHEMA)) ShadowCaster[k] = new Ctor(2);
+  t.after(() => Object.assign(ShadowCaster, saved));
+  ShadowCaster.setSprite(1, { view: 'fromCamera' });
+  const views = ShadowCaster.view[1];
+  ShadowCaster.setFootLength(1, 3);
+  assert.equal(ShadowCaster.view[1], views | (3 << CASTER_WAY_FOOT_SHIFT));
+  ShadowCaster.setFootLength(1, 2.6);
+  assert.equal(ShadowCaster.view[1] >> CASTER_WAY_FOOT_SHIFT, 3, 'rounded');
+  ShadowCaster.setFootLength(1, 40);
+  assert.equal(ShadowCaster.view[1] >> CASTER_WAY_FOOT_SHIFT, 15, 'clamped');
+  ShadowCaster.setFootLength(1, NaN);
+  assert.equal(ShadowCaster.view[1], views, 'not finite: 0, the views kept');
+  ShadowCaster.setFootLength(1, 5);
+  ShadowCaster.sun.setSprite(1, { view: 'fromLight' });
+  assert.equal(ShadowCaster.view[1] >> CASTER_WAY_FOOT_SHIFT, 5, 'a view written keeps the foot');
 });

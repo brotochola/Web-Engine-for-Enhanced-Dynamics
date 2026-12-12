@@ -340,7 +340,7 @@ test('a piece root\'s caster rows take its record\'s code and base, not a frame 
     assert.ok(out.includes('float weedPieceBaseShare() {\n  float s = weedPieceTilted ? 1.0 - weedPieceTiltK * weedPieceTiltK : weedPieceTip.y * weedPieceTip.y;\n  return 1.0 - s * s;\n}'), `${form}: the base's share, 1 - lean (1 - sin^4 of a tilt)`);
   }
   assert.ok(sun.includes('      wpLand += toSun * (castBaseRadius * weedPieceBaseShare());\n'), 'the sun: a grounded layer on its base\'s edge');
-  assert.ok(sun.includes('      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun: a layer on its base\'s edge');
+  assert.ok(sun.includes('      vec2 wpFoot = vec2(aInstXY.x, (aInstXY.y - min(wpH, wpF)) * uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun: a layer on its base\'s edge');
   assert.ok(lamp.includes('    wpFloor += wpDir * (castBaseRadius * weedPieceBaseShare());\n'), 'the lamps: a grounded layer on its base\'s edge');
   assert.ok(lamp.includes('    foot += dir * (weedPieceGrounded ? castBaseRadius * weedPieceBaseShare() : castBaseRadius);\n'), 'the lamps\' card');
   for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
@@ -349,7 +349,7 @@ test('a piece root\'s caster rows take its record\'s code and base, not a frame 
     assert.ok(out.includes('fn weedPieceBaseShare(c: WeedCast) -> f32 {\n  let s = select(c.tip.y * c.tip.y, 1.0 - c.tiltK * c.tiltK, c.tilted);\n  return 1.0 - s * s;\n}'), `${form}: the base's share`);
   }
   assert.ok(sunWgsl.includes('        sunZ * uniforms.uSunK.xy + toSun * (castBaseRadius * weedPieceBaseShare(weedCast));\n'), 'the sun, WGSL: grounded');
-  assert.ok(sunWgsl.includes('      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun, WGSL');
+  assert.ok(sunWgsl.includes('      let wpFoot = vec2<f32>(aInstXY.x, (aInstXY.y - min(wpH, wpF)) * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun, WGSL');
   assert.ok(lampWgsl.includes('      wpDir * (castBaseRadius * weedPieceBaseShare(weedCast));\n'), 'the lamps, WGSL: grounded');
   assert.ok(lampWgsl.includes('    foot += dir * select(castBaseRadius, castBaseRadius * weedPieceBaseShare(weedCast), weedCast.grounded);\n'), 'the lamps\' card, WGSL');
 });
