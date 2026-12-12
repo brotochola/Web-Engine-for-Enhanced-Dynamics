@@ -26390,10 +26390,11 @@
         "lighting.ownWorker"
       ],
       "records": [
-        "R-2495"
+        "R-2495",
+        "R-2497"
       ],
       "result": "",
-      "next": "Deferred until DX-LIGHTTICK (lighting.updateInterval) is implemented and measured. If still needed later, run LW-0 (LIGHTING_WORKER_PLAN.md) before any code.",
+      "next": "LW-0 done again on 2026-12-12 (R-2497): by the plan's rule a lighting worker pays (2.8 ms of lighting work a frame at lighting.updateInterval 1, 1.3 ms at 2, in Predator light3d by night; Pixi draws the previous queue on 39-45 % of frames). But most of those late queues come from Pixi's queue wait giving up for 120 frames after one timeout (E-198), not from the lighting work. Cheaper first step, before LW-1: change that give-up (shorter, or per-frame), judged by INPUT_LAG_MS and Pixi's frames without a wait. The owner decides which goes first.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
@@ -53659,6 +53660,15 @@
       "title": "E-597: the owner asks for the facing pass to be built; started",
       "verdict": "note",
       "text": "**The owner, 2026-12-11: \"cuando puedas hacela, una vez terminado el otro agente\".** Started 2026-12-12, in this order: count how many entities a frame keep both their velocity and their facing in Predator crowd (crowd 2.5); a kernel of 40 000 entities with the columns out of cache; then the change (skip the entities that did not change, or read fewer columns), judged on the logic workers' STEP_MS - WAIT_MS in Predator crowd, its output bit-identical (a parity test)."
+    },
+    {
+      "id": "R-2497",
+      "date": "2026-12-12",
+      "time": "14:03",
+      "timeFrom": "recorded",
+      "title": "E-563 LW-0 again: 2.8 ms of lighting work at updateInterval 1, 1.3 at 2; Pixi draws the previous queue on 39-45 % of Predator's night frames, mostly from its 120-frame give-up",
+      "verdict": "note",
+      "text": "**LW-0 on today's main (91b4726f), measurement only. A lighting worker would take about 2.8 ms a frame in Predator light3d by night at lighting.updateInterval 1 and about 1.3 ms at 2 (the demos' default); the barrio has almost none. Pixi draws the previous vsync's queue on 45 % and 39 % of Predator's frames, but mostly because one late queue turns its wait off for 120 frames.**\n\nHeaded Chrome (GTX 1650), `--src`, detailed stats, fresh battles, 15 s warm-up (barrio 25 s), 15 s measured, 2026-12-12 13:58-14:03; two CPU traces (10 s) and one runFramePhase (6 s). STEP_MS - WAIT_MS from the frame totals:\n\n| | Predator night i1 | Predator night i2 | barrio night i1 | barrio night i2 |\n| --- | --- | --- | --- | --- |\n| pre-render | 6.69 | 5.27 | 1.57 | 1.49 |\n| - COLLECT / EMIT | 2.13 / 2.18 | 1.90 / 1.89 | 0.59 / 0.54 | 0.61 / 0.53 |\n| - SHADOW_Q_MS (STAMP_LIGHTS) | 2.25 (0.07) | 0.87 (0.02) | 0.19 (0.04) | 0.01 (0.00) |\n| - VISIBLE_LIGHTS_MS / VISIBILITY_MS | 0.05 / 0.00 | 0.05 / 0.00 | 0.07 / 0.00 | 0.07 / 0.00 |\n| Pixi | 3.63 | 3.24 | 1.48 | 1.28 |\n| - LIGHTS_MS / SHADOWS_MS | 0.43 / 0.75 | 0.41 / 0.26 | 0.27 / 0.23 | 0.30 / 0.00 |\n| - its queue wait (WAIT_MS) | 4.68 | 4.67 | 4.93 | 4.75 |\n| Pixi frames without a queue wait | 402 of 900 (45 %) | 348 of 901 (39 %) | 0 | 0 |\n| spatial / physics / logic | 7.03 / 5.18 / 2.04 | 6.80 / 5.02 / 1.98 | 2.14 / 1.44 / 1.53 | 2.14 / 1.46 / 1.58 |\n\n- **Pixi's light work, CPU against draws** (trace, i1, ms a frame with the profiler on): the shadow maps 1.10 inclusive (lampMap.draw 1.08), of which compactKeyedColumnRows 0.49 is CPU packing and the rest submits draws; binLightTiles 0.18. In the barrio, renderLightingToTexture 0.56 and the shadow maps 0.42, nearly all draws.\n- **Pre-render after its emit** (trace, i1): _packGpuShadows 3.52 (stamp_light_range 2.00, _packGpuSun 1.00, lamp_frames 0.34); untraced, SHADOW_Q_MS 2.25. In the barrio 0.21.\n- **The work a lighting worker would take**, Predator night: about 2.25 + 0.05 of pre-render's and about 0.5 of Pixi's packing at i1 (2.8 ms); about 0.9 + 0.05 + 0.3 at i2 (1.3 ms). The barrio: about 0.3 ms.\n- **The frame phase** (i1, 361 frames): every worker wakes within 0.10 ms; pre-render finishes at 6.22 ms (p50), 9.23 (p95), 11.47 (p99); Pixi at 8.79, 11.98, 14.11 and gates 75 % of frames; 4 frames of 361 over 16.7 ms, all logic0's (p99 17.1).\n- **Pixi's queue wait gives up about 3 times in 15 s** (frames without a wait / 120: 3.4 at i1, 2.9 at i2). Its timeout is about 12 ms (the period less its own 3.6 ms and 1 ms): only pre-render's publish tail passes it (p99 11.5 ms, the pose wait behind a logic or physics hiccup). Each give-up turns the wait off for 120 frames (E-198, `_queueWaitOffUntil`), so 3 late queues make 40 % of the frames draw the queue of the vsync before.\n- **R-1218 (6.46 ms) against R-1878 (10.0 ms), settled:** both count Pixi's wait for the queue. Pixi's own work is 3.6 ms at i1; its STEP_MS is 8.39 with 4.76 of wait, and its frame-clock slot 8.86. The two numbers differ by when pre-render published that day, not by lighting work.\n\n**Verdict by LW-0's rule:** build. The work holds the 2 ms bar at updateInterval 1 (2.8 ms) and misses it at 2 (1.3 ms); the late-queue condition holds at both. **But the late queues are mostly the 120-frame give-up:** a worker of its own would take at most 2.25 ms (i1) or 0.9 (i2) off pre-render's publish, while 3 late frames in 15 s already turn the wait off for 6 s. The cheaper first step is that policy (wait again sooner after a timeout, or decide each frame), judged by INPUT_LAG_MS and the frames drawn; then LW-1 only if the publish tail is still lighting's. The owner decides; nothing built."
     }
   ],
   "leads": [
