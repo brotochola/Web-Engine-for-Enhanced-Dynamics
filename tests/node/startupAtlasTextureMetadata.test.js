@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildTextureMetadata } from '../../src/core/atlas/textureMetadata.js';
-import { Scene } from '../../src/core/scene.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
 import { installAtlas } from '../helpers/atlas.mjs';
+// SST-14: the page's side of a Scene (Scene.init loads it; these tests call its methods without an init).
+await loadScenePage();
 
 /** A bigAtlas of 300 animations (past 255: u16 states), a walker sheet, some animations of several frames. */
 function install() {

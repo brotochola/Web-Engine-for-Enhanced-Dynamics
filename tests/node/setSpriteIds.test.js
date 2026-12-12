@@ -11,8 +11,10 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { noteEntityType, clearEntityTypes } from '../../src/core/entityTypes.js';
-import { Scene } from '../../src/core/scene.js';
+import { Scene, loadScenePage } from '../../src/core/scene.js';
 import { installAtlas } from '../helpers/atlas.mjs';
+// SST-14: the page's side of a Scene (Scene.init loads it; these tests call its methods without an init).
+await loadScenePage();
 
 /** bigAtlas's own animations: `n` single-frame ones a0 … a{n-1}, frame k being (k + 1) px wide. */
 function ownAnimations(n) {
