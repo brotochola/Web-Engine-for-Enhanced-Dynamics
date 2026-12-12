@@ -264,7 +264,7 @@ function countHeld(map, target, delta) {
  * E-597: a facing entity that faces its velocity and stands (resolveFacing's first way out) keeps the direction it has, and
  * its resolve writes nothing: the pass leaves it out without the dozen columns a resolve reads. The setters that change
  * what a resolve draws resolve at once (DirectionalSprite's, setAnimationState and flip on a directional sprite), so
- * nothing waits for the pass. 97 % of Predator crowd's facing entities stand (R-2494).
+ * nothing waits for the pass. 97 % of Predator crowd's facing entities stand (R-2496).
  */
 const STAND_VELOCITY = FACING_FROM.VELOCITY;
 const STAND_SPEED2 = FACING_MIN_SPEED * FACING_MIN_SPEED;
