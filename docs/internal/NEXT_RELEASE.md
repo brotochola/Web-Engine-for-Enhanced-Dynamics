@@ -1173,3 +1173,7 @@ Before it:
   throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
   the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
   `path` keys of a manifest entry are gone. `z` is accepted and not heard yet (AU-4).
+- **A sound with a place plays at most once in 45 ms, and starts somewhere inside the next frame** (AU-3). A sound's
+  `minMsBetweenPlays` sets its own (0: none); within it, a play 1.5 times as loud as the last one still sounds. A game
+  that fired one sound from many places in one frame now hears a few of them, spread, where it heard all of them start
+  together. Sounds without a place (`play(name)`) are as before.

@@ -509,3 +509,29 @@ test('a voice stolen while it is mixed leaves the new sound\'s cursor alone', { 
   const out = runOnce({ p, i32, frames: 128 });
   assert.ok(out[0][0] !== 0, 'and it is heard');
 });
+
+test('AU-3: a voice whose cursor starts below 0 is silent until it counts up to 0, then plays', { concurrency: false }, () => {
+  const { p, i32, frames } = makeProcessor({ slots: 1, frames: 128 });
+  installAsset(p, 1, [new Float32Array(4096).fill(0.5)]);
+  const b = claimSlot(i32, 0, { audioId: 1, pitch: 1, loop: 0, volume: 1, cursor: -100 });
+  const out = runOnce({ p, i32, frames });
+  for (let i = 0; i < 100; i++) assert.equal(out[0][i], 0, `frame ${i} sounds before the start`);
+  for (let i = 100; i < frames; i++) assert.notEqual(out[0][i], 0, `frame ${i} is silent after the start`);
+  assert.equal(new Float32Array(i32.buffer)[b + 6], 28, 'the cursor went on from 0');
+});
+
+test('AU-3: a start more than a block away waits whole blocks, and the clock counts the ms played', { concurrency: false }, () => {
+  const { p, i32, frames } = makeProcessor({ slots: 1, frames: 128 });
+  installAsset(p, 1, [new Float32Array(4096).fill(0.5)]);
+  const b = claimSlot(i32, 0, { audioId: 1, pitch: 2, loop: 0, volume: 1, cursor: -600 });
+  const f32 = new Float32Array(i32.buffer);
+  for (let block = 0; block < 2; block++) {
+    const out = runOnce({ p, i32, frames });
+    assert.ok(out[0].every((v) => v === 0), `block ${block} sounds before the start`);
+  }
+  assert.equal(f32[b + 6], -600 + 2 * 128 * 2);
+  const out = runOnce({ p, i32, frames });
+  assert.equal(out[0][43], 0);
+  assert.notEqual(out[0][44], 0, 'it starts in the third block, at ceil(88 / 2)');
+  assert.equal(Atomics.load(p._chI32, 7), Math.floor((3 * 128 * 1000) / 48000), 'the mixer clock in whole ms');
+});
