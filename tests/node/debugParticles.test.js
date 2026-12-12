@@ -1,7 +1,5 @@
-// The debug UI's particles: the Performance and Pools tabs show how many were drawn this frame over the most the
-// scene's layers hold, and the Pools tab paints them. The GPU works particles out, so there is nothing to pick: the block
-// offers no eraser, no clear and no inspector. Painted ones go among the entities, so a scene without particles there
-// gets no Paint button.
+// The debug UI's particles: the Performance tab shows how many were drawn this frame over the most the scene's layers
+// hold. The GPU works particles out, so they are no pool: the Pools tab has no block of them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -55,11 +53,11 @@ function panels(config, drawn) {
   performance._createWorkerStatElements = () => {}; // the workers' rows: another part of the tab
   performance.attach();
   performance._updateSummary(debugUI.stats, debugUI.scene);
-  return { block: pools.elements.particleBlock, chip: performance.elements.perfParticles };
+  return { pools, chip: performance.elements.perfParticles };
 }
 
-test('the particles drawn over what every layer holds, and only a Paint button', () => {
-  const { block, chip } = panels({
+test('the particles drawn over what every layer holds, on the Performance tab only', () => {
+  const { pools, chip } = panels({
     particle: { maxParticles: 1000 },
     layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4000 } },
   }, 321);
@@ -67,33 +65,28 @@ test('the particles drawn over what every layer holds, and only a Paint button',
     // A thread's part of a layer rounds up to a power of two: 1 024 among the entities and 4 096 of smoke, for three threads.
     assert.equal(chip.textContent, 'Particles: 👁    321 / 15_360');
     assert.equal(chip.style.display, '');
-    assert.equal(block.countEl.textContent, 'vis 321 / 15_360');
-    assert.equal(block.wrap.style.display, '');
-    assert.equal(block.paintBtn.style.display, '');
-    assert.deepEqual([block.eraseBtn, block.clearBtn, block.inspectBtn], [null, null, null]);
+    assert.equal(pools.elements.particleBlock, undefined);
+    assert.equal(pools.panel.children.length, 2); // decorations and bullets
   } finally {
     GpuParticles.reset();
     Layer.reset();
   }
 });
 
-test('a scene with particles in a layer of its own only: the count, and no Paint', () => {
-  const { block, chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } } }, 0);
+test('a scene with particles in a layer of its own only: the count', () => {
+  const { chip } = panels({ layers: { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } } }, 0);
   try {
     assert.equal(chip.textContent, 'Particles: 👁      0 / 12_288');
-    assert.equal(block.countEl.textContent, 'vis 0 / 12_288');
-    assert.equal(block.paintBtn.style.display, 'none');
   } finally {
     GpuParticles.reset();
     Layer.reset();
   }
 });
 
-test('a scene without particles shows neither', () => {
-  const { block, chip } = panels({}, 0);
+test('a scene without particles shows no count', () => {
+  const { chip } = panels({}, 0);
   try {
     assert.equal(chip.style.display, 'none');
-    assert.equal(block.wrap.style.display, 'none');
   } finally {
     GpuParticles.reset();
     Layer.reset();
