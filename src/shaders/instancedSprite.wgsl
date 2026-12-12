@@ -92,6 +92,10 @@ fn mainVert(
     }
   }
   out.vColor = vec4<f32>(rgb, instA * localUniforms.uColor.a * weedAddSign); // the layer's alpha
+  // N-640: the halos drawn after the particles (render/haloPass.js). uColor's rgb, which no sprite reads, picks the
+  // instances: a mesh tinted HALO_TINT.SKIP draws none of the additive frames, one tinted HALO_TINT.ONLY only those.
+  let weedHaloOut = select(localUniforms.uColor.r, localUniforms.uColor.g, weedAddSign < 0.0) < 0.5 * localUniforms.uColor.a;
+  if (weedHaloOut) { out.position = vec4<f32>(0.0, 0.0, -2.0, 1.0); }
   out.vWorld = select(world, world * uniforms.uTileWorld.z + uniforms.uTileWorld.xy, uniforms.uTileWorld.w > 0.5);
   out.vAtlasUV = aInstUV;
   out.vRepeat = weedRepeats(aInstTileInv, aInstPage);

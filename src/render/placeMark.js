@@ -23,7 +23,7 @@ import { instancedSpriteIndexedGpuProgram } from './webgpu/instancedSpriteWgsl.j
 import { spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl } from './spriteIndexed.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
 import { gbufAttributeGlsl, gbufAttributeWgsl } from './faceMap.js';
-import { DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL, DEPTH_FORMULA_FACES } from './pixelDepth.js';
+import { DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL, DEPTH_FORMULA_FACES, PIXEL_DEPTH_FLOOR_STEPS } from './pixelDepth.js';
 import { replaceOnce } from './shaderEdit.js';
 import { RenderStep } from './renderStep.js';
 
@@ -75,50 +75,72 @@ const depthText = (terms) => `  float band = 0.0;
   float u = clamp((depthFootY * ${terms}.x - ${terms}.z) * ${terms}.w, 0.0, 1.0);
 `;
 
-/** instancedSprite.vert.glsl (before its indexed form: spriteIndexed.js) writing the sprite's place as its depth. */
-export function placeMarkVertex(source) {
+/**
+ * N-640: the halos' draw after the particles (haloPass.js) keeps the mark's depth with three changes. A halo stands at its
+ * light's foot (preRenderEmit.c glow_row), not at its quad's lower edge, one floor step nearer, as pixelDepth.js
+ * GLOW_IN_FRONT puts it, so its own lamp post does not hide it. One under zIndex 0 stands just short of the far end, so
+ * what was drawn at depth 1 leaves it be and the particles' solid pixels still hide it. And none is left out for being far
+ * from the particles: the entities' draw left every halo to this one.
+ */
+const HALO_NEARER = `  u = min(u + 1.0 / ${PIXEL_DEPTH_FLOOR_STEPS - 1}.0, 1.0);\n`;
+/** The depth of a halo under zIndex 0: GLSL's clip z (-1 to 1) and WGSL's (0 to 1), short of the far end. */
+const HALO_UNDER_GLSL = '0.99996';
+const HALO_UNDER_WGSL = '0.99998';
+
+/**
+ * instancedSprite.vert.glsl (before its indexed form: spriteIndexed.js) writing the sprite's place as its depth.
+ * @param {string} source
+ * @param {{ halo?: boolean }} [opts] `halo`: the halos' draw's (HALO_NEARER)
+ */
+export function placeMarkVertex(source, { halo = false } = {}) {
   const what = 'the place mark\'s sprite vertex shader';
   const declared = replaceOnce(source, 'uniform vec4 uTileWorld;\n',
     'uniform vec4 uTileWorld;\nuniform vec4 uDepth; // pixelDepth.js pixelDepthTerms\nuniform vec4 uZones; // placeMark.js entityZones; z: the entity count\n' +
     'uniform vec4 uParticles; // min x, min y, max x, max y of the world the particles are in\n', what);
-  return replaceOnce(declared, POSITION_GLSL, `${POSITION_GLSL}${DEPTH_FOOT_GLSL}
+  const foot = halo ? '' : `
   // An entity's sprite sorts by its lower edge (util/sortIndexByKey.js spriteSortFootY), a layer of a piece by its root.
   if (!weedPieceRow && aInstSlot < uZones.z && aInstAnchor != vec2(0.5, 1.0)) {
     vec2 edge = (vec2(0.5, aInstScale.y < 0.0 ? 0.0 : 1.0) - aInstAnchor) * aInstSize * aInstScale;
     depthFootY += edge.x * aInstRotCS.y + edge.y * aInstRotCS.x;
-  }
-${depthText('uDepth')}  float instance = float(gl_InstanceID);
-  gl_Position.z = instance < uZones.x ? 1.0 : (instance >= uZones.y ? -1.0 : (${DEPTH_FORMULA_FACES}) * 2.0 - 1.0);
-  // The circle round its picture, turned as it is; a sheared one always draws.
+  }`;
+  const cull = halo ? '' : `  // The circle round its picture, turned as it is; a sheared one always draws.
   vec2 middle = (aInstTrim.xy + 0.5 * aInstTrim.zw - aInstAnchor * aInstSize) * aInstScale;
   middle = vec2(middle.x * c - middle.y * s, middle.x * s + middle.y * c) + aInstXY;
   float reach = 0.5 * length(aInstTrim.zw * aInstScale);
   if (!isShear && (any(lessThan(middle + reach, uParticles.xy)) || any(greaterThan(middle - reach, uParticles.zw)))) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
-`, what);
+`;
+  return replaceOnce(declared, POSITION_GLSL, `${POSITION_GLSL}${DEPTH_FOOT_GLSL}${foot}
+${depthText('uDepth')}${halo ? HALO_NEARER : ''}  float instance = float(gl_InstanceID);
+  gl_Position.z = instance < uZones.x ? ${halo ? HALO_UNDER_GLSL : '1.0'} : (instance >= uZones.y ? -1.0 : (${DEPTH_FORMULA_FACES}) * 2.0 - 1.0);
+${cull}`, what);
 }
 
 /** placeMarkVertex for instancedSprite.wgsl. */
-export function placeMarkWgsl(source) {
+export function placeMarkWgsl(source, { halo = false } = {}) {
   const what = 'the place mark\'s sprite WGSL';
   let out = replaceOnce(source, '  uTileWorld: vec4<f32>,\n', '  uTileWorld: vec4<f32>,\n  uDepth: vec4<f32>,\n  uZones: vec4<f32>,\n  uParticles: vec4<f32>,\n', what);
   out = replaceOnce(out, '  @location(1) aInstXY: vec2<f32>,\n',
     '  @location(1) aInstXY: vec2<f32>,\n  @builtin(instance_index) weedInstance: u32,\n', what);
   const depth = depthText('uniforms.uDepth').replace(/^ {2}float /gm, '  let ');
-  return replaceOnce(out, POSITION_WGSL, `${POSITION_WGSL}${DEPTH_FOOT_WGSL}  if (!weedPieceRow && aInstSlot < uniforms.uZones.z && any(aInstAnchor != vec2<f32>(0.5, 1.0))) {
+  const foot = halo ? '' : `  if (!weedPieceRow && aInstSlot < uniforms.uZones.z && any(aInstAnchor != vec2<f32>(0.5, 1.0))) {
     let edge = (vec2<f32>(0.5, select(1.0, 0.0, aInstScale.y < 0.0)) - aInstAnchor) * aInstSize * aInstScale;
     depthFootY += edge.x * aInstRotCS.y + edge.y * aInstRotCS.x;
   }
-${depth}  let instance = f32(weedInstance);
-  out.position.z = select(select(${DEPTH_FORMULA_FACES}, 0.0, instance >= uniforms.uZones.y), 1.0, instance < uniforms.uZones.x);
-  var middle = (aInstTrim.xy + 0.5 * aInstTrim.zw - aInstAnchor * aInstSize) * aInstScale;
+`;
+  const cull = halo ? '' : `  var middle = (aInstTrim.xy + 0.5 * aInstTrim.zw - aInstAnchor * aInstSize) * aInstScale;
   middle = vec2<f32>(middle.x * c - middle.y * s, middle.x * s + middle.y * c) + aInstXY;
   let reach = 0.5 * length(aInstTrim.zw * aInstScale);
   if (!isShear && (any(middle + reach < uniforms.uParticles.xy) || any(middle - reach > uniforms.uParticles.zw))) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
   }
-`, what);
+`;
+  // The halo's u moves, so its declaration does too.
+  const placed = halo ? depth.replace('  let u = ', '  var u = ') + HALO_NEARER : depth;
+  return replaceOnce(out, POSITION_WGSL, `${POSITION_WGSL}${DEPTH_FOOT_WGSL}${foot}${placed}  let instance = f32(weedInstance);
+  out.position.z = select(select(${DEPTH_FORMULA_FACES}, 0.0, instance >= uniforms.uZones.y), ${halo ? HALO_UNDER_WGSL : '1.0'}, instance < uniforms.uZones.x);
+${cull}`, what);
 }
 
 /**
@@ -139,13 +161,15 @@ export class PlaceMark {
    * @param {boolean} opts.webgpu
    * @param {object} opts.shaders the engine's shader sources (shaders.sprite; shaders.spriteVert and `fragment`)
    * @param {string} opts.fragment the batch's colour fragment shader (WebGL)
+   * @param {string} opts.fragmentEntry the batch's colour fragment entry (WebGPU): the halos' draw's (N-640)
+   * @param {string} opts.blendMode the batch's: the halos' draw's
    * @param {number} opts.poseBlock
    * @param {boolean} opts.gbuf whether the batch's geometries carry the G-buffer words
    * @param {Float32Array} opts.tileWorld
    * @param {object} opts.resources the batch's by-row resources; its uniform group is the mark's own
    * @param {import('../vendor/pixi.min.js').Geometry} opts.geometry the batch's, by row
    */
-  constructor({ label, webgpu, shaders, fragment, poseBlock, gbuf, tileWorld, resources, geometry }) {
+  constructor({ label, webgpu, shaders, fragment, fragmentEntry, blendMode, poseBlock, gbuf, tileWorld, resources, geometry }) {
     this._terms = new Float32Array(4);
     this._zones = new Float32Array([0, NO_ZONE, 0, 0]);
     this._particles = new Float32Array(4);
@@ -172,16 +196,36 @@ export class PlaceMark {
     this.host.label = name;
     this.host.visible = false;
     this.host.addChild(depthOnlyStep(true), this._mesh, depthOnlyStep(false));
+
+    // N-640: the halos, drawn after the particles (haloPass.js), at the depth this mark gives them; colour on.
+    const haloName = `${label}-halos`;
+    const haloProgram = webgpu
+      ? { gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, PlaceMark._wgsl(shaders.sprite, poseBlock, gbuf, true), fragmentEntry, haloName, { poses: true }) }
+      : { glProgram: glProgramFrom(GlProgram, PlaceMark._vertex(shaders.spriteVert, poseBlock, gbuf, true), fragment, haloName) };
+    /** The halos' program, for the setters of the batch's atlas and table. */
+    this.haloShader = new Shader({ ...haloProgram, resources: { ...resources, uniforms: this._uniforms } });
+    const haloState = new State();
+    haloState.blend = true;
+    haloState.blendMode = blendMode;
+    haloState.depthTest = true;
+    haloState.depthMask = false;
+    haloState.culling = false;
+    /** The halos' draw: haloPass.js puts it after the particles and shows it with the mark. */
+    this.haloMesh = new Mesh({ geometry, shader: this.haloShader, state: haloState, label: haloName });
+    this.haloMesh.blendMode = blendMode;
+    this.haloMesh.cullable = false;
+    this.haloMesh.visible = false;
   }
 
-  static _vertex(source, poseBlock, gbuf) {
-    const marked = placeMarkVertex(source);
+  static _vertex(source, poseBlock, gbuf, halo = false) {
+    const marked = placeMarkVertex(source, { halo });
     return spriteIndexedVertex(gbuf ? gbufAttributeGlsl(marked) : marked, { poseBlock });
   }
 
-  static _wgsl(source, poseBlock, gbuf) {
-    const marked = placeMarkWgsl(source);
-    return spriteRowsWgsl(spriteIndexedWgsl(entityMarkWgsl(gbuf ? gbufAttributeWgsl(marked) : marked)), poseBlock);
+  static _wgsl(source, poseBlock, gbuf, halo = false) {
+    const marked = placeMarkWgsl(source, { halo });
+    const attributed = gbuf ? gbufAttributeWgsl(marked) : marked;
+    return spriteRowsWgsl(spriteIndexedWgsl(halo ? attributed : entityMarkWgsl(attributed)), poseBlock);
   }
 
   /**
@@ -199,11 +243,13 @@ export class PlaceMark {
     this._particles.set(particles);
     this._uniforms.update();
     if (this._mesh.geometry !== geometry) this._mesh.geometry = geometry;
+    if (this.haloMesh.geometry !== geometry) this.haloMesh.geometry = geometry;
     this.host.visible = true;
   }
 
   hide() {
     this.host.visible = false;
+    this.haloMesh.visible = false;
   }
 
   /** The view's floor span (pixelDepth.js pixelDepthTerms), the particles' own; before show. */
@@ -214,5 +260,7 @@ export class PlaceMark {
   destroy() {
     this.host.destroy({ children: true });
     this.shader.destroy();
+    this.haloMesh.destroy();
+    this.haloShader.destroy();
   }
 }
