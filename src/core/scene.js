@@ -1358,10 +1358,19 @@ class Scene extends SceneCore {
     // Expose scene and component references globally for console access
     this.exposeGlobalReferences();
     this._createPageInstances();
+    await this._runLifecycle();
+  }
 
-    // Scenery declared in config.layers (cover / tiling / tilemap) before preload().
-    await Layer.applyConfiguredContent();
-    loadMark('layers content');
+  /**
+   * From the workers' ready to the start: the scenery declared in config.layers, preload(), create(), the new game or
+   * the save's restore, the primes, the start.
+   */
+  async _runLifecycle() {
+    // Scenery declared in config.layers (cover / tiling / tilemap), posted before preload(). SST-10: the renderer builds
+    // it (a tilemap's pages) while preload(), create() and the world run; the start waits for it, not preload().
+    const configuredContent = Layer.applyConfiguredContent().then(() => loadMark('layers content'));
+    // A preload() that throws leaves this promise unawaited: its own rejection must not go unhandled too.
+    configuredContent.catch(() => {});
 
     // LIFECYCLE PHASE 1: preload()
     // Scene infrastructure setup (camera, nav grid, dynamic scenery overrides).
@@ -1401,6 +1410,7 @@ class Scene extends SceneCore {
     await Promise.all([
       this._primePhysics().then(() => loadMark('physics primed')),
       this._primeSpatial().then(() => loadMark('spatial primed')),
+      configuredContent,
     ]);
 
     // create() may have set the sun; the workers' first frame comes before the main loop's first publish.

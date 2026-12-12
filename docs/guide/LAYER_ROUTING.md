@@ -6,7 +6,7 @@ How any renderable type (entity, decoration, bullet, light glow, LiquidFun parti
 
 ## Scenery: scene-owned layers
 
-There is no default `BACKGROUND` slot. A scene that needs a sky, a tiled ground, or a repeating wallpaper declares a layer with a scenery `kind`. `Scene` applies that config after workers are ready and before `preload()`.
+There is no default `BACKGROUND` slot. A scene that needs a sky, a tiled ground, or a repeating wallpaper declares a layer with a scenery `kind`. `Scene` applies that config after workers are ready and before `preload()`: the renderer builds it (a tilemap's pages) while `preload()`, `create()` and the new game run, and the scene starts once it is built.
 
 ### API
 
