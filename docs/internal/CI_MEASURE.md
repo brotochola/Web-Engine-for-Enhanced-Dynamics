@@ -62,7 +62,8 @@ page, `tests/results/measure-all/<name>/page.md` (git-ignored), and its numbers 
   ([`shipped.mjs`](../../tests/bench/ci/shipped.mjs)), src/ of one against src/ of the other in the same VM (a sweep of
   `{ "revs": { a, b } }`). A kernel written for the second that does not run on the first is tried as it was then; one that
   runs neither way is listed, not left out. A kernel moved when it did by 3 % or more, past its machine's limit.
-- **Scenes**: eight scenes, each revision with its own, in Chromium with draw calls that do nothing
+- **Scenes**: eight scenes, each revision with its own, on Linux (x64 and ARM; not on Windows, whose VMs are overloaded:
+  bunnyMark's logic 10 ms against Linux's 0.6, R-2005; nor macOS), in Chromium with draw calls that do nothing
   ([`noDrawSource.mjs`](../../tests/bench/noDrawSource.mjs)): each worker's own time a frame, Pixi's uploads and state calls
   among it, on machines without a GPU ([`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs)). What the GPU takes is not in them,
   nor the frames on the screen. Until 2026-11-25 they ran with `--disable-gl-drawing-for-tests`, under which SwiftShader still

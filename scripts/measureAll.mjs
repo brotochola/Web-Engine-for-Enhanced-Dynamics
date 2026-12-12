@@ -130,7 +130,8 @@ function requestOf(o, shaA, shaB, health) {
       args: { plan: 'ci-request.json', rounds: o.rounds, ...(o.only ? { only: o.only } : {}) } });
   }
   if (o.scenes) {
-    const real = machines.filter((m) => m !== 'mac' && m !== 'macIntel');
+    // Not on macOS (no scene runner there) nor on Windows (DX-CI, R-2005: its VMs are overloaded, bunnyMark's logic 10 ms against Linux's 0.6).
+    const real = machines.filter((m) => m !== 'mac' && m !== 'macIntel' && m !== 'win' && m !== 'winArm');
     jobs.push({ task: 'sceneAb', label: 'scenes', machines: real, vms: o.vms, args: { a: shaA, b: shaB, pairs: 3 } });
     // The same scenes from each revision's production bundle (N-172: the build is part of what ships).
     if (o.bundle) {
