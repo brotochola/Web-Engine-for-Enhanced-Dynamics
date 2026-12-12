@@ -19,6 +19,10 @@
  *   --fps <n>             logic frames a second (default 60)
  *   --spread              each shot starts at a random 128-sample block inside its frame instead of the frame's start
  *   --min-gap <ms>        at most one shot of the sound every this many ms (the others skipped; default 0, off)
+ *   --engine              the shots go through SoundManager.play as a game's do (AU-3): the sound declared with
+ *                         --min-gap as its minMsBetweenPlays (left out: the engine's default for a sound with a place),
+ *                         each shot at a place, so the engine's minimum time and its starts spread in the frame apply
+ *                         (--spread and the tool's own gap are not used)
  *   --pitch <lo,hi>       pitch range handed to play (default Predator's 0.9,1.1)
  *   --volume <v>          play volume (default Predator's 0.33); --volume-jitter <j> draws it in v*(1-j)..v
  *   --channel <json>      the sound's bus (default Predator's sfx: volume 0.7, maxVoices 128, compressor 0.5/15/0/0.12)
@@ -255,6 +259,9 @@ const PREDATOR_MASTER = { threshold: 0.85, ratio: 12, attack: 0.005, release: 0.
  * Renders the fight and returns { L, R, stats }. `recording` is the sound's channels; without one, a 0.42 s decaying noise
  * burst stands in for the gun.
  */
+/** The sound table module, loaded with SoundManager (--engine). */
+const SOUND_TABLE = { SoundTable: null };
+
 export async function renderFight(options = {}) {
   const {
     guns = 1500,
@@ -263,6 +270,7 @@ export async function renderFight(options = {}) {
     fps = 60,
     spread = false,
     minGapMs = 0,
+    engine = false,
     pitch = [0.9, 1.1],
     volume = 0.33,
     volumeJitter = 0,
@@ -282,6 +290,7 @@ export async function renderFight(options = {}) {
   }
 
   const { SoundManager } = await import('../../src/core/soundManager.js');
+  SOUND_TABLE.SoundTable = (await import('../../src/core/soundTable.js')).SoundTable;
   const savedRng = globalThis.rng;
   const savedSampleRate = globalThis.sampleRate;
   const savedCamera = globalThis.Camera;
@@ -302,6 +311,8 @@ export async function renderFight(options = {}) {
     SoundManager._ensureLevelsSab();
     const id = SoundManager._assignId('gun');
 
+    // A new mixer's clock starts at 0: so does the word it writes it to (the buffer outlives an earlier render).
+    Atomics.store(SoundManager._channelI32, SoundManager.CHANNEL_CLOCK_MS, 0);
     const Mixer = loadMixerClass();
     const mixer = new Mixer();
     const send = (data) => mixer.port.onmessage({ data });
@@ -337,7 +348,21 @@ export async function renderFight(options = {}) {
     const busGainAt = SoundManager.CHANNEL_HEADER + 3;
     const sfxBus = SoundManager._resolveChannel('sfx');
 
+    if (engine) {
+      SOUND_TABLE.SoundTable.build(
+        [{ name: 'gun', volume, pitchLo: lo, pitchHi: hi, loop: 0, minMs: options.minGapMs ?? Number.NaN }],
+        [sfxBus],
+        [[id]],
+      );
+    }
     const play = (vol, atSample) => {
+      if (engine) {
+        // The jitter stands in for each gun's distance: the declared volume for this shot.
+        SOUND_TABLE.SoundTable.doubles[0] = vol;
+        if (SoundManager.play('gun', 0, 0) >= 0) stats.played++;
+        else stats.gapped++;
+        return;
+      }
       if (minGapMs > 0 && (atSample - lastShot) * 1000 < minGapMs * SAMPLE_RATE) {
         stats.gapped++;
         return;
@@ -351,7 +376,7 @@ export async function renderFight(options = {}) {
       f[5] = hi;
       f[6] = Number.NaN;
       f[7] = Number.NaN;
-      if (SoundManager._playAssetIn(id, 0, sfxBus) >= 0) stats.played++;
+      if (SoundManager._playAssetIn(id, 0, sfxBus, -1) >= 0) stats.played++;
       else stats.refused++;
     };
 
@@ -363,7 +388,7 @@ export async function renderFight(options = {}) {
             next[g] += 1 / rate;
             stats.shots++;
             const vol = volume * (1 - volumeJitter * random());
-            if (spread) pending.push([t + Math.floor(random() * Math.ceil(frameSamples / BLOCK)) * BLOCK, vol]);
+            if (spread && !engine) pending.push([t + Math.floor(random() * Math.ceil(frameSamples / BLOCK)) * BLOCK, vol]);
             else play(vol, t);
           }
         }
@@ -409,6 +434,7 @@ function parseArgs(argv) {
     else if (a === '--fps') o.fps = +v();
     else if (a === '--spread') o.spread = true;
     else if (a === '--min-gap') o.minGapMs = +v();
+    else if (a === '--engine') o.engine = true;
     else if (a === '--pitch') o.pitch = v().split(',').map(Number);
     else if (a === '--volume') o.volume = +v();
     else if (a === '--volume-jitter') o.volumeJitter = +v();
