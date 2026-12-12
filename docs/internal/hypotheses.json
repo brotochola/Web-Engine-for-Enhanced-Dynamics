@@ -29481,7 +29481,7 @@
       "id": "N-571",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "An isometricPrism picture of a building seen front-on gets no prism, or a wrong one without a warning: its outline cannot tell the wall's height from the roof's depth",
       "aliases": [
@@ -29491,7 +29491,9 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-571"
       ],
-      "records": [],
+      "records": [
+        "R-2531"
+      ],
       "result": "",
       "statusText": "Found 2026-12-10 on a drawn 10 x 3 m house (Node, the inference as it is): the long wall to the camera gives no prism; the short one gives 25 % of the area and walls of 4.4 to 5.4 m instead of 3, silently; at 2° the area is 84 %. From 5° to 75° it reads right. The light uses that prism today (DX-PRISM). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, \"Front-on pictures\".",
       "next": "Infer nothing and warn when the bottom contour is level or nearly so. The owner says when."
@@ -53974,13 +53976,16 @@
       "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
     },
     {
-      "id": "R-2530",
+      "id": "R-2531",
       "date": "2026-12-12",
-      "time": "23:42",
+      "time": "23:47",
       "timeFrom": "recorded",
-      "title": "Dropped at the premise: a 2-word tint record in keyed_send leaves the churn kernel flat (2.062 -> 2.047 ms warm, 2.141 -> 2.143 cold, Node, cloud)",
-      "verdict": "dropped",
-      "text": "Premise of N-528 measured as its status asks, 2026-12-12, in the cloud (Node 22, 4 shared cores, other agents' suites running: noisy). No engine code changed; the probe was not committed.\n\n- Probe (wasm/gpuPack.c keyed_send, after `c->over += !listed`): when the statics diff is the packed tint's word alone (s1 lane 1), write a 2-word record [slot, tint] instead of the 64-byte update and store h[5] alone instead of the 48 held bytes, then return. Built with the cloud's toolchain (clang 18.1.3 with -mnontrapping-fptoint, wasm-opt 131 from npm binaryen), A = HEAD 6653394 built the same way, so both sides share the compiler; files swapped between runs.\n- Kernel: `gpuPackKeyedMicrobench --rows 150000 --entities 150000 --dirty 0.5 --order queue --marked --change tint` (47 781 updates a frame, all records listed: the bench's recordLimit has no cap). A check build whose tint records did not count left 4 832 updates a frame: about 90 % of the sends took the probe's path.\n  - Warm caches, ABBA x2 (median of 61 packs each run): A 2.091 / 2.001 / 1.987 / 2.170 ms (mean 2.062), B 2.050 / 2.068 / 1.955 / 2.114 (mean 2.047): -0.7 %, better in 2 of 4 runs.\n  - `--evict 16` (the caches cold, as Pixi's frame finds them), ABBA x3: A 2.282 / 2.334 / 2.115 / 1.987 / 2.131 / 1.996 (mean 2.141), B 2.179 / 2.343 / 2.359 / 1.997 / 1.957 / 2.025 (mean 2.143): +0.1 %, the ABBA blocks better, worse, better.\n- Why nothing: a churning row's cost is the gather of its twelve queue columns and the compare with its held words (the reads), as the status feared; the 64-byte store and the 48-byte held rewrite go to lines the compare has just brought in. In the scene the gain would be smaller still: keyedPackStressScene ?churn=0.5 sends ~75 000 updates over 150 000 keys, past KEYED_SCATTER_COST's span, so the frame goes dense and the pack lists at most `_staticsRecordHint` (18 750) records; the rest already write the held words alone.\n\nVerdict: dropped at the premise. The best case of the colour record (every listed tint send a 2-word record, no GPU side) does not move the kernel past its noise, so the new record kind (gpuPack.c to gpuPackClient.js, the GL third draw, the WebGPU scatter) is not worth building. N-521's churn case stays where R-2331 left it: a scene that churns its tints every frame can pack on pre-render (preRender.packGpuSprites 'preRender')."
+      "title": "Front-on isometricPrism frames: no prism and a warning",
+      "verdict": "kept",
+      "text": "Fixed (Node, 2026-12-12; no speed claim: load time only). `inferPrism` now gives no prism when a side of the bottom contour (front corner to a floor corner) is within 3° of level or has no columns (`LEVEL_DEGREES`, half a row of raster slack), returning `{ footprint: null, frontOn: true }` with no maps written; `readSheet` warns once per sheet naming the frames and the ways out (draw it turned 4° or more, or `shadowCaster.setBox`/`addLevel`/`setHull`: the sheet's json has no height to point to yet, so the plan's \"a footprint and a height in the json\" is not offered).\n\nThe 10 x 3 m house (30 px/m, walls 3 m, the 2:1 camera and the barn's, three sub-pixel offsets): 0-3° and 87-90° now frontOn; 4-86° read 85-101 % of the area, heights within 14 %. Before: 1-3° read 69-86 % and up to 30 % too high, 87-89° silently. The three demo pictures (barn45, brickBuilding, cornerHouse) and the synthetic fixtures read bit for bit as before, maps included (goldens from origin/main in the tests).\n\nWhy: a front-on silhouette is a rectangle whose columns hold wall height plus roof depth, and no reading of the alpha separates them; warning beats a wrong solid.",
+      "commits": [
+        "af4cac9"
+      ]
     },
     {
       "id": "R-2529",
