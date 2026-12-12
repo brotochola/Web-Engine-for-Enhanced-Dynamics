@@ -30,7 +30,7 @@ In the next release (since v0.18.0):
     drawn at once, in view. Past it the oldest are left out, with one warning. It was shared out between the threads and
     rounded down.
   - **Nothing reads a particle back**: `ParticleComponent.x[i]` and the pool's counts have no successor. The debug UI
-    says how many are drawn and no longer erases them, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look
+    says how many are drawn (its Performance tab) and no longer paints or erases them: the Pools tab has no particles, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look
     over a particle layer does what a density layer of sprites did). `shader.maxParticles` of a density layer does nothing
     now and warns: `physics.liquidFun.maxCount` is its limit.
   - **A seeded game sees other particles than before**: an emit takes one number from `rng()` (one for every
