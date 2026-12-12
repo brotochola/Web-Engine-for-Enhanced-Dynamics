@@ -27708,7 +27708,7 @@
       "id": "N-491",
       "kind": "feature",
       "area": "demos",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-06",
       "title": "A copy of Predator with .lpc characters (they carry groundY), so its dead and falling bodies cast the floor shadows N-486 and N-489 give; the dead bodies stay entities, so they keep their shadows",
       "aliases": [
@@ -27717,7 +27717,9 @@
         "lpc Predator"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2529"
+      ],
       "result": "",
       "statusText": "The owner's idea, 2026-12-06 (ONE_PATH_REVIEW.md, step 6 of \"Open with the owner\": Predator stays as it is, its civil sheets are whole-frame with no floor row). A demo, not engine work: public APIs only.",
       "next": "Build it after N-489 v3 reaches main (the second DX-ONEPATH merge)."
@@ -53981,6 +53983,15 @@
       "commits": [
         "af4cac9"
       ]
+    },
+    {
+      "id": "R-2529",
+      "date": "2026-12-12",
+      "time": "20:44",
+      "timeFrom": "recorded",
+      "title": "Predators LPC demo",
+      "verdict": "kept",
+      "text": "Built as its own demo, demos/predatorLpcScene (2bf60023, pushed): Predator's world (PredatorScene subclass: map, houses, trees, lamps, barrels) with its own .lpc people, since Predator's people check `Civilian.entityType` and a DirectionalSprite and an LpcAnimComponent cannot share an entity. 400 civilians stroll and run from 16 police who shoot them with Predator's pistol bullet; the shot fall with die_shot_gut / knockback / spin and stay entities lying on the floor, casting the lying shadow (tilt) under sun and lamps. footLength 3 (N-492). Predator itself unchanged.\n\nOne headless run (Playwright Chromium, --src, 8 s): renderer 2.12 ms, preRender 1.42, physics 0.91, logic 0.48 each, 60 fps. Filmed: D:/tmp/films/n491/day.mp4."
     }
   ],
   "leads": [
