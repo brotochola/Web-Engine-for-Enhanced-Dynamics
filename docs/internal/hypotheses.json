@@ -29989,7 +29989,7 @@
       "id": "AU-1",
       "kind": "bug",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A sound takes its pitch from the game's rng(), and only when it is near the camera: where the camera looks changes the game's next random numbers",
       "aliases": [
@@ -29999,7 +29999,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-1"
       ],
-      "records": [],
+      "records": [
+        "R-2508"
+      ],
       "result": "",
       "statusText": "Found by reading, 2026-12-11 (SoundManager._playIn returns before _resolveRateRange for a sound out of earshot). Matters to a seeded game, a replay and a networked one.",
       "next": "A generator of its own for SoundManager, one word a thread."
@@ -30312,6 +30314,7 @@
       ],
       "refs": [],
       "records": [
+        "R-2509",
         "R-2506"
       ],
       "result": "",
@@ -53839,6 +53842,23 @@
       "commits": [
         "9482734a"
       ]
+    },
+    {
+      "id": "R-2508",
+      "date": "2026-12-12",
+      "time": "04:26",
+      "timeFrom": "recorded",
+      "title": "AU-1 built: the pitch's own generator",
+      "verdict": "kept",
+      "text": "**kept** (a bug fix, off the hot path: the suites decide it). `SoundManager` draws its pitch from a generator of its own (mulberry32, one Int32 word a thread) instead of the game's `rng()`. Test `tests/node/soundManager.test.js` \"AU-1\": six plays between rates 0.5 and 2 leave the game's next `rng()` equal to a reference seeded the same; the pitch still varies. The test fails on the old code. test:node 4680 pass, 1 fail that main has too in the cloud container (#2708, particle presets allocate nothing); test:demos 222 pass. Cloud session, no scene run: the draw costs the same as rngInto."
+    },
+    {
+      "id": "R-2509",
+      "date": "2026-12-12",
+      "time": "04:26",
+      "timeFrom": "recorded",
+      "title": "E-652 waits for a sitting on the owner's PC: what to measure",
+      "text": "**Pending measurement on the owner's PC** (the cloud session has no GPU and no Predator run). The choice between the two plans is decided by numbers, not by reading.\nWhat to measure, Predator's fight at crowd 2.5 (the case that cuts smoke today), installed Chrome, ABAB against main:\n1. Cut rows: how many live emits the writer overwrites a second (a counter in the particle worker), and the oldest smoke's age when cut. Today vs each plan; both plans should bring it to 0.\n2. Particle worker `STEP_MS − WAIT_MS` and the logic workers' emit cost: plan 1 (carry a live emit's row forward) adds a check on every row the writer reaches; plan 2 (two rings by lifespan) adds a choice per emit.\n3. GPU time of the particle draws (`glFrameRecorder.mjs --gpu-draws`, GTX 1650, and the Radeon): plan 2 draws two rings, plan 1 draws one with rows out of order.\n4. Memory: plan 2 adds about 6 MB a thread (32 500 rows × 176 bytes); plan 1 adds nothing.\n5. Pictures (`compareCaptures.mjs`): soft particles keep their order, decals stamped once.\nKeep the plan that ends the cuts with the smaller cost; if both are within the A/A limit, plan 1 (no memory)."
     }
   ],
   "leads": [
