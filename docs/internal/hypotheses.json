@@ -30019,7 +30019,7 @@
       "id": "AU-2",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A sound declared once in static audios (channel, volume, pitch, radius, minimum time, several recordings) and played with play(name, x, y, z) in place of nine arguments",
       "aliases": [
@@ -30030,7 +30030,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-2"
       ],
-      "records": [],
+      "records": [
+        "R-2528"
+      ],
       "result": "",
       "statusText": "The owner said yes to the new play on 2026-12-11. No alias; the demos move with it.",
       "next": "After AU-1. The owner sees the final names before the merge."
@@ -53956,6 +53958,15 @@
         "9910ae83",
         "c7dd241f"
       ]
+    },
+    {
+      "id": "R-2528",
+      "date": "2026-12-12",
+      "time": "20:35",
+      "timeFrom": "recorded",
+      "title": "Each sound declared once; play(name, x, y, z)",
+      "verdict": "kept",
+      "text": "Built and merged (dc238b85, owner's OK 2026-12-12). `static audios` declares each sound once (src, channel, volume, pitch, loop; several recordings pick one, never the last, from the sound's own generator); `SoundManager.play(name, x, y, z)` replaced the nine-argument play, no alias. A bad key, channel or value throws at load. Radius and minimum time come with AU-3/AU-4.\n\nSuites: node 4699 pass, demos 222 pass. Predator and audioStorm load in Chromium; audioStorm logic0 own time 6.33 ms (last record 7.16 ms, another sitting): not worse."
     }
   ],
   "leads": [
