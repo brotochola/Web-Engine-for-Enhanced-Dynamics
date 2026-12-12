@@ -18,7 +18,10 @@
  *   --seconds <s>         length rendered (default 6); the first --skip seconds (default 1) are left out of the measures
  *   --fps <n>             logic frames a second (default 60)
  *   --spread              each shot starts at a random 128-sample block inside its frame instead of the frame's start
- *   --min-gap <ms>        at most one shot of the sound every this many ms (the others skipped; default 0, off)
+ *   --min-gap <ms>        at most one shot of the sound every this many ms (the others skipped; default 0, off); with
+ *                         --place, the sound's declared minMsBetweenPlays (default: the engine's for a sound with a place)
+ *   --place               play through play(name, x, y) with a place, as a game does since AU-3: the engine's minimum
+ *                         time between plays (the louder one gets through) and its start spread inside the frame apply
  *   --pitch <lo,hi>       pitch range handed to play (default Predator's 0.9,1.1)
  *   --volume <v>          play volume (default Predator's 0.33); --volume-jitter <j> draws it in v*(1-j)..v
  *   --channel <json>      the sound's bus (default Predator's sfx: volume 0.7, maxVoices 128, compressor 0.5/15/0/0.12)
@@ -41,7 +44,7 @@ const SAMPLE_RATE = 48000;
 const BLOCK = 128;
 
 /** The worklet's class, its port kept so SoundManager's messages reach it. */
-function loadMixerClass() {
+export function loadMixerClass() {
   const src = fs.readFileSync(path.join(repoRoot, 'src', 'workers', 'audioMixerProcessor.js'), 'utf8');
   class Processor {
     constructor() {
@@ -262,7 +265,8 @@ export async function renderFight(options = {}) {
     seconds = 6,
     fps = 60,
     spread = false,
-    minGapMs = 0,
+    place = false,
+    minGapMs,
     pitch = [0.9, 1.1],
     volume = 0.33,
     volumeJitter = 0,
@@ -282,6 +286,7 @@ export async function renderFight(options = {}) {
   }
 
   const { SoundManager } = await import('../../src/core/soundManager.js');
+  const { SoundTable } = await import('../../src/core/soundTable.js');
   const savedRng = globalThis.rng;
   const savedSampleRate = globalThis.sampleRate;
   const savedCamera = globalThis.Camera;
@@ -336,8 +341,22 @@ export async function renderFight(options = {}) {
     const chF = SoundManager._channelF32;
     const busGainAt = SoundManager.CHANNEL_HEADER + 3;
     const sfxBus = SoundManager._resolveChannel('sfx');
+    if (place) {
+      const minMs = Number.isFinite(minGapMs) ? minGapMs : Number.NaN;
+      SoundTable.build([{ name: 'gun', volume, pitchLo: lo, pitchHi: hi, loop: 0, minMs }], [sfxBus], [[id]]);
+    }
+    const i32 = SoundManager._i32;
 
     const play = (vol, atSample) => {
+      if (place) {
+        // The declared sound's volume, jittered a shot by the tool (a game's declaration has one).
+        SoundTable.doubles[0] = vol;
+        const dropped = Atomics.load(i32, SoundManager.HEADER_DROPPED);
+        if (SoundManager.play(0, 0, 0) >= 0) stats.played++;
+        else if (Atomics.load(i32, SoundManager.HEADER_DROPPED) !== dropped) stats.refused++;
+        else stats.gapped++;
+        return;
+      }
       if (minGapMs > 0 && (atSample - lastShot) * 1000 < minGapMs * SAMPLE_RATE) {
         stats.gapped++;
         return;
@@ -351,7 +370,7 @@ export async function renderFight(options = {}) {
       f[5] = hi;
       f[6] = Number.NaN;
       f[7] = Number.NaN;
-      if (SoundManager._playAssetIn(id, 0, sfxBus) >= 0) stats.played++;
+      if (SoundManager._playAssetIn(id, 0, sfxBus, -1) >= 0) stats.played++;
       else stats.refused++;
     };
 
@@ -390,6 +409,7 @@ export async function renderFight(options = {}) {
     SoundManager.stopAll();
     return { L, R, stats };
   } finally {
+    SoundTable.clear();
     globalThis.sampleRate = savedSampleRate;
     globalThis.rng = savedRng;
     if (savedCamera !== undefined) globalThis.Camera = savedCamera;
@@ -408,6 +428,7 @@ function parseArgs(argv) {
     else if (a === '--skip') o.skip = +v();
     else if (a === '--fps') o.fps = +v();
     else if (a === '--spread') o.spread = true;
+    else if (a === '--place') o.place = true;
     else if (a === '--min-gap') o.minGapMs = +v();
     else if (a === '--pitch') o.pitch = v().split(',').map(Number);
     else if (a === '--volume') o.volume = +v();
