@@ -4,8 +4,9 @@
  * Runs at the end of the workflow, and here on a fetched result: node tests/bench/ci/collect.mjs <dir>
  *
  * kernelAb: each VM is one observation of a kernel, ln(median of side B / median of side A), so a VM's CPU cancels. Per
- * machine and kernel: the VMs' mean difference, its standard deviation and the detection limit (2.5 x sd / sqrt(VMs),
- * HOW_WE_MEASURE's rule), in percent.
+ * machine and kernel: the VMs' mean difference and their median, its standard deviation and the detection limit
+ * (t x sd / sqrt(VMs), t the Student's t of VMs - 1 degrees of freedom at the cover 2.5 sd gives a normal: HOW_WE_MEASURE's
+ * 2.5 when the VMs are many, wider when they are few), in percent.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,78 @@ const median = (v) => {
 };
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 const sd = (v) => (v.length < 2 ? NaN : Math.sqrt(v.reduce((a, b) => a + (b - mean(v)) ** 2, 0) / (v.length - 1)));
+// Student's t (DX-CI): 2.5 sd is a normal's 98.76 %, two-sided; with few VMs the sd is itself a guess, so the factor
+// is t's at the same cover (2 VMs: 51.3, 4: 5.4, 8: 3.3, 30: 2.67).
+const COVER_P = 0.012419330651552318; // 2 (1 - Phi(2.5))
+
+function logGamma(x) {
+  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x;
+  const t = x + 5.5 - (x + 0.5) * Math.log(x + 5.5);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) ser += g[j] / ++y;
+  return -t + Math.log((2.5066282746310005 * ser) / x);
+}
+
+function betaFraction(a, b, x) {
+  let c = 1;
+  let d = 1 - ((a + b) * x) / (a + 1);
+  if (Math.abs(d) < 1e-300) d = 1e-300;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= 300; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((a - 1 + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = 1 + aa / c;
+    if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + 1 + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = 1 + aa / c;
+    if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-12) break;
+  }
+  return h;
+}
+
+/** The regularized incomplete beta I_x(a, b). */
+function incompleteBeta(x, a, b) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? (front * betaFraction(a, b, x)) / a : 1 - (front * betaFraction(b, a, 1 - x)) / b;
+}
+
+const tFactors = new Map();
+
+/** The detection limit's factor for n VMs: Student's t, n - 1 degrees of freedom, at 2.5 sd's normal cover. */
+export function limitFactor(n) {
+  const df = n - 1;
+  if (!(df >= 1)) return NaN;
+  let t = tFactors.get(df);
+  if (t !== undefined) return t;
+  let lo = 0;
+  let hi = 1000;
+  for (let i = 0; i < 200; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (incompleteBeta(df / (df + mid * mid), df / 2, 0.5) > COVER_P) lo = mid;
+    else hi = mid;
+  }
+  t = 0.5 * (lo + hi);
+  tFactors.set(df, t);
+  return t;
+}
+
+/** The detection limit of n VMs' differences, in their logarithm. */
+export const limitOf = (d) => (d.length > 1 ? (limitFactor(d.length) * sd(d)) / Math.sqrt(d.length) : NaN);
+
 /** A difference of logarithms (what the VMs are averaged in) as the percent it is. */
 const pct = (log) => +(100 * Math.expm1(log)).toFixed(2);
 const readJson = (f) => {
@@ -61,8 +134,9 @@ export function kernelTable(jobs) {
     return {
       label: g.label, machine: g.machine, id: g.id, informational: g.informational, n,
       meanPct: n ? pct(mean(d)) : null,
+      medianPct: n ? pct(median(d)) : null,
       sdPct: n > 1 ? pct(spread) : null,
-      limitPct: n > 1 ? pct(2.5 * spread / Math.sqrt(n)) : null,
+      limitPct: n > 1 ? pct(limitOf(d)) : null,
       worstPct: n ? pct(Math.max(...d.map(Math.abs))) : null,
       better: d.filter((x) => x > 0).length,
       runMs: g.runMs.length ? Math.round(median(g.runMs)) : null,
@@ -108,8 +182,9 @@ export function sweepTable(jobs) {
     return {
       machine: g.machine, label: g.label, kernel: g.kernel, commit: g.commit, type: g.type, rate: g.rate, n,
       meanPct: pct(mean(d)),
+      medianPct: pct(median(d)),
       sdPct: n > 1 ? pct(sd(d)) : null,
-      limitPct: n > 1 ? pct(2.5 * sd(d) / Math.sqrt(n)) : null,
+      limitPct: n > 1 ? pct(limitOf(d)) : null,
       better: d.filter((x) => x > 0).length,
       ...(g.checksums ? { checksums: g.checksums } : {}),
       byCpu: Object.fromEntries([...new Set(g.vms.map((v) => v.cpu))].map((cpu) => {
@@ -123,7 +198,7 @@ export function sweepTable(jobs) {
 
 /**
  * sceneAb: per machine, scene and worker, each VM's median of ln(B / A) over its pairs (a worker's own time a frame: - is
- * less), and over the VMs the mean and 2.5 sd / sqrt(VMs). A worker under 0.1 ms on both sides is left out.
+ * less), and over the VMs the mean, the median and the limit (limitOf). A worker under 0.1 ms on both sides is left out.
  */
 /** A worker runs at least this many frames a second, or its frames are cold ones and their time is not a game's. */
 const READ_FPS = 15;
@@ -179,8 +254,8 @@ export function sceneTable(jobs) {
       a: g.a, b: g.b, machine: g.machine, scene: g.scene, worker: g.worker, n: d.length, changed: g.changed, framesA, framesB,
       doubt: frames ? framesDoubt(framesA, framesB, g.vms[0].windowMs) : null,
       aMs: +median(g.vms.map((v) => v.a)).toFixed(2), bMs: +median(g.vms.map((v) => v.b)).toFixed(2),
-      log: mean(d), meanPct: pct(mean(d)), limitPct: d.length > 1 ? pct(2.5 * sd(d) / Math.sqrt(d.length)) : null,
-      limit: d.length > 1 ? 2.5 * sd(d) / Math.sqrt(d.length) : NaN,
+      log: mean(d), meanPct: pct(mean(d)), medianPct: pct(median(d)), limitPct: d.length > 1 ? pct(limitOf(d)) : null,
+      limit: limitOf(d),
       more: d.filter((x) => x > 0).length,
     };
   });

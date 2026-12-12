@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -25851,7 +25851,8 @@
         "R-2019",
         "R-2021",
         "R-2023",
-        "R-2028"
+        "R-2028",
+        "R-2501"
       ],
       "refs": [],
       "id": "DX-CI",
@@ -53627,6 +53628,15 @@
       "title": "DX-GPUBULLETS filed: bullets as GPU particles with a streak, unshaded, the CPU's ray kept; one GPU path with particles and decorations (owner)",
       "verdict": "note",
       "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
+    },
+    {
+      "id": "R-2501",
+      "date": "2026-12-12",
+      "time": "04:38",
+      "timeFrom": "recorded",
+      "title": "measure:all: scenes on Linux only, Student's t for few VMs, the VMs' median",
+      "verdict": "kept",
+      "text": "**Kept** (tools, no product code; the suites decide). Three of measure:all's next steps, in two commits: (1) its scenes run on Linux x64 and ARM only, not on Windows, whose VMs read bunnyMark's logic 10 to 13 ms against Linux's 0.6 (R-2005); (2) the detection limit is Student's t for VMs - 1 degrees of freedom at the cover 2.5 sd gives a normal (98.76 %, two-sided): 2 VMs 51.3, 3 VMs 8.9, 4 VMs 5.4, 8 VMs 3.3, 30 VMs 2.67, many 2.5, in collect.mjs's kernel, sweep and scene tables and in measure:all's page; and the VMs' median beside their mean (shown from three VMs on). Effect: a kernel or scene worker read on 2 to 4 VMs needs a far wider margin to be called moved; at 8 VMs the limits widen by a third. Tests: `tests/node/measureAll.test.js` (t's factors against known values; two VMs 1 % apart no longer call a 20 % read moved). Left from the next: v0.15.0 against main, phases 4 and 5."
     }
   ],
   "leads": [
