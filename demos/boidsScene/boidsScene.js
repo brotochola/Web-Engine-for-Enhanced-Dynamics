@@ -35,7 +35,8 @@ export class BoidsScene extends Scene {
       cellSize: 20,
       maxNeighbors: 128,
       maxEntitiesPerCell: 20,
-      numberOfSpatialWorkers: 2,
+      // E-646: `?spatialWorkers=<n>` measures the neighbour search shared by more workers than the scene's two.
+      numberOfSpatialWorkers: Number(WEED.params?.get('spatialWorkers')) || 2,
       // E-295: `?rowsPerBlock=<n>` sets how many grid rows a spatial worker owns in a row (the engine's default alternates
       // blocks of 2), to measure the block size against the flock's knots.
       ...(WEED.params?.get('rowsPerBlock') ? { rowsPerBlock: Math.max(1, Number(WEED.params.get('rowsPerBlock')) | 0) } : {}),
