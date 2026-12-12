@@ -13217,7 +13217,8 @@
       ],
       "records": [
         "R-1252",
-        "R-1824"
+        "R-1824",
+        "R-2512"
       ]
     },
     {
@@ -53653,13 +53654,12 @@
       "text": "**DX-GPUBULLETS filed: the owner's decisions of 2026-12-11 on how bullets look and are drawn. Plan only, nothing built,\nno measure taken.** The plan is GPU_BULLETS_PLAN.md.\n\n- The owner showed frames of two games' tracers and asked for that look: a streak that grows out of the muzzle, keeps its\n  length in flight and is gone at the hit; a white-hot head and a yellow body that fades out; no red; unshaded (no\n  shading, no night); no additive blend; no layer of their own for Predator's bullets.\n- The trail line goes (white, uncapped, from the muzzle to the bullet). One picture a bullet.\n- The CPU keeps its ray from the bullet's last position to this one (wasm/bulletTick.c); the GPU is only told when a\n  bullet ended (a hit, its lifespan, a despawn). He considered deciding the hit at the shot and kept the per-frame ray.\n- Bullets, particles and decorations are the same thing to draw: one GPU function, the same features, y-sorted as the\n  particles. E-203 (decorations from a GPU copy) builds on that path instead of a third one.\n- The engine's default bullet is Predator's tracer (`_tracer`, a new built-in picture).\n- The API shown in the talk: `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`\n  (default true), `lightRadius`, `layer`; `spawnPreset(preset, x, y, z, vx, vy, ownerId)`; `BulletPool.DEFAULT`.\n  `trailWidth`, the anchors, the sprite's facing keys and `offsetY` go. Particles gain `streakMs` and `unshaded`.\n- Open for him: `speedFactor`'s default (1 in the plan; Predator sets 0.9 to 1.1) and the default streak (100 ms).\n- Order: after the session that holds the decorations and particles handoff; E-652 and N-640 first in any case."
     },
     {
-      "id": "R-2511",
+      "id": "R-2512",
       "date": "2026-12-12",
-      "time": "04:38",
+      "time": "04:43",
       "timeFrom": "recorded",
-      "title": "measure:all: scenes on Linux only, Student's t for few VMs, the VMs' median",
-      "verdict": "kept",
-      "text": "**Kept** (tools, no product code; the suites decide). Three of measure:all's next steps, in two commits: (1) its scenes run on Linux x64 and ARM only, not on Windows, whose VMs read bunnyMark's logic 10 to 13 ms against Linux's 0.6 (R-2005); (2) the detection limit is Student's t for VMs - 1 degrees of freedom at the cover 2.5 sd gives a normal (98.76 %, two-sided): 2 VMs 51.3, 3 VMs 8.9, 4 VMs 5.4, 8 VMs 3.3, 30 VMs 2.67, many 2.5, in collect.mjs's kernel, sweep and scene tables and in measure:all's page; and the VMs' median beside their mean (shown from three VMs on). Effect: a kernel or scene worker read on 2 to 4 VMs needs a far wider margin to be called moved; at 8 VMs the limits widen by a third. Tests: `tests/node/measureAll.test.js` (t's factors against known values; two VMs 1 % apart no longer call a 20 % read moved). Left from the next: v0.15.0 against main, phases 4 and 5."
+      "title": "E-224's tool: runScalingCurve.mjs (curves still to run on the PC)",
+      "text": "**Tool built** (no product code; the curves themselves still to run, headed on the owner's PC). `tests/bench/runScalingCurve.mjs`: runCapacity's scenes and knobs (or `--scene-path … --knob …`), one runIntegratedWorkerBenchmark a load (geometric `--from`/`--to`/`--points`, or `--loads`), each worker's STEP_MS − WAIT_MS, its ms per 1000 entities a step and overall, and its knee: the first step costing 1.5 times (`--knee`) the median of the steps under it. Tests: `tests/node/scalingCurve.test.js` (loads, per-1000 costs, a knee at x3, none on a straight line). Checked headless in the cloud on Boids at 5k, 8k and 32k (software drawing on the same cores, so only that it runs): spatial 0.75 → 1.13 → 3.63 ms, physics 0.79 → 1.30 → 2.71 ms. To run on the PC: boids, bunnyMark, keyedPack and Predator from 1k to 64k (Predator by crowd), headed."
     },
     {
       "id": "R-2494",
@@ -53809,6 +53809,15 @@
       "title": "E-646 premise: the particle worker works 0.02-0.34 ms a frame and starts 16 ms late on a third of Predator's frames; the renderer gates Predator, spatial gates Boids",
       "verdict": "note",
       "text": "**E-646's premise numbers: the particle worker works 0.07 ms a frame in Predator crowd, 0.34 in the fight, 0.02 in Boids; it starts its frame about 16 ms late on 37 % of Predator's frames and on all of Boids'. The worker that gates the frame is the renderer in Predator (61-70 % of frames) and spatial in Boids (78 %).**\n\nrunFramePhase (installed Chrome, `--src`, 15 s warm-up, 6 s captured, 360 frames, 2026-12-12 14:50-14:51). \"Gates\" = the frames on which that worker finished last; \"finish\" = its end after the main thread's frame start.\n\n| | Predator `crowd=2.5` | Predator `crowd=2.5&mix=1` (fight) | Boids |\n| --- | --- | --- | --- |\n| critical path p50 / p95, ms | 11.39 / 16.49 | 7.03 / 17.50 | 5.93 / 18.08 |\n| who gates (share of frames) | renderer 61 %, particle 13 %, preRender 12 % | renderer 70 %, particle 9 %, spatial 6 % | spatial0 43 %, spatial1 35 % |\n| particle worker: work a frame p50 (p95) | 0.07 (0.11) ms | 0.34 (0.70) ms | 0.02 (0.03) ms |\n| particle worker: frames it starts over 4 ms late | 133 of 360 | 91 of 360 | 343 of 360 |\n| particle worker: frames it skipped | 105 | 83 | 63 |\n| spatial finish p50 (2 workers) | 5.8-6.0 ms | 1.8-1.9 ms | 5.8 ms |\n| preRender finish p50 | 9.25 ms | 5.23 ms | 1.54 ms |\n\n**Read:** the particle worker's \"gates\" are not work: it wakes about 16 ms after the frame starts and then works for 0.1 ms (likely a wait of 1 ms or more, which sleeps about 15 ms on Windows; its wait was not read). So work given to it must wake it by a notify, or it would be a frame late. Candidate (1), a third of spatial's neighbour search, is the one that would shorten a gating worker (Boids; Predator's calm has spatial at 6 ms under the renderer's 11): it is the same as `spatial.numberOfSpatialWorkers: 3` on a machine with a spare core, so that setting is the first thing to measure (Boids, spatial's STEP_MS and the critical path), before giving the particle worker any of spatial's work. Candidate (2), a part of pre-render, matters only in Predator's calm (preRender gates 12 %). The renderer, which gates most of Predator's frames, cannot be shared out."
+    },
+    {
+      "id": "R-2511",
+      "date": "2026-12-12",
+      "time": "04:38",
+      "timeFrom": "recorded",
+      "title": "measure:all: scenes on Linux only, Student's t for few VMs, the VMs' median",
+      "verdict": "kept",
+      "text": "**Kept** (tools, no product code; the suites decide). Three of measure:all's next steps, in two commits: (1) its scenes run on Linux x64 and ARM only, not on Windows, whose VMs read bunnyMark's logic 10 to 13 ms against Linux's 0.6 (R-2005); (2) the detection limit is Student's t for VMs - 1 degrees of freedom at the cover 2.5 sd gives a normal (98.76 %, two-sided): 2 VMs 51.3, 3 VMs 8.9, 4 VMs 5.4, 8 VMs 3.3, 30 VMs 2.67, many 2.5, in collect.mjs's kernel, sweep and scene tables and in measure:all's page; and the VMs' median beside their mean (shown from three VMs on). Effect: a kernel or scene worker read on 2 to 4 VMs needs a far wider margin to be called moved; at 8 VMs the limits widen by a third. Tests: `tests/node/measureAll.test.js` (t's factors against known values; two VMs 1 % apart no longer call a 20 % read moved). Left from the next: v0.15.0 against main, phases 4 and 5."
     },
     {
       "id": "R-2510",
