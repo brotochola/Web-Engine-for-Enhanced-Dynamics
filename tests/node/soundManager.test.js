@@ -431,3 +431,42 @@ test('AU-2: a worker gets the table at boot and plays the same sounds', { concur
   assert.equal(voice.volume, 0.5);
   assert.ok(SoundManager.play('dolor') >= 0);
 });
+
+test('AU-3: a sound plays at most once in its minimum time, on the mixer clock, unless the new play is 1.5 times as loud', { concurrency: false }, async () => {
+  boot({ slots: 16, channels: { sfx: { volume: 1, pan: 0, maxVoices: 16 } } });
+  await declare({ shot: { src: '/s.mp3', minMsBetweenPlays: 100 }, click: '/c.mp3' });
+  const clock = SoundManager._channelI32;
+  Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 1000);
+  assert.ok(SoundManager.play('shot') >= 0);
+  assert.equal(SoundManager.play('shot'), -1, 'inside its minimum time');
+  Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 1099);
+  assert.equal(SoundManager.play('shot'), -1, 'still inside');
+  SoundTable.lastPlayVolume[SoundManager.getSoundId('shot')] = 0.5;
+  assert.ok(SoundManager.play('shot') >= 0, 'twice as loud as the last one: it gets through');
+  Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 1199);
+  assert.ok(SoundManager.play('shot') >= 0, 'its minimum time after the loud one');
+  assert.ok(SoundManager.play('click') >= 0 && SoundManager.play('click') >= 0, 'a sound without a place has no default');
+});
+
+test('AU-3: a sound with a place waits 45 ms by default and starts within the next frame; one without starts at once', { concurrency: false }, async () => {
+  boot({ slots: 32, channels: { sfx: { volume: 1, pan: 0, maxVoices: 32 } } });
+  await declare({ step: '/step.mp3', pinned: { src: '/p.mp3', minMsBetweenPlays: 0 }, click: '/c.mp3' });
+  const clock = SoundManager._channelI32;
+  Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 0);
+  assert.ok(SoundManager.play('step', 10, 10) >= 0);
+  assert.equal(SoundManager.play('step', 10, 10), -1);
+  Atomics.store(clock, SoundManager.CHANNEL_CLOCK_MS, 45);
+  assert.ok(SoundManager.play('step', 10, 10) >= 0);
+  const f32 = SoundManager._f32;
+  const cursorOf = (slot) => f32[SoundManager.HEADER_SIZE + slot * SoundManager.SLOT_SIZE + 6];
+  const starts = new Set();
+  for (let k = 0; k < 12; k++) {
+    const slot = SoundManager.play('pinned', 10, 10);
+    const cursor = cursorOf(slot);
+    assert.ok(cursor <= 0 && cursor > -800, `cursor ${cursor}`);
+    starts.add(cursor);
+    SoundManager.stopSlot(slot);
+  }
+  assert.ok(starts.size > 6, 'the starts are spread');
+  assert.equal(cursorOf(SoundManager.play('click')), 0);
+});

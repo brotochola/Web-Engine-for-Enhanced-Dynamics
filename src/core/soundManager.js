@@ -49,10 +49,20 @@ function pitchDrawInto(out, at) {
 
 // E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the sound's volume, 4 and 5
 // its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9 its height: what play() was
-// given; 8 the spatial gain. No double crosses a call on play's path: the slot writers once built a closure over their arguments per
+// given; 8 the spatial gain; 10 where the slot's cursor starts (AU-3: below 0, a start later in the frame). No double crosses a call on play's path: the slot writers once built a closure over their arguments per
 // play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a callee it leaves out or stored in a
 // scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
-const PLAY_F = new Float64Array(10);
+const PLAY_F = new Float64Array(11);
+
+/**
+ * AU-3: a sound with a place and no minMsBetweenPlays of its own plays at most once in this many ms (the louder one gets
+ * through), so a game that declares nothing does not buzz. A sound without a place has none.
+ */
+const DEFAULT_SPATIAL_MIN_MS = 45;
+/** A play inside its sound's minimum time still sounds when it is this many times as loud as the last one. */
+const LOUDER_GETS_THROUGH = 1.5;
+/** AU-3: a sound with a place starts at a random moment of the next frame (output frames at 48 kHz: 16.7 ms). */
+const SPREAD_FRAMES = 800;
 
 export class SoundManager {
   static _enabled = true;
@@ -148,6 +158,12 @@ export class SoundManager {
   // Volume state (main thread tracks these for mute/unmute restore)
   static _muted = false;
   static _savedMasterVolume = 1.0;
+
+  /**
+   * Channel header word 7: the mixer's clock, in ms of audio it has played (AU-3). It stands still while the audio
+   * context is suspended (before the page's first click).
+   */
+  static CHANNEL_CLOCK_MS = 7;
 
   /** PLAY_F, for tests and kernels: the slot writers read the play's volume, pitch and pan from [0..2] (E-542). */
   static _playArgs = PLAY_F;
@@ -719,18 +735,49 @@ export class SoundManager {
     f[3] = doubles[d];
     f[4] = doubles[d + 1];
     f[5] = doubles[d + 2];
-    return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL]);
+    return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL], s);
   }
 
-  /** A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. */
-  static _playAssetIn(assetId, loop, channelIndex) {
+  /**
+   * A recording on a bus, its volume and pitch range in PLAY_F[3..5] and its world point in [6], [7]. `sound` is the
+   * declared sound it plays (its minimum time between plays applies), or -1.
+   */
+  static _playAssetIn(assetId, loop, channelIndex, sound) {
     if (!this._computeSpatial()) return -1;
     const f = PLAY_F;
     const finalVolume = f[3] * f[8];
     if (!(finalVolume > 0)) return -1;
     f[0] = finalVolume;
+    if (sound >= 0 && !this._gateOpen(sound)) return -1;
     this._resolveRateRange();
+    // AU-3: a sound with a place starts at a random moment of the next frame, so the plays of one frame do not all start
+    // on its edge (60 Hz in the loudness: the buzz). The mixer counts the negative cursor up to 0 (in output frames,
+    // times the pitch). One without a place, a button's click, starts at once.
+    f[10] = 0;
+    if (f[6] === f[6]) {
+      pitchDrawInto(f, 10);
+      f[10] = -f[10] * SPREAD_FRAMES * f[1];
+    }
     return this._writeSlot(assetId, loop === 1, channelIndex);
+  }
+
+  /**
+   * AU-3: whether declared sound `s` may play now (the play's volume in PLAY_F[0], its world point in [6]): its last play
+   * is at least its minimum time ago on the mixer's clock, or this one is LOUDER_GETS_THROUGH times as loud (a far shot
+   * does not silence a near one). When it may, the play becomes its last.
+   */
+  static _gateOpen(s) {
+    let minMs = SoundTable.doubles[s * SOUND_DOUBLES + 3];
+    if (!(minMs >= 0)) minMs = PLAY_F[6] === PLAY_F[6] ? DEFAULT_SPATIAL_MIN_MS : 0;
+    if (minMs === 0) return true;
+    const chI = this._channelI32;
+    const nowMs = chI ? Atomics.load(chI, this.CHANNEL_CLOCK_MS) : 0;
+    const last = SoundTable.lastPlayMs;
+    const volume = PLAY_F[0];
+    if (nowMs - Atomics.load(last, s) < minMs && !(volume > SoundTable.lastPlayVolume[s] * LOUDER_GETS_THROUGH)) return false;
+    Atomics.store(last, s, nowMs);
+    SoundTable.lastPlayVolume[s] = volume;
+    return true;
   }
 
   /**
@@ -748,7 +795,7 @@ export class SoundManager {
     f[5] = pitch;
     f[6] = Number.NaN;
     f[7] = Number.NaN;
-    return this._playAssetIn(id, loop ? 1 : 0, channelIndex);
+    return this._playAssetIn(id, loop ? 1 : 0, channelIndex, -1);
   }
 
   /** The asset ids a name stops or unloads: a declared sound's recordings, or one recording by its asset name. */
@@ -1112,7 +1159,7 @@ export class SoundManager {
     f32[b + 3] = PLAY_F[2];
     f32[b + 4] = PLAY_F[0];
     i32[b + 5] = loop ? 1 : 0;
-    f32[b + 6] = 0;
+    f32[b + 6] = PLAY_F[10];
     i32[b + 7] = channelIndex | 0;
     Atomics.store(i32, b, this.STATE_PLAYING);
   }

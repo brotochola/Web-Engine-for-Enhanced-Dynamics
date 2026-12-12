@@ -4144,6 +4144,11 @@ export interface SoundDeclaration {
   pitch?: number | readonly [number, number];
   /** Plays until `stop(name)`. Default false. */
   loop?: boolean;
+  /**
+   * At most one play in this many ms (on the mixer's clock, for every thread together); a play 1.5 times as loud as the
+   * last one gets through anyway. Default: 45 for a play with a place, none without one. 0: no limit.
+   */
+  minMsBetweenPlays?: number;
 }
 
 /** `static audios`: each sound by name, as a url or a {@link SoundDeclaration}. */

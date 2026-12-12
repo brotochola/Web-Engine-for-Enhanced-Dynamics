@@ -2974,6 +2974,8 @@ WEED.SoundManager.play('theme');
 - `src` with several recordings plays one of them each time, never the same twice in a row.
 - `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
 - A key, a bus or a value that is not one throws when the scene loads, naming the sound.
+- `minMsBetweenPlays`: a sound plays at most once in that time, counted on the mixer's own clock for every thread together; a play 1.5 times as loud as the last one still sounds (a far shot does not silence a near one). A play with a place has 45 ms unless the sound says otherwise (0: no limit); one without a place has none. A battle of a thousand guns then sounds like a battle, not like an engine.
+- A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not all start together (a 60 Hz buzz). One without a place, a button's click, starts at once.
 
 `play` returns the slot, or -1 when nothing played (sound not declared, spatial source too far off screen, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 

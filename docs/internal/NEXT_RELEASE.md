@@ -1177,4 +1177,7 @@ Before it:
   (within 3° of it), the outline cannot tell the wall's height from the roof's depth: such a frame used to get no prism or a
   wrong one silently. Now it gets none (no footprint, no maps: it is lit as a picture), and its sheet warns once, naming the
   frames. Draw it turned 4° or more, or give its entity a volume by hand (`shadowCaster.setBox`, `addLevel`, `setHull`).
-
+- **A sound with a place plays at most once in 45 ms, and starts somewhere inside the next frame** (AU-3). A sound's
+  `minMsBetweenPlays` sets its own (0: none); within it, a play 1.5 times as loud as the last one still sounds. A game
+  that fired one sound from many places in one frame now hears a few of them, spread, where it heard all of them start
+  together. Sounds without a place (`play(name)`) are as before.

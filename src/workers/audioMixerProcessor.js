@@ -29,6 +29,9 @@ var BUS_N = 8;
 // Channel header word 6: bumped on every release. The host walks a bus list for
 // dead entries only after it moves (SoundManager.CHANNEL_RELEASED, E-46).
 var CH_RELEASED = 6;
+// Channel header word 7: the mixer's clock, whole ms of audio played (SoundManager.CHANNEL_CLOCK_MS, AU-3): a sound's
+// minimum time between plays is measured on it, by every thread.
+var CH_CLOCK_MS = 7;
 var releasedI32 = null;
 
 // The audio thread never takes the bus lock. FREE is enough; the host drops
@@ -98,8 +101,12 @@ function considerVoice(slots, gains, counts, bus, maxKeep, slot, gain) {
 
 function advanceVoice(i32, f32, b, len, pitch, loop, frames) {
   var cursor = f32[b + 6];
-  if (!(cursor >= 0)) cursor = 0;
+  if (cursor !== cursor) cursor = 0;
   cursor += frames * pitch;
+  if (cursor < 0) {
+    f32[b + 6] = cursor; // AU-3: not started yet
+    return;
+  }
   if (loop) {
     if (len > 0 && cursor >= len) cursor %= len;
     f32[b + 6] = cursor;
@@ -119,10 +126,19 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
   var ch1 = asset.nCh > 1 ? ch[1] : null;
   var start = f32[b + 6];
   var cursor = start;
-  if (!(cursor >= 0)) cursor = 0;
-  else if (loop && cursor >= len) cursor %= len;
+  var first = 0;
+  if (cursor !== cursor) cursor = 0;
+  else if (cursor < 0) {
+    // AU-3: a start later in the frame. The cursor counts up to 0 (pitch a frame); the voice is silent until then.
+    first = Math.ceil(-cursor / pitch);
+    if (!(first < frames)) {
+      if (f32[b + 6] === start) f32[b + 6] = cursor + frames * pitch;
+      return;
+    }
+    cursor += first * pitch;
+  } else if (loop && cursor >= len) cursor %= len;
   var ended = false;
-  for (var i = 0; i < frames; i++) {
+  for (var i = first; i < frames; i++) {
     if (cursor >= len) {
       if (loop) {
         cursor -= len;
@@ -182,6 +198,7 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._env = new Float32Array(BUS_N);
     this._env.fill(1);
     this._masterEnv = 1;
+    this._clockMs = 0;
     this._pickMax = 0;
     this._pick = [];
     this._pickGain = [];
@@ -391,6 +408,9 @@ class MixerProcessor extends AudioWorkletProcessor {
     var sumSq = 0;
     var clipped = 0;
     var channelsOut = R ? 2 : 1;
+
+    this._clockMs += (frames * 1000) / sampleRate;
+    if (chI) Atomics.store(chI, CH_CLOCK_MS, this._clockMs | 0);
 
     this._ensureMixBuffers(frames);
     this._mixBuses(i32, f32, chF, chI, L, R, frames, mixGain, PI_4);
