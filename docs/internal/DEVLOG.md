@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 12 December 2026 — The Lamp Shines Over the Blood, and Nobody Looks at Who Stands Still
+
+**Yesterday I wrote down the one thing that got worse: a street lamp's glow no longer shone over a drop of blood flying behind it.** Today it
+does. The halos are drawn once more after the particles, and they look at the depth the sprites left behind, so what stands
+in front of a lamp still hides it. In the scene seen from above, the bulb glows over the blood again, with WebGL and with WebGPU.
+
+**And then I found the catch.** I put a lamp behind a tree, threw some particles far to the left, and the lamp's glow came
+straight through the tree's crown. The depth the halos test was only written near the particles, to save work, and a
+lamp anywhere else had nothing in front of it. Now, while a lamp with a halo is on screen, that depth holds every sprite in
+view. By day, with no halo in view, nobody pays anything. At night the graphics card pays some 0.1 to 0.3 ms a frame for it.
+Fine: it was the card's spare time, and the picture is right.
+
+**Then the crowd.** In Predator's big crowd 97 % of the people are standing at any moment, and the worker that runs the game logic still
+looked at every one of them, every frame, to decide which way they face. Twelve numbers read per person to learn that
+nothing changed. Now it reads five, sees that they stand, and moves on. The same directions, the same animations, checked
+frame by frame against the old way. With the data out of cache, 40 000 people went from 0.95 ms to 0.26. In the game, the logic
+went from 1.48 to 1.02 ms a frame.
+
+**Smaller things.** On WebGL a thread that never throws a particle no longer keeps almost ten megabytes of video memory just in case;
+it takes them at its first throw, which costs that frame about a millisecond, once. And the debug UI's pools no longer list
+particles, which have not lived on the CPU since yesterday.
+
 ## Friday 11 December 2026 (afternoon) — One Way to Throw a Spark
 
 **I had two particle engines and I only wanted one.** The old one moved every spark by hand: a pool, a worker that stepped them, a list to

@@ -50,6 +50,8 @@ In the next release (since v0.18.0):
   over it (N-640): while particles show, the halos are drawn after them, hidden only by what stands in front of them; where
   the entities do not sort by y, the halos go over the entities' own particles.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
+- **On WebGL a thread that never emits takes no video memory for particles** (E-647): its ring's textures (about 9.6 MB at
+  100 000 particles) are made at its first emit, which costs that frame about 1 ms once.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
   a crowd, cows and camp fires in the mist before sunrise.
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
@@ -110,6 +112,9 @@ In the next release (since v0.18.0):
 - **A decoration that changes owner takes the new owner's light** at once (N-542).
 - **The grab takes the entity drawn nearest the cursor**, so of two at different heights it is the one under the hand.
 - **`onDirectionChanged` is not called with `null`** for an `.lpc` character whose file did not load.
+- **A directional sprite that stands is not looked at every frame** (E-597): one that faces its velocity and stands keeps
+  its direction without the logic worker reading it. `setAnimationState` and `flip` on it put back its direction's
+  animation and flip at once (they were put back on the next frame).
 - **On WebGL, what WebGPU drew already** (N-550): a spark that fades past 0 with a BACK ease stays dark; a layer's
   `rgba8unorm` picture keeps its colours when updated after a resize; and the engine's float tables (lights, poses,
   texture table) ask for full precision, which a phone's GPU may not have given them.
