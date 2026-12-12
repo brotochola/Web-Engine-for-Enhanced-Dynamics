@@ -195,6 +195,8 @@ export class PixiLighting {
     // Pre-computed visible lights (computed once per frame, used by updateLighting shader)
     this.visibleLightsAll = [];
     this.visibleLightsAllCount = 0;
+    /** N-640: of those, how many have a halo (LightEmitter.glow): the halos' draw after the particles only with some. */
+    this.glowsInView = 0;
     /** viewWorldBounds scratch for the light cull. */
     this.lightViewBounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
     this.lfLightOpts = {
@@ -666,6 +668,8 @@ export class PixiLighting {
 
     // Reset pool
     this.visibleLightsAllCount = 0;
+    const lightGlow = LightEmitter.glow;
+    let glows = 0;
 
     for (let idx = 0; idx < iterCount; idx++) {
       const i = useSharedBuffer ? this.visibleLightsData[1 + idx] : lightEntities[idx];
@@ -691,6 +695,7 @@ export class PixiLighting {
         continue;
       }
 
+      if (lightGlow[i] > 0) glows++;
       // Add to "all lights" pool (for shader uniforms)
       const allIdx = this.visibleLightsAllCount++;
       let entry = this.visibleLightsAll[allIdx];
@@ -704,6 +709,7 @@ export class PixiLighting {
         entry.distSq = dx * dx + dy * dy;
       }
     }
+    this.glowsInView = glows;
 
     if (this.visibleLightsAllCount > maxLights) {
       sortPrefixByDistSq(this.visibleLightsAll, this.visibleLightsAllCount);

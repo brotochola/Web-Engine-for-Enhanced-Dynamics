@@ -30,7 +30,7 @@ In the next release (since v0.18.0):
     drawn at once, in view. Past it the oldest are left out, with one warning. It was shared out between the threads and
     rounded down.
   - **Nothing reads a particle back**: `ParticleComponent.x[i]` and the pool's counts have no successor. The debug UI
-    says how many are drawn and no longer erases them, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look
+    says how many are drawn (its Performance tab) and no longer paints or erases them: the Pools tab has no particles, and an emit no longer feeds a `DENSITY` or a `COMPUTE` layer (a look
     over a particle layer does what a density layer of sprites did). `shader.maxParticles` of a density layer does nothing
     now and warns: `physics.liquidFun.maxCount` is its limit.
   - **A seeded game sees other particles than before**: an emit takes one number from `rng()` (one for every
@@ -46,9 +46,12 @@ In the next release (since v0.18.0):
     Presets and the overrides (`withVz`, `withScaleFactor`…) reach every particle; `emitGpu` had neither.
 - **Particles sort with the entities one by one** (DX-PARTICLEOPTIONS): each pixel stands where its own particle does, its `y`
   on the floor. Whoever is in the middle of a cloud is hidden by its front and hides its back, with any number of explosions.
-  Two see-through particles over each other blend in the order they were emitted, and a lamp's halo in front of a particle is
-  drawn under it.
+  Two see-through particles over each other blend in the order they were emitted. A lamp's halo in front of a particle shines
+  over it (N-640): while particles show, the halos are drawn after them, hidden only by what stands in front of them; where
+  the entities do not sort by y, the halos go over the entities' own particles.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
+- **On WebGL a thread that never emits takes no video memory for particles** (E-647): its ring's textures (about 9.6 MB at
+  100 000 particles) are made at its first emit, which costs that frame about 1 ms once.
 - **Two demos**: Big Blast, one explosion of as many particles as you pick (a thousand to two million), and Misty Field,
   a crowd, cows and camp fires in the mist before sunrise.
 - **A baked atlas must be baked again, and is two other files** (N-566, N-567): `assets.bigAtlas` is
@@ -109,6 +112,9 @@ In the next release (since v0.18.0):
 - **A decoration that changes owner takes the new owner's light** at once (N-542).
 - **The grab takes the entity drawn nearest the cursor**, so of two at different heights it is the one under the hand.
 - **`onDirectionChanged` is not called with `null`** for an `.lpc` character whose file did not load.
+- **A directional sprite that stands is not looked at every frame** (E-597): one that faces its velocity and stands keeps
+  its direction without the logic worker reading it. `setAnimationState` and `flip` on it put back its direction's
+  animation and flip at once (they were put back on the next frame).
 - **On WebGL, what WebGPU drew already** (N-550): a spark that fades past 0 with a BACK ease stays dark; a layer's
   `rgba8unorm` picture keeps its colours when updated after a resize; and the engine's float tables (lights, poses,
   texture table) ask for full precision, which a phone's GPU may not have given them.
