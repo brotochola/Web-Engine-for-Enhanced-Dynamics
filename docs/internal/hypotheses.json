@@ -27428,7 +27428,7 @@
     {
       "id": "DX-ONEBUNDLE",
       "title": "The bundle set: the production ESM and UMD bundles are the same code twice (2 409 KB and 2 406 KB, about 3 KB of wrapper apart) and the debug build has no classic file; choose four full files, two classic files with 2 KB ESM doors, or ESM only",
-      "status": "open",
+      "status": "parked",
       "kind": "dx",
       "area": "engine",
       "date": "2026-12-05",
@@ -27445,7 +27445,9 @@
         "four bundles",
         "esm door"
       ],
-      "records": []
+      "records": [
+        "R-2513"
+      ]
     },
     {
       "id": "E-593",
@@ -53887,6 +53889,15 @@
       "title": "measure:all: scenes on Linux only, Student's t for few VMs, the VMs' median",
       "verdict": "kept",
       "text": "**Kept** (tools, no product code; the suites decide). Three of measure:all's next steps, in two commits: (1) its scenes run on Linux x64 and ARM only, not on Windows, whose VMs read bunnyMark's logic 10 to 13 ms against Linux's 0.6 (R-2005); (2) the detection limit is Student's t for VMs - 1 degrees of freedom at the cover 2.5 sd gives a normal (98.76 %, two-sided): 2 VMs 51.3, 3 VMs 8.9, 4 VMs 5.4, 8 VMs 3.3, 30 VMs 2.67, many 2.5, in collect.mjs's kernel, sweep and scene tables and in measure:all's page; and the VMs' median beside their mean (shown from three VMs on). Effect: a kernel or scene worker read on 2 to 4 VMs needs a far wider margin to be called moved; at 8 VMs the limits widen by a third. Tests: `tests/node/measureAll.test.js` (t's factors against known values; two VMs 1 % apart no longer call a 20 % read moved). Left from the next: v0.15.0 against main, phases 4 and 5."
+    },
+    {
+      "id": "R-2513",
+      "date": "2026-12-12",
+      "time": "05:03",
+      "timeFrom": "recorded",
+      "title": "DX-ONEBUNDLE parked by the owner: the bundles stay as they are",
+      "verdict": "parked",
+      "text": "**Parked** by the owner, 2026-12-12 (\"dx-onebundle no, estacionala\"): the bundle set stays as it is; none of the options (A, four self-contained files, or the others in the row) is built. Reopen only at the owner's word."
     }
   ],
   "leads": [
