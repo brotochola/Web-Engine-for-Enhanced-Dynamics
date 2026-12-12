@@ -1588,8 +1588,9 @@ enum {
 #define CW_LATHE 7u
 #define CW_OWN_BITS 20u
 #define CW_OWN_FRAME ((1u << CW_OWN_BITS) - 1u)
-/* ShadowCaster's view, both light kinds' (gpuQueueLayout.js CASTER_WAY_VIEW). */
-#define CW_VIEW_BITS 15u
+/* ShadowCaster's view, both light kinds' (gpuQueueLayout.js CASTER_WAY_VIEW), and N-492's foot length in cell px
+   (bits 4-7, CASTER_WAY_FOOT_SHIFT). */
+#define CW_VIEW_BITS 255u
 /* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
 #define CW_DEFAULT_CODE (255u << 7)
 

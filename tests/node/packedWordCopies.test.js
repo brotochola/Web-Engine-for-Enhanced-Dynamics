@@ -85,8 +85,10 @@ const CASTS = {
   // DX-CASTER's code: the light's kind is read off the low bits (the lamps' shifted there), then orient, opacity, axis.
   castCode: [7, at(7, 3), at(1, 6), at(255, 7), at(63, 15)],
 };
-const SUN_CASTS = { ...CASTS, 'weedW.z': [3] };
-const LAMP_CASTS = { ...CASTS, 'weedW.z': [at(3, queue.CASTER_WAY_VIEW_LAMP_SHIFT)] };
+// N-492: the foot length (CASTER_WAY_FOOT_SHIFT) beside each light's view.
+const FOOT = at(15, queue.CASTER_WAY_FOOT_SHIFT);
+const SUN_CASTS = { ...CASTS, 'weedW.z': [3, FOOT] };
+const LAMP_CASTS = { ...CASTS, 'weedW.z': [at(3, queue.CASTER_WAY_VIEW_LAMP_SHIFT), FOOT] };
 
 const reads = (source, words) => Object.fromEntries(Object.keys(words).map((name) => [name, bitReads(source, name)]));
 const sorted = (words) => Object.fromEntries(Object.entries(words).map(([name, masks]) => [name, [...masks].sort((a, b) => a - b)]));

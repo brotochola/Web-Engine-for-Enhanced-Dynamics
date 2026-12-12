@@ -6,7 +6,7 @@
 
 import {
   CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_CODE, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
-  CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_VIEW_AUTO, CASTER_WAY_VIEW_FROM_CAMERA,
+  CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_VIEW_AUTO, CASTER_WAY_VIEW_FROM_CAMERA, CASTER_WAY_FOOT_SHIFT,
   CASTER_WAY_VIEW_LAMP_SHIFT, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, KEYED_FRAME_ID, KEYED_FRAME_MIRROR, KEYED_FRAME_TURN,
   KEYED_FRAME_TURN_SHIFT, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
@@ -575,6 +575,18 @@ const castViewWgsl = (light) =>
   `(weedW.x & 0x80000000u) != 0u && (weedW.y & ${wayBit(CASTER_WAY_FRAME)}) == 0u)`;
 
 /**
+ * N-492: the caster's foot length in its frames' px (ShadowCaster.footLength), from its record's third word
+ * (CASTER_WAY_FOOT_SHIFT) where it has no frame of its own; 0 otherwise. A piece cast's standing card lays the bottom
+ * this many px (times the layer's y scale) on the floor where they are drawn and stands the rest above them.
+ */
+export const CAST_FOOT_GLSL =
+  `float((weedW.x & 0x80000000u) != 0u && (weedW.y & ${wayBit(CASTER_WAY_FRAME)}) == 0u ` +
+  `? (weedW.z >> ${CASTER_WAY_FOOT_SHIFT}u) & 15u : 0u)`;
+export const CAST_FOOT_WGSL =
+  `f32(select(0u, (weedW.z >> ${CASTER_WAY_FOOT_SHIFT}u) & 15u, ` +
+  `(weedW.x & 0x80000000u) != 0u && (weedW.y & ${wayBit(CASTER_WAY_FRAME)}) == 0u))`;
+
+/**
  * FC-3: a lamp row's ray (the lamps' map: lampShadowMap.js declares uLampTiles, whose texel is the lamp's floor point),
  * from the lamp to the caster's foot on the floor; the sun's is -uSunK.xy (the shadow's way per px of height).
  */
@@ -640,9 +652,11 @@ const PIECE_SUN_GLSL =
   '      world = vec2(wpLand.x, wpLand.y / uGroundInvScaleY);\n' +
   '    } else if (weedPiece) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
-  '      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY) + toSun * castBaseRadius;\n' +
+  `      float wpF = ${CAST_FOOT_GLSL} * abs(weedPieceScale.y);\n` +
   '      vec2 wpPt = weedPiecePoint(aQuad, aInstTrim, aInstSize);\n' +
-  '      sunZ = max(-wpPt.y, 0.0) * height / uSunK.w;\n' +
+  '      float wpH = max(-wpPt.y, 0.0);\n' +
+  '      vec2 wpFoot = vec2(aInstXY.x, (aInstXY.y - min(wpH, wpF)) * uGroundInvScaleY) + toSun * castBaseRadius;\n' +
+  '      sunZ = max(wpH - wpF, 0.0) * height / uSunK.w;\n' +
   '      vec2 wpLand = wpFoot + wpPt.x * uSunPerp.xy - sunZ * uSunK.xy;\n' +
   '      world = vec2(wpLand.x, wpLand.y / uGroundInvScaleY);\n' +
   '    }\n';
@@ -842,9 +856,11 @@ const PIECE_SUN_WGSL =
   '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
   '    } else if (weedCast.on) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
-  '      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n' +
+  `      let wpF = ${CAST_FOOT_WGSL} * abs(weedCast.scale.y);\n` +
   '      let wpPt = weedPiecePoint(weedCast, aQuad, aInstTrim, aInstSize);\n' +
-  '      sunZ = max(-wpPt.y, 0.0) * height / uniforms.uSunK.w;\n' +
+  '      let wpH = max(-wpPt.y, 0.0);\n' +
+  '      let wpFoot = vec2<f32>(aInstXY.x, (aInstXY.y - min(wpH, wpF)) * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n' +
+  '      sunZ = max(wpH - wpF, 0.0) * height / uniforms.uSunK.w;\n' +
   '      let wpLand = wpFoot + wpPt.x * uniforms.uSunPerp.xy - sunZ * uniforms.uSunK.xy;\n' +
   '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
   '    }\n';

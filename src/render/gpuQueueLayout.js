@@ -175,8 +175,14 @@ export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
  * 0): its third word's CASTER_WAY_VIEW bits, the sun's two low, the lamps' two CASTER_WAY_VIEW_LAMP_SHIFT up. A frame of
  * its own is one picture, with no view to choose: that word is its scale there. A view that is not auto sets the record.
  */
-export const CASTER_WAY_VIEW = 15;
+// N-492: the whole byte, the view's four bits and the foot length's four (CASTER_WAY_FOOT_SHIFT).
+export const CASTER_WAY_VIEW = 255;
 export const CASTER_WAY_VIEW_LAMP_SHIFT = 2;
+/**
+ * N-492: a character of layers' foot length (ShadowCaster.footLength, whole cell px 0-15), in the same third word's
+ * bits 4-7: the bottom of its layers that lies on the floor before its card stands (spriteIndexed.js PIECE_SUN_GLSL).
+ */
+export const CASTER_WAY_FOOT_SHIFT = 4;
 export const CASTER_WAY_VIEW_AUTO = 0;
 export const CASTER_WAY_VIEW_FROM_CAMERA = 2;
 export const GPU_HDR_INDEXED_ROWS = 9;

@@ -50,6 +50,9 @@ export const SELF_SHADOW = Object.freeze({ AUTO: 0, ON: 1, OFF: 2 });
  */
 export const CAST_VIEW = Object.freeze({ AUTO: 0, FROM_LIGHT: 1, FROM_CAMERA: 2 });
 const CAST_VIEW_LAMP_SHIFT = 2;
+// N-492: the view column's bits 4-7 hold footLength (gpuQueueLayout.js CASTER_WAY_FOOT_SHIFT).
+const FOOT_SHIFT = 4;
+const FOOT_MAX = 15;
 
 /** setSprite's view by name: CAST_VIEW's value, -1 for a name that is none. */
 function viewCode(view) {
@@ -141,7 +144,7 @@ function refuseOnCharacter(i, call, why) {
   if (types == null || (typeBitsOf(types[i]) & (HAS_ADOBE | HAS_LPC)) === 0) return;
   throw new Error(
     `WeedJS: ${call} on ${classNameOfType(types[i])}, a character of layers (.lpc or Adobe Animate): ${why}. A character's ` +
-      'shadow is its layers\' card: it takes clear() (sun., lamps.), opacity, setSprite({ heightScale, view }) and baseRadius',
+      'shadow is its layers\' card: it takes clear() (sun., lamps.), opacity, setSprite({ heightScale, view }), baseRadius and footLength',
   );
 }
 
@@ -595,6 +598,16 @@ export class ShadowCaster extends Component {
     if (wallsOn()) LightOccluder.block[i] = o;
   }
 
+  /**
+   * N-492: entity i's foot length (shadowCaster.footLength, by index): whole cell px, 0 to 15, rounded and clamped; one that
+   * is not finite is 0.
+   */
+  static setFootLength(i, value) {
+    const v = +value;
+    const px = Number.isFinite(v) ? Math.min(Math.max(Math.round(v), 0), FOOT_MAX) : 0;
+    ShadowCaster.view[i] = (ShadowCaster.view[i] & ~(FOOT_MAX << FOOT_SHIFT)) | (px << FOOT_SHIFT);
+  }
+
   /** E-533: entity i's base radius in px (shadowCaster.baseRadius, by index); 0, or one that is not finite, the measured one. */
   static setBaseRadius(i, value) {
     const r = +value;
@@ -745,6 +758,18 @@ export const CASTER_METHODS = {
   },
   set opacity(v) {
     ShadowCaster.setOpacity(this.index, v);
+  },
+
+  /**
+   * N-492: a character of layers' foot length, whole px of its frames (0 to 15): the bottom rows of its layers lie on the
+   * floor where they are drawn before its card stands, so the sun's shadow starts under the boots and not off the far one.
+   * A grounded pose (a fall, a body lying) is not changed. 0, the default, stands the card on the feet.
+   */
+  get footLength() {
+    return ShadowCaster.view[this.index] >> FOOT_SHIFT;
+  },
+  set footLength(v) {
+    ShadowCaster.setFootLength(this.index, v);
   },
 
   /** The base's radius in px, correcting the measured one; 0 keeps the measured base. Stored: the 3D shadows will read it. */

@@ -135,9 +135,13 @@ test('a caster\'s ways record and ShadowCaster.view', () => {
   const frame = [0, queue.CASTER_WAY_FRAME_BITS, ATLAS_FRAME_IDS_MAX];
   checkLayout('caster record, word 1', 32, { frame, radiusHigh: [queue.CASTER_WAY_FRAME_BITS, 12, 0xfff] });
   assert.equal(queue.CASTER_WAY_FRAME, maskOf(frame));
-  const view = { sun: [0, 2, largest(CAST_VIEW)], lamps: [queue.CASTER_WAY_VIEW_LAMP_SHIFT, 2, largest(CAST_VIEW)] };
+  // N-492: footLength's whole px in the high four bits.
+  const view = {
+    sun: [0, 2, largest(CAST_VIEW)], lamps: [queue.CASTER_WAY_VIEW_LAMP_SHIFT, 2, largest(CAST_VIEW)],
+    foot: [queue.CASTER_WAY_FOOT_SHIFT, 4, 15],
+  };
   checkLayout('ShadowCaster.view', 8, view);
-  assert.equal(queue.CASTER_WAY_VIEW, maskOf(view.sun) + maskOf(view.lamps));
+  assert.equal(queue.CASTER_WAY_VIEW, maskOf(view.sun) + maskOf(view.lamps) + maskOf(view.foot));
   assert.deepEqual([queue.CASTER_WAY_VIEW_AUTO, queue.CASTER_WAY_VIEW_FROM_CAMERA, FRAME_VIEW_FROM_CAMERA],
     [CAST_VIEW.AUTO, CAST_VIEW.FROM_CAMERA, CAST_VIEW.FROM_CAMERA]);
 });

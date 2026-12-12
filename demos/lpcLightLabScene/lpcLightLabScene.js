@@ -123,6 +123,9 @@ export class LabCharacter extends GameObject {
     this.lpcAnimComponent.facingFrom = 'velocity';
     // Its layers cast as drawn, from their own height (a character of layers: the guide's ShadowCaster).
     this.shadowCaster.setSprite({ heightScale: 1 });
+    // N-492: the bottom rows of its boots lie on the floor, so the sun's shadow starts under both feet. `?footLength=0`
+    // shows the card standing on the feet as before.
+    this.shadowCaster.footLength = Number(param('footLength') ?? 3);
 
   }
 
