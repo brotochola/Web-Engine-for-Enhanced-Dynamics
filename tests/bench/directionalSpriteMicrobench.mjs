@@ -11,6 +11,9 @@
  *   ds4manual  4 directions, facingFrom 'manual': the game writes facing (setFacing) each frame, then the pass
  *   ds32       DirectionalSprite, 32 directions (a render), facingFrom 'rotation'
  *   ds32odd    the same 32 with one moved half a degree: the slow nearest-of-all path
+ *   ds4still   ds4 with 31 entities of 32 standing (E-597: 97 % of Predator crowd's facing entities stand)
+ *   still3     the same crowd, a pass that reads only RigidBody.active, vx and vy of each entity: what a pass that skips
+ *              the standing ones without resolving them would still pay (its floor), the movers resolved
  *
  * Every entity turns its heading by --turn radians a frame (ds4kept: 0), so directions change as often as a crowd's do.
  * The checksum is the animations drawn after the run, which the hand and ds4 cases must agree on with a margin of 0
@@ -91,6 +94,19 @@ function dsPass(n) {
   for (let i = 0; i < n; i++) DirectionalSprite.resolve(i);
 }
 
+/** E-597's floor: each entity's body and velocity read, and only the moving ones resolved. */
+function stillFloorPass(n) {
+  const active = RigidBody.active;
+  const vx = RigidBody.vx;
+  const vy = RigidBody.vy;
+  for (let i = 0; i < n; i++) {
+    if (active[i] === 0) continue;
+    const x = vx[i];
+    const y = vy[i];
+    if (x * x + y * y > 16) DirectionalSprite.resolve(i);
+  }
+}
+
 /** A game that writes each entity's facing in its tick (setFacing), then the logic worker's pass. */
 function manualPass(n, heading) {
   for (let i = 0; i < n; i++) DirectionalSprite.setFacing(i, heading[i]);
@@ -98,7 +114,7 @@ function manualPass(n, heading) {
 }
 
 /** Each entity's heading turns by `turn` a frame: velocity 60 px/s along it, and its rotation. */
-function step(n, heading, turn) {
+function step(n, heading, turn, still = false) {
   const vx = RigidBody.vx;
   const vy = RigidBody.vy;
   const sp = RigidBody.speed;
@@ -109,9 +125,10 @@ function step(n, heading, turn) {
     heading[i] = h;
     const c = Math.cos(h);
     const s = Math.sin(h);
-    vx[i] = c * 60;
-    vy[i] = s * 60;
-    sp[i] = 60;
+    const v = still && (i & 31) !== 0 ? 0 : 60;
+    vx[i] = c * v;
+    vy[i] = s * v;
+    sp[i] = v;
     rc[i] = c;
     rs[i] = s;
   }
@@ -120,8 +137,9 @@ function step(n, heading, turn) {
 export function runDirectionalSpriteMicrobench({ n = 5000, turn = 0.02, output = null } = {}) {
   const results = {};
   const sums = {};
-  for (const kase of ['hand4', 'ds4', 'ds4kept', 'ds4manual', 'ds32', 'ds32odd']) {
+  for (const kase of ['hand4', 'ds4', 'ds4kept', 'ds4manual', 'ds32', 'ds32odd', 'ds4still', 'still3']) {
     const caseTurn = kase === 'ds4kept' ? 0 : turn;
+    const still = kase === 'ds4still' || kase === 'still3';
     bind(n);
     const lpc = sheet('civil', LPC);
     const spec32 = { drive: { count: 32, anims: 'drive_{i}' } };
@@ -148,24 +166,24 @@ export function runDirectionalSpriteMicrobench({ n = 5000, turn = 0.02, output =
     }
     const pass = kase === 'hand4'
       ? () => handPass(n, facingDir, walkAnim)
-      : kase === 'ds4manual' ? () => manualPass(n, heading) : () => dsPass(n);
+      : kase === 'ds4manual' ? () => manualPass(n, heading) : kase === 'still3' ? () => stillFloorPass(n) : () => dsPass(n);
     const small = kase === 'hand4'
       ? () => handPass(64, facingDir, walkAnim)
-      : kase === 'ds4manual' ? () => manualPass(64, heading) : () => dsPass(64);
+      : kase === 'ds4manual' ? () => manualPass(64, heading) : kase === 'still3' ? () => stillFloorPass(64) : () => dsPass(64);
     warmNormalCompile(() => {
-      step(64, heading, caseTurn);
+      step(64, heading, caseTurn, still);
       small();
     });
     // The checksum: the same start and the same CHECK_FRAMES for every case (the warm-up turned the first 64).
     for (let i = 0; i < n; i++) heading[i] = (i * 2.399963) % (Math.PI * 2);
     for (let f = 0; f < CHECK_FRAMES; f++) {
-      step(n, heading, caseTurn);
+      step(n, heading, caseTurn, still);
       pass();
     }
     sums[kase] = checksumInts(SpriteRenderer.animationState, n);
     results[kase] = timeIt(`${kase} n=${n}`, (frames) => {
       for (let f = 0; f < frames; f++) {
-        step(n, heading, caseTurn);
+        step(n, heading, caseTurn, still);
         pass();
       }
     }, { iterations: 20, warmup: 5, reps: 5 });
@@ -191,6 +209,8 @@ export function runDirectionalSpriteMicrobench({ n = 5000, turn = 0.02, output =
       opsPerSec: r.opsPerSec,
     }])),
   };
+  // The floor resolves only the movers; standing ones kept what they drew, so the two draw the same.
+  if (sums.ds4still !== sums.still3) throw new Error(`checksum: ds4still ${sums.ds4still} and still3 ${sums.still3} drew different animations`);
   if (!report.handAndDs4Agree) throw new Error(`checksum: hand4 ${sums.hand4} and ds4 ${sums.ds4} drew different animations`);
   for (const [k, c] of Object.entries(report.cases)) {
     console.log(`${k.padEnd(10)} pass ${c.passMsPerFrame.toFixed(3)} ms/frame for ${n} (${((c.passMsPerFrame * 1e6) / n).toFixed(1)} ns each)`);
