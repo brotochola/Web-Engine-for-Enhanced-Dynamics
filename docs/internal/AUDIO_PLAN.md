@@ -95,6 +95,10 @@ and after at the same loudness, for the owner.
 
 The measures become tests: a dense fight repeats itself less than 0.3, and the 60 Hz line stays under twice what is around it.
 
+Built: `node tests/bench/audioFightRender.mjs --guns 1500 [--spread] [--min-gap 45] [--pitch 0.8,1.25] [--volume-jitter 0.5]
+[--out f.wav --match-rms -20]` (ffmpeg decodes the recording; the options are at the top of the file). Its measures are tested on
+known signals in `tests/node/audioFightRender.test.js`; the thresholds above join the tests with the steps that reach them.
+
 ### AU-1. The sound's own random numbers (bug)
 
 `play` takes its pitch from the game's `rng()`, and only after the test that drops what is far from the camera
