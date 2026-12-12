@@ -27708,7 +27708,7 @@
       "id": "N-491",
       "kind": "feature",
       "area": "demos",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-06",
       "title": "A copy of Predator with .lpc characters (they carry groundY), so its dead and falling bodies cast the floor shadows N-486 and N-489 give; the dead bodies stay entities, so they keep their shadows",
       "aliases": [
@@ -27717,7 +27717,9 @@
         "lpc Predator"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2529"
+      ],
       "result": "",
       "statusText": "The owner's idea, 2026-12-06 (ONE_PATH_REVIEW.md, step 6 of \"Open with the owner\": Predator stays as it is, its civil sheets are whole-frame with no floor row). A demo, not engine work: public APIs only.",
       "next": "Build it after N-489 v3 reaches main (the second DX-ONEPATH merge)."
@@ -53978,6 +53980,15 @@
       "title": "Dropped at the premise: a 2-word tint record in keyed_send leaves the churn kernel flat (2.062 -> 2.047 ms warm, 2.141 -> 2.143 cold, Node, cloud)",
       "verdict": "dropped",
       "text": "Premise of N-528 measured as its status asks, 2026-12-12, in the cloud (Node 22, 4 shared cores, other agents' suites running: noisy). No engine code changed; the probe was not committed.\n\n- Probe (wasm/gpuPack.c keyed_send, after `c->over += !listed`): when the statics diff is the packed tint's word alone (s1 lane 1), write a 2-word record [slot, tint] instead of the 64-byte update and store h[5] alone instead of the 48 held bytes, then return. Built with the cloud's toolchain (clang 18.1.3 with -mnontrapping-fptoint, wasm-opt 131 from npm binaryen), A = HEAD 6653394 built the same way, so both sides share the compiler; files swapped between runs.\n- Kernel: `gpuPackKeyedMicrobench --rows 150000 --entities 150000 --dirty 0.5 --order queue --marked --change tint` (47 781 updates a frame, all records listed: the bench's recordLimit has no cap). A check build whose tint records did not count left 4 832 updates a frame: about 90 % of the sends took the probe's path.\n  - Warm caches, ABBA x2 (median of 61 packs each run): A 2.091 / 2.001 / 1.987 / 2.170 ms (mean 2.062), B 2.050 / 2.068 / 1.955 / 2.114 (mean 2.047): -0.7 %, better in 2 of 4 runs.\n  - `--evict 16` (the caches cold, as Pixi's frame finds them), ABBA x3: A 2.282 / 2.334 / 2.115 / 1.987 / 2.131 / 1.996 (mean 2.141), B 2.179 / 2.343 / 2.359 / 1.997 / 1.957 / 2.025 (mean 2.143): +0.1 %, the ABBA blocks better, worse, better.\n- Why nothing: a churning row's cost is the gather of its twelve queue columns and the compare with its held words (the reads), as the status feared; the 64-byte store and the 48-byte held rewrite go to lines the compare has just brought in. In the scene the gain would be smaller still: keyedPackStressScene ?churn=0.5 sends ~75 000 updates over 150 000 keys, past KEYED_SCATTER_COST's span, so the frame goes dense and the pack lists at most `_staticsRecordHint` (18 750) records; the rest already write the held words alone.\n\nVerdict: dropped at the premise. The best case of the colour record (every listed tint send a 2-word record, no GPU side) does not move the kernel past its noise, so the new record kind (gpuPack.c to gpuPackClient.js, the GL third draw, the WebGPU scatter) is not worth building. N-521's churn case stays where R-2331 left it: a scene that churns its tints every frame can pack on pre-render (preRender.packGpuSprites 'preRender')."
+    },
+    {
+      "id": "R-2529",
+      "date": "2026-12-12",
+      "time": "20:44",
+      "timeFrom": "recorded",
+      "title": "Predators LPC demo",
+      "verdict": "kept",
+      "text": "Built as its own demo, demos/predatorLpcScene (2bf60023, pushed): Predator's world (PredatorScene subclass: map, houses, trees, lamps, barrels) with its own .lpc people, since Predator's people check `Civilian.entityType` and a DirectionalSprite and an LpcAnimComponent cannot share an entity. 400 civilians stroll and run from 16 police who shoot them with Predator's pistol bullet; the shot fall with die_shot_gut / knockback / spin and stay entities lying on the floor, casting the lying shadow (tilt) under sun and lamps. footLength 3 (N-492). Predator itself unchanged.\n\nOne headless run (Playwright Chromium, --src, 8 s): renderer 2.12 ms, preRender 1.42, physics 0.91, logic 0.48 each, 60 fps. Filmed: D:/tmp/films/n491/day.mp4."
     }
   ],
   "leads": [
