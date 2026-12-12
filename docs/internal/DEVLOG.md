@@ -28,6 +28,17 @@ went from 1.48 to 1.02 ms a frame.
 it takes them at its first throw, which costs that frame about a millisecond, once. And the debug UI's pools no longer list
 particles, which have not lived on the CPU since yesterday.
 
+**In the evening, a foot.** A standing LPC person's shadow left from one boot and floated off the other: the card a character
+casts turns to face the sun, so its base runs across the light while the drawn feet sit side by side. The fix that came from
+looking at it is small: `shadowCaster.footLength = 3`, and the bottom three rows of the boots lie on the floor where they are
+drawn before the card stands up. The shadow now starts under both feet in the sun and under the lamps, on WebGL and WebGPU; a
+body on the floor is not touched. LPC Blast, Misty Field and the Light Lab use it. Next, the `.lpc` itself should say it.
+
+**And measures.** Starting the engine from source got faster (each worker loads 55 fewer files): Predator by night shows its
+first frame in 1.73 s instead of 1.86, the barrio in 3.08 instead of 3.21. Giving the now idle particle worker a share of the
+neighbour search would buy almost nothing: a third neighbour worker in Boids takes the frame only from 6.0 to 5.6 ms. And the
+scaling curves say where Predator gives up first as the crowd grows: physics, from about 16 000 people.
+
 ## Friday 11 December 2026 (afternoon) — One Way to Throw a Spark
 
 **I had two particle engines and I only wanted one.** The old one moved every spark by hand: a pool, a worker that stepped them, a list to
