@@ -34,19 +34,24 @@
  * WebGL (pixelDepthVertex, pixelDepthFragment) and WebGPU (pixelDepthWgsl).
  */
 
-import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
+import {
+  DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS, PAINTER_STEP_GLSL, PAINTER_STEP_WGSL, PIXEL_DEPTH_PAINTER_STEPS,
+} from './depthFootTerms.js';
 import { TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW } from './frameBase.js';
 import { FACE_CODE_SCALE, FACE_INNER_Z_SHIFT, FACE_OCT_HALF, FACE_OCT_MID, FACE_ROW_Z_UNITS, FACE_Z_HEIGHT_MAX_CODE } from './faceMap.js';
 import { MAPS_MARKS_GLSL, MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
-import { pieceDepthFootGlsl } from './spriteIndexed.js';
+import { pieceRootDepthGlsl } from './spriteIndexed.js';
 
 /** The floor span's margin past the view, floor px: a tall object's top in view stands this far past its floor place. */
 export const PIXEL_DEPTH_MARGIN = 1024;
-/** Floor places the depth tells apart (13 bits), zIndex bands (3 bits) and painter steps (7 bits): 23 bits in all. */
+/**
+ * Floor places the depth tells apart (13 bits), zIndex bands (3 bits) and painter steps (7 bits, depthFootTerms.js):
+ * 23 bits in all.
+ */
 export const PIXEL_DEPTH_FLOOR_STEPS = 8192;
 export const PIXEL_DEPTH_BANDS = 8;
-export const PIXEL_DEPTH_PAINTER_STEPS = 128;
+export { PIXEL_DEPTH_PAINTER_STEPS };
 /**
  * DX-FACEDEPTH, N-271: how much nearer each step of innerZ (a wall's things stacked on it: 1 to 7) brings a face, in floor
  * px. It was 16 of the painter's 128 steps, 0.05 floor px at zoom 1.2 and less zoomed in, under the plane's own rounding:
@@ -158,8 +163,6 @@ function facesDepthGlsl(gbuf) {
   vPainter.x = depthPainter;`;
 }
 
-/** The painter step (GLSL): the instance index's low bits. */
-const PAINTER_STEP_GLSL = `float(gl_InstanceID & ${PIXEL_DEPTH_PAINTER_STEPS - 1})`;
 
 /**
  * facesDepthGlsl's work without its outputs (GLSL, in a sprite vertex after its place, and after DEPTH_FOOT_GLSL): the
@@ -244,8 +247,9 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
   const facesDecl = faces ? `out float vDepthFloor;\n${MAPS_MARKS_GLSL}` : floorMark ? MAPS_MARKS_GLSL : '';
   // N-194: vPainter's y is the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
   // N-482: vFootFloor flat (one an instance), so the floor mark's vertex and the opaque pass's pixel read the same.
-  // N-534: a by-row program that draws pieces stands their layers on the root (spriteIndexed.js pieceDepthFootGlsl).
-  return pieceDepthFootGlsl(source
+  // N-534, N-656: a by-row program that draws pieces stands their layers on the root, in the root's painter step
+  // (spriteIndexed.js pieceRootDepthGlsl).
+  return pieceRootDepthGlsl(source
     .replace(
       decl,
       () => `${decl}flat out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${words}${MAPS_TABLE_GLSL}${facesDecl}`,
@@ -595,7 +599,7 @@ ${keep}`;
  */
 function facesDepthCoreWgsl(gbuf) {
   return `  var depthFloor = depthFootY * uniforms.uDepth.x;
-  var depthPainter = f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u);
+  var depthPainter = ${PAINTER_STEP_WGSL};
   let dfCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
   if (dfCode != 0u && all(aInstTileInv == vec2<f32>(0.0))) {
     let dfF = (vec2<f32>(f32(dfCode >> 12u), f32(dfCode & 4095u)) - ${FACE_OCT_MID}.0) / ${FACE_OCT_HALF}.0;
@@ -663,7 +667,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
     out,
     '  out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);\n',
     // N-194: z, the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
-    `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u), abs(aInstScale.y), footRy);\n` +
+    `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, ${PAINTER_STEP_WGSL}, abs(aInstScale.y), footRy);\n` +
       (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n  out.vMapsWin.w = twinTopLevel();\n' + plainWgsl(gbuf) +
       plainEdgeCull + (faces ? facesDepthWgsl(gbuf, floorMark ? 'none' : cull) : '') + (floorMark ? floorMarkWgsl(faces) : ''),
     'out.position',

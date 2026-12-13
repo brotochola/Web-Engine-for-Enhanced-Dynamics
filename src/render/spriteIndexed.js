@@ -19,6 +19,7 @@ import {
 } from './pieceClipTable.js';
 import { CASTER_WAYS_TEX_ROW, CASTER_WAYS_TEX_SHIFT } from './casterWays.js';
 import { DECO_POSE_GLSL, DECO_POSE_WGSL } from './decorationGpuSway.js';
+import { PAINTER_STEP_GLSL, PAINTER_STEP_WGSL, PIXEL_DEPTH_PAINTER_STEPS } from './depthFootTerms.js';
 
 /** Statics rows a texture row holds, and its log2: three RGBA32UI texels a statics row, a texture 3 072 texels wide. */
 export const STATICS_TEX_ROW = GPU_INDEXED_TEX_ROW;
@@ -193,6 +194,7 @@ const pieceReadGlsl = (ground) =>
   (ground ? 'bool weedPieceGrounded;\nbool weedPieceTilted;\nfloat weedPieceTiltK;\nfloat weedPieceSeamX;\nfloat weedPieceSeamY;\nfloat weedPieceSlab;\n' : '') +
   '// The step clip `clip` shows now for a root of statics word s1 (its clock): its first layer and its count word (0 and\n' +
   '// 0 for a clip the table lacks or one with no steps).\n' +
+  'uint weedPieceLayerCount; // N-656: how many layers the step weedPieceRead read has; 0 for any other row\n' +
   'uvec2 weedPieceStep(uvec4 s1, uint clip) {\n' +
   '  uvec4 wpHead = weedClipTexel(0u);\n' +
   '  if (clip >= wpHead.w) return uvec2(0u);\n' +
@@ -231,7 +233,8 @@ const pieceReadGlsl = (ground) =>
   '  if (wpClip >= wpHead.w) return false;\n' +
   '  uint wpAt = wpHead.z + wpClip * 3u;\n' +
   '  uvec2 wpLayers = weedPieceStep(s1, wpClip);\n' +
-  `  if (j >= (wpLayers.y & ${PIECE_STEP_LAYERS}u)) return false;\n` +
+  `  weedPieceLayerCount = wpLayers.y & ${PIECE_STEP_LAYERS}u;\n` +
+  '  if (j >= weedPieceLayerCount) return false;\n' +
   '  uvec4 wpLayer = weedClipTexel(wpLayers.x + j);\n' +
   '  vec4 wpA;\n' +
   '  vec2 wpP;\n' +
@@ -297,12 +300,29 @@ const PIECE_DEPTH_FOOT_WGSL = '  var depthFootY = select(aInstXY.y, weedRootXY.y
 const PIECE_ROW_DECL_GLSL = 'bool weedPieceRow;';
 
 /**
- * N-534 (GLSL): a vertex shader with pixel depth whose by-row program draws pieces stands their layers' depth on the root
- * (PIECE_DEPTH_FOOT_GLSL); any other source comes back as it was. pixelDepthVertex calls it over a colour program that took
- * the pieces first; spriteIndexedVertex makes the same edit over a G-buffer program whose depth came first.
+ * N-656: a piece root's layers all stand on its foot (N-534), so pixel depth's painter step alone orders them: a step is
+ * an instance's low 7 bits, and a root whose layers' instances crossed a multiple of 128 drew a later layer behind an
+ * earlier one (a long-haired .lpc man's hair behind his torso, walking or lying, in and out as the crowd before him in
+ * the batch changed). A layer takes its root's step instead (its first layer's instance), moved down so its last layer
+ * still fits, and counts on from it. Any other row has layer 0 of 0 layers: its own step, as before.
  */
-export function pieceDepthFootGlsl(source) {
-  return source.includes(PIECE_ROW_DECL_GLSL) ? source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL) : source;
+const S = PIXEL_DEPTH_PAINTER_STEPS;
+const PIECE_PAINTER_GLSL = `float(min(min((uint(gl_InstanceID) - weedPieceLayerIndex) & ${S - 1}u, ${S}u - min(weedPieceLayerCount, ${S}u)) + weedPieceLayerIndex, ${S - 1}u))`;
+const PIECE_PAINTER_WGSL = `f32(min(min((weedInstance - weedPieceLayerIndex) & ${S - 1}u, ${S}u - min(weedPieceLayerCount, ${S}u)) + weedPieceLayerIndex, ${S - 1}u))`;
+
+/**
+ * N-534, N-656 (GLSL): a vertex shader with pixel depth whose by-row program draws pieces stands their layers' depth on
+ * the root (PIECE_DEPTH_FOOT_GLSL), in the root's painter step (PIECE_PAINTER_GLSL); any other source comes back as it
+ * was. pixelDepthVertex calls it over a colour program that took the pieces first; spriteIndexedVertex over a G-buffer
+ * program whose depth came first.
+ */
+export function pieceRootDepthGlsl(source) {
+  return source.includes(PIECE_ROW_DECL_GLSL) ? layersOnRootGlsl(source) : source;
+}
+
+/** pieceRootDepthGlsl's edit, whether or not the source declares the pieces yet. */
+function layersOnRootGlsl(source) {
+  return source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL).split(PAINTER_STEP_GLSL).join(PIECE_PAINTER_GLSL);
 }
 
 /**
@@ -338,6 +358,7 @@ const pieceGlsl = (foot) =>
   pieceReadGlsl(foot) +
   'vec2 weedRootXY; // N-533: a layer\'s root\'s place (its clip\'s ground: the character\'s feet), before the layer\'s offset\n' +
   'bool weedPieceRow; // N-533: this instance draws a piece root\'s layer\n' +
+  'uint weedPieceLayerIndex; // N-656: which of its root\'s layers (PIECE_PAINTER_GLSL); 0 for any other row\n' +
   (foot ? PIECE_FOOT_GLSL : '') +
   'void weedPieceLayer(uvec4 s0, uvec4 s1, uint j) {\n' +
   '  aInstScale = vec2(0.0);\n' +
@@ -345,6 +366,7 @@ const pieceGlsl = (foot) =>
   '  if (!weedPieceRead(s0, s1, j)) return;\n' +
   '  weedRootXY = aInstXY;\n' +
   '  weedPieceRow = true;\n' +
+  '  weedPieceLayerIndex = j;\n' +
   '  vec2 wpOff = weedPieceOff;\n' +
   '  vec2 wpCs = weedPieceRot;\n' +
   '  vec2 wpR = aInstRotCS;\n' +
@@ -666,6 +688,7 @@ const PIECE_SUN_GLSL =
 const pieceReadWgsl = (ground) =>
   'struct WeedPieceTerms {\n' +
   '  ok: bool,\n  off: vec2<f32>,\n  rot: vec2<f32>,\n  scale: vec2<f32>,\n  anchor: vec2<f32>,\n  tex: f32,\n  a8: u32,\n' +
+  '  // N-656: how many layers the step has (PIECE_PAINTER_WGSL).\n  layers: u32,\n' +
   (ground ? '  grounded: bool,\n  tilted: bool,\n  tiltK: f32,\n  seamX: f32,\n  seamY: f32,\n  slab: f32,\n' : '') +
   '}\n' +
   '// The step clip `clip` shows now for a root of statics word s1 (spriteIndexed.js pieceReadGlsl\'s weedPieceStep).\n' +
@@ -711,7 +734,8 @@ const pieceReadWgsl = (ground) =>
   '  if (wpClip >= wpHead.w) { return wp; }\n' +
   '  let wpAt = wpHead.z + wpClip * 3u;\n' +
   '  let wpLayers = weedPieceStep(s1, wpClip);\n' +
-  `  if (j >= (wpLayers.y & ${PIECE_STEP_LAYERS}u)) { return wp; }\n` +
+  `  wp.layers = wpLayers.y & ${PIECE_STEP_LAYERS}u;\n` +
+  '  if (j >= wp.layers) { return wp; }\n' +
   '  let wpLayer = uAnimClips[wpLayers.x + j];\n' +
   '  var wpA: vec4<f32>;\n' +
   '  var wpP: vec2<f32>;\n' +
@@ -768,12 +792,12 @@ const pieceReadWgsl = (ground) =>
 const pieceWgsl = (foot) =>
   pieceReadWgsl(foot) +
   'struct WeedPiece {\n' +
-  '  xy: vec2<f32>,\n  rot: vec2<f32>,\n  scale: vec2<f32>,\n  anchor: vec2<f32>,\n  tex: f32,\n  tint: u32,\n' +
+  '  xy: vec2<f32>,\n  rot: vec2<f32>,\n  scale: vec2<f32>,\n  anchor: vec2<f32>,\n  tex: f32,\n  tint: u32,\n  layers: u32,\n' +
   (foot ? '  // N-533: PIECE_FOOT_GLSL\'s weedFootSeam, weedFootTip and weedFootK.\n  footSeam: vec2<f32>,\n  footTip: vec2<f32>,\n  footK: f32,\n' : '') +
   '}\n' +
   '// DX-GPUANIM phase 6: a piece root\'s layer j (spriteIndexed.js PIECE_GLSL says how).\n' +
   'fn weedPieceLayer(s0: vec4<u32>, s1: vec4<u32>, j: u32, xy: vec2<f32>, rot: vec2<f32>) -> WeedPiece {\n' +
-  `  var wp = WeedPiece(xy, rot, vec2<f32>(0.0), vec2<f32>(0.0), -1.0, s1.y${foot ? ', vec2<f32>(0.0), vec2<f32>(1.0, 0.0), 1.0' : ''});\n` +
+  `  var wp = WeedPiece(xy, rot, vec2<f32>(0.0), vec2<f32>(0.0), -1.0, s1.y, 0u${foot ? ', vec2<f32>(0.0), vec2<f32>(1.0, 0.0), 1.0' : ''});\n` +
   '  let t = weedPieceRead(s0, s1, j);\n' +
   '  if (!t.ok) { return wp; }\n' +
   '  let wpOff = t.off;\n' +
@@ -784,6 +808,7 @@ const pieceWgsl = (foot) =>
   '  wp.anchor = t.anchor;\n' +
   '  wp.tex = t.tex;\n' +
   '  wp.tint = (s1.y & 0xffffffu) | (t.a8 << 24u);\n' +
+  '  wp.layers = t.layers;\n' +
   (foot
     ? '  wp.footSeam = select(vec2<f32>(0.0), vec2<f32>(rot.x * t.seamX - rot.y * t.seamY, rot.y * t.seamX + rot.x * t.seamY), t.grounded);\n' +
       '  wp.footTip = select(vec2<f32>(1.0, 0.0), select(wp.rot, rot, t.tilted), t.grounded);\n' +
@@ -965,8 +990,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   if (pieceFoot) {
     out = replaceOnce(out, PIECE_FOOT_MARK, '  if (weedPieceRow) vFootY = weedPieceFootY(world);\n', 'the face map vertex shader');
   }
-  // N-534: a G-buffer program's depth came before the pieces (pieceDepthFootGlsl).
-  if (pieces) out = out.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL);
+  // N-534, N-656: a G-buffer program's depth came before the pieces (pieceRootDepthGlsl).
+  if (pieces) out = layersOnRootGlsl(out);
   if (byRow) {
     // DX-WORLD3D 1b: drawn raised by the row's lift (a caster row's shadow programs pass no poseBlock: their cards take
     // z in their own rows).
@@ -1057,6 +1082,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     (pieces
       ? '  weedTintBits = weedDecoTint(weedS1.y, weedDecoFade);\n' +
         '  weedPieceRow = false;\n' +
+        '  weedPieceLayerIndex = 0u;\n' +
+        '  weedPieceLayerCount = 0u;\n' +
         `  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u);\n`
       : '') +
     out.slice(at + main.length)
@@ -1236,6 +1263,8 @@ export function spriteRowsWgsl(source, poseBlock) {
     '  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
     '  let weedRootXY = aInstXY;\n' +
     '  var weedPieceRow = false;\n' +
+    '  // N-656: which of its root\'s layers, of how many (PIECE_PAINTER_WGSL); 0 and 0 for any other row.\n' +
+    '  var weedPieceLayerIndex = 0u;\n  var weedPieceLayerCount = 0u;\n' +
     (foot ? '  var weedFootSeam = vec2<f32>(0.0);\n  var weedFootTip = vec2<f32>(1.0, 0.0);\n  var weedFootK = 1.0;\n' : ''), what);
   // DX-GPUANIM phase 6: the terms a piece layer sets, then its branch once the statics are read.
   for (const name of ['aInstScale', 'aInstAnchor', 'aInstTexId']) {
@@ -1253,13 +1282,15 @@ export function spriteRowsWgsl(source, poseBlock) {
     '    aInstTexId = weedPiece.tex;\n' +
     '    weedTint = weedPiece.tint;\n' +
     '    weedPieceRow = true;\n' +
+    `    weedPieceLayerIndex = aInstRow >> ${ROW_LAYER_SHIFT}u;\n` +
+    '    weedPieceLayerCount = weedPiece.layers;\n' +
     (foot ? '    weedFootSeam = weedPiece.footSeam;\n    weedFootTip = weedPiece.footTip;\n    weedFootK = weedPiece.footK;\n' : '') +
     '  }\n', what);
   if (foot) {
     out = replaceOnce(out, PIECE_FOOT_MARK,
       '  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n', what);
   }
-  out = out.split(DEPTH_FOOT_LINE_WGSL).join(PIECE_DEPTH_FOOT_WGSL);
+  out = out.split(DEPTH_FOOT_LINE_WGSL).join(PIECE_DEPTH_FOOT_WGSL).split(PAINTER_STEP_WGSL).join(PIECE_PAINTER_WGSL);
   // The tint's word where the program reads it (a program that reads none, as the face map, has no such line).
   const tint = '  let tintBits = weedS1.y;\n';
   return out.includes(tint) ? replaceOnce(out, tint, '  let tintBits = weedTint;\n', what) : out;

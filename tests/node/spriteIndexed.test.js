@@ -199,14 +199,14 @@ test('the full rows\' map cards have no piece branch', () => {
 // has the landings' oracle).
 test('the piece forms read the step\'s ground code; the casters\' maps stand a grounded layer on its floor row', () => {
   const colour = [spriteIndexedVertex(shipped, { poseBlock: 4096 }), spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096)];
-  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 16383u)) return false;'), 'the colour form\'s count (the low half less the view and turned-pose bits)');
+  assert.ok(colour[0].includes('weedPieceLayerCount = wpLayers.y & 16383u;\n  if (j >= weedPieceLayerCount) return false;'), 'the colour form\'s count (the low half less the view and turned-pose bits)');
   assert.ok(!colour[0].includes('weedPieceGrounded') && !colour[1].includes('grounded'), 'the colour forms read no ground');
   const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
   const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
   const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
   const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
   for (const [form, out] of Object.entries({ sun, lamp })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 16383u)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('weedPieceLayerCount = wpLayers.y & 16383u;\n  if (j >= weedPieceLayerCount) return false;'), `${form}: the count`);
     assert.ok(out.includes('bool wpTurned = (wpLayers.y & 32768u) != 0u;\n  weedPieceGrounded = wpGround != 0u;\n  weedPieceTilted = weedPieceGrounded && !wpTurned;\n'), `${form}: the ground code; tilted, a code without the turned-pose flag`);
     assert.ok(out.includes('weedPieceTiltK = weedPieceTilted ? float(wpGround - 1u) / 65534.0 : 1.0;'), `${form}: a tilt's cosine, 1 without one`);
     assert.ok(out.includes('weedPieceSeamX = wpTurned ? weedPieceOff.x : 0.0;'), `${form}: a turned pose's seam under its pivot`);
@@ -241,7 +241,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps\' ceiling half: N-486\'s card from the row');
   assert.ok(lamp.includes('      wpTop.y *= weedPieceTiltK;\n      wpBot.y *= weedPieceTiltK;\n'), 'the lamps\' ceiling half: a tilted step\'s heights');
   for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 16383u)) { return wp; }'), `${form}: the count`);
+    assert.ok(out.includes('wp.layers = wpLayers.y & 16383u;\n  if (j >= wp.layers) { return wp; }'), `${form}: the count`);
     assert.ok(out.includes('let wpTurned = (wpLayers.y & 32768u) != 0u;\n  wp.grounded = wpGround != 0u;\n  wp.tilted = wp.grounded && !wpTurned;\n'), `${form}: the ground code; tilted`);
     assert.ok(out.includes('wp.tiltK = select(1.0, f32(wpGround - 1u) / 65534.0, wp.tilted);'), `${form}: a tilt's cosine`);
     assert.ok(out.includes('wp.seamX = select(0.0, wp.off.x, wpTurned);'), `${form}: a turned pose's seam under its pivot`);
@@ -261,7 +261,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   }
   assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
   assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
-  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 16383u)) { return wp; }'), 'the colour WGSL\'s count');
+  assert.ok(colour[1].includes('wp.layers = wpLayers.y & 16383u;\n  if (j >= wp.layers) { return wp; }'), 'the colour WGSL\'s count');
 });
 
 // N-533: the G-buffer stands a card's pixels on vFootY (faceMapVertex), and a layer's own trimmed bottom is no foot (an
@@ -276,7 +276,7 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
   const colourWgsl = spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096);
   // GLSL: the root kept, the layer flagged, the foot terms set once the root's turn has composed the layer's.
   assert.ok(gbufGlsl.includes('  if (!weedPieceRead(s0, s1, j)) return;\n  weedRootXY = aInstXY;\n  weedPieceRow = true;\n'), 'the root\'s place, before the layer moves it');
-  assert.ok(gbufGlsl.includes('  weedPieceRow = false;\n  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer('), 'a sprite row is no layer');
+  assert.ok(gbufGlsl.includes('  weedPieceRow = false;\n  weedPieceLayerIndex = 0u;\n  weedPieceLayerCount = 0u;\n  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer('), 'a sprite row is no layer, layer 0 of 0 (N-656)');
   assert.ok(gbufGlsl.includes('weedPieceGrounded = wpGround != 0u;'), 'the G-buffer form reads the step\'s ground');
   assert.ok(gbufGlsl.includes('  weedFootTip = !weedPieceGrounded ? vec2(1.0, 0.0) : weedPieceTilted ? wpR : aInstRotCS;\n  weedFootK = weedPieceTiltK;\n'),
     'standing: straight up; a turned pose along the layer\'s turn; a tilted step along the root\'s, times its cosine');
@@ -285,8 +285,10 @@ test('a by-row G-buffer program stands a piece root\'s layers on the character\'
   assert.ok(gbufGlsl.includes('\n  if (weedPieceRow) vFootY = weedPieceFootY(world);\n'), 'a layer\'s vFootY, after a sprite\'s');
   // WGSL alike.
   assert.ok(gbufWgsl.includes('  let weedRow = u32(aInstSlot + 0.5) * 3u;\n  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
-    '  let weedRootXY = aInstXY;\n  var weedPieceRow = false;\n  var weedFootSeam = vec2<f32>(0.0);\n'), 'WGSL: the root\'s place, the foot terms');
-  assert.ok(gbufWgsl.includes('    weedPieceRow = true;\n    weedFootSeam = weedPiece.footSeam;\n    weedFootTip = weedPiece.footTip;\n    weedFootK = weedPiece.footK;\n'), 'WGSL: a layer\'s terms');
+    '  let weedRootXY = aInstXY;\n  var weedPieceRow = false;\n' +
+    '  // N-656: which of its root\'s layers, of how many (PIECE_PAINTER_WGSL); 0 and 0 for any other row.\n' +
+    '  var weedPieceLayerIndex = 0u;\n  var weedPieceLayerCount = 0u;\n  var weedFootSeam = vec2<f32>(0.0);\n'), 'WGSL: the root\'s place, the foot terms');
+  assert.ok(gbufWgsl.includes('    weedPieceRow = true;\n    weedPieceLayerIndex = aInstRow >> 24u;\n    weedPieceLayerCount = weedPiece.layers;\n    weedFootSeam = weedPiece.footSeam;\n    weedFootTip = weedPiece.footTip;\n    weedFootK = weedPiece.footK;\n'), 'WGSL: a layer\'s terms');
   assert.ok(gbufWgsl.includes('  wp.footTip = select(vec2<f32>(1.0, 0.0), select(wp.rot, rot, t.tilted), t.grounded);\n  wp.footK = t.tiltK;\n'), 'WGSL: the tip and the cosine');
   assert.ok(gbufWgsl.includes('\n  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n'), 'WGSL: a layer\'s vFootY');
   for (const [form, out] of Object.entries({ gbufGlsl, gbufWgsl })) assert.ok(!out.includes('weed:pieceFoot'), `${form}: the mark taken`);
@@ -322,6 +324,42 @@ test('a by-row program with pixel depth stands a piece root\'s layers\' depth on
   // Not by row (no pieces): the instance's own y, as before.
   assert.ok(pixelDepthVertex(spriteIndexedVertex(shipped)).includes('  float depthFootY = aInstXY.y;\n'), 'not by row: its own y');
   assert.ok(pixelDepthVertex(shipped).includes('  float depthFootY = aInstXY.y;\n'), 'a full row: its own y');
+});
+
+// N-656: all of a root's layers stand on its foot, so the painter step (an instance's low 7 bits) alone orders them. A
+// root whose layers crossed a multiple of 128 drew the later ones behind (long hair behind the torso, by turns as the
+// batch moved). The programs' step, evaluated here from their own text: a layer's is its root's, clamped so the last
+// fits, plus its index; any other row's (index and count 0) is its own.
+test('a piece root\'s layers keep their order across a multiple of 128; any other row keeps its own step', () => {
+  const rowGlsl = spriteIndexedVertex(shipped, { poseBlock: 4096 });
+  const forms = {
+    gbufGlsl: spriteIndexedVertex(gbufDepthVertex(faceMapVertex(shipped, { gbuf: true })), { poseBlock: 4096 }),
+    colourGlsl: pixelDepthVertex(rowGlsl, { faces: false }),
+    colourWgsl: spriteRowsWgsl(pixelDepthWgsl(spriteIndexedWgsl(shippedWgsl), { faces: true, cull: 'flat' }), 4096),
+  };
+  for (const [form, out] of Object.entries(forms)) {
+    const wgsl = form.endsWith('Wgsl');
+    const head = wgsl ? 'f32(min(min((weedInstance' : 'float(min(min((uint(gl_InstanceID)';
+    const at = out.indexOf(head);
+    assert.ok(at >= 0, `${form}: the layers' step`);
+    let depth = 0, end = at + head.indexOf('(');
+    do { depth += out[end] === '(' ? 1 : out[end] === ')' ? -1 : 0; end++; } while (depth > 0);
+    const js = out.slice(at, end)
+      .replace(wgsl ? /^f32/ : /^float/, '')
+      .replace(wgsl ? /weedInstance/g : /uint\(gl_InstanceID\)/g, 'id')
+      .replace(/weedPieceLayerIndex/g, 'j').replace(/weedPieceLayerCount/g, 'n')
+      .replace(/(\d+)u\b/g, '$1').replace(/\bmin\(/g, 'Math.min(');
+    const step = new Function('id', 'j', 'n', `return ${js};`);
+    for (let id = 0; id < 400; id++) assert.equal(step(id, 0, 0), id & 127, `${form}: a row not a piece, ${id}`);
+    for (const n of [1, 2, 4, 6, 9, 16]) {
+      for (let root = 0; root < 300; root++) {
+        for (let j = 1; j < n; j++) {
+          assert.ok(step(root + j, j, n) > step(root + j - 1, j - 1, n), `${form}: ${n} layers from ${root}, layer ${j}`);
+        }
+        assert.ok(step(root + n - 1, n - 1, n) <= 127, `${form}: ${n} layers from ${root}, the last fits`);
+      }
+    }
+  }
 });
 
 // N-487 (R-2263): a piece root's caster rows take its caster's record as a sprite's do: its code (the kinds, a kind none

@@ -9,3 +9,13 @@
  */
 export const DEPTH_FOOT_UNITS = 256;
 export const DEPTH_FOOT_BIAS = 8388608;
+
+/**
+ * Pixel depth's painter step: the tie between sprites on one floor place (pixelDepth.js DEPTH_FORMULA), an instance's
+ * low bits, so a later instance draws in front. The steps and the expressions the depth programs write for it live here,
+ * so spriteIndexed.js (which pixelDepth.js imports) finds them in a piece program and gives a piece root's layers their
+ * root's step (N-656).
+ */
+export const PIXEL_DEPTH_PAINTER_STEPS = 128;
+export const PAINTER_STEP_GLSL = `float(gl_InstanceID & ${PIXEL_DEPTH_PAINTER_STEPS - 1})`;
+export const PAINTER_STEP_WGSL = `f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u)`;
