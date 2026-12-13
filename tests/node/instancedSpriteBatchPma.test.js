@@ -155,10 +155,10 @@ test('pixi binds packed LUT as rgba32float TextureSource', () => {
   assert.match(assetsSrc, /packTextureLutRgba/);
   assert.match(assetsSrc, /TEX_LUT_RGBA_WIDTH/);
   assert.match(pixiSrc, /setLutSource/);
-  assert.match(assetsSrc, /format: 'rgba32float'/);
+  assert.match(assetsSrc, /rgba32FloatSource\(rgba, layout\.width, layout\.height/);
   assert.match(assetsSrc, /uploadTexLutTexture/);
   assert.match(customSrc, /uploadMethodId = 'external'/);
-  assert.match(assetsSrc, /writeRgba32Float/);
+  assert.match(assetsSrc, /uploadRgba32Float\(source, data, this\.texLutWidth/);
   assert.match(pixiSrc, /preference: backend/);
 });
 
