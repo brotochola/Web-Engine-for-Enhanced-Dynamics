@@ -13,6 +13,7 @@
  * worktrees hold the whole revision, its scenes too, not only its src/ (an API change).
  * --overlay-a / --overlay-b <repo path>=<file> (repeatable): that file copied over the path in that side's worktree (an
  * asset the change needs, e.g. a .lpc with new data); side b needs --hyp-rev, so the working tree is never written.
+ * --channel chromium: Playwright's Chromium (on this PC the integrated Radeon) instead of the installed Chrome (GTX 1650).
  * Audio is muted. Exit 1 on a page error.
  *
  * --jumps (on by default; --no-jumps skips it) counts one-frame jumps per side: a frame whose pixels differ from both
@@ -61,6 +62,7 @@ function parseCli(argv) {
     else if (arg === '--out') opts.out = next();
     else if (arg === '--ffmpeg') opts.ffmpeg = next();
     else if (arg === '--keep-frames') opts.keepFrames = true;
+    else if (arg === '--channel') opts.channel = next();
     else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--jumps') opts.jumps = true;
     else if (arg === '--no-jumps') opts.jumps = false;
@@ -235,7 +237,7 @@ async function main() {
   if (opts.hypRev) applyOverlays(sides[sides.length - 1].root, opts.overlayB);
   const browser = await chromium.launch({
     headless: false,
-    channel: 'chrome',
+    channel: opts.channel === 'chromium' ? undefined : 'chrome',
     args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--mute-audio'],
   });
   const errors = [];
