@@ -389,6 +389,16 @@
       // scene on both backends without a knob in each (DX-ANDROID). A scene's ?backend= knob, where it has one, is its own.
       const rendererBackendKey = new URLSearchParams(location.search).get('rendererBackend');
       const rendererBackend = rendererBackendKey === 'webgl' || rendererBackendKey === 'webgpu' ? rendererBackendKey : null;
+      // ?renderScale=<number>|auto and ?autoQuality=true|false|auto set renderer.renderScale and renderer.autoQuality in any
+      // scene, over its own (DX-ANDROID: a phone's pixel budget is measured at fixed scales). A value the engine does not
+      // take fails the scene's boot, as it would in a game.
+      const renderScaleKey = new URLSearchParams(location.search).get('renderScale');
+      const autoQualityKey = new URLSearchParams(location.search).get('autoQuality');
+      const rendererOverride = {
+        ...(rendererBackend ? { backend: rendererBackend } : {}),
+        ...(renderScaleKey !== null ? { renderScale: renderScaleKey === 'auto' ? 'auto' : Number(renderScaleKey) } : {}),
+        ...(autoQualityKey !== null ? { autoQuality: autoQualityKey === 'auto' ? 'auto' : autoQualityKey === 'true' } : {}),
+      };
 
       // Override scene debug flags before Scene applies defaults / boots workers
       SceneClass.config = {
@@ -421,7 +431,9 @@
               },
             }
           : {}),
-        ...(rendererBackend ? { renderer: { ...(SceneClass.config.renderer || {}), backend: rendererBackend } } : {}),
+        ...(Object.keys(rendererOverride).length
+          ? { renderer: { ...(SceneClass.config.renderer || {}), ...rendererOverride } }
+          : {}),
         ...((selfShadowMarch || lightResolution !== null) && SceneClass.config.lighting
           ? {
               lighting: {

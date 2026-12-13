@@ -112,8 +112,13 @@ export function connectPhone() {
   return serial;
 }
 
+/** The phone's localhost:port reaches this PC's port (adb reverse; asking again is harmless). */
+export function reversePort(serial, port) {
+  adb(['reverse', `tcp:${port}`, `tcp:${port}`], { serial });
+}
+
 export function setTunnels(serial) {
-  adb(['reverse', `tcp:${SERVER_PORT}`, `tcp:${SERVER_PORT}`], { serial });
+  reversePort(serial, SERVER_PORT);
   adb(['forward', `tcp:${CDP_PORT}`, 'localabstract:chrome_devtools_remote'], { serial });
 }
 

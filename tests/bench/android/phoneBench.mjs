@@ -6,7 +6,10 @@
  *
  *   node tests/bench/android/phoneBench.mjs --scene /demos/ballsScene/ballsScene.js --scene-export BallsScene
  *     [--query k=v&…] [--backend webgl|webgpu] [--viewport device|page] [--warmup-ms 8000] [--duration-ms 10000]
- *     [--bundle] [--shot] --output tests/results/android/run.json
+ *     [--bundle] [--shot] [--port 8001] --output tests/results/android/run.json
+ *
+ * --port reads the page from another server on this PC (a worktree's, `PORT=8001 npm run dev` there): the phone's
+ * localhost:port is reversed to it.
  *
  * Needs `adb.mjs connect` first (the tunnels). Why raw CDP: Playwright's connectOverCDP attaches to every tab the owner
  * has open and hangs, and Chrome on Android refuses /json/new, so the run reuses an empty new tab (or one already on
@@ -16,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, screenshot, withPhoneLock } from './adb.mjs';
+import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, reversePort, screenshot, withPhoneLock } from './adb.mjs';
 import { findReusableTab, openCdp } from './cdp.mjs';
 import { parseArgs } from '../microbenchHelpers.mjs';
 
@@ -39,7 +42,7 @@ export function summarize(result) {
 
 /**
  * One run. o: scene, sceneExport, query, backend, viewport ('device' | 'page'), warmupMs, durationMs, bundle, shot,
- * output, serial, loadTimeoutMs. Writes o.output (and .png beside it with o.shot); returns { ok, summary | error }.
+ * output, serial, loadTimeoutMs, port. Writes o.output (and .png beside it with o.shot); returns { ok, summary | error }.
  */
 export async function runOnPhone(o) {
   const serial = o.serial || connectPhone();
@@ -56,7 +59,9 @@ export async function runOnPhone(o) {
 
   const qs = [o.bundle ? '' : 'src=1', o.viewport === 'page' ? '' : 'viewport=device',
     o.backend ? `rendererBackend=${o.backend}` : '', o.query || ''].filter(Boolean).join('&');
-  const url = `http://localhost:${SERVER_PORT}/tests/bench/integratedWorkerBenchmark.html?${qs}`;
+  const port = o.port || SERVER_PORT;
+  if (port !== SERVER_PORT) reversePort(serial, port);
+  const url = `http://localhost:${port}/tests/bench/integratedWorkerBenchmark.html?${qs}`;
   const cdp = await openCdp(tab.webSocketDebuggerUrl);
   const record = { url, scene: o.scene, sceneExport: o.sceneExport, query: o.query || '', backend: o.backend || 'scene',
     serial, heatBefore, heatAfter: null, env: null, levels: [], console: cdp.log, error: null, result: null };
@@ -120,7 +125,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const r = await withPhoneLock('phoneBench', () => runOnPhone({ scene: a.scene, sceneExport: a['scene-export'], query: a.query, backend: a.backend,
     viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 8000), durationMs: Number(a['duration-ms'] || 10000),
-    bundle: Boolean(a.bundle), shot: Boolean(a.shot), output: path.resolve(a.output) }));
+    bundle: Boolean(a.bundle), shot: Boolean(a.shot), port: Number(a.port) || 0, output: path.resolve(a.output) }));
   if (!r.ok) { console.log(`FAILED: ${r.error}`); process.exit(1); }
   const s = r.summary;
   console.log(`drawn ${s.drawnFps.toFixed(1)} fps, main ${s.mainFps.toFixed(1)} fps; ` +
