@@ -30175,7 +30175,7 @@
       "id": "AU-7",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "A low-pass per channel that closes as the camera zooms out (zoomedOutCutoffHz), and by hand (cutoffHz)",
       "aliases": [
@@ -30186,7 +30186,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-7"
       ],
-      "records": [],
+      "records": [
+        "R-2606"
+      ],
       "result": "",
       "statusText": "The owner likes it (2026-12-11). Per channel, so that music and buttons stay clear from high up.",
       "next": "After AU-4."
@@ -54331,6 +54333,15 @@
       "title": "Pause and resume",
       "verdict": "kept",
       "text": "Built and pushed. pauseAll({except}), resumeAll(), channel pause/resume/paused (bus word bit 1); mixer fades a paused bus over 10 ms and keeps its voices' places; a play on a paused channel returns -1. Tested in soundVoices.test.js (fade, kept cursor, refused play, fade back). Suites node 4729+, demos 223."
+    },
+    {
+      "id": "R-2606",
+      "date": "2026-12-12",
+      "time": "21:37",
+      "timeFrom": "recorded",
+      "title": "Low-pass per channel, closes as the camera zooms out",
+      "verdict": "kept",
+      "text": "Built and pushed. zoomedOutCutoffHz per channel (log steps from zoom 1 to 0.25), channel(name).cutoffHz at run time, lower wins; two-pole low-pass per bus before its compressor, skipped when open. Test: 12 kHz sine under a 500 Hz cutoff at zoom 0.25 falls under 5 % of its open peak. Suites node 4730, demos 223. Not measured in a scene: an open filter is skipped (no cost); a closed one is 2 multiply-adds a sample a bus."
     }
   ],
   "leads": [
