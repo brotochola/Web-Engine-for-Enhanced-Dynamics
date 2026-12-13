@@ -2665,7 +2665,7 @@ wait until a game asks for them. What the follow emitter had to do with speed, a
 Of the list below, the look regions are gone (each pixel sorts by itself, DX-PARTICLEOPTIONS), an emit is one row and a ring
 holds as many calls as its size asks for, `maxParticles` is for each thread and rounds up, the clock is DX-GPCLOCK's, and drag
 is every particle's. The clear is DX-GPCLEAR's (`ParticleEmitter.clear(layer)`, built 2026-12-13, R-2622); the emitter that
-follows and the wind are still open.
+follows is DX-GPFOLLOW's (`ParticleEmitter.follow`, built 2026-12-13, R-2623); the wind is still open.
 
 - **Look regions merge transitively.** 256 scattered look groups became one region, which sorts at the group
   furthest back. A depth per cloud needs another scheme: split the overlaps, or give each region a depth band.
