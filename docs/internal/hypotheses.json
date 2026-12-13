@@ -20612,7 +20612,7 @@
     {
       "id": "E-478",
       "title": "The collider batch's explicit meshes and fixture fans could take E-453's indexed form: an 8-gon fan is 18 corners for 8 vertices",
-      "status": "rejected",
+      "status": "parked",
       "statusText": "found 2026-11-16 by the E-452/E-453 agent (opt/fill-attrs)",
       "date": "2026-11-16",
       "area": "render",
@@ -20627,7 +20627,8 @@
         "R-1228",
         "R-2593",
         "R-2615",
-        "R-2751"
+        "R-2751",
+        "R-2764"
       ]
     },
     {
@@ -27321,7 +27322,8 @@
     {
       "records": [
         "R-2669",
-        "R-2759"
+        "R-2759",
+        "R-2763"
       ],
       "refs": [
         "ONE_PATH_REVIEW.md#DX-ONEPATH"
@@ -27330,7 +27332,7 @@
       "date": "2026-12-02",
       "id": "E-592",
       "title": "Pre-render's keyed pack, exact: held tables in pre-render so packGpuSprites='preRender' keeps Pixi mode's pose diff, dense statics and SAME frames",
-      "status": "rejected",
+      "status": "parked",
       "kind": "speed",
       "area": "render",
       "statusText": "Filed 2026-12-02 by the owner. DX-ONEPATH step 1(c) built the simple mode (R-2225): pre-render's keyed pack lists every row marked since Pixi's DRAWN with no held words, and Pixi uploads it: the statics always scattered (no dense rewrite), every row's pose up every frame (no pose diff), no SAME frames. Measured there (R-2225): still, Pixi 1.41-1.49 / 1.64-1.67 ms (GTX / Radeon) against Pixi mode's 0.26-0.27 / 0.27-0.28; churn on the Radeon, Pixi 4.70-4.96 against 3.64-3.73 (75 000 scattered records a frame, not traced). Designs considered: (A) two tables in pre-render, confirmed (the GPU's at DRAWN, moved forward by applying the frames' records up to DRAWN) and sent; a marked row goes when it differs from either; right with skips, re-sends while Pixi lags a frame. (B) Pixi never skips a keyed frame in this mode: it applies every frame's records in order (both pending buffers when it fell behind; today's backpressure already keeps both intact until its release), each buffer carries the frame its records patch (BASE; 0 a full frame), a broken chain asks pre-render for a full frame; pre-render's held = what it sent, dense spans and pose spans snapshotted per queue buffer. The lean was B (no re-sends; about 2 x keyRows x 48 bytes of snapshots).",
@@ -29552,7 +29554,7 @@
       "id": "E-606",
       "kind": "speed",
       "area": "render",
-      "status": "rejected",
+      "status": "parked",
       "date": "2026-12-10",
       "title": "The GPU clip table's layers as a piece index and a placement index, to save video memory",
       "aliases": [
@@ -29560,7 +29562,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2761"
+        "R-2761",
+        "R-2765"
       ],
       "result": "",
       "statusText": "About 8 MB of video memory for LPC Crowd's 656 422 layers (16 bytes each), against one to three more reads of the table a vertex (9 to 19 today). docs/internal/LPC_ATLAS_PLAN.md, step 1.",
@@ -55915,6 +55918,33 @@
       "commits": [
         "547c4360"
       ]
+    },
+    {
+      "id": "R-2763",
+      "date": "2026-12-13",
+      "time": "19:04",
+      "timeFrom": "recorded",
+      "title": "Reopened as parked: engine users, not only the demos, can need it",
+      "verdict": "note",
+      "text": "Owner 2026-12-13: the demos are not the only users; developers who use WeedJS can use packGpuSprites 'preRender', so the mode stays and this row goes back to parked. Its gain is for games that pick that mode; reopen when a game or a stress scene in that mode shows the held tables' cost."
+    },
+    {
+      "id": "R-2764",
+      "date": "2026-12-13",
+      "time": "19:04",
+      "timeFrom": "recorded",
+      "title": "Reopened as parked: engine users, not only the demos, can need it",
+      "verdict": "note",
+      "text": "Owner 2026-12-13: 'no demo draws that many' is not a reason to close: a developer's game may. Back to parked; reopen when any scene, demo or user report draws 400k+ collider fill triangles (vertex-bound at 486 408, R-2615)."
+    },
+    {
+      "id": "R-2765",
+      "date": "2026-12-13",
+      "time": "19:04",
+      "timeFrom": "recorded",
+      "title": "Reopened as parked: engine users, not only the demos, can need it",
+      "verdict": "note",
+      "text": "Owner 2026-12-13: 'no demo is short of video memory' is not a reason to close: a developer's game may be. Back to parked; reopen when a game or an integrated-GPU/phone run hits VRAM limits from the clip table."
     }
   ],
   "leads": [
