@@ -20912,12 +20912,12 @@
     {
       "id": "E-491",
       "title": "landing's Pixi spends 6.8 % of its non-wait time (5.6 ms/s) in _snapshotComputePose pixiWorker.js:1488-1504: 8 pose arrays copied at full capacity every frame while any compute layer exists",
-      "status": "parked",
+      "status": "kept-kernel",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "parked (swept 2026-12-13): still there: CustomLayers.snapshotComputePose (customLayers.js, called from pixiWorker's frame consume) copies 8 pose arrays at poseCapacity whenever a compute layer exists; landing's fire packs bodies, so it needs them. The Pixi worker has no high-water entity index to bound the copy, and packBox2dBodies reads by the collider feed's indices. Decides: landing ?backend=webgpu Pixi CPU (the snapshot's share now); the fix that keeps the clock (pose copied before pre-render is woken) bounds the copy by a published high-water entity id, a design call.",
+      "result": "Built 2026-12-13: physics publishes a body high-water (pose sync word 4), Pixi copies below it; bit-identical (parity test). Kernel 37 us -> 18 us (6 000 of 12 441) / 3 us (1 000); unchanged at full. Landing's bodies fill ~97 % of its slots, so no gain there; halving it needs the previous pose from the last snapshot (a correctness change, not built).",
       "next": "Copy only the rows the compute layers read (their count), or skip when the poses did not change; Pixi CPU before and after.",
       "refs": [],
       "aliases": [
@@ -20926,7 +20926,8 @@
       "records": [
         "R-1229",
         "R-2596",
-        "R-2613"
+        "R-2613",
+        "R-2623"
       ]
     },
     {
@@ -54457,15 +54458,6 @@
       "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
     },
     {
-      "id": "R-2621",
-      "date": "2026-12-13",
-      "time": "01:15",
-      "timeFrom": "recorded",
-      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
-      "verdict": "kept",
-      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
-    },
-    {
       "id": "R-2617",
       "date": "2026-12-13",
       "time": "01:11",
@@ -54478,6 +54470,28 @@
         "2c6af6db5",
         "843c979d3"
       ]
+    },
+    {
+      "id": "R-2623",
+      "date": "2026-12-13",
+      "time": "01:23",
+      "timeFrom": "recorded",
+      "title": "Compute pose snapshot bounded by physics' body high-water: kernel 37 -> 18 us at half the slots, 3 us at 1 000; landing's high-water is ~97 % of capacity",
+      "verdict": "kept-kernel",
+      "text": "**E-491 built: the compute pose snapshot is bounded by a body high-water that physics publishes.** Physics' `addDenseBody` (weedjsPost.js) raises `bodySlotHighWater` (one past the highest slot that ever held a body this scene) and stores it in the pose sync's new word 4 before any publish holds that slot. The scene's init puts it back to 0. `poseSync` grows from 16 to 20 bytes; the word is appended. `PixiCustomLayers.snapshotComputePose` copies the 8 arrays only below it, through cached subarray views. A rise of the bound or new buffers makes one whole copy. Without the word (a 4-word sync), every slot is copied. Internal; nothing a game sees.\n\nParity: `tests/node/computePoseSnapshotBound.test.js`. Over 40 frames, with bodies arriving in bursts and spawns that drop a slot's rotation past the bound, the snapshot equals a copy of every slot bit for bit, every frame. It does too after a new scene on new buffers (the bound back to 0, the old snapshot arrays reused) and with a 4-word sync. The physics side is tested too: the high-water only rises.\n\nKernel (`tests/bench/computePoseSnapshotMicrobench.mjs`, capacity 12 441 = landingScene's entity total; Node, cloud container, noisy), three runs each, us a frame:\n\n| live bodies (high-water) | before | after |\n| --- | --- | --- |\n| 12 441 | 36.6 / 37.1 / 36.6 | 37.3 / 47.5 / 37.1 |\n| 6 000 | 36.8 / 36.8 / 37.7 | 17.9 / 18.0 / 17.9 |\n| 1 000 | 37.2 / 36.9 / 36.8 | 3.1 / 3.0 / 2.8 |\n\nChecksums are identical before and after in every case.\n\n**What it means for landing: about nothing.** Its title is 11 300 to 12 000 bricks out of a pool of 12 000 (`layoutWord` shrinks the cells until they fit). Its Ground is slot 12 000 and is spawned at start, so the high-water is at least 12 001 of 12 441: the copy keeps about 97 % of its rows. The full-capacity copy there is mostly rows the compute layer reads. The bound pays where the body classes sit low and large pools without bodies sit above them, or where pools are mostly empty.\n\nWhat would cut landing's cost is not copying the previous pose. It is the frame before's current pose, which this worker already copied, so double-buffering the snapshot would halve the copy. That changes which numbers the previous pose holds when physics has already reused the slot (today the copy can read the next frame's pose there), so it is a correctness change of its own, not a parity one. It is not built. Plan for the PC: landing `?backend=webgpu` Pixi CPU trace, main against this. Expected: snapshotComputePose's share unchanged within noise.",
+      "commits": [
+        "305ba9964",
+        "a899ddf48"
+      ]
+    },
+    {
+      "id": "R-2621",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
     },
     {
       "id": "R-2618",

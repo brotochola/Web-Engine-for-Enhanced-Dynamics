@@ -110,6 +110,12 @@ export class PixiCustomLayers {
     this.poseSnapPrevY = null;
     this.poseSnapPrevRotC = null;
     this.poseSnapPrevRotS = null;
+    // E-491: the snapshot copies the slots below physics' body high-water (pose sync word 4), through views of the two
+    // pose buffers that length (buffer b's x, y, rotC, rotS at b * 4), made again when it rises or the buffers change.
+    this._poseCopyBound = -1;
+    this._poseCopyOf = new Float32Array(0);
+    this._poseCopyViews = [];
+    this._poseCopyFresh = false;
   }
 
   /**
@@ -1590,19 +1596,92 @@ export class PixiCustomLayers {
       computePose.prevPoseRotS = null;
       return;
     }
-    this.poseSnapX.set(this.worker._poseX);
-    this.poseSnapY.set(this.worker._poseY);
-    this.poseSnapRotC.set(this.worker._poseRotC);
-    this.poseSnapRotS.set(this.worker._poseRotS);
+    const views = this._poseCopyViewsNow();
+    const w = this.worker;
+    const bufs = w.poseBuffers;
+    const cur = views === null ? -1 : w._poseX === bufs[0].x ? 0 : w._poseX === bufs[1].x ? 1 : -1;
+    // Every slot when the views were just made (the rows past the bound then match the buffers' for good, the previous
+    // pose's too once there is one), or when the pinned views are not the two buffers.
+    if (cur < 0 || this._poseCopyFresh || (w._prevPoseX && w._prevPoseX !== bufs[1 - cur].x)) {
+      if (w._prevPoseX) this._poseCopyFresh = false;
+      this._copyWholePose();
+      return;
+    }
+    const c = cur * 4;
+    this.poseSnapX.set(views[c]);
+    this.poseSnapY.set(views[c + 1]);
+    this.poseSnapRotC.set(views[c + 2]);
+    this.poseSnapRotS.set(views[c + 3]);
     computePose.poseX = this.poseSnapX;
     computePose.poseY = this.poseSnapY;
     computePose.poseRotC = this.poseSnapRotC;
     computePose.poseRotS = this.poseSnapRotS;
-    if (this.worker._prevPoseX) {
-      this.poseSnapPrevX.set(this.worker._prevPoseX);
-      this.poseSnapPrevY.set(this.worker._prevPoseY);
-      this.poseSnapPrevRotC.set(this.worker._prevPoseRotC);
-      this.poseSnapPrevRotS.set(this.worker._prevPoseRotS);
+    if (w._prevPoseX) {
+      const p = (1 - cur) * 4;
+      this.poseSnapPrevX.set(views[p]);
+      this.poseSnapPrevY.set(views[p + 1]);
+      this.poseSnapPrevRotC.set(views[p + 2]);
+      this.poseSnapPrevRotS.set(views[p + 3]);
+      computePose.prevPoseX = this.poseSnapPrevX;
+      computePose.prevPoseY = this.poseSnapPrevY;
+      computePose.prevPoseRotC = this.poseSnapPrevRotC;
+      computePose.prevPoseRotS = this.poseSnapPrevRotS;
+    } else {
+      computePose.prevPoseX = null;
+      computePose.prevPoseY = null;
+      computePose.prevPoseRotC = null;
+      computePose.prevPoseRotS = null;
+    }
+  }
+
+  /**
+   * E-491: views of the two pose buffers up to physics' body high-water, or null when the worker has no such buffers.
+   * A slot at or past the high-water never held a body this scene, so no publish wrote it: its row stays as the whole
+   * copy made with the views left it (_poseCopyFresh). Without the word (an older sync buffer) the views are whole.
+   * @returns {Float32Array[]|null}
+   */
+  _poseCopyViewsNow() {
+    const w = this.worker;
+    const bufs = w.poseBuffers;
+    if (!bufs || !bufs[0] || !bufs[1]) return null;
+    const n = w.poseCapacity | 0;
+    const sync = w.poseSync;
+    let bound = n;
+    if (sync && sync.length > 4) {
+      const hw = Atomics.load(sync, 4) | 0;
+      if (hw < n) bound = hw > 0 ? hw : 0;
+    }
+    if (bound !== this._poseCopyBound || this._poseCopyOf !== bufs[0].x) {
+      const views = [];
+      for (let b = 0; b < 2; b++) {
+        const buf = bufs[b];
+        views.push(buf.x.subarray(0, bound), buf.y.subarray(0, bound), buf.rotC.subarray(0, bound), buf.rotS.subarray(0, bound));
+      }
+      this._poseCopyViews = views;
+      this._poseCopyBound = bound;
+      this._poseCopyOf = bufs[0].x;
+      this._poseCopyFresh = true;
+    }
+    return this._poseCopyViews;
+  }
+
+  /** The latched pose, every slot: the frame the views are made, or for pinned views that are not the two buffers. */
+  _copyWholePose() {
+    const w = this.worker;
+    const computePose = this.computePose;
+    this.poseSnapX.set(w._poseX);
+    this.poseSnapY.set(w._poseY);
+    this.poseSnapRotC.set(w._poseRotC);
+    this.poseSnapRotS.set(w._poseRotS);
+    computePose.poseX = this.poseSnapX;
+    computePose.poseY = this.poseSnapY;
+    computePose.poseRotC = this.poseSnapRotC;
+    computePose.poseRotS = this.poseSnapRotS;
+    if (w._prevPoseX) {
+      this.poseSnapPrevX.set(w._prevPoseX);
+      this.poseSnapPrevY.set(w._prevPoseY);
+      this.poseSnapPrevRotC.set(w._prevPoseRotC);
+      this.poseSnapPrevRotS.set(w._prevPoseRotS);
       computePose.prevPoseX = this.poseSnapPrevX;
       computePose.prevPoseY = this.poseSnapPrevY;
       computePose.prevPoseRotC = this.poseSnapPrevRotC;
