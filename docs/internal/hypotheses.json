@@ -26330,7 +26330,8 @@
         "R-2686",
         "R-2687",
         "R-2688",
-        "R-2706"
+        "R-2706",
+        "R-2707"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -55310,6 +55311,20 @@
       "text": "measure:all on this PC, v0.18.0 (8c4ee4f5) against main 791e2de8, the R-2356 method (sceneAb --mode window --draw --pairs 4; GTX 1650 = installed Chrome, Radeon = Playwright Chromium; kernels ci/sweep.mjs 5 rounds). Kept as docs/internal/measures/2026-12-13-pc-v0-18-0-main-{gtx,radeon,kernels}.json. Other agents held the lock for about 42 of the kernel run's 68 minutes: the kernel spread is wider than usual.\nSlowest worker a scene (STEP_MS-WAIT_MS), GTX / Radeon: bunnyMark preRender 1.58 -> 0.68 (-57 %) / 1.98 -> 0.76 (-62 %); predator spatial 1.69 -> 1.95 (+17 %, 4/4) / +7 %; predatorCrowd physics 10.0 -> 11.7 (+15 %, 3/4) / +1 %; boids spatial +3 % / +6 %; balls physics +3 % / +18 % (Radeon worse in every worker, likely noise, to recheck); littleCity spatial +9 % (2/4) / -1 %; particleEmit preRender -96 % / -95 % (CPU particles deleted, scene changed); decals 0 / +4 %; ray logic -20 % / -17 %. Also: predatorCrowd spatial +27 % / +18 % (4/4), logic -65 / -60 %, renderer -25 / -32 %, particle about -90 %; predator logic -28 %; renderer +10-25 % in bunnyMark, predator (GTX), balls, littleCity, decals; boids logic +18-19 % (4/4).\nKernels (121 of 145 ran, checksums agree): median case +0.1 %. Slower on main, clear: audioMixer -52 %, neighborAggregates -44 %, rayLosCrowd -23 %, fsmTick -23 %, mouseRead -21 %, fsmTickAll -13 %, prismaticJoint -12 %, preRenderEmitWasm wasmKeyedSkip -10 %, moveExport -9 %, spawnPath -8 %, liquidFunExtract -6 %, collisionHooks -6 %. Since then: audio mixer fixed (R-2688), spatial edges fixed (E-586, R-2704), ray kernels explained (R-2688). Faster: liquidFunCapturePairs +257 %, preRenderPersistWasm +169-199 %, liquidFunComputeDepth +173 %, decorationChange +100 %, preRenderCollectWasm +70 %, solidSegmentsWasm +33 % and 30 more past +3 %.",
       "commits": [
         "24d27ae9"
+      ]
+    },
+    {
+      "id": "R-2707",
+      "date": "2026-12-13",
+      "time": "07:48",
+      "timeFrom": "recorded",
+      "title": "PC measure:all slowdowns: FSM tick +11 % and tick-stagger x3, mouse reads x1.9 won back; Boids logic is a correctness cost",
+      "verdict": "kept",
+      "text": "Causes of the slowdowns the PC measure:all found (R-2706), merged 70a23a3b; suites node 4 831/0, demos 223/0.\n- fsmTick -23 %, fsmTickAll: loss, fixed (4285f2df). fdd7ce3b's cold first-tick branch called msPerTickOf, which used the inlining budget wherever tick was inlined, so _executeTransition was no longer inlined (--trace-turbo-inlining). The expression is written out in tick, same values. fsmTick 9 184 -> 10 176 ops/s (+11 %, 6 of 6; v0.18.0 about 10 800); fsmTickAll tick-stagger 1.224 -> 0.406 ms (v0.18.0 0.34), tick 1.958 -> 1.721, tickAll-stagger 0.392 -> 0.316.\n- mouseRead -21 %: loss, fixed (7a634b1a). E-490 (47a38b1e) read the pointer table as Mouse._data inside the class body, slower here; reads this._data and keeps E-490's constants. v0.18.0 32 641, main 26 209, fix 50 431 ops/s (6 of 6).\n- collisionHooks -6 %: the kernel's own hook sums overflowed the small-integer range (deopt timing); kernel fixed (a3595b53) to sum into a Float64Array, same checksums; v0.18.0 and main now read the same.\n- Not reproduced: moveExport (main faster 4 114 -> 3 455 us moving), preRenderEmitWasm wasmKeyedSkip (main faster), cameraDeadzone (same), liquidFunExtract (noise).\n- Boids logic +18 %: mostly 594dd312 (a dead entity's body commands do not reach the next entity in its slot): every body command reads Transform.life; removing it as a test brings 25 of the 35 ms/s gap back (4 logic workers); kept as a correctness cost, logic is 0.5 ms a frame. Gates for the two fixes: Boids ABAB logic 0.497 -> 0.492, Predator guard neutral.\n- Renderer +10-25 % in several scenes: real but 0.06-0.17 ms on 0.3-1.5 ms workers; decals resolution=1 2.72 -> 2.89 ms (4/4); not E-563 step 0, not DX-PARTICLEOPTIONS; Pixi does more premultiply and upload work a frame; not localized (pair noise about 5 % against a 6 % gap).",
+      "commits": [
+        "4285f2df",
+        "7a634b1a",
+        "a3595b53"
       ]
     }
   ],
