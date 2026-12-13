@@ -6040,6 +6040,14 @@ export declare class ParticleEmitter {
   static withAlphaFactor(factor: number): typeof ParticleEmitter;
   /** The next emit on this thread multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
   static withSpeedFactor(factor: number): typeof ParticleEmitter;
+  /**
+   * DX-GPCLEAR: every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
+   * restart without a scene reload. An emit after it, on the same thread, is drawn. The decals of particles still in the
+   * air go with them; those already on the floor stay. Any thread can call it. Returns false (warned once) when the scene
+   * has no such layer of particles.
+   * @param layer the layer's name or id; the entities' particles when left out
+   */
+  static clear(layer?: string | number): boolean;
 }
 
 /** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */
@@ -6059,6 +6067,8 @@ export declare class GpuParticles {
    * over or more in view than `capacity`.
    */
   static stats(layer?: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
+  /** ParticleEmitter.clear: every particle of the layer gone, from any thread (DX-GPCLEAR). */
+  static clear(layer?: string | number): boolean;
   /**
    * Where particle `slot` of ring `ring` is now (slot = its count & (capacity - 1)), by the shader's math in JavaScript:
    * `evaluateGpuParticle` of tests/reference/gpuParticleEval.mjs.

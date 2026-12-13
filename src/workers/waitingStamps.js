@@ -49,12 +49,17 @@ export class WaitingStamps {
     if (this.count > 0) {
       if (tick >= this.tick - SET_BACK_TICKS) return;
       // The clock was set back (a save): the particles they are of are not on the screen any more.
-      for (let slot = 0; slot < TICKS; slot++) {
-        for (let page = this._takePages(slot); page >= 0;) page = this._freePage(page);
-      }
-      this.count = 0;
+      this.clear();
     }
     this.tick = tick - 1;
+  }
+
+  /** No stamp waits any more (a set-back clock; DX-GPCLEAR, their layer's particles cleared). Their pages are kept. */
+  clear() {
+    for (let slot = 0; slot < TICKS; slot++) {
+      for (let page = this._takePages(slot); page >= 0;) page = this._freePage(page);
+    }
+    this.count = 0;
   }
 
   /**

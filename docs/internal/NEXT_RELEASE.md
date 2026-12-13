@@ -78,6 +78,8 @@ In the next release (since v0.18.0):
   `finalizeAdobeAnimateAssets`. `Scene.bigAtlasJson` describes the atlas by name.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
+  that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
 - **`shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })`** (DX-ADDBOX): a box
   added to the volume, from `bottom` up to `top` (a tower on a house, a chimney, a second wing), where `setBox` replaces
   it. Also `ShadowCaster.addBox(i, …)` and `.sun.addBox`. Nothing a game had changes.

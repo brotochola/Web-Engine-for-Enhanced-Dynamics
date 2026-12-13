@@ -39,6 +39,8 @@ export class RingCalls {
     this._listed = new Uint32Array(ring.callRows);
     this._listedFrom = new Uint32Array(ring.callRows);
     this._listedCount = 0;
+    /** DX-GPCLEAR: the ring's CLEARED mark this list last left out what was before. */
+    this._cleared = 0;
   }
 
   /**
@@ -47,9 +49,23 @@ export class RingCalls {
    * @param {Float64Array} clock clock[0]: sim ms
    * @param {Float32Array} view min x, min y, max x, max y of the world in view
    * @param {number} epochGen the ring's: the writer moves the epoch once all that was on it has ended
+   * @param {number} [cleared] the ring's CLEARED mark (DX-GPCLEAR), read before `calls`: the calls before it are gone
    */
-  list(calls, clock, view, epochGen) {
+  list(calls, clock, view, epochGen, cleared = this._cleared) {
+    if (cleared !== this._cleared) this._clear(cleared);
     this._list(this._look(calls, clock, view, epochGen));
+  }
+
+  /** DX-GPCLEAR: the calls before `cleared` (an absolute count) leave the live ones and are not taken any more. */
+  _clear(cleared) {
+    this._cleared = cleared;
+    const live = this._live;
+    let stay = 0;
+    for (let k = 0; k < this._liveCount; k++) {
+      if (((live[k] - cleared) | 0) >= 0) live[stay++] = live[k];
+    }
+    this._liveCount = stay;
+    if (((cleared - this.taken) | 0) > 0) this.taken = cleared;
   }
 
   /** The calls that have not ended into `_live`, those in view into `_seen`; how many these are. */
