@@ -85,6 +85,8 @@
   let jointBreakRingBound = false;
   let views = null;
   let hasBody = null;
+  /** E-491: one past the highest slot that ever held a body this scene, in the pose sync's word 4 for the readers. */
+  let bodySlotHighWater = 0;
   /** 1 while the Box2D body holds several shapes (compound fixtures, chain segments). */
   let multiShape = null;
   let createFailed = null;
@@ -215,7 +217,7 @@
   let publishContactRing = true;
 
   // Published pose double-buffer (render-queue style): visuals read post-step snapshot
-  let poseSync = null; // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1]
+  let poseSync = null; // Int32Array [readyFrame, consumedFrame, E-197 stamp of slot 0, of slot 1, E-491 body high-water]
   // E-197: the latency stamp buffer (logic's word, index 3) and the stamp the next published pose carries.
   let latencyI32 = null;
   let poseStamp = 0;
@@ -1568,6 +1570,11 @@
     if (densePositions[i] >= 0) return;
     densePositions[i] = denseCount;
     denseList[denseCount++] = i;
+    // E-491: a new body's slot, before any publish that holds it (the seq-cst store of its frame orders the two).
+    if (i >= bodySlotHighWater) {
+      bodySlotHighWater = i + 1;
+      if (poseSync !== null && poseSync.length > 4) Atomics.store(poseSync, 4, bodySlotHighWater);
+    }
   }
 
   function removeDenseBody(i) {
@@ -3994,6 +4001,8 @@
     collectDetailedStats = !!data.collectDetailedStats;
     const entityCount = data.entityCount | 0;
     hasBody = new Uint8Array(entityCount);
+    bodySlotHighWater = 0;
+    if (poseSync !== null && poseSync.length > 4) Atomics.store(poseSync, 4, 0);
     multiShape = new Uint8Array(entityCount);
     createFailed = new Uint8Array(entityCount);
     denseList = allocDenseList(entityCount);

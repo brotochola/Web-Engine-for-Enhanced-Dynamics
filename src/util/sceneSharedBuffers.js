@@ -1050,8 +1050,9 @@ function initializeLightingAndRenderBuffers(scene) {
     buffers.poseDataBByte = 0;
   }
   buffers.poseCapacity = poseN;
-  // [readyFrame, consumedFrame, E-197's stamp of slot 0, of slot 1]
-  buffers.poseSync = new SharedArrayBuffer(16);
+  // [readyFrame, consumedFrame, E-197's stamp of slot 0, of slot 1, E-491's body high-water: one past the highest slot
+  // that ever held a body, so the slots past it were never published]
+  buffers.poseSync = new SharedArrayBuffer(20);
   new Int32Array(buffers.poseSync)[0] = 0;
   new Int32Array(buffers.poseSync)[1] = 0;
   scene.poseCapacity = poseN;
