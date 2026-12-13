@@ -1,0 +1,366 @@
+{
+ "name": "pc-gtx-scaling-curves",
+ "date": "2026-12-13",
+ "a": null,
+ "b": "ce5e59b0c8c81af7bac730bfcd79702c6d49c408",
+ "mode": "window",
+ "exact": null,
+ "vms": {
+  "pc-1": {"machine":"pc","cpu":"AMD Ryzen 7 4800H, GeForce GTX 1650 (installed Chrome, window, drawing)","threads":16,"node":"v24.14.1","v8":"13.6.233.17-node.44","started":"2026-12-13"}
+ },
+ "kernels": {
+
+ },
+ "scenes": {
+  "NeighborAggregatesStressScene entities=1000": {"query": "entities=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[1.02],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.4],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.09],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=2000": {"query": "entities=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[301]}},
+   "spatial0": {"pc-1":{"a":[],"b":[2.07],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.43],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.28],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=4000": {"query": "entities=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[4.04],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.45],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.24],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.35],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=8000": {"query": "entities=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[7.44],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.48],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.51],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.5],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=16000": {"query": "entities=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[5.89],"framesA":[],"framesB":[299]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.49],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.49],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.78],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=32000": {"query": "entities=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[12.5],"framesA":[],"framesB":[269]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.62],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.96],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[1.1],"framesA":[],"framesB":[300]}}
+  }},
+  "NeighborAggregatesStressScene entities=64000": {"query": "entities=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[32.67],"framesA":[],"framesB":[153]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.69],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[1.4],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[1.42],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=1000": {"query": "bodies=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.33],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.27],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.16],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=2000": {"query": "bodies=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.16],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.44],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.25],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.15],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=4000": {"query": "bodies=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.25],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.68],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.27],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.15],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=8000": {"query": "bodies=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.46],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[1.34],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.31],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.18],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=16000": {"query": "bodies=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.84],"framesA":[],"framesB":[301]}},
+   "physics": {"pc-1":{"a":[],"b":[2.48],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.32],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[301]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.22],"framesA":[],"framesB":[301]}}
+  }},
+  "FreeBodiesStressScene bodies=32000": {"query": "bodies=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[1.51],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[4.91],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.29],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.25],"framesA":[],"framesB":[300]}}
+  }},
+  "FreeBodiesStressScene bodies=64000": {"query": "bodies=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[3.61],"framesA":[],"framesB":[301]}},
+   "physics": {"pc-1":{"a":[],"b":[12.09],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.34],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.41],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=1000": {"query": "bullets=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.05],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.49],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.29],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.1],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.09],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.1],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=2000": {"query": "bullets=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.55],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.49],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.22],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=4000": {"query": "bullets=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.76],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.83],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.16],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.15],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.16],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.26],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=8000": {"query": "bullets=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.99],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[1.36],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.22],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=16000": {"query": "bullets=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[1.45],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[2.08],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.35],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.34],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.35],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=32000": {"query": "bullets=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.1],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[2.17],"framesA":[],"framesB":[299]}},
+   "particle": {"pc-1":{"a":[],"b":[3.37],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.59],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[0.58],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.59],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.22],"framesA":[],"framesB":[300]}}
+  }},
+  "BulletStressScene bullets=64000": {"query": "bullets=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "physics": {"pc-1":{"a":[],"b":[0.1],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[3.75],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[5.78],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[1.06],"framesA":[],"framesB":[300]}},
+   "logic1": {"pc-1":{"a":[],"b":[1.04],"framesA":[],"framesB":[300]}},
+   "logic2": {"pc-1":{"a":[],"b":[0.84],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.19],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=1000": {"query": "sprites=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.38],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.37],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=2000": {"query": "sprites=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.39],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.44],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=4000": {"query": "sprites=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.37],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.53],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=8000": {"query": "sprites=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.48],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.86],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=16000": {"query": "sprites=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.52],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[1.28],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=32000": {"query": "sprites=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.72],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[1.9],"framesA":[],"framesB":[300]}}
+  }},
+  "AnimatedSpriteStressScene sprites=64000": {"query": "sprites=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[1.35],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[3.1],"framesA":[],"framesB":[300]}}
+  }},
+  "DecorationSwayStressScene decorations=1000": {"query": "decorations=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.3],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[301]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.18],"framesA":[],"framesB":[301]}}
+  }},
+  "DecorationSwayStressScene decorations=2000": {"query": "decorations=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.3],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.11],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.18],"framesA":[],"framesB":[300]}}
+  }},
+  "DecorationSwayStressScene decorations=4000": {"query": "decorations=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.3],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.12],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.17],"framesA":[],"framesB":[300]}}
+  }},
+  "DecorationSwayStressScene decorations=8000": {"query": "decorations=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.29],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.15],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.18],"framesA":[],"framesB":[301]}}
+  }},
+  "DecorationSwayStressScene decorations=16000": {"query": "decorations=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.42],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.26],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.35],"framesA":[],"framesB":[300]}}
+  }},
+  "DecorationSwayStressScene decorations=32000": {"query": "decorations=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[301]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.41],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.48],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.37],"framesA":[],"framesB":[300]}}
+  }},
+  "DecorationSwayStressScene decorations=64000": {"query": "decorations=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "spatial0": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.44],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.74],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.08],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.38],"framesA":[],"framesB":[300]}}
+  }},
+  "TweenStressScene entities=1000": {"query": "entities=1000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.29],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[301]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.13],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.19],"framesA":[],"framesB":[301]}}
+  }},
+  "TweenStressScene entities=2000": {"query": "entities=2000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.27],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.17],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.19],"framesA":[],"framesB":[299]}}
+  }},
+  "TweenStressScene entities=4000": {"query": "entities=4000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.28],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.27],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.24],"framesA":[],"framesB":[300]}}
+  }},
+  "TweenStressScene entities=8000": {"query": "entities=8000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.06],"framesA":[],"framesB":[301]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.26],"framesA":[],"framesB":[301]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[301]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.43],"framesA":[],"framesB":[301]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.33],"framesA":[],"framesB":[301]}}
+  }},
+  "TweenStressScene entities=16000": {"query": "entities=16000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.27],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[0.76],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.44],"framesA":[],"framesB":[300]}}
+  }},
+  "TweenStressScene entities=32000": {"query": "entities=32000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.25],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[301]}},
+   "logic0": {"pc-1":{"a":[],"b":[1.26],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[0.7],"framesA":[],"framesB":[300]}}
+  }},
+  "TweenStressScene entities=64000": {"query": "entities=64000", "changed": null, "workers": {
+   "main": {"pc-1":{"a":[],"b":[0.07],"framesA":[],"framesB":[300]}},
+   "renderer": {"pc-1":{"a":[],"b":[0.23],"framesA":[],"framesB":[300]}},
+   "particle": {"pc-1":{"a":[],"b":[0.03],"framesA":[],"framesB":[300]}},
+   "logic0": {"pc-1":{"a":[],"b":[1.95],"framesA":[],"framesB":[300]}},
+   "preRender": {"pc-1":{"a":[],"b":[1.13],"framesA":[],"framesB":[300]}}
+  }}
+ }
+}
