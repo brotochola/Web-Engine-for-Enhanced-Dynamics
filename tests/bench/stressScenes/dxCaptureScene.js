@@ -10,7 +10,8 @@ const { Scene, Camera, Sun, Decoration, LAYER_KIND, BLEND_MODES } = WEED;
  * the view's centre. A revision without a knob ignores its key, so the defaults compare
  * across revisions, and a knob compares against its own absence.
  *
- * `?pack=preRender` (pre-render packs the sprites). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?pitch=` (N-473: camera.pitch, an oblique camera under 90), `?night=1` (lighting.sun.night),
+ * `?pack=preRender` (pre-render packs the sprites), `?ysort=1` (renderer.ySort), `?skipCull=0|1`, `?opaquePass=0|1` (DX-DUALPATH:
+ * a capture of each path a game can pick for one job against the other). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?pitch=` (N-473: camera.pitch, an oblique camera under 90), `?night=1` (lighting.sun.night),
  * `?colors=1` (lighting.sun.colors), `?propSprite=`, `?propAlpha=` and `?propShadow=` (a frame of its own: setSprite({ frame })). `?shade=1`: overlapping black squares on a MESH layer, `?shadeLook=1` with a look
  * shader that passes its RT through, `?shadeAlpha=` (default 1) the layer's alpha, `?shadeMeshAlpha=` (default 1) each
  * mesh's, `?shadeSun=` its alphaBySun (shadow, night, or ramp for { from: 0.1, to: 0.4 }). `?deco=1`: decorations on a
@@ -53,6 +54,12 @@ export const PITCH = queryNumber('pitch', NaN);
  * 'preRender'), for a capture against Pixi's pack (the default, 'pixi'): the same keyed frames from the other worker.
  */
 export const PACK = query('pack') === 'preRender' ? 'preRender' : 'pixi';
+/** DX-DUALPATH: `?ysort=1` turns renderer.ySort on, so the painter of the worker that packs (?pack=) orders the sprites. */
+export const YSORT = queryNumber('ysort', 0) === 1;
+/** DX-DUALPATH: `?skipCull=0|1` sets preRender.skipCull (left out: the engine's null, automatic). */
+export const SKIP_CULL = query('skipCull') === null ? null : queryNumber('skipCull', 0) === 1;
+/** DX-DUALPATH: `?opaquePass=0|1` sets debug.opaquePass (left out: 'auto'). */
+export const OPAQUE_PASS = query('opaquePass') === null ? 'auto' : queryNumber('opaquePass', 0) === 1;
 export const NIGHT = queryNumber('night', 0) === 1;
 export const COLORS = queryNumber('colors', 0) === 1;
 export const SHADE = queryNumber('shade', 0) === 1;
@@ -132,6 +139,10 @@ export const stressSceneConfig = {
     worldFloor: WORLD_FLOOR ? 1 : 0,
     worldFloorCache: WORLD_FLOOR_CACHE ? 1 : 0,
     ids32: IDS32 ? 1 : 0,
+    pack: PACK,
+    ysort: YSORT ? 1 : 0,
+    skipCull: SKIP_CULL === null ? 'auto' : SKIP_CULL ? 1 : 0,
+    opaquePass: OPAQUE_PASS === 'auto' ? 'auto' : OPAQUE_PASS ? 1 : 0,
   },
 };
 
@@ -151,10 +162,12 @@ export class DxCaptureScene extends Scene {
       backend: BACKEND,
       noLimitFPS: false,
       maxVisibleRenderables: 4000,
+      ySort: YSORT,
       maxMeshVerts: 4096,
       maxMeshIndices: 8192,
     },
-    preRender: { noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
+    preRender: { noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK, skipCull: SKIP_CULL },
+    debug: { opaquePass: OPAQUE_PASS },
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
       ...(WORLD_FLOOR
