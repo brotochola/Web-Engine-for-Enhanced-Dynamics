@@ -256,17 +256,19 @@ onSpawned() {
   this.setSprite('house');
   this.shadowCaster.setBox(176, 72, 104, { offsetY: -36 }); // width, depth, height, and its centre on the entity
   this.shadowCaster.addLevel(tankOutline, 104, 140);        // a water tank on the roof
+  this.shadowCaster.addBox(12, 12, 104, 130, { offsetX: 60, offsetY: -50 }); // a chimney, from the roof up
 }
 ```
 
 It moves and turns with its entity. There is no second entity, no `tick`, no layer in the config and no mesh code. The volume replaces the silhouette; a later `setSprite()` (or another setter that casts something else) clears it.
 
 - `setBox(width, depth, height, { offsetX, offsetY, topScale, floorScaleY })` is a box; `topScale` makes its roof smaller about its centre. It goes from 0 up, and 0 is a pyramid. It replaces the volume.
+- `addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to what the volume has, from `bottom` up to `top`: a tower on a house, a chimney, a second wing on the ground (`bottom` 0). Its options are `setBox`'s.
 - `addLevel(outline, bottom, top, topOutline, { floorScaleY })` adds a level on what the volume has: a cabin on a car's body, a tank on a roof. The outline is flat `x, y` or `{ x, y }[]`, and need not be convex. `topOutline`, with as many corners, gives the level another top; a top that closes on a point is a pyramid and one that closes on a line a gabled roof. A top that crosses itself is refused.
 - `setHull(points, { floorScaleY })` is the convex volume around points, flat `x, y, z` or `{ x, y, z }[]`, for a house from an editor. It runs when you call it, so call it once. It replaces the volume. It takes at most 4 096 points.
 - `clear()` leaves no volume.
 
-A hull is convex. It fills an L, joins a tall tower to a low annex with a slope, and turns a tank on a roof into a wedge. Where that shows, give each box its own `addLevel`: the layer composes once, so where they overlap they do not darken twice. A box takes 8 vertices, so raise `lighting.maxVolumeVerts` for a house of many.
+A hull is convex. It fills an L, joins a tall tower to a low annex with a slope, and turns a tank on a roof into a wedge. Where that shows, give each box its own `addBox` (or `addLevel`): the layer composes once, so where they overlap they do not darken twice. A box takes 8 vertices, so raise `lighting.maxVolumeVerts` for a house of many.
 
 A call that cannot make a volume warns once for each kind of mistake and leaves the volume as it was: a point, a size or an offset that is not finite, a hull of more than 4 096 points, points that enclose nothing, a top below its bottom.
 

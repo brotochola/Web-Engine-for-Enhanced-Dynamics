@@ -144,6 +144,41 @@ function topIsFlat(top, n, near) {
   return true;
 }
 
+/** A box's corners on the unit square, around its outline. */
+const BOX_CORNERS = [-1, -1, 1, -1, 1, 1, -1, 1];
+
+/**
+ * setBox's and addBox's corners into _base and _top, or false, warned (`method` names the call): finite sizes and offsets,
+ * a width, a depth and a height above 0, a topScale of 0 or more.
+ */
+function boxCorners(method, width, depth, height, offsetX, offsetY, topScale) {
+  if (![width, depth, height, offsetX, offsetY, topScale].every(Number.isFinite)) {
+    warnShape(`${method} needs finite sizes, offsets and topScale`);
+    return false;
+  }
+  if (!(topScale >= 0)) {
+    warnShape(`${method} needs a topScale of 0 or more: 0 is a pyramid`);
+    return false;
+  }
+  const hw = width * 0.5;
+  const hd = depth * 0.5;
+  if (!(hw > 0) || !(hd > 0) || !(height > 0)) {
+    warnShape(
+      method === 'addBox'
+        ? 'addBox needs a width and a depth above 0, and its top above its bottom'
+        : 'setBox needs a width, a depth and a height above 0',
+    );
+    return false;
+  }
+  for (let c = 0; c < 4; c++) {
+    _base[c * 2] = offsetX + BOX_CORNERS[c * 2] * hw;
+    _base[c * 2 + 1] = offsetY + BOX_CORNERS[c * 2 + 1] * hd;
+    _top[c * 2] = offsetX + BOX_CORNERS[c * 2] * hw * topScale;
+    _top[c * 2 + 1] = offsetY + BOX_CORNERS[c * 2 + 1] * hd * topScale;
+  }
+  return true;
+}
+
 /**
  * One level: `base` at height `bottom`, `top` at height `height`, the roof and a quad up each side, after the volume the entity
  * holds when `keep`. A top that closes on a point or a line has no roof, and a side whose two top corners meet is one
@@ -306,29 +341,29 @@ export class VolumeShadowCaster extends Component {
    *   the entity's frame; how much smaller the roof is, about that centre
    */
   static setBox(i, ownMesh, width, depth, height, { offsetX = 0, offsetY = 0, topScale = 1, floorScaleY } = {}) {
-    if (![width, depth, height, offsetX, offsetY, topScale].every(Number.isFinite)) {
-      warnShape('setBox needs finite sizes, offsets and topScale');
+    if (!boxCorners('setBox', width, depth, height, offsetX, offsetY, topScale)) return;
+    writeLevel(i, ownMesh, scaleFor(i, floorScaleY), _base, _top, 4, 0, height, false);
+  }
+
+  /**
+   * DX-ADDBOX: a box added to entity i's volume, from `bottom` up to `top`: a tower on a house, a chimney, a second wing.
+   * setBox's box, kept with what the volume has (as addLevel keeps it); one the arena has no room for warns and leaves the
+   * volume as it was.
+   * @param {number} i the entity
+   * @param {boolean} ownMesh its class lists MeshRenderer
+   * @param {number} width along x
+   * @param {number} depth across it, on the floor
+   * @param {number} bottom height of its floor, screen px
+   * @param {number} top height of its roof
+   * @param {{ offsetX?: number, offsetY?: number, topScale?: number, floorScaleY?: number }} [options] as setBox's
+   */
+  static addBox(i, ownMesh, width, depth, bottom, top, { offsetX = 0, offsetY = 0, topScale = 1, floorScaleY } = {}) {
+    if (!Number.isFinite(bottom)) {
+      warnShape('addBox needs finite sizes, offsets and topScale');
       return;
     }
-    if (!(topScale >= 0)) {
-      warnShape('setBox needs a topScale of 0 or more: 0 is a pyramid');
-      return;
-    }
-    const hw = width * 0.5;
-    const hd = depth * 0.5;
-    if (!(hw > 0) || !(hd > 0) || !(height > 0)) {
-      warnShape('setBox needs a width, a depth and a height above 0');
-      return;
-    }
-    const scale = scaleFor(i, floorScaleY);
-    const corners = [-hw, -hd, hw, -hd, hw, hd, -hw, hd];
-    for (let c = 0; c < 4; c++) {
-      _base[c * 2] = offsetX + corners[c * 2];
-      _base[c * 2 + 1] = offsetY + corners[c * 2 + 1];
-      _top[c * 2] = offsetX + corners[c * 2] * topScale;
-      _top[c * 2 + 1] = offsetY + corners[c * 2 + 1] * topScale;
-    }
-    writeLevel(i, ownMesh, scale, _base, _top, 4, 0, height, false);
+    if (!boxCorners('addBox', width, depth, top - bottom, offsetX, offsetY, topScale)) return;
+    writeLevel(i, ownMesh, scaleFor(i, floorScaleY), _base, _top, 4, bottom, top, true);
   }
 
   /**
