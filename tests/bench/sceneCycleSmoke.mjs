@@ -11,7 +11,9 @@
 // It prints the commit by process type too (this process, and Chrome's by --type: browser, renderer, gpu-process, …).
 // The page runs the source tree (?src=1); --dist runs the committed bundle, the page's default.
 //
-// Usage: node tests/bench/sceneCycleSmoke.mjs [--cycles 4] [--scene /demos/ballsScene/ballsScene.js] [--scene-export BallsScene] [--headed] [--commit] [--dist]
+// --keep-workers false (SST-9): every cycle starts new workers (GameEngine keepWorkers, on by default); --chromium names the browser.
+//
+// Usage: node tests/bench/sceneCycleSmoke.mjs [--cycles 4] [--scene /demos/ballsScene/ballsScene.js] [--scene-export BallsScene] [--headed] [--commit] [--dist] [--keep-workers false] [--chromium path]
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -96,6 +98,7 @@ async function main() {
   const browser = await chromium.launch({
     headless: !headed,
     args: ['--js-flags=--expose-gc'],
+    ...(args.chromium ? { executablePath: String(args.chromium) } : {}),
   });
 
   const pageErrors = [];
@@ -118,7 +121,7 @@ async function main() {
     const pid = process.pid;
     const commit = () => (sampleCommit ? commitMB(pid) : null);
     await page.evaluate(
-      async ({ sceneModule, sceneExport }) => {
+      async ({ sceneModule, sceneExport, keepWorkers }) => {
         const [{ default: WEED }, sceneExports] = await Promise.all([
           import('/src/index.js'),
           import(sceneModule),
@@ -137,10 +140,11 @@ async function main() {
           preventContextMenu: false,
           preventDefaultKeys: false,
           debug: false,
+          keepWorkers,
         });
         globalThis.__cycleSmoke = { WEED, game, sceneModule, sceneExport };
       },
-      { sceneModule, sceneExport }
+      { sceneModule, sceneExport, keepWorkers: !(args['keep-workers'] === 'false') }
     );
     const startCommitMB = commit();
     const startByType = lastCommitByType;
@@ -163,6 +167,7 @@ async function main() {
             postToRendererSet: typeof Layer._postToRenderer === 'function',
             layerCount: Layer.count,
             workerCount: game.currentScene.getAllWorkers().filter(Boolean).length,
+            workersKept: game.currentScene.workersKept,
           };
 
           // loadScene destroys the previous scene on the next cycle; the engine is destroyed after the last.
@@ -224,7 +229,7 @@ async function main() {
     console.log('\n=== Scene cycle smoke report ===');
     for (const c of report.cycles) {
       console.log(
-        `cycle ${c.cycle}: heap=${c.usedJSHeapSizeMB}MB, workers=${c.workerCount}, ` +
+        `cycle ${c.cycle}: heap=${c.usedJSHeapSizeMB}MB, workers=${c.workerCount} (${c.workersKept} kept), ` +
           `layers=${c.layerCount}, postToRenderer=${c.postToRendererSet}` +
           (c.commitMB !== null ? `, commit=${c.commitMB}MB` : '')
       );
