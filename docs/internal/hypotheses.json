@@ -13209,7 +13209,7 @@
     {
       "id": "E-224",
       "title": "Scaling curves: each worker's STEP_MS against the entity count (knees as cache cliffs)",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-13 (Wave 13), not tested",
       "date": "2026-11-13",
       "area": "tools",
@@ -13228,7 +13228,8 @@
         "R-1252",
         "R-1824",
         "R-2521",
-        "R-2512"
+        "R-2512",
+        "R-2686"
       ]
     },
     {
@@ -26310,12 +26311,13 @@
         "R-2024",
         "R-2031",
         "R-2316",
-        "R-2372"
+        "R-2372",
+        "R-2686"
       ],
       "refs": [],
       "id": "DX-MEASURES",
       "title": "measure:all of every release and every merged performance commit kept as data, on every machine we reach, to compare any two later",
-      "status": "open",
+      "status": "kept",
       "kind": "tools",
       "area": "tools",
       "result": "Built 2026-11-25: scripts/measures.mjs (save, list, compare), docs/internal/measures/, measures.html; the same code on two days reads 0.5 to 0.7 % apart in the median case. A ruler in every job was tried and dropped (R-2024)",
@@ -55065,6 +55067,15 @@
         "9230457c",
         "22b234c3"
       ]
+    },
+    {
+      "id": "R-2686",
+      "date": "2026-12-13",
+      "time": "02:01",
+      "timeFrom": "recorded",
+      "title": "Scaling curves of six more stress scenes kept as this PC's measure: straight to 64k but spatial's neighbour lists past 32k (L3 to DRAM)",
+      "verdict": "note",
+      "text": "Six more stress scenes swept on this PC (installed Chrome, GTX 1650, window, src, one run a load, 1k..64k; runScalingCurve.mjs from R-2512, which keeps each worker's frames per load now) and kept as a measure: docs/internal/measures/2026-12-13-pc-gtx-scaling-curves.json (scripts/measures.mjs save-curves). With R-2521's Boids, bunnyMark, keyedPack and Predator, every per-feature scene stays straight to 64k but one:\n- NeighborAggregates spatial0: 0.29-0.41 ms per 1000 entities up to 32k, 0.63-0.68 at 64k in two runs (32.7 ms a frame), the worker missing frames from 32k. About 78 neighbours x 4 B is 10 MB of lists at 32k against the 4800H's 2 x 4 MB of L3: an L3-to-DRAM crossing. Nothing to build from it today: it needs 32 000+ entities with ~78 neighbours each.\n- FreeBodies physics linear to 64k (0.17-0.19 us a body; a first-run knee did not repeat). Bullet, Tween: cost per entity falls with N. DecorationSway: a fixed 0.15 ms step at 8k-16k in pre-render and renderer, flat after.\nDX-MEASURES' last item (this PC's own scene measures) is the same file."
     }
   ],
   "leads": [
