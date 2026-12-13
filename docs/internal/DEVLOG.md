@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 13 December 2026 — A Game That Lowers Its Own Quality When the GPU Can't Keep Up
+
+**On a laptop's integrated graphics the pixels are what a frame waits for.** Last month, on the old Intel laptop, drawing
+44 % of the pixels gave Predator by night 64 % more frames, and the engine had no way to draw fewer pixels than the canvas
+has. Now it has two.
+
+- `renderer.renderScale`: the frame drawn at a share of the canvas, 0.25 to 1, stretched back by the browser. The game's
+  coordinates, the camera and the mouse do not notice: it is Pixi's resolution, under the same canvas.
+- `renderer.autoQuality`: off unless the game asks. When the frames come slower than `autoQualityMinFps` for a second,
+  the renderer lowers the quality one step, the cheapest loss first: the light at half its resolution, then the light
+  and shadows every other frame, then the frame at 3/4 and at 1/2 of the canvas. With the frame rate back for five
+  seconds it tries a step up; if that step has to come down again within three seconds, the next try waits twice as
+  long. A load that sits between two levels settles instead of swinging. `AutoQuality.level` says where it is.
+
+All of it is live through `Scene.config`, and every level reuses a path the engine already had: the light's targets made
+again as a resize makes them, the interval the light already had, the canvas's resize. Nothing is drawn differently with
+it off: the same pictures, byte for byte.
+
+On the Radeon of this PC, a stress scene of self-shadowed furniture and 16 lamps at 1920 x 1080 drew 38 frames a second.
+With `autoQuality` on it drew 58, at the first step: the light at half resolution was enough. With 64 lamps, 18 frames a
+second became 58, at the last step.
+
 ## Sunday 13 December 2026 — Two Knobs Nobody Needs Any More
 
 **The grass sways on the graphics card now, so the knobs that made the old sway cheaper go.** Since the world's decorations

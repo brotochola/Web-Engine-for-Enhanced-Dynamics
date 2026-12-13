@@ -97,6 +97,17 @@ In the next release (since v0.18.0):
   would, with the decoration list's lock and the grid's taken once for up to 1 024 of them. `spawnMany` now does the same
   (its slots taken in one go, its texture looked up once), and so does an entity's despawn for its attached decorations.
   Nothing a game wrote changes; a loop of `despawn` can become one call.
+- **The frame at a share of the canvas, and a quality governor** (DX-AUTOQUALITY, new; nothing changes by default).
+  `renderer.renderScale` (0.25 to 1, default 1) draws the frame at that share of the canvas's width and height and the
+  browser stretches it; the game's coordinates, the camera and the mouse stay the canvas's. `renderer.autoQuality`
+  (default false) lowers the quality a step while the drawn frames stay under `renderer.autoQualityMinFps` (default 55):
+  the light at half its resolution, the light and shadows every other frame, the frame at 3/4 and 1/2 of renderScale; it
+  raises it again after 5 s with the rate back, and a step that fails waits longer before the next try. The three keys
+  are live through `Scene.config`; `AutoQuality.level` and `AutoQuality.maxLevel` read where it is, on any thread, and
+  the renderer's stats carry it (`RENDERER_STATS.QUALITY_LEVEL`, a new slot). On a Radeon iGPU at
+  1920 x 1080 the self-shadow stress scene went from 38 to 58 drawn frames a second (level 1) and, with 64 lamps, from 18
+  to 58 (level 4). A wrong value throws at load or at the write. The page's canvas, without a container, now has its CSS
+  size set to the canvas's from the start (it was left to the pixel size, the same numbers).
 - **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
   that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
 - **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
