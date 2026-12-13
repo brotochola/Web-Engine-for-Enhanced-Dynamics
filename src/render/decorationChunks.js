@@ -14,6 +14,8 @@ import { DECORATION_Y_SORT_SCALE } from '../util/configDefaults.js';
 
 /** A chunk's side, world px: what the step 0 prototype drew in one draw a row (R-2702). */
 export const DECO_CHUNK_PX = 512;
+/** gather caches a row of chunks this many columns wider than the view on each side (a camera that pans stays inside). */
+const ROW_SPAN_MARGIN = 1;
 
 const NONE = -1;
 /** More changes than this in a frame refile their chunks whole (_bulk) rather than one by one. */
@@ -81,6 +83,7 @@ export class DecorationChunks {
     this._mRunsB = new Int32Array(0);
     /** How many the last gather returned; changed: whether its list differs from the one before. */
     this._gn = -1;
+    this._gPrev = new Uint32Array(0);
     this.changed = true;
   }
 
@@ -284,8 +287,9 @@ export class DecorationChunks {
     let changed = false;
     let n = 0;
     for (let row = r0; row <= r1 && n < room; row++) {
-      if (this._rowC0[row] !== c0 || this._rowC1[row] !== c1 || this._rowAt[row] !== this.rowVersion[row]) {
-        this._cacheRow(row, c0, c1);
+      // A row is cached ROW_SPAN_MARGIN chunks wider than the view each side: a pan inside that span reads it as it is.
+      if (this._rowC0[row] > c0 || this._rowC1[row] < c1 || this._rowAt[row] !== this.rowVersion[row]) {
+        this._cacheRow(row, this._clampCol(c0 - ROW_SPAN_MARGIN), this._clampCol(c1 + ROW_SPAN_MARGIN));
         changed = true;
       }
       const k = this._rowCount[row];
@@ -293,21 +297,33 @@ export class DecorationChunks {
       const keys = this._rowKeys[row];
       const xs = this._rowX[row];
       const ys = this._rowY[row];
-      for (let j = 0; j < k; j++) {
+      // Every one written, the count moved by whether it is inside: no branch on positions that are random along a row
+      // (one cost 1 ms a frame for 100 000 tested). Each write is at the count, inside the room.
+      for (let j = 0; j < k && n < room; j++) {
         const px = xs[j];
         const py = ys[j];
-        if (px > minX && px < maxX && py > minY && py < maxY) {
-          const i = slots[j];
-          if (out[n] !== i) {
-            out[n] = i;
-            changed = true;
-          }
-          outKeys[n] = keys[j];
-          if (++n === room) break;
-        }
+        out[n] = slots[j];
+        outKeys[n] = keys[j];
+        n += (px > minX) & (px < maxX) & (py > minY) & (py < maxY);
       }
     }
-    this.changed = changed || n !== this._gn;
+    // The list against the last one's copy, in order.
+    const prev = this._gPrev;
+    if (!changed && n === this._gn) {
+      for (let j = 0; j < n; j++) {
+        if (prev[j] !== out[j]) {
+          changed = true;
+          break;
+        }
+      }
+    } else {
+      changed = true;
+    }
+    if (changed) {
+      if (prev.length < n) this._gPrev = new Uint32Array(Math.max(n, prev.length * 2));
+      this._gPrev.set(out.subarray(0, n));
+    }
+    this.changed = changed;
     this._gn = n;
     return n;
   }
