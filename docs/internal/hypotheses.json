@@ -30061,7 +30061,8 @@
       ],
       "records": [
         "R-2468",
-        "R-2530"
+        "R-2530",
+        "R-2539"
       ],
       "result": "",
       "statusText": "The owner hears it at the start of Predator. Rendered in Node 2026-12-11, 1 500 guns: the loudness repeats itself 0.79 every 415 ms; 0.11 with one shot every 45 ms, starts spread in the frame and more varied pitch and volume. He says it is much better. Fewer voices alone do not fix it, and the compressor never acts.",
@@ -54024,6 +54025,15 @@
       "title": "Heard from the camera with the lights' curve",
       "verdict": "kept",
       "text": "Built and pushed (ad2dc78f). Ear over the view's middle, on the floor at zoom >= 1, rising (1/zoom - 1) * canvasHeight / 2 as the view opens; d² = dx² + (dy/floorScaleY)² + (z - ear)²; gain = s²/(s²+d²) * (1-(d/radius)⁴)², s = radius/5; new key `radius` (default 3000). Pan from the turned screen, 0.7 at the edges. Camera floats read directly (its getters box doubles when not inlined).\n\nPredator loads in Chromium, logic0 STEP_MS 1.59 (1.63 with AU-3 the same day, one run each). Suites node 4712, demos 223. particlePresetAlloc's driver now settles on three clean windows in a row (one clean window let _spawnIn tier up during the count)."
+    },
+    {
+      "id": "R-2539",
+      "date": "2026-12-12",
+      "time": "21:09",
+      "timeFrom": "recorded",
+      "title": "Before the click only loops; CAS gate; 11 s test",
+      "verdict": "kept",
+      "text": "The three leftovers from the cloud's review, pushed (c9cd82e9, bench flag 6c2fe48b): before the first click a one-shot is refused on every thread (shared word in the sound table's buffer, written on the context's statechange), loops still queue; the gate moves the last play with compareExchange; the 60 Hz test renders 11 s (stand-in burst 0.67 -> 0.36). The bench runner now launches with --autoplay-policy=no-user-gesture-required (muted), so scenes' sounds keep costing what they cost after a player's click. Predator loads headless, logic0 1.33 ms (one run). Suites node 4714, demos 223."
     }
   ],
   "leads": [
