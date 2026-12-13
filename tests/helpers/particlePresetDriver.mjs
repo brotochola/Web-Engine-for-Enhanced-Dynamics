@@ -4,7 +4,7 @@
 //
 //   node tests/helpers/particlePresetDriver.mjs --alloc [--form preset|literal] [--warm N] [--settle N] [--ops N]
 //
-// --settle N: after the warm-up, up to N shots more, until a window of them allocates nothing in the engine.
+// --settle N: after the warm-up, up to N shots more, until three windows in a row allocate nothing in the engine.
 // --form preset: the shot from presets (define once, emitPreset / spawnPreset and the with* overrides per shot).
 // --form literal: the same shot from literal configs, emit({...}) / spawnIndex({...}), as the control: the method sees
 // what a call allocates.
@@ -302,11 +302,14 @@ if (process.argv.includes('--alloc')) {
   const session = new inspector.Session();
   session.connect();
   await session.post('HeapProfiler.enable');
+  // Three clean windows in a row: one alone can fall between two tier-ups (AU-4's play let BulletPool._spawnIn reach
+  // TurboFan only after the first clean window).
   let settled = 0;
-  while (settled < settle) {
+  let clean = 0;
+  while (settled < settle && clean < 3) {
     const sites = await bytesBySite(session, SETTLE_WINDOW);
     settled += SETTLE_WINDOW;
-    if (![...sites.keys()].some((site) => site.includes(' src/'))) break;
+    clean = [...sites.keys()].some((site) => site.includes(' src/')) ? 0 : clean + 1;
   }
   const sites = await bytesBySite(session, ops);
   session.disconnect();
