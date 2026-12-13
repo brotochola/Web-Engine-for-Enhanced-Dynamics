@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -30154,7 +30154,7 @@
       "id": "AU-6",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "SoundManager.pauseAll({ except }) and resumeAll(), and pause and resume of one channel",
       "aliases": [
@@ -30164,7 +30164,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-6"
       ],
-      "records": [],
+      "records": [
+        "R-2605"
+      ],
       "result": "",
       "statusText": "The owner, 2026-12-11: each developer decides what a pause does to the sound; the engine gives the calls and does nothing on its own.",
       "next": "After AU-5 (the fade)."
@@ -54320,6 +54322,15 @@
       "title": "Six parked rows checked against main: still there, where they are and what decides each",
       "verdict": "note",
       "text": "**Parked rows checked against main (2026-12-13): still there; where the code is now and what would decide each.**\n\n- E-225 (GC pauses against the long frames): no tool joins GC with the frame histogram yet; the per-worker GC share is\n  in every `profileSceneSweep.mjs` cpu pass (inventory.md \"GC ms/s\", from cpuTraceLib's `(garbage collector)` samples)\n  and was 1-25 ms in 26 s (R-0961), at most 0.8 ms/s a worker (R-1100). Decides: a scene whose inventory shows GC over\n  1 % of a worker; then join `--trace-gc-nvp` scavenges with that worker's frame times (browser, the PC).\n- E-443 (spatial pos stores from every row owner with more than one spatial worker): unchanged.\n  src/workers/spatialWorker.js `rebuildOwnedRows` (the E-136 compare, then the three `entityPosData` stores, at the\n  first owned row of the entity's range), the same in `_rebuildOwnedRowsLatched` and the movers path (`MV_OWNED`).\n  Dormant at one spatial worker (the default). Decides: `?spatialWorkers=2` on Predator with DCRefill per function\n  (Windows PMC, the PC) before anyone raises the default.\n- E-489 (littleCity's flowfield lookup by name, 5.7 % of logic): `NavGrid.requestVectorFromStaticFlowfield`\n  (src/core/navGrid.js) unchanged. A Node scratch (2 M calls, two fields, alternating names): 15.4 ns a call; a\n  one-entry name cache in front of the Map.get: 13.7-14.3 ns (-7 to -11 %). The Map.get is a small part: the rest is\n  the two divisions, the floors and the two double stores into the caller's object. The real fix the row names\n  (resolve the field once to a handle, write into a Float32Array) is a new public API that games would call:\n  an owner decision; then littleCity's logic CPU before and after.\n- E-355, E-356, E-357 (Box2D's island split cooldown, serial contact paths, pmin/pmax): in Box2D's C sources\n  (the Box2d_3.2_C_-_liquidfun repo), not in this repo; this container has no emsdk and no Box2D clone, so no rebuild\n  here. Decides: the change in the Box2D repo, SIMD and no-SIMD builds, the LiquidFun gates, then the harness A/B\n  (and E-357 still waits for the solver-skip-second-point branch, R-1101's note)."
+    },
+    {
+      "id": "R-2605",
+      "date": "2026-12-12",
+      "time": "21:34",
+      "timeFrom": "recorded",
+      "title": "Pause and resume",
+      "verdict": "kept",
+      "text": "Built and pushed. pauseAll({except}), resumeAll(), channel pause/resume/paused (bus word bit 1); mixer fades a paused bus over 10 ms and keeps its voices' places; a play on a paused channel returns -1. Tested in soundVoices.test.js (fade, kept cursor, refused play, fade back). Suites node 4729+, demos 223."
     }
   ],
   "leads": [
