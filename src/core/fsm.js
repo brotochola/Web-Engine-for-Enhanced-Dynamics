@@ -328,7 +328,10 @@ export class FSM extends Component {
       if (msPerTick !== msPerTick) {
         const types = Transform.entityType;
         const Entity = types ? entityClassOfType(types[i]) : undefined;
-        msPerTick = this._msPerTick = msPerTickOf(Entity);
+        // msPerTickOf(Entity), written out: as a call, TurboFan inlined it wherever tick is inlined, and the
+        // cumulative inlining budget then left _executeTransition out (FSM#tick 13-15 % slower, twice with stagger).
+        const interval = Entity && GameObject.nextTick !== null ? Entity.tickInterval | 0 : 1;
+        msPerTick = this._msPerTick = 16.67 * (interval > 1 ? interval : 1);
       }
       FSMClass.time[i] += dt * msPerTick;
 
