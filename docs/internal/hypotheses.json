@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8847,7 +8847,8 @@
       ],
       "records": [
         "R-1890",
-        "R-2622"
+        "R-2622",
+        "R-2643"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8884,7 +8885,9 @@
       ],
       "records": [
         "R-1890",
-        "R-2626"
+        "R-2626",
+        "R-2644",
+        "R-2645"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -20888,7 +20891,8 @@
       "records": [
         "R-1229",
         "R-2604",
-        "R-2617"
+        "R-2617",
+        "R-2647"
       ]
     },
     {
@@ -20929,7 +20933,8 @@
         "R-1229",
         "R-2596",
         "R-2613",
-        "R-2625"
+        "R-2625",
+        "R-2648"
       ]
     },
     {
@@ -30369,7 +30374,8 @@
       ],
       "records": [
         "R-2490",
-        "R-2627"
+        "R-2627",
+        "R-2646"
       ],
       "result": "Steps 1-2 built 2026-12-13: a change ring beside the active list; the particle worker replays it (snapshot, rows, outside/swaying/attached lists), bit-identical to the copy (decorationChangeReplay.test.js); a move inside the grid rebuilds nothing. Kernel at 336 000: one change 2.0 -> 0.31 ms (bar met), one move 1.15 -> 0.30, 3 000+3 000 2.8 -> 0.6. Left: steps 3-5 and the scene ABAB on the PC.",
       "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
@@ -54643,6 +54649,60 @@
       "title": "Bullets: old CPU path deleted (step 3), looks and Predator guard checked",
       "verdict": "kept",
       "text": "Step 3 done (2b448cdb): the CPU bullet path is gone. Removed: bullet_row/trail_row and the B_* slots in preRenderEmit.c (wasm rebuilt), collectVisibleBullets and the visible bullet list (particle worker, buffers, panel), and 11 sprite columns of BulletComponent. The _bulletTrail builtin stays until the baked atlases are made again.\nChecks: node 4772/0 (4790/0 after pulling PR 46), demos 223/0. bulletStressScene headless, 5 s: 60 fps, no errors; particle STEP_MS 4.13, pre-render 1.21 (wait 1.00).\nLooks, step 1-2 (films, 18 runs): GTX 1650 and Radeon, WebGL and WebGPU, day and night, all drawn with no errors; white head, yellow body that fades. Streaks are faint on light ground.\nPredator guard ABAB (d4127c88 vs ee759602, 4 pairs): neutral. logic 0.565 -> 0.535, spatial 3.249 -> 3.295, physics 1.146 -> 1.215, renderer 1.048 -> 1.040, particle 0.092 -> 0.086, pre-render 1.753 -> 1.794 ms; 60 fps on both."
+    },
+    {
+      "id": "R-2643",
+      "date": "2026-12-12",
+      "time": "23:31",
+      "timeFrom": "recorded",
+      "title": "clear() checked on both GPUs and both backends: the layer is gone the next frame",
+      "verdict": "note",
+      "text": "Looked at on the PC: gpuParticlesStressScene ?hold=6 (six smoke columns alive the whole run), ParticleEmitter.clear('smoke') from the page 5 s in. GTX 1650 (installed Chrome) and Radeon (Playwright's Chromium), WebGL and WebGPU: the smoke is gone 120 ms later and still gone 1.5 s later in all four; clear returned true, no page errors."
+    },
+    {
+      "id": "R-2644",
+      "date": "2026-12-12",
+      "time": "23:31",
+      "timeFrom": "recorded",
+      "title": "follow=1 vs per-tick emit: same trail; logic0 +0.05 ms (0.18-0.23 -> 0.25-0.27)",
+      "verdict": "note",
+      "text": "Looked at on the PC (GTX 1650, WebGL, headless runs for the numbers): gpuParticlesStressScene ?trail=256&columns=0, with and without &follow=1, 2 runs each of 6 s. The trails look the same (stills side by side). logic0 STEP_MS 0.177 / 0.225 ms without follow, 0.247 / 0.270 with it: about +0.05 ms, not lower as expected; particle 0.03 both, renderer 0.78-1.01 both. Small and inside two runs' noise at this size; not chased."
+    },
+    {
+      "id": "R-2645",
+      "date": "2026-12-12",
+      "time": "23:40",
+      "timeFrom": "recorded",
+      "title": "follow=1 vs a call a tick, measured right: same trail, logic0 0.72-0.82 -> 0.47-0.50 ms",
+      "verdict": "note",
+      "text": "Correction of R-2644: its runs passed only the last --query (the runner keeps one --query string), so they ran without the trail. Again with --query \"trail=256&columns=0&follow=…\", GTX 1650, WebGL, headless, 2 runs of 6 s each: logic0 STEP_MS 0.821 / 0.721 ms with a call a tick, 0.469 / 0.499 with follow=1: about 0.29 ms lower (-37 %). particle 0.03 both; renderer 1.30-1.38 vs 1.25-1.26. The trails look the same (stills, the page's own query)."
+    },
+    {
+      "id": "R-2646",
+      "date": "2026-12-13",
+      "time": "00:01",
+      "timeFrom": "recorded",
+      "title": "Scene ABAB: particle 3.28 -> 2.03 ms at 336 000 decorations; the logic wait it exposed fixed (row lock, logic 1.46 -> 0.51)",
+      "verdict": "kept",
+      "text": "Scene ABAB on the PC (GTX 1650, 4 pairs; side A = today's tree with PR 41's six src files reverted, B = today's tree): decoChurnStressScene ?planted=336000&drivers=1&churn=1 (new knobs, e295d7b1; the scene's knobs read nothing before 4ed42c98), 336 500 live decorations, one spawn and one despawn a tick.\n- particle 3.283 -> 2.030 ms (4 of 4 pairs, -38 %; the plan expected about 3.5 ms less from a 4 ms start: the scene's frame without the change costs about 2 ms).\n- logic 0.547 -> 1.135 ms: a CPU trace showed logic0 spinning in DecorationSpatial._lockSpatial (spinPause 44 % of logic) while the particle worker's grid screen test (E-335) held the grid lock over the whole walk, now run every frame. Fixed in 37e42b42: the lock a row at a time. ABAB of that fix in the same scene, 4 pairs: logic 1.457 -> 0.512 ms (4/4), particle 2.626 -> 2.349, pre-render 2.729 -> 2.413.\n- Guards, PR 41 reverted vs today, 4 pairs each: Buenos Aires neutral (particle 1.510 -> 1.521, logic 1.597 -> 1.579), Misty Field neutral (load key VISIBLE_ENTITIES +5.9 % with cv 5-10 %, its wanderers; particle 0.645 -> 0.639), Predator neutral (particle 0.082 -> 0.082, logic 0.523 -> 0.527)."
+    },
+    {
+      "id": "R-2647",
+      "date": "2026-12-13",
+      "time": "00:04",
+      "timeFrom": "recorded",
+      "title": "littleCity ABAB: logic 2.42 -> 2.37 ms, inside the noise; kept for the kernel",
+      "verdict": "kept-kernel",
+      "text": "littleCity ABAB on the PC (GTX 1650, 4 pairs; side A = today's tree with PR 34's navGrid.js, cityPerson.js and trafficCar.js reverted): logic 2.422 -> 2.371 ms (-2 %, inside the noise: logic0 runs 2.45-2.80 on both sides), every other worker equal, 60 fps both. The kernel's gain (24-25 -> 21.6-22.7 ns a call) is real but too small to show in the scene's logic time. Kept for the kernel."
+    },
+    {
+      "id": "R-2648",
+      "date": "2026-12-13",
+      "time": "00:04",
+      "timeFrom": "recorded",
+      "title": "Landing WebGPU trace skipped: 97 % of slots used, it cannot change the verdict",
+      "verdict": "note",
+      "text": "Not traced on the PC: the row's own record says landing's bodies fill about 97 % of the pose slots, so the copy below the high-water mark is the same size there, and a WebGPU trace could not change the verdict (kept-kernel). Nothing to check in landing."
     }
   ],
   "leads": [
