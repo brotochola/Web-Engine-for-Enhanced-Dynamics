@@ -6286,6 +6286,12 @@ export declare class DecorationPool extends SharedAtomicPool {
    */
   static facesInUse(): boolean;
   static despawn(index: number): boolean;
+  /**
+   * Despawn the first `count` pool indices of `ids` (all by default) as that many despawn() calls would, each lock taken
+   * once for up to 1 024 of them. Indices that are not live (gone, repeated, out of range) are skipped. Returns how many
+   * were despawned.
+   */
+  static despawnMany(ids: ArrayLike<number>, count?: number): number;
   static despawnAll(): void;
   static initializeActiveList(
     buffer: SharedArrayBuffer,
@@ -6304,6 +6310,12 @@ export declare class Decoration {
   static spawnMany(config: DecorationSpawnManyConfig): number;
   /** Despawn by pool index. */
   static despawn(index: number): boolean;
+  /**
+   * Despawn the first `count` pool indices of `ids` (all by default) in one batch: what that many despawn() calls do,
+   * each lock taken once for up to 1 024 of them. Indices that are not live (gone, repeated) are skipped. Returns how
+   * many were despawned.
+   */
+  static despawnMany(ids: ArrayLike<number>, count?: number): number;
   static despawnAll(): void;
   static evictFacade(id: number): void;
   /** World-owned decorations only; fills out with pool indices (a Uint32Array past 65 535 decorations); returns count. */

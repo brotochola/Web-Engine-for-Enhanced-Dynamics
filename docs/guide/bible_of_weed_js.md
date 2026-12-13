@@ -765,6 +765,32 @@ Decoration.setTint(poolIndex, 0xffaa66);
 
 Positions outside world bounds are not inserted (same OOB rule as entity `Grid`).
 
+### Many decorations at once (`spawnMany`, `despawnMany`)
+
+A game that leaves blood on its walls, breaks windows or cuts a field spawns and removes decorations in bursts. Do it in
+one call each: `Decoration.spawnMany(config)` spawns `config.count` decorations (or one for each element of the arrays
+it is given), and `Decoration.despawnMany(ids, count)` despawns the first `count` pool indices of `ids` (all of them by
+default). Either does what that many `spawn` or `despawn` calls would, in the same order, and takes the decoration
+list's lock and the grid's once for up to 1 024 of them, where a loop takes both for each one. `despawnMany` skips an
+index that is not live: one already gone, one twice in `ids`. It returns how many it despawned. A parent's attached
+decorations leave the same way when it despawns.
+
+```javascript
+// Module scope: the indices of the stains, kept to clean them up later.
+const stains = new Uint16Array(256);
+let stainCount = 0;
+
+// Blood where a bullet hit: three stains of one texture (spawnMany fills `out` when given arrays).
+stainCount += Decoration.spawnMany({
+  x: [hitX - 6, hitX, hitX + 5], y: [hitY, hitY + 4, hitY - 3], texture: 'blood', alpha: 0.8,
+  out: stains.subarray(stainCount),
+});
+
+// The level is cleaned: every stain at once.
+Decoration.despawnMany(stains, stainCount);
+stainCount = 0;
+```
+
 Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. Decorations sway only while on screen: world-owned ones in the particle worker's sway kernel (none at a zoom that hides them, `preRender.hideDecorationsAtZoom`), attached ones in its attachment pass, which still places the off-screen ones every frame (the cull needs where they are) but skips their sine. An impulse waits off screen, and a decoration that comes on screen sways from its second frame there.
 
 One-shot nudge (half sine 0→π, then settle): `Decoration.get(i).impulseSway(amplitude, frequency)` — same frequency scale as continuous sway (`dPhase/dt_ms = 0.002 * freq`). No-op if already looping or mid-impulse. Modes: `SWAY_OFF` / `SWAY_LOOP` / `SWAY_IMPULSE`.

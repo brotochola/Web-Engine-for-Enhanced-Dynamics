@@ -36,7 +36,7 @@ import {
 } from './standardObjects.js';
 
 const {
-  Scene, Camera, Decoration, DecorationComponent, Keyboard, Mouse, Layer, LightEmitter, NavGrid, SharedResource, Sun,
+  Scene, Camera, Decoration, Keyboard, Mouse, Layer, LightEmitter, NavGrid, SharedResource, Sun,
   LAYER_KIND, rng,
 } = WEED;
 
@@ -372,7 +372,7 @@ export class BuenosAiresScene extends Scene {
       random: rng,
       onProgress: (done, total) => this.loading?.show(0.9 + (0.04 * done) / Math.max(1, total), `the barrio: ${done} of ${total} things`),
     });
-    this.windows = new LitWindows(result.kept.Ventana || [], rng, DecorationComponent.alpha);
+    this.windows = new LitWindows(result.kept.Ventana || [], rng, (pane, alpha) => Decoration.setAlpha(pane, alpha));
     this.spawnCars();
     this.spawnPeople();
     if (Array.isArray(META.inicio)) {

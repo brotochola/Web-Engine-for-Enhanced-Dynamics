@@ -21770,7 +21770,7 @@
       "records": [
         "R-1251",
         "R-1890",
-        "R-2651"
+        "R-2652"
       ]
     },
     {
@@ -30376,11 +30376,12 @@
       ],
       "records": [
         "R-2490",
-        "R-2627"
+        "R-2627",
+        "R-2651"
       ],
-      "result": "Steps 1-2 built 2026-12-13: a change ring beside the active list; the particle worker replays it (snapshot, rows, outside/swaying/attached lists), bit-identical to the copy (decorationChangeReplay.test.js); a move inside the grid rebuilds nothing. Kernel at 336 000: one change 2.0 -> 0.31 ms (bar met), one move 1.15 -> 0.30, 3 000+3 000 2.8 -> 0.6. Left: steps 3-5 and the scene ABAB on the PC.",
-      "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
-      "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
+      "result": "Steps 1-3 built (R-2627 and 2026-12-13): the change ring and the worker's replay (one change 2.0 -> 0.31 ms at 336 000), then real batches (Decoration.despawnMany new; despawn 500 -> 293 ns, spawnMany 866 -> 575, a load 888 -> 634, bit-identical: decorationBatch.test.js). Step 5's litWindows via setAlpha. Left for the PC: step 0's scene knobs, the scene ABAB, step 4 (storm), step 5 (paint).",
+      "statusText": "Asked for by the owner, 2026-12-11; steps 1-3 built 2026-12-13 (R-2627, R-2651), the rest on the PC. Before: In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
+      "next": "The PC: decoChurnStressScene's step-0 knobs (planted, victims=random, tints, alphas, moves, workers), then the scene ABAB of steps 1-3 (particle and logic), the storm for step 4 (logic waiting on the locks past 5 %?) and the paint case for step 5 (pre-render, Pixi, the GPU on both cards)"
     },
     {
       "id": "E-651",
@@ -54689,6 +54690,20 @@
       ]
     },
     {
+      "id": "R-2651",
+      "date": "2026-12-13",
+      "time": "02:52",
+      "timeFrom": "recorded",
+      "title": "Step 3 built: spawnMany, despawnMany (new API) and an entity's attached decorations as batches; despawn -41 %, spawnMany -34 %, a load -29 % a decoration at 336 000; litWindows through setAlpha",
+      "verdict": "kept-kernel",
+      "text": "**E-650 step 3 built: spawnMany, the new Decoration.despawnMany and an entity's attached decorations are real batches. Logic-side kernel at 336 000 live, 3 000 a round: despawn 500 -> 293 ns a decoration (-41 %, 9/10), spawnMany 866 -> 575 (-34 %, 8/10), spawnMany with arrays (a scene's load) 888 -> 634 (-29 %, 6/10). Checksums are identical. Step 5's litWindows.js now uses Decoration.setAlpha. Steps 4 and the rest of 5 go to the PC.** Branch claude/e650-steps-3-5: kernel cases df52d174, engine 793e6e31, demo e3c09511.\n\n**Step 3** (`decorationPool.js`). A batch goes in chunks of 1 024 (`BATCH_CHUNK`).\n- Spawns: the chunk's slots are popped with one CAS (`acquireIndices`, the same order as pop after pop), the texture is resolved once, and each decoration's columns are written by `_writeSpawned` (spawn's own body, moved out unchanged: the same random draws in the same order). Then `_publishSpawned` appends them to the active list under its lock once, with one ring record each, and inserts the world-owned ones into the grid under its lock once.\n- Despawns: `despawnMany(ids, count)` and `clearAttachedAndDespawnAll` retire each live id outside the locks (`_retire`: inactive, off screen, facade evicted; parent detached for despawnMany). Then `_unlistMany` takes them out of the grid under one lock and out of the list under one lock, each row taken as one despawn takes it (`_unlistUnlocked`, shared with despawn), and returns them to the free list in the same order.\n- An id that is not live (out of range, gone, repeated, NaN) is skipped. The pool running out stops spawnMany with one warning, as before.\n- The chunk bounds how long the list's lock is held, and the ring holds at least 1 024 records, so a chunk never overflows it by itself.\n\n**API (the owner left it to us, 2026-12-13):** `Decoration.despawnMany(ids, count = ids.length)` and `DecorationPool.despawnMany` return how many were despawned. They are in types/weed.d.ts, in the guide (\"Many decorations at once\") and in NEXT_RELEASE.md.\n\n**Parity:** tests/node/decorationBatch.test.js runs the same random game twice on fresh pools of 6 000 (16-bit) and 70 000 (32-bit) slots: one-by-one calls against the batches. The game has bursts up to 2 500 (past a chunk), attached bursts, victims including a repeat, a negative id and one past the pool, and parents that go. Both runs end with the same columns, list, list header, ring words, free-list chain, grid links and pool-full warnings, bit for bit. Inserting a chunk into the grid in reverse makes it fail (`head`). decorationChangeReplay.test.js and every decoration test pass. Node 4804/4804, demos 223/223.\n\n**Kernel** (`decorationChangeMicrobench.mjs --only despawnMany,spawnMany,spawnArrays --rounds 21`; Node 22, cloud container with other agents' suites, load 3 to 20, noisy). ns a decoration, 10 alternating pairs (main's pool code stashed, then this):\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| despawnMany (3 000 random victims; before: despawn one by one) | 500 | 293 | -41.4 % | 9/10 |\n| spawnMany (count 3 000, ranges, sway) | 866 | 575 | -33.6 % | 8/10 |\n| spawnArrays (per-decoration x, y) | 888 | 634 | -28.6 % | 6/10 |\n\n**Step 5, the part that needs no GPU:** Buenos Aires' `litWindows.js` takes a setter (`Decoration.setAlpha`) instead of the alpha column. barrioWindows.test.js passes a recorder.\n\n**FOR THE PC** (step 0's scene knobs are still to build in decoChurnStressScene: `planted`, `victims=random`, `tints`, `alphas`, `moves`, `workers`):\n- Steps 1-3 in a scene: the \"one\" and \"storm\" cases, the particle worker's and logic's STEP_MS − WAIT_MS, main before steps 1-2 merged (R-2627) against main after this one, ABAB `--src`. Guards: Buenos Aires, Predator, Misty Field, the procedural tree.\n- Step 4: with the storm (3 logic workers, 3 000 + 3 000 a frame), logic's time waiting on the two locks. Only past 5 % of its time is the grid lock split or the changes gathered per frame.\n- Step 5: the paint case (20 000 tints and alphas in view a frame), pre-render, Pixi and the GPU on both cards (`glFrameRecorder.mjs --gpu-draws`, `webgpuFrameRecorder.mjs`). Only then a tint or alpha sent alone in 8 bytes (E-492's way), or E-332.",
+      "commits": [
+        "df52d174",
+        "793e6e31",
+        "e3c09511"
+      ]
+    },
+    {
       "id": "R-2645",
       "date": "2026-12-13",
       "time": "02:44",
@@ -54706,9 +54721,9 @@
       ]
     },
     {
-      "id": "R-2651",
+      "id": "R-2652",
       "date": "2026-12-13",
-      "time": "02:53",
+      "time": "02:57",
       "timeFrom": "recorded",
       "title": "SST-9 step 1: spatial, logic, particle and pre-render workers kept across scene changes (keepWorkers, on by default); A after B matches a fresh A",
       "verdict": "kept",

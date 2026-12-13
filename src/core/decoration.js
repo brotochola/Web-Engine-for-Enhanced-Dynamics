@@ -67,6 +67,15 @@ export class Decoration {
     return DecorationPool.despawn(index);
   }
 
+  /**
+   * E-650: despawn the first `count` pool indices of `ids` (all by default) in one batch: what as many despawn() calls
+   * do, each lock taken once for up to 1 024 of them. Indices not live (already despawned, twice in `ids`) are skipped.
+   * Returns how many were despawned.
+   */
+  static despawnMany(ids, count = ids.length) {
+    return DecorationPool.despawnMany(ids, count);
+  }
+
   static despawnAll() {
     return DecorationPool.despawnAll();
   }

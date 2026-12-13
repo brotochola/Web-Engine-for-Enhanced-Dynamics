@@ -289,7 +289,7 @@ Measure cold and warm on the ASUS first: this is where it shows.
 
 ### SST-9 — Workers kept across scene changes
 
-- [ ] step 1 done 2026-12-13 (R-2651): spatial, logic, particle and pre-render kept (`GameEngine({ keepWorkers })`, on by
+- [ ] step 1 done 2026-12-13 (R-2652): spatial, logic, particle and pre-render kept (`GameEngine({ keepWorkers })`, on by
   default; `workerPool.js`, `AbstractWorker._resetForNextScene`, `engineModuleReset.js`); A after B matches a fresh A
   (`tests/bench/sceneChangeParity.mjs`); the change timed by `tests/bench/sceneChangeTiming.mjs`. Left: step 2, the
   renderer kept with its canvas (GPU context, programs; same backend); step 3, physics kept (Box2D's memory, the engine

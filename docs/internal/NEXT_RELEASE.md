@@ -93,6 +93,10 @@ In the next release (since v0.18.0):
   `finalizeAdobeAnimateAssets`. `Scene.bigAtlasJson` describes the atlas by name.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **`Decoration.despawnMany(ids, count)`** (E-650): many decorations despawned in one call, as that many `despawn` calls
+  would, with the decoration list's lock and the grid's taken once for up to 1 024 of them. `spawnMany` now does the same
+  (its slots taken in one go, its texture looked up once), and so does an entity's despawn for its attached decorations.
+  Nothing a game wrote changes; a loop of `despawn` can become one call.
 - **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
   that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
 - **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
