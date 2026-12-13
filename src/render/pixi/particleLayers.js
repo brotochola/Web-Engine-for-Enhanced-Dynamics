@@ -9,6 +9,8 @@ import { GpuParticles } from '../../core/gpuParticles.js';
 import { Layer } from '../../core/layer.js';
 import { Time } from '../../core/timeScale.js';
 import { GpuParticleLayerBatch } from '../gpuParticleBatch.js';
+import { GpuParticleEnds } from '../gpuParticleEnds.js';
+import { GPU_PARTICLE_PASS } from '../gpuParticleDepth.js';
 import { HaloPass } from '../haloPass.js';
 import { RingTextures } from '../gpuRingArray.js';
 import { Container, Matrix } from '../../vendor/pixi.min.js';
@@ -34,6 +36,8 @@ export class PixiParticleLayers {
     this._view = new Float32Array(4);
     /** WebGL's, for as long as the renderer lives. */
     this._textures = null;
+    /** @type {GpuParticleEnds|null} DX-GPUBULLETS: the bullets' ends, which every batch binds; made with the first. */
+    this.ends = null;
     /** The batches' lights, and how they are drawn into the light's target. */
     this._lights = new Container();
     this._lightView = { resolution: 1 };
@@ -51,14 +55,19 @@ export class PixiParticleLayers {
     const { assets } = worker;
     if (!assets.gpuAnimStartSource) assets.rebuildGpuAnimStartLookup();
     if (!worker._useWebGpu && this._textures === null) this._textures = new RingTextures(worker.pixiApp.renderer);
+    if (this.ends === null) this.ends = new GpuParticleEnds(GpuParticles.bulletEnds, this._textures);
+    const sorted = worker.sortedParticles.takes(info, blend);
     const batch = new GpuParticleLayerBatch({
       info,
-      sorted: worker.sortedParticles.takes(info, blend),
+      sorted,
+      // DX-GPUBULLETS: the particles that stand under the light (the entities' own, a sorted layer's) may be unshaded.
+      unshaded: worker.lightingEnabled === true && (sorted || info.id === Layer.entitiesId),
       textures: this._textures,
       shaders: worker._engineShaders,
       atlasSource: assets.resolveAtlasSource(),
       lutSource: assets.texLutSource,
       animStartSource: assets.gpuAnimStartSource,
+      ends: this.ends,
       blendMode: blend,
       additive: !look && blend === 'add',
       pixelSnap,
@@ -98,6 +107,7 @@ export class PixiParticleLayers {
     const { batches, worker } = this;
     this.drawn = 0;
     if (batches.length === 0) return;
+    if (this.ends !== null) this.ends.update();
     Time.readSimNowInto(this._clock, 0);
     const zoom = worker._renderZoom || 1;
     const view = this._view;
@@ -117,6 +127,26 @@ export class PixiParticleLayers {
       this._halos.update(entities.gpu.drawnParticles > 0 && layerIsVisible(entities.layerId) && !worker._lightGlowAdd
         && worker.lighting.glowsInView > 0);
     }
+  }
+
+  /**
+   * DX-GPUBULLETS: the unshaded particles' draws into the unshaded target this frame, into `host` (emptied first): those
+   * of the layers that may have one alive and show. Returns how many there are.
+   * @param {Container} host
+   */
+  unshadedDraws(host) {
+    let n = 0;
+    const now = this._clock[0];
+    for (let i = 0; i < this.batches.length; i++) {
+      const batch = this.batches[i];
+      if (!batch.unshadedLive(now) || !layerIsVisible(batch.info.id)) continue;
+      const container = batch.unshaded.container;
+      container.alpha = Layer._alpha ? Layer._alpha[batch.info.id] : 1;
+      if (host.children[n] !== container) host.addChildAt(container, n);
+      n++;
+    }
+    while (host.children.length > n) host.removeChildAt(n);
+    return n;
   }
 
   /**
@@ -150,9 +180,11 @@ export class PixiParticleLayers {
    * @param {object} lightTarget
    */
   buildPipelinesAhead(ahead, canvas, lightTarget) {
-    for (const { look, rings: [{ meshes, light }] } of this.batches) {
-      for (const mesh of meshes) {
+    for (const { look, passes, rings: [{ meshes, light }] } of this.batches) {
+      for (let p = 0; p < meshes.length; p++) {
+        const mesh = meshes[p];
         if (look && mesh !== light) continue; // into the layer's picture
+        if (passes[p].kind === GPU_PARTICLE_PASS.UNSHADED) continue; // into the unshaded target, made on its first draw
         ahead(mesh, mesh.shader, mesh.geometry, mesh === light ? lightTarget : canvas, mesh.state.blendMode);
       }
     }
@@ -163,6 +195,10 @@ export class PixiParticleLayers {
     for (const batch of this.batches) batch.destroy();
     this.batches = [];
     this.entities = null;
+    if (this.ends !== null) {
+      this.ends.destroy();
+      this.ends = null;
+    }
     if (this._halos !== null) {
       const host = this._halos.host;
       this._halos.destroy();

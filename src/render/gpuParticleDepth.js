@@ -19,7 +19,12 @@
 import { DEPTH_FORMULA_FACES, PIXEL_DEPTH_FLOOR_STEPS, PIXEL_DEPTH_PAINTER_STEPS } from './pixelDepth.js';
 import { replaceOnce } from './shaderEdit.js';
 
-export const GPU_PARTICLE_PASS = Object.freeze({ COLOUR: 'colour', SOLID: 'solid', SOFT: 'soft', PLACES: 'places', LIGHT: 'light' });
+export const GPU_PARTICLE_PASS = Object.freeze({
+  COLOUR: 'colour', SOLID: 'solid', SOFT: 'soft', PLACES: 'places', LIGHT: 'light',
+  // DX-GPUBULLETS: the unshaded particles (GPU_FLAG.UNSHADED) again, into the unshaded target (unshadedComposite.js),
+  // at their depth where they stand among the entities: no light touches them there.
+  UNSHADED: 'unshaded',
+});
 
 /**
  * Texels of the places' texture a canvas px, along a side. Clouds are soft and wide, so one for 16 px shows the same. The
@@ -84,6 +89,29 @@ export function sortedParticleVertex(source, pass) {
 }
 
 const COLOR_GLSL = '  finalColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a);\n';
+
+const UNSHADED_GLSL = '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n';
+const UNSHADED_WGSL = '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
+
+/**
+ * gpuParticle.vert.glsl for the UNSHADED pass: only the unshaded particles, at their depth in a `sorted` layer (as its
+ * SOFT pass: tested, not written). Its fragment shader is the layer's own.
+ */
+export function unshadedParticleVertex(source, sorted) {
+  const out = sorted ? sortedParticleVertex(source, GPU_PARTICLE_PASS.SOFT) : source;
+  return replaceOnce(out, COLOR_OUT_GLSL, `${COLOR_OUT_GLSL}${UNSHADED_GLSL}`, VERTEX);
+}
+
+/** unshadedParticleVertex for gpuParticle.wgsl; its fragment entry is the source's mainFrag. */
+export function unshadedParticleWgsl(source, sorted) {
+  let out = source;
+  if (sorted) {
+    const { locals, depth } = particleDepthText('let', 'place', 'uniforms.uGpuParticles.w');
+    out = replaceOnce(out, UNIFORMS_END_WGSL, `${DEPTH_UNIFORM_WGSL}${UNIFORMS_END_WGSL}`, WGSL);
+    out = replaceOnce(out, POSITION_WGSL, `${PLACE_WGSL}${locals}  out.position = vec4<f32>(clip.xy, ${depth}, 1.0);\n`, WGSL);
+  }
+  return replaceOnce(out, COLOR_OUT_WGSL, `${COLOR_OUT_WGSL}${UNSHADED_WGSL}`, WGSL);
+}
 
 /** gpuParticle.frag.glsl for a plain layer's SOLID or SOFT pass. */
 export function sortedParticleFragment(source, pass) {

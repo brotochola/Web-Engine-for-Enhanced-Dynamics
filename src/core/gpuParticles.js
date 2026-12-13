@@ -19,6 +19,7 @@ import { cameraHeightScaleY } from '../util/cameraView.js';
 import { LAYER_KIND, PARTICLE_DEFAULTS, resolveZenithalMaxHeight } from '../util/configDefaults.js';
 import { gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { rngFill } from '../util/utils.js';
+import { createBulletEnds } from '../util/bulletEnds.js';
 import {
   GPU_CALL,
   GPU_CALL_PARTICLES,
@@ -45,6 +46,7 @@ export const EMIT_KEYS = new Set([
   'drag', 'lifespan', 'delay', 'scale', 'scaleX', 'scaleY', 'alpha', 'tint', 'lightRadius', 'rotation', 'angularVelocity',
   'faceDirection', 'rotC', 'rotS', 'flipX', 'flipY', 'texture', 'spritesheet', 'animation', 'frame', 'anim',
   'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'blendMode', 'despawnOnGroundContact', 'fadeOnTheFloor',
+  'streakMs', 'unshaded',
 ]);
 
 /** The sim clock of the call, and the numbers it draws: typed arrays, so no double is boxed. */
@@ -93,6 +95,8 @@ export class GpuParticles {
   /** @type {Array<null | { id: number, name: string, sab: SharedArrayBuffer, layout: object, rings: object[], sortWithEntities: boolean, look: boolean, heightScaleY: number, growth: number, fade: number, lights: boolean }>} */
   static _layers = [];
   static _warned = new Set();
+  /** DX-GPUBULLETS: the bullets' ends (bulletEnds.js), in a scene with bullets; null in one without. */
+  static bulletEnds = null;
   /**
    * Main thread, after Layer.initializeFromConfig: the memory of every layer that has particles.
    * @param {object} config the scene's: layers, particle, camera, lighting
@@ -102,7 +106,11 @@ export class GpuParticles {
     this.reset();
     this.writers = gpuWriterCount(numberOfLogicWorkers);
     this.lights = config.lighting?.enabled === true && config.lighting.particleLights === true;
-    const inEntities = config.particle?.maxParticles | 0;
+    // DX-GPUBULLETS: a bullet is a particle of the entities' layer (or of its preset's), one call of one each: that layer
+    // holds at least as many as there are bullets (a power of two more would double a large ring for a few bullets).
+    const maxBullets = config.bullet?.maxBullets | 0;
+    this.bulletEnds = maxBullets > 0 ? createBulletEnds(maxBullets) : null;
+    const inEntities = Math.max(config.particle?.maxParticles | 0, maxBullets);
     const entities = Layer.getById(Layer.entitiesId);
     if (inEntities > 0 && entities) this._makeLayer(entities, inEntities, { sortWithEntities: config.renderer?.ySort === true }, config);
     for (const [name, layerConfig] of Object.entries(config.layers || {})) {
@@ -148,6 +156,7 @@ export class GpuParticles {
     return {
       writers: this.writers,
       lights: this.lights,
+      bulletEnds: this.bulletEnds,
       layers: this._layers
         .filter(Boolean)
         .map(({ rings, warnedClamp, warnedOverflow, ...rest }) => rest),
@@ -160,6 +169,7 @@ export class GpuParticles {
     this._warned.clear();
     this.writers = data?.writers | 0;
     this.lights = data?.lights === true;
+    this.bulletEnds = data?.bulletEnds ?? null;
     for (const info of data?.layers || []) this._bindLayer(info);
   }
 
@@ -168,6 +178,7 @@ export class GpuParticles {
     this._warned.clear();
     this.writers = 0;
     this.lights = false;
+    this.bulletEnds = null;
     this.writerSlot = -1;
   }
 
