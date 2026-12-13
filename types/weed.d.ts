@@ -196,8 +196,9 @@ export interface GameEngineConfig {
   /** Keep presenting to the canvas while the document is hidden. Default false. */
   presentWhenHidden?: boolean;
   /**
-   * A scene change keeps the engine's spatial, logic, particle and pre-render workers (their code, compiled modules
-   * and kernels) and configures them for the next scene, instead of starting new ones. Default true. The engine resets
+   * A scene change keeps the engine's spatial, logic, particle, pre-render and renderer workers (their code, compiled
+   * modules and kernels; the renderer makes a new Pixi application on the next scene's canvas) and configures them for
+   * the next scene, instead of starting new ones. Default true. The engine resets
    * its own state; module-level state of the game's own files stays, in the workers as on the page. false: every
    * scene starts new workers.
    */

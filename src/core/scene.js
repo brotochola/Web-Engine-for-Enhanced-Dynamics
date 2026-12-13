@@ -3001,10 +3001,12 @@ class Scene extends SceneCore {
     for (const worker of w.logicWorkers) kept.push(['logicWorker', worker]);
     if (w.particle) kept.push(['particleWorker', w.particle]);
     for (const worker of w.preRenderWorkers) kept.push(['preRenderWorker', worker]);
+    if (w.renderer) kept.push(['pixiWorker', w.renderer]);
     w.spatialWorkers = [];
     w.logicWorkers = [];
     w.particle = null;
     w.preRenderWorkers = [];
+    w.renderer = null;
     const reset = await Promise.all(kept.map(([, worker]) => resetWorkerForPool(worker)));
     for (let i = 0; i < kept.length; i++) {
       const [script, worker] = kept[i];
