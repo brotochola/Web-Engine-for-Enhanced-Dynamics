@@ -1,0 +1,38 @@
+1.2 min  accessorTables 3 rates, 2.1 s
+1.2 min  audioMixer 4 rates, 2.4 s
+1.4 min  bodyAccelerations 1 rates, 14.3 s
+1.7 min  bodyStep 0 rates, 13.7 s
+1.7 min  clearShapes 1 rates, 2.6 s
+1.8 min  componentField 2 rates, 5.6 s
+1.9 min  computePoseSnapshot 2 rates, 3.4 s
+2.0 min  decalStampWasm 1 rates, 10.9 s
+2.1 min  despawnBatch 3 rates, 4.4 s
+2.2 min  entityInstanceBoot 2 rates, 4.6 s
+2.4 min  gameObjectAccess 2 rates, 11.8 s
+2.4 min  gpuPackKeyedCrossCore 1 rates, 1 s
+7.5 min  keyboardInput 3 rates, 307.9 s
+8.4 min  liquidFunBodyCouple 0 rates, 53.6 s
+9.2 min  liquidFunOverlapSubstep 0 rates, 47.3 s
+9.3 min  liquidFunSparseStep 0 rates, 2.8 s
+9.4 min  meshCornersWasm wasm 1 rates, 9.4 s
+9.6 min  navFlowfieldWasm 2 rates, 7.6 s
+9.6 min  opaqueKeyedRows 6 rates, 4.5 s
+10.7 min  preRenderCollectWasm wasm 16 rates, 63.7 s
+10.9 min  preRenderPersistWasm wasm 2 rates, 12.1 s
+11.0 min  querySnapshotRead 2 rates, 4.9 s
+11.2 min  rayVsBox2d 4 rates, 11.8 s
+11.5 min  skipWork 6 rates, 10.6 s
+11.7 min  spatialGatherWasm ordered 1 rates, 14.2 s
+11.9 min  spatialPublishWasm 2 rates, 12.6 s
+12.0 min  swayBucket 2 rates, 3.6 s
+12.1 min  tileMap 6 rates, 3.3 s
+12.1 min  tweenPool 2 rates, 3.3 s
+12.9 min  wallRow 6 rates, 48.9 s
+13.0 min  atlasPack FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\atlasPlacement.js' imported from 
+13.0 min  decorationSway FAILED b: exit 0:  || as it was at a: b: exit 0: 
+13.0 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+13.0 min  saveRestore FAILED a: exit 1:         throw new TypeError( || as it was at a: b: exit 1:     if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GP
+13.0 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+13.0 min  spawnOptions 1 rates, 2.5 s (the kernel of a)
+13.0 min  spriteNameRead FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+31 of 37 comparisons ran

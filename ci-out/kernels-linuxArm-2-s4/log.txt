@@ -1,0 +1,37 @@
+0.9 min  audioMetrics 2 rates, 1.9 s
+1.1 min  auditFix 13 rates, 10.5 s
+1.1 min  bodyPack 1 rates, 2.8 s
+1.1 min  cameraDeadzone 1 rates, 2.1 s
+2.5 min  collisionHooks 28 rates, 83.3 s
+2.7 min  computePack 12 rates, 9.8 s
+2.8 min  decalPremultiplyWasm 1 rates, 5.3 s
+2.8 min  decorationSpatial 1 rates, 1.1 s
+2.9 min  decorationVisibility 2 rates, 4 s
+2.9 min  fsmTick 1 rates, 4 s
+3.0 min  gpuPackCastersKeyed 2 rates, 2.2 s
+3.1 min  layerFeed 1 rates, 2.2 s
+4.0 min  liquidFunExtract 3 rates, 54.6 s
+4.2 min  liquidFunRigidDamping 0 rates, 9.6 s
+4.2 min  moveExport 2 rates, 3 s
+5.9 min  neighborAggregates 4 rates, 98.6 s
+6.3 min  pairKeySmi 2 rates, 25 s
+6.4 min  preRenderEmitWasm wasmKeyedSkip 1 rates, 5.4 s
+6.5 min  saveEncode 4 rates, 3.1 s
+6.6 min  setter 5 rates, 9 s
+6.7 min  shadowStampWasm 1 rates, 3.3 s
+6.7 min  spatialPublishRecount 3 rates, 1.6 s
+6.8 min  spawnCommandRing 1 rates, 2.3 s
+6.9 min  tickLoop 2 rates, 5.6 s
+6.9 min  treiber 2 rates, 2.9 s
+10.0 min  waitSpinNotify 36 rates, 186.8 s
+10.1 min  atlasFrameScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/frameScan.js' import
+10.1 min  emitCall FAILED a: exit 1: SyntaxError: The requested module '../../src/util/gpuParticleLayout.js' does not provide an export named 'GPU_CALL_WORDS'
+10.1 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.462
+10.1 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+10.1 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+10.1 min  publishPose FAILED a: exit 1:     if (!exportNames[name]) throw new Error(`${name} export missing - rebuild box2dWasm.js`); || as it was at a: b: exit 1:     throw new Error('weed
+10.8 min  ray 6 rates, 46.8 s (the kernel of a)
+10.8 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+10.9 min  spriteBounds FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/packedFrame.js' impo
+10.9 min  swayBucketCache FAILED b: exit 0:   hit rate after one frame: 100.00%  (0 misses - these are the cold-start recomputes, expected once) || as it was at a: b: exit 0:   hit rate after o
+27 of 36 comparisons ran

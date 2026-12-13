@@ -1,0 +1,38 @@
+0.9 min  accessorTables 3 rates, 1.7 s
+1.0 min  audioMixer 4 rates, 2.1 s
+1.3 min  bodyAccelerations 1 rates, 18 s
+1.5 min  bodyStep 0 rates, 13.2 s
+1.5 min  clearShapes 1 rates, 2.2 s
+1.6 min  componentField 2 rates, 6.4 s
+1.7 min  computePoseSnapshot 2 rates, 2.7 s
+1.8 min  decalStampWasm 1 rates, 3.7 s
+1.8 min  despawnBatch 3 rates, 3.6 s
+1.9 min  entityInstanceBoot 2 rates, 3.6 s
+2.1 min  gameObjectAccess 2 rates, 10.6 s
+2.1 min  gpuPackKeyedCrossCore 1 rates, 0.7 s
+6.4 min  keyboardInput 3 rates, 261.7 s
+7.3 min  liquidFunBodyCouple 0 rates, 54.8 s
+8.1 min  liquidFunOverlapSubstep 0 rates, 46.8 s
+8.2 min  liquidFunSparseStep 0 rates, 2.5 s
+8.2 min  meshCornersWasm wasm 1 rates, 4 s
+8.3 min  navFlowfieldWasm 2 rates, 2.5 s
+8.3 min  opaqueKeyedRows 6 rates, 4.4 s
+8.5 min  particleEase 12 rates, 10.6 s
+9.8 min  preRenderCollectWasm wasm 16 rates, 74.3 s
+9.9 min  preRenderPersistWasm wasm 2 rates, 7.5 s
+9.9 min  querySnapshotRead 2 rates, 4 s
+10.2 min  rayVsBox2d 4 rates, 12.2 s
+10.5 min  skipWork 6 rates, 13.7 s
+10.6 min  spatialGatherWasm ordered 1 rates, 7.8 s
+10.7 min  spatialPublishWasm 2 rates, 7.2 s
+10.8 min  swayBucket 2 rates, 2.6 s
+10.8 min  tileMap 6 rates, 2.7 s
+10.9 min  tweenPool 2 rates, 2.2 s
+11.8 min  wallRow 6 rates, 52.8 s
+11.8 min  atlasPack FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/atlasPlacement.js' i
+11.8 min  decorationSway FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.8 min  saveRestore FAILED a: exit 1:         throw new TypeError( || as it was at a: b: exit 1:     if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GP
+11.8 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.8 min  spawnOptions 1 rates, 1.7 s (the kernel of a)
+11.8 min  spriteNameRead FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/packedFrame.js' impo
+32 of 37 comparisons ran

@@ -1,0 +1,37 @@
+1.2 min  angularSweep 5 rates, 8.2 s
+1.3 min  attachedDecorationScan 2 rates, 6.2 s
+1.8 min  bodyDirtyFlush 6 rates, 24.9 s
+2.0 min  colliderFillPack 9 rates, 15 s
+2.1 min  componentGetter 2 rates, 4.8 s
+2.2 min  contacts 2 rates, 8 s
+2.8 min  decorationChange 8 rates, 35.5 s
+4.0 min  decorationSway 6 rates, 71.1 s
+4.2 min  fl4Head 4 rates, 10.5 s
+6.2 min  gpuPackKeyed 1 rates, 1.5 s
+6.3 min  liquidFunCapturePairs 1 rates, 1.4 s
+6.6 min  liquidFunPassProfile 16 rates, 21.1 s
+6.7 min  liquidFunStrictContact 0 rates, 5.2 s
+6.9 min  messageRing 5 rates, 12.8 s
+7.0 min  navGrid 1 rates, 3.3 s
+7.2 min  painterRadix 3 rates, 10.9 s
+7.5 min  preRenderEmitAdobe wasm 1 rates, 18.1 s
+7.8 min  preRenderPersistWasm keyed 1 rates, 19.4 s
+8.0 min  querySystem 4 rates, 9.6 s
+8.1 min  rebuildOwnedRows 3 rates, 10.8 s
+8.2 min  sceneryCam 2 rates, 2.3 s
+8.9 min  shadowStamp 6 rates, 45.2 s
+9.3 min  solidSegmentsWasm shipped 1 rates, 21.4 s
+10.4 min  spatialGridMovers auto 5 rates, 64.6 s
+10.7 min  spatialRebuildWasm 1 rates, 17.9 s
+10.8 min  spawnPath 6 rates, 7.9 s
+10.8 min  staticFlowfieldSample 1 rates, 2.1 s
+10.9 min  textureUpload 1 rates, 1.7 s
+11.3 min  tilemapGid 2 rates, 27.2 s
+11.4 min  visibilityPolar 2 rates, 5.6 s
+11.5 min  audioPanel FAILED a: exit 1: TypeError: SoundManager._playAsset is not a function || as it was at a: b: exit 1:     throw new Error(`panel rows idle ${idle._voiceRows.length} pla
+11.5 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.5 min  directionalSprite FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+13.5 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+13.5 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+13.5 min  particleShot FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+30 of 36 comparisons ran
