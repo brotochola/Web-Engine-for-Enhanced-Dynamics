@@ -16,9 +16,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState } from './adb.mjs';
+import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, screenshot, withPhoneLock } from './adb.mjs';
+import { findReusableTab, openCdp } from './cdp.mjs';
+import { parseArgs } from '../microbenchHelpers.mjs';
 
-const REUSABLE_TAB = /^(chrome-native:\/\/newtab|chrome:\/\/newtab|about:blank|http:\/\/localhost:\d+\/tests\/bench\/)/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Drawn fps (the renderer's exact frames over the window) and each kind of worker's own ms a frame and frames a second. */
@@ -36,48 +37,6 @@ export function summarize(result) {
   return { drawnFps: kinds.renderer ? kinds.renderer.fps : 0, mainFps: result.mainThread.exact.frames / sec, kinds };
 }
 
-async function openTab(cdpPort) {
-  let tabs;
-  try {
-    tabs = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`, { signal: AbortSignal.timeout(8000) })).json();
-  } catch {
-    return null; // Chrome in the background answers nothing
-  }
-  return tabs.find((t) => t.type === 'page' && REUSABLE_TAB.test(t.url)) || { missing: tabs.map((t) => t.url.slice(0, 40)) };
-}
-
-function cdpSession(wsUrl) {
-  const ws = new WebSocket(wsUrl);
-  const pending = new Map();
-  const log = [];
-  let nextId = 1;
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.id && pending.has(msg.id)) {
-      const { res, rej } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) rej(new Error(msg.error.message)); else res(msg.result);
-    } else if (msg.method === 'Runtime.exceptionThrown') {
-      const d = msg.params.exceptionDetails;
-      log.push(`exception: ${d?.exception?.description || d?.text}`.slice(0, 400));
-    } else if (msg.method === 'Runtime.consoleAPICalled' && (msg.params.type === 'error' || msg.params.type === 'warning')) {
-      log.push(`${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`.slice(0, 400));
-    }
-  };
-  const send = (method, params = {}) => new Promise((res, rej) => {
-    const id = nextId++;
-    pending.set(id, { res, rej });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-  const evaluate = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-    return r.result.value;
-  };
-  const opened = new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('CDP socket failed')); });
-  return { ws, send, evaluate, log, opened };
-}
-
 /**
  * One run. o: scene, sceneExport, query, backend, viewport ('device' | 'page'), warmupMs, durationMs, bundle, shot,
  * output, serial, loadTimeoutMs. Writes o.output (and .png beside it with o.shot); returns { ok, summary | error }.
@@ -86,11 +45,11 @@ export async function runOnPhone(o) {
   const serial = o.serial || connectPhone();
   fs.mkdirSync(path.dirname(o.output), { recursive: true });
   const heatBefore = phoneState(serial);
-  let tab = await openTab(CDP_PORT);
+  let tab = await findReusableTab(CDP_PORT);
   if (!tab || tab.missing) {
     chromeToFront(serial);
     await sleep(3000);
-    tab = await openTab(CDP_PORT);
+    tab = await findReusableTab(CDP_PORT);
   }
   if (!tab) throw new Error('the phone\'s Chrome answers nothing (screen locked or Chrome closed?)');
   if (tab.missing) throw new Error(`no empty tab to reuse; the owner opens a new tab. Tabs: ${tab.missing.join(' | ')}`);
@@ -98,13 +57,13 @@ export async function runOnPhone(o) {
   const qs = [o.bundle ? '' : 'src=1', o.viewport === 'page' ? '' : 'viewport=device',
     o.backend ? `rendererBackend=${o.backend}` : '', o.query || ''].filter(Boolean).join('&');
   const url = `http://localhost:${SERVER_PORT}/tests/bench/integratedWorkerBenchmark.html?${qs}`;
-  const cdp = cdpSession(tab.webSocketDebuggerUrl);
-  await cdp.opened;
+  const cdp = await openCdp(tab.webSocketDebuggerUrl);
   const record = { url, scene: o.scene, sceneExport: o.sceneExport, query: o.query || '', backend: o.backend || 'scene',
     serial, heatBefore, heatAfter: null, env: null, levels: [], console: cdp.log, error: null, result: null };
   const t0 = Date.now();
   try {
     await cdp.send('Page.enable');
+    await cdp.send('Inspector.enable');
     await cdp.send('Page.navigate', { url });
     await sleep(1500);
     await cdp.send('Runtime.enable');
@@ -135,8 +94,7 @@ export async function runOnPhone(o) {
     await tick(o.warmupMs + o.durationMs / 2);
     if (o.shot) {
       try {
-        const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(o.output.replace(/\.json$/, '.png'), Buffer.from(shot.data, 'base64'));
+        fs.writeFileSync(o.output.replace(/\.json$/, '.png'), screenshot(serial));
       } catch (e) { cdp.log.push(`screenshot: ${e.message}`); }
     }
     await tick(o.warmupMs + o.durationMs);
@@ -147,22 +105,11 @@ export async function runOnPhone(o) {
     record.fatal = await cdp.evaluate('document.getElementById("fatal-error-overlay")?.textContent?.replace(/\\s+/g, " ").trim().slice(0, 600) || null')
       .catch(() => null);
   } finally {
-    cdp.ws.close();
+    cdp.close();
   }
   record.heatAfter = phoneState(serial);
   fs.writeFileSync(o.output, JSON.stringify(record, null, 1));
   return record.error ? { ok: false, error: record.error, record } : { ok: true, summary: summarize(record.result), record };
-}
-
-function parseArgs(argv) {
-  const a = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) a[argv[i].slice(2)] = true;
-    else { a[argv[i].slice(2)] = next; i++; }
-  }
-  return a;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -171,9 +118,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('usage: phoneBench.mjs --scene <path> --scene-export <Class> --output <json> [--query …] [--backend webgl|webgpu]');
     process.exit(1);
   }
-  const r = await runOnPhone({ scene: a.scene, sceneExport: a['scene-export'], query: a.query, backend: a.backend,
+  const r = await withPhoneLock('phoneBench', () => runOnPhone({ scene: a.scene, sceneExport: a['scene-export'], query: a.query, backend: a.backend,
     viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 8000), durationMs: Number(a['duration-ms'] || 10000),
-    bundle: Boolean(a.bundle), shot: Boolean(a.shot), output: path.resolve(a.output) });
+    bundle: Boolean(a.bundle), shot: Boolean(a.shot), output: path.resolve(a.output) }));
   if (!r.ok) { console.log(`FAILED: ${r.error}`); process.exit(1); }
   const s = r.summary;
   console.log(`drawn ${s.drawnFps.toFixed(1)} fps, main ${s.mainFps.toFixed(1)} fps; ` +

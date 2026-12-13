@@ -25,6 +25,25 @@ const KNOWN_ADBS = [
 ];
 export const SERVER_PORT = 8000;
 export const CDP_PORT = 9333;
+const PHONE_LOCK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../results/PHONE.lock');
+
+/**
+ * One sitting on the phone at a time: fn runs holding tests/results/PHONE.lock, made with 'wx' (fails if another holds
+ * it) and removed only by the holder.
+ */
+export async function withPhoneLock(name, fn) {
+  fs.mkdirSync(path.dirname(PHONE_LOCK), { recursive: true });
+  try {
+    fs.writeFileSync(PHONE_LOCK, `${process.pid} ${new Date().toISOString()} ${name}\n`, { flag: 'wx' });
+  } catch {
+    throw new Error(`the phone is busy: ${PHONE_LOCK} holds ${fs.readFileSync(PHONE_LOCK, 'utf8').trim()}`);
+  }
+  try {
+    return await fn();
+  } finally {
+    fs.rmSync(PHONE_LOCK, { force: true });
+  }
+}
 
 export function adbPath() {
   if (process.env.WEED_ADB) return process.env.WEED_ADB;
@@ -96,6 +115,14 @@ export function connectPhone() {
 export function setTunnels(serial) {
   adb(['reverse', `tcp:${SERVER_PORT}`, `tcp:${SERVER_PORT}`], { serial });
   adb(['forward', `tcp:${CDP_PORT}`, 'localabstract:chrome_devtools_remote'], { serial });
+}
+
+/**
+ * The phone's screen as a PNG (adb screencap: Chrome's bars included). CDP's Page.captureScreenshot reads the page back
+ * through Chrome and, during Predator on WebGPU, dropped the tab's CDP socket twice in two tries (2026-12-13).
+ */
+export function screenshot(serial) {
+  return execFileSync(adbPath(), ['-s', serial, 'exec-out', 'screencap', '-p'], { timeout: 30000, maxBuffer: 64 << 20 });
 }
 
 /**

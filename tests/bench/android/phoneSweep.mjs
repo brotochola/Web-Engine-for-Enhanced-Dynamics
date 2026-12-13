@@ -18,13 +18,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { connectPhone, phoneState, setTunnels } from './adb.mjs';
+import { connectPhone, phoneState, setTunnels, withPhoneLock } from './adb.mjs';
 import { runOnPhone } from './phoneBench.mjs';
 import { ALL_SCENE_PATHS, scenesOfBoth } from '../ci/sceneList.mjs';
 import { SCENES as CI_SCENES } from '../ci/sceneAb.mjs';
+import { parseArgs } from '../microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const LOCK = path.join(repoRoot, 'tests/results/PHONE.lock');
 export const MAX_BATTERY_C = 36;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,17 +45,6 @@ export function summaryRow(scene, backend, record, hot) {
   const notes = [hot ? 'hot' : '', record.console.length ? `${record.console.length} console` : '',
     record.levels.some((l) => l && l[1] !== 'v') ? 'hidden' : ''].filter(Boolean).join(', ');
   return `| ${scene} | ${backend} | ok | ${drawn} | ${own('renderer')} | ${own('logic')} | ${notes} |`;
-}
-
-function parseArgs(argv) {
-  const a = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) a[argv[i].slice(2)] = true;
-    else { a[argv[i].slice(2)] = next; i++; }
-  }
-  return a;
 }
 
 async function waitForCool(serial, log) {
@@ -87,12 +76,7 @@ async function main() {
   const durationMs = Number(a['duration-ms'] || 5000);
   const pauseMs = Number(a['pause-ms'] ?? 10000);
 
-  try {
-    fs.writeFileSync(LOCK, `${process.pid} ${new Date().toISOString()} ${name}\n`, { flag: 'wx' });
-  } catch {
-    throw new Error(`the phone is busy: ${LOCK} holds ${fs.readFileSync(LOCK, 'utf8').trim()}`);
-  }
-  try {
+  await withPhoneLock(name, async () => {
     const serial = connectPhone();
     setTunnels(serial);
     log(`# ${name}: ${list.length} scenes x ${backends.join(',')}, warm-up ${warmupMs} ms, window ${durationMs} ms (${new Date().toISOString()})`);
@@ -125,9 +109,7 @@ async function main() {
     const header = '| Scene | Backend | Boot | Drawn fps | Renderer own ms | Logic own ms | Notes |\n| --- | --- | --- | --- | --- | --- | --- |';
     fs.writeFileSync(path.join(outDir, 'summary.md'), `# ${name}\n\n${header}\n${rows.join('\n')}\n`);
     log(`# done: ${path.join(outDir, 'summary.md')}`);
-  } finally {
-    fs.rmSync(LOCK, { force: true });
-  }
+  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
