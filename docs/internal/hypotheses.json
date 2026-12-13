@@ -26312,7 +26312,8 @@
         "R-2031",
         "R-2316",
         "R-2372",
-        "R-2686"
+        "R-2686",
+        "R-2687"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -55076,6 +55077,15 @@
       "title": "Scaling curves of six more stress scenes kept as this PC's measure: straight to 64k but spatial's neighbour lists past 32k (L3 to DRAM)",
       "verdict": "note",
       "text": "Six more stress scenes swept on this PC (installed Chrome, GTX 1650, window, src, one run a load, 1k..64k; runScalingCurve.mjs from R-2512, which keeps each worker's frames per load now) and kept as a measure: docs/internal/measures/2026-12-13-pc-gtx-scaling-curves.json (scripts/measures.mjs save-curves). With R-2521's Boids, bunnyMark, keyedPack and Predator, every per-feature scene stays straight to 64k but one:\n- NeighborAggregates spatial0: 0.29-0.41 ms per 1000 entities up to 32k, 0.63-0.68 at 64k in two runs (32.7 ms a frame), the worker missing frames from 32k. About 78 neighbours x 4 B is 10 MB of lists at 32k against the 4800H's 2 x 4 MB of L3: an L3-to-DRAM crossing. Nothing to build from it today: it needs 32 000+ entities with ~78 neighbours each.\n- FreeBodies physics linear to 64k (0.17-0.19 us a body; a first-run knee did not repeat). Bullet, Tween: cost per entity falls with N. DecorationSway: a fixed 0.15 ms step at 8k-16k in pre-render and renderer, flat after.\nDX-MEASURES' last item (this PC's own scene measures) is the same file."
+    },
+    {
+      "id": "R-2687",
+      "date": "2026-12-13",
+      "time": "03:43",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.18.0 -> main on GitHub: crowd logic -74 %, renderer -50 %, particles -90 %; slower: audioMixer -50 %, rayLosCrowd -29 %, neighborAggregates -25 %, spatial +6-13 %",
+      "verdict": "note",
+      "text": "measure:all of v0.18.0 (8c4ee4f5) against main 791e2de8 (0.18.493) on GitHub (ci/measure-v0-18-0-main-12-13, 73 jobs, 56 VMs: Linux x64, Linux ARM, Windows x64, 4 VMs each; kept as docs/internal/measures/2026-12-13-measure-v0-18-0-main-12-13.json).\n- Exact: engine.wasm 410.4 -> 398.5 KB (-2.9 %), box2dWasm.wasm +1.5 %, src code lines +0.8 %, engine tests 4 026 -> 4 462, demo tests 170 -> 184. Bundles not built on the b side (dist is not in git).\n- Kernels (114 on both): the median of all +0.0 % on every machine; 13 faster on two machines or more (spawnOptions, preRenderPersistWasm x5, liquidFunComputeDepth x3, decorationChange x2.6, preRenderCollectWasm x2, solidSegmentsWasm +62 %, querySystem +19 %, glowSplit +10 %, setter +7 %, preRenderEmitAdobe +7 %); 7 slower: audioMixer -50 %, rayLosCrowd -29 % (losCrowd -52 % on ARM), neighborAggregates -25 to -30 % (publish -43 % on Windows), prismaticJoint -8 %, spawnPath -5 to -8 %, ray -5 % (hasLineOfSight -27 % on Windows), spatialRebuildWasm -3.5 %. 21 kernels not comparable (moved files, removed paths).\n- Scenes without drawing (STEP_MS less WAIT_MS, src): predatorCrowd logic -74/-70 %, renderer -51/-46 %, particle -93/-88 %, pre-render -31/-30 %, physics -13/-16 %; particleEmit every worker -84 to -99 %; bunnyMark pre-render -62/-68 %; boids pre-render -34/-40 %, renderer -5/-32 %; ray logic -22/-25 %; littleCity renderer -24 % on x64. Worse: spatial in predator +2/+13 % and boids +6/+14 % (Linux x64/ARM), balls spatial +4 % on x64, decals particle +6 %.\n- Health: node 4 812/0 and demos 223/0 on Linux x64, Linux ARM, Windows x64, Windows ARM; race stress: no engine case broke except impactRing, which was the case's own check (columns 4-5 are rewritten from lives since 42892f7e; fixed in e01da2cb, 0 bad of 13.3 M after). Demo smoke 24/24 booted.\nThe slower kernels and spatial's scene numbers are being looked into."
     }
   ],
   "leads": [
