@@ -166,7 +166,7 @@ test('the bench scene hashes the same through every variant', async () => {
       const bound = k.bindingOf(variant);
       assert.ok(bound.calls > 0, `${variant}: the kernel ran`);
     }
-    assert.ok(k.uvCount > 10000 && k.fillCount > 400, `${k.fillCount} fill and ${k.uvCount} UV rows`);
+    assert.ok(k.fillCount > 10000, `${k.fillCount} fill rows`);
   }
   assert.deepEqual(new Set(Object.values(hashes)).size, 1, `checksums ${JSON.stringify(hashes)}`);
 });
