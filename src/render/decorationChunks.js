@@ -34,6 +34,11 @@ export class DecorationChunks {
     /** Each slot's chunk (NONE: in none) and the key it was filed under. */
     this.chunkOf = new Int32Array(Math.max(0, maxDecorations | 0)).fill(NONE);
     this.keyOf = new Float64Array(Math.max(0, maxDecorations | 0));
+    /** The position each slot was filed at (gather's row caches copy it). */
+    this.xOf = new Float32Array(Math.max(0, maxDecorations | 0));
+    this.yOf = new Float32Array(Math.max(0, maxDecorations | 0));
+    /** update's scratch: the changed slots that must be filed again. */
+    this._refile = new Uint32Array(Math.max(0, maxDecorations | 0));
     /** Each chunk's slots and keys in painter order, and how many it holds. */
     this.lists = new Array(chunks);
     this.keys = new Array(chunks);
@@ -84,6 +89,10 @@ export class DecorationChunks {
     /** How many the last gather returned; changed: whether its list differs from the one before. */
     this._gn = -1;
     this._gPrev = new Uint32Array(0);
+    /** The last gather's view (minX, minY, maxX, maxY) and the arrays it wrote its list into. */
+    this._gView = new Float64Array(4).fill(NaN);
+    this._gOut = new Uint32Array(0);
+    this._gOutKeys = new Float32Array(0);
     this.changed = true;
   }
 
@@ -96,15 +105,35 @@ export class DecorationChunks {
    * @param {(i: number) => boolean} keep
    */
   update(changed, count, keep) {
-    if (count > BULK_CHANGES) {
-      this._bulk(changed, count, keep);
-      return;
-    }
+    // A slot filed where its columns would file it again, at the position gather's cache copied (a tint, an alpha, a
+    // sway changed), stays: its row's cache holds.
+    const refile = this._refile;
+    let n = 0;
     for (let k = 0; k < count; k++) {
       const i = changed[k];
+      const filed = this.chunkOf[i] !== NONE;
+      const kept = keep(i);
+      if (filed ? !(kept && this._filedAsIs(i)) : kept) refile[n++] = i;
+    }
+    if (n > BULK_CHANGES) {
+      this._bulk(refile, n, keep);
+      return;
+    }
+    for (let k = 0; k < n; k++) {
+      const i = refile[k];
       if (this.chunkOf[i] !== NONE) this._remove(i);
       if (keep(i)) this._insert(i);
     }
+  }
+
+  /** Whether filed slot `i`'s columns give the chunk, the key and the position it was filed with. */
+  _filedAsIs(i) {
+    const D = DecorationComponent;
+    const x = D.x[i];
+    const y = D.y[i];
+    if (x !== this.xOf[i] || y !== this.yOf[i]) return false;
+    const foot = y + D.sortOffsetY[i];
+    return this.keyOf[i] === foot * DECORATION_Y_SORT_SCALE + D.innerZ[i] && this.chunkOf[i] === this._chunkAt(x, foot);
   }
 
   /** update's many changes: each chunk they touch rebuilt from what stays in it and what comes, then sorted. */
@@ -188,6 +217,8 @@ export class DecorationChunks {
     const c = this._chunkAt(D.x[i], foot);
     this.keyOf[i] = foot * DECORATION_Y_SORT_SCALE + D.innerZ[i];
     this.chunkOf[i] = c;
+    this.xOf[i] = D.x[i];
+    this.yOf[i] = D.y[i];
     this.filed++;
     return c;
   }
@@ -284,6 +315,11 @@ export class DecorationChunks {
     const r0 = this._clampRow(Math.floor((minY - r) / DECO_CHUNK_PX));
     const r1 = this._clampRow(Math.floor((maxY + r) / DECO_CHUNK_PX));
     const room = Math.min(out.length, outKeys.length);
+    // The view and the rows of the last gather, none of them changed since: `out` holds its list already.
+    if (this._sameGather(minX, minY, maxX, maxY, r0, r1, c0, c1, out, outKeys)) {
+      this.changed = false;
+      return this._gn;
+    }
     let changed = false;
     let n = 0;
     for (let row = r0; row <= r1 && n < room; row++) {
@@ -325,7 +361,28 @@ export class DecorationChunks {
     }
     this.changed = changed;
     this._gn = n;
+    const g = this._gView;
+    g[0] = minX;
+    g[1] = minY;
+    g[2] = maxX;
+    g[3] = maxY;
+    this._gOut = out;
+    this._gOutKeys = outKeys;
     return n;
+  }
+
+  /**
+   * Whether gather's view is the last one's (the same bounds, into the same arrays) and each of its rows of chunks
+   * [r0, r1] is cached at its version over columns [c0, c1]: the list would be the one `out` holds.
+   */
+  _sameGather(minX, minY, maxX, maxY, r0, r1, c0, c1, out, outKeys) {
+    const g = this._gView;
+    if (this._gn < 0 || out !== this._gOut || outKeys !== this._gOutKeys
+      || minX !== g[0] || minY !== g[1] || maxX !== g[2] || maxY !== g[3]) return false;
+    for (let row = r0; row <= r1; row++) {
+      if (this._rowC0[row] > c0 || this._rowC1[row] < c1 || this._rowAt[row] !== this.rowVersion[row]) return false;
+    }
+    return true;
   }
 
   /** gather's cache of row `row` made again for the chunks [c0, c1]: one chunk copied, more merged (_mergeRow). */

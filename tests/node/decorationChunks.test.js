@@ -116,8 +116,14 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
         Decoration.setPosition(live[(rnd() * live.length) | 0], rnd() * W, rnd() * H);
       } else if (r < 0.85) {
         Decoration.setSortOffsetY(live[(rnd() * live.length) | 0], rnd() * 600 - 300);
-      } else if (r < 0.95) {
+      } else if (r < 0.92) {
         Decoration.setInnerZ(live[(rnd() * live.length) | 0], (rnd() * 20 - 10) | 0);
+      } else if (r < 0.94) {
+        // A mark that files nothing again (a tint), and a move along x inside the chunk (the key stays).
+        const a = live[(rnd() * live.length) | 0];
+        Decoration.setTint(a, (rnd() * 0xffffff) | 0);
+        const x = D.x[a];
+        Decoration.setPosition(a, Math.floor(x / DECO_CHUNK_PX) * DECO_CHUNK_PX + rnd() * (DECO_CHUNK_PX - 1), D.y[a]);
       } else {
         // Ties: the same foot as another one.
         const a = live[(rnd() * live.length) | 0];
@@ -137,6 +143,39 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
   Decoration.despawnAll();
   frame();
   assert.equal(chunks.filed, 0, 'despawnAll empties the chunks');
+  chunks.clear();
+  DecorationPool.despawnAll();
+});
+
+test('a mark that changes neither the chunk, the key nor the position leaves the row cache as it is', () => {
+  buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
+  const copy = new DecorationCopy(N, null);
+  const chunks = new DecorationChunks(N, W, H);
+  const frame = () => {
+    copy.takeMarks(0);
+    chunks.update(copy.changed, copy.changedCount, DecorationChunks.worldOwned);
+  };
+  const a = Decoration.spawn({ x: 100, y: 100 });
+  const b = Decoration.spawn({ x: 300, y: 120 });
+  frame();
+  const out = new Uint32Array(N);
+  const outKeys = new Float32Array(N);
+  chunks.gather(0, 0, 1000, 1000, out, outKeys);
+  const version = chunks.rowVersion[0];
+  Decoration.setTint(a, 0x123456);
+  Decoration.setAlpha(b, 0.5);
+  frame();
+  assert.equal(chunks.rowVersion[0], version, 'a tint and an alpha file nothing again');
+  assert.equal(chunks.gather(0, 0, 1000, 1000, out, outKeys), 2);
+  assert.equal(chunks.changed, false);
+  // A move inside the chunk: filed again (the cache's copy of the position follows), and out of the view it leaves.
+  Decoration.setPosition(a, 450, 100);
+  frame();
+  assert.notEqual(chunks.rowVersion[0], version);
+  assert.equal(chunks.gather(0, 0, 400, 1000, out, outKeys), 1);
+  assert.equal(out[0], b);
+  Decoration.despawnAll();
+  frame();
   chunks.clear();
   DecorationPool.despawnAll();
 });
