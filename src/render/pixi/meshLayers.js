@@ -317,9 +317,14 @@ export class PixiMeshLayers {
     }
     const root = this.rtRoot;
     const uvMesh = cl.uvFillBatch?.mesh || null;
-    root.removeChildren();
-    root.addChild(fillMesh);
-    if (uvMesh) root.addChild(uvMesh);
+    // E-227: the root's children change only when the layer's meshes do (removeChildren returns a new array, addChild
+    // takes a rest array, and both emit), so one mesh layer drawn each frame no longer rebuilds them each frame.
+    const kids = root.children;
+    if (kids.length !== (uvMesh ? 2 : 1) || kids[0] !== fillMesh || (uvMesh && kids[1] !== uvMesh)) {
+      root.removeChildren();
+      root.addChild(fillMesh);
+      if (uvMesh) root.addChild(uvMesh);
+    }
     fillMesh.x = 0;
     fillMesh.y = 0;
     if (fillMesh.scale.x !== 1 || fillMesh.scale.y !== 1) fillMesh.scale.set(1);
