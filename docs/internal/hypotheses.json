@@ -17338,7 +17338,7 @@
     {
       "id": "E-328",
       "title": "A second spatial worker that starts on logic's frame-end bell: R-1035's two workers cut spatial 32 % but cost logic 8 % on shared cores",
-      "status": "mixed",
+      "status": "kept",
       "statusText": "mixed 2026-11-18: merged off by default (spatial.startOn 'vsync')",
       "date": "2026-11-15",
       "area": "spatial",
@@ -17356,7 +17356,8 @@
         "R-1104",
         "R-1236",
         "R-1474",
-        "R-1476"
+        "R-1476",
+        "R-2677"
       ]
     },
     {
@@ -21673,7 +21674,7 @@
     {
       "id": "SST-5",
       "title": "The atlas: its layout (JSON) apart from its pixels, built off the main thread (per-sheet work over a few workers), its pixels composed on the GPU; the baked path stops drawing the whole atlas into a 2D canvas",
-      "status": "mixed",
+      "status": "kept",
       "statusText": "merged 2026-11-18 (R-1452): frees the page thread; a cold source build pays its worker's module load; judge in the bundle",
       "date": "2026-11-17",
       "result": "",
@@ -21690,7 +21691,8 @@
       "records": [
         "R-1251",
         "R-1451",
-        "R-1452"
+        "R-1452",
+        "R-2678"
       ]
     },
     {
@@ -54971,6 +54973,24 @@
       "title": "Boids with 3 spatial workers: spatial -12.4 % a worker, physics +0.8 ms; the idle particle worker gets no spatial share, the knob already does it",
       "verdict": "note",
       "text": "Boids (40 000 boids, spatial gates the frame), ?spatialWorkers=2 against 3, ABAB 4 pairs, installed Chrome, GTX 1650, headed, src, one build (main 18e452f4), 2026-12-13 ~01:10.\nspatial STEP_MS a worker 9.370 -> 8.212 ms (-12.4 %, 3 of 4 better), each worker processes a third instead of a half (ENTITIES_PROCESSED -33 %); physics 5.77 -> 6.54 ms (the extra thread shares the cores); 60 fps both; particle worker 0.018 ms a frame (idle).\nWhat it says for E-646: handing the idle particle worker a share of spatial's gather (candidate 1) would buy at most what a third spatial worker buys, about 1.2 ms off spatial's step for 6 ms more CPU across the threads, and the particle worker would also have to be woken by a notify (it starts 16 ms late, R-2507). The config knob already gives that to a game that needs it (spatial.numberOfSpatialWorkers); nothing to build."
+    },
+    {
+      "id": "R-2677",
+      "date": "2026-12-13",
+      "time": "00:56",
+      "timeFrom": "recorded",
+      "title": "Closed as merged: startOn 'logicDone' stays opt-in",
+      "verdict": "note",
+      "text": "Closing a mixed row that is merged and decided: spatial.startOn 'logicDone' ships off by default ('vsync'), the guide says when to try it (R-1474, R-1476). The open follow-up (spatial1 alone on the bell) would trade logic for spatial again on shared cores; E-646's Boids sitting (R-2676) shows the cores are the limit. Nothing more to build."
+    },
+    {
+      "id": "R-2678",
+      "date": "2026-12-13",
+      "time": "00:56",
+      "timeFrom": "recorded",
+      "title": "Closed as merged; start-up work put aside by the owner",
+      "verdict": "note",
+      "text": "Closing a mixed row that is merged: the atlas layout apart from its pixels, off the main thread (R-1452). Its remaining next step is start-up time, which the owner put aside on 2026-12-13 with scene changes."
     }
   ],
   "leads": [
