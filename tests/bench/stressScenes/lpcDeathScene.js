@@ -22,6 +22,9 @@
 //   ?propAnchorY=<a> its sprite's anchorY (default 1: its foot on the picture's bottom; LPC Blast's posts take 0.9)
 //   ?propShadowX=<f>, ?propShadowY=<f>  its shadowCaster.setSprite({ anchorX, anchorY }) without a frame: how far its
 //                   shadow's foot moves from its anchor, in fractions of the picture
+//   ?before=<n>     n small squares along the top of the view, drawn before the character in the entities' batch: they
+//                   move its layers' instance numbers (pixel depth breaks a tie by an instance's low 7 bits, the painter
+//                   step), e.g. ?before=126 puts a four-layer pose across 128
 import WEED from '/src/index.js';
 import { Table } from './depthSort/depthSortEntities.js';
 import { benchSheets } from './light3d/benchSheets.js';
@@ -52,6 +55,7 @@ const PROP = params?.get('prop') === '1';
 const PROP_ANCHOR_Y = Number(params?.get('propAnchorY') ?? 1);
 const PROP_SHADOW_X = Number(params?.get('propShadowX') ?? 0) || 0;
 const PROP_SHADOW_Y = Number(params?.get('propShadowY') ?? 0) || 0;
+const BEFORE = Math.min(Math.max(0, Math.floor(Number(params?.get('before') ?? 0) || 0)), 1024);
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -156,6 +160,16 @@ class Post extends GameObject {
   }
 }
 
+/** ?before: a 2 px square of the grass, above the character (sorted before it), only to come first in the batch. */
+class Filler extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned() {
+    this.setSprite('pasto');
+    this.setScale(2 / 128, 2 / 128);
+  }
+}
+
 /** lpcCrowdScene's lamp, brighter: warm, casting shadows. */
 class Lamp extends GameObject {
   static components = [LightEmitter];
@@ -200,6 +214,7 @@ export class LpcDeathScene extends Scene {
 
   static entities = [
     [DyingCharacter, 1], [StandingCharacter, Math.max(ROW, 1)], [Lamp, 1], ...(DEPTH ? [[Table, 1]] : []), ...(PROP ? [[Post, 1]] : []),
+    ...(BEFORE > 0 ? [[Filler, BEFORE]] : []),
   ];
 
   create() {
@@ -225,6 +240,8 @@ export class LpcDeathScene extends Scene {
     // ?depth=1: the sheet with maps pixel depth needs, out of the way.
     if (DEPTH) Table.spawn({ x: STAND_X + 160, y: STAND_Y - 40, scale: 0.5 });
     if (PROP) Post.spawn({ x: STAND_X - 50, y: STAND_Y + 10 });
+    // ?before: along the view's top edge (at zoom 4 it is 180 world px high), clear of the character.
+    for (let k = 0; k < BEFORE; k++) Filler.spawn({ x: STAND_X - 150 + (300 * k) / BEFORE, y: STAND_Y - 100 });
     Camera.centerOn(STAND_X, STAND_Y - 16);
     Camera.setZoom(ZOOM);
     Camera.centerOn(STAND_X, STAND_Y - 16);
