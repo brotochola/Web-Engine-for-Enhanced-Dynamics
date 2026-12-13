@@ -20,6 +20,7 @@ import {
   ARG_VZ,
   EMIT_ARGS,
 } from './emitArgs.js';
+import { GpuParticleFollow } from './gpuParticleFollow.js';
 import { GpuParticles } from './gpuParticles.js';
 
 /** How a particle's decal blends with what the floor already has (the emit's `blendMode`, Decal.stamp's). */
@@ -103,6 +104,44 @@ export class ParticleEmitter {
    */
   static clear(layer) {
     return GpuParticles.clear(layer);
+  }
+
+  /**
+   * DX-GPFOLLOW: a preset emitted from an entity every frame, with no call from the game after this one: a trail, a smoking
+   * wreck, an engine's exhaust. `rate` particles a second of sim time (a pause stops it, Time.scale slows it), at the
+   * entity's place (Transform) moved by the offset, which turns with it. It ends by itself when the entity despawns.
+   * It runs on the thread that called it (the page or a logic worker), from that thread's own frame, and allocates
+   * nothing a frame. unfollow and setFollowRate take its handle on that same thread.
+   * @param {number|{ index: number }} entity an entity, or its index
+   * @param {number} preset define()'s id
+   * @param {{ rate?: number, offsetX?: number, offsetY?: number, offsetZ?: number, dirX?: number, dirY?: number,
+   *   turn?: boolean }} [options] rate: particles a second (default 60); offsetX, offsetY: where on the entity, in its own
+   *   frame (x the way it faces); offsetZ: px above its z; dirX, dirY: the direction of a preset with `speed`, in the
+   *   entity's frame (-1, 0 is out of its back), the preset's own when left out; turn: false keeps the offset and the
+   *   direction in the world's frame
+   * @returns {number} the follower's handle (above 0); -1 on a thread that cannot emit (warned once)
+   */
+  static follow(entity, preset, options) {
+    return GpuParticleFollow.follow(entity, preset, options);
+  }
+
+  /**
+   * DX-GPFOLLOW: a follower emits no more (follow's handle, on the thread that started it).
+   * @param {number} handle
+   * @returns {boolean} false when there is no such follower (its entity despawned, or it was stopped already)
+   */
+  static unfollow(handle) {
+    return GpuParticleFollow.stop(handle);
+  }
+
+  /**
+   * DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it, without ending it).
+   * @param {number} handle follow's, on the thread that started it
+   * @param {number} rate
+   * @returns {boolean} false when there is no such follower
+   */
+  static setFollowRate(handle, rate) {
+    return GpuParticleFollow.setRate(handle, rate);
   }
 
   /**

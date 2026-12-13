@@ -14,6 +14,8 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResour
 //                           the same particles stay from frame to frame
 //   ?trail=<n>              n movers (at most 1024) that each emit every tick, one particle with a second of life an
 //                           emit, on a layer of their own: the emit-per-tick pattern (E-161). With ?sort=1 each particle stands at its own row.
+//   ?follow=1               the ?trail= movers start a follower each (ParticleEmitter.follow, 60 a second) instead of
+//                           emitting from their tick (DX-GPFOLLOW): the same trail, with no call a tick
 //   ?res=<f>                the smoke and fire layers' resolution (E-431: drawn into a target that share of the canvas
 //                           with ?sort=0 and no look); left out, the layers' default
 
@@ -35,16 +37,17 @@ const PIXI_PACK = param('pack', '') === 'pixi';
 const HOLD = Math.max(0, parseInt(param('hold', '0'), 10) || 0);
 const MAX_TRAIL = 1024;
 const TRAIL = Math.min(MAX_TRAIL, Math.max(0, parseInt(param('trail', '0'), 10) || 0));
+const FOLLOW = param('follow', '0') === '1';
 const RES = Number(param('res', 'NaN'));
 const RES_KEY = RES > 0 ? { resolution: RES } : {};
 
 export const stressSceneConfig = {
-  requested: { backend: BACKEND, sort: SORT, columns: COLUMNS, count: COUNT, look: LOOK, pixiPack: PIXI_PACK, hold: HOLD, trail: TRAIL },
+  requested: { backend: BACKEND, sort: SORT, columns: COLUMNS, count: COUNT, look: LOOK, pixiPack: PIXI_PACK, hold: HOLD, trail: TRAIL, follow: FOLLOW },
 };
 
 /** The page's knobs, for the logic worker (which does not see the page's query string). */
 export class GpuStressSettings extends SharedResource {
-  static schema = { columns: Float32Array, count: Float32Array, hold: Float32Array };
+  static schema = { columns: Float32Array, count: Float32Array, hold: Float32Array, follow: Float32Array };
 }
 
 /** A held column's life (ms): longer than any run. */
@@ -169,7 +172,11 @@ const TRAIL_CALL = {
   texture: '_whiteCircle_64x64',
 };
 
-/** Circles its own centre and leaves a particle every tick (?trail=). */
+/** The same particle as a preset, for a follower (?follow=1). */
+const { layer: _layer, x: _x, y: _y, count: _count, ...TRAIL_LOOK } = TRAIL_CALL;
+const TRAIL_PRESET = ParticleEmitter.define({ layer: 'trail', ...TRAIL_LOOK });
+
+/** Circles its own centre and leaves a particle every tick (?trail=), or has a follower leave them (?follow=1). */
 export class Trailer extends GameObject {
   static components = [];
 
@@ -179,6 +186,8 @@ export class Trailer extends GameObject {
     this.phase = phase;
     this.x = x;
     this.y = y;
+    this.follows = GpuStressSettings.follow[0] === 1;
+    if (this.follows) ParticleEmitter.follow(this, TRAIL_PRESET, { rate: 60 });
   }
 
   tick(dtRatio) {
@@ -187,6 +196,7 @@ export class Trailer extends GameObject {
     const y = this.cy + Math.sin(this.phase) * 25;
     this.x = x;
     this.y = y;
+    if (this.follows) return;
     TRAIL_CALL.x = x;
     TRAIL_CALL.y = y;
     ParticleEmitter.emit(TRAIL_CALL);
@@ -247,6 +257,7 @@ export class GpuParticlesStressScene extends Scene {
     GpuStressSettings.columns[0] = COLUMNS;
     GpuStressSettings.count[0] = COUNT;
     GpuStressSettings.hold[0] = HOLD;
+    GpuStressSettings.follow[0] = FOLLOW ? 1 : 0;
     Camera.centerOn(WORLD_W / 2, WORLD_H / 2);
     Camera.setZoom(1);
   }
