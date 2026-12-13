@@ -346,16 +346,24 @@ export function readFootprint(poly) {
 
 /**
  * One footprint into row `row` of the footprint texture's floats (FOOTPRINT_TEXELS RGBA texels a row): texel 0 its
- * vertex count, then the vertices two a texel (x, y, x, y).
+ * vertex count, the floorScaleY its y was measured with and the anchor it was read around, then the vertices two a texel
+ * (x, y, x, y). The shaders read texel 0's count alone; the rest is DX-FOOTCOLLIDER's (SpriteSheetRegistry.footprintOf):
+ * a floor of 0 is a row from before it (a bake), an anchor of NaN the sprite's own.
  * @param {Float32Array} out
  * @param {number} row
  * @param {Array<[number, number]>} poly
+ * @param {number} [floorScaleY] the floor the footprint's y is in (its picture's camera's), 0: unknown
+ * @param {number} [anchorX] the anchor it is around, a fraction of the frame's untrimmed size; NaN: the sprite's anchor
+ * @param {number} [anchorY]
  */
-export function writeFootprintRow(out, row, poly) {
+export function writeFootprintRow(out, row, poly, floorScaleY = 0, anchorX = NaN, anchorY = NaN) {
   const at = row * FOOTPRINT_TEXELS * 4;
   out.fill(0, at, at + FOOTPRINT_TEXELS * 4);
   const n = Math.min(poly.length, FOOTPRINT_MAX_VERTICES);
   out[at] = n;
+  out[at + 1] = floorScaleY;
+  out[at + 2] = anchorX;
+  out[at + 3] = anchorY;
   for (let k = 0; k < n; k++) {
     out[at + 4 + k * 2] = poly[k][0];
     out[at + 4 + k * 2 + 1] = poly[k][1];
