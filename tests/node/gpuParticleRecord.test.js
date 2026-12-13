@@ -119,6 +119,8 @@ function hasSets() {
     if ((has & ~all) !== 0) continue;
     if ((has & HAS.SCALE_Y_TO && !(has & HAS.SCALE_Y)) || (has & (HAS.ROT_TO | HAS.SPIN_TO) && !(has & HAS.TURNS))) continue;
     if (has & HAS.FRAME_PICK && !(has & HAS.FRAMES)) continue;
+    // A streak and a bullet's end have no record (gpuParticleStreak.test.js holds them).
+    if (has & (HAS.STREAK | HAS.ENDS)) continue;
     sets.push(has);
   }
   return sets;

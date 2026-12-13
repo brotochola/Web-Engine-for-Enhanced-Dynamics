@@ -49,6 +49,9 @@ In the next release (since v0.18.0):
   Two see-through particles over each other blend in the order they were emitted. A lamp's halo in front of a particle shines
   over it (N-640): while particles show, the halos are drawn after them, hidden only by what stands in front of them; where
   the entities do not sort by y, the halos go over the entities' own particles.
+- **Particles gain `streakMs` and `unshaded`** (DX-GPUBULLETS): `streakMs` stretches the picture from where the particle was
+  that many ms ago to where it is, facing its flight (sparks, rain, tracers); `unshaded: true` leaves it out of the light, by
+  night as by day, where it stands among the entities. Nothing a game wrote before changes.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
 - **On WebGL a thread that never emits takes no video memory for particles** (E-647): its ring's textures (about 9.6 MB at
   100 000 particles) are made at its first emit, which costs that frame about 1 ms once.

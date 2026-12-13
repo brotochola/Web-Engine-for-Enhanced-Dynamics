@@ -6,6 +6,8 @@ in vec2 aQuad;      // corner, 0..1
 
 uniform highp usampler2D uWords;   // the particles to draw: each its call's row over its index in the call
 uniform highp usampler2D uRecipes; // a call's row: nine texels (GPU_RECIPE)
+// DX-GPUBULLETS: the bullets' ends (GPU_ENDS), two texels a bullet slot (its generation, its end), 1024 slots a row.
+uniform highp usampler2D uEnds;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -28,7 +30,7 @@ flat out float vPage;
 const uint HAS_AIMED = 1u, HAS_SCALE_X_TO = 2u, HAS_SCALE_Y = 4u, HAS_SCALE_Y_TO = 8u, HAS_ALPHA_TO = 16u;
 const uint HAS_MORE = 30u; // those four: their fields are in the sixth texel
 const uint HAS_TINT_TO = 32u, HAS_BOUNCE_SPANS = 64u, HAS_TURNS = 128u, HAS_ROT_TO = 256u, HAS_SPIN_TO = 512u;
-const uint HAS_FRAME_PICK = 2048u, HAS_LINE = 4096u, HAS_FACE = 8192u;
+const uint HAS_FRAME_PICK = 2048u, HAS_LINE = 4096u, HAS_FACE = 8192u, HAS_STREAK = 16384u, HAS_ENDS = 32768u;
 // GPU_DRAW: which of a particle's draws each number is
 const uint DRAW_X = 0u, DRAW_Y = 1u, DRAW_SPEED = 2u, DRAW_TURN = 3u, DRAW_Z = 4u, DRAW_VZ = 5u, DRAW_DRAG = 6u;
 const uint DRAW_LIFE = 7u, DRAW_SCALE_X = 8u, DRAW_ALPHA = 9u, DRAW_TINT = 10u, DRAW_SCALE_X_TO = 11u;
@@ -217,20 +219,46 @@ void main() {
   } else if (facing.x == 0.0 && facing.y == 0.0) {
     facing = vec2(vx, vy);
   }
-  float x = travel(x0, vx, 0.0, d, t);
-  float y = travel(y0, vy, heighted ? 0.0 : g, d, t);
+  // DX-GPUBULLETS: a streak's words (GPU_STREAK). A bullet (HAS_ENDS) flies straight at its own float velocity, and its
+  // head stops where the particle worker says it ended (GPU_ENDS); its tail drains into it after.
+  float streak = 0.0; // ms of flight from its tail to its head
+  float head = t; // the frames of flight its head is at
+  if ((has & (HAS_STREAK | HAS_ENDS)) != 0u) {
+    uvec4 streaks = texelFetch(uRecipes, recipe + ivec2(7, 0), 0); // streak ms, slot, vx, vy
+    streak = uintBitsToFloat(streaks.x);
+    if ((has & HAS_ENDS) != 0u) {
+      vx = uintBitsToFloat(streaks.z);
+      vy = uintBitsToFloat(streaks.w);
+      facing = vec2(vx, vy); // where one of no streak faces (HAS_FACE)
+      float ended = life - streak; // its lifespan
+      ivec2 told = ivec2(int(streaks.y & 1023u) * 2, int(streaks.y >> 10u));
+      int newer = int(texelFetch(uEnds, told, 0).r - start.w);
+      if (newer == 0) ended = min(ended, uintBitsToFloat(texelFetch(uEnds, ivec2(told.x + 1, told.y), 0).r));
+      // Its slot was shot again (it is over), or its tail has reached its head.
+      if (newer > 0 || age - streak >= ended) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+      head = min(age, ended) / 16.67;
+    }
+  }
+  float x = travel(x0, vx, 0.0, d, head);
+  float y = travel(y0, vy, heighted ? 0.0 : g, d, head);
   float z = 0.0;
+  float z0 = 0.0;
+  float vz = 0.0;
+  uint floorBits = 0u;
   float alphaLp = lp; // the life progress its alpha is at
   float lit = 1.0; // the share of its alpha a fade on the floor leaves
   if (heighted) {
     // DX-WORLD3D 1e: the height is Transform.z's, px of height, positive up (gravity takes from vz).
-    float z0 = max(drawIn(base, motion.z, DRAW_Z), 0.0); // born under the floor is born on it
-    float vz = drawIn(base, motion.w, DRAW_VZ);
+    z0 = max(drawIn(base, motion.z, DRAW_Z), 0.0); // born under the floor is born on it
+    vz = drawIn(base, motion.w, DRAW_VZ);
     z = travel(z0, vz, -g, d, t);
-    // It has been at the floor (one that gravity lifts, thrown down, may be above it again).
-    if (z <= 0.0 || (g < 0.0 && vz < 0.0)) {
+    // It has been at the floor (one that gravity lifts, thrown down, may be above it again). A bullet has no floor.
+    if ((has & HAS_ENDS) == 0u && (z <= 0.0 || (g < 0.0 && vz < 0.0))) {
       uvec4 ground = texelFetch(uRecipes, recipe + ivec2(6, 0), 0); // the tint's two, the floor, the bounces' spans
-      uint floorBits = ground.z;
+      floorBits = ground.z;
       if ((has & HAS_BOUNCE_SPANS) != 0u) floorBits += bouncesDrawn(base, ground.w);
       vec3 walk = floorWalk(t, z0, vz, g, d, floorBits);
       x = x0 + vx * walk.x;
@@ -251,6 +279,25 @@ void main() {
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }
       }
       if (walk.z >= drawn) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    }
+  }
+  // Its tail: where it was `streak` ms ago, by the same flight (bounces and all). A streak that stops shrinks to nothing.
+  float tailX = x;
+  float tailY = y;
+  float tailZ = z;
+  if (streak > 0.0) {
+    float back = min(max(age - streak, 0.0) / 16.67, head);
+    tailX = travel(x0, vx, 0.0, d, back);
+    tailY = travel(y0, vy, heighted ? 0.0 : g, d, back);
+    if (heighted) {
+      tailZ = travel(z0, vz, -g, d, back);
+      if ((has & HAS_ENDS) == 0u && (tailZ <= 0.0 || (g < 0.0 && vz < 0.0))) {
+        vec3 tailWalk = floorWalk(back, z0, vz, g, d, floorBits);
+        tailX = x0 + vx * tailWalk.x;
+        tailY = y0 + vy * tailWalk.x;
+        tailZ = tailWalk.y;
+      }
+      tailZ = max(tailZ, 0.0);
     }
   }
 
@@ -330,6 +377,16 @@ void main() {
   if (uGpuParticles.y > 0.5) center = floor(center) + 0.5;
   vec2 content = trim.xy + aQuad * trim.zw;
   vec2 local = (content - 0.5 * size) * vec2(sx, sy);
+  if (streak > 0.0) {
+    // The picture stretched from the tail (its left edge) to the head (its right), as thick as its height times its scale.
+    vec2 tail = vec2(tailX, tailY - tailZ * uGpuParticles.z);
+    vec2 along = center - tail;
+    float span = sqrt(dot(along, along));
+    c = span > 0.0 ? along.x / span : 1.0;
+    s = span > 0.0 ? along.y / span : 0.0;
+    local.x = (content.x / max(size.x, 1e-6) - 0.5) * span;
+    center = 0.5 * (center + tail);
+  }
   vec2 world = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + center;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   vec3 clip = mvp * vec3(world, 1.0);
