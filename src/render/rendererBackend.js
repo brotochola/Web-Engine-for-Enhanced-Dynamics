@@ -481,16 +481,16 @@ function errorShaderMapMissingBackend(asset, backend) {
   );
 }
 
+/** A shader map's key for a backend: the backend's own name ('webgl' or 'webgpu'), or null for anything else. */
+function shaderMapKey(backend) {
+  return backend === RENDERER_BACKEND_WEBGL || backend === RENDERER_BACKEND_WEBGPU ? backend : null;
+}
+
 export function shaderFragmentKey(fragment, backend) {
   if (!fragment) return null;
   if (typeof fragment === 'string') return fragment;
   if (typeof fragment === 'object') {
-    const key =
-      backend === RENDERER_BACKEND_WEBGL
-        ? 'webgl'
-        : backend === RENDERER_BACKEND_WEBGPU
-          ? 'webgpu'
-          : null;
+    const key = shaderMapKey(backend);
     const path = key && fragment[key];
     if (typeof path === 'string' && path) return path;
     throw errorShaderMapMissingBackend('fragment', backend || 'unspecified');
@@ -506,16 +506,10 @@ export function resolveShaderPath(asset, shaderAssets, backend) {
   const entry = shaderAssets && shaderAssets[asset];
   if (typeof entry === 'string') return entry;
   if (entry && typeof entry === 'object') {
-    const key =
-      backend === RENDERER_BACKEND_WEBGL
-        ? 'webgl'
-        : backend === RENDERER_BACKEND_WEBGPU
-          ? 'webgpu'
-          : null;
+    const key = shaderMapKey(backend);
     if (key && typeof entry[key] === 'string' && entry[key]) return entry[key];
     throw errorShaderMapMissingBackend(asset, backend || 'unspecified');
   }
-  if (typeof asset === 'string' && (asset.includes('/') || asset.includes('.'))) return asset;
   return asset;
 }
 
@@ -546,14 +540,7 @@ export function collectComputeAssetNames(shader) {
     const src = passes[i]?.source;
     if (typeof src === 'string') names.push(src);
   }
-  const seen = Object.create(null);
-  const out = [];
-  for (let i = 0; i < names.length; i++) {
-    if (seen[names[i]]) continue;
-    seen[names[i]] = 1;
-    out.push(names[i]);
-  }
-  return out;
+  return [...new Set(names)];
 }
 
 /**
