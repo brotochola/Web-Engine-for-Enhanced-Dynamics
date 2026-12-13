@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -30119,7 +30119,7 @@
       "id": "AU-5",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Living voices: a playing sound follows its entity and the camera, changes volume and pitch, and fades out instead of being cut",
       "aliases": [
@@ -30130,7 +30130,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-5"
       ],
-      "records": [],
+      "records": [
+        "R-2600"
+      ],
       "result": "",
       "statusText": "Volume and pan are worked out once, at the start; a loop out of earshot when it starts never sounds.",
       "next": "The mixer works the curve out every block and reads the entity's Transform. After AU-4."
@@ -54260,6 +54262,15 @@
       "title": "First frame vs base, ABBA, headed",
       "verdict": "kept",
       "text": "First frame, base 7cf522ec^1 vs SST-10 7cf522ec, source, headed (GTX 1650, installed Chrome), loadWaterfall --t0 prepare --http-cache, 3 runs x cold,warm, each side twice in ABBA order (6 visits each). Medians, ms from prepare:\n- Predator light3d=1 hour=22: cold 2628 -> 2510 (-4.5 %), warm 2005 -> 1890 (-5.7 %; every SST-10 warm visit under 1945, the base's 1903..2132).\n- Buenos Aires hour=22 (control, no configured scenery to overlap): cold 4362 -> 4427, warm 3237 -> 3302 (+1.5 / +2 %, minima 4137/4148 and 3207/3209: noise).\nCold tilemap build (\"tilemap fetched\" -> \"tilemaps built\") on the real GPU: 12..600 ms, not the 1-1.5 s seen headless.\nNote: node tests ran during the SST-10 side's second Predator pass (could only slow it). Kept: no first frame worse beyond noise."
+    },
+    {
+      "id": "R-2600",
+      "date": "2026-12-12",
+      "time": "21:27",
+      "timeFrom": "recorded",
+      "title": "Living voices",
+      "verdict": "kept",
+      "text": "Built and pushed (ff244e79). Voices = (slot uses << 13) | slot; stopVoice replaces stopSlot; follow, moveVoice, setVoiceVolume, setVoicePitch. The ear and each slot's voice words live after the slots in the slot buffer; the mixer works AU-4's curve per voice every block (parity test with the host's), ramps gains across the block, follows an entity from Transform x/y/z and spawn generations, fades every stop in one block. A loop out of earshot keeps its slot. Not done: a voice taken for another still cuts.\nPredator loads in Chromium (audio running), logic0 1.46 ms, renderer 7.2 ms (one run). Suites node 4726, demos 223. particlePresetAlloc still allocates nothing."
     }
   ],
   "leads": [
