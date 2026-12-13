@@ -474,6 +474,22 @@ export class RigidBody extends Component {
     velocityAt(index, componentBitsAt(index));
   }
 
+  /**
+   * E-470: what follows set vx or set vy once the setter stored a new value in its column (the compare and the store
+   * are the setter's own, as set x's): the body's velocity to Box2D. A static, so the setter calls it through the
+   * class it already holds (a module function took a bundle's import slot more). Ints only.
+   * @param {number} i
+   */
+  static _velocityStored(i) {
+    const B = RigidBodyClass;
+    if (isCommandRingBound()) enqueueSetVelocity(i, B.vx[i], B.vy[i]);
+  }
+
+  /** E-470: what follows set angularVelocity once the setter stored a new value in its column. @param {number} i */
+  static _angularVelocityStored(i) {
+    if (isCommandRingBound()) enqueueSetAngularVelocity(i, RigidBodyClass.angularVelocity[i]);
+  }
+
   /** entity.vx = vx by index (px/s). @param {number} index @param {number} vx */
   static setVx(index, vx) {
     SETTER_ARGS[0] = vx;
@@ -689,7 +705,7 @@ export function vyAt(i, bits) {
 }
 
 /** set angularVelocity's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
-export function angularVelocityAt(i, bits) {
+function angularVelocityAt(i, bits) {
   const w = SETTER_ARGS[0];
   if ((bits & HAS_BODY) === 0) return;
   const B = RigidBodyClass;

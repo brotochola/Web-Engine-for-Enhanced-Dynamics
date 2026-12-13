@@ -137,7 +137,6 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
 | `attachedDecorationIndices`    | `totalEntityCount * maxAttachedDecorationsPerEntity * slotBytes` | `addDecoration`, despawns | Logic workers |
 | `activeBulletsData`            | `(1 + maxBullets) * slotBytes`     | Particle worker                  | Pre_render                    |
-| `visibleBulletsData`           | `(1 + maxBullets) * slotBytes`     | Particle worker                  | Pre_render                    |
 
 ---
 

@@ -30,7 +30,7 @@ export const GATHER_SLOTS = [
  * N-158: where the light's doubles go in the table (wasm/visibilityGather.c GATHER_ARGS_SLOT): lx, ly, radius, alpha, then
  * a cone's edges e1x, e1y, e2x, e2y, written before each gather call (the calls take integers only: E-85).
  */
-export const GATHER_ARGS_SLOT = 48;
+const GATHER_ARGS_SLOT = 48;
 export const GATHER_ARGS = 8;
 if (GATHER_SLOTS.length > GATHER_ARGS_SLOT || GATHER_ARGS_SLOT + GATHER_ARGS * 2 > GATHER_TABLE_SLOTS) {
   throw new Error('visibilityGather: the column table outgrew its region');

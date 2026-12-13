@@ -24,7 +24,7 @@ import { packLiquidFunLightSlabs } from './liquidFunLightSplat.js';
 const INST = new Float64Array(4);
 
 export const LF_SPLAT_FLOATS = 4;
-export const LF_SPLAT_STRIDE = LF_SPLAT_FLOATS * 4;
+const LF_SPLAT_STRIDE = LF_SPLAT_FLOATS * 4;
 
 export class LiquidFunDensitySplat {
   /**

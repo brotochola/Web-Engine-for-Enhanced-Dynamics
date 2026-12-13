@@ -197,7 +197,7 @@ export function beginBodyDirtyDeferred() {
   dirtyDeferDepth++;
 }
 
-export function endBodyDirtyDeferred() {
+function endBodyDirtyDeferred() {
   dirtyDeferDepth--;
   if (dirtyDeferDepth === 0 && !batchOpen) flushPendingBodyDirty();
 }

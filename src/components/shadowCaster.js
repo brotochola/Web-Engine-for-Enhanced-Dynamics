@@ -686,7 +686,7 @@ for (const [name, instead] of Object.entries(GONE_METHODS)) {
 }
 
 /** The methods ShadowCaster's instances get (installed on the class below the component). */
-export const CASTER_METHODS = {
+const CASTER_METHODS = {
   /** The silhouette, for every light: a card on its base (CastSide.setSprite's options). */
   setSprite(options) {
     ShadowCaster.setSprite(this.index, options);

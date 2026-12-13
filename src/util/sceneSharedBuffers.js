@@ -434,7 +434,9 @@ function initializeBulletBuffers(scene) {
   );
   resetFreeList(freeListTop, freeList, maxBullets, 1);
 
-  createActiveAndPublishedLists(buffers, 'activeBulletsData', 'visibleBulletsData', maxBullets);
+  // DX-GPUBULLETS: the GPU draws every live bullet from its emit, so bullets have an active list and no visible one.
+  const BulletSlot = PoolSlotArray(maxBullets);
+  buffers.activeBulletsData = new SharedArrayBuffer((1 + maxBullets) * BulletSlot.BYTES_PER_ELEMENT);
 
   // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the particle worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.
@@ -461,7 +463,7 @@ function maxFramePieces(asset, max) {
  * @param {object} scene with its classes registered
  * @returns {number}
  */
-export function lightEmitterSlots(scene) {
+function lightEmitterSlots(scene) {
   let n = 0;
   const registered = scene.registeredClasses || [];
   for (let i = 0; i < registered.length; i++) {
@@ -740,7 +742,7 @@ export function sceneEntitySlots(registered) {
  * null when no type asks), whether the spatial workers find what moved themselves (E-615: no physics worker)]:
  * createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
  */
-export function spatialPublishSpec(scene) {
+function spatialPublishSpec(scene) {
   const { config } = scene;
   const workers = config.spatial?.numberOfSpatialWorkers | 0;
   if (!(workers > 0)) return null;
@@ -860,7 +862,7 @@ function customLayerRows(scene) {
 }
 
 /** The custom sprite layers with a render queue (initializeSceneLayers first): [{ layerId, maxItems }] in id order. */
-export function customLayerQueueSpecs() {
+function customLayerQueueSpecs() {
   const out = [];
   const layerMetas = Layer._metadata?.layers || [];
   for (let i = 0; i < layerMetas.length; i++) {

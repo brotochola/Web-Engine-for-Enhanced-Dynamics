@@ -16,6 +16,9 @@
 // awnings) is drawn and lit but not cast as wall; a pitched roof is cut flat at the eaves (the barn shows it next to its
 // render); an L-shaped plan keeps the wing its front edge draws.
 //
+// Each building's collider is the footprint its picture shows (collider.fitToFootprint(), DX-FOOTCOLLIDER): the white
+// walkers wander between them and stop at the drawn walls (the debug UI's physics view draws the polygons over the pictures).
+//
 // Controls:
 //   drag              a building or a street lamp: move it on the floor
 //   wheel / right drag  zoom / pan
@@ -28,13 +31,16 @@
 //   ?sunShading=painted   the engine's default sun shading (painted light kept), not this demo's whole shading by normals
 //   ?tour=1          the sun turns by itself (films)
 //   ?plans=1         start with the 3D world's solids drawn (the inferred plans)
+//   ?walkers=0       no walkers (default 10)
+//   ?concave=1       each building's collider is its exact plan in convex pieces (fitToFootprint({ concave: true })),
+//                    not one convex polygon: the corner house's bays
 //   ?sunAngle=215 ?sunHeight=40 ?sunStrength=1   the sun to start with
 //   ?backend=webgpu
 
 import WEED from '/src/index.js';
 import { BENCH_ASSETS, benchSheetSpec } from '../lightBenchScene/benchAssets.js';
 
-const { Scene, GameObject, SpriteRenderer, ShadowCaster, LightEmitter, Collider, Camera, Sun, Keyboard, Mouse, LAYER_KIND, enums } = WEED;
+const { Scene, GameObject, SpriteRenderer, ShadowCaster, LightEmitter, Collider, RigidBody, Transform, Camera, Sun, Keyboard, Mouse, LAYER_KIND, enums } = WEED;
 const { ShapeType } = enums;
 
 const param = (name) => WEED.params?.get(name) ?? null;
@@ -106,7 +112,7 @@ const MSG_MOVE = 1;
  * footprint (inferred, or a render's) casts its solid by default.
  */
 export class Building extends GameObject {
-  static components = [SpriteRenderer, ShadowCaster];
+  static components = [SpriteRenderer, ShadowCaster, Collider, RigidBody];
 
   onSpawned({ building = 0 } = {}) {
     const b = BUILDINGS[building];
@@ -114,10 +120,65 @@ export class Building extends GameObject {
     this.spriteRenderer.anchorX = b.anchorX;
     this.spriteRenderer.anchorY = b.anchorY;
     this.setAnimation(b.animation);
+    // Its walls stop bodies where the picture draws them: the polygon it stands on, read from the picture.
+    this.rigidBody.static = 1;
+    this.collider.fitToFootprint({ concave: CONCAVE });
   }
 
   onMessage(data) {
     if (data[0] === MSG_MOVE) this.setPosition(data[1], data[2]);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Walkers: something that bumps into the buildings' colliders
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** ?concave=1: the buildings' exact plans, in convex pieces of the fixture pool. */
+const CONCAVE = param('concave') === '1';
+const WALKERS = Math.round(numberParam('walkers', 10, 0, 100));
+const WALKER_RADIUS = 9;
+const WALKER_SPEED = 110;
+/** Where a walker picks its next goal: the street around the row of buildings. */
+const WALK_AREA = { x0: 320, x1: 2180, y0: 420, y1: 1100 };
+
+/** A white ball that walks to a goal on the street and picks another every few seconds, around whatever stands between. */
+export class Walker extends GameObject {
+  static components = [SpriteRenderer, Collider, RigidBody];
+
+  _seed = 1;
+  _goalX = 0;
+  _goalY = 0;
+  _left = 0;
+
+  onSpawned() {
+    this.setSprite('_whiteCircle');
+    this.setDisplaySize(WALKER_RADIUS * 2, WALKER_RADIUS * 2);
+    this.collider.shapeType = ShapeType.Circle;
+    this.collider.radius = WALKER_RADIUS;
+    this.rigidBody.fixedRotation = 1;
+    this._seed = this.index * 7919 + 17;
+    this._left = 0;
+  }
+
+  /** A number in [0, 1) of this walker's own sequence. */
+  _random() {
+    this._seed = (this._seed * 1103515245 + 12345) % 2147483648;
+    return this._seed / 2147483648;
+  }
+
+  tick(dtRatio) {
+    this._left -= dtRatio / 60;
+    if (this._left <= 0) {
+      this._goalX = WALK_AREA.x0 + this._random() * (WALK_AREA.x1 - WALK_AREA.x0);
+      this._goalY = WALK_AREA.y0 + this._random() * (WALK_AREA.y1 - WALK_AREA.y0);
+      this._left = 3 + this._random() * 4;
+    }
+    const dx = this._goalX - Transform.x[this.index];
+    const dy = this._goalY - Transform.y[this.index];
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 4) this.setVelocity(0, 0);
+    else this.setVelocity((dx / d) * WALKER_SPEED, (dy / d) * WALKER_SPEED);
   }
 }
 
@@ -196,6 +257,8 @@ export class IsometricPrismScene extends Scene {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
     logic: { numberOfLogicWorkers: 1 },
+    // Seen from above: nothing falls. The buildings' colliders are their footprints, the walkers stop at them.
+    physics: { gravity: { x: 0, y: 0 }, maxFixturePoolSize: CONCAVE ? 32 : 0 },
     particle: { maxParticles: 0, decals: false },
     // The y-sort puts a lamp in front of or behind a building.
     renderer: { backend: param('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
@@ -219,6 +282,7 @@ export class IsometricPrismScene extends Scene {
   static entities = [
     [Building, BUILDINGS.length],
     [StreetLamp, LAMP_SPOTS.length],
+    [Walker, Math.max(1, WALKERS)],
   ];
 
   static assets = {
@@ -276,6 +340,7 @@ export class IsometricPrismScene extends Scene {
       const spawned = StreetLamp.spawn({ x, y });
       if (spawned) this._things.push({ kind: 'lamp', index: spawned.index, x, y });
     }
+    for (let k = 0; k < WALKERS; k++) Walker.spawn({ x: WALK_AREA.x0 + ((k * 397) % (WALK_AREA.x1 - WALK_AREA.x0)), y: WALK_AREA.y1 - 40 });
   }
 
   update(dtRatio, deltaTimeMs) {

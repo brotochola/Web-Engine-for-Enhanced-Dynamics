@@ -9,10 +9,13 @@
  *   - walking (N-526): moving's x, y and velocity, and setAnimationSpeed to a speed that moves by more than 1/64 most
  *     frames, as littleCity's people set theirs from their speed every tick: each such call re-anchors the animation
  *     clock (animationClock.js clockRetimeRaw), which reads the sim clock, bound here and set once a frame as the main
- *     thread does.
+ *     thread does;
+ *   - axes (E-470): x and y, then vx, vy and angularVelocity one by one to new values, setAnimationSpeed to the same
+ *     value as the frame before (its early-out);
+ *   - axesSame (E-470): each of those to the value it already has.
  * The checksum folds the columns and the dirty flags after a fixed number of frames.
  *
- *   node tests/bench/setterMicrobench.mjs [--n 4096] [--output path]
+ *   node tests/bench/setterMicrobench.mjs [--n 4096] [--cases moving,axes] [--output path]
  *   node tests/bench/setterMicrobench.mjs --go src/core/gameObject.other.js
  * --go times the setters of another gameObject.js in this tree's src/core (a copy of another build, so its relative
  * imports are this tree's): two builds of the setters compare in alternating processes of one tree.
@@ -118,6 +121,35 @@ function frameMoving(entities, f) {
   }
 }
 
+/** One frame of the `axes` case (E-470): the one-value body setters to new values, the speed to the same one. */
+function frameAxes(entities, f) {
+  const n = entities.length;
+  const t = (f & 1023) * 0.37;
+  for (let i = 0; i < n; i++) {
+    const e = entities[i];
+    e.x = i * 0.5 + t;
+    e.y = i * 0.25 - t;
+    e.vx = t * 0.1;
+    e.vy = -t * 0.2;
+    e.angularVelocity = t * 0.01;
+    e.setAnimationSpeed(0.3 * 0.00277);
+  }
+}
+
+/** One frame of the `axesSame` case (E-470): the same setters, each given the value it already holds. */
+function frameAxesSame(entities) {
+  const n = entities.length;
+  for (let i = 0; i < n; i++) {
+    const e = entities[i];
+    e.x = i * 0.1;
+    e.y = i * 0.3;
+    e.vx = 0.7;
+    e.vy = -0.3;
+    e.angularVelocity = 0.3;
+    e.setAnimationSpeed(0.3 * 0.00277);
+  }
+}
+
 /** One frame of the `same` case: every setter given the value it already holds. */
 function frameSame(entities) {
   const n = entities.length;
@@ -136,6 +168,7 @@ function checksum(n) {
   h = Math.imul(h ^ checksumFloats(Transform.y, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumFloats(RigidBody.vx, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumFloats(RigidBody.vy, n), 16777619) >>> 0;
+  h = Math.imul(h ^ checksumFloats(RigidBody.angularVelocity, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumFloats(SpriteRenderer.animationSpeed, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumFloats(SpriteRenderer.alpha, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumInts(SpriteRenderer.renderDirty, n), 16777619) >>> 0;
@@ -155,12 +188,20 @@ async function main() {
   // N-237: the columns are bound once; each case starts from them reset.
   const entities = setupSetters(GameObject, n);
   Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
-  for (const name of ['moving', 'same', 'walking']) {
+  const frames = {
+    moving: () => frameMoving(entities, f++),
+    same: () => frameSame(entities),
+    walking: () => frameWalking(entities, f++),
+    axes: () => frameAxes(entities, f++),
+    axesSame: () => frameAxesSame(entities),
+  };
+  let f = 0;
+  const only = args.cases ? String(args.cases).split(',') : Object.keys(frames);
+  for (const name of only) {
     resetSetters();
     Time._setSimNow(1000);
-    let f = 0;
-    const one = name === 'moving' ? () => frameMoving(entities, f++)
-      : name === 'walking' ? () => frameWalking(entities, f++) : () => frameSame(entities);
+    f = 0;
+    const one = frames[name];
     // The flags the first frames set, cleared once: the checksum counts what CHECK_FRAMES frames mark after that.
     one();
     SpriteRenderer.renderDirty.fill(0);
@@ -173,15 +214,16 @@ async function main() {
   }
   const report = {
     feature: 'gameobject-setters',
-    functions: ['GameObject set x', 'set y', 'setVelocity', 'setAnimationSpeed', 'set alpha'],
+    functions: ['GameObject set x', 'set y', 'setVelocity', 'set vx', 'set vy', 'set angularVelocity', 'setAnimationSpeed', 'set alpha'],
     n,
     go: path.relative(path.resolve(import.meta.dirname, '../..'), goFile),
     cases,
   };
   if (args.output) writeReport(String(args.output), report);
   else {
-    console.log(JSON.stringify({ n, go: report.go, moving: cases.moving.opsPerSec, same: cases.same.opsPerSec,
-      walking: cases.walking.opsPerSec, sums }));
+    const ops = {};
+    for (const name of only) ops[name] = cases[name].opsPerSec;
+    console.log(JSON.stringify({ n, go: report.go, ...ops, sums }));
   }
 }
 

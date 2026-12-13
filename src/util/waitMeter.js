@@ -70,10 +70,10 @@ export const WAIT_METER_GLOBAL_KEY = GLOBAL_KEY;
 // past it summed over those, [WAIT_TOTAL_BIG] those 1 ms or more past it. Each worker's frame meters copy them to its
 // frame totals slot (frameTotals.js setWaitTotals).
 const TOTALS_KEY = '__weedWaitTotals';
-export const WAIT_TOTAL_WAITS = 0;
-export const WAIT_TOTAL_OVERRUNS = 1;
-export const WAIT_TOTAL_OVER_MS = 2;
-export const WAIT_TOTAL_BIG = 3;
+const WAIT_TOTAL_WAITS = 0;
+const WAIT_TOTAL_OVERRUNS = 1;
+const WAIT_TOTAL_OVER_MS = 2;
+const WAIT_TOTAL_BIG = 3;
 /** A wait that ends this little past its budget ended on time (the clock read after it, a spin's last turn). */
 export const WAIT_OVERRUN_SLACK_MS = 0.05;
 

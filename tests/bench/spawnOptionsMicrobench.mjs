@@ -105,8 +105,7 @@ class BulletDriver {
   checksum() {
     const bc = BulletComponent;
     const cols = [bc.x, bc.y, bc.startX, bc.startY, bc.prevX, bc.prevY, bc.vx, bc.vy, bc.speed, bc.bulletRotC,
-      bc.bulletRotS, bc.spriteRotC, bc.spriteRotS, bc.damage, bc.ownerId, bc.shooterEntityType, bc.textureId, bc.scale,
-      bc.alpha, bc.tint, bc.anchorX, bc.anchorY, bc.offsetY, bc.trailWidth, bc.layerMask, bc.active];
+      bc.bulletRotS, bc.damage, bc.ownerId, bc.shooterEntityType, bc.active];
     let h = 0;
     for (let k = 0; k < this._count; k++) {
       const i = this._spawned[k];

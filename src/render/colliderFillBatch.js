@@ -22,8 +22,8 @@ import {
   Buffer,
   BufferUsage,
   State,
-  TextureSource,
 } from '../vendor/pixi.min.js';
+import { rgba32FloatSource } from './dataTexture.js';
 import { whiteAtlasSource } from './atlasPages.js';
 
 import { MAX_POLYGON_VERTICES, ShapeType, SPRITE_TILE_MODE } from '../util/configDefaults.js';
@@ -73,7 +73,7 @@ export const FILL_ROW = Object.freeze({
 export const COLLIDER_FILL_FLOATS = R_BODY + 1;
 export const COLLIDER_FILL_STRIDE = COLLIDER_FILL_FLOATS * 4;
 /** E-452: the vec4 attributes a collider row is read as (aRow0..aRow3); its last 2 floats are aRow4, a vec2. */
-export const COLLIDER_ROW_VEC4 = COLLIDER_FILL_FLOATS >> 2;
+const COLLIDER_ROW_VEC4 = COLLIDER_FILL_FLOATS >> 2;
 /** Explicit mesh with per-vertex UVs. 18 collider floats plus uv0, uv1, uv2. */
 export const MESH_UV_FILL_FLOATS = R_UV2 + 2;
 export const MESH_UV_FILL_STRIDE = MESH_UV_FILL_FLOATS * 4;
@@ -593,7 +593,7 @@ function placeOnCollider(table, o, i, views) {
  * `out` (entityCount long); gen and stamp mark the ones taken. A batch builds it after a pack, its rows' only writer.
  * @returns {number} the entities listed
  */
-export function listMeshPoseEntities(instanceEntity, n, entityCount, gen, stamp, out) {
+function listMeshPoseEntities(instanceEntity, n, entityCount, gen, stamp, out) {
   let m = 0;
   let k = 0;
   while (k < n) {
@@ -687,7 +687,7 @@ export function meshPoseTableRows(entityCount) {
   return poseRows + ((poseRows + 3) >> 2);
 }
 
-export function meshFillPaintDirty(views) {
+function meshFillPaintDirty(views) {
   const ep = views.paintEpoch;
   if (ep) return (ep[0] | 0) !== (views.lastPaintEpoch | 0);
   const d = views.meshDirty;
@@ -1248,16 +1248,8 @@ export class FillBatchBase {
   /** @param {{ updateBuffer: (buffer: object) => unknown }|null} bufferSystem the renderer's: see _send */
   constructor(bufferSystem) {
     this._bufferSystem = bufferSystem;
-    this._poseSource = TextureSource.from({
-      resource: new Float32Array(4),
-      width: 1,
-      height: 1,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this._poseSource.uploadMethodId = 'external';
+    // 'external' on both backends: the pose table goes up through the worker's uploadRgba32Float.
+    this._poseSource = rgba32FloatSource(new Float32Array(4), 1, 1, true);
     this.poseTable = new Float32Array(256 * 4);
     // uploadPoseTable's state, declared here: written first at the first upload, it reshaped the batch mid-run (N-32).
     this._poseGen = new Int32Array(0);

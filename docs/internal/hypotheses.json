@@ -20269,20 +20269,21 @@
     {
       "id": "E-470",
       "title": "vx, vy, angularVelocity and setAnimationSpeed compare and store inline as set x and set y do since E-459: +5.0 % on Node's setter frame (4 rounds), -5.8 % on d8 16's (3 rounds), once bundle bytecode sizes are checked (they are 69 to 70 bytes from source, 73 to 77 after esbuild and terser, past the 75-byte heap-number rule)",
-      "status": "parked",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
+      "status": "kept-kernel",
+      "statusText": "Reopened by the owner 2026-12-13 and built (R-2641). Was parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
       "date": "2026-11-16",
       "area": "engine",
       "kind": "speed",
-      "result": "measured 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
+      "result": "Built 2026-12-13 (owner reopened): compare-inline with the follow-up a static of the class held (RigidBody._velocityStored...), bit literal, fround module const; source 65-66 bytes, bundles 70-71 (Node V8); Node setterMicrobench axes +3.8 % (6/8), axesSame +6.6 % (8/8). d8 16 check and the bundle in d8: the PC.",
+      "next": "The PC: checkBundleSetters with d8 16 on a fresh bundle (75 or under) and setterMicrobench axes in d8 16 against main; d8 slower again: back to parked.",
       "refs": [],
       "aliases": [
         "compare-inline velocity setters"
       ],
       "records": [
         "R-1217",
-        "R-2261"
+        "R-2261",
+        "R-2641"
       ]
     },
     {
@@ -24278,13 +24279,13 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "parked",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): 35 of its 40 items done by 2026-11-23; the rest (CR-17, CR-39, the rests of CR-5, CR-12, CR-21) low value against their risk. Before: Under way: of the plan's 40 items 35 were done by 2026-11-23, CR-27 dropped (R-1773), CR-28 gone before it, CR-36 stays; left CR-17 (pixiWorker's cold copies, after N-256), CR-39 (the physics worker as a module) and the rests of CR-5, CR-12 and CR-21",
+      "status": "open",
+      "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
       "kind": "refactor",
       "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
+      "next": "After SST-9 merges: CR-17 shader fetch table (pixiWorker _fetchEngineShaders) and pre-render pieces of CR-5/CR-21. CR-39 on the PC (Box2D glue with -sEXPORT_ES6 in the sibling repository).",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
         "REVIEW_PLAN.md#N-303"
@@ -24331,7 +24332,8 @@
         "R-1900",
         "R-1905",
         "R-2261",
-        "R-2432"
+        "R-2432",
+        "R-2645"
       ]
     },
     {
@@ -27808,7 +27810,7 @@
       "id": "N-500",
       "kind": "speed",
       "area": "render",
-      "status": "parked",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "A scene whose entities queue is empty never moves the keyed header's DRAWN (only the entity batch stores it), so its custom layers' marked rows are sent again every frame until an entity draws",
       "aliases": [
@@ -27818,11 +27820,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2261"
+        "R-2261",
+        "R-2650"
       ],
-      "result": "",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
+      "result": "Fixed 2026-12-13 (owner reopened): InstancedSpriteBatch.keyedEmptyFrame moves DRAWN on a frame with no entity rows (Pixi pack and pre-render pack modes), never while an all-marked ask is pending; keyedLayerBatches.test.js's two N-500 cases fail before.",
+      "statusText": "Reopened by the owner 2026-12-13 and fixed. Was parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
+      "next": "Done."
     },
     {
       "id": "N-501",
@@ -29462,7 +29465,7 @@
       "id": "DX-FOOTCOLLIDER",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "collider.fitToFootprint(): the collider from the footprint a picture shows (an isometricPrism sheet's inferred one, or the one a render's json brings), as one convex polygon of at most 8 vertices",
       "aliases": [
@@ -29473,8 +29476,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#DX-FOOTCOLLIDER"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2629"
+      ],
+      "result": "fitToFootprint() built: exact on the barn and the brick building, the corner house's hull 13.7 % larger; a body stops at the drawn wall in Box2D",
       "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2. The owner, 2026-12-10: the API as proposed, pictures loaded straight into a game before the editor, and nothing starts until he says so. A 10 x 3 m house whose lowest point is off the middle reads right from 5° to 75° (worst corner 0.16 m).",
       "next": "Wait for the owner's word. Then step 1, after the atlas's columns (N-567) are merged."
     },
@@ -29482,7 +29487,7 @@
       "id": "N-568",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "fitToFootprint({ concave: true }): a concave plan (an L, a bay) as a compound body, its outline triangulated and the triangles merged into convex pieces",
       "aliases": [
@@ -29492,8 +29497,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-568"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2630"
+      ],
+      "result": "Built: the corner house's 14 triangles merged to 4 pieces; exact cover, no catching at the seams in Box2D",
       "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER."
     },
@@ -29511,7 +29518,9 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-569"
       ],
-      "records": [],
+      "records": [
+        "R-2644"
+      ],
       "result": "",
       "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4. The owner, 2026-12-10: the json's footprint wins over the inferred one; the editor comes after the pictures loaded straight into a game.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER. The json-wins half can go first."
@@ -29520,7 +29529,7 @@
       "id": "N-570",
       "kind": "feature",
       "area": "assets",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The camera an isometric picture was drawn for, read from its square front corner (floor scale = sqrt of the two bottom edges' slopes), to warn when artCamera does not match",
       "aliases": [
@@ -29530,8 +29539,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-570"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2643"
+      ],
+      "result": "Built: the demo's pictures read 0.736, 0.498, 0.540; boxes within 6 %; a sheet more than 15 % off its camera warns once with the number",
       "statusText": "Filed 2026-12-10. The engine does not detect the angle: artCamera or the scene's camera says it. By hand on three pictures: 0.736 against 0.736, 0.505 against 0.5, 0.543 against 0.577 (bays on its front). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 5.",
       "next": "Wait for the owner's word. Low priority; needs nothing else."
     },
@@ -30435,7 +30446,8 @@
       ],
       "records": [
         "R-2493",
-        "R-2628"
+        "R-2628",
+        "R-2642"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11, in a talk over two games' tracers: no red, not lit (unshaded), no additive blend, no layer of their own in Predator; the CPU's ray from the last position to this one stays and the GPU is told when a bullet ended; the engine's default bullet is Predator's tracer; no garbage, paths unified. Plan only, nothing built. The API was shown to him in the talk: his OK before the merge.",
@@ -54586,6 +54598,110 @@
         "545d165c3",
         "27626eb28",
         "dc71b27e1"
+      ]
+    },
+    {
+      "id": "R-2641",
+      "date": "2026-12-13",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
+      "verdict": "kept-kernel",
+      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
+      "commits": [
+        "839ffe76",
+        "78157848"
+      ]
+    },
+    {
+      "id": "R-2629",
+      "date": "2026-12-13",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "collider.fitToFootprint(): the footprint a picture shows as one convex polygon",
+      "verdict": "kept",
+      "text": "collider.fitToFootprint() built (steps 1 and 2 of FOOTPRINT_COLLIDER_PLAN.md). Step 1: the footprint texture's row (already in every worker since the atlas's columns, N-567) holds in texel 0 the floor its y is in and the pivot an inferred footprint was read around; SpriteSheetRegistry.footprintOf reads it; a bake from before reads around the sprite's anchor. Step 2: footprintCollider.js (floor px to screen px by the picture's camera, the anchors' difference, scale and flip; a 2D convex hull, past 8 vertices the least-area corner goes) and Collider.fitToFootprint(i) / collider.fitToFootprint(). Tests in Node on the Isometric Prisms demo's three pictures packed as a scene packs them (barn45 4 vertices and brickBuilding 8, exact; cornerHouse hull 8 vertices, 13.7 % larger), on another anchor, scaled and mirrored, a render's json footprint either winding, a packed and a baked atlas alike, the 10 x 3 m house 85 % or more of its plan from 5° to 75°, and the shipped Box2D (12 balls rolled at the brick building stop at its walls, never more than 2 px in). The demo's buildings get colliders and ten walkers. Off the hot path (at spawn): no speed sitting. Kept. FOR THE PC: the demo with the physics debug view over the pictures, each polygon under its building's walls, the walkers going round them, on ?camera=iso and ?camera=pixel too.",
+      "commits": [
+        "9b9f8eadb",
+        "1d30887d2",
+        "3256759bf"
+      ]
+    },
+    {
+      "id": "R-2650",
+      "date": "2026-12-13",
+      "time": "02:25",
+      "timeFrom": "recorded",
+      "title": "N-500 fixed: an empty keyed frame moves DRAWN (keyedEmptyFrame), so the layers' marks no longer go again every frame",
+      "verdict": "kept-hygiene",
+      "text": "**N-500 fixed (reopened by the owner 2026-12-13): a keyed frame that gives the entity batch no rows now moves the keyed header's DRAWN, as a frame drawn does.** Before, the custom layers' and glows' marks counted from the last frame an entity drew, so their changed rows were marked and packed again every frame until one did. Commit 180c2651, branch claude/n500-empty-queue-drawn.\n\n- `InstancedSpriteBatch.keyedEmptyFrame()`: an owner (keyed, not a follower) with a frame of no rows stores DRAWN = keyedFrame through `_keyedDrawnNow`. This covers an empty entities queue, and an entity list with no rows (a frame of glow rows only). It does nothing while the batch waits for an all-marked frame (SINCE not 0) or when its marks count from past what its statics hold. A frame with rows answers those as before. An empty all-marked frame answers the ask.\n- Callers: `upload` when `_beginUpload` has no frame (Pixi pack mode), and pixiWorker's pre-render pack branch for a frame with no sprite rows (`packedN === 0`), which now sets keyedFrame and keyedBuffer first.\n- Why it is safe: nothing of the entity batch is sent in such a frame. A key that changed meanwhile is marked when it enters a queue again, because N-238 counts a key missing from the queue frame before as changed.\n\nTests: two new cases in keyedLayerBatches.test.js. Both fail before the fix and pass after. (1) DRAWN moves on through three frames with the entities queue empty and the layer drawing keyed, then through an empty list, pre-render mode's call, and never from a follower. (2) An empty frame leaves an all-marked ask standing until the frame asked for, then answers it. Node 4787/4788; the one failure is waitMeterParity's timing test under load, which passes alone. Demos 223/223.\n\nNo speed claim (no real scene has custom layers with an empty entities queue, R-2261). Nothing for the PC beyond the usual captures if a layer scene is run: customLayerStressScene with no entities should send nothing on still frames.",
+      "commits": [
+        "180c2651"
+      ]
+    },
+    {
+      "id": "R-2630",
+      "date": "2026-12-13",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "fitToFootprint({ concave: true }): concave plans as merged convex pieces",
+      "verdict": "kept",
+      "text": "fitToFootprint({ concave: true }) built (FOOTPRINT_COLLIDER_PLAN.md step 3). cleanOutline drops repeated and collinear vertices; convexPieces ear-clips (meshTriangulate.js) and merges neighbouring triangles while the piece stays convex and within 8 vertices (Hertel-Mehlhorn's greedy pass); the collider takes them through replacePolygonsFlat (physics.maxFixturePoolSize), a convex outline stays one makePolygon. The merge is kept: the corner house's inferred plan 14 triangles to 4 pieces, an L 2, a U 3. Tests (Node): exact cover without overlap of an L, a U, a comb, two stars and the corner house, both windings (areas to 1e-4, a grid of points each in exactly one piece); a pool of 0 or 1 keeps the convex hull and warns \"needs 2 slots\"; in the shipped Box2D a box pushed along each wall of the L past its seam keeps 90 % of its speed. Off the hot path: no speed sitting. Kept. FOR THE PC: the demo with ?concave=1 and the physics view: the corner house's bays as pieces, walkers entering the bays.",
+      "commits": [
+        "2f7b05309",
+        "b6dd6f75a",
+        "3763f9d35"
+      ]
+    },
+    {
+      "id": "R-2642",
+      "date": "2026-12-12",
+      "time": "23:26",
+      "timeFrom": "recorded",
+      "title": "Bullets: old CPU path deleted (step 3), looks and Predator guard checked",
+      "verdict": "kept",
+      "text": "Step 3 done (2b448cdb): the CPU bullet path is gone. Removed: bullet_row/trail_row and the B_* slots in preRenderEmit.c (wasm rebuilt), collectVisibleBullets and the visible bullet list (particle worker, buffers, panel), and 11 sprite columns of BulletComponent. The _bulletTrail builtin stays until the baked atlases are made again.\nChecks: node 4772/0 (4790/0 after pulling PR 46), demos 223/0. bulletStressScene headless, 5 s: 60 fps, no errors; particle STEP_MS 4.13, pre-render 1.21 (wait 1.00).\nLooks, step 1-2 (films, 18 runs): GTX 1650 and Radeon, WebGL and WebGPU, day and night, all drawn with no errors; white head, yellow body that fades. Streaks are faint on light ground.\nPredator guard ABAB (d4127c88 vs ee759602, 4 pairs): neutral. logic 0.565 -> 0.535, spatial 3.249 -> 3.295, physics 1.146 -> 1.215, renderer 1.048 -> 1.040, particle 0.092 -> 0.086, pre-render 1.753 -> 1.794 ms; 60 fps on both."
+    },
+    {
+      "id": "R-2643",
+      "date": "2026-12-13",
+      "time": "02:25",
+      "timeFrom": "recorded",
+      "title": "The camera a picture was drawn for, read from its square front corner, warns at load",
+      "verdict": "kept",
+      "text": "N-570 built: floorScaleFromCorner reads the floorScaleY an isometric picture was drawn for from its inferred footprint's square front corner (sqrt of its two floor edges' screen slopes; independent of the camera the footprint was read with), and an isometricPrism sheet warns once at load when the median over its frames is more than 15 % (ART_CAMERA_SLACK) from the camera it is read with, naming the number read and the artCamera to write. Node: the demo's pictures read 0.736, 0.498, 0.540 (by hand 0.736, 0.505, 0.543; their artCameras 0.736, 0.5, 0.577, so all silent); boxes drawn with floorScaleY 0.3, 0.5, 0.577, 0.736 turned 10 to 80 degrees read within 6 %; 2:1 art in a barn-camera scene warns \"about 0.50\", the same with its artCamera or in a 2:1 scene is silent. Load time only. Kept.",
+      "commits": [
+        "015f95eeb",
+        "b04d6764f"
+      ]
+    },
+    {
+      "id": "R-2644",
+      "date": "2026-12-13",
+      "time": "02:36",
+      "timeFrom": "recorded",
+      "title": "A footprint written in the json wins over the inferred one (the editor's half waits)",
+      "verdict": "kept",
+      "text": "N-569, the engine's half: a footprint written in the sheet's json wins over the inferred one (the owner's decision of 2026-12-10). A frame's entry may now hold its own `footprint` (the format an editor saves), which wins over meta.footprints by its place; on an isometricPrism sheet it is read as the inferred one (around the frame's pivot, on its art's floor), so the light's columns and fitToFootprint take it; height and maps stay inferred. Node tests: inferred stands without one; the frame's own and meta.footprints win; a broken one is ignored; fitToFootprint follows it on another sprite anchor. The demo's goldens (no written footprint) unchanged. The visual editor's half is not built: the editor (visual_editor branch, PR 9, the owner's) is not on main. Status stays open for that half. FOR THE PC / the editor branch: draw footprintOf's polygon over the placed sprite with ED-20's handles and save the moved vertices as the frame's footprint.",
+      "commits": [
+        "20e9cd7e7"
+      ]
+    },
+    {
+      "id": "R-2645",
+      "date": "2026-12-13",
+      "time": "02:44",
+      "timeFrom": "recorded",
+      "title": "N-303 reopened (owner, 2026-12-13): CR-17's data textures, the debug overlay's copies, 160 unused exports, frameTotals' window helpers to tests/bench (PRs 45, 48, 50, 52); src/ about 240 lines lighter, kept as hygiene",
+      "verdict": "kept-hygiene",
+      "text": "**N-303 reopened by the owner (2026-12-13): four more cold reductions merged (PRs 45, 48, 50, 52), src/ about 240 lines lighter, kept as hygiene; no speed claim and none measured (cold code, cloud Node).** A fresh scan of main first: the earlier campaign had left almost no dead code.\n\n**The scan (main ee759602, 2026-12-13).** src/ read 115 125 code lines (codeSize.mjs; features merged since R-2432's 114 798).\n- Top-level declarations parsed with acorn, then searched by whole word over src, demos, tests, scripts, types and docs:\n  - none dead in production but createPhysicsApi (a classic script's global);\n  - about 190 lines used only by tests, most of them warn resets and module-state peeks that must stay with their module.\n- Class methods: none whose only mention is its definition.\n- Fields written and never read: 13, most of them Pixi's own (cullable, renderPipeId) or in files kept for SST-9 (scene.js, pre-render's init).\n- Clone scan (windows of 8 normalized lines): 134 runs, about 1 600 lines.\n  - Almost all of them are the deliberate hot copies the plan keeps: spatial's inline bounds, logic's tick pairs, the fill batches' per-entity loops, the splats, the physics glue's child walks, the decoration screen tests.\n  - The rest are copies of argument lists.\n\n**Merged.** Lines are src/ only, from git diff --shortstat.\n- PR 45, CR-17's data textures (14d9f4e5, +76 / -177):\n  - rgba32FloatSource (src/render/dataTexture.js) makes the renderer's ten rgba32float data textures;\n  - the worker's uploadRgba32Float sends their texels up on either backend for the seven call sites that chose the backend themselves;\n  - same options, upload ids and labels; dataTexture.test.js covers it.\n- PR 48, the debug overlay (419191183, 4b78368b1, 3bf6f7872, +42 / -107):\n  - one polygon trace and one vector stroke in physicsDebugRenderer (a new test pins the vector paths point by point, on the old code and the new);\n  - the panels import the stats tables from workersUtils, not statsCollector's re-export;\n  - three dead fields go.\n- PR 50, unused exports (dd20b1173, +161 / -161): 160 names lose an export that no other file imports.\n  - Each is still used in its module.\n  - Left alone: the particle and bullet files of PRs 36-42, and the public API (index.js, weedNames.js, types, guide).\n- PR 52, CR-12 (fb18dc8c, src +4 / -77, tests +94): frameTotals' totalsWindow and formatHistMs move to tests/bench/frameTotalsWindow.mjs.\n  - Only the benches and tests used them.\n  - The bench module imports nothing from src/, so the bench page still loads against an old baseline src/; a test checks that its histogram constants agree.\n  - A headless bench run printed every worker's exact window.\n\n**Count.** src/ 115 125 -> 115 090 code lines on main after the four (codeSize.mjs, with other agents' features merged in between). The four PRs alone: +283 / -522 lines of src/ diff, about 240 net, 77 of them moved to tests/.\n\n**Checks.** Each PR: npm run test:node green, apart from three timing tests that failed once on the loaded 4-core machine and passed alone (spatialTailStartOn, timeScale, visibleListTear); npm run test:demos 223/223; bundles built (PRs 45, 50); check:types green (PR 50). The git hooks cannot run in the cloud, so there was no version bump.\n\n**Left of N-303.**\n- CR-17's shader fetch table: pixiWorker _fetchEngineShaders, 37 fetches, about 70 lines. It is worker init code, which SST-9 (workers kept across scene changes) is changing; do it after SST-9 merges, together with bundleEngineShaders.test.js, which matches the fetch literals.\n- CR-17's render-into-target and display-sprite boilerplate, and the WGSL layout builder: not re-checked this round.\n- CR-21's and CR-5's pre-render pieces (three never-read warn flags, _wallRowsKept, the null emitLayout fallbacks): pre-render init and reset, also after SST-9.\n- CR-39 (the physics worker as a module, about 700 lines): needs Box2D's glue rebuilt with -sEXPORT_ES6 in the sibling repository, so it goes to the PC.\n- What a further pass could still take is mostly copies of argument lists (physicsApi's particle group creators) and small cold copies (decal stamps, the two anim components' schemas); each is worth tens of lines.\n\n**For the PC.**\n- CR-39: rebuild box2dWasm with -sEXPORT_ES6 in the sibling repository; the plan's gate is Predator plus ballsHeavyStressScene, contactDrainStressScene and liquidFunStressScene (physics), npm run test:bundle, and the isolation service worker's path.\n- PR 45, optional: compareCaptures on Predator, WebGL and WebGPU, should read identical (same textures, same uploads).",
+      "commits": [
+        "14d9f4e5e",
+        "419191183",
+        "4b78368b1",
+        "3bf6f7872",
+        "dd20b1173",
+        "fb18dc8cd"
       ]
     }
   ],

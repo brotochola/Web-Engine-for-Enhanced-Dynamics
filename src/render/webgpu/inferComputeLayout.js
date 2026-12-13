@@ -180,7 +180,7 @@ function hasStorageOrTexture(groups) {
 }
 
 /** Insert prelude `params` at @group(0) @binding(0) if missing. */
-export function mergePreludeParams(groups) {
+function mergePreludeParams(groups) {
   const out = [];
   const src = groups && groups.length ? groups : [];
   for (let g = 0; g < src.length; g++) out.push(src[g].slice());

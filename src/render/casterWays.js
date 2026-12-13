@@ -17,12 +17,12 @@ export const CASTER_WAYS_TEX_ROW = 1024;
 export const CASTER_WAYS_TEX_SHIFT = 10;
 
 /** The records' texture rows for `keys` keys (1 at least). */
-export function casterWaysTextureRows(keys) {
+function casterWaysTextureRows(keys) {
   return Math.max(1, Math.ceil(Math.max(0, keys | 0) / CASTER_WAYS_TEX_ROW));
 }
 
 /** 1 when a record's first word is a lathe's for the sun or the lamps (DX-LATHE: its kind CASTER_WAY_LATHE), else 0. */
-export function wayIsLathe(w0) {
+function wayIsLathe(w0) {
   return (w0 & CASTER_WAY_SET) !== 0 && ((w0 & 7) === CASTER_WAY_LATHE || ((w0 >>> 3) & 7) === CASTER_WAY_LATHE) ? 1 : 0;
 }
 

@@ -9,7 +9,7 @@
 export const MESH_POSE_FLOATS = 4;
 const HEADER_BYTES = 16;
 
-export function meshPoseListBytes(capacity) {
+function meshPoseListBytes(capacity) {
   const n = capacity | 0;
   return HEADER_BYTES + n * 4 + n * MESH_POSE_FLOATS * 4;
 }

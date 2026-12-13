@@ -341,7 +341,7 @@ export const LINE_CASES = [
     fix: 'BUFFER_SIZE_PER_WORKER 32 f32 (128 B), as SPATIAL_STATS\' 64 B',
   },
   {
-    id: 'publishedListHeaders', buffer: 'sab.visibleDecorationsData, sab.visibleBulletsData', bytes: '0..7 of each',
+    id: 'publishedListHeaders', buffer: 'sab.visibleDecorationsData', bytes: '0..7',
     words: '[0] published (the particle worker), [1] reading (pre-render) in one 8 B; both load both each frame',
     parties: { particle: 1, reader: 2 },
     lines: 2,

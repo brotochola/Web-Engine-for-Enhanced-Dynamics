@@ -11,7 +11,7 @@ import { AtlasFrame } from './packedFrame.js';
 import { exportedFrame } from './atlasFrames.js';
 import { readImagePixels } from './canvas2d.js';
 import { scanFrames } from './frameScan.js';
-import { inferPrism, prismMapsFor } from './prismInference.js';
+import { floorScaleFromCorner, inferPrism, prismMapsFor } from './prismInference.js';
 
 /**
  * @typedef {{ data: Uint8ClampedArray | Uint8Array, x: number, y: number, width: number, height: number }} ReadPixels a
@@ -209,6 +209,10 @@ function prismSheet(sheetName, pixels, ownMaps, artCamera, { sceneFloorScaleY, s
     spec: { anchorX: 0.5, anchorY: 1, floorScaleY, heightScaleY },
     // The frames seen front-on (N-571), named in one warning once the sheet is read.
     frontOn: [],
+    // N-570: the floorScaleY each frame's front corner says it was drawn for, and whether the camera it is read with is
+    // the sheet's own (artCamera) or the scene's.
+    readFloors: [],
+    ownCamera: artCamera !== null,
   };
 }
 
@@ -222,7 +226,32 @@ function prismFootprint(prism, pixels, { frame, pivot }, whole, trim, name) {
   spec.anchorY = ((pivot ? pivot.y : 1) * whole.h - whole.y) / frame.h;
   const found = inferPrism(pixels, frame, trim, spec, maps);
   if (found !== null && found.frontOn === true) prism.frontOn.push(name);
+  if (found?.footprint) {
+    const read = floorScaleFromCorner(found.footprint, spec.floorScaleY);
+    if (read > 0) prism.readFloors.push(read);
+  }
   return found?.footprint ?? null;
+}
+
+/**
+ * N-570: how far the camera a sheet's frames say they were drawn for (their square front corners' median) may be from the
+ * one they are read with before the sheet warns: the demo's corner house, its bays on its front, reads 0.540 for its 0.577
+ * (6 %); a 2:1 picture read with the barn's camera is 47 % off.
+ */
+export const ART_CAMERA_SLACK = 0.15;
+
+/** N-570: one warning when a sheet's pictures read as drawn for another camera than the one they are read with. */
+function warnArtCamera(sheetName, { readFloors, ownCamera, spec }) {
+  if (readFloors.length === 0) return;
+  const sorted = readFloors.slice().sort((a, b) => a - b);
+  const read = sorted[sorted.length >> 1];
+  const used = spec.floorScaleY;
+  if (Math.abs(read / used - 1) <= ART_CAMERA_SLACK) return;
+  const pitch = Math.round((Math.asin(Math.min(1, read)) * 180) / Math.PI);
+  console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism reads its pictures with floorScaleY ${used.toFixed(3)} ` +
+    `(${ownCamera ? 'its artCamera' : 'the scene\'s camera'}), but their front corners, if square, were drawn for about ` +
+    `${read.toFixed(3)} (a camera ${pitch}° above the floor). If the art was drawn for another camera, say it: ` +
+    `artCamera: { floorScaleY, heightScaleY } on the sheet's json meta or its spritesheets entry.`);
 }
 
 /** N-571: one warning for a sheet's frames seen front-on, naming them (the first few) and the ways out. */
@@ -268,6 +297,8 @@ export async function readSheet(sheet, config, options) {
 
   // DX-SHADOW3D: each frame's footprint (floor px around its anchor), when its json has them: a render's solid sweeps its
   // cells north to it (sunShadowMap.js); and how its renders cast the sun's shadow: 'sprite', their card; else their solid.
+  // N-569: a frame's entry may hold its own (`footprint`), which wins over meta.footprints and over an inferred one; on an
+  // isometricPrism sheet it is read as the inferred one is, around the frame's pivot on its art's floor.
   const footprints = meta.footprints ?? meta.light3d?.footprints;
   const sunCard = (meta.shadowCast?.sun ?? meta.light3d?.cast?.sun) === 'sprite';
   const renderDirections = isRenderDirections(config.directions ?? sheet.directions);
@@ -298,9 +329,22 @@ export async function readSheet(sheet, config, options) {
       if (!sheet.pieces) frame.lathe = latheProfileOf(opaque, whole.w, whole.h, frame.base);
       frame.setTexels(scan);
     }
+    // N-569: a footprint written in the json (the frame's own `footprint`, else meta.footprints by its place) wins over an
+    // inferred one: a picture does not show its back, and a hand can correct it. The prism's height and maps stay inferred.
+    const written = readFootprint(data.footprint) ?? (Array.isArray(footprints) ? readFootprint(footprints[ordinal]) : null);
     if (prism !== null) frame.footprint = prismFootprint(prism, pixels, data, whole, trim, name);
     frame.prism = frame.footprint !== null;
-    if (!frame.prism && Array.isArray(footprints)) frame.footprint = readFootprint(footprints[ordinal]);
+    if (frame.prism && written !== null) frame.footprint = written;
+    if (frame.prism) {
+      // DX-FOOTCOLLIDER: read around the frame's pivot (else the sprites' default), on the floor of the camera it was read with.
+      frame.footprintFloor = prism.spec.floorScaleY;
+      frame.footprintAnchorX = data.pivot ? data.pivot.x : 0.5;
+      frame.footprintAnchorY = data.pivot ? data.pivot.y : 1;
+    } else if (written !== null) {
+      frame.footprint = written;
+      // A render's: around the anchor its entity draws it on, on its art's floor, else the scene's.
+      frame.footprintFloor = artCamera !== null ? artCamera.floorScaleY : options.sceneFloorScaleY > 0 ? options.sceneFloorScaleY : 1;
+    }
     frame.unshaded = unshaded;
     frame.sunCard = sunCard;
     frame.renderDirections = renderDirections;
@@ -314,6 +358,7 @@ export async function readSheet(sheet, config, options) {
     sheet.frames.push(frame);
   });
   if (prism !== null && prism.frontOn.length > 0) warnFrontOn(sheet.name, prism.frontOn);
+  if (prism !== null) warnArtCamera(sheet.name, prism);
   const turned = kept.findLast(({ data }) => data.rotated === true);
   if (turned) console.warn(`[assets] "${sheet.name}": ${turned.name} lies turned in the sheet (rotated: true), and frames are drawn as they lie. Export it without rotation.`);
   for (const [name, names] of animations ?? []) sheet.addAnimation(name, names.map((frameName) => byName.get(frameName)));

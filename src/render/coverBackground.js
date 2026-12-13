@@ -26,7 +26,7 @@ export function normalizeWorldParallax(parallax) {
   return { x: n, y: n };
 }
 
-export function normalizeCoverParallax(parallax) {
+function normalizeCoverParallax(parallax) {
   if (parallax != null && typeof parallax === 'object') {
     const x = Number.isFinite(parallax.x) ? parallax.x : COVER_BG_DEFAULT_PARALLAX;
     const y = Number.isFinite(parallax.y) ? parallax.y : x;

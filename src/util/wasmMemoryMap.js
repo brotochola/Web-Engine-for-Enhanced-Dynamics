@@ -515,10 +515,10 @@ export const CUSTOM_COLLECTOR_ROW_BYTES = 29;
 export const EMIT_ADOBE_MAX_ASSETS = 256;
 export const EMIT_ADOBE_ASSET_BYTES = 48;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
-export const PIXI_KEYED_ROW_BYTES = 64;
+const PIXI_KEYED_ROW_BYTES = 64;
 
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
-export const EMIT_ROOT_KEYED_BYTES = 36;
+const EMIT_ROOT_KEYED_BYTES = 36;
 
 /** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
 export const EMIT_DECO_KEYED_BYTES = 32;
@@ -527,10 +527,10 @@ export const EMIT_DECO_KEYED_BYTES = 32;
  * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM
  * phase 4's animation record or the depth term and the texture's float bits).
  */
-export const PIXI_KEYED_TEX_BYTES = 12;
+const PIXI_KEYED_TEX_BYTES = 12;
 
 /** E-492: a key's held words, what the renderer's statics hold for it (gpuPack.c KEYED_HELD_WORDS u32). */
-export const PIXI_KEYED_HELD_BYTES = 48;
+const PIXI_KEYED_HELD_BYTES = 48;
 
 /**
  * E-177: the keyed frames' resync header, u32 words. Pixi raises REQUEST when its statics texture may miss a change (its

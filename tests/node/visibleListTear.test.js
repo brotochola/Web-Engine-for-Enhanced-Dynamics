@@ -11,7 +11,6 @@ import { Worker } from 'node:worker_threads';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Layer } from '../../src/core/layer.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
-import { buildBulletScene, bulletWorkerInit } from '../helpers/bulletWorker.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 // The race runs until the reader has seen the list change this many times (a few hundredths of a second when the
@@ -41,42 +40,33 @@ function classify(pre, marks, sizes, seen, gen) {
   return in0 ? 0 : in1 ? 1 : -1;
 }
 
-function componentOf(kind) {
-  return kind === 'decorations' ? 'DecorationComponent' : 'BulletComponent';
-}
-
-/** The writer's buffers for `kind`, as sceneWorkerBootstrap hands them over. */
-function writerBuffers(scene, kind) {
+/** The writer's buffers, as sceneWorkerBootstrap hands them over. */
+function writerBuffers(scene) {
   const b = scene.buffers;
-  const Component = componentOf(kind);
-  const common = { component: b.componentData[Component], componentByte: b.componentDataByte?.[Component] | 0 };
-  if (kind === 'decorations') {
-    return {
-      ...common,
-      freeList: b.decorationFreeList,
-      freeListTop: b.decorationFreeListTop,
-      active: b.activeDecorationsData,
-      activeLock: b.activeDecorationsLock,
-      visible: b.visibleDecorationsData,
-    };
-  }
-  return { init: bulletWorkerInit(scene) };
+  return {
+    component: b.componentData.DecorationComponent,
+    componentByte: b.componentDataByte?.DecorationComponent | 0,
+    freeList: b.decorationFreeList,
+    freeListTop: b.decorationFreeListTop,
+    active: b.activeDecorationsData,
+    activeLock: b.activeDecorationsLock,
+    visible: b.visibleDecorationsData,
+  };
 }
 
-/** A pre-render worker bound to the scene's `kind` buffers by its own init path, with an empty collector of `n` rows. */
-async function bootReader(scene, kind, n) {
+/** A pre-render worker bound to the scene's decoration buffers by its own init path, with an empty collector of `n` rows. */
+async function bootReader(scene, n) {
   const b = scene.buffers;
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort: false }, lighting: {} }, true);
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const Component = componentOf(kind);
+  const Component = 'DecorationComponent';
   await quietly(() =>
     pre.initializeCommonBuffers({
       config: scene.config,
       globalEntityCount: scene.totalEntityCount,
-      ...(kind === 'decorations'
-        ? { maxDecorations: n, visibleDecorationsData: b.visibleDecorationsData }
-        : { maxBullets: n, visibleBulletsData: b.visibleBulletsData }),
+      maxDecorations: n,
+      visibleDecorationsData: b.visibleDecorationsData,
       buffers: {
         componentData: { [Component]: b.componentData[Component] },
         componentDataByte: { [Component]: b.componentDataByte?.[Component] | 0 },
@@ -99,17 +89,16 @@ async function bootReader(scene, kind, n) {
   return pre;
 }
 
-/** The race for one pool: the writer thread, then the reader here until CHANGES or RACE_MS; what it saw. */
-async function race(t, kind, scene) {
+/** The race: the writer thread, then the reader here until CHANGES or RACE_MS; what it saw. */
+async function race(t, scene) {
   const stop = new SharedArrayBuffer(4);
   const writer = new Worker(new URL('../helpers/visibleListWriter.mjs', import.meta.url), {
     workerData: {
-      kind,
       config: scene.config,
       n: N,
       views: VIEWS,
       stop,
-      buffers: writerBuffers(scene, kind),
+      buffers: writerBuffers(scene),
     },
   });
   const next = () =>
@@ -128,14 +117,11 @@ async function race(t, kind, scene) {
       return m;
     });
 
-    const pre = await bootReader(scene, kind, N);
-    const collect =
-      kind === 'decorations'
-        ? () => {
-            pre.visibleDecorationsCount = 0;
-            pre.collectVisibleDecorations();
-          }
-        : () => pre.collectVisibleBullets();
+    const pre = await bootReader(scene, N);
+    const collect = () => {
+      pre.visibleDecorationsCount = 0;
+      pre.collectVisibleDecorations();
+    };
     const seen = new Uint32Array(N);
     const done = next();
     writer.postMessage('go');
@@ -157,7 +143,7 @@ async function race(t, kind, scene) {
     }
     Atomics.store(new Int32Array(stop), 0, 1);
     const { frames } = await done;
-    t.diagnostic(`${kind}: ${reads} collects, ${frames} lists written, ${switches} changes of view seen, ${torn} torn`);
+    t.diagnostic(`decorations: ${reads} collects, ${frames} lists written, ${switches} changes of view seen, ${torn} torn`);
     return { reads, torn, switches, frames };
   } finally {
     Atomics.store(new Int32Array(stop), 0, 1);
@@ -169,7 +155,7 @@ async function race(t, kind, scene) {
 test('pre-render collects one whole decoration list while the particle worker writes the next', async (t) => {
   const scene = buildPoolScene({ decorations: N, world: [9000, 2000] });
   for (let k = 0; k < N; k++) assert.ok(DecorationPool.spawn({ x: 5 + k * 2, y: 100, sway: false }) >= 0);
-  const { reads, torn, switches, frames } = await race(t, 'decorations', scene);
+  const { reads, torn, switches, frames } = await race(t, scene);
   assert.equal(torn, 0, `${torn} of ${reads} collects were no view's list whole (${frames} writes)`);
   assert.ok(switches >= 30, `the reader saw the list change under it (${switches} times in ${reads} reads, ${frames} writes)`);
 });

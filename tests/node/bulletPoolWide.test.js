@@ -13,7 +13,6 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { Camera } from '../../src/core/camera.js';
 import { popFl4, popU16 } from '../../src/util/atomicFreeList.js';
 import { MAX_POOL_SLOTS } from '../../src/util/poolSlotWidth.js';
-import { publishedListBytes } from '../../src/util/publishedList.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { bootBulletWorker, buildBulletScene } from '../helpers/bulletWorker.mjs';
 
@@ -24,10 +23,9 @@ test('at 65 535 bullets the pool keeps its 16-bit free list and lists', async ()
   assert.equal(b.bulletFreeList.byteLength, n * 2);
   assert.equal(b.bulletFreeListTop.byteLength, 8);
   assert.equal(b.activeBulletsData.byteLength, (1 + n) * 2);
-  assert.equal(b.visibleBulletsData.byteLength, publishedListBytes(n), 'the visible list: three copies (N-112)');
   assert.ok(BulletPool.freeList instanceof Uint16Array && BulletPool._popSlot === popU16);
   const worker = await bootBulletWorker(scene);
-  assert.ok(worker.activeBulletsData instanceof Uint16Array && worker.visibleBulletsData instanceof Uint16Array);
+  assert.ok(worker.activeBulletsData instanceof Uint16Array);
 });
 
 test('200 000 bullets: 32-bit slots through the pool and the tick', async () => {
@@ -39,7 +37,7 @@ test('200 000 bullets: 32-bit slots through the pool and the tick', async () => 
   assert.equal(b.activeBulletsData.byteLength, (1 + n) * 4);
   assert.ok(BulletPool.freeList instanceof Uint32Array && BulletPool._popSlot === popFl4);
   const worker = await bootBulletWorker(scene);
-  assert.ok(worker.activeBulletsData instanceof Uint32Array && worker.visibleBulletsData instanceof Uint32Array);
+  assert.ok(worker.activeBulletsData instanceof Uint32Array);
 
   // Slow bullets (1 px/s: a lifespan's reach of 1 px, a ray of a 60th of one a tick) all over the world.
   const r = mulberry32(0x129b1);
@@ -73,8 +71,6 @@ test('200 000 bullets: 32-bit slots through the pool and the tick', async () => 
   const listed = new Uint8Array(n);
   for (let k = 1; k <= active[0]; k++) listed[active[k]]++;
   assert.ok(listed.every((c) => c === 1), 'each slot once');
-  // DX-GPUBULLETS: no visible list (the GPU draws bullets from their emits): it stays empty.
-  assert.equal(worker.visibleBulletsData[0], 0);
   // Despawn the slots past 65 535 and spawn them again.
   for (let i = 65536; i < n; i++) BulletPool.despawn(i);
   tick();

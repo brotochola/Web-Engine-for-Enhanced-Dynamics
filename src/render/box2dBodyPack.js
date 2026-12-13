@@ -16,7 +16,7 @@ import { snapshotColliderFeed } from '../util/layerFeed.js';
 export const BODY_FLOATS = 16;
 
 /** Reused pack result (no alloc in the hot loop). */
-export const PACK_OUT = { bodyCount: 0, vertCount: 0 };
+const PACK_OUT = { bodyCount: 0, vertCount: 0 };
 
 function writeBody(bodyData, bodyCount, x, y, c, s, hw, hh, kind, flags, velx, vely, w, vStart, vCount, prevX, prevY) {
   const b = bodyCount * BODY_FLOATS;

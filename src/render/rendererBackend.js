@@ -9,7 +9,7 @@ import { GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW } from './gpuQueueLayout
 import { lookPassesOf } from './lookPassConfig.js';
 import { pointwiseProblem } from './pointwisePass.js';
 
-export const RENDERER_BACKEND_WEBGL = 'webgl';
+const RENDERER_BACKEND_WEBGL = 'webgl';
 export const RENDERER_BACKEND_WEBGPU = 'webgpu';
 export function errorYSortInvalid(value) {
   return `WeedJS: config.renderer.ySort must be true or false. Got ${JSON.stringify(value)}.`;
@@ -90,7 +90,7 @@ export function resolveSpritePipeline(opts) {
 const WGSL_RE = /@(?:vertex|fragment|compute)\b/;
 const GLSL_RE = /(?:#version\s+\d+|gl_FragColor|gl_FragCoord|gl_Position|precision\s+(?:highp|mediump|lowp)\s+float|void\s+main\s*\()/;
 
-export function dialectLabel(dialect) {
+function dialectLabel(dialect) {
   if (dialect === 'wgsl') return 'WGSL';
   if (dialect === 'glsl') return 'GLSL';
   return 'unknown';
@@ -207,9 +207,9 @@ export async function resolveDefaultRendererBackend(config, shaderAssets = {}, e
 /** WebGPU's default maxStorageBufferBindingSize: every device binds at least this much. */
 export const WEBGPU_DEFAULT_STORAGE_BINDING = 134217728;
 /** The largest texture side WebGL2 GPUs the engine draws on all allow, which it counted on before it asked the GPU. */
-export const WEBGL_DEFAULT_TEXTURE_SIDE = 4096;
+const WEBGL_DEFAULT_TEXTURE_SIDE = 4096;
 /** WebGPU's default maxTextureDimension2D: every device allows at least this side. */
-export const WEBGPU_DEFAULT_TEXTURE_SIDE = 8192;
+const WEBGPU_DEFAULT_TEXTURE_SIDE = 8192;
 
 /**
  * The largest 2D texture side the scene's backend allows: the GPU's own (gpuLimits.js maxTextureSize), or the portable
@@ -428,25 +428,25 @@ export function errorLookMissing(layerName, asset) {
   );
 }
 
-export function errorComputeMissing(layerName, asset) {
+function errorComputeMissing(layerName, asset) {
   return new Error(
     `WeedJS: Layer "${layerName}" compute shader "${asset}" was not loaded. Add it to static.assets.shaders.`
   );
 }
 
-export function errorWebglCompute(layerName) {
+function errorWebglCompute(layerName) {
   return new Error(
     `WeedJS: Layer "${layerName}" uses a compute shader, which requires WebGPU. This scene has renderer.backend "webgl". Set renderer.backend to "webgpu", or remove shader.compute from that layer.`
   );
 }
 
-export function errorPathBodyMismatch(asset, path, extDialect, bodyDialect) {
+function errorPathBodyMismatch(asset, path, extDialect, bodyDialect) {
   return new Error(
     `WeedJS: Shader asset "${asset}" at ${path} does not match its contents (file looks like ${dialectLabel(extDialect)}, source looks like ${dialectLabel(bodyDialect)}). Fix the file or the path.`
   );
 }
 
-export function errorLookWrongBackend(layerName, asset, path, dialect, backend) {
+function errorLookWrongBackend(layerName, asset, path, dialect, backend) {
   if (dialect === 'wgsl' && backend === RENDERER_BACKEND_WEBGL) {
     return new Error(
       `WeedJS: Layer "${layerName}" look shader "${asset}" is WGSL (${path}), but renderer.backend is "webgl". Point that asset at a .frag GLSL file, or set renderer.backend to "webgpu".`
@@ -462,7 +462,7 @@ export function errorLookWrongBackend(layerName, asset, path, dialect, backend) 
   );
 }
 
-export function errorComputeNotWgsl(layerName, asset, path) {
+function errorComputeNotWgsl(layerName, asset, path) {
   return new Error(
     `WeedJS: Layer "${layerName}" compute shader "${asset}" must be WGSL. Got GLSL (${path}). Compute shaders only run on WebGPU.`
   );
@@ -475,7 +475,7 @@ export function errorCompileFailed(kind, asset, layerName, backendLabel, origina
   );
 }
 
-export function errorShaderMapMissingBackend(asset, backend) {
+function errorShaderMapMissingBackend(asset, backend) {
   return new Error(
     `WeedJS: Shader asset "${asset}" has no path for renderer.backend "${backend}". Use a string path or { webgl, webgpu }.`
   );

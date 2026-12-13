@@ -40,7 +40,7 @@ const MODULE_URL = typeof __WEED_BUILD_INPUTS__ === 'string' ? '' : import.meta.
  * The modules whose code decides a packed atlas's pixels and tables, relative to this one: in a source build the key holds
  * their text's hash. A bundle's key holds its build's hash (BUNDLE_BUILD).
  */
-export const ATLAS_CODE_MODULES = Object.freeze([
+const ATLAS_CODE_MODULES = Object.freeze([
   './atlasBuild.js',
   './sourceFrames.js',
   './packedFrame.js',
@@ -78,7 +78,7 @@ export const ATLAS_CODE_MODULES = Object.freeze([
  * Lowercase hex SHA-256 of bytes or a string.
  * @param {ArrayBuffer | ArrayBufferView | string} data
  */
-export async function sha256Hex(data) {
+async function sha256Hex(data) {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   let hex = '';
@@ -92,7 +92,7 @@ export async function sha256Hex(data) {
  * @param {object} options buildBigAtlas's options, and `lit` (pieceAssets.js)
  * @param {Array<{ name: string, unshaded?: boolean }>} builtins
  */
-export function atlasCacheOptions(options = {}, builtins = []) {
+function atlasCacheOptions(options = {}, builtins = []) {
   const pick = (k) => (options[k] !== undefined ? options[k] : ASSETS_DEFAULTS[k]);
   const h = Number(options.sceneHeightScaleY);
   const f = Number(options.sceneFloorScaleY);
@@ -183,7 +183,7 @@ export async function atlasCacheSlot(sources) {
  * @param {string} key
  * @returns {Promise<AtlasCacheEntry | null>}
  */
-export async function readAtlasCache(storage, origin, slot, key) {
+async function readAtlasCache(storage, origin, slot, key) {
   const cache = await storage.open(ATLAS_CACHE_NAME);
   const urls = entryUrls(origin, slot, key);
   const [fileResponse, mapsResponse] = await Promise.all([cache.match(urls.file), cache.match(urls.maps)]);

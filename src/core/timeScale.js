@@ -5,7 +5,7 @@
 import { memoryFence } from '../util/memoryFence.js';
 
 /** Index of the scale inside `clockData`. */
-export const TIME_SCALE_INDEX = 0;
+const TIME_SCALE_INDEX = 0;
 
 /**
  * Bytes of `clockData`: the scale (f32 at 0), the sim clock's sequence (i32 at 4: odd while a writer holds it), the

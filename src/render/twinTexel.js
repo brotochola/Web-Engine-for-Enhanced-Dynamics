@@ -299,7 +299,7 @@ fn twinWindow(tid: i32) -> vec4<f32> {
 `;
 
 /** The line a GLSL source holds where twinGlsl goes (faceMap.frag.glsl). */
-export const TWIN_MARK_GLSL = '// weed:twin\n';
+const TWIN_MARK_GLSL = '// weed:twin\n';
 
 /**
  * A GLSL source with twinGlsl (the current format's) in place of its TWIN_MARK_GLSL line.

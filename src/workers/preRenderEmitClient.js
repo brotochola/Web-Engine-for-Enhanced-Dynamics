@@ -1,9 +1,8 @@
 // The WASM emit (E-76 W4a, E-112): loads preRenderEmit.wasm onto the render-queue memory, where the scene
 // keeps every column pre-render's emit reads (the SpriteRenderer, ShadowCaster and DecorationComponent
 // blocks, both queue buffers, the collector, the animation state; see renderQueueMemoryRegions). emit_rows
-// writes the full emit's sprite and decoration rows with the JS's bits (W4d: the bullet and trail rows too, when
-// BulletComponent is in the memory, writeEmitBulletColumns; the glow rows when LightEmitter is, writeEmitGlowColumns; the
-// LiquidFun rows when its render buffer is,
+// writes the full emit's sprite and decoration rows with the JS's bits (the glow rows too when LightEmitter is,
+// writeEmitGlowColumns; the LiquidFun rows when its render buffer is,
 // writeEmitLiquidFunColumns); the rows of other types, the play-once ends and the
 // missing textures come back as lists, and pre-render acts on them in JS.
 // W4c: persist_frame (the check and the poses-only pass in one walk, E-116) and persist_remember are the
@@ -41,8 +40,6 @@ export const EMIT_SLOTS = [
   'aaActive', 'aaStart', 'aaRate', 'aaLoop', 'aaAsset', 'aaClip',
   'aaScaleX', 'aaScaleY', 'aaAnchorX', 'aaAnchorY', 'aaRotC', 'aaRotS', 'aaAlpha', 'aaTint',
   'adDir', 'adAssets',
-  'bActive', 'bX', 'bY', 'bStartX', 'bStartY', 'bOffsetY', 'bScale', 'bAlpha', 'bTint', 'bTexture',
-  'bSpriteRotC', 'bSpriteRotS', 'bRotC', 'bRotS', 'bTrailWidth', 'bAnchorX', 'bAnchorY', 'bTrailTexture',
   'lColor', 'lBrightness', 'lRadius', 'lGlowOffset', 'lGlow', 'tX', 'tY', 'lGlowTexture',
   'lfWhiteTexture', 'eParams',
   'lfX', 'lfY', 'lfScaleX', 'lfScaleY', 'lfAlpha', 'lfBaseAlpha', 'lfRotC', 'lfRotS', 'lfTint', 'lfTexture',
@@ -113,11 +110,10 @@ export const EMIT_PERSIST_MISS = -1;
 export const EMIT_WARN_NO_ANIM = 0;
 export const EMIT_WARN_NO_START = 1;
 export const EMIT_WARN_DECO_START = 2;
-export const EMIT_WARN_BULLET_START = 3;
 export const EMIT_WARN_LF_START = 4;
 
 /** The component columns the kernel reads, by slot: [slot, component field]. */
-export const EMIT_SPRITE_COLUMNS = [
+const EMIT_SPRITE_COLUMNS = [
   ['sScaleX', 'scaleX'], ['sScaleY', 'scaleY'], ['sAlpha', 'alpha'], ['sTint', 'tint'], ['sAnchorX', 'anchorX'],
   ['sAnchorY', 'anchorY'], ['sInherit', 'inheritTransformRotation'], ['sRotC', 'spriteRotC'], ['sRotS', 'spriteRotS'],
   ['sRepeatX', 'repeatX'], ['sRepeatY', 'repeatY'], ['sTileMode', 'tileMode'], ['sTileOffU', 'tileOffsetU'],
@@ -125,41 +121,34 @@ export const EMIT_SPRITE_COLUMNS = [
   ['sAnim', 'animationState'], ['sAnimated', 'isAnimated'], ['sRate', 'animationRate'], ['sLoop', 'loop'],
   ['sStart', 'animationStart'],
 ];
-export const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
-export const EMIT_DECORATION_COLUMNS = [
+const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
+const EMIT_DECORATION_COLUMNS = [
   ['dScaleX', 'scaleX'], ['dScaleY', 'scaleY'], ['dAlpha', 'alpha'], ['dTint', 'tint'], ['dTexture', 'textureId'],
   ['dAnchorX', 'anchorX'], ['dAnchorY', 'anchorY'],
 ];
 /** The queue columns the kernel writes, by slot: [slot, pre-render field]. */
-export const EMIT_QUEUE_COLUMNS = [
+const EMIT_QUEUE_COLUMNS = [
   ['qX', 'renderQueueX'], ['qY', 'renderQueueY'], ['qScaleX', 'renderQueueScaleX'], ['qScaleY', 'renderQueueScaleY'],
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
   ['qZ', 'renderQueueZ'],
 ];
 /** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
-export const EMIT_ADOBE_COLUMNS = [
+const EMIT_ADOBE_COLUMNS = [
   ['aaActive', 'active'], ['aaStart', 'animationStart'], ['aaRate', 'animationRate'], ['aaLoop', 'loop'],
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
 /** DX-GPUANIM phase 5: LpcAnimComponent's, by slot: a .lpc character's root reads them instead (preRenderEmit.c PieceCols). */
-export const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
-/** W4d: BulletComponent's columns the bullet and trail rows read, by slot (a trail starts at startX, startY). */
-export const EMIT_BULLET_COLUMNS = [
-  ['bActive', 'active'], ['bX', 'x'], ['bY', 'y'], ['bStartX', 'startX'], ['bStartY', 'startY'], ['bOffsetY', 'offsetY'],
-  ['bScale', 'scale'], ['bAlpha', 'alpha'], ['bTint', 'tint'], ['bTexture', 'textureId'], ['bSpriteRotC', 'spriteRotC'],
-  ['bSpriteRotS', 'spriteRotS'], ['bRotC', 'bulletRotC'], ['bRotS', 'bulletRotS'], ['bTrailWidth', 'trailWidth'],
-  ['bAnchorX', 'anchorX'], ['bAnchorY', 'anchorY'],
-];
+const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
 /** The glow rows' LightEmitter columns, by slot; with Transform's x, y and facing (tX, tY, tRotC, tRotS) of the light's entity. */
-export const EMIT_GLOW_COLUMNS = [
+const EMIT_GLOW_COLUMNS = [
   ['lColor', 'color'], ['lBrightness', 'brightness'], ['lRadius', 'radius'],
   ['lGlowOffset', 'glowOffsetY'], ['lGlow', 'glow'], ['lOffsetX', 'offsetX'], ['lOffsetY', 'offsetY'],
   ['lGlowRadius', 'glowRadius'],
 ];
 /** The LiquidFun rows' render buffer columns, by slot (pre-render's liquidFun views; baseAlpha may be missing). */
-export const EMIT_LF_COLUMNS = [
+const EMIT_LF_COLUMNS = [
   ['lfX', 'x'], ['lfY', 'y'], ['lfScaleX', 'scaleX'], ['lfScaleY', 'scaleY'], ['lfAlpha', 'alpha'], ['lfRotC', 'rotC'],
   ['lfRotS', 'rotS'], ['lfTint', 'tint'], ['lfTexture', 'textureId'],
 ];
@@ -179,7 +168,7 @@ const REC = {
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
 
 /** Queue columns pre-render may not have (0 in the table, the kernel skips them). */
-export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
+const EMIT_OPTIONAL_QUEUE_COLUMNS = [
   ['qType', 'renderQueueType'], ['qSortKey', 'renderQueueSortKey'], ['qRepeatX', 'renderQueueRepeatX'],
   ['qRepeatY', 'renderQueueRepeatY'], ['qTileMode', 'renderQueueTileMode'], ['qTileOffU', 'renderQueueTileOffsetU'],
   ['qTileOffV', 'renderQueueTileOffsetV'], ['qTileMulX', 'renderQueueTileMulX'], ['qTileMulY', 'renderQueueTileMulY'],
@@ -485,11 +474,10 @@ function putSlot(b, slot, view, optional) {
  * @returns {boolean} false when a column the kernel needs is not in the memory: the JS emits the frame
  */
 export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, source) {
-  // N-220: the frame starts with the bullets', glows' and LiquidFun's gates shut; each of their writers
-  // (writeEmitBulletColumns …) opens its own. A table only this function wrote (the persist path's callers, a harness)
-  // read whatever an earlier frame left there: an address past the memory trapped emit_rows in trail_row.
+  // N-220: the frame starts with the glows' and LiquidFun's gates shut; each of their writers (writeEmitGlowColumns …)
+  // opens its own. A table only this function wrote (the persist path's callers, a harness) read whatever an earlier
+  // frame left there: an address past the memory trapped emit_rows.
   const t = b.table;
-  t[SLOT.bActive] = 0;
   t[SLOT.lColor] = 0;
   t[SLOT.lfX] = 0;
   if (!putSlot(b, 'cType', source.collectorType) || !putSlot(b, 'cIndex', source.collectorIndex) || !putSlot(b, 'cY', source.collectorY)) return false;
@@ -595,25 +583,8 @@ export function bumpEmitDecorationEpoch(b) {
 }
 
 /** E-194 step 2: every LiquidFun record is read again from the next emit on. */
-export function bumpEmitLiquidFunCompare(b) {
+function bumpEmitLiquidFunCompare(b) {
   b.lfCmpEpoch = (b.lfCmpEpoch + 1) >>> 0 || 1;
-}
-
-/**
- * W4d. BulletComponent's columns and the trail's texture, after writeEmitColumns: all of them in the memory (the
- * bullet pool in the engine block, W19), or bActive 0 and emit_rows lists the bullet and trail rows for the JS.
- * @param {number} trailTexture the trail's first frame (_resolveBuiltinTextureId('_bulletTrail'))
- * @returns {boolean} whether the kernel writes the bullet and trail rows this frame
- */
-export function writeEmitBulletColumns(b, BulletComponent, trailTexture) {
-  for (let k = 0; k < EMIT_BULLET_COLUMNS.length; k++) {
-    if (!putSlot(b, EMIT_BULLET_COLUMNS[k][0], BulletComponent[EMIT_BULLET_COLUMNS[k][1]])) {
-      b.table[SLOT.bActive] = 0;
-      return false;
-    }
-  }
-  b.table[SLOT.bTrailTexture] = trailTexture;
-  return true;
 }
 
 /**
