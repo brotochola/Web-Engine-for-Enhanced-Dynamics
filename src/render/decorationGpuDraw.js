@@ -56,6 +56,10 @@ export class DecorationGpuDraw {
     this.count = 0;
     /** Whether the last gather's list differs from the one before (a frame that keeps it can keep its stream). */
     this.changed = true;
+    /** Moved by every gather whose list differs from the one before: a stream merged at this version holds the list. */
+    this.version = 0;
+    /** Moved by every frame whose copy took marks (an owner changed: a merged stream's G-buffer words may be stale). */
+    this.marksVersion = 0;
     this._all = new Uint32Array(0);
   }
 
@@ -66,6 +70,7 @@ export class DecorationGpuDraw {
    */
   takeChanged(changed, n) {
     if (n === 0) return;
+    this.marksVersion++;
     this.chunks.update(changed, n, this._keep);
     if (this._owedAll) return;
     const owed = this._owed;
@@ -89,6 +94,7 @@ export class DecorationGpuDraw {
     }
     this.chunks.update(this._all, this.slots, this._keep);
     this._owedAll = true;
+    this.marksVersion++;
   }
 
   /**
@@ -149,6 +155,7 @@ export class DecorationGpuDraw {
     }
     const n = this.chunks.gather(minX, minY, maxX, maxY, this.gathered, this.gatheredKeys);
     this.changed = this.chunks.changed;
+    if (this.changed) this.version++;
     this.count = n;
     return n;
   }
@@ -156,6 +163,7 @@ export class DecorationGpuDraw {
   /** Nothing drawn this frame. */
   clearGather() {
     this.changed = this.count !== 0;
+    if (this.changed) this.version++;
     this.count = 0;
   }
 }

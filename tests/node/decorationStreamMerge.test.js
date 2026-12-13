@@ -5,13 +5,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { mergeDecorationStream } from '../../src/render/decorationStreamMerge.js';
+import {
+  decorationPlaces, placeOpaqueRows, writeMergedGbuf, writeMergedStream,
+} from '../../src/render/decorationStreamMerge.js';
 import { DECO_ROW_MARK } from '../../src/render/decorationGpuSway.js';
 import { GBUF_FOOT_NONE, GBUF_MAX_BANDS } from '../../src/render/gbufWord.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 
 const KEY_BASE = 5000;
 const ENTITIES = 5000;
+
+/**
+ * The merge as the batch runs it (places, then the stream and the words written apart), written back over `rows`,
+ * `slots` and gbuf.words (room for the merged stream), at most `cap` instances. Returns the count.
+ */
+function mergeDecorationStream(rows, slots, n, sortKey, decoSlots, decoKeys, m, keyBase, cap, sorted, gbuf) {
+  if (m > cap - n) m = cap - n > 0 ? cap - n : 0;
+  const places = new Int32Array(n).fill(-1);
+  decorationPlaces(rows, n, sortKey, decoKeys, m, sorted, places);
+  const outRows = new Uint32Array(n + m);
+  const outSlots = new Float32Array(n + m);
+  const total = writeMergedStream(rows, slots, n, decoSlots, m, places, keyBase, outRows, outSlots);
+  if (gbuf !== null) {
+    const out = new Float32Array(total * 3);
+    writeMergedGbuf(n, decoSlots, m, places, outRows, { ...gbuf, out });
+    gbuf.words.set(out);
+  }
+  rows.set(outRows);
+  slots.set(outSlots);
+  return total;
+}
 
 /** A stream of n entity rows in painter order (a stable sort of their keys), piece layers among them. */
 function makeStream(rnd, n, cap, keys) {
@@ -153,4 +176,23 @@ test('G-buffer words move with their rows, a decoration takes its owner\'s, band
       assert.equal(words[k * 3 + 2], foot, `round ${round} foot at ${k}`);
     }
   }
+});
+
+test('places say whether they moved; the opaque rows take their place in the merged stream', () => {
+  const sortKey = new Float32Array([10, 20, 30]);
+  const rows = new Uint32Array([0, 1, 2]);
+  const decoKeys = new Float32Array([5, 20, 25, 40]);
+  const places = new Int32Array(3);
+  assert.equal(decorationPlaces(rows, 3, sortKey, decoKeys, 4, true, places), true);
+  assert.deepEqual([...places], [1, 1, 3]);
+  assert.equal(decorationPlaces(rows, 3, sortKey, decoKeys, 4, true, places), false);
+  sortKey[1] = 21;
+  assert.equal(decorationPlaces(rows, 3, sortKey, decoKeys, 4, true, places), true);
+  assert.deepEqual([...places], [1, 2, 3]);
+  assert.equal(decorationPlaces(rows, 3, sortKey, decoKeys, 4, false, places), true);
+  assert.deepEqual([...places], [0, 0, 0]);
+  // Rows of three floats, the instance number last: pack rows 0 and 2 at 1 + 0 and 3 + 2.
+  const opaque = new Float32Array([7, 8, 2, 7, 8, 0]);
+  placeOpaqueRows(opaque, 2, 3, 2, new Int32Array([1, 2, 3]));
+  assert.deepEqual([...opaque], [7, 8, 5, 7, 8, 1]);
 });

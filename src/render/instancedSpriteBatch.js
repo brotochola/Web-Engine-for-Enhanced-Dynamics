@@ -70,7 +70,7 @@ import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
-import { mergeDecorationStream } from './decorationStreamMerge.js';
+import { decorationPlaces, placeOpaqueRows, writeMergedGbuf, writeMergedStream } from './decorationStreamMerge.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -865,7 +865,6 @@ export class InstancedSpriteBatch {
     this._rowsVersion = 0;
     this._ringRowsVersion = new Int32Array([-1, -1]);
     this._keyStreamValid = false;
-    this._decoAloneLast = false;
     this._keyStreamCount = -1;
     // E-203: the world's decorations this frame draws from their copy on the GPU (decorationGpuDraw.js: its gather, null:
     // none), their first statics key (the entity count) and whether the stream is in the painter's order; merged into
@@ -874,12 +873,31 @@ export class InstancedSpriteBatch {
     this._decoKeyBase = 0;
     this._decoSorted = false;
     this._decoOwner = DECO_NO_OWNER;
-    this._decoGbuf = { words: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16, key: new Uint32Array(0) };
+    this._decoGbuf = {
+      words: new Float32Array(0), out: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16,
+      key: new Uint32Array(0),
+    };
     this._sharedPoseU32 = new Uint32Array(this._sharedPose.buffer, this._sharedPose.byteOffset, this._sharedPose.length);
     this._decoSrcRows = new Uint32Array(0);
-    /** E-203: the shared and held G-buffer words as u32, for _gbufHeld (made on first use). */
-    this._sharedGbufU32 = new Uint32Array(0);
-    this._gbufDataU32 = new Uint32Array(0);
+    // E-203: the merged stream is written into this.data and the slot copy (decorationStreamMerge.js), the pack's own rows
+    // left as it wrote them. Each pack row's place among the decorations (how many go before it) for the frame this.data
+    // holds, the pack rows of that frame (this frame's opaque pass reads the pack's rows), and what that merge took:
+    // the gather's version, the marks' version (its G-buffer words), the decorations and whether this.data holds it.
+    this._decoPlaces = new Int32Array(this.capacity);
+    this._packRows = 0;
+    this._mergedRows = -1;
+    this._mergedDecorations = -1;
+    this._mergedVersion = -1;
+    this._mergedMarks = -1;
+    this._dataMerged = false;
+    /** E-203: the last merge found this.data holding its stream already (it wrote nothing). */
+    this._mergeKept = false;
+    // E-203: the merge wrote this frame's G-buffer words into gbufData (commitGbuf takes them there), and whether they are
+    // the ones it held already.
+    this._gbufMerged = false;
+    this._gbufMergeHeld = false;
+    /** E-203: gbufData holds the words of the last merge (no other frame's written over them). */
+    this._gbufDataMerged = false;
     // DX-ONEPATH: the queue frames known to hold what the GPU holds now: the last one and a bit for each of the 31 before it
     // (bit 0 that one), so a frame pre-render says is the same as one of them (the keyed header's SAME) is kept whole.
     this._sameLast = 0;
@@ -1264,10 +1282,16 @@ export class InstancedSpriteBatch {
     const n = Math.min(count | 0, this.capacity);
     if (n <= 0) return;
     const floats = n * GPU_GBUF_FLOATS;
+    // E-203: a frame merged with decorations has its words in gbufData already (the pack's hold its rows' alone).
+    if (this._gbufMerged && src !== null) src = this._gbufData;
     if (src === this._gbufData) {
-      this._gbufZeros = 0;
-      this._gbufMarked = 0;
-      this._gbufGen++;
+      if (this._gbufMerged && this._gbufMergeHeld && this._gbufCount === n) {
+        // As the frame before's: the CPU copy and the ring slots that took it hold them.
+      } else {
+        this._gbufZeros = 0;
+        this._gbufMarked = 0;
+        this._gbufGen++;
+      }
     } else if (src !== null && src.length >= floats) {
       const same = src === this._sharedGbuf && this.gbufPacked && !this._keyedPack.gbufChanged
         && this._gbufPackedSerial === this._drawSerial - 1 && this._gbufCount === n;
@@ -1285,6 +1309,7 @@ export class InstancedSpriteBatch {
     }
     this._gbufPackedSerial = src === this._sharedGbuf && this.gbufPacked ? this._drawSerial : -1;
     this._gbufCount = n;
+    if (src !== this._gbufData) this._gbufDataMerged = false;
     const ring = this._lastRing;
     if (this._ringGbufGen[ring] !== this._gbufGen || this._ringGbufCount[ring] < n) {
       this._gbufBuffers[ring].update(floats * 4);
@@ -1304,6 +1329,7 @@ export class InstancedSpriteBatch {
     if (this._gbufBuffers === null) return;
     const n = Math.min(count | 0, this.capacity);
     if (n <= 0) return;
+    this._gbufDataMerged = false;
     if (this._gbufMarked < n) {
       const d = this._gbufData;
       for (let k = this._gbufMarked; k < n; k++) {
@@ -1329,6 +1355,7 @@ export class InstancedSpriteBatch {
   get gbufData() {
     // E-455 step 3: a caller that takes the copy writes it: the statics' marks it held are no longer known to be there.
     this._gbufMarked = 0;
+    this._gbufDataMerged = false;
     return this._gbufData;
   }
 
@@ -2229,6 +2256,8 @@ export class InstancedSpriteBatch {
     this._opSkipFrames = 0;
     const floats = gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS;
     this.copyIn(this._opKeyedRows, this._sharedOpaque, m * floats);
+    // E-203: the kernel numbered the pack's rows; the merged stream has decorations among them.
+    if (this._dataMerged) placeOpaqueRows(this._opKeyedRows, m, floats, floats - 1, this._decoPlaces);
     const group = this._resources.uniforms;
     const step = 1 / (ctx.depthDenom > 0 ? ctx.depthDenom : this.capacity + 1);
     if (group.uniforms.uOpDepth !== step) {
@@ -2460,7 +2489,6 @@ export class InstancedSpriteBatch {
       // frames known to hold the GPU's keyed state are none.
       this._ringRowsVersion[ring] = -1;
       this._keyStreamValid = false;
-      this._decoAloneLast = false;
       this._sameMask = 0;
     } else if (this._ringRowsVersion[ring] !== this._rowsVersion) {
       // DX-ONEPATH: a by-row keyed frame's row stream goes up when this ring slot's copy is older than this.data's.
@@ -2517,6 +2545,8 @@ export class InstancedSpriteBatch {
     this.gbufPacked = false;
     this.gbufInStatics = false;
     this.pieceFrameRows = 0;
+    this._gbufMerged = false;
+    this._gbufMergeHeld = false;
     if (!this.split) throw new Error(`WeedJS: ${this._label}: a plain batch commits rows (commitInstances), it packs no frame (upload)`);
     const ctx = this._beginUpload(q, opts);
     if (!ctx) {
@@ -2564,7 +2594,7 @@ export class InstancedSpriteBatch {
     // DX-ONEPATH: a frame pre-render says holds what the frame two before it held, when that one holds what the GPU holds
     // now, is kept whole: no pack, no pose diff, nothing up (never the all-marked frame asked for: it must move DRAWN).
     if (roots === 0 && this._sameMask !== 0 && !ctx.useIndices && (ctx.scanCount | 0) === this._keyStreamScan
-      && !this._askedAllMarked && this._keyStreamValid && this._keyStreamCount > 0) {
+      && !this._askedAllMarked && this._keyStreamValid && this._keyStreamCount > 0 && this._decorationsHeld()) {
       const same = Atomics.load(H, PIXI_KEYED_HEADER.SAME0 + buf) >>> 0;
       if (same !== 0 && same === frame - 2 && this._holdsFrame(same)) return this._keepSameFrame(H, frame, q, ctx);
     }
@@ -2578,15 +2608,15 @@ export class InstancedSpriteBatch {
     k.pieces = roots !== 0;
     const packed = packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
     if (packed < 0) return this._keyedDeclined(H, q, ctx);
-    // E-203: the world's decorations into the stream, in the painter's order.
+    // E-203: the world's decorations merged with the pack's rows into this.data, in the painter's order; the pack's own
+    // rows stay as it wrote them, so its compare with the frame before holds.
     const decorations = this._decoDraw !== null && this._decoDraw.count > 0;
-    this._decoAloneLast = false;
+    const words = k.gbufWritten && k.gbufInStatics !== true ? this._sharedGbuf : null;
     const out = decorations
-      ? this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, packed, this.capacity,
-        k.gbufWritten && k.gbufInStatics !== true ? this._sharedGbuf : null)
+      ? this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, packed, this.capacity, words,
+        !k.streamChanged && !(words !== null && k.gbufChanged))
       : packed;
-    // E-203: the merge moved the pack's words, so its own compare always differs: the words against the held ones.
-    if (decorations && k.gbufWritten && k.gbufInStatics !== true) k.gbufChanged = !this._gbufHeld(out);
+    if (!decorations) this._packRows = packed;
     // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers.
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
@@ -2607,13 +2637,16 @@ export class InstancedSpriteBatch {
     else this._staticsRecordHint = 4294967295;
     // DX-ONEPATH: a frame whose rows and slots are the last frame's, as many: this.data, the slot copy and the ring slots
     // that took them hold them already (a still scene: nothing goes up).
-    const kept = this._keyStreamValid && out === this._keyStreamCount
-      && (decorations ? this._streamHeld(out) : !k.streamChanged);
+    // E-203: a merged frame wrote this.data itself, unless it held the stream already.
+    const kept = decorations
+      ? this._mergeKept
+      : this._keyStreamValid && !this._dataMerged && out === this._keyStreamCount && !k.streamChanged;
+    if (!decorations) this._dataMerged = false;
     let posesHeld = true;
     if (out > 0) {
       if (kept) {
         this.keyedCounts.streamKept++;
-      } else {
+      } else if (!decorations) {
         this.copyIn(this.data, this._sharedPose, out);
         this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
         this._slotsVersion++;
@@ -2635,7 +2668,7 @@ export class InstancedSpriteBatch {
     this._pointPrograms(q);
     const drawn = this._finishUpload(out, 4, true);
     // E-448: the opaque pass over the frame (E-569 on WebGPU).
-    if (this.opaqueOn) this._commitOpaqueRows(drawn, q, ctx);
+    if (this.opaqueOn && drawn > 0) this._commitOpaqueRows(this._packRows, q, ctx);
     else this.dropOpaquePass();
     return drawn;
   }
@@ -2744,6 +2777,8 @@ export class InstancedSpriteBatch {
     this.gbufPacked = false;
     this.gbufInStatics = false;
     this.pieceFrameRows = 0;
+    this._gbufMerged = false;
+    this._gbufMergeHeld = false;
     if (!this.keyed) {
       this.pieceFrameRows = -1;
       return this.geometry.instanceCount | 0;
@@ -2755,22 +2790,25 @@ export class InstancedSpriteBatch {
     const held = this._keyedHold(H, since, since > this._keyDrawn);
     if (held >= 0) return held;
     let n = count < this.capacity ? count : this.capacity;
-    // E-203: the world's decorations into the stream pre-render packed, in its buffers (this queue frame's).
+    this._packRows = n;
+    // E-203: the world's decorations merged with the stream pre-render packed (left as it is in its buffers) into
+    // this.data.
     if (this._decoDraw !== null && this._decoDraw.count > 0) {
       const pose = src.spritePose;
       if (this._decoSrcRows.buffer !== pose.buffer || this._decoSrcRows.byteOffset !== pose.byteOffset) {
         this._decoSrcRows = new Uint32Array(pose.buffer, pose.byteOffset, Math.min(pose.length, src.spriteSlots.length));
       }
-      const cap = Math.min(this.capacity, this._decoSrcRows.length);
-      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= cap * GPU_GBUF_FLOATS
+      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= n * GPU_GBUF_FLOATS
         ? src.spriteGbuf : null;
-      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, cap, words);
-    }
-    if (n > 0) {
-      this.copyIn(this.data, src.spritePose, n);
-      this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
-      this._slotsVersion++;
-      this._rowsVersion++;
+      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, this.capacity, words, false);
+    } else {
+      this._dataMerged = false;
+      if (n > 0) {
+        this.copyIn(this.data, src.spritePose, n);
+        this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
+        this._slotsVersion++;
+        this._rowsVersion++;
+      }
     }
     if (updates > 0) this.copyIn(this._keyUpdates, src.spriteIxUpdates, updates * GPU_KEYED_ROW_WORDS);
     if (texUpdates > 0) this.copyIn(this._keyTexUpdates, src.spriteIxTexUpdates, texUpdates * GPU_KEYED_TEX_WORDS);
@@ -2789,14 +2827,13 @@ export class InstancedSpriteBatch {
     if (n > 0) this._uploadPoseRows(q, q.count | 0);
     this._sameMask = 0;
     this._keyStreamValid = false;
-    this._decoAloneLast = false;
     this._pointPrograms(q);
     const drawn = this._finishUpload(n, 4, true);
     // E-448: the opaque pass over the frame, its rows and slots this buffer's.
-    if (this.opaqueOn) {
+    if (this.opaqueOn && drawn > 0) {
       const ctx = this._uploadCtx;
       ctx.depthDenom = depthDenom;
-      this._commitOpaqueRows(drawn, q, ctx, src.spritePose, src.spriteSlots);
+      this._commitOpaqueRows(this._packRows, q, ctx, src.spritePose, src.spriteSlots);
     } else {
       this.dropOpaquePass();
     }
@@ -2835,9 +2872,11 @@ export class InstancedSpriteBatch {
       Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
     }
     this.pieceFrameRows = 0;
-    // The G-buffer words the pack wrote last, unchanged (commitGbuf then copies nothing).
+    // The G-buffer words the pack wrote last, unchanged (commitGbuf then copies nothing); E-203: the merge's, in gbufData.
     this.gbufPacked = this._keyGbufPacked;
     this.gbufInStatics = this._keyGbufInStatics;
+    this._gbufMerged = this._dataMerged && this._keyGbufPacked && !this._keyGbufInStatics;
+    this._gbufMergeHeld = this._gbufMerged && this._gbufDataMerged;
     k.gbufChanged = false;
     k.updates = 0;
     k.texUpdates = 0;
@@ -2849,7 +2888,7 @@ export class InstancedSpriteBatch {
     this.keyedCounts.framesKept++;
     this._pointPrograms(q);
     const drawn = this._finishUpload(this._keyStreamCount, 4, true);
-    if (this.opaqueOn) this._commitOpaqueRows(drawn, q, ctx);
+    if (this.opaqueOn && drawn > 0) this._commitOpaqueRows(this._packRows, q, ctx);
     else this.dropOpaquePass();
     return drawn;
   }
@@ -2883,22 +2922,56 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * E-203: the gathered decorations merged into a keyed frame's stream of `n` instances (row words `rows`, statics rows
-   * `slots`; with `words`, its G-buffer block an instance), at most `cap` (decorationStreamMerge.js). Returns the count.
+   * E-203: the gathered decorations merged with a keyed frame's `n` stream rows (`rows`, `slots`: the pack's or
+   * pre-render's, left as they are; with `words`, their G-buffer block) into this.data and the slot copy, at most `cap`
+   * instances (decorationStreamMerge.js), and the words into gbufData (commitGbuf takes them there). `packSame`: the
+   * rows, slots and words are the ones the frame this.data holds merged them from (the keyed pack's compare). A frame
+   * whose rows, gather and places are that frame's writes nothing (_mergeKept). Returns the count.
    */
-  _mergeDecorations(q, rows, slots, n, cap, words) {
+  _mergeDecorations(q, rows, slots, n, cap, words, packSame) {
     const d = this._decoDraw;
-    let gbuf = null;
-    if (words !== null) {
-      gbuf = this._decoGbuf;
-      gbuf.words = words;
-      gbuf.owner = this._decoOwner;
-      gbuf.entities = this._decoKeyBase;
-      gbuf.zIndex = this._keyedPack.gbufZ;
-      gbuf.key = q.key || DECO_NO_OWNER;
+    const room = cap - n;
+    const m = d.count < room ? d.count : room > 0 ? room : 0;
+    const sorted = this._decoSorted && q.sortKey !== null && q.sortKey !== undefined;
+    const places = this._decoPlaces;
+    const moved = decorationPlaces(rows, n, q.sortKey || DECO_NO_KEYS, d.gatheredKeys, m, sorted, places);
+    const gbuf = words !== null;
+    const kept = packSame && !moved && this._dataMerged && this._keyStreamValid && n === this._mergedRows
+      && m === this._mergedDecorations && d.version === this._mergedVersion
+      && (!gbuf || (this._gbufDataMerged && d.marksVersion === this._mergedMarks));
+    if (!kept) {
+      writeMergedStream(rows, slots, n, d.gathered, m, places, this._decoKeyBase, this.dataU32, this._slotData);
+      if (gbuf) {
+        const g = this._decoGbuf;
+        g.words = words;
+        g.out = this._gbufData;
+        g.owner = this._decoOwner;
+        g.entities = this._decoKeyBase;
+        g.zIndex = this._keyedPack.gbufZ;
+        g.key = q.key || DECO_NO_OWNER;
+        writeMergedGbuf(n, d.gathered, m, places, this.dataU32, g);
+        this._gbufDataMerged = true;
+      }
+      this._slotsVersion++;
+      this._rowsVersion++;
     }
-    return mergeDecorationStream(rows, slots, n, q.sortKey || DECO_NO_KEYS, d.gathered, d.gatheredKeys, d.count,
-      this._decoKeyBase, cap, this._decoSorted && q.sortKey !== null && q.sortKey !== undefined, gbuf);
+    this._mergeKept = kept;
+    this._gbufMerged = gbuf;
+    this._gbufMergeHeld = kept && gbuf;
+    this._packRows = n;
+    this._dataMerged = true;
+    this._mergedRows = n;
+    this._mergedDecorations = m;
+    this._mergedVersion = d.version;
+    this._mergedMarks = d.marksVersion;
+    return n + m;
+  }
+
+  /** E-203: whether the decorations to draw are the ones the stream this.data holds merged (none: none merged). */
+  _decorationsHeld() {
+    const d = this._decoDraw;
+    if (d === null) return true;
+    return this._dataMerged ? d.count === this._mergedDecorations && d.version === this._mergedVersion : d.count === 0;
   }
 
   /**
@@ -2907,55 +2980,16 @@ export class InstancedSpriteBatch {
    * @returns {number} the instances drawn
    */
   _uploadDecorationsAlone(q) {
-    const d = this._decoDraw;
-    // The last frame was one of these, and the gather is the one it drew: the stream holds it.
-    const same = this._decoAloneLast && !d.changed && this._keyStreamValid && d.count === this._keyStreamCount;
-    const n = same ? d.count : this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null);
+    const n = this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null, true);
     this.keyedEmptyFrame();
-    const kept = same || (this._keyStreamValid && n === this._keyStreamCount && this._streamHeld(n));
-    if (!kept) {
-      this.copyIn(this.data, this._sharedPose, n);
-      this.copyIn(this._slotData, this._sharedSlots, n * GPU_INDEXED_SLOT_FLOATS);
-      this._slotsVersion++;
-      this._rowsVersion++;
-    }
     this._noteHeldFrame(this.keyedFrame >>> 0, false);
     this._sameMask = 0;
     this._keyStreamValid = true;
     this._keyStreamCount = n;
     this._keyStreamScan = 0;
-    this._decoAloneLast = true;
     const drawn = this._finishUpload(n, 4, true);
     this.dropOpaquePass();
     return drawn;
-  }
-
-  /** E-203: whether the shared G-buffer words of the first `n` instances are the ones this batch's copy holds. */
-  _gbufHeld(n) {
-    const src = this._sharedGbuf;
-    if (src === null || src === undefined || this._gbufCount !== n) return false;
-    if (this._sharedGbufU32.buffer !== src.buffer || this._sharedGbufU32.byteOffset !== src.byteOffset) {
-      this._sharedGbufU32 = new Uint32Array(src.buffer, src.byteOffset, src.length);
-    }
-    if (this._gbufDataU32.buffer !== this._gbufData.buffer) this._gbufDataU32 = new Uint32Array(this._gbufData.buffer);
-    const a = this._sharedGbufU32;
-    const b = this._gbufDataU32;
-    const m = n * GPU_GBUF_FLOATS;
-    if (a.length < m || b.length < m) return false;
-    for (let i = 0; i < m; i++) if (a[i] !== b[i]) return false;
-    return true;
-  }
-
-  /** E-203: whether the merged stream's first `n` instances are the ones this.data and the slot copy hold. */
-  _streamHeld(n) {
-    const a = this._sharedPoseU32;
-    const b = this.dataU32;
-    for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
-    const s = this._sharedSlots;
-    const t = this._slotData;
-    const m = n * GPU_INDEXED_SLOT_FLOATS;
-    for (let i = 0; i < m; i++) if (s[i] !== t[i]) return false;
-    return true;
   }
 
   /**
