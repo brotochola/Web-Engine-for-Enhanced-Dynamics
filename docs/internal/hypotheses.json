@@ -8884,7 +8884,7 @@
       ],
       "records": [
         "R-1890",
-        "R-2623"
+        "R-2624"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -54515,7 +54515,7 @@
       "text": "**DX-GPCLEAR built: `ParticleEmitter.clear(layer)` takes every particle of a layer off every thread's ring at once, from any thread (a level restart without a scene reload). The entities' particles when no layer is given.** Nothing timed: a call a game makes once in a while, and the renderer's added cost is one atomic load a ring and a frame.\n\n- **Design:** each ring's header has a CLEARED word (GPU_RING.CLEARED, word 6, free before). A clear reads each ring's CALLS and raises that ring's mark to it, with a compare-exchange loop so the mark only goes up. It takes no ring, so any thread can do it (main, logic, physics, particle). The renderer (RingCalls) loads the mark before CALLS. When the mark moves, it drops the live calls before it and moves `taken` past them, so they are never listed or drawn again. The writer counts calls before the mark as gone in its overflow check, so a ring refilled after a clear reports no lost live particles. The decal stamps (GpuDecalStamps) now keep one WaitingStamps per layer. A reader that sees its ring's mark move skips the unread calls before it and drops its layer's waiting stamps, so particles cleared in the air leave no decal. Decals already on the floor stay.\n- **Order:** an emit after the clear on the same thread is drawn. An emit another thread makes at the same moment may fall on either side. For the decals only, an emit of that layer made within one particle-worker tick of the clear may lose its decals with the cleared ones (the waiting stamps are dropped per layer).\n- **Tests:** `gpuParticleClear.test.js` (5, on the real GpuParticleLayerBatch and GpuDecalStamps): both threads' rings cleared from a thread with no ring while another layer keeps its particles; emits after the clear drawn on both threads and after a renderer that missed frames; repeated and empty clears, and an unknown layer warns once; no overflow after a cleared long-lived call (fails without the writer's drop); in-air decals not stamped, later ones are. `gpuDecalStamps.test.js` adjusted for the per-layer queue. `particlePresetAlloc.test.js` still allocates nothing (the writer checks the mark against its last-seen int before calling the drop). Node 4735/4735, demos 223/223.\n- **For the PC:** gpuParticlesStressScene or Big Blast on WebGL and WebGPU: call `WEED.ParticleEmitter.clear('<layer>')` from the console mid-burst. Everything of the layer must vanish on the next frame, and a burst emitted right after must show."
     },
     {
-      "id": "R-2623",
+      "id": "R-2624",
       "date": "2026-12-13",
       "time": "01:26",
       "timeFrom": "recorded",
