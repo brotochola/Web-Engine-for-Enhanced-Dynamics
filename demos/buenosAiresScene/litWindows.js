@@ -1,7 +1,7 @@
 // The houses' lit windows: the Editor de Barrios draws each window's lit pane in an unshaded sheet (`ventanas`), and the
 // loader spawns them hidden. At dusk a share of them comes on, one by one, each fading in; late at night most go off,
-// and the rest at dawn. It runs on the page (the scene's update), writing the panes' alpha (DecorationComponent.alpha,
-// which the scene hands it): nothing a frame but the few that change.
+// and the rest at dawn. It runs on the page (the scene's update), setting the panes' alpha through the setter the scene
+// hands it (Decoration.setAlpha, E-650: not the alpha column by hand): nothing a frame but the few that change.
 
 /** A lit pane's alpha. */
 const LIT_ALPHA = 0.95;
@@ -24,10 +24,10 @@ export class LitWindows {
   /**
    * @param {ArrayLike<number>} poolIndices the panes' decoration pool indices
    * @param {() => number} random
-   * @param {Float32Array} alphas the decorations' alpha column (DecorationComponent.alpha)
+   * @param {(poolIndex: number, alpha: number) => void} setAlpha a pane's alpha (Decoration.setAlpha)
    */
-  constructor(poolIndices, random, alphas) {
-    this.alphas = alphas;
+  constructor(poolIndices, random, setAlpha) {
+    this.setAlpha = setAlpha;
     this.panes = Uint32Array.from(poolIndices);
     // Shuffled once: the order they come on in, the reverse of the order they go off in.
     for (let last = this.panes.length - 1; last > 0; last--) {
@@ -63,7 +63,7 @@ export class LitWindows {
       break;
     }
     if (this.fadingCount >= MAX_FADING) {
-      this.alphas[pane] = comingOn ? LIT_ALPHA : 0;
+      this.setAlpha(pane, comingOn ? LIT_ALPHA : 0);
       return;
     }
     const slot = this.fadingCount++;
@@ -77,7 +77,7 @@ export class LitWindows {
     for (let slot = 0; slot < this.fadingCount; slot++) {
       const progress = Math.min(1, (nowMs - this.fadingStart[slot]) / FADE_MS);
       const shown = this.fadingIn[slot] ? progress : 1 - progress;
-      this.alphas[this.fadingPane[slot]] = shown * LIT_ALPHA;
+      this.setAlpha(this.fadingPane[slot], shown * LIT_ALPHA);
       if (progress < 1) continue;
       const last = --this.fadingCount;
       this.fadingPane[slot] = this.fadingPane[last];
