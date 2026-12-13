@@ -713,6 +713,16 @@ export type SceneConfig = Record<string, unknown> & {
      * cull, every sprite is queued, off-screen too. false: always cull. Particles, decorations, bullets and lights cull anyway.
      */
     skipCull?: boolean | null;
+    /**
+     * Which worker builds the sprites' GPU rows (docs/guide/CHOOSING_WORKERS.md). 'pixi' (the default): the Pixi worker;
+     * 'preRender': the pre-render worker, and Pixi only uploads what it wrote. The same picture either way.
+     */
+    packGpuSprites?: 'pixi' | 'preRender';
+    /**
+     * Which worker runs the painter (renderer.ySort's order). Left out: the worker that packs; 'none': emit order. It must
+     * be the packing worker or 'none' (anything else throws at load); without renderer.ySort it is 'none'.
+     */
+    sortSprites?: 'none' | 'pixi' | 'preRender';
   };
 };
 

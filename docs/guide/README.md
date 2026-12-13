@@ -15,6 +15,7 @@ A new game: [`START.md`](./START.md), three files to copy into an empty folder a
 | [`SAVE_GAME.md`](./SAVE_GAME.md) | Sparse save/load, `create` / `createNewGame` / `onLoadGame`, IndexedDB, the Saves tab |
 | [`CUSTOM_WORKERS.md`](./CUSTOM_WORKERS.md) | The game's own workers (`WEED.CustomWorker`, `static customWorkers`): off the frame chain, `send` to them, the rules |
 | [`WORKERS_ARCHITECTURE.md`](./WORKERS_ARCHITECTURE.md) | Worker roles, data flow, scaling, message protocols |
+| [`CHOOSING_WORKERS.md`](./CHOOSING_WORKERS.md) | Which worker does a job (`packGpuSprites`, `sortSprites`, `skipCull`, the opaque pass, the backend): when to switch, what to look at |
 | [`MEMORY_STRUCTURE.md`](./MEMORY_STRUCTURE.md) | SharedArrayBuffer layouts, who writes, who reads, SharedResource blobs |
 | [`ENTITY_TEMPLATE.js`](./ENTITY_TEMPLATE.js) | A minimal entity, with worker-safe imports and lifecycle hooks |
 | [`DEPLOY.md`](./DEPLOY.md) | The two headers `SharedArrayBuffer` needs, per host (Vercel, Netlify, GitHub Pages, itch.io, …) |
