@@ -10,7 +10,7 @@ import { wallMs, waitedUntil } from '../helpers/wallClockWait.mjs';
 // start is its upstream's output of a vsync earlier, and an input took 3 frames to reach the screen. Pixi now waits for
 // pre-render's queue of this vsync and pre-render for physics's pose (physics for every logic worker: weedjsPost's
 // waitForLogic), each within a budget (the frame less its own step and room downstream), counted in WAIT_MS; a timeout
-// turns the stage's waits off for 120 frames. E-219: logic waits for main's frame of this vsync (its inputs in).
+// turns the stage's waits off (Pixi: 2 frames, doubling to 120; the others 120). E-219: logic waits for main's frame of this vsync (its inputs in).
 
 const previousSelf = globalThis.self;
 const previousPostMessage = globalThis.postMessage;
@@ -59,6 +59,7 @@ function pixi() {
   r.renderQueueSync = new Int32Array(new SharedArrayBuffer(8));
   r.frameNumber = 10;
   r._queueWaitOffUntil = 0;
+  r._queueWaitBackoff = 0;
   r._queueWaitStepMs = 1;
   r._queueWaitPeriodMs = 40; // a long frame: room for a slow test machine
   r._queueWaitLastStart = NaN;
@@ -88,16 +89,32 @@ test('Pixi waits for the queue pre-render publishes this vsync, and counts the w
   assert.equal(r._queueWaitOffUntil, 0, 'not turned off');
 });
 
-test('a wait that runs out turns Pixi\'s waits off for 120 frames, and takes no wait while off', () => {
+test('a wait that runs out turns Pixi\'s waits off for 2 frames, twice as many after each timeout in a row, at most 120', () => {
   const r = pixi();
   r._queueWaitStepMs = 34; // a budget of about 5 ms
   Atomics.store(r.renderQueueSync, 0, 7);
   assert.equal(r._waitForQueue(7), 7, 'nothing published');
-  assert.equal(r._queueWaitOffUntil, r.frameNumber + 120);
+  assert.equal(r._queueWaitOffUntil, r.frameNumber + 2);
   resetWaitMeter();
   r.frameNumber += 1;
   assert.equal(r._waitForQueue(7), 7);
   assert.equal(waitMeterMs(), 0, 'off: no wait');
+  const offs = [];
+  for (let k = 0; k < 7; k++) {
+    r.frameNumber = r._queueWaitOffUntil;
+    r._queueWaitLastStart = NaN; // no gap: the period stays a long frame
+    r._queueWaitPeriodMs = 40;
+    r._waitForQueue(7);
+    offs.push(r._queueWaitOffUntil - r.frameNumber);
+  }
+  assert.deepEqual(offs, [4, 8, 16, 32, 64, 120, 120]);
+  // A queue in time: the next timeout turns them off for 2 again.
+  r.frameNumber = r._queueWaitOffUntil;
+  r._queueWaitLastStart = NaN;
+  r._queueWaitPeriodMs = 40;
+  Atomics.store(r.renderQueueSync, 0, 8);
+  r._waitForQueue(7);
+  assert.equal(r._queueWaitBackoff, 0);
 });
 
 test('no budget (Pixi\'s own step fills the frame): no wait', () => {
