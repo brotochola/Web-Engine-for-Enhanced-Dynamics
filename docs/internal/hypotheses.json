@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -17666,12 +17666,12 @@
     {
       "id": "E-343",
       "title": "Every precomputed query is republished on any population change: Predator's Flash per shot (no sprite) republishes the sprite query and pre-render re-copies it",
-      "status": "parked",
+      "status": "kept-kernel",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 3.4 % of a logic worker; Under the detection limit): reopen when the code moves or a scene shows it. Read (R-1103): one boolean decides (querySystem.js, logicWorker.js); E-217's open note. CPU pass (R-1100): copyTypeActiveListToBuffer 3.4 % of a logic worker at crowd 2.5.",
+      "result": "Taken 2026-12-13: QuerySystem.publishPrecomputedActiveQueries skips a query whose types' typeListVersions did not move since its last publish; kernel publish_small_type_changed 18.1 -> 9.3-11.9 ms/800 (Node, noisy). Scene CPU pass on the PC.",
       "next": "A dirty-type mask; republish only the queries that intersect it; publishes a frame and the collect kernel.",
       "refs": [
         "EXECUTION_PLAN.md#E-343"
@@ -17682,7 +17682,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1103"
+        "R-1103",
+        "R-2538"
       ]
     },
     {
@@ -54013,6 +54014,19 @@
       "text": "Fixed (Node, 2026-12-12; no speed claim: load time only). `inferPrism` now gives no prism when a side of the bottom contour (front corner to a floor corner) is within 3° of level or has no columns (`LEVEL_DEGREES`, half a row of raster slack), returning `{ footprint: null, frontOn: true }` with no maps written; `readSheet` warns once per sheet naming the frames and the ways out (draw it turned 4° or more, or `shadowCaster.setBox`/`addLevel`/`setHull`: the sheet's json has no height to point to yet, so the plan's \"a footprint and a height in the json\" is not offered).\n\nThe 10 x 3 m house (30 px/m, walls 3 m, the 2:1 camera and the barn's, three sub-pixel offsets): 0-3° and 87-90° now frontOn; 4-86° read 85-101 % of the area, heights within 14 %. Before: 1-3° read 69-86 % and up to 30 % too high, 87-89° silently. The three demo pictures (barn45, brickBuilding, cornerHouse) and the synthetic fixtures read bit for bit as before, maps included (goldens from origin/main in the tests).\n\nWhy: a front-on silhouette is a rectangle whose columns hold wall height plus roof depth, and no reading of the alpha separates them; warning beats a wrong solid.",
       "commits": [
         "af4cac9"
+      ]
+    },
+    {
+      "id": "R-2538",
+      "date": "2026-12-13",
+      "time": "00:12",
+      "timeFrom": "recorded",
+      "title": "E-343 taken: a query republishes only when its types' lists changed (kernel -36 to -49 %)",
+      "verdict": "kept-kernel",
+      "text": "**E-343 taken: a precomputed query is republished only when one of its types' active lists changed since its last publish.**\n2026-12-13, cloud container (4 cores, other agents' suites running: Node numbers are noisy), Node kernel only.\n\n- The code on main before: `processListUpdates` (logicWorker.js) called `QuerySystem.publishPrecomputedActiveQueries` on any\n  population change (one boolean), which recopied every precomputed query; a Flash (no sprite) spawned or despawned\n  recopied the crowd's sprite and collider queries, and the pre-render collect copied the new view again (E-217).\n- The change (querySystem.js): each query keeps its types' `GameObject.typeListVersions` (E-180, moved by\n  `_typeListChanged` after every list write) from its last publish, read before the copy; equal versions skip the query.\n  No versions, or a type without its own list (the copy reads the active list then), publish as before.\n- Kernel (`querySystemMicrobench.mjs`, new case `publish_small_type_changed`: a 16 384-entity crowd type and a 32-entity\n  Flash type, three queries, the Flash list changes before each publish): 18.1 / 18.1 / 18.5 ms for 800 publishes before,\n  9.3 / 11.9 / 11.7 after (-36 to -49 %). The untouched `publish_precomputed` case stays 13.3-14.2 ms.\n- Tests: `queryPublishListVersions.test.js` (the engine's own list writes move the versions; only the changed type's\n  queries republish, with the right ids; nothing changed publishes nothing; no own list or no versions publish every\n  time). test:node 4711 pass, test:demos 223 pass.\n\nVerdict kept-kernel: the copy the row measured (3.4 % of a logic worker at crowd 2.5, R-1100) is skipped for every\nquery whose types did not change. FOR THE PC: Predator crowd 2.5 CPU pass (`profileSceneSweep.mjs --pass cpu --only\npredatorScene`) should show `copyTypeActiveListToBuffer` well under 3.4 % of logic, and the pre-render collect's copies\nfewer; no ABAB is needed for a change this size off the per-entity path.",
+      "commits": [
+        "ef6cc4f",
+        "424ca5a"
       ]
     }
   ],
