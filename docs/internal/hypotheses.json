@@ -20007,7 +20007,7 @@
     {
       "id": "E-461",
       "title": "The lamps' map columns are vertex-bound: culled in the vertex shader they still cost 1.09 + 1.07 ms against 1.80 + 1.07 drawn (sunShadowMapStressScene lamps=48 hour=22 movers=0): the rows that cast nothing must be left out of the draw before it, or drawn with fewer cells",
-      "status": "parked",
+      "status": "kept",
       "statusText": "parked 2026-11-23 (R-1910): the columns' vertex work is a stress-scene cost; Predator has none, the barrio's lamps' map is about 0.5 ms in all; the ceiling pass row partition is the way in if it reopens",
       "date": "2026-11-16",
       "area": "render",
@@ -20021,13 +20021,14 @@
       "records": [
         "R-1210",
         "R-1212",
-        "R-1910"
+        "R-1910",
+        "R-2692"
       ]
     },
     {
       "id": "E-462",
       "title": "A glow-only flag in the texture table would let E-457's stencil mask cover sheet glow too: today's soft-or-glow bit (E-429) marks nearly every frame of a soft sheet, so with a glowing sheet the glow pass draws unmasked as before",
-      "status": "parked",
+      "status": "kept",
       "statusText": "found 2026-11-16 by the second pixi batch agent (opt/pixi-gpu-batch2)",
       "date": "2026-11-16",
       "area": "render",
@@ -20041,7 +20042,8 @@
       "records": [
         "R-1210",
         "R-2592",
-        "R-2616"
+        "R-2616",
+        "R-2693"
       ]
     },
     {
@@ -55129,6 +55131,30 @@
       "title": "Still lamp casters cached apart: the game scenes have under the blit's cost to save",
       "verdict": "parked",
       "text": "Not built, premise too small. The barrio's whole lamps' map is 0.41 ms (houses already on E-508's volume cache), Predator's 0.60 ms with casters moving every frame; the earlier blit cost 0.6-0.7 ms a frame, more than either could save. Only the stress scene with everything still (about 3.1 ms after E-461) could gain 1.1-1.5 ms less the blit, at the cost of a still-caster list in stamp_light_range plus a per-tile cache in Pixi."
+    },
+    {
+      "id": "R-2692",
+      "date": "2026-12-13",
+      "time": "04:36",
+      "timeFrom": "recorded",
+      "title": "Lamps' ceiling columns only for rows that reach above the lamp: GTX -18.6 %, Radeon -38 %",
+      "verdict": "kept",
+      "text": "Kept (9cdf0bf3, merged dd0e8553). Premise: sunShadowMapStressScene lamps=48&hour=22&movers=0, lamps' map 3.80 ms on the GTX 1650, column draws 1.03 ms floor + 0.77 ms ceiling (358 instances), and no row reaches above its lamp. Change: the atlas records each frame's highest height (mapsPeak, CPU-only peaks to Pixi); the lamps' column compaction marks rows that may stand above their lamp (z + peak x heightScale x |sy| against the lamp's height, float32 margin: the shader's ceiling cull once per row on the CPU), puts them first, and the ceiling mesh draws only those. A bake without peaks draws every row in the ceiling as before.\nglFrameRecorder --gpu-draws, WebGL 1920x1080, 4 turns a side: lamps' map GTX 1650 (installed Chrome) 3.80 -> 3.11 ms (-18.6 %, 4 of 4; branch at a lower clock); Radeon iGPU (Playwright Chromium) 7.9 -> 4.9 ms (-38 %, 4 of 4). Guards: barrio lamps' map 0.42 -> 0.37 ms, Predator light3d night 0.60 -> 0.59 ms, frame draws level.\nPictures not compared: an A/A of light3dCompare still=1 already differs (374 000 lamp-map texels), so no still scene judges the lamps' map today. By construction the ceiling only loses rows the shader culls whole; the floor order changes only when a frame has both kinds of rows. Suites node 4 816/0, demos 223/0.",
+      "commits": [
+        "9cdf0bf3"
+      ]
+    },
+    {
+      "id": "R-2693",
+      "date": "2026-12-13",
+      "time": "04:36",
+      "timeFrom": "recorded",
+      "title": "Glow-only flag for the unshaded mask: already done by DX-UNSHADED",
+      "verdict": "kept",
+      "text": "Already done by DX-UNSHADED (00629575): each sheet's unshaded mark is in the maps table per frame (MAPS_UNSHADED) and E-457's mask uses it (faceMap.js UNSHADED_MASK_CUT_GLSL/WGSL); unshadedPass always masks once the mask exists, nothing draws unmasked because a sheet glows. The soft-or-glow texture-table bit now serves only DX-DEPTH's edge pass.",
+      "commits": [
+        "00629575"
+      ]
     }
   ],
   "leads": [
