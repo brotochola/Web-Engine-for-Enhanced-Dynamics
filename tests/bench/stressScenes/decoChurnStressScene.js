@@ -54,6 +54,8 @@ const PAN = QUERY.get('pan') === '1';
 const GRASS = PLANTED > 0 && QUERY.get('grass') === '1';
 /** E-203: `?sway=0`: the planted hold still (grass too), so two renderers' pictures compare byte for byte. */
 const STILL = QUERY.get('sway') === '0';
+/** E-203: `?backend=webgpu`: the renderer on WebGPU (WebGL otherwise), for the GPU recorders and the captures. */
+const BACKEND = QUERY.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const GRASS_TEXTURES = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((k) => [`grass${k}`, `/demos/img/g${k}.png`]));
 const TEXTURES = GRASS ? { ball: '/demos/img/bola.png', ...GRASS_TEXTURES } : { ball: '/demos/img/bola.png' };
 const MAX_VISIBLE = Math.max(8000, Math.ceil((VIEW > 0 ? VIEW : 0) * 2.5));
@@ -83,7 +85,7 @@ function churnConfig(numberOfLogicWorkers) {
     particle: { maxParticles: 0, decals: false },
     decoration: { maxDecorations: Math.max(20000, PLANTED + DRIVERS * LIVE_CAP) },
     renderer: {
-      backend: 'webgl',
+      backend: BACKEND,
       noLimitFPS: false,
       maxVisibleRenderables: MAX_VISIBLE,
     },
