@@ -684,7 +684,7 @@ export class AbstractWorker {
 
       // Initialize activeDecorationsData compact list (for optimized iteration)
       if (data.activeDecorationsData) {
-        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null);
+        DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null, data.activeDecorationsRing || null);
         // E-129: u32 past 65 535 decorations.
         this.activeDecorationsData = new (PoolSlotArray(data.maxDecorations | 0))(data.activeDecorationsData);
         this.reportLog(`initialized DecorationPool activeDecorationsData`);
