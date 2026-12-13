@@ -16,7 +16,15 @@
  *   c3000    3 000 despawns and 3 000 spawns
  * Each case's frames fold the visible list and the snapshot into a checksum: a revision must print the same.
  *
- *   node tests/bench/decorationChangeMicrobench.mjs [--live N] [--frames N] [--only camera,one,...] [--output path]
+ * The logic side (E-650 step 3), timed alone, ns a decoration, the median of `--rounds` (default 41) rounds of 3 000
+ * random victims despawned and 3 000 spawned (no worker frame between them):
+ *   despawnMany  the victims, through DecorationPool.despawnMany where the tree has it, else despawn one by one
+ *   spawnMany    spawnMany({ count: 3000, x and y ranges, 4 % sway... }) (one config for all)
+ *   spawnArrays  spawnMany with per-decoration x and y arrays (a scene file's load)
+ * Their checksum folds the list after each round.
+ *
+ *   node tests/bench/decorationChangeMicrobench.mjs [--live N] [--frames N] [--rounds N]
+ *     [--only camera,one,...,despawnMany,spawnMany,spawnArrays] [--output path]
  */
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
@@ -30,6 +38,7 @@ const args = parseArgs();
 const OUTPUT = args.output ? String(args.output) : null;
 const LIVE = Number(args.live ?? 336000);
 const FRAMES = Number(args.frames ?? 101);
+const ROUNDS = Number(args.rounds ?? 41);
 const ONLY = args.only ? String(args.only).split(',') : null;
 const WORLD_W = 18540;
 const WORLD_H = 8550;
@@ -135,6 +144,71 @@ for (const [name, change] of Object.entries(CASES)) {
   cases[name] = { ms, p10: times[(times.length * 0.1) | 0], p90: times[(times.length * 0.9) | 0], checksum: sum, opsPerSec: 1000 / ms };
   console.log(`${name.padEnd(7)} ${ms.toFixed(3)} ms a frame (p10 ${cases[name].p10.toFixed(3)}, p90 ${cases[name].p90.toFixed(3)}), checksum ${sum}`);
 }
+// The logic side (E-650 step 3): the operations themselves, no worker frame.
+const OPS_N = 3000;
+const victims = new Int32Array(OPS_N);
+const xs = new Float32Array(OPS_N);
+const ys = new Float32Array(OPS_N);
+const placed = new Int32Array(OPS_N);
+function pickVictims() {
+  for (let k = 0; k < OPS_N; k++) {
+    const at = (rnd() * live.length) | 0;
+    victims[k] = live[at];
+    live[at] = live[live.length - 1];
+    live.pop();
+  }
+}
+function despawnVictims() {
+  if (typeof DecorationPool.despawnMany === 'function') return DecorationPool.despawnMany(victims, OPS_N);
+  let n = 0;
+  for (let k = 0; k < OPS_N; k++) if (DecorationPool.despawn(victims[k])) n++;
+  return n;
+}
+function relist() {
+  live.length = 0;
+  const data = DecorationPool.activeDecorationsData;
+  for (let k = 0; k < data[0]; k++) live.push(data[1 + k]);
+}
+const OPS = {
+  despawnMany: { timed: () => despawnVictims(), after: () => DecorationPool.spawnMany({ count: OPS_N, x: { min: 0, max: WORLD_W }, y: { min: 0, max: WORLD_H } }) },
+  spawnMany: {
+    before: () => despawnVictims(),
+    timed: () => DecorationPool.spawnMany({ count: OPS_N, x: { min: 0, max: WORLD_W }, y: { min: 0, max: WORLD_H }, sway: true, swayAmplitude: 0.03 }),
+  },
+  spawnArrays: {
+    before: () => {
+      despawnVictims();
+      for (let k = 0; k < OPS_N; k++) {
+        xs[k] = rnd() * WORLD_W;
+        ys[k] = rnd() * WORLD_H;
+      }
+    },
+    timed: () => DecorationPool.spawnMany({ x: xs, y: ys, out: placed }),
+  },
+};
+for (const [name, op] of Object.entries(OPS)) {
+  if (ONLY && !ONLY.includes(name)) continue;
+  const times = [];
+  let sum = 0;
+  for (let r = 0; r < ROUNDS + 3; r++) {
+    pickVictims();
+    if (op.before) op.before();
+    const t0 = performance.now();
+    const n = op.timed();
+    const ns = ((performance.now() - t0) * 1e6) / OPS_N;
+    if (n !== OPS_N) throw new Error(`${name}: ${n} of ${OPS_N}`);
+    if (op.after) op.after();
+    relist();
+    const data = DecorationPool.activeDecorationsData;
+    sum = (Math.imul(sum, 31) + checksumInts(data, data[0] + 1)) >>> 0;
+    if (r >= 3) times.push(ns);
+  }
+  times.sort((a, c) => a - c);
+  const ns = times[times.length >> 1];
+  cases[name] = { nsPerDecoration: ns, p10: times[(times.length * 0.1) | 0], p90: times[(times.length * 0.9) | 0], checksum: sum };
+  console.log(`${name.padEnd(11)} ${ns.toFixed(1)} ns a decoration (p10 ${cases[name].p10.toFixed(1)}, p90 ${cases[name].p90.toFixed(1)}), checksum ${sum}`);
+}
+
 const report = { kernel: 'decorationChange', live: LIVE, frames: FRAMES, onScreen: worker.visibleDecorationsData[0], cases };
 console.log(`live ${LIVE}, on screen ${report.onScreen}, copies ${worker._decoSnapshotCopies}`);
 if (OUTPUT) writeReport(OUTPUT, report);
