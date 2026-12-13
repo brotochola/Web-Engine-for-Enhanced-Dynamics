@@ -12,9 +12,6 @@ import {
 } from '../components/transform.js';
 import {
   RigidBody,
-  vxAt,
-  vyAt,
-  angularVelocityAt,
   velocityAt,
   addVelocityAt,
   scaleVelocityAt,
@@ -57,7 +54,6 @@ import {
   setDisplaySizeAt,
   setAnchorAt,
   setAnimationStateAt,
-  setAnimationSpeedAt,
   setAnimationLoopAt,
   setSpritesheetAt,
   setAnimationAt,
@@ -144,6 +140,9 @@ import { definesMethodBelow } from './entityHooks.js';
 const Transform = TransformImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 const isCommandRingBound = isCommandRingBoundImport;
+// E-470: Math.fround as a module const, so a compare-inline setter loads one slot, not the global Math and its property
+// (3 bytes of its bytecode; TurboFan still sees the builtin).
+const fround = Math.fround;
 
 // Export Keyboard for easy access (Mouse imported separately to avoid circular dep)
 // Note: SpriteSheetRegistry is registered globally in AbstractWorker.registerCoreClasses()
@@ -1683,6 +1682,10 @@ export class GameObject {
   // 0.00277) is the value already there: writing it again marks nothing dirty and sends Box2D nothing.
   // N-215, E-459: no per-frame setter passes its double to a call (SETTER_ARGS, above the class, says why): keep their
   // work in the functions they call (setterBytecodeSize.test.js).
+  // E-470: set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call
+  // their component's static with the index. Their component bit is a literal (HAS_BODY 8, HAS_SPRITE 1, entityTypes.js;
+  // an import costs 5 bytes of the 75), and it is tested before the column is read: without physics vx, vy and
+  // angularVelocity are not bound (setterParity.test.js holds both).
   // ═══════════════════════════════════════════════════════════════════════════
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1782,8 +1785,15 @@ export class GameObject {
     return RigidBody.vx[this.index];
   }
   set vx(value) {
-    SETTER_ARGS[0] = value;
-    vxAt(this.index, this._componentBits);
+    const i = this.index;
+    if (this._componentBits & 8 /* HAS_BODY */) {
+      const B = RigidBody;
+      const col = B.vx;
+      if (col[i] !== fround(value)) {
+        col[i] = value;
+        B._velocityStored(i);
+      }
+    }
   }
 
   /** Velocity Y - returns 0 if entity has no RigidBody */
@@ -1792,8 +1802,15 @@ export class GameObject {
     return RigidBody.vy[this.index];
   }
   set vy(value) {
-    SETTER_ARGS[0] = value;
-    vyAt(this.index, this._componentBits);
+    const i = this.index;
+    if (this._componentBits & 8 /* HAS_BODY */) {
+      const B = RigidBody;
+      const col = B.vy;
+      if (col[i] !== fround(value)) {
+        col[i] = value;
+        B._velocityStored(i);
+      }
+    }
   }
 
   /** Angular velocity (rad/s) */
@@ -1802,8 +1819,15 @@ export class GameObject {
     return RigidBody.angularVelocity[this.index];
   }
   set angularVelocity(value) {
-    SETTER_ARGS[0] = value;
-    angularVelocityAt(this.index, this._componentBits);
+    const i = this.index;
+    if (this._componentBits & 8 /* HAS_BODY */) {
+      const B = RigidBody;
+      const col = B.angularVelocity;
+      if (col[i] !== fround(value)) {
+        col[i] = value;
+        B._angularVelocityStored(i);
+      }
+    }
   }
 
   /**
@@ -2296,8 +2320,15 @@ export class GameObject {
    * @returns {this} For chaining
    */
   setAnimationSpeed(speed) {
-    SETTER_ARGS[0] = speed;
-    setAnimationSpeedAt(this.index, this._componentBits);
+    const i = this.index;
+    if (this._componentBits & 1 /* HAS_SPRITE */) {
+      const S = SpriteRenderer;
+      const col = S.animationSpeed;
+      if (col[i] !== fround(speed)) {
+        col[i] = speed;
+        S._animationSpeedStored(i);
+      }
+    }
     return this;
   }
 
