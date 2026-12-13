@@ -70,12 +70,12 @@ test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program read
     'location(0) aQuad: vec2<f32>', 'builtin(instance_index) weedInstance: u32', 'location(1) aInstRow: u32', 'location(2) aInstSlot: f32',
   ]);
   // DX-GPUANIM phase 6: the row word is row | layer << 24; the pose terms are vars a piece layer sets again.
-  assert.match(own, /let weedPr = aInstRow & 0xffffffu;\n {2}var aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);\n {2}var aInstRotCS = vec2<f32>\(uPoses\[weedPr \+ 8192u\], uPoses\[weedPr \+ 12288u\]\);\n {2}let weedRow = u32\(aInstSlot \+ 0\.5\) \* 3u;/);
+  assert.match(own, /let weedPr = aInstRow & 0xffffffu;\n[^]*?if \(\(aInstRow >> 24u\) == 255u\) \{\n {4}let weedDp = weedDecoPose\(weedPr\);\n[^]*?\} else \{\n {4}aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);\n {4}aInstRotCS = vec2<f32>\(uPoses\[weedPr \+ 8192u\], uPoses\[weedPr \+ 12288u\]\);\n {4}weedLift = uPoses\[weedPr \+ 16384u\];\n {2}\}\n[^]*?let weedRow = u32\(aInstSlot \+ 0\.5\) \* 3u;/);
   assert.deepEqual([declared(own).get('uStatics'), declared(own).get('uPoses')], ['2:4', `2:${POSES_BINDING}`]);
   // The opaque pass's: the draw slot in; the slot's key, then its row from the row stream, then the pose at that row.
   const twin = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: block });
   assert.deepEqual(vertexInputs(twin), ['location(0) aQuad: vec2<f32>', 'location(1) aInstPainter: f32']);
-  assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedPr = uOpPoses\[weedOpSlot\] & 0xffffffu;\n {2}let aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);/);
+  assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedOpWord = uOpPoses\[weedOpSlot\];\n {2}let weedPr = weedOpWord & 0xffffffu;\n[^]*?if \(\(weedOpWord >> 24u\) == 255u\) \{[^]*?aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);/);
   assert.match(twin, /var<storage, read> uOpPoses: array<u32>;/);
   const at = declared(twin);
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots'), at.get('uPoses')], ['2:4', '2:5', '2:6', `2:${POSES_BINDING}`]);
@@ -190,7 +190,7 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   // The batch's by-row program at the painter's depth of its draw slot; the rows' at the slot each carries, both reading the
   // pose buffer, the statics and the uniforms.
   assert.match(batch._rowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.match(batch._opRowShader.gpuProgram.vertex.source, /let weedPr = uOpPoses\[weedOpSlot\] & 0xffffffu;/);
+  assert.match(batch._opRowShader.gpuProgram.vertex.source, /let weedPr = weedOpWord & 0xffffffu;/);
   assert.equal(batch._rowShader.resources.uPoses, batch._poseSource);
   assert.equal(batch._opRowShader.resources.uPoses, batch._poseSource);
   assert.equal(batch._opRowShader.resources.uStatics, batch._rowShader.resources.uStatics);

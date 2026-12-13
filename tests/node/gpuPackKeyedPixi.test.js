@@ -147,7 +147,10 @@ async function bindPixi(px, scene, webgpu) {
     make(bits, width, height, label) {
       // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics. E-201: so
       // is a by-row batch's pose texture, which it keeps apart. E-577: and the opaque pass's rectangles.
-      if (label === 'weed-anim-clips' || label.endsWith('-opaque-rects')) return new TextureSource({ width, height, label });
+      // E-203: and the decorations' copy.
+      if (label === 'weed-anim-clips' || label === 'weed-decoration-copy' || label.endsWith('-opaque-rects')) {
+        return new TextureSource({ width, height, label });
+      }
       if (/-poses$/.test(label)) {
         tex.poses = new TextureSource({ width, height, label });
         return tex.poses;

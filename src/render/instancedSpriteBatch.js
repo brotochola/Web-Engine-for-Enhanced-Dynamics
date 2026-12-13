@@ -585,6 +585,7 @@ export class InstancedSpriteBatch {
     mapsTable = null,
     animClips = null,
     animClock = null,
+    decorationCopy = null,
     depthFaces = false,
     heightFrames = true,
     stencilMark = false,
@@ -997,7 +998,11 @@ export class InstancedSpriteBatch {
     this._animClips = animClips;
     this._animClock = animClock;
     // The resources the statics' readers add: the table, and on WebGL the clock's uniform group.
-    this._animRes = animClips ? (animClock ? { uAnimClips: animClips, animClock } : { uAnimClips: animClips }) : {};
+    // E-203: the decorations' copy (decorationCopy.js) the by-row programs read a decoration row from (uDecoCopy), the
+    // scene's (the Pixi worker's, made before its batches: its header at least).
+    this._decoCopy = decorationCopy;
+    this._animRes = {};
+    this._setStaticsRes();
     this._keyedRowsShaders = [];
     // DX-FACEDEPTH: whether the depth programs read faces (setDepthFaces): a face's plane depth from its vertices, the
     // depth continuous, and the opaque pass in two programs (E-378): the frames with heights write gl_FragDepth, the
@@ -1783,6 +1788,36 @@ export class InstancedSpriteBatch {
    * The keyed program on WebGPU (spriteIndexedWgsl, drawing by queue row: spriteRowsWgsl) and its depth twins, and
    * (E-567) the pose buffer they read, made here once.
    */
+  /**
+   * The resources every program that reads the statics adds (_animRes): DX-GPUANIM's clip table (and on WebGL its clock's
+   * uniform group), E-203's decorations' copy.
+   */
+  _setStaticsRes() {
+    const res = {};
+    if (this._animClips) {
+      res.uAnimClips = this._animClips;
+      if (this._animClock) res.animClock = this._animClock;
+    }
+    if (this._decoCopy) res.uDecoCopy = this._decoCopy;
+    this._animRes = res;
+  }
+
+  /**
+   * E-203: the scene's decorations' copy (its GPU source, made again after a lost device) into every program that binds
+   * one.
+   * @param {object} source
+   */
+  setDecorationCopy(source) {
+    if (!source || source === this._decoCopy) return;
+    this._decoCopy = source;
+    this._setStaticsRes();
+    const list = [this.shader, this._rowShader, ...this._passShaders(), ...this._keyedRowsShaders, ...this._auxShaders()];
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      if (sh && sh.resources.uDecoCopy !== undefined) sh.resources.uDecoCopy = source;
+    }
+  }
+
   _makeRowGpuShader(name) {
     if (this._poseSource === null) {
       // DX-FACEDEPTH: made once; the programs made again (setDepthFaces) keep it. Written by the statics helper alone
@@ -3502,7 +3537,7 @@ export class InstancedSpriteBatch {
   setAnimClips(source) {
     if (!source || source === this._animClips) return;
     this._animClips = source;
-    this._animRes = this._animClock ? { uAnimClips: source, animClock: this._animClock } : { uAnimClips: source };
+    this._setStaticsRes();
     const list = [this.shader, this._rowShader, ...this._passShaders(), ...this._keyedRowsShaders];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];

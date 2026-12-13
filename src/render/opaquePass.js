@@ -25,7 +25,8 @@
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase.js';
 import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { replaceOnce } from './shaderEdit.js';
-import { POSES_BINDING, liftedClipWgsl } from './spriteIndexed.js';
+import { POSES_BINDING, liftedClipWgsl, weedRowPoseWgsl } from './spriteIndexed.js';
+import { DECO_POSE_WGSL } from './decorationGpuSway.js';
 
 /** The frame texels (frameBase.js FRAME_*) that keep a frame out of the opaque pass: any alpha but 0 and 255, glow, unknown. */
 export const OPAQUE_FRAME_MASK = FRAME_SOFT | FRAME_HALF | FRAME_GLOW | FRAME_UNSCANNED;
@@ -218,15 +219,16 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock }) {
     '@group(2) @binding(5) var<storage, read> uOpPoses: array<u32>;\n' +
     '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n' +
     `// E-567: the queue's pose columns (x, y, rotC, rotS) and the lift, POSE_BLOCKS blocks of ${block} floats.\n` +
-    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`, OPAQUE_WGSL);
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${DECO_POSE_WGSL}`, OPAQUE_WGSL);
   // DX-WORLD3D 1b: drawn raised by its row's lift, as the batch's by-row program.
   out = liftedClipWgsl(out, block, OPAQUE_WGSL);
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
   // DX-GPUANIM phase 6: a by-row slot's word is row | layer << 24 (spriteIndexed.js ROW_LAYER_SHIFT); the pass draws no
   // piece layer (gpuPack.c leaves a root's instances out), so the row alone.
-  const pose = '  let weedPr = uOpPoses[weedOpSlot] & 0xffffffu;\n' +
-    `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
-    `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n`;
+  // E-203: or a decoration row's from the copy (DECO_ROW_MARK), its tint faded by the zoom.
+  const pose = '  let weedOpWord = uOpPoses[weedOpSlot];\n  let weedPr = weedOpWord & 0xffffffu;\n' +
+    weedRowPoseWgsl(block, 'weedOpWord', 'var');
+  out = replaceOnce(out, '  let tintBits = weedS1.y;\n', '  let tintBits = weedDecoTint(weedS1.y, weedDecoFade);\n', OPAQUE_WGSL);
   return replaceOnce(out, row, `  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n${pose}${row}`,
     OPAQUE_WGSL);
 }

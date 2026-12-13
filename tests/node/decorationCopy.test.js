@@ -36,7 +36,7 @@ function fakeOps() {
 
 /** The row of slot i as the copy holds it, and its words checked against the columns. */
 function assertRow(copy, i) {
-  const at = i * DECO_COPY_WORDS;
+  const at = copy.rowAt(i);
   if (D.active[i] === 0) {
     for (let k = 0; k < DECO_COPY_WORDS; k++) assert.equal(copy.u[at + k], 0, `slot ${i} not live: empty row`);
     return;
@@ -109,7 +109,7 @@ test('an impulse starts on the sim clock; its row counts from the copy\'s base',
   Decoration.impulseSway(i, 0.3, 1);
   assert.equal(D.sway[i], SWAY_IMPULSE);
   copy.takeMarks(5000);
-  assert.equal(copy.f[i * DECO_COPY_WORDS + DECO_COPY.PHASE], D.swayStart[i] - 5000);
+  assert.equal(copy.f[copy.rowAt(i) + DECO_COPY.PHASE], D.swayStart[i] - 5000);
 });
 
 test('marks from several threads are each taken once', async () => {
@@ -193,10 +193,10 @@ test('past the rebase period the rows move to the newer clock base, a share a fr
   DecorationPool.spawnMany({ count: slots, x: { min: 0, max: 8000 }, y: { min: 0, max: 6000 }, sway: true, swayAmplitude: 0.05, swayFrequency: 2 });
   const copy = new DecorationCopy(slots, null);
   copy.takeMarks(1000);
-  const facing = (i, out) => decoSwayFacing(copy.f, copy.u, i * DECO_COPY_WORDS, copy.clocks[0], copy.clocks[1], out);
+  const facing = (i, out) => decoSwayFacing(copy.f, copy.u, copy.rowAt(i), copy.clocks[0], copy.clocks[1], out);
   const now = 1000 + DECO_SWAY_REBASE_MS + 0.5;
   copy.takeMarks(now);
-  const moved = (i) => (copy.u[i * DECO_COPY_WORDS + DECO_COPY.FLAGS] & DECO_SWAY_BASE_BIT) !== 0;
+  const moved = (i) => (copy.u[copy.rowAt(i) + DECO_COPY.FLAGS] & DECO_SWAY_BASE_BIT) !== 0;
   assert.ok(moved(0) && !moved(DECO_REBASE_SHARE), 'one share moved in the first frame');
   const a = [0, 0];
   const b = [0, 0];

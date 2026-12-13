@@ -8,13 +8,15 @@
 // swaying rows are written again from it, DECO_REBASE_SHARE slots a frame, while those not yet written draw from theirs.
 //
 // Only the decorations without a parent are drawn from it; an attached one's row holds nothing (FLAGS 0, at 0, 0).
+// Copy row 0 is the frame's header (decorationGpuSway.js DECO_HEAD: the clocks and the zoom's fade); slot i is row
+// i + DECO_COPY_HEAD (rowAt).
 
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { decorationNoParent } from '../core/decorationPool.js';
 import { DecorationMarks } from '../core/decorationMarks.js';
 import { SWAY_IMPULSE, SWAY_OFF } from '../util/decorationSway.js';
 import {
-  DECO_COPY, DECO_COPY_WORDS, DECO_SWAY_BASE_BIT, DECO_SWAY_MODE_MASK, DECO_SWAY_REBASE_MS, decoSwayClocks, decoSwayPhase,
+  DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD, DECO_SWAY_BASE_BIT, DECO_SWAY_MODE_MASK, DECO_SWAY_REBASE_MS, decoSwayClocks, decoSwayPhase,
   decoSwayRate,
 } from './decorationGpuSway.js';
 
@@ -36,7 +38,7 @@ export class DecorationCopy {
    */
   constructor(maxDecorations, ops = null) {
     this.slots = Math.max(0, maxDecorations | 0);
-    this.texRows = Math.max(1, Math.ceil(this.slots / DECO_COPY_TEX_SLOTS));
+    this.texRows = Math.max(1, Math.ceil((this.slots + DECO_COPY_HEAD) / DECO_COPY_TEX_SLOTS));
     /** The rows, as the GPU reads them (u32 words; `f` the same bytes as floats). */
     this.u = new Uint32Array(this.texRows * ROW_WORDS);
     this.f = new Float32Array(this.u.buffer);
@@ -56,15 +58,28 @@ export class DecorationCopy {
     this._rebaseAt = this.slots;
     /** The frame's clocks for the programs (decoSwayClocks). */
     this.clocks = new Float32Array(2);
+    /** The zoom's fade the header holds (1: decorations whole). */
+    this.fade = 1;
+  }
+
+  /**
+   * Slot i's first word in u and f.
+   * @param {number} i
+   * @returns {number}
+   */
+  rowAt(i) {
+    return (i + DECO_COPY_HEAD) * DECO_COPY_WORDS;
   }
 
   /**
    * The frame at sim time `now` (ms): the marked slots' rows written (their numbers in `changed`, `changedCount`), a share
-   * of the move to a new clock base, and the clocks. Returns how many slots were marked.
+   * of the move to a new clock base, and the clocks and the zoom's fade `fade` in the header. Returns how many slots were
+   * marked.
    * @param {number} now
+   * @param {number} [fade]
    * @returns {number}
    */
-  takeMarks(now) {
+  takeMarks(now, fade = 1) {
     if (this.newest < 0) {
       this.bases[0] = Math.floor(now);
       this.bases[1] = this.bases[0];
@@ -79,7 +94,19 @@ export class DecorationCopy {
     this.changedCount = n;
     if (this._rebaseAt < this.slots) this._rebaseShare();
     decoSwayClocks(now, this.bases[0], this.bases[1], this.clocks);
+    this._writeHead(fade);
     return n;
+  }
+
+  /** The header's words: the clocks, the fade; texture row 0 goes up with them. */
+  _writeHead(fade) {
+    const f = this.f;
+    f[DECO_HEAD.CLOCK0] = this.clocks[0];
+    f[DECO_HEAD.CLOCK1] = this.clocks[1];
+    f[DECO_HEAD.FADE] = fade;
+    this.fade = fade;
+    this._dirtyRows[0] = 1;
+    this._anyDirty = true;
   }
 
   /** Every row written again (a new GPU, a scene's decorations loaded before the copy was made). */
@@ -93,7 +120,7 @@ export class DecorationCopy {
     const u = this.u;
     const bit = this.newest === 1 ? DECO_SWAY_BASE_BIT : 0;
     for (let i = this._rebaseAt; i < end; i++) {
-      const flags = u[i * DECO_COPY_WORDS + DECO_COPY.FLAGS];
+      const flags = u[(i + DECO_COPY_HEAD) * DECO_COPY_WORDS + DECO_COPY.FLAGS];
       if ((flags & DECO_SWAY_MODE_MASK) !== SWAY_OFF && (flags & DECO_SWAY_BASE_BIT) !== bit) this.writeRow(i);
     }
     this._rebaseAt = end;
@@ -105,10 +132,10 @@ export class DecorationCopy {
    */
   writeRow(i) {
     const D = DecorationComponent;
-    const at = i * DECO_COPY_WORDS;
+    const at = (i + DECO_COPY_HEAD) * DECO_COPY_WORDS;
     const u = this.u;
     const f = this.f;
-    const tex = (i / DECO_COPY_TEX_SLOTS) | 0;
+    const tex = ((i + DECO_COPY_HEAD) / DECO_COPY_TEX_SLOTS) | 0;
     this._dirtyRows[tex] = 1;
     this._anyDirty = true;
     if (D.active[i] === 0 || D.parentEntityIndex[i] !== decorationNoParent()) {

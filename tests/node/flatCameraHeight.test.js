@@ -102,11 +102,13 @@ function one(source, re, what) {
 
 /** What the programs make of row r: the height the G-buffer raises it by, how far the colour pass draws it up the screen. */
 function readRow(d, r) {
+  // E-203: a program's lift is weedLift, a queue row's set from its pose (a decoration row's 0).
+  const liftOf = (source) => one(source, /weedLift = ((?:weedPose|uPoses)\[?\(?weedPr \+ \d+u?[\])]);\n/, 'the row\'s lift')[0];
   const [lift] = one(d.gbufVertex, /vRenderLift = vec2(?:<f32>)?\(0\.0, (.*)\);\n/, 'the row\'s z in the G-buffer');
   const [raise] = one(d.colourVertex, /world\.y - (.*), 1\.0\);\n/, 'the colour pass\'s raise');
   return {
-    z: js(lift, ['uFaceSpace_x'])(d.faceSpaceX, d.poses, r),
-    up: js(raise, [])(d.poses, r),
+    z: js(lift.split('weedLift').join(liftOf(d.gbufVertex)), ['uFaceSpace_x'])(d.faceSpaceX, d.poses, r),
+    up: js(raise.split('weedLift').join(liftOf(d.colourVertex)), [])(d.poses, r),
   };
 }
 

@@ -35,6 +35,19 @@ export const DECO_COPY = Object.freeze({
   PHASE: 6,
   FLAGS: 7,
 });
+/**
+ * The copy's first row is no decoration's: the frame's header, which every program that draws from the copy reads with
+ * the rows (decoration slot s is copy row s + DECO_COPY_HEAD). Its words: the two clocks (decoSwayClocks) and the zoom's
+ * fade (pre-render's decorationZoomAlpha, 1 where it shows them whole), as floats.
+ */
+export const DECO_COPY_HEAD = 1;
+export const DECO_HEAD = Object.freeze({ CLOCK0: 0, CLOCK1: 1, FADE: 2 });
+/**
+ * A by-row instance's word (spriteIndexed.js aInstRow) whose top byte is this draws decoration slot `word & 0xffffff`
+ * from the copy (where it stands and its sway) instead of a queue row's pose: no queue row has it (a piece root's
+ * instances carry their layer in that byte, 255 only for a character of 256 layers, which a u8 cannot count anyway).
+ */
+export const DECO_ROW_MARK = 0xff000000;
 /** FLAGS' mode bits: the sway modes, as DecorationComponent.sway holds them. */
 export const DECO_SWAY_MODE_MASK = 3;
 /** FLAGS' bit of the clock base the row counts from (0 or 1). */
@@ -200,4 +213,54 @@ export const DECO_SWAY_WGSL =
   `  if (mode == ${SWAY_LOOP_SKEW}u) { return vec2<f32>(${glFloat(SWAY_SKEW_C)}, d); }\n` +
   `  let r = select(vec2<f32>(cos(d), sin(d)), vec2<f32>(1.0, d), abs(d) < ${glFloat(SMALL_ANGLE)});\n` +
   '  return vec2<f32>(p.z * r.x - p.w * r.y, p.w * r.x + p.z * r.y);\n' +
+  '}\n';
+
+/** The copy's width in RGBA32 texels on WebGL (decorationCopy.js DECO_COPY_TEX_WIDTH): 1 024 rows of two texels. */
+const COPY_ROW_SLOTS = 1024;
+const COPY_ROW_SHIFT = 10;
+
+/**
+ * GLSL, for the programs that draw keyed frames by queue row (spriteIndexed.js spriteIndexedVertex): a decoration row's
+ * place and facing from the copy (uDecoCopy, an RGBA32UI texture of DECO_COPY_TEX_WIDTH texels) at the header's clocks,
+ * and the header's fade (weedDecoFade). `slot` is the decoration's pool slot (the row word's low 24 bits).
+ */
+export const DECO_POSE_GLSL =
+  "uniform highp usampler2D uDecoCopy; // E-203: the decorations' copy (decorationCopy.js), its header first\n" +
+  DECO_SWAY_GLSL +
+  'void weedDecoPose(uint slot, out vec2 xy, out vec2 rot, out float fade) {\n' +
+  `  int s = int(slot) + ${DECO_COPY_HEAD};\n` +
+  `  ivec2 t = ivec2((s & ${COPY_ROW_SLOTS - 1}) * 2, s >> ${COPY_ROW_SHIFT});\n` +
+  '  vec4 p = uintBitsToFloat(texelFetch(uDecoCopy, t, 0));\n' +
+  '  uvec4 w = texelFetch(uDecoCopy, t + ivec2(1, 0), 0);\n' +
+  '  vec4 h = uintBitsToFloat(texelFetch(uDecoCopy, ivec2(0, 0), 0));\n' +
+  '  xy = p.xy;\n' +
+  `  rot = weedDecoSway(p, w, vec2(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}]));\n` +
+  `  fade = h[${DECO_HEAD.FADE}];\n` +
+  '}\n' +
+  // The packed tint (alpha << 24 | rgb) with its alpha faded by the zoom, as pre-render's emit faded it (alpha · fade).
+  'uint weedDecoTint(uint bits, float fade) {\n' +
+  '  if (fade >= 1.0) return bits;\n' +
+  '  uint a = uint(clamp(float(bits >> 24u) * fade, 0.0, 255.0) + 0.5);\n' +
+  '  return (a << 24u) | (bits & 0xffffffu);\n' +
+  '}\n';
+
+/** The group-2 binding of the copy in WGSL programs (past caster ways' CASTER_WAYS_BINDING). */
+export const DECO_COPY_BINDING = 11;
+
+/** DECO_POSE_GLSL in WGSL: the copy a storage buffer of vec4<u32> at DECO_COPY_BINDING. */
+export const DECO_POSE_WGSL =
+  '// E-203: the decorations\' copy (decorationCopy.js), its header first, two vec4<u32> a decoration.\n' +
+  `@group(2) @binding(${DECO_COPY_BINDING}) var<storage, read> uDecoCopy: array<vec4<u32>>;\n` +
+  DECO_SWAY_WGSL +
+  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32 }\n' +
+  'fn weedDecoPose(slot: u32) -> WeedDecoPose {\n' +
+  `  let at = (slot + ${DECO_COPY_HEAD}u) * 2u;\n` +
+  '  let p = bitcast<vec4<f32>>(uDecoCopy[at]);\n' +
+  '  let h = bitcast<vec4<f32>>(uDecoCopy[0]);\n' +
+  `  return WeedDecoPose(p.xy, weedDecoSway(p, uDecoCopy[at + 1u], vec2<f32>(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}])), h[${DECO_HEAD.FADE}]);\n` +
+  '}\n' +
+  'fn weedDecoTint(bits: u32, fade: f32) -> u32 {\n' +
+  '  if (fade >= 1.0) { return bits; }\n' +
+  '  let a = u32(clamp(f32(bits >> 24u) * fade, 0.0, 255.0) + 0.5);\n' +
+  '  return (a << 24u) | (bits & 0xffffffu);\n' +
   '}\n';

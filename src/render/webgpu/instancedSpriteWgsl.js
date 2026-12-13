@@ -1,5 +1,6 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
 import { ANIM_CLIPS_BINDING, CASTER_WAYS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
+import { DECO_COPY_BINDING } from '../decorationGpuSway.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
 import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
 import { ATLAS_VIEW } from '../atlasPages.js';
@@ -142,7 +143,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { inne
   const f = gpuStageF();
   const group2 = {
     uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6, uPoses: POSES_BINDING,
-    uAnimClips: ANIM_CLIPS_BINDING,
+    uAnimClips: ANIM_CLIPS_BINDING, uDecoCopy: DECO_COPY_BINDING,
   };
   if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
   const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
@@ -168,6 +169,8 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { inne
         storage(POSES_BINDING),
         ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
         storage(ANIM_CLIPS_BINDING),
+        // E-203: the decorations' copy, which a decoration row's pose reads.
+        storage(DECO_COPY_BINDING),
       ],
     ],
   });
@@ -192,7 +195,11 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
     group2.uMaps = 5;
     group2.uMapsLut = MAPS_TABLE_BINDING;
   }
-  if (poses) group2.uPoses = POSES_BINDING;
+  if (poses) {
+    group2.uPoses = POSES_BINDING;
+    // E-203: and the decorations' copy, which a decoration row's pose reads (spriteIndexed.js weedRowPoseWgsl).
+    group2.uDecoCopy = DECO_COPY_BINDING;
+  }
   return GpuProgram.from({
     name,
     vertex: { source, entryPoint: 'mainVert' },
@@ -211,7 +218,12 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         { binding: 4, visibility: vf, buffer: { type: 'read-only-storage' } },
         ...(maps ? [mapsBinding(f), mapsTableBinding(vf)] : []),
-        ...(poses ? [{ binding: POSES_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } }] : []),
+        ...(poses
+          ? [
+              { binding: POSES_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } },
+              { binding: DECO_COPY_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } },
+            ]
+          : []),
         animClipsBinding(vf),
       ],
     ],

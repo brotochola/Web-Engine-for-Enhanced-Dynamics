@@ -18,6 +18,7 @@ import {
   PIECE_STEP_VIEW_FROM_CAMERA, PIECE_TILT_STEPS,
 } from './pieceClipTable.js';
 import { CASTER_WAYS_TEX_ROW, CASTER_WAYS_TEX_SHIFT } from './casterWays.js';
+import { DECO_POSE_GLSL, DECO_POSE_WGSL } from './decorationGpuSway.js';
 
 /** Statics rows a texture row holds, and its log2: three RGBA32UI texels a statics row, a texture 3 072 texels wide. */
 export const STATICS_TEX_ROW = GPU_INDEXED_TEX_ROW;
@@ -883,12 +884,12 @@ export const FLAT_POSE_LIFT = 2 ** -40;
 /** DX-WORLD3D 1b: CLIP_GLSL raised by the lift of the row weedPr (after spriteIndexedVertex's pose fetch). */
 function liftedClipGlsl(source, poseBlock, what) {
   let out = replaceOnce(source, CLIP_GLSL,
-    `  vec3 clip = mvp * vec3(world.x, world.y - weedPose(weedPr + ${4 * poseBlock}), 1.0);\n`, what);
+    '  vec3 clip = mvp * vec3(world.x, world.y - weedLift, 1.0);\n', what);
   // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z, its lift over heightScaleY (faceMap.js vRenderLift),
   // or over FLAT_POSE_LIFT where that is 0.
   if (out.includes(GBUF_LIFT_GLSL)) {
     out = replaceOnce(out, GBUF_LIFT_GLSL,
-      `  vRenderLift = vec2(0.0, weedPose(weedPr + ${4 * poseBlock}) / max(uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
+      `  vRenderLift = vec2(0.0, weedLift / max(uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
   }
   return out;
 }
@@ -903,11 +904,11 @@ function liftedClipGlsl(source, poseBlock, what) {
  */
 export function liftedClipWgsl(source, block, what) {
   let out = replaceOnce(source, CLIP_WGSL,
-    `  let clip = mvp * vec3<f32>(world.x, world.y - uPoses[weedPr + ${4 * block}u], 1.0);\n`, what);
+    '  let clip = mvp * vec3<f32>(world.x, world.y - weedLift, 1.0);\n', what);
   // DX-WORLD3D 1c: a G-buffer program's heights rise by the row's z (liftedClipGlsl).
   if (out.includes(GBUF_LIFT_WGSL)) {
     out = replaceOnce(out, GBUF_LIFT_WGSL,
-      `  out.vRenderLift = vec2<f32>(0.0, uPoses[weedPr + ${4 * block}u] / max(uniforms.uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
+      `  out.vRenderLift = vec2<f32>(0.0, weedLift / max(uniforms.uFaceSpace.x, ${FLAT_POSE_LIFT}));\n`, what);
   }
   return out;
 }
@@ -980,7 +981,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   }
   if (!shadow) {
     out = replaceOnce(out, 'uint tintBits = floatBitsToUint(aInstTintBits);',
-      pieces ? 'uint tintBits = weedTintBits;' : 'uint tintBits = weedS1.y;', 'the sprite vertex shader');
+      pieces ? 'uint tintBits = weedTintBits;' : byRow ? 'uint tintBits = weedDecoTint(weedS1.y, weedDecoFade);' : 'uint tintBits = weedS1.y;',
+      'the sprite vertex shader');
   } else if (!light) {
     out = replaceOnce(out, 'in vec4 aInstLight;', 'const vec4 aInstLight = vec4(0.0);', 'the sprite shadow vertex shader');
   }
@@ -1013,12 +1015,19 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
         "uniform highp usampler2D uPoses; // the queue's pose columns and the lift, POSE_BLOCKS blocks, a float's bits a channel\n" +
         `float weedPose(int i) {\n  uvec4 t = texelFetch(uPoses, ivec2((i >> 2) & ${POSE_TEX_TEXELS - 1}, i >> ${POSE_ROW_SHIFT}), 0);\n  return uintBitsToFloat(t[i & 3]);\n}\n\n`
       : '') +
+    (byRow ? DECO_POSE_GLSL : '') +
     (pieces ? pieceGlsl(pieceFoot) : '') +
     (frame ? PIECE_CAST_GLSL : '') +
     main +
     (byRow
-      ? `  int weedPr = int(aInstRow & 0xffffffu);\n  aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
-        (shadow && casterRows ? '' : `  aInstRotCS = vec2(weedPose(weedPr + ${2 * poseBlock}), weedPose(weedPr + ${3 * poseBlock}));\n`)
+      // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift.
+      ? '  int weedPr = int(aInstRow & 0xffffffu);\n  float weedLift = 0.0;\n  float weedDecoFade = 1.0;\n' +
+        '  if ((aInstRow >> 24u) == 255u) {\n' +
+        (shadow && casterRows ? '    vec2 weedDr;\n    weedDecoPose(uint(weedPr), aInstXY, weedDr, weedDecoFade);\n'
+          : '    weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade);\n') +
+        `  } else {\n    aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
+        (shadow && casterRows ? '' : `    aInstRotCS = vec2(weedPose(weedPr + ${2 * poseBlock}), weedPose(weedPr + ${3 * poseBlock}));\n`) +
+        `    weedLift = weedPose(weedPr + ${4 * poseBlock});\n  }\n`
       : '') +
     '  aInstDepth = 0.0;\n' +
     // E-395: a keyed caster row's tint float holds its entity (its key), as a full row's does: the shadow maps keep it
@@ -1046,7 +1055,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
         `  if ((weedS1.x & 0x80000000u) != 0u) weedPieceCast(weedS0, weedS1, aInstFrame, ${light ? LAMP_RAY_GLSL : '-uSunK.xy'}, ${castViewGlsl(light)});\n`
       : '') +
     (pieces
-      ? '  weedTintBits = weedS1.y;\n' +
+      ? '  weedTintBits = weedDecoTint(weedS1.y, weedDecoFade);\n' +
         '  weedPieceRow = false;\n' +
         `  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u);\n`
       : '') +
@@ -1173,6 +1182,25 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
  */
 export const POSES_BINDING = 7;
 
+/**
+ * E-203: a by-row WGSL program's pose (aInstXY, aInstRotCS as `decl`s), lift (weedLift) and zoom fade (weedDecoFade)
+ * from the row word `word` (weedPr its low 24 bits, declared before): a queue row's from uPoses, a decoration row's
+ * (DECO_ROW_MARK) from the copy (decorationGpuSway.js weedDecoPose).
+ * @param {number} block
+ * @param {string} word
+ * @param {string} decl
+ * @returns {string}
+ */
+export function weedRowPoseWgsl(block, word, decl) {
+  return `  ${decl} aInstXY = vec2<f32>(0.0);\n  ${decl} aInstRotCS = vec2<f32>(1.0, 0.0);\n` +
+    '  var weedLift = 0.0;\n  var weedDecoFade = 1.0;\n' +
+    `  if ((${word} >> 24u) == 255u) {\n` +
+    '    let weedDp = weedDecoPose(weedPr);\n    aInstXY = weedDp.xy;\n    aInstRotCS = weedDp.rot;\n    weedDecoFade = weedDp.fade;\n' +
+    `  } else {\n    aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
+    `    aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
+    `    weedLift = uPoses[weedPr + ${4 * block}u];\n  }\n`;
+}
+
 /** The statics' declaration spriteIndexedWgsl writes, after which spriteRowsWgsl declares the poses. */
 const STATICS_WGSL = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
 
@@ -1199,11 +1227,11 @@ export function spriteRowsWgsl(source, poseBlock) {
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', what);
   out = liftedClipWgsl(out, block, what);
   out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS) and the lift, POSE_BLOCKS blocks of ${block} floats.\n` +
-    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${pieceWgsl(foot)}`, what);
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${DECO_POSE_WGSL}${pieceWgsl(foot)}`, what);
   out = replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
     `  let weedPr = aInstRow & 0xffffffu;\n` +
-    `  var aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
-    `  var aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
+    // E-203: a decoration row (DECO_ROW_MARK) stands where the copy says, at its sway, without a lift.
+    weedRowPoseWgsl(block, 'aInstRow', 'var') +
     '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n' +
     '  // N-533: the root\'s place (a layer\'s character\'s feet), before a layer moves aInstXY; and whether it is a layer.\n' +
     '  let weedRootXY = aInstXY;\n' +
@@ -1215,7 +1243,7 @@ export function spriteRowsWgsl(source, poseBlock) {
   }
   out = replaceOnce(out, '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n',
     '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
-    '  var weedTint = weedS1.y;\n' +
+    '  var weedTint = weedDecoTint(weedS1.y, weedDecoFade);\n' +
     '  if ((weedS1.x & 0x80000000u) != 0u) {\n' +
     `    let weedPiece = weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u, aInstXY, aInstRotCS);\n` +
     '    aInstXY = weedPiece.xy;\n' +
