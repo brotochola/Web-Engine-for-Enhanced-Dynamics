@@ -138,6 +138,13 @@ the pool (14 triangles on `cornerHouse`) and fewer inner seams, where a body sli
 Decided by: tests that the pieces cover the outline exactly, without overlap; a body pushed along each wall of an L without
 catching. If triangles alone pass that one and the merge saves few slots, the merge is not built.
 
+Built 2026-12-13 (`cleanOutline`, `convexPieces` in `src/core/footprintCollider.js`; tests: `tests/node/footprintConcave.test.js`).
+The merge is Hertel-Mehlhorn's greedy pass over the ear-clipped triangles. It saves enough to keep: the corner house 14
+triangles to 4 pieces (5, 6, 6 and 5 vertices), an L 2, a U 3, a convex plan 1 (`makePolygon`, no slot). The pieces cover
+the L, the U, a comb, two stars and the corner house exactly (areas to 1e-4, 1 600 points each in exactly one piece). In the
+shipped Box2D a box pushed along each wall of an L, past its seam, keeps 90 % of its speed and goes 95 % of its way. An
+outline that crosses itself keeps the convex polygon and warns. The demo's `?concave=1` fits its buildings so (a pool of 32).
+
 ## Step 4. The footprint in the visual editor (N-569)
 
 Draw the inferred polygon over the placed sprite, let the author move its vertices (the back is the part to correct), and

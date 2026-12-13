@@ -103,6 +103,8 @@ In the next release (since v0.18.0):
   it was drawn for. A building's collider was typed by hand, or `fitToSprite`'s box of the whole picture. An atlas baked
   before it still loads: its footprints are read around the sprite's anchor; bake it again for a sheet whose pivot is not
   the sprite's anchor.
+  `fitToFootprint({ concave: true })` (N-568) keeps a concave plan (an L, a bay) exact, as convex pieces of the body,
+  slots of `physics.maxFixturePoolSize`; with no room it keeps the convex polygon and warns how many slots it needed.
 - **`shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })`** (DX-ADDBOX): a box
   added to the volume, from `bottom` up to `top` (a tower on a house, a chimney, a second wing), where `setBox` replaces
   it. Also `ShadowCaster.addBox(i, …)` and `.sun.addBox`. Nothing a game had changes.
