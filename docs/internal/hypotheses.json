@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -13288,8 +13288,10 @@
         "render calls",
         "Pixi garbage"
       ],
-      "records": [],
-      "result": "Parked by the 2026-11-16 triage (expected gain 140 KB/s of garbage, GC negligible; Allocation-only; below detection): reopen when the code moves or a scene shows it."
+      "records": [
+        "R-2585"
+      ],
+      "result": "parked (swept 2026-12-13): still there. On Pixi 8.23 (DX-PIXI823, R-2055) Pixi's own sites stay at about 336 KB/s on WebGL (338 after the upgrade), WebGPU 520 -> 526 (E-485). Not measurable in Node. Decides: heapSampleWorkers on Predator light3d (WebGL) after 60 s of warm-up, Pixi's own sites by name; then the render calls and buffer updates a frame (glFrameRecorder) for the cheapest patch."
     },
     {
       "id": "E-228",
@@ -13640,12 +13642,12 @@
     {
       "id": "E-242",
       "title": "The raycast's polygon build allocates 311 KB/s in one run and about 1 in another",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-13 from E-222's heap samples, not tested",
       "date": "2026-11-13",
       "area": "preRender",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 311 KB/s in one run; Allocation-only): reopen when the code moves or a scene shows it. flashlightStressScene: _buildVisibilityPolygonsSwept 311.1 KB/s; R-0958's samples of the same query had pre-render at 39 to 45 KB/s in all.",
+      "result": "superseded: _buildVisibilityPolygonsSwept (preRenderWorker.js) no longer builds polygons in JS; each lamp's walls are gathered in visibilityGather.wasm (W2a/W2b; CR-38 deleted the JS gather, its twin is tests/reference/visibilityGatherJs.mjs) and swept in visibilitySweep.wasm with doubles through the args block (N-158). The 311 KB/s site of 2026-11-13 is not in the code any more; a flashlightStress heap pass would reopen it.",
       "next": "Three runs with --log-deopt and --log-code: tier and deopts against KB/s per run; E-222 sites.",
       "refs": [
         "EXECUTION_PLAN.md#E-242"
@@ -13658,7 +13660,8 @@
       ],
       "records": [
         "R-0962",
-        "R-0964"
+        "R-0964",
+        "R-2581"
       ]
     },
     {
@@ -14301,7 +14304,7 @@
       "date": "2026-11-13",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain none; the copy is the data; Row copy is irreducible without E-12x kernel): reopen when the code moves or a scene shows it. CPU sweep, meshApiStressScene: MeshUvFillBatch.uploadRange (meshUvFillBatch.js) spends 990 ms of the window (100 % of its self time) on `if (this.rows !== this.data) this.data.set(this.rows.subarray(from, past * MESH_UV_FILL_FLOATS), from)`: the corner kernel writes the rows in the mesh memory (W11), and they are copied into the Pixi buffer's own array before its upload; a subarray each time.",
+      "result": "parked (swept 2026-12-13): still there: MeshUvFillBatch.uploadRange (meshUvFillBatch.js) copies verts[first, past) into the Pixi buffer's own array (this.data) before buffer.update. Since E-453 the records are each mesh's vertices once (16 floats, indexed), not six corners a triangle, so the copy is smaller than in 2026-11-13's sweep. The copy is still the data; the only remedy (Pixi uploading from the shared rows) cost the other workers ~6 % in E-123 (R-0563). Decides: an owner call on a non-shared destination for the corner kernel, then meshApiStressScene's Pixi CPU.",
       "next": "The copy is only the written range (pixiWorker passes [first, past)); in meshApiStress every mesh changes each frame, so the copy is the data. The remedy left: the corner kernel writing Pixi's own non-shared buffer (E-123 showed uploads from the shared view cost the other workers ~6 %). A design of its own.",
       "refs": [
         "EXECUTION_PLAN.md#E-269"
@@ -14312,7 +14315,9 @@
         "mesh rows copy",
         "data.set subarray"
       ],
-      "records": []
+      "records": [
+        "R-2586"
+      ]
     },
     {
       "id": "E-270",
@@ -14559,12 +14564,12 @@
     {
       "id": "E-279",
       "title": "packBox2dBodies allocates 278 KB/s in a loop with no object (burningBoxes Pixi)",
-      "status": "parked",
+      "status": "dropped",
       "statusText": "proposed 2026-11-13 from the heap pass over all scenes, not tested",
       "date": "2026-11-13",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 278 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Heap pass: burningBoxesScene's Pixi allocates 902 KB/s, 278 of it in `packBox2dBodies` (box2dBodyPack.js), whose loop builds no object: PACK_OUT and the pack options are reused. The likely source is boxed doubles: `writeBody` takes 17 arguments, 13 of them doubles, called twice in the loop.",
+      "result": "dropped: in Node 22 (V8 12.4, cloud, sampling heap profiler every 32 B) packBox2dBodies with poses and sweeps allocates 0 B a call once optimized: 256 bodies after 300 calls, 40 after 900, 8 after 3 000; before that 120 to 335 B a call in packBox2dBodies and 18 in writeBody (the lower tiers box the 13 doubles writeBody takes). So the heap pass's 278 KB/s at 15 s was warm-up garbage (E-243's pattern), not the steady state; the premise (boxed doubles in optimized code) is wrong. Reopen if a heap pass after 60 s of warm-up still shows it.",
       "next": "`--trace-turbo-inlining` and `--trace-deopt` on the pack; if writeBody does not inline, write the body's floats in the loop (or through a module Float64Array); burningBoxes' Pixi heap and STEP_MS.",
       "refs": [
         "EXECUTION_PLAN.md#E-279"
@@ -14575,7 +14580,8 @@
         "computeLayer pack"
       ],
       "records": [
-        "R-0980"
+        "R-0980",
+        "R-2584"
       ]
     },
     {
@@ -14656,7 +14662,7 @@
       "date": "2026-11-13",
       "area": "pre-render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 342 KB/s in mamushkaDig; Allocation-only, one scene): reopen when the code moves or a scene shows it. Heap pass: mamushkaDigScene's pre-render allocates 342 KB/s, 242 of it in `_collectVisibleEntitiesWasm`: the kernel stops at each entity that is not a plain sprite, JS collects it, and the next call passes the camera's doubles again (zoom, offsets, bounds, alpha).",
+      "result": "parked (swept 2026-12-13): still there: _collectVisibleEntitiesWasm (preRenderWorker.js) calls collectSprites / collectSpritesTurned (preRenderCollect.c) again after each entity the kernel hands back, with about twenty doubles each call (zoom, offsets, bounds, alpha, liftK, the sun and lamp shifts). Since DX-ONEPATH a stop is a layer mask or a sort line whose frame is unresolved. Decides: mamushkaDig's pre-render heap pass after 60 s (is the site still there once optimized?) and its stop count a frame; then the camera's doubles into the kernel's table once a frame (a wasm rebuild).",
       "next": "The camera's doubles in the kernel's memory once a frame, integer arguments per call (one boundary call per batch, HOW_WE_MEASURE); the collect kernel with stops, then mamushkaDig's pre-render.",
       "refs": [
         "EXECUTION_PLAN.md#E-283"
@@ -14667,7 +14673,8 @@
         "collect boundary"
       ],
       "records": [
-        "R-0980"
+        "R-0980",
+        "R-2587"
       ]
     },
     {
@@ -17421,7 +17428,7 @@
       "date": "2026-11-15",
       "area": "pre-render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 2-5 % when decorations drawn, none at crowd 2.5 zoom; Below detection in the reference view): reopen when the code moves or a scene shows it. Read (R-1102): E-312 covers sprites only. For Predator's 20 000 grass decorations when they are drawn, roughly 2-5 % of pre-render; nothing past hideDecorationsAtZoom (0.25), as in crowd 2.5's view. decorationSway.c stores rotC = 1.5 on lines pre-render reads (E-308's pattern).",
+      "result": "parked (swept 2026-12-13): still there: deco_row (preRenderEmit.c) writes scale, alpha, tint, texture and anchors every frame and deco_key reads them back from the queue to compare with the slot's record; decorationSway.c stores SWAY_SKEW_C (1.5) into rotC every frame for skew sway (both the SIMD and the scalar paths). Decides: Predator at play zoom (decorations drawn) or a decoration stress scene, pre-render STEP_MS ABAB (expected 2-5 %, near the bar: the whole protocol), after a wasm rebuild.",
       "next": "Compare the computed values with the slot record in registers and write the statics only when the row is marked or K_SKIP is off; store rotC only when it differs. Judge on Predator at play zoom or a decoration stress scene.",
       "refs": [
         "EXECUTION_PLAN.md#E-332"
@@ -17432,7 +17439,8 @@
         "sway rotC rewrite"
       ],
       "records": [
-        "R-1102"
+        "R-1102",
+        "R-2588"
       ]
     },
     {
@@ -17443,7 +17451,7 @@
       "date": "2026-11-15",
       "area": "pre-render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 2.4 % of pre-render (about 0.2 ms); Under the 3 % detection limit): reopen when the code moves or a scene shows it. CPU pass (R-1100): persist_remember 2.4 % of pre-render. Read (R-1102): its other job, clearing SpriteRenderer.renderDirty, has one reader, persist_frame.",
+      "result": "parked (swept 2026-12-13): still there: _rememberType0SetWasm (preRenderWorker.js) runs persist_remember on every frame the persist path misses. The path changed since R-1045 (persist_take_dirty before the emit, N-408; the keyed hit/miss bookkeeping, E-557), so its hit rate in Predator is unknown now. Decides: Predator crowd 2.5's persist hits a frame (the hit counter) and persist_remember's share; if it never hits, the pause after N misses with a Predator pair, BunnyMark not worse.",
       "next": "After N misses stop remembering; every M frames re-arm with one full emit plus remember. A Predator pair; BunnyMark, where persist hits, must not get worse. N-170 first: the Float32 early-outs may be why persist never hits.",
       "refs": [
         "EXECUTION_PLAN.md#E-333"
@@ -17454,7 +17462,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1102"
+        "R-1102",
+        "R-2589"
       ]
     },
     {
@@ -17666,12 +17675,12 @@
     {
       "id": "E-343",
       "title": "Every precomputed query is republished on any population change: Predator's Flash per shot (no sprite) republishes the sprite query and pre-render re-copies it",
-      "status": "parked",
+      "status": "kept-kernel",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 3.4 % of a logic worker; Under the detection limit): reopen when the code moves or a scene shows it. Read (R-1103): one boolean decides (querySystem.js, logicWorker.js); E-217's open note. CPU pass (R-1100): copyTypeActiveListToBuffer 3.4 % of a logic worker at crowd 2.5.",
+      "result": "Taken 2026-12-13: QuerySystem.publishPrecomputedActiveQueries skips a query whose types' typeListVersions did not move since its last publish; kernel publish_small_type_changed 18.1 -> 9.3-11.9 ms/800 (Node, noisy). Scene CPU pass on the PC.",
       "next": "A dirty-type mask; republish only the queries that intersect it; publishes a frame and the collect kernel.",
       "refs": [
         "EXECUTION_PLAN.md#E-343"
@@ -17682,7 +17691,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1103"
+        "R-1103",
+        "R-2581"
       ]
     },
     {
@@ -18358,19 +18368,20 @@
     {
       "id": "E-396",
       "title": "The light data texture goes up whole every frame (maxLights 256 x 4 rows, 16 KB) while a scene lights a few; _uploadRgba32FloatGl is 2 to 4 % of Pixi in the light scenes' traces",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-16 from the light scenes' traces and glFrameRecorder (texture#2 256 x 4 RGBA32F, 16 KB a frame)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 16 KB/frame, 2-4 % of Pixi in light scenes; Tiny): reopen when the code moves or a scene shows it. CPU passes 2026-11-16: _uploadRgba32FloatGl 2.2 to 4.0 % of Pixi in lampShadowStress, selfShadow, spot, gallery, lightBench, volume.",
+      "result": "superseded by E-511 (kept-hygiene): lighting.js _uploadLightDataTexture(columns) passes the columns in use, and pixiWorker._uploadRgba32FloatGl writes them with UNPACK_ROW_LENGTH = maxLights (WebGPU: writeRgba32Float with columns); the barrio's uploads went 100 340 -> 38 217 bytes a frame. What this row proposed is what E-511 built.",
       "next": "Upload only the live columns (UNPACK_ROW_LENGTH = maxLights), zeros once when the count drops; or only the rows a frame changed.",
       "refs": [],
       "aliases": [
         "light data upload"
       ],
       "records": [
-        "R-1173"
+        "R-1173",
+        "R-2582"
       ]
     },
     {
@@ -18381,7 +18392,7 @@
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain volumeStress only; Stress scene only): reopen when the code moves or a scene shows it.",
+      "result": "parked (swept 2026-12-13): still there: writeMeshPoseTable (colliderFillBatch.js) walks instanceEntity[0, n) to find each entity's run. Since E-453 the UV batch's records are vertices once, so n is smaller than the 524 000 rows of 2026-11-16. Decides: volumeStressScene's Pixi CPU trace (writeMeshPoseTable's share now); if still over 3 %, a distinct-entity list rebuilt on full packs.",
       "next": "A per-batch list of distinct entities with their runs, rebuilt on full packs (their only writer); volumeStressScene's Pixi CPU.",
       "refs": [],
       "aliases": [
@@ -18389,7 +18400,8 @@
       ],
       "records": [
         "R-1173",
-        "R-1199"
+        "R-1199",
+        "R-2590"
       ]
     },
     {
@@ -18400,14 +18412,15 @@
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain volume scene only; Same scene): reopen when the code moves or a scene shows it.",
+      "result": "parked (swept 2026-12-13): still CPU-built: the mesh batches upload a pose table built by writeMeshPoseTable / uploadPoseTable (colliderFillBatch.js FillBatchBase). Decides: volumeStressScene's Pixi CPU trace on the PC (the pose code's share after E-453) and, if large, the shader change with captures on both GPUs.",
       "next": "The mesh programs fetch each instance's pose from the pose columns (a texture by entity, or the queue's by row); the CPU only says which entities draw. After opt/mesh-pose is measured.",
       "refs": [],
       "aliases": [
         "mesh poses on the gpu"
       ],
       "records": [
-        "R-1173"
+        "R-1173",
+        "R-2591"
       ]
     },
     {
@@ -19985,14 +19998,15 @@
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain sheet glow only; Small and one scene): reopen when the code moves or a scene shows it. E-457 masks entity glow (the word's emissive level); with emissive=sheet in emissiveStressScene the mask would cover nearly everything through the soft-or-glow bit, so the pass stays unmasked there.",
+      "result": "parked (swept 2026-12-13): still open: the texture table carries one soft-or-glow bit (instancedSpriteBatch.js packTextureLutRgba, frameBase.js TEX_LUT_SOFT_OR_GLOW); E-457's mask is the unshaded/glow stencil mask in faceMap.js. Decides: emissiveStressScene emissive=sheet, the glow pass per draw (glFrameRecorder --gpu-draws) before and after a glow-only bit; pictures compared on both GPUs.",
       "next": "A second flags texel (or bit) for glow alone, from the registry's scan (the CPU array already keeps soft, half and glow apart); the mask then takes the glowing frames; per draw on emissiveStressScene emissive=sheet before and after.",
       "refs": [],
       "aliases": [
         "glow-only frame flag"
       ],
       "records": [
-        "R-1210"
+        "R-1210",
+        "R-2592"
       ]
     },
     {
@@ -20530,14 +20544,15 @@
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain -; No reference scene uses it): reopen when the code moves or a scene shows it. E-453 cut the UV fill's vertex stage 0.855 -> 0.176 ms under the scissor in meshFillGpuBench by drawing each vertex once.",
+      "result": "parked (swept 2026-12-13): still open: ColliderFillBatch (colliderFillBatch.js) still writes fans and explicit meshes as triangle lists (fanLocalVerts, packColliderFill); only the UV batch is indexed (E-453). Decides: meshFillGpuBench col/colVs before and after on the PC's GPUs, pictures identical; a scene that uses collider fills to make it matter.",
       "next": "Indexed records for ColliderFillBatch (fans and explicit meshes), its pack and paint; meshFillGpuBench col/colVs before and after, pictures identical.",
       "refs": [],
       "aliases": [
         "collider fill indexed"
       ],
       "records": [
-        "R-1228"
+        "R-1228",
+        "R-2593"
       ]
     },
     {
@@ -20677,37 +20692,39 @@
     {
       "id": "E-481",
       "title": "sunStreetScene's Pixi allocates 3.76 KB a frame (221 KB/s) at _writeSelfLitSpriteQuads pixiWorker.js:5809, and writeOrientedBoxVerts angularSweep.js:102 (20 KB/s) is called from it with 8 doubles",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 221 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the changed scenes at 8f83ca2f.",
+      "result": "superseded by DX-ONELIGHT's OL-4 and OL-15 (5c5ccd0e): the self-lit fills, their sprite quads and _writeSelfLitSpriteQuads are deleted (walls are read by the light pass); writeOrientedBoxVerts exists only as the gather kernel's C (visibilityGather.c). Nothing left of the 221 KB/s site.",
       "next": "Results into the destination arrays or a module Float64Array instead of double arguments and returned objects; heap pass before and after.",
       "refs": [],
       "aliases": [
         "self-lit quads garbage"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2583"
       ]
     },
     {
       "id": "E-482",
       "title": "sunStreetScene's pre-render allocates 1.8 KB a frame (106 KB/s) in _collectVisibleLights preRenderWorker.js:5523 itself (N-157 fixed only its sort)",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pre-render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 106 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the changed scenes.",
+      "result": "kept-hygiene (9465b1c): over lighting.maxLights the warning's template string was built every frame (65 B a frame); the three cap warnings now test their flag first; Node heap sampler 65 -> 0 B a frame over the cap, 0 under it after warm-up (the 1.8 KB/f of the 15 s heap pass is tier-up garbage, E-243's pattern); collectVisibleLightsAlloc.test.js",
       "next": "Find the allocation (a list, a closure, a boxed double) and reuse a field; heap pass before and after.",
       "refs": [],
       "aliases": [
         "collectVisibleLights garbage"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2580"
       ]
     },
     {
@@ -20718,14 +20735,15 @@
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 1.3 KB/frame; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the demos.",
+      "result": "parked (swept 2026-12-13): partly answered: the subarray is gone from CustomLayers.update (customLayers.js), and applyEngineLookUniforms (layerHelpers.js) with its setLookUniform1/2 allocates 0 B a call once optimized in Node (28 B a call after 3 000 calls, 0 after 20 000: tier-up). _computeFrame and splatUploadOpts hold their doubles in double fields. Decides: landing's Pixi heap pass after 60 s of warm-up; if update() still shows a site, its doubles into a Float64Array.",
       "next": "Doubles into Float64Array fields (CLAUDE.md: per-frame doubles in typed arrays, not object fields), the subarray made once; heap pass before and after.",
       "refs": [],
       "aliases": [
         "custom layers frame doubles"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2594"
       ]
     },
     {
@@ -20754,7 +20772,7 @@
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 6-13 KB/frame, WebGPU; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the WebGPU demos.",
+      "result": "parked (swept 2026-12-13): still there: DX-PIXI823 (R-2055) dropped E-152's patches as upstream code and measured Pixi's own WebGPU sites unchanged, 520 -> 526 KB/s; getUniformBindGroup and _resetBindGroups are in node_modules/pixi.js GpuUniformBatchPipe. Decides: heapSampleWorkers on landing / badPiggies with ?backend=webgpu after 60 s, the sites by name, then build patches (scripts/buildPixi.mjs replaceOnce) for the per-frame ones.",
       "next": "Patch Pixi (small, marked, as E-152): reuse the bind group lookups and descriptors, no Promise or Object.create per frame; heap pass before and after. R-1426: three.js's list of the WebGPU allocations it removed from 2024 to 2026, a checklist for Pixi's.",
       "refs": [],
       "aliases": [
@@ -20762,7 +20780,8 @@
       ],
       "records": [
         "R-1229",
-        "R-1426"
+        "R-1426",
+        "R-2595"
       ]
     },
     {
@@ -20867,14 +20886,15 @@
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 6.8 % in landing; Small): reopen when the code moves or a scene shows it. CPU pass on the demos.",
+      "result": "parked (swept 2026-12-13): still there: CustomLayers.snapshotComputePose (customLayers.js, called from pixiWorker's frame consume) copies 8 pose arrays at poseCapacity whenever a compute layer exists; landing's fire packs bodies, so it needs them. The Pixi worker has no high-water entity index to bound the copy, and packBox2dBodies reads by the collider feed's indices. Decides: landing ?backend=webgpu Pixi CPU (the snapshot's share now); the fix that keeps the clock (pose copied before pre-render is woken) bounds the copy by a published high-water entity id, a design call.",
       "next": "Copy only the rows the compute layers read (their count), or skip when the poses did not change; Pixi CPU before and after.",
       "refs": [],
       "aliases": [
         "compute pose snapshot"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2596"
       ]
     },
     {
@@ -54044,6 +54064,162 @@
       "title": "First frame vs base, ABBA, headed",
       "verdict": "kept",
       "text": "First frame, base 7cf522ec^1 vs SST-10 7cf522ec, source, headed (GTX 1650, installed Chrome), loadWaterfall --t0 prepare --http-cache, 3 runs x cold,warm, each side twice in ABBA order (6 visits each). Medians, ms from prepare:\n- Predator light3d=1 hour=22: cold 2628 -> 2510 (-4.5 %), warm 2005 -> 1890 (-5.7 %; every SST-10 warm visit under 1945, the base's 1903..2132).\n- Buenos Aires hour=22 (control, no configured scenery to overlap): cold 4362 -> 4427, warm 3237 -> 3302 (+1.5 / +2 %, minima 4137/4148 and 3207/3209: noise).\nCold tilemap build (\"tilemap fetched\" -> \"tilemaps built\") on the real GPU: 12..600 ms, not the 1-1.5 s seen headless.\nNote: node tests ran during the SST-10 side's second Predator pass (could only slow it). Kept: no first frame worse beyond noise."
+    },
+    {
+      "id": "R-2581",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "E-242 superseded: the raycast's JS polygon build is gone, the gather and sweep are wasm",
+      "verdict": "superseded",
+      "text": "**E-242 superseded: the raycast's JS polygon build is gone, the gather and sweep are wasm** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked (\"reopen when the code moves or a scene shows it\"), read against main 192a32d; allocation probes in the cloud, Node 22, noisy.\n\nsuperseded: _buildVisibilityPolygonsSwept (preRenderWorker.js) no longer builds polygons in JS; each lamp's walls are gathered in visibilityGather.wasm (W2a/W2b; CR-38 deleted the JS gather, its twin is tests/reference/visibilityGatherJs.mjs) and swept in visibilitySweep.wasm with doubles through the args block (N-158). The 311 KB/s site of 2026-11-13 is not in the code any more; a flashlightStress heap pass would reopen it."
+    },
+    {
+      "id": "R-2580",
+      "date": "2026-12-13",
+      "time": "00:09",
+      "timeFrom": "recorded",
+      "title": "E-482 kept-hygiene: the light, occluder and row cap warnings build their message only when said; _collectVisibleLights allocates nothing a frame once optimized (65 -> 0 B over the cap)",
+      "verdict": "kept-hygiene",
+      "text": "**E-482 kept-hygiene: _collectVisibleLights allocates nothing a frame once optimized, over the light cap too.** 2026-12-13, the\n2026-11-16 triage's parked rows swept against main (7cf522e). Measured in the cloud, Node 22 (V8 12.4), noisy: V8's sampling\nheap profiler (every 32 bytes, collected objects included) over 2 000 calls after a warm-up, a real pre-render worker\n(workerHarness), 64 lights.\n\n| case | before | after |\n|---|---|---|\n| under the cap (256), after 900 / 3 000 calls | 0 / 0 B a call | 0 / 0 |\n| over the cap (8 kept of 64), after 3 000 / 10 000 calls | 65 / 65 B a call | 0 (the sort comparators' 0.4 to 1.9 B: samples of the tier-up) |\n\nThe site: over lighting.maxLights the warning's message, a template string, was built every frame before `_warnOnce` found it\nalready said. The same pattern in the walls' occluder cap (per light, per frame) and row cap: all three now test the flag\nbefore building the message. What sunStreet's heap pass saw under the cap (1.8 KB a frame at 15 s) is the lower tiers'\ngarbage: the function allocates nothing once optimized (0 B after 900 calls), the pattern of E-243. Test:\ntests/node/collectVisibleLightsAlloc.test.js (fails before: 63.8 B a frame; passes after). Suites: node 4709/4709 (3 skipped),\ndemos 223/223.",
+      "commits": [
+        "9465b1c"
+      ]
+    },
+    {
+      "id": "R-2582",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "E-396 superseded by E-511: the light data texture uploads only the columns in use",
+      "verdict": "superseded",
+      "text": "**E-396 superseded by E-511: the light data texture uploads only the columns in use** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked (\"reopen when the code moves or a scene shows it\"), read against main 192a32d; allocation probes in the cloud, Node 22, noisy.\n\nsuperseded by E-511 (kept-hygiene): lighting.js _uploadLightDataTexture(columns) passes the columns in use, and pixiWorker._uploadRgba32FloatGl writes them with UNPACK_ROW_LENGTH = maxLights (WebGPU: writeRgba32Float with columns); the barrio's uploads went 100 340 -> 38 217 bytes a frame. What this row proposed is what E-511 built."
+    },
+    {
+      "id": "R-2583",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "E-481 superseded: the self-lit sprite quads are deleted (OL-4/OL-15)",
+      "verdict": "superseded",
+      "text": "**E-481 superseded: the self-lit sprite quads are deleted (OL-4/OL-15)** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked (\"reopen when the code moves or a scene shows it\"), read against main 192a32d; allocation probes in the cloud, Node 22, noisy.\n\nsuperseded by DX-ONELIGHT's OL-4 and OL-15 (5c5ccd0e): the self-lit fills, their sprite quads and _writeSelfLitSpriteQuads are deleted (walls are read by the light pass); writeOrientedBoxVerts exists only as the gather kernel's C (visibilityGather.c). Nothing left of the 221 KB/s site."
+    },
+    {
+      "id": "R-2584",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "E-279 dropped: packBox2dBodies allocates nothing once optimized; the 278 KB/s was tier-up garbage",
+      "verdict": "dropped",
+      "text": "**E-279 dropped: packBox2dBodies allocates nothing once optimized; the 278 KB/s was tier-up garbage** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked (\"reopen when the code moves or a scene shows it\"), read against main 192a32d; allocation probes in the cloud, Node 22, noisy.\n\ndropped: in Node 22 (V8 12.4, cloud, sampling heap profiler every 32 B) packBox2dBodies with poses and sweeps allocates 0 B a call once optimized: 256 bodies after 300 calls, 40 after 900, 8 after 3 000; before that 120 to 335 B a call in packBox2dBodies and 18 in writeBody (the lower tiers box the 13 doubles writeBody takes). So the heap pass's 278 KB/s at 15 s was warm-up garbage (E-243's pattern), not the steady state; the premise (boxed doubles in optimized code) is wrong. Reopen if a heap pass after 60 s of warm-up still shows it."
+    },
+    {
+      "id": "R-2585",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "Pixi's own allocations on WebGL: still there, a browser heap pass decides",
+      "verdict": "note",
+      "text": "**Pixi's own allocations on WebGL: still there, a browser heap pass decides** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there. On Pixi 8.23 (DX-PIXI823, R-2055) Pixi's own sites stay at about 336 KB/s on WebGL (338 after the upgrade), WebGPU 520 -> 526 (E-485). Not measurable in Node. Decides: heapSampleWorkers on Predator light3d (WebGL) after 60 s of warm-up, Pixi's own sites by name; then the render calls and buffer updates a frame (glFrameRecorder) for the cheapest patch."
+    },
+    {
+      "id": "R-2586",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "The mesh UV fill's row copy: still there, now over vertex records; the remedy is a design",
+      "verdict": "note",
+      "text": "**The mesh UV fill's row copy: still there, now over vertex records; the remedy is a design** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: MeshUvFillBatch.uploadRange (meshUvFillBatch.js) copies verts[first, past) into the Pixi buffer's own array (this.data) before buffer.update. Since E-453 the records are each mesh's vertices once (16 floats, indexed), not six corners a triangle, so the copy is smaller than in 2026-11-13's sweep. The copy is still the data; the only remedy (Pixi uploading from the shared rows) cost the other workers ~6 % in E-123 (R-0563). Decides: an owner call on a non-shared destination for the corner kernel, then meshApiStressScene's Pixi CPU."
+    },
+    {
+      "id": "R-2587",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "The collect's wasm kernel re-entered per non-sprite with twenty doubles: still there",
+      "verdict": "note",
+      "text": "**The collect's wasm kernel re-entered per non-sprite with twenty doubles: still there** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: _collectVisibleEntitiesWasm (preRenderWorker.js) calls collectSprites / collectSpritesTurned (preRenderCollect.c) again after each entity the kernel hands back, with about twenty doubles each call (zoom, offsets, bounds, alpha, liftK, the sun and lamp shifts). Since DX-ONEPATH a stop is a layer mask or a sort line whose frame is unresolved. Decides: mamushkaDig's pre-render heap pass after 60 s (is the site still there once optimized?) and its stop count a frame; then the camera's doubles into the kernel's table once a frame (a wasm rebuild)."
+    },
+    {
+      "id": "R-2588",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "Decoration rows write their statics every frame: still there",
+      "verdict": "note",
+      "text": "**Decoration rows write their statics every frame: still there** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: deco_row (preRenderEmit.c) writes scale, alpha, tint, texture and anchors every frame and deco_key reads them back from the queue to compare with the slot's record; decorationSway.c stores SWAY_SKEW_C (1.5) into rotC every frame for skew sway (both the SIMD and the scalar paths). Decides: Predator at play zoom (decorations drawn) or a decoration stress scene, pre-render STEP_MS ABAB (expected 2-5 %, near the bar: the whole protocol), after a wasm rebuild."
+    },
+    {
+      "id": "R-2589",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "persist_remember every miss frame: still there, the persist path reworked since",
+      "verdict": "note",
+      "text": "**persist_remember every miss frame: still there, the persist path reworked since** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: _rememberType0SetWasm (preRenderWorker.js) runs persist_remember on every frame the persist path misses. The path changed since R-1045 (persist_take_dirty before the emit, N-408; the keyed hit/miss bookkeeping, E-557), so its hit rate in Predator is unknown now. Decides: Predator crowd 2.5's persist hits a frame (the hit counter) and persist_remember's share; if it never hits, the pause after N misses with a Predator pair, BunnyMark not worse."
+    },
+    {
+      "id": "R-2590",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "writeMeshPoseTable's walk of every record: still there, over vertices now",
+      "verdict": "note",
+      "text": "**writeMeshPoseTable's walk of every record: still there, over vertices now** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: writeMeshPoseTable (colliderFillBatch.js) walks instanceEntity[0, n) to find each entity's run. Since E-453 the UV batch's records are vertices once, so n is smaller than the 524 000 rows of 2026-11-16. Decides: volumeStressScene's Pixi CPU trace (writeMeshPoseTable's share now); if still over 3 %, a distinct-entity list rebuilt on full packs."
+    },
+    {
+      "id": "R-2591",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "Mesh poses read on the GPU by entity: GPU-side, waits for a volume scene trace",
+      "verdict": "note",
+      "text": "**Mesh poses read on the GPU by entity: GPU-side, waits for a volume scene trace** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still CPU-built: the mesh batches upload a pose table built by writeMeshPoseTable / uploadPoseTable (colliderFillBatch.js FillBatchBase). Decides: volumeStressScene's Pixi CPU trace on the PC (the pose code's share after E-453) and, if large, the shader change with captures on both GPUs."
+    },
+    {
+      "id": "R-2592",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "A glow-only texture-table flag: GPU-side, still open",
+      "verdict": "note",
+      "text": "**A glow-only texture-table flag: GPU-side, still open** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still open: the texture table carries one soft-or-glow bit (instancedSpriteBatch.js packTextureLutRgba, frameBase.js TEX_LUT_SOFT_OR_GLOW); E-457's mask is the unshaded/glow stencil mask in faceMap.js. Decides: emissiveStressScene emissive=sheet, the glow pass per draw (glFrameRecorder --gpu-draws) before and after a glow-only bit; pictures compared on both GPUs."
+    },
+    {
+      "id": "R-2593",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "The collider batch's fans indexed: GPU-side, no reference scene uses it",
+      "verdict": "note",
+      "text": "**The collider batch's fans indexed: GPU-side, no reference scene uses it** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still open: ColliderFillBatch (colliderFillBatch.js) still writes fans and explicit meshes as triangle lists (fanLocalVerts, packColliderFill); only the UV batch is indexed (E-453). Decides: meshFillGpuBench col/colVs before and after on the PC's GPUs, pictures identical; a scene that uses collider fills to make it matter."
+    },
+    {
+      "id": "R-2594",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "The frame's doubles in shared option objects: the engine helper is clean once optimized; the rest needs landing's heap pass",
+      "verdict": "note",
+      "text": "**The frame's doubles in shared option objects: the engine helper is clean once optimized; the rest needs landing's heap pass** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): partly answered: the subarray is gone from CustomLayers.update (customLayers.js), and applyEngineLookUniforms (layerHelpers.js) with its setLookUniform1/2 allocates 0 B a call once optimized in Node (28 B a call after 3 000 calls, 0 after 20 000: tier-up). _computeFrame and splatUploadOpts hold their doubles in double fields. Decides: landing's Pixi heap pass after 60 s of warm-up; if update() still shows a site, its doubles into a Float64Array."
+    },
+    {
+      "id": "R-2595",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "Pixi's own WebGPU garbage: still there on Pixi 8.23",
+      "verdict": "note",
+      "text": "**Pixi's own WebGPU garbage: still there on Pixi 8.23** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: DX-PIXI823 (R-2055) dropped E-152's patches as upstream code and measured Pixi's own WebGPU sites unchanged, 520 -> 526 KB/s; getUniformBindGroup and _resetBindGroups are in node_modules/pixi.js GpuUniformBatchPipe. Decides: heapSampleWorkers on landing / badPiggies with ?backend=webgpu after 60 s, the sites by name, then build patches (scripts/buildPixi.mjs replaceOnce) for the per-frame ones."
+    },
+    {
+      "id": "R-2596",
+      "date": "2026-12-13",
+      "time": "00:13",
+      "timeFrom": "recorded",
+      "title": "The compute pose snapshot copies full capacity: still there",
+      "verdict": "note",
+      "text": "**The compute pose snapshot copies full capacity: still there** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: CustomLayers.snapshotComputePose (customLayers.js, called from pixiWorker's frame consume) copies 8 pose arrays at poseCapacity whenever a compute layer exists; landing's fire packs bodies, so it needs them. The Pixi worker has no high-water entity index to bound the copy, and packBox2dBodies reads by the collider feed's indices. Decides: landing ?backend=webgpu Pixi CPU (the snapshot's share now); the fix that keeps the clock (pose copied before pre-render is woken) bounds the copy by a published high-water entity id, a design call."
     }
   ],
   "leads": [

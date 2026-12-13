@@ -404,6 +404,12 @@ export class QuerySystem {
     this._typeActiveLists = [];
     /** Component classes already warned about (no componentId, or one past MAX_COMPONENTS): once each. */
     this._warnedComponents = new Set();
+    /**
+     * E-343: per precomputed query, its types' list versions (GameObject.typeListVersions) when it was last published,
+     * in its typeIndices' order; undefined until its first publish.
+     * @type {Int32Array[]}
+     */
+    this._publishedListVersions = [];
   }
 
   /**
@@ -944,18 +950,30 @@ export class QuerySystem {
     return activeList;
   }
 
+  /**
+   * Publishes each precomputed query whose result may have changed. E-343: a query reads only its types' active lists,
+   * so one whose types' list versions (GameObject.typeListVersions, moved after each change of a list) are the ones it
+   * was last published with is left as it is: a Flash spawned no longer republishes the sprite query, nor makes the
+   * pre-render collect copy it again (E-217). Without the versions, or with a type that has no list of its own (the
+   * copy reads the active list then), the query is published every time, as before.
+   */
   publishPrecomputedActiveQueries(frameNumber = 0) {
     const activeData = this._activeData();
+    const versions = GameObject.typeListVersions;
 
     for (let q = 0; q < this.precomputedQueries.length; q++) {
       const query = this.precomputedQueries[q];
+      const typeIndices = queryTypeIndices(query);
+      // The versions are read before the copy: a change during it moves a version past the one kept, and the next
+      // publish copies again.
+      if (versions !== null && this._listsUnchangedSincePublish(q, typeIndices, versions)) continue;
       const snapshotView = this.queryResultViews[q];
       const writeSnapshot =
         (Atomics.load(snapshotView.header, 0) + 1) % QUERY_SNAPSHOT_COUNT;
       const buffer = snapshotView.snapshots[writeSnapshot];
       const count =
         copyActiveMatchesToBuffer(
-          queryTypeIndices(query),
+          typeIndices,
           this.entityMetadata,
           activeData,
           buffer,
@@ -964,6 +982,33 @@ export class QuerySystem {
         ) - 1;
       publishQuerySnapshot(snapshotView, count, frameNumber);
     }
+  }
+
+  /**
+   * E-343: true when query `q` was published before and none of its types' lists changed since; otherwise keeps the
+   * versions read now as the ones this publish is made from, and returns false.
+   * @private
+   */
+  _listsUnchangedSincePublish(q, typeIndices, versions) {
+    const n = typeIndices.length;
+    let seen = this._publishedListVersions[q];
+    let unchanged = seen !== undefined;
+    if (!unchanged) {
+      seen = new Int32Array(n);
+      this._publishedListVersions[q] = seen;
+    }
+    let ownLists = true;
+    for (let t = 0; t < n; t++) {
+      const typeIndex = typeIndices[t];
+      if (this._getTypeActiveList(typeIndex) === null) ownLists = false;
+      const meta = this.entityMetadata[typeIndex];
+      const v = Atomics.load(versions, meta ? meta.entityType : typeIndex);
+      if (seen[t] !== v) {
+        seen[t] = v;
+        unchanged = false;
+      }
+    }
+    return unchanged && ownLists;
   }
 
   /**
