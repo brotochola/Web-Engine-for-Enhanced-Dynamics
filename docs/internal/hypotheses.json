@@ -11422,7 +11422,8 @@
         "R-0854",
         "R-1424",
         "R-2469",
-        "R-2472"
+        "R-2472",
+        "R-2702"
       ]
     },
     {
@@ -55249,6 +55250,20 @@
       "title": "Sun map cache: the day cycle changes the sun every frame in both games; nothing to reuse",
       "verdict": "parked",
       "text": "Premise measured, nothing built. The sun map follows the camera continuously (_fitSunMap anchors at the render camera, sub-texel, no snapping) and the sun's terms, so a cache survives only when both stand still. Frames with view and sun unchanged (probe on _drawSunMap, 10 s after 15 s, installed Chrome): Predator default 0 of 261 (day cycle), barrio default 0 of 300 (8-minute day); with the clock stopped Predator 299/300 but its 13 764 rows are mostly people who move; barrio dayMinutes=0 299/300 with 371 rows (houses); lab demos 597/598 but 5-78 casters. Sun map GPU today (glFrameRecorder --gpu-passes): Predator GTX 1650 0.306 ms (GPU 38 % busy), Radeon 0.288 of 6.16 ms; barrio GTX 0.346 ms (28 % busy), Radeon 0.287 of 11.25 ms (R-1903 had 0.46/0.44). In the games as shipped the reusable share is zero. If a game with a fixed sun and still camera asks: skip the whole sun-map draw when view, sun terms and caster rows are unchanged since the last draw (no second target)."
+    },
+    {
+      "id": "R-2702",
+      "date": "2026-12-13",
+      "time": "05:16",
+      "timeFrom": "recorded",
+      "title": "Decorations on the GPU, step 0: removes 13-75 ms of CPU a frame at 10k-100k in view; bare draw 0.5 ms GTX, 2 ms Radeon",
+      "verdict": "note",
+      "text": "Step 0 (premise and bare prototype), tools 8482b51c, f7aa1993, a96d65d0 merged ad047b20. decoChurnStressScene planted=1000000 drivers=0 pan=1 grass=1 view=N, 1920x1080, src, headed, STEP_MS-WAIT_MS: GTX 1650 at 10 000 / 50 000 / 100 000 in view: particle 9.0 / 28.8 / 50.9 ms, pre-render 4.2 / 16.1 / 23.7, renderer 0.6 / 1.8 / 2.7, decoration draw on the GPU 2.0 / 3.6 / 4.3 ms (CPU-bound, 345-765 MHz). Radeon: particle 10.8 / 48.1 / 82.4, pre-render 4.7 / 28.3 / 41.0, GPU draw 3.0 / 6.5 / 9.1 ms. Camera still at 100 000 (GTX): particle 5.9, pre-render 13.5.\nBare prototype (decoGpuDrawBench, a million tufts uploaded once, sway in the vertex shader, 512 px chunks, one draw per chunk row): 0.35 / 0.39 / 0.51 ms on the GTX 1650 (1785 MHz), 1.35 / 1.58 / 1.95 ms on the Radeon; one draw for all costs 1.5 ms GTX and 5.3-7.6 ms Radeon, so chunks are required. It pays: about 13 / 45 / 75 ms of CPU a frame removed on the GTX, and the GPU likely cheaper. Caveat: colour pass only, clocks not like for like. Build in src next (data copy per slot, sway in GLSL/WGSL/JS with parity, chunk lists, every pass on both backends).",
+      "commits": [
+        "8482b51c",
+        "f7aa1993",
+        "a96d65d0"
+      ]
     }
   ],
   "leads": [
