@@ -32,7 +32,7 @@
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
- *     [--overdraw] [--output gl.json] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here;
+ *     [--overdraw] [--output gl.json] [--viewport WxH] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here;
  *     chromium: Playwright's, the integrated one)
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (a headless one draws on a software path). The wrappers add a
  * little time to each call, so the scene's speed during the window is not a measurement; the counts are. The WebGPU
@@ -575,7 +575,7 @@ export async function recordGlFrames(opts) {
   const server = await createStaticBenchmarkServer(repoRoot);
   const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args: ['--mute-audio', ...benchWindowArgs()] });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({ viewport: { width: opts.width ?? 1280, height: opts.height ?? 720 } });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
     await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?src=1${opts.query ? `&${opts.query}` : ''}`);
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__));
@@ -600,6 +600,12 @@ export async function recordGlFrames(opts) {
   }
 }
 
+/** `--viewport WxH` (default 1280x720): the page's size, so the canvas's (runIntegratedWorkerBenchmark draws 1920x1080). */
+function viewportArg(v) {
+  const m = typeof v === 'string' ? /^(\d+)x(\d+)$/.exec(v) : null;
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : {};
+}
+
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
@@ -617,6 +623,7 @@ async function main() {
     gpuDraws: !!args['gpu-draws'],
     probeScissor: typeof args['probe-scissor'] === 'string' ? args['probe-scissor'] : null,
     overdraw: !!args.overdraw,
+    ...viewportArg(args.viewport),
   });
   if (r.error) {
     console.error(r.error);

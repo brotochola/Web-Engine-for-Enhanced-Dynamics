@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>E-203 decorations drawn from a GPU copy</title>
+  <style>
+    body { margin: 0; background: #14141a; color: #c8c8d0; font: 12px/1.4 monospace; overflow: hidden; }
+    canvas { display: block; }
+    pre { position: absolute; left: 8px; top: 8px; margin: 0; }
+  </style>
+</head>
+<body>
+  <!-- E-203 step 0: a bare draw of planted decorations from a copy on the GPU (decoGpuDraw/page.js; decoGpuDrawBench.mjs drives it). -->
+  <canvas id="c" width="1920" height="1080"></canvas>
+  <pre id="log"></pre>
+  <script type="module" src="./decoGpuDraw/page.js"></script>
+</body>
+</html>
