@@ -29516,7 +29516,9 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-569"
       ],
-      "records": [],
+      "records": [
+        "R-2644"
+      ],
       "result": "",
       "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4. The owner, 2026-12-10: the json's footprint wins over the inferred one; the editor comes after the pictures loaded straight into a game.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER. The json-wins half can go first."
@@ -54658,6 +54660,18 @@
       "title": "Bullets: old CPU path deleted (step 3), looks and Predator guard checked",
       "verdict": "kept",
       "text": "Step 3 done (2b448cdb): the CPU bullet path is gone. Removed: bullet_row/trail_row and the B_* slots in preRenderEmit.c (wasm rebuilt), collectVisibleBullets and the visible bullet list (particle worker, buffers, panel), and 11 sprite columns of BulletComponent. The _bulletTrail builtin stays until the baked atlases are made again.\nChecks: node 4772/0 (4790/0 after pulling PR 46), demos 223/0. bulletStressScene headless, 5 s: 60 fps, no errors; particle STEP_MS 4.13, pre-render 1.21 (wait 1.00).\nLooks, step 1-2 (films, 18 runs): GTX 1650 and Radeon, WebGL and WebGPU, day and night, all drawn with no errors; white head, yellow body that fades. Streaks are faint on light ground.\nPredator guard ABAB (d4127c88 vs ee759602, 4 pairs): neutral. logic 0.565 -> 0.535, spatial 3.249 -> 3.295, physics 1.146 -> 1.215, renderer 1.048 -> 1.040, particle 0.092 -> 0.086, pre-render 1.753 -> 1.794 ms; 60 fps on both."
+    },
+    {
+      "id": "R-2644",
+      "date": "2026-12-13",
+      "time": "02:36",
+      "timeFrom": "recorded",
+      "title": "A footprint written in the json wins over the inferred one (the editor's half waits)",
+      "verdict": "kept",
+      "text": "N-569, the engine's half: a footprint written in the sheet's json wins over the inferred one (the owner's decision of 2026-12-10). A frame's entry may now hold its own `footprint` (the format an editor saves), which wins over meta.footprints by its place; on an isometricPrism sheet it is read as the inferred one (around the frame's pivot, on its art's floor), so the light's columns and fitToFootprint take it; height and maps stay inferred. Node tests: inferred stands without one; the frame's own and meta.footprints win; a broken one is ignored; fitToFootprint follows it on another sprite anchor. The demo's goldens (no written footprint) unchanged. The visual editor's half is not built: the editor (visual_editor branch, PR 9, the owner's) is not on main. Status stays open for that half. FOR THE PC / the editor branch: draw footprintOf's polygon over the placed sprite with ED-20's handles and save the moved vertices as the frame's footprint.",
+      "commits": [
+        "20e9cd7e7"
+      ]
     }
   ],
   "leads": [

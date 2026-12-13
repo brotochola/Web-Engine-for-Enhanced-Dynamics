@@ -98,6 +98,9 @@ In the next release (since v0.18.0):
 - **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
   preset emitted from an entity every frame with no call from the game (a trail, exhaust, a smoking wreck), until the
   entity despawns; `unfollow(handle)` and `setFollowRate(handle, rate)`. Nothing a game had changes.
+- **A footprint written in an `isometricPrism` sheet's json wins over the inferred one** (N-569): the frame's own
+  `footprint` (new), else `meta.footprints` by its place. The inferred one won before, so a sheet that had both now casts
+  and collides with the written one.
 - **An `isometricPrism` sheet drawn for another camera warns at load** (N-570): its pictures' square front corners give the
   `floorScaleY` they were drawn for; more than 15 % from the camera they are read with (the sheet's `artCamera`, else the
   scene's), the sheet warns once with the number read. Nothing else changes: the warning names the `artCamera` to write.
