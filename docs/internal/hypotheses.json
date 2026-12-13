@@ -11392,7 +11392,8 @@
       "records": [
         "R-0854",
         "R-1958",
-        "R-2699"
+        "R-2699",
+        "R-2719"
       ]
     },
     {
@@ -55464,6 +55465,15 @@
       "title": "E-313 dropped by the owner: Box2D's own contact recycling already covers it",
       "verdict": "dropped",
       "text": "Dropped by the owner on 2026-12-13 (\"confiemos en Erin Catto\"), after R-2689: 99 % of awake contacts are recycled (ballsHeavy 99.4 %, contactDrain 99.0 %, crowd harness 92 %), so circle contacts taken from the body sims could win under 1 % of physics. Box2D's own design stays as it is."
+    },
+    {
+      "id": "R-2719",
+      "date": "2026-12-13",
+      "time": "19:57",
+      "timeFrom": "recorded",
+      "title": "Decals on the GPU: in production-like scenes the decal path is under 0.01 ms a frame (Predator) and 1.3 ms of a 3.6 ms particle worker (lpcBlast mega, CPU stamp that must stay)",
+      "verdict": "parked",
+      "text": "Premise re-checked on main (41425cd94) in the production-like scenes R-2699 left out. Cloud, headless Chromium with SwiftShader, `--src`, CPU traces (profileSceneSweep cpu pass). The JS and wasm times are CPU times and hold up. The Pixi GL and GPU times are SwiftShader's and are not counted.\n- **lpcBlastScene, crowd=200, autoblast=400, mega=1 (gore at decalsResolution 1, about 270 000 particles visible), 10 s after 6 s of warm-up.** The particle worker's STEP_MS is 3.6 ms (60 fps). Its wasm stamp_tiles takes 77.6 ms/s, about 1.3 ms a frame and 46 % of the worker, with 12 ms/s more in GPU-particle landing bookkeeping (gpuDecalStamps, waitingStamps). Pixi's decal JS (decalTiles._uploadRun) takes 1.5 ms/s, about 0.03 ms a frame. DECAL_TILES_DIRTY averages 57 and DECAL_TILES_UPLOADED 27 a frame (the upload cap is 32). This is the worst case: every blast hits the whole crowd.\n- **Predator, crowd=2.5, 15 s after 15 s of warm-up.** stamp_tiles takes 0.18 ms/s, gpuDecalStamps.update 0.5 ms/s, and Pixi's _uploadRun plus premultiply_simd 0.13 ms/s. Each is under 0.01 ms a frame. Tiles dirty in a fight, from R-2090: 35-53 % of frames have any, a median of 2 and a p90 of 92 when stamping.\n- **No-go.** The only owner with a real decal share is the particle worker in a flooded gore scene, at a 3.6 ms baseline (under the 6 ms floor). Its cost is the CPU stamp, which has to stay for Decal.getColor and saves (R-2699), so GPU stamping would not remove it. What GPU stamping could remove (Pixi's premultiply and upload JS) is at most 0.03 ms a frame in production-like scenes. The texture upload is GPU-driver time this machine cannot see. R-2699 put it at 0.4-1 ms of an idle Pixi worker in the decal stress scenes only.\n- **Reopen if** a scene shows the particle worker at 6 ms or more with stamp_tiles 3 % or more and the owner accepts an async getColor plus a save readback. Or if a PC trace (GTX 1650, Predator or lpcBlast mega) shows the decal texSubImage uploads as a visible GPU-process cost."
     }
   ],
   "leads": [
