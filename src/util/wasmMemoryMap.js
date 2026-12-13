@@ -124,10 +124,8 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * their counts, the light table (STAMP_LIGHT_DOUBLES a light) and its column table.
  * With `sway` (W22, the decoration sway `decorationSway.wasm`, which the particle worker runs on the
  * decorations block above), the particle worker's sway arrays: the frame's active snapshot (u16), the
- * phase tables (f32 per decoration), this frame's sin and cos per bucket (f32), the bucket cache (u16
- * bucket, f32 frequency per decoration), the kernel's chunk list (u16), its trig list (u32 entries, f64
- * values, one per decoration at most) and its column table. E-129: past 65 535 decorations the snapshot and
- * the chunk list are u32 (poolSlotBytes); the bucket cache holds bucket ids and stays u16.
+ * kernel's chunk list (u16), its column table and the snapshot's swaying decorations (u16). E-129: past 65 535
+ * decorations the snapshot and the lists are u32 (poolSlotBytes).
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
  * @param {number} maxItems the queue's rows
@@ -135,7 +133,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * @param {null | { entities: number, spriteBytes: number, casterBytes: number, decorationBytes: number,
  *   adobe?: null | { animBytes: number, tableBytes: number } }} [emit]
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp]
- * @param {null | { decorations: number, buckets: number }} [sway]
+ * @param {null | { decorations: number }} [sway]
  * @param {number} [pixiRows] rows of Pixi's plain sprite batch when Pixi packs it with gpuPack.wasm (W9d), else 0
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, fixtureBytes?: number,
  *   chainBytes?: number }} [collect] the sprite collect's
@@ -263,19 +261,10 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
   }
   if (sway) {
     const d = sway.decorations | 0;
-    const k = sway.buckets | 0;
     const s = poolSlotBytes(d);
     regions.push(
       { name: 'swaySnapshot', owner: 'particle', bytes: d * s },
-      { name: 'swayPhaseSin', owner: 'particle', bytes: d * 4 },
-      { name: 'swayPhaseCos', owner: 'particle', bytes: d * 4 },
-      { name: 'swayBucketSin', owner: 'particle', bytes: k * 4 },
-      { name: 'swayBucketCos', owner: 'particle', bytes: k * 4 },
-      { name: 'swayBucketOf', owner: 'particle', bytes: d * 2 },
-      { name: 'swayBucketFreq', owner: 'particle', bytes: d * 4 },
       { name: 'swayList', owner: 'particle', bytes: SWAY_LIST_CAP * s },
-      { name: 'swayTrig', owner: 'particle', bytes: d * 4 },
-      { name: 'swayTrigValue', owner: 'particle', bytes: d * 8 },
       { name: 'swayTable', owner: 'particle', bytes: SWAY_TABLE_SLOTS * 4 },
       // E-506: the snapshot's swaying decorations, the list the sway kernels walk.
       { name: 'swaySwaying', owner: 'particle', bytes: d * s },

@@ -6,6 +6,21 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 13 December 2026 — Two Knobs Nobody Needs Any More
+
+**The grass sways on the graphics card now, so the knobs that made the old sway cheaper go.** Since the world's decorations
+are swayed by the GPU from its own copy, the particle worker sways only the ones it still draws itself: those hung from an
+entity and those on a custom layer. For them it had two speed knobs, and both are gone:
+
+- `particle.swayFrequencyBuckets`: the frequency grid. Every decoration's frequency was snapped onto a grid of 32 or 100
+  steps so the worker could take one sine per step instead of one per decoration, with a cache of which step each
+  decoration was on. Now each decoration keeps the frequency it was given, and its sine is taken in the kernel, four at a
+  time. The grid's two kernels and its tables left the engine's wasm, which went from 408 336 to 398 190 bytes.
+- `decoration.swayDecimation`: swaying only every N frames. The sway runs every frame, with the frame's time.
+
+One way to sway, and nothing to tune. A scene that still sets either key is told at load that it is not a config key and does
+nothing.
+
 ## Saturday 12 December 2026 — The Lamp Shines Over the Blood, and Nobody Looks at Who Stands Still
 
 **Yesterday I wrote down the one thing that got worse: a street lamp's glow no longer shone over a drop of blood flying behind it.** Today it

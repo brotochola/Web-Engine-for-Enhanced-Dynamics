@@ -84,7 +84,7 @@ function decoFixedConfig(numberOfLogicWorkers) {
       gravity: { x: 0, y: 0 },
     },
     particle: { maxParticles: 0, decals: false },
-    decoration: { maxDecorations: MAX_DECORATIONS, swayDecimation: 1 },
+    decoration: { maxDecorations: MAX_DECORATIONS },
     renderer: {
       backend: BACKEND,
       noLimitFPS: false,

@@ -272,29 +272,20 @@ test("with the sway spec, the particle worker's sway arrays are regions of their
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
   const d = 1500;
-  const k = 100;
   const emit = { entities: 300, spriteBytes: 0, casterBytes: 0, decorationBytes: DecorationComponent.getBufferSize(d) };
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, { decorations: d, buckets: k });
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, { decorations: d });
   const L = m.layout;
   const w = L.sway;
   assert.equal(w.decorations, d);
-  assert.equal(w.buckets, k);
   assert.equal(w.listCap, SWAY_LIST_CAP);
   const spans = [
     ['queueA', L.queueAByte, queueBytes],
     ['queueB', L.queueBByte, queueBytes],
     ['decorations', L.emit.decorationByte, emit.decorationBytes],
     ['snapshot', w.snapshotByte, d * 2],
-    ['phaseSin', w.phaseSinByte, d * 4],
-    ['phaseCos', w.phaseCosByte, d * 4],
-    ['bucketSin', w.bucketSinByte, k * 4],
-    ['bucketCos', w.bucketCosByte, k * 4],
-    ['bucketOf', w.bucketOfByte, d * 2],
-    ['bucketFreq', w.bucketFreqByte, d * 4],
     ['list', w.listByte, SWAY_LIST_CAP * 2],
-    ['trig', w.trigByte, d * 4],
-    ['trigValue', w.trigValueByte, d * 8],
     ['table', w.tableByte, SWAY_TABLE_SLOTS * 4],
+    ['swaying', w.swayingByte, d * 2],
   ].sort((a, b) => a[1] - b[1]);
   for (let i = 0; i < spans.length; i++) {
     const [name, at, bytes] = spans[i];

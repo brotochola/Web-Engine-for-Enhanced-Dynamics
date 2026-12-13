@@ -1,5 +1,5 @@
-// The random frames of the sway parity tests (decorationSwayWasm.test.js, decorationSwayF32.test.js): the
-// decorations, snapshots, frame times and bucket grids they run, on the state setupSwayKernel
+// The random frames of the sway parity tests (decorationSwayWasm.test.js, decorationSwayF32.test.js,
+// decorationSwayWide.test.js): the decorations, snapshots and frame times they run, on the state setupSwayKernel
 // (decorationSwayWasmMicrobench.mjs) builds. Each generator draws from the rng it is given, so a test that
 // replays the same calls gets the same frames.
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -8,26 +8,18 @@ import {
   SWAY_LOOP,
   SWAY_LOOP_SKEW,
   SWAY_OFF,
-  swayFrequencyForBucket,
 } from '../../src/util/decorationSway.js';
 import { swayStateViews, writeSwayTable } from '../bench/decorationSwayWasmMicrobench.mjs';
 
 export const N = 1500;
-export const K_MAX = 70000;
 export const DT = 1000 / 60;
 export const LIST_CAPS = [1, 37, 1024];
 
-/** Runs of frames: the bucket grid of each, Predator's untouched grass first, the 32-bit parents last. */
+/** Runs of frames: Predator's untouched grass first, then random decorations, the 32-bit parents last. */
 export const PHASES = [
-  { name: 'predator', frames: 6, k: 100, predator: true },
-  { name: 'k7', frames: 30, k: 7 },
-  { name: 'k3', frames: 12, k: 3 },
-  { name: 'k5', frames: 12, k: 5 },
-  { name: 'k2', frames: 10, k: 2 },
-  { name: 'k100', frames: 16, k: 100 },
-  { name: 'k70000', frames: 10, k: 70000 },
-  { name: 'k7 after k70000', frames: 12, k: 7 },
-  { name: 'wide parents', frames: 16, k: 100, wide: true },
+  { name: 'predator', frames: 6, predator: true },
+  { name: 'random', frames: 102 },
+  { name: 'wide parents', frames: 16, wide: true },
 ];
 
 export function rng(seed) {
@@ -56,17 +48,14 @@ function amplitude(r) {
   return 3e38;
 }
 
-function frequency(r, k) {
-  const step = 2 / (k - 1);
+function frequency(r) {
   const u = r();
-  if (u < 0.4) return swayFrequencyForBucket(Math.floor(r() * k), k); // on the grid
-  if (u < 0.6) return r() * 4 - 0.5; // between buckets and past both ends
-  if (u < 0.66) return 1 + (Math.floor(r() * (k - 1)) + 0.5) * step; // halfway: a tie where step is 2^-n
-  if (u < 0.7) return [0.5, 1.25, 1.5, 1.75, 2, 2.5][Math.floor(r() * 6)]; // ties at 2, 3 and 5 buckets
+  if (u < 0.6) return r() * 4 - 0.5; // negative ones too
+  if (u < 0.7) return [0.5, 1.25, 1.5, 1.75, 2, 2.5][Math.floor(r() * 6)];
   if (u < 0.73) return NaN;
   if (u < 0.75) return Infinity;
   if (u < 0.77) return -Infinity;
-  if (u < 0.8) return -1; // the cache's sentinel
+  if (u < 0.8) return -1;
   if (u < 0.82) return 0;
   if (u < 0.84) return -0;
   if (u < 0.86) return 1e30;
@@ -85,8 +74,8 @@ function phase(r) {
   return r() * 0.5;
 }
 
-/** Re-roll a share of the decorations; the rest keep their state, so the cache hits and impulses run on. */
-export function scramble(r, s, k, share, wide) {
+/** Re-roll a share of the decorations; the rest keep their state, so impulses run on. */
+export function scramble(r, s, share, wide) {
   const D = DecorationComponent;
   const noParent = s.worker._noParent;
   for (let i = 0; i < N; i++) {
@@ -100,7 +89,7 @@ export function scramble(r, s, k, share, wide) {
     u = r();
     D.sway[i] = u < 0.08 ? SWAY_OFF : u < 0.36 ? SWAY_LOOP_SKEW : u < 0.66 ? SWAY_LOOP : u < 0.9 ? SWAY_IMPULSE : [4, 9, 255][Math.floor(r() * 3)];
     D.swayAmplitude[i] = amplitude(r);
-    D.swayFrequency[i] = frequency(r, k);
+    D.swayFrequency[i] = frequency(r);
     D.swayPhase[i] = phase(r);
     if (D.sway[i] === SWAY_IMPULSE) {
       u = r();
@@ -155,14 +144,6 @@ export function frameDelta(r) {
   if (u < 0.1) return 1e6;
   if (u < 0.13) return -40;
   return DT * (1 + Math.floor(r() * 3));
-}
-
-export function setGrid(s, k) {
-  const w = s.worker;
-  w._swayBuckets = k;
-  // The same regions (the table points there); the JS reads these lengths.
-  w._bucketSin = new Float32Array(s.buffer, s.regions.bucketSin.byte, k);
-  w._bucketCos = new Float32Array(s.buffer, s.regions.bucketCos.byte, k);
 }
 
 /** entityIdWidth 32: a u32 parent column with 0xffffffff for none (0xffff is an entity there). */

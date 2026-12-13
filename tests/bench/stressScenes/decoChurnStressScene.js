@@ -81,7 +81,7 @@ function churnConfig(numberOfLogicWorkers) {
       gravity: { x: 0, y: 0 },
     },
     particle: { maxParticles: 0, decals: false },
-    decoration: { maxDecorations: Math.max(20000, PLANTED + DRIVERS * LIVE_CAP), swayDecimation: 1 },
+    decoration: { maxDecorations: Math.max(20000, PLANTED + DRIVERS * LIVE_CAP) },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

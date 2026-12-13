@@ -54,7 +54,7 @@ function decoSkewConfig() {
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
-    decoration: { maxDecorations: MAX_DECORATIONS, swayDecimation: 1 },
+    decoration: { maxDecorations: MAX_DECORATIONS },
     renderer: { backend: BACKEND, noLimitFPS: false, maxVisibleRenderables: 60000 },
     lighting: { enabled: false },
   };

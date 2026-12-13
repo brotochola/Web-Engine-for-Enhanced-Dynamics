@@ -212,7 +212,7 @@ export function keyedPoseRecordCap(rows) {
  *   the emit's regions too (renderQueueMemoryRegions; DirectionalSprite's and the sun frames', withSunFrameRegions); a
  *   component with 0 bytes gets no block (byte -1)
  * @param {null | { maxSun: number, maxPerEntity: number, maxLights: number }} [stamp] the stamp's regions too
- * @param {null | { decorations: number, buckets: number }} [sway] the sway's regions too (with emit's decorations)
+ * @param {null | { decorations: number }} [sway] the sway's regions too (with emit's decorations)
  * @param {boolean} [pixiPack] Pixi's sprite rows and pack scratch too (W9d), one row (15 floats) per queue row
  * @param {null | { entities: number, transformBytes: number, colliderBytes: number, rigidBodyBytes?: number }} [collect]
  *   the sprite collect's blocks too (W4b): Transform, its pose, Collider and the kernel's scratch; with
@@ -547,18 +547,9 @@ function stampLayout(r, stamp) {
 function swayLayout(r, sway) {
   return {
     decorations: sway.decorations | 0,
-    buckets: sway.buckets | 0,
     listCap: SWAY_LIST_CAP,
     snapshotByte: r.swaySnapshot.byte,
-    phaseSinByte: r.swayPhaseSin.byte,
-    phaseCosByte: r.swayPhaseCos.byte,
-    bucketSinByte: r.swayBucketSin.byte,
-    bucketCosByte: r.swayBucketCos.byte,
-    bucketOfByte: r.swayBucketOf.byte,
-    bucketFreqByte: r.swayBucketFreq.byte,
     listByte: r.swayList.byte,
-    trigByte: r.swayTrig.byte,
-    trigValueByte: r.swayTrigValue.byte,
     tableByte: r.swayTable.byte,
     swayingByte: r.swaySwaying.byte,
   };

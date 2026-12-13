@@ -14,7 +14,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { SKEW_C_MIN, SKEW_C_SPAN, skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
 import { setupAttachedSway } from '../bench/attachedSwayMicrobench.mjs';
 import { setupDecorationCollect } from '../bench/decorationCollectMicrobench.mjs';
-import { setupSwayKernel, swayDecorationsWasm } from '../bench/decorationSwayWasmMicrobench.mjs';
+import { setupSwayKernel, swayFrameWasm } from '../bench/decorationSwayWasmMicrobench.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -213,7 +213,7 @@ test('a swayed facing past 1 is a turn, not a shear: the world-owned sway kernel
   let overUnit = 0;
   for (let frame = 0; frame < 60; frame++) {
     worker.accumulatedTime += 1000 / 60;
-    swayDecorationsWasm(b, worker, 1000 / 60);
+    swayFrameWasm(b, worker, 1000 / 60);
     overUnit += assertTurned(400, `frame ${frame}`);
   }
   assert.ok(overUnit > 0, 'no facing passed 1');

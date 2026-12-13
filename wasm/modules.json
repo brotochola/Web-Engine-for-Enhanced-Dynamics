@@ -70,11 +70,8 @@
         "persist_seen",
         "persist_plain",
         "stamp_light_range",
-        "sway_decorations_f32x4",
-        "sway_decorations_f32x4_u32",
         "sway_free_f32x4",
         "sway_free_f32x4_u32",
-        "sway_trig",
         "stamp_tiles",
         "rewrite_corners",
         "rewrite_corners_u32",
@@ -249,15 +246,10 @@
       "source": "wasm/test/decorationSwayDouble.c",
       "output": "tests/fixtures/wasm/decorationSway.wasm",
       "exports": [
-        "sway_decorations",
-        "sway_decorations_f32x4",
-        "sway_decorations_u32",
-        "sway_decorations_f32x4_u32",
         "sway_free",
         "sway_free_u32",
         "sway_free_f32x4",
-        "sway_free_f32x4_u32",
-        "sway_trig"
+        "sway_free_f32x4_u32"
       ],
       "maxMemoryPages": 32768,
       "test": true,

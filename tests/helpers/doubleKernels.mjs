@@ -32,7 +32,7 @@ export function instantiateBothForms(name, memory) {
 
 export async function bindDoubleSway(memory, sway) {
   const b = await bindDecorationSway(memory, sway, OLDER_SRC);
-  return withFixture(b, memory, 'decorationSway', atWidth(b, { sway: 'sway_decorations', free: 'sway_free' }));
+  return withFixture(b, memory, 'decorationSway', atWidth(b, { free: 'sway_free' }));
 }
 
 /** The double SIMD sweep in `binding`'s place (bindVisibilitySweep's, on `memory`). */

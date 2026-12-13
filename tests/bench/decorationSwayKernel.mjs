@@ -8,8 +8,6 @@ import {
   SWAY_ANGLE_PER_MS,
   IMPULSE_DONE,
   advanceImpulsePhase,
-  swayFrequencyForBucket,
-  bucketFromSwayFrequency,
 } from '../../src/util/decorationSway.js';
 
 const NO_PARENT = 0xffff;
@@ -85,17 +83,6 @@ export function tickDecorationSwayBuffers(mode, soa, opts) {
 const TAU = Math.PI * 2;
 const LUT_N = 1024;
 
-export function buildPhaseTables(n) {
-  const phaseSin = new Float32Array(n);
-  const phaseCos = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const p = i * 0.1;
-    phaseSin[i] = Math.sin(p);
-    phaseCos[i] = Math.cos(p);
-  }
-  return { phaseSin, phaseCos };
-}
-
 export function buildSinLut() {
   const lut = new Float32Array(LUT_N + 1);
   for (let i = 0; i <= LUT_N; i++) lut[i] = Math.sin((i / LUT_N) * TAU);
@@ -128,58 +115,8 @@ function composeDelta(i, delta, soa) {
 /**
  * One frame of on-screen loop sway.
  * `lut` set: sin from a 1024-entry table, still one lookup per blade.
- * `buckets` set: sin(A*f) once per frequency, phase tables once per index.
  */
 export function tickSwayFormula(snapshot, count, swayBaseAngle, soa, mode) {
-  if (mode.buckets) {
-    const k = mode.buckets;
-    const sA = mode.sA;
-    const cA = mode.cA;
-    const step = 2 / (k - 1);
-    for (let b = 0; b < k; b++) {
-      const a = swayBaseAngle * (1 + b * step);
-      sA[b] = Math.sin(a);
-      cA[b] = Math.cos(a);
-    }
-    const phaseSin = mode.phaseSin;
-    const phaseCos = mode.phaseCos;
-    const freq = soa.swayFrequency;
-    const amp = soa.swayAmplitude;
-
-    // A: the shipped code before H-10 - a division, a round and two clamps per
-    // element, per frame, to recover a bucket that almost never changes.
-    if (!mode.cached) {
-      for (let n = 0; n < count; n++) {
-        const i = snapshot[n];
-        const b = bucketFromSwayFrequency(freq[i], k);
-        const delta = (sA[b] * phaseCos[i] + cA[b] * phaseSin[i]) * amp[i];
-        composeDelta(i, delta, soa);
-      }
-      return;
-    }
-
-    // B: the self-validating cache, exactly as in particleWorker. A hit is two
-    // typed-array reads and a compare; a miss recomputes, so a frequency change
-    // is correct on the same frame it happens.
-    //
-    // Uint16, not Uint8: `swayFrequencyBuckets` is unvalidated config and a grid
-    // above 256 would wrap a Uint8 cache into the wrong bucket.
-    const bucketOf = mode.bucketOf;
-    const bucketFreq = mode.bucketFreq;
-    for (let n = 0; n < count; n++) {
-      const i = snapshot[n];
-      const f = freq[i];
-      let b = bucketOf[i];
-      if (bucketFreq[i] !== f) {
-        b = bucketFromSwayFrequency(f, k);
-        bucketOf[i] = b;
-        bucketFreq[i] = f;
-      }
-      const delta = (sA[b] * phaseCos[i] + cA[b] * phaseSin[i]) * amp[i];
-      composeDelta(i, delta, soa);
-    }
-    return;
-  }
   const lut = mode.lut;
   const freq = soa.swayFrequency;
   const amp = soa.swayAmplitude;
@@ -200,4 +137,4 @@ export function checksumRot(snapshot, count, rotC, rotS) {
   return sum;
 }
 
-export { SWAY_OFF, SWAY_LOOP, SWAY_IMPULSE, NO_PARENT, swayFrequencyForBucket, bucketFromSwayFrequency };
+export { SWAY_OFF, SWAY_LOOP, SWAY_IMPULSE, NO_PARENT };

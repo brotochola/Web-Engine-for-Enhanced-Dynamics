@@ -28,7 +28,7 @@ export class DecoQueryCircleStressScene extends Scene {
       gravity: { x: 0, y: 0 },
     },
     particle: { maxParticles: 0, decals: false },
-    decoration: { maxDecorations: MAX_DECORATIONS, swayDecimation: 8 },
+    decoration: { maxDecorations: MAX_DECORATIONS },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

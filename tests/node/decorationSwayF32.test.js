@@ -1,22 +1,18 @@
-// E-76 W22, float32: sway_decorations_f32x4 (wasm/decorationSway.c) against sway_decorations, its double sway,
-// which decorationSwayWasm.test.js ties to the JS sway bit for bit, on that test's
-// frames (tests/helpers/decorationSwayScenarios.mjs: Predator's grass, then random decorations through every
-// branch, bucket grids from 2 to 70 000, chunks of 1, 37 and 1024, the 32-bit parents), each through the bench's
-// wrapper (swayDecorationsWasm: the per-bucket Math.sin / Math.cos before, Math.sin / Math.cos for the trig list
-// after). Each frame starts from the double kernel's bytes; the sway writes rotC and rotS from the base rotation
-// every frame and keeps no float32 state of its own (bucket choice and impulse phase stay double), so frame by
-// frame is the whole story. compareSwayStates (decorationSwayWasmMicrobench.mjs) must pass:
-// - every column, the snapshot, the phase and bucket tables and the cache exactly as the double's (any NaN for NaN);
+// E-505, float32: sway_free_f32x4 (wasm/decorationSway.c) against sway_free, its double sway, which
+// decorationSwayWasm.test.js ties to the JS sway, on that test's frames (tests/helpers/decorationSwayScenarios.mjs:
+// Predator's grass, then random decorations through every branch, chunks of 1, 37 and 1024, the 32-bit parents),
+// each through the bench's wrapper (swayFrameWasm). Each frame starts from the double kernel's bytes; the sway writes
+// rotC and rotS from the base rotation every frame and keeps no float32 state of its own (an impulse's phase stays
+// double), so frame by frame is the whole story. compareSwayStates (decorationSwayWasmMicrobench.mjs) must pass:
+// - every column and the snapshot exactly as the double's (any NaN for NaN);
 // - rotC and rotS within swayF32Slack: 2^-21 · (1 + |amplitude|) · (1 + |baseRotC| + |baseRotS|), 1.2e-6 for
-//   Predator's grass (4e-5 px at the tip of a 30 px blade);
-// - the same trig list, its sway angles within 2^-21 · (1 + |amplitude|), except a decoration whose angle is
-//   within that of 0.08 rad, which may cross the JS's own step there (cos 0.08 against 1, the jump every blade
-//   makes when its sway passes 0.08 rad) a frame early or late;
+//   Predator's grass (4e-5 px at the tip of a 30 px blade), except a loop decoration whose angle is within that of
+//   0.08 rad, which may cross the JS's own step there (cos 0.08 against 1) a frame early or late;
 // - except where swayF32Free holds nothing to compare: an infinite or NaN amplitude or base rotation, or a loop
 //   amplitude past 6.6e6 rad, where the double rotation is Math.cos of an angle no rounding defines (these
 //   frames sway amplitudes of 3e38); how many of those differ goes to the diagnostics.
 // Two mutants must fail: the skew cosine 1.5 off by 1e-4 and the small-angle bound 0.08 moved to 0.07, both in
-// the binary (a mutant's sway_decorations_f32x4 against the unchanged binary's sway_decorations).
+// the binary (a mutant's sway_free_f32x4 against the unchanged fixture's sway_free).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,19 +24,17 @@ import {
   setupSwayKernel,
   SWAY_F32_EXPORTS,
   SWAY_SLOTS,
-  swayDecorationsWasm,
+  swayFrameWasm,
 } from '../bench/decorationSwayWasmMicrobench.mjs';
 import {
   DT,
   frameDelta,
-  K_MAX,
   LIST_CAPS,
   N,
   PHASES,
   pickSnapshot,
   rng,
   scramble,
-  setGrid,
   stateViews,
   useWideParents,
 } from '../helpers/decorationSwayScenarios.mjs';
@@ -60,66 +54,61 @@ function kernelsOf(bytes, memory) {
  * Returns the first violation and what was seen.
  */
 async function runFrames(bytes = BINARY) {
-  const s = await setupSwayKernel({ n: N, k: 100, kMax: K_MAX, listCap: 1024, seed: 0x5ee0 });
+  const s = await setupSwayKernel({ n: N, listCap: 1024, seed: 0x5ee0 });
   const w = s.worker;
-  const double = s.b.sway;
+  const double = s.b.free;
   const kernels = kernelsOf(bytes, s.memory);
   const r = rng(0xdec0);
   const mem = new Uint8Array(s.buffer, 0, s.layout.bytes);
-  const trigOf = (n) => ({ trig: s.b.trig.slice(0, Math.max(n, 0)), value: s.b.trigValue.slice(0, Math.max(n, 0)) });
   const stats = Object.fromEntries(Object.keys(kernels).map((v) => [v, { stepFlips: 0, worst: 0 }]));
   let frame = 0;
-  let listed = 0;
   for (const p of PHASES) {
     if (p.wide) useWideParents(s);
-    if (w._swayBuckets !== p.k) setGrid(s, p.k);
     for (let f = 0; f < p.frames; f++, frame++) {
       s.b.table[LIST_CAP_SLOT] = LIST_CAPS[frame % LIST_CAPS.length];
       let deltaTime = DT;
       if (!p.predator) {
-        scramble(r, s, p.k, f === 0 ? 1 : 0.25, p.wide);
+        scramble(r, s, f === 0 ? 1 : 0.25, p.wide);
         pickSnapshot(r, s);
         deltaTime = frameDelta(r);
       }
       w.accumulatedTime += DT;
       const before = mem.slice();
-      const cacheK = w._swayBucketCacheK;
-      s.b.sway = double;
-      const n = swayDecorationsWasm(s.b, w, deltaTime);
-      listed += Math.max(n, 0);
-      const refTrig = trigOf(n);
+      s.b.free = double;
+      swayFrameWasm(s.b, w, deltaTime);
       const ref = mem.slice();
-      const refCacheK = w._swayBucketCacheK;
       for (const [v, fn] of Object.entries(kernels)) {
         mem.set(before);
-        w._swayBucketCacheK = cacheK;
-        s.b.sway = fn;
-        const m = swayDecorationsWasm(s.b, w, deltaTime);
-        const got = mem.slice();
-        const bad = w._swayBucketCacheK !== refCacheK ? 'the cache grid differs'
-          : compareSwayStates(stateViews(s), ref, got, refTrig, trigOf(m), stats[v]);
-        if (bad) return { violation: `${v}, ${p.name} frame ${f} (deltaTime ${deltaTime}): ${bad}`, stats, frame, listed };
+        s.b.free = fn;
+        swayFrameWasm(s.b, w, deltaTime);
+        const bad = compareSwayStates(stateViews(s), ref, mem.slice(), w.accumulatedTime * 0.002, stats[v]);
+        if (bad) return { violation: `${v}, ${p.name} frame ${f} (deltaTime ${deltaTime}): ${bad}`, stats, frame };
       }
       mem.set(ref);
-      w._swayBucketCacheK = refCacheK;
     }
   }
-  s.b.sway = double;
-  return { violation: null, stats, frame, listed };
+  s.b.free = double;
+  return { violation: null, stats, frame };
 }
 
 test('float32 sways stay within tolerance of the double kernel, frame after frame', async (t) => {
   const r = await runFrames();
   assert.equal(r.violation, null);
-  assert.ok(r.frame > 100 && r.listed > 0, `${r.frame} frames, ${r.listed} trig-list entries`);
+  assert.ok(r.frame > 100, `${r.frame} frames`);
   for (const [v, st] of Object.entries(r.stats)) {
     t.diagnostic(`${v}: rotation error at most ${(st.worstAbs ?? 0).toExponential(2)}, ${(st.worst * 100).toFixed(0)} % of its slack; ${st.stepFlips} decorations across the 0.08 rad step; ${st.free ?? 0} free rotations (3e38 amplitudes, infinite bases) that differ`);
   }
 });
 
-/** The bytes of `v` as a little-endian float64, or as the `i32.const` of a float32's bits (signed LEB128). */
+/**
+ * The bytes of `v` as a little-endian float64, as an `f32.const` of it, or as the `i32.const` of a float32's bits
+ * (signed LEB128).
+ */
 function f64Bytes(v) {
   return new Uint8Array(new Float64Array([v]).buffer);
+}
+function f32ConstBytes(v) {
+  return new Uint8Array([0x43, ...new Uint8Array(new Float32Array([v]).buffer)]);
 }
 function f32StoreBytes(v) {
   let bits = new Int32Array(new Float32Array([v]).buffer)[0];
@@ -150,12 +139,19 @@ function patch(bytes, pat, rep) {
 
 test('the tolerance catches a wrong skew cosine and a moved small-angle bound', async () => {
   for (const m of [
-    // The kernel stores the constant 1.5f as the i32 of its bits.
-    { pat: f32StoreBytes(1.5), rep: f32StoreBytes(1.5001), caught: /rotC\[/, what: 'the skew cosine 1.5' },
-    { pat: f64Bytes(0.08), rep: f64Bytes(0.07), caught: /trig list only/, what: 'the small-angle bound' },
+    // The kernel stores the constant 1.5f as the i32 of its bits (the scalar step) or selects it as an f32.const (four
+    // at a time); its bound is a double (the scalar step) and a float (four at a time).
+    { pats: [[f32StoreBytes(1.5), f32StoreBytes(1.5001)], [f32ConstBytes(1.5), f32ConstBytes(1.5001)]], caught: /rotC\[/, what: 'the skew cosine 1.5' },
+    { pats: [[f64Bytes(0.08), f64Bytes(0.07)], [f32ConstBytes(0.08), f32ConstBytes(0.07)]], caught: /rot[CS]\[/, what: 'the small-angle bound' },
   ]) {
-    const { bytes, hits } = patch(BINARY, m.pat, m.rep);
-    assert.ok(hits >= 2, `${m.what} is in the binary (${hits} found)`);
+    let bytes = BINARY;
+    let hits = 0;
+    for (const [pat, rep] of m.pats) {
+      const out = patch(bytes, pat, rep);
+      bytes = out.bytes;
+      hits += out.hits;
+    }
+    assert.ok(hits >= 1, `${m.what} is in the binary (${hits} found)`);
     const r = await runFrames(bytes);
     assert.match(String(r.violation), m.caught, m.what);
   }

@@ -13,7 +13,6 @@ import {
   SWAY_ANGLE_PER_MS as SWAY_ANGLE_PER_MSImport,
   IMPULSE_DONE as IMPULSE_DONEImport,
   advanceImpulsePhase as advanceImpulsePhaseImport,
-  swayFrequencyForBucket as swayFrequencyForBucketImport,
 } from '../util/decorationSway.js';
 import { decorationOnGpu, decorationsOnGpu } from '../render/decorationGpuDraw.js';
 import { Layer } from '../core/layer.js';
@@ -38,7 +37,7 @@ import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { IMPACT_FLOATS, bindImpactRing, publishImpacts } from '../util/impactRing.js';
 import { backPublishedList, publishList } from '../util/publishedList.js';
 import { PARTICLE_STATS, createStatsWriter } from '../util/workersUtils.js';
-import { NAVIGATION_DEFAULTS, PRE_RENDER_DEFAULTS, DECORATION_DEFAULTS } from '../util/configDefaults.js';
+import { NAVIGATION_DEFAULTS, PRE_RENDER_DEFAULTS } from '../util/configDefaults.js';
 import { bindDecorationSway, swayingInMemory, writeSwayColumns } from './decorationSwayClient.js';
 import { bindBulletTick } from '../core/bulletTickClient.js';
 import { bindBulletEnds } from '../util/bulletEnds.js';
@@ -68,7 +67,6 @@ const SWAY_SKEW_C = SWAY_SKEW_CImport;
 const SWAY_ANGLE_PER_MS = SWAY_ANGLE_PER_MSImport;
 const IMPULSE_DONE = IMPULSE_DONEImport;
 const advanceImpulsePhase = advanceImpulsePhaseImport;
-const swayFrequencyForBucket = swayFrequencyForBucketImport;
 const BulletPool = BulletPoolImport;
 const BulletComponent = BulletComponentImport;
 const Transform = TransformImport;
@@ -543,8 +541,6 @@ class ParticleWorker extends AbstractWorker {
 
     // Decoration sway
     this.maxDecorations = 0;
-    this.swayDecimation = DECORATION_DEFAULTS.swayDecimation;
-    this._swayFrameCounter = 0;
     // E-645: the zooms pre-render fades and hides the decorations at (decorationZoom.js).
     this.decorationFadeStartZoom = PRE_RENDER_DEFAULTS.startFadingDecorationsAtZoom;
     this.decorationHideZoom = PRE_RENDER_DEFAULTS.hideDecorationsAtZoom;
@@ -577,8 +573,6 @@ class ParticleWorker extends AbstractWorker {
     this._swayWasm = null;
     // _swayRefused said its reason.
     this._swayRefusedWarned = false;
-    // The bucket count the sway's frequency cache was filled for; -1 until it is (no k is -1).
-    this._swayBucketCacheK = -1;
 
     // Navigation
     this.navEnabled = false;
@@ -730,8 +724,6 @@ class ParticleWorker extends AbstractWorker {
     this._swayWasm = null;
     this._decoOnGpu = decorationsOnGpu(data.renderQueueLayout, this.maxDecorations);
     if (this.maxDecorations > 0) {
-      const buckets = this.config?.particle?.swayFrequencyBuckets | 0;
-      this._swayBuckets = buckets > 1 ? buckets : 0;
       // W22: in the render-queue memory, where the sway kernel reads them, when the scene laid them out there.
       const swayLayout = this._swayRegions(data);
       const swayBuffer = swayLayout ? data.renderQueueMemory.buffer : null;
@@ -743,38 +735,6 @@ class ParticleWorker extends AbstractWorker {
         : null;
       this._swayingCopy = -1;
       this._attachedDecorationSnapshot = new Uint32Array(this.maxDecorations);
-      if (this._swayBuckets) {
-        this._phaseSin = swayView(Float32Array, swayLayout?.phaseSinByte, this.maxDecorations);
-        this._phaseCos = swayView(Float32Array, swayLayout?.phaseCosByte, this.maxDecorations);
-        for (let i = 0; i < this.maxDecorations; i++) {
-          const p = i * 0.1;
-          this._phaseSin[i] = Math.sin(p);
-          this._phaseCos[i] = Math.cos(p);
-        }
-        this._bucketSin = swayView(Float32Array, swayLayout?.bucketSinByte, this._swayBuckets);
-        this._bucketCos = swayView(Float32Array, swayLayout?.bucketCosByte, this._swayBuckets);
-        // Bucket cache for the sway hot loop. See `_updateDecorationSwayBuckets`.
-        //
-        // Deliberately self-validating rather than invalidated at the write
-        // sites: `swayFrequency` is written from three places (decoration.js:218,
-        // decoration.js:235, decorationPool.js:398) and an invalidation contract
-        // spanning those files is the kind of thing that rots silently - a stale
-        // bucket is a decoration swaying at the wrong frequency, which is nearly
-        // invisible in a screenshot and impossible to notice in a benchmark.
-        // Instead the cache stores the frequency it was derived from and
-        // recomputes whenever that no longer matches, so correctness stays local.
-        // Uint16, NOT Uint8: `swayFrequencyBuckets` is read straight from config with
-        // no upper bound, so a grid above 256 would wrap a Uint8 cache and hand
-        // back the wrong bucket - a decoration swaying at another decoration's
-        // frequency. 65535 buckets is far past any sane grid and the cache still
-        // costs two bytes per decoration.
-        this._swayBucketOf = swayView(Uint16Array, swayLayout?.bucketOfByte, this.maxDecorations);
-        this._swayBucketFreq = swayView(Float32Array, swayLayout?.bucketFreqByte, this.maxDecorations);
-        // A sentinel no real frequency can equal, so the first read always misses.
-        this._swayBucketFreq.fill(-1);
-        // The bucket count the cache was populated for; k can be reconfigured.
-        this._swayBucketCacheK = this._swayBuckets;
-      }
       if (swayLayout) {
         kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout).then((sway) => {
           this._swayWasm = sway;
@@ -894,8 +854,6 @@ class ParticleWorker extends AbstractWorker {
       // console.log(`[PARTICLE WORKER] Navigation initialized: ${this.gridWidth}x${this.gridHeight} grid`);
     }
 
-    // Sway decimation config
-    this.swayDecimation = data.config?.decoration?.swayDecimation ?? DECORATION_DEFAULTS.swayDecimation;
     this.cellSleeping = data.config?.spatial?.cellSleeping === true;
 
     // Screen visibility config
@@ -975,13 +933,8 @@ class ParticleWorker extends AbstractWorker {
       this.decalStampTimeThisFrame += performance.now() - startTime;
     }
 
-    // Update decoration sway (with decimation)
-    this._swayFrameCounter++;
-    if (this._swayFrameCounter >= this.swayDecimation) {
-      const stepDt = deltaTime * this.swayDecimation;
-      this._swayFrameCounter = 0;
-      this.updateDecorationSway(stepDt);
-    }
+    // Update decoration sway
+    this.updateDecorationSway(deltaTime);
 
     // Process navigation requests
     this.processNavigationRequests();
@@ -1727,9 +1680,8 @@ class ParticleWorker extends AbstractWorker {
   // ========================================
 
   /**
-   * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: on the
-   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free_f32x4, every
-   * decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
+   * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: sway_free_f32x4,
+   * every decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
    * cannot take does not sway, and the worker says why once (_swayRefused). The JS loops it replaced are
    * tests/reference/decorationSwayJs.mjs.
    * E-645: nothing sways while the zoom hides the decorations. They come back where they would be: a loop is a formula
@@ -1740,10 +1692,6 @@ class ParticleWorker extends AbstractWorker {
     const activeCount = this._activeDecorationSnapshotCount;
     if (activeCount === 0 || this._decorationsHidden()) return;
     const swayBaseAngle = this.accumulatedTime * SWAY_ANGLE_PER_MS;
-    if (this._swayBuckets > 1) {
-      this._updateDecorationSwayBuckets(deltaTime, swayBaseAngle);
-      return;
-    }
     if (!this._swayReady()) return;
     const bound = this._swayWasm;
     bound.free(bound.tableByte, this._swayKernelCount(), deltaTime, swayBaseAngle);
@@ -1786,36 +1734,11 @@ class ParticleWorker extends AbstractWorker {
     return this._swayingCount;
   }
 
-  /**
-   * The sway on the frequency grid: this frame's per-bucket Math.sin / Math.cos and the cache reset, then
-   * sway_decorations_f32x4 (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
-   * decorations it listed (an impulse's sine, an angle of 0.08 rad or more), finished in C too.
-   */
-  _updateDecorationSwayBuckets(deltaTime, swayBaseAngle) {
-    const k = this._swayBuckets;
-    const sA = this._bucketSin;
-    const cA = this._bucketCos;
-    for (let b = 0; b < k; b++) {
-      const a = swayBaseAngle * swayFrequencyForBucket(b, k);
-      sA[b] = Math.sin(a);
-      cA[b] = Math.cos(a);
-    }
-    // A reconfigured bucket count invalidates every cached bucket at once.
-    if (this._swayBucketCacheK !== k) {
-      this._swayBucketCacheK = k;
-      this._swayBucketFreq.fill(-1);
-    }
-    if (!this._swayReady()) return;
-    const bound = this._swayWasm;
-    const n = bound.sway(bound.tableByte, this._swayKernelCount(), k, deltaTime);
-    if (n > 0) bound.finishTrig(bound.tableByte, n, bound.trigIndexMask, bound.trigImpulse);
-  }
-
-  /** W22. The scene's sway regions when they fit this worker's decorations and grid, else null (no sway). */
+  /** W22. The scene's sway regions when they fit this worker's decorations, else null (no sway). */
   _swayRegions(data) {
     const s = data.renderQueueLayout?.sway;
     if (!s || !data.renderQueueMemory) return null;
-    if (s.decorations !== this.maxDecorations || s.buckets !== this._swayBuckets) return null;
+    if (s.decorations !== this.maxDecorations) return null;
     // The kernel reads DecorationComponent where the scene bound it: the memory's decorations block.
     const rotC = DecorationComponent.rotC;
     if (!rotC || rotC.buffer !== data.renderQueueMemory.buffer) return null;

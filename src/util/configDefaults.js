@@ -495,8 +495,6 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decals: false,
   decalsTileSize: 256,
   decalsResolution: 0.5,
-  /** Grass sway: 0 keeps Math.sin per decoration. 32 or 100 uses the frequency grid. */
-  swayFrequencyBuckets: 0,
   /** The zenithal curve: in a view where height points at the camera, a particle's height makes it larger and fainter. */
   zenithalMaxHeight: 50,
   zenithalScaleFactor: 0.5,
@@ -522,8 +520,6 @@ export const DECORATION_DEFAULTS = Object.freeze({
   maxDecorations: 0,
   /** Max decorations attached per GameObject (Uint8 count, hard max 255) */
   maxAttachedDecorationsPerEntity: 32,
-  /** Recalc decoration sway every N frames (1 = every frame). */
-  swayDecimation: 1,
 });
 
 /** Composite Y-sort: `worldY * DECORATION_Y_SORT_SCALE + innerZ` (entities, decorations, bullets on ENTITIES layer). */
