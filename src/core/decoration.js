@@ -4,6 +4,8 @@ import { DecorationComponent } from '../components/decorationComponent.js';
 import { ensureDecorationFacade, evictDecorationFacade } from '../util/decorationFacades.js';
 import { DECORATION_INNER_Z_MIN, DECORATION_INNER_Z_MAX } from '../util/configDefaults.js';
 import { DecorationSpatial } from './decorationSpatial.js';
+import { DecorationMarks } from './decorationMarks.js';
+import { clockNow } from '../util/animationClock.js';
 import { DecorationPool, decorationNoParent } from './decorationPool.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { decodeFaceHeight, decodeFaceNormal, encodeFaceHeight, encodeFaceNormal } from '../render/faceMap.js';
@@ -131,26 +133,39 @@ export class Decoration {
     DecorationComponent.scaleX[id] = x;
     DecorationComponent.scaleY[id] = y !== undefined ? y : x;
     DecorationPool.noteReach(id);
+    DecorationMarks.mark(id);
   }
 
   /** decoration.alpha = a by pool id (0-1). */
   static setAlpha(id, a) {
-    if (liveAt(id)) DecorationComponent.alpha[id] = a;
+    if (liveAt(id)) {
+      DecorationComponent.alpha[id] = a;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.tint = 0xRRGGBB by pool id. */
   static setTint(id, tint) {
-    if (liveAt(id)) DecorationComponent.tint[id] = tint;
+    if (liveAt(id)) {
+      DecorationComponent.tint[id] = tint;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.localX = v by pool id: where an attached decoration hangs from its parent. */
   static setLocalX(id, v) {
-    if (liveAt(id)) DecorationComponent.localX[id] = v;
+    if (liveAt(id)) {
+      DecorationComponent.localX[id] = v;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.localY = v by pool id. */
   static setLocalY(id, v) {
-    if (liveAt(id)) DecorationComponent.localY[id] = v;
+    if (liveAt(id)) {
+      DecorationComponent.localY[id] = v;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** Both local coordinates at once by pool id. */
@@ -158,6 +173,7 @@ export class Decoration {
     if (!liveAt(id)) return;
     DecorationComponent.localX[id] = x;
     DecorationComponent.localY[id] = y;
+    DecorationMarks.mark(id);
   }
 
   /** decoration.anchorX = v by pool id (0-1); the reach follows. */
@@ -202,7 +218,10 @@ export class Decoration {
 
   /** decoration.sortOffsetY = v by pool id: world px added to the y it sorts at. */
   static setSortOffsetY(id, v) {
-    if (liveAt(id)) DecorationComponent.sortOffsetY[id] = v;
+    if (liveAt(id)) {
+      DecorationComponent.sortOffsetY[id] = v;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.setSkew(skewX, skewY) by pool id (DX-DECOSKEW): a shear stops its sway and its turning. */
@@ -236,12 +255,18 @@ export class Decoration {
 
   /** decoration.swayAmplitude = radians by pool id. */
   static setSwayAmplitude(id, v) {
-    if (liveAt(id)) DecorationComponent.swayAmplitude[id] = v;
+    if (liveAt(id)) {
+      DecorationComponent.swayAmplitude[id] = v;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.swayFrequency = v by pool id. */
   static setSwayFrequency(id, v) {
-    if (liveAt(id)) DecorationComponent.swayFrequency[id] = v;
+    if (liveAt(id)) {
+      DecorationComponent.swayFrequency[id] = v;
+      DecorationMarks.mark(id);
+    }
   }
 
   /** decoration.impulseSway(amplitude, frequency) by pool id: no-op while it sways already, or sheared. */
@@ -341,28 +366,40 @@ export class Decoration {
     return this._isCurrent() ? DecorationComponent.alpha[this.index] : 0;
   }
   set alpha(v) {
-    if (this._isCurrent()) DecorationComponent.alpha[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.alpha[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   get tint() {
     return this._isCurrent() ? DecorationComponent.tint[this.index] : 0xffffff;
   }
   set tint(v) {
-    if (this._isCurrent()) DecorationComponent.tint[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.tint[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   get localX() {
     return this._isCurrent() ? DecorationComponent.localX[this.index] : 0;
   }
   set localX(v) {
-    if (this._isCurrent()) DecorationComponent.localX[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.localX[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   get localY() {
     return this._isCurrent() ? DecorationComponent.localY[this.index] : 0;
   }
   set localY(v) {
-    if (this._isCurrent()) DecorationComponent.localY[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.localY[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   get anchorX() {
@@ -450,7 +487,10 @@ export class Decoration {
     return this._isCurrent() ? DecorationComponent.sortOffsetY[this.index] : 0;
   }
   set sortOffsetY(v) {
-    if (this._isCurrent()) DecorationComponent.sortOffsetY[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.sortOffsetY[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   /** DX-DECOSKEW. Horizontal shear of the scaled sprite about its anchor: x += skewX·y. 0 = none. */
@@ -494,14 +534,20 @@ export class Decoration {
     return this._isCurrent() ? DecorationComponent.swayAmplitude[this.index] : 0;
   }
   set swayAmplitude(v) {
-    if (this._isCurrent()) DecorationComponent.swayAmplitude[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.swayAmplitude[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   get swayFrequency() {
     return this._isCurrent() ? DecorationComponent.swayFrequency[this.index] : 0;
   }
   set swayFrequency(v) {
-    if (this._isCurrent()) DecorationComponent.swayFrequency[this.index] = v;
+    if (this._isCurrent()) {
+      DecorationComponent.swayFrequency[this.index] = v;
+      DecorationMarks.mark(this.index);
+    }
   }
 
   /**
@@ -573,36 +619,43 @@ function shearedAt(i) {
 function scaleXAt(i, v) {
   DecorationComponent.scaleX[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function scaleYAt(i, v) {
   DecorationComponent.scaleY[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function anchorXAt(i, v) {
   DecorationComponent.anchorX[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function anchorYAt(i, v) {
   DecorationComponent.anchorY[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function textureIdAt(i, v) {
   DecorationComponent.textureId[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function offsetXAt(i, v) {
   DecorationComponent.offsetX[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 function offsetYAt(i, v) {
   DecorationComponent.offsetY[i] = v;
   DecorationPool.noteReach(i); // N-141
+  DecorationMarks.mark(i);
 }
 
 /** innerZ: z an int, clamped; a face's depth tie (in its height's top bits) follows. */
@@ -613,16 +666,19 @@ function innerZAt(i, z) {
   if (DecorationComponent.faceOct[i] !== 0) {
     DecorationComponent.faceZ[i] = encodeFaceHeight(decodeFaceHeight(DecorationComponent.faceZ[i]).height, clamped);
   }
+  DecorationMarks.mark(i);
 }
 
 function faceNormalAt(i, x, y, z) {
   const oct = encodeFaceNormal(x, y, z);
   DecorationComponent.faceOct[i] = oct;
   if (oct !== 0) DecorationPool._markFacesInUse();
+  DecorationMarks.mark(i);
 }
 
 function faceHeightAt(i, v) {
   DecorationComponent.faceZ[i] = encodeFaceHeight(+v || 0, DecorationComponent.innerZ[i]);
+  DecorationMarks.mark(i);
 }
 
 /** setSkew: skewX and skewY in SETTER_ARGS64[0] and [1], exactly as given (the facing's marker is computed from them). */
@@ -643,11 +699,13 @@ function skewAt(i) {
     DecorationComponent.swayPhase[i] = 0;
     DecorationComponent.inheritParentRotation[i] = 0;
   }
+  DecorationMarks.mark(i);
 }
 
 /** sway = on (a boolean), on a decoration that is not sheared: turning, or shearing if it was spawned with swaySkew. */
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
+  DecorationMarks.mark(i);
   if (on) {
     DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
     return;
@@ -669,6 +727,9 @@ function impulseSwayAt(i) {
   DecorationComponent.swayAmplitude[i] = amplitude;
   DecorationComponent.swayFrequency[i] = frequency < 0 ? -frequency : frequency;
   DecorationComponent.swayPhase[i] = 0;
+  // E-203: where the GPU's half sine starts (the sim clock's ms, as an animation's start).
+  DecorationComponent.swayStart[i] = clockNow();
+  DecorationMarks.mark(i);
   DecorationPool._countSwayStart(); // E-506
 }
 
@@ -679,6 +740,7 @@ function rotationAt(i) {
   DecorationComponent.rotS[i] = Math.sin(v);
   DecorationComponent.baseRotC[i] = DecorationComponent.rotC[i];
   DecorationComponent.baseRotS[i] = DecorationComponent.rotS[i];
+  DecorationMarks.mark(i);
 }
 
 /** setBaseRotCS: c and s in SETTER_ARGS[0] and [1]. */
@@ -689,4 +751,5 @@ function baseRotCSAt(i) {
   DecorationComponent.baseRotS[i] = s;
   DecorationComponent.rotC[i] = c;
   DecorationComponent.rotS[i] = s;
+  DecorationMarks.mark(i);
 }

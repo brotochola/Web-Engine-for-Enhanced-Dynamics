@@ -17,6 +17,7 @@ import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
 import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '../core/decorationPool.js';
+import { DecorationMarks, decorationMarkWords } from '../core/decorationMarks.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
@@ -370,6 +371,9 @@ function initializeDecorationBuffers(scene) {
   // E-650: the list's change ring (decorationPool.js).
   buffers.activeDecorationsRing = new SharedArrayBuffer(decorationRingRecords(maxDecorations) * DECORATION_RING_WORDS * 4);
   DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock, buffers.activeDecorationsRing);
+  // E-203: the slots changed since the renderer copied them to the GPU (decorationMarks.js).
+  buffers.decorationMarks = new SharedArrayBuffer(decorationMarkWords(maxDecorations) * 4);
+  DecorationMarks.bind(buffers.decorationMarks, maxDecorations);
 
   const cellSize = config.spatial?.cellSize || config.cellSize;
   const gridWidth = Math.ceil(config.worldWidth / cellSize);

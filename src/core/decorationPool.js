@@ -35,6 +35,7 @@ import { entityIdNone } from '../util/entityIdWidth.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { bucketFromSwayFrequency, swayFrequencyForBucket, skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW } from '../util/decorationSway.js';
 import { spinPause } from '../util/spinPause.js';
+import { DecorationMarks } from './decorationMarks.js';
 
 export {
   DECORATION_Y_SORT_SCALE,
@@ -495,6 +496,7 @@ export class DecorationPool extends SharedAtomicPool {
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
     DecorationComponent.isItOnScreen[index] = 0;
+    DecorationMarks.mark(index);
     return true;
   }
 
@@ -577,6 +579,7 @@ export class DecorationPool extends SharedAtomicPool {
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
     DecorationComponent.isItOnScreen[index] = 0;
+    DecorationMarks.mark(index);
 
     if (this.activeDecorationsData) {
       this._lockActiveList();
@@ -830,8 +833,12 @@ export class DecorationPool extends SharedAtomicPool {
     // Initially off-screen (will be updated by culling)
     isItOnScreen[i] = 0;
 
+    DecorationComponent.swayStart[i] = 0;
+
     // Claim this slot (must be last - signals to other workers that this slot is in use)
     DecorationComponent.active[i] = 1;
+    // E-203: the renderer copies it to the GPU.
+    DecorationMarks.mark(i);
     return hasParent;
   }
 
@@ -1066,6 +1073,7 @@ export class DecorationPool extends SharedAtomicPool {
       isItOnScreen[i] = 0;
       parentEntityIndex[i] = decorationNoParent();
     }
+    DecorationMarks.markAll();
 
     // Clear activeDecorationsData compact list
     if (this.activeDecorationsData) {
@@ -1125,6 +1133,7 @@ export class DecorationPool extends SharedAtomicPool {
     this._listRingMask = 0;
     this._copyEpoch = -1;
     this._textureSizes = new Map();
+    DecorationMarks.reset();
     DecorationSpatial._epochs = null;
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;

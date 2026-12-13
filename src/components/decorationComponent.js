@@ -43,6 +43,8 @@ export class DecorationComponent extends Component {
     swayAmplitude: Float32Array, // Rotation amplitude in radians (e.g., 0.025 ≈ 1.4°)
     swayFrequency: Float32Array, // Speed multiplier (1.0 = normal, 0.5 = slow, 2.0 = fast)
     swayPhase: Float32Array, // Impulse progress in radians [0, π); unused for loop
+    // E-203: an impulse's start on the sim clock (animationClock.js clockTime), where the GPU's half sine counts from
+    swayStart: Uint32Array,
 
     // === Layer Routing ===
     layerMask: Uint16Array,

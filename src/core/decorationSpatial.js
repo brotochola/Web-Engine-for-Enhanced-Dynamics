@@ -6,6 +6,7 @@
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { PoolSlotArray, poolSlotNone } from '../util/poolSlotWidth.js';
 import { spinPause } from '../util/spinPause.js';
+import { DecorationMarks } from './decorationMarks.js';
 
 const NOT_IN_GRID = -1;
 
@@ -248,6 +249,7 @@ export class DecorationSpatial {
         DecorationComponent.x[decoIdx] = x;
         DecorationComponent.y[decoIdx] = y;
         this._countMove();
+        DecorationMarks.mark(decoIdx);
       }
       return;
     }
@@ -258,6 +260,7 @@ export class DecorationSpatial {
       DecorationComponent.x[decoIdx] = x;
       DecorationComponent.y[decoIdx] = y;
       this._countMove();
+      DecorationMarks.mark(decoIdx);
 
       const newCell = this.getCellIndex(x, y);
       const oldCell = this.cellOf[decoIdx];
