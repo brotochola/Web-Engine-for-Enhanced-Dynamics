@@ -425,6 +425,25 @@ class Campfire extends GameObject {
 - **Per thread, for good.** A preset id belongs to the thread that defined it: define presets at the top of the module that uses them, so each worker that imports it has its own. A scene change keeps them. The layer and the textures are names, looked up again in each scene.
 - **When to use `emit`.** It is the one-off form: a level's opening fireworks, a tool, a config built at run time from data. It compiles its config on each call and allocates the caller's literal, which a one-off can afford and a per-shot or per-frame emit cannot. The keys mean the same in both forms.
 
+## Clearing a layer
+
+`ParticleEmitter.clear(layer)` takes every particle of a layer away at once, those in the air and those resting on the floor, whichever thread emitted them: a level that restarts without loading the scene again. Left without a `layer`, it clears the entities' particles.
+
+```javascript
+const { ParticleEmitter } = WEED;
+
+function restartLevel() {
+  ParticleEmitter.clear('smoke'); // a layer of its own
+  ParticleEmitter.clear(); // the particles among the entities
+  ParticleEmitter.emit({ layer: 'smoke', texture: 'puff', x: 400, y: 300, count: 30, lifespan: 2000 }); // drawn: it comes after
+}
+```
+
+- **Any thread** can call it: the page, a logic worker, the physics or the particle worker. It costs a few atomic writes, whatever the layer holds.
+- **What comes after stays.** An emit made after the clear, on the same thread, is drawn. One another thread makes at the very same moment may fall on either side.
+- **Decals.** The stamps of particles still in the air are dropped with them; those already on the floor are the floor's and stay (`Decal`).
+- A name that is not a layer of particles warns once and returns `false`.
+
 ## Capacity and limits
 
 - **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.

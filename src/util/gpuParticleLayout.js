@@ -183,6 +183,7 @@ export const GPU_RING = Object.freeze({
   OVERFLOW: 2, // times particles still alive were lost: their call written over, or more in view than the ring draws
   EPOCH_GEN: 3, // bumped each time the writer moves the epoch
   EPOCH_F64: 2, // Float64 index (byte 16): the ring's epoch, sim ms; births are ms after it
+  CLEARED: 6, // DX-GPCLEAR: the calls before this absolute count were cleared (uint32, wrapping; any thread raises it)
 });
 
 /** Words per call row: 32 bytes. */

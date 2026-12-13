@@ -156,6 +156,8 @@ class RingDraw {
   /** Send the calls published since the last frame and what is new in this one's list; how many particles are in it. */
   update(info, clock, view) {
     const { header, callRows } = this.ring;
+    // DX-GPCLEAR: the mark first, so that it is never past the calls read after it.
+    const cleared = Atomics.load(header, GPU_RING.CLEARED) >>> 0;
     const calls = Atomics.load(header, GPU_RING.CALLS) >>> 0;
     if (calls === 0) return 0;
     const list = this.calls;
@@ -164,7 +166,7 @@ class RingDraw {
     this.recipes.send((calls - rows) >>> 0, rows);
     this._noteUnshaded((calls - rows) >>> 0, rows);
     const fitted = list.left === 0;
-    list.list(calls, clock, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0);
+    list.list(calls, clock, view, Atomics.load(header, GPU_RING.EPOCH_GEN) >>> 0, cleared);
     if (fitted && list.left > 0) {
       GpuParticles.lost(info, this.ring, `has more particles alive in view than this ring draws (${this.ring.capacity}): the oldest are left out.`);
     }

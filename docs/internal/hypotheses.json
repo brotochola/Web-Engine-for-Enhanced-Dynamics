@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8846,7 +8846,8 @@
         "EXECUTION_PLAN.md#Left open (design calls for the owner)"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2622"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8855,7 +8856,7 @@
       "next": "A per-layer clear time the vertex shader compares with each birth; an API on every writer thread; a test and the GPU particle gate.",
       "id": "DX-GPCLEAR",
       "title": "Clear a GPU particle layer (a level restart without a scene reload)",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
     {
@@ -11093,7 +11094,7 @@
     {
       "id": "DX-ADDBOX",
       "title": "VolumeShadowCaster.addBox: a setBox that adds a box instead of replacing the volume",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-11-10): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-10",
       "result": "",
@@ -11109,7 +11110,8 @@
       ],
       "records": [
         "R-0853",
-        "R-1890"
+        "R-1890",
+        "R-2621"
       ]
     },
     {
@@ -18043,7 +18045,8 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2619"
       ]
     },
     {
@@ -18065,13 +18068,14 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2620"
       ]
     },
     {
       "id": "E-357",
       "title": "b2MinW/b2MaxW compile to compare+bitselect (emscripten's _mm_min_ps emulation) where wasm_f32x4_pmin/pmax are one instruction each",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested; blocked 2026-11-16: its Box2D build (origin's solver-skip-second-point) is not in the local Box2D clone, so main keeps its box2dWasm.wasm (integrate/pr12 1f5dc1e9); it waits for that branch in the Box2D repo (SIMD and no-SIMD builds) and the LiquidFun gates",
       "date": "2026-11-15",
       "area": "physics",
@@ -18091,7 +18095,8 @@
         "R-1107",
         "R-1208",
         "R-1538",
-        "R-2604"
+        "R-2604",
+        "R-2618"
       ]
     },
     {
@@ -20867,12 +20872,12 @@
     {
       "id": "E-489",
       "title": "littleCity's logic spends 5.7 % (10.8 ms/s) in requestVectorFromStaticFlowfield navGrid.js:447: a Map.get by name on every call (:448) and doubles stored into the caller's object (:465-466)",
-      "status": "parked",
+      "status": "running",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked (checked 2026-12-13, R-2604): requestVectorFromStaticFlowfield (navGrid.js) unchanged; Node scratch 15.4 ns a call, a name cache only -7 to -11 % (the Map.get is a small part). The real fix is a new handle API with typed-array output: owner decision, then littleCity logic CPU.",
+      "result": "Built (2026-12-13): NavGrid.getStaticFlowfieldHandle + sampleStaticFlowfield into a typed array; kernel 24-25 -> 21.6-22.7 ns a call. littleCity logic CPU before/after on the PC decides kept or kept-kernel.",
       "next": "Resolve the flowfield once per caller (an index), write the vector into a Float32Array or the caller's columns; logic CPU before and after.",
       "refs": [],
       "aliases": [
@@ -20880,7 +20885,8 @@
       ],
       "records": [
         "R-1229",
-        "R-2604"
+        "R-2604",
+        "R-2617"
       ]
     },
     {
@@ -54447,6 +54453,65 @@
       "title": "Not measured: emissiveStressScene is gone",
       "verdict": "note",
       "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
+    },
+    {
+      "id": "R-2621",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
+    },
+    {
+      "id": "R-2617",
+      "date": "2026-12-13",
+      "time": "01:11",
+      "timeFrom": "recorded",
+      "title": "A static flowfield by handle: kernel -9 to -11 % a call; littleCity samples by handle",
+      "verdict": "kept-kernel",
+      "text": "**E-489 built: a static flowfield by handle.** `NavGrid.getStaticFlowfieldHandle(name)` once (-1 when there is no such field), then `NavGrid.sampleStaticFlowfield(handle, x, y, out)` with `out` a Float64Array (or Float32Array) of two; same numbers as `requestVectorFromStaticFlowfield` (tests/node/staticFlowfieldHandle.test.js compares every point of two fields, inside, on edges and outside). The by-name call keeps its own code: routed through the handle it was 5 % slower in the kernel. littleCity's people and traffic cars take the handle in `onSpawned` and sample into a module Float64Array.\n\nKernel (`tests/bench/staticFlowfieldSampleMicrobench.mjs`, 4 096 calls over two alternating 256 x 256 fields; Node, cloud container, noisy, other agents' suites running), five runs: by name 24.0 / 24.0 / 24.2 / 24.2 / 25.1 ns a call (before and after, the same code); by handle 21.6 / 21.9 / 22.1 / 22.5 / 22.7 ns (one run 17.9): about -9 to -11 %, as R-2604's one-entry cache. The lookup by name was a small part; the rest is the two divisions, the floors and the bounds.\n\nScene: not measured here (headless Chromium runs at about 4 fps). Plan for the PC: littleCity logic CPU, main before the merge against after, `profileSceneSweep.mjs` cpu pass (or ABAB of logic `STEP_MS - WAIT_MS`); the row's 5.7 % should fall to about 5 %, under the scene's limit, so the expected verdict is kept-kernel and the API stays either way.",
+      "commits": [
+        "186875303",
+        "2c6af6db5",
+        "843c979d3"
+      ]
+    },
+    {
+      "id": "R-2618",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "pmin/pmax in the wide solver: same bits, neutral",
+      "verdict": "kept-hygiene",
+      "text": "Done (fork b92ff7a, WeedJS module on main): b2MinW/b2MaxW are wasm_f32x4_pmin(b, a)/pmax(b, a), bit-identical to _mm_min_ps/_mm_max_ps (emscripten's compare + bitselect). Module 438 410 -> 437 946 bytes, no-SIMD built. ABAB 4 pairs --owner physics: Predator 1.124 -> 1.115 ms, liquidFunStress water=1.5 5.018 -> 5.181 ms (3 rigid bodies; its cost is particles, untouched); both under the 6 ms floor: neutral, kept as hygiene. The solver-skip-second-point branch R-2604 mentioned was not needed: the two functions are the same in both."
+    },
+    {
+      "id": "R-2619",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: at most 1.6 % of physics",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: b2SplitIsland is 1.6 % of the physics threads (the row's number), so a cooldown gains at most that, under the 3 % a sitting can tell, while it changes when islands sleep and the snapshot format (a new island field). Left parked until a scene shows the split higher."
+    },
+    {
+      "id": "R-2620",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: needs its share measured first",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: a rewrite of Box2D's serial contact begin/end paths (slots written in the collide loop, a radix sort), several hours in the fork, with no number yet of its share in a scene of today's main. Left parked: first the count of events and new pairs a step in a contact-heavy scene."
+    },
+    {
+      "id": "R-2622",
+      "date": "2026-12-13",
+      "time": "01:17",
+      "timeFrom": "recorded",
+      "title": "DX-GPCLEAR built: ParticleEmitter.clear(layer), a per-ring CLEARED mark any thread raises; renderer and decal stamps leave out what is before it",
+      "verdict": "kept",
+      "text": "**DX-GPCLEAR built: `ParticleEmitter.clear(layer)` takes every particle of a layer off every thread's ring at once, from any thread (a level restart without a scene reload). The entities' particles when no layer is given.** Nothing timed: a call a game makes once in a while, and the renderer's added cost is one atomic load a ring and a frame.\n\n- **Design:** each ring's header has a CLEARED word (GPU_RING.CLEARED, word 6, free before). A clear reads each ring's CALLS and raises that ring's mark to it, with a compare-exchange loop so the mark only goes up. It takes no ring, so any thread can do it (main, logic, physics, particle). The renderer (RingCalls) loads the mark before CALLS. When the mark moves, it drops the live calls before it and moves `taken` past them, so they are never listed or drawn again. The writer counts calls before the mark as gone in its overflow check, so a ring refilled after a clear reports no lost live particles. The decal stamps (GpuDecalStamps) now keep one WaitingStamps per layer. A reader that sees its ring's mark move skips the unread calls before it and drops its layer's waiting stamps, so particles cleared in the air leave no decal. Decals already on the floor stay.\n- **Order:** an emit after the clear on the same thread is drawn. An emit another thread makes at the same moment may fall on either side. For the decals only, an emit of that layer made within one particle-worker tick of the clear may lose its decals with the cleared ones (the waiting stamps are dropped per layer).\n- **Tests:** `gpuParticleClear.test.js` (5, on the real GpuParticleLayerBatch and GpuDecalStamps): both threads' rings cleared from a thread with no ring while another layer keeps its particles; emits after the clear drawn on both threads and after a renderer that missed frames; repeated and empty clears, and an unknown layer warns once; no overflow after a cleared long-lived call (fails without the writer's drop); in-air decals not stamped, later ones are. `gpuDecalStamps.test.js` adjusted for the per-layer queue. `particlePresetAlloc.test.js` still allocates nothing (the writer checks the mark against its last-seen int before calling the drop). Node 4735/4735, demos 223/223.\n- **For the PC:** gpuParticlesStressScene or Big Blast on WebGL and WebGPU: call `WEED.ParticleEmitter.clear('<layer>')` from the console mid-burst. Everything of the layer must vanish on the next frame, and a burst emitted right after must show."
     }
   ],
   "leads": [
