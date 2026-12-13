@@ -27823,8 +27823,8 @@
         "R-2642"
       ],
       "result": "Fixed 2026-12-13 (owner reopened): InstancedSpriteBatch.keyedEmptyFrame moves DRAWN on a frame with no entity rows (Pixi pack and pre-render pack modes), never while an all-marked ask is pending; keyedLayerBatches.test.js's two N-500 cases fail before.",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
+      "statusText": "Reopened by the owner 2026-12-13 and fixed. Was parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
+      "next": "Done."
     },
     {
       "id": "N-501",
