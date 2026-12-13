@@ -386,13 +386,13 @@ async function setup({
     if (pick < 0.3) { types.push(6); indices.push(Math.floor(r() * ROOTS)); }
     else if (pick < 0.6) { types.push(0); indices.push(ROOTS + Math.floor(r() * (N - ROOTS))); }
     else if (pick < 0.85) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
-    else { types.push([3, 4, 5][q % 3]); indices.push(q % POOL); }
+    else { types.push(3); indices.push(q % POOL); }
   }
   // The first rows: a sprite, then a root, so the root's rows follow it, and rows of other types after it.
   types[0] = 0; indices[0] = ROOTS + 1;
   types[1] = 6; indices[1] = 4;
-  // A bullet slot and a light entity (their indices index those pools).
-  types[2] = 4; indices[2] = 2;
+  // Two light entities (their indices index that pool).
+  types[2] = 3; indices[2] = 2;
   types[3] = 3; indices[3] = ROOTS + 3;
   for (let q = 0; q < count; q++) {
     worker._renderableType[q] = types[q];

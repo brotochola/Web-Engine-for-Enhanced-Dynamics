@@ -419,7 +419,6 @@ export class PerformancePanel extends DebugPanel {
     this._activeBullets = active ? new (PoolSlotArray(bullets | 0))(active, 0, 1) : null;
     // The visible bullets and decorations are published lists (N-112): the count of the copy published last.
     const published = (sab, max) => (sab ? bindPublishedList(sab, max | 0) : null);
-    this._visibleBullets = published(buffers?.visibleBulletsData, bullets);
     this._visibleDecorations = published(buffers?.visibleDecorationsData, config?.decoration?.maxDecorations);
   }
 
@@ -512,7 +511,8 @@ export class PerformancePanel extends DebugPanel {
       'Bullets',
       this._listCount(this._activeBullets),
       BulletPool.maxCount | 0,
-      this._publishedCount(this._visibleBullets),
+      // DX-GPUBULLETS: no visible list; the GPU draws every live bullet.
+      this._listCount(this._activeBullets),
     );
 
     if (particleView && this.elements.perfFlash) {

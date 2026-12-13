@@ -6,8 +6,7 @@
 // the kernel copies from the JS: tiled sprites (world and local) and the tiles-dirty frames after them,
 // sprites without an animation or a first frame, play-once animations held on their last frame, zIndex,
 // Y-sort on and off, NaN and -0 shadow terms, decorations with and without a texture, and a collector
-// longer than the queue. W4d: with BulletComponent in the memory, the bullet and trail rows too (hidden,
-// short and -0 trails, offsets, a bullet without a first frame). With LightEmitter and Transform there, the glow rows
+// longer than the queue. With LightEmitter and Transform there, the glow rows
 // (hidden by their scale or their alpha, NaN and -0 roots and offsets, every glow strength, the entity's zIndex). With
 // the LiquidFun render buffer and pre-render's previous positions there, the LiquidFun rows (interpolated or not, with
 // and without baseAlpha).
@@ -35,14 +34,12 @@ import {
   EMIT_PERSIST_MISS,
   EMIT_SORT_KEY,
   EMIT_TILES_DIRTY,
-  EMIT_WARN_BULLET_START,
   EMIT_WARN_DECO_START,
   EMIT_WARN_NO_ANIM,
   EMIT_WARN_NO_START,
   EMIT_WARN_LF_START,
   EMIT_Y_SORT,
   bumpEmitDecorationEpoch,
-  writeEmitBulletColumns,
   writeEmitColumns,
   writeEmitGlowColumns,
   writeEmitLiquidFunColumns,
@@ -306,30 +303,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   }
   worker._depthFeet = feet;
 
-  // Bullets (W4d), from a generator of their own: inactive ones, trails of no length (start at the bullet), shorter
-  // than 0.1, with a -0 difference (x -0, start +0), muzzle offsets, a texture past the animations.
-  const rb = rng(seed ^ 0xb011e7);
-  const bc = BulletComponent;
-  for (let s = 0; s < POOL; s++) {
-    bc.active[s] = s % 7 === 0 ? 0 : 1;
-    bc.x[s] = s % 13 === 0 ? -0 : rb() * 4000;
-    bc.y[s] = rb() * 3000;
-    bc.startX[s] = s % 13 === 0 ? 0 : s % 5 === 0 ? bc.x[s] : s % 6 === 0 ? bc.x[s] + 0.03 : bc.x[s] - (rb() - 0.5) * 300;
-    bc.startY[s] = s % 5 === 0 || s % 6 === 0 ? bc.y[s] : bc.y[s] - (rb() - 0.5) * 300;
-    bc.offsetY[s] = s % 3 === 0 ? 0 : -rb() * 40;
-    bc.scale[s] = 0.25 + rb();
-    bc.alpha[s] = rb();
-    bc.tint[s] = (rb() * 0xffffff) >>> 0;
-    bc.textureId[s] = s % 17 === 0 ? meta.animationFrameStart.length + 3 : s % 12;
-    bc.spriteRotC[s] = Math.cos(s * 0.7);
-    bc.spriteRotS[s] = Math.sin(s * 0.7);
-    bc.bulletRotC[s] = Math.cos(s * 1.3);
-    bc.bulletRotS[s] = Math.sin(s * 1.3);
-    bc.trailWidth[s] = 0.5 + rb() * 3;
-    bc.anchorX[s] = rb();
-    bc.anchorY[s] = rb();
-  }
-
   // Lights: no glow (the scale's floor: a radius under about 12), too faint (the alpha's), NaN and -0 radii, NaN and
   // -0 glow offsets, every strength and brightness.
   const rl = rng(seed ^ 0x9107);
@@ -382,8 +355,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   }
 
   // The collector: sprites, decorations and a few rows of other types, poses in the queue (E-98d).
-  // With `bullets`, a quarter of the rows are of other types, each type in turn walking the bullet slots, so the
-  // bullet and trail rows reach every slot class above.
+  // With `bullets` (BulletComponent in the memory, as the scene lays it out), a quarter of the rows are glows.
   const types = [];
   const indices = [];
   let other = 0;
@@ -402,8 +374,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     else if (pick < (bullets ? 0.75 : 0.92)) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
     else if (liquidFun && k % 3 === 2) { types.push(7); indices.push(lfnext++ % LFN); }
     else if (lights && k % 3 !== 0) { types.push(3); indices.push((k * 7919) % N); }
-    else if (bullets) { types.push([3, 4, 5][other % 3]); indices.push(Math.floor(other / 3) % POOL); other++; }
-    else { types.push([3, 4, 5][k % 3]); indices.push(k % POOL); }
+    else if (bullets) { types.push(3); indices.push(Math.floor(other / 3) % POOL); other++; }
+    else { types.push(3); indices.push(k % POOL); }
   }
   const qViews = () => ({ x: worker.renderQueueX, y: worker.renderQueueY, rc: worker.renderQueueRotC, rs: worker.renderQueueRotS, z: worker.renderQueueZ });
   const q = qViews();
@@ -621,8 +593,8 @@ async function runCase(t, opts) {
   const k = await setup(opts);
   const { worker, b, source, types, count, maxItems } = k;
   const n = Math.min(count, maxItems);
-  /** The rows the kernel writes: sprites and decorations, and (W4d) bullets and trails with their component in the memory. */
-  const ours = (type) => type === 0 || type === 2 || (k.bullets && (type === 4 || type === 5)) || (k.lights && type === 3)
+  /** The rows the kernel writes: sprites and decorations, and glows with LightEmitter in the memory. */
+  const ours = (type) => type === 0 || type === 2 || (k.lights && type === 3)
     || (k.liquidFun && type === 7);
   if (k.liquidFun) {
     // The LiquidFun rows reach every case the kernel copies.
@@ -657,20 +629,6 @@ async function runCase(t, opts) {
     }
     assert.deepEqual([...own].sort(), ['own radius', 'under 1 px']);
   }
-  if (k.bullets) {
-    // The bullet and trail rows reach every case the kernel copies (setup's bullet slots).
-    const seen = new Set();
-    for (let r = 0; r < n; r++) {
-      const type = types[r];
-      if (type !== 4 && type !== 5) continue;
-      const slot = k.indices[r];
-      if (slot % 7 === 0) seen.add(`${type} inactive`);
-      else if (type === 4) seen.add(slot % 17 === 0 ? '4 no texture' : '4 drawn');
-      else if (slot % 13 === 0) seen.add('5 -0 dx');
-      else seen.add(slot % 5 === 0 || slot % 6 === 0 ? '5 too short' : '5 drawn');
-    }
-    assert.deepEqual([...seen].sort(), ['4 drawn', '4 inactive', '4 no texture', '5 -0 dx', '5 drawn', '5 inactive', '5 too short']);
-  }
   const start = k.snapshot();
 
   // The JS: 30 frames, the queue and the state after each, the warnings it made. The worker
@@ -685,8 +643,8 @@ async function runCase(t, opts) {
     worker._clockNow = clockAt(f);
     const written = worker.emitSpriteQueue(DT, source);
     assert.equal(written, n);
-    // The kernel's warnings: not the builtin lookups, nor a bullet's when the bullet rows are left to the JS.
-    const kernelWarn = (w) => !w.startsWith('name:') && (k.bullets || !w.startsWith('frameStart:bullet:'))
+    // The kernel's warnings: not the builtin lookups.
+    const kernelWarn = (w) => !w.startsWith('name:')
       && (k.liquidFun || !w.startsWith('frameStart:liquidFun:'));
     jsFrames.push({ snap: k.snapshot(), warns: warns.filter(kernelWarn).sort() });
   }
@@ -721,7 +679,6 @@ async function runCase(t, opts) {
   for (let f = 0; f < FRAMES; f++) {
     worker._clockNow = clockAt(f);
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource), 'every column is in the memory');
-    assert.equal(writeEmitBulletColumns(b, BulletComponent, worker._resolveBuiltinTextureId('_bulletTrail')), k.bullets, 'the bullet columns');
     assert.equal(writeEmitGlowColumns(b, LightEmitter, Transform, worker._resolveBuiltinTextureId('_lightHalo')), k.lights, 'the glow columns');
     const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
     assert.equal(writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
@@ -831,7 +788,6 @@ function warnKey(worker, idx, kind) {
     return `animStart:${g}`;
   }
   if (kind === EMIT_WARN_DECO_START) return `frameStart:decoration:${DecorationComponent.textureId[idx]}`;
-  if (kind === EMIT_WARN_BULLET_START) return `frameStart:bullet:${BulletComponent.textureId[idx]}`;
   if (kind === EMIT_WARN_LF_START) return `frameStart:liquidFun:${worker.liquidFun.textureId[idx]}`;
   return `kind ${kind}`;
 }
@@ -1409,7 +1365,6 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
           if (opts.allColumns) assert.deepEqual(missing, [], 'the frame takes the all-columns copy (E-330)');
           else assert.ok(missing.length > 0 || !opts.ySort, 'the frame takes another copy');
         }
-        writeEmitBulletColumns(b, BulletComponent, w._resolveBuiltinTextureId('_bulletTrail'));
         writeEmitGlowColumns(b, LightEmitter, Transform, w._resolveBuiltinTextureId('_lightHalo'));
         const tilesDirty = w.renderQueueTileMode !== null && (w._faces || w._tiledTileColumns.has(w.renderQueueTileMode));
         const flags = EMIT_SORT_KEY | (k.ySort ? EMIT_Y_SORT : 0) | (tilesDirty ? EMIT_TILES_DIRTY : 0) | EMIT_BOUNDS;
@@ -1437,11 +1392,6 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
 
 test('the emit kernel fills a queue to its capacity', async (t) => {
   await runCase(t, { ySort: true, maxItems: 600, count: 600, seed: 0xfeed });
-});
-
-test('W4d: the emit kernel writes the bullet and trail rows emitSpriteQueue writes, BulletComponent in the memory', async (t) => {
-  await runCase(t, { ySort: true, bullets: true, seed: 0xb0b });
-  await runCase(t, { ySort: false, bullets: true, seed: 0xb1b });
 });
 
 test('the emit kernel writes the glow rows emitSpriteQueue writes, LightEmitter and Transform in the memory', async (t) => {
@@ -2355,12 +2305,12 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
   recs.set(saved);
 });
 
-// N-220: the gate slots of the bullets, glows and LiquidFun (bActive, lColor, lfX) were written only by
+// N-220: the gate slots of the glows and LiquidFun (lColor, lfX; bullets had one until DX-GPUBULLETS) were written only by
 // their own column writers, and a frame whose table only writeEmitColumns wrote (the persist path's callers, the ASan
-// harness) read what an earlier frame left there: an address past the memory trapped emit_rows in trail_row. Every
+// harness) read what an earlier frame left there: an address past the memory trapped emit_rows. Every
 // table now starts its frame with the gates shut; a writer opens its own.
-test('N-220: a frame through writeEmitColumns alone reads no stale gate (bullets, glows, LiquidFun)', async () => {
-  const GATES = ['bActive', 'lColor', 'lfX'];
+test('N-220: a frame through writeEmitColumns alone reads no stale gate (glows, LiquidFun)', async () => {
+  const GATES = ['lColor', 'lfX'];
   const SLOT = Object.fromEntries(GATES.map((name) => [name, EMIT_SLOTS.indexOf(name)]));
   const k = await setup({ ySort: true, bullets: true, lights: true });
   const { worker: w, b, source, count, maxItems } = k;

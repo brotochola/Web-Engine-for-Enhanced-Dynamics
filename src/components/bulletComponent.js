@@ -10,7 +10,6 @@ export class BulletComponent extends Component {
     active: Uint8Array,
     startX: Float32Array,
     startY: Float32Array,
-    trailWidth: Float32Array,
 
     x: Float32Array,
     y: Float32Array,
@@ -30,22 +29,6 @@ export class BulletComponent extends Component {
     /** The shooter's life at the shot (the low 16 bits of Transform.life): once it moved, the slot is another's. */
     ownerLife: Uint16Array,
     shooterEntityType: Uint8Array,
-
-    textureId: Uint16Array,
-    scale: Float32Array,
-    alpha: Float32Array,
-    tint: Uint32Array,
-    spriteRotC: Float32Array,
-    spriteRotS: Float32Array,
-    anchorX: Float32Array,
-    anchorY: Float32Array,
-
-    offsetY: Float32Array, // Visual offset (e.g., muzzle height); sort at y, render at y + offsetY
-
-    isItOnScreen: Uint8Array,
-
-    // === Layer Routing ===
-    layerMask: Uint16Array,
 
     // DX-GPUBULLETS: the GPU draws a bullet from its emit (BulletPool); these are what tell it the bullet ended.
     /** The slot's count of bullets, bumped at each spawn: the table of ends (bulletEnds.js) names a bullet by it. */
@@ -69,6 +52,5 @@ export class BulletComponent extends Component {
     this.ARRAY_SCHEMA.ownerId = EntityIdArray();
     super.initializeArrays(buffer, count, byteOffset);
     if (this.bulletRotC) this.bulletRotC.fill(1);
-    if (this.spriteRotC) this.spriteRotC.fill(1);
   }
 }

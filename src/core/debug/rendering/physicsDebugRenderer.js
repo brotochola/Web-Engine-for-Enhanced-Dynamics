@@ -1312,7 +1312,7 @@ export class PhysicsDebugRenderer {
       if (!BulletComponent.active || !BulletComponent.active[index]) return;
       x = BulletComponent.x[index];
       y = BulletComponent.y[index];
-      w = 16 * (BulletComponent.scale[index] || 1);
+      w = 16;
       h = 8;
     } else {
       return;

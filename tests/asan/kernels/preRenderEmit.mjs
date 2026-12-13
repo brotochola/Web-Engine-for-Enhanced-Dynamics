@@ -285,18 +285,8 @@ async function setup(ctx, S, o) {
     bc.y[s] = rb() * 3000;
     bc.startX[s] = s % 13 === 0 ? 0 : s % 5 === 0 ? bc.x[s] : s % 6 === 0 ? bc.x[s] + 0.03 : bc.x[s] - (rb() - 0.5) * 300;
     bc.startY[s] = s % 5 === 0 || s % 6 === 0 ? bc.y[s] : bc.y[s] - (rb() - 0.5) * 300;
-    bc.offsetY[s] = s % 3 === 0 ? 0 : -rb() * 40;
-    bc.scale[s] = 0.25 + rb();
-    bc.alpha[s] = rb();
-    bc.tint[s] = (rb() * 0xffffff) >>> 0;
-    bc.textureId[s] = s % 17 === 0 ? meta.animationFrameStart.length + 3 : s % 12;
-    bc.spriteRotC[s] = Math.cos(s * 0.7);
-    bc.spriteRotS[s] = Math.sin(s * 0.7);
     bc.bulletRotC[s] = Math.cos(s * 1.3);
     bc.bulletRotS[s] = Math.sin(s * 1.3);
-    bc.trailWidth[s] = 0.5 + rb() * 3;
-    bc.anchorX[s] = rb();
-    bc.anchorY[s] = rb();
   }
 
   const rl = rng(seed ^ 0x9107);
@@ -363,11 +353,11 @@ async function setup(ctx, S, o) {
       types.push(3);
       indices.push((k * 7919) % N);
     } else if (o.bullets) {
-      types.push([3, 4, 5][other % 3]);
+      types.push(3);
       indices.push(Math.floor(other / 3) % POOL);
       other++;
     } else {
-      types.push([3, 4, 5][k % 3]);
+      types.push(3);
       indices.push(k % POOL);
     }
   }
@@ -446,7 +436,6 @@ function emitCase(S, opts, frames) {
       if (!C.writeEmitColumns(b, worker, S.SpriteRenderer, S.ShadowCaster, S.DecorationComponent, kernelSource)) {
         return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
       }
-      C.writeEmitBulletColumns(b, S.BulletComponent, worker._resolveBuiltinTextureId('_bulletTrail'));
       C.writeEmitGlowColumns(b, S.LightEmitter, S.Transform, worker._resolveBuiltinTextureId('_lightHalo'));
       const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
       C.writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
