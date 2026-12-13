@@ -11705,7 +11705,8 @@
         "R-1588",
         "R-1625",
         "R-2261",
-        "R-2766"
+        "R-2766",
+        "R-2768"
       ]
     },
     {
@@ -24094,7 +24095,8 @@
       "records": [
         "R-1422",
         "R-1428",
-        "R-1890"
+        "R-1890",
+        "R-2768"
       ]
     },
     {
@@ -30575,6 +30577,35 @@
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11, in a talk over two games' tracers: no red, not lit (unshaded), no additive blend, no layer of their own in Predator; the CPU's ray from the last position to this one stays and the GPU is told when a bullet ended; the engine's default bullet is Predator's tracer; no garbage, paths unified. Plan only, nothing built. The API was shown to him in the talk: his OK before the merge.",
       "next": "After the decorations and particles handoff's work (N-640, the Pools panel, the films, E-652, E-647, E-646, and E-645, E-650 and E-203 as far as that session takes them): it edits the same particle files. E-652 and N-640 first in any case. Then step 0, tests/bench/ only."
+    },
+    {
+      "id": "DX-ANDROID",
+      "kind": "dx",
+      "area": "engine",
+      "status": "open",
+      "date": "2026-12-13",
+      "title": "Android cell phone measure:all: every scene on the owner's Moto g84 (Adreno 619), WebGL and WebGPU; measure:all's scenes and kernels on the phone; what a phone needs from the engine",
+      "aliases": [
+        "android",
+        "phone sitting",
+        "cell phone",
+        "celular",
+        "moto g84",
+        "adreno 619",
+        "snapdragon 695",
+        "mobile measure:all",
+        "adb",
+        "phoneBench"
+      ],
+      "refs": [
+        "ANDROID_MEASURE_ALL_PLAN.md"
+      ],
+      "records": [
+        "R-2768"
+      ],
+      "result": "",
+      "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
+      "next": "AND-0: the tools in tests/bench/android/ (adb.mjs, phoneBench.mjs, phoneSweep.mjs; the bench page's rendererBackend and viewport options), then AND-1's health sweep of the 97 scenes on both backends."
     }
   ],
   "records": [
@@ -55973,6 +56004,15 @@
         "b23b4305",
         "ee64dcef"
       ]
+    },
+    {
+      "id": "R-2768",
+      "date": "2026-12-13",
+      "time": "19:37",
+      "timeFrom": "recorded",
+      "title": "First phone sitting (Moto g84, Adreno 619): it boots and draws; autoQuality's scene 3.2 -> 13.9 fps (980 x 1719), 9.0 -> 23.1 (432 x 800), GPU-bound past the pixels",
+      "verdict": "note",
+      "text": "**First sitting on a phone: WeedJS boots and draws on the owner's Moto g84 5G (Snapdragon 695, Adreno 619, Android 14, Chrome 158). DX-AUTOQUALITY's scene is GPU-bound there: 3.2 fps drawn at 980 x 1719 and 9.0 at a demo's 432 x 800; the governor takes it to 13.9 and 23.1 fps at level 4. The cost does not shrink with the pixels, and logic loses frames while the GPU is saturated.**\n\nReached over wireless adb (`D:\\tv_hack\\tools\\platform-tools`, mdns), `adb reverse tcp:8000` to this PC's dev server, and raw CDP on one reused empty tab: Playwright's connectOverCDP hangs on the owner's many tabs, and Chrome on Android refuses `/json/new`. Same bench page, `?src=1`, prepare / beginMeasure / collect, `seriesMs` 1000, quality level read once a second. Phone unplugged, battery 40-41 %, battery 31-32 °C, thermal status 0. selfShadowStressScene `lamps=16 n=1200` (R-2766's scene), warm-up 15 s, window 20 s (the first off run 10 s), one run each.\n\n- **980 x 1719** (the bench page has no viewport tag, so the layout is 980 CSS px wide): off 3.2 fps drawn, renderer own 15.1 ms, logic 18.7 fps; on 13.9 fps, renderer 3.6 ms, logic 46.8 fps, level 4 the whole window (it went 0, 1, 2, 3, 4 in the warm-up).\n- **432 x 800** (what a demo gets: demos/index.html has `width=device-width`, the screen is 432 x 960 CSS px, and the engine draws 1 px a CSS px): off 9.0 fps, renderer 9.2 ms, logic 40.1 fps; on 23.1 fps, renderer 4.6 ms, logic 34.7 fps, level 4.\n- The Radeon draws the same scene at 1920 x 1080 at 37-38 fps off and 57-58 on (R-2766).\n\nReading: the GPU sets the frame (the renderer's own time is 9-15 ms; it waits the rest). At level 4 of a demo-sized canvas (216 x 400 px) it still draws only 23 fps, so the cost is in what does not shrink with the canvas (the 16 lamps' shadow maps, the casters, the passes): AND-4 (a). Logic never reaches 60 although its own time is 1-2 ms, and falls to 19 fps while the GPU is saturated: AND-5.\n\nThe phone, probed: WebGL 2 through ANGLE on OpenGL ES 3.2, MAX_TEXTURE_SIZE 8192, 16 units, no timer query (no GPU time on WebGL); WebGPU adapter qualcomm / adreno-6xx with timestamp-query, ASTC, ETC2, float32-blendable, textures to 16384; wasm SIMD; 8 cores (2 at 2.2 GHz, 6 at 1.8 GHz); 1080 x 2400 at DPR 2.5; 60/90/120 Hz. The engine reads devicePixelRatio nowhere but the audio panel: a demo on this phone draws 0.35 MP and the browser stretches it 2.5x (AND-5).\n\nThe plan for the rest: ANDROID_MEASURE_ALL_PLAN.md (DX-ANDROID), which folds in E-524, E-523 and E-502."
     }
   ],
   "leads": [
