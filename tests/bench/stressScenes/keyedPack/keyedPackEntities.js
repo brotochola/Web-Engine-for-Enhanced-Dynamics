@@ -38,9 +38,28 @@ export class PackMover extends PackStill {
   }
 }
 
+/**
+ * `?churnTicks=N` (N-521, captures): the churners change for their first N ticks and then hold still, each tick a tint and an
+ * alpha of their own (from their index and the tick), so a still picture after them shows whether each sprite's last tint
+ * and alpha reached its own statics row. 0 (default): they flip every frame, for ever.
+ */
+export const CHURN_TICKS = Math.max(0, Math.floor(Number(WEED.params?.get('churnTicks') ?? 0) || 0));
+
 /** A sprite whose tint flips every frame: its statics change, so its key is marked and its statics go up again. */
 export class PackChurner extends PackStill {
+  onSpawned(opts) {
+    super.onSpawned(opts);
+    this.churned = 0;
+  }
+
   tick() {
-    this.tint = (this.tint & 0xffffff) === 0xffffff ? 0xeeddcc : 0xffffff;
+    if (CHURN_TICKS === 0) {
+      this.tint = (this.tint & 0xffffff) === 0xffffff ? 0xeeddcc : 0xffffff;
+      return;
+    }
+    if (this.churned >= CHURN_TICKS) return;
+    const t = this.churned++;
+    this.tint = (Math.imul(this.index + 1, 2654435761) + Math.imul(t, 40503)) & 0xffffff;
+    this.alpha = 0.4 + 0.6 * (((this.index + t) & 7) / 7);
   }
 }

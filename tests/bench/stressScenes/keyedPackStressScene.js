@@ -1,5 +1,5 @@
 import WEED from '/src/index.js';
-import { PackChurner, PackMover, PackStill, PAN, SHADOWS, VIEW, WORLD } from './keyedPack/keyedPackEntities.js';
+import { CHURN_TICKS, PackChurner, PackMover, PackStill, PAN, SHADOWS, VIEW, WORLD } from './keyedPack/keyedPackEntities.js';
 
 const { Scene, Camera } = WEED;
 
@@ -40,7 +40,7 @@ const STILLS = Math.max(0, N - MOVERS - CHURNERS);
 export const stressSceneConfig = {
   requested: {
     n: N, moving: MOVING, churn: CHURN, gbuf: GBUF ? 1 : 0, bands: BANDS ? 1 : 0, scale: SCALE, pack: PACK,
-    ysort: YSORT ? 1 : 0, pan: PAN ? 1 : 0, shadows: SHADOWS ? 1 : 0,
+    ysort: YSORT ? 1 : 0, pan: PAN ? 1 : 0, shadows: SHADOWS ? 1 : 0, churnTicks: CHURN_TICKS,
   },
 };
 
