@@ -812,6 +812,12 @@ export class InstancedSpriteBatch {
     // where the pack says which keys it sent and the helper can send a range of the statics (a follower's: its owner's).
     const heldWords = k && keyOwner === null && this._keyedPack.heldByte > 0 ? this._keyedPack.heldKeys * GPU_KEYED_HELD_WORDS : 0;
     this._heldWords = heldWords > 0 ? new Float32Array(buf, this._keyedPack.heldByte, heldWords) : new Float32Array(0);
+    // E-203: the same words as u32, and the texture words kept apart (words 6 and 4 a key; empty: in the held words),
+    // which a world decoration's statics written by the renderer go into (writeDecorationStatics).
+    this._heldU32 = new Uint32Array(this._heldWords.buffer, this._heldWords.byteOffset, this._heldWords.length);
+    this._heldTexU32 = heldWords > 0 && this._keyedPack.heldTexByte > 0
+      ? new Uint32Array(buf, this._keyedPack.heldTexByte, this._keyedPack.heldKeys * 2)
+      : new Uint32Array(0);
     this._denseStatics = heldWords > 0 && this._keyedPack.extraByte > 0
       && (useWebGpu ? typeof statics.writeRange === 'function' : typeof statics.upload === 'function');
     // DX-ONEPATH: a by-row batch's poses sent as they change (_commitPoseRows): the poses its pose texture or buffer holds,
@@ -2816,6 +2822,47 @@ export class InstancedSpriteBatch {
    * words), which leave this batch's own limit as it is; `sendAll`, sends from a pack that keeps no held words
    * (keyShare.sendAll), which go up scattered.
    */
+  /**
+   * E-203: the statics of the world decorations whose slots were marked (`count` updates of GPU_KEYED_ROW_WORDS in
+   * `records`, decorationStatics.js), written by the renderer rather than packed from a queue: the held words take them
+   * (this batch's pack and a dense rewrite of the statics read them there), the CPU copy too where one is kept, and they
+   * are scattered into the statics as the pack's updates are, as many at a time as the updates' copy holds. Only a batch
+   * whose statics are its own (keyed, no keyed owner).
+   * @param {Uint32Array} records
+   * @param {number} count
+   */
+  writeDecorationStatics(records, count) {
+    if (!this.keyed || this._keyOwner !== null || count <= 0) return;
+    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
+    if (heldKeys > 0) {
+      const held = this._heldU32;
+      const tex = this._heldTexU32;
+      for (let r = 0; r < count; r++) {
+        const at = r * GPU_KEYED_ROW_WORDS;
+        const s = records[at + GPU_KEYED_KEY_WORD];
+        if (s >= heldKeys) continue;
+        for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
+        if (tex.length > 0) {
+          tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
+          tex[2 * s + 1] = records[at + 4];
+        }
+      }
+    }
+    const chunk = (this._keyUpdates.length / GPU_KEYED_ROW_WORDS) | 0;
+    if (chunk === 0) return;
+    const mirror = this._staticsMirror.length > 0 && this._columnTexCount !== 0;
+    for (let r0 = 0; r0 < count; r0 += chunk) {
+      const n = Math.min(chunk, count - r0);
+      this._keyUpdates.set(records.subarray(r0 * GPU_KEYED_ROW_WORDS, (r0 + n) * GPU_KEYED_ROW_WORDS));
+      if (mirror) this._mirrorKeyedStatics(n, 0);
+      this._statics.scatter(
+        this._staticsSource, this._keyUpdates, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
+        this._keyTexUpdates, 0, this._keyTintUpdates, 0,
+      );
+    }
+    this.keyedCounts.staticsScattered++;
+  }
+
   _commitKeyedStatics(n, nt, k = this._keyedPack, sendAll = false) {
     const own = k === this._keyedPack;
     // N-521: the tint updates (a key and its tint word each), which a pack that keeps no held words never writes. They

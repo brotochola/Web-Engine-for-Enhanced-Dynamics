@@ -14,6 +14,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
+import { writeDecorationStatics } from '../../src/render/decorationStatics.js';
+import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -2330,4 +2332,52 @@ test('N-220: a frame through writeEmitColumns alone reads no stale gate (glows, 
   for (const s of GATES) assert.equal(b.table[SLOT[s]], 0, `${s}: shut by writeEmitColumns`);
   assert.equal(stale, clean);
   assert.deepEqual(k.snapshot().queue, cleanQueue, 'the rows a frame with clean gates writes');
+});
+
+// E-203: the renderer writes a world decoration's statics row itself when its slot is marked (decorationStatics.js), the
+// row pre-render's emit and the keyed pack gave it: its scale, anchor, packed tint, texture, its face or depth foot code
+// and its owner's G-buffer word. Here both from the same columns, every combination of faces and feet, the zoom's fade 1
+// (the renderer's row holds the decoration's own alpha; the programs fade it).
+test('E-203: a world decoration\'s statics row from its columns is the one the emit and the keyed pack give it', async () => {
+  for (const [faces, feet] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, faces, feet });
+    const { worker: w, b, source, count, maxItems } = k;
+    const D = DecorationComponent;
+    const r = rng(0xdec0 + (faces ? 1 : 0) + (feet ? 2 : 0));
+    for (let d = 0; d < DECOS; d++) {
+      D.y[d] = r() * 3000;
+      D.offsetY[d] = d % 9 === 0 ? 0 : (r() - 0.5) * 400;
+      D.sortOffsetY[d] = d % 5 === 0 ? D.offsetY[d] : (r() - 0.5) * 400;
+      // As the collect writes it (preRenderCollect.c deco_walk): the painter's foot less the drawn y.
+      D.depthFootDy[d] = feet ? Math.fround((D.y[d] + D.sortOffsetY[d]) - (D.y[d] + D.offsetY[d])) : 0;
+      D.owner[d] = d % 4 === 0 ? 0 : d % 4 === 1 ? 1 + ((r() * N) | 0) : d % 4 === 2 ? N + 1 + d : 1;
+      if (d % 23 === 0) D.alpha[d] = d % 2 ? 1.5 : -0.25;
+    }
+    w._decorationZoomAlpha = 1;
+    const n = Math.min(count, maxItems);
+    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, { ...source, persist: true }));
+    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS | (faces || feet ? EMIT_TILES_DIRTY : 0);
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    const terms = { keyBase: N, frameStart: w.animationFrameStart, faces, feet, ySort: true, gbuf: true, entities: N };
+    const mine = new Uint32Array(GPU_KEYED_ROW_WORDS);
+    const mineF = new Float32Array(mine.buffer);
+    let rows = 0;
+    for (let q = 0; q < n; q++) {
+      if (w._renderableType[q] !== 2) continue;
+      const d = w._renderableIndex[q];
+      // gpuPack.c keyed_send from the row's columns.
+      const want = rowStatics(w, q);
+      const wantF = new Float32Array(want.buffer);
+      wantF[9] = (w.renderQueueTileOffsetU ? w.renderQueueTileOffsetU[q] : 0) / 65536;
+      wantF[10] = (w.renderQueueTileOffsetV ? w.renderQueueTileOffsetV[q] : 0) / 65536;
+      const o = D.owner[d];
+      want[11] = o !== 0 && o <= N ? (((o - 1) % 65535) + 1 | (Math.floor((o - 1) / 65535) << 24)) >>> 0 : 0;
+      const found = writeDecorationStatics(d, mine, mineF, 0, terms);
+      assert.equal(found, D.textureId[d] < w.animationFrameStart.length, `decoration ${d}: whether its texture was found`);
+      assert.deepEqual([...mine.subarray(0, 12)], [...want], `faces ${faces} feet ${feet}: decoration ${d}'s statics`);
+      assert.equal(mine[GPU_KEYED_KEY_WORD], N + d, 'its key: its slot past the entities');
+      rows++;
+    }
+    assert.ok(rows > 50, `decoration rows compared (${rows})`);
+  }
 });
