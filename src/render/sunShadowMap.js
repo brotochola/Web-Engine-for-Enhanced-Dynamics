@@ -21,9 +21,11 @@ import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexe
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { halfToFloat } from './casterWays.js';
 import {
-  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, KEYED_FRAME_ID,
-  KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, floatFrameWord,
+  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_KEYED_CASTER_FLOATS,
+  KEYED_FRAME_ID, KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, floatFrameWord,
 } from './gpuQueueLayout.js';
+
+const INF = Infinity;
 
 /** Height (px) that the map's 8 bits span: 2 px a step. */
 export const SUN_MAP_ZMAX = 512;
@@ -240,9 +242,13 @@ export function keyedColumnTextures(lut, lutFloats) {
  * columns; 2, its solid, casts them whatever its frame's base), and its frame of its own, when it has one, before the
  * fourth float's (its scale's magnitudes the record's where it sets them). A piece root's layer casts no columns.
  * The rows that cast columns are copied whole into `out` with their blocks.
+ * E-461: with `peaks` (each textureId's highest height, px: mapsTable.js packMapsTable) and `tiles` (the lamps' tiles, 4
+ * floats a tile: lampShadowMap.js writeLampTile), stamp rows only: each instance's fourth block float is 1 where its
+ * highest point may stand above its lamp (the ceiling's half may draw it: lampMapColumnsVertex's cull), else 0;
+ * partitionLampCeilingRows puts those first.
  * @returns {number} the instances written (may pass `out`'s room: the caller grows it and calls again)
  */
-export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks, ways = null) {
+export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks, ways = null, peaks = null, tiles = null) {
   const ids = (lut.length / lutFloats) | 0;
   const slots = (statics.length / 3) | 0;
   const wayKeys = ways !== null ? (ways.length / CASTER_WAY_RECORD_WORDS) | 0 : 0;
@@ -287,6 +293,7 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
     let k = Math.ceil(side / span);
     if (!(k >= 1)) k = 1;
     else if (k > COLUMN_MAX_BLOCKS) k = COLUMN_MAX_BLOCKS;
+    const ceiling = tiles !== null ? lampCeilingReach(src, at, peaks, id, sy, tiles) : 0;
     for (let by = 0; by < k; by++) {
       for (let bx = 0; bx < k; bx++) {
         if (n < cap) {
@@ -296,13 +303,60 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
           blocks[b] = bx;
           blocks[b + 1] = by;
           blocks[b + 2] = k;
-          blocks[b + 3] = 0;
+          blocks[b + 3] = ceiling;
         }
         n++;
       }
     }
   }
   return n;
+}
+
+/**
+ * E-461: 1 where stamp row `at` of `src` (its frame `id`, its scale's y `sy`) may stand above its lamp, so its columns
+ * may draw in the tile's ceiling half: its z (the row's eighth float) and its frame's highest height (`peaks`, px) times its
+ * height scale (the fifth) and |sy|, as lampMapColumnsVertex's cell is (twinZ · height · |aInstScale.y|) against the lamp's
+ * height (`tiles`, the third of its tile's 4 floats); 0 where it cannot, or where its tile casts nothing. Past the lamp's
+ * height by a margin of float32 rounding, so a row the GPU may keep is kept.
+ */
+function lampCeilingReach(src, at, peaks, id, sy, tiles) {
+  const tile = Math.floor(src[at + GPU_KEYED_CASTER_FLOATS + 2] + 0.5) - 1;
+  if (tile < 0 || tile * 4 + 3 >= tiles.length) return 0;
+  const lampZ = tiles[tile * 4 + 2];
+  if (!(lampZ > 0) || !(tiles[tile * 4 + 3] > 0)) return 0;
+  const scale = src[at + 4] * sy;
+  const top = src[at + 7] + (id < peaks.length ? peaks[id] : INF) * (scale < 0 ? -scale : scale);
+  return top <= lampZ * (1 - 1e-5) - 0.01 ? 0 : 1;
+}
+
+/**
+ * E-461: the instances compactKeyedColumnRows wrote with tiles (`n` of `rowFloats` floats in `rows`, 4 in `blocks`),
+ * those that may draw in the ceiling's half (their fourth block float 1) first, each part in its own order, through
+ * `scratchRows` and `scratchBlocks` (as long as the rows and blocks they hold); the ceiling's draw then takes the first.
+ * @returns {number} how many may draw in the ceiling's half
+ */
+export function partitionLampCeilingRows(rows, blocks, n, rowFloats, scratchRows, scratchBlocks) {
+  let up = 0;
+  let down = 0;
+  for (let i = 0; i < n; i++) {
+    const b = i * 4;
+    if (blocks[b + 3] !== 0) {
+      if (up !== i) {
+        rows.copyWithin(up * rowFloats, i * rowFloats, (i + 1) * rowFloats);
+        blocks.copyWithin(up * 4, b, b + 4);
+      }
+      up++;
+    } else {
+      scratchRows.set(rows.subarray(i * rowFloats, (i + 1) * rowFloats), down * rowFloats);
+      scratchBlocks.set(blocks.subarray(b, b + 4), down * 4);
+      down++;
+    }
+  }
+  if (down > 0) {
+    rows.set(scratchRows.subarray(0, down * rowFloats), up * rowFloats);
+    blocks.set(scratchBlocks.subarray(0, down * 4), up * 4);
+  }
+  return up;
 }
 
 /**

@@ -100,6 +100,8 @@ export class AtlasFrame {
     this.sheetPixels = null;
     /** @type {{ x: number, y: number } | null} its window in the twin page */
     this.mapsAt = null;
+    /** E-461: its highest height in the twin page (spriteMaps.js HEIGHT_UNITS a px; 0 without heights). */
+    this.mapsPeak = 0;
 
     /** @type {string | null} DX-ATLASDEDUP (atlasDedup.js): its file, its texels' hash (-1: never shared), the frame whose picture it shows. */
     this.sourceUrl = null;

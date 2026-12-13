@@ -62,6 +62,8 @@ export class PixiAssets {
     this.mapsTableHeight = 1;
     // E-500: whether some frame of the table has heights (MAPS_HEIGHTS); none: the entities' opaque pass is one program.
     this.mapsTableHeights = false;
+    // E-461: each textureId's highest height, px (packMapsTable's peaks), which the lamps' columns test on the CPU.
+    this.mapsTablePeaks = new Float32Array(0);
     // GPU particle layers (LAYER_KIND.PARTICLES): animation index -> atlas lookup id, as RGBA32F (red).
     this.gpuAnimStartSource = null;
     this.gpuAnimStartRgba = new Float32Array(0);
@@ -455,6 +457,7 @@ export class PixiAssets {
     const packed = packMapsTable(this.atlas);
     this.mapsTableRgba = packed.data;
     this.mapsTableHeights = packed.heights > 0;
+    this.mapsTablePeaks = packed.peaks;
     this.texLutNeedsGpuUpload = true;
     if (this.mapsTableSource !== null && this.mapsTableWidth === packed.width && this.mapsTableHeight === packed.height) return;
     this.mapsTableWidth = packed.width;

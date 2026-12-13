@@ -51,6 +51,7 @@ import {
   SUN_MAP_ZMAX,
   VOLUME_MAP_FRAGMENT,
   compactKeyedColumnRows,
+  partitionLampCeilingRows,
   sunMapColumnGrid,
   sunMapColumnIndex,
   sunMapColumnsVertex,
@@ -702,6 +703,9 @@ export class PixiShadowMaps {
       blendMode: 'none',
       rows: new Float32Array(64 * floats),
       blocks: new Float32Array(64 * 4),
+      // E-461: the lamps' partition's room (partitionLampCeilingRows), grown with rows and blocks.
+      scratchRows: new Float32Array(0),
+      scratchBlocks: new Float32Array(0),
       slots: [],
       ring: 0,
       label: name,
@@ -730,7 +734,10 @@ export class PixiShadowMaps {
     const F = columns.floats;
     // DX-ONEPATH item 4: and the casters' records by key (their kinds, frames of their own).
     const ways = b.casterWays !== null ? b.casterWays.records : null;
-    let n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways);
+    // E-461: the lamps' rows that may stand above their lamp first, the ceiling's half drawing only those.
+    const peaks = light === 1 && this.worker.assets.mapsTablePeaks.length > 0 ? this.worker.assets.mapsTablePeaks : null;
+    const tiles = peaks !== null ? this.worker.lampMap.tileData : null;
+    let n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways, peaks, tiles);
     if (n > columns.blocks.length / 4) {
       let cap = Math.max(64, columns.blocks.length / 4);
       while (cap < n) cap *= 2;
@@ -738,9 +745,17 @@ export class PixiShadowMaps {
       columns.blocks = new Float32Array(cap * 4);
       for (const slot of columns.slots) slot.dispose();
       columns.slots = [];
-      n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways);
+      n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways, peaks, tiles);
     }
     if (n <= 0) return null;
+    let ceiling = n;
+    if (tiles !== null) {
+      if (columns.scratchRows.length < columns.rows.length) {
+        columns.scratchRows = new Float32Array(columns.rows.length);
+        columns.scratchBlocks = new Float32Array(columns.blocks.length);
+      }
+      ceiling = partitionLampCeilingRows(columns.rows, columns.blocks, n, F, columns.scratchRows, columns.scratchBlocks);
+    }
     if (columns.slots.length === 0) {
       for (let k = 0; k < 2; k++) columns.slots.push(this._columnsSlot(columns, k));
     }
@@ -749,6 +764,10 @@ export class PixiShadowMaps {
     slot.rowBuffer.update(n * F * 4);
     slot.blockBuffer.update(n * 16);
     slot.mesh.geometry.instanceCount = n;
+    if (slot.ceilGeometry !== null) {
+      slot.ceilGeometry.instanceCount = ceiling;
+      slot.ceil.visible = ceiling > 0;
+    }
     return slot.host;
   }
 
@@ -785,9 +804,15 @@ export class PixiShadowMaps {
     mesh.blendMode = columns.blendMode || 'max';
     const host = new PIXI.Container();
     host.addChild(mesh);
-    // DX-LAMPPANO: the lamps' columns into the ceiling's half too, the same rows in the same render.
+    // DX-LAMPPANO: the lamps' columns into the ceiling's half too, the same rows in the same render; E-461: over a geometry
+    // of the same buffers whose instances are only the rows that may stand above their lamp (the first ones).
+    let ceil = null;
+    let ceilGeometry = null;
     if (columns.shaderCeil) {
-      const ceil = new PIXI.Mesh({ geometry, shader: columns.shaderCeil, state: columns.state, label: `${columns.label}-ceiling` });
+      const ceilAttributes = {};
+      for (const [name, a] of Object.entries(attributes)) ceilAttributes[name] = { ...a };
+      ceilGeometry = new PIXI.Geometry({ attributes: ceilAttributes, indexBuffer: columns.index });
+      ceil = new PIXI.Mesh({ geometry: ceilGeometry, shader: columns.shaderCeil, state: columns.state, label: `${columns.label}-ceiling` });
       ceil.blendMode = columns.blendMode || 'max';
       host.addChild(ceil);
     }
@@ -795,10 +820,13 @@ export class PixiShadowMaps {
       rowBuffer,
       blockBuffer,
       mesh,
+      ceil,
+      ceilGeometry,
       host,
       dispose() {
         host.destroy({ children: true });
         geometry.destroy();
+        if (ceilGeometry !== null) ceilGeometry.destroy();
         rowBuffer.destroy();
         blockBuffer.destroy();
       },
