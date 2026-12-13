@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-13",
+  "updated": "2026-12-12",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -18043,7 +18043,8 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2619"
       ]
     },
     {
@@ -18065,13 +18066,14 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2620"
       ]
     },
     {
       "id": "E-357",
       "title": "b2MinW/b2MaxW compile to compare+bitselect (emscripten's _mm_min_ps emulation) where wasm_f32x4_pmin/pmax are one instruction each",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested; blocked 2026-11-16: its Box2D build (origin's solver-skip-second-point) is not in the local Box2D clone, so main keeps its box2dWasm.wasm (integrate/pr12 1f5dc1e9); it waits for that branch in the Box2D repo (SIMD and no-SIMD builds) and the LiquidFun gates",
       "date": "2026-11-15",
       "area": "physics",
@@ -18091,7 +18093,8 @@
         "R-1107",
         "R-1208",
         "R-1538",
-        "R-2604"
+        "R-2604",
+        "R-2618"
       ]
     },
     {
@@ -54462,6 +54465,33 @@
         "2c6af6db5",
         "843c979d3"
       ]
+    },
+    {
+      "id": "R-2618",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "pmin/pmax in the wide solver: same bits, neutral",
+      "verdict": "kept-hygiene",
+      "text": "Done (fork b92ff7a, WeedJS module on main): b2MinW/b2MaxW are wasm_f32x4_pmin(b, a)/pmax(b, a), bit-identical to _mm_min_ps/_mm_max_ps (emscripten's compare + bitselect). Module 438 410 -> 437 946 bytes, no-SIMD built. ABAB 4 pairs --owner physics: Predator 1.124 -> 1.115 ms, liquidFunStress water=1.5 5.018 -> 5.181 ms (3 rigid bodies; its cost is particles, untouched); both under the 6 ms floor: neutral, kept as hygiene. The solver-skip-second-point branch R-2604 mentioned was not needed: the two functions are the same in both."
+    },
+    {
+      "id": "R-2619",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: at most 1.6 % of physics",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: b2SplitIsland is 1.6 % of the physics threads (the row's number), so a cooldown gains at most that, under the 3 % a sitting can tell, while it changes when islands sleep and the snapshot format (a new island field). Left parked until a scene shows the split higher."
+    },
+    {
+      "id": "R-2620",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: needs its share measured first",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: a rewrite of Box2D's serial contact begin/end paths (slots written in the collide loop, a radix sort), several hours in the fork, with no number yet of its share in a scene of today's main. Left parked: first the count of events and new pairs a step in a contact-heavy scene."
     }
   ],
   "leads": [
