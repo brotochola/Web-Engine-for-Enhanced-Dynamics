@@ -61,7 +61,7 @@ In the next release (since v0.18.0):
   | `trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers` | gone: each throws, naming what took its place |
   | a bullet with no `texture` drew nothing | `'_tracer'`, the engine's (`BulletPool.DEFAULT` is every default) |
   | a bullet flew until it hit or left the world and the screen | also ends after its preset's `lifespan` (1000 ms); one standing still ends at once |
-  | `layer` a sprite layer | a particle layer (`LAYER_KIND.PARTICLES`); the entities' by default, which now holds at least `bullet.maxBullets` |
+  | `layer` a sprite layer | a particle layer (`LAYER_KIND.PARTICLES`); the entities' by default, which now holds at least four times `bullet.maxBullets` |
   New keys: `lifespan`, `speedFactor` (a number or `{ min, max }` drawn per shot), `streakMs` (100), `unshaded` (true),
   `lightRadius`. A baked atlas from before does not load (the `_tracer` built-in): bake it again.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
@@ -95,6 +95,9 @@ In the next release (since v0.18.0):
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
 - **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
   that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
+- **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
+  preset emitted from an entity every frame with no call from the game (a trail, exhaust, a smoking wreck), until the
+  entity despawns; `unfollow(handle)` and `setFollowRate(handle, rate)`. Nothing a game had changes.
 - **`shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })`** (DX-ADDBOX): a box
   added to the volume, from `bottom` up to `top` (a tower on a house, a chimney, a second wing), where `setBox` replaces
   it. Also `ShadowCaster.addBox(i, …)` and `.sun.addBox`. Nothing a game had changes.

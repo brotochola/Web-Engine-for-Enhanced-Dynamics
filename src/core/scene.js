@@ -68,6 +68,7 @@ import { Flash } from './flash.js';
 import { Camera } from './camera.js';
 import { Time, simClockStepMs } from './timeScale.js';
 import { Tween } from './tween.js';
+import { GpuParticleFollow } from './gpuParticleFollow.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import {
@@ -2884,6 +2885,9 @@ class Scene extends SceneCore {
     } catch (error) {
       this._updateThrew(error);
     }
+
+    // DX-GPFOLLOW: the page's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
+    GpuParticleFollow.tick();
 
     GrabSystem.update(this, deltaTime);
 

@@ -2,7 +2,7 @@
 // Handles: bullet physics, blood decals, decoration sway, flowfields, A*, walkability, derived properties
 
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
-import { DecorationPool as DecorationPoolImport } from '../core/decorationPool.js';
+import { DecorationPool as DecorationPoolImport, DECORATION_RING_WORDS, decorationRingRecords } from '../core/decorationPool.js';
 import { DecorationSpatial as DecorationSpatialImport } from '../core/decorationSpatial.js';
 import {
   SWAY_LOOP as SWAY_LOOPImport,
@@ -212,6 +212,11 @@ function indexDecorationSnapshot(snap, snapCount, snapPos, outside) {
     if (cellOf[i] < 0) outside[n++] = i;
   }
   return n;
+}
+
+/** E-650: each outside decoration's place in the outside list, plus 1, so a list change takes it out without a walk. */
+function placeOutside(outside, outsideCount, outsidePos) {
+  for (let k = 0; k < outsideCount; k++) outsidePos[outside[k]] = k + 1;
 }
 
 /** E-335: the last test's visible decorations off screen; the walk sets the ones still on screen again. */
@@ -658,6 +663,13 @@ class ParticleWorker extends AbstractWorker {
     this._decoSnapPos = new Int32Array(0);
     this._decoOutside = new Uint32Array(0);
     this._decoOutsideCount = 0;
+    // E-650: each outside decoration's place in _decoOutside plus 1 and each swaying one's in _swayingDecorations (stale
+    // for the others: a place is checked against its list), the active list's changes taken from the pool's ring
+    // (DECORATION_RING_WORDS a change), and how many times they were replayed on the snapshot instead of copying it.
+    this._decoOutsidePos = new Int32Array(0);
+    this._swayingPos = new Int32Array(0);
+    this._decoChanges = new Int32Array(0);
+    this._decoReplays = 0;
     this._decoVisibleBits = new Int32Array(0);
     this._decoPrevVisible = new Uint32Array(0);
     this._decoPrevVisibleCount = 0;
@@ -685,6 +697,9 @@ class ParticleWorker extends AbstractWorker {
     this._decorationScreenScratch = new Uint32Array(this.maxDecorations);
     this._decoSnapPos = new Int32Array(this.maxDecorations);
     this._decoOutside = new Uint32Array(this.maxDecorations);
+    this._decoOutsidePos = new Int32Array(this.maxDecorations);
+    this._swayingPos = new Int32Array(this.maxDecorations);
+    this._decoChanges = new Int32Array(this.maxDecorations > 0 ? decorationRingRecords(this.maxDecorations) * DECORATION_RING_WORDS : 0);
     this._decoVisibleBits = new Int32Array((this.maxDecorations + 31) >> 5);
     this._decoPrevVisible = new Uint32Array(this.maxDecorations);
     this.maxBullets = data.maxBullets || 0;
@@ -982,11 +997,165 @@ class ParticleWorker extends AbstractWorker {
     // E-179c: an active list that has not changed since the last copy (its count holds) leaves the copy as it is.
     const epoch = DecorationPool.listEpoch();
     if (epoch >= 0 && epoch === this._decoSnapshotEpoch) return this._activeDecorationSnapshotCount;
+    // E-650: the changes since the copy, replayed on it where they can be; else the whole list again.
+    if (epoch >= 0 && this._replayDecorationChanges()) return this._activeDecorationSnapshotCount;
     this._activeDecorationSnapshotCount = DecorationPool.copyActiveSnapshot(this._activeDecorationSnapshot);
-    this._decoSnapshotEpoch = epoch;
+    // E-650: the epoch the copy read under the list's lock (one read before it could miss a change the copy holds).
+    this._decoSnapshotEpoch = epoch >= 0 ? DecorationPool._copyEpoch : epoch;
     this._decoSnapshotCopies++;
     this._listAttachedDecorations();
     return this._activeDecorationSnapshotCount;
+  }
+
+  /**
+   * E-650: the active list's changes since the snapshot was copied (the pool's ring), replayed on the snapshot and on
+   * what is made from it: each decoration's row and the outside list (the grid test's index), the swaying list and the
+   * attached one, so a change costs what it touches. Only while that index is the snapshot's (the grid's test keeps it
+   * so); false where it is not, where the ring cannot give the changes (more than it holds, a clear) or where one does
+   * not fit the snapshot: the list is copied whole then, and what was half replayed is made again from the copy. The
+   * snapshot keeps the pool's order (each change is the list's own); the outside and swaying lists lose a member by
+   * taking their last one in its place (nobody reads their order); the attached list keeps the snapshot's order (its
+   * orphans despawn in that order).
+   */
+  _replayDecorationChanges() {
+    const from = this._decoSnapshotEpoch;
+    const copies = this._decoSnapshotCopies;
+    const cellOf = DecorationSpatial.cellOf;
+    if (from < 0 || this._decoIndexedCopy !== copies || cellOf === null) return false;
+    const changes = this._decoChanges;
+    const now = DecorationPool.takeListChanges(from, changes);
+    if (now < 0) return false;
+    const end = ((now - from) | 0) * DECORATION_RING_WORDS;
+    const snap = this._activeDecorationSnapshot;
+    const snapPos = this._decoSnapPos;
+    const sway = DecorationComponent.sway;
+    const parentEntityIndex = DecorationComponent.parentEntityIndex;
+    const noParent = this._noParent;
+    const swaying = this._swayingCopy === copies && this._swayingEpoch >= 0 && swayingInMemory(this, this._swayWasm);
+    const attached = this._attachedDecorationSnapshot.length !== 0 && parentEntityIndex !== null && parentEntityIndex !== undefined;
+    let count = this._activeDecorationSnapshotCount;
+    for (let o = 0; o < end; o += DECORATION_RING_WORDS) {
+      const next = changes[o];
+      const row = changes[o + 1];
+      const slot = changes[o + 2];
+      if (next === count + 1 && row === count) {
+        // A spawn: its decoration on the new last row.
+        snap[row] = slot;
+        snapPos[slot] = row;
+        if (cellOf[slot] < 0) this._addOutsideDecoration(slot);
+        if (swaying && sway[slot] !== SWAY_OFF) this._addSwayingDecoration(slot);
+        if (attached && parentEntityIndex[slot] !== noParent) {
+          this._attachedDecorationSnapshot[this._attachedDecorationSnapshotCount++] = slot;
+        }
+      } else if (next === count - 1 && row <= next && snap[next] === slot) {
+        // A despawn: the decoration on `row` leaves, the last row's takes its place.
+        const gone = snap[row];
+        this._removeOutsideDecoration(gone);
+        if (swaying) this._removeSwayingDecoration(gone);
+        if (attached) this._removeAttachedDecoration(gone, row);
+        if (row < next) {
+          snap[row] = slot;
+          snapPos[slot] = row;
+          if (attached) this._raiseAttachedDecoration(slot, row);
+        }
+      } else {
+        return false;
+      }
+      count = next;
+    }
+    this._activeDecorationSnapshotCount = count;
+    this._decoSnapshotEpoch = now;
+    const copied = copies + 1;
+    this._decoSnapshotCopies = copied;
+    this._decoIndexedCopy = copied;
+    if (swaying) this._swayingCopy = copied;
+    this._decoReplays++;
+    return true;
+  }
+
+  /** E-650: a decoration into the outside list, unless it is there. */
+  _addOutsideDecoration(i) {
+    const list = this._decoOutside;
+    const pos = this._decoOutsidePos[i];
+    const n = this._decoOutsideCount;
+    if (pos > 0 && pos <= n && list[pos - 1] === i) return;
+    list[n] = i;
+    this._decoOutsidePos[i] = n + 1;
+    this._decoOutsideCount = n + 1;
+  }
+
+  /** E-650: a decoration out of the outside list, if it is there: the last one takes its place. */
+  _removeOutsideDecoration(i) {
+    const list = this._decoOutside;
+    const places = this._decoOutsidePos;
+    const pos = places[i];
+    const n = this._decoOutsideCount;
+    if (!(pos > 0 && pos <= n && list[pos - 1] === i)) return;
+    const last = list[n - 1];
+    list[pos - 1] = last;
+    places[last] = pos;
+    this._decoOutsideCount = n - 1;
+  }
+
+  /** E-650: a decoration into the swaying list, unless it is there. */
+  _addSwayingDecoration(i) {
+    const list = this._swayingDecorations;
+    const pos = this._swayingPos[i];
+    const n = this._swayingCount;
+    if (pos > 0 && pos <= n && list[pos - 1] === i) return;
+    list[n] = i;
+    this._swayingPos[i] = n + 1;
+    this._swayingCount = n + 1;
+  }
+
+  /** E-650: a decoration out of the swaying list, if it is there: the last one takes its place. */
+  _removeSwayingDecoration(i) {
+    const list = this._swayingDecorations;
+    const places = this._swayingPos;
+    const pos = places[i];
+    const n = this._swayingCount;
+    if (!(pos > 0 && pos <= n && list[pos - 1] === i)) return;
+    const last = list[n - 1];
+    list[pos - 1] = last;
+    places[last] = pos;
+    this._swayingCount = n - 1;
+  }
+
+  /** E-650: where the attached list's first decoration on snapshot row `row` or later is (the list is in row order). */
+  _attachedAtRow(row, n) {
+    const list = this._attachedDecorationSnapshot;
+    const snapPos = this._decoSnapPos;
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (snapPos[list[mid]] < row) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** E-650: decoration `i`, on snapshot row `row`, out of the attached list if it is there; the others keep their order. */
+  _removeAttachedDecoration(i, row) {
+    const list = this._attachedDecorationSnapshot;
+    const n = this._attachedDecorationSnapshotCount;
+    const at = this._attachedAtRow(row, n);
+    if (at >= n || list[at] !== i) return;
+    list.copyWithin(at, at + 1, n);
+    this._attachedDecorationSnapshotCount = n - 1;
+  }
+
+  /**
+   * E-650: decoration `i` moved from the snapshot's last row up to `row` (a despawn's swap): if it is attached it was the
+   * attached list's last; it goes where its new row puts it.
+   */
+  _raiseAttachedDecoration(i, row) {
+    const list = this._attachedDecorationSnapshot;
+    const n = this._attachedDecorationSnapshotCount;
+    if (n === 0 || list[n - 1] !== i) return;
+    const at = this._attachedAtRow(row, n - 1);
+    list.copyWithin(at + 1, at, n - 1);
+    list[at] = i;
   }
 
   /**
@@ -1324,10 +1493,15 @@ class ParticleWorker extends AbstractWorker {
     if (!cameraBounds || decorationGridRange(cameraBounds) === 0) return false;
     const snap = this._activeDecorationSnapshot;
     const snapPos = this._decoSnapPos;
-    if (this._decoIndexedCopy !== this._decoSnapshotCopies || this._decoIndexedMoveEpoch !== moveEpoch) {
+    // E-650: a move changes the outside list only when it crosses the grid's edge (the edge count), where the header
+    // has that word; any move otherwise.
+    const edgeEpoch = DecorationPool.edgeEpoch();
+    const indexKey = edgeEpoch >= 0 ? edgeEpoch : moveEpoch;
+    if (this._decoIndexedCopy !== this._decoSnapshotCopies || this._decoIndexedMoveEpoch !== indexKey) {
       this._decoOutsideCount = indexDecorationSnapshot(snap, snapCount, snapPos, this._decoOutside);
+      placeOutside(this._decoOutside, this._decoOutsideCount, this._decoOutsidePos);
       this._decoIndexedCopy = this._decoSnapshotCopies;
-      this._decoIndexedMoveEpoch = moveEpoch;
+      this._decoIndexedMoveEpoch = indexKey;
     }
     const bits = this._decoVisibleBits;
     const prev = this._decoPrevVisible;
@@ -1578,6 +1752,9 @@ class ParticleWorker extends AbstractWorker {
         out[n] = i;
         n += sway[i] !== SWAY_OFF ? 1 : 0;
       }
+      // E-650: each one's place, for a list change that takes it out (_removeSwayingDecoration).
+      const places = this._swayingPos;
+      if (places.length !== 0) for (let j = 0; j < n; j++) places[out[j]] = j + 1;
       this._swayingCount = n;
       this._swayingCopy = this._decoSnapshotCopies;
       this._swayingEpoch = epoch;

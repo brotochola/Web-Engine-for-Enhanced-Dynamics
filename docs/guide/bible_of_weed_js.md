@@ -1636,7 +1636,7 @@ WEED.BulletPool.spawnPreset(LASER, this.x, this.y, 20, 600, 0, this.index);
 this.lightEmitter.glowLayer = 'glow';
 ```
 
-Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticles`, at least `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
+Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticles`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
 
 ### Sprite size (`setDisplaySize` / `fitToSprite`)
 

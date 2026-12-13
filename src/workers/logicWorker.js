@@ -45,6 +45,7 @@ import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite
 import { FACING_FROM, FACING_MIN_SPEED } from '../core/facingColumns.js';
 import { Camera } from '../core/camera.js';
 import { Tween } from '../core/tween.js';
+import { GpuParticleFollow } from '../core/gpuParticleFollow.js';
 import { applyChains, applyFixtures, applyMeshes, applyTweens } from '../core/save/worldBufferSave.js';
 import { EntityRestorePlan, rowRestore } from '../core/save/entitySaveSnapshot.js';
 import { spawnPinsByIndex } from '../core/save/spawnPins.js';
@@ -1409,6 +1410,8 @@ class LogicWorker extends AbstractWorker {
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
     Tween.tick(deltaTime, this.workerIndex, this.totalLogicWorkers);
+    // DX-GPFOLLOW: this worker's particle emitters that follow an entity (ParticleEmitter.follow), into its own ring.
+    GpuParticleFollow.tick();
     this._latchDisplayPose();
 
     // Reset stats for this frame

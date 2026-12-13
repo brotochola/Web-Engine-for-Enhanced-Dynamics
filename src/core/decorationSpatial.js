@@ -27,6 +27,12 @@ export const DECORATION_MAX_REACH = 3;
  * the list's lock with the list. The particle worker skips the attached pass when it reads 0.
  */
 export const DECORATION_ATTACHED_COUNT = 4;
+/**
+ * E-650: how many times a world-owned decoration's move took it into the grid from outside it or out of it (its cell
+ * went from none to one or back). The particle worker's list of the decorations outside the grid changes only then: a
+ * move inside the grid leaves it as it was.
+ */
+export const DECORATION_EDGE_EPOCH = 7;
 
 export class DecorationSpatial {
   static cellSize = 0;
@@ -257,6 +263,11 @@ export class DecorationSpatial {
       const oldCell = this.cellOf[decoIdx];
 
       if (oldCell === newCell) return;
+      // E-650: in or out of the grid, before the reader can see the cell change (it holds this lock to walk the cells).
+      if ((oldCell === NOT_IN_GRID) !== (newCell < 0)) {
+        const e = this._epochs;
+        if (e !== null && e.length > DECORATION_EDGE_EPOCH) Atomics.add(e, DECORATION_EDGE_EPOCH, 1);
+      }
 
       if (oldCell !== NOT_IN_GRID) {
         this._removeUnlocked(decoIdx);

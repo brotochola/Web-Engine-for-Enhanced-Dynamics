@@ -447,8 +447,46 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 ```
 
 - **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. The sprite keys of before (`trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers`) throw, each saying what took its place.
-- **Capacity.** The entities' layer holds at least `bullet.maxBullets` particles; a bullet on a layer of its own counts against that layer's `maxParticles`.
+- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticles`.
 - **Ending one.** `BulletPool.despawn(i)` from any thread: the particle worker ends it at its next frame, and its streak drains where it is.
+
+## Following an entity
+
+`ParticleEmitter.follow(entity, preset, options)` emits a preset from an entity on every frame, with no other call from the game: a trail, a smoking wreck, an engine's exhaust. It stops by itself when the entity despawns.
+
+```javascript
+const { GameObject, SpriteRenderer, ParticleEmitter } = WEED;
+
+const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 1.5, spread: 25, alpha: { from: 0.6, to: 0 } });
+
+export class Rocket extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned() {
+    // 40 puffs a second, from 14 px behind its centre, thrown out of its back; they turn with it.
+    this.exhaust = ParticleEmitter.follow(this, EXHAUST, { rate: 40, offsetX: -14, dirX: -1, dirY: 0 });
+  }
+
+  boost(on) {
+    ParticleEmitter.setFollowRate(this.exhaust, on ? 120 : 40);
+  }
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `rate` | Particles a second of sim time (default 60). A pause stops it and `Time.scale` slows it. `setFollowRate(handle, rate)` changes it; 0 holds it without ending it |
+| `offsetX`, `offsetY` | Where on the entity, in its own frame: x is the way it faces (default 0, 0) |
+| `offsetZ` | Px above the entity's `z` |
+| `dirX`, `dirY` | The direction of a preset with `speed`, in the entity's frame (`-1, 0` is out of its back). Left out, the preset's own |
+| `turn` | `false` keeps the offset and the direction in the world's frame (default `true`: they turn with the entity) |
+
+- **It returns a handle.** `ParticleEmitter.unfollow(handle)` stops it earlier. Both return `false` once the follower has ended.
+- **Where it runs.** The follower belongs to the thread that called `follow` (the page or a logic worker). It emits from that thread's frame into that thread's ring and reads the entity's place from shared memory, so the entity may be any thread's. Call `unfollow` and `setFollowRate` on that same thread. A thread that cannot emit gets `-1` and one warning.
+- **A spawn under way.** Called from `onSpawned`, it waits until the entity is live. Once the entity despawns it ends, even if another entity takes the slot at once.
+- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticles` of 8 192 or more.
+- **Nothing per frame**: a frame of followers allocates nothing. A scene change ends them all.
+- Each frame's particles start at the entity's place on that frame. A fast entity with a low rate leaves its trail in dots; raise the rate, or give the preset an `x` / `y` range.
 
 ## Clearing a layer
 

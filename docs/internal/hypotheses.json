@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8883,7 +8883,8 @@
         "EXECUTION_PLAN.md#Left open (design calls for the owner)"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2626"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8892,7 +8893,7 @@
       "next": "Not a speed item: E-161 takes the group each emitGpu call costs, so a call per tick is cheap. The comfort API (a rate a second, no tick, an offset that turns, even trails) waits for a game.",
       "id": "DX-GPFOLLOW",
       "title": "A GPU particle emitter that follows an entity without a call every frame",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
     {
@@ -20927,7 +20928,7 @@
         "R-1229",
         "R-2596",
         "R-2613",
-        "R-2623"
+        "R-2625"
       ]
     },
     {
@@ -30345,7 +30346,7 @@
       "id": "E-650",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "running",
       "date": "2026-12-11",
       "title": "Decorations that spawn, despawn, move and change tint or alpha while the game runs: one change makes the particle worker redo its whole list",
       "aliases": [
@@ -30362,9 +30363,10 @@
         "EXECUTION_PLAN.md#E-650"
       ],
       "records": [
-        "R-2490"
+        "R-2490",
+        "R-2627"
       ],
-      "result": "",
+      "result": "Steps 1-2 built 2026-12-13: a change ring beside the active list; the particle worker replays it (snapshot, rows, outside/swaying/attached lists), bit-identical to the copy (decorationChangeReplay.test.js); a move inside the grid rebuilds nothing. Kernel at 336 000: one change 2.0 -> 0.31 ms (bar met), one move 1.15 -> 0.30, 3 000+3 000 2.8 -> 0.6. Left: steps 3-5 and the scene ABAB on the PC.",
       "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
       "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
     },
@@ -54472,7 +54474,7 @@
       ]
     },
     {
-      "id": "R-2623",
+      "id": "R-2625",
       "date": "2026-12-13",
       "time": "01:23",
       "timeFrom": "recorded",
@@ -54546,6 +54548,29 @@
       "title": "LW-0's light scenes: 0.06-0.37 ms of lighting work; parked after step 0",
       "verdict": "parked",
       "text": "LW-0's light scenes, measured 2026-12-13 after step 0 (headed installed Chrome, GTX 1650, --src, detailed stats, 10 s warm-up, 10 s measured):\n- lampShadowStressScene lampShadows=map lamps=48 walkers=2000: pre-render 2.38 ms STEP (1.94 of it waiting), SHADOW_Q_MS 0.15; Pixi SHADOWS_MS 0.10, LIGHTS_MS 0.01. Slowest worker: renderer 2.84.\n- sunShadowMapStressScene lamps=48 hour=22: pre-render 0.86, SHADOW_Q_MS 0.37; Pixi SHADOWS_MS 0.20. Slowest: renderer 1.49.\n- spotLightStressScene cars=200 props=2000 shadowLights=200: pre-render 0.87, SHADOW_Q_MS 0.06; Pixi 0.03. Slowest: renderer 1.56.\nVerdict by the plan's rule: park. No light scene has pre-render as its slowest worker or 2 ms of lighting work; Predator light3d by night has 2.8 ms only at lighting.updateInterval 1, 1.3 ms at the default 2, and pre-render is not its slowest worker (spatial 6.0, pre-render 3.8 in step 0's sitting). The other half of the rule, late queues, came from the 120-frame give-up, fixed by step 0 (Pixi waits on 99.9 % of frames). Reopen when a scene shows pre-render as the slowest worker with its lighting work at 2 ms or more."
+    },
+    {
+      "id": "R-2627",
+      "date": "2026-12-13",
+      "time": "01:45",
+      "timeFrom": "recorded",
+      "title": "Steps 1 and 2 built: the decoration list's changes replayed from a ring; at 336 000 live the frame after one change 2.0 -> 0.31 ms (camera only 0.31), one move 1.15 -> 0.30",
+      "verdict": "kept-kernel",
+      "text": "**E-650 steps 1 and 2 built: the particle worker replays the decoration list's changes instead of copying the list, and a move inside the grid rebuilds nothing.**\n\n- **The ring** (`decorationPool.js`). Every change of the active list (spawn, despawn, despawnAll) writes a record under the list's lock it already takes, before it moves the list epoch. A record is three words: the count after the change, the row written, and the slot written there. The ring holds a sixteenth of the pool, at least 1 024 records, rounded up to a power of two (`buffers.activeDecorationsRing`, handed to every worker). `takeListChanges(from, out)` copies the records since `from` under the lock. It returns -1 past the ring or on a clear, and the reader then copies the whole list as before. `copyActiveSnapshot` now records the epoch it read under the lock (`_copyEpoch`). Before, the worker took an epoch read before the copy, which a replay could not start from.\n- **The worker** (`particleWorker.js`, `_replayDecorationChanges`). It replays the records on its snapshot and on everything built from it: each decoration's row (`_decoSnapPos`), the outside list, the swaying list, and the attached list. It does this only while the grid test's index belongs to the snapshot; otherwise it copies as before. The snapshot keeps the pool's order. The outside and swaying lists drop a member by moving their last one into its place; a position map, checked against the list, finds it. The attached list keeps the snapshot's order, through a binary search by row plus a shift, because orphans despawn in that order.\n- **Step 2**. A new header word, `DECORATION_EDGE_EPOCH` (7), counts the moves that cross the grid's edge (DecorationSpatial.move). The index is rebuilt on that count, not on every move. Every move still re-runs the screen test, as it must.\n- **Tint and alpha** never reached the particle worker's lists: they move no epoch. Their cost is in pre-render, Pixi and the GPU (step 5, the PC's).\n\n**Parity**: `tests/node/decorationChangeReplay.test.js` runs the same random game twice on a real particle worker, once with the ring and once without (every change copies, as before). It runs 400 frames with 16-bit slots and 120 with 32-bit slots. The game covers spawns (swaying, attached, off the world), random despawns, slots reused in the same frame, moves inside the grid and across its edge, parents that go away, bursts past the ring, and despawnAll. Every frame, the two runs have the same snapshot in the same order, the same visible list, flags, x, y and rotC, and the same attached list in the same order. The outside and swaying lists have the snapshot's members, and each decoration's row is right. Two mutations of the replay (the attached reinsert, and the outside add) make it fail.\n\n**Kernel** (`tests/bench/decorationChangeMicrobench.mjs`; Node, cloud container, other agents' suites running, noisy). Median ms per frame for the worker's refresh, attached pass, screen test and swaying count, over 101 frames with the view moving 1 px a frame. Two alternating runs per side, before then after. The checksums (snapshot and visible list) are identical in every case.\n\n| live | case | before | after |\n| --- | --- | --- | --- |\n| 336 000 | camera only | 0.30 / 0.33 | 0.31 / 0.49 |\n| 336 000 | 1 despawn + 1 spawn | 2.01 / 2.02 | 0.31 / 0.32 |\n| 336 000 | 1 move | 1.15 / 1.16 | 0.30 / 0.32 |\n| 336 000 | 100 + 100 | 2.11 / 2.12 | 0.35 / 0.37 |\n| 336 000 | 3 000 + 3 000 | 2.69 / 2.88 | 0.58 / 0.61 |\n| 1 000 000 | 1 despawn + 1 spawn | 6.83 / 6.91 | 2.46 / 2.56 (camera only 2.44 / 2.55 that run) |\n| 1 000 000 | 1 move | 4.24 / 4.26 | 2.41 / 2.51 |\n| 1 000 000 | 3 000 + 3 000 | 13.7 / 14.1 | 1.5 / 2.9 |\n\nThe bar was the frame after one change within 0.1 ms of a camera-only frame at 336 000. It is met: 0.31 against 0.31. The camera-only frames drift by up to 2x between runs on this machine, both sides. Before, any change made the whole rebuild cost about the same.\n\n**Left**: step 3 (real batches: `spawnMany` and an entity's attached despawn take the locks once; `despawnMany` is new API and needs the owner's OK), step 4 (the locks, if the storm shows logic waiting), step 5 (tint and alpha in pre-render, Pixi and the GPU), and the `decoChurnStressScene` knobs from step 0. Not covered by the replay: scenes without a grid, or with a view over half of it. There the full screen test is O(n) every frame anyway, and the list is copied as before.\n\nPlan for the PC: decoChurnStressScene, or Buenos Aires with a churn of a few decorations a frame. Run the particle worker's STEP_MS − WAIT_MS, main before the merge against after (ABAB, `--src`). Expected: about 3.5 ms less a frame at 336 000 live with one change a frame. Guards: Buenos Aires, Predator, Misty Field, and the procedural tree.",
+      "commits": [
+        "70e6e7e5e",
+        "0a881c30e",
+        "36525d986"
+      ]
+    },
+    {
+      "id": "R-2626",
+      "date": "2026-12-13",
+      "time": "01:26",
+      "timeFrom": "recorded",
+      "title": "DX-GPFOLLOW built: ParticleEmitter.follow, on the caller's thread and ring, from Transform in shared memory, ends when the entity's life moves; 0 bytes a frame",
+      "verdict": "kept",
+      "text": "**DX-GPFOLLOW built: `ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })` emits a preset from an entity every frame, with no other call from the game, until the entity despawns. `unfollow(handle)` and `setFollowRate(handle, rate)` go with it.** Nothing timed against main: a per-tick emit was already cheap (E-161). What a frame of followers allocates was counted: nothing.\n\n- **Where it runs (the choice):** on the thread that called `follow`, from that thread's own frame (`GpuParticleFollow.tick()`: the page's `updateInternal` after `Scene.update`, and each logic worker's `update` after `Tween.tick`), into that thread's own ring. Not on the particle worker, which E-646 suggested: it has no ring (fddbf14 took them away, 11 to 23 MB a ring a layer) and it starts its frame about 16 ms late unless notified (R-2507). A ring of its own for every layer, plus a notify, would cost more than one emit a frame on a thread that already runs. The entity's pose comes from shared memory (Transform.x/y/z/rotC/rotS), so the entity may belong to any logic worker.\n- **Ends:** when `Transform.life[i]` moves (a despawn, or the slot taken by another entity in the same frame). While `Transform.active[i]` is not 1 (a spawn under way: follow called from `onSpawned`) it waits and owes nothing. A new scene (GpuParticles' layers array replaced) drops every follower.\n- **Rate:** particles a second of sim time, with the fraction carried from frame to frame (rounded up past 1e-6, so 60/s at 60 Hz is one a frame). A pause emits nothing. One frame after a stall emits for at most 250 ms.\n- **Garbage:** the state is in typed arrays and the emit goes through EMIT_ARGS and `_emitPreset`. `tests/helpers/particleFollowDriver.mjs` runs 32 followers on 32 entities that move and turn, 2 000 frames after the warm-up and settling (98 133 particles). V8's sampling heap profiler counts 0 bytes in `src/` (Node 22, `--no-maglev --no-concurrent-recompilation`, cloud).\n- **Tests:** `gpuParticleFollow.test.js`, 5 tests: the rate and the pause; the offset turned with the entity, and `turn: false`, read back from the ring with the shader's math in JS; the wait for the spawn and the end at a despawn (a new entity in the slot gets no trail); unfollow, setFollowRate, the refusals, a thread that cannot emit, a new scene; the allocation count.\n- **Seen in Chromium** (headless, Playwright's build, WebGL, software): gpuParticlesStressScene `?trail=48&columns=0&follow=1` against the same without `follow`. The same trails, now from followers started in the logic worker's `onSpawned` (screenshots in particles-api/, follow/ and emit-per-tick/).\n- **For the PC:** the same pair on the GTX 1650 and on WebGPU (`&backend=webgpu`). What decides it: the trails look the same, and logic's STEP_MS with `follow=1` is no higher."
     }
   ],
   "leads": [

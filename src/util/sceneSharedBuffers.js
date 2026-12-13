@@ -17,7 +17,7 @@ import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
-import { DecorationPool } from '../core/decorationPool.js';
+import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '../core/decorationPool.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
@@ -375,7 +375,9 @@ function initializeDecorationBuffers(scene) {
   createActiveAndPublishedLists(buffers, 'activeDecorationsData', 'visibleDecorationsData', maxDecorations);
   // The list's lock and, past it on the same cache line, E-179c's change counts (decorationSpatial.js DECORATION_*_EPOCH).
   buffers.activeDecorationsLock = new SharedArrayBuffer(64);
-  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock);
+  // E-650: the list's change ring (decorationPool.js).
+  buffers.activeDecorationsRing = new SharedArrayBuffer(decorationRingRecords(maxDecorations) * DECORATION_RING_WORDS * 4);
+  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock, buffers.activeDecorationsRing);
 
   const cellSize = config.spatial?.cellSize || config.cellSize;
   const gridWidth = Math.ceil(config.worldWidth / cellSize);
