@@ -301,7 +301,11 @@ again, and A must match a fresh load (state, image). Measured on menu → scene 
 
 - [ ] open: a first part, d42530ad (the decal textures' pixels no longer go to every worker), R-1457; 63074f3f (the
   static flowfields' cells in shared memory, one copy for every worker: the barrio's init messages 205 -> 53 ms,
-  R-1479); the rest each only if SST-0 shows it
+  R-1479); 2026-12-12 (R-2537): config.layers' scenery (a tilemap's pages) built by the renderer while preload(),
+  create() and the world run, the start waiting for it with the primes (headless Predator by night: the page waited
+  83 ms warm and 1 074 ms cold before preload()); the four others checked and skipped, none on the load's critical
+  path (circle patterns 1 to 3 ms per spatial worker, in parallel; spritesheetMetadata's clone 0.22 ms now; logic
+  and the pools ready before the renderer). Left: the PC's first-frame timing of R-2537
 
 The smaller repeats, each only if SST-0 shows it:
 - circle patterns computed once, not by every spatial worker;

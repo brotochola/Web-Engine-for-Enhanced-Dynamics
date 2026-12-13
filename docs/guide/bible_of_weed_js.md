@@ -1546,7 +1546,7 @@ bundle has none of it.
 
 ### Scenery (cover / tiling / tilemap)
 
-Declare scenery in `config.layers`. The engine applies it after workers are ready. No `Scene.setBackground`, no default background layer.
+Declare scenery in `config.layers`. The engine posts it to the renderer after workers are ready, before `preload()`; the renderer builds it while `preload()` and `create()` run, and the scene starts once it is built. No `Scene.setBackground`, no default background layer.
 
 ```javascript
 static config = {
