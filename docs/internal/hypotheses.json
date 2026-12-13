@@ -30071,7 +30071,7 @@
       "id": "AU-4",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Sound heard from the camera: x, y and height, the volume falling with the square of the distance to a radius per sound, the lights' curve",
       "aliases": [
@@ -30084,7 +30084,8 @@
         "AUDIO_PLAN.md#AU-4"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2538"
       ],
       "result": "",
       "statusText": "Today a sound is equally loud anywhere on screen and has no height. Rendered 2026-12-11, one near gun among 250 far ones: 1 of its 12 shots sounds today, 12 of 12 with the square.",
@@ -54014,6 +54015,15 @@
       "commits": [
         "af4cac9"
       ]
+    },
+    {
+      "id": "R-2538",
+      "date": "2026-12-12",
+      "time": "21:04",
+      "timeFrom": "recorded",
+      "title": "Heard from the camera with the lights' curve",
+      "verdict": "kept",
+      "text": "Built and pushed (ad2dc78f). Ear over the view's middle, on the floor at zoom >= 1, rising (1/zoom - 1) * canvasHeight / 2 as the view opens; d² = dx² + (dy/floorScaleY)² + (z - ear)²; gain = s²/(s²+d²) * (1-(d/radius)⁴)², s = radius/5; new key `radius` (default 3000). Pan from the turned screen, 0.7 at the edges. Camera floats read directly (its getters box doubles when not inlined).\n\nPredator loads in Chromium, logic0 STEP_MS 1.59 (1.63 with AU-3 the same day, one run each). Suites node 4712, demos 223. particlePresetAlloc's driver now settles on three clean windows in a row (one clean window let _spawnIn tier up during the count)."
     }
   ],
   "leads": [
