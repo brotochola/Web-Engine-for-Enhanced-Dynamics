@@ -352,7 +352,7 @@ afterEach(() => {
 test('ShadowCaster statics: the sprite, the solid, a volume and its levels, a hull and clear, as the instance\'s methods', () => {
   bindCasters();
   const S = ShadowCaster;
-  const { setSprite, setHeightMap, setBox, addLevel, setHull, clear } = S;
+  const { setSprite, setHeightMap, setBox, addLevel, addBox, setHull, clear } = S;
   twin('setSprite', (c) => c.setSprite({ anchorX: 0.1, heightScale: 1.5, orient: 'fixed' }), (i) => setSprite(i, { anchorX: 0.1, heightScale: 1.5, orient: 'fixed' }));
   assert.equal(S.sunKind[B], CAST_KIND.SPRITE);
   assert.equal(S.orient[B], 1);
@@ -371,6 +371,9 @@ test('ShadowCaster statics: the sprite, the solid, a volume and its levels, a hu
   assert.equal(MeshGeometry.vertCount[B], 16);
   twin('addLevel with a top and a floor scale', (c) => c.addLevel(LEVEL, 140, 150, undefined, { floorScaleY: 0.5 }),
     (i) => addLevel(i, LEVEL, 140, 150, undefined, { floorScaleY: 0.5 }));
+  twin('addBox', (c) => c.addBox(20, 10, 150, 170, { offsetX: 30, topScale: 0.5 }),
+    (i) => addBox(i, 20, 10, 150, 170, { offsetX: 30, topScale: 0.5 }));
+  assert.equal(MeshGeometry.vertCount[B], 32);
   twin('setBox refused', (c) => c.setBox(10, 10, -1), (i) => setBox(i, 10, 10, -1));
   twin('setHull', (c) => c.setHull(HULL), (i) => setHull(i, HULL));
   assert.equal(S.sunKind[B], CAST_KIND.HULL);
@@ -394,6 +397,8 @@ test('ShadowCaster.sun and ShadowCaster.lamps: one light kind each, as shadowCas
   assert.equal(holdsVolume(B), true, 'a box for the sun, a wall for the lamps');
   assert.equal(twin('sun.setWall warns', (c) => c.sun.setWall(), (i) => sun.setWall(i)).length, 1);
   twin('sun.addLevel', (c) => c.sun.addLevel(LEVEL, 10, 20), (i) => sun.addLevel(i, LEVEL, 10, 20));
+  twin('sun.addBox', (c) => c.sun.addBox(4, 4, 20, 30), (i) => sun.addBox(i, 4, 4, 20, 30));
+  assert.equal(twin('lamps.addBox warns', (c) => c.lamps.addBox(4, 4, 0, 30), (i) => lamps.addBox(i, 4, 4, 0, 30)).length, 1);
   twin('sun.setHull', (c) => c.sun.setHull(HULL), (i) => sun.setHull(i, HULL));
   twin('sun.setSprite', (c) => c.sun.setSprite({ heightScale: 2 }), (i) => sun.setSprite(i, { heightScale: 2 }));
   assert.equal(holdsVolume(B), false, 'no light casts the volume any more');

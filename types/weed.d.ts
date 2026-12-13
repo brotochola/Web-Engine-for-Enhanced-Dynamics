@@ -5491,6 +5491,7 @@ export interface ShadowCasterLightSideByIndex {
   clear(index: number): void;
   setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
+  addBox(index: number, width: number, depth: number, bottom: number, top: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
   setWall(index: number): void;
 }
@@ -5563,6 +5564,14 @@ export interface ShadowCasterLightSide {
     topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>,
     options?: { floorScaleY?: number },
   ): ShadowCaster;
+  /** `sun.addBox`: as ShadowCaster.addBox, for the sun alone. */
+  addBox(
+    width: number,
+    depth: number,
+    bottom: number,
+    top: number,
+    options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number },
+  ): ShadowCaster;
   /** `sun.setHull`: as ShadowCaster.setHull, for the sun alone. */
   setHull(points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): ShadowCaster;
   /**
@@ -5591,6 +5600,8 @@ export declare class ShadowCaster extends Component {
   static setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   static setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
+  /** DX-ADDBOX: a box added to entity `index`'s volume (shadowCaster.addBox, by index). */
+  static addBox(index: number, width: number, depth: number, bottom: number, top: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
   static setWall(index: number): void;
   static clear(index: number): void;
@@ -5658,9 +5669,21 @@ export declare class ShadowCaster extends Component {
     options?: { floorScaleY?: number },
   ): this;
   /**
+   * DX-ADDBOX: a box added to what the volume has, from `bottom` up to `top` (screen px): a tower on a house, a chimney, a
+   * second wing (`bottom` 0). setBox's options; setBox replaces the volume, addBox keeps it. A box the arena has no room
+   * for, or a top at or under its bottom, warns and leaves the volume as it was.
+   */
+  addBox(
+    width: number,
+    depth: number,
+    bottom: number,
+    top: number,
+    options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number },
+  ): this;
+  /**
    * The convex volume around points (flat x, y, z or objects, z the height), for every light: a house from an editor. Runs
    * once, when called. Replaces the volume. At most 4 096 points, all finite. Convex: it fills an L, so give such boxes an
-   * addLevel each.
+   * addBox each.
    */
   setHull(points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): this;
   /**

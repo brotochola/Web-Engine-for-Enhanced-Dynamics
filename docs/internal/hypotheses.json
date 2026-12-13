@@ -11093,7 +11093,7 @@
     {
       "id": "DX-ADDBOX",
       "title": "VolumeShadowCaster.addBox: a setBox that adds a box instead of replacing the volume",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-11-10): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-10",
       "result": "",
@@ -11109,7 +11109,8 @@
       ],
       "records": [
         "R-0853",
-        "R-1890"
+        "R-1890",
+        "R-2618"
       ]
     },
     {
@@ -54451,6 +54452,15 @@
       "title": "Not measured: emissiveStressScene is gone",
       "verdict": "note",
       "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
+    },
+    {
+      "id": "R-2618",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
     },
     {
       "id": "R-2617",
