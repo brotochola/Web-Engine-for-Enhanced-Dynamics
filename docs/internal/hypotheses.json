@@ -30366,7 +30366,7 @@
       "id": "E-650",
       "kind": "speed",
       "area": "particle",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Decorations that spawn, despawn, move and change tint or alpha while the game runs: one change makes the particle worker redo its whole list",
       "aliases": [
@@ -30386,7 +30386,8 @@
         "R-2490",
         "R-2627",
         "R-2656",
-        "R-2651"
+        "R-2651",
+        "R-2662"
       ],
       "result": "Steps 1-3 built (R-2627 and 2026-12-13): the change ring and the worker's replay (one change 2.0 -> 0.31 ms at 336 000), then real batches (Decoration.despawnMany new; despawn 500 -> 293 ns, spawnMany 866 -> 575, a load 888 -> 634, bit-identical: decorationBatch.test.js). Step 5's litWindows via setAlpha. Left for the PC: step 0's scene knobs, the scene ABAB, step 4 (storm), step 5 (paint).",
       "statusText": "Asked for by the owner, 2026-12-11; steps 1-3 built 2026-12-13 (R-2627, R-2651), the rest on the PC. Before: In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
@@ -54818,6 +54819,15 @@
       "title": "d8 16: bundle setters 68-69 bytes (ok); axes +27 %, axesSame +89 % against the old setters (4/4)",
       "verdict": "kept",
       "text": "On the PC. checkBundleSetters with d8 16 (D:/perf-tools v8 release) on a fresh make_bundle: every setter 75 bytes or under in all bundles (set x/y 69, vx/vy/angularVelocity 68, setAnimationSpeed 69, set alpha 45; from source 37-66), no closure: ok.\nsetterMicrobench in d8 16 (runD8 --release, the kernel made bundle-able in this sitting), 4 rounds alternating, side old = rigidBody.js, spriteRenderer.js and gameObject.js as before 78157848, checksums equal: axes 13 628-14 535 ops/s vs 10 454-11 109 (+27 %, 4/4); axesSame 36 031-37 236 vs 19 274-20 705 (+89 %, 4/4). d8 no longer slower (it was -5.8 % in 2026-11): kept."
+    },
+    {
+      "id": "R-2662",
+      "date": "2026-12-13",
+      "time": "00:31",
+      "timeFrom": "recorded",
+      "title": "Every kind of change at 336 000: particle 3.43 -> 2.07 ms, logic +0.14 ms; steps 4-5 not needed",
+      "verdict": "kept",
+      "text": "The rest of step 0 built: decoChurnStressScene ?tints= ?alphas= ?moves= (random still decorations of ?planted= changed each driver tick) and ?victims=random. ABAB on the PC (GTX 1650, 4 pairs; A = PR 41's six files reverted, B = today with the row lock 37e42b42), ?planted=336000&drivers=1&churn=1&victims=random&tints=1&alphas=1&moves=1 (a spawn, a random despawn, a tint, an alpha and a move a tick), 336 500 live:\nparticle 3.431 -> 2.068 ms (-40 %), pre-render 2.210 -> 2.049, logic 0.541 -> 0.683 (+0.14 ms: the row lock's leftover wait), 60 fps both.\nStep 4 (locks): the grid walk's lock is now taken a row at a time (37e42b42); what is left on logic is 0.14 ms, not chased. Step 5 (tints on the GPU): a tint or alpha change no longer costs the particle worker its list (the replay), so nothing here asks for it; not built."
     }
   ],
   "leads": [
