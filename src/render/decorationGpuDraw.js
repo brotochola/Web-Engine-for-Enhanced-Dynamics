@@ -54,6 +54,9 @@ export class DecorationGpuDraw {
     this.gathered = new Uint32Array(0);
     this.gatheredKeys = new Float32Array(0);
     this.count = 0;
+    this._exact = false;
+    /** Whether the last gather's list differs from the one before (a frame that keeps it can keep its stream). */
+    this.changed = true;
     this._all = new Uint32Array(0);
   }
 
@@ -141,15 +144,26 @@ export class DecorationGpuDraw {
    * @returns {number}
    */
   gather(minX, minY, maxX, maxY, cap) {
-    if (this.gathered.length < cap) {
-      this.gathered = new Uint32Array(cap);
-      this.gatheredKeys = new Float32Array(cap);
+    if (this.gathered.length < cap) this._room(cap);
+    const chunks = this.chunks;
+    let m = chunks.gather(minX, minY, maxX, maxY, this.gathered, this.gatheredKeys);
+    // The whole chunks went in when they fit: a decoration past the view only costs the GPU its clipped quad, while the
+    // exact test reads every one's position, scattered over the pool (2.5 ms for 30 000 of a million). Past the room, the
+    // whole chunks again in a larger list, then the view's exact bounds.
+    while (m === this.gathered.length && m < chunks.filed) {
+      this._room(Math.min(chunks.filed, m * 2));
+      m = chunks.gather(minX, minY, maxX, maxY, this.gathered, this.gatheredKeys);
     }
+    if (m <= cap) {
+      this.changed = chunks.changed || this._exact;
+      this._exact = false;
+      this.count = m;
+      return m;
+    }
+    this.changed = true;
+    this._exact = true;
     const out = this.gathered;
     const keys = this.gatheredKeys;
-    const m = this.chunks.gather(minX, minY, maxX, maxY, cap === out.length ? out : out.subarray(0, cap),
-      cap === keys.length ? keys : keys.subarray(0, cap));
-    // The chunks hold whole 512 px squares: the screen test's own bounds, on the decoration's position.
     const x = DecorationComponent.x;
     const y = DecorationComponent.y;
     let n = 0;
@@ -161,14 +175,22 @@ export class DecorationGpuDraw {
         out[n] = i;
         keys[n] = keys[k];
         n++;
+        if (n === cap) break;
       }
     }
     this.count = n;
     return n;
   }
 
+  /** The gathered list's room, at least `size`. */
+  _room(size) {
+    this.gathered = new Uint32Array(size);
+    this.gatheredKeys = new Float32Array(size);
+  }
+
   /** Nothing drawn this frame. */
   clearGather() {
+    this.changed = this.count !== 0;
     this.count = 0;
   }
 }

@@ -865,6 +865,7 @@ export class InstancedSpriteBatch {
     this._rowsVersion = 0;
     this._ringRowsVersion = new Int32Array([-1, -1]);
     this._keyStreamValid = false;
+    this._decoAloneLast = false;
     this._keyStreamCount = -1;
     // E-203: the world's decorations this frame draws from their copy on the GPU (decorationGpuDraw.js: its gather, null:
     // none), their first statics key (the entity count) and whether the stream is in the painter's order; merged into
@@ -876,6 +877,9 @@ export class InstancedSpriteBatch {
     this._decoGbuf = { words: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16, key: new Uint32Array(0) };
     this._sharedPoseU32 = new Uint32Array(this._sharedPose.buffer, this._sharedPose.byteOffset, this._sharedPose.length);
     this._decoSrcRows = new Uint32Array(0);
+    /** E-203: the shared and held G-buffer words as u32, for _gbufHeld (made on first use). */
+    this._sharedGbufU32 = new Uint32Array(0);
+    this._gbufDataU32 = new Uint32Array(0);
     // DX-ONEPATH: the queue frames known to hold what the GPU holds now: the last one and a bit for each of the 31 before it
     // (bit 0 that one), so a frame pre-render says is the same as one of them (the keyed header's SAME) is kept whole.
     this._sameLast = 0;
@@ -2456,6 +2460,7 @@ export class InstancedSpriteBatch {
       // frames known to hold the GPU's keyed state are none.
       this._ringRowsVersion[ring] = -1;
       this._keyStreamValid = false;
+      this._decoAloneLast = false;
       this._sameMask = 0;
     } else if (this._ringRowsVersion[ring] !== this._rowsVersion) {
       // DX-ONEPATH: a by-row keyed frame's row stream goes up when this ring slot's copy is older than this.data's.
@@ -2575,10 +2580,13 @@ export class InstancedSpriteBatch {
     if (packed < 0) return this._keyedDeclined(H, q, ctx);
     // E-203: the world's decorations into the stream, in the painter's order.
     const decorations = this._decoDraw !== null && this._decoDraw.count > 0;
+    this._decoAloneLast = false;
     const out = decorations
       ? this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, packed, this.capacity,
         k.gbufWritten && k.gbufInStatics !== true ? this._sharedGbuf : null)
       : packed;
+    // E-203: the merge moved the pack's words, so its own compare always differs: the words against the held ones.
+    if (decorations && k.gbufWritten && k.gbufInStatics !== true) k.gbufChanged = !this._gbufHeld(out);
     // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers.
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
@@ -2781,6 +2789,7 @@ export class InstancedSpriteBatch {
     if (n > 0) this._uploadPoseRows(q, q.count | 0);
     this._sameMask = 0;
     this._keyStreamValid = false;
+    this._decoAloneLast = false;
     this._pointPrograms(q);
     const drawn = this._finishUpload(n, 4, true);
     // E-448: the opaque pass over the frame, its rows and slots this buffer's.
@@ -2898,9 +2907,12 @@ export class InstancedSpriteBatch {
    * @returns {number} the instances drawn
    */
   _uploadDecorationsAlone(q) {
-    const n = this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null);
+    const d = this._decoDraw;
+    // The last frame was one of these, and the gather is the one it drew: the stream holds it.
+    const same = this._decoAloneLast && !d.changed && this._keyStreamValid && d.count === this._keyStreamCount;
+    const n = same ? d.count : this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null);
     this.keyedEmptyFrame();
-    const kept = this._keyStreamValid && n === this._keyStreamCount && this._streamHeld(n);
+    const kept = same || (this._keyStreamValid && n === this._keyStreamCount && this._streamHeld(n));
     if (!kept) {
       this.copyIn(this.data, this._sharedPose, n);
       this.copyIn(this._slotData, this._sharedSlots, n * GPU_INDEXED_SLOT_FLOATS);
@@ -2912,9 +2924,26 @@ export class InstancedSpriteBatch {
     this._keyStreamValid = true;
     this._keyStreamCount = n;
     this._keyStreamScan = 0;
+    this._decoAloneLast = true;
     const drawn = this._finishUpload(n, 4, true);
     this.dropOpaquePass();
     return drawn;
+  }
+
+  /** E-203: whether the shared G-buffer words of the first `n` instances are the ones this batch's copy holds. */
+  _gbufHeld(n) {
+    const src = this._sharedGbuf;
+    if (src === null || src === undefined || this._gbufCount !== n) return false;
+    if (this._sharedGbufU32.buffer !== src.buffer || this._sharedGbufU32.byteOffset !== src.byteOffset) {
+      this._sharedGbufU32 = new Uint32Array(src.buffer, src.byteOffset, src.length);
+    }
+    if (this._gbufDataU32.buffer !== this._gbufData.buffer) this._gbufDataU32 = new Uint32Array(this._gbufData.buffer);
+    const a = this._sharedGbufU32;
+    const b = this._gbufDataU32;
+    const m = n * GPU_GBUF_FLOATS;
+    if (a.length < m || b.length < m) return false;
+    for (let i = 0; i < m; i++) if (a[i] !== b[i]) return false;
+    return true;
   }
 
   /** E-203: whether the merged stream's first `n` instances are the ones this.data and the slot copy hold. */

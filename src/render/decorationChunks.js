@@ -72,6 +72,13 @@ export class DecorationChunks {
     this._mKeysB = new Float64Array(0);
     this._mRuns = new Int32Array(0);
     this._mRunsB = new Int32Array(0);
+    /** The last gather's rows and columns and how many it returned; changed: whether its result differs from the one before. */
+    this._gc0 = NONE;
+    this._gc1 = NONE;
+    this._gr0 = NONE;
+    this._gr1 = NONE;
+    this._gn = -1;
+    this.changed = true;
   }
 
   /**
@@ -270,10 +277,13 @@ export class DecorationChunks {
     const r0 = this._clampRow(Math.floor((minY - r) / DECO_CHUNK_PX));
     const r1 = this._clampRow(Math.floor((maxY + r) / DECO_CHUNK_PX));
     const room = Math.min(out.length, outKeys.length);
+    // The same chunks, none of them changed since: the same slots and keys, in the same order.
+    let changed = c0 !== this._gc0 || c1 !== this._gc1 || r0 !== this._gr0 || r1 !== this._gr1;
     let n = 0;
     for (let row = r0; row <= r1 && n < room; row++) {
       if (this._rowC0[row] !== c0 || this._rowC1[row] !== c1 || this._rowAt[row] !== this.rowVersion[row]) {
         this._cacheRow(row, c0, c1);
+        changed = true;
       }
       const k = this._rowCount[row];
       if (k === 0) continue;
@@ -282,6 +292,12 @@ export class DecorationChunks {
       outKeys.set(take === k ? this._rowKeys[row].subarray(0, k) : this._rowKeys[row].subarray(0, take), n);
       n += take;
     }
+    this.changed = changed || n !== this._gn;
+    this._gc0 = c0;
+    this._gc1 = c1;
+    this._gr0 = r0;
+    this._gr1 = r1;
+    this._gn = n;
     return n;
   }
 
@@ -412,6 +428,7 @@ export class DecorationChunks {
 
   /** Every slot out of the chunks (a scene's end, a pool cleared before marks reach the renderer). */
   clear() {
+    this._gn = -1;
     this.chunkOf.fill(NONE);
     this.counts.fill(0);
     for (let r = 0; r < this.rows; r++) this.rowVersion[r]++;
