@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -13143,7 +13143,7 @@
     {
       "id": "E-222",
       "title": "A line-level audit of every hot function in TurboFan's graphs (boxes, allocations, calls not inlined, checks, deopt points)",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-13 (Wave 13), not tested",
       "date": "2026-11-13",
       "area": "tools",
@@ -13166,9 +13166,10 @@
         "R-0962",
         "R-0963",
         "R-0965",
-        "R-0980"
+        "R-0980",
+        "R-2601"
       ],
-      "result": "Parked by the 2026-11-16 triage (expected gain none (its sweep produced E-475..E-491); Method done: findings live in their own rows): reopen when the code moves or a scene shows it. The tool exists (summarizeTurboSites.mjs, uncommitted); a first run on flashlightStressScene found E-221."
+      "result": "Superseded 2026-12-13: the tool exists (E-222: summarizeTurboSites.mjs, summarizeV8Code.mjs, profileSceneSweep --pass code; E-231: summarizeChromeCpuTrace --vs / diffSummaries)."
     },
     {
       "id": "E-223",
@@ -13242,9 +13243,10 @@
         "jank"
       ],
       "records": [
-        "R-0961"
+        "R-0961",
+        "R-2604"
       ],
-      "result": "Parked by the 2026-11-16 triage (expected gain GC under 0.1 % of each worker (R-0961); GC is negligible on the first reading): reopen when the code moves or a scene shows it. First reading (R-0961): GC per worker over a 26 s Predator CPU trace is 1 to 25 ms in all, under 0.1 % of each worker; the frame histogram join is still to do."
+      "result": "Parked (checked 2026-12-13, R-2604): no GC-vs-frame join yet; profileSceneSweep cpu passes report GC ms/s per worker (under 0.1 %, at most 0.8 ms/s). Reopen if a scene shows GC over 1 % of a worker; then --trace-gc-nvp joined with that worker frame times (PC)."
     },
     {
       "id": "E-226",
@@ -13367,7 +13369,7 @@
     {
       "id": "E-231",
       "title": "A CPU-trace diff between two revisions, function by function",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-13 (Wave 13), not tested",
       "date": "2026-11-13",
       "area": "tools",
@@ -13381,8 +13383,10 @@
         "regression finder",
         "cpu trace"
       ],
-      "records": [],
-      "result": "Parked by the 2026-11-16 triage (expected gain none; Small tool with no pull): reopen when the code moves or a scene shows it."
+      "records": [
+        "R-2601"
+      ],
+      "result": "Superseded 2026-12-13: the tool exists (E-222: summarizeTurboSites.mjs, summarizeV8Code.mjs, profileSceneSweep --pass code; E-231: summarizeChromeCpuTrace --vs / diffSummaries)."
     },
     {
       "id": "E-232",
@@ -13695,12 +13699,12 @@
     {
       "id": "E-244",
       "title": "Per-entity tick paths allocate on some calls (Boids' Boid.tick 460 KB/s a logic worker; the flashlight walkers 263)",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-13 from E-222's heap samples, not tested",
       "date": "2026-11-13",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 460 KB/s in Boids; Allocation-only, GC negligible): reopen when the code moves or a scene shows it. Boids: about 460 KB/s in each of four logic workers in Boid.tick (1.5 bytes a call); flashlights: _tickNonDecimatedOneNoBody 263 KB/s.",
+      "result": "Superseded 2026-12-13: Node heap samples of the shipped paths after warm-up find nothing per entity or per call at the cited sites (the tick loops 0.002 B/tick; spatial frame none in _findNeighbors, signature moved to _finishRebuiltRows; mesh setRope/setVertices 0 B). PC heap pass only to confirm.",
       "next": "E-222 sites for both; engine side in the engine, the demo's in the demo.",
       "refs": [
         "EXECUTION_PLAN.md#E-244"
@@ -13712,7 +13716,8 @@
         "Boids"
       ],
       "records": [
-        "R-0962"
+        "R-0962",
+        "R-2602"
       ]
     },
     {
@@ -13911,12 +13916,12 @@
     {
       "id": "E-253",
       "title": "The FSM's tick takes 7 to 9 % of a logic worker in Predator (fsm.tick dispatch)",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "proposed 2026-11-13 from Predator's CPU trace, not tested",
       "date": "2026-11-13",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 7-9 % of a logic worker; E-301 took the transitions; What is left is the minimum dispatch): reopen when the code moves or a scene shows it. fsm.tick 15.9 ms/s (7.0 %) and 17.9 ms/s (8.8 %) of the two logic workers. Machine code (Node 22, R-0992): the FSM's `onUpdate` reads `fsm` and `changeState` reads `stateIndex` through megamorphic loads; the state's tick is a call TurboFan does not inline (Call_ReceiverIsAny).",
+      "result": "Superseded 2026-12-13: FSM._onUpdates (E-146), the transitions (E-301) and FSM.tickAll (E-526/527) took the dispatch; left is one indirect call per entity and a per-transition megamorphic load.",
       "next": "E-301 took the transitions (R-1016). Left: the per-tick onUpdate dispatch (one indirect call a tick, the minimum for 17 targets) and changeState's megamorphic stateIndex load.",
       "refs": [
         "EXECUTION_PLAN.md#E-253"
@@ -13931,7 +13936,8 @@
         "R-0968",
         "R-0992",
         "R-0994",
-        "R-0996"
+        "R-0996",
+        "R-2603"
       ]
     },
     {
@@ -18022,7 +18028,7 @@
       "date": "2026-11-15",
       "area": "physics",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 0.5-2 %; Under the detection limit): reopen when the code moves or a scene shows it. Read (R-1101): in a crowd the island stays connected, or its pieces re-merge serially the next step. Estimate 0.5-2 %.",
+      "result": "Parked (checked 2026-12-13, R-2604): in Box2D C (b2SplitIsland), outside this repo; no emsdk or Box2D clone in the cloud. Decides: the change in the Box2D repo, both builds, LiquidFun gates, harness A/B (PC).",
       "next": "After a split that finds one component, skip that island as a candidate for K steps (sleep starts later; still deterministic); harness A/B.",
       "refs": [
         "EXECUTION_PLAN.md#E-355"
@@ -18032,7 +18038,8 @@
         "b2SplitIsland"
       ],
       "records": [
-        "R-1101"
+        "R-1101",
+        "R-2604"
       ]
     },
     {
@@ -18043,7 +18050,7 @@
       "date": "2026-11-15",
       "area": "physics",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 0.1-0.4 ms serial (1-3 %); Under the detection limit): reopen when the code moves or a scene shows it. Read (R-1101): about 2 % of pairs begin or end a frame (E-252). Estimate 0.1-0.4 ms serial.",
+      "result": "Parked (checked 2026-12-13, R-2604): in Box2D C (contact begin/end events, b2CreateContact), outside this repo; no rebuild here. Decides: event and new-pair counts a step, then the change in the Box2D repo and the harness A/B (PC).",
       "next": "Count events and new pairs a step; slot pairs written where the collide loop holds the bodies; candidates carry precomputed fields; a radix sort.",
       "refs": [
         "EXECUTION_PLAN.md#E-356"
@@ -18053,7 +18060,8 @@
         "b2CreateContact"
       ],
       "records": [
-        "R-1101"
+        "R-1101",
+        "R-2604"
       ]
     },
     {
@@ -18064,7 +18072,7 @@
       "date": "2026-11-15",
       "area": "physics",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain under 1-2 % of the solver; Built; blocked; gain below detection limit): reopen when the code moves or a scene shows it. Read (R-1101): emsdk compat/xmmintrin.h's own TODO; under 1-2 % of the solver; the SIMD build only.",
+      "result": "Parked (checked 2026-12-13, R-2604): in Box2D C (contact_solver_wide.inl b2MinW/b2MaxW), outside this repo; still waits for the solver-skip-second-point branch; no rebuild here. Decides: SIMD build A/B in the harness (PC).",
       "next": "pmin/pmax in contact_solver_wide.inl (with NaN semantics checked); harness A/B.",
       "refs": [
         "EXECUTION_PLAN.md#E-357"
@@ -18078,7 +18086,8 @@
         "R-1106",
         "R-1107",
         "R-1208",
-        "R-1538"
+        "R-1538",
+        "R-2604"
       ]
     },
     {
@@ -19487,14 +19496,15 @@
       "date": "2026-11-16",
       "area": "spatial",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain dormant (spatialWorkers>1); Dormant path): reopen when the code moves or a scene shows it. Candidate 25: spatialWorker.js (the stores after the E-136 compare, ownership by home row), R-1104; spatial.pos 16 bytes an entity, 14 409 lines at crowd 2.5.",
+      "result": "Parked (checked 2026-12-13, R-2604): unchanged in spatialWorker.js rebuildOwnedRows, _rebuildOwnedRowsLatched and the movers path; dormant at one spatial worker. Decides: Predator ?spatialWorkers=2 with DCRefill per function (PC) before raising the default.",
       "next": "Store pos only when the compare found a change, and only from the home-row owner (a single writer a line); measure with ?spatialWorkers=2 (DCRefill per function: rebuildOwnedRows, gather_batch, publish_batch) before anyone raises the default.",
       "refs": [],
       "aliases": [
         "spatial pos stores with two workers"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2604"
       ]
     },
     {
@@ -20675,19 +20685,20 @@
     {
       "id": "E-480",
       "title": "carScene's spatial worker allocates 4.45 KB a frame (261 KB/s) at _findNeighbors spatialWorker.js:1564 (planetPhysics 1.64, littleCity 0.73 KB/f); the one call in its loop that passes doubles is _storeNeighborReuseSignature (four of them, :1755)",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "spatial",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 261 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the demos (heapSampleWorkers); the call is a suspicion, no code pass ran for carScene.",
+      "result": "Superseded 2026-12-13: Node heap samples of the shipped paths after warm-up find nothing per entity or per call at the cited sites (the tick loops 0.002 B/tick; spatial frame none in _findNeighbors, signature moved to _finishRebuiltRows; mesh setRope/setVertices 0 B). PC heap pass only to confirm.",
       "next": "Pass the signature through a module Float64Array (CLAUDE.md: no doubles across a call TurboFan may leave out); heap pass before and after.",
       "refs": [],
       "aliases": [
         "findNeighbors garbage"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2602"
       ]
     },
     {
@@ -20750,19 +20761,20 @@
     {
       "id": "E-484",
       "title": "meshGalleryScene's logic allocates 1.26 KB a frame in MeshGeometry.replace meshGeometry.js:439, plus copyPointList meshRenderer.js:51 (23 KB/s)",
-      "status": "parked",
+      "status": "superseded",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 1.3 KB/frame; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the demos.",
+      "result": "Superseded 2026-12-13: Node heap samples of the shipped paths after warm-up find nothing per entity or per call at the cited sites (the tick loops 0.002 B/tick; spatial frame none in _findNeighbors, signature moved to _finishRebuiltRows; mesh setRope/setVertices 0 B). PC heap pass only to confirm.",
       "next": "Reuse the geometry's arrays when the point count does not grow; heap pass before and after.",
       "refs": [],
       "aliases": [
         "mesh replace garbage"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2602"
       ]
     },
     {
@@ -20851,14 +20863,15 @@
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 5.7 %; Under limit): reopen when the code moves or a scene shows it. CPU pass on the demos.",
+      "result": "Parked (checked 2026-12-13, R-2604): requestVectorFromStaticFlowfield (navGrid.js) unchanged; Node scratch 15.4 ns a call, a name cache only -7 to -11 % (the Map.get is a small part). The real fix is a new handle API with typed-array output: owner decision, then littleCity logic CPU.",
       "next": "Resolve the flowfield once per caller (an index), write the vector into a Float32Array or the caller's columns; logic CPU before and after.",
       "refs": [],
       "aliases": [
         "flowfield lookup by name"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2604"
       ]
     },
     {
@@ -54271,6 +54284,42 @@
       "title": "Living voices",
       "verdict": "kept",
       "text": "Built and pushed (ff244e79). Voices = (slot uses << 13) | slot; stopVoice replaces stopSlot; follow, moveVoice, setVoiceVolume, setVoicePitch. The ear and each slot's voice words live after the slots in the slot buffer; the mixer works AU-4's curve per voice every block (parity test with the host's), ramps gains across the block, follows an entity from Transform x/y/z and spawn generations, fades every stop in one block. A loop out of earshot keeps its slot. Not done: a voice taken for another still cuts.\nPredator loads in Chromium (audio running), logic0 1.46 ms, renderer 7.2 ms (one run). Suites node 4726, demos 223. particlePresetAlloc still allocates nothing."
+    },
+    {
+      "id": "R-2601",
+      "date": "2026-12-13",
+      "time": "00:28",
+      "timeFrom": "recorded",
+      "title": "E-222 and E-231 closed: summarizeTurboSites and the CPU-trace diff (--vs) are in the repo",
+      "verdict": "superseded",
+      "text": "**E-222 and E-231 closed: the tools they asked for are in the repo.** 2026-12-13, the sweep of rows parked \"reopen when the code moves\".\n\n- E-222 (a line-level audit of TurboFan's graphs): `tests/bench/summarizeTurboSites.mjs` (the audit tool, then uncommitted)\n  is committed, with `summarizeV8Code.mjs` (bytecode, tiers, inlining) and `profileSceneSweep.mjs --pass code` running it\n  over every scene; the audit's own findings were filed as their rows (E-232..E-239, E-475..E-491). Nothing is left to do under this row.\n- E-231 (a CPU-trace diff between two revisions, function by function): `summarizeChromeCpuTrace.mjs <trace> --vs\n  <other cpu-summary.json>` runs `diffSummaries` (cpuTraceLib.mjs): per worker kind, each function's busy share in\n  both and the delta in points, sorted by how much it moved."
+    },
+    {
+      "id": "R-2602",
+      "date": "2026-12-13",
+      "time": "00:28",
+      "timeFrom": "recorded",
+      "title": "E-244, E-480, E-484 closed: the cited allocations are gone (Node heap samples, steady state)",
+      "verdict": "superseded",
+      "text": "**E-244, E-480 and E-484 closed: the allocations they cite are gone on main (Node heap samples, steady state).**\n2026-12-13, cloud container, Node: V8's sampling heap profiler (a sample every 32 or 64 bytes, collected objects\nincluded) over each path after a warm-up, `--no-concurrent-recompilation`.\n\n- E-244 (per-entity tick paths allocate): the engine's `_tickNonDecimatedTypeNoBody` / `_tickNonDecimatedOneNoBody`\n  (logicWorker.js) on a real logic worker (workerHarness), 8 000 entities of two classes with non-allocating ticks,\n  doubles for dtRatio/deltaTime/accTime that change each frame: 0.002 bytes a tick over 1 000 frames (the profiler's own\n  frames); with two workers the only site is `logicBlockRange`'s {start, end} result, once per type per frame (about\n  40 bytes a frame), not per entity. Boids' `Boid.tick` (demos/predatorScene/gameObjects/boid.js) now reads one row of\n  NeighborAggregates (E-199) instead of walking its neighbours. What the heap pass charged to the tick sites was the\n  ticks' own code; if a Boids or flashlights heap pass still shows one, it is the demo's, a row of its own.\n- E-480 (carScene spatial `_findNeighbors` 4.45 KB a frame; the suspected call passing four doubles): the reuse\n  signature is now stored from `_finishRebuiltRows` (N-245/N-466 moved it out of `_findNeighbors`). The shipped spatial\n  frame (`spatialWorkerMicrobench`'s setup, three workers, 16 500 entities, Predator layout) after 600 warm frames:\n  1 003 bytes a frame for the three workers, none in `_findNeighbors`, `_finishRebuiltRows` or the signature: 340\n  `_stepGrid`, 238 `_timeFull`, 155 `_moversLimit` (E-503's grid-mover averages, doubles in object fields, a few per\n  frame), 53 `_rebuildGrid`, 49 `_flushWasmPublish`. Per frame, not per entity: no row needed at this size.\n- E-484 (meshGallery `MeshGeometry.replace` 1.26 KB a frame, `copyPointList`): the gallery's per-frame calls (setRope on\n  24 {x,y} points, setVertices on a 17x9 plane) through the shipped MeshRenderer, 20 000 frames after 30 000 warm:\n  0 bytes in the engine (`replace`'s same-count path rewrites the span in place; setRope/setPlane/setPolygon use the\n  pool's scratch arrays and `_pointXY`).\n\nFOR THE PC (only to confirm, nothing waits on it): heapSampleWorkers on carScene, Boids and meshGalleryScene."
+    },
+    {
+      "id": "R-2603",
+      "date": "2026-12-13",
+      "time": "00:28",
+      "timeFrom": "recorded",
+      "title": "E-253 closed: E-146, E-301 and E-526/527 took the FSM dispatch; the minimum is left",
+      "verdict": "superseded",
+      "text": "**E-253 closed: the FSM dispatch it measured was taken by later work; what is left is the minimum.** 2026-12-13.\n\nfsm.tick's 7-9 % of a logic worker (Predator, 2026-11-13) was the dispatch through each state class. Since then E-146\nput every state's onUpdate in one array (`FSM._onUpdates`, read by state number), E-301 took the transitions, and\nE-526/E-527 run a type's FSMs through `FSM.tickAll` (src/core/fsm.js `tickOneFsm` / `tickFsms`: the arrays read once\nper list, `onUpdates[s].call(...)` per entity). The row's own \"left\" items are the per-tick indirect call (one per\nentity, the minimum for 17 targets) and `changeState`'s `StateClass.stateIndex` load, megamorphic but once per\ntransition (a few per entity per second). Nothing left worth a row; `fsmTickAllMicrobench.mjs` measures the path."
+    },
+    {
+      "id": "R-2604",
+      "date": "2026-12-13",
+      "time": "00:28",
+      "timeFrom": "recorded",
+      "title": "Six parked rows checked against main: still there, where they are and what decides each",
+      "verdict": "note",
+      "text": "**Parked rows checked against main (2026-12-13): still there; where the code is now and what would decide each.**\n\n- E-225 (GC pauses against the long frames): no tool joins GC with the frame histogram yet; the per-worker GC share is\n  in every `profileSceneSweep.mjs` cpu pass (inventory.md \"GC ms/s\", from cpuTraceLib's `(garbage collector)` samples)\n  and was 1-25 ms in 26 s (R-0961), at most 0.8 ms/s a worker (R-1100). Decides: a scene whose inventory shows GC over\n  1 % of a worker; then join `--trace-gc-nvp` scavenges with that worker's frame times (browser, the PC).\n- E-443 (spatial pos stores from every row owner with more than one spatial worker): unchanged.\n  src/workers/spatialWorker.js `rebuildOwnedRows` (the E-136 compare, then the three `entityPosData` stores, at the\n  first owned row of the entity's range), the same in `_rebuildOwnedRowsLatched` and the movers path (`MV_OWNED`).\n  Dormant at one spatial worker (the default). Decides: `?spatialWorkers=2` on Predator with DCRefill per function\n  (Windows PMC, the PC) before anyone raises the default.\n- E-489 (littleCity's flowfield lookup by name, 5.7 % of logic): `NavGrid.requestVectorFromStaticFlowfield`\n  (src/core/navGrid.js) unchanged. A Node scratch (2 M calls, two fields, alternating names): 15.4 ns a call; a\n  one-entry name cache in front of the Map.get: 13.7-14.3 ns (-7 to -11 %). The Map.get is a small part: the rest is\n  the two divisions, the floors and the two double stores into the caller's object. The real fix the row names\n  (resolve the field once to a handle, write into a Float32Array) is a new public API that games would call:\n  an owner decision; then littleCity's logic CPU before and after.\n- E-355, E-356, E-357 (Box2D's island split cooldown, serial contact paths, pmin/pmax): in Box2D's C sources\n  (the Box2d_3.2_C_-_liquidfun repo), not in this repo; this container has no emsdk and no Box2D clone, so no rebuild\n  here. Decides: the change in the Box2D repo, SIMD and no-SIMD builds, the LiquidFun gates, then the harness A/B\n  (and E-357 still waits for the solver-skip-second-point branch, R-1101's note)."
     }
   ],
   "leads": [
