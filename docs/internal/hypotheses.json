@@ -20652,7 +20652,7 @@
     {
       "id": "N-242",
       "title": "packMeshUvFill, the row kernel's UV path (rewrite_corners with stride 24) and the UV case of packColliderFillPoseOnly are unused by the engine since E-453; they stay only as test references",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "parked 2026-11-22 (R-1832): with N-303's CR-18, which opens the same modules",
       "date": "2026-11-16",
       "area": "render",
@@ -20665,7 +20665,8 @@
       ],
       "records": [
         "R-1228",
-        "R-1832"
+        "R-1832",
+        "R-2762"
       ]
     },
     {
@@ -55902,6 +55903,18 @@
       "title": "No se hace: it saves 8 MB of video memory for 1 to 3 more reads a vertex",
       "verdict": "rejected",
       "text": "Closed in the backlog triage of 2026-12-13 (the owner asked for every row that makes no sense to be closed with its reason; checked against main 1f19430f).\n\nIt trades speed for 8 MB. LPC Crowd's 656 422 clip-table layers at 16 bytes are about 8 MB of video memory (LPC_ATLAS_PLAN.md, step 1); the indirection costs one to three more reads of the table in a vertex that makes 9 to 19 today. No scene or game is short of video memory.\n\nReopen: a scene runs out of video memory, and gpuPassAbab on lpcCrowdScene shows the indirection costing under 3 % of the pass."
+    },
+    {
+      "id": "R-2762",
+      "date": "2026-12-13",
+      "time": "19:01",
+      "timeFrom": "recorded",
+      "title": "Mesh corner UV row path out of src and engine.wasm (-1 KB wasm, -135 C lines)",
+      "verdict": "kept-hygiene",
+      "text": "Merged fc2d7f48 (547c4360, bench tool 293aefcd; suites node 4 843/0, demos 225/0, buildWasm --check clean). The corner rewrite's UV row path (uvOn in the run kernels, T_UV_ON/uvRun in rewrite_corners, UV fill constants) leaves src and engine.wasm; the only src caller passes collider fill rows. UV-generation tests moved onto the UV batch's vertex records (rewriteMeshUvVerts); constants in tests/reference/meshUvFill.mjs. meshCorners.c 563 -> 480 lines, engine.wasm 398 290 -> 397 266 B (gzip +275 B), fixtures 9 766 -> 8 742 and 13 336 -> 10 792 B. Microbench wasm 940 -> 1 014 calls/s median, 7 of 13 pairs: noise, as expected. No public API change.",
+      "commits": [
+        "547c4360"
+      ]
     }
   ],
   "leads": [
