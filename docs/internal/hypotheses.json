@@ -20000,7 +20000,8 @@
         "R-1210",
         "R-1212",
         "R-1315",
-        "R-1911"
+        "R-1911",
+        "R-2691"
       ]
     },
     {
@@ -55119,6 +55120,15 @@
       "title": "Island split cooldown: -1.2 %, 2 of 4 pairs; the split is off the critical path",
       "verdict": "dropped",
       "text": "Built: b2Island.splitCooldownStep, a split that finds one piece leaves the island out of the candidates for 10 steps (by stepIndex, deterministic; snapshot version 13 -> 14). SIMD and no-SIMD built; node suite green. ballsHeavy ABAB 4 pairs: physics STEP_MS-WAIT_MS 6.467 -> 6.248 ms, paired -1.2 %, worse in 2 of 4: neutral, under the 3 % bar. contactDrain has no splits. Why: b2SplitIsland (1.78 ms a step in one big pile) runs as its own task beside the solver stages, off the critical path; skipping it frees a pool thread's CPU but does not shorten the step. Patch kept out of the tree."
+    },
+    {
+      "id": "R-2691",
+      "date": "2026-12-13",
+      "time": "04:36",
+      "timeFrom": "recorded",
+      "title": "Still lamp casters cached apart: the game scenes have under the blit's cost to save",
+      "verdict": "parked",
+      "text": "Not built, premise too small. The barrio's whole lamps' map is 0.41 ms (houses already on E-508's volume cache), Predator's 0.60 ms with casters moving every frame; the earlier blit cost 0.6-0.7 ms a frame, more than either could save. Only the stress scene with everything still (about 3.1 ms after E-461) could gain 1.1-1.5 ms less the blit, at the cost of a still-caster list in stamp_light_range plus a per-tile cache in Pixi."
     }
   ],
   "leads": [
