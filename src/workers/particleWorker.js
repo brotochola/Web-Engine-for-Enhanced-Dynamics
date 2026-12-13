@@ -278,10 +278,13 @@ function decorationScreenGridCells(cameraBounds, snap, snapCount, snapPos, bits)
   const maxCol = GRID_RANGE[1];
   const minRow = GRID_RANGE[2];
   const maxRow = GRID_RANGE[3];
-  DecorationSpatial._lockSpatial();
-  try {
-    for (let row = minRow; row <= maxRow; row++) {
-      const rowBase = row * gridW;
+  // The grid's lock a row at a time, not over the whole walk: a logic worker's insert or remove waits one row's walk
+  // (E-650's scene: logic0 spun 0.6 ms a frame on the whole walk). A decoration moved to another row during the walk
+  // may be tested twice (the same flag) or not this frame, as one moved right after the walk.
+  for (let row = minRow; row <= maxRow; row++) {
+    const rowBase = row * gridW;
+    DecorationSpatial._lockSpatial();
+    try {
       for (let col = minCol; col <= maxCol; col++) {
         let i = head[rowBase + col];
         while (i !== EMPTY) {
@@ -299,9 +302,9 @@ function decorationScreenGridCells(cameraBounds, snap, snapCount, snapPos, bits)
           i = next[i];
         }
       }
+    } finally {
+      DecorationSpatial._unlockSpatial();
     }
-  } finally {
-    DecorationSpatial._unlockSpatial();
   }
 }
 

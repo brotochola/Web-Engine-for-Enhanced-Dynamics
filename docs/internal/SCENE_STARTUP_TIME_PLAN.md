@@ -289,7 +289,7 @@ Measure cold and warm on the ASUS first: this is where it shows.
 
 ### SST-9 — Workers kept across scene changes
 
-- [ ] steps 1 and 2 done 2026-12-13 (R-2652, R-2653): spatial, logic, particle, pre-render and the renderer kept
+- [ ] steps 1 and 2 done 2026-12-13 (R-2652, R-2659): spatial, logic, particle, pre-render and the renderer kept
   (`GameEngine({ keepWorkers })`, on by default; `workerPool.js`, `AbstractWorker._resetForNextScene`,
   `engineModuleReset.js`; the renderer makes a new Pixi application on the next scene's canvas); A after B matches a
   fresh A (`tests/bench/sceneChangeParity.mjs`); the change timed by `tests/bench/sceneChangeTiming.mjs`. Left: step 3,
