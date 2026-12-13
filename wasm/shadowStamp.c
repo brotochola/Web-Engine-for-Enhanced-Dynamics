@@ -34,7 +34,10 @@
    N-413: so does a caster crossing a light's maxShadowsPerLight cut. Each light keeps the distance of its nearest
    candidate left out (the light table's twelfth double, written here), and every row carries its fade in its light vec4's
    w (1 for none; the lamps' map multiplies the caster's opacity by it): that light's cut fade times N-330's. The intensity
-   lane keeps its folded value (the shadows' layer read it; the lamps' map puts the row's tile there). */
+   lane keeps its folded value (the shadows' layer read it; the lamps' map puts the row's tile there).
+   E-563: a light past the ring walk's budget gathers without a branch on the range (every caster written, the count
+   keeps the ones in range) and skips its box's cells that lie wholly past its range. The same candidates in the same
+   order, so the same rows, bit for bit. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
@@ -735,6 +738,25 @@ INLINE int32_t stamp_nearest_rows(float *stamp, uint32_t df, int32_t cursor, int
 #define KNN_EPS (1.0 / 64.0)
 #define KNN_SHRINK (1.0 - 1.0 / 1048576.0)
 
+/* The squared distance from a light to the nearest point of cell (col, row) of an exact grid, each axis's gap KNN_EPS
+   nearer, shrunk by KNN_SHRINK: no caster of the cell is nearer than that, whatever the rounding of its float in double
+   and of the cell's edges (the ring walk's skipped cells, E-315, and the gather's, E-563). */
+INLINE double cell_gap2(double minX, double minY, int32_t col, int32_t row, double lx, double ly) {
+  const double x0 = minX + (double)col * STAMP_CELL;
+  const double y0 = minY + (double)row * STAMP_CELL;
+  double gx = x0 - lx;
+  const double gx1 = lx - (x0 + STAMP_CELL);
+  if (gx1 > gx) gx = gx1;
+  double gy = y0 - ly;
+  const double gy1 = ly - (y0 + STAMP_CELL);
+  if (gy1 > gy) gy = gy1;
+  gx -= KNN_EPS;
+  gy -= KNN_EPS;
+  if (gx < 0.0) gx = 0.0;
+  if (gy < 0.0) gy = 0.0;
+  return (gx * gx + gy * gy) * KNN_SHRINK;
+}
+
 /* The ring walk (E-315). The light's box of cells is the gather's, cell for cell, but walked in rings around the
    light's cell; each candidate (in range, and in the cone when `cone`) goes into bufKey/bufPos, its float distance and
    its packed position kept sorted by distance (an equal one after those already there), lim at most. Once lim are
@@ -812,19 +834,7 @@ INLINE int32_t ring_select(const int32_t *gridStarts, const float *px, const flo
         const int32_t to = gridStarts[cell + 1];
         if (from == to) continue;
         if (n == lim) {
-          const double x0 = minX + (double)col * STAMP_CELL;
-          const double y0 = minY + (double)row * STAMP_CELL;
-          double gx = x0 - lx;
-          const double gx1 = lx - (x0 + STAMP_CELL);
-          if (gx1 > gx) gx = gx1;
-          double gy = y0 - ly;
-          const double gy1 = ly - (y0 + STAMP_CELL);
-          if (gy1 > gy) gy = gy1;
-          gx -= KNN_EPS;
-          gy -= KNN_EPS;
-          if (gx < 0.0) gx = 0.0;
-          if (gy < 0.0) gy = 0.0;
-          if ((float)((gx * gx + gy * gy) * KNN_SHRINK) > top) {
+          if ((float)cell_gap2(minX, minY, col, row, lx, ly) > top) {
             if (over) continue;
             for (int32_t p = from; p < to; p++) {
               const double dx = (double)px[p] - lx;
@@ -1006,6 +1016,11 @@ int32_t stamp_light_range(uint32_t table) {
         }
       }
     }
+    /* E-563: the gather skips the cells of its box whose casters all lie past the light's range (cell_gap2), on a grid
+       whose cells bound their casters, the light as near as the ring walk takes one: the same candidates, in the same
+       order. A box of cells around a circle has about a third of its area outside it. */
+    const int cull = grid && g.exact && lx >= -KNN_LIGHT_MAX && lx <= KNN_LIGHT_MAX && ly >= -KNN_LIGHT_MAX &&
+                     ly <= KNN_LIGHT_MAX;
     if (cone && grid) {
       const double r = __builtin_sqrt(rangeSq);
       int32_t col0 = floor_int32((lx - r - g.minX) / STAMP_CELL);
@@ -1022,6 +1037,7 @@ int32_t stamp_light_range(uint32_t table) {
           const int32_t cell = rowBase + col;
           const int32_t from = gridStarts[cell];
           const int32_t to = gridStarts[cell + 1];
+          if (from == to || (cull && cell_gap2(g.minX, g.minY, col, row, lx, ly) > rangeSq)) continue;
           for (int32_t p = from; p < to && m < tmpCap; p++) {
             const double dx = (double)px[p] - lx;
             const double dy = (double)py[p] - ly;
@@ -1061,15 +1077,16 @@ int32_t stamp_light_range(uint32_t table) {
           const int32_t cell = rowBase + col;
           const int32_t from = gridStarts[cell];
           const int32_t to = gridStarts[cell + 1];
+          if (from == to || (cull && cell_gap2(g.minX, g.minY, col, row, lx, ly) > rangeSq)) continue;
           for (int32_t p = from; p < to && m < tmpCap; p++) {
             const double dx = (double)px[p] - lx;
             const double dy = (double)py[p] - ly;
             const double d2 = dx * dx + dy * dy;
-            if (d2 > rangeSq) continue;
+            /* E-563: written always and kept by the count (about half the box is in range, a branch that mispredicts). */
             tmpIdx[m] = gridItems[p];
             dist[m] = (float)d2;
             d64[m] = d2;
-            m++;
+            m += (uint32_t)!(d2 > rangeSq);
           }
         }
       }
