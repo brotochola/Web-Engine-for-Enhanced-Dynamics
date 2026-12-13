@@ -1,0 +1,46 @@
+# The checks every pull request and every push to main must pass (docs/internal/CI_MEASURE.md, "The checks"): the
+# node suite, the demos' suite and the types (check:types: the .d.ts, the type tests, the drift check and the guide's
+# examples). About as long as the node suite. It measures nothing; no browser.
+name: checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: suites and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.16.0
+      - name: Dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Node suite
+        run: npm run test:node
+      - name: Demos' suite
+        if: ${{ !cancelled() }}
+        run: npm run test:demos
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: npm run check:types

@@ -19,6 +19,10 @@ are, and what those numbers may decide. The protocol for speed claims stays [HOW
 
 `status <name>` lists the jobs (the public API, no login). A push to `ci/*` is public while the branch exists.
 
+**The checks** ([`.github/workflows/checks.yml`](../../.github/workflows/checks.yml)) run on every pull request to main
+and every push to it: the node suite, the demos' suite and `check:types`, on one Linux x64 VM. A red check means the
+change does not merge; it measures nothing.
+
 **The nightly** ([`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml), DX-CI phase 5) needs no request:
 every night at 04:17 UTC, or by hand from the Actions tab, it runs the node suite and six fast kernels (kernelSmoke:
 they load, run and write a report) on main, on Linux x64 and Linux ARM, one VM each. It fails when a test fails or a
