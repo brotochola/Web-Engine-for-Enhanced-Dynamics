@@ -20272,7 +20272,7 @@
     {
       "id": "E-470",
       "title": "vx, vy, angularVelocity and setAnimationSpeed compare and store inline as set x and set y do since E-459: +5.0 % on Node's setter frame (4 rounds), -5.8 % on d8 16's (3 rounds), once bundle bytecode sizes are checked (they are 69 to 70 bytes from source, 73 to 77 after esbuild and terser, past the 75-byte heap-number rule)",
-      "status": "kept-kernel",
+      "status": "kept",
       "statusText": "Reopened by the owner 2026-12-13 and built (R-2641). Was parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
       "date": "2026-11-16",
       "area": "engine",
@@ -20286,7 +20286,8 @@
       "records": [
         "R-1217",
         "R-2261",
-        "R-2641"
+        "R-2641",
+        "R-2661"
       ]
     },
     {
@@ -21776,7 +21777,8 @@
         "R-1251",
         "R-1890",
         "R-2652",
-        "R-2659"
+        "R-2659",
+        "R-2660"
       ]
     },
     {
@@ -54798,6 +54800,24 @@
       "title": "SST-9 step 2: the renderer worker kept too (a new Pixi application on the next canvas, the old one destroyed with its GPU context)",
       "verdict": "kept",
       "text": "**SST-9 step 2: the renderer worker kept across scene changes too.** Its reset (`PixiRenderer.releaseSceneResources`) destroys its Pixi application whole, `app.destroy(false, { children: true })`: Pixi's GlContextSystem.destroy loses the WebGL context (WEBGL_lose_context) and GpuDeviceSystem.destroy destroys the WebGPU device, so every texture, target, buffer and program the scene made on the GPU goes at once, as with a terminated worker. `pixiApp` is null first, so the context's lost listener and the device's lost handler do not report it as a GPU loss. The twin page's format (set only by a scene with an atlas) goes back to its default. The next scene's boot brings the new canvas (GameEngine still makes one each scene) and a new application is made on it: what is kept is the worker's code (Pixi's included) and engine.wasm, not the GPU context or its programs.\n\n- Parity (sceneChangeParity.mjs, headless Chromium, cloud, WebGL on SwiftShader): balls, particles, vispoly, liquidfun after vispoly, liquidfun and particles from source, and balls and vispoly after particles and Predator from the bundle: the same world and the exact picture as a fresh page; Predator draws and throws nothing. sceneCycleSmoke 5 cycles: OK, heap 10.0 -> 10.8 MB (as with step 1).\n- Node: a test that the renderer's release destroys the application once, with the application already null for the listeners, and resets the twin format.\n- Time (sceneChangeTiming.mjs, headless at about 4 fps, inflated; medians): from source, to bunnyMark 2 368 (all new) -> 1 238 (step 1) -> 485 ms, back to balls 2 888 -> 1 394 -> 673 ms; from the bundle (5 runs) 496 -> 383 ms and 581 -> 509 ms. The bundle's change is now led by physics' engine block (its worker made 96 ms after loadScene, the block 160) and then GameEngine's transitionCooldown: 100 ms of the 383.\n- Left: step 3, physics kept (Box2D's memory and the engine block: its size is fixed when the worker's script runs, from the worker's name, and the host is classic scripts with global state: a Box2D world reset and the blocks freed); the GPU context itself kept (a canvas the renderer keeps across scenes) only if the PC shows the context's start matters. FOR THE PC: sceneChangeTiming with `--headed --channel chrome` on both machines, source and bundle, `--keep-workers false` against the default; sceneChangeParity with `--headed` on both GPUs, and once on a WebGPU scene."
+    },
+    {
+      "id": "R-2660",
+      "date": "2026-12-13",
+      "time": "00:23",
+      "timeFrom": "recorded",
+      "title": "Scene changes on the PC: kept workers 1.5-2.7x faster; parity exact on both GPUs (WebGL and WebGPU) but vispoly on the GTX 1650 (GPU rounding, control too)",
+      "verdict": "kept",
+      "text": "On the PC, installed Chrome (GTX 1650), headed, 5 runs each, medians in ms from loadScene to started (= first frame):\n| chain | keepWorkers | source | bundle |\n| --- | --- | --- | --- |\n| balls (first) | true / false | 1303 / 1261 | 571 / 580 |\n| -> BunnyMark | true / false | 409 / 990 | 301 / 450 |\n| -> balls | true / false | 545 / 1140 | 332 / 505 |\n| balls -> Predator (source) | true / false | 965 / 1699 | |\n| -> balls (source) | true / false | 433 / 1173 | |\nKept workers make a change 1.6x to 2.7x faster from source and 1.5x from the bundle. One run of balls -> Predator -> balls with keepWorkers false warned that the Flash pool filled (1024), not with kept workers.\nParity (sceneChangeParity --control, a = balls, oriented, liquidfun, particles, vispoly; b = predator, lfstress): Playwright's Chromium (Radeon) all OK, exact pictures. Installed Chrome (GTX 1650): all OK but vispoly, 97 px off by 1 with kept workers and in the control alike, and its fresh loads needed 3 tries: the GPU's own rounding, not the kept workers. WebGPU (new catalog entry balls-webgpu): OK, exact, on both GPUs, kept and control."
+    },
+    {
+      "id": "R-2661",
+      "date": "2026-12-13",
+      "time": "00:26",
+      "timeFrom": "recorded",
+      "title": "d8 16: bundle setters 68-69 bytes (ok); axes +27 %, axesSame +89 % against the old setters (4/4)",
+      "verdict": "kept",
+      "text": "On the PC. checkBundleSetters with d8 16 (D:/perf-tools v8 release) on a fresh make_bundle: every setter 75 bytes or under in all bundles (set x/y 69, vx/vy/angularVelocity 68, setAnimationSpeed 69, set alpha 45; from source 37-66), no closure: ok.\nsetterMicrobench in d8 16 (runD8 --release, the kernel made bundle-able in this sitting), 4 rounds alternating, side old = rigidBody.js, spriteRenderer.js and gameObject.js as before 78157848, checksums equal: axes 13 628-14 535 ops/s vs 10 454-11 109 (+27 %, 4/4); axesSame 36 031-37 236 vs 19 274-20 705 (+89 %, 4/4). d8 no longer slower (it was -5.8 % in 2026-11): kept."
     }
   ],
   "leads": [
