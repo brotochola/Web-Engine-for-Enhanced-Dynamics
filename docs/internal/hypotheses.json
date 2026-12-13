@@ -29486,7 +29486,8 @@
         "FOOTPRINT_COLLIDER_PLAN.md#DX-FOOTCOLLIDER"
       ],
       "records": [
-        "R-2629"
+        "R-2629",
+        "R-2663"
       ],
       "result": "fitToFootprint() built: exact on the barn and the brick building, the corner house's hull 13.7 % larger; a body stops at the drawn wall in Box2D",
       "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2. The owner, 2026-12-10: the API as proposed, pictures loaded straight into a game before the editor, and nothing starts until he says so. A 10 x 3 m house whose lowest point is off the middle reads right from 5° to 75° (worst corner 0.16 m).",
@@ -29507,7 +29508,8 @@
         "FOOTPRINT_COLLIDER_PLAN.md#N-568"
       ],
       "records": [
-        "R-2630"
+        "R-2630",
+        "R-2663"
       ],
       "result": "Built: the corner house's 14 triangles merged to 4 pieces; exact cover, no catching at the seams in Box2D",
       "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
@@ -54828,6 +54830,15 @@
       "title": "Every kind of change at 336 000: particle 3.43 -> 2.07 ms, logic +0.14 ms; steps 4-5 not needed",
       "verdict": "kept",
       "text": "The rest of step 0 built: decoChurnStressScene ?tints= ?alphas= ?moves= (random still decorations of ?planted= changed each driver tick) and ?victims=random. ABAB on the PC (GTX 1650, 4 pairs; A = PR 41's six files reverted, B = today with the row lock 37e42b42), ?planted=336000&drivers=1&churn=1&victims=random&tints=1&alphas=1&moves=1 (a spawn, a random despawn, a tint, an alpha and a move a tick), 336 500 live:\nparticle 3.431 -> 2.068 ms (-40 %), pre-render 2.210 -> 2.049, logic 0.541 -> 0.683 (+0.14 ms: the row lock's leftover wait), 60 fps both.\nStep 4 (locks): the grid walk's lock is now taken a row at a time (37e42b42); what is left on logic is 0.14 ms, not chased. Step 5 (tints on the GPU): a tint or alpha change no longer costs the particle worker its list (the replay), so nothing here asks for it; not built."
+    },
+    {
+      "id": "R-2663",
+      "date": "2026-12-13",
+      "time": "00:34",
+      "timeFrom": "recorded",
+      "title": "Isometric Prisms on the PC: footprint polygons under the walls, walkers outside, in the three cameras and concave; a dragged barn takes its polygon",
+      "verdict": "note",
+      "text": "Looked at on the PC (installed Chrome, GTX 1650): demos/index.html?scene=isometricprism with the debug UI's colliders view, 8 s of walkers, for ?camera=barn, ?camera=iso, ?camera=pixel and ?concave=1. In every one each building has its footprint polygon under its walls (the corner house's L in pieces with concave=1) and the walkers stand outside them, none inside. Dragging the first barn down 160 px moved its polygon with it; the walkers stay out of its new place. No page errors (one 404: the dev server's hot-reload probe the static server lacks)."
     }
   ],
   "leads": [
