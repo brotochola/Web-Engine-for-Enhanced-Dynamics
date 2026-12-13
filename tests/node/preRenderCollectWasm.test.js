@@ -406,3 +406,65 @@ test('the collect sees one changed pose word in any lane of a run, by its bits',
     Layer.reset();
   }
 });
+
+// DX-DUALPATH: preRender.skipCull picks the collect's path (the viewport test, or every sprite queued). On the same world
+// the two paths queue the same sprites wherever the test keeps one: the culled frame's rows are the skipping frame's rows
+// of the same entities, in the same order, word for word; the rows only the skipping frame has are sprites the test
+// dropped. With every sprite inside the view, both frames are the same.
+test('DX-DUALPATH: skipCull true and false queue the same rows for the sprites the viewport test keeps', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  try {
+    const m = collectMemory(pre, N, N, {});
+    const fx = Layer.get('fx').id;
+    const kernel = await bindCollect(m);
+    const run = (skipCull, rot) => {
+      camera(pre, { skipCull, rot });
+      reset(pre, m, fx);
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      return snapshot(pre, m, fx);
+    };
+    const COLS = ['type', 'y', 'x', 'py', 'rc', 'rs', 'z'];
+    for (const rot of [0, 0.6]) {
+      fill(m, 0xd0a1, { masked: null });
+      const culled = run(false, rot);
+      const all = run(true, rot);
+      assert.ok(culled.n > 100 && all.n > culled.n, `rot ${rot}: the test drops some sprites (${culled.n} of ${all.n})`);
+      const at = new Map(all.index.map((e, r) => [e, r]));
+      for (let r = 0; r < culled.n; r++) {
+        const s = at.get(culled.index[r]);
+        assert.ok(s !== undefined, `rot ${rot}: entity ${culled.index[r]} queued only by the cull`);
+        if (r > 0) assert.ok(s > at.get(culled.index[r - 1]), `rot ${rot}: row ${r} out of the skipping frame's order`);
+        for (const c of COLS) assert.equal(culled[c][r], all[c][s], `rot ${rot}: entity ${culled.index[r]} ${c}`);
+      }
+    }
+    // Every sprite in the middle half of the view (the world under the cull box, from the camera's own bounds): one
+    // frame either way.
+    camera(pre, { skipCull: false, rot: 0 });
+    const bo = pre.calculateCameraBounds();
+    const wx0 = (bo.minX + bo.cameraOffsetX) / bo.zoom;
+    const wx1 = (bo.maxX + bo.cameraOffsetX) / bo.zoom;
+    const wy0 = (bo.minY + bo.cameraOffsetY) / bo.zoom;
+    const wy1 = (bo.maxY + bo.cameraOffsetY) / bo.zoom;
+    assert.ok(wx1 - wx0 > 400 && wy1 - wy0 > 300, 'a view of some size');
+    fill(m, 0xd0a2, { masked: null });
+    const v = m.views;
+    for (let i = 0; i < N; i++) {
+      v.x[i] = wx0 + (wx1 - wx0) * (0.25 + 0.5 * (((i * 37) % 1000) / 1000));
+      v.y[i] = wy0 + (wy1 - wy0) * (0.25 + 0.5 * (((i * 53) % 600) / 600));
+      v.px[i] = v.qx[i] = v.x[i];
+      v.py[i] = v.qy[i] = v.y[i];
+      v.halfW[i] = v.halfH[i] = 8;
+      v.z[i] = 0;
+    }
+    const culled = run(false, 0);
+    const all = run(true, 0);
+    assert.ok(all.n > 100, `sprites queued (${all.n})`);
+    assert.deepEqual(culled, all, 'every sprite in view: the same frame with and without the test');
+  } finally {
+    Layer.reset();
+  }
+});

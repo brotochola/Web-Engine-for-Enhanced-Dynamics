@@ -495,3 +495,23 @@ test('Pixi\'s painter kernel orders the rows as the JS painter does, frame after
   assert.ok(on.calls.radix >= FRAMES - 2, `and sorted the glow rows ${on.calls.radix} times`);
   assert.ok(want[5].glowOrder.length > 300, 'the glow rows are split and sorted');
 });
+
+// DX-DUALPATH: sortSprites 'preRender' and 'pixi' are one job a game moves between workers (a Pixi worker loaded by its
+// shaders hands the painter to pre-render). On the same frames both workers draw the sprites and the glows in the same
+// order, frame after frame, each through its own painter state: compared with each other, not only each with the JS painter.
+test('DX-DUALPATH: pre-render\'s painter and Pixi\'s order the same frames the same way', async () => {
+  const frames = makeFrames(0xd0a1);
+  const pre = await preRenderRun(await loadWorker('preRenderWorker.js', 'preRenderWorker'), frames);
+  const px = await pixiRun(await loadWorker('pixiWorker.js', 'pixiRenderer'), frames);
+  assert.equal(pre.out.length, FRAMES);
+  assert.equal(px.out.length, FRAMES);
+  let sorted = 0;
+  for (let f = 0; f < FRAMES; f++) {
+    for (const part of ['spriteOrder', 'glowOrder']) {
+      const at = firstDiff(px.out[f][part], pre.out[f][part]);
+      assert.equal(at, -1, `frame ${f}: ${part} differs at ${at} (Pixi ${px.out[f][part].length}, pre-render ${pre.out[f][part].length} slots)`);
+    }
+    if (pre.out[f].spriteOrder.length > 1) sorted++;
+  }
+  assert.ok(sorted >= FRAMES - 2, `${sorted} frames sorted by both`);
+});
