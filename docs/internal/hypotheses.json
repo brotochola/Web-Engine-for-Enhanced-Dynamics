@@ -29596,7 +29596,7 @@
       "id": "N-572",
       "kind": "tools",
       "area": "tools",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Run the kernels and the tests under Bun: its engine is JavaScriptCore, Safari's, so the kernels would read Safari indirectly; and see whether it makes our own work faster",
       "aliases": [
@@ -29610,7 +29610,8 @@
       "refs": [],
       "records": [
         "R-2435",
-        "R-2436"
+        "R-2436",
+        "R-2680"
       ],
       "result": "Bundles: no gain (webpack 18 % slower under Bun). Kernels: Bun 1.4 to 3.9x Node on setters, Atomics and rays, 0.6x on tilemap and component lookups; in d8 (Chrome's V8) the rays' gap is 6 to 18 %.",
       "statusText": "Filed 2026-12-11, the owner's idea. The bundles are answered (no gain); the tests as they are do not run under Bun (node:test's nested test() is missing); fifteen kernels read. Safari is not a supported browser (2026-11-24, N-451): a kernel's reading under Bun says how JavaScriptCore takes our code, it does not decide a change that Chrome's V8 reads otherwise.",
@@ -55001,6 +55002,15 @@
       "title": "Nightly on Linux x64 and ARM (phase 5); the measure:all steps were already in",
       "verdict": "kept-hygiene",
       "text": "Phase 5 built (099ff77a): .github/workflows/nightly.yml, 04:17 UTC and by hand, ubuntu-24.04 x64 and ARM, the node suite and six fast kernels through kernelSmoke (a job fails if one did not run); measures nothing. YAML parsed locally with js-yaml; not yet run on GitHub. The other next steps were already done: no Windows in the scene jobs (39aece1e), the paired t (kept paired on purpose: each VM runs both sides) and the median (f66debb5, R-2511). Left: phase 4 (WebGL against WebGPU on Metal)."
+    },
+    {
+      "id": "R-2680",
+      "date": "2026-12-13",
+      "time": "01:14",
+      "timeFrom": "recorded",
+      "title": "Kernels under Bun: runBun.mjs beside runD8; JSC runs most kernels 1.1-5.7x Node's speed; bun test passes 197 of 225 sampled",
+      "verdict": "kept-hygiene",
+      "text": "Built (2019ac29, 4de66287): tests/bench/bun/runBun.mjs beside runD8 (same --kernels spec, WEED_BUN for the exe, --node runs Node too, --rounds N alternated with medians); HOW_WE_MEASURE's Commands list it. Bun 1.4.5 (JavaScriptCore), official bun-windows-x64.zip (SHA-256 checked, signed), in D:\\perf-tools\\bun\\bun-windows-x64\\bun.exe.\nKernels on this PC, one run each against Node 24.14.1 (rough): setters 1.5-5.7x faster under Bun, the Grid rebuild 2.2x, neighbours 1.7x, spatial gather wasm 1.3x, the spatial worker frame 2.2x, keyed pack wasm 1.07x, painter radix 1.4-2.4x, audio slot 1.2-2.3x, particle shot 0.9-2.3x. Node's V8 is older than Chrome's: a gap says nothing for Chrome until d8 runs the kernel.\nTests: `bun test` on every 20th node test file (45 files, 225 tests): 197 pass, 28 fail (23 are the box2d helper's V8-only gc; one particle record off by what is probably a JSC Math difference). Plain `bun file.test.js` refuses node:test. gatherInstancedRowsMicrobench never ends (under Node too: its first timeIt round is 100 000 iterations)."
     }
   ],
   "leads": [
