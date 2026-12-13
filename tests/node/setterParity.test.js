@@ -9,6 +9,7 @@ import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { staticSceneryGen } from '../../src/core/staticScenery.js';
 import { bindCommandRing } from '../../src/box2d/box2dCommandRing.js';
 import { STATIC_TYPE, entity, withWorld } from '../helpers/setterWorld.mjs';
+import { HAS_BODY, HAS_SPRITE } from '../../src/core/entityTypes.js';
 
 // N-215 moved the per-frame setters' work into functions that take no double (the setter stores its value in a
 // Float32 scratch first). What they write, queue and mark must be what they did before: these pass on the setters as
@@ -95,6 +96,29 @@ test('the velocity setters do nothing without a RigidBody', () => {
     const body = entity(2, { RigidBody: true });
     body.angularVelocity = -1.25;
     assert.deepEqual(w.sent().angular, [[2, -1.25]]);
+  });
+});
+
+test('the component bits the compare-inline setters write as literals (E-470)', () => {
+  assert.equal(HAS_BODY, 8);
+  assert.equal(HAS_SPRITE, 1);
+});
+
+test('physics off (the velocity columns unbound): the velocity setters of an entity without a body still do nothing', () => {
+  withWorld(() => {
+    const sprite = entity(1, { SpriteRenderer: true });
+    const saved = [RigidBody.vx, RigidBody.vy, RigidBody.angularVelocity];
+    // E-470: the setters compare and store inline; the body bit is tested before a column is read.
+    RigidBody.vx = undefined;
+    RigidBody.vy = undefined;
+    RigidBody.angularVelocity = undefined;
+    try {
+      sprite.vx = 3;
+      sprite.vy = 4;
+      sprite.angularVelocity = 5;
+    } finally {
+      [RigidBody.vx, RigidBody.vy, RigidBody.angularVelocity] = saved;
+    }
   });
 });
 

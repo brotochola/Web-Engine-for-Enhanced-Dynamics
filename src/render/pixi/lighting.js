@@ -86,7 +86,8 @@ import {
   unshadedQuadPositions,
 } from '../unshadedComposite.js';
 import { WALL_VERT0, wallRowsLayout } from '../visibility/lampWallRow.js';
-import { pinGpuTexture, writeRgba32Float } from '../webgpu/pinGpuTexture.js';
+import { pinGpuTexture } from '../webgpu/pinGpuTexture.js';
+import { rgba32FloatSource } from '../dataTexture.js';
 import { lightingGpuProgram } from '../webgpu/pixiMeshWgsl.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
@@ -257,16 +258,7 @@ export class PixiLighting {
 
     this.lightDataFloats = new Float32Array(lightDataTextureFloatCount(maxLights));
     this.lightDataLive = -1;
-    this.lightDataSource = PIXI.TextureSource.from({
-      resource: this.lightDataFloats,
-      width: maxLights,
-      height: LIGHT_DATA_TEX_HEIGHT,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.lightDataSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.lightDataSource = rgba32FloatSource(this.lightDataFloats, maxLights, LIGHT_DATA_TEX_HEIGHT, this.worker._useWebGpu);
 
     const lightingResources = {
       uLightData: this.lightDataSource,
@@ -852,22 +844,7 @@ export class PixiLighting {
     const source = this.lightDataSource;
     const data = this.lightDataFloats;
     if (!source || !data) return false;
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (!renderer?.gpu?.device) return false;
-      writeRgba32Float(
-        renderer,
-        source,
-        data,
-        this.worker.maxLights,
-        LIGHT_DATA_TEX_HEIGHT,
-        'weed-light-data',
-        columns,
-      );
-      return true;
-    }
-    this.worker._uploadRgba32FloatGl(source, data, this.worker.maxLights, LIGHT_DATA_TEX_HEIGHT, columns);
-    return true;
+    return this.worker.uploadRgba32Float(source, data, this.worker.maxLights, LIGHT_DATA_TEX_HEIGHT, 'weed-light-data', columns);
   }
 
   /**
@@ -1140,17 +1117,7 @@ export class PixiLighting {
     this.wallRowsData = new Float32Array(layout.lights * layout.rowFloats);
     this.wallRowLamps = new Int32Array(layout.lights);
     this.wallRowLampCount = 0;
-    this.wallRowsSource = PIXI.TextureSource.from({
-      resource: this.wallRowsData,
-      width: layout.rowTexels,
-      height: layout.lights,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-      label: 'weed-wall-rows',
-    });
-    this.wallRowsSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.wallRowsSource = rgba32FloatSource(this.wallRowsData, layout.rowTexels, layout.lights, this.worker._useWebGpu, 'weed-wall-rows');
     this.wallRowsOn = true;
   }
 
@@ -1220,12 +1187,7 @@ export class PixiLighting {
     const source = this.wallRowsSource;
     const width = this.wallRowTexels;
     const height = lamps.length;
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (renderer?.gpu?.device) writeRgba32Float(renderer, source, dst, width, height, 'weed-wall-rows', usedTexels, count);
-    } else {
-      this.worker._uploadRgba32FloatGl(source, dst, width, height, usedTexels, count);
-    }
+    this.worker.uploadRgba32Float(source, dst, width, height, 'weed-wall-rows', usedTexels, count);
   }
 
   /** DX-FACES: the face map's texture, nearest (its texels are codes), at the light pass's size. */

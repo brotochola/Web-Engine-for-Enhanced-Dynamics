@@ -5,6 +5,7 @@
 import { debugWorkerLog } from '../util/debugLog.js';
 import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds, assertColumnAnimations } from './atlas/frameIds.js';
 import { AtlasTables } from './atlas/atlasTables.js';
+import { FOOTPRINT_TEXELS } from '../render/frameBase.js';
 
 /**
  * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
@@ -279,6 +280,32 @@ class SpriteSheetRegistry {
       this._frameSizeCache.set(key, dims);
     }
     return dims;
+  }
+
+  /**
+   * DX-FOOTCOLLIDER: the footprint of the first frame an animation shows (an isometricPrism sheet's inferred one, a render's
+   * from its json): its vertices in floor px around the anchor it was read around (y towards the camera), the floorScaleY
+   * that y is in, and that anchor (fractions of the untrimmed frame; NaN: the sprite's own). null for a frame without one.
+   * A new object each call: Collider.fitToFootprint asks at spawn.
+   * @param {number} spritesheetId
+   * @param {number} animIndex
+   * @returns {{ points: Float64Array, count: number, floorScaleY: number, anchorX: number, anchorY: number, frame: number } | null}
+   */
+  static footprintOf(spritesheetId, animIndex) {
+    const g = animIndex < SPRITE_STATE_NONE ? this._animationShown(spritesheetId, animIndex) : -1;
+    if (g < 0 || this.atlas.framesIn(g) === 0) return null;
+    const { atlas } = this;
+    const frame = atlas.textureFrame[atlas.animationStart[g]];
+    const row = atlas.footprintRowOf(frame);
+    if (row < 0) return null;
+    const rows = atlas.footprintRows;
+    const at = row * FOOTPRINT_TEXELS * 4;
+    const count = rows[at];
+    const points = Float64Array.from(rows.subarray(at + 4, at + 4 + count * 2));
+    if (rows[at + 1] > 0) return { points, count, floorScaleY: rows[at + 1], anchorX: rows[at + 2], anchorY: rows[at + 3], frame };
+    // A row from before DX-FOOTCOLLIDER (an older bake): around the sprite's anchor, on its art's floor if it has one, else flat.
+    const artFloor = atlas.standingBase(frame)?.artFloor;
+    return { points, count, floorScaleY: artFloor > 0 ? artFloor : 1, anchorX: NaN, anchorY: NaN, frame };
   }
 
   /** The names of the sheets. */

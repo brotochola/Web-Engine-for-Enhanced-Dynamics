@@ -363,6 +363,15 @@ export class SpriteRenderer extends Component {
   }
 
   /**
+   * E-470: what follows entity.setAnimationSpeed once it stored a new rate in its column (the compare and the store are
+   * the method's own, as set x's): the clock re-anchored at that rate. @param {number} i
+   */
+  static _animationSpeedStored(i) {
+    SpriteRenderer.renderDirty[i] = 1;
+    retimeAnimationAt(i, SpriteRenderer.animationSpeed[i]);
+  }
+
+  /**
    * Entity i's animation rate, frames per 1/60 s (entity.setAnimationSpeed). The same rate again (as float32, the column's
    * type) marks nothing: FSM states set it every tick from the speed (E-530).
    * @param {number} i
