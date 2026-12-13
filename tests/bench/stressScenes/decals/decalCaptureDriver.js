@@ -3,8 +3,17 @@ import WEED from '/src/index.js';
 const { GameObject, Decal, enums } = WEED;
 const { DECAL_STAMPS_BLEND_MODE } = enums;
 
-const TICKS = 12;
-const STAMPS_PER_TICK = 128;
+/** Every stamp of the burst. */
+const STAMPS = 1536;
+/**
+ * `?perTick=`: the stamps a tick (default 128, the burst in 12 ticks). A few a tick leave Pixi a small changed part of
+ * each tile to upload (E-202b), many a tick the whole tile.
+ */
+const STAMPS_PER_TICK = (() => {
+  const n = Number(new URLSearchParams(globalThis.location?.search || '').get('perTick'));
+  return Number.isInteger(n) && n > 0 ? n : 128;
+})();
+const TICKS = Math.ceil(STAMPS / STAMPS_PER_TICK);
 const WORLD_W = 1920;
 const WORLD_H = 1080;
 
@@ -37,7 +46,7 @@ export class DecalCaptureDriver extends GameObject {
     if (this._ticks >= TICKS) return;
     this._ticks++;
     let sink = this._sink;
-    for (let i = 0; i < STAMPS_PER_TICK; i++) {
+    for (let i = 0, n = Math.min(STAMPS_PER_TICK, STAMPS - (this._ticks - 1) * STAMPS_PER_TICK); i < n; i++) {
       const x = this._rng() * WORLD_W;
       const y = this._rng() * WORLD_H;
       const scale = 0.4 + this._rng() * 1.6;
