@@ -1415,6 +1415,12 @@ class ParticleWorker extends AbstractWorker {
     const ctl = this.visibleDecorationsCtl;
     const copy = ctl.length === 0 ? -1 : backPublishedList(ctl);
     if (copy >= 0) this.visibleDecorationsData = this.visibleDecorationsCopies[copy];
+    // E-203: the GPU draws every world decoration but the attached ones: only those are tested.
+    if (this._gpuDrawsAllButAttached()) {
+      this._updateAttachedDecorationScreen();
+      if (copy >= 0) publishList(ctl, copy);
+      return;
+    }
     // E-335: through the decoration grid where it can (the same list and flags); the full test otherwise.
     if (this._updateDecorationScreenGrid()) {
       if (this._decoOnGpu) this._dropGpuDecorations();
@@ -1433,6 +1439,57 @@ class ParticleWorker extends AbstractWorker {
     if (DecorationSpatial.head !== null) this._rememberDecorationScreen();
     this._decorationScreenProbe = (this._decorationScreenProbe + 1) & 15;
     if (this._decorationScreenProbe === 0) this._sampleDecorationScreenFlips();
+  }
+
+  /**
+   * E-203: whether the renderer draws every decoration from its copy on the GPU but the attached ones: no layer the
+   * decorations may be on is drawn elsewhere.
+   */
+  _gpuDrawsAllButAttached() {
+    return this._decoOnGpu && ((Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0) === 0;
+  }
+
+  /**
+   * E-203: the screen test over the attached decorations alone (the rest are the GPU's), as updateDecorationScreenVisibility
+   * tests them, in the snapshot's order. The grid's last-test flags are not kept: the next grid test runs whole.
+   */
+  _updateAttachedDecorationScreen() {
+    const visibleData = this.visibleDecorationsData;
+    if (!visibleData) return;
+    this._decoPrevKnown = false;
+    const list = this._attachedDecorationSnapshot;
+    const n = this._attachedDecorationSnapshotCount;
+    const bounds = n === 0 || !this.cameraData || !DecorationComponent.active ? null : this._decorationCameraBounds();
+    if (bounds === null || bounds === undefined) {
+      visibleData[0] = 0;
+      return;
+    }
+    const x = DecorationComponent.x;
+    const y = DecorationComponent.y;
+    const active = DecorationComponent.active;
+    const isItOnScreen = DecorationComponent.isItOnScreen;
+    const camZoom = bounds.zoom;
+    const cameraOffsetX = bounds.cameraOffsetX;
+    const cameraOffsetY = bounds.cameraOffsetY;
+    const minX = bounds.minX;
+    const maxX = bounds.maxX;
+    const minY = bounds.minY;
+    const maxY = bounds.maxY;
+    let visibleCount = 0;
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      if (!active[i]) continue;
+      const sx = x[i] * camZoom - cameraOffsetX;
+      const sy = y[i] * camZoom - cameraOffsetY;
+      if (sx > minX && sx < maxX && sy > minY && sy < maxY) {
+        isItOnScreen[i] = 1;
+        visibleData[1 + visibleCount] = i;
+        visibleCount++;
+      } else {
+        isItOnScreen[i] = 0;
+      }
+    }
+    visibleData[0] = visibleCount;
   }
 
   /**
@@ -1711,12 +1768,13 @@ class ParticleWorker extends AbstractWorker {
     if (!swayingInMemory(this, this._swayWasm)) return this._activeDecorationSnapshotCount;
     const epoch = DecorationPool.swayEpoch();
     if (this._swayingCopy !== this._decoSnapshotCopies || epoch !== this._swayingEpoch || epoch < 0) {
-      const snap = this._activeDecorationSnapshot;
+      // E-203: the GPU sways the ones it draws from its copy; where that is all but the attached, only those are walked.
+      const attachedOnly = this._gpuDrawsAllButAttached();
+      const snap = attachedOnly ? this._attachedDecorationSnapshot : this._activeDecorationSnapshot;
       const out = this._swayingDecorations;
       const sway = DecorationComponent.sway;
-      const count = this._activeDecorationSnapshotCount;
-      // E-203: the GPU sways the ones it draws from its copy.
-      const onGpu = this._decoOnGpu;
+      const count = attachedOnly ? this._attachedDecorationSnapshotCount : this._activeDecorationSnapshotCount;
+      const onGpu = this._decoOnGpu && !attachedOnly;
       const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
       let n = 0;
       for (let k = 0; k < count; k++) {
