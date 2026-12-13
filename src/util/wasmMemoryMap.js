@@ -773,8 +773,9 @@ export const DECAL_TABLE_SLOTS = 16;
 
 /**
  * The decal memory (E-76 W26, decalMemory.js): the RGBA tiles at byte 0, where every worker views them (as it
- * viewed the tiles' own SharedArrayBuffer), then the stamp kernel's scratch. `touched` is a byte per tile the
- * kernel sets when it stamps one; the particle worker publishes those as the tiles' dirty flags after the call.
+ * viewed the tiles' own SharedArrayBuffer), then the stamp kernel's scratch. `touched` is a u32 per tile, the
+ * rectangle the kernel's stamps changed there (decalTileRects.js, 0: none); the particle worker publishes those as the
+ * tiles' rectangles and dirty flags after the call (E-202b).
  * @param {number} tileBytes the tiles' bytes
  * @param {number} totalTiles
  * @param {number} textureBytes every decal texture's RGBA, each from a 64-byte line
@@ -783,7 +784,7 @@ export const DECAL_TABLE_SLOTS = 16;
 export function decalMemoryRegions(tileBytes, totalTiles, textureBytes, tilePixels) {
   return layoutRegions([
     { name: 'tiles', owner: 'particle writes; Pixi, main and logic read', bytes: tileBytes },
-    { name: 'touched', owner: 'particle', bytes: totalTiles },
+    { name: 'touched', owner: 'particle', bytes: totalTiles * 4 },
     { name: 'textures', owner: 'particle, read only', bytes: textureBytes },
     { name: 'stamps', owner: 'particle', bytes: DECAL_MAX_STAMPS * DECAL_STAMP_BYTES },
     // decalStamp.c's column map: two arrays of column_stride(tilePixels) u32.

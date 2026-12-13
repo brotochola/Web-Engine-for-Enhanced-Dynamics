@@ -226,6 +226,7 @@ export async function setupDecalKernel({ flags = 0 } = {}) {
         totalTiles: TOTAL_TILES,
         tilesRGBA: m.buffer,
         tilesDirty: new SharedArrayBuffer(TOTAL_TILES),
+        tilesRect: new SharedArrayBuffer(TOTAL_TILES * 4),
         stampRing: ring,
         textures,
         memory: m.memory,

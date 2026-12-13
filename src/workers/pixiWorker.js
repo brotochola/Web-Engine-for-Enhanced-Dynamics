@@ -597,6 +597,8 @@ class PixiRenderer extends AbstractWorker {
     this.decalsTilesDirty = null; // Uint8Array - dirty flags (0=clean, 1=modified)
     // E-272: the same flags four to a word, for the frame's count (an empty array of its class until decals bind).
     this._decalDirtyWords = new Uint32Array(0);
+    /** E-202b: each tile's rectangle changed since its last upload (decalTileRects.js), taken when the tile is claimed. */
+    this.decalsTilesRect = new Int32Array(0);
 
     // PIXI rendering
     this.decalTileContainer = null; // Container for the decal tiles' meshes
@@ -4197,6 +4199,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       });
       this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
       this._decalDirtyWords = new Uint32Array(data.decals.tilesDirty, 0, data.decals.tilesDirty.byteLength >> 2);
+      this.decalsTilesRect = new Int32Array(data.decals.tilesRect);
 
       // Create decal tile container (renders between background and entities). E-175: a render group, so the camera
       // moving it each frame moves the group's transform, not every tile's, and its batches are kept until a tile changes.

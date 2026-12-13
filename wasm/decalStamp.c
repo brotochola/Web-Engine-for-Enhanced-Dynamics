@@ -1,10 +1,10 @@
 /* Decal stamping (E-76 W26): Decal.stampToTileBuffers (src/core/decal.js) for a batch of
    stamps in one call, the pixel loop four pixels per vector. Every array is a byte offset into the decal
-   memory, through the table: the RGBA tiles, their dirty flags, the stamp records the caller writes from
+   memory, through the table: the RGBA tiles, their changed rectangles, the stamp records the caller writes from
    the drained ring, the textures they name, and a clip's column map as scratch. Arithmetic as the JS does
    it: the world and pixel geometry in double, its `| 0` as ToInt32, the sample positions accumulated in
-   the same order (a clip's columns once, then each row), and each tile's dirty flag stored atomically
-   after its pixels, once per stamp and tile as the JS stores it.
+   the same order (a clip's columns once, then each row), and each tile's rectangle grown by the clip it took, once per
+   stamp and tile where the JS stores its dirty flag (E-202b: Pixi uploads only that part of the tile).
 
    The blend is exact in 16-bit lanes. Normal: dst + (((f - dst) * a + 127) >> 8) is
    (dst * (256 - a) + f * a + 127) >> 8, and a + ((dstA * (255 - a) + 127) >> 8) is
@@ -16,7 +16,7 @@
    so the double product is exact and its truncation is (texAlpha * m) >> s, a u32 multiply and a shift.
    Any other alpha (a double from a local Decal.stamp, zero or negative, NaN, past 256/255 where the
    stores clamp) takes the scalar loop, which is the JS line for line. Returns the tiles stamped (one per
-   stamp and tile whose clip region is valid: the dirty-flag stores).
+   stamp and tile whose clip region is valid: the JS's dirty-flag stores).
 
    A turned stamp (its record's rotC, rotS not exactly 1, 0), or a mirrored one (a negative scale), goes to
    stamp_rotated instead, its own loop: every tile pixel whose centre falls inside the turned texture, sampled
@@ -30,7 +30,7 @@
 
 enum {
   T_TILES,       /* the RGBA tiles, tile after tile, tilePixels * tilePixels pixels each */
-  T_DIRTY,       /* a byte per tile, 1 once a stamp reached it */
+  T_DIRTY,       /* a u32 per tile: the rectangle the stamps reached since the caller cleared it (rect_word), 0 none */
   T_TILES_X,
   T_TILES_Y,
   T_TILE_PIXELS,
@@ -55,6 +55,32 @@ typedef struct {
   uint32_t pad;
 } Stamp;
 _Static_assert(sizeof(Stamp) == 72, "a stamp record is 72 bytes");
+
+/* A tile's changed rectangle as one word (E-202b), in units of 2^shift pixels (rect_shift: a unit index fits a byte):
+   bytes 255 - x0, 255 - y0, x1, y1 from the low one, the corners inclusive. Two rectangles' union is each byte's max, and
+   0 (x0 past x1) is no rectangle. The pixel range [x0, x1) x [y0, y1) is clamped into the tile, an empty one kept as
+   its first pixel (the tile is still reported, as the JS reports every tile a stamp's clip reaches). */
+INLINE uint32_t rect_shift(uint32_t tilePixels) {
+  uint32_t shift = 0;
+  while (((tilePixels - 1u) >> shift) > 255u) shift++;
+  return shift;
+}
+
+INLINE uint32_t rect_word(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t tilePixels, uint32_t shift) {
+  const int32_t last = (int32_t)tilePixels - 1;
+  x0 = x0 < 0 ? 0 : x0 > last ? last : x0;
+  y0 = y0 < 0 ? 0 : y0 > last ? last : y0;
+  x1 = x1 - 1 < x0 ? x0 : x1 - 1 > last ? last : x1 - 1;
+  y1 = y1 - 1 < y0 ? y0 : y1 - 1 > last ? last : y1 - 1;
+  return (255u - ((uint32_t)x0 >> shift)) | ((255u - ((uint32_t)y0 >> shift)) << 8) | (((uint32_t)x1 >> shift) << 16) |
+         (((uint32_t)y1 >> shift) << 24);
+}
+
+/* The tile's rectangle grown by `word`: each byte's max. */
+INLINE void rect_grow(uint32_t *rects, uint32_t tileIndex, uint32_t word) {
+  const v128_t grown = wasm_u8x16_max(wasm_i32x4_splat((int32_t)rects[tileIndex]), wasm_i32x4_splat((int32_t)word));
+  rects[tileIndex] = (uint32_t)wasm_i32x4_extract_lane(grown, 0);
+}
 
 /* ECMAScript ToInt32 (V8's DoubleToInt32): in range a truncation, else the low 32 bits. */
 INLINE int32_t js_to_int32(double x) {
@@ -383,9 +409,9 @@ INLINE void inside_span(int32_t *lo, int32_t *hi, double w0, double step, double
 /* A turned stamp: the turned texture's bounding box over the tiles; in each tile, every pixel of the box whose
    centre, turned back about the stamp's centre and divided by the scales, lands inside the texture takes that
    texel. The texel a pixel samples: its row's first sample (u0, v0) in double, rounded to float32, then
-   u0 + k * stepU in float32 along the row. Returns the tiles stamped (their dirty flags stored after their pixels, as
-   the upright loop does). */
-static uint32_t stamp_rotated(const Stamp *s, uint8_t *tiles, uint8_t *dirty, int32_t tilesX, int32_t tilesY,
+   u0 + k * stepU in float32 along the row. Returns the tiles stamped (each one's rectangle grown by the
+   box it walked, as the upright loop does). */
+static uint32_t stamp_rotated(const Stamp *s, uint8_t *tiles, uint32_t *rects, int32_t tilesX, int32_t tilesY,
                               uint32_t tilePixels, double tileSize, double worldToPixel, uint32_t scalarOnly) {
   const double worldX = s->x;
   const double worldY = s->y;
@@ -431,6 +457,7 @@ static uint32_t stamp_rotated(const Stamp *s, uint8_t *tiles, uint8_t *dirty, in
   const float stepU = (float)(c / (scaleX * worldToPixel));
   const float stepV = (float)(-sn / (scaleY * worldToPixel));
   const double pixels = (double)tilePixels;
+  const uint32_t rectShift = rect_shift(tilePixels);
 
   /* The vector rows' alpha, as stamp_tiles takes it for the upright vector loop. */
   const int simd = !scalarOnly && alpha > 0.0 && alpha * 255.0 < 256.0 && (double)(float)alpha == alpha;
@@ -494,7 +521,7 @@ static uint32_t stamp_rotated(const Stamp *s, uint8_t *tiles, uint8_t *dirty, in
           turned_row_simd(tex, texW, texWf, texHf, row, kLo, kHi, u0, v0, stepU, stepV, tint, m, shift, 0);
         }
       }
-      __atomic_store_n(dirty + tileIndex, (uint8_t)1, __ATOMIC_SEQ_CST);
+      rect_grow(rects, tileIndex, rect_word(x0, (int32_t)firstY, (int32_t)endX, (int32_t)endY, tilePixels, rectShift));
       stamped++;
     }
   }
@@ -505,7 +532,7 @@ __attribute__((export_name("stamp_tiles")))
 uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double resolution) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   uint8_t *tiles = (uint8_t *)(uintptr_t)t[T_TILES];
-  uint8_t *dirty = (uint8_t *)(uintptr_t)t[T_DIRTY];
+  uint32_t *rects = (uint32_t *)(uintptr_t)t[T_DIRTY];
   const int32_t tilesX = (int32_t)t[T_TILES_X];
   const int32_t tilesY = (int32_t)t[T_TILES_Y];
   const uint32_t tilePixels = t[T_TILE_PIXELS];
@@ -515,13 +542,14 @@ uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double res
   uint32_t *mask = (uint32_t *)(uintptr_t)(t[T_COLUMNS] + column_stride(cap) * 4);
   const uint32_t scalarOnly = t[T_FLAGS] & F_SCALAR;
   const double worldToPixel = (double)tilePixels / tileSize;
+  const uint32_t rectShift = rect_shift(tilePixels);
   uint32_t stamped = 0;
 
   for (uint32_t k = 0; k < count; k++) {
     const Stamp *s = rec + k;
     /* Mirrored too (a negative scale): the loop below walks a picture from its left and top edges, rightwards and down. */
     if (!(s->rotS == 0.0f && s->rotC == 1.0f) || s->scaleX < 0.0 || s->scaleY < 0.0) {
-      stamped += stamp_rotated(s, tiles, dirty, tilesX, tilesY, tilePixels, tileSize, worldToPixel, scalarOnly);
+      stamped += stamp_rotated(s, tiles, rects, tilesX, tilesY, tilePixels, tileSize, worldToPixel, scalarOnly);
       continue;
     }
     const double worldX = s->x;
@@ -624,8 +652,8 @@ uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double res
                         srcXStart, srcYStart, stepX, stepY, tintR, tintG, tintB, alpha, multiply);
           }
         }
-        /* B-03: after every pixel of this tile, a single atomic step (Atomics.store in the JS). */
-        __atomic_store_n(dirty + tileIndex, (uint8_t)1, __ATOMIC_SEQ_CST);
+        /* The caller publishes the rectangles and the dirty flags after the call (flushDecalStamps). */
+        rect_grow(rects, tileIndex, rect_word(dstStartX, dstStartY, dstEndX, dstEndY, tilePixels, rectShift));
         stamped++;
       }
     }

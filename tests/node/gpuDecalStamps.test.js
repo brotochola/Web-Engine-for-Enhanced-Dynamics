@@ -354,7 +354,7 @@ test('the particle worker\'s tick stamps them into the tiles, exactly as the sam
         gpuParticles: GpuParticles.getSerializableData(),
         decals: {
           enabled: true, tileSize: TILE, tilePixelSize: TILE, resolution: 1, tilesX: 4, tilesY: 4, totalTiles: 16, tilesRGBA: m.buffer,
-          tilesDirty: new SharedArrayBuffer(16), stampRing: null, textures, memory: m.memory, memoryLayout: m.layout,
+          tilesDirty: new SharedArrayBuffer(16), tilesRect: new SharedArrayBuffer(64), stampRing: null, textures, memory: m.memory, memoryLayout: m.layout,
         },
       },
     });

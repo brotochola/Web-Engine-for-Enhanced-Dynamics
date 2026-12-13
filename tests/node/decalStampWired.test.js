@@ -58,6 +58,7 @@ async function bootWorker() {
         totalTiles: TOTAL_TILES,
         tilesRGBA: m.buffer,
         tilesDirty: dirty,
+        tilesRect: new SharedArrayBuffer(TOTAL_TILES * 4),
         stampRing: ring,
         textures: { ...textures, [LOOSE]: loose },
         memory: m.memory,

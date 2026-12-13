@@ -477,6 +477,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           totalTiles: scene.decalsTotalTiles,
           tilesRGBA: scene.buffers.decalsTilesRGBA,
           tilesDirty: scene.buffers.decalsTilesDirty,
+          tilesRect: scene.buffers.decalsTilesRect,
           stampRing: scene.buffers.decalStampRing,
           // SST-10: each decal texture's size only: its pixels are in the decal memory (W26), and a copy of every
           // frame's RGBA was structured-cloned into every worker's init.

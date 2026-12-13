@@ -40,7 +40,7 @@ async function boot() {
     extra: {
       decals: {
         enabled: true, tileSize: TILE, tilePixelSize: TILE, resolution: 1, tilesX: 2, tilesY: 2, totalTiles: 4,
-        tilesRGBA: m.buffer, tilesDirty: new SharedArrayBuffer(4), stampRing: ring, textures,
+        tilesRGBA: m.buffer, tilesDirty: new SharedArrayBuffer(4), tilesRect: new SharedArrayBuffer(16), stampRing: ring, textures,
         memory: m.memory, memoryLayout: m.layout,
       },
     },

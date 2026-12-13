@@ -90,6 +90,19 @@ export function writeRgba8Layers(renderer, source, data, px, layer, layers) {
   );
 }
 
+/** E-202b: `data` (w x h rgba8unorm, rows one after another) into layer `layer` of the source's array texture at (x, y). */
+export function writeRgba8Rect(renderer, source, data, layer, x, y, w, h) {
+  const device = renderer?.gpu?.device;
+  const gpuTex = source?._gpuData?.[renderer?.uid]?.gpuTexture;
+  if (!device || !gpuTex || !data || w < 1 || h < 1) return;
+  device.queue.writeTexture(
+    { texture: gpuTex, origin: { x, y, z: layer } },
+    data,
+    { bytesPerRow: w * RGBA8_BYTES, rowsPerImage: h },
+    { width: w, height: h, depthOrArrayLayers: 1 }
+  );
+}
+
 function attachGpuData(source, uid, gpuTexture, textureView) {
   source._gpuData[uid] = {
     gpuTexture,

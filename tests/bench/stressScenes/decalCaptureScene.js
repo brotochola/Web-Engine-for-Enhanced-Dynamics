@@ -17,7 +17,7 @@ function query(name, fallback) {
 /**
  * E-552: a still floor of seeded blood decals over the whole world, for byte-for-byte captures (compareCaptures.mjs).
  * `?resolution=` decalsResolution (2: 512 px tiles, so the stamped tiles take several array chunks), `?zoom=` the
- * camera's zoom, `?backend=` webgl or webgpu.
+ * camera's zoom, `?backend=` webgl or webgpu, `?perTick=` the stamps a tick (decalCaptureDriver.js).
  */
 export class DecalCaptureScene extends Scene {
   static config = {
