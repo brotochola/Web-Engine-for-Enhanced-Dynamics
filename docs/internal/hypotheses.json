@@ -15899,7 +15899,7 @@
     {
       "id": "N-185",
       "title": "The G-buffer entity ids repeat every 65 535 entities: two such entities skip each other's shadow in the maps and count each other's heights in the self-shadow",
-      "status": "parked",
+      "status": "kept",
       "statusText": "reported 2026-11-15 by the second round's agents (dx/light3d); backlog",
       "date": "2026-11-15",
       "area": "render",
@@ -15914,7 +15914,8 @@
       ],
       "records": [
         "R-1315",
-        "R-1959"
+        "R-1959",
+        "R-2700"
       ]
     },
     {
@@ -55225,6 +55226,19 @@
       "title": "Decals on the GPU: the CPU stamp must stay for getColor and saves; up to 1 ms of an idle Pixi worker to win",
       "verdict": "parked",
       "text": "Premise on today's code (src, headless, traces; GPU on the GTX 1650, WebGL). decalBlitStressScene (1024 stamps a tick): particle worker 1.91 ms a frame, wasm stamp_tiles 82 % of it (about 1.5 ms); Pixi 1.22 ms with decal work about 0.4 ms (premultiply, upload, instances); GPU tile draws 1.80 ms. decalStampStressScene: particle 2.65 ms (stamp_tiles about 2.5 ms), Pixi 1.57 ms with about 1 ms of decal work (1.6 MB uploaded a frame); GPU tile draw 1.40 ms at idle clocks. Every owner is under the 6 ms floor at 60 fps, in scenes built only to flood decals.\nThe CPU stamp cannot leave: the synchronous public Decal.getColor(x, y) and saves (Decal.packSnapshot) read the CPU tiles. GPU stamping would do the work twice and save only Pixi's premultiply and upload (0.4-1 ms of an idle Pixi worker); the GPU time is the tile drawing, which stays. Winning the particle worker's 1.5-2.5 ms needs an async getColor and a save readback (an API change). Stays parked, as R-1958."
+    },
+    {
+      "id": "R-2700",
+      "date": "2026-12-13",
+      "time": "05:01",
+      "timeFrom": "recorded",
+      "title": "G-buffer ids up to 2^20 entities: distinct through every map and march, pictures equal, GPU level",
+      "verdict": "kept",
+      "text": "Fixed (b9f5a69b, knobs 7d4ca9a8, merged bf818ef9). The G-buffer id is entity + 1 up to MAX_ENTITIES_U32 (2^20 - 1): the low 16 bits keep (e % 65535) + 1 (never 0), the high part floor(e / 65535) rides in the band lane (band + high*256, shaders read band mod 256) and in the statics lane (word | high << 24, gpuPack.c, wasm rebuilt); the ids map puts id bits 16-19 in B bits 1-4; shadow maps (sun, lamp, lathe, column, volume) through mapTexelIds(): with 32-bit ids, bits 16-19 go into G's low nibble (opacity 16 steps), with 16-bit ids the texels are as before. Light pass WIDEIDS blocks chosen by lightingSource's wideIds; the narrow text is byte-identical across 256 flag combinations.\nTest: tests/node/gbufWideIds.test.js runs the shader functions on RGBA8 texels for both backends: entities 5, 5+65535, 5+65536, 65534, 65535, 131070 and 2^20-2 stay distinct through G-buffer, ids map, map texels, sun and lamp taps and both self-shadow marches.\nPictures: compareCaptures vs main, GTX 1650 (Chrome) and Radeon (Chromium), WebGL and WebGPU: dxCaptureScene hours 22 and 12 and ids32, lampShadowStressScene still=1 volumes=8 walkers=500 (lamp map 63 947 texels): 0 px and 0 texels differ. With ids32=1 the canvas differs by at most 1/255 on under 1 000 px (16-step opacity).\nGPU ms (lampShadowStress, GTX 1650 WebGL, 4+4): frame 2.65 -> 2.58, light pass 0.571 -> 0.561, lamp map 0.435 -> 0.447: noise. gpuPassAbab colorDepth: GTX WebGL 1.582 -> 1.578, WebGPU 1.561 -> 1.562; Radeon WebGL 2.668 -> 2.658, WebGPU 3.536 -> 3.544.\nLeft: walls (OL-4 edge code) still compare only the low 16 bits; gpuPassAbab's gbufferMrt and sunMap cases do not compile on main (texture overload, undeclared weedTurnCode).",
+      "commits": [
+        "b9f5a69b",
+        "7d4ca9a8"
+      ]
     }
   ],
   "leads": [
