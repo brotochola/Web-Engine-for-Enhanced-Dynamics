@@ -104,6 +104,8 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinDeg
       heightScale: g.maps.heightScale ?? 1,
     });
     if (texels === null) continue;
+    // E-461: each frame's highest height in its window (the twin's units), which the lamps' columns test on the CPU.
+    if (g.maps.heightImg) for (const d of g.members) d.mapsPeak = peakHeightUnits(texels, gw, (d.sourceX | 0) - g.x0, (d.sourceY | 0) - g.y0, d.sourceRect.w, d.sourceRect.h);
     const words = texelWords({ data: texels });
     const key = `${gw}x${gh}:${hashTexels(words, gw, 0, 0, gw, gh)}`;
     const same = byTexels.get(key);
@@ -156,6 +158,22 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinDeg
     for (const d of g.members) d.mapsAt = { x: x + (d.sourceX | 0), y: y + (d.sourceY | 0) };
   }
   return { texels, width, height };
+}
+
+/**
+ * E-461: the highest height (R·256 + G, the twin's units: spriteMaps.js HEIGHT_UNITS a px) of a heightAndNormal rectangle's
+ * texels in the `w` x `h` part at (x, y) of a `width` texels wide one.
+ */
+export function peakHeightUnits(texels, width, x, y, w, h) {
+  let peak = 0;
+  for (let j = y; j < y + h; j++) {
+    for (let i = x; i < x + w; i++) {
+      const at = (j * width + i) * 4;
+      const z = texels[at] * 256 + texels[at + 1];
+      if (z > peak) peak = z;
+    }
+  }
+  return peak;
 }
 
 /** The part a frame says it draws, when it says a name and a whole pixel (a sheet's json is anybody's); else null. */

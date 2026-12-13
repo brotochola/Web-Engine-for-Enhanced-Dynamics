@@ -347,6 +347,43 @@ test('E-379: a columns pass draws the rows that cast columns for its light, a la
   assert.deepEqual([0, 1, 2, 3].map((i) => small[i * F]), [1, 2, 2, 2]);
 });
 
+// E-461: the lamps' columns' ceiling half draws only the rows that may stand above their lamp, put first in their order.
+test('lamp columns: the rows that may reach above their lamp go first, the ceiling draws only them', async () => {
+  const { compactKeyedColumnRows, partitionLampCeilingRows } = await import('../../src/render/sunShadowMap.js');
+  const F = GPU_KEYED_STAMP_FLOATS;
+  const L = 12;
+  // One render (a contact, a height map), 100 x 80 px, its highest point 40 px.
+  const lut = new Float32Array(L);
+  lut.set([100, 80, 0, 0, 1, 1, 0, 0, 100, 80, -11, 0]);
+  const peaks = new Float32Array([40]);
+  // Two lamps: tile 0 at 70 px, tile 1 at 30 px; tile 2 casts nothing.
+  const tiles = new Float32Array(12);
+  tiles.set([0, 0, 70, 200, 0, 0, 30, 200, 0, 0, 0, 0]);
+  // Rows: x (to know it back), y, the key, frame 0 (the slot's), height scale, offsets, z; the light vec4 (z: tile + 1).
+  const specs = [[0, 1, 0], [1, 1, 0], [0, 2, 0], [0, 1, 80], [1, 0.5, 0], [2, 1, 0]];
+  const src = new Float32Array(specs.length * F);
+  const statics = new Float32Array(specs.length * 3);
+  specs.forEach(([tile, scale, z], i) => {
+    src.set([i, 0, i, 0, 1, 0, 0, z], i * F);
+    src[i * F + GPU_KEYED_STAMP_FLOATS - 2] = tile + 1;
+    statics.set([0, 1, scale], i * 3);
+  });
+  // Under lamp 0 (70 px) the render at scale 1 (40 px) cannot reach it; at scale 2 (80 px) it can; lifted by 80 it can;
+  // under lamp 1 (30 px) 40 px can, 20 px cannot; tile 2 casts nothing.
+  const out = new Float32Array(16 * F);
+  const blocks = new Float32Array(16 * 4);
+  const n = compactKeyedColumnRows(src, specs.length, F, statics, lut, L, 1, out, blocks, null, peaks, tiles);
+  assert.equal(n, 6);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => blocks[i * 4 + 3]), [0, 1, 1, 1, 0, 0]);
+  const up = partitionLampCeilingRows(out, blocks, n, F, new Float32Array(16 * F), new Float32Array(16 * 4));
+  assert.equal(up, 3);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => out[i * F]), [1, 2, 3, 0, 4, 5], 'each part in its own order');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => blocks[i * 4 + 3]), [1, 1, 1, 0, 0, 0]);
+  // Without the frames' heights every row may reach the ceiling, as before.
+  const all = compactKeyedColumnRows(src, specs.length, F, statics, lut, L, 1, out, blocks, null, new Float32Array([Infinity]), tiles);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => blocks[i * 4 + 3]).slice(0, all), [1, 1, 1, 1, 1, 0]);
+});
+
 // N-317: the map reaches past the screen as far as the tallest point's ray lands from the point as drawn.
 test('the sun map margins: below at noon by the tallest point rise, above for long shadows up the screen, aside', () => {
   const out = new Float64Array(4);
@@ -409,7 +446,13 @@ test("a columns pass's ring slots are STATIC buffers on WebGL, plain ones on Web
       assert.equal(attrs.aQuad, undefined, 'the grid, not the card quad');
       assert.equal(attrs.aCell.buffer, columns.grid);
       assert.equal(slot.host.children.length, ceiling ? 2 : 1);
-      if (ceiling) assert.equal(slot.host.children[1].geometry, slot.mesh.geometry, 'the ceiling draws the same slot');
+      if (ceiling) {
+        // E-461: the same slot's buffers, its own instance count (the rows that may reach above their lamp).
+        const ceil = slot.host.children[1].geometry;
+        assert.equal(ceil, slot.ceilGeometry);
+        assert.notEqual(ceil, slot.mesh.geometry);
+        for (const name of Object.keys(attrs)) assert.equal(ceil.attributes[name].buffer, attrs[name].buffer, `the ceiling's ${name}`);
+      }
       slot.dispose();
     }
   }

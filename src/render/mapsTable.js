@@ -13,6 +13,8 @@
  * left) and every frame these marks (flags).
  */
 
+import { HEIGHT_UNITS } from './spriteMaps.js';
+
 /** The frame has a window in the twin page (its texels say where it has a map: twinTexel.js twinPresent). */
 export const MAPS_TWIN = 1;
 /** Its sheet has a height map: the twin's heights are the pixels' heights above the floor. */
@@ -48,17 +50,21 @@ export function mapsTableLayout(count, maxRows = MAPS_TABLE_MAX_ROWS) {
 /**
  * The table's texels for an atlas's textures, at the layout mapsTableLayout gives; the slots past them stay 0.
  * @param {import('../core/atlas/atlasTables.js').AtlasTables | null} atlas null: a table of nothing
- * @returns {{ data: Float32Array, width: number, height: number, mapped: number, heights: number }} mapped: the textureIds
- *   with a window; heights: those marked MAPS_HEIGHTS (E-500: with none, no instance's frame has heights)
+ * @returns {{ data: Float32Array, width: number, height: number, mapped: number, heights: number, peaks: Float32Array }}
+ *   mapped: the textureIds with a window; heights: those marked MAPS_HEIGHTS (E-500: with none, no instance's frame has
+ *   heights); peaks (E-461, on the CPU only): each textureId's highest height in px (Infinity where the atlas does not say)
  */
 export function packMapsTable(atlas) {
   const n = atlas === null ? 0 : atlas.textureCount;
   const { width, height } = mapsTableLayout(n);
   const data = new Float32Array(width * height * 4);
+  const peaks = new Float32Array(n);
+  const peakOf = atlas !== null && atlas.mapsPeak ? atlas.mapsPeak : null;
   let mapped = 0;
   let heights = 0;
   for (let t = 0; t < n; t++) {
     const frame = atlas.textureFrame[t];
+    peaks[t] = peakOf !== null ? peakOf[frame] / HEIGHT_UNITS : Infinity;
     const marks = atlas.flags[frame] & MAPS_MARKS;
     if (marks === 0) continue;
     data[t * 4 + 2] = marks;
@@ -68,7 +74,7 @@ export function packMapsTable(atlas) {
     mapped++;
     if ((marks & MAPS_HEIGHTS) !== 0) heights++;
   }
-  return { data, width, height, mapped, heights };
+  return { data, width, height, mapped, heights, peaks };
 }
 
 /** A size rounded up to an even number of texels (E-497's half resolution). */

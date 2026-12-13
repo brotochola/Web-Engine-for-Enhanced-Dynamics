@@ -94,6 +94,7 @@ function writeFrame(c, frame) {
   if (mapsAt !== null) {
     c.mapsAt[f * 2] = mapsAt.x;
     c.mapsAt[f * 2 + 1] = mapsAt.y;
+    c.mapsPeak[f] = frame.mapsPeak;
     // DX-RELIEF: a relief map counts where there is no height map.
     flags |= F.TWIN | (maps.heightImg ? F.HEIGHTS : maps.reliefImg ? F.RELIEF : 0);
   }
@@ -148,6 +149,7 @@ export function packedTables({ sheets, animations, size, pages, mapsSize, mapsFo
     solidTexels: new Uint32Array(n),
     solidRect: new Uint16Array(n * 4),
     mapsAt: new Uint16Array(n * 2),
+    mapsPeak: new Uint16Array(n),
     frameName: Uint32Array.from(frames, ({ name }) => names.indexOf(name)),
   };
   for (const frame of frames) writeFrame(columns, frame);

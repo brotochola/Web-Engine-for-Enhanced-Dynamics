@@ -118,6 +118,8 @@ test('the twin page holds each frame\'s maps in a window of its own, padded and 
   const heightAt = (x, y) => ((at(x, y)[0] << 8) | at(x, y)[1]) / HEIGHT_UNITS;
   const [a, b, none] = frames;
   assert.equal(none.mapsAt, null, 'a texture without maps has no window');
+  // E-461: each frame's highest height in its own window, in the twin's units.
+  assert.deepEqual([a.mapsPeak, b.mapsPeak, none.mapsPeak], [2 * HEIGHT_UNITS, 5 * HEIGHT_UNITS, 0]);
   for (const [d, z, w, h] of [[a, 2, 4, 2], [b, 5, 2, 2]]) {
     assert.ok(d.mapsAt.x >= TWIN_PAD && d.mapsAt.y >= TWIN_PAD, 'padded from the page\'s edges');
     assert.equal(d.mapsAt.x % 2, 0, 'at an even texel');

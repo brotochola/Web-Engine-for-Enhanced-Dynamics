@@ -83,6 +83,9 @@ export class AtlasTables {
     this.solidTexels = data.solidTexels;
     this.solidRect = data.solidRect;
     this.mapsAt = data.mapsAt;
+    // E-461: each frame's highest height in its window (the twin's units; spriteMaps.js HEIGHT_UNITS a px); null in a
+    // bake made before it (the lamps' columns then draw every row in the ceiling's half, as before).
+    this.mapsPeak = data.mapsPeak ?? null;
     this.frameName = data.frameName;
     // The few frames with a footprint and with a lathe profile, in order, and the rows their textures hold.
     this.footprintFrame = data.footprintFrame;
