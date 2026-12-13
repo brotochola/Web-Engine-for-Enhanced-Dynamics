@@ -1253,9 +1253,6 @@ class PreRenderWorker extends AbstractWorker {
 
         // One-shot cap warnings. These are only checked on truncation paths.
         this._warnedVisibleLightsCap = false;
-        this._warnedShadowCastingLightsCap = false;
-        this._warnedShadowRenderQueueCap = false;
-        this._warnedShadowSpriteCap = false;
         this._warnedVisibilityPolygonLightCap = false;
         this._warnedVisibilityPolygonOccluderCap = false;
         this._warnedVisibilityGatherColumns = false;
@@ -1303,7 +1300,6 @@ class PreRenderWorker extends AbstractWorker {
         this._wallLampX = EMPTY_F64;
         this._wallLampY = EMPTY_F64;
         this._wallLampR = EMPTY_F64;
-        this._wallRowsKept = 0;
         // OL-10: where a rows' header holds the frame's signature, and the count that signs a frame with a row of no
         // signature (never two alike).
         this._wallSignatureAt = 0;
@@ -5123,7 +5119,6 @@ class PreRenderWorker extends AbstractWorker {
         const lampX = this._wallLampX;
         const lampY = this._wallLampY;
         const lampR = this._wallLampR;
-        let rowsKept = 0;
         const rowFloats = this._wallRowFloats;
         const rowCap = this._wallRowVerts;
         let rowsWritten = 0;
@@ -5343,7 +5338,6 @@ class PreRenderWorker extends AbstractWorker {
                         frameLo = Math.imul(frameLo ^ (frameLo >>> 15) ^ rowSigLo, 0x9e3779b1);
                         frameHi = Math.imul(((frameHi << 5) | (frameHi >>> 27)) ^ rowSigHi ^ lightIdx, 0x85ebca77);
                         rowsWritten++;
-                        rowsKept++;
                         continue;
                     }
                 } else {
@@ -5440,7 +5434,6 @@ class PreRenderWorker extends AbstractWorker {
         }
 
         rowsBuf.header[0] = rowsWritten;
-        this._wallRowsKept = rowsKept;
         if (li < lightCount && !this._warnedVisibilityPolygonLightCap) {
             // The rows ran out with lamps left: those get none, and no wall stops them this frame.
             this._warnOnce(
