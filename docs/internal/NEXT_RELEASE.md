@@ -1186,3 +1186,8 @@ Before it:
   of the way to the sound's `radius` (new key, default 3000), 0 at it. Before, a sound was equally loud anywhere on
   screen and faded to 0 one screen width outside it; now one near the edge of the screen is about half as loud as one
   in the middle, and a near shot is heard over far ones. The pan is 0.7 at the screen's edge (was about 0.33).
+- **Living voices** (AU-5). `play` returns a voice; `stopVoice` replaces `stopSlot` (gone, no alias), and
+  `follow(voice, entity)`, `moveVoice`, `setVoiceVolume` and `setVoicePitch` are new. A voice with a place is heard from
+  the camera every audio block, not only when it starts; a followed entity's place is read by the mixer from shared
+  memory (no logic work). Every stop fades out in one block (2.7 ms) instead of cutting (a click). A loop out of earshot
+  keeps its voice and sounds when the camera arrives; before, `play` returned -1 for it.

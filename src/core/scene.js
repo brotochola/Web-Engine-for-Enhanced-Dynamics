@@ -2776,6 +2776,8 @@ class Scene extends SceneCore {
     this._inputChain = this.buffers?.frameChain ? new Int32Array(this.buffers.frameChain) : null;
     const totals = this.buffers?.frameTotals ? bindFrameTotals(this.buffers.frameTotals) : null;
     const mainSlot = frameClockSlot('main');
+    // AU-5: the mixer reads a followed entity's place from the same arrays the workers write.
+    SoundManager._attachEntities(Transform.x, Transform.y, Transform.z, Messages.spawnGen);
     const loop = (currentTime) => {
       // E-24. Publish the display frame before any worker of this vsync is
       // expected to stamp, including while the scene is paused, so a paused
@@ -2838,6 +2840,9 @@ class Scene extends SceneCore {
         Mouse.wheel = 0;
         this._framePaused = true;
       }
+
+      // AU-5: where the ear is this frame, for the voices with a place.
+      SoundManager._writeEar();
 
       // DebugUI reads mainFPS from this field
 

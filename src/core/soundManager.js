@@ -15,11 +15,15 @@
 //     +5 loop    (Int32)   0=once 1=loop
 //     +6 cursor  (Float32) fractional sample position (worklet writes)
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
+//   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame), then each slot's voice (VOICE_STRIDE):
+//     +0 uses (Int32: the slot's plays so far; a voice handle carries it), +1 flags (VOICE_SPATIAL | STOPPING | FOLLOW),
+//     +2 x, +3 y, +4 z, +5 radius, +6 volume before the distance (Float32), +7 followed entity, +8 its generation (Int32)
 
 import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
 import { spinPause } from '../util/spinPause.js';
+import { Messages } from './messages.js';
 import {
   DEFAULT_SOUND_RADIUS,
   parseSoundDeclarations,
@@ -51,10 +55,12 @@ function pitchDrawInto(out, at) {
 // E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the sound's volume, 4 and 5
 // its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9 its height: what play() was
 // given; 8 the spatial gain; 10 where the slot's cursor starts (AU-3: below 0, a start later in the frame); 11 the
-// sound's radius (AU-4). No double crosses a call on play's path: the slot writers once built a closure over their arguments per
+// sound's radius (AU-4); 12, 13 scratch for the pan's screen point. No double crosses a call on play's path: the slot writers once built a closure over their arguments per
 // play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a callee it leaves out or stored in a
 // scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
-const PLAY_F = new Float64Array(12);
+const PLAY_F = new Float64Array(14);
+/** _writeEar's scratch: the ear's world point and three points the camera projects (the pan's two axes). */
+const EAR_F = new Float64Array(8);
 const INF = Infinity;
 
 /**
@@ -85,6 +91,18 @@ export class SoundManager {
   static STATE_FREE = 0;
   static STATE_PLAYING = 1;
   static STATE_CLAIMING = 2;
+
+  // AU-5: the ear and the voices, after the slots (layout at the top of this file).
+  static EAR_WORDS = 8;
+  static VOICE_STRIDE = 10;
+  /** A voice is (uses << VOICE_SLOT_BITS) | slot. */
+  static VOICE_SLOT_BITS = 13;
+  static VOICE_SPATIAL = 1;
+  static VOICE_STOPPING = 2;
+  static VOICE_FOLLOW = 4;
+  /** Words of the ear, then of slot 0's voice, in the slot buffer (0: the buffer has none). */
+  static _earBase = 0;
+  static _voiceBase = 0;
 
   // Slot SAB views (shared between workers and main thread)
   static _sab = null;
@@ -286,12 +304,21 @@ export class SoundManager {
   /** The slot buffer for maxSlots voices, zeroed, its slot count in word 0. */
   static _makeSlotSab(maxSlots) {
     this._maxSlots = maxSlots;
-    const sabBytes = (this.HEADER_SIZE + maxSlots * this.SLOT_SIZE) * 4;
-    this._sab = new SharedArrayBuffer(sabBytes);
+    const words = this.HEADER_SIZE + maxSlots * (this.SLOT_SIZE + this.VOICE_STRIDE) + this.EAR_WORDS;
+    this._sab = new SharedArrayBuffer(words * 4);
     this._i32 = new Int32Array(this._sab);
     this._f32 = new Float32Array(this._sab);
     this._i32.fill(0);
     Atomics.store(this._i32, 0, maxSlots);
+    this._bindVoices();
+  }
+
+  /** AU-5: where the ear and the voices start in the slot buffer, or 0 where it has none. */
+  static _bindVoices() {
+    const ear = this.HEADER_SIZE + this._maxSlots * this.SLOT_SIZE;
+    const ok = this._i32 && this._i32.length >= ear + this.EAR_WORDS + this._maxSlots * this.VOICE_STRIDE;
+    this._earBase = ok ? ear : 0;
+    this._voiceBase = ok ? ear + this.EAR_WORDS : 0;
   }
 
   /**
@@ -614,6 +641,7 @@ export class SoundManager {
     this._i32 = new Int32Array(config.sab);
     this._f32 = new Float32Array(config.sab);
     this._maxSlots = config.maxSlots || this._i32[0] || AUDIO_DEFAULTS.maxSlots;
+    this._bindVoices();
   }
 
   /**
@@ -767,10 +795,12 @@ export class SoundManager {
    * declared sound it plays (its minimum time between plays applies), or -1.
    */
   static _playAssetIn(assetId, loop, channelIndex, sound) {
-    if (!this._computeSpatial()) return -1;
+    // AU-5: a loop out of earshot keeps its slot and its place in the recording (silent, no mixing) and sounds when the
+    // camera comes; a one-shot there is not played.
+    if (!this._computeSpatial() && loop !== 1) return -1;
     const f = PLAY_F;
     const finalVolume = f[3] * f[8];
-    if (!(finalVolume > 0)) return -1;
+    if (!(finalVolume > 0) && loop !== 1) return -1;
     f[0] = finalVolume;
     const i32 = this._i32;
     if (!i32 || (loop !== 1 && Atomics.load(SoundTable.contextStopped, 0) !== 0)) return -1;
@@ -784,7 +814,93 @@ export class SoundManager {
       pitchDrawInto(f, 10);
       f[10] = -f[10] * SPREAD_FRAMES * f[1];
     }
-    return this._writeSlot(assetId, loop === 1, channelIndex);
+    const slot = this._writeSlot(assetId, loop === 1, channelIndex);
+    return slot < 0 ? -1 : this._voiceOfSlot(slot);
+  }
+
+  /** AU-5: the voice now in `slot` (its uses and the slot), or the slot itself where the buffer has no voices. */
+  static _voiceOfSlot(slot) {
+    const vb = this._voiceBase;
+    if (vb === 0) return slot;
+    return (this._i32[vb + slot * this.VOICE_STRIDE] << this.VOICE_SLOT_BITS) | slot;
+  }
+
+  /** AU-5: the slot `voice` still plays in, or -1 (an old voice: the slot plays another since, or nothing). */
+  static _slotOfVoice(voice) {
+    const i32 = this._i32;
+    if (!i32 || !(voice >= 0)) return -1;
+    const slot = voice & ((1 << this.VOICE_SLOT_BITS) - 1);
+    if (slot >= this._maxSlots) return -1;
+    if (Atomics.load(i32, this.HEADER_SIZE + slot * this.SLOT_SIZE) !== this.STATE_PLAYING) return -1;
+    const vb = this._voiceBase;
+    if (vb !== 0 && i32[vb + slot * this.VOICE_STRIDE] !== voice >>> this.VOICE_SLOT_BITS) return -1;
+    return slot;
+  }
+
+  /**
+   * AU-5: stop a voice (what play returned). It fades out in a few ms; an old voice does nothing. Where the buffer has
+   * no voices (no mixer to fade it), it stops at once.
+   */
+  static stopVoice(voice) {
+    const slot = this._slotOfVoice(voice);
+    if (slot < 0) return;
+    this._stopSlotFaded(slot);
+  }
+
+  static _stopSlotFaded(slot) {
+    const vb = this._voiceBase;
+    if (vb === 0) {
+      Atomics.store(this._i32, this.HEADER_SIZE + slot * this.SLOT_SIZE, this.STATE_FREE);
+      this._noteReleased();
+      return;
+    }
+    Atomics.or(this._i32, vb + slot * this.VOICE_STRIDE + 1, this.VOICE_STOPPING);
+  }
+
+  /** AU-5: a voice's volume from now on (before the distance, for one with a place); ramped by the mixer. */
+  static setVoiceVolume(voice, volume) {
+    const slot = this._slotOfVoice(voice);
+    if (slot < 0) return;
+    const v = volume > 0 ? (volume < 1 ? +volume : 1) : 0;
+    this._f32[this.HEADER_SIZE + slot * this.SLOT_SIZE + 4] = v;
+    if (this._voiceBase !== 0) this._f32[this._voiceBase + slot * this.VOICE_STRIDE + 6] = v;
+  }
+
+  /** AU-5: a voice's playback rate from now on (0.25 to 4). */
+  static setVoicePitch(voice, rate) {
+    const slot = this._slotOfVoice(voice);
+    if (slot < 0) return;
+    this._f32[this.HEADER_SIZE + slot * this.SLOT_SIZE + 2] = rate > 0.25 ? (rate < 4 ? +rate : 4) : 0.25;
+  }
+
+  /** AU-5: move a voice to a place in the world (it stops following its entity, if it did). */
+  static moveVoice(voice, x, y, z = 0) {
+    const slot = this._slotOfVoice(voice);
+    const vb = this._voiceBase;
+    if (slot < 0 || vb === 0 || !(x === x) || !(y === y)) return;
+    const v = vb + slot * this.VOICE_STRIDE;
+    const f32 = this._f32;
+    f32[v + 2] = x;
+    f32[v + 3] = y;
+    f32[v + 4] = z === z ? z : 0;
+    const i32 = this._i32;
+    i32[v + 1] = (i32[v + 1] & ~this.VOICE_FOLLOW) | this.VOICE_SPATIAL;
+  }
+
+  /**
+   * AU-5: the voice follows entity `entityIndex` (its Transform x, y and z, read by the mixer every block). When the
+   * entity despawns, a loop fades out and a one-shot ends where it was.
+   */
+  static follow(voice, entityIndex) {
+    const slot = this._slotOfVoice(voice);
+    const vb = this._voiceBase;
+    const e = entityIndex | 0;
+    if (slot < 0 || vb === 0 || e < 0) return;
+    const v = vb + slot * this.VOICE_STRIDE;
+    const i32 = this._i32;
+    i32[v + 7] = e;
+    i32[v + 8] = Messages.generationOf(e);
+    i32[v + 1] |= this.VOICE_SPATIAL | this.VOICE_FOLLOW;
   }
 
   /**
@@ -847,14 +963,20 @@ export class SoundManager {
 
     for (let s = 0; s < this._maxSlots; s++) {
       const b = this.HEADER_SIZE + s * this.SLOT_SIZE;
-      if (Atomics.load(this._i32, b) === this.STATE_PLAYING && ids.includes(this._i32[b + 1])) {
-        Atomics.store(this._i32, b, this.STATE_FREE);
-      }
+      if (Atomics.load(this._i32, b) === this.STATE_PLAYING && ids.includes(this._i32[b + 1])) this._stopSlotFaded(s);
     }
-    this._noteReleased();
   }
 
+  /** Every voice fades out (AU-5). */
   static stopAll() {
+    if (!this._i32) return;
+    for (let s = 0; s < this._maxSlots; s++) {
+      if (Atomics.load(this._i32, this.HEADER_SIZE + s * this.SLOT_SIZE) === this.STATE_PLAYING) this._stopSlotFaded(s);
+    }
+  }
+
+  /** Every slot free at once (a scene's end: nothing is left to hear). */
+  static _freeAllSlots() {
     if (!this._i32) return;
     for (let s = 0; s < this._maxSlots; s++) {
       Atomics.store(this._i32, this.HEADER_SIZE + s * this.SLOT_SIZE, this.STATE_FREE);
@@ -896,7 +1018,7 @@ export class SoundManager {
   }
 
   static unloadAll() {
-    this.stopAll();
+    this._freeAllSlots();
     if (this._workletNode) {
       for (const [, id] of this._nameToId) {
         this._workletNode.port.postMessage({ type: 'unload', id });
@@ -1070,12 +1192,6 @@ export class SoundManager {
     return out;
   }
 
-  static stopSlot(slot) {
-    const s = slot | 0;
-    if (!this._i32 || s < 0 || s >= this._maxSlots) return;
-    Atomics.store(this._i32, this.HEADER_SIZE + s * this.SLOT_SIZE, this.STATE_FREE);
-    this._noteReleased();
-  }
 
   static clearDropped() {
     if (!this._i32) return;
@@ -1190,7 +1306,69 @@ export class SoundManager {
     i32[b + 5] = loop ? 1 : 0;
     f32[b + 6] = PLAY_F[10];
     i32[b + 7] = channelIndex | 0;
+    const vb = this._voiceBase;
+    if (vb !== 0) this._fillVoice(vb + ((b - this.HEADER_SIZE) >> 3) * this.VOICE_STRIDE);
     Atomics.store(i32, b, this.STATE_PLAYING);
+  }
+
+  /** AU-5: the voice words of a new play: one more use, its place (PLAY_F[6], [7], [9]), radius and volume. */
+  static _fillVoice(v) {
+    const i32 = this._i32;
+    const f32 = this._f32;
+    const f = PLAY_F;
+    i32[v] = (i32[v] + 1) & 0x3ffff;
+    i32[v + 1] = f[6] === f[6] ? 1 : 0;
+    f32[v + 2] = f[6];
+    f32[v + 3] = f[7];
+    f32[v + 4] = f[9] === f[9] ? f[9] : 0;
+    f32[v + 5] = f[11];
+    f32[v + 6] = f[3];
+    i32[v + 7] = -1;
+  }
+
+  /**
+   * AU-5, the page once a frame: where the ear is (over the middle of the view, raised as it zooms out) and how screen x
+   * follows the world (the pan), into the ear's words for the mixer.
+   */
+  static _writeEar() {
+    const e = this._earBase;
+    if (e === 0) return;
+    const i32 = this._i32;
+    const f32 = this._f32;
+    const Camera = globalThis.Camera;
+    const view = Camera ? Camera._data : null;
+    const cw = view ? Camera.canvasWidth : 0;
+    const ch = view ? Camera.canvasHeight : 0;
+    if (!view || !(cw > 0 && ch > 0)) {
+      Atomics.store(i32, e + 6, 0);
+      return;
+    }
+    const zoom = view[0] > 0 ? view[0] : 1;
+    const f = EAR_F;
+    f[0] = view[1] + cw / (2 * zoom);
+    f[1] = view[2] + ch / (2 * zoom);
+    f[2] = f[0] + 1;
+    f[3] = f[1];
+    f[4] = f[0];
+    f[5] = f[1] + 1;
+    f[6] = f[0];
+    f[7] = f[1];
+    Camera.worldToScreenInPlace(f, 2);
+    Camera.worldToScreenInPlace(f, 4);
+    Camera.worldToScreenInPlace(f, 6);
+    const toPan = EDGE_PAN / (cw * 0.5);
+    f32[e] = f[0];
+    f32[e + 1] = f[1];
+    f32[e + 2] = zoom < 1 ? (1 / zoom - 1) * ch * 0.5 : 0;
+    f32[e + 3] = 1 / this._floorScaleY;
+    f32[e + 4] = (f[2] - f[6]) * toPan;
+    f32[e + 5] = (f[4] - f[6]) * toPan;
+    Atomics.store(i32, e + 6, 1);
+  }
+
+  /** AU-5, the page once its entities exist: the arrays the mixer reads a followed entity from. */
+  static _attachEntities(x, y, z, generations) {
+    this._workletNode?.port.postMessage({ type: 'entities', x, y, z, gen: generations });
   }
 
   static _raiseHighWater(slot) {
@@ -1752,9 +1930,11 @@ export class SoundManager {
     const s2 = r2 * HALF_VOLUME_SHARE * HALF_VOLUME_SHARE;
     f[8] = (s2 / (s2 + d2)) * edge * edge;
 
-    // The pan from the screen, through the drawn camera (so it follows a turn).
-    Camera.worldToScreenInPlace(f, 6);
-    const pan = ((f[6] - cw * 0.5) / (cw * 0.5)) * EDGE_PAN;
+    // The pan from the screen, through the drawn camera (so it follows a turn). The world point stays in [6], [7].
+    f[12] = f[6];
+    f[13] = f[7];
+    Camera.worldToScreenInPlace(f, 12);
+    const pan = ((f[12] - cw * 0.5) / (cw * 0.5)) * EDGE_PAN;
     f[2] = pan < -1 ? -1 : pan > 1 ? 1 : pan;
     return 1;
   }

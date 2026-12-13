@@ -53,7 +53,7 @@ async function declare(audios) {
   }
 }
 
-test('play, stop, stopSlot, and stopAll own the slot table', { concurrency: false }, () => {
+test('play, stop, stopVoice, and stopAll own the slot table', { concurrency: false }, () => {
   boot();
   const slot = playAs('hit', 0.5, 1, 1, 1, Number.NaN, Number.NaN, 'sfx');
   assert.equal(slot, 0);
@@ -67,7 +67,7 @@ test('play, stop, stopSlot, and stopAll own the slot table', { concurrency: fals
   assert.equal(voices[0].channel, 0);
   assert.ok(Math.abs(voices[0].volume - 0.5) < 1e-5);
 
-  SoundManager.stopSlot(slot);
+  SoundManager.stopVoice(slot);
   assert.equal(SoundManager.getActiveSlotCount(), 0);
 
   playAs('hit', 1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
@@ -317,7 +317,7 @@ test('E-46: a voice stopped from the host frees its place on a full bus', { conc
   const a = playAs('loud', 0.9, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   const b = playAs('loud', 0.8, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
   assert.ok(a >= 0 && b >= 0);
-  SoundManager.stopSlot(a);
+  SoundManager.stopVoice(a);
   // The list still names the stopped slot. The stop bumped the release counter, so
   // the next play walks the list, finds the room and takes it instead of dropping.
   const quiet = playAs('quiet', 0.1, 1, 1, 0, Number.NaN, Number.NaN, 'sfx');
@@ -351,7 +351,7 @@ test('AU-1: a pitch drawn between two rates leaves the game\'s rng() as it was, 
       const rate = SoundManager.readPlayingVoices([]).find((v) => v.slot === slot).pitch;
       assert.ok(rate >= 0.5 && rate <= 2, `rate ${rate}`);
       rates.add(rate);
-      SoundManager.stopSlot(slot);
+      SoundManager.stopVoice(slot);
     }
     assert.ok(rates.size > 1, 'the pitch still varies');
     assert.equal(globalThis.rng(), reference(), 'the game draws what it would have drawn');
@@ -396,7 +396,7 @@ test('AU-2: a sound of several recordings never plays the same one twice in a ro
       assert.notEqual(name, last, `play ${k} repeated ${name}`);
       last = name;
       seen.add(name);
-      SoundManager.stopSlot(slot);
+      SoundManager.stopVoice(slot);
     }
     assert.deepEqual([...seen].sort(), ['dolor#0', 'dolor#1', 'dolor#2']);
     assert.equal(globalThis.rng(), reference());
@@ -465,7 +465,7 @@ test('AU-3: a sound with a place waits 45 ms by default and starts within the ne
     const cursor = cursorOf(slot);
     assert.ok(cursor <= 0 && cursor > -800, `cursor ${cursor}`);
     starts.add(cursor);
-    SoundManager.stopSlot(slot);
+    SoundManager.stopVoice(slot);
   }
   assert.ok(starts.size > 6, 'the starts are spread');
   assert.equal(cursorOf(SoundManager.play('click')), 0);
