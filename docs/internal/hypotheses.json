@@ -25934,7 +25934,8 @@
         "R-2021",
         "R-2023",
         "R-2028",
-        "R-2511"
+        "R-2511",
+        "R-2679"
       ],
       "refs": [],
       "id": "DX-CI",
@@ -54991,6 +54992,15 @@
       "title": "Closed as merged; start-up work put aside by the owner",
       "verdict": "note",
       "text": "Closing a mixed row that is merged: the atlas layout apart from its pixels, off the main thread (R-1452). Its remaining next step is start-up time, which the owner put aside on 2026-12-13 with scene changes."
+    },
+    {
+      "id": "R-2679",
+      "date": "2026-12-13",
+      "time": "01:02",
+      "timeFrom": "recorded",
+      "title": "Nightly on Linux x64 and ARM (phase 5); the measure:all steps were already in",
+      "verdict": "kept-hygiene",
+      "text": "Phase 5 built (099ff77a): .github/workflows/nightly.yml, 04:17 UTC and by hand, ubuntu-24.04 x64 and ARM, the node suite and six fast kernels through kernelSmoke (a job fails if one did not run); measures nothing. YAML parsed locally with js-yaml; not yet run on GitHub. The other next steps were already done: no Windows in the scene jobs (39aece1e), the paired t (kept paired on purpose: each VM runs both sides) and the median (f66debb5, R-2511). Left: phase 4 (WebGL against WebGPU on Metal)."
     }
   ],
   "leads": [
