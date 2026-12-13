@@ -17698,7 +17698,8 @@
       "records": [
         "R-1100",
         "R-1103",
-        "R-2597"
+        "R-2597",
+        "R-2609"
       ]
     },
     {
@@ -20890,7 +20891,8 @@
       ],
       "records": [
         "R-1229",
-        "R-2599"
+        "R-2599",
+        "R-2610"
       ]
     },
     {
@@ -54364,6 +54366,24 @@
       "title": "Predator channels set; LPC Crowd steps wait for a recording",
       "verdict": "kept",
       "text": "Predator part done and pushed: sfx, bullet_hits and voice get zoomedOutCutoffHz 1200; bgm quieterUnder sfx 0.6 (the declarations were done in AU-2). Volumes left for the owner's ear. LPC Crowd's steps loop not done: demos/audios has no recording of steps, and recordings are not invented; waits for one. Flash pool note: one 6 s demoWarnings run of Predator at crowd 1 filled the 1 024 Flash pool (N-331 measured a peak of about 630), a second run did not; left as is, since a bigger pool changes Predator's entity count and load."
+    },
+    {
+      "id": "R-2609",
+      "date": "2026-12-12",
+      "time": "21:44",
+      "timeFrom": "recorded",
+      "title": "CPU check on main: 3.3 % of logic",
+      "verdict": "kept",
+      "text": "Checked on main after the merged change (profileSceneSweep --pass cpu, headed, Chrome on this PC, Predator crowd=2.5): copyTypeActiveListToBuffer is 3.3 % of logic's busy time (197 ms of the window; the bar was under 3.4 %). Holds."
+    },
+    {
+      "id": "R-2610",
+      "date": "2026-12-12",
+      "time": "21:44",
+      "timeFrom": "recorded",
+      "title": "CPU check on main: 5.4 % of logic, was 8.2",
+      "verdict": "kept",
+      "text": "Checked on main after the merged change (profileSceneSweep --pass cpu, headed): get isButton0Down is 5.4 % of logic's busy time (20.5 ms; isDownAt no longer shows apart), was 8.2 %. Holds."
     }
   ],
   "leads": [
