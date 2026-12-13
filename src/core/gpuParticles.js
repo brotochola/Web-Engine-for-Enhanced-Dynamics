@@ -255,6 +255,11 @@ export class GpuParticles {
     return PRESETS.push(preset) - 1;
   }
 
+  /** Whether `k` is one of ParticleEmitter.define's ids. */
+  static _hasPreset(k) {
+    return Number.isInteger(k) && k > 0 && k < PRESETS.length;
+  }
+
   /** A preset's effect for the layers and the atlas of now. */
   static _compilePreset(preset) {
     const { config } = preset;

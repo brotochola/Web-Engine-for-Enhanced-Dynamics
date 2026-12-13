@@ -6061,6 +6061,33 @@ export declare class ParticleEmitter {
    * @param layer the layer's name or id; the entities' particles when left out
    */
   static clear(layer?: string | number): boolean;
+  /**
+   * DX-GPFOLLOW: preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
+   * time, at the entity's place moved by the offset (in its frame; `turn: false` for the world's). Ends by itself when
+   * the entity despawns. It runs on the thread that called it, and allocates nothing a frame. Returns its handle (above
+   * 0), or -1 (warned once) on a thread that cannot emit.
+   */
+  static follow(entity: number | { index: number }, preset: number, options?: ParticleFollowOptions): number;
+  /** DX-GPFOLLOW: the follower emits no more; false when there is none with that handle on this thread. */
+  static unfollow(handle: number): boolean;
+  /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
+  static setFollowRate(handle: number, rate: number): boolean;
+}
+
+/** Options of ParticleEmitter.follow (DX-GPFOLLOW). */
+export interface ParticleFollowOptions {
+  /** Particles a second of sim time. Default 60. */
+  rate?: number;
+  /** Where on the entity, in its frame (x the way it faces). */
+  offsetX?: number;
+  offsetY?: number;
+  /** Px above the entity's z. */
+  offsetZ?: number;
+  /** The direction of a preset with `speed`, in the entity's frame (-1, 0: out of its back); the preset's when left out. */
+  dirX?: number;
+  dirY?: number;
+  /** false: the offset and direction in the world's frame. Default true. */
+  turn?: boolean;
 }
 
 /** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */

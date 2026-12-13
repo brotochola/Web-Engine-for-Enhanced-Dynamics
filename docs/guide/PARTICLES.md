@@ -425,6 +425,44 @@ class Campfire extends GameObject {
 - **Per thread, for good.** A preset id belongs to the thread that defined it: define presets at the top of the module that uses them, so each worker that imports it has its own. A scene change keeps them. The layer and the textures are names, looked up again in each scene.
 - **When to use `emit`.** It is the one-off form: a level's opening fireworks, a tool, a config built at run time from data. It compiles its config on each call and allocates the caller's literal, which a one-off can afford and a per-shot or per-frame emit cannot. The keys mean the same in both forms.
 
+## Following an entity
+
+`ParticleEmitter.follow(entity, preset, options)` emits a preset from an entity on every frame, with no other call from the game: a trail, a smoking wreck, an engine's exhaust. It stops by itself when the entity despawns.
+
+```javascript
+const { GameObject, SpriteRenderer, ParticleEmitter } = WEED;
+
+const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 1.5, spread: 25, alpha: { from: 0.6, to: 0 } });
+
+export class Rocket extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned() {
+    // 40 puffs a second, from 14 px behind its centre, thrown out of its back; they turn with it.
+    this.exhaust = ParticleEmitter.follow(this, EXHAUST, { rate: 40, offsetX: -14, dirX: -1, dirY: 0 });
+  }
+
+  boost(on) {
+    ParticleEmitter.setFollowRate(this.exhaust, on ? 120 : 40);
+  }
+}
+```
+
+| Option | What it does |
+| --- | --- |
+| `rate` | Particles a second of sim time (default 60). A pause stops it and `Time.scale` slows it. `setFollowRate(handle, rate)` changes it; 0 holds it without ending it |
+| `offsetX`, `offsetY` | Where on the entity, in its own frame: x is the way it faces (default 0, 0) |
+| `offsetZ` | Px above the entity's `z` |
+| `dirX`, `dirY` | The direction of a preset with `speed`, in the entity's frame (`-1, 0` is out of its back). Left out, the preset's own |
+| `turn` | `false` keeps the offset and the direction in the world's frame (default `true`: they turn with the entity) |
+
+- **It returns a handle.** `ParticleEmitter.unfollow(handle)` stops it earlier. Both return `false` once the follower has ended.
+- **Where it runs.** The follower belongs to the thread that called `follow` (the page or a logic worker). It emits from that thread's frame into that thread's ring and reads the entity's place from shared memory, so the entity may be any thread's. Call `unfollow` and `setFollowRate` on that same thread. A thread that cannot emit gets `-1` and one warning.
+- **A spawn under way.** Called from `onSpawned`, it waits until the entity is live. Once the entity despawns it ends, even if another entity takes the slot at once.
+- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticles` of 8 192 or more.
+- **Nothing per frame**: a frame of followers allocates nothing. A scene change ends them all.
+- Each frame's particles start at the entity's place on that frame. A fast entity with a low rate leaves its trail in dots; raise the rate, or give the preset an `x` / `y` range.
+
 ## Clearing a layer
 
 `ParticleEmitter.clear(layer)` takes every particle of a layer away at once, those in the air and those resting on the floor, whichever thread emitted them: a level that restarts without loading the scene again. Left without a `layer`, it clears the entities' particles.

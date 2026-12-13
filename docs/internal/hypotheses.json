@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8883,7 +8883,8 @@
         "EXECUTION_PLAN.md#Left open (design calls for the owner)"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2626"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8892,7 +8893,7 @@
       "next": "Not a speed item: E-161 takes the group each emitGpu call costs, so a call per tick is cheap. The comfort API (a rate a second, no tick, an offset that turns, even trails) waits for a game.",
       "id": "DX-GPFOLLOW",
       "title": "A GPU particle emitter that follows an entity without a call every frame",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
     {
@@ -54458,6 +54459,15 @@
       "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
     },
     {
+      "id": "R-2621",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
+    },
+    {
       "id": "R-2617",
       "date": "2026-12-13",
       "time": "01:11",
@@ -54470,28 +54480,6 @@
         "2c6af6db5",
         "843c979d3"
       ]
-    },
-    {
-      "id": "R-2625",
-      "date": "2026-12-13",
-      "time": "01:23",
-      "timeFrom": "recorded",
-      "title": "Compute pose snapshot bounded by physics' body high-water: kernel 37 -> 18 us at half the slots, 3 us at 1 000; landing's high-water is ~97 % of capacity",
-      "verdict": "kept-kernel",
-      "text": "**E-491 built: the compute pose snapshot is bounded by a body high-water that physics publishes.** Physics' `addDenseBody` (weedjsPost.js) raises `bodySlotHighWater` (one past the highest slot that ever held a body this scene) and stores it in the pose sync's new word 4 before any publish holds that slot. The scene's init puts it back to 0. `poseSync` grows from 16 to 20 bytes; the word is appended. `PixiCustomLayers.snapshotComputePose` copies the 8 arrays only below it, through cached subarray views. A rise of the bound or new buffers makes one whole copy. Without the word (a 4-word sync), every slot is copied. Internal; nothing a game sees.\n\nParity: `tests/node/computePoseSnapshotBound.test.js`. Over 40 frames, with bodies arriving in bursts and spawns that drop a slot's rotation past the bound, the snapshot equals a copy of every slot bit for bit, every frame. It does too after a new scene on new buffers (the bound back to 0, the old snapshot arrays reused) and with a 4-word sync. The physics side is tested too: the high-water only rises.\n\nKernel (`tests/bench/computePoseSnapshotMicrobench.mjs`, capacity 12 441 = landingScene's entity total; Node, cloud container, noisy), three runs each, us a frame:\n\n| live bodies (high-water) | before | after |\n| --- | --- | --- |\n| 12 441 | 36.6 / 37.1 / 36.6 | 37.3 / 47.5 / 37.1 |\n| 6 000 | 36.8 / 36.8 / 37.7 | 17.9 / 18.0 / 17.9 |\n| 1 000 | 37.2 / 36.9 / 36.8 | 3.1 / 3.0 / 2.8 |\n\nChecksums are identical before and after in every case.\n\n**What it means for landing: about nothing.** Its title is 11 300 to 12 000 bricks out of a pool of 12 000 (`layoutWord` shrinks the cells until they fit). Its Ground is slot 12 000 and is spawned at start, so the high-water is at least 12 001 of 12 441: the copy keeps about 97 % of its rows. The full-capacity copy there is mostly rows the compute layer reads. The bound pays where the body classes sit low and large pools without bodies sit above them, or where pools are mostly empty.\n\nWhat would cut landing's cost is not copying the previous pose. It is the frame before's current pose, which this worker already copied, so double-buffering the snapshot would halve the copy. That changes which numbers the previous pose holds when physics has already reused the slot (today the copy can read the next frame's pose there), so it is a correctness change of its own, not a parity one. It is not built. Plan for the PC: landing `?backend=webgpu` Pixi CPU trace, main against this. Expected: snapshotComputePose's share unchanged within noise.",
-      "commits": [
-        "305ba9964",
-        "a899ddf48"
-      ]
-    },
-    {
-      "id": "R-2621",
-      "date": "2026-12-13",
-      "time": "01:15",
-      "timeFrom": "recorded",
-      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
-      "verdict": "kept",
-      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
     },
     {
       "id": "R-2618",
@@ -54530,6 +54518,15 @@
       "text": "**DX-GPCLEAR built: `ParticleEmitter.clear(layer)` takes every particle of a layer off every thread's ring at once, from any thread (a level restart without a scene reload). The entities' particles when no layer is given.** Nothing timed: a call a game makes once in a while, and the renderer's added cost is one atomic load a ring and a frame.\n\n- **Design:** each ring's header has a CLEARED word (GPU_RING.CLEARED, word 6, free before). A clear reads each ring's CALLS and raises that ring's mark to it, with a compare-exchange loop so the mark only goes up. It takes no ring, so any thread can do it (main, logic, physics, particle). The renderer (RingCalls) loads the mark before CALLS. When the mark moves, it drops the live calls before it and moves `taken` past them, so they are never listed or drawn again. The writer counts calls before the mark as gone in its overflow check, so a ring refilled after a clear reports no lost live particles. The decal stamps (GpuDecalStamps) now keep one WaitingStamps per layer. A reader that sees its ring's mark move skips the unread calls before it and drops its layer's waiting stamps, so particles cleared in the air leave no decal. Decals already on the floor stay.\n- **Order:** an emit after the clear on the same thread is drawn. An emit another thread makes at the same moment may fall on either side. For the decals only, an emit of that layer made within one particle-worker tick of the clear may lose its decals with the cleared ones (the waiting stamps are dropped per layer).\n- **Tests:** `gpuParticleClear.test.js` (5, on the real GpuParticleLayerBatch and GpuDecalStamps): both threads' rings cleared from a thread with no ring while another layer keeps its particles; emits after the clear drawn on both threads and after a renderer that missed frames; repeated and empty clears, and an unknown layer warns once; no overflow after a cleared long-lived call (fails without the writer's drop); in-air decals not stamped, later ones are. `gpuDecalStamps.test.js` adjusted for the per-layer queue. `particlePresetAlloc.test.js` still allocates nothing (the writer checks the mark against its last-seen int before calling the drop). Node 4735/4735, demos 223/223.\n- **For the PC:** gpuParticlesStressScene or Big Blast on WebGL and WebGPU: call `WEED.ParticleEmitter.clear('<layer>')` from the console mid-burst. Everything of the layer must vanish on the next frame, and a burst emitted right after must show."
     },
     {
+      "id": "R-2626",
+      "date": "2026-12-13",
+      "time": "01:26",
+      "timeFrom": "recorded",
+      "title": "DX-GPFOLLOW built: ParticleEmitter.follow, on the caller's thread and ring, from Transform in shared memory, ends when the entity's life moves; 0 bytes a frame",
+      "verdict": "kept",
+      "text": "**DX-GPFOLLOW built: `ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })` emits a preset from an entity every frame, with no other call from the game, until the entity despawns. `unfollow(handle)` and `setFollowRate(handle, rate)` go with it.** Nothing timed against main: a per-tick emit was already cheap (E-161). What a frame of followers allocates was counted: nothing.\n\n- **Where it runs (the choice):** on the thread that called `follow`, from that thread's own frame (`GpuParticleFollow.tick()`: the page's `updateInternal` after `Scene.update`, and each logic worker's `update` after `Tween.tick`), into that thread's own ring. Not on the particle worker, which E-646 suggested: it has no ring (fddbf14 took them away, 11 to 23 MB a ring a layer) and it starts its frame about 16 ms late unless notified (R-2507). A ring of its own for every layer, plus a notify, would cost more than one emit a frame on a thread that already runs. The entity's pose comes from shared memory (Transform.x/y/z/rotC/rotS), so the entity may belong to any logic worker.\n- **Ends:** when `Transform.life[i]` moves (a despawn, or the slot taken by another entity in the same frame). While `Transform.active[i]` is not 1 (a spawn under way: follow called from `onSpawned`) it waits and owes nothing. A new scene (GpuParticles' layers array replaced) drops every follower.\n- **Rate:** particles a second of sim time, with the fraction carried from frame to frame (rounded up past 1e-6, so 60/s at 60 Hz is one a frame). A pause emits nothing. One frame after a stall emits for at most 250 ms.\n- **Garbage:** the state is in typed arrays and the emit goes through EMIT_ARGS and `_emitPreset`. `tests/helpers/particleFollowDriver.mjs` runs 32 followers on 32 entities that move and turn, 2 000 frames after the warm-up and settling (98 133 particles). V8's sampling heap profiler counts 0 bytes in `src/` (Node 22, `--no-maglev --no-concurrent-recompilation`, cloud).\n- **Tests:** `gpuParticleFollow.test.js`, 5 tests: the rate and the pause; the offset turned with the entity, and `turn: false`, read back from the ring with the shader's math in JS; the wait for the spawn and the end at a despawn (a new entity in the slot gets no trail); unfollow, setFollowRate, the refusals, a thread that cannot emit, a new scene; the allocation count.\n- **Seen in Chromium** (headless, Playwright's build, WebGL, software): gpuParticlesStressScene `?trail=48&columns=0&follow=1` against the same without `follow`. The same trails, now from followers started in the logic worker's `onSpawned` (screenshots in particles-api/, follow/ and emit-per-tick/).\n- **For the PC:** the same pair on the GTX 1650 and on WebGPU (`&backend=webgpu`). What decides it: the trails look the same, and logic's STEP_MS with `follow=1` is no higher."
+    },
+    {
       "id": "R-2623",
       "date": "2026-12-12",
       "time": "22:24",
@@ -54546,6 +54543,19 @@
       "title": "LW-0's light scenes: 0.06-0.37 ms of lighting work; parked after step 0",
       "verdict": "parked",
       "text": "LW-0's light scenes, measured 2026-12-13 after step 0 (headed installed Chrome, GTX 1650, --src, detailed stats, 10 s warm-up, 10 s measured):\n- lampShadowStressScene lampShadows=map lamps=48 walkers=2000: pre-render 2.38 ms STEP (1.94 of it waiting), SHADOW_Q_MS 0.15; Pixi SHADOWS_MS 0.10, LIGHTS_MS 0.01. Slowest worker: renderer 2.84.\n- sunShadowMapStressScene lamps=48 hour=22: pre-render 0.86, SHADOW_Q_MS 0.37; Pixi SHADOWS_MS 0.20. Slowest: renderer 1.49.\n- spotLightStressScene cars=200 props=2000 shadowLights=200: pre-render 0.87, SHADOW_Q_MS 0.06; Pixi 0.03. Slowest: renderer 1.56.\nVerdict by the plan's rule: park. No light scene has pre-render as its slowest worker or 2 ms of lighting work; Predator light3d by night has 2.8 ms only at lighting.updateInterval 1, 1.3 ms at the default 2, and pre-render is not its slowest worker (spatial 6.0, pre-render 3.8 in step 0's sitting). The other half of the rule, late queues, came from the 120-frame give-up, fixed by step 0 (Pixi waits on 99.9 % of frames). Reopen when a scene shows pre-render as the slowest worker with its lighting work at 2 ms or more."
+    },
+    {
+      "id": "R-2625",
+      "date": "2026-12-13",
+      "time": "01:23",
+      "timeFrom": "recorded",
+      "title": "Compute pose snapshot bounded by physics' body high-water: kernel 37 -> 18 us at half the slots, 3 us at 1 000; landing's high-water is ~97 % of capacity",
+      "verdict": "kept-kernel",
+      "text": "**E-491 built: the compute pose snapshot is bounded by a body high-water that physics publishes.** Physics' `addDenseBody` (weedjsPost.js) raises `bodySlotHighWater` (one past the highest slot that ever held a body this scene) and stores it in the pose sync's new word 4 before any publish holds that slot. The scene's init puts it back to 0. `poseSync` grows from 16 to 20 bytes; the word is appended. `PixiCustomLayers.snapshotComputePose` copies the 8 arrays only below it, through cached subarray views. A rise of the bound or new buffers makes one whole copy. Without the word (a 4-word sync), every slot is copied. Internal; nothing a game sees.\n\nParity: `tests/node/computePoseSnapshotBound.test.js`. Over 40 frames, with bodies arriving in bursts and spawns that drop a slot's rotation past the bound, the snapshot equals a copy of every slot bit for bit, every frame. It does too after a new scene on new buffers (the bound back to 0, the old snapshot arrays reused) and with a 4-word sync. The physics side is tested too: the high-water only rises.\n\nKernel (`tests/bench/computePoseSnapshotMicrobench.mjs`, capacity 12 441 = landingScene's entity total; Node, cloud container, noisy), three runs each, us a frame:\n\n| live bodies (high-water) | before | after |\n| --- | --- | --- |\n| 12 441 | 36.6 / 37.1 / 36.6 | 37.3 / 47.5 / 37.1 |\n| 6 000 | 36.8 / 36.8 / 37.7 | 17.9 / 18.0 / 17.9 |\n| 1 000 | 37.2 / 36.9 / 36.8 | 3.1 / 3.0 / 2.8 |\n\nChecksums are identical before and after in every case.\n\n**What it means for landing: about nothing.** Its title is 11 300 to 12 000 bricks out of a pool of 12 000 (`layoutWord` shrinks the cells until they fit). Its Ground is slot 12 000 and is spawned at start, so the high-water is at least 12 001 of 12 441: the copy keeps about 97 % of its rows. The full-capacity copy there is mostly rows the compute layer reads. The bound pays where the body classes sit low and large pools without bodies sit above them, or where pools are mostly empty.\n\nWhat would cut landing's cost is not copying the previous pose. It is the frame before's current pose, which this worker already copied, so double-buffering the snapshot would halve the copy. That changes which numbers the previous pose holds when physics has already reused the slot (today the copy can read the next frame's pose there), so it is a correctness change of its own, not a parity one. It is not built. Plan for the PC: landing `?backend=webgpu` Pixi CPU trace, main against this. Expected: snapshotComputePose's share unchanged within noise.",
+      "commits": [
+        "305ba9964",
+        "a899ddf48"
+      ]
     }
   ],
   "leads": [
