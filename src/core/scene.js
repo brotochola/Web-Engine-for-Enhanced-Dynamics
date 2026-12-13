@@ -566,6 +566,7 @@ class Scene extends SceneCore {
     VolumeShadowCaster.componentId = null;
     VolumeShadowCaster.clearArrays();
     VolumeShadowCaster.defaultFloorScaleY = cameraFloorScaleY(this.config);
+    SoundManager._floorScaleY = cameraFloorScaleY(this.config);
     DirectionalSprite.componentId = null;
     DirectionalSprite.clearArrays();
     FlashComponent.componentId = null;

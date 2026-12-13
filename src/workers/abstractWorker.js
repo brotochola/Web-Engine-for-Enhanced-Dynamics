@@ -575,6 +575,7 @@ export class AbstractWorker {
     // N-508: Scene.config on this thread: the same config, through the live view (this.config stays the engine's).
     bindWorkerSceneConfig(this.config);
     VolumeShadowCaster.defaultFloorScaleY = cameraFloorScaleY(this.config);
+    SoundManager._floorScaleY = cameraFloorScaleY(this.config);
     bindEntityIdWidth(resolveEntityIdWidth(this.config));
     this._noParent = entityIdNone;
 
