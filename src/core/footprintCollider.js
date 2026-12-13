@@ -1,9 +1,10 @@
 // DX-FOOTCOLLIDER (docs/internal/FOOTPRINT_COLLIDER_PLAN.md): a collider's outline from the footprint a picture shows (an
 // isometricPrism sheet's inferred one, or the one a render's json brings). Pure functions on flat x, y arrays: the footprint
 // taken to the collider's local px (footprintToLocal), then one convex polygon of at most MAX_POLYGON_VERTICES
-// (convexOutline). Called at spawn by Collider.fitToFootprint, off the hot path.
+// (convexOutline), or N-568's convex pieces of a concave one (cleanOutline, convexPieces). Called at spawn by Collider.fitToFootprint, off the hot path.
 
 import { MAX_POLYGON_VERTICES } from '../util/configDefaults.js';
+import { triangulateSimplePolygon } from '../render/meshTriangulate.js';
 
 /**
  * Twice the signed area of a closed outline (shoelace), positive for the winding makePolygon takes.
@@ -110,4 +111,110 @@ export function convexOutline(xy, count, most = MAX_POLYGON_VERTICES) {
     hull.splice(best * 2, 2);
   }
   return Float64Array.from(hull);
+}
+
+/**
+ * An outline with no repeated and no collinear vertex (within `eps` of twice a triangle's area, relative to the outline's
+ * size), positive winding. Empty when nothing with an area is left.
+ * @param {ArrayLike<number>} xy
+ * @param {number} count
+ * @returns {Float64Array}
+ */
+export function cleanOutline(xy, count) {
+  let pts = [];
+  for (let k = 0; k < count; k++) pts.push([xy[k * 2], xy[k * 2 + 1]]);
+  let span = 0;
+  for (const [x, y] of pts) span = Math.max(span, x < 0 ? -x : x, y < 0 ? -y : y);
+  const eps = 1e-9 * (span * span + 1);
+  let changed = true;
+  while (changed && pts.length >= 3) {
+    changed = false;
+    for (let k = 0; k < pts.length && pts.length >= 3; k++) {
+      const p = pts[(k + pts.length - 1) % pts.length];
+      const c = pts[k];
+      const n = pts[(k + 1) % pts.length];
+      const same = (c[0] - n[0]) * (c[0] - n[0]) + (c[1] - n[1]) * (c[1] - n[1]) <= eps;
+      const flat = cross(p[0], p[1], c[0], c[1], n[0], n[1]);
+      if (same || (flat < 0 ? -flat : flat) <= eps * 4) {
+        pts.splice(k, 1);
+        changed = true;
+        k--;
+      }
+    }
+  }
+  if (pts.length < 3) return new Float64Array(0);
+  const flat = pts.flat();
+  if (twiceSignedArea(flat, pts.length) < 0) pts = pts.reverse();
+  return Float64Array.from(pts.flat());
+}
+
+/** Whether ring `ids` (indexes into xy, positive winding) is convex, within eps; its collinear vertices are dropped. */
+function convexRing(xy, ids, eps) {
+  const kept = [];
+  const n = ids.length;
+  for (let k = 0; k < n; k++) {
+    const p = ids[(k + n - 1) % n];
+    const c = ids[k];
+    const q = ids[(k + 1) % n];
+    const turn = cross(xy[p * 2], xy[p * 2 + 1], xy[c * 2], xy[c * 2 + 1], xy[q * 2], xy[q * 2 + 1]);
+    if (turn < -eps) return null;
+    if (turn > eps) kept.push(c);
+  }
+  return kept.length >= 3 ? kept : null;
+}
+
+/**
+ * N-568: a concave outline as convex pieces of at most `most` vertices each: ear-clipped into triangles
+ * (meshTriangulate.js), then neighbours merged while the piece stays convex and within `most` (Hertel-Mehlhorn's greedy
+ * pass). Every piece positive winding; together they cover the outline exactly, without overlap.
+ * @param {ArrayLike<number>} xy an outline with positive winding and no collinear vertex (cleanOutline)
+ * @param {number} count
+ * @param {number} [most]
+ * @returns {{ xy: Float32Array, counts: Uint8Array, pieces: number, triangles: number } | null} null for an outline that
+ *   crosses itself
+ */
+export function convexPieces(xy, count, most = MAX_POLYGON_VERTICES) {
+  const tri = new Uint32Array(Math.max(0, (count - 2) * 3));
+  const written = count >= 3 ? triangulateSimplePolygon(xy, count, tri, count) : -1;
+  if (written < 0) return null;
+  let span = 0;
+  for (let k = 0; k < count * 2; k++) span = Math.max(span, xy[k] < 0 ? -xy[k] : xy[k]);
+  const eps = 1e-9 * (span * span + 1);
+  let pieces = [];
+  for (let t = 0; t < written; t += 3) pieces.push([tri[t], tri[t + 1], tri[t + 2]]);
+  const triangles = pieces.length;
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < pieces.length && !merged; i++) {
+      const a = pieces[i];
+      for (let j = i + 1; j < pieces.length && !merged; j++) {
+        const b = pieces[j];
+        // A shared edge: u -> v in a, v -> u in b.
+        for (let ka = 0; ka < a.length && !merged; ka++) {
+          const u = a[ka];
+          const v = a[(ka + 1) % a.length];
+          const kb = b.indexOf(v);
+          if (kb < 0 || b[(kb + 1) % b.length] !== u) continue;
+          // a from v round to u, then b from u round to v, without the ends again.
+          const ring = [];
+          for (let s = 0; s < a.length; s++) ring.push(a[(ka + 1 + s) % a.length]);
+          for (let s = 2; s < b.length; s++) ring.push(b[(kb + s) % b.length]);
+          const kept = convexRing(xy, ring, eps);
+          if (kept === null || kept.length > most) continue;
+          pieces[i] = kept;
+          pieces.splice(j, 1);
+          merged = true;
+        }
+      }
+    }
+  }
+  const counts = Uint8Array.from(pieces, (p) => p.length);
+  const out = new Float32Array(counts.reduce((s, c) => s + c * 2, 0));
+  let at = 0;
+  for (const p of pieces) for (const k of p) {
+    out[at++] = xy[k * 2];
+    out[at++] = xy[k * 2 + 1];
+  }
+  return { xy: out, counts, pieces: pieces.length, triangles };
 }
