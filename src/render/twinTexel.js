@@ -216,9 +216,15 @@ fn twinRawAt(c: vec2<i32>, level: i32) -> vec4<f32> {
 ${LEVEL_WGSL}`;
 }
 
-/** LEVEL_GLSL in WGSL (the page's levels counted by textureNumLevels). */
-const LEVEL_WGSL = `fn twinLevel(rate: vec2<f32>) -> i32 {
-  let top = i32(textureNumLevels(uMaps)) - 1;
+/**
+ * LEVEL_GLSL in WGSL, `top` the page's last level (twinTopLevel, which the vertex reads: E-467). ANGLE answers GLSL's
+ * textureSize from a uniform; Dawn asks the texture (a GetDimensions) in every pixel, which cost pixel depth's colour pass
+ * a quarter of its time on the Radeon.
+ */
+const LEVEL_WGSL = `fn twinTopLevel() -> f32 {
+  return f32(textureNumLevels(uMaps)) - 1.0;
+}
+fn twinLevel(rate: vec2<f32>, top: i32) -> i32 {
   let l = i32(floor(log2(max(max(rate.x, rate.y), 1.0)) + 0.5));
   return min(l, min(${TWIN_MAX_LEVEL}, top));
 }
