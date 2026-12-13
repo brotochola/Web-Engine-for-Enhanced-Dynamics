@@ -52,6 +52,8 @@ const ZOOM = PLANTED > 0 && VIEW > 0
 const ZOOM_SET = PLANTED > 0 && (VIEW > 0 || floatKnob('zoom', 0) > 0);
 const PAN = QUERY.get('pan') === '1';
 const GRASS = PLANTED > 0 && QUERY.get('grass') === '1';
+/** E-203: `?sway=0`: the planted hold still (grass too), so two renderers' pictures compare byte for byte. */
+const STILL = QUERY.get('sway') === '0';
 const GRASS_TEXTURES = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((k) => [`grass${k}`, `/demos/img/g${k}.png`]));
 const TEXTURES = GRASS ? { ball: '/demos/img/bola.png', ...GRASS_TEXTURES } : { ball: '/demos/img/bola.png' };
 const MAX_VISIBLE = Math.max(8000, Math.ceil((VIEW > 0 ? VIEW : 0) * 2.5));
@@ -112,7 +114,7 @@ function plantGrass() {
       alpha[i] = 0.7 + rng() * 0.3;
     }
     Decoration.spawnMany({ count, x, y, scaleX: scale, scaleY: scale, alpha, texture: `grass${k + 1}`, anchorX: 0.5, anchorY: 1,
-      sway: true, swaySkew: true, swayAmplitude: 0.05 + (k / 7) * 0.03, swayFrequency: 1 + (k / 7) * 2 });
+      sway: !STILL, swaySkew: true, swayAmplitude: 0.05 + (k / 7) * 0.03, swayFrequency: 1 + (k / 7) * 2 });
   }
 }
 
@@ -126,7 +128,7 @@ function plantStill() {
   const common = { x: { min: 0, max: WORLD_W }, y: { min: 0, max: WORLD_H }, texture: 'ball', scaleX: 0.2, scaleY: 0.2,
     alpha: 0.9, anchorX: 0.5, anchorY: 1 };
   Decoration.spawnMany({ ...common, count: PLANTED - swaying, sway: false });
-  Decoration.spawnMany({ ...common, count: swaying, sway: true, swayAmplitude: 0.05 });
+  Decoration.spawnMany({ ...common, count: swaying, sway: !STILL, swayAmplitude: 0.05 });
 }
 
 function plantChurnDrivers(scene) {
