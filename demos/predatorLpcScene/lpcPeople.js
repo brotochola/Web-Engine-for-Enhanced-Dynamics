@@ -4,6 +4,13 @@
 // (the frames' tilt), and a dead body stays an entity on the floor: it keeps its shadow under the sun and the lamps.
 // Predator's own people are sprites (whole frames, no floor row), so this scene has its own, smaller and simpler.
 //
+// How they move, so that a crowd does not shake:
+// - Each looks where it means to go (its stroll point, its flight, its target), never where the crowd pushes it.
+// - A tick asks the body for part of the way to the speed it wants, so the collisions' pushes are kept.
+// - People keep a little room between them; one held back by a wall, a tree or a pile turns aside.
+// - A civilian who saw police runs on a moment after losing sight of them, then walks on away from them.
+// - A dead body is no obstacle: the living walk over it and bullets fly through it.
+//
 // Everything is static and by entity index, as Predator's people are: no instance is made for them.
 
 import WEED from '/src/index.js';
@@ -65,14 +72,47 @@ export class LpcPersonState extends Component {
     health: Float32Array,
     dead: Uint8Array,
     action: Uint8Array,
-    // Where a person strolls to, and until when (Time.simNowMs) before it picks another place.
+    // Where a person strolls to (NaN once it got there: it stands), and until when (Time.simNowMs) before it picks
+    // another place.
     strollX: Float32Array,
     strollY: Float32Array,
     strollUntilMs: Float32Array,
-    // A police officer's last shot, on the scene's clock.
+    // A civilian's flight: the way it runs (a unit vector), until when, and the side it turned to when something held
+    // it back (-1, 0 for none, 1).
+    fleeX: Float32Array,
+    fleeY: Float32Array,
+    fleeUntilMs: Float32Array,
+    dodgeSide: Float32Array,
+    // How many of its ticks in a row its body went much slower than it asked (a wall, a tree, a pile).
+    heldBackTicks: Uint8Array,
+    // A police officer's civilian (an entity index, -1 for none), and its last shot on the scene's clock.
+    target: Int32Array,
     lastShotMs: Float32Array,
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// How people move
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** People keep this much room between their centres (px; their bodies touch at 14): closer, they step apart. */
+const PERSONAL_SPACE = 22;
+/** How fast two people who touch step apart (px/s); slower the more room they have. */
+const STEP_APART_SPEED = 40;
+/**
+ * The share of the way to the velocity it wants that a tick asks of the body. Not all of it: the rest is what the
+ * collisions gave the body, so a crowd pushing on a wall is not shoved back in every tick (the shaking).
+ */
+const STEERING = 0.5;
+/** A body that goes slower than this share of the speed asked of it is held back (a wall, a tree, a pile)... */
+const HELD_BACK_SHARE = 0.3;
+/** ...and held back for this many of its ticks in a row (about half a second at a tick every two frames), it turns aside. */
+const HELD_BACK_TICKS = 15;
+/** A stroll point nearer than this (px) is reached: the person stands there until it is time to pick another. */
+const ARRIVED_DISTANCE = 8;
+
+/** The step apart from the people too close, summed by stepApartFrom for the person a tick is on (px/s). */
+const STEP_APART = new Float64Array(2);
 
 /** Person i plays `action` (looping as its file says, or once when `loop` is false), unless it plays it already. */
 function playAction(i, action, loop) {
@@ -82,9 +122,51 @@ function playAction(i, action, loop) {
   LpcAnimComponent.play(i, action, loop);
 }
 
-/** Person i's body moves at (vx, vy) px/s. */
-function move(i, vx, vy) {
-  RigidBody.setVelocity(i, vx, vy);
+/** Whether `other` is a living person of this scene, other than i (the ones to keep room from). */
+function isLivingPerson(i, other, civilianType, policeType) {
+  const type = Transform.entityType[other];
+  return other !== i && (type === civilianType || type === policeType) && LpcPersonState.dead[other] === 0;
+}
+
+/** Person i steps away from `other` when it stands closer than PERSONAL_SPACE: added into STEP_APART. */
+function stepApartFrom(i, other) {
+  const dx = Transform.x[i] - Transform.x[other];
+  const dy = Transform.y[i] - Transform.y[other];
+  const distanceSq = dx * dx + dy * dy;
+  if (distanceSq >= PERSONAL_SPACE * PERSONAL_SPACE || distanceSq === 0) return;
+  const distance = Math.sqrt(distanceSq);
+  const speedPerPx = ((1 - distance / PERSONAL_SPACE) * STEP_APART_SPEED) / distance;
+  STEP_APART[0] += dx * speedPerPx;
+  STEP_APART[1] += dy * speedPerPx;
+}
+
+/** Person i's body heads for the velocity (vx, vy) px/s, STEERING of the way each tick. */
+function steer(i, vx, vy) {
+  const bodyVx = RigidBody.vx[i];
+  const bodyVy = RigidBody.vy[i];
+  RigidBody.setVelocity(i, bodyVx + (vx - bodyVx) * STEERING, bodyVy + (vy - bodyVy) * STEERING);
+}
+
+/**
+ * Person i looks along (dx, dy): where it means to go, not where it is pushed. An .lpc character has four directions,
+ * and one that took them from its body's velocity flipped between them every frame in a pile. (0, 0) changes nothing.
+ */
+function face(i, dx, dy) {
+  if (dx !== 0 || dy !== 0) LpcAnimComponent.setFacing(i, Math.atan2(dy, dx));
+}
+
+/** Whether person i, asking for `speed` px/s, has been held back for HELD_BACK_TICKS ticks in a row (the count restarts then). */
+function heldBack(i, speed) {
+  const vx = RigidBody.vx[i];
+  const vy = RigidBody.vy[i];
+  const slowest = speed * HELD_BACK_SHARE;
+  if (vx * vx + vy * vy >= slowest * slowest) {
+    LpcPersonState.heldBackTicks[i] = 0;
+    return false;
+  }
+  const ticks = LpcPersonState.heldBackTicks[i] + 1;
+  LpcPersonState.heldBackTicks[i] = ticks < HELD_BACK_TICKS ? ticks : 0;
+  return ticks >= HELD_BACK_TICKS;
 }
 
 /** A new place for person i to stroll to, within `radius` px of where it stands, for 3 to 9 seconds. */
@@ -94,35 +176,56 @@ function pickStroll(i, radius) {
   LpcPersonState.strollUntilMs[i] = Time.simNowMs + 3000 + rng() * 6000;
 }
 
-/** Person i strolls (or stands, a third of the time) towards its stroll point at `speed` px/s, playing `walkAction`. */
+/** After a flight: a place 150 to 300 px further along (dirX, dirY), so the civilian walks on away and not back. */
+function pickStrollAlong(i, dirX, dirY) {
+  const ahead = 150 + rng() * 150;
+  LpcPersonState.strollX[i] = Transform.x[i] + dirX * ahead;
+  LpcPersonState.strollY[i] = Transform.y[i] + dirY * ahead;
+  LpcPersonState.strollUntilMs[i] = Time.simNowMs + 3000 + rng() * 6000;
+}
+
+/**
+ * Person i strolls to its stroll point at `speed` px/s playing `walkAction`, then stands there (idle) until its time is
+ * up, even if the crowd moves it a little; held back on the way, it picks another point. STEP_APART goes with it.
+ */
 function stroll(i, speed, walkAction) {
   if (Time.simNowMs > LpcPersonState.strollUntilMs[i]) pickStroll(i, 300);
   const dx = LpcPersonState.strollX[i] - Transform.x[i];
   const dy = LpcPersonState.strollY[i] - Transform.y[i];
   const distance = Math.sqrt(dx * dx + dy * dy);
-  if (distance < 8) {
-    move(i, 0, 0);
+  if (!(distance >= ARRIVED_DISTANCE)) {
+    LpcPersonState.strollX[i] = Number.NaN; // got there (or got there before): it stands
+    LpcPersonState.heldBackTicks[i] = 0;
+    steer(i, STEP_APART[0], STEP_APART[1]);
     playAction(i, 'idle');
     return;
   }
-  move(i, (dx / distance) * speed, (dy / distance) * speed);
+  if (heldBack(i, speed)) pickStroll(i, 300);
+  steer(i, (dx / distance) * speed + STEP_APART[0], (dy / distance) * speed + STEP_APART[1]);
+  face(i, dx, dy);
   playAction(i, walkAction);
 }
 
-/** The setup both kinds share: a small round body at the feet, the character facing where it walks, a short foot. */
+/** The setup both kinds share: a small round body at the feet, a short foot for the standing shadow. */
 function setUpPerson(i, character, visualRange, footLength) {
   Collider.setRadius(i, 7);
   Collider.visualRange[i] = visualRange;
   RigidBody.setFixedRotation(i, 1); // an .lpc character does not turn: it changes direction
-  RigidBody.setLinearDamping(i, 4);
+  RigidBody.setLinearDamping(i, 2);
   LpcAnimComponent.setAsset(i, character, 'idle');
-  LpcAnimComponent.setFacingFrom(i, 'velocity');
   // The standing shadow starts under both feet (N-492): the LPC people's feet are about 3 px long.
   ShadowCaster.setFootLength(i, footLength ?? 3);
-  LpcPersonState.health[i] = 1;
-  LpcPersonState.dead[i] = 0;
-  LpcPersonState.action[i] = ACTION.idle;
-  LpcPersonState.lastShotMs[i] = 0;
+  const state = LpcPersonState;
+  state.health[i] = 1;
+  state.dead[i] = 0;
+  state.action[i] = ACTION.idle;
+  state.fleeX[i] = 0;
+  state.fleeY[i] = 0;
+  state.fleeUntilMs[i] = 0;
+  state.dodgeSide[i] = 0;
+  state.heldBackTicks[i] = 0;
+  state.target[i] = -1;
+  state.lastShotMs[i] = 0;
   pickStroll(i, 300);
 }
 
@@ -134,6 +237,14 @@ const CIVILIAN_WALK_SPEED = 30;
 const CIVILIAN_RUN_SPEED = 120;
 /** A civilian runs from police closer than this (px). */
 const FLEE_DISTANCE = 220;
+/**
+ * A civilian runs on this long (ms) after the last tick it saw police: at the edge of its sight it no longer runs off
+ * and strolls back in turn.
+ */
+const FLEE_MEMORY_MS = 1500;
+/** A civilian held back while it runs turns this far aside (about 66 degrees): it slides along the wall or the pile. */
+const DODGE_COS = 0.4;
+const DODGE_SIN = 0.92;
 
 export class LpcCivilian extends GameObject {
   static components = [RigidBody, Collider, LpcAnimComponent, ShadowCaster, LpcPersonState];
@@ -144,41 +255,79 @@ export class LpcCivilian extends GameObject {
     setUpPerson(i, spawnConfig.character, FLEE_DISTANCE, spawnConfig.footLength);
   }
 
-  /** Each tick, for every civilian: a dead one lies where it fell; a live one runs from the nearest officer, or strolls. */
+  /**
+   * Each tick, for every civilian: a dead one lies where it fell; a live one runs from the officers in sight (and a
+   * moment after), or strolls. Every one keeps a little room from the people around it.
+   */
   static tickAll(list, count) {
+    const civilianType = LpcCivilian.entityType;
     const policeType = LpcPolice.entityType;
+    const state = LpcPersonState;
+    const now = Time.simNowMs;
     for (let k = 0; k < count; k++) {
       const i = list[k];
-      if (LpcPersonState.dead[i] === 1) continue;
+      if (state.dead[i] === 1) continue;
 
-      // The nearest officer in its neighbour list.
-      let nearestSq = FLEE_DISTANCE * FLEE_DISTANCE;
-      let fromX = 0;
-      let fromY = 0;
+      // Away from every officer in sight, the nearer ones more: a sum, so it does not turn round when the nearest of
+      // two changes. And the room from the people around.
+      let awayX = 0;
+      let awayY = 0;
       let seen = false;
+      STEP_APART[0] = 0;
+      STEP_APART[1] = 0;
       const neighbors = Grid.getNeighborCount(i);
       for (let n = 0; n < neighbors; n++) {
         const other = Grid.getNeighbor(i, n);
+        if (!isLivingPerson(i, other, civilianType, policeType)) continue;
+        stepApartFrom(i, other);
         if (Transform.entityType[other] !== policeType) continue;
         const dx = Transform.x[i] - Transform.x[other];
         const dy = Transform.y[i] - Transform.y[other];
-        const dSq = dx * dx + dy * dy;
-        if (dSq < nearestSq) {
-          nearestSq = dSq;
-          fromX = dx;
-          fromY = dy;
-          seen = true;
-        }
+        const distanceSq = dx * dx + dy * dy;
+        if (distanceSq >= FLEE_DISTANCE * FLEE_DISTANCE) continue;
+        const distance = Math.sqrt(distanceSq) || 1;
+        const weight = (1 - distance / FLEE_DISTANCE) / distance;
+        awayX += dx * weight;
+        awayY += dy * weight;
+        seen = true;
       }
 
-      if (!seen) {
-        stroll(i, CIVILIAN_WALK_SPEED, 'walk');
+      if (seen) {
+        if (now >= state.fleeUntilMs[i]) state.dodgeSide[i] = 0; // a new flight
+        const length = Math.sqrt(awayX * awayX + awayY * awayY);
+        if (length > 0) {
+          state.fleeX[i] = awayX / length;
+          state.fleeY[i] = awayY / length;
+        }
+        state.fleeUntilMs[i] = now + FLEE_MEMORY_MS;
+      }
+      if (now < state.fleeUntilMs[i]) {
+        this.run(i);
         continue;
       }
-      const distance = Math.sqrt(nearestSq) || 1;
-      move(i, (fromX / distance) * CIVILIAN_RUN_SPEED, (fromY / distance) * CIVILIAN_RUN_SPEED);
-      playAction(i, 'panic_run');
+      // The flight is over: it walks on, away from where the police were.
+      if (state.action[i] === ACTION.panic_run) pickStrollAlong(i, state.fleeX[i], state.fleeY[i]);
+      stroll(i, CIVILIAN_WALK_SPEED, 'walk');
     }
+  }
+
+  /** Civilian i runs along its flight; held back, it turns aside (to the other side if it had turned already). */
+  static run(i) {
+    const state = LpcPersonState;
+    if (heldBack(i, CIVILIAN_RUN_SPEED)) state.dodgeSide[i] = state.dodgeSide[i] === 1 ? -1 : 1;
+    let dirX = state.fleeX[i];
+    let dirY = state.fleeY[i];
+    const side = state.dodgeSide[i];
+    if (side !== 0) {
+      // The flight turned towards its side: (dirX, dirY) and its perpendicular (-dirY, dirX).
+      const turnedX = dirX * DODGE_COS - side * dirY * DODGE_SIN;
+      const turnedY = dirY * DODGE_COS + side * dirX * DODGE_SIN;
+      dirX = turnedX;
+      dirY = turnedY;
+    }
+    steer(i, dirX * CIVILIAN_RUN_SPEED + STEP_APART[0], dirY * CIVILIAN_RUN_SPEED + STEP_APART[1]);
+    face(i, dirX, dirY);
+    playAction(i, 'panic_run');
   }
 
   /** A bullet hit civilian i: it bleeds, and the shot that empties its health kills it. */
@@ -192,14 +341,15 @@ export class LpcCivilian extends GameObject {
 
   /**
    * Civilian i dies: one of the three deaths, facing the shot, played once to its last frame, where the body lies. The
-   * body stays an entity, so its shadow stays with it; it no longer moves (high damping) nor runs.
+   * body stays an entity, so its shadow stays with it. It no longer moves (high damping), and it is no obstacle: the
+   * living walk over it (they piled up against the dead) and bullets fly through it.
    */
   static die(i, hitX, hitY) {
     LpcPersonState.dead[i] = 1;
-    move(i, 0, 0);
+    RigidBody.setVelocity(i, 0, 0);
     RigidBody.setLinearDamping(i, 20);
-    LpcAnimComponent.setFacingFrom(i, 'manual');
-    LpcAnimComponent.setFacing(i, Math.atan2(hitY - Transform.y[i], hitX - Transform.x[i]));
+    Collider.setIsTrigger(i, 1);
+    face(i, hitX - Transform.x[i], hitY - Transform.y[i]);
     playAction(i, DEATHS[Math.floor(rng() * DEATHS.length)], false);
     SoundManager.play('dolor', Transform.x[i], Transform.y[i]);
     ParticleEmitter.emitPreset(DEATH_BLOOD, Transform.x[i], Transform.y[i], 10, Math.floor(10 + rng() * 5));
@@ -213,9 +363,11 @@ export class LpcCivilian extends GameObject {
 const POLICE_WALK_SPEED = 45;
 /** An officer sees civilians this far (px), and shoots at those closer than SHOOT_DISTANCE. */
 const POLICE_SIGHT = 360;
+/** An officer keeps its civilian until it is this far (px), a little past its sight, so it does not swap targets back and forth. */
+const POLICE_KEEP_DISTANCE = POLICE_SIGHT * 1.2;
 const SHOOT_DISTANCE = 200;
 const SHOT_COOLDOWN_MS = 700;
-const BULLET_SPEED = 1500;
+const BULLET_SPEED = 2500;
 /** The gun's height above the floor and how far in front of the body it is (px). */
 const MUZZLE_HEIGHT = 30;
 const MUZZLE_DISTANCE = 12;
@@ -229,45 +381,60 @@ export class LpcPolice extends GameObject {
     setUpPerson(i, spawnConfig.character, POLICE_SIGHT, spawnConfig.footLength);
   }
 
-  /** Each tick, for every officer: the nearest living civilian in sight is walked to, then shot; none in sight, it strolls. */
+  /**
+   * Each tick, for every officer: it keeps its civilian while it lives and stays near, else takes the nearest living one
+   * in sight; walks to it, then stands and shoots. None, it strolls. Every one keeps a little room from the people around.
+   */
   static tickAll(list, count) {
     const civilianType = LpcCivilian.entityType;
+    const policeType = LpcPolice.entityType;
+    const state = LpcPersonState;
     for (let k = 0; k < count; k++) {
       const i = list[k];
-      let target = -1;
+      let target = state.target[i];
+      if (target >= 0) {
+        const dx = Transform.x[target] - Transform.x[i];
+        const dy = Transform.y[target] - Transform.y[i];
+        if (state.dead[target] === 1 || dx * dx + dy * dy > POLICE_KEEP_DISTANCE * POLICE_KEEP_DISTANCE) target = -1;
+      }
+
+      let nearest = -1;
       let nearestSq = POLICE_SIGHT * POLICE_SIGHT;
+      STEP_APART[0] = 0;
+      STEP_APART[1] = 0;
       const neighbors = Grid.getNeighborCount(i);
       for (let n = 0; n < neighbors; n++) {
         const other = Grid.getNeighbor(i, n);
-        if (Transform.entityType[other] !== civilianType || LpcPersonState.dead[other] === 1) continue;
+        if (!isLivingPerson(i, other, civilianType, policeType)) continue;
+        stepApartFrom(i, other);
+        if (target >= 0 || Transform.entityType[other] !== civilianType) continue;
         const dx = Transform.x[other] - Transform.x[i];
         const dy = Transform.y[other] - Transform.y[i];
-        const dSq = dx * dx + dy * dy;
-        if (dSq < nearestSq) {
-          nearestSq = dSq;
-          target = other;
+        const distanceSq = dx * dx + dy * dy;
+        if (distanceSq < nearestSq) {
+          nearestSq = distanceSq;
+          nearest = other;
         }
       }
+      if (target < 0) target = nearest;
+      state.target[i] = target;
 
       if (target < 0) {
-        LpcAnimComponent.setFacingFrom(i, 'velocity');
         stroll(i, POLICE_WALK_SPEED, 'pistol_walk');
         continue;
       }
       const dx = Transform.x[target] - Transform.x[i];
       const dy = Transform.y[target] - Transform.y[i];
-      const distance = Math.sqrt(nearestSq) || 1;
+      const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+      face(i, dx, dy);
       if (distance > SHOOT_DISTANCE) {
-        LpcAnimComponent.setFacingFrom(i, 'velocity');
-        move(i, (dx / distance) * POLICE_WALK_SPEED, (dy / distance) * POLICE_WALK_SPEED);
+        steer(i, (dx / distance) * POLICE_WALK_SPEED + STEP_APART[0], (dy / distance) * POLICE_WALK_SPEED + STEP_APART[1]);
         playAction(i, 'pistol_walk');
         continue;
       }
-      move(i, 0, 0);
-      LpcAnimComponent.setFacingFrom(i, 'manual');
-      LpcAnimComponent.setFacing(i, Math.atan2(dy, dx));
-      if (Time.simNowMs - LpcPersonState.lastShotMs[i] >= SHOT_COOLDOWN_MS) this.shoot(i, dx / distance, dy / distance);
-      else if (LpcPersonState.action[i] !== ACTION.pistol_shoot) playAction(i, 'pistol_aim');
+      steer(i, STEP_APART[0], STEP_APART[1]); // it stands to aim
+      if (Time.simNowMs - state.lastShotMs[i] >= SHOT_COOLDOWN_MS) this.shoot(i, dx / distance, dy / distance);
+      else if (state.action[i] !== ACTION.pistol_shoot) playAction(i, 'pistol_aim');
     }
   }
 
