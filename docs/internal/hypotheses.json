@@ -30378,8 +30378,8 @@
         "R-2651"
       ],
       "result": "Steps 1-3 built (R-2627 and 2026-12-13): the change ring and the worker's replay (one change 2.0 -> 0.31 ms at 336 000), then real batches (Decoration.despawnMany new; despawn 500 -> 293 ns, spawnMany 866 -> 575, a load 888 -> 634, bit-identical: decorationBatch.test.js). Step 5's litWindows via setAlpha. Left for the PC: step 0's scene knobs, the scene ABAB, step 4 (storm), step 5 (paint).",
-      "statusText": "Asked for by the owner, 2026-12-11. Plan only, nothing built. In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
-      "next": "When the owner says. Step 0, tests/bench/ only: decoChurnStressScene with planted, random victims, tints, alphas and moves, and the kernel. Then the particle worker replays only the rows that changed, after DX-ONEEMIT merges (it edits particleWorker.js too)."
+      "statusText": "Asked for by the owner, 2026-12-11; steps 1-3 built 2026-12-13 (R-2627, R-2651), the rest on the PC. Before: In Node with the real pool and particle worker: one spawn and one despawn cost that worker 4 ms a frame at 336 000 live decorations (Buenos Aires) and 21 ms at a million; one setPosition, 3 and 18.",
+      "next": "The PC: decoChurnStressScene's step-0 knobs (planted, victims=random, tints, alphas, moves, workers), then the scene ABAB of steps 1-3 (particle and logic), the storm for step 4 (logic waiting on the locks past 5 %?) and the paint case for step 5 (pre-render, Pixi, the GPU on both cards)"
     },
     {
       "id": "E-651",
