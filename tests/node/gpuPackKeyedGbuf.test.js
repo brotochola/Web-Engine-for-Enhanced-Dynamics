@@ -222,31 +222,35 @@ function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kern
   let maxBand = 0;
   for (let k = 0; k < n; k++) {
     if (want[3 * k] !== 0) entityRows++;
-    if (want[3 * k + 1] > maxBand) maxBand = want[3 * k + 1];
+    // N-185: the band is y mod 256 (its high bits are the id's high part).
+    if (want[3 * k + 1] % 256 > maxBand) maxBand = want[3 * k + 1] % 256;
   }
   return { n, entityRows, maxBand };
 }
 
 const selfShort = (s) => new Uint8Array(s.selfShadow.buffer, s.selfShadow.byteOffset, ENTITIES >> 1);
 
-/** E-455 step 3: the word an update's slot carries, for the key it was sent for (writeGbufWords' formula, no bands). */
+/**
+ * E-455 step 3: the word an update's slot carries, for the key it was sent for (writeGbufWords' formula, no bands); N-185:
+ * a u32, the word | its id's high part << 24 (gbufWord.js GBUF_STATICS_HIGH_SHIFT).
+ */
 function slotWordOf(s, slot, self) {
   if (slot >= ENTITIES) {
     // N-505: an owned decoration's slot carries its owner's id.
     const o = s.wordOwner && slot - ENTITIES < s.wordOwner.length ? s.wordOwner[slot - ENTITIES] : 0;
-    return o !== 0 && o <= ENTITIES ? (o - 1) % 65535 + 1 : 0;
+    return o !== 0 && o <= ENTITIES ? ((o - 1) % 65535 + 1 + Math.floor((o - 1) / 65535) * 2 ** 24) >>> 0 : 0;
   }
   const selfN = self ? self.length : 0;
-  return (slot % 65535) + 1 + ((s.flags[slot] & 63) << 16) + (slot < selfN ? (self[slot] & 3) << 22 : 0);
+  return ((slot % 65535) + 1 + ((s.flags[slot] & 63) << 16) + (slot < selfN ? (self[slot] & 3) << 22 : 0)
+    + Math.floor(slot / 65535) * 2 ** 24) >>> 0;
 }
 
-/** E-455 step 3: every listed update's lane 11 is its slot's word, as a float's bits. */
+/** E-455 step 3: every listed update's lane 11 is its slot's word (N-185: a u32). */
 function checkUpdateWords(s, updates, label) {
-  const f = new Float32Array(updates.buffer, updates.byteOffset, updates.length);
   for (let u = 0; u < updates.length; u += GPU_KEYED_ROW_WORDS) {
     const slot = updates[u + 12];
     const want = slotWordOf(s, slot, s.wordSelf);
-    if (f[u + 11] !== want) assert.fail(`${label}: update for slot ${slot}: word ${f[u + 11]}, not ${want}`);
+    if (updates[u + 11] !== want) assert.fail(`${label}: update for slot ${slot}: word ${updates[u + 11]}, not ${want}`);
   }
 }
 

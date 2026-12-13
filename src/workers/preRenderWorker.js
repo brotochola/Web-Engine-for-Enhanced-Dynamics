@@ -24,7 +24,7 @@ import { LightOccluder as LightOccluderImport } from '../components/lightOcclude
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { resolveFaces } from '../render/faceMap.js';
-import { gbufEntityId, gbufWanted } from '../render/gbufWord.js';
+import { gbufIdLow, gbufWanted } from '../render/gbufWord.js';
 import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from '../render/visibility/lampWallRow.js';
 import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from '../render/visibility/wallRowCache.js';
 import { Camera } from '../core/camera.js';
@@ -5406,7 +5406,7 @@ class PreRenderWorker extends AbstractWorker {
                     } else if (hit !== -1) {
                         // A compound solid's boundary names its entity.
                         const wall = -2 - hit;
-                        code = wallEdgeCode(gbufEntityId(wall), occluderBlock[wall]);
+                        code = wallEdgeCode(gbufIdLow(wall), occluderBlock[wall]);
                     }
                     wallCodes[v] = code;
                 }

@@ -8,6 +8,8 @@ import {
   GBUF_UNSHADED_BIT,
   SPRITE_NORMALS,
   gbufEntityId,
+  gbufIdHigh,
+  gbufIdLow,
   gbufWanted,
   gbufWord,
   writeGbufWords, GBUF_FOOT_NONE } from '../../src/render/gbufWord.js';
@@ -21,7 +23,9 @@ test('a word holds its entity, flags and selfShadow, and every word is an exact 
         assert.equal(Math.fround(w), w, `${w} is a float32`);
         assert.ok(w < 2 ** 24);
         const d = decodeGbufWord(w);
-        assert.equal(d.id, gbufEntityId(e));
+        assert.equal(d.id, gbufIdLow(e));
+        // N-185: the low part and the high part make the id, entity + 1, which never repeats.
+        assert.equal(gbufIdHigh(e) * 65535 + d.id, gbufEntityId(e));
         assert.ok(d.id >= 1 && d.id <= 65535, 'an entity never reads as none');
         assert.equal(d.normals, flags & 3);
         assert.equal(d.floor, (flags & GBUF_FLAGS.FLOOR) !== 0);

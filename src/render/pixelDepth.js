@@ -206,7 +206,7 @@ function cullGlsl(cull, gbuf) {
   if (twinHeights(vMapsWin)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   } else {
-    float band = ${gbuf ? `min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0)` : '0.0'};
+    float band = ${gbuf ? `min(mod(aInstGbuf.y, 256.0), ${PIXEL_DEPTH_BANDS - 1}.0)` : '0.0'};
     float u = clamp((depthFloor - uDepth.z) * uDepth.w, 0.0, 1.0);
     float painter = depthPainter;
     gl_Position.z = (${DEPTH_FORMULA_FACES}) * 2.0 - 1.0;
@@ -330,7 +330,7 @@ function floorMarkGlsl(faces) {
       || (aInstTileInv == vec2(0.0) && aInstTileOff.x != 0.0)) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     } else {
-      float band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      float band = min(mod(aInstGbuf.y, 256.0), ${PIXEL_DEPTH_BANDS - 1}.0);
       float u = clamp((${faces ? 'depthFloor' : 'vFootFloor'} - uDepth.z) * uDepth.w, 0.0, 1.0);
       float painter = ${faces ? 'depthPainter' : 'vPainter.x'};
       gl_Position.z = ((${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) - ${FLOOR_MARK_BIAS.toExponential(17)}) * 2.0 - 1.0;
@@ -347,7 +347,7 @@ function floorMarkWgsl(faces) {
       || (all(aInstTileInv == vec2<f32>(0.0)) && aInstTileOff.x != 0.0)) {
       out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     } else {
-      let band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      let band = min(aInstGbuf.y % 256.0, ${PIXEL_DEPTH_BANDS - 1}.0);
       let u = clamp((${faces ? 'depthFloor' : 'out.vDepthFoot.x'} - uniforms.uDepth.z) * uniforms.uDepth.w, 0.0, 1.0);
       let painter = ${faces ? 'depthPainter' : 'out.vDepthFoot.y'};
       out.position.z = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) - ${FLOOR_MARK_BIAS.toExponential(17)};
@@ -571,7 +571,7 @@ function facesDepthWgsl(gbuf, cull) {
       ? `  if (twinHeights(out.vMapsWin)) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
   } else {
-    let band = ${gbuf ? `min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0)` : '0.0'};
+    let band = ${gbuf ? `min(aInstGbuf.y % 256.0, ${PIXEL_DEPTH_BANDS - 1}.0)` : '0.0'};
     let u = clamp((depthFloor - uniforms.uDepth.z) * uniforms.uDepth.w, 0.0, 1.0);
     let painter = depthPainter;
     out.position.z = ${DEPTH_FORMULA_FACES};
@@ -813,7 +813,7 @@ export function gbufDepthVertex(source, { split = GBUF_SPLIT_NONE, faces = true 
   const z = split === GBUF_SPLIT_VERTEX
     ? `    // E-378: this vertex's depth, as gbufDepthFragment works it out for its fragments.
     {
-      float band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      float band = min(mod(aInstGbuf.y, 256.0), ${PIXEL_DEPTH_BANDS - 1}.0);
       float u = clamp((depthFloor - uDepth.z) * uDepth.w, 0.0, 1.0);
       float painter = depthPainter;
       gl_Position.z = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) * 2.0 - 1.0;
@@ -854,7 +854,7 @@ float weedGbufDepth(vec2 uv) {
     // N-262: within its feet's footprint, as the colour pass's.
     if (vGbufPainter.z > 0.0) floorY = clamp(floorY, vGbufPainter.y - vGbufPainter.z, vGbufPainter.y + vGbufPainter.z);
   }
-  float band = min(vGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+  float band = min(mod(vGbuf.y, 256.0), ${PIXEL_DEPTH_BANDS - 1}.0);
   float u = clamp((floorY - uDepth.z) * uDepth.w, 0.0, 1.0);
   float painter = vGbufPainter.x;
   return ${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA};
@@ -937,7 +937,7 @@ export function gbufDepthWgsl(source, { faces = true, split = GBUF_SPLIT_NONE } 
   const z = split === GBUF_SPLIT_VERTEX
     ? `    // E-378: this vertex's depth, as weedGbufDepth works it out for its fragments.
     {
-      let band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      let band = min(aInstGbuf.y % 256.0, ${PIXEL_DEPTH_BANDS - 1}.0);
       let u = clamp((depthFloor - weedDepth.z) * weedDepth.w, 0.0, 1.0);
       let painter = depthPainter;
       out.position.z = ${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA};
@@ -970,7 +970,7 @@ fn weedGbufDepth(in: VertexOut) -> f32 {
     let gp = in.vGbufPainter;
     if (gp.z > 0.0) { floorY = clamp(floorY, gp.y - gp.z, gp.y + gp.z); }
   }
-  let band = min(in.vGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+  let band = min(in.vGbuf.y % 256.0, ${PIXEL_DEPTH_BANDS - 1}.0);
   let u = clamp((floorY - weedDepth.z) * weedDepth.w, 0.0, 1.0);
   let painter = in.vGbufPainter.x;
   return ${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA};

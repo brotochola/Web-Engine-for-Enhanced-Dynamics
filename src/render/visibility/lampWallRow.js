@@ -79,7 +79,8 @@ export function wallAngle(x, y) {
   return y >= 0 ? Math.fround(1 - t) : Math.fround(3 + t);
 }
 
-/** An edge's code from its wall's G-buffer id (1..65535) and opacity (0..1]; never 0, which reads "stops nothing". */
+/** An edge's code from its wall's G-buffer id's low part (gbufWord.js gbufIdLow, 1..65535; N-185: the light pass
+ * compares it with a pixel's id's low part past 65 536 entities) and opacity (0..1]; never 0, which reads "stops nothing". */
 export function wallEdgeCode(gbufId, opacity) {
   let o = Math.round(opacity * 255);
   if (o < 1) o = 1;

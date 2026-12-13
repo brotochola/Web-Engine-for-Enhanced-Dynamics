@@ -51,6 +51,7 @@ import {
   SUN_MAP_ZMAX,
   VOLUME_MAP_FRAGMENT,
   compactKeyedColumnRows,
+  mapTexelIds,
   sunMapColumnGrid,
   sunMapColumnIndex,
   sunMapColumnsVertex,
@@ -512,11 +513,11 @@ export class PixiShadowMaps {
     if (this.worker._useWebGpu) {
       if (!shaders?.shadowWgsl) return null;
       const source = sunMapWgsl(spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true }));
-      return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragMap', 'sun-map-keyed', { statics: true }) };
+      return { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), 'mainFragMap', 'sun-map-keyed', { statics: true }) };
     }
     if (!shaders?.shadowVert || !shaders?.sunMapFrag) return null;
     const vertex = sunMapVertex(spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true }));
-    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, shaders.sunMapFrag, 'sun-map-keyed') };
+    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, mapTexelIds(shaders.sunMapFrag), 'sun-map-keyed') };
   }
 
   /** DX-SHADOW3D: a frame with no sun rows clears the sun's map (once). */
@@ -559,12 +560,12 @@ export class PixiShadowMaps {
   sunMapVolumeProgram() {
     const shaders = this.worker._engineShaders;
     if (this.worker._useWebGpu) {
-      return { gpuProgram: volumeMapGpuProgram(GpuProgram, volumeMapWgsl(shaders.meshUvFill), 'mainFragMap', 'sun-map-volumes') };
+      return { gpuProgram: volumeMapGpuProgram(GpuProgram, mapTexelIds(volumeMapWgsl(shaders.meshUvFill)), 'mainFragMap', 'sun-map-volumes') };
     }
     return {
       glProgram: PIXI.GlProgram.from({
         vertex: volumeMapVertex(shaders.meshUvFillVert),
-        fragment: VOLUME_MAP_FRAGMENT,
+        fragment: mapTexelIds(VOLUME_MAP_FRAGMENT),
         name: 'sun-map-volumes',
       }),
     };
@@ -671,12 +672,12 @@ export class PixiShadowMaps {
       if (!shaders?.shadowWgsl) return null;
       const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
       const source = lamp ? lampMapColumnsWgsl(keyed) : sunMapColumnsWgsl(keyed, SUN_MAP_COLUMNS);
-      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, source, lamp ? 'mainFragLamp' : 'mainFragMap', name, { maps: true, lampTiles: lamp, statics: true }) };
+      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, { maps: true, lampTiles: lamp, statics: true }) };
     } else {
       if (!shaders?.shadowVert || !shaders?.sunMapFrag) return null;
       const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
       const vertex = lamp ? lampMapColumnsVertex(keyed) : sunMapColumnsVertex(keyed, SUN_MAP_COLUMNS);
-      program = { glProgram: glProgramFrom(PIXI.GlProgram, vertex, lamp ? lampMapFragment(shaders.sunMapFrag) : shaders.sunMapFrag, name) };
+      program = { glProgram: glProgramFrom(PIXI.GlProgram, vertex, mapTexelIds(lamp ? lampMapFragment(shaders.sunMapFrag) : shaders.sunMapFrag), name) };
     }
     const r = batch.resources;
     const resources = (uniforms) => ({

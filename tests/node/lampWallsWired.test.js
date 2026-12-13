@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { gbufEntityId } from '../../src/render/gbufWord.js';
+import { gbufIdLow } from '../../src/render/gbufWord.js';
 import { WALL_VERT0 } from '../../src/render/visibility/lampWallRow.js';
 import { WALL_UMBRA, wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
@@ -120,7 +120,7 @@ async function compare(t, boot) {
       //    the wall it runs along it (or through it: the sweep takes a box seen corner-on from one tangent corner to the
       //    other, a chord inside it), and there the wall's own pixels stay lit beyond the edge while any other pixel keeps
       //    what the wall lets through. With one end on it, it is the wall's shadow line, out to the next ray.
-      const seenIds = new Set(seen.map((e) => gbufEntityId(e)));
+      const seenIds = new Set(seen.map((e) => gbufIdLow(e)));
       const v0 = o + 4 * WALL_VERT0;
       const edges = rows[o];
       for (let i = 0; i < edges; i++) {

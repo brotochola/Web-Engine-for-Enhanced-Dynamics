@@ -20,6 +20,7 @@ import { FOOTPRINT_MAX_VERTICES, baseIsMapless } from './frameBase.js';
 import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { halfToFloat } from './casterWays.js';
+import { gbufWideIds } from './gbufWord.js';
 import {
   CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, KEYED_FRAME_ID,
   KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, floatFrameWord,
@@ -172,7 +173,7 @@ export function sunMapMargins(terms, tallest, heightScaleY, groundScaleY, screen
 }
 
 /**
- * DX-GBUF: a caster row's entity as the G-buffer's id ((entity % 65535) + 1, gbufWord.js gbufEntityId), 0 for none. A full
+ * DX-GBUF: a caster row's entity as the G-buffer's id (entity + 1, gbufWord.js gbufEntityId), 0 for none. A full
  * caster row carries its entity in its tint float (pre-render's _tagCasterEntities, a stamp row copies it); a row the
  * frame could not match keeps its tint's bits there, which this reads as none unless they happen to be a whole number.
  * The shadow maps keep it with their highest caster (a depth test), and the light pass skips a pixel's own.
@@ -184,13 +185,13 @@ export function sunMapMargins(terms, tallest, heightScaleY, groundScaleY, screen
 export const FIRST_LINE = '  float height = aInstShadow.x;\n';
 
 export const CASTER_ID_GLSL = `float casterEntityId(float e) {
-  return e >= 0.0 && e < 16777216.0 && e == floor(e) ? float(int(e) % 65535 + 1) : 0.0;
+  return e >= 0.0 && e < 16777216.0 && e == floor(e) ? e + 1.0 : 0.0;
 }
 `;
 
 /** CASTER_ID_GLSL's WGSL form. */
 export const CASTER_ID_WGSL = `fn casterEntityId(e: f32) -> f32 {
-  if (e >= 0.0 && e < 16777216.0 && e == floor(e)) { return f32(u32(e) % 65535u + 1u); }
+  if (e >= 0.0 && e < 16777216.0 && e == floor(e)) { return e + 1.0; }
   return 0.0;
 }
 `;
@@ -536,6 +537,35 @@ export const MAP_TEXEL_WGSL = `fn weedMapTexel(z: f32, idf: f32, opacity: f32) -
 }
 `;
 
+const MAP_TEXEL_GLSL_RE = /finalColor = vec4\(h, (.+?), float\(id >> 8\) \/ 255\.0, float\(id & 255\) \/ 255\.0\);/g;
+const MAP_TEXEL_WGSL_LINE = '  return vec4<f32>(h, clamp(opacity, 0.0, 1.0), f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0);';
+
+/**
+ * N-185: a shadow map's fragment (GLSL or WGSL, any of the maps' programs) for the scene's ids. Under 65 536 entities
+ * (gbufWord.js gbufWideIds false) it comes back as it is: G the caster's opacity, B·256 + A its id. Past them G keeps the
+ * opacity in its high 4 bits (16 steps) and the id's bits 16-19 in its low 4, which the light pass reads so (lightingBasic
+ * WIDEIDS): two entities 65 536 apart no longer share an id.
+ * @param {string} source
+ * @param {boolean} [wide] gbufWideIds() by default
+ * @returns {string}
+ */
+export function mapTexelIds(source, wide = gbufWideIds()) {
+  if (!wide || typeof source !== 'string') return source;
+  let n = 0;
+  let out = source.replace(MAP_TEXEL_GLSL_RE, (_, opacity) => {
+    n++;
+    return `finalColor = vec4(h, (floor(clamp(${opacity}, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + float(id >> 16)) / 255.0, `
+      + 'float((id >> 8) & 255) / 255.0, float(id & 255) / 255.0);';
+  });
+  if (out.includes(MAP_TEXEL_WGSL_LINE)) {
+    n++;
+    out = out.split(MAP_TEXEL_WGSL_LINE).join('  return vec4<f32>(h, (floor(clamp(opacity, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + '
+      + 'f32(id >> 16u)) / 255.0, f32((id >> 8u) & 255u) / 255.0, f32(id & 255u) / 255.0);');
+  }
+  if (n === 0) throw new Error('WeedJS: a shadow map fragment without its texel (sunShadowMap.js mapTexelIds)');
+  return out;
+}
+
 /** The map's fragment (sunShadowMap.frag.glsl's WGSL): the caster point's height where its ray lands, and its id. */
 const MAP_FRAGMENT_WGSL = `
 ${CASTER_ID_WGSL}
@@ -687,7 +717,7 @@ export function volumeMapVertex(source) {
     .replace(decl, `${decl}out float vSunZ;\nflat out float vSunId;\n`)
     .replace(
       pos,
-      `${pos}\n  vSunZ = height * uSunShadow.w;\n  vSunId = float(int(aInstBody + 0.5) % 65535 + 1);\n  gl_Position.z = 1.0 - 2.0 * clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);`,
+      `${pos}\n  vSunZ = height * uSunShadow.w;\n  vSunId = floor(aInstBody + 0.5) + 1.0;\n  gl_Position.z = 1.0 - 2.0 * clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);`,
     );
 }
 

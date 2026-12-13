@@ -169,14 +169,14 @@ function emitFrame(px, m, w, frame, n) {
 }
 
 /** The committed words against writeGbufWords' for the same rows, bit for bit; the entity rows and the top band. */
-/** E-455 step 3: each statics update's lane 11 is its slot's word (writeGbufWords' formula, no bands), as a float's bits. */
+/** E-455 step 3: each statics update's lane 11 is its slot's word (writeGbufWords' formula, no bands), N-185: a u32 with the id's high part << 24. */
 function assertStaticsWords(label, updates, flags, self) {
   if (updates.length === 0) return;
-  const f = new Float32Array(updates.buffer, updates.byteOffset, updates.length);
+  const f = updates;
   const selfN = self ? self.length : 0;
   for (let u = 0; u < updates.length; u += GPU_KEYED_ROW_WORDS) {
     const slot = updates[u + 12];
-    const want = slot >= flags.length ? 0 : (slot % 65535) + 1 + ((flags[slot] & 63) << 16) + (slot < selfN ? (self[slot] & 3) << 22 : 0);
+    const want = slot >= flags.length ? 0 : (slot % 65535) + 1 + ((flags[slot] & 63) << 16) + (slot < selfN ? (self[slot] & 3) << 22 : 0) + Math.floor(slot / 65535) * 2 ** 24;
     if (f[u + 11] !== want) assert.fail(`${label}: slot ${slot}'s statics word ${f[u + 11]}, not ${want}`);
   }
 }

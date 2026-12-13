@@ -60,7 +60,8 @@ export const FACE_Z_MAX_CODE = FACE_K_BIT - 1;
 /**
  * DX-GBUF (plan §6.4): the G-buffer's second target, the entity ids map (RGBA8, the face map's size). R·256 + G: the
  * entity whose sprite covers the pixel (gbufWord.js gbufEntityId), 0 where none does (the floor, a decoration, a face);
- * B: its flags (FACE_IDS_SELF: it shades itself, DX-SELFSHADOW); A: 1 where written. Written in painter order with the
+ * B: its flags (FACE_IDS_SELF: it shades itself, DX-SELFSHADOW) in bit 0, N-185: its id's bits 16-19 in bits 1-4 (0
+ * under 65 536 entities: the id is R·256 + G + floor(B / 2)·65536); A: 1 where written. Written in painter order with the
  * face map's coverage (alpha 0.5 and up), by a pass of its own (the fallback where the MRT target cannot be made) or in the face map's (MRT). The
  * light pass reads it for a pixel's self-shadow (its own heights alone) and to skip its own entity's shadow in the maps,
  * which keep their highest caster's id: a caster's own shadow never paints its own sprite.
@@ -80,10 +81,12 @@ const IDS_COVER_MIN = 128;
  */
 const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender, float cover) {
   uint word = uint(gbuf.x + 0.5);
-  uint id = word & 65535u;
+  uint low = word & 65535u;
+  // N-185: the id, entity + 1: the word's low part (1..65535) and y's high part (gbufWord.js gbufIdHigh, y over 256).
+  uint id = low != 0u ? low + uint(gbuf.y * (1.0 / 256.0)) * 65535u : 0u;
   uint selfMode = (word >> 22u) & 3u;
   bool selfOn = id != 0u && (selfMode == 1u || (selfMode == 0u && isRender));
-  return vec4(float(id >> 8u) / 255.0, float(id & 255u) / 255.0, selfOn ? ${FACE_IDS_SELF}.0 / 255.0 : 0.0, max(cover, ${IDS_COVER_MIN}.0 / 255.0));
+  return vec4(float((id >> 8u) & 255u) / 255.0, float(id & 255u) / 255.0, float((selfOn ? ${FACE_IDS_SELF}u : 0u) | ((id >> 16u) << 1u)) / 255.0, max(cover, ${IDS_COVER_MIN}.0 / 255.0));
 }`;
 
 /**
@@ -386,10 +389,12 @@ const FACE_IDS_ENTRY_WGSL = `
 // DX-GBUF: the ids map's texel of a word (faceMap.js IDS_TEXEL_GLSL).
 fn idsTexel(gbuf: vec2<f32>, isRender: bool, cover: f32) -> vec4<f32> {
   let word = u32(gbuf.x + 0.5);
-  let id = word & 65535u;
+  let low = word & 65535u;
+  // N-185: the id, entity + 1: the word's low part and y's high part (faceMap.js IDS_TEXEL_GLSL).
+  let id = select(0u, low + u32(gbuf.y * (1.0 / 256.0)) * 65535u, low != 0u);
   let selfMode = (word >> 22u) & 3u;
   let selfOn = id != 0u && (selfMode == 1u || (selfMode == 0u && isRender));
-  return vec4<f32>(f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0, select(0.0, ${FACE_IDS_SELF}.0 / 255.0, selfOn), max(cover, ${IDS_COVER_MIN}.0 / 255.0));
+  return vec4<f32>(f32((id >> 8u) & 255u) / 255.0, f32(id & 255u) / 255.0, f32(select(0u, ${FACE_IDS_SELF}u, selfOn) | ((id >> 16u) << 1u)) / 255.0, max(cover, ${IDS_COVER_MIN}.0 / 255.0));
 }
 
 // DX-GBUF (MRT): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
@@ -693,18 +698,21 @@ export function shaderWithFlag(source, name, on) {
  * as 1 over their count (shadowTapsOf says which taps each count takes). E-423: SELFSHADOW_DDA / !SELFSHADOW_DDA
  * (lighting.selfShadowMarch: 'everyCell' walks every cell the ray crosses, 'steps' reads it at fixed steps), inside SELFSHADOW,
  * cut first (SELFSHADOW's end mark would match theirs). DX-FLOORNORMALS: FLOORNORMALS / !FLOORNORMALS (with FACES: the floor's
- * relief tilts each lamp's and the sun's light on the floor, src/render/floorNormals.js), cut last.
+ * relief tilts each lamp's and the sun's light on the floor, src/render/floorNormals.js), cut last. N-185: WIDEIDS / !WIDEIDS
+ * (gbufWord.js gbufWideIds: a scene past 65 536 entities reads its ids' bits 16-19, B's bits 1-4 in the ids map, G's low 4
+ * in the shadow maps, whose high 4 are then the opacity), cut first.
  * @param {string} source lightingBasic.frag.glsl or lightingBasic.wgsl
  * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, selfShadowMarch?: 'steps' | 'everyCell', lampMap?: boolean,
  *   ids?: boolean, pixelArt?: boolean, edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number,
- *   floorNormals?: boolean }} flags
+ *   floorNormals?: boolean, wideIds?: boolean }} flags
  */
 export function lightingSource(source, {
   faces, sunMap, selfShadow = false, selfShadowMarch = 'steps', lampMap = false, ids = false, pixelArt = false, edges = false,
-  dither = false, walls = false, shadowSamples = 5, floorNormals = false,
+  dither = false, walls = false, shadowSamples = 5, floorNormals = false, wideIds = false,
 }) {
   const dda = selfShadowMarch === 'everyCell';
-  const marched = shaderWithFlag(shaderWithFlag(source, 'SELFSHADOW_DDA', dda), '!SELFSHADOW_DDA', !dda);
+  const ids16 = shaderWithFlag(shaderWithFlag(source, 'WIDEIDS', wideIds), '!WIDEIDS', !wideIds);
+  const marched = shaderWithFlag(shaderWithFlag(ids16, 'SELFSHADOW_DDA', dda), '!SELFSHADOW_DDA', !dda);
   const withSun = shaderWithFlag(shaderWithFlag(shaderWithFlag(marched, 'FACES', faces), 'SUNMAP', sunMap), '!SUNMAP', !sunMap);
   const withLamps = shaderWithFlag(shaderWithFlag(withSun, 'SELFSHADOW', faces && selfShadow), 'LAMPMAP', lampMap);
   const withIds = shaderWithFlag(shaderWithFlag(withLamps, 'IDS', faces && ids), '!IDS', !(faces && ids));

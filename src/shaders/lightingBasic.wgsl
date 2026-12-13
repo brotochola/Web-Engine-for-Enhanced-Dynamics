@@ -148,7 +148,12 @@ fn wallVisibility(p: vec2<f32>, tag: f32, selfId: f32) -> f32 {
   if (depth > 0.0) {
     let into = clamp(1.0 + inside / depth, 0.0, 1.0);
     beyond += (1.0 - beyond) * into * into * (3.0 - 2.0 * into);
+  // #if WIDEIDS
+  } else if (selfId > 0.5 && abs(owner - ((selfId - 1.0) % 65535.0 + 1.0)) < 0.5) {
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   } else if (selfId > 0.5 && abs(owner - selfId) < 0.5) {
+  // #endif !WIDEIDS
     beyond = 1.0;
   }
   return mix(beyond, 1.0, lit);
@@ -201,7 +206,12 @@ fn tileWord(tile: vec2<i32>, k: i32) -> u32 {
 // DX-GBUF: whether a shadow map's texel keeps the pixel's own entity (selfId, 0 none) as its highest caster
 // (lightingBasic.frag.glsl ownTexel): a caster's own shadow never paints its own sprite.
 fn ownTexel(m: vec4<f32>, selfId: f32) -> bool {
+  // #if WIDEIDS
+  return selfId > 0.5 && abs(floor(m.b * 255.0 + 0.5) * 256.0 + floor(m.a * 255.0 + 0.5) + (floor(m.g * 255.0 + 0.5) % 16.0) * 65536.0 - selfId) < 0.5;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return selfId > 0.5 && abs(floor(m.b * 255.0 + 0.5) * 256.0 + floor(m.a * 255.0 + 0.5) - selfId) < 0.5;
+  // #endif !WIDEIDS
 }
 
 // #if SUNMAP
@@ -212,7 +222,12 @@ fn sunMapLit(c: vec2<i32>, size: vec2<i32>, above: f32, selfId: f32) -> f32 {
   let q = clamp(c, vec2<i32>(0), size - vec2<i32>(1));
   let m = textureLoad(uSunMap, q, 0);
   // Under a higher caster not its own: what the caster's opacity (G, DX-CASTER) leaves.
+  // #if WIDEIDS
+  return select(1.0, 1.0 - floor(floor(m.g * 255.0 + 0.5) / 16.0) / 15.0, m.r * 512.0 > above && !ownTexel(m, selfId));
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return select(1.0, 1.0 - m.g, m.r * 512.0 > above && !ownTexel(m, selfId));
+  // #endif !WIDEIDS
 }
 
 fn sunVisibility(p: vec3<f32>, selfId: f32) -> f32 {
@@ -288,7 +303,12 @@ fn lampFadeSpan(cut: vec4<f32>) -> vec2<f32> {
 // One tap: a point is shaded under a caster nearer the lamp on its ray than `bound` (N-211: lightingBasic.frag.glsl).
 fn lampTap(c: vec2<i32>, lo: vec2<i32>, hi: vec2<i32>, bound: f32, selfId: f32) -> f32 {
   let m = textureLoad(uLampMap, clamp(c, lo, hi), 0);
+  // #if WIDEIDS
+  return select(1.0, 1.0 - floor(floor(m.g * 255.0 + 0.5) / 16.0) / 15.0, m.r > bound && !ownTexel(m, selfId));
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return select(1.0, 1.0 - m.g, m.r > bound && !ownTexel(m, selfId));
+  // #endif !WIDEIDS
 }
 
 // li: the light's column in the light data, whose fourth row holds its fade at the cut (N-212; lightingBasic.frag.glsl).
@@ -424,7 +444,12 @@ fn selfShadowToward(p: vec3<f32>, l: vec3<f32>, reach: f32, selfId: f32) -> f32 
 // #if IDS
     if (selfId > 0.5) {
       let g = textureLoad(uFaceIds, vec2<i32>(fc * size), 0);
+      // #if WIDEIDS
+      if (abs(floor(g.r * 255.0 + 0.5) * 256.0 + floor(g.g * 255.0 + 0.5) + floor(floor(g.b * 255.0 + 0.5) / 2.0) * 65536.0 - selfId) > 0.5) { continue; }
+      // #endif WIDEIDS
+      // #if !WIDEIDS
       if (abs(floor(g.r * 255.0 + 0.5) * 256.0 + floor(g.g * 255.0 + 0.5) - selfId) > 0.5) { continue; }
+      // #endif !WIDEIDS
     }
 // #endif IDS
     if (f.r > 0.0 && faceHeight(f) > qz + uniforms.uSelfShadow.z + t * 0.25) { return 0.0; }
@@ -473,7 +498,12 @@ fn selfShadowToward(p: vec3<f32>, l: vec3<f32>, reach: f32, selfId: f32) -> f32 
 // #if IDS
     if (selfId > 0.5) {
       let gi = textureLoad(uFaceIds, tc, 0);
+      // #if WIDEIDS
+      if (abs(floor(gi.r * 255.0 + 0.5) * 256.0 + floor(gi.g * 255.0 + 0.5) + floor(floor(gi.b * 255.0 + 0.5) / 2.0) * 65536.0 - selfId) > 0.5) { continue; }
+      // #endif WIDEIDS
+      // #if !WIDEIDS
       if (abs(floor(gi.r * 255.0 + 0.5) * 256.0 + floor(gi.g * 255.0 + 0.5) - selfId) > 0.5) { continue; }
+      // #endif !WIDEIDS
     }
 // #endif IDS
     run = select(0.0, run + 1.0, f.r > 0.0 && faceHeight(f) > base + rise * select(tIn, tOut, rise < 0.0));
@@ -727,7 +757,12 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
     var cover = 1.0;
 // #if IDS
     let ids = textureLoad(uFaceIds, faceAt, 0);
+    // #if WIDEIDS
+    selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5) + floor(floor(ids.b * 255.0 + 0.5) / 2.0) * 65536.0;
+    // #endif WIDEIDS
+    // #if !WIDEIDS
     selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5);
+    // #endif !WIDEIDS
     selfOn = selfId < 0.5 || (floor(ids.b * 255.0 + 0.5) % 2.0) > 0.5;
 // #if EDGES
     cover = ids.a;
@@ -767,7 +802,12 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 // #if WALLS
   // OL-4: whose pixel this is (the G-buffer's id: a sprite lying on the floor writes no face, but its entity).
   let wallIds = textureLoad(uFaceIds, vec2<i32>(in.position.xy), 0);
+  // #if WIDEIDS
+  let wallSelf = floor(wallIds.r * 255.0 + 0.5) * 256.0 + floor(wallIds.g * 255.0 + 0.5) + floor(floor(wallIds.b * 255.0 + 0.5) / 2.0) * 65536.0;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   let wallSelf = floor(wallIds.r * 255.0 + 0.5) * 256.0 + floor(wallIds.g * 255.0 + 0.5);
+  // #endif !WIDEIDS
 // #endif WALLS
   let nCones = i32(uniforms.uConeCount);
   // E-205: this pixel's tile (a floor pixel: its own place).

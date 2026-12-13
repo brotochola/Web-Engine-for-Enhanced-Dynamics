@@ -19,7 +19,7 @@ import { Transform } from '../../src/components/transform.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
-import { gbufEntityId } from '../../src/render/gbufWord.js';
+import { gbufIdLow } from '../../src/render/gbufWord.js';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from '../../src/util/visibilityMemory.js';
 import { POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
@@ -486,7 +486,7 @@ export function runFrameJs(boot) {
     const wall = list.i32[at];
     const light = byEntity.get(list.i32[at + 1]);
     light.walls.push(wall);
-    light.wallCodes.push(wallEdgeCode(gbufEntityId(wall), LightOccluder.block[wall]));
+    light.wallCodes.push(wallEdgeCode(gbufIdLow(wall), LightOccluder.block[wall]));
     if (ref._selfLitSolid[q] !== 0) light.solids.push(wall);
   }
   return { lights };
