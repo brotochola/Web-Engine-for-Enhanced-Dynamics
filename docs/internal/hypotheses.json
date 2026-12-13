@@ -12843,7 +12843,7 @@
     {
       "id": "N-158",
       "title": "Per-frame allocations left in pre-render (61 KB/s) and Pixi in the flashlight trace: frame loop, waits, camera bounds, gather columns",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): about 16 KB/s left on pre-render, one heap number a site: no GC cost seen. Before: rounds 3 and 4 2026-11-22 on the ASUS (R-1758, R-1760): the visibility kernels take no doubles; the frame loop's _runFrame about halved in every worker (R-1830)",
       "date": "2026-11-12",
       "area": "engine",
@@ -12872,7 +12872,8 @@
         "R-1838",
         "R-1763",
         "R-2188",
-        "R-2261"
+        "R-2261",
+        "R-2696"
       ]
     },
     {
@@ -13284,7 +13285,7 @@
     {
       "id": "E-227",
       "title": "Pixi's own allocations (~140 KB/s): fewer render calls and buffer updates a frame",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-13 (Wave 13), not tested",
       "date": "2026-11-13",
       "area": "pixi",
@@ -13301,7 +13302,8 @@
       ],
       "records": [
         "R-2585",
-        "R-2611"
+        "R-2611",
+        "R-2695"
       ],
       "result": "parked (swept 2026-12-13): still there. On Pixi 8.23 (DX-PIXI823, R-2055) Pixi's own sites stay at about 336 KB/s on WebGL (338 after the upgrade), WebGPU 520 -> 526 (E-485). Not measurable in Node. Decides: heapSampleWorkers on Predator light3d (WebGL) after 60 s of warm-up, Pixi's own sites by name; then the render calls and buffer updates a frame (glFrameRecorder) for the cheapest patch."
     },
@@ -14674,7 +14676,7 @@
     {
       "id": "E-283",
       "title": "Pre-render's collect re-enters its wasm kernel per non-sprite with ten doubles (mamushkaDig: 242 KB/s)",
-      "status": "parked",
+      "status": "dropped",
       "statusText": "proposed 2026-11-13 from the heap pass over all scenes, not tested",
       "date": "2026-11-13",
       "area": "pre-render",
@@ -14692,7 +14694,8 @@
       "records": [
         "R-0980",
         "R-2587",
-        "R-2611"
+        "R-2611",
+        "R-2698"
       ]
     },
     {
@@ -20771,7 +20774,7 @@
     {
       "id": "E-483",
       "title": "landing's Pixi allocates 1.31 KB a frame in updateCustomLayers pixiWorker.js:10607: the frame's doubles are written into shared option objects (frameUniforms.*, _splatUploadOpts.zoom and camera), and sunStreet also shows a subarray made there",
-      "status": "parked",
+      "status": "dropped",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pixi",
@@ -20785,7 +20788,8 @@
       "records": [
         "R-1229",
         "R-2594",
-        "R-2611"
+        "R-2611",
+        "R-2697"
       ]
     },
     {
@@ -20810,7 +20814,7 @@
     {
       "id": "E-485",
       "title": "On WebGPU Pixi's own code allocates 6 to 13 KB a frame (badPiggies 7.6, landing 12.8, destructibleTerrain 6.3 KB/f, part of burningBoxes' 16.6): getUniformBindGroup, getDescriptor, execute, a Promise per renderStart, Object.create in _resetBindGroups (E-152 fixed only the draw path; E-227 was measured on WebGL)",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pixi",
@@ -20825,7 +20829,8 @@
         "R-1229",
         "R-1426",
         "R-2595",
-        "R-2611"
+        "R-2611",
+        "R-2694"
       ]
     },
     {
@@ -55155,6 +55160,61 @@
       "commits": [
         "00629575"
       ]
+    },
+    {
+      "id": "R-2694",
+      "date": "2026-12-13",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "Pixi WebGPU pass garbage: landing 8.4 -> 2.1 KB a frame, renderer 0.826 -> 0.759 ms",
+      "verdict": "kept-hygiene",
+      "text": "Kept as hygiene (merged 00bafbcf). Pixi patches through scripts/buildPixi.mjs: one pass descriptor per render target filled in place (32b14d11); the uniform batch's bind-group lookup stamped with an epoch instead of a new Object.create(null) a call; colour-format id through a WeakMap instead of formats.join a pass; GCSystem.now = Math.floor(performance.now()) so _gcLastUsed stores no new heap number (a1de3f37, WebGL too). Heap (heapSampleWorkers headed, 60 s warm-up, installed Chrome, GTX 1650), Pixi worker bytes a frame: landing WebGPU 8 381 -> 2 132 (491 -> 125 KB/s), badPiggies WebGPU 4 627 -> 1 535, Predator light3d WebGL 2 007 -> 1 577. STEP_MS: landing WebGPU ABAB 4 pairs, renderer 0.826 -> 0.759 ms, others flat, all under the 6 ms floor: neutral, nothing worse. Pictures: DxCaptureScene 0 px on WebGPU GTX 1650, WebGPU Radeon, WebGL GTX 1650. Left: Buffer.update's emit 344 B/frame, renderStart's promise and encoder 253, beginRenderPass's encoder 187.",
+      "commits": [
+        "32b14d11",
+        "a1de3f37"
+      ]
+    },
+    {
+      "id": "R-2695",
+      "date": "2026-12-13",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "Mesh layer root children only when its meshes change: 196 B/frame gone",
+      "verdict": "kept-hygiene",
+      "text": "Kept as hygiene (3541b30e, merged 00bafbcf): meshLayers.renderFillToRt changes its root's children only when the layer's meshes change (removeChildren + addChild every call before): Predator light3d WebGL Pixi 196 B/frame gone. Same sitting as E-485.",
+      "commits": [
+        "3541b30e"
+      ]
+    },
+    {
+      "id": "R-2696",
+      "date": "2026-12-13",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "Ring bind without a closure: 253 B/frame gone; nothing left worth a patch",
+      "verdict": "kept-hygiene",
+      "text": "gpuRingArray RingTextures.send binds without a closure (08bdc567, merged 00bafbcf): 253 B/frame gone in Predator. Flashlight (cone=1&lights=360&crates=320) pre-render 186 -> 167 B/frame (930 in November); Pixi 754-763 B/frame, largest site WebGL startRenderPass 157-192. Nothing left worth a patch: closed.",
+      "commits": [
+        "08bdc567"
+      ]
+    },
+    {
+      "id": "R-2697",
+      "date": "2026-12-13",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "Look uniforms stored only on change: no gain (176 -> 180 B/frame)",
+      "verdict": "dropped",
+      "text": "A guard that stores a look uniform only when it changed did nothing on badPiggies (176 -> 180 B/frame): reverted. What remains (applyEngineLookUniforms / copyLookUniforms, 100-180 B a frame) is uTime and uDt changing every frame and boxing into Pixi's plain uniforms object."
+    },
+    {
+      "id": "R-2698",
+      "date": "2026-12-13",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "Pre-render collect garbage: 221 B a frame, not worth a C signature change",
+      "verdict": "dropped",
+      "text": "Premise too small: mamushkaDig's pre-render collect site is 221 B a frame (13 KB/s) of 518 B/frame in all; the fix needs a new C signature for the four collect exports, a wasm rebuild and test fleet changes."
     }
   ],
   "leads": [
