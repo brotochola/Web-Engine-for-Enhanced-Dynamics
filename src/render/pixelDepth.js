@@ -495,10 +495,11 @@ struct WeedDepthOut {
 // DX-DEPTH: this pixel's depth (its floor place, its zIndex band, its painter step: pixelDepth.js) and whether it is opaque
 // and does not glow (the opaque pass's pixels; the edge pass draws the others). H-EDGE: a pixel the pass draws nothing for
 // (EARLY_DISCARD; edge: the pass) leaves before the twin page and the depth.
-fn weedPixelDepth(in: VertexOut, edge: bool) -> vec2<f32> {
+fn weedPixelDepth(in: VertexOut, edge: bool, rate: vec2<f32>) -> vec2<f32> {
   let uvd = weedUv(in.vAtlasUV, in.vRepeat, in.vPlace);
-  // E-596: the twin page's level for this pixel's rate, before the discard (fwidth in uniform control flow).
-  let twinL = twinLevel(fwidth(uvd * vec2<f32>(textureDimensions(uTexture))));
+  // E-596: the twin page's level for this pixel's rate (weedAtlasRate's, read before the discard); E-467: its last
+  // level from the vertex (vMapsWin.w).
+  let twinL = twinLevel(rate, i32(in.vMapsWin.w));
   let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vRepeat)).a * abs(in.vColor.a);
   if (select(${EARLY_DISCARD(false)}, ${EARLY_DISCARD(true, 'in.vPlain')}, edge)) { discard; }
   // E-422: only a frame with heights reads the twin page, one test (the GLSL's twin). E-596: on its level.
@@ -524,11 +525,15 @@ ${GLOW_IN_FRONT_WGSL}  let depth = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMUL
   return vec2<f32>(depth, select(0.0, 1.0, ad >= 0.5 && !glow));
 }
 
+// The atlas texels a screen px here (fwidth: in uniform control flow), read once for weedWholePixel and weedPixelDepth.
+fn weedAtlasRate(in: VertexOut) -> vec2<f32> {
+  return fwidth(weedUv(in.vAtlasUV, in.vRepeat, in.vPlace) * vec2<f32>(textureDimensions(uTexture)));
+}
+
 // N-480: the opaque pass's pixel drawn whole: the sprite's premultiplied colour without its texture's alpha, the tint's
 // kept, where a texel covers at most WHOLE_PIXEL_TEXEL_PX screen px; an additive colour (alpha 0) as it was
 // (pixelDepth.js WHOLE_PIXEL_GLSL's twin). Called first in an entry, in uniform control flow (fwidth).
-fn weedWholePixel(c: vec4<f32>, in: VertexOut) -> vec4<f32> {
-  let rate = fwidth(weedUv(in.vAtlasUV, in.vRepeat, in.vPlace) * vec2<f32>(textureDimensions(uTexture)));
+fn weedWholePixel(c: vec4<f32>, in: VertexOut, rate: vec2<f32>) -> vec4<f32> {
   if (c.a <= 0.0 || max(rate.x, rate.y) < ${(1 / WHOLE_PIXEL_TEXEL_PX).toFixed(4)}) { return c; }
   let ia = abs(in.vColor.a);
   return vec4<f32>(c.rgb * (ia / c.a), ia);
@@ -659,7 +664,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
     '  out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);\n',
     // N-194: z, the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
     `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u), abs(aInstScale.y), footRy);\n` +
-      (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n' + plainWgsl(gbuf) +
+      (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n  out.vMapsWin.w = twinTopLevel();\n' + plainWgsl(gbuf) +
       plainEdgeCull + (faces ? facesDepthWgsl(gbuf, floorMark ? 'none' : cull) : '') + (floorMark ? floorMarkWgsl(faces) : ''),
     'out.position',
   );
@@ -691,7 +696,7 @@ fn ${name}FloorMark(in: VertexOut) -> @location(0) vec4<f32> {
       wrappers += `
 @fragment
 fn ${name}(in: VertexOut) -> @location(0) vec4<f32> {
-  let c = weedWholePixel(${name}Color(in), in);
+  let c = weedWholePixel(${name}Color(in), in, weedAtlasRate(in));
   if (!weedVertexDepthKeep(in)) { discard; }
   return c;
 }
@@ -705,8 +710,9 @@ fn ${name}(in: VertexOut) -> @location(0) vec4<f32> {
 @fragment
 fn ${entry}(in: VertexOut) -> WeedDepthOut {
   var o: WeedDepthOut;
-  o.color = ${edge ? `${name}Color(in)` : `weedWholePixel(${name}Color(in), in)`};
-  let d = weedPixelDepth(in, ${edge});
+  let rate = weedAtlasRate(in);
+  o.color = ${edge ? `${name}Color(in)` : `weedWholePixel(${name}Color(in), in, rate)`};
+  let d = weedPixelDepth(in, ${edge}, rate);
   if (${keep}) { discard; }
   o.depth = d.x;
   return o;

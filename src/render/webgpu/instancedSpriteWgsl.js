@@ -79,9 +79,12 @@ function animClipsBinding(vf) {
   return { binding: ANIM_CLIPS_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } };
 }
 
-/** DX-MAPS: the atlas's twin page as group 2's binding 5, read by textureLoad in the fragment (the face pass). */
-function mapsBinding(f) {
-  return { binding: 5, visibility: f, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } };
+/**
+ * DX-MAPS: the atlas's twin page as group 2's binding 5, read by textureLoad in the fragment (the face pass); pixel depth's
+ * vertex asks its level count too (E-467: pixelDepth.js twinTopLevel), so its programs pass both stages.
+ */
+function mapsBinding(visibility) {
+  return { binding: 5, visibility, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } };
 }
 
 /** E-496: the maps table as group 2's MAPS_TABLE_BINDING, read in the vertex stage (twinTexel.js twinWindow). */
@@ -122,7 +125,7 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
           texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false },
         },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
-        ...(maps ? [mapsBinding(f), mapsTableBinding(vf)] : []),
+        ...(maps ? [mapsBinding(vf), mapsTableBinding(vf)] : []),
       ],
     ],
   });
@@ -217,7 +220,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
         },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         { binding: 4, visibility: vf, buffer: { type: 'read-only-storage' } },
-        ...(maps ? [mapsBinding(f), mapsTableBinding(vf)] : []),
+        ...(maps ? [mapsBinding(vf), mapsTableBinding(vf)] : []),
         ...(poses
           ? [
               { binding: POSES_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } },

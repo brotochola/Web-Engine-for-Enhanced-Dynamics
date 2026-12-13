@@ -75,11 +75,15 @@ test('H-EDGE: each pass leaves before the twin page and the depth for the pixels
   const early = wgsl.indexOf('if (select(ad < 0.5, ad <= 0.0 || (ad >= 0.5 && in.vPlain > 0.5), edge)) { discard; }');
   assert.ok(early > wgsl.indexOf('let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vRepeat)).a * abs(in.vColor.a);'), 'after the alpha');
   assert.ok(early < wgsl.indexOf('if (twinHeights(in.vMapsWin)) { md = twinRawAt(twinCoord(uvd, in.vMapsWin), twinL); }'), 'before the twin page (E-496: through its window)');
-  assert.ok(early > wgsl.indexOf('let twinL = twinLevel(fwidth(uvd * vec2<f32>(textureDimensions(uTexture))));'), 'the level before the discard (fwidth in uniform control flow)');
-  assert.match(wgsl, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, false\)/);
-  assert.match(wgsl, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, true\)/);
+  assert.ok(early > wgsl.indexOf('let twinL = twinLevel(rate, i32(in.vMapsWin.w));'), 'the level before the discard');
+  // The rate (fwidth) read once in the entry, in uniform control flow, before the colour and the depth body.
+  assert.match(wgsl, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  let rate = weedAtlasRate\(in\);[^}]*weedPixelDepth\(in, false, rate\)/);
+  assert.match(wgsl, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  let rate = weedAtlasRate\(in\);[^}]*weedPixelDepth\(in, true, rate\)/);
   // The colour's textureSample still comes first, in uniform control flow.
-  assert.match(wgsl, /o\.color = mainFragColor\(in\);\n  let d = weedPixelDepth\(in, true\);/);
+  assert.match(wgsl, /o\.color = mainFragColor\(in\);\n  let d = weedPixelDepth\(in, true, rate\);/);
+  // E-467: the twin page's last level from the vertex, not a texture query in every pixel.
+  assert.match(wgsl, /out\.vMapsWin = twinWindow\(tid\);\n  out\.vMapsWin\.w = twinTopLevel\(\);/);
+  assert.ok(!/fn twinLevel[^}]*textureNumLevels/.test(wgsl), 'no level count in the pixel');
 });
 
 // N-480: the opaque pass's pixels write depth, so the light composite lights them as the entity; each is drawn whole
@@ -108,9 +112,10 @@ test('N-480: the opaque pass draws each pixel whole, the edge pass blends, in bo
   assert.ok(!pixelDepthFragment(additive).includes(whole) && !pixelDepthFragment(additive).includes(rate), 'the additive variant as it was');
   for (const cull of ['none', 'flat']) {
     const w = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true, faces: cull === 'flat', cull });
-    assert.match(w, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = weedWholePixel\(mainFragColor\(in\), in\);/);
-    assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = mainFragColor\(in\);/);
-    assert.match(w, /let rate = fwidth\(weedUv\([^)]*\) \* vec2<f32>\(textureDimensions\(uTexture\)\)\);\n  if \(c\.a <= 0\.0 \|\| max\(rate\.x, rate\.y\) < 0\.1250\) \{ return c; \}/);
+    assert.match(w, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  let rate = weedAtlasRate\(in\);\n  o\.color = weedWholePixel\(mainFragColor\(in\), in, rate\);/);
+    assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  let rate = weedAtlasRate\(in\);\n  o\.color = mainFragColor\(in\);/);
+    assert.match(w, /return fwidth\(weedUv\([^)]*\) \* vec2<f32>\(textureDimensions\(uTexture\)\)\);/);
+    assert.match(w, /fn weedWholePixel\(c: vec4<f32>, in: VertexOut, rate: vec2<f32>\) -> vec4<f32> \{\n  if \(c\.a <= 0\.0 \|\| max\(rate\.x, rate\.y\) < 0\.1250\) \{ return c; \}/);
   }
   // The arithmetic (both languages'): a premultiplied edge pixel of texture alpha t and tint alpha k comes out the
   // texture's colour at alpha k; an additive one (alpha 0) as it was.
@@ -221,7 +226,7 @@ test('faces: the plane depth comes from the vertex, innerZ breaks ties, and only
     assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut/, name);
     const wd = pixelDepthWgsl(shader(name), { gbuf: true, faces: true, cull: 'heights' });
     assert.match(wd, /out\.position\.z = /, name);
-    assert.match(wd, /fn mainFrag\(in: VertexOut\) -> @location\(0\) vec4<f32> \{\n  let c = weedWholePixel\(mainFragColor\(in\), in\);\n  if \(!weedVertexDepthKeep\(in\)\) \{ discard; \}/, name);
+    assert.match(wd, /fn mainFrag\(in: VertexOut\) -> @location\(0\) vec4<f32> \{\n  let c = weedWholePixel\(mainFragColor\(in\), in, weedAtlasRate\(in\)\);\n  if \(!weedVertexDepthKeep\(in\)\) \{ discard; \}/, name);
     assert.doesNotMatch(wd, /fn mainFragEdge/, name);
     const out = w.slice(w.indexOf('struct VertexOut {'), w.indexOf('}', w.indexOf('struct VertexOut {')));
     const locs = [...out.matchAll(/@location\((\d+)\)/g)].map((m) => +m[1]);
