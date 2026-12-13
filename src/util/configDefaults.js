@@ -652,6 +652,23 @@ export const RENDERER_DEFAULTS = Object.freeze({
    */
   pixelSnapCorners: true,
   /**
+   * DX-AUTOQUALITY: the share of the canvas's width and height the frame draws, 0.25 to 1; the browser stretches the
+   * picture back to the canvas's size. 0.5 draws a quarter of the pixels: on a weak GPU (an Intel HD 620) the frames a
+   * second rose 64 % at 44 % of the pixels (R-1625). The game's coordinates, the camera and the mouse stay the canvas's.
+   * The light's and the look layers' targets keep their own shares of the canvas. Live: Scene.config.renderer.renderScale.
+   */
+  renderScale: 1,
+  /**
+   * DX-AUTOQUALITY: while frames are drawn slower than autoQualityMinFps, the renderer lowers the quality a step at a
+   * time, the cheapest loss first: the light at half its resolution, the light and shadows computed every other frame
+   * (lighting.updateInterval 2 at least), then the frame at 3/4 and at 1/2 of renderScale. With the frame rate back for a
+   * while it raises it a step, and waits longer before trying a step that failed. AutoQuality.level reads where it is.
+   * false (default): the scene draws as configured. Live: Scene.config.renderer.autoQuality.
+   */
+  autoQuality: false,
+  /** DX-AUTOQUALITY: the frames a second under which autoQuality lowers the quality, 10 to 240. Live. */
+  autoQualityMinFps: 55,
+  /**
    * E-198: when this vsync's render queue is not out yet as a frame starts, Pixi waits for it (up to the frame less
    * its own work) instead of drawing the one pre-render published a vsync earlier: a frame less from an input to the
    * screen. A wait that times out turns the waits off for two seconds. false draws the newest queue out at once.

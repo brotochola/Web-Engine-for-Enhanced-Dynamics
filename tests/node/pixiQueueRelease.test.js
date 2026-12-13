@@ -83,6 +83,7 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
       return true;
     },
     _stopGpuClock() {},
+    renderQuality: { frame() {} },
     rememberDeltaTime() {},
     _setReadBuffer() {},
     _latchPose() {},

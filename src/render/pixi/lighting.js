@@ -993,8 +993,10 @@ export class PixiLighting {
   applyLightingViewport(canvasW, canvasH) {
     const u = this.lightingShader && this.lightingShader.resources.uniforms.uniforms;
     const rt = this.lightingRT;
-    const vw = rt ? rt.width : canvasW;
-    const vh = rt ? rt.height : canvasH;
+    // DX-AUTOQUALITY: drawn on the canvas, the framebuffer is the canvas at renderer.renderScale's share.
+    const scale = this.worker._renderScale > 0 ? this.worker._renderScale : 1;
+    const vw = rt ? rt.width : Math.round(canvasW * scale);
+    const vh = rt ? rt.height : Math.round(canvasH * scale);
     this.lightingPixelScale = rtPixelScale(canvasW, vw);
     if (!u) return;
     u.uViewport[0] = vw;

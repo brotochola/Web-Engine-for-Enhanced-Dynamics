@@ -98,8 +98,10 @@ export const RENDERER_STATS = Object.freeze({
    * its target) rather than show the last one moved with the camera: 1 at lighting.updateInterval 1, about 1/N above.
    */
   LIGHT_FRAMES: 42,
-  STRIDE_FLOATS: 43,
-  BUFFER_SIZE: 43 * 4,
+  /** DX-AUTOQUALITY: the quality level the frame was drawn at (renderer.autoQuality; 0 as configured). */
+  QUALITY_LEVEL: 43,
+  STRIDE_FLOATS: 44,
+  BUFFER_SIZE: 44 * 4,
 });
 
 /**
@@ -454,6 +456,8 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'GPU_SHADOW_LIGHTS', label: 'ShadowLights', format: fmtNum, kind: STAT_KIND.COUNT },
       // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval).
       { key: 'LIGHT_FRAMES', label: 'LightFrames', format: fmtNum, kind: STAT_KIND.COUNT },
+      // DX-AUTOQUALITY: the level renderer.autoQuality draws at.
+      { key: 'QUALITY_LEVEL', label: 'Quality', format: fmtNum, kind: STAT_KIND.COUNT },
       // DBG-11: the renderer's always-on counters (the Render row's chips need detailed stats).
       { key: 'MESH_FILL_INSTANCES', label: 'MeshFill', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'MESH_RT_DRAWS', label: 'MeshRT', format: fmtNum, kind: STAT_KIND.COUNT },

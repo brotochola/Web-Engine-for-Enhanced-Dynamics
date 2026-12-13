@@ -48,8 +48,10 @@ test('RENDERER_STATS peel load keys sit inside stride 43', () => {
   assert.equal(RENDERER_STATS.INPUT_LAG_N, 41);
   // DX-LIGHTTICK took 42 (LIGHT_FRAMES), so the stride moved 42 -> 43.
   assert.equal(RENDERER_STATS.LIGHT_FRAMES, 42);
-  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 43);
-  assert.equal(RENDERER_STATS.BUFFER_SIZE, 43 * 4);
+  // DX-AUTOQUALITY took 43 (QUALITY_LEVEL), so the stride moved 43 -> 44.
+  assert.equal(RENDERER_STATS.QUALITY_LEVEL, 43);
+  assert.equal(RENDERER_STATS.STRIDE_FLOATS, 44);
+  assert.equal(RENDERER_STATS.BUFFER_SIZE, 44 * 4);
   const buffer = new SharedArrayBuffer(RENDERER_STATS.BUFFER_SIZE);
   const writer = createStatsWriter(buffer, RENDERER_STATS);
   const reader = createStatsReader(buffer, RENDERER_STATS);

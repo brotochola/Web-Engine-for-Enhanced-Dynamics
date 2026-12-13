@@ -4683,7 +4683,7 @@ class PreRenderWorker extends AbstractWorker {
         // the shadow maps from (a frame number that is a multiple of N: lightTick.js), and on the first frame at a new N; the
         // frames between publish the last pack again (the renderer draws no map from them unless a camera jump or a resize
         // makes it, and then the last pack is at most N - 1 frames old).
-        const interval = LightingControl.updateInterval;
+        const interval = LightingControl.frameInterval;
         const frame = this.renderQueueFrame + 1;
         const skip = interval > 1 && interval === this._shadowPackInterval && this._gpuShadowsFrom !== null
             && frame % interval !== 0 && frame - this._shadowPackFrame < interval;

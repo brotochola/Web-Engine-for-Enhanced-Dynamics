@@ -969,6 +969,12 @@ function initializeLightingAndRenderBuffers(scene) {
   buffers.rendererControl = new SharedArrayBuffer(RendererControl.BYTE_LENGTH);
   RendererControl.bind(buffers.rendererControl);
   RendererControl.atlasMipmapFilter = config.renderer.atlasMipmapFilter;
+  // DX-AUTOQUALITY: the frame's share of the canvas and the quality governor's keys; the renderer writes the level back.
+  RendererControl.renderScale = config.renderer.renderScale;
+  RendererControl.autoQuality = config.renderer.autoQuality;
+  RendererControl.autoQualityMinFps = config.renderer.autoQualityMinFps;
+  RendererControl.qualityLevel = 0;
+  RendererControl.qualitySteps = 0;
 
   const maxShadowSprites = config.lighting.maxShadowSprites;
   if (config.lighting.shadows && maxShadowSprites > 0) {

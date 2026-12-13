@@ -38,6 +38,7 @@ import { MeshGeometry } from '../core/meshGeometry.js';
 import { meshUvFillProgram } from '../render/meshUvFillBatch.js';
 import { Sun } from '../core/sun.js';
 import { RendererControl } from '../core/rendererControl.js';
+import { RenderQuality } from '../render/pixi/renderQuality.js';
 
 import {
   DEFAULT_LAYERS,
@@ -621,6 +622,12 @@ class PixiRenderer extends AbstractWorker {
     this.maxLights = 128; // Light-data texture width / capacity (config.lighting.maxLights)
     this.maxShadowCastingLights = LIGHTING_DEFAULTS.maxShadowCastingLights;
     this.lightingResolution = 1.0; // Resolution multiplier for lighting (e.g. 0.5 for half res)
+    /** DX-AUTOQUALITY: lighting.resolution as the scene set it; lightingResolution is it at the quality level's share. */
+    this._configLightingResolution = 1.0;
+    /** DX-AUTOQUALITY: the share of the canvas the frame draws now (Pixi's resolution): renderer.renderScale at the level's. */
+    this._renderScale = 1.0;
+    /** DX-AUTOQUALITY: renderer.autoQuality's governor and levers, and renderer.renderScale (renderQuality.js). */
+    this.renderQuality = new RenderQuality(this);
     // DBG-5 (renderViews.js): the debug UI's render view, 0 the final picture: the only per-frame cost while it is 0. The
     // view's quad, its uniforms and its vertex buffer are made on first use and released when the view goes back to 0.
     this._renderView = 0;
@@ -1061,6 +1068,9 @@ class PixiRenderer extends AbstractWorker {
       if (this.stats.length > RENDERER_STATS.LIGHT_FRAMES) {
         this._lightFrameShare += (this._lightComputedThisFrame - this._lightFrameShare) * 0.0625;
         this.stats[RENDERER_STATS.LIGHT_FRAMES] = this._lightFrameShare;
+      }
+      if (this.stats.length > RENDERER_STATS.QUALITY_LEVEL) {
+        this.stats[RENDERER_STATS.QUALITY_LEVEL] = this.renderQuality.governor.level;
       }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
@@ -3034,6 +3044,8 @@ class PixiRenderer extends AbstractWorker {
       if (atlasMipmapFilter !== null && atlasMipmapFilter !== this.atlasMipmapFilter) {
         this.assets.setAtlasMipmapFilter(atlasMipmapFilter);
       }
+      // DX-AUTOQUALITY: renderer.renderScale and autoQuality's level for this frame (one word read a frame while off).
+      this.renderQuality.frame(this.lastFrameTime, resuming);
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
       this.particleLayers.update();
@@ -3519,24 +3531,66 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   _applyResize(width, height) {
+    this._resizeCanvas(width, height);
+
+    // Viewport RTs follow canvas (the light's at lighting.resolution).
+    this._resizeLightTargets(width, height);
+
+    // N-317: the sun's map made again at the new size, its margins too, on the next sun map pass (_fitSunMap).
+    if (this.sunMapRT) {
+      this._sunMapMargins.fill(0);
+      this.shadowMaps.createSunMap(rtPixelSize(width, this.shadowResolution), rtPixelSize(height, this.shadowResolution));
+    }
+
+    // E-404: the lightGlows target follows the canvas.
+    if (this.glowLayer.rt !== null) this.glowLayer.resizeTarget(this.glowLayer.res, width, height);
+
+    // Viewport look/density RTs (compute layers have rtOut only).
+    for (let i = 0; i < this.customLayers.list.length; i++) {
+      this.customLayers.resizeRTs(this.customLayers.list[i], width, height);
+    }
+
+    this.scenery.applyCoverTransforms();
+
+    debugWorkerLog(`PIXI WORKER: Resized to ${width}x${height}`);
+  }
+
+  /**
+   * The canvas's own pixels and Pixi's renderer at the canvas's size (a resize) and renderer.renderScale's share
+   * (DX-AUTOQUALITY: the frame drawn at another share, the targets of the engine's passes left as they are).
+   * @param {number} width the canvas's
+   * @param {number} height
+   */
+  _resizeCanvas(width, height) {
     // DBG-5: off the targets the resize replaces; the next present binds the new ones.
     this._unbindRenderView();
     // Let PixiJS resize the renderer first (updates viewport, projection, and canvas)
+    // DX-AUTOQUALITY: at renderer.renderScale's share of the canvas (Pixi's resolution): the game's size stays the canvas's.
+    const scale = this._renderScale;
     if (this.pixiApp) {
-      this.pixiApp.renderer.resize(width, height);
+      this.pixiApp.renderer.resize(width, height, scale);
     }
 
     // Fallback: ensure the OffscreenCanvas pixel buffer actually matches.
     // Do this AFTER renderer.resize() so we don't confuse PixiJS's internal size tracking.
     // Setting width/height resets a WebGPU canvas context — rebind after.
     if (this.canvasView) {
-      if (this.canvasView.width !== width) this.canvasView.width = width;
-      if (this.canvasView.height !== height) this.canvasView.height = height;
+      const pixelWidth = Math.round(width * scale);
+      const pixelHeight = Math.round(height * scale);
+      if (this.canvasView.width !== pixelWidth) this.canvasView.width = pixelWidth;
+      if (this.canvasView.height !== pixelHeight) this.canvasView.height = pixelHeight;
     }
     if (this._useWebGpu) this._bindWebGpuSwapchain();
+  }
 
-    // Viewport RTs follow canvas. Destroy+create (source.resize leaves a
-    // stale GPU framebuffer). Unbind BindGroups first to avoid Pixi warns.
+  /**
+   * The light's targets at the canvas's size and lightingResolution's share, and the light pass's viewport (a resize;
+   * DX-AUTOQUALITY: a quality level's light resolution). Destroy+create (source.resize leaves a stale GPU framebuffer);
+   * every bind group lets go of the old ones first, to avoid Pixi's warns.
+   * @param {number} width the canvas's
+   * @param {number} height
+   */
+  _resizeLightTargets(width, height) {
     if (this.lighting.lightingRT) {
       const lw = rtPixelSize(width, this.lightingResolution);
       const lh = rtPixelSize(height, this.lightingResolution);
@@ -3579,27 +3633,28 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       }
       this.lighting.bindUnshadedLayer();
     }
-
-    // Sync lighting shader uniforms immediately
     if (this.lighting.lightingShader) this.lighting.applyLightingViewport(width, height);
+  }
 
-    // N-317: the sun's map made again at the new size, its margins too, on the next sun map pass (_fitSunMap).
-    if (this.sunMapRT) {
-      this._sunMapMargins.fill(0);
-      this.shadowMaps.createSunMap(rtPixelSize(width, this.shadowResolution), rtPixelSize(height, this.shadowResolution));
-    }
+  /**
+   * DX-AUTOQUALITY: the light at another share of the canvas (lighting.resolution at a quality level's share).
+   * @param {number} resolution
+   */
+  _setLightingResolution(resolution) {
+    this.lightingResolution = resolution;
+    this._resizeLightTargets(this.canvasWidth, this.canvasHeight);
+  }
 
-    // E-404: the lightGlows target follows the canvas.
-    if (this.glowLayer.rt !== null) this.glowLayer.resizeTarget(this.glowLayer.res, width, height);
-
-    // Viewport look/density RTs (compute layers have rtOut only).
-    for (let i = 0; i < this.customLayers.list.length; i++) {
-      this.customLayers.resizeRTs(this.customLayers.list[i], width, height);
-    }
-
-    this.scenery.applyCoverTransforms();
-
-    debugWorkerLog(`PIXI WORKER: Resized to ${width}x${height}`);
+  /**
+   * DX-AUTOQUALITY: the frame at another share of the canvas (renderer.renderScale at a quality level's share): the
+   * canvas's resize path at its own size, and the light pass's viewport where it draws on the canvas.
+   * @param {number} scale
+   */
+  _setRenderScale(scale) {
+    this._renderScale = scale;
+    if (this.pixiApp === null) return;
+    this._resizeCanvas(this.canvasWidth, this.canvasHeight);
+    if (this.lighting.lightingShader) this.lighting.applyLightingViewport(this.canvasWidth, this.canvasHeight);
   }
 
   /**
@@ -4077,6 +4132,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       debugWorkerLog('PIXI WORKER: Stats buffer initialized');
     }
 
+    // DX-AUTOQUALITY: a new scene starts at level 0; its levels are laid out at its first frame.
+    this.renderQuality.reset();
+
     // Store viewport and world dimensions from config
     this.worldWidth = data.config.worldWidth;
     this.worldHeight = data.config.worldHeight;
@@ -4359,6 +4417,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         ? new Uint32Array(data.buffers.visibleLightsData)
         : null;
       this.lightingResolution = lightingConfig.resolution || 1.0;
+      this._configLightingResolution = this.lightingResolution;
       // DX-BARRIOS: a px of height rises the camera's heightScaleY; faces have no switch: the light pass reads the face map
       // with maps or a shadow map (below), or once a decoration carries a normal (_useFaces).
       this._heightScaleY = cameraHeightScaleY(this.config);
