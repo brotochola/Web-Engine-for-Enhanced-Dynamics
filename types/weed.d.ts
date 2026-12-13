@@ -5807,60 +5807,49 @@ export declare class BulletComponent extends Component {
     active: typeof Uint8Array;
     startX: typeof Float32Array;
     startY: typeof Float32Array;
-    trailWidth: typeof Float32Array;
     x: typeof Float32Array;
     y: typeof Float32Array;
     prevX: typeof Float32Array;
     prevY: typeof Float32Array;
     vx: typeof Float32Array;
     vy: typeof Float32Array;
+    speed: typeof Float32Array;
     bulletRotC: typeof Float32Array;
     bulletRotS: typeof Float32Array;
     damage: typeof Float32Array;
-    ownerId: typeof Uint16Array;
+    ownerId: typeof Uint16Array | typeof Uint32Array;
     ownerLife: typeof Uint16Array;
     shooterEntityType: typeof Uint8Array;
-    textureId: typeof Uint16Array;
-    scale: typeof Float32Array;
-    alpha: typeof Float32Array;
-    tint: typeof Uint32Array;
-    spriteRotC: typeof Float32Array;
-    spriteRotS: typeof Float32Array;
-    anchorX: typeof Float32Array;
-    anchorY: typeof Float32Array;
-    offsetY: typeof Float32Array;
-    isItOnScreen: typeof Uint8Array;
-    layerMask: typeof Uint16Array;
+    generation: typeof Uint32Array;
+    reach: typeof Float32Array;
+    despawnAsked: typeof Uint8Array;
   };
   static active: Uint8Array;
   static startX: Float32Array;
   static startY: Float32Array;
-  static trailWidth: Float32Array;
   static x: Float32Array;
   static y: Float32Array;
   static prevX: Float32Array;
   static prevY: Float32Array;
   static vx: Float32Array;
   static vy: Float32Array;
+  /** |v| at spawn; a straight bullet never changes it. */
+  static speed: Float32Array;
+  /** Facing of the velocity (cos, sin). */
   static bulletRotC: Float32Array;
   static bulletRotS: Float32Array;
   static damage: Float32Array;
-  static ownerId: Uint16Array;
+  /** The shooter's entity index (a Uint32Array when entity ids are 32-bit). */
+  static ownerId: Uint16Array | Uint32Array;
   /** The shooter's life at the shot (Transform.life's low 16 bits). */
   static ownerLife: Uint16Array;
   static shooterEntityType: Uint8Array;
-  static textureId: Uint16Array;
-  static scale: Float32Array;
-  static alpha: Float32Array;
-  static tint: Uint32Array;
-  static spriteRotC: Float32Array;
-  static spriteRotS: Float32Array;
-  static anchorX: Float32Array;
-  static anchorY: Float32Array;
-  static offsetY: Float32Array;
-  static isItOnScreen: Uint8Array;
-  /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
-  static layerMask: Uint16Array;
+  /** The slot's count of bullets, bumped at each spawn: the GPU's table of ends names a bullet by it. */
+  static generation: Uint32Array;
+  /** How far it flies when it hits nothing, px: its speed times its lifespan. */
+  static reach: Float32Array;
+  /** BulletPool.despawn from a thread that is not the particle worker: that worker ends it at its next tick. */
+  static despawnAsked: Uint8Array;
   static bulletCount: number;
 }
 

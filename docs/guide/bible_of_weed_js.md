@@ -777,7 +777,7 @@ decorations leave the same way when it despawns.
 
 ```javascript
 // Module scope: the indices of the stains, kept to clean them up later.
-const stains = new Uint16Array(256);
+const stains = new Uint32Array(256);
 let stainCount = 0;
 
 // Blood where a bullet hit: three stains of one texture (spawnMany fills `out` when given arrays).
