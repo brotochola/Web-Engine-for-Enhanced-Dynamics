@@ -1244,8 +1244,8 @@ Before it:
 - **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
   volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
 - **A scene change keeps the workers** (SST-9, `new GameEngine({ keepWorkers })`, default `true`). The spatial, logic,
-  particle and pre-render workers of the scene that ends are reset and configured by the next scene instead of new ones
-  being started (the renderer and physics are still new). The engine's own state is reset; module-level state of the
+  particle, pre-render and renderer workers of the scene that ends are reset and configured by the next scene instead of
+  new ones being started (the renderer makes a new Pixi application on the new canvas; physics is still new). The engine's own state is reset; module-level state of the
   game's own files (a top-level `let`, a static a game class writes) now stays in those workers across scene changes,
   as it always did on the main thread. A game that relied on a fresh module in a worker resets it in `create()`, or
   passes `keepWorkers: false`.

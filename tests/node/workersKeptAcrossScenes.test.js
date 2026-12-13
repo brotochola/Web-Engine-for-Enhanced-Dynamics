@@ -180,3 +180,24 @@ test('a page that goes away terminates the workers kept between two scenes', asy
     assert.equal(game._workerPool.size, 0);
   });
 });
+
+test('the renderer kept for the next scene destroys its Pixi application whole, the GPU context with it', async () => {
+  const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
+  const { twinFormat, setTwinFormat } = await import('../../src/render/twinTexel.js');
+  const renderer = cloneWorker(await loadWorker('pixiWorker.js', 'pixiRenderer'));
+  const calls = [];
+  // The application as the context's listeners see it while it is destroyed: none, so its loss is not the GPU's.
+  renderer.pixiApp = {
+    destroy: (...args) => calls.push({ args, appSeen: renderer.pixiApp }),
+  };
+  setTwinFormat('normalOnly');
+  await renderer.releaseSceneResources();
+  assert.equal(calls.length, 1, 'Pixi\'s destroy, once');
+  assert.deepEqual(calls[0].args, [false, { children: true }]);
+  assert.equal(calls[0].appSeen, null);
+  assert.equal(renderer.pixiApp, null);
+  assert.equal(twinFormat(), 'heightAndNormal', 'the twin page\'s format back to its default');
+  // A renderer whose boot failed has no application: nothing to destroy.
+  await renderer.releaseSceneResources();
+  assert.equal(calls.length, 1);
+});

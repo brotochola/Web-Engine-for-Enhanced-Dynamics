@@ -3081,11 +3081,12 @@ A play on a paused channel returns -1 (one kept for later would burst at the res
 
 **Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed via `_releaseBootAssets()`. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
 
-**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, particle and pre-render
-workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
+**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, particle, pre-render and
+renderer workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
 pools, registries, bindings, the names it put on the worker's global, a new worker object) and the next scene
 configures it again, so a menu → level or level → level change does not load and compile their code and kernels again.
-The renderer and the physics worker are still made new. What stays is the game's own module-level state: a `let` at
+The renderer keeps its code and makes a new Pixi application (a new GPU context) on the next scene's canvas; the
+physics worker is still made new. What stays is the game's own module-level state: a `let` at
 the top of a game file, a static field a game class sets itself, in the workers as on the main thread (where it always
 stayed). A game that counts on a fresh module there resets it in `create()`, or passes `keepWorkers: false`.
 

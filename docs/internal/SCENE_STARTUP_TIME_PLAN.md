@@ -289,11 +289,12 @@ Measure cold and warm on the ASUS first: this is where it shows.
 
 ### SST-9 — Workers kept across scene changes
 
-- [ ] step 1 done 2026-12-13 (R-2652): spatial, logic, particle and pre-render kept (`GameEngine({ keepWorkers })`, on by
-  default; `workerPool.js`, `AbstractWorker._resetForNextScene`, `engineModuleReset.js`); A after B matches a fresh A
-  (`tests/bench/sceneChangeParity.mjs`); the change timed by `tests/bench/sceneChangeTiming.mjs`. Left: step 2, the
-  renderer kept with its canvas (GPU context, programs; same backend); step 3, physics kept (Box2D's memory, the engine
-  block); the PC's timing.
+- [ ] steps 1 and 2 done 2026-12-13 (R-2652, R-2659): spatial, logic, particle, pre-render and the renderer kept
+  (`GameEngine({ keepWorkers })`, on by default; `workerPool.js`, `AbstractWorker._resetForNextScene`,
+  `engineModuleReset.js`; the renderer makes a new Pixi application on the next scene's canvas); A after B matches a
+  fresh A (`tests/bench/sceneChangeParity.mjs`); the change timed by `tests/bench/sceneChangeTiming.mjs`. Left: step 3,
+  physics kept (Box2D's memory, the engine block); the GPU context kept with a canvas the renderer keeps, if the PC
+  shows it matters; the PC's timing.
 
 `loadScene` terminates every worker, so the next scene starts from zero: code, wasm, GPU context,
 programs, Box2D's memory. With a pool instead, a scene's teardown leaves the workers alive and resets

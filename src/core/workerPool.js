@@ -4,8 +4,11 @@
 // ones (sceneWorkerBootstrap.js). What the next scene does not take is terminated then; GameEngine.destroy terminates
 // whatever is left.
 
-/** The worker scripts a scene change keeps: the engine workers that hold no canvas and no Box2D memory. */
-export const KEPT_WORKER_SCRIPTS = Object.freeze(['spatialWorker', 'logicWorker', 'particleWorker', 'preRenderWorker']);
+/**
+ * The worker scripts a scene change keeps: every engine worker but physics (Box2D's memory) and the game's custom
+ * workers. The renderer keeps its code and makes a new Pixi application on the next scene's canvas.
+ */
+export const KEPT_WORKER_SCRIPTS = Object.freeze(['spatialWorker', 'logicWorker', 'particleWorker', 'preRenderWorker', 'pixiWorker']);
 
 /** How long a worker may take to reset before it is terminated instead (it was busy, or failed). */
 export const WORKER_RESET_TIMEOUT_MS = 5000;

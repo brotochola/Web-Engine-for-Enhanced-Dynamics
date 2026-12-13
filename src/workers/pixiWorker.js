@@ -175,6 +175,7 @@ import { limitsOfRenderer } from '../render/gpuLimits.js';
 import { requestWeedGpu } from '../render/webgpu/requestGpuDevice.js';
 import { writeRgba32Float } from '../render/webgpu/pinGpuTexture.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
+import { setTwinFormat } from '../render/twinTexel.js';
 import { PixiAssets } from '../render/pixi/assets.js';
 import { PixiScenery } from '../render/pixi/scenery.js';
 import { PixiMeshLayers, emptyInstancedMesh } from '../render/pixi/meshLayers.js';
@@ -4529,6 +4530,24 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     debugWorkerLog(
       `PIXI WORKER: Layer refs map built (${layerNames.length} layers: ${layerNames.join(', ')})`
     );
+  }
+
+  /**
+   * SST-9: the scene ended and the page keeps this worker (its modules, Pixi's included, evaluated once). Pixi's
+   * application goes whole, as a terminated worker's did: its renderer loses the WebGL context (Pixi's GlContextSystem
+   * destroy) or destroys the WebGPU device, so every texture, target, buffer and program the scene made on the GPU goes
+   * with it; the stage's objects are destroyed, their textures left to the sources a module keeps (atlasPages.js's
+   * white page). The next scene's boot brings a new canvas and makes a new application on it. The twin page's format,
+   * which only a scene with an atlas sets, goes back to its default.
+   */
+  async releaseSceneResources() {
+    const app = this.pixiApp;
+    // First: the context's lost and restored listeners (_watchGlContext) and the device's lost handler see no
+    // application, so its loss here is not reported to the page as the GPU's.
+    this.pixiApp = null;
+    PIXI.GlProgram.weedMade = null;
+    setTwinFormat(undefined);
+    if (app !== null) app.destroy(false, { children: true });
   }
 
   createCastedShadowsSystem(data) {
