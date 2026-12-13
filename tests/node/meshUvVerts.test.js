@@ -16,14 +16,13 @@ import fs from 'node:fs';
 
 import { MeshGeometry, resetMeshGeometryWarns } from '../../src/core/meshGeometry.js';
 import {
-  MESH_UV_FILL_FLOATS,
   MESH_UV_VERT,
   MESH_UV_VERT_FLOATS,
   packMeshUvVerts,
   packMeshUvVertsPaint,
   packedMeshUvIndices,
 } from '../../src/render/colliderFillBatch.js';
-import { packMeshUvFill } from '../reference/meshUvFill.mjs';
+import { MESH_UV_FILL_FLOATS, packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {
   bindMeshCorners,

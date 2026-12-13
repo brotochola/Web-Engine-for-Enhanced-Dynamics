@@ -5,7 +5,7 @@
 // meshCornersWide.test.js); the frames then also hold indices and vertex counts no 16-bit column holds. With no
 // options the frames are the ones they were before E-130.
 import { MeshGeometry } from '../../src/core/meshGeometry.js';
-import { COLLIDER_FILL_FLOATS, MESH_UV_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
+import { COLLIDER_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
 import { bindMeshCorners, MESH_CORNER_SLOTS } from '../../src/render/meshCornersClient.js';
 import { layoutRegions } from '../../src/util/wasmMemoryMap.js';
 
@@ -53,8 +53,6 @@ export async function setup(opts = {}) {
     { name: 'entity', owner: 'test', bytes: CAP * 4 },
     { name: 'gen', owner: 'test', bytes: GEN_ROOM * 4 },
     { name: 'last', owner: 'test', bytes: GEN_ROOM * 4 },
-    { name: 'uvGen', owner: 'test', bytes: GEN_ROOM * 4 },
-    { name: 'lastUv', owner: 'test', bytes: GEN_ROOM * 4 },
     { name: 'table', owner: 'test', bytes: MESH_CORNER_SLOTS.length * 4 },
   ]);
   const memory = new WebAssembly.Memory({ initial: layout.pages, maximum: layout.pages, shared: true });
@@ -78,15 +76,12 @@ export async function setup(opts = {}) {
     wide: g.indexWidth === 32,
     geom,
     vertGen: g.vertGen,
-    uvGenLive: g.uvGen,
-    corners: [words(g.vertexX), words(g.vertexY), words(g.uvU), words(g.uvV)],
+    corners: [words(g.vertexX), words(g.vertexY)],
     out: new Float32Array(buffer, R.rows.byte, CAP * MAX_STEP),
     outWords: new Uint32Array(buffer, R.rows.byte, CAP * MAX_STEP),
     entity: new Uint32Array(buffer, R.entity.byte, CAP),
     gen: new Uint32Array(buffer, R.gen.byte, GEN_ROOM),
     last: new Uint32Array(buffer, R.last.byte, GEN_ROOM),
-    uvGen: new Uint32Array(buffer, R.uvGen.byte, GEN_ROOM),
-    lastUv: new Uint32Array(buffer, R.lastUv.byte, GEN_ROOM),
   };
 }
 
@@ -95,7 +90,7 @@ export function viewsOf(s) {
   return {
     meshVertOffset: g.vertOffset, meshVertCount: g.vertCount, meshIndexOffset: g.indexOffset, meshIndexCount: g.indexCount,
     meshVertexX: g.vertexX, meshVertexY: g.vertexY, meshUvU: g.uvU, meshUvV: g.uvV, meshIndices: g.indices,
-    meshVertGen: s.vertGen, meshUvGen: s.uvGenLive,
+    meshVertGen: s.vertGen,
   };
 }
 
@@ -195,13 +190,12 @@ export function writeInstances(r, s, mode, need) {
   return n;
 }
 
-const STRIDES = [COLLIDER_FILL_FLOATS, MESH_UV_FILL_FLOATS];
+/** Strides other than the fill row's: rows that overlap, wider rows, and the default (0 and below). */
 const ODD_STRIDES = [3, 7, 20, 30, 0, -4];
 
 /**
  * Frame k: the geometry, the instances, the generations, and the call's arguments (rewriteExplicitMeshCorners'
- * order). `pattern` gets the words the row region holds before each call. uvKind: which UV generations the call
- * gets (none, the live ones, a capture).
+ * order). `pattern` gets the words the row region holds before each call.
  */
 export function frameCall(r, s, k, pattern) {
   const mode = k % 8;
@@ -209,43 +203,19 @@ export function frameCall(r, s, k, pattern) {
   const n = writeInstances(r, s, mode, need);
   for (let q = 0; q < GEN_ROOM; q++) s.gen[q] = r() < 0.1 ? 0 : Math.floor(r() * 4294967296);
   for (let q = 0; q < GEN_ROOM; q++) s.last[q] = r() < 0.6 ? (s.gen[q] ^ (1 + Math.floor(r() * 0xffff))) >>> 0 : s.gen[q];
-  // E-118: UV generations that moved for some meshes, with their vertex generation or without it.
-  for (let q = 0; q < GEN_ROOM; q++) s.uvGen[q] = r() < 0.1 ? 0 : Math.floor(r() * 4294967296);
-  for (let q = 0; q < GEN_ROOM; q++) s.lastUv[q] = r() < 0.4 ? (s.uvGen[q] ^ (1 + Math.floor(r() * 0xffff))) >>> 0 : s.uvGen[q];
-  for (let q = 0; q < E; q++) {
-    s.vertGen[q] = s.gen[q];
-    s.uvGenLive[q] = s.uvGen[q];
-  }
+  for (let q = 0; q < E; q++) s.vertGen[q] = s.gen[q];
   const genLen = mode === 6 || r() < 0.1 ? E + GEN_EXTRA : E;
   const lastLen = mode === 6 && r() < 0.5 ? E - 6 : genLen;
-  const uvGenLen = mode === 6 || r() < 0.1 ? E + GEN_EXTRA : E;
-  const lastUvLen = mode === 6 && r() < 0.5 ? E - 6 : uvGenLen;
-  let views = viewsOf(s);
+  const views = viewsOf(s);
   let genNow = s.gen.subarray(0, genLen);
-  let stride = STRIDES[k & 1 ? 0 : 1];
-  if (mode === 1) stride = COLLIDER_FILL_FLOATS;
+  let stride = COLLIDER_FILL_FLOATS;
   if (mode === 7) {
     stride = ODD_STRIDES[Math.floor(r() * ODD_STRIDES.length)];
     if (r() < 0.4) genNow = null; // the live generations, MeshGeometry.vertGen
-    if (r() < 0.4) views = { ...views, meshUvU: null };
   }
   const last = s.last.subarray(0, lastLen);
-  // No UV generations (the call before E-118), the live ones (MeshGeometry.uvGen), or a capture.
-  const uvMode = r();
-  let lastUvGen = s.lastUv.subarray(0, lastUvLen);
-  let uvGenNow = s.uvGen.subarray(0, uvGenLen);
-  let uvKind = 'captured';
-  if (uvMode < 0.25) {
-    lastUvGen = null;
-    uvGenNow = null;
-    uvKind = 'none';
-  } else if (uvMode < 0.4) {
-    uvGenNow = null;
-    uvKind = 'live';
-  }
   for (let q = 0; q < pattern.length; q++) pattern[q] = Math.floor(r() * 4294967296);
   const step = (stride | 0) > 0 ? stride | 0 : COLLIDER_FILL_FLOATS;
   const gen = genNow || views.meshVertGen;
-  const uvSource = lastUvGen ? uvGenNow || views.meshUvGen : null;
-  return { mode, n, views, stride, last, genNow, lastUvGen, uvGenNow, uvKind, step, gen, uvSource };
+  return { mode, n, views, stride, last, genNow, step, gen };
 }

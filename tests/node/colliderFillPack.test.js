@@ -9,12 +9,11 @@ import {
   packColliderFillPoseOnly,
   colliderFillEpochsMatch,
   COLLIDER_FILL_FLOATS,
-  MESH_UV_FILL_FLOATS,
   FILL_ROW,
   resetColliderFillMeshLayerWarn,
   ColliderFillBatch,
 } from '../../src/render/colliderFillBatch.js';
-import { packMeshUvFill } from '../reference/meshUvFill.mjs';
+import { MESH_UV_FILL_FLOATS, MESH_UV_ROW, packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {
@@ -933,9 +932,6 @@ const ROW_ATTR = {
   aInstTileInv: 'TILE_INV',
   aInstTileOff: 'TILE_OFF',
   aInstBody: 'BODY',
-  aUV0: 'UV0',
-  aUV1: 'UV1',
-  aUV2: 'UV2',
 };
 
 function wgslFillBatch(Batch) {
@@ -981,10 +977,10 @@ const PAINTED = {
   BODY: 1,
 };
 
-function expectRow(out, row, base, want) {
+function expectRow(out, row, base, want, layout = FILL_ROW) {
   const u32 = new Uint32Array(out.buffer, out.byteOffset, out.length);
   for (const [field, value] of Object.entries(want)) {
-    const at = base + FILL_ROW[field];
+    const at = base + layout[field];
     if (field === 'TINT_BITS') {
       assert.equal(u32[at], value, `row ${row} ${field}`);
     } else if (Array.isArray(value)) {
@@ -1072,55 +1068,48 @@ test('fill row: the full pack and the pose-only refill write FILL_ROW', () => {
   expectRow(out, 0, 0, row);
 });
 
-test('fill row: the UV pack and both corner rewrites write FILL_ROW', () => {
+test('fill row: the UV pack writes FILL_ROW and its UVs after it, and both corner rewrites write FILL_ROW', () => {
   const views = makeViews({ entities: 2, fixtures: 1 });
   views.meshActive[1] = 1;
   views.meshLayerMask[1] = 1;
   attachExplicit(views, 1, [1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 2, 0, 2, 3], [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]);
   paintRow(views, 1);
   const cap = 4;
-  const out = new Float32Array(cap * MESH_UV_FILL_FLOATS);
+  const uvRows = new Float32Array(cap * MESH_UV_FILL_FLOATS);
   views.instanceEntity = new Uint32Array(cap);
-  assert.equal(packMeshUvFill(out, cap, 0, views), 2);
-  const base1 = MESH_UV_FILL_FLOATS;
-  expectRow(out, 0, 0, {
+  assert.equal(packMeshUvFill(uvRows, cap, 0, views), 2);
+  const uvLayout = { ...FILL_ROW, ...MESH_UV_ROW };
+  expectRow(uvRows, 0, 0, {
     V0: [1, 2], V1: [3, 4], V2: [5, 6], UV0: [0.1, 0.2], UV1: [0.3, 0.4], UV2: [0.5, 0.6],
     ...PAINTED, DEPTH: 1 - 1 / (cap + 1),
-  });
-  expectRow(out, 1, base1, {
+  }, uvLayout);
+  expectRow(uvRows, 1, MESH_UV_FILL_FLOATS, {
     V0: [1, 2], V1: [5, 6], V2: [7, 8], UV0: [0.1, 0.2], UV1: [0.5, 0.6], UV2: [0.7, 0.8],
     ...PAINTED, DEPTH: 1 - 2 / (cap + 1),
-  });
+  }, uvLayout);
 
-  // Indexed rewrite first, then the fan rewrite once the indices are gone.
+  // The same mesh as fill rows (no UVs): indexed rewrite first, then the fan rewrite once the indices are gone.
+  views.meshHasUv[1] = 0;
+  const out = new Float32Array(cap * COLLIDER_FILL_FLOATS);
+  assert.equal(packColliderFill(out, cap, 0, views), 2);
+  const base1 = COLLIDER_FILL_FLOATS;
   const at = views.meshVertOffset[1];
   for (let v = 0; v < 4; v++) {
     views.meshVertexX[at + v] = 10 + v;
     views.meshVertexY[at + v] = 20 + v;
-    views.meshUvU[at + v] = 0.05 + v / 10;
-    views.meshUvV[at + v] = 0.55 + v / 10;
   }
   const last = new Uint32Array(2);
   views.meshVertGen = new Uint32Array([0, 1]);
-  assert.equal(rewriteExplicitMeshCorners(out, 2, views.instanceEntity, views, MESH_UV_FILL_FLOATS, last), 1);
-  expectRow(out, 0, 0, {
-    V0: [10, 20], V1: [11, 21], V2: [12, 22], UV0: [0.05, 0.55], UV1: [0.15, 0.65], UV2: [0.25, 0.75], ...PAINTED,
-  });
-  expectRow(out, 1, base1, {
-    V0: [10, 20], V1: [12, 22], V2: [13, 23], UV0: [0.05, 0.55], UV1: [0.25, 0.75], UV2: [0.35, 0.85], ...PAINTED,
-  });
+  assert.equal(rewriteExplicitMeshCorners(out, 2, views.instanceEntity, views, COLLIDER_FILL_FLOATS, last), 1);
+  expectRow(out, 0, 0, { V0: [10, 20], V1: [11, 21], V2: [12, 22], ...PAINTED });
+  expectRow(out, 1, base1, { V0: [10, 20], V1: [12, 22], V2: [13, 23], ...PAINTED });
 
   views.meshIndexOffset[1] = -1;
   views.meshVertexX[at + 2] = 99;
-  views.meshUvV[at + 3] = 0.95;
   views.meshVertGen[1] = 2;
-  assert.equal(rewriteExplicitMeshCorners(out, 2, views.instanceEntity, views, MESH_UV_FILL_FLOATS, last), 1);
-  expectRow(out, 0, 0, {
-    V0: [10, 20], V1: [11, 21], V2: [99, 22], UV0: [0.05, 0.55], UV1: [0.15, 0.65], UV2: [0.25, 0.75], ...PAINTED,
-  });
-  expectRow(out, 1, base1, {
-    V0: [10, 20], V1: [99, 22], V2: [13, 23], UV0: [0.05, 0.55], UV1: [0.25, 0.75], UV2: [0.35, 0.95], ...PAINTED,
-  });
+  assert.equal(rewriteExplicitMeshCorners(out, 2, views.instanceEntity, views, COLLIDER_FILL_FLOATS, last), 1);
+  expectRow(out, 0, 0, { V0: [10, 20], V1: [11, 21], V2: [99, 22], ...PAINTED });
+  expectRow(out, 1, base1, { V0: [10, 20], V1: [99, 22], V2: [13, 23], ...PAINTED });
 });
 
 test('E-397: the pose table keeps its entity list between packs: new poses each frame, new entities after a pack', () => {

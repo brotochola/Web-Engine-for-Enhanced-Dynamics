@@ -3,8 +3,14 @@
 // (MeshUvFillBatch) draws packMeshUvVerts' vertex records and an index buffer instead; the tests compare its triangles with
 // these rows, and the corner kernels' parity tests build their expected rows with them.
 import {
-  MESH_UV_FILL_FLOATS, _paint, bindMeshPaint, explicitMeshOffset, sampleMeshFillPose,
+  COLLIDER_FILL_FLOATS, _paint, bindMeshPaint, explicitMeshOffset, sampleMeshFillPose,
 } from '../../src/render/colliderFillBatch.js';
+
+/** A UV row's u, v of corners 0, 1 and 2 (floats), after the collider fill row's 18 (N-242: these left src/). */
+export const MESH_UV_ROW = Object.freeze({ UV0: COLLIDER_FILL_FLOATS, UV1: COLLIDER_FILL_FLOATS + 2, UV2: COLLIDER_FILL_FLOATS + 4 });
+/** A UV row's floats: the 18 collider fill floats plus uv0, uv1, uv2. */
+export const MESH_UV_FILL_FLOATS = MESH_UV_ROW.UV2 + 2;
+export const MESH_UV_FILL_STRIDE = MESH_UV_FILL_FLOATS * 4;
 
 // The target's entity list and the entity being written, as the shipped packers keep them.
 let instanceEntity = null;

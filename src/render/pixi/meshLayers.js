@@ -174,10 +174,10 @@ export class PixiMeshLayers {
    * E-76 W11. The corner rewrite of a MESH layer's batch, through the corner kernel (meshCornersClient.js). Only
    * moved vertex generations call it, and those exist only with MeshGeometry, hence with the mesh memory and the kernel.
    */
-  rewriteCorners(out, count, entityOfInstance, views, stride, lastVertGen, genNow, lastUvGen, uvGenNow) {
+  rewriteCorners(out, count, entityOfInstance, views, stride, lastVertGen, genNow) {
     const b = this.cornersWasm;
     if (b === null) throw new Error('meshCorners: a corner rewrite without the mesh memory');
-    const result = rewriteCornersWasm(b, out, count, entityOfInstance, views, stride, lastVertGen, genNow, lastUvGen, uvGenNow);
+    const result = rewriteCornersWasm(b, out, count, entityOfInstance, views, stride, lastVertGen, genNow);
     this.cornerFirstRow = result > 0 ? rewrittenFirstRow(b) : 0;
     this.cornerPastRow = result > 0 ? rewrittenPastRow(b) : 0;
     return result;

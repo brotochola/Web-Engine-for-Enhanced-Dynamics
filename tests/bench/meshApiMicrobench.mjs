@@ -14,10 +14,10 @@ import {
   packColliderFill,
   packColliderFillPoseOnly,
   COLLIDER_FILL_FLOATS,
-  MESH_UV_FILL_FLOATS,
+  MESH_UV_VERT_FLOATS,
+  packMeshUvVerts,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
-import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { checksumFloats, isCli, timeIt, writeReport } from './microbenchHelpers.mjs';
 
@@ -247,16 +247,23 @@ function explicitPack() {
   const fanTris = fans * (fanVerts - 2);
   const uvTris = uvs * 2;
   const fillOut = new Float32Array((fanTris + 8) * COLLIDER_FILL_FLOATS);
-  const uvOut = new Float32Array((uvTris + 8) * MESH_UV_FILL_FLOATS);
+  // The UV batch's target (MeshUvFillBatch's arrays): 4 vertex records and 2 triangles a quad.
+  const uvRecords = uvs * 4;
+  const uvVerts = new Float32Array((uvRecords + 8) * MESH_UV_VERT_FLOATS);
+  const uvTarget = {
+    verts: uvVerts,
+    vertsU32: new Uint32Array(uvVerts.buffer),
+    capacity: uvRecords + 8,
+    vertexEntity: new Uint32Array(uvRecords + 8),
+    indices: new Uint32Array(uvTris * 3 + 24),
+    indexCapacity: uvTris * 3 + 24,
+    indexSpan: new Uint32Array(n * 2),
+  };
   views.instanceEntity = new Uint32Array(fanTris + 8);
   const packed = packColliderFill(fillOut, fanTris + 8, 0, views);
   assertEq('explicit pack count', packed, fanTris);
-  const uvPacked = packMeshUvFill(uvOut, uvTris + 8, 0, views);
-  assertEq('uv pack count', uvPacked, uvTris);
-  const uvEntity = views.instanceEntity;
-  views.instanceEntity = new Uint32Array(fanTris + 8);
-  const packedAgain = packColliderFill(fillOut, fanTris + 8, 0, views);
-  assertEq('explicit pack recount', packedAgain, fanTris);
+  const uvPacked = packMeshUvVerts(uvTarget, 0, views);
+  assertEq('uv pack count', uvPacked, uvRecords);
   const fillEntity = views.instanceEntity;
 
   const moved = fan(fanVerts, 16);
@@ -283,20 +290,19 @@ function explicitPack() {
     }
   }, { iterations: 20 });
 
-  views.instanceEntity = uvEntity;
-  const uvSum = checksumFloats(uvOut, uvPacked * MESH_UV_FILL_FLOATS);
-  const uvTimed = timeIt('packMeshUvFill', (iters) => {
-    for (let k = 0; k < iters; k++) packMeshUvFill(uvOut, uvTris + 8, 0, views);
+  const uvSum = checksumFloats(uvVerts, uvPacked * MESH_UV_VERT_FLOATS);
+  const uvTimed = timeIt('packMeshUvVerts', (iters) => {
+    for (let k = 0; k < iters; k++) packMeshUvVerts(uvTarget, 0, views);
   }, { iterations: 20 });
 
   views.x[0] = 100;
   views.instanceEntity = fillEntity;
-  packColliderFillPoseOnly(fillOut, fanTris + 8, packed, fillEntity, views, COLLIDER_FILL_FLOATS);
+  packColliderFillPoseOnly(fillOut, fanTris + 8, packed, fillEntity, views);
   assertEq('pose-only x', fillOut[6] === 100 ? 1 : 0, 1);
   const poseTimed = timeIt('packColliderFillPoseOnly', (iters) => {
     for (let k = 0; k < iters; k++) {
       views.x[0] = k & 255;
-      packColliderFillPoseOnly(fillOut, fanTris + 8, packed, fillEntity, views, COLLIDER_FILL_FLOATS);
+      packColliderFillPoseOnly(fillOut, fanTris + 8, packed, fillEntity, views);
     }
   }, { iterations: 40 });
 
@@ -304,7 +310,7 @@ function explicitPack() {
   return [
     row('packColliderFill explicit', fillTimed, cornerSum, { triangles: fanTris }),
     row('rewriteExplicitMeshCorners', rewriteTimed, cornerSum, { triangles: fanTris }),
-    row('packMeshUvFill', uvTimed, uvSum, { triangles: uvTris }),
+    row('packMeshUvVerts', uvTimed, uvSum, { triangles: uvTris }),
     row('packColliderFillPoseOnly', poseTimed, 100, { triangles: fanTris }),
   ];
 }

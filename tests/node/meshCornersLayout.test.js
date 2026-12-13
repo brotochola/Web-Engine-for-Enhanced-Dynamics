@@ -1,7 +1,7 @@
 // E-76 W11: what wasm/meshCorners.c hard-codes, tied to the JS layout it stands for. The kernel stores a row's
-// corners as three x, y pairs from float 0 and, on the UV batch, three u, v pairs from float R_UV0; it stores
-// NAN_BITS where the JS stores undefined; it reads its arguments from a table whose slots its enum names and the
-// client fills by MESH_CORNER_SLOTS; and it takes a UV generation slot of 0 as "none". The mesh memory sizes the
+// corners as three x, y pairs from float 0; it stores NAN_BITS where the JS stores undefined; it reads its arguments
+// from a table whose slots its enum names and the client fills by MESH_CORNER_SLOTS; and its vertex rewrite takes a
+// UV generation slot of 0 as "none". The mesh memory sizes the
 // fill batch's rows with MESH_FILL_ROW_BYTES and the UV batch's vertex records (E-453) with MESH_UV_VERT_BYTES, which
 // wasmMemoryMap.js keeps as numbers of its own because colliderFillBatch.js loads Pixi and the main thread does not.
 import { test } from 'node:test';
@@ -13,8 +13,6 @@ import {
   COLLIDER_FILL_FLOATS,
   COLLIDER_FILL_STRIDE,
   FILL_ROW,
-  MESH_UV_FILL_FLOATS,
-  MESH_UV_FILL_STRIDE,
   MESH_UV_VERT_FLOATS,
   MESH_UV_VERT_STRIDE,
 } from '../../src/render/colliderFillBatch.js';
@@ -36,7 +34,7 @@ function define(name) {
   return Number(m[1]);
 }
 
-/** The C's table enum, T_UV_ON as 'uvOn', in order, without SLOT_COUNT. */
+/** The C's table enum, T_UV_GEN as 'uvGen', in order, without SLOT_COUNT. */
 function enumSlots() {
   const m = C.match(/enum\s*\{([\s\S]*?)\};/);
   assert.ok(m, 'wasm/meshCorners.c has its slot enum');
@@ -63,15 +61,12 @@ test('the kernel stores the corners at the floats the rows keep them in', () => 
   assert.equal(FILL_ROW.V0, 0);
   assert.equal(FILL_ROW.V1, 2);
   assert.equal(FILL_ROW.V2, 4);
-  // uv[0..2] at out + base + R_UV0.
-  const uv0 = define('R_UV0');
-  assert.equal(uv0, FILL_ROW.UV0, 'R_UV0 is FILL_ROW.UV0');
-  assert.equal(FILL_ROW.UV1, uv0 + 2);
-  assert.equal(FILL_ROW.UV2, uv0 + 4);
-  // The client's bound check: the last word a call stores is float 5 of a fill row, the last of a UV row.
+  // The client's bound check: the last word a call stores is float 5 of a row.
   assert.equal(FILL_ROW.V2 + 2, 6);
   assert.ok(COLLIDER_FILL_FLOATS >= 6);
-  assert.equal(MESH_UV_FILL_FLOATS, FILL_ROW.UV2 + 2);
+  // N-242: no UV rows (24 floats with uv0..uv2 from float 18) left in the kernel or the batch's layout.
+  assert.doesNotMatch(C, /R_UV0|T_UV_ON/);
+  assert.equal(FILL_ROW.UV0, undefined);
 });
 
 test('the kernel stores undefined as the JS does', () => {
@@ -119,7 +114,7 @@ test('the client writes each slot the value its name says', async () => {
   const I = 96;
   const layout = layoutRegions([
     { name: 'meshGeometry', owner: 'test', bytes: MeshGeometry.getBufferSize(V, I, E) },
-    { name: 'rows', owner: 'test', bytes: 4 * MESH_UV_FILL_STRIDE },
+    { name: 'rows', owner: 'test', bytes: 4 * MESH_UV_VERT_STRIDE },
     { name: 'entity', owner: 'test', bytes: 4 * 4 },
     { name: 'gen', owner: 'test', bytes: E * 4 },
     { name: 'last', owner: 'test', bytes: (E + 2) * 4 },
@@ -147,7 +142,7 @@ test('the client writes each slot the value its name says', async () => {
   assert.equal(slot('vertCap'), V);
   assert.equal(slot('indexCap'), I);
 
-  const out = new Float32Array(buffer, R.rows.byte, 4 * MESH_UV_FILL_FLOATS);
+  const out = new Float32Array(buffer, R.rows.byte, 4 * COLLIDER_FILL_FLOATS);
   const entity = new Uint32Array(buffer, R.entity.byte, 4);
   const gen = new Uint32Array(buffer, R.gen.byte, E);
   const last = new Uint32Array(buffer, R.last.byte, E + 2);
@@ -159,27 +154,21 @@ test('the client writes each slot the value its name says', async () => {
     meshVertGen: g.vertGen, meshUvGen: g.uvGen,
   };
   // Nothing moved: the kernel walks the runs and writes no row.
-  assert.equal(rewriteCornersWasm(b, out, 3, entity, views, MESH_UV_FILL_FLOATS, last, gen, lastUv, uvGen), 1);
+  assert.equal(rewriteCornersWasm(b, out, 3, entity, views, COLLIDER_FILL_FLOATS, last, gen), 1);
   assert.equal(b.calls, 1);
   assert.equal(slot('out'), out.byteOffset);
   assert.equal(slot('count'), 3);
-  assert.equal(slot('step'), MESH_UV_FILL_FLOATS);
-  assert.equal(slot('uvOn'), 1);
+  assert.equal(slot('step'), COLLIDER_FILL_FLOATS);
   assert.equal(slot('entity'), entity.byteOffset);
   assert.equal(slot('gen'), gen.byteOffset);
   assert.equal(slot('genLen'), E);
   assert.equal(slot('last'), last.byteOffset);
   assert.equal(slot('lastLen'), E + 2);
-  assert.equal(slot('uvGen'), uvGen.byteOffset);
-  assert.equal(slot('uvGenLen'), E + 1);
-  assert.equal(slot('lastUv'), lastUv.byteOffset);
-  assert.equal(slot('lastUvLen'), E + 3);
-
-  // The fill batch: no UV corners, no UV generations.
-  assert.equal(rewriteCornersWasm(b, out, 2, entity, views, COLLIDER_FILL_FLOATS, last, gen), 1);
-  assert.equal(slot('step'), COLLIDER_FILL_FLOATS);
-  assert.equal(slot('uvOn'), 0);
-  for (const name of ['uvGen', 'uvGenLen', 'lastUv', 'lastUvLen']) assert.equal(slot(name), 0, `${name} none`);
+  assert.ok(slot('firstRow') >= slot('pastRow'), 'no row written');
+  // Another stride: the rows' step.
+  assert.equal(rewriteCornersWasm(b, out, 2, entity, views, 7, last, gen), 1);
+  assert.equal(slot('step'), 7);
+  assert.equal(b.calls, 2);
 
   // E-453: the UV batch's vertex rewrite, its records, entities, indices and span table.
   const target = {
@@ -193,7 +182,6 @@ test('the client writes each slot the value its name says', async () => {
   assert.equal(slot('out'), target.verts.byteOffset);
   assert.equal(slot('count'), 3);
   assert.equal(slot('step'), MESH_UV_VERT_FLOATS);
-  assert.equal(slot('uvOn'), 1);
   assert.equal(slot('entity'), entity.byteOffset);
   assert.equal(slot('gen'), gen.byteOffset);
   assert.equal(slot('genLen'), E);
