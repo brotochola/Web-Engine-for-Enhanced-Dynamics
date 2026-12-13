@@ -4735,9 +4735,11 @@ export declare class Collider extends Component {
   /**
    * DX-FOOTCOLLIDER: the collider from the footprint the sprite's picture shows (an `isometricPrism` sheet's inferred one,
    * or a render's `meta.footprints`): one convex polygon of at most 8 vertices under the drawing. The offset becomes 0.
+   * With `{ concave: true }` (N-568) the exact outline as convex pieces of the body (slots of `physics.maxFixturePoolSize`;
+   * with no room it keeps the convex polygon and warns with the slots it needed).
    * false, warned once, when the frame has no footprint: the collider stays as it was.
    */
-  static fitToFootprint(index: number): boolean;
+  static fitToFootprint(index: number, options?: { concave?: boolean }): boolean;
   static fixtureCount: Uint16Array;
   makePolygon(points: ArrayLike<{ x: number; y: number } | number> | number[]): boolean;
   replacePolygons(polys: Array<ArrayLike<{ x: number; y: number } | number>>): boolean;
@@ -4759,9 +4761,10 @@ export declare class Collider extends Component {
   fitToSprite(factor?: number): boolean;
   /**
    * The collider from the footprint the sprite's picture shows ({@link Collider.fitToFootprint}): one convex polygon under
-   * the drawing. Call after setSprite/setAnimation, the anchor and the scale; again when the frame turns.
+   * the drawing; `{ concave: true }`: the exact outline in convex pieces. Call after setSprite/setAnimation, the anchor and
+   * the scale; again when the frame turns.
    */
-  fitToFootprint(): boolean;
+  fitToFootprint(options?: { concave?: boolean }): boolean;
 }
 
 /**
