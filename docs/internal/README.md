@@ -15,7 +15,9 @@ v0.16.0 to v0.18.0. What is open, by who it waits for:
    the colour pass); `N-491` (a copy of Predator with `.lpc` characters).
 2. **The owner decides first:** `N-537` (the 47 `.lpc` files exported again with their shadow marks), `N-492` (a standing card's shadow starts off
    one foot), `N-514` (a trimmed tiling floor with relief maps). Parked: `DX-ONEBUNDLE` (which bundle files; the owner, 2026-12-12).
-3. **A device we do not have here:** `E-524` and `E-523` (a tile-based phone GPU), `M18` (Apple GPUs, a phone).
+3. **On the owner's phone** (a Moto g84, Adreno 619, reached over wireless adb since 2026-12-13): `DX-ANDROID`
+   ([ANDROID_MEASURE_ALL_PLAN.md](./ANDROID_MEASURE_ALL_PLAN.md): every scene on WebGL and WebGPU, measure:all on the
+   phone), which folds in `E-524` and `E-523` (a tile-based phone GPU). Still a device we do not have: `M18` (Apple GPUs).
 4. **Every release:** measure:all against the one before it (`DX-MEASURES`), the notes of
    [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it.
 

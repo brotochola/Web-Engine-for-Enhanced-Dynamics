@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 13 December 2026 (evening) — The First Time on a Phone
+
+**WeedJS had never run on a phone.** Tonight it ran on a Moto g84: a Snapdragon 695 with an Adreno 619, a tile-based
+GPU, in Chrome on Android. The PC reaches it over Wi-Fi with adb. The phone opens this PC's dev server as its own
+`localhost`, and the PC drives Chrome through the debugging protocol, one tab, the same benchmark page as on the desktop.
+
+It boots, every worker runs, and it draws the right picture. And it is slow where the PC is not. The scene of
+self-shadowed furniture and 16 lamps that the Radeon draws at 38 frames a second draws 3 on the phone at 980 x 1719,
+and 9 at the size a demo gets there. With the new quality governor on, it climbs to 14 and 23, at the last step. That
+last step draws a quarter of the pixels and still does not reach 30. So on this GPU the cost is not the pixels; it is
+something that stays the same size, the shadow maps or the passes themselves. Logic, which needs 1 or 2 ms a frame,
+falls to 19 frames a second while the GPU is busy.
+
+Two more things showed up on the way. The engine draws one pixel per CSS pixel, so a demo on a phone with a 2.5 pixel
+ratio is drawn small and stretched. The phone also has WebGPU with GPU timestamps, so there we can see what every pass
+costs.
+
+The plan for the rest is `ANDROID_MEASURE_ALL_PLAN.md`: every scene on both backends, measure:all's scenes and kernels
+on the phone, and each thing the phone teaches us filed as a row.
+
 ## Sunday 13 December 2026 — A Game That Lowers Its Own Quality When the GPU Can't Keep Up
 
 **On a laptop's integrated graphics the pixels are what a frame waits for.** Last month, on the old Intel laptop, drawing
