@@ -26313,7 +26313,8 @@
         "R-2316",
         "R-2372",
         "R-2686",
-        "R-2687"
+        "R-2687",
+        "R-2688"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -55086,6 +55087,18 @@
       "title": "measure:all v0.18.0 -> main on GitHub: crowd logic -74 %, renderer -50 %, particles -90 %; slower: audioMixer -50 %, rayLosCrowd -29 %, neighborAggregates -25 %, spatial +6-13 %",
       "verdict": "note",
       "text": "measure:all of v0.18.0 (8c4ee4f5) against main 791e2de8 (0.18.493) on GitHub (ci/measure-v0-18-0-main-12-13, 73 jobs, 56 VMs: Linux x64, Linux ARM, Windows x64, 4 VMs each; kept as docs/internal/measures/2026-12-13-measure-v0-18-0-main-12-13.json).\n- Exact: engine.wasm 410.4 -> 398.5 KB (-2.9 %), box2dWasm.wasm +1.5 %, src code lines +0.8 %, engine tests 4 026 -> 4 462, demo tests 170 -> 184. Bundles not built on the b side (dist is not in git).\n- Kernels (114 on both): the median of all +0.0 % on every machine; 13 faster on two machines or more (spawnOptions, preRenderPersistWasm x5, liquidFunComputeDepth x3, decorationChange x2.6, preRenderCollectWasm x2, solidSegmentsWasm +62 %, querySystem +19 %, glowSplit +10 %, setter +7 %, preRenderEmitAdobe +7 %); 7 slower: audioMixer -50 %, rayLosCrowd -29 % (losCrowd -52 % on ARM), neighborAggregates -25 to -30 % (publish -43 % on Windows), prismaticJoint -8 %, spawnPath -5 to -8 %, ray -5 % (hasLineOfSight -27 % on Windows), spatialRebuildWasm -3.5 %. 21 kernels not comparable (moved files, removed paths).\n- Scenes without drawing (STEP_MS less WAIT_MS, src): predatorCrowd logic -74/-70 %, renderer -51/-46 %, particle -93/-88 %, pre-render -31/-30 %, physics -13/-16 %; particleEmit every worker -84 to -99 %; bunnyMark pre-render -62/-68 %; boids pre-render -34/-40 %, renderer -5/-32 %; ray logic -22/-25 %; littleCity renderer -24 % on x64. Worse: spatial in predator +2/+13 % and boids +6/+14 % (Linux x64/ARM), balls spatial +4 % on x64, decals particle +6 %.\n- Health: node 4 812/0 and demos 223/0 on Linux x64, Linux ARM, Windows x64, Windows ARM; race stress: no engine case broke except impactRing, which was the case's own check (columns 4-5 are rewritten from lives since 42892f7e; fixed in e01da2cb, 0 bad of 13.3 M after). Demo smoke 24/24 booted.\nThe slower kernels and spatial's scene numbers are being looked into."
+    },
+    {
+      "id": "R-2688",
+      "date": "2026-12-13",
+      "time": "04:03",
+      "timeFrom": "recorded",
+      "title": "measure:all slowdowns explained; audio mixer ramp skip wins back -50 % to about -5..20 %",
+      "verdict": "kept",
+      "text": "Causes of the slower kernels in R-2687 (measure:all v0.18.0 -> main), each found by kernel runs at candidate revisions on this PC (loaded by other agents: only clear effects settled).\n- audioMixer -50 %: AU-5 (ff244e79, living voices). Every voice ramped every block: the gains a block ended on were kept in a Float32Array and never equalled the next block's doubles. Fixed in f79cfd31 (merged 27bce43e): a block whose gains hold still mixes in a copied loop without the ramp (same output, checksum unchanged); stored gains Float64Array. ops/s v0.18.0 / main / fix: v32 28 000 / 15 300 / 27 000; v128 10 300 / 4 800 / 8 300; v512 2 600 / 1 260 / 2 150; scan2048 8 800 / 4 500 / 7 300. The rest (15-20 % at 128+ voices) is AU-5's per-voice work; a moving voice still ramps. No STEP_MS sees the audio thread: kernel only.\n- rayLosCrowd -29 %, ray hasLineOfSight -27 %: not a production regression. The sweep ran v0.18.0's kernel files on both sides (main's need rayClient.js), which never connect the C kernel, so it measured E-607's fallback; with the C kernel connected losCrowd is 4.3 M rays/s against 1.4 M on v0.18.0.\n- neighborAggregates -25..30 %, spatial +6..14 % in boids/predator scenes: 981be2c4 (a neighbour list does not outlive its entity's time out of the search), a correctness fix: rows published a frame in the Boids kernel 3 370 -> 5 254, same cost a row; every entity crossing into another spatial worker's alternating block rebuilds its list. Handed to E-586 (fewer block edges).\n- spatialRebuildWasm -3.5 %: d99ef6e7 (circle collider offset turns with its body), correctness, below this PC's noise.\n- prismaticJoint -8 %: 07adc661 (N-558, a broken joint leaves the pool), cold path, correctness.\n- spawnPath -5..8 %: not reproduced (-0.6 %, 6 rounds).\nSuites: node 4 815/0, demos 223/0.",
+      "commits": [
+        "f79cfd31"
+      ]
     }
   ],
   "leads": [
