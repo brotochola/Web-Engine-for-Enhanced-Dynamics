@@ -470,24 +470,6 @@ export class GpuParticles {
     ring.oldestLive = Atomics.load(header, GPU_RING.CALLS) >>> 0;
   }
 
-  /**
-   * DX-GPUBULLETS: whether call `row` is a bullet whose streak has drained (at `now`, ms from the ring's epoch): its call
-   * lives a whole lifespan by its END_F, but most end sooner (a hit), and a ring of as many calls as there are bullets
-   * would lap the calls of bullets long gone. The table of ends says: its end told (its streak drained since), or a newer
-   * shot of its slot ended since.
-   */
-  static _bulletOver(ring, row, now) {
-    const ends = this._endsView;
-    const b = row * GPU_RECIPE_WORDS;
-    if (ends === null || ((ring.recipeBits[b + GPU_RECIPE.FRAME_0_HAS] >>> 16) & GPU_RECIPE_HAS.ENDS) === 0) return false;
-    const at = ring.recipeBits[b + GPU_STREAK.SLOT] * GPU_ENDS.WORDS;
-    if (at >= ends.table.length) return false;
-    const generation = ring.recipeBits[b + GPU_STREAK.GENERATION];
-    const told = Atomics.load(ends.table, at + GPU_ENDS.GENERATION);
-    if (told !== generation) return ((told - generation) | 0) > 0;
-    return ring.recipes[b + GPU_RECIPE.BIRTH_F] + ends.tableFloats[at + GPU_ENDS.END_F] + ring.recipes[b + GPU_STREAK.STREAK_F] <= now;
-  }
-
   /** Calls still alive about to be written over, with the ring at `calls` (absolute). */
   static _checkOverflow(info, ring, calls) {
     const now = NOW[0];
@@ -495,9 +477,22 @@ export class GpuParticles {
     const before = ring.header[GPU_RING.CALLS] >>> 0;
     if (Atomics.load(ring.header, GPU_RING.CLEARED) !== ring.clearedSeen) this._dropCleared(ring);
     if (((before - ring.oldestLive) >>> 0) > ring.callRows) ring.oldestLive = (before - ring.callRows) >>> 0;
+    const ends = this._endsView;
     while (ring.oldestLive !== before) {
-      const c = (ring.oldestLive & (ring.callRows - 1)) * GPU_CALL_WORDS;
-      if (epoch + ring.calls[c + GPU_CALL.END_F] > now && !this._bulletOver(ring, ring.oldestLive & (ring.callRows - 1), now - epoch)) break;
+      const row = ring.oldestLive & (ring.callRows - 1);
+      if (epoch + ring.calls[row * GPU_CALL_WORDS + GPU_CALL.END_F] > now) {
+        // DX-GPUBULLETS: a bullet's call lives its whole lifespan by END_F, but most end sooner (a hit), and a ring would
+        // lap the calls of bullets long gone. The table of ends says when one is over: its end told and its streak
+        // drained since, or a newer shot of its slot ended since. (Inline: a first call of a helper this late allocates.)
+        const b = row * GPU_RECIPE_WORDS;
+        if (ends === null || ((ring.recipeBits[b + GPU_RECIPE.FRAME_0_HAS] >>> 16) & GPU_RECIPE_HAS.ENDS) === 0) break;
+        const at = ring.recipeBits[b + GPU_STREAK.SLOT] * GPU_ENDS.WORDS;
+        if (at >= ends.table.length) break;
+        const generation = ring.recipeBits[b + GPU_STREAK.GENERATION];
+        const told = Atomics.load(ends.table, at + GPU_ENDS.GENERATION);
+        if (told !== generation ? ((told - generation) | 0) <= 0
+          : epoch + ring.recipes[b + GPU_RECIPE.BIRTH_F] + ends.tableFloats[at + GPU_ENDS.END_F] + ring.recipes[b + GPU_STREAK.STREAK_F] > now) break;
+      }
       ring.oldestLive = (ring.oldestLive + 1) >>> 0;
     }
     if (((calls - ring.oldestLive) >>> 0) <= ring.readableCalls) return;
