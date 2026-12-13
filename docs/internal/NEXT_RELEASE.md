@@ -259,6 +259,9 @@ In the next release (since v0.18.0):
   nothing after it. `setAsset` with a scale keeps `flipX`. A looping `.lpc` action told to play once finishes its pass.
   A character or a clip that does not exist is said once, with the names there are. The colour effect Advanced fades a
   piece as Alpha does, and an animation of no frames in the atlas no longer shifts the pieces after it by one picture.
+- **Fixed: an `.lpc` character's layers out of order with pixel depth** (N-656): long hair could go behind the torso, by
+  turns, walking up or lying dead, as other entities came and went. A character's layers now keep their file's order
+  wherever it falls in the batch, on WebGL and WebGPU.
 - **Tweens, static scenery and the sun** (N-559). A tween of `x` and `y` moves a static body and static scenery with the
   entity, and `setPosition` on static scenery (`static isStatic`) draws it where it went.
   Cancelling entity 0's tweens leaves the camera's zoom. A day cycle as long as the real day keeps the clock.

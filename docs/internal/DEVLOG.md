@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 13 December 2026 (night) — A Character's Hair Stays on Its Head
+
+**In Predators LPC a blond man's long hair went behind his torso and back, walking up and lying dead.** An `.lpc`
+character is drawn as a stack of layers, one instance each, all standing on the character's feet so they sort with
+the world as one body. With pixel depth on, two things at the same depth are ordered by the painter step: the low 7
+bits of the instance's number, a later instance in front. A character whose layers began at instance 125 had its hair
+at 129, which is step 1, so the hair went behind the body. And the batch's order shifts every time someone is born
+or dies, so it flickered.
+
+Now each layer takes its character's step, held low enough that the last layer still fits under 128, plus its own
+place in the stack. Anything that is not a layer keeps its own step. A test scene puts small squares ahead of the
+character in the batch to push its layers across 128: before, up to 5 791 pixels of the body changed; now none, on
+WebGL and WebGPU.
+
+The same evening the crowd stopped shaking. The people set their velocity outright every tick, throwing away what the
+collisions had pushed, and faced wherever the push sent them. Now they ask for half the way to the speed they want,
+face where they mean to go, keep a little room, and step aside when a wall holds them. Direction changes fell from 15
+to 0.2 a second per person.
+
 ## Sunday 13 December 2026 (evening) — The First Time on a Phone
 
 **WeedJS had never run on a phone.** Tonight it ran on a Moto g84: a Snapdragon 695 with an Adreno 619, a tile-based
