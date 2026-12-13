@@ -24279,13 +24279,13 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "parked",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): 35 of its 40 items done by 2026-11-23; the rest (CR-17, CR-39, the rests of CR-5, CR-12, CR-21) low value against their risk. Before: Under way: of the plan's 40 items 35 were done by 2026-11-23, CR-27 dropped (R-1773), CR-28 gone before it, CR-36 stays; left CR-17 (pixiWorker's cold copies, after N-256), CR-39 (the physics worker as a module) and the rests of CR-5, CR-12 and CR-21",
+      "status": "open",
+      "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
       "kind": "refactor",
       "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
+      "next": "After SST-9 merges: CR-17 shader fetch table (pixiWorker _fetchEngineShaders) and pre-render pieces of CR-5/CR-21. CR-39 on the PC (Box2D glue with -sEXPORT_ES6 in the sibling repository).",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
         "REVIEW_PLAN.md#N-303"
@@ -24332,7 +24332,8 @@
         "R-1900",
         "R-1905",
         "R-2261",
-        "R-2432"
+        "R-2432",
+        "R-2645"
       ]
     },
     {
@@ -54671,6 +54672,23 @@
       "text": "N-569, the engine's half: a footprint written in the sheet's json wins over the inferred one (the owner's decision of 2026-12-10). A frame's entry may now hold its own `footprint` (the format an editor saves), which wins over meta.footprints by its place; on an isometricPrism sheet it is read as the inferred one (around the frame's pivot, on its art's floor), so the light's columns and fitToFootprint take it; height and maps stay inferred. Node tests: inferred stands without one; the frame's own and meta.footprints win; a broken one is ignored; fitToFootprint follows it on another sprite anchor. The demo's goldens (no written footprint) unchanged. The visual editor's half is not built: the editor (visual_editor branch, PR 9, the owner's) is not on main. Status stays open for that half. FOR THE PC / the editor branch: draw footprintOf's polygon over the placed sprite with ED-20's handles and save the moved vertices as the frame's footprint.",
       "commits": [
         "20e9cd7e7"
+      ]
+    },
+    {
+      "id": "R-2645",
+      "date": "2026-12-13",
+      "time": "02:44",
+      "timeFrom": "recorded",
+      "title": "N-303 reopened (owner, 2026-12-13): CR-17's data textures, the debug overlay's copies, 160 unused exports, frameTotals' window helpers to tests/bench (PRs 45, 48, 50, 52); src/ about 240 lines lighter, kept as hygiene",
+      "verdict": "kept-hygiene",
+      "text": "**N-303 reopened by the owner (2026-12-13): four more cold reductions merged (PRs 45, 48, 50, 52), src/ about 240 lines lighter, kept as hygiene; no speed claim and none measured (cold code, cloud Node).** A fresh scan of main first: the earlier campaign had left almost no dead code.\n\n**The scan (main ee759602, 2026-12-13).** src/ read 115 125 code lines (codeSize.mjs; features merged since R-2432's 114 798).\n- Top-level declarations parsed with acorn, then searched by whole word over src, demos, tests, scripts, types and docs:\n  - none dead in production but createPhysicsApi (a classic script's global);\n  - about 190 lines used only by tests, most of them warn resets and module-state peeks that must stay with their module.\n- Class methods: none whose only mention is its definition.\n- Fields written and never read: 13, most of them Pixi's own (cullable, renderPipeId) or in files kept for SST-9 (scene.js, pre-render's init).\n- Clone scan (windows of 8 normalized lines): 134 runs, about 1 600 lines.\n  - Almost all of them are the deliberate hot copies the plan keeps: spatial's inline bounds, logic's tick pairs, the fill batches' per-entity loops, the splats, the physics glue's child walks, the decoration screen tests.\n  - The rest are copies of argument lists.\n\n**Merged.** Lines are src/ only, from git diff --shortstat.\n- PR 45, CR-17's data textures (14d9f4e5, +76 / -177):\n  - rgba32FloatSource (src/render/dataTexture.js) makes the renderer's ten rgba32float data textures;\n  - the worker's uploadRgba32Float sends their texels up on either backend for the seven call sites that chose the backend themselves;\n  - same options, upload ids and labels; dataTexture.test.js covers it.\n- PR 48, the debug overlay (419191183, 4b78368b1, 3bf6f7872, +42 / -107):\n  - one polygon trace and one vector stroke in physicsDebugRenderer (a new test pins the vector paths point by point, on the old code and the new);\n  - the panels import the stats tables from workersUtils, not statsCollector's re-export;\n  - three dead fields go.\n- PR 50, unused exports (dd20b1173, +161 / -161): 160 names lose an export that no other file imports.\n  - Each is still used in its module.\n  - Left alone: the particle and bullet files of PRs 36-42, and the public API (index.js, weedNames.js, types, guide).\n- PR 52, CR-12 (fb18dc8c, src +4 / -77, tests +94): frameTotals' totalsWindow and formatHistMs move to tests/bench/frameTotalsWindow.mjs.\n  - Only the benches and tests used them.\n  - The bench module imports nothing from src/, so the bench page still loads against an old baseline src/; a test checks that its histogram constants agree.\n  - A headless bench run printed every worker's exact window.\n\n**Count.** src/ 115 125 -> 115 090 code lines on main after the four (codeSize.mjs, with other agents' features merged in between). The four PRs alone: +283 / -522 lines of src/ diff, about 240 net, 77 of them moved to tests/.\n\n**Checks.** Each PR: npm run test:node green, apart from three timing tests that failed once on the loaded 4-core machine and passed alone (spatialTailStartOn, timeScale, visibleListTear); npm run test:demos 223/223; bundles built (PRs 45, 50); check:types green (PR 50). The git hooks cannot run in the cloud, so there was no version bump.\n\n**Left of N-303.**\n- CR-17's shader fetch table: pixiWorker _fetchEngineShaders, 37 fetches, about 70 lines. It is worker init code, which SST-9 (workers kept across scene changes) is changing; do it after SST-9 merges, together with bundleEngineShaders.test.js, which matches the fetch literals.\n- CR-17's render-into-target and display-sprite boilerplate, and the WGSL layout builder: not re-checked this round.\n- CR-21's and CR-5's pre-render pieces (three never-read warn flags, _wallRowsKept, the null emitLayout fallbacks): pre-render init and reset, also after SST-9.\n- CR-39 (the physics worker as a module, about 700 lines): needs Box2D's glue rebuilt with -sEXPORT_ES6 in the sibling repository, so it goes to the PC.\n- What a further pass could still take is mostly copies of argument lists (physicsApi's particle group creators) and small cold copies (decal stamps, the two anim components' schemas); each is worth tens of lines.\n\n**For the PC.**\n- CR-39: rebuild box2dWasm with -sEXPORT_ES6 in the sibling repository; the plan's gate is Predator plus ballsHeavyStressScene, contactDrainStressScene and liquidFunStressScene (physics), npm run test:bundle, and the isolation service worker's path.\n- PR 45, optional: compareCaptures on Predator, WebGL and WebGPU, should read identical (same textures, same uploads).",
+      "commits": [
+        "14d9f4e5e",
+        "419191183",
+        "4b78368b1",
+        "3bf6f7872",
+        "dd20b1173",
+        "fb18dc8cd"
       ]
     }
   ],
