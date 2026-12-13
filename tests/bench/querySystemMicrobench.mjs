@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// L1: QuerySystem publish + skip-if-unchanged + bitset AND scan (Wave F).
+// L1: QuerySystem publish + skip-if-unchanged + bitset AND scan (Wave F); publish_small_type_changed: one small
+// type's list changed before each publish (E-343).
 //
 //   node tests/bench/querySystemMicrobench.mjs
 //   node tests/bench/querySystemMicrobench.mjs --output tests/results/query-l1.json
@@ -124,7 +125,60 @@ function publishOrSkip(frame, force) {
 assert.equal(publishOrSkip(3, false), 0);
 assert.equal(publishOrSkip(4, true), 1);
 
+// E-343: Predator's shape for a population change: one small type (a Flash: no sprite) spawns or despawns, every
+// other type stays. Its own system: a crowd type (the sprite and transform queries), the Flash type (the flash and
+// transform queries); each publish follows one change of the Flash type's list (its version moves, as
+// GameObject._typeListChanged moves it). The shipped publish recopies every query, the crowd's sprite query too.
+class Crowd {}
+class Flash {}
+const FLASH = 32;
+const churn = new QuerySystem();
+{
+  const crowdIds = [];
+  for (let i = 0; i < ACTIVE; i++) crowdIds.push(i);
+  const flashIds = [];
+  for (let i = 0; i < FLASH; i++) flashIds.push(ACTIVE + i);
+  Crowd._activeList = makeActiveList(crowdIds);
+  Flash._activeList = makeActiveList(flashIds);
+  churn.entityMetadata = [
+    { entityType: 0, className: 'Crowd', entityClass: Crowd, componentMask: 3n, startIndex: 0, endIndex: ACTIVE, poolSize: ACTIVE },
+    { entityType: 1, className: 'Flash', entityClass: Flash, componentMask: 5n, startIndex: ACTIVE, endIndex: ACTIVE + FLASH, poolSize: FLASH },
+  ];
+  churn.precomputedQueries = [
+    { name: 'Transform', queryMask: 1n, typeMask: 3n, resultOffset: 0 },
+    { name: 'SpriteRenderer', queryMask: 2n, typeMask: 1n, resultOffset: 0 },
+    { name: 'FlashComponent', queryMask: 4n, typeMask: 2n, resultOffset: 0 },
+  ];
+  churn.queryEntityCapacity = ACTIVE + FLASH;
+  churn.queryResultsSAB = new SharedArrayBuffer(
+    calculateQueryResultsSABSize(churn.precomputedQueries.length, churn.queryEntityCapacity)
+  );
+  churn._initializeQueryResultViews();
+}
+const churnVersions = new Int32Array(new SharedArrayBuffer(4 * 2));
+
+/** One Flash list change, then the publish. Returns the elements the queries now hold (the copy the readers see). */
+function publishAfterFlashChange(frame) {
+  Atomics.add(churnVersions, 1, 1);
+  churn.publishPrecomputedActiveQueries(frame);
+  let held = 0;
+  for (const view of churn.queryResultViews) held += Atomics.load(view.header, 1);
+  return held;
+}
+
 const cases = {
+  publishSmallTypeChanged: (() => {
+    const saved = GameObject.typeListVersions;
+    GameObject.typeListVersions = churnVersions;
+    try {
+      assert.equal(publishAfterFlashChange(1), ACTIVE + FLASH + ACTIVE + FLASH);
+      return timeIt('publish_small_type_changed', (iters) => {
+        for (let i = 0; i < iters; i++) publishAfterFlashChange(i);
+      }, { iterations: Number(args.publishIters ?? 800) });
+    } finally {
+      GameObject.typeListVersions = saved;
+    }
+  })(),
   publish: timeIt('publish_precomputed', (iters) => {
     for (let i = 0; i < iters; i++) querySystem.publishPrecomputedActiveQueries(i);
   }, { iterations: Number(args.publishIters ?? 800) }),
