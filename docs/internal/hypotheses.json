@@ -19521,7 +19521,7 @@
     {
       "id": "E-443",
       "title": "Dormant: with more than one spatial worker every worker owning a row an entity's box touches stores its spatial pos every frame, whatever the change test found: 0 now (one spatial worker) but an estimated 25 000 line transfers a frame with spatialWorkers=2 and 39 000 with 4",
-      "status": "parked",
+      "status": "dropped",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "spatial",
@@ -19534,7 +19534,8 @@
       ],
       "records": [
         "R-1188",
-        "R-2604"
+        "R-2604",
+        "R-2716"
       ]
     },
     {
@@ -55434,6 +55435,15 @@
       "commits": [
         "3c7f1227e"
       ]
+    },
+    {
+      "id": "R-2716",
+      "date": "2026-12-13",
+      "time": "16:46",
+      "timeFrom": "recorded",
+      "title": "Spatial false sharing: at most 0.4 % of Boids' spatial step; store-on-change slower; dropped",
+      "verdict": "dropped",
+      "text": "Dropped at the premise, no code. Since E-586 each spatial worker owns one contiguous range of rows, so both write the same entity only at the range edge; the rest is plain false sharing of neighbouring ids, which \"only the owner writes\" cannot remove (and one writer would let the other worker read last frame's pose, not bit-identical). Kernel (two worker_threads in lockstep, x/y/size stores into a shared Float32Array, 4 floats an entity): 60 000 entities contiguous 104.8-122.7 vs random ownership 102.8-129.6 us a frame per thread (noise); 100 000: 145 vs 182 us, at most 0.6-0.7 ns an entity, under 0.4 % of Boids' spatial step (8.2 ms). Storing only on change was slower in every random run (+40..80 us at 60 000 with 80 % static): reading a line the other core wrote costs the same transfer. Note: Boids and Buenos Aires run 2 spatial workers by default on this PC (the row said dormant at one)."
     }
   ],
   "leads": [
