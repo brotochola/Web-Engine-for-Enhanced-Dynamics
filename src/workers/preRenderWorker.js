@@ -155,6 +155,10 @@ import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
 
+// E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
+const PERSIST_MISS_LIMIT = 8;
+const PERSIST_REST = 60;
+
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
@@ -1032,6 +1036,11 @@ class PreRenderWorker extends AbstractWorker {
         // last main-queue emit did.
         this._keyedTexUpdates = false;
         this._keyedComplete = new Uint8Array(2);
+        // E-333: persist misses in a row, and the frames left of a rest from persist tries.
+        this._persistMisses = 0;
+        this._persistRest = 0;
+        // Tests that drive persist frames by hand set it to Infinity: no rest.
+        this._persistMissLimit = PERSIST_MISS_LIMIT;
         // E-557, the keyed persist frames: the queue frame of the last hit and how many came in a row up to it (3 at most);
         // whether their sprites' last emitted frames stay behind (persist_seen); whether a buffer's keys may hold marks; the
         // last queue frame a change was marked in.
@@ -3737,6 +3746,11 @@ class PreRenderWorker extends AbstractWorker {
         if (!this._writeEmitTable(source, this._resolveBuiltinTextureId('_bulletTrail'))) {
             return this._emitRefused('a column it reads is outside the render-queue memory');
         }
+        // E-333: a queue whose persist frames keep missing rests from them (no try, no remember) for PERSIST_REST frames.
+        if (persistBuf >= 0 && this._persistRest > 0) {
+            this._persistRest--;
+            persistBuf = -1;
+        }
         const persistWasm = persistBuf >= 0 && writePersistColumns(this._emitWasm, this, SpriteRenderer, persistBuf);
         let writeCount = 0;
         let persistHit = false;
@@ -3775,7 +3789,8 @@ class PreRenderWorker extends AbstractWorker {
         if (tiledRows && rqTileMode !== null) this._tiledTileColumns.add(rqTileMode);
         // N-563: a persist frame keeps the sprites' rows its buffer holds, and so what the last full emit said of them.
         if (!persistHit) this.renderQueueRepeats[0] = tiledRows ? 1 : 0;
-        if (persistWasm && !persistHit) this._rememberType0SetWasm(persistBuf, count, maxItems, dirtyTaken);
+        if (persistHit) this._persistMisses = 0;
+        else if (persistWasm) this._persistMissed(persistBuf, count, maxItems, dirtyTaken);
         if (source.persist) {
             // E-82. A frame that only moved sprites keeps the count; anything else is a new one
             // (0 is skipped: it means unknown).
@@ -3924,6 +3939,22 @@ class PreRenderWorker extends AbstractWorker {
         this._keyedHits = 0;
         this._keyedMarks[buf] = 1;
         this._keyedChangeFrame = b.keyFrame;
+    }
+
+    /**
+     * E-333. After a persist miss: remember this frame's sprites for the next try, or, the PERSIST_MISS_LIMIT-th miss in a
+     * row, rest (both buffers forgotten, so the first try after the rest misses and remembers, and the one after it says
+     * whether the queue hits now: one more miss rests again).
+     */
+    _persistMissed(bufIdx, count, maxItems, dirtyTaken) {
+        if (++this._persistMisses < this._persistMissLimit) {
+            this._rememberType0SetWasm(bufIdx, count, maxItems, dirtyTaken);
+            return;
+        }
+        this._persistMisses = this._persistMissLimit - 2;
+        this._persistRest = PERSIST_REST;
+        this._persistCount[0] = -1;
+        this._persistCount[1] = -1;
     }
 
     /**

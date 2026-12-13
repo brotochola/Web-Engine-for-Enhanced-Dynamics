@@ -259,6 +259,7 @@ async function setup({
         },
       },
     });
+    worker._persistMissLimit = Infinity; // E-333: these tests count every persist try
   } finally {
     console.warn = realWarn;
     console.error = realError;

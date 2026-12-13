@@ -82,6 +82,7 @@ export async function bootEmitWorker(entities, {
   });
   bindPoseColumns(entities);
   if (!worker._emitWasm || !worker._emitWasm.texturesReady) throw new Error('bootEmitWorker: the emit kernel did not bind');
+  worker._persistMissLimit = Infinity; // E-333: these tests count every persist try
   return { worker, m };
 }
 
