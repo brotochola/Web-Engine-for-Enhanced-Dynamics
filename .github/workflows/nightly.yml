@@ -1,0 +1,48 @@
+# A small nightly on GitHub's machines (DX-CI phase 5, docs/internal/CI_MEASURE.md): the node suite and a handful of
+# fast kernels, once on Linux x64 and once on Linux ARM. It says whether main still passes and still runs; it measures
+# nothing (a kernel's time there is one VM's, not a verdict). No browser, no Windows, no macOS: kept cheap.
+name: nightly
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.16.0
+      - name: Dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Node suite
+        run: npm run test:node
+      # Six kernels, JS and WASM, about two seconds each: they load, run and write their report.
+      - name: Kernels
+        run: |
+          node tests/bench/ci/kernelSmoke.mjs --timeout-s 120 --output kernel-smoke.json \
+            --only bulletTickKernel,navFlowfieldWasmMicrobench,decalStampWasmMicrobench,shadowStampKernel,painterRadixMicrobench,spatialGatherWasmMicrobench
+          node -e "const r = require('./kernel-smoke.json'); const bad = r.rows.filter((x) => x.error); if (r.rows.length !== 6 || bad.length) { console.error(r.rows.length + ' kernels, failed: ' + bad.map((x) => x.kernel).join(', ')); process.exit(1); }"
