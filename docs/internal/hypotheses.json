@@ -11398,7 +11398,7 @@
     {
       "id": "E-203",
       "title": "World decorations drawn from a copy on the GPU: the sway in the vertex shader, no walk over them every frame",
-      "status": "open",
+      "status": "kept",
       "statusText": "Filed 2026-11-10 from a code review as the sway alone (R-0854). Plan rewritten 2026-12-11 after a talk with the owner: the decorations stay on the CPU with their whole API, the GPU draws from a copy. Nothing built; he says when.",
       "date": "2026-11-10",
       "result": "",
@@ -11423,7 +11423,8 @@
         "R-1424",
         "R-2469",
         "R-2472",
-        "R-2702"
+        "R-2702",
+        "R-2708"
       ]
     },
     {
@@ -55325,6 +55326,18 @@
         "4285f2df",
         "7a634b1a",
         "a3595b53"
+      ]
+    },
+    {
+      "id": "R-2708",
+      "date": "2026-12-13",
+      "time": "12:27",
+      "timeFrom": "recorded",
+      "title": "Decorations on the GPU, sway in the shader: decoChurn CPU 28.7 -> 1.5 ms, Misty 2.89 -> 1.43; renderer +0.17/+0.47 ms in Misty/BA",
+      "verdict": "kept",
+      "text": "World decorations drawn on the GPU, sway computed in the shader; merged 17737899 (suites node 4 835/0, demos 223/0). Old CPU sway frequency grid and decimation removed (config particle.swayFrequencyBuckets, decoration.swayDecimation, DecorationPool.swayFrequencyBuckets, the bucket helpers, wasm sway_decorations_f32x4/_u32 and sway_trig; engine.wasm 409 020 -> 398 190 B). Custom-layer and attached decorations stay on the CPU path.\nSTEP_MS main -> branch, 4 pairs ABAB, GTX 1650 (load check reads FAIL only because RENDER_QUEUE_SIZE drops, the intended effect):\n- decoChurn planted=1M drivers=0 pan=1 grass=1 view=50k: particle 17.374 -> 0.055 (4/4), preRender 9.776 -> 0.107 (4/4), renderer 1.518 -> 1.363; three workers 28.7 -> 1.5 ms.\n- decorationSway: particle 0.477 -> 0.047, preRender 0.269 -> 0.103, renderer flat.\n- Misty Field: particle 0.633 -> 0.048, preRender 1.403 -> 0.353, renderer 0.855 -> 1.026 (worse); total 2.89 -> 1.43.\n- Buenos Aires: preRender 1.600 -> 0.914, renderer 2.113 -> 2.580 (worse), spatial 2.074 -> 2.263 (worse, +3-9 % every round, not investigated), particle flat 1.52.\n- Predator guard neutral (its decorations do not take the GPU path).\nGPU ms main -> branch: GTX WebGPU decoChurn 4.248 -> 2.606, Misty 3.384 -> 3.244; GTX WebGL draws decoChurn 3.416 -> 2.357, Misty 3.561 -> 3.630; Radeon WebGPU decoChurn 3.891 -> 2.165, Misty same; Radeon WebGL decoChurn 6.779 -> 6.029, Misty 4.123 -> 4.204 (noisy timer).\nPictures 0 px against main (decoChurn sway=0, SortedFaces WebGPU, DxCapture night/day, RoofDecoration); FaceLight 14-15 px at 1/255. Films side by side: 0 jump frames, sway amplitude matches (decoChurn 3.88 vs 3.85).\nOpen: renderer merge cost in scenes with queue rows (merge only what changed); Buenos Aires spatial; decorations out of the opaque pass; pre-render pack mode gbufZ with zIndex; layerMask/parent changes after spawn do not rebuild the sway list.",
+      "commits": [
+        "17737899"
       ]
     }
   ],
