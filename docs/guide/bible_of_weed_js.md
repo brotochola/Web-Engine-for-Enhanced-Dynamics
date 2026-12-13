@@ -197,7 +197,24 @@ Scene.config.renderer.atlasMipmapFilter = lowQuality ? 'nearest' : 'linear';
 
 ### Static flowfields
 
-A static flowfield is one direction per cell, baked once (by an editor or a script) and sampled by game code: `NavGrid.requestVectorFromStaticFlowfield(name, x, y, out)` fills `out` with x and y in -1..1, and with 0, 0 where the field has no direction or outside it. List the files in `static assets`:
+A static flowfield is one direction per cell, baked once (by an editor or a script) and sampled by game code: `NavGrid.requestVectorFromStaticFlowfield(name, x, y, out)` fills `out` with x and y in -1..1, and with 0, 0 where the field has no direction or outside it. What samples every frame asks for the field's handle once, and samples by it (no lookup by name, and the numbers go into a typed array):
+
+```javascript
+const _dir = new Float64Array(2);
+
+class Walker extends GameObject {
+  onSpawned(config) {
+    super.onSpawned(config);
+    this.field = NavGrid.getStaticFlowfieldHandle('sidewalks'); // -1 if no such field
+  }
+  tick() {
+    NavGrid.sampleStaticFlowfield(this.field, this.x, this.y, _dir); // _dir[0], _dir[1]: the same numbers
+    this.addAcceleration(_dir[0] * 200, _dir[1] * 200);
+  }
+}
+```
+
+A handle is good until the scene unloads. List the files in `static assets`:
 
 ```javascript
 static assets = {
