@@ -626,7 +626,9 @@ export const CASES = {
           if (((now - at) | 0) < ring.slots >> 1) {
             accepted++;
             const want = at & 0x3fffff;
-            for (let f = 0; f < IMPACT_FLOATS; f++) if (rec[f] !== want + f) { bad++; break; }
+            // Columns 0-3 are copied as written; 4 and 5 (shooter, type and life) are rewritten from the lives array
+            // since 42892f7e, which this case leaves empty, so only the copied columns say whether a record tore.
+            for (let f = 0; f < 4; f++) if (rec[f] !== want + f) { bad++; break; }
           }
           at = (at + 1) | 0;
         }
