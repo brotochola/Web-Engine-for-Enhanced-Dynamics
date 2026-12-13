@@ -1172,7 +1172,7 @@ Before it:
   A key, a channel or a value that is not one throws when the scene loads, naming the sound. An array for `static audios`
   throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
   the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
-  `path` keys of a manifest entry are gone. `z` is accepted and not heard yet (AU-4).
+  `path` keys of a manifest entry are gone. `z` is the height above the floor (AU-4, below).
 - **An `isometricPrism` picture seen front-on gets no prism, and the sheet warns** (N-571). When a wall faces the camera
   (within 3° of it), the outline cannot tell the wall's height from the roof's depth: such a frame used to get no prism or a
   wrong one silently. Now it gets none (no footprint, no maps: it is lit as a picture), and its sheet warns once, naming the
@@ -1181,3 +1181,8 @@ Before it:
   `minMsBetweenPlays` sets its own (0: none); within it, a play 1.5 times as loud as the last one still sounds. A game
   that fired one sound from many places in one frame now hears a few of them, spread, where it heard all of them start
   together. Sounds without a place (`play(name)`) are as before.
+- **A sound with a place is heard from the camera, with the lights' curve** (AU-4). Its volume falls with the distance
+  on the floor from the middle of the view (`floorScaleY` counts, and `z`, and the zoom raises the ear): half a fifth
+  of the way to the sound's `radius` (new key, default 3000), 0 at it. Before, a sound was equally loud anywhere on
+  screen and faded to 0 one screen width outside it; now one near the edge of the screen is about half as loud as one
+  in the middle, and a near shot is heard over far ones. The pan is 0.7 at the screen's edge (was about 0.33).

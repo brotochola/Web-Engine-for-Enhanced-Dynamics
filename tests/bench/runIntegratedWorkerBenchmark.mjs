@@ -145,7 +145,9 @@ function buildChromiumLaunchArgs({
   noDraw = false,
 }) {
   // A scene's sounds stay off the machine's speakers (the audio still renders, so its worker's cost is unchanged).
-  const args = ['--mute-audio'];
+  // The audio runs as after a player's click (no gesture in a bench): since AU-3 a stopped context refuses one-shots, so
+  // without it a scene's sounds would cost nothing here.
+  const args = ['--mute-audio', '--autoplay-policy=no-user-gesture-required'];
   // --no-draw: the renderer's worker draws nothing (noDrawSource.mjs), so a machine without a GPU times what the workers do,
   // Pixi's uploads and state calls among it, and not a software rasterizer on the same cores. The canvas stays black.
   if (noDraw) args.push('--disable-gl-drawing-for-tests', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader');

@@ -20696,19 +20696,20 @@
     {
       "id": "E-482",
       "title": "sunStreetScene's pre-render allocates 1.8 KB a frame (106 KB/s) in _collectVisibleLights preRenderWorker.js:5523 itself (N-157 fixed only its sort)",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pre-render",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 106 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Heap pass on the changed scenes.",
+      "result": "kept-hygiene (9465b1c): over lighting.maxLights the warning's template string was built every frame (65 B a frame); the three cap warnings now test their flag first; Node heap sampler 65 -> 0 B a frame over the cap, 0 under it after warm-up (the 1.8 KB/f of the 15 s heap pass is tier-up garbage, E-243's pattern); collectVisibleLightsAlloc.test.js",
       "next": "Find the allocation (a list, a closure, a boxed double) and reuse a field; heap pass before and after.",
       "refs": [],
       "aliases": [
         "collectVisibleLights garbage"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2580"
       ]
     },
     {
@@ -30062,7 +30063,8 @@
       ],
       "records": [
         "R-2468",
-        "R-2530"
+        "R-2530",
+        "R-2539"
       ],
       "result": "",
       "statusText": "The owner hears it at the start of Predator. Rendered in Node 2026-12-11, 1 500 guns: the loudness repeats itself 0.79 every 415 ms; 0.11 with one shot every 45 ms, starts spread in the frame and more varied pitch and volume. He says it is much better. Fewer voices alone do not fix it, and the compressor never acts.",
@@ -30072,7 +30074,7 @@
       "id": "AU-4",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Sound heard from the camera: x, y and height, the volume falling with the square of the distance to a radius per sound, the lights' curve",
       "aliases": [
@@ -30085,7 +30087,8 @@
         "AUDIO_PLAN.md#AU-4"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2538"
       ],
       "result": "",
       "statusText": "Today a sound is equally loud anywhere on screen and has no height. Rendered 2026-12-11, one near gun among 250 far ones: 1 of its 12 shots sounds today, 12 of 12 with the square.",
@@ -54028,6 +54031,36 @@
         "ef6cc4f",
         "424ca5a"
       ]
+    },
+    {
+      "id": "R-2580",
+      "date": "2026-12-13",
+      "time": "00:09",
+      "timeFrom": "recorded",
+      "title": "E-482 kept-hygiene: the light, occluder and row cap warnings build their message only when said; _collectVisibleLights allocates nothing a frame once optimized (65 -> 0 B over the cap)",
+      "verdict": "kept-hygiene",
+      "text": "**E-482 kept-hygiene: _collectVisibleLights allocates nothing a frame once optimized, over the light cap too.** 2026-12-13, the\n2026-11-16 triage's parked rows swept against main (7cf522e). Measured in the cloud, Node 22 (V8 12.4), noisy: V8's sampling\nheap profiler (every 32 bytes, collected objects included) over 2 000 calls after a warm-up, a real pre-render worker\n(workerHarness), 64 lights.\n\n| case | before | after |\n|---|---|---|\n| under the cap (256), after 900 / 3 000 calls | 0 / 0 B a call | 0 / 0 |\n| over the cap (8 kept of 64), after 3 000 / 10 000 calls | 65 / 65 B a call | 0 (the sort comparators' 0.4 to 1.9 B: samples of the tier-up) |\n\nThe site: over lighting.maxLights the warning's message, a template string, was built every frame before `_warnOnce` found it\nalready said. The same pattern in the walls' occluder cap (per light, per frame) and row cap: all three now test the flag\nbefore building the message. What sunStreet's heap pass saw under the cap (1.8 KB a frame at 15 s) is the lower tiers'\ngarbage: the function allocates nothing once optimized (0 B after 900 calls), the pattern of E-243. Test:\ntests/node/collectVisibleLightsAlloc.test.js (fails before: 63.8 B a frame; passes after). Suites: node 4709/4709 (3 skipped),\ndemos 223/223.",
+      "commits": [
+        "9465b1c"
+      ]
+    },
+    {
+      "id": "R-2538",
+      "date": "2026-12-12",
+      "time": "21:04",
+      "timeFrom": "recorded",
+      "title": "Heard from the camera with the lights' curve",
+      "verdict": "kept",
+      "text": "Built and pushed (ad2dc78f). Ear over the view's middle, on the floor at zoom >= 1, rising (1/zoom - 1) * canvasHeight / 2 as the view opens; d² = dx² + (dy/floorScaleY)² + (z - ear)²; gain = s²/(s²+d²) * (1-(d/radius)⁴)², s = radius/5; new key `radius` (default 3000). Pan from the turned screen, 0.7 at the edges. Camera floats read directly (its getters box doubles when not inlined).\n\nPredator loads in Chromium, logic0 STEP_MS 1.59 (1.63 with AU-3 the same day, one run each). Suites node 4712, demos 223. particlePresetAlloc's driver now settles on three clean windows in a row (one clean window let _spawnIn tier up during the count)."
+    },
+    {
+      "id": "R-2539",
+      "date": "2026-12-12",
+      "time": "21:09",
+      "timeFrom": "recorded",
+      "title": "Before the click only loops; CAS gate; 11 s test",
+      "verdict": "kept",
+      "text": "The three leftovers from the cloud's review, pushed (c9cd82e9, bench flag 6c2fe48b): before the first click a one-shot is refused on every thread (shared word in the sound table's buffer, written on the context's statechange), loops still queue; the gate moves the last play with compareExchange; the 60 Hz test renders 11 s (stand-in burst 0.67 -> 0.36). The bench runner now launches with --autoplay-policy=no-user-gesture-required (muted), so scenes' sounds keep costing what they cost after a player's click. Predator loads headless, logic0 1.33 ms (one run). Suites node 4714, demos 223."
     }
   ],
   "leads": [

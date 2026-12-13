@@ -5102,7 +5102,8 @@ class PreRenderWorker extends AbstractWorker {
                 : persistN + flashN;
 
             if (persistN + flashN > maxWrite) {
-                this._warnOnce(
+                // E-482: the message is built only the once it is said (a template each frame over the cap is garbage).
+                if (!this._warnedVisibleLightsCap) this._warnOnce(
                     '_warnedVisibleLightsCap',
                     `[PRE_RENDER] visible light list full (${maxWrite}). Increase lighting.maxLights or reduce visible lights.`
                 );
@@ -5368,7 +5369,7 @@ class PreRenderWorker extends AbstractWorker {
                 collectSolid(solid, nIdx);
             }
 
-            if (occluderLimitHit) {
+            if (occluderLimitHit && !this._warnedVisibilityPolygonOccluderCap) {
                 this._warnOnce(
                     '_warnedVisibilityPolygonOccluderCap',
                     `[PRE_RENDER] visibility polygon occluder cap reached (${maxOccluders} per light). Reduce occluder density or raise the internal cap.`
@@ -5509,7 +5510,7 @@ class PreRenderWorker extends AbstractWorker {
 
         rowsBuf.header[0] = rowsWritten;
         this._wallRowsKept = rowsKept;
-        if (li < lightCount) {
+        if (li < lightCount && !this._warnedVisibilityPolygonLightCap) {
             // The rows ran out with lamps left: those get none, and no wall stops them this frame.
             this._warnOnce(
                 '_warnedVisibilityPolygonLightCap',
