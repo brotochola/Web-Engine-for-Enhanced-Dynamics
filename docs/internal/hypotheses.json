@@ -26510,7 +26510,8 @@
         "R-2497",
         "R-2623",
         "R-2624",
-        "R-2717"
+        "R-2717",
+        "R-2719"
       ],
       "result": "",
       "next": "LW-0 done again on 2026-12-12 (R-2497): by the plan's rule a lighting worker pays (2.8 ms of lighting work a frame at lighting.updateInterval 1, 1.3 ms at 2, in Predator light3d by night; Pixi draws the previous queue on 39-45 % of frames). But most of those late queues come from Pixi's queue wait giving up for 120 frames after one timeout (E-198), not from the lighting work. Cheaper first step, before LW-1: change that give-up (shorter, or per-frame), judged by INPUT_LAG_MS and Pixi's frames without a wait. The owner decides which goes first.",
@@ -55464,6 +55465,15 @@
       "title": "E-313 dropped by the owner: Box2D's own contact recycling already covers it",
       "verdict": "dropped",
       "text": "Dropped by the owner on 2026-12-13 (\"confiemos en Erin Catto\"), after R-2689: 99 % of awake contacts are recycled (ballsHeavy 99.4 %, contactDrain 99.0 %, crowd harness 92 %), so circle contacts taken from the body sims could win under 1 % of physics. Box2D's own design stays as it is."
+    },
+    {
+      "id": "R-2719",
+      "date": "2026-12-13",
+      "time": "16:58",
+      "timeFrom": "recorded",
+      "title": "Light worker, worst case Predator crowd 3.5 zoomed out light3d night: light 1.7-4 ms of pre-render, but physics/spatial gate 88 % of frames; stays parked",
+      "verdict": "parked",
+      "text": "Worst real case (owner asked): Predator crowd=3.5 light3d=1 hour=22 zoom=0.01 (whole world, about 54 000 entities, 48 shadow lights), --src, 15 s warm-up + 15 s measured. Own ms (STEP_MS - WAIT_MS) and light share of that worker:\n- GTX WebGL i2: pre-render 7.76 (light 1.67, 21.5 %), Pixi 3.45 (light 0.64, 18.5 %), slowest spatial 10.55, 60 fps.\n- GTX WebGL i1: pre-render 9.36 (3.36, 35.9 %), Pixi 3.49 (0.88), slowest spatial 10.74.\n- GTX WebGPU i2: pre-render 9.17 (1.75), Pixi 4.98 (1.19), slowest physics 14.71.\n- Radeon WebGL i2: pre-render 16.09 (3.99, 24.8 %), Pixi 8.78 (1.85), slowest physics 29.87, physics 34 fps (CPU-starved, every worker 2-3x the GTX run).\n- Radeon WebGPU i2: pre-render 13.95 (2.82), Pixi 7.87 (1.80), slowest physics 23.79.\nTraces: pre-render light about 24 % (GTX) / 31 % (Radeon) of busy, mostly _packGpuShadows (stamp_light_range 12-16 %); Pixi light about 13 % of busy, mostly GL draw submission, about 0.3-0.5 ms of movable CPU packing. Frame phase (GTX, 301 frames): physics gates 67 %, spatial 21 %, renderer 7 %, pre-render 1 %. A light worker cannot reach 3 % on the frame or the slowest worker, and no core is spare (physics 4 threads, spatial 2 near full). Stays parked; reopen only if pre-render gates 10 %+ of frames with 2 ms+ of light work at updateInterval 2."
     }
   ],
   "leads": [
