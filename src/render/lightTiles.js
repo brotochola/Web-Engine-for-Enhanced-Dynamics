@@ -26,7 +26,7 @@ export const LIGHT_TILE_PX = 16;
 /** Tiles past each edge of the target, for face pixels whose floor point is off the screen. */
 export const LIGHT_TILE_BORDER = 4;
 /** The px the bin widens every ellipse by (the GPU's float error is a small fraction of one). */
-export const LIGHT_TILE_MARGIN_PX = 1;
+const LIGHT_TILE_MARGIN_PX = 1;
 /** The texture's rows at most (WebGL 2 guarantees 2048; 4096 everywhere the engine runs). */
 const MAX_TEXTURE_ROWS = 4096;
 
@@ -339,4 +339,4 @@ export function lightTilesGpuProgram(GpuProgram, make) {
 }
 
 /** The tiles' binding in the light pass's group 2 (lightingBasic.wgsl). */
-export const LIGHT_TILES_BINDING = 8;
+const LIGHT_TILES_BINDING = 8;

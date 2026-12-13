@@ -34,8 +34,8 @@ export const SPAWN_CMD_KIND = Object.freeze({
   DESPAWN: 2,
 });
 
-export const SPAWN_CMD_HEADER_I32 = 4;
-export const SPAWN_CMD_STRIDE_I32 = 8;
+const SPAWN_CMD_HEADER_I32 = 4;
+const SPAWN_CMD_STRIDE_I32 = 8;
 
 const HDR_WRITE = 0;
 const HDR_READ = 1;

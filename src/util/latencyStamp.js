@@ -13,7 +13,7 @@
  */
 import { TIME_ORIGIN } from './frameClock.js';
 
-export const LATENCY_STAMP_BYTES = 16;
+const LATENCY_STAMP_BYTES = 16;
 export const STAMP_INPUT = 2;
 export const STAMP_LOGIC = 3;
 

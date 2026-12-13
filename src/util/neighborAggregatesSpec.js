@@ -9,30 +9,30 @@
 // worker the same bytes). The table's words and a config's layout are the kernel's AGG_* defines.
 
 /** The table's u32 words (wasm/spatialPublish.c AGG_*). */
-export const AGG_CLASS = 0;
-export const AGG_CONFIGS = 1;
-export const AGG_SEP_X = 2;
-export const AGG_SEP_Y = 3;
-export const AGG_SEP_N = 4;
-export const AGG_COH_X = 5;
-export const AGG_COH_Y = 6;
-export const AGG_COH_N = 7;
-export const AGG_VEL_X = 8;
-export const AGG_VEL_Y = 9;
-export const AGG_NEAR_ID = 10;
-export const AGG_NEAR_D2 = 11;
-export const AGG_NEAR_N = 12;
-export const AGG_NEAR_SLOTS = 13;
+const AGG_CLASS = 0;
+const AGG_CONFIGS = 1;
+const AGG_SEP_X = 2;
+const AGG_SEP_Y = 3;
+const AGG_SEP_N = 4;
+const AGG_COH_X = 5;
+const AGG_COH_Y = 6;
+const AGG_COH_N = 7;
+const AGG_VEL_X = 8;
+const AGG_VEL_Y = 9;
+const AGG_NEAR_ID = 10;
+const AGG_NEAR_D2 = 11;
+const AGG_NEAR_N = 12;
+const AGG_NEAR_SLOTS = 13;
 /** The table's header (16 u32 words), then a config per type, AGG_CONFIG_BYTES each, from index 1 (0: no aggregates). */
-export const AGG_HEADER_BYTES = 64;
-export const AGG_CONFIG_BYTES = 64;
+const AGG_HEADER_BYTES = 64;
+const AGG_CONFIG_BYTES = 64;
 /** A config's flags (its first u32, at byte 32). */
 export const AGG_F_SEPARATION = 1;
 export const AGG_F_COHESION = 2;
 export const AGG_F_VELOCITY = 4;
 export const AGG_F_NEAREST = 8;
 /** The most nearest slots a type may ask for (nearest.count). */
-export const NEAREST_MAX = 16;
+const NEAREST_MAX = 16;
 /** The class byte holds a config index: at most this many types with aggregates. */
 const MAX_TYPES = 255;
 /** "Any type": a range that holds every entity index. */

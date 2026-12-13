@@ -25,7 +25,7 @@ const GROUP_KEYS = new Set(['count', 'startAngle', 'clockwise', 'anims', 'mirror
 const NAME_ANGLE = new Map(DIRECTION_NAMES.map((n, k) => [n.toLowerCase(), k * 45]));
 
 /** Degrees of a direction name ('downLeft', 'downleft', 'down_left'), or NaN. */
-export function directionNameAngle(name) {
+function directionNameAngle(name) {
   const a = NAME_ANGLE.get(String(name).toLowerCase().replace(/_/g, ''));
   return a === undefined ? NaN : a;
 }

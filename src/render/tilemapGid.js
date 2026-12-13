@@ -75,7 +75,7 @@ export function gidPageHasTile(layerInt32, mapW, pageRect) {
 /**
  * E-432: the side (tiles) of the chunks a GID page's quads are cut to (gidPageQuads).
  */
-export const TILEMAP_GID_CHUNK_TILES = 8;
+const TILEMAP_GID_CHUNK_TILES = 8;
 
 /**
  * E-432: a page drawn only where one of `layers` has tiles: the page split into chunks of `chunk` tiles a side, each run

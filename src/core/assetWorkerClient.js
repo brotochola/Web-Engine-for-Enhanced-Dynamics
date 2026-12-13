@@ -15,7 +15,7 @@ const CACHE_BUST = `?v=${Date.now()}`;
 const KERNEL_WORKERS = new Set(['atlasWorker']);
 
 /** The worker could not run the job (it did not load): the page does it itself. */
-export class AssetWorkerUnavailable extends Error {}
+class AssetWorkerUnavailable extends Error {}
 
 /**
  * A started asset worker: jobs by id, its marks kept until taken.

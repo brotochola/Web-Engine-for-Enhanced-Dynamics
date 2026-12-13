@@ -25,7 +25,7 @@ export const CLOCK_MASK = 0x3fffffff;
  */
 const CLOCK_AHEAD_MS = 0x10000;
 /** A speed change smaller than 1 / CLOCK_RESTEP of the anchor's rate keeps the anchor (no re-anchor, no record write). */
-export const CLOCK_RESTEP = 64;
+const CLOCK_RESTEP = 64;
 /**
  * The fastest clock, units a ms. DX-GPUANIM phase 5: 4, so a .lpc character (whose unit is a millisecond) plays up to 4
  * times its speed; a clock left that fast reaches the kernel's count limit (UNITS_MAX, 2^30) after 3 days of play
@@ -33,9 +33,9 @@ export const CLOCK_RESTEP = 64;
  */
 export const CLOCK_RATE_MAX = 4;
 /** animationSpeed's unit, frames per 1/60 s, in frames a ms: the f32 the rate is multiplied from. */
-export const SPEED_TO_RATE = Math.fround(0.06);
+const SPEED_TO_RATE = Math.fround(0.06);
 /** An Adobe clip's unit, frames a second, in frames a ms. */
-export const FPS_TO_RATE = Math.fround(0.001);
+const FPS_TO_RATE = Math.fround(0.001);
 /** Past this a float count of frames does not fit a u32 (the kernel clamps the same way). */
 const UNITS_MAX = 1073741824;
 

@@ -17,10 +17,10 @@
 
 import { streamBytes } from '../util/streamBytes.js';
 
-export const STATIC_FLOWFIELD_MAGIC = 0x46464557; // "WEFF" read as a little-endian u32
-export const STATIC_FLOWFIELD_VERSION = 1;
+const STATIC_FLOWFIELD_MAGIC = 0x46464557; // "WEFF" read as a little-endian u32
+const STATIC_FLOWFIELD_VERSION = 1;
 export const STATIC_FLOWFIELD_HEADER_BYTES = 24;
-export const STATIC_FLOWFIELD_COMPRESSION = Object.freeze({ NONE: 0, GZIP: 1 });
+const STATIC_FLOWFIELD_COMPRESSION = Object.freeze({ NONE: 0, GZIP: 1 });
 
 const HEADER = STATIC_FLOWFIELD_HEADER_BYTES;
 

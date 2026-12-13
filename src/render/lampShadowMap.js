@@ -70,7 +70,7 @@ export function lampTileLayout(count, size, maxSide = 4096) {
 }
 
 /** N-196, lampShadowTile 'auto': the floor px a lamp map texel spans at most at lighting.shadowResolution 1. */
-export const LAMP_TEXEL_FLOOR_PX = 2;
+const LAMP_TEXEL_FLOOR_PX = 2;
 /** The lamps' map's texels at most with lampShadowTile 'auto' (its tiles together: a 4096 x 2048 atlas). */
 export const LAMP_MAP_MAX_TEXELS = 4096 * 2048;
 

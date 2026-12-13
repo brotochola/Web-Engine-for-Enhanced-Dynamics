@@ -56,7 +56,7 @@ export function isBox2dHotFieldsBound(payload) {
 }
 
 /** Weed pose SAB layout when physics.enabled === false: x, y, rotation, rotC, rotS. */
-export const WEED_POSE_CHANNEL_COUNT = 5;
+const WEED_POSE_CHANNEL_COUNT = 5;
 
 /**
  * @param {number} entityCount

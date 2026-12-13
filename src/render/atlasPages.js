@@ -13,7 +13,7 @@ import { TextureSource } from '../vendor/pixi.min.js';
 export const ATLAS_VIEW = '2d-array';
 
 /** The upload method of the atlas's source (registerAtlasPagesUpload): its resource is the pages' bitmaps. */
-export const ATLAS_PAGES_UPLOAD = 'weedAtlasPages';
+const ATLAS_PAGES_UPLOAD = 'weedAtlasPages';
 
 /**
  * WebGL 2: the pages into the layers of level 0, premultiplied as Pixi's ImageSource has the GL do it on upload; Pixi then
