@@ -207,14 +207,30 @@ function prismSheet(sheetName, pixels, ownMaps, artCamera, { sceneFloorScaleY, s
       heightScale: artCamera !== null ? artCameraHeightScale(artCamera, sceneHeightScaleY) : 1,
     },
     spec: { anchorX: 0.5, anchorY: 1, floorScaleY, heightScaleY },
+    // The frames seen front-on (N-571), named in one warning once the sheet is read.
+    frontOn: [],
   };
 }
 
-/** The footprint of the prism a frame shows, around the anchor it is drawn on (its pivot, else the sprites' default), or null. */
-function prismFootprint({ spec, pixels: maps }, pixels, { frame, pivot }, whole, trim) {
+/**
+ * The footprint of the prism a frame shows, around the anchor it is drawn on (its pivot, else the sprites' default), or null.
+ * A frame seen front-on gets none, and its name joins the sheet's frontOn.
+ */
+function prismFootprint(prism, pixels, { frame, pivot }, whole, trim, name) {
+  const { spec, pixels: maps } = prism;
   spec.anchorX = ((pivot ? pivot.x : 0.5) * whole.w - whole.x) / frame.w;
   spec.anchorY = ((pivot ? pivot.y : 1) * whole.h - whole.y) / frame.h;
-  return inferPrism(pixels, frame, trim, spec, maps)?.footprint ?? null;
+  const found = inferPrism(pixels, frame, trim, spec, maps);
+  if (found !== null && found.frontOn === true) prism.frontOn.push(name);
+  return found?.footprint ?? null;
+}
+
+/** N-571: one warning for a sheet's frames seen front-on, naming them (the first few) and the ways out. */
+function warnFrontOn(sheetName, names) {
+  const shown = names.slice(0, 8).map((n) => `"${n}"`).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '');
+  console.warn(`WeedJS: spritesheet "${sheetName}": isometricPrism reads no prism from ${shown}: seen front-on (a wall faces ` +
+    `the camera), the outline cannot tell the wall's height from the roof's depth. Draw it turned (4° or more), or give ` +
+    `its entity a volume by hand (shadowCaster.setBox, addLevel or setHull).`);
 }
 
 /**
@@ -282,7 +298,7 @@ export async function readSheet(sheet, config, options) {
       if (!sheet.pieces) frame.lathe = latheProfileOf(opaque, whole.w, whole.h, frame.base);
       frame.setTexels(scan);
     }
-    if (prism !== null) frame.footprint = prismFootprint(prism, pixels, data, whole, trim);
+    if (prism !== null) frame.footprint = prismFootprint(prism, pixels, data, whole, trim, name);
     frame.prism = frame.footprint !== null;
     if (!frame.prism && Array.isArray(footprints)) frame.footprint = readFootprint(footprints[ordinal]);
     frame.unshaded = unshaded;
@@ -297,6 +313,7 @@ export async function readSheet(sheet, config, options) {
     byName.set(name, frame);
     sheet.frames.push(frame);
   });
+  if (prism !== null && prism.frontOn.length > 0) warnFrontOn(sheet.name, prism.frontOn);
   const turned = kept.findLast(({ data }) => data.rotated === true);
   if (turned) console.warn(`[assets] "${sheet.name}": ${turned.name} lies turned in the sheet (rotated: true), and frames are drawn as they lie. Export it without rotation.`);
   for (const [name, names] of animations ?? []) sheet.addAnimation(name, names.map((frameName) => byName.get(frameName)));

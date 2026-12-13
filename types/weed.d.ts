@@ -1221,7 +1221,8 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    * crate): at load each frame's footprint and height are read from its picture and its height and normal maps made, so it
    * casts its solid and takes light as one, as a render with maps does. Eaves, cornices and awnings that jut out are not
    * read as walls. A pitched roof is cut flat at the eaves and an L-shaped plan keeps the wing its front edge draws
-   * (setBox, addLevel, setHull stay the exact tools). Needs a camera that shows height; a
+   * (setBox, addLevel, setHull stay the exact tools). A frame seen front-on (a wall within 3° of facing the camera) gets no
+   * prism and the sheet warns, naming it. Needs a camera that shows height; a
    * sheet with maps of its own keeps them. Default false.
    */
   isometricPrism?: boolean;

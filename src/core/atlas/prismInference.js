@@ -14,6 +14,10 @@
 //   box, a cylinder or any plan symmetric about its centre, unless the top contour T(x), H above where the roof's back
 //   edge stands, lies nearer the front there (a notch seen from the top): a ridge, a chimney or a cornice that rises above
 //   the walls cannot push the plan north.
+// Seen front-on (N-571), a wall facing the camera, the silhouette is a rectangle: the columns that give the wall's height hold
+// the roof's depth too, and nothing in the outline tells one from the other. When either side of the bottom contour, from
+// the front corner out to its floor corner, is level or nearly so (LEVEL_DEGREES), nothing is inferred: the result says
+// frontOn and the sheet's loader warns, naming the frame.
 // Limits (the guide documents them): a pitched roof is cut flat at the eaves; an L-shaped plan fills its notch. A
 // hand-made volume (setBox, addLevel, setHull) stays the exact tool.
 //
@@ -42,6 +46,18 @@ export const PRISM_TOLERANCE = 1;
  */
 const OVERHANG_RISE = 4;
 const OVERHANG_RUN_SHARE = 0.5;
+
+/**
+ * A side of the bottom contour (the front corner out to a floor corner) is level when its floor edge turns less than this
+ * from the screen's x axis: its rise is within LEVEL_SLACK px of what that angle gives over its columns. A 10 x 3 m house
+ * (Node, 2026-12-12, the 2:1 camera and the barn's) read 1 to 3 degrees off front-on came out 69 to 86 % of its area and up
+ * to 30 % too high; from 4 to 86 degrees, 85 to 101 % and within 14 %; 0 and 90 gave no prism or a wrong one (N-571,
+ * FOOTPRINT_COLLIDER_PLAN.md).
+ */
+export const LEVEL_DEGREES = 3;
+const LEVEL_SLOPE = Math.tan((LEVEL_DEGREES * Math.PI) / 180);
+/** A level edge's raster: half a row, so one stair on a short side still reads level. */
+const LEVEL_SLACK = 0.5;
 
 // Each column's first opaque row and one past its last (-1: an empty column), the frame's own px.
 let _top = new Int32Array(256);
@@ -98,9 +114,12 @@ export function prismMapsFor(pixels) {
  *   art was drawn for (the sheet's artCamera, else the scene's)
  * @param {ReturnType<typeof prismMapsFor> | null} [maps] where the frame's maps go (the heightMap's 16 bits, R·256 + G in
  *   1/HEIGHT_UNITS px; the normalMap's RGB in the camera's space, y up), at its own place; null for none
- * @returns {{ footprint: Array<[number, number]>, height: number } | null} the footprint in floor px around the anchor (y
- *   towards the camera, at most FOOTPRINT_MAX_VERTICES vertices) and the height (px of height); null when the frame shows
- *   no prism (empty, one column, no wall or no area)
+ * @returns {{ footprint: Array<[number, number]>, height: number }
+ *   | { footprint: null, height: number, frontOn: true } | null} the footprint in floor px around the anchor (y towards the
+ *   camera, at most FOOTPRINT_MAX_VERTICES vertices) and the height (px of height); null when the frame shows no prism
+ *   (empty, one column, no wall or no area); frontOn, with no footprint, height NaN and no maps written, when it is seen
+ *   front-on (a side of its bottom contour level, LEVEL_DEGREES): its outline cannot tell the wall's height from the roof's
+ *   depth
  */
 export function inferPrism(pixels, frame, trim, spec, maps = null) {
   const w = frame.w | 0;
@@ -154,6 +173,9 @@ export function inferPrism(pixels, frame, trim, spec, maps = null) {
   if (cornerR <= cornerL) return null;
   const wallRows = Math.min(bottom[cornerL] - top[cornerL], bottom[cornerR] - top[cornerR]);
   if (wallRows < 1) return null;
+  // Front-on (N-571): a side of the bottom contour level, or no side at all (the front corner is a floor corner). A strip a
+  // row high stays no prism.
+  if (wallRows > 1 && (levelSide(front, cornerL, g) || levelSide(front, cornerR, g))) return { footprint: null, height: NaN, frontOn: true };
   // The back edge's column i is the front's column turn - i turned about the corners' midpoint (both lie between the corners,
   // where no column is empty), unless the top contour lies nearer the front there.
   const turn = cornerL + cornerR;
@@ -194,6 +216,12 @@ export function inferPrism(pixels, frame, trim, spec, maps = null) {
   for (let k = 0; k < kept; k++) footprint.push([outX[_kept[k]] - ax, (outY[_kept[k]] - ay) / g]);
   if (maps !== null) writePrismMaps(frame, j0, j1, left, right, cornerL, cornerR, wallRows, split, g, hs, pixels, maps);
   return { footprint, height: wallRows / hs };
+}
+
+/** Whether the bottom contour from the front corner to `corner` is level or nearly so (LEVEL_DEGREES), or has no columns. */
+function levelSide(front, corner, g) {
+  const run = Math.abs(corner - front);
+  return _bottom[front] - _bottom[corner] <= LEVEL_SLACK + LEVEL_SLOPE * g * run;
 }
 
 /**
