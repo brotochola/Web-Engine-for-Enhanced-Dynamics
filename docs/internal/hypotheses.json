@@ -20270,7 +20270,7 @@
       "id": "E-470",
       "title": "vx, vy, angularVelocity and setAnimationSpeed compare and store inline as set x and set y do since E-459: +5.0 % on Node's setter frame (4 rounds), -5.8 % on d8 16's (3 rounds), once bundle bytecode sizes are checked (they are 69 to 70 bytes from source, 73 to 77 after esbuild and terser, past the 75-byte heap-number rule)",
       "status": "kept-kernel",
-      "statusText": "Reopened by the owner 2026-12-13 and built (R-2629). Was parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
+      "statusText": "Reopened by the owner 2026-12-13 and built (R-2641). Was parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
       "date": "2026-11-16",
       "area": "engine",
       "kind": "speed",
@@ -20283,7 +20283,7 @@
       "records": [
         "R-1217",
         "R-2261",
-        "R-2629"
+        "R-2641"
       ]
     },
     {
@@ -54590,7 +54590,7 @@
       ]
     },
     {
-      "id": "R-2629",
+      "id": "R-2641",
       "date": "2026-12-13",
       "time": "02:12",
       "timeFrom": "recorded",
