@@ -11394,7 +11394,8 @@
         "R-1958",
         "R-2699",
         "R-2721",
-        "R-2723"
+        "R-2723",
+        "R-2736"
       ]
     },
     {
@@ -18453,7 +18454,7 @@
     {
       "id": "E-398",
       "title": "Mesh fill poses read on the GPU by entity, as E-201 reads sprite poses by queue row: no pose table built and uploaded by the CPU (the pose code was 55 % of Pixi's busy time in volumeStressScene)",
-      "status": "dropped",
+      "status": "parked",
       "statusText": "NOT DONE 2026-12-13 (R-2720): the pose code is about 1 % of Pixi in every production scene with mesh fills; 27 % only in volumeStressScene",
       "date": "2026-11-16",
       "area": "render",
@@ -18467,7 +18468,8 @@
       "records": [
         "R-1173",
         "R-2591",
-        "R-2720"
+        "R-2720",
+        "R-2737"
       ]
     },
     {
@@ -20244,7 +20246,7 @@
     {
       "id": "E-467",
       "title": "The entity draws are slower on WebGPU than on WebGL for the same instances: 3.06 against 2.52 ms (+21 %) in light3dCompare and 1.71 against 1.64 in Predator by night",
-      "status": "parked",
+      "status": "kept",
       "statusText": "parked 2026-11-23 (R-1960): the colour pass within the clocks of both backends",
       "date": "2026-11-16",
       "area": "render",
@@ -20258,7 +20260,8 @@
       "records": [
         "R-1215",
         "R-1960",
-        "R-2703"
+        "R-2703",
+        "R-2735"
       ]
     },
     {
@@ -55624,6 +55627,36 @@
       "title": "E-522 not done: The owner's call ",
       "verdict": "dropped",
       "text": "Not done: the owner asked on 2026-12-13 that rows not worth doing be marked so, with their reason. The owner's call (R-2173): BC7 crops of the barrio looked ugly (the leaves lose their speckle)."
+    },
+    {
+      "id": "R-2735",
+      "date": "2026-12-13",
+      "time": "17:50",
+      "timeFrom": "recorded",
+      "title": "WGSL twin page level from the vertex stage: Radeon colorDepth 3.51 -> 2.44 ms, light3d opaque draw -6.4 %",
+      "verdict": "kept",
+      "text": "Merged 1af324f2 (30c69518; suites node 4 839/0, demos 223/0). The shaders do the same work except the size queries: ANGLE answers GLSL textureSize from a uniform, Dawn turns WGSL textureNumLevels/textureDimensions into a per-pixel GetDimensions. R-2703 compared only the plain colour pass; the pixel-depth colour pass (light3d scenes) has the gap, on the Radeon: kernel colorDepth WebGL 2.61 vs WebGPU 3.50 ms. Fix: the pixel-depth vertex writes the twin page's last level into vMapsWin.w (twinTopLevel), fwidth read once (weedAtlasRate), uMaps visible to the vertex stage; wgslLayoutDeclares.test checks vertex-read bindings are vertex-visible.\nWebGPU before -> after: Radeon kernel colorDepth 3.507 -> 2.441 ms (-30.4 %, 4/4, now 6 % faster than WebGL); GTX 1.529 -> 1.564 (+2.4 %, 1/4, under the bar). light3dCompare all=1 opaque entity draw: Radeon 0.630 -> 0.590 (-6.4 %, 4/4), GTX 0.770 -> 0.757; edge draw Radeon 0.505 -> 0.485 (4/4), GTX same. Captures 0 px canvas and 0 texels every target, both GPUs. Bench side finding: gpuPass premultiplies the atlas on WebGPU only (WebGL ignores UNPACK_PREMULTIPLY_ALPHA for ImageBitmap).",
+      "commits": [
+        "30c69518"
+      ]
+    },
+    {
+      "id": "R-2736",
+      "date": "2026-12-13",
+      "time": "17:50",
+      "timeFrom": "recorded",
+      "title": "Stain uploads 0.95 ms/frame of the GPU process in lpcBlast mega; GPU stamp still blocked; partial-tile upload is the lever",
+      "verdict": "note",
+      "text": "GPU-process trace, GTX WebGL. lpcBlastScene crowd=200 autoblast=400 mega=1: stain uploads 57 ms/s of the GPU main thread (about 0.95 ms a frame, 21 % of that thread, about 17 % of the GPU process), glTexSubImage3D of about 23 whole 256-px tile layers a frame (5.9 MB). Predator crowd=2.5: about 0.2 uploads a frame (10 KB), nothing. The CPU stamp must stay (Decal.getColor and saves read CPU tiles, R-2699), so the GPU stamp is not built; the lever is uploading only the changed part of each tile."
+    },
+    {
+      "id": "R-2737",
+      "date": "2026-12-13",
+      "time": "17:50",
+      "timeFrom": "recorded",
+      "title": "Pose code under 1 % of Pixi in gearChain/meshGallery; stays parked",
+      "verdict": "parked",
+      "text": "profileSceneSweep --pass cpu, WebGPU: gearChainScene Pixi busy 209 ms/s, 82 % of it _waitForQueue, real work about 0.6 ms a frame, pose code under 1 %; meshGalleryScene Pixi 45 ms/s. Far under the reopen bar (3 % of Pixi with STEP_MS 6 ms+). Stays parked."
     }
   ],
   "leads": [
