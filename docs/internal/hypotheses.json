@@ -18400,7 +18400,7 @@
     {
       "id": "E-397",
       "title": "writeMeshPoseTable walks every mesh fill row (about 524 000 in volumeStressScene) to find each entity's run of rows",
-      "status": "parked",
+      "status": "kept",
       "statusText": "proposed 2026-11-16 by opt/mesh-pose's agent (its next hotspot)",
       "date": "2026-11-16",
       "area": "pixi",
@@ -18414,7 +18414,8 @@
       "records": [
         "R-1173",
         "R-1199",
-        "R-2590"
+        "R-2590",
+        "R-2612"
       ]
     },
     {
@@ -20915,7 +20916,8 @@
       ],
       "records": [
         "R-1229",
-        "R-2596"
+        "R-2596",
+        "R-2613"
       ]
     },
     {
@@ -54397,6 +54399,24 @@
       "title": "Heap pass on main: mamushkaDig 242 -> 27 KB/s, landing 12.8 -> 8.6 KB/f",
       "verdict": "note",
       "text": "Heap pass on main, 2026-12-12 (heapSampleWorkers --headed, 60 s warm-up, 8 s sample, Chrome on this PC):\n- E-227, Predator light3d=1 WebGL, Pixi worker: 112 KB/s, 1.9 KB a frame in all. Pixi's own sites (addChild/removeChildren from meshLayers renderFillToRt 16 KB/s, _updateRenderGroups 5, prerender 4, draw 3) about 30 KB/s, was about 140. The rest is the engine's small per-frame sites (gpuRingArray _sendPiece 14 KB/s). Left parked: too small for a row.\n- E-283, mamushkaDig pre-render: 26.8 KB/s in all (456 B a frame), was 242 KB/s; the collect's site 5.8 KB/s. Done by the kernel work since.\n- E-483, landing Pixi: updateCustomLayers no longer among the sites; the 8.6 KB a frame left is Pixi's own WebGPU code (landing runs WebGPU here), E-485's.\n- E-485, WebGPU, Pixi's own: landing 8.6 KB a frame (was 12.8), badPiggies 4.7 (was 7.6): bind 2.0 KB/f, _buildDescriptor 1.7, render 0.8, setBindGroup 0.5. Still Pixi's; the fix stays the row's (patch Pixi's bind and descriptor caches). Left parked: about 500 KB/s, minor GCs only."
+    },
+    {
+      "id": "R-2612",
+      "date": "2026-12-12",
+      "time": "21:56",
+      "timeFrom": "recorded",
+      "title": "Pose table walks an entity list: Pixi -9 % in volumeStress",
+      "verdict": "kept",
+      "text": "Done on main. volumeStressScene CPU trace on this PC before/after: writeMeshPoseTable 369.5 -> 185.0 ms (23.7 -> 13.1 % of Pixi), Pixi busy 149 -> 135 ms/s (-9 %). One trace each side, the gain far past noise. What is left of Pixi there: trackMeshPoseLiveOrLatched 22 % (a walk of every mesh entity's pose, per entity, not per row) and the pose writes themselves; E-398 (poses read on the GPU by entity) would take both."
+    },
+    {
+      "id": "R-2613",
+      "date": "2026-12-12",
+      "time": "21:56",
+      "timeFrom": "recorded",
+      "title": "Checked on main: 2.8 % of landing's Pixi",
+      "verdict": "note",
+      "text": "Checked on main (landingScene backend=webgpu, CPU trace): snapshotComputePose (now customLayers.js) 75.9 ms, 2.8 % of Pixi's busy time, about 7 % of its non-wait time; the row's 6.8 % holds. Left parked: about 2.5 ms/s."
     }
   ],
   "leads": [
