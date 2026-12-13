@@ -27324,7 +27324,8 @@
       "records": [
         "R-2669",
         "R-2759",
-        "R-2763"
+        "R-2763",
+        "R-2767"
       ],
       "refs": [
         "ONE_PATH_REVIEW.md#DX-ONEPATH"
@@ -55957,6 +55958,20 @@
       "text": "Merged f6957995 (685dda62, knobs 2f4fc642, docs 51289a09; suites node 4 857/0, demos 225/0, check:types clean). Opt-in, off by default. API: renderer.renderScale (1, 0.25..1, new: Pixi resolution under the same canvas), renderer.autoQuality (false), renderer.autoQualityMinFps (55, 10..240), all live via Scene.config; AutoQuality.level / maxLevel read-only static class; RENDERER_STATS.QUALITY_LEVEL. Signal: drawn-frame interval smoothed over ~10 frames; down after 1 s over budget, up after 5 s within 95 %, a failed step up doubles that level's wait (max 2 min). Levels: 1 light at half lighting.resolution, 2 light and shadows at least every other frame, 3 frame at 3/4 renderScale, 4 at 1/2. Tests: qualityGovernor (steps, hold, no oscillation), autoQuality on the real Pixi worker (levers, way back, old light targets destroyed after 20 trips). Off: compareCaptures 0 px, 0 texels, WebGL and WebGPU on the GTX. Radeon, selfShadowStressScene 1920x1080: 16 lamps 37.3-38.4 -> 57.3-58.3 fps (settles at level 1); 64 lamps 17.6 -> 58.4 fps (level 4). Costs: softer light/picture at its levels, about 1.5 s slow while trying a better level, steps down with no gain when physics or logic sets the frame (guide says so). Not measured: HD 620, GTX with it on.",
       "commits": [
         "685dda62"
+      ]
+    },
+    {
+      "id": "R-2767",
+      "date": "2026-12-13",
+      "time": "19:23",
+      "timeFrom": "recorded",
+      "title": "Dual-path options kept healthy: every path tested equal, guide on choosing the worker (CHOOSING_WORKERS.md)",
+      "verdict": "note",
+      "text": "Owner-approved (2026-12-13): every option that lets a game choose which worker or path does a job stays, healthy and tested.\n\nInventory (default first): preRender.packGpuSprites 'pixi' | 'preRender'; preRender.sortSprites follows the pack ('pixi' | 'preRender' | 'none', forced 'none' without renderer.ySort, a mismatch throws); preRender.skipCull null | true | false; debug.opaquePass 'auto' | true | false; renderer.backend null | 'webgl' | 'webgpu'.\n\nTests: painterRadixWired (pre-render's and Pixi's painters give the same order on the same 36 frames, compared with each other); preRenderCollectWasm (skipCull false rows = skipCull true rows of the kept sprites, word for word, straight and turned camera; same frame with every sprite in view); existing preRenderKeyedPack covers the two packs. Browser: npm run test:dualpath (in test:browser), dxCaptureScene on the GTX 1650, installed Chrome: pack pixi vs preRender with ySort on WebGL and WebGPU, skipCull 0 vs 1, opaquePass 0 vs 1: all 0 of 921600 pixels differ. Nothing broken found.\n\nGuide: docs/guide/CHOOSING_WORKERS.md. Suites: test:node 4856 pass / 0 fail, test:demos 225 / 0.\n\nVerdict kept: every path gives the same picture, so the choice is free for a game to make by where its frame has room.",
+      "commits": [
+        "b8f35e07",
+        "b23b4305",
+        "ee64dcef"
       ]
     }
   ],
