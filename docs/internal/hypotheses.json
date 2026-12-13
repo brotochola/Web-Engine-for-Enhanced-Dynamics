@@ -29462,7 +29462,7 @@
       "id": "DX-FOOTCOLLIDER",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "collider.fitToFootprint(): the collider from the footprint a picture shows (an isometricPrism sheet's inferred one, or the one a render's json brings), as one convex polygon of at most 8 vertices",
       "aliases": [
@@ -29473,8 +29473,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#DX-FOOTCOLLIDER"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2629"
+      ],
+      "result": "fitToFootprint() built: exact on the barn and the brick building, the corner house's hull 13.7 % larger; a body stops at the drawn wall in Box2D",
       "statusText": "Asked by the owner on 2026-12-10, plan only. The footprint exists (DX-PRISM) but only the light reads it: the logic workers get each frame's width and height. Buenos Aires takes its houses' polygons from its editor, not from the pictures. On the Isometric Prisms demo's pictures one convex polygon is exact for two and adds 13.7 % of area to the corner house. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, steps 1 and 2. The owner, 2026-12-10: the API as proposed, pictures loaded straight into a game before the editor, and nothing starts until he says so. A 10 x 3 m house whose lowest point is off the middle reads right from 5° to 75° (worst corner 0.16 m).",
       "next": "Wait for the owner's word. Then step 1, after the atlas's columns (N-567) are merged."
     },
@@ -54586,6 +54588,20 @@
         "545d165c3",
         "27626eb28",
         "dc71b27e1"
+      ]
+    },
+    {
+      "id": "R-2629",
+      "date": "2026-12-13",
+      "time": "02:13",
+      "timeFrom": "recorded",
+      "title": "collider.fitToFootprint(): the footprint a picture shows as one convex polygon",
+      "verdict": "kept",
+      "text": "collider.fitToFootprint() built (steps 1 and 2 of FOOTPRINT_COLLIDER_PLAN.md). Step 1: the footprint texture's row (already in every worker since the atlas's columns, N-567) holds in texel 0 the floor its y is in and the pivot an inferred footprint was read around; SpriteSheetRegistry.footprintOf reads it; a bake from before reads around the sprite's anchor. Step 2: footprintCollider.js (floor px to screen px by the picture's camera, the anchors' difference, scale and flip; a 2D convex hull, past 8 vertices the least-area corner goes) and Collider.fitToFootprint(i) / collider.fitToFootprint(). Tests in Node on the Isometric Prisms demo's three pictures packed as a scene packs them (barn45 4 vertices and brickBuilding 8, exact; cornerHouse hull 8 vertices, 13.7 % larger), on another anchor, scaled and mirrored, a render's json footprint either winding, a packed and a baked atlas alike, the 10 x 3 m house 85 % or more of its plan from 5° to 75°, and the shipped Box2D (12 balls rolled at the brick building stop at its walls, never more than 2 px in). The demo's buildings get colliders and ten walkers. Off the hot path (at spawn): no speed sitting. Kept. FOR THE PC: the demo with the physics debug view over the pictures, each polygon under its building's walls, the walkers going round them, on ?camera=iso and ?camera=pixel too.",
+      "commits": [
+        "9b9f8eadb",
+        "1d30887d2",
+        "3256759bf"
       ]
     }
   ],
