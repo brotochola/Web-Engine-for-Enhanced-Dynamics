@@ -5,7 +5,6 @@
 // _emitAdobePieces, is gone; the GPU path's root row is the kernel's alone). The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
 // which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
 // otherwise.
-import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
@@ -22,7 +21,6 @@ const TILE_MODE_LOCAL = SPRITE_TILE_MODE.LOCAL;
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
     DECORATION: 1,
-    BULLET: 2,
 });
 
 /** Stretch / skip tiling on non-entity queue rows (LiquidFun particles, bullets, …). */
@@ -163,27 +161,6 @@ function emitSpriteQueue(deltaTime, source) {
     const decoTextureId = DecorationComponent.textureId;
     const decoAnchorX = DecorationComponent.anchorX;
     const decoAnchorY = DecorationComponent.anchorY;
-
-    const bulletX = BulletComponent.x;
-    const bulletY = BulletComponent.y;
-    const bulletStartX = BulletComponent.startX ?? BulletComponent.prevX;
-    const bulletStartY = BulletComponent.startY ?? BulletComponent.prevY;
-    const bulletOffsetY = BulletComponent.offsetY;
-    const bulletScale = BulletComponent.scale;
-    const bulletAlpha = BulletComponent.alpha;
-    const bulletTint = BulletComponent.tint;
-    const bulletTextureId = BulletComponent.textureId;
-    const bulletSpriteRotC = BulletComponent.spriteRotC;
-    const bulletSpriteRotS = BulletComponent.spriteRotS;
-    const bulletRotC = BulletComponent.bulletRotC;
-    const bulletRotS = BulletComponent.bulletRotS;
-    const bulletTrailWidth = BulletComponent.trailWidth;
-    const bulletAnchorX = BulletComponent.anchorX;
-    const bulletAnchorY = BulletComponent.anchorY;
-    const bulletActive = BulletComponent.active;
-
-    const bulletTrailTextureId = this._resolveBuiltinTextureId('_bulletTrail');
-    const BULLET_TRAIL_MIN_LENGTH_SQ = 0.01;
 
     const frameIndex = this.entityFrameIndex;
     const ref = this._emitRef;
@@ -456,79 +433,6 @@ function emitSpriteQueue(deltaTime, source) {
             rqAnchorX[out] = decoAnchorX[idx];
             rqAnchorY[out] = decoAnchorY[idx];
             this._setQueueType(ref, out, 2, idx);
-        } else if (type === 4) {
-            // === BULLET ===
-            if (!bulletActive[idx]) {
-                rqAlpha[out] = 0;
-                rqScaleX[out] = 0;
-                rqScaleY[out] = 0;
-                rqX[out] = -10000;
-                rqZ[out] = 0;
-                rqY[out] = -10000;
-            } else {
-                rqX[out] = bulletX[idx];
-                rqZ[out] = 0;
-                rqY[out] = bulletY[idx] + (bulletOffsetY[idx] ?? 0);
-                rqScaleX[out] = bulletScale[idx];
-                rqScaleY[out] = bulletScale[idx];
-                rqRotC[out] = bulletSpriteRotC[idx];
-                rqRotS[out] = bulletSpriteRotS[idx];
-                rqAlpha[out] = bulletAlpha[idx];
-                rqTint[out] = bulletTint[idx];
-                const bAnimIdx = bulletTextureId[idx];
-                rqTextureId[out] = this._resolveAnimFrameStart(bAnimIdx, ANIM_LABEL_TAG.BULLET);
-                rqAnchorX[out] = bulletAnchorX[idx];
-                rqAnchorY[out] = bulletAnchorY[idx];
-            }
-            this._setQueueType(ref, out, 4, idx);
-        } else if (type === 5) {
-            // === BULLET TRAIL (line from start to curr, 0-alpha at start) ===
-            if (!bulletActive[idx]) {
-                rqAlpha[out] = 0;
-                rqScaleX[out] = 0;
-                rqScaleY[out] = 0;
-                rqX[out] = -10000;
-                rqZ[out] = 0;
-                rqY[out] = -10000;
-            } else {
-                const currX = bulletX[idx];
-                const currY = bulletY[idx] + (bulletOffsetY[idx] ?? 0);
-                const startX = bulletStartX[idx];
-                const startY = bulletStartY[idx] + (bulletOffsetY[idx] ?? 0);
-                const dx = currX - startX;
-                const dy = currY - startY;
-                const lenSq = dx * dx + dy * dy;
-
-                if (lenSq < BULLET_TRAIL_MIN_LENGTH_SQ) {
-                    rqAlpha[out] = 0;
-                    rqScaleX[out] = 0;
-                    rqScaleY[out] = 0;
-                    rqX[out] = -10000;
-                    rqZ[out] = 0;
-                    rqY[out] = -10000;
-                } else {
-                    const adx = dx < 0 ? -dx : dx;
-                    const ady = dy < 0 ? -dy : dy;
-                    const max = adx > ady ? adx : ady;
-                    const min = adx > ady ? ady : adx;
-                    const lengthApprox = 0.96 * max + 0.4 * min;
-
-                    rqX[out] = (startX + currX) * 0.5;
-                    rqZ[out] = 0;
-                    rqY[out] = (startY + currY) * 0.5;
-                    rqScaleX[out] = lengthApprox / 10;
-                    rqScaleY[out] = bulletTrailWidth[idx];
-                    // Flight dir already in bulletRotC/S (straight bullets)
-                    rqRotC[out] = bulletRotC[idx];
-                    rqRotS[out] = bulletRotS[idx];
-                    rqAlpha[out] = bulletAlpha[idx] * 0.9;
-                    rqTint[out] = 0xffffff;
-                }
-            }
-            rqTextureId[out] = bulletTrailTextureId;
-            rqAnchorX[out] = 0.5;
-            rqAnchorY[out] = 0.5;
-            this._setQueueType(ref, out, 5, idx);
         } else {
             // === LIGHT GLOW (type=3) ===
             // DX-GLOWRADIUS: its own radius, or 0.85 of the light's; an own radius is hidden under 1 px.

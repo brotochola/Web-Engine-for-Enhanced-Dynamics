@@ -193,7 +193,6 @@ The multitasker. Handles bullets, decorations, decals (`Decal.stamp`'s and those
 | `activeDecorationsData`        | Read           | From DecorationPool                                                |
 | `visibleDecorationsData`       | **Write**      | Visible decoration index list                                      |
 | `activeBulletsData`            | **Write**      | Active bullet index list                                           |
-| `visibleBulletsData`           | **Write**      | Visible bullet index list                                          |
 | `impactBuffer`                 | **Write**      | A ring of `[targetId, damage, hitX, hitY, ownerId, shooterType + life]` |
 | `cellSleepingBuffer`           | **Write**      | Per-cell sleeping state                                            |
 | `decalsTilesRGBA`               | **Write**      | Decal pixel data                                                   |
@@ -249,7 +248,6 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 | `entityTextureData`        | **Write**      | Per-entity texture ID                                                                 |
 | `visibleLightsData`        | **Write**      | Visible light index list                                                              |
 | `visibleDecorationsData`   | Read           | From particle worker                                                                  |
-| `visibleBulletsData`       | Read           | From particle worker                                                                  |
 | `activeEntitiesData`       | Read           | Entity list                                                                           |
 | All component SABs         | Read           | Positions, sprites, animation state                                                   |
 | `Layer._configSAB`         | Read           | Layer properties (hasRenderQueue, ySort, etc.)                                     |

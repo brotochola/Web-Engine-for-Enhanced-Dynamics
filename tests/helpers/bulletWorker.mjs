@@ -32,7 +32,6 @@ export function bulletWorkerInit(scene) {
       bulletFreeList: b.bulletFreeList,
       bulletFreeListTop: b.bulletFreeListTop,
       activeBulletsData: b.activeBulletsData,
-      visibleBulletsData: b.visibleBulletsData,
       impactBuffer: b.impactBuffer,
       weedPose,
       renderQueueMemory: memory,

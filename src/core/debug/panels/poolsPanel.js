@@ -5,7 +5,7 @@ import { createPanel, createRow, createStat, createButton, elem } from '../ui/de
 import { formatNumber } from '../../../util/utils.js';
 import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
-import { PARTICLE_STATS, RENDERER_STATS } from '../stats/statsCollector.js';
+import { PARTICLE_STATS, RENDERER_STATS } from '../../../util/workersUtils.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
 export class PoolsPanel extends DebugPanel {
