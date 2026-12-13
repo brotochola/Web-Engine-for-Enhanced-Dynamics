@@ -32,7 +32,8 @@ import { viewScreenToWorld } from '../util/viewBounds.js';
  */
 // E-490: the table's layout as numbers, for the held-button and presence getters a tick may read thousands of times a
 // frame (adobeAnimateScene: 10 000): reads of Mouse's static fields and its _slot call cost more than the read itself.
-// Mouse.HEADER, STRIDE, MAX, _DOWN and _PRESENT below say the same (mouseLayout test).
+// Mouse.HEADER, STRIDE, MAX, _DOWN and _PRESENT below say the same (mouseLayout test). The table itself is read as
+// this._data: Mouse._data (the class's own binding, inside its body) read slower than the static field loads it replaced.
 const HEADER = 8;
 const STRIDE = 7;
 const MAX = 4;
@@ -227,7 +228,7 @@ export class Mouse {
   // ============================================
 
   static get isButton0Down() {
-    const d = Mouse._data;
+    const d = this._data;
     return d ? d[SLOT0_DOWN] === 1 : false;
   }
   static set isButton0Down(value) {
@@ -250,7 +251,7 @@ export class Mouse {
 
   static isDownAt(i) {
     i = i | 0;
-    const d = Mouse._data;
+    const d = this._data;
     if (!d || i < 0 || i >= MAX) return false;
     return d[HEADER + i * STRIDE] === 1;
   }
@@ -290,7 +291,7 @@ export class Mouse {
   // ============================================
 
   static get isPresent() {
-    const d = Mouse._data;
+    const d = this._data;
     return d ? d[PRESENT] === 1 : false;
   }
   static set isPresent(value) {
