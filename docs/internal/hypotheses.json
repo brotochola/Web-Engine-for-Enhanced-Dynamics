@@ -28246,14 +28246,15 @@
       "area": "render",
       "title": "Keyed frames under churn: since DX-ONEPATH made them the only sprite path (d9e01475), a scene whose every row moves every frame packs on Pixi's thread what pre-render packed before: particles stress renderer 0.81 -> 1.62 ms on the GTX 1650 (x2 on GitHub without drawing)",
       "statusText": "Found 2026-12-08 by bisecting v0.16.0..v0.17.0 (R-2319): d9e01475 alone moves particles' renderer 0.98 -> 1.63 ms and its preRender 2.58 -> 2.03 ms (the work changed thread; the renderer is the drawing worker). R-2222 knew the churn case (keyed 3.83 / 3.38 ms against pre-render's pack 2.14 / 2.17). Owner's direction: one path, no fallbacks (DX-ONEPATH). Next: a trace of Pixi's keyed batch in particleIntegrateStressScene (pose diff, scatter, dense rewrite past KEYED_SCATTER_COST) to find what a frame where every row moved should skip (the diff itself when all moved, a dense upload of the poses), measured on the particles stress scene and keyedPackStressScene's churn case.",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-08",
       "result": "",
       "records": [
         "R-2320",
         "R-2321",
         "R-2327",
-        "R-2331"
+        "R-2331",
+        "R-2685"
       ]
     },
     {
@@ -55051,6 +55052,19 @@
       "title": "35 + 4 items done; what is left is CR-39 (paused by the owner's question) and per-frame boilerplate that buys no speed",
       "verdict": "note",
       "text": "Done: 39 of 40 items. Left: CR-39 (the physics worker as a module: tidier code, no speed, paused 2026-12-13), CR-17's ~37 _submitRender sites (per frame, need a sitting, code only) and a GL upload preamble that read the renderer +11-14 % twice (branch opt/n303-glunpack). None gains speed: parked until the owner wants less code for its own sake."
+    },
+    {
+      "id": "R-2685",
+      "date": "2026-12-13",
+      "time": "01:57",
+      "timeFrom": "recorded",
+      "title": "Tint-only keyed updates: churn scene renderer 6.20 -> 5.37 ms WebGL (-13.7 %), -26 % WebGPU; Predator neutral",
+      "verdict": "kept",
+      "text": "Built (an agent on wt-n521, merged 22b234c3; 9230457c the change, a614ceeb and ad3cd00e the kernel and scene knobs): when only a keyed row's packed tint word (tint and alpha) changed, gpuPack.c's keyed_send writes a 2-word tint update (key, word) into a new region (pixiKeyTintUpdates) and updates that held word alone, instead of a 64-byte update and 48 held bytes; tint updates never make a frame dense. Scatter: WebGL a points draw writing the green channel of each row's second texel, WebGPU a third compute dispatch. engine.wasm 406 264 -> 408 079 B.\nScenes, renderer STEP_MS - WAIT_MS, runPredatorAbab 4 pairs, installed Chrome, GTX 1650:\n- keyedPackStressScene churn=0.5 n=300000 WebGL 6.199 -> 5.369 ms (-13.7 %, 0/4 worse, load keys equal; pre-render -1.7 %, logic -1.3 %): KEPT.\n- the same at n=150000 3.501 -> 3.003 (-14.2 %, 4/4); WebGPU 4.555 -> 3.357 (-26 %, 4/4); both below the floor.\n- gpuParticlesStressScene ?pack=pixi 0.360 -> 0.355, flat. Predator NEUTRAL (renderer 1.084 -> 1.018, pre-render 1.749 -> 1.713).\nGPU: the tint points draw costs 0.464 ms for about 73 000 points at a held 360 MHz (the dense upload it replaces is a transfer the draw timer does not see); GPU busy 33 % -> 32 %.\nKernel (Node, 150 000 rows, half flipping tint): dense state 4.28 -> 3.79 ms (-11 %), unlimited 5.03 -> 4.70; Predator's shape 0.095 -> 0.107 ms (+10 %, about 10 us a pack, noted, not chased).\nCaptures: 0 px on WebGL and WebGPU, GTX 1650 and Radeon (churnTicks=40), dxCaptureScene hour=22 0 px. New test in gpuPackKeyedPixi.test.js on both backends. Suites on main after the merge: node 4814/0, demos 223/0.",
+      "commits": [
+        "9230457c",
+        "22b234c3"
+      ]
     }
   ],
   "leads": [
