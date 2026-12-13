@@ -1005,7 +1005,7 @@ class ParticleWorker extends AbstractWorker {
         if (swaying && sway[slot] !== SWAY_OFF && !(this._decoOnGpu && decorationOnGpu(slot, (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0))) {
           this._addSwayingDecoration(slot);
         }
-        if (attached && parentEntityIndex[slot] !== noParent) {
+        if (attached && this._drawnByCpu(slot, noParent)) {
           this._attachedDecorationSnapshot[this._attachedDecorationSnapshotCount++] = slot;
         }
       } else if (next === count - 1 && row <= next && snap[next] === slot) {
@@ -1124,24 +1124,42 @@ class ParticleWorker extends AbstractWorker {
    * decoration gets or loses its parent only when it spawns or despawns, which changes the list (and its epoch), so
    * the list holds until the next copy. None when the pool's header counts none attached (read after the copy: a
    * spawn the copy holds counted before it); the whole snapshot is read where the header has no such word.
+   * E-203: where the renderer draws the world's decorations from its copy on the GPU, the list holds every decoration
+   * the CPU still draws (_drawnByCpu): the attached ones and those on a layer drawn elsewhere. Its readers skip the
+   * ones they do not want (the attached pass, those without a parent).
    */
   _listAttachedDecorations() {
     const out = this._attachedDecorationSnapshot;
     const attached = DecorationPool.attachedCount();
-    if (attached === 0 || out.length === 0 || !DecorationComponent.parentEntityIndex) {
+    if ((attached === 0 && this._decoElsewhere() === 0) || out.length === 0 || !DecorationComponent.parentEntityIndex) {
       this._attachedDecorationSnapshotCount = 0;
       return;
     }
     const snap = this._activeDecorationSnapshot;
     const count = this._activeDecorationSnapshotCount;
-    const parentEntityIndex = DecorationComponent.parentEntityIndex;
     const noParent = this._noParent;
     let n = 0;
     for (let k = 0; k < count; k++) {
       const i = snap[k];
-      if (parentEntityIndex[i] !== noParent) out[n++] = i;
+      if (this._drawnByCpu(i, noParent)) out[n++] = i;
     }
     this._attachedDecorationSnapshotCount = n;
+  }
+
+  /**
+   * E-203: the layer bits that send a decoration to a collector of its own (the sprite-queue layers but the entities'),
+   * where the renderer draws the world's decorations from its copy on the GPU; 0 where it does not.
+   */
+  _decoElsewhere() {
+    return this._decoOnGpu ? (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0 : 0;
+  }
+
+  /**
+   * E-203: whether decoration `i` is one this worker still tests and sways: attached, or (the GPU drawing the world's
+   * decorations) on a layer drawn elsewhere.
+   */
+  _drawnByCpu(i, noParent) {
+    return DecorationComponent.parentEntityIndex[i] !== noParent || (DecorationComponent.layerMask[i] & this._decoElsewhere()) !== 0;
   }
 
   /**
@@ -1415,16 +1433,16 @@ class ParticleWorker extends AbstractWorker {
     const ctl = this.visibleDecorationsCtl;
     const copy = ctl.length === 0 ? -1 : backPublishedList(ctl);
     if (copy >= 0) this.visibleDecorationsData = this.visibleDecorationsCopies[copy];
-    // E-203: the GPU draws every world decoration but the attached ones: only those are tested.
-    if (this._gpuDrawsAllButAttached()) {
+    // E-203: the GPU draws every world decoration but those in the CPU's list (attached, or on a layer drawn
+    // elsewhere): only those are tested.
+    if (this._decoOnGpu) {
       this._updateAttachedDecorationScreen();
       if (copy >= 0) publishList(ctl, copy);
       return;
     }
     // E-335: through the decoration grid where it can (the same list and flags); the full test otherwise.
     if (this._updateDecorationScreenGrid()) {
-      if (this._decoOnGpu) this._dropGpuDecorations();
-    if (copy >= 0) publishList(ctl, copy);
+      if (copy >= 0) publishList(ctl, copy);
       return;
     }
     const activeCount = this._activeDecorationSnapshotCount;
@@ -1434,7 +1452,6 @@ class ParticleWorker extends AbstractWorker {
     } else {
       this.updateDecorationScreenVisibility();
     }
-    if (this._decoOnGpu) this._dropGpuDecorations();
     if (copy >= 0) publishList(ctl, copy);
     if (DecorationSpatial.head !== null) this._rememberDecorationScreen();
     this._decorationScreenProbe = (this._decorationScreenProbe + 1) & 15;
@@ -1442,16 +1459,9 @@ class ParticleWorker extends AbstractWorker {
   }
 
   /**
-   * E-203: whether the renderer draws every decoration from its copy on the GPU but the attached ones: no layer the
-   * decorations may be on is drawn elsewhere.
-   */
-  _gpuDrawsAllButAttached() {
-    return this._decoOnGpu && ((Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0) === 0;
-  }
-
-  /**
-   * E-203: the screen test over the attached decorations alone (the rest are the GPU's), as updateDecorationScreenVisibility
-   * tests them, in the snapshot's order. The grid's last-test flags are not kept: the next grid test runs whole.
+   * E-203: the screen test over the decorations the CPU draws alone (_listAttachedDecorations: the rest are the GPU's),
+   * as updateDecorationScreenVisibility tests them, in the snapshot's order. The grid's last-test flags are not kept:
+   * the next grid test runs whole.
    */
   _updateAttachedDecorationScreen() {
     const visibleData = this.visibleDecorationsData;
@@ -1490,23 +1500,6 @@ class ParticleWorker extends AbstractWorker {
       }
     }
     visibleData[0] = visibleCount;
-  }
-
-  /**
-   * E-203: the decorations the renderer draws from its copy on the GPU taken out of the visible list the test wrote
-   * (pre-render collects and emits the rest), in its order.
-   */
-  _dropGpuDecorations() {
-    const list = this.visibleDecorationsData;
-    if (!list) return;
-    const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
-    const n = list[0];
-    let m = 0;
-    for (let k = 1; k <= n; k++) {
-      const i = list[k];
-      if (!decorationOnGpu(i, elsewhere)) list[++m] = i;
-    }
-    list[0] = m;
   }
 
   /**
@@ -1768,19 +1761,17 @@ class ParticleWorker extends AbstractWorker {
     if (!swayingInMemory(this, this._swayWasm)) return this._activeDecorationSnapshotCount;
     const epoch = DecorationPool.swayEpoch();
     if (this._swayingCopy !== this._decoSnapshotCopies || epoch !== this._swayingEpoch || epoch < 0) {
-      // E-203: the GPU sways the ones it draws from its copy; where that is all but the attached, only those are walked.
-      const attachedOnly = this._gpuDrawsAllButAttached();
-      const snap = attachedOnly ? this._attachedDecorationSnapshot : this._activeDecorationSnapshot;
+      // E-203: the GPU sways the ones it draws from its copy: only the CPU's list (_listAttachedDecorations) is walked.
+      const cpuOnly = this._decoOnGpu;
+      const snap = cpuOnly ? this._attachedDecorationSnapshot : this._activeDecorationSnapshot;
       const out = this._swayingDecorations;
       const sway = DecorationComponent.sway;
-      const count = attachedOnly ? this._attachedDecorationSnapshotCount : this._activeDecorationSnapshotCount;
-      const onGpu = this._decoOnGpu && !attachedOnly;
-      const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+      const count = cpuOnly ? this._attachedDecorationSnapshotCount : this._activeDecorationSnapshotCount;
       let n = 0;
       for (let k = 0; k < count; k++) {
         const i = snap[k];
         out[n] = i;
-        n += sway[i] !== SWAY_OFF && !(onGpu && decorationOnGpu(i, elsewhere)) ? 1 : 0;
+        n += sway[i] !== SWAY_OFF ? 1 : 0;
       }
       // E-650: each one's place, for a list change that takes it out (_removeSwayingDecoration).
       const places = this._swayingPos;
