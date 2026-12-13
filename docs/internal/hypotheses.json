@@ -11674,7 +11674,7 @@
     {
       "id": "DX-AUTOQUALITY",
       "title": "Workers 'auto' and a quality governor",
-      "status": "parked",
+      "status": "kept",
       "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: An idea from a code review (R-0854), not built",
       "date": "2026-11-10",
       "result": "",
@@ -11704,7 +11704,8 @@
         "R-1314",
         "R-1588",
         "R-1625",
-        "R-2261"
+        "R-2261",
+        "R-2766"
       ]
     },
     {
@@ -55945,6 +55946,18 @@
       "title": "Reopened as parked: engine users, not only the demos, can need it",
       "verdict": "note",
       "text": "Owner 2026-12-13: 'no demo is short of video memory' is not a reason to close: a developer's game may be. Back to parked; reopen when a game or an integrated-GPU/phone run hits VRAM limits from the clip table."
+    },
+    {
+      "id": "R-2766",
+      "date": "2026-12-13",
+      "time": "19:08",
+      "timeFrom": "recorded",
+      "title": "Opt-in quality governor and renderScale: Radeon stress 38 -> 58 fps; off = pictures identical",
+      "verdict": "kept",
+      "text": "Merged f6957995 (685dda62, knobs 2f4fc642, docs 51289a09; suites node 4 857/0, demos 225/0, check:types clean). Opt-in, off by default. API: renderer.renderScale (1, 0.25..1, new: Pixi resolution under the same canvas), renderer.autoQuality (false), renderer.autoQualityMinFps (55, 10..240), all live via Scene.config; AutoQuality.level / maxLevel read-only static class; RENDERER_STATS.QUALITY_LEVEL. Signal: drawn-frame interval smoothed over ~10 frames; down after 1 s over budget, up after 5 s within 95 %, a failed step up doubles that level's wait (max 2 min). Levels: 1 light at half lighting.resolution, 2 light and shadows at least every other frame, 3 frame at 3/4 renderScale, 4 at 1/2. Tests: qualityGovernor (steps, hold, no oscillation), autoQuality on the real Pixi worker (levers, way back, old light targets destroyed after 20 trips). Off: compareCaptures 0 px, 0 texels, WebGL and WebGPU on the GTX. Radeon, selfShadowStressScene 1920x1080: 16 lamps 37.3-38.4 -> 57.3-58.3 fps (settles at level 1); 64 lamps 17.6 -> 58.4 fps (level 4). Costs: softer light/picture at its levels, about 1.5 s slow while trying a better level, steps down with no gain when physics or logic sets the frame (guide says so). Not measured: HD 620, GTX with it on.",
+      "commits": [
+        "685dda62"
+      ]
     }
   ],
   "leads": [
