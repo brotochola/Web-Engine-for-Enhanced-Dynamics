@@ -91,6 +91,13 @@ warns once per class when the frame has no footprint, and leaves the collider as
 Decided by: a test that a packed and a baked atlas give a worker the same footprints, and that a scene without any sends
 nothing more than today.
 
+Built 2026-12-13, on the atlas's columns (N-567 merged): the footprint texture's row already reached every worker, and its
+texel 0 held the vertex count alone. It now holds the floor the footprint's y is in (the art camera's, else the scene's) and,
+for an inferred one, the pivot it was read around (NaN: a render's, around the sprite's anchor); the shaders read the count
+alone. `SpriteSheetRegistry.footprintOf(sheetId, animIndex)` reads it back. A bake from before has zeros there: its
+footprints are read around the sprite's anchor, on the art's floor. Frames whose footprint has no row (a render without
+height maps) get none, as the light.
+
 ## Step 2. `fitToFootprint()`, convex
 
 A pure function turns a footprint into a collider's outline, then `makePolygon` takes it:
@@ -111,6 +118,13 @@ the buildings get their colliders, something walks around them, and the physics 
 runs at spawn, off the hot path: no speed sitting.
 
 Ships with: `types/weed.d.ts`, the guide (beside `fitToSprite` and in the `isometricPrism` entry), `NEXT_RELEASE.md`.
+
+Built 2026-12-13 (`src/core/footprintCollider.js`, `Collider.fitToFootprint`; tests: `tests/node/footprintCollider.test.js`).
+On the demo's pictures packed as a scene packs them: the barn 4 vertices and the brick building 8, both exact; the corner
+house's hull 8 vertices, 13.7 % larger, as the table above. The 10 x 3 m house reads 85 % or more of its plan from 5° to 75°.
+In the shipped Box2D twelve balls rolled at the brick building from every side stop at its drawn walls. The warning is once
+a sheet's animation, not once a class (a static by index does not know the class; the sheet and animation name the frame).
+The demo's buildings get their colliders and ten walkers wander between them; filmed on the PC.
 
 ## Step 3. Concave plans in convex pieces (N-568)
 

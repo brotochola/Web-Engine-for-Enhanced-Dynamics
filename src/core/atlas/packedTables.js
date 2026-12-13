@@ -112,7 +112,7 @@ function rowTables(frames, flags) {
   // A render with its footprint casts its solid swept north to it: only one that stands on a contact of its heights.
   const withFootprint = frames.filter(({ index, footprint }) => footprint !== null && (flags[index] & (F.CONTACT | F.MAPLESS)) === F.CONTACT);
   const footprintRows = new Float32Array(withFootprint.length * FOOTPRINT_TEXELS * 4);
-  withFootprint.forEach(({ footprint }, row) => writeFootprintRow(footprintRows, row, footprint));
+  withFootprint.forEach((f, row) => writeFootprintRow(footprintRows, row, f.footprint, f.footprintFloor, f.footprintAnchorX, f.footprintAnchorY));
   const withLathe = frames.filter(({ lathe }) => lathe !== null);
   const latheRows = new Float32Array(withLathe.length * LATHE_PROFILE_FLOATS);
   // To half a px.

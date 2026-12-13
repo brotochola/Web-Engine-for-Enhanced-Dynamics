@@ -69,6 +69,11 @@ export class AtlasFrame {
     this.lathe = null;
     /** @type {Array<[number, number]> | null} its outline on the floor, px around its anchor */
     this.footprint = null;
+    /** DX-FOOTCOLLIDER: the floorScaleY the footprint's y is in (0: unknown), and the anchor it is around (fractions of
+     * the untrimmed frame; NaN: the sprite's own, as a render's footprint). */
+    this.footprintFloor = 0;
+    this.footprintAnchorX = NaN;
+    this.footprintAnchorY = NaN;
     /** DX-PRISM: a prism was inferred from it: it stands on its contact, as a render does. */
     this.prism = false;
     /** How a render casts the sun's shadow: its card (the frame the sun sees), or its solid. */

@@ -300,7 +300,16 @@ export async function readSheet(sheet, config, options) {
     }
     if (prism !== null) frame.footprint = prismFootprint(prism, pixels, data, whole, trim, name);
     frame.prism = frame.footprint !== null;
-    if (!frame.prism && Array.isArray(footprints)) frame.footprint = readFootprint(footprints[ordinal]);
+    if (frame.prism) {
+      // DX-FOOTCOLLIDER: read around the frame's pivot (else the sprites' default), on the floor of the camera it was read with.
+      frame.footprintFloor = prism.spec.floorScaleY;
+      frame.footprintAnchorX = data.pivot ? data.pivot.x : 0.5;
+      frame.footprintAnchorY = data.pivot ? data.pivot.y : 1;
+    } else if (Array.isArray(footprints)) {
+      frame.footprint = readFootprint(footprints[ordinal]);
+      // A render's: around the anchor its entity draws it on, on its art's floor, else the scene's.
+      frame.footprintFloor = artCamera !== null ? artCamera.floorScaleY : options.sceneFloorScaleY > 0 ? options.sceneFloorScaleY : 1;
+    }
     frame.unshaded = unshaded;
     frame.sunCard = sunCard;
     frame.renderDirections = renderDirections;
