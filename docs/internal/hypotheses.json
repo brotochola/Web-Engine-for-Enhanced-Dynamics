@@ -20022,7 +20022,8 @@
       ],
       "records": [
         "R-1210",
-        "R-2592"
+        "R-2592",
+        "R-2616"
       ]
     },
     {
@@ -20568,7 +20569,8 @@
       ],
       "records": [
         "R-1228",
-        "R-2593"
+        "R-2593",
+        "R-2615"
       ]
     },
     {
@@ -54427,6 +54429,24 @@
       "title": "Persist rests after 8 misses: Predator's 2.9 % of pre-render gone",
       "verdict": "kept",
       "text": "Done on main: after 8 persist misses in a row the queue rests 60 frames, then two frames decide. CPU traces on this PC: Predator crowd=2.5 pre-render loses persist_remember 105.5 ms + persist_take_dirty 81.6 ms of the window (2.9 % of pre-render), busy 523 -> 516 ms/s; BunnyMark, where persist hits, unchanged (persist_plain 26.4 -> 25.9 %, busy 132 -> 131 ms/s). Traces only, no ABAB pair: the cost it removes is gone from the trace, and a 1-3 % pre-render change is below what a Predator pair can tell."
+    },
+    {
+      "id": "R-2615",
+      "date": "2026-12-12",
+      "time": "22:04",
+      "timeFrom": "recorded",
+      "title": "Collider fill is vertex-bound: 0.70 of 0.72 ms on the GTX 1650",
+      "verdict": "note",
+      "text": "Measured on main (meshFillGpuBench, installed Chrome on the GTX 1650, volumeStressScene's town, 486 408 triangles, 1920x1080 at zoom 0.5): col 0.722 ms a draw, 0.700 of it under a 1 px scissor: the collider batch is vertex-bound; the UV batch in its indexed form (E-453) takes 0.580 ms, 0.166 under the scissor. So the indexed form would take most of col's 0.70 ms of vertex work in a scene with this many collider triangles. Left parked with that premise: no demo draws collider fills at this count; worth building when a scene does."
+    },
+    {
+      "id": "R-2616",
+      "date": "2026-12-12",
+      "time": "22:04",
+      "timeFrom": "recorded",
+      "title": "Not measured: emissiveStressScene is gone",
+      "verdict": "note",
+      "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
     }
   ],
   "leads": [
