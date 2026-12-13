@@ -29,7 +29,6 @@ export class DebugCanvas {
     this._wakePending = false;
     this._wakeBound = () => this._wake();
     this._resizeHandler = null;
-    this._hotRebindLogged = false;
 
     // Scratch camera — mutated each frame; matches pixi renderQueueCamera when ready
     this._cam = { x: 0, y: 0, zoom: 1, rotation: 0 };
