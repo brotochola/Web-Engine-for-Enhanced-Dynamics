@@ -1,0 +1,133 @@
+// E-203: the sway worked out on the GPU (src/render/decorationGpuSway.js). Its JS form, which mirrors the shaders float
+// for float but for the sine, gives the facing the particle worker's sway gave (a loop sin(t · 0.002 · f + slot · 0.1) ·
+// amp, an impulse the half sine from its start), composed the same way, within float steps; and it keeps doing so after
+// hours of play, through its clock bases, where one float clock would step by hundredths of a radian. The GLSL and WGSL
+// forms say the same operations (tests/bench/decoSwayParity.mjs runs them on a GPU against this form).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DECO_COPY, DECO_COPY_WORDS, DECO_SWAY_BASE_BIT, DECO_SWAY_GLSL, DECO_SWAY_REBASE_MS, DECO_SWAY_WGSL,
+  decoSwayAngle, decoSwayClocks, decoSwayFacing, decoSwayPhase, decoSwayRate,
+} from '../../src/render/decorationGpuSway.js';
+import { SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
+
+/**
+ * The particle worker's facing for a decoration at sim time `now` (ms, double), its impulse from `start`, in double, at
+ * `rate` radians a ms (its 0.002 · frequency, as the row holds it: a float, 1e-7 off, which over hours moves the phase).
+ */
+function cpuFacing(slot, mode, amp, rate, c, s, now, start) {
+  let d = 0;
+  if (mode === SWAY_LOOP || mode === SWAY_LOOP_SKEW) d = Math.sin(now * rate + slot * 0.1) * amp;
+  else if (mode === SWAY_IMPULSE) {
+    const p = (now - start) * rate;
+    d = p >= 0 && p < Math.PI ? Math.sin(p) * amp : 0;
+  }
+  if (mode === SWAY_LOOP_SKEW) return [SWAY_SKEW_C, d];
+  if (d === 0) return [c, s];
+  const ad = Math.abs(d);
+  const dc = ad < 0.08 ? 1 : Math.cos(d);
+  const ds = ad < 0.08 ? d : Math.sin(d);
+  return [c * dc - s * ds, s * dc + c * ds];
+}
+
+/** A copy row for these numbers on clock base `base` (number `which`, 0 or 1). */
+function row(slot, mode, amp, freq, c, s, start, base, which) {
+  const u = new Uint32Array(DECO_COPY_WORDS);
+  const f = new Float32Array(u.buffer);
+  const rate = decoSwayRate(freq);
+  f[DECO_COPY.C] = c;
+  f[DECO_COPY.S] = s;
+  f[DECO_COPY.AMP] = amp;
+  f[DECO_COPY.RATE] = rate;
+  f[DECO_COPY.PHASE] = mode === SWAY_IMPULSE ? start - base : decoSwayPhase(slot, rate, base);
+  u[DECO_COPY.FLAGS] = mode | (which ? DECO_SWAY_BASE_BIT : 0);
+  return { u, f };
+}
+
+function rng(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('the GPU sway gives the particle worker\'s facing, every mode, within float steps', () => {
+  const r = rng(0x203);
+  const out = [0, 0];
+  const clocks = new Float32Array(2);
+  let worst = 0;
+  for (let k = 0; k < 20000; k++) {
+    const slot = (r() * 1e6) | 0;
+    const mode = [SWAY_OFF, SWAY_LOOP, SWAY_IMPULSE, SWAY_LOOP_SKEW][k & 3];
+    const amp = Math.fround(0.01 + r() * 0.3);
+    const freq = Math.fround(0.5 + r() * 3);
+    const a = r() * 2 * Math.PI;
+    const c = Math.fround(Math.cos(a));
+    const s = Math.fround(Math.sin(a));
+    // Within a rebase period of its base (the copy writes rows again past it), the base a whole ms of the clock.
+    const base = Math.floor(r() * 4e7);
+    const now = base + r() * DECO_SWAY_REBASE_MS;
+    const start = Math.floor(now - r() * 3000);
+    const which = k & 4 ? 1 : 0;
+    const { u, f } = row(slot, mode, amp, freq, c, s, start, base, which);
+    decoSwayClocks(now, which ? -1e9 : base, which ? base : -1e9, clocks);
+    decoSwayFacing(f, u, 0, clocks[0], clocks[1], out);
+    const want = cpuFacing(slot, mode, amp, decoSwayRate(freq), c, s, now, start);
+    const err = Math.max(Math.abs(out[0] - want[0]), Math.abs(out[1] - want[1]));
+    if (err > worst) worst = err;
+    assert.ok(err < 2e-4, `mode ${mode} slot ${slot} at ${now}: ${out} against ${want}`);
+  }
+  assert.ok(worst > 0, 'the float forms are not the double ones');
+});
+
+test('hours in, the bases keep the sway as smooth as at the start; one float clock would not', () => {
+  const slot = 123457;
+  const amp = 0.05;
+  const freq = Math.fround(2.7);
+  const rate = decoSwayRate(freq);
+  const clocks = new Float32Array(2);
+  for (const hours of [0.01, 1, 10, 100]) {
+    const now0 = hours * 3600e3;
+    const base = Math.floor(now0 / DECO_SWAY_REBASE_MS) * DECO_SWAY_REBASE_MS;
+    const phase = decoSwayPhase(slot, rate, base);
+    let worst = 0;
+    let worstOne = 0;
+    for (let k = 0; k < 600; k++) {
+      const now = now0 + k * 16.667;
+      decoSwayClocks(now, base, base, clocks);
+      const got = decoSwayAngle(amp, rate, phase, SWAY_LOOP, clocks[0]);
+      const want = Math.sin(now * rate + slot * 0.1) * amp;
+      worst = Math.max(worst, Math.abs(got - want));
+      // One float clock from the start: the angle's float steps grow with the hours.
+      const one = Math.fround(Math.sin(Math.fround(Math.fround(Math.fround(now) * rate) + Math.fround(slot * 0.1))) * amp);
+      worstOne = Math.max(worstOne, Math.abs(one - want));
+    }
+    assert.ok(worst < 2e-5, `${hours} h: ${worst}`);
+    if (hours >= 10) assert.ok(worstOne > 20 * worst, `${hours} h: one clock ${worstOne}, bases ${worst}`);
+  }
+});
+
+test('an impulse is the half sine from its start, then nothing; before its start nothing', () => {
+  const freq = Math.fround(1.5);
+  const { u, f } = row(7, SWAY_IMPULSE, Math.fround(0.2), freq, 1, 0, 5000, 4096, 0);
+  const out = [0, 0];
+  const end = 5000 + Math.PI / decoSwayRate(freq);
+  for (const [now, moved] of [[4990, false], [5000, false], [5100, true], [end - 5, true], [end + 5, false], [9e5, false]]) {
+    decoSwayFacing(f, u, 0, Math.fround(now - 4096), 0, out);
+    assert.equal(out[1] !== 0, moved, `at ${now}: ${out}`);
+  }
+});
+
+test('the GLSL and WGSL forms read the same words and constants', () => {
+  for (const src of [DECO_SWAY_GLSL, DECO_SWAY_WGSL]) {
+    assert.match(src, /weedDecoSway/);
+    assert.ok(src.includes(`& ${DECO_SWAY_BASE_BIT}u`), 'the base bit');
+    assert.ok(src.includes('1.5'), 'the shear marker');
+    assert.ok(src.includes('0.08'), 'the small angle');
+    assert.ok(src.includes('3.14159'), 'the impulse end');
+  }
+});
