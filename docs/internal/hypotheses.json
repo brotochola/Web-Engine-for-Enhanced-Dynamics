@@ -16989,7 +16989,8 @@
         "R-1118",
         "R-1180",
         "R-1192",
-        "R-1208"
+        "R-1208",
+        "R-2738"
       ]
     },
     {
@@ -55657,6 +55658,15 @@
       "title": "Pose code under 1 % of Pixi in gearChain/meshGallery; stays parked",
       "verdict": "parked",
       "text": "profileSceneSweep --pass cpu, WebGPU: gearChainScene Pixi busy 209 ms/s, 82 % of it _waitForQueue, real work about 0.6 ms a frame, pose code under 1 %; meshGalleryScene Pixi 45 ms/s. Far under the reopen bar (3 % of Pixi with STEP_MS 6 ms+). Stays parked."
+    },
+    {
+      "id": "R-2738",
+      "date": "2026-12-13",
+      "time": "21:02",
+      "timeFrom": "recorded",
+      "title": "The stamp grid binned only near a light: not done, the build is 22-30 % of the stamp, at most about 0.2 ms to save",
+      "verdict": "dropped",
+      "text": "Not done (the owner's rule for the premise: build only if the grid build is a third of the stamp or more). The idea was to bin only casters near some light into the stamp grid. Capture: Predator crowd=3.5, light3d=1, hour=22, zoom=0.01 (cloud Chromium, captureStampInputs, 6 calls; 1.85 ms a call in the scene, 49 449 casters, 48 lights, maxPL 512, maxPE 3). Replay in Node, 5 rounds: the whole stamp 1.18-1.34 ms a call; the same frames with no light (grid build and the per-call clears) 0.27-0.38 ms, 22-30 % of it. Of the 49 449 casters, 16 263 (32.9 %) lie within some light's range, so skipping the rest saves at most about two thirds of the build: about 15-20 % of the stamp, about 0.2 ms of pre-render in the worst case. That is under the bar, and pre-render gates 1 % of frames there (R-2719)."
     }
   ],
   "leads": [
