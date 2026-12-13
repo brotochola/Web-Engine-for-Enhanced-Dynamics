@@ -344,6 +344,60 @@ In the next release (since v0.18.0):
   for it with positions by clip has to take them out. The guide has a section on Adobe characters.
 - **In the types** `QuerySystem` and `TileMapLayer` are interfaces (the package exports no such classes, so importing them
   gave undefined), and an Adobe `setAsset` takes `layerMask`, not `layerId`, which it never read.
+- **More of everything in the same time** (DX-SIMD). The worker that does each thing, in a scene full of it, in ms a frame on one PC
+  (a Windows laptop, Chrome): sight rays 5.9 → 3.2 and linecasts 7.7 → 4.0; bullets in a crowd of props 2.5 → 1.8; water
+  6.9 → 5.0, and 48 questions a tick to the water 10.9 → 3.3; 60 000 plain sprites 1.6 → 0.65; 200 000 sprites in a
+  world ten times the view 3.2 → 2.0; shadow casters of many
+  edges 2.2 → 1.8; a flock's physics 4.6 → 4.0; neighbour sums 6.5 → 5.1; entities in a scene without physics 4.0 → 3.7.
+- **The sums of the neighbour aggregates are single precision** (E-613): a centroid can move by up to 0.00006 px and a flock takes
+  a slightly different path over time. Who the neighbours are, how many and the nearest are the same.
+- **World decorations do not sway while the zoom hides them** (E-645): at `preRender.hideDecorationsAtZoom` and under, where
+  none is drawn, the particle worker no longer works out the sway of those that hang from no entity. Zoom back in and a looping one is where it would have been; an
+  `impulseSway` goes on from where it was.
+- **Each sound is declared once, and `play` takes only where it sounds** (AU-2). `static audios` is an object of
+  `name: url` or `name: { src, channel, volume, pitch, loop }`; `SoundManager.play(name, x, y, z)` replaces the
+  nine-argument `play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY, channel)`, which is gone (no alias).
+  `src` may list several recordings: each play takes one, never the one before. `pitch` is a rate or `[lowest, highest]`.
+  A key, a channel or a value that is not one throws when the scene loads, naming the sound. An array for `static audios`
+  throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
+  the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
+  `path` keys of a manifest entry are gone. `z` is the height above the floor (AU-4, below).
+- **An `isometricPrism` picture seen front-on gets no prism, and the sheet warns** (N-571). When a wall faces the camera
+  (within 3° of it), the outline cannot tell the wall's height from the roof's depth: such a frame used to get no prism or a
+  wrong one silently. Now it gets none (no footprint, no maps: it is lit as a picture), and its sheet warns once, naming the
+  frames. Draw it turned 4° or more, or give its entity a volume by hand (`shadowCaster.setBox`, `addLevel`, `setHull`).
+- **A sound with a place plays at most once in 45 ms, and starts somewhere inside the next frame** (AU-3). A sound's
+  `minMsBetweenPlays` sets its own (0: none); within it, a play 1.5 times as loud as the last one still sounds. A game
+  that fired one sound from many places in one frame now hears a few of them, spread, where it heard all of them start
+  together. Sounds without a place (`play(name)`) are as before.
+- **A sound with a place is heard from the camera, with the lights' curve** (AU-4). Its volume falls with the distance
+  on the floor from the middle of the view (`floorScaleY` counts, and `z`, and the zoom raises the ear): half a fifth
+  of the way to the sound's `radius` (new key, default 3000), 0 at it. Before, a sound was equally loud anywhere on
+  screen and faded to 0 one screen width outside it; now one near the edge of the screen is about half as loud as one
+  in the middle, and a near shot is heard over far ones. The pan is 0.7 at the screen's edge (was about 0.33).
+- **A static flowfield by handle** (E-489): `NavGrid.getStaticFlowfieldHandle(name)` once (-1 if there is no such
+  field), then `NavGrid.sampleStaticFlowfield(handle, x, y, out)` every frame, `out` a `Float64Array` (or
+  `Float32Array`) of two: the numbers `requestVectorFromStaticFlowfield(name, x, y, outVec)` gives, without the lookup by
+  name. The by-name call works as before. littleCity samples by handle.
+- **Living voices** (AU-5). `play` returns a voice; `stopVoice` replaces `stopSlot` (gone, no alias), and
+  `follow(voice, entity)`, `moveVoice`, `setVoiceVolume` and `setVoicePitch` are new. A voice with a place is heard from
+  the camera every audio block, not only when it starts; a followed entity's place is read by the mixer from shared
+  memory (no logic work). Every stop fades out in one block (2.7 ms) instead of cutting (a click). A loop out of earshot
+  keeps its voice and sounds when the camera arrives; before, `play` returned -1 for it.
+- **Pause and resume** (AU-6). `SoundManager.pauseAll({ except })`, `resumeAll()`, and `pause()`, `resume()`, `paused` on
+  a channel. A paused voice fades out in about 10 ms and keeps its place in the recording; a play on a paused channel
+  returns -1.
+- **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that bus,
+  open at zoom 1 or closer, at that frequency at zoom 0.25 and below, in equal steps to the ear between. `channel(name)
+  .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.
+- **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
+  volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
+- **A scene change keeps the workers** (SST-9, `new GameEngine({ keepWorkers })`, default `true`). The spatial, logic,
+  particle, pre-render and renderer workers of the scene that ends are reset and configured by the next scene instead of
+  new ones being started (the renderer makes a new Pixi application on the new canvas; physics is still new). The engine's own state is reset; module-level state of the
+  game's own files (a top-level `let`, a static a game class writes) now stays in those workers across scene changes,
+  as it always did on the main thread. A game that relied on a fresh module in a worker resets it in `create()`, or
+  passes `keepWorkers: false`.
 
 In v0.18.0 (since v0.17.0):
 
@@ -1195,57 +1249,3 @@ Before it:
   load (more often in a browser that had loaded a page before).
 - **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
   (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.
-- **More of everything in the same time** (DX-SIMD). The worker that does each thing, in a scene full of it, in ms a frame on one PC
-  (a Windows laptop, Chrome): sight rays 5.9 → 3.2 and linecasts 7.7 → 4.0; bullets in a crowd of props 2.5 → 1.8; water
-  6.9 → 5.0, and 48 questions a tick to the water 10.9 → 3.3; 60 000 plain sprites 1.6 → 0.65; 200 000 sprites in a
-  world ten times the view 3.2 → 2.0; shadow casters of many
-  edges 2.2 → 1.8; a flock's physics 4.6 → 4.0; neighbour sums 6.5 → 5.1; entities in a scene without physics 4.0 → 3.7.
-- **The sums of the neighbour aggregates are single precision** (E-613): a centroid can move by up to 0.00006 px and a flock takes
-  a slightly different path over time. Who the neighbours are, how many and the nearest are the same.
-- **World decorations do not sway while the zoom hides them** (E-645): at `preRender.hideDecorationsAtZoom` and under, where
-  none is drawn, the particle worker no longer works out the sway of those that hang from no entity. Zoom back in and a looping one is where it would have been; an
-  `impulseSway` goes on from where it was.
-- **Each sound is declared once, and `play` takes only where it sounds** (AU-2). `static audios` is an object of
-  `name: url` or `name: { src, channel, volume, pitch, loop }`; `SoundManager.play(name, x, y, z)` replaces the
-  nine-argument `play(nameOrId, volume, rateMin, rateMax, loop, mute, worldX, worldY, channel)`, which is gone (no alias).
-  `src` may list several recordings: each play takes one, never the one before. `pitch` is a rate or `[lowest, highest]`.
-  A key, a channel or a value that is not one throws when the scene loads, naming the sound. An array for `static audios`
-  throws too. `stop(name)` and `unload(name)` take a sound's name and reach all its recordings; `getSoundId(name)` gives
-  the sound's index, which `play` takes in place of the name. `importSoundIdMap`, `exportSoundIdMap` and the `id`, `url`,
-  `path` keys of a manifest entry are gone. `z` is the height above the floor (AU-4, below).
-- **An `isometricPrism` picture seen front-on gets no prism, and the sheet warns** (N-571). When a wall faces the camera
-  (within 3° of it), the outline cannot tell the wall's height from the roof's depth: such a frame used to get no prism or a
-  wrong one silently. Now it gets none (no footprint, no maps: it is lit as a picture), and its sheet warns once, naming the
-  frames. Draw it turned 4° or more, or give its entity a volume by hand (`shadowCaster.setBox`, `addLevel`, `setHull`).
-- **A sound with a place plays at most once in 45 ms, and starts somewhere inside the next frame** (AU-3). A sound's
-  `minMsBetweenPlays` sets its own (0: none); within it, a play 1.5 times as loud as the last one still sounds. A game
-  that fired one sound from many places in one frame now hears a few of them, spread, where it heard all of them start
-  together. Sounds without a place (`play(name)`) are as before.
-- **A sound with a place is heard from the camera, with the lights' curve** (AU-4). Its volume falls with the distance
-  on the floor from the middle of the view (`floorScaleY` counts, and `z`, and the zoom raises the ear): half a fifth
-  of the way to the sound's `radius` (new key, default 3000), 0 at it. Before, a sound was equally loud anywhere on
-  screen and faded to 0 one screen width outside it; now one near the edge of the screen is about half as loud as one
-  in the middle, and a near shot is heard over far ones. The pan is 0.7 at the screen's edge (was about 0.33).
-- **A static flowfield by handle** (E-489): `NavGrid.getStaticFlowfieldHandle(name)` once (-1 if there is no such
-  field), then `NavGrid.sampleStaticFlowfield(handle, x, y, out)` every frame, `out` a `Float64Array` (or
-  `Float32Array`) of two: the numbers `requestVectorFromStaticFlowfield(name, x, y, outVec)` gives, without the lookup by
-  name. The by-name call works as before. littleCity samples by handle.
-- **Living voices** (AU-5). `play` returns a voice; `stopVoice` replaces `stopSlot` (gone, no alias), and
-  `follow(voice, entity)`, `moveVoice`, `setVoiceVolume` and `setVoicePitch` are new. A voice with a place is heard from
-  the camera every audio block, not only when it starts; a followed entity's place is read by the mixer from shared
-  memory (no logic work). Every stop fades out in one block (2.7 ms) instead of cutting (a click). A loop out of earshot
-  keeps its voice and sounds when the camera arrives; before, `play` returned -1 for it.
-- **Pause and resume** (AU-6). `SoundManager.pauseAll({ except })`, `resumeAll()`, and `pause()`, `resume()`, `paused` on
-  a channel. A paused voice fades out in about 10 ms and keeps its place in the recording; a play on a paused channel
-  returns -1.
-- **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that bus,
-  open at zoom 1 or closer, at that frequency at zoom 0.25 and below, in equal steps to the ear between. `channel(name)
-  .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.
-- **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
-  volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
-- **A scene change keeps the workers** (SST-9, `new GameEngine({ keepWorkers })`, default `true`). The spatial, logic,
-  particle, pre-render and renderer workers of the scene that ends are reset and configured by the next scene instead of
-  new ones being started (the renderer makes a new Pixi application on the new canvas; physics is still new). The engine's own state is reset; module-level state of the
-  game's own files (a top-level `let`, a static a game class writes) now stays in those workers across scene changes,
-  as it always did on the main thread. A game that relied on a fresh module in a worker resets it in `create()`, or
-  passes `keepWorkers: false`.
