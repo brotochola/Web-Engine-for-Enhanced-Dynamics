@@ -57,11 +57,22 @@ export class RingTextures {
 
   /** Items [from, from + n) of `bits` into their texels of `source`, and no other: the rest may be half written. */
   send(source, shape, bits, from, n) {
-    this._bound(source, () => texRangeGl(this._gl, shape, bits, from, n));
+    // N-158: every frame a ring sends, so no closure over its arguments (`_bound`'s form, for the rare calls).
+    const gl = this._gl;
+    const before = this._bind(source);
+    texRangeGl(gl, shape, bits, from, n);
+    gl.bindTexture(gl.TEXTURE_2D, before);
   }
 
   /** `work` with `source` bound and the unpack state at its defaults; the binding goes back after it (N-94). */
   _bound(source, work) {
+    const before = this._bind(source);
+    work();
+    this._gl.bindTexture(this._gl.TEXTURE_2D, before);
+  }
+
+  /** Binds `source` with the unpack state at its defaults; returns the binding to put back. */
+  _bind(source) {
     const gl = this._gl;
     this._textures.bind(source, this._unit);
     const before = gl.getParameter(gl.TEXTURE_BINDING_2D);
@@ -69,8 +80,7 @@ export class RingTextures {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    work();
-    gl.bindTexture(gl.TEXTURE_2D, before);
+    return before;
   }
 }
 
