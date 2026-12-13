@@ -21802,7 +21802,8 @@
         "R-2652",
         "R-2659",
         "R-2660",
-        "R-2665"
+        "R-2665",
+        "R-2710"
       ]
     },
     {
@@ -26332,7 +26333,8 @@
         "R-2687",
         "R-2688",
         "R-2706",
-        "R-2707"
+        "R-2707",
+        "R-2709"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -55338,6 +55340,31 @@
       "text": "World decorations drawn on the GPU, sway computed in the shader; merged 17737899 (suites node 4 835/0, demos 223/0). Old CPU sway frequency grid and decimation removed (config particle.swayFrequencyBuckets, decoration.swayDecimation, DecorationPool.swayFrequencyBuckets, the bucket helpers, wasm sway_decorations_f32x4/_u32 and sway_trig; engine.wasm 409 020 -> 398 190 B). Custom-layer and attached decorations stay on the CPU path.\nSTEP_MS main -> branch, 4 pairs ABAB, GTX 1650 (load check reads FAIL only because RENDER_QUEUE_SIZE drops, the intended effect):\n- decoChurn planted=1M drivers=0 pan=1 grass=1 view=50k: particle 17.374 -> 0.055 (4/4), preRender 9.776 -> 0.107 (4/4), renderer 1.518 -> 1.363; three workers 28.7 -> 1.5 ms.\n- decorationSway: particle 0.477 -> 0.047, preRender 0.269 -> 0.103, renderer flat.\n- Misty Field: particle 0.633 -> 0.048, preRender 1.403 -> 0.353, renderer 0.855 -> 1.026 (worse); total 2.89 -> 1.43.\n- Buenos Aires: preRender 1.600 -> 0.914, renderer 2.113 -> 2.580 (worse), spatial 2.074 -> 2.263 (worse, +3-9 % every round, not investigated), particle flat 1.52.\n- Predator guard neutral (its decorations do not take the GPU path).\nGPU ms main -> branch: GTX WebGPU decoChurn 4.248 -> 2.606, Misty 3.384 -> 3.244; GTX WebGL draws decoChurn 3.416 -> 2.357, Misty 3.561 -> 3.630; Radeon WebGPU decoChurn 3.891 -> 2.165, Misty same; Radeon WebGL decoChurn 6.779 -> 6.029, Misty 4.123 -> 4.204 (noisy timer).\nPictures 0 px against main (decoChurn sway=0, SortedFaces WebGPU, DxCapture night/day, RoofDecoration); FaceLight 14-15 px at 1/255. Films side by side: 0 jump frames, sway amplitude matches (decoChurn 3.88 vs 3.85).\nOpen: renderer merge cost in scenes with queue rows (merge only what changed); Buenos Aires spatial; decorations out of the opaque pass; pre-render pack mode gbufZ with zIndex; layerMask/parent changes after spawn do not rebuild the sway list.",
       "commits": [
         "17737899"
+      ]
+    },
+    {
+      "id": "R-2709",
+      "date": "2026-12-13",
+      "time": "13:00",
+      "timeFrom": "recorded",
+      "title": "Release checks: Predator physics +15 % was noise; online game start bug fixed; rally smoke waits on the camera",
+      "verdict": "kept",
+      "text": "Release 0.19.0 checks, merged ca1630d9 (suites node 4 836/0, demos 223/0).\n- Predator crowd physics (+15 % on the GTX in the PC measure:all): noise. runPredatorAbab --vs v0.18.0, 4 pairs, crowd=0.4&lightInterval=1, GTX 1650: physics 0.959 -> 0.926 ms (-3.4 %), pairs -3.2/-11.0/-3.7/+6.9 %. Load key GPU_SHADOW_LIGHTS 19.8 -> 10.3 between v0.18.0 and main.\n- \"online: the game starts\" (smokeNewGame) was a real bug since AU-3 (c9cd82e9): SoundTable.contextStopped made a SharedArrayBuffer at import, so a page not yet isolated threw before weed-sw.js could reload it. Fixed (fccf4e36): starts as Int32Array(1), build() moves it into shared memory; tests/node/engineWithoutIsolation.test.js guards it. 0/4 -> 4/4.\n- predatorPlaySmoke rally click (cloud: 315.0 and 202.9 px off, 2 of 3 runs): the camera was still gliding at the click. The test now clicks once the mouse's world point holds still 1 s and waits until the point is within 5 px (34432faa). 4/4 here before and after (GTX, SwiftShader at 4x CPU throttle), 0.0 px.",
+      "commits": [
+        "fccf4e36",
+        "34432faa"
+      ]
+    },
+    {
+      "id": "R-2710",
+      "date": "2026-12-13",
+      "time": "13:00",
+      "timeFrom": "recorded",
+      "title": "Soak with kept workers: 20 scene switches, nothing grows; SST-9 stays on",
+      "verdict": "passed",
+      "text": "soak.mjs now switches scenes with workers kept (70342814; --switches, --switch-scene, --keep-workers false for the control; GPU process memory each cycle). Predator <-> balls, 2 warm-up + 20 cycles, GTX 1650, 5 of 7 workers kept each cycle: page heap 6.1 -> 6.7 MB (19 KB/cycle), workers 37.7 -> 40.9 MB (128 KB/cycle; pixiWorker 11.2 -> 13.4 MB, slowing, about 62 KB/cycle at the end), GPU dedicated 182.4 -> 182.6 MB, shared 37.0 -> 37.5 MB, WebGL textures 39 every cycle. No leak: SST-9 stays on by default. Not run: WebGPU, the keep-workers-false control.",
+      "commits": [
+        "70342814"
       ]
     }
   ],
