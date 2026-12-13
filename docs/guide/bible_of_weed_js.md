@@ -2978,7 +2978,21 @@ WEED.SoundManager.play('theme');
 - A play with a place is heard from the camera: the ear hangs over the middle of the view, on the floor at zoom 1 or closer and rising as the view opens (`(1 / zoom - 1) × canvasHeight / 2`). The distance is the lights' (`dx² + (dy / floorScaleY)² + (z - ear)²`) and so is the curve: the volume halves a fifth of the way to the sound's `radius` (default 3000 world px) and is 0 at it. The pan follows the screen, turned camera too: 0.7 at its edges.
 - A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not all start together (a 60 Hz buzz). One without a place, a button's click, starts at once.
 
-`play` returns the slot, or -1 when nothing played (sound not declared, a place past its radius, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
+`play` returns the voice, or -1 when nothing played (sound not declared, a one-shot past its radius, or the sound was dropped). A voice lives while its sound plays:
+
+```javascript
+const motor = WEED.SoundManager.play('motor', this.x, this.y); // a loop
+WEED.SoundManager.follow(motor, this.index);                   // it goes where the car goes, read by the mixer each block
+WEED.SoundManager.setVoicePitch(motor, 0.8 + speed / 400);     // volume and pitch change while it plays, ramped
+WEED.SoundManager.setVoiceVolume(motor, 0.6);
+WEED.SoundManager.stopVoice(motor);                            // fades out in a few ms (so do stop(name) and stopAll())
+```
+
+- A voice with a place is heard from where the camera is now, not where it was when the sound started: the mixer works its volume and pan out every 2.7 ms.
+- A followed entity that despawns: a loop fades out, a one-shot ends where the entity was.
+- A loop past its radius keeps its voice, silent and costing no mixing, and sounds when the camera comes.
+- A voice whose sound has ended (its slot plays another since) does nothing: every call on it is ignored.
+- `moveVoice(voice, x, y, z)` puts it somewhere else. `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
 When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 

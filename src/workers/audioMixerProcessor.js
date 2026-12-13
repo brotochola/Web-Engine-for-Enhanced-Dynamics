@@ -15,6 +15,10 @@
 //   +6 cursor  (Float32) fractional sample position
 //   +7 channel (Int32)   bus index
 //
+// AU-5, after the slots: the ear (EAR_WORDS: x, y, height, 1 / floorScaleY, the pan per world x and per world y, valid)
+// and each slot's voice (VOICE_STRIDE: uses, flags, x, y, z, radius, volume before the distance, followed entity, its
+// generation); SoundManager's layout. A voice with a place is heard from the ear every block, ramped across it.
+//
 // Levels SAB (debug, separate buffer). Header 4 words, then three rings of the
 // same length: post-clamp peak L, post-clamp peak R, mean square.
 //   [0] writeIndex (i32, monotonic, published after the ring slot is written)
@@ -33,6 +37,37 @@ var CH_RELEASED = 6;
 // minimum time between plays is measured on it, by every thread.
 var CH_CLOCK_MS = 7;
 var releasedI32 = null;
+
+var EAR_WORDS = 8;
+var VOICE_STRIDE = 10;
+var VOICE_SPATIAL = 1;
+var VOICE_STOPPING = 2;
+var VOICE_FOLLOW = 4;
+var DEFAULT_SOUND_RADIUS = 3000;
+// SoundManager's HALF_VOLUME_SHARE squared: the volume halves a fifth of the way to the radius.
+var HALF_SHARE_2 = 0.04;
+
+/**
+ * AU-4's curve from the ear at word e, for the voice at word v (SoundManager._computeSpatial's twin: a parity test holds
+ * them together). The gain is returned; the pan goes to out[0].
+ */
+function voiceGain(f32, v, e, out) {
+  var dxw = f32[v + 2] - f32[e];
+  var dyw = f32[v + 3] - f32[e + 1];
+  var dy = dyw * f32[e + 3];
+  var dz = f32[v + 4] - f32[e + 2];
+  var d2 = dxw * dxw + dy * dy + dz * dz;
+  var pan = dxw * f32[e + 4] + dyw * f32[e + 5];
+  out[0] = pan < -1 ? -1 : pan > 1 ? 1 : pan;
+  var radius = f32[v + 5];
+  if (!(radius > 0)) radius = DEFAULT_SOUND_RADIUS;
+  var r2 = radius * radius;
+  if (!(d2 < r2)) return 0;
+  var q = d2 / r2;
+  var edge = 1 - q * q;
+  var s2 = r2 * HALF_SHARE_2;
+  return (s2 / (s2 + d2)) * edge * edge;
+}
 
 // The audio thread never takes the bus lock. FREE is enough; the host drops
 // dead list entries on the next play. Cursor is cleared only after the
@@ -119,7 +154,7 @@ function advanceVoice(i32, f32, b, len, pitch, loop, frames) {
   f32[b + 6] = cursor;
 }
 
-function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
+function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, frames) {
   var ch = asset.ch;
   var len = asset.len;
   var ch0 = ch[0];
@@ -136,6 +171,8 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
       return;
     }
     cursor += first * pitch;
+    gL += first * dL;
+    gR += first * dR;
   } else if (loop && cursor >= len) cursor %= len;
   var ended = false;
   for (var i = first; i < frames; i++) {
@@ -165,6 +202,8 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, busL, busR, frames) {
       }
       busR[i] += sR * gR;
     }
+    gL += dL;
+    gR += dR;
     cursor += pitch;
   }
   if (!ended && loop && cursor >= len) cursor %= len;
@@ -207,6 +246,20 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._busL = [];
     this._busR = [];
     this._busFrames = 0;
+    // AU-5, per slot: the target volume and pan of this block, the gains it ended on, and which play of the slot that was.
+    this._tVol = new Float32Array(0);
+    this._tPan = new Float32Array(0);
+    this._gL = new Float32Array(0);
+    this._gR = new Float32Array(0);
+    this._seen = new Int32Array(0);
+    this._panOut = new Float32Array(1);
+    this._voiceBase = 0;
+    this._earBase = 0;
+    // A followed entity's place and generation (the page's Transform and spawn generations), or null.
+    this._entX = null;
+    this._entY = null;
+    this._entZ = null;
+    this._entGen = null;
 
     this.port.onmessage = function (e) {
       var d = e.data;
@@ -214,6 +267,7 @@ class MixerProcessor extends AudioWorkletProcessor {
         this._i32 = new Int32Array(d.sab);
         this._f32 = new Float32Array(d.sab);
         this._max = d.maxSlots;
+        this._bindVoices();
         this._processMs = d.processMsSab ? new Float32Array(d.processMsSab) : null;
         // SoundManager always sends both (N-303 CR-6: the mixer had a direct path for neither, never taken).
         this._levelsI32 = new Int32Array(d.levelsSab);
@@ -242,8 +296,39 @@ class MixerProcessor extends AudioWorkletProcessor {
         this._assets.set(d.id, { ch: d.channels, len: d.length, nCh: d.channels.length });
       } else if (d.type === 'unload') {
         this._assets.delete(d.id);
+      } else if (d.type === 'entities') {
+        this._entX = d.x || null;
+        this._entY = d.y || null;
+        this._entZ = d.z || null;
+        this._entGen = d.gen || null;
       }
     }.bind(this);
+  }
+
+  /** AU-5: where the ear and the voices are in the slot buffer, or 0 where it has none. */
+  _bindVoices() {
+    var ear = H + this._max * S;
+    var ok = this._i32 && this._i32.length >= ear + EAR_WORDS + this._max * VOICE_STRIDE;
+    this._earBase = ok ? ear : 0;
+    this._voiceBase = ok ? ear + EAR_WORDS : 0;
+  }
+
+  /** AU-5: a followed entity's place into its voice; when the entity's life is over, the voice stops following it. */
+  _follow(i32, f32, v, loop) {
+    var gen = this._entGen;
+    var idx = i32[v + 7];
+    if (!gen || !(idx >= 0) || idx >= gen.length) return;
+    var was = i32[v + 8];
+    var now = gen[idx];
+    // Messages.lifeOver: a reserved life (1 mod 4) that became live (+1) is the same life.
+    if (was >= 0 && now !== was && !((was & 3) === 1 && now === was + 1)) {
+      var flags = (i32[v + 1] & ~VOICE_FOLLOW) | (loop ? VOICE_STOPPING : 0);
+      i32[v + 1] = flags;
+      return;
+    }
+    f32[v + 2] = this._entX[idx];
+    f32[v + 3] = this._entY[idx];
+    f32[v + 4] = this._entZ ? this._entZ[idx] : 0;
   }
 
   _setVoiceCap(cap) {
@@ -279,6 +364,14 @@ class MixerProcessor extends AudioWorkletProcessor {
       this._busFrames = n;
     }
     if (this._active.length < this._max) this._active = new Int32Array(this._max);
+    if (this._tVol.length < this._max) {
+      var m = this._max;
+      this._tVol = new Float32Array(m);
+      this._tPan = new Float32Array(m);
+      this._gL = new Float32Array(m);
+      this._gR = new Float32Array(m);
+      this._seen = new Int32Array(m);
+    }
   }
 
   _mixBuses(i32, f32, chF, chI, L, R, frames, mixGain, PI_4) {
@@ -297,6 +390,10 @@ class MixerProcessor extends AudioWorkletProcessor {
     var limit = this._max;
     var hw = chI[5] | 0;
     if (hw > 0 && hw < limit) limit = hw;
+    var vb = this._voiceBase;
+    var eb = this._earBase;
+    var earOn = eb !== 0 && Atomics.load(i32, eb + 6) === 1;
+    var panOut = this._panOut;
     for (var s = 0; s < limit; s++) {
       var b = H + s * S;
       if (Atomics.load(i32, b) !== 1) continue;
@@ -309,8 +406,29 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
       var cb = CH_HEADER + voiceBus * CH_STRIDE;
       var cVol = chF[cb];
+      var tv = f32[b + 4];
+      var fading = 0;
+      var tp = f32[b + 3];
+      if (vb !== 0) {
+        var v = vb + s * VOICE_STRIDE;
+        var flags = i32[v + 1];
+        if (flags & VOICE_FOLLOW) {
+          this._follow(i32, f32, v, i32[b + 5]);
+          flags = i32[v + 1];
+        }
+        if (flags & VOICE_STOPPING) {
+          tv = 0;
+          // Picked by the loudness it fades from.
+          fading = this._gL[s] + this._gR[s];
+        } else if ((flags & VOICE_SPATIAL) && earOn) {
+          tv = f32[v + 6] * voiceGain(f32, v, eb, panOut);
+          tp = panOut[0];
+        }
+      }
+      this._tVol[s] = tv;
+      this._tPan[s] = tp;
       if (chI[cb + 2] & 1) continue;
-      var vol = f32[b + 4] * mixGain * cVol;
+      var vol = fading > 0 ? fading : tv * mixGain * cVol;
       if (!(vol > 0)) continue;
       var maxKeep = chI[cb + 2] >> 8;
       if (maxKeep < 1) maxKeep = this._maxVoices[voiceBus];
@@ -346,23 +464,42 @@ class MixerProcessor extends AudioWorkletProcessor {
       var pitch = f32[b + 2];
       if (!(pitch > 0)) pitch = 1;
       var loop = i32[b + 5];
+      var stopping = vb !== 0 && (i32[vb + s * VOICE_STRIDE + 1] & VOICE_STOPPING) !== 0;
+      var uses = vb !== 0 ? i32[vb + s * VOICE_STRIDE] : -1;
+      var fresh = this._seen[s] !== uses;
+      this._seen[s] = uses;
       if (!keep[s]) {
-        advanceVoice(i32, f32, b, asset.len, pitch, loop, frames);
+        this._gL[s] = 0;
+        this._gR[s] = 0;
+        if (stopping) releaseVoice(i32, f32, b);
+        else advanceVoice(i32, f32, b, asset.len, pitch, loop, frames);
         continue;
       }
       var voiceBus = i32[b + 7] & 255;
       if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
       var cb = CH_HEADER + voiceBus * CH_STRIDE;
-      var pan = f32[b + 3] + chF[cb + 1];
+      var pan = this._tPan[s] + chF[cb + 1];
       if (pan > 1) pan = 1;
       else if (pan < -1) pan = -1;
-      var vol = f32[b + 4] * mixGain * chF[cb];
+      var vol = this._tVol[s] * mixGain * chF[cb];
       var angle = (pan + 1) * PI_4;
+      var endL = Math.cos(angle) * vol;
+      var endR = Math.sin(angle) * vol;
+      // A new play starts at its own volume (its attack is the recording's); a living one ramps from where it was.
+      var startL = fresh ? endL : this._gL[s];
+      var startR = fresh ? endR : this._gR[s];
+      if (stopping && fresh) {
+        startL = 0;
+        startR = 0;
+      }
+      this._gL[s] = endL;
+      this._gR[s] = endR;
       mixVoice(
         i32, f32, b, asset, pitch, loop,
-        Math.cos(angle) * vol, Math.sin(angle) * vol,
+        startL, startR, (endL - startL) / frames, (endR - startR) / frames,
         this._busL[voiceBus], R ? this._busR[voiceBus] : null, frames
       );
+      if (stopping) releaseVoice(i32, f32, b);
     }
 
     var dt = frames / sampleRate;

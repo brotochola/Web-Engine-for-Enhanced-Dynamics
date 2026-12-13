@@ -4285,12 +4285,24 @@ export declare class SoundManager {
   /**
    * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
    * its place in the world (left out: not spatial, a button's click); z its height above the floor.
-   * Its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus).
+   * Its voice (for stopVoice, follow, setVoiceVolume…), or -1 (disabled, unknown, a one-shot past its radius, or dropped
+   * by a full bus). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
-  /** Stop every voice of a declared sound. */
+  /** Fade out every voice of a declared sound (a few ms). */
   static stop(name: string): void;
+  /** Fade out every voice. */
   static stopAll(): void;
+  /** Fade out one voice. A voice whose sound has ended (its slot plays another since) does nothing, here and below. */
+  static stopVoice(voice: number): void;
+  /** The voice follows the entity (its Transform x, y, z, every audio block). When the entity despawns, a loop fades out. */
+  static follow(voice: number, entityIndex: number): void;
+  /** Move a voice to a place (it stops following an entity). */
+  static moveVoice(voice: number, x: number, y: number, z?: number): void;
+  /** A voice's volume (0..1, before the distance), ramped. */
+  static setVoiceVolume(voice: number, volume: number): void;
+  /** A voice's playback rate (0.25..4). */
+  static setVoicePitch(voice: number, rate: number): void;
   static unload(name: string): void;
   static unloadMany(names: string[]): void;
   static unloadAll(): void;

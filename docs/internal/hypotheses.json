@@ -21742,7 +21742,7 @@
     {
       "id": "SST-10",
       "title": "The start-up leftovers the waterfall shows: circle patterns per spatial worker, registries and flowfields rebuilt in every worker, logic's class setup after box2dReady, pool fills, tilemap pages at preload",
-      "status": "open",
+      "status": "kept",
       "statusText": "a first part 2026-11-18 (R-1457); the flowfields shared (R-1479); the rest each only if SST-0 shows it",
       "date": "2026-11-17",
       "result": "",
@@ -21759,7 +21759,8 @@
         "R-1251",
         "R-1457",
         "R-1479",
-        "R-2537"
+        "R-2537",
+        "R-2540"
       ]
     },
     {
@@ -54250,6 +54251,15 @@
         "54f8c55",
         "47a38b1"
       ]
+    },
+    {
+      "id": "R-2540",
+      "date": "2026-12-12",
+      "time": "21:17",
+      "timeFrom": "recorded",
+      "title": "First frame vs base, ABBA, headed",
+      "verdict": "kept",
+      "text": "First frame, base 7cf522ec^1 vs SST-10 7cf522ec, source, headed (GTX 1650, installed Chrome), loadWaterfall --t0 prepare --http-cache, 3 runs x cold,warm, each side twice in ABBA order (6 visits each). Medians, ms from prepare:\n- Predator light3d=1 hour=22: cold 2628 -> 2510 (-4.5 %), warm 2005 -> 1890 (-5.7 %; every SST-10 warm visit under 1945, the base's 1903..2132).\n- Buenos Aires hour=22 (control, no configured scenery to overlap): cold 4362 -> 4427, warm 3237 -> 3302 (+1.5 / +2 %, minima 4137/4148 and 3207/3209: noise).\nCold tilemap build (\"tilemap fetched\" -> \"tilemaps built\") on the real GPU: 12..600 ms, not the 1-1.5 s seen headless.\nNote: node tests ran during the SST-10 side's second Predator pass (could only slow it). Kept: no first frame worse beyond noise."
     }
   ],
   "leads": [

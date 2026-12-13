@@ -665,7 +665,7 @@ export class AudioPanel extends DebugPanel {
       const pitch = play._pitch > 0 ? play._pitch : 1;
       SoundManager._playAsset(play._name, play._volume, pitch, play._loop, play._channel);
     });
-    const stop = createButton('Stop', '', () => SoundManager.stopSlot(stop._slot));
+    const stop = createButton('Stop', '', () => SoundManager.stopVoice(SoundManager._voiceOfSlot(stop._slot)));
     root.append(slot, name, bus, vol, progress.root, loop, play, stop);
     return { root, slot, name, bus, vol, progress, loop, play, stop };
   }
