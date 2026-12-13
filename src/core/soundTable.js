@@ -108,6 +108,8 @@ export class SoundTable {
   /** AU-3, shared by every thread: each sound's last play, on the mixer's clock (ms), and its volume. */
   static lastPlayMs = new Int32Array(0);
   static lastPlayVolume = new Float32Array(0);
+  /** AU-3, shared: 1 while the page's audio is stopped (before the first click); SoundManager._noteContextState. */
+  static contextStopped = new Int32Array(new SharedArrayBuffer(4));
 
   /** From the checked declarations, their buses' indices and their recordings' asset ids (one array per sound). */
   static build(sounds, channelIndices, assetIds) {
@@ -119,9 +121,12 @@ export class SoundTable {
     this.ints = new Int32Array(n * SOUND_INTS);
     this.doubles = new Float64Array(n * SOUND_DOUBLES);
     this.variants = new Int32Array(total);
-    const shared = new SharedArrayBuffer(Math.max(1, n) * 8);
+    const shared = new SharedArrayBuffer(n * 8 + 4);
     this.lastPlayMs = new Int32Array(shared, 0, n).fill(LONG_AGO_MS);
     this.lastPlayVolume = new Float32Array(shared, n * 4, n);
+    const stopped = new Int32Array(shared, n * 8, 1);
+    stopped[0] = Atomics.load(this.contextStopped, 0);
+    this.contextStopped = stopped;
     let at = 0;
     for (let s = 0; s < n; s++) {
       const sound = sounds[s];
@@ -169,6 +174,7 @@ export class SoundTable {
       variants: this.variants.slice(),
       lastPlayMs: this.lastPlayMs,
       lastPlayVolume: this.lastPlayVolume,
+      contextStopped: this.contextStopped,
     };
   }
 
@@ -185,5 +191,6 @@ export class SoundTable {
     this.variants = Int32Array.from(data.variants);
     this.lastPlayMs = data.lastPlayMs;
     this.lastPlayVolume = data.lastPlayVolume;
+    this.contextStopped = data.contextStopped;
   }
 }

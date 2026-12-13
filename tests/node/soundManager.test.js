@@ -470,3 +470,44 @@ test('AU-3: a sound with a place waits 45 ms by default and starts within the ne
   assert.ok(starts.size > 6, 'the starts are spread');
   assert.equal(cursorOf(SoundManager.play('click')), 0);
 });
+
+test('AU-3: before the first click a one-shot is refused on every thread and a loop still queues', { concurrency: false }, async () => {
+  boot({ slots: 8, channels: { sfx: { volume: 1, pan: 0, maxVoices: 8 } } });
+  await declare({ shot: '/s.mp3', wind: { src: '/w.mp3', loop: true } });
+  const ctx = { state: 'suspended' };
+  SoundManager._audioCtx = ctx;
+  try {
+    SoundManager._noteContextState();
+    assert.equal(SoundManager.play('shot'), -1, 'a one-shot would start at the click with all the others');
+    assert.ok(SoundManager.play('wind') >= 0, 'a loop waits for the click');
+    ctx.state = 'running';
+    SoundManager._noteContextState();
+    assert.ok(SoundManager.play('shot') >= 0);
+  } finally {
+    SoundManager._audioCtx = null;
+    Atomics.store(SoundTable.contextStopped, 0, 0);
+  }
+});
+
+test('AU-3: two threads that read the same last play: only one moves it', { concurrency: false }, async () => {
+  boot({ slots: 8, channels: { sfx: { volume: 1, pan: 0, maxVoices: 8 } } });
+  await declare({ shot: { src: '/s.mp3', minMsBetweenPlays: 100 } });
+  const s = SoundManager.getSoundId('shot');
+  Atomics.store(SoundManager._channelI32, SoundManager.CHANNEL_CLOCK_MS, 1000);
+  const real = Atomics.load;
+  // The other thread's play lands between this one's read and its write.
+  Atomics.load = function (arr, i) {
+    const v = real(arr, i);
+    if (arr === SoundTable.lastPlayMs && i === s) {
+      Atomics.load = real;
+      Atomics.store(arr, i, 1000);
+    }
+    return v;
+  };
+  try {
+    assert.equal(SoundManager.play('shot'), -1);
+  } finally {
+    Atomics.load = real;
+  }
+  assert.equal(Atomics.load(SoundTable.lastPlayMs, s), 1000);
+});

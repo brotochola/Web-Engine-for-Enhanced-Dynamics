@@ -234,6 +234,9 @@ export class SoundManager {
     }
 
     this._audioCtx = new AudioContext({ latencyHint: 'interactive' });
+    // Goes with the context (closed on dispose).
+    this._audioCtx.onstatechange = () => this._noteContextState();
+    this._noteContextState();
 
     let processorUrl;
     if (typeof globalThis.WEED?.ensureEmbeddedSources === 'function') {
@@ -289,6 +292,16 @@ export class SoundManager {
     this._f32 = new Float32Array(this._sab);
     this._i32.fill(0);
     Atomics.store(this._i32, 0, maxSlots);
+  }
+
+  /**
+   * SoundTable.contextStopped: 1 while the page's AudioContext is stopped (before the first click), so every thread
+   * refuses a one-shot then: it would start with all the others at the click (AU-3). Loops still queue. Main thread only.
+   */
+  static _noteContextState() {
+    const ctx = this._audioCtx;
+    if (!ctx) return;
+    Atomics.store(SoundTable.contextStopped, 0, ctx.state === 'running' ? 0 : 1);
   }
 
   /** A scene's mix gain and master volume (each clamped to [0, 1]). A mute is the player's: it outlives the scene. */
@@ -759,6 +772,8 @@ export class SoundManager {
     const finalVolume = f[3] * f[8];
     if (!(finalVolume > 0)) return -1;
     f[0] = finalVolume;
+    const i32 = this._i32;
+    if (!i32 || (loop !== 1 && Atomics.load(SoundTable.contextStopped, 0) !== 0)) return -1;
     if (sound >= 0 && !this._gateOpen(sound)) return -1;
     this._resolveRateRange();
     // AU-3: a sound with a place starts at a random moment of the next frame, so the plays of one frame do not all start
@@ -783,10 +798,12 @@ export class SoundManager {
     if (minMs === 0) return true;
     const chI = this._channelI32;
     const nowMs = chI ? Atomics.load(chI, this.CHANNEL_CLOCK_MS) : 0;
-    const last = SoundTable.lastPlayMs;
+    const lastPlays = SoundTable.lastPlayMs;
     const volume = PLAY_F[0];
-    if (nowMs - Atomics.load(last, s) < minMs && !(volume > SoundTable.lastPlayVolume[s] * LOUDER_GETS_THROUGH)) return false;
-    Atomics.store(last, s, nowMs);
+    const last = Atomics.load(lastPlays, s);
+    if (nowMs - last < minMs && !(volume > SoundTable.lastPlayVolume[s] * LOUDER_GETS_THROUGH)) return false;
+    // Two threads may both have read the same last play: only one moves it.
+    if (last !== nowMs && Atomics.compareExchange(lastPlays, s, last, nowMs) !== last) return false;
     SoundTable.lastPlayVolume[s] = volume;
     return true;
   }
