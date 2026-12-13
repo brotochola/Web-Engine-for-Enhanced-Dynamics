@@ -50,7 +50,7 @@ export async function run(args = {}) {
   const original = new Uint8ClampedArray(rgba);
   const scene = {
     config: { particle: { decals: true, decalsTilePixelSize: size, decalsTileSize: 256 } },
-    buffers: { decalsTilesRGBA: sab, decalsTilesDirty: new SharedArrayBuffer(total) },
+    buffers: { decalsTilesRGBA: sab, decalsTilesDirty: new SharedArrayBuffer(total), decalsTilesRect: new SharedArrayBuffer(total * 4) },
     decalsTilesX: tilesX,
     decalsTilesY: tilesY,
     decalsTotalTiles: total,

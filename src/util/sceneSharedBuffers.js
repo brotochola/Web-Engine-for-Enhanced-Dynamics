@@ -994,6 +994,8 @@ function initializeLightingAndRenderBuffers(scene) {
 
     buffers.decalsTilesRGBA = new SharedArrayBuffer(totalTiles * bytesPerTile);
     buffers.decalsTilesDirty = new SharedArrayBuffer(totalTiles);
+    // E-202b: each tile's rectangle changed since Pixi's last upload of it (decalTileRects.js).
+    buffers.decalsTilesRect = new SharedArrayBuffer(totalTiles * 4);
     buffers.decalStampRing = Decal.createStampRingSab();
     Decal.bindStampRing(buffers.decalStampRing);
     Decal.bindAtlas({

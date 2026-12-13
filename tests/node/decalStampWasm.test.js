@@ -8,8 +8,9 @@
 // negative, huge (ToInt32 wraps), NaN and infinite (the scalar loop); tints past 2^31, negative and
 // fractional; both blend modes and one that is neither; blood.png, dense, sparse, opaque, 1 × 1 and
 // odd-sized textures; tiles of random bytes; a column map narrower than some clips. Each batch: the same
-// tiles and dirty flags as the JS, the tile count the JS loop reaches, and no byte written outside the
-// kernel's tiles, flags and column map. The upright batches carry no turn (cosine 1, sine 0); the turned ones mix in
+// tiles as the JS, a changed rectangle on the tiles the JS flags dirty and on no other (E-202b), every changed pixel
+// inside its tile's rectangle, the tile count the JS loop reaches, and no byte written outside the kernel's tiles,
+// rectangles and column map. The upright batches carry no turn (cosine 1, sine 0); the turned ones mix in
 // stamps turned at random angles and at the edge turns (a half turn and quarter turns given exactly, a NaN cosine, a
 // zero vector, a sine of 1e-7), against stampRotatedToTileBuffers, which is a mirrored stamp's reference too (a negative
 // scale: the upright stamp drew nothing).
@@ -18,6 +19,7 @@ import assert from 'node:assert/strict';
 
 import { stampRotatedToTileBuffers, stampToTileBuffers } from '../reference/decalStamp.mjs';
 import { calculateDecalTileBounds, calculateTileClipRegion } from '../../src/util/utils.js';
+import { decalRectShift } from '../../src/util/decalTileRects.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES } from '../../src/util/wasmMemoryMap.js';
 import { bloodTexture, columnBytes, DECAL_SLOTS, F_SCALAR, KERNEL_URL, STAMP_BYTES } from '../bench/decalStampWasmMicrobench.mjs';
@@ -32,6 +34,8 @@ const CONFIGS = [
   { tileSize: 100, resolution: 0.37, tilesX: 4, tilesY: 3 },
   { tileSize: 256, resolution: 0.5, tilesX: 3, tilesY: 2, columnsCap: 9 },
   { tileSize: 48, resolution: 1, tilesX: 3, tilesY: 3 },
+  // 320 px tiles: a rectangle's corners in units of 2 px (decalRectShift).
+  { tileSize: 128, resolution: 2.5, tilesX: 2, tilesY: 1 },
 ];
 
 const EDGE_ALPHAS = [
@@ -202,7 +206,7 @@ async function setup(cfg, texList, flags) {
     { name: 'tilesJs', owner: 'test', bytes: tileBytes },
     { name: 'dirtyJs', owner: 'test', bytes: totalTiles },
     { name: 'tiles', owner: 'kernel', bytes: tileBytes },
-    { name: 'dirty', owner: 'kernel', bytes: totalTiles },
+    { name: 'dirty', owner: 'kernel', bytes: totalTiles * 4 },
     ...texList.map((t, k) => ({ name: `tex${k}`, owner: 'read only', bytes: t.rgba.length })),
     { name: 'stamps', owner: 'test', bytes: BATCH * STAMP_BYTES },
     { name: 'columns', owner: 'kernel', bytes: columnBytes(cap) },
@@ -237,11 +241,35 @@ async function setup(cfg, texList, flags) {
     tilesJs: new Uint8ClampedArray(buffer, R.tilesJs.byte, tileBytes),
     dirtyJs: new Uint8Array(buffer, R.dirtyJs.byte, totalTiles),
     tiles: new Uint8ClampedArray(buffer, R.tiles.byte, tileBytes),
-    dirty: new Uint8Array(buffer, R.dirty.byte, totalTiles),
+    dirty: new Uint32Array(buffer, R.dirty.byte, totalTiles),
     recF64: new Float64Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 8)),
     recU32: new Uint32Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 4)),
     recF32: new Float32Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 4)),
   };
+}
+
+/**
+ * E-202b: the first pixel that differs between `before` and `now` outside its tile's rectangle (the kernel's words,
+ * decalTileRects.js), as 'tile t (x, y)', or ''.
+ */
+function pixelsOutsideRects(before, now, rects, px) {
+  const shift = decalRectShift(px);
+  for (let t = 0; t < rects.length; t++) {
+    const w = rects[t];
+    const x0 = (255 - (w & 0xff)) << shift;
+    const y0 = (255 - ((w >>> 8) & 0xff)) << shift;
+    const x1 = ((w >>> 16) & 0xff) + 1 << shift;
+    const y1 = ((w >>> 24) + 1) << shift;
+    const base = t * px * px * 4;
+    for (let y = 0; y < px; y++) {
+      for (let x = 0; x < px; x++) {
+        const i = base + (y * px + x) * 4;
+        if (before[i] === now[i] && before[i + 1] === now[i + 1] && before[i + 2] === now[i + 2] && before[i + 3] === now[i + 3]) continue;
+        if (w === 0 || x < x0 || x >= x1 || y < y0 || y >= y1) return `tile ${t} (${x}, ${y})`;
+      }
+    }
+  }
+  return '';
 }
 
 /** Bytes of `now` outside the regions named in `writable` that differ from `before`: [first, count]. */
@@ -268,7 +296,7 @@ async function runConfigs(seed, flags, turnShare = 0) {
   const texList = textures(r);
   const seen = {
     vectorNormal: 0, vectorMultiply: 0, scalar: 0, outside: 0, multiTile: 0, pastColumn: 0, pastRow: 0, scalarPastColumn: 0,
-    changed: 0, tiles: 0, mirroredTiles: 0,
+    changed: 0, tiles: 0, mirroredTiles: 0, partRects: 0,
   };
   if (turnShare > 0) {
     seen.turned = 0;
@@ -364,7 +392,10 @@ async function runConfigs(seed, flags, turnShare = 0) {
       seen.tiles += stamped;
       const at = k.tiles.findIndex((x, i) => x !== k.tilesJs[i]);
       assert.equal(at, -1, `${where}: tiles differ at byte ${at} (pixel ${at >> 2}: kernel ${k.tiles[at]}, JS ${k.tilesJs[at]})`);
-      assert.deepEqual(k.dirty, k.dirtyJs, `${where}: dirty flags`);
+      assert.deepEqual(Array.from(k.dirty, (w) => (w !== 0 ? 1 : 0)), Array.from(k.dirtyJs), `${where}: the tiles with a rectangle`);
+      const outside = pixelsOutsideRects(before, k.tiles, k.dirty, k.tilePixels);
+      assert.equal(outside, '', `${where}: a changed pixel outside its tile's rectangle`);
+      for (const w of k.dirty) if (w !== 0 && w !== 0xffffffff) seen.partRects++;
       const [first, count] = outsideWrites(snapshot, k.u8, k.R, ['tiles', 'dirty', 'columns']);
       assert.equal(count, 0, `${where}: ${count} bytes written outside the kernel's regions, first at ${first}`);
     }

@@ -1,9 +1,10 @@
 // The WASM decal stamp (E-76 W26): loads decalStamp.wasm onto the decal memory (decalMemory.js), where the tiles,
 // the decal textures and the kernel's scratch live. The particle worker writes each stamp as a 72-byte record
 // (stampParticleToTile) and stamp_tiles stamps the frame's records in one call, in their order, as
-// the JS stamp did one by one (tests/reference/decalStamp.mjs); the tiles it touched get their dirty flags after it
-// returns.
+// the JS stamp did one by one (tests/reference/decalStamp.mjs); the tiles it touched get their changed rectangles
+// (E-202b) and their dirty flags after it returns.
 
+import { growDecalTileRect } from '../util/decalTileRects.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { DECAL_STAMP_BYTES, DECAL_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -37,24 +38,28 @@ export async function bindDecalStamp(memory, layout, tilesX, tilesY) {
     maxStamps: layout.maxStamps,
     /** Records written since the last flush. */
     count: 0,
-    touched: new Uint8Array(buffer, layout.touchedByte, layout.totalTiles),
+    /** Each tile's rectangle the kernel's stamps changed since the last flush (decalTileRects.js), 0 none. */
+    touched: new Uint32Array(buffer, layout.touchedByte, layout.totalTiles),
     textures: layout.textures,
   };
 }
 
 /**
- * Stamp the records written since the last flush, then set the dirty flag of every tile the kernel touched
- * (after its pixels, as the JS stamp's Atomics.store was). Returns the tiles stamped.
+ * Stamp the records written since the last flush, then grow the shared rectangle (`rects`, decalTileRects.js) of every
+ * tile the kernel touched and set its dirty flag (after its pixels and its rectangle, as the JS stamp's Atomics.store
+ * was). Returns the tiles stamped.
  */
-export function flushDecalStamps(b, dirty, tileSize, resolution) {
+export function flushDecalStamps(b, dirty, rects, tileSize, resolution) {
   const n = b.count;
   if (n === 0) return 0;
   b.count = 0;
   const stamped = b.stampTiles(b.tableByte, n, tileSize, resolution);
   const touched = b.touched;
   for (let i = 0; i < touched.length; i++) {
-    if (touched[i] !== 0) {
+    const word = touched[i];
+    if (word !== 0) {
       touched[i] = 0;
+      growDecalTileRect(rects, i, word | 0);
       Atomics.store(dirty, i, 1);
     }
   }

@@ -327,7 +327,7 @@ test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary 
         decalsTilePixelSize: tilePixelSize,
       },
     },
-    buffers: { decalsTilesRGBA: rgbaSab, decalsTilesDirty: dirtySab },
+    buffers: { decalsTilesRGBA: rgbaSab, decalsTilesDirty: dirtySab, decalsTilesRect: new SharedArrayBuffer(totalTiles * 4) },
     decalsTilesX: tilesX,
     decalsTilesY: tilesY,
     decalsTotalTiles: totalTiles,
@@ -342,6 +342,7 @@ test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary 
 
   const rgbaSab2 = new SharedArrayBuffer(totalTiles * bytesPerTile);
   const dirtySab2 = new SharedArrayBuffer(totalTiles);
+  const rectSab2 = new SharedArrayBuffer(totalTiles * 4);
   const scene2 = {
     config: {
       particle: {
@@ -350,7 +351,7 @@ test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary 
         decalsTilePixelSize: tilePixelSize,
       },
     },
-    buffers: { decalsTilesRGBA: rgbaSab2, decalsTilesDirty: dirtySab2 },
+    buffers: { decalsTilesRGBA: rgbaSab2, decalsTilesDirty: dirtySab2, decalsTilesRect: rectSab2 },
     decalsTilesX: tilesX,
     decalsTilesY: tilesY,
     decalsTotalTiles: totalTiles,
@@ -363,6 +364,7 @@ test('decal pack/apply: deflated tiles (N-314) and raw ones, through the binary 
   assert.equal(out[tile1], 200);
   assert.equal(out[tile1 + 3], 255);
   assert.equal(new Uint8Array(dirtySab2)[1], 1);
+  assert.equal(new Int32Array(rectSab2)[1], -1, 'E-202b: a loaded tile goes up whole');
 
   const decoded = decodeSaveUncompressed(
     encodeSaveUncompressed(samplePayload({ entities: [], camera: null, decals: packed }))

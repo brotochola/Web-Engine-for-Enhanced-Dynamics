@@ -537,6 +537,8 @@ class ParticleWorker extends AbstractWorker {
     this.decalsTotalTiles = 0;
     this.decalsTilesRGBA = null;
     this.decalsTilesDirty = null;
+    /** E-202b: each tile's changed rectangle, grown before its dirty flag is set (decalTileRects.js). */
+    this.decalsTilesRect = new Int32Array(0);
     this.decalTextures = {};
 
     // Decoration sway
@@ -774,6 +776,7 @@ class ParticleWorker extends AbstractWorker {
       this.decalsTilesRGBA = new Uint8ClampedArray(
         data.decals.tilesRGBA, 0, data.decals.totalTiles * data.decals.tilePixelSize * data.decals.tilePixelSize * 4);
       this.decalsTilesDirty = new Uint8Array(data.decals.tilesDirty);
+      this.decalsTilesRect = new Int32Array(data.decals.tilesRect);
       Decal.bindStampRing(data.decals.stampRing || data.buffers?.decalStampRing || null);
       Decal.bindStampApply(this.stampParticleToTile.bind(this));
       this._gpuDecalStamps.bind(GpuParticles.layers);
@@ -1722,7 +1725,7 @@ class ParticleWorker extends AbstractWorker {
   flushDecalStamps() {
     const b = this._decalWasm;
     if (b === null || b.count === 0) return 0;
-    return flushDecalStamps(b, this.decalsTilesDirty, this.decalsTileSize, this.decalsResolution);
+    return flushDecalStamps(b, this.decalsTilesDirty, this.decalsTilesRect, this.decalsTileSize, this.decalsResolution);
   }
 
   // ========================================

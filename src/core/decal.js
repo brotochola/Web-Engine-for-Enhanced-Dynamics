@@ -8,6 +8,7 @@ import { randomRange, rng } from '../util/utils.js';
 import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween.js';
 import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
+import { DECAL_RECT_WHOLE } from '../util/decalTileRects.js';
 
 const STAMP_HDR_WRITE = 0;
 const STAMP_HDR_READ = 1;
@@ -535,7 +536,8 @@ export class Decal {
 
     const sab = scene.buffers?.decalsTilesRGBA;
     const dirtySab = scene.buffers?.decalsTilesDirty;
-    if (!sab || !dirtySab) {
+    const rectSab = scene.buffers?.decalsTilesRect;
+    if (!sab || !dirtySab || !rectSab) {
       return { ok: false, restored: 0, reason: 'no-buffers' };
     }
 
@@ -543,6 +545,7 @@ export class Decal {
     const totalTiles = scene.decalsTotalTiles | (tilesX * tilesY);
     const rgba = new Uint8ClampedArray(sab);
     const dirty = new Uint8Array(dirtySab);
+    const rects = new Int32Array(rectSab);
 
     // The tiles to write, in the save's order; deflated ones inflated TILE_CODEC_IN_FLIGHT at a time (N-314).
     const kept = [];
@@ -572,6 +575,7 @@ export class Decal {
     for (let k = 0; k < kept.length; k++) {
       const i = kept[k].i | 0;
       rgba.set(pixelsOf[k], i * bytesPerTile);
+      Atomics.store(rects, i, DECAL_RECT_WHOLE); // E-202b: the whole tile goes up
       Atomics.store(dirty, i, 1); // B-03: atomic, matching the stamp path
     }
 

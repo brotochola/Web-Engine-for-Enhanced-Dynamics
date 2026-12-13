@@ -4,6 +4,9 @@
  * (decalPremultiply.wasm, W21c) and uploaded, a few at a time (renderer.maxDecalTileUploadsPerFrame), the ones whose
  * layers follow one another in one call (E-270).
  *
+ * E-202b: a tile goes up whole only when the part its stamps changed since its last upload (decalTileRects.js) covers
+ * half of it or more; a smaller part goes up alone, premultiplied row by row (most stamps reach a corner of a tile).
+ *
  * E-552: the stamped tiles' texels are layers of array textures (a chunk holds decalChunkLayers of them), and each chunk
  * draws the tiles in view as one instanced mesh (decalTile.*): a sprite a tile made a texture of its own for each and
  * Pixi's batcher bound them sixteen at a time, about 700 binds and as many unit switches a frame in a Predator night.
@@ -16,9 +19,10 @@
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { Buffer, BufferUsage, Geometry, GlProgram, GpuProgram, Mesh, Shader, TextureSource } from '../../vendor/pixi.min.js';
 import { premultiplyDecalTile } from '../decalPremultiplyClient.js';
+import { decalRectShift } from '../../util/decalTileRects.js';
 import { cameraViewBox } from '../viewBox.js';
 import { gpuProgramFromWgsl } from '../webgpu/pixiMeshWgsl.js';
-import { createDecalArrayTexture, writeRgba8Layers } from '../webgpu/pinGpuTexture.js';
+import { createDecalArrayTexture, writeRgba8Layers, writeRgba8Rect } from '../webgpu/pinGpuTexture.js';
 
 /** E-552: a chunk's array texture holds at most this many bytes of texels, so big tiles make chunks of fewer layers. */
 const DECAL_CHUNK_BYTES = 8 << 20;
@@ -86,6 +90,9 @@ export class PixiDecalTiles {
     this.runCap = 1;
     this.runTiles = 0;
     this.runSlot = 0;
+    // E-202b: a tile's changed part, premultiplied, rows one after another; and the unit of the rectangles' corners.
+    this.part = new Uint8ClampedArray(0);
+    this.rectShift = 0;
   }
 
   /**
@@ -104,6 +111,8 @@ export class PixiDecalTiles {
     this.layersPerChunk = decalChunkLayers(px, maxLayers, tiles);
     this.runCap = decalRunTiles(px, this.layersPerChunk);
     this.run = new Uint8ClampedArray(this.runCap * px * px * 4);
+    this.part = new Uint8ClampedArray(px * px * 4);
+    this.rectShift = decalRectShift(px);
     const shaders = this.worker._engineShaders;
     this.programOpts = this.worker._useWebGpu
       ? { gpuProgram: gpuProgramFromWgsl(GpuProgram, shaders.decalTile, 'decal-tiles') }
@@ -279,6 +288,9 @@ export class PixiDecalTiles {
     const perChunk = this.layersPerChunk;
     const runCap = this.runCap;
     const run = this.run;
+    const rects = this.worker.decalsTilesRect;
+    const shift = this.rectShift;
+    const wholeArea = tilePixelSize * tilePixelSize;
 
     // B-03. This flag has two agents writing it from two workers: the stamp
     // side sets 1, this loop sets 0. Both transitions are atomic now, and the
@@ -297,7 +309,29 @@ export class PixiDecalTiles {
         continue;
       }
 
+      // E-202b: the part changed since the tile last went up; none when an earlier claim took this stamp's part with it.
+      const rect = Atomics.exchange(rects, tileIndex, 0);
+      if (rect === 0) {
+        tileIndex = (tileIndex + 1) % totalTiles;
+        scanned++;
+        continue;
+      }
       const slot = this._chunkSlot(tileIndex);
+      if (this.stamped[tileIndex] === 0) {
+        this.stamped[tileIndex] = 1;
+        this.instancesDirty = true;
+      }
+      processed++;
+      const x0 = (255 - (rect & 0xff)) << shift;
+      const y0 = (255 - ((rect >>> 8) & 0xff)) << shift;
+      const w = Math.min(tilePixelSize, (((rect >>> 16) & 0xff) + 1) << shift) - x0;
+      const h = Math.min(tilePixelSize, ((rect >>> 24) + 1) << shift) - y0;
+      if (w * h * 2 < wholeArea) {
+        this._uploadPart(tileIndex, slot, x0, y0, w, h);
+        tileIndex = (tileIndex + 1) % totalTiles;
+        scanned++;
+        continue;
+      }
       // E-270: a tile whose layer does not follow the run's, the first layer of a chunk, or one past the run's room
       // sends the run and starts the next.
       if (this.runTiles > 0 && (slot !== this.runSlot + this.runTiles || slot % perChunk === 0 || this.runTiles === runCap)) this._uploadRun();
@@ -305,12 +339,6 @@ export class PixiDecalTiles {
       // The tile, premultiplied in the decal memory's scratch, after the run's others.
       premultiplyDecalTile(this.worker._decalPremultiply, tileIndex, run, this.runTiles * bytesPerTile);
       this.runTiles++;
-      if (this.stamped[tileIndex] === 0) {
-        this.stamped[tileIndex] = 1;
-        this.instancesDirty = true;
-      }
-
-      processed++;
       tileIndex = (tileIndex + 1) % totalTiles;
       scanned++;
     }
@@ -335,6 +363,34 @@ export class PixiDecalTiles {
       writeRgba8Layers(renderer, source, data, tilePx, layer, layers);
       return;
     }
+    this._texSubImageGl(renderer, source, 0, 0, layer, tilePx, tilePx, layers, data);
+  }
+
+  /** E-202b: the w x h part of the tile at (x0, y0), premultiplied row by row, into the tile's layer at the same place. */
+  _uploadPart(tileIndex, slot, x0, y0, w, h) {
+    const renderer = this.worker.pixiApp?.renderer;
+    if (!renderer) return;
+    const b = this.worker._decalPremultiply;
+    const tilePx = this.worker.decalsTilePixelSize;
+    const rowBytes = w * 4;
+    let src = tileIndex * b.tileBytes + (y0 * tilePx + x0) * 4;
+    for (let r = 0; r < h; r++) {
+      b.premultiply(src, b.scratchByte + r * rowBytes, w);
+      src += tilePx * 4;
+    }
+    const data = this.part;
+    data.set(b.scratch.subarray(0, h * rowBytes));
+    const source = this.chunks[(slot / this.layersPerChunk) | 0].source;
+    const layer = slot % this.layersPerChunk;
+    if (this.worker._useWebGpu) {
+      writeRgba8Rect(renderer, source, data, layer, x0, y0, w, h);
+      return;
+    }
+    this._texSubImageGl(renderer, source, x0, y0, layer, w, h, 1, data);
+  }
+
+  /** The w x h x layers box at (x, y, layer) of the source's array texture from `data` (WebGL), the unit's binding kept. */
+  _texSubImageGl(renderer, source, x, y, layer, w, h, layers, data) {
     const gl = renderer.gl;
     const texSys = renderer.texture;
     if (!gl || !texSys) return;
@@ -355,7 +411,7 @@ export class PixiDecalTiles {
     if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL != null) {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     }
-    gl.texSubImage3D(target, 0, 0, 0, layer, tilePx, tilePx, layers, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texSubImage3D(target, 0, x, y, layer, w, h, layers, gl.RGBA, gl.UNSIGNED_BYTE, data);
     gl.bindTexture(target, prev);
   }
 }
