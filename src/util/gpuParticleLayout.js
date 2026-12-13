@@ -43,6 +43,22 @@ export const GPU_RECIPE = Object.freeze({
 });
 export const GPU_RECIPE_UNIT = Object.freeze({ LIFE_MS: 16, SPAN_PX: 16 });
 
+/**
+ * DX-GPUBULLETS: the eighth vec4's words for a recipe of HAS.STREAK or HAS.ENDS (it has no TURNS then), and DIR's.
+ * STREAK_F: the streak's length, ms of its flight (0: the picture at its own size, facing its flight). An ENDS recipe:
+ * SLOT, its bullet's slot in the table of ends; VX_F and VY_F, px/frame (floats: a half float drifts from the CPU's
+ * flight); GENERATION (in DIR), the slot's count of bullets when this one was shot.
+ */
+export const GPU_STREAK = Object.freeze({ STREAK_F: 28, SLOT: 29, VX_F: 30, VY_F: 31, GENERATION: 7 });
+
+/**
+ * DX-GPUBULLETS: the table of ends the particle worker writes and the renderer uploads (BulletPool's ends). Per bullet
+ * slot, two words: the generation of the bullet that ended there, and when it ended, ms after its birth (a float). The
+ * shaders read a slot's two: the same generation is that end, a newer one means the bullet is over, an older one that it
+ * has not ended. Rows are a power of two (WebGL keeps them 1 << ROW_SHIFT a row, two R32UI texels each).
+ */
+export const GPU_ENDS = Object.freeze({ WORDS: 2, GENERATION: 0, END_F: 1, ROW_SHIFT: 10 });
+
 /** What a recipe has besides a point, a speed, a life and one value of each thing: the high 16 bits of FRAME_0_HAS. */
 export const GPU_RECIPE_HAS = Object.freeze({
   AIMED: 1, // the speed goes along DIR turned by TURN
@@ -52,6 +68,12 @@ export const GPU_RECIPE_HAS = Object.freeze({
   FRAME_PICK: 2048, // each particle keeps one of them
   LINE: 4096, // the particles stand a step apart, from the line's start on
   FACE: 8192, // the rotation starts from the heading each was launched along (AIMED), or from DIR
+  // DX-GPUBULLETS: the picture is stretched from where the particle was STREAK_F ms ago to where it is, facing its
+  // flight (the rotation's words are the streak's: a streak never turns). Its fields are in the eighth vec4.
+  STREAK: 16384,
+  // A bullet (BulletPool): one particle on a straight flight whose end the particle worker tells (GPU_ENDS); vx and vy
+  // are floats in the eighth vec4, its generation in DIR. Never with AIMED, FACE or a floor.
+  ENDS: 32768,
 });
 /**
  * The HAS bits whose fields are in the sixth vec4. TINT_TO's are in the seventh, with the floor's, which a particle reads
@@ -105,6 +127,7 @@ export const GPU_FLAG = Object.freeze({
   FLIP_Y: 1 << 26,
   FRAMES_SHIFT: 27, // 3 bits: frame count - 1 (1-8 frames, cycled over life)
   FRAMES_MASK: 7 << 27,
+  UNSHADED: 1 << 30, // DX-GPUBULLETS: no light touches it (as SpriteRenderer.unshaded): drawn into the unshaded target too
   DECAL_MULTIPLIES: 1 << 31, // the decal it leaves multiplies what the floor has (blendMode); the shaders do not read it
 });
 

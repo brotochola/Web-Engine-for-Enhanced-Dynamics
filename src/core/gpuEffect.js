@@ -17,6 +17,7 @@ import {
   GPU_RECIPE_HAS,
   GPU_RECIPE_UNIT,
   GPU_RECIPE_WORDS,
+  GPU_STREAK,
   gpuLightBits,
 } from '../util/gpuParticleLayout.js';
 import { PARTICLE_EASE_SHIFT, isFromToObject, resolveEaseId } from '../util/particleTween.js';
@@ -427,6 +428,15 @@ export class GpuEffect {
       if (spins >= TWEEN) has |= GPU_RECIPE_HAS.SPIN_TO;
       eases |= ((turns & 15) << PARTICLE_EASE_SHIFT.ROT) | ((spins & 15) << PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY);
     }
+    // DX-GPUBULLETS: a streak faces its flight, so the rotation's words are its own.
+    const streak = cfg.streakMs;
+    if (typeof streak === 'number' && streak > 0) {
+      has = (has & ~(GPU_RECIPE_HAS.TURNS | GPU_RECIPE_HAS.ROT_TO | GPU_RECIPE_HAS.SPIN_TO | GPU_RECIPE_HAS.FACE)) | GPU_RECIPE_HAS.STREAK;
+      eases &= ~((15 << PARTICLE_EASE_SHIFT.ROT) | (15 << PARTICLE_EASE_SHIFT.ANGULAR_VELOCITY));
+      if (this.used < GPU_RECIPE.FRAMES_23) this.used = GPU_RECIPE.FRAMES_23;
+      floats[at + GPU_STREAK.STREAK_F] = streak;
+    }
+    if (cfg.unshaded === true) eases |= GPU_FLAG.UNSHADED;
     eases |= ((scaleX & 15) << PARTICLE_EASE_SHIFT.SCALEX) | ((scaleY & 15) << PARTICLE_EASE_SHIFT.SCALEY);
     eases |= ((alpha & 15) << PARTICLE_EASE_SHIFT.ALPHA) | (tintEase << PARTICLE_EASE_SHIFT.TINT);
 

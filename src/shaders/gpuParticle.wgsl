@@ -29,6 +29,8 @@ struct GpuRecipe {
 }
 @group(2) @binding(5) var<storage, read> uWords: array<u32>; // the particles to draw: each its call's row over its index in it
 @group(2) @binding(6) var<storage, read> uRecipes: array<GpuRecipe>; // a call's row
+// DX-GPUBULLETS: the bullets' ends (GPU_ENDS), two words a bullet slot: its generation, its end.
+@group(2) @binding(7) var<storage, read> uEnds: array<u32>;
 
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -45,6 +47,7 @@ const HAS_ALPHA_TO = 16u;
 const HAS_MORE = 30u; // those four: their fields are in `ends`
 const HAS_TINT_TO = 32u; const HAS_BOUNCE_SPANS = 64u; const HAS_TURNS = 128u; const HAS_ROT_TO = 256u;
 const HAS_SPIN_TO = 512u; const HAS_FRAME_PICK = 2048u; const HAS_LINE = 4096u; const HAS_FACE = 8192u;
+const HAS_STREAK = 16384u; const HAS_ENDS = 32768u;
 // GPU_DRAW: which of a particle's draws each number is
 const DRAW_X = 0u; const DRAW_Y = 1u; const DRAW_SPEED = 2u; const DRAW_TURN = 3u; const DRAW_Z = 4u;
 const DRAW_VZ = 5u; const DRAW_DRAG = 6u; const DRAW_LIFE = 7u; const DRAW_SCALE_X = 8u; const DRAW_ALPHA = 9u;
@@ -237,20 +240,44 @@ fn mainVert(
   } else if (facing.x == 0.0 && facing.y == 0.0) {
     facing = vec2<f32>(vx, vy);
   }
-  var x = travel(x0, vx, 0.0, d, t);
-  var y = travel(y0, vy, select(g, 0.0, heighted), d, t);
+  // DX-GPUBULLETS: see gpuParticle.vert.glsl.
+  var streak = 0.0;
+  var head = t;
+  if ((has & (HAS_STREAK | HAS_ENDS)) != 0u) {
+    let streaks = uRecipes[call].turns; // streak ms, slot, vx, vy
+    streak = bitcast<f32>(streaks.x);
+    if ((has & HAS_ENDS) != 0u) {
+      vx = bitcast<f32>(streaks.z);
+      vy = bitcast<f32>(streaks.w);
+      facing = vec2<f32>(vx, vy);
+      var ended = life - streak;
+      let told = streaks.y * 2u;
+      let newer = bitcast<i32>(uEnds[told] - start.w);
+      if (newer == 0) { ended = min(ended, bitcast<f32>(uEnds[told + 1u])); }
+      if (newer > 0 || age - streak >= ended) {
+        out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+      }
+      head = min(age, ended) / 16.67;
+    }
+  }
+  var x = travel(x0, vx, 0.0, d, head);
+  var y = travel(y0, vy, select(g, 0.0, heighted), d, head);
   var z = 0.0;
+  var z0 = 0.0;
+  var vz = 0.0;
+  var floorBits = 0u;
   var alphaLp = lp; // the life progress its alpha is at
   var lit = 1.0; // the share of its alpha a fade on the floor leaves
   if (heighted) {
     // DX-WORLD3D 1e: the height is Transform.z's, px of height, positive up (gravity takes from vz).
-    let z0 = max(drawIn(base, motion.z, DRAW_Z), 0.0); // born under the floor is born on it
-    let vz = drawIn(base, motion.w, DRAW_VZ);
+    z0 = max(drawIn(base, motion.z, DRAW_Z), 0.0); // born under the floor is born on it
+    vz = drawIn(base, motion.w, DRAW_VZ);
     z = travel(z0, vz, -g, d, t);
-    // It has been at the floor (one that gravity lifts, thrown down, may be above it again).
-    if (z <= 0.0 || (g < 0.0 && vz < 0.0)) {
+    // It has been at the floor (one that gravity lifts, thrown down, may be above it again). A bullet has no floor.
+    if ((has & HAS_ENDS) == 0u && (z <= 0.0 || (g < 0.0 && vz < 0.0))) {
       let ground = uRecipes[call].ground;
-      var floorBits = ground.z;
+      floorBits = ground.z;
       if ((has & HAS_BOUNCE_SPANS) != 0u) { floorBits += bouncesDrawn(base, ground.w); }
       let walk = floorWalk(t, z0, vz, g, d, floorBits);
       x = x0 + vx * walk.x;
@@ -271,6 +298,25 @@ fn mainVert(
         if (walk.z >= 0.0) { alphaLp = landed / life; lit = 1.0 - walk.z / drawn; }
       }
       if (walk.z >= drawn) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); return out; }
+    }
+  }
+  // Its tail: where it was `streak` ms ago, by the same flight (bounces and all).
+  var tailX = x;
+  var tailY = y;
+  var tailZ = z;
+  if (streak > 0.0) {
+    let back = min(max(age - streak, 0.0) / 16.67, head);
+    tailX = travel(x0, vx, 0.0, d, back);
+    tailY = travel(y0, vy, select(g, 0.0, heighted), d, back);
+    if (heighted) {
+      tailZ = travel(z0, vz, -g, d, back);
+      if ((has & HAS_ENDS) == 0u && (tailZ <= 0.0 || (g < 0.0 && vz < 0.0))) {
+        let tailWalk = floorWalk(back, z0, vz, g, d, floorBits);
+        tailX = x0 + vx * tailWalk.x;
+        tailY = y0 + vy * tailWalk.x;
+        tailZ = tailWalk.y;
+      }
+      tailZ = max(tailZ, 0.0);
     }
   }
 
@@ -356,7 +402,17 @@ fn mainVert(
   var center = vec2<f32>(x, y - z * uniforms.uGpuParticles.z);
   if (uniforms.uGpuParticles.y > 0.5) { center = floor(center) + 0.5; }
   let content = trim.xy + aQuad * trim.zw;
-  let local = (content - 0.5 * size) * vec2<f32>(sx, sy);
+  var local = (content - 0.5 * size) * vec2<f32>(sx, sy);
+  if (streak > 0.0) {
+    // The picture stretched from the tail (its left edge) to the head (its right), as thick as its height times its scale.
+    let tail = vec2<f32>(tailX, tailY - tailZ * uniforms.uGpuParticles.z);
+    let along = center - tail;
+    let span = sqrt(dot(along, along));
+    c = select(1.0, along.x / span, span > 0.0);
+    s = select(0.0, along.y / span, span > 0.0);
+    local.x = (content.x / max(size.x, 1e-6) - 0.5) * span;
+    center = 0.5 * (center + tail);
+  }
   let world = vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c) + center;
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let clip = mvp * vec3<f32>(world, 1.0);

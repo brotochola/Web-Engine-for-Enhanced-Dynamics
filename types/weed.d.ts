@@ -1412,6 +1412,19 @@ export interface ParticleEmitConfig {
    * once). Every particle of the emit lights. Default 0.
    */
   lightRadius?: WeedNumOrRange;
+  /**
+   * A streak: the picture is stretched from where the particle was this many ms ago to where it is (its left edge at the
+   * tail, its right at the head), as thick as its height times `scale`, facing its flight: `rotation`, `angularVelocity` and
+   * `faceDirection` are left out. The tail follows the same flight, bounces and all; a streak that stops shrinks to nothing.
+   * Default 0: no streak.
+   */
+  streakMs?: number;
+  /**
+   * No light touches it: no shading, no night (as `SpriteRenderer.unshaded`). Counts where it stands among the entities (no
+   * `layer`, or a layer of `sortWithEntities`) in a lit scene that draws the unshaded pass (`lighting.unshaded`, or a scene
+   * with bullets). Default false.
+   */
+  unshaded?: boolean;
   /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
   rotation?: WeedParticleOp;
   /** Spin, degrees per millisecond, or over its life; goes on from `rotation`. Default 0. */

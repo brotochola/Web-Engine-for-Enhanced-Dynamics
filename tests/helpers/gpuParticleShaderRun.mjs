@@ -7,7 +7,7 @@
 // a draw is added to): a landing is counted in whole frames, so a last bit in its inputs could move it by one.
 import assert from 'node:assert/strict';
 
-import { GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_WORDS, GPU_WORD_ROW_SHIFT } from '../../src/util/gpuParticleLayout.js';
+import { GPU_ENDS, GPU_RECIPE_ROW_SHIFT, GPU_RECIPE_TEXELS, GPU_RECIPE_WORDS, GPU_WORD_ROW_SHIFT } from '../../src/util/gpuParticleLayout.js';
 import { readEngineShader } from '../node/engineShaderSources.mjs';
 
 const float = new Float32Array(1);
@@ -59,6 +59,7 @@ function statements(text) {
     .replace(/\b(0x[0-9a-fA-F]+|[0-9]+)u\b/g, '$1')
     .replace(/>>/g, '>>>') // every shift right is of a uint, or of a slot
     .replace(/\bbitcast<f32>\(/g, 'floatOf(')
+    .replace(/\bbitcast<i32>\(/g, 'i32(')
     .replace(/\b(vec[234])<f32>\(/g, '$1(')
     .replace(/\bvar (\w+): \w+;/g, 'let $1 = {};')
     .replace(/\bvar (\w+) =/g, 'let $1 =')
@@ -113,7 +114,7 @@ export function particleShader(name, lights = null) {
 
   const draws = new Map();
   const reads = new Set();
-  const bound = { recipes: null, words: null };
+  const bound = { recipes: null, words: null, ends: new Uint32Array(GPU_ENDS.WORDS) };
   const vec4At = (at) => {
     assert.ok(at >= 0 && at + 4 <= bound.recipes.length, 'a recipe inside the ring');
     reads.add((at % GPU_RECIPE_WORDS) / 4);
@@ -129,8 +130,15 @@ export function particleShader(name, lights = null) {
       fields.map((field, k) => [field, { get: () => vec4At(call * GPU_RECIPE_WORDS + k * 4) }]),
     )),
     uRecipes: 'uRecipes',
+    // DX-GPUBULLETS: the table of ends, a texture on WebGL and a storage buffer on WebGPU.
+    uEnds: new Proxy({}, { get: (_, k) => (k === 'texture' ? 'uEnds' : bound.ends[Number(k)]) }),
     // WebGL's textures, with the rows gpuParticleLayout.js gives them.
     texelFetch: (texture, at) => {
+      if (texture?.texture === 'uEnds') {
+        const ends = GPU_ENDS.WORDS << GPU_ENDS.ROW_SHIFT;
+        assert.ok(at.x >= 0 && at.x < ends, `texel ${at.x} of a row of ${ends}`);
+        return { r: bound.ends[at.y * ends + at.x] };
+      }
       const width = texture === 'uRecipes' ? GPU_RECIPE_TEXELS << GPU_RECIPE_ROW_SHIFT : 1 << GPU_WORD_ROW_SHIFT;
       assert.ok(at.x >= 0 && at.x < width, `texel ${at.x} of a row of ${width}`);
       const texel = at.y * width + at.x;
@@ -144,7 +152,7 @@ export function particleShader(name, lights = null) {
       const uniforms = { uGpuParticles, uTowardsCamera };
       ${wgsl ? '' : 'const gl_InstanceID = instance; let vLocal, vColor, vAtlasUV, vPage, gl_Position;'}
       ${main}
-      return ${lights === null ? '{ x, y, z, sx, sy, alpha, rgb, c, s, anim }' : '{ x, y, z, alpha, rgb, radius }'};
+      return ${lights === null ? '{ x, y, z, sx, sy, alpha, rgb, c, s, anim, streak, tailX, tailY, tailZ }' : '{ x, y, z, alpha, rgb, radius }'};
     }
     return { easeOf, travel, flightFrames, floorWalk, main };`)(...Object.values(scope));
 
@@ -152,11 +160,12 @@ export function particleShader(name, lights = null) {
   return {
     easeOf: made.easeOf, travel: made.travel, flightFrames: made.flightFrames, floorWalk: made.floorWalk,
     draws, reads,
-    run(ring, words, slot, at, towards = { x: 0, y: 0 }) {
+    run(ring, words, slot, at, towards = { x: 0, y: 0 }, ends = null) {
       draws.clear();
       reads.clear();
       bound.recipes = ring.recipeBits;
       bound.words = words;
+      bound.ends = ends ?? new Uint32Array(GPU_ENDS.WORDS << GPU_ENDS.ROW_SHIFT);
       now.x = at;
       return made.main({ x: 0, y: 0 }, slot, now, towards, words) ?? null;
     },

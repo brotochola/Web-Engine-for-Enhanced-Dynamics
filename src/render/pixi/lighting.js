@@ -39,6 +39,7 @@ import { viewWorldBounds } from '../../util/viewBounds.js';
 import {
   Buffer,
   BufferUsage,
+  Container,
   Geometry,
   GlProgram,
   GpuProgram,
@@ -89,7 +90,7 @@ import { pinGpuTexture, writeRgba32Float } from '../webgpu/pinGpuTexture.js';
 import { lightingGpuProgram } from '../webgpu/pixiMeshWgsl.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
-const PIXI = Object.freeze({ Geometry, GlProgram, Mesh, Rectangle, RenderTexture, Shader, Sprite, State, Texture, TextureSource });
+const PIXI = Object.freeze({ Container, Geometry, GlProgram, Mesh, Rectangle, RenderTexture, Shader, Sprite, State, Texture, TextureSource });
 
 const QUERY_LIGHT_EMITTER = [LightEmitter];
 
@@ -138,6 +139,10 @@ export class PixiLighting {
     // composite itself can be hidden while its pixels are drawn by the light's halves.
     this.unshadedShown = false;
     this.unshadedQuad = new Float32Array(8);
+    // DX-GPUBULLETS: the unshaded particles' draws of a frame (particleLayers.js unshadedDraws), and the frame drawn into
+    // the unshaded target while there are any: the entities' pass, then those.
+    this._unshadedParticles = new PIXI.Container();
+    this._unshadedFrame = new PIXI.Container();
     this.unshadedQuadBuffer = null;
     this.unshadedRtLayer = { resolution: 1 };
     this.unshadedRtTransform = new Matrix();
@@ -443,8 +448,10 @@ export class PixiLighting {
     // DX-UNSHADED: where the entities carry their words, a sprite may be unshaded (its sheet or spriteRenderer.unshaded):
     // the G-buffer's passes leave unshaded pixels to the unshaded pass, and the unshaded layer reads the light's target.
     const unshadedShaders = this.worker._useWebGpu ? !!this.worker._engineShaders?.sprite : !!this.worker._engineShaders?.spriteVert;
-    this.unshadedOn = !!this.worker.entitiesBatch?.gbuf && unshadedShaders;
-    if (this.worker.entitiesBatch) this.worker.entitiesBatch.unshadedOn = this.unshadedOn;
+    const unshadedSprites = !!this.worker.entitiesBatch?.gbuf && unshadedShaders;
+    if (this.worker.entitiesBatch) this.worker.entitiesBatch.unshadedOn = unshadedSprites;
+    // DX-GPUBULLETS: a scene with bullets has unshaded particles (a bullet is unshaded by default), G-buffer or none.
+    this.unshadedOn = unshadedSprites || GpuParticles.bulletEnds !== null;
     // Low-res lighting, liquid field splats or particles that light need an RT target.
     const needRt = this.worker.lightingResolution < 1.0 || this.worker.liquidFunMaxCount > 0 || GpuParticles.lights || facesOn
       || this.unshadedOn;
@@ -973,6 +980,8 @@ export class PixiLighting {
     this.floorNormals.releaseTarget(res);
     // DX-LIGHTTICK: the light's copies off the target that goes (a test's worker may have no tick).
     this.worker.lightTick?.unbind();
+    this._unshadedFrame.removeChildren();
+    this._unshadedParticles.removeChildren();
     if (this.unshadedComposite !== null) {
       this.unbindUnshadedLayer();
       this.unshadedComposite.removeFromParent();
@@ -1479,7 +1488,10 @@ export class PixiLighting {
   _renderUnshaded() {
     const mesh = this.unshadedComposite;
     if (mesh === null || this.unshadedRT === null) return;
-    const on = (this.worker.assets.atlas?.unshaded || SpriteRenderer.unshadedUsers() > 0) && layerIsVisible(Layer.lighting?.id);
+    // DX-GPUBULLETS: the unshaded particles of this frame (particleLayers.js unshadedDraws), after the entities'.
+    const particles = this.worker.particleLayers.unshadedDraws(this._unshadedParticles);
+    const sprites = this.worker.entitiesBatch?.unshadedOn === true && (this.worker.assets.atlas?.unshaded || SpriteRenderer.unshadedUsers() > 0);
+    const on = (sprites || particles > 0) && layerIsVisible(Layer.lighting?.id);
     if (!on) {
       if (this.unshadedShown) this._showUnshaded(false);
       return;
@@ -1488,9 +1500,20 @@ export class PixiLighting {
     const maps = this.worker.assets.atlasMapsSource ?? this.emptyMapsSource();
     // E-457: the unshaded mask (an unshaded word or sheet), then the unshaded pass drawn where it marked
     // (InstancedSpriteBatch.unshadedPass).
-    const pass = batch !== null && batch.mesh.visible ? batch.unshadedPass(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
+    const pass = sprites && batch !== null && batch.mesh.visible ? batch.unshadedPass(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
     const opts = this.worker._rtRenderOpts;
     opts.container = pass !== null ? pass : this.worker._rtEmptyContainer;
+    if (particles > 0) {
+      // The entities' pass first (its depth is what the particles test), then the particles'.
+      const frame = this._unshadedFrame;
+      const first = pass !== null ? pass : this._unshadedParticles;
+      if (frame.children[0] !== first) frame.addChildAt(first, 0);
+      if (pass !== null && frame.children[1] !== this._unshadedParticles) frame.addChildAt(this._unshadedParticles, 1);
+      while (frame.children.length > (pass !== null ? 2 : 1)) frame.removeChildAt(frame.children.length - 1);
+      opts.container = frame;
+    } else if (pass !== null && pass.parent === this._unshadedFrame) {
+      this._unshadedFrame.removeChild(pass);
+    }
     opts.target = this.unshadedRT;
     opts.clear = true;
     opts.clearColor = this.worker._clearTransparent;

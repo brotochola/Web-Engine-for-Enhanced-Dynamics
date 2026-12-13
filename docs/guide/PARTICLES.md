@@ -101,6 +101,8 @@ With none of the three it rests where it landed until its `lifespan` ends.
 | `rotC`, `rotS` | number | | A cosine and a sine you already have (`Transform.rotC[i]`, `Transform.rotS[i]`): the facing, with no trigonometry. They take the place of `faceDirection` |
 | `flipX`, `flipY` | boolean | false | Mirror the picture |
 | `lightRadius` | px, number or range, up to 1024 | 0 | The particle lights the floor around it, in its own tint and alpha ([Particle lights](./PARTICLE_LIGHTS.md)) |
+| `streakMs` | ms | 0 | A streak: the picture is stretched from where the particle was this many ms ago to where it is, its left edge at the tail and its right at the head, as thick as its height times `scale`. It faces its flight (`rotation`, `angularVelocity` and `faceDirection` are left out). The tail follows the same flight, bounces and all; a streak that stops shrinks to nothing. 0: no streak |
+| `unshaded` | boolean | false | No light touches it: no shading, no night (as `SpriteRenderer.unshaded`). Where the particle stands among the entities (no `layer`, or a layer of `sortWithEntities`) in a lit scene; the scene needs `lighting.unshaded` (or bullets, which turn the pass on) |
 
 ### Picture
 
