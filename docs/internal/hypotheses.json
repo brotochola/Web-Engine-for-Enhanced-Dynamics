@@ -27809,7 +27809,7 @@
       "id": "N-500",
       "kind": "speed",
       "area": "render",
-      "status": "parked",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "A scene whose entities queue is empty never moves the keyed header's DRAWN (only the entity batch stores it), so its custom layers' marked rows are sent again every frame until an entity draws",
       "aliases": [
@@ -27819,9 +27819,10 @@
       ],
       "refs": [],
       "records": [
-        "R-2261"
+        "R-2261",
+        "R-2642"
       ],
-      "result": "",
+      "result": "Fixed 2026-12-13 (owner reopened): InstancedSpriteBatch.keyedEmptyFrame moves DRAWN on a frame with no entity rows (Pixi pack and pre-render pack modes), never while an all-marked ask is pending; keyedLayerBatches.test.js's two N-500 cases fail before.",
       "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
       "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
     },
@@ -54616,6 +54617,18 @@
         "9b9f8eadb",
         "1d30887d2",
         "3256759bf"
+      ]
+    },
+    {
+      "id": "R-2642",
+      "date": "2026-12-13",
+      "time": "02:25",
+      "timeFrom": "recorded",
+      "title": "N-500 fixed: an empty keyed frame moves DRAWN (keyedEmptyFrame), so the layers' marks no longer go again every frame",
+      "verdict": "kept-hygiene",
+      "text": "**N-500 fixed (reopened by the owner 2026-12-13): a keyed frame that gives the entity batch no rows now moves the keyed header's DRAWN, as a frame drawn does.** Before, the custom layers' and glows' marks counted from the last frame an entity drew, so their changed rows were marked and packed again every frame until one did. Commit 180c2651, branch claude/n500-empty-queue-drawn.\n\n- `InstancedSpriteBatch.keyedEmptyFrame()`: an owner (keyed, not a follower) with a frame of no rows stores DRAWN = keyedFrame through `_keyedDrawnNow`. This covers an empty entities queue, and an entity list with no rows (a frame of glow rows only). It does nothing while the batch waits for an all-marked frame (SINCE not 0) or when its marks count from past what its statics hold. A frame with rows answers those as before. An empty all-marked frame answers the ask.\n- Callers: `upload` when `_beginUpload` has no frame (Pixi pack mode), and pixiWorker's pre-render pack branch for a frame with no sprite rows (`packedN === 0`), which now sets keyedFrame and keyedBuffer first.\n- Why it is safe: nothing of the entity batch is sent in such a frame. A key that changed meanwhile is marked when it enters a queue again, because N-238 counts a key missing from the queue frame before as changed.\n\nTests: two new cases in keyedLayerBatches.test.js. Both fail before the fix and pass after. (1) DRAWN moves on through three frames with the entities queue empty and the layer drawing keyed, then through an empty list, pre-render mode's call, and never from a follower. (2) An empty frame leaves an all-marked ask standing until the frame asked for, then answers it. Node 4787/4788; the one failure is waitMeterParity's timing test under load, which passes alone. Demos 223/223.\n\nNo speed claim (no real scene has custom layers with an empty entities queue, R-2261). Nothing for the PC beyond the usual captures if a layer scene is run: customLayerStressScene with no entities should send nothing on still frames.",
+      "commits": [
+        "180c2651"
       ]
     }
   ],
