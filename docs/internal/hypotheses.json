@@ -24297,7 +24297,7 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "open",
+      "status": "parked",
       "statusText": "Reopened by the owner on 2026-12-13 (\"less code\" back from the 2026-12-06 triage). Before: parked 2026-12-06 (R-2261) with 35 of its 40 items done.",
       "date": "2026-11-18",
       "area": "engine",
@@ -24353,7 +24353,8 @@
         "R-2432",
         "R-2645",
         "R-2671",
-        "R-2681"
+        "R-2681",
+        "R-2684"
       ]
     },
     {
@@ -25936,12 +25937,13 @@
         "R-2023",
         "R-2028",
         "R-2511",
-        "R-2679"
+        "R-2679",
+        "R-2683"
       ],
       "refs": [],
       "id": "DX-CI",
       "title": "Tests, kernels and scenes on GitHub's machines: Linux, Windows, macOS, x64 and ARM",
-      "status": "open",
+      "status": "kept",
       "kind": "tools",
       "area": "tools",
       "result": "Phases 0 and 1 done: tests on six machines, 42 kernel scripts calibrated (detection limit about 0.4 to 1 % with 4 to 8 VMs), the first runs on ARM, on Metal and in WebKit; found N-451, N-452, N-453, N-454, N-455",
@@ -30057,7 +30059,7 @@
       "id": "DX-AUDIO",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Sound that a battle does not turn into a buzz: sounds declared once, heard from the camera with the square of the distance, voices that live, pause, a low-pass by zoom",
       "aliases": [
@@ -30070,7 +30072,8 @@
         "AUDIO_PLAN.md#DX-AUDIO"
       ],
       "records": [
-        "R-2468"
+        "R-2468",
+        "R-2682"
       ],
       "result": "",
       "statusText": "Asked by the owner on 2026-12-11, plan only: docs/internal/AUDIO_PLAN.md, steps AU-0 to AU-9. He decided the short play(name, x, y, z), the ear at the camera, the square of the distance, and that the engine never pauses sound on its own.",
@@ -55021,6 +55024,33 @@
       "title": "CR-17 shader tables, CR-5/CR-21 pre-render leftovers merged; the GL upload preamble not (renderer +11-14 % in two Predator sittings)",
       "verdict": "kept-hygiene",
       "text": "An agent on wt-n303 (from c473fc46): CR-17's shader fetch tables (cbda5eed, src/render/engineShaderFiles.js, one fetchShadersInto), rendererBackend's one shaderMapKey (49da9169), a shared GL upload preamble glUnpack.js (343c8f9c), CR-5's three unread pre-render warn flags and _wallRowsKept (6389f51e), CR-21's null-emitLayout fallbacks in pre-render's initialize (3675dd24). src/ 132 code lines fewer with all five. Suites green (node 4809/0, demos 223/0), bundle built and checked.\nPredator (GTX 1650, 4 pairs, --full-rev) twice: against main 41c39925 renderer 1.190 -> 1.334, preRender 2.099 -> 2.320; against its base c473fc46 (main's 10 commits between touched only src/version.js) renderer 0.950 -> 1.085 ms, preRender 1.674 -> 1.797, all workers under the 6 ms floor, NEUTRAL both times but the renderer +11-14 % both times.\nMerged without 343c8f9c (the GL upload preamble, the only one of the five on a per-frame path of the renderer): the other four are start-up or removals of unread fields (cherry-picked onto main, node 4812/0, demos 223/0). The glUnpack commit stays on wt-n303, not merged. Left of CR-17: the ~37 _submitRender sites (per frame, need a sitting) and the render-queue field copies (the keyed pack's path, N-521 works there)."
+    },
+    {
+      "id": "R-2682",
+      "date": "2026-12-13",
+      "time": "01:31",
+      "timeFrom": "recorded",
+      "title": "Built: AU-0 to AU-8 kept on main; only AU-9's crowd steps wait for a recording",
+      "verdict": "note",
+      "text": "Status was stale: AU-0..AU-8 kept (R-2600 and around), AU-9's Predator part kept (R-2608). Left: LPC Crowd's steps as one loop, which needs a recording of steps from the owner (AU-9)."
+    },
+    {
+      "id": "R-2683",
+      "date": "2026-12-13",
+      "time": "01:31",
+      "timeFrom": "recorded",
+      "title": "Phases 0-2, measure:all's t and median, and the nightly done; phase 4 (Metal) parked",
+      "verdict": "note",
+      "text": "Everything built (R-2511, R-2679). Phase 4 (WebGL against WebGPU on Metal) needs a GPU Mac runner that GitHub's macOS VMs do not give; parked inside this row, nothing open."
+    },
+    {
+      "id": "R-2684",
+      "date": "2026-12-13",
+      "time": "01:31",
+      "timeFrom": "recorded",
+      "title": "35 + 4 items done; what is left is CR-39 (paused by the owner's question) and per-frame boilerplate that buys no speed",
+      "verdict": "note",
+      "text": "Done: 39 of 40 items. Left: CR-39 (the physics worker as a module: tidier code, no speed, paused 2026-12-13), CR-17's ~37 _submitRender sites (per frame, need a sitting, code only) and a GL upload preamble that read the renderer +11-14 % twice (branch opt/n303-glunpack). None gains speed: parked until the owner wants less code for its own sake."
     }
   ],
   "leads": [
