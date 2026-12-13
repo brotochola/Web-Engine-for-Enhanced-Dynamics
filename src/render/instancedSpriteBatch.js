@@ -21,9 +21,9 @@ import {
   BufferUsage,
   State,
   Texture,
-  TextureSource,
   UniformGroup,
 } from '../vendor/pixi.min.js';
+import { rgba32FloatSource } from './dataTexture.js';
 
 import {
   instancedSpriteGpuProgram,
@@ -465,18 +465,7 @@ const _dummyLut = { gpu: null, gl: null };
 export function dummyLutSource(useWebGpu) {
   const key = useWebGpu ? 'gpu' : 'gl';
   if (_dummyLut[key]) return _dummyLut[key];
-  const source = TextureSource.from({
-    resource: packTextureLutRgba(null, 1),
-    width: textureLutLayout(1).width,
-    height: 1,
-    format: 'rgba32float',
-    scaleMode: 'nearest',
-    addressMode: 'clamp-to-edge',
-    autoGenerateMipmaps: false,
-  });
-  source.uploadMethodId = useWebGpu ? 'external' : 'unknown';
-  _dummyLut[key] = source;
-  return source;
+  return (_dummyLut[key] = rgba32FloatSource(packTextureLutRgba(null, 1), textureLutLayout(1).width, 1, useWebGpu));
 }
 
 /**

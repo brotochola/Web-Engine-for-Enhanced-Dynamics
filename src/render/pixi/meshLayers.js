@@ -23,7 +23,6 @@ import {
   rewrittenPastRow,
 } from '../meshCornersClient.js';
 import { MeshUvFillBatch } from '../meshUvFillBatch.js';
-import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
 const PIXI = Object.freeze({ RenderTexture, Sprite });
@@ -154,14 +153,7 @@ export class PixiMeshLayers {
     const src = batch?._poseSource;
     const pose = batch?.poseTable;
     if (!src || !pose) return;
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (renderer) {
-        writeRgba32Float(renderer, src, pose, batch._poseWidth, batch._poseHeight, label);
-      }
-    } else {
-      this.worker._uploadRgba32FloatGl(src, pose, batch._poseWidth, batch._poseHeight);
-    }
+    this.worker.uploadRgba32Float(src, pose, batch._poseWidth, batch._poseHeight, label);
   }
 
   /**

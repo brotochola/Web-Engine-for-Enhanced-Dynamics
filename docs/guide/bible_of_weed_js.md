@@ -1662,10 +1662,11 @@ onSpawned() {
   this.setSpritesheet('cornerHouse');
   this.setAnimation('cornerHouse');
   this.collider.fitToFootprint();   // one convex polygon: the footprint's hull, at most 8 vertices
+  // or: this.collider.fitToFootprint({ concave: true });  // the exact outline (an L, a bay), in convex pieces
 }
 ```
 
-It is one call, never automatic, and like `fitToSprite` it reads the sprite as it is: call it after the anchor and the scale (a flip mirrors it). The polygon sits under the drawing on the floor of the camera the picture was drawn for (its `artCamera`), even when the scene's camera is another, and the collider's offset becomes 0. A concave plan (an L, a bay) gets its convex hull. A frame without a footprint returns `false`, warns once and leaves the collider as it was. Its first frame is read, as `fitToSprite`'s: an entity whose frame turns (a `DirectionalSprite`, each direction an animation of its own) calls it again in `onDirectionChanged`, because the floor is foreshortened and a footprint cannot be turned by the body's angle. The static form is `Collider.fitToFootprint(i)`.
+It is one call, never automatic, and like `fitToSprite` it reads the sprite as it is: call it after the anchor and the scale (a flip mirrors it). The polygon sits under the drawing on the floor of the camera the picture was drawn for (its `artCamera`), even when the scene's camera is another, and the collider's offset becomes 0. A concave plan (an L, a bay) gets its convex hull by default; `{ concave: true }` keeps the exact outline as convex pieces of the one body (its triangles merged while a piece stays convex and within 8 vertices: the corner house's 14 triangles are 4 pieces). The pieces are slots of `physics.maxFixturePoolSize` (0 by default): with no room it keeps the convex polygon and warns with the number of slots it needed. An inferred plan's back is a guess (the picture does not show it), so exact pieces pay most on a render's footprint or one corrected by hand. A frame without a footprint returns `false`, warns once and leaves the collider as it was. Its first frame is read, as `fitToSprite`'s: an entity whose frame turns (a `DirectionalSprite`, each direction an animation of its own) calls it again in `onDirectionChanged`, because the floor is foreshortened and a footprint cannot be turned by the body's angle. The static form is `Collider.fitToFootprint(i)`.
 
 ### Which sprite it shows (`hasSprite`, `getSpritesheetName`, `getAnimationName`, `getAnimationFrame`, `isAnimation`)
 

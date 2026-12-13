@@ -25,7 +25,7 @@ import { packMapsTable } from '../mapsTable.js';
 import { setTwinFormat } from '../twinTexel.js';
 import { twinLevelsSource } from '../twinLevels.js';
 import { atlasPagesSource, whiteAtlasSource } from '../atlasPages.js';
-import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
+import { rgba32FloatSource } from '../dataTexture.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
 const PIXI = Object.freeze({ ImageSource, Rectangle, Texture, TextureSource });
@@ -358,16 +358,7 @@ export class PixiAssets {
     this.texLutHeight = layout.height;
     const rgba = packTextureLutRgba(this.texLut, Math.max(1, this.texLutCount), undefined, additive, this._framePages());
     this.texLutRgba = rgba;
-    this.texLutSource = PIXI.TextureSource.from({
-      resource: rgba,
-      width: layout.width,
-      height: layout.height,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.texLutSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.texLutSource = rgba32FloatSource(rgba, layout.width, layout.height, this.worker._useWebGpu);
     this.texLutNeedsGpuUpload = true;
     this.uploadTexLutTexture();
     this.rebuildGpuAnimStartLookup();
@@ -397,16 +388,7 @@ export class PixiAssets {
     if (this.footSource !== null && this.footRows === height) return;
     this.footRows = height;
     const old = this.footSource;
-    this.footSource = PIXI.TextureSource.from({
-      resource: data,
-      width: FOOTPRINT_TEXELS,
-      height,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.footSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.footSource = rgba32FloatSource(data, FOOTPRINT_TEXELS, height, this.worker._useWebGpu);
     // Never unloaded by Pixi's texture GC while bound (writeRgba32Float pins it too, but only when it makes the texture).
     this.footSource.autoGarbageCollect = false;
     this.worker.shadowMaps.pointFootPrograms();
@@ -437,16 +419,7 @@ export class PixiAssets {
     this.latheWidth = width;
     this.latheHeight = height;
     const old = this.latheSource;
-    this.latheSource = TextureSource.from({
-      resource: data,
-      width,
-      height,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.latheSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.latheSource = rgba32FloatSource(data, width, height, this.worker._useWebGpu);
     this.latheSource.autoGarbageCollect = false;
     if (old !== null) {
       this.worker.latheCasters.pointLathePrograms();
@@ -487,16 +460,7 @@ export class PixiAssets {
     this.mapsTableWidth = packed.width;
     this.mapsTableHeight = packed.height;
     const old = this.mapsTableSource;
-    this.mapsTableSource = PIXI.TextureSource.from({
-      resource: packed.data,
-      width: packed.width,
-      height: packed.height,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.mapsTableSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.mapsTableSource = rgba32FloatSource(packed.data, packed.width, packed.height, this.worker._useWebGpu);
     this.mapsTableSource.autoGarbageCollect = false;
     this.worker.shadowMaps.pointMapsTablePrograms();
     if (old !== null) old.destroy();
@@ -534,30 +498,13 @@ export class PixiAssets {
     const source = this.texLutSource;
     const data = this.texLutRgba;
     if (!source || !data) return;
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (!renderer?.gpu?.device) return;
-      writeRgba32Float(
-        renderer,
-        source,
-        data,
-        this.texLutWidth,
-        this.texLutHeight,
-        'weed-tex-lut'
-      );
-      if (this.footSource) writeRgba32Float(renderer, this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows, 'weed-footprints');
-      if (this.latheSource) writeRgba32Float(renderer, this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight, 'weed-lathes');
-      if (this.mapsTableSource) {
-        writeRgba32Float(renderer, this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight, 'weed-maps-table');
-      }
-      this.texLutNeedsGpuUpload = false;
-      return;
-    }
-    this.worker._uploadRgba32FloatGl(source, data, this.texLutWidth, this.texLutHeight);
-    if (this.footSource) this.worker._uploadRgba32FloatGl(this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows);
-    if (this.latheSource) this.worker._uploadRgba32FloatGl(this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight);
+    const worker = this.worker;
+    // WebGPU before its device: nothing goes up, and the flag stays for the next try.
+    if (!worker.uploadRgba32Float(source, data, this.texLutWidth, this.texLutHeight, 'weed-tex-lut')) return;
+    if (this.footSource) worker.uploadRgba32Float(this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows, 'weed-footprints');
+    if (this.latheSource) worker.uploadRgba32Float(this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight, 'weed-lathes');
     if (this.mapsTableSource) {
-      this.worker._uploadRgba32FloatGl(this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight);
+      worker.uploadRgba32Float(this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight, 'weed-maps-table');
     }
     this.texLutNeedsGpuUpload = false;
   }
@@ -573,28 +520,13 @@ export class PixiAssets {
     this.gpuAnimStartRgba = packed.data;
     this.gpuAnimStartWidth = packed.width;
     this.gpuAnimStartHeight = packed.height;
-    this.gpuAnimStartSource = PIXI.TextureSource.from({
-      resource: packed.data,
-      width: packed.width,
-      height: packed.height,
-      format: 'rgba32float',
-      scaleMode: 'nearest',
-      addressMode: 'clamp-to-edge',
-      autoGenerateMipmaps: false,
-    });
-    this.gpuAnimStartSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+    this.gpuAnimStartSource = rgba32FloatSource(packed.data, packed.width, packed.height, this.worker._useWebGpu);
     this._uploadGpuAnimStartLookup();
   }
 
   _uploadGpuAnimStartLookup() {
     const source = this.gpuAnimStartSource;
     if (!source) return;
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (!renderer?.gpu?.device) return;
-      writeRgba32Float(renderer, source, this.gpuAnimStartRgba, this.gpuAnimStartWidth, this.gpuAnimStartHeight, 'weed-gpu-anim-start');
-      return;
-    }
-    this.worker._uploadRgba32FloatGl(source, this.gpuAnimStartRgba, this.gpuAnimStartWidth, this.gpuAnimStartHeight);
+    this.worker.uploadRgba32Float(source, this.gpuAnimStartRgba, this.gpuAnimStartWidth, this.gpuAnimStartHeight, 'weed-gpu-anim-start');
   }
 }

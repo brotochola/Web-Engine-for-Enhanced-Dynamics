@@ -29486,7 +29486,7 @@
       "id": "N-568",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "fitToFootprint({ concave: true }): a concave plan (an L, a bay) as a compound body, its outline triangulated and the triangles merged into convex pieces",
       "aliases": [
@@ -29496,8 +29496,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-568"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2630"
+      ],
+      "result": "Built: the corner house's 14 triangles merged to 4 pieces; exact cover, no catching at the seams in Box2D",
       "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER."
     },
@@ -54629,6 +54631,20 @@
       "text": "**N-500 fixed (reopened by the owner 2026-12-13): a keyed frame that gives the entity batch no rows now moves the keyed header's DRAWN, as a frame drawn does.** Before, the custom layers' and glows' marks counted from the last frame an entity drew, so their changed rows were marked and packed again every frame until one did. Commit 180c2651, branch claude/n500-empty-queue-drawn.\n\n- `InstancedSpriteBatch.keyedEmptyFrame()`: an owner (keyed, not a follower) with a frame of no rows stores DRAWN = keyedFrame through `_keyedDrawnNow`. This covers an empty entities queue, and an entity list with no rows (a frame of glow rows only). It does nothing while the batch waits for an all-marked frame (SINCE not 0) or when its marks count from past what its statics hold. A frame with rows answers those as before. An empty all-marked frame answers the ask.\n- Callers: `upload` when `_beginUpload` has no frame (Pixi pack mode), and pixiWorker's pre-render pack branch for a frame with no sprite rows (`packedN === 0`), which now sets keyedFrame and keyedBuffer first.\n- Why it is safe: nothing of the entity batch is sent in such a frame. A key that changed meanwhile is marked when it enters a queue again, because N-238 counts a key missing from the queue frame before as changed.\n\nTests: two new cases in keyedLayerBatches.test.js. Both fail before the fix and pass after. (1) DRAWN moves on through three frames with the entities queue empty and the layer drawing keyed, then through an empty list, pre-render mode's call, and never from a follower. (2) An empty frame leaves an all-marked ask standing until the frame asked for, then answers it. Node 4787/4788; the one failure is waitMeterParity's timing test under load, which passes alone. Demos 223/223.\n\nNo speed claim (no real scene has custom layers with an empty entities queue, R-2261). Nothing for the PC beyond the usual captures if a layer scene is run: customLayerStressScene with no entities should send nothing on still frames.",
       "commits": [
         "180c2651"
+      ]
+    },
+    {
+      "id": "R-2630",
+      "date": "2026-12-13",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "fitToFootprint({ concave: true }): concave plans as merged convex pieces",
+      "verdict": "kept",
+      "text": "fitToFootprint({ concave: true }) built (FOOTPRINT_COLLIDER_PLAN.md step 3). cleanOutline drops repeated and collinear vertices; convexPieces ear-clips (meshTriangulate.js) and merges neighbouring triangles while the piece stays convex and within 8 vertices (Hertel-Mehlhorn's greedy pass); the collider takes them through replacePolygonsFlat (physics.maxFixturePoolSize), a convex outline stays one makePolygon. The merge is kept: the corner house's inferred plan 14 triangles to 4 pieces, an L 2, a U 3. Tests (Node): exact cover without overlap of an L, a U, a comb, two stars and the corner house, both windings (areas to 1e-4, a grid of points each in exactly one piece); a pool of 0 or 1 keeps the convex hull and warns \"needs 2 slots\"; in the shipped Box2D a box pushed along each wall of the L past its seam keeps 90 % of its speed. Off the hot path: no speed sitting. Kept. FOR THE PC: the demo with ?concave=1 and the physics view: the corner house's bays as pieces, walkers entering the bays.",
+      "commits": [
+        "2f7b05309",
+        "b6dd6f75a",
+        "3763f9d35"
       ]
     }
   ],
