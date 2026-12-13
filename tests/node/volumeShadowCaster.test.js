@@ -47,6 +47,10 @@ function volume(index, ownMesh = true) {
       VolumeShadowCaster.addLevel(index, ownMesh, ...args);
       return v;
     },
+    addBox(...args) {
+      VolumeShadowCaster.addBox(index, ownMesh, ...args);
+      return v;
+    },
     setHull(...args) {
       VolumeShadowCaster.setHull(index, ownMesh, ...args);
       return v;
@@ -163,6 +167,52 @@ test('setBox replaces the volume; addLevel on nothing starts one; clear leaves n
   assert.equal(mesh(1).n, 8);
   v.clear();
   assert.equal(MeshGeometry.vertOffset[1], -1);
+});
+
+test('DX-ADDBOX: addBox adds setBox\'s box from its bottom to its top, as the same addLevel would', () => {
+  volume(1).setBox(100, 40, 30).addBox(20, 10, 30, 50, { offsetX: 25, offsetY: -5, topScale: 0.5 });
+  const byBox = mesh(1);
+  volume(2).setBox(100, 40, 30).addLevel([15, -10, 35, -10, 35, 0, 15, 0], 30, 50, [20, -7.5, 30, -7.5, 30, -2.5, 20, -2.5]);
+  assert.deepEqual(byBox, mesh(2));
+  assert.equal(byBox.n, 16, 'the house\'s 8 corners kept, the tower\'s 8 after them');
+  assert.deepEqual(byBox.heights.slice(8), [30, 30, 30, 30, 50, 50, 50, 50]);
+  assert.ok(byBox.indices.slice(30).every((c) => c >= 8), 'the tower uses its own corners');
+});
+
+test('DX-ADDBOX: addBox on nothing starts a volume; two boxes side by side; setBox after replaces them', () => {
+  const v = volume(3, false);
+  v.addBox(10, 10, 0, 20);
+  assert.equal(holdsVolume(3), true);
+  assert.equal(MeshRenderer.active[3], 0, 'the row comes on once the entity is live');
+  v.addBox(10, 10, 0, 40, { offsetX: 10 });
+  const { n, heights, xy } = mesh(3);
+  assert.equal(n, 16);
+  assert.deepEqual(heights.slice(12), [40, 40, 40, 40]);
+  assert.deepEqual(xy.slice(16, 18), [5, -5]);
+  v.setBox(10, 10, 10);
+  assert.equal(mesh(3).n, 8);
+});
+
+test('DX-ADDBOX: addBox refuses a box with no size, a top at or under its bottom, or a NaN, and keeps the volume', () => {
+  const v = volume(1).setBox(10, 10, 10);
+  const seen = warnings(() => {
+    v.addBox(0, 10, 10, 20);
+    v.addBox(10, 10, 20, 20);
+    v.addBox(10, 10, NaN, 20);
+    v.addBox(10, 10, 0, 20, { topScale: -1 });
+  });
+  assert.equal(mesh(1).n, 8, 'the box it had');
+  assert.equal(seen.length, 3, 'a size, a NaN and a topScale: each kind warned once');
+  for (const m of seen) assert.match(m, /addBox/);
+});
+
+test('DX-ADDBOX: an arena with no room for one more box leaves the volume as it was', () => {
+  setup({ verts: 12, indices: 64 });
+  const v = volume(1).setBox(10, 10, 10);
+  const seen = warnings(() => v.addBox(4, 4, 10, 20));
+  assert.ok(seen.length >= 1, 'the arena says it is full');
+  assert.equal(mesh(1).n, 8);
+  assert.equal(holdsVolume(1), true);
 });
 
 test('setHull: heights in the U column, no face on the floor, no point left inside', () => {
