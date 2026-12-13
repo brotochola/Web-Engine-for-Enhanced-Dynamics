@@ -6,6 +6,7 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { GPU_ANIM_LUT_WIDTH, GpuParticleLayerBatch, packAnimStartLookup } from '../../src/render/gpuParticleBatch.js';
+import { GpuParticleEnds } from '../../src/render/gpuParticleEnds.js';
 import { GpuRingArray, RECIPES_SHAPE, RingTextures, WORDS_SHAPE, texRangeGl } from '../../src/render/gpuRingArray.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
@@ -39,9 +40,10 @@ function setup(opts = {}, maxParticles = 128) {
   new Float32Array(shared, 0, 1)[0] = 1;
   Time.bind(shared);
   globalThis.rng = seededRandom(7, 'gpu-batch');
+  const ends = new GpuParticleEnds(null, null); // gpuParticleEnds.test.js holds its texture
   const batch = new GpuParticleLayerBatch({
     info: GpuParticles.layerOf('smoke'), textures: null, shaders: SHADERS, atlasSource: Texture.WHITE.source,
-    lutSource: Texture.WHITE.source, animStartSource: Texture.WHITE.source, blendMode: 'normal', ...opts,
+    lutSource: Texture.WHITE.source, animStartSource: Texture.WHITE.source, blendMode: 'normal', ends, ...opts,
   });
   const clock = new Float64Array(1);
   return {
@@ -53,6 +55,7 @@ function setup(opts = {}, maxParticles = 128) {
     },
     restore() {
       batch.destroy();
+      ends.destroy();
       GpuParticles.reset();
       Layer.reset();
       Time.unbind();
