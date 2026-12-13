@@ -26451,14 +26451,15 @@
       "records": [
         "R-2495",
         "R-2497",
-        "R-2623"
+        "R-2623",
+        "R-2624"
       ],
       "result": "",
       "next": "LW-0 done again on 2026-12-12 (R-2497): by the plan's rule a lighting worker pays (2.8 ms of lighting work a frame at lighting.updateInterval 1, 1.3 ms at 2, in Predator light3d by night; Pixi draws the previous queue on 39-45 % of frames). But most of those late queues come from Pixi's queue wait giving up for 120 frames after one timeout (E-198), not from the lighting work. Cheaper first step, before LW-1: change that give-up (shorter, or per-frame), judged by INPUT_LAG_MS and Pixi's frames without a wait. The owner decides which goes first.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "parked",
       "date": "2026-11-28",
       "title": "The CPU light and shadow work in a lighting worker of its own, beside pre-render: pre-render's shadow rows, stamp, lamp frames and walls' sweep, and Pixi's light data, light tiles, lamps' map layout and light splats; half of it can start with the frame, the shadows wait only for pre-render's emit, and Pixi draws its sprites while the worker finishes",
       "statusText": "proposed 2026-11-28 by the owner (a worker of its own, in parallel with pre-render, taking work off both); the plan is a reading of the code and the register, nothing measured for it yet"
@@ -54522,6 +54523,15 @@
       "title": "Step 0: Pixi's queue wait off 2 frames after a timeout, not 120",
       "verdict": "kept-hygiene",
       "text": "Step 0 before LW-1, done on main: Pixi's queue wait, after a timeout, is off for 2 frames, doubling on each timeout in a row up to 120 (was always 120).\nABAB 4 pairs, Predator crowd=2.5 light3d=1 hour=22 (night), --input-every 50, installed Chrome on the GTX 1650, 2026-12-13: Pixi waited for this vsync's queue on 2197 of 2401 frames (91.5 %) -> 2399 of 2400 (99.9 %). Input lag (mean per pair) 11.9/11.5/12.2/16.6 -> 13.6/11.8/12.8/11.4 ms: neutral. Every worker neutral, all below the 6 ms floor (renderer 2.41 -> 2.45, pre-render 3.76 -> 3.78), 60 fps both. Today's night run had fewer give-ups than LW-0's (8.5 % frames without a wait, not 39-45 %), so the lag change is small here. Next: LW-1 (a renderer count of timed-out waits, the ?lightingOwnWorker= knob), then the worker."
+    },
+    {
+      "id": "R-2624",
+      "date": "2026-12-12",
+      "time": "22:26",
+      "timeFrom": "recorded",
+      "title": "LW-0's light scenes: 0.06-0.37 ms of lighting work; parked after step 0",
+      "verdict": "parked",
+      "text": "LW-0's light scenes, measured 2026-12-13 after step 0 (headed installed Chrome, GTX 1650, --src, detailed stats, 10 s warm-up, 10 s measured):\n- lampShadowStressScene lampShadows=map lamps=48 walkers=2000: pre-render 2.38 ms STEP (1.94 of it waiting), SHADOW_Q_MS 0.15; Pixi SHADOWS_MS 0.10, LIGHTS_MS 0.01. Slowest worker: renderer 2.84.\n- sunShadowMapStressScene lamps=48 hour=22: pre-render 0.86, SHADOW_Q_MS 0.37; Pixi SHADOWS_MS 0.20. Slowest: renderer 1.49.\n- spotLightStressScene cars=200 props=2000 shadowLights=200: pre-render 0.87, SHADOW_Q_MS 0.06; Pixi 0.03. Slowest: renderer 1.56.\nVerdict by the plan's rule: park. No light scene has pre-render as its slowest worker or 2 ms of lighting work; Predator light3d by night has 2.8 ms only at lighting.updateInterval 1, 1.3 ms at the default 2, and pre-render is not its slowest worker (spatial 6.0, pre-render 3.8 in step 0's sitting). The other half of the rule, late queues, came from the 120-frame give-up, fixed by step 0 (Pixi waits on 99.9 % of frames). Reopen when a scene shows pre-render as the slowest worker with its lighting work at 2 ms or more."
     }
   ],
   "leads": [
