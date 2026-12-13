@@ -1,20 +1,18 @@
 // E-76 W11: the mesh corner rewrite kernel (wasm/meshCorners.c, through the client's rewriteCornersWasm)
 // against the JS rewrite Pixi shipped (tests/reference/meshCorners.mjs), in one memory that starts with the MeshGeometry block as the
 // product's mesh memory does. Random frames are written straight into the columns, so they reach what the
-// MeshRenderer API never makes: fans and index lists, with and without the UV batch's corners, generations
-// equal and not, entities with no mesh, ids past the geometry columns, past the generations and past 2^31
-// (negative as int32), drawn generations shorter than the captured ones, runs a triangle short or long, runs
-// of one entity split in two, meshes under 3 vertices, corner indices past the mesh, spans that run past the
-// vertex or index column (undefined reads: NaN corners, index 0), strides that overlap rows, no UV columns,
-// the live generations instead of a capture, and empty calls. E-118: the UV generations too, absent, live or
-// captured, short or long, moved with the vertex generation, without it, or not at all. Corners hold NaN with
+// MeshRenderer API never makes: fans and index lists, generations equal and not, entities with no mesh, ids past the
+// geometry columns, past the generations and past 2^31 (negative as int32), drawn generations shorter than the
+// captured ones, runs a triangle short or long, runs of one entity split in two, meshes under 3 vertices, corner
+// indices past the mesh, spans that run past the vertex or index column (undefined reads: NaN corners, index 0),
+// strides that overlap rows, the live generations instead of a capture, and empty calls. Corners hold NaN with
 // payloads, both zeros, infinities and subnormals. Each frame: the same return code, and every word of the row
 // region (the corners and the pose, paint and depth words the rewrite must leave alone) bit for bit.
 // Signaling NaNs are left out: V8 quiets them on some JS tiers and not others, and the API stores finite values.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { COLLIDER_FILL_FLOATS, MESH_UV_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
+import { COLLIDER_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { rewriteCornersWasm } from '../../src/render/meshCornersClient.js';
 import { MESH_CORNER_VARIANTS, setupMeshCornersKernel } from '../bench/meshCornersWasmMicrobench.mjs';
@@ -22,14 +20,11 @@ import { E, FRAMES, GEN_ROOM, I, V, frameCall, rng, setup, viewsOf, writeGeometr
 
 /**
  * What the JS should do with this frame, run by run, in its order: the return code and the branches taken,
- * for the coverage tally. Checked against the JS's own code, so a mirror that drifts fails loudly. `uvGen`
- * is the UV generation array the call resolves (captured or live), null for none.
+ * for the coverage tally. Checked against the JS's own code, so a mirror that drifts fails loudly.
  */
-function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
+function expected(s, n, gen, last, tally) {
   const g = s.geom;
   const ent = s.entity;
-  const uvOn = step >= MESH_UV_FILL_FLOATS && !!views.meshUvU && !!views.meshUvV;
-  const uvG = uvOn && lastUv ? uvGen : null;
   let k = 0;
   while (k < n) {
     const id = ent[k];
@@ -42,14 +37,11 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
     else if (i >= gen.length) tally.pastGen++;
     else if (i >= last.length) tally.lastShort++;
     const vertDirty = i >= 0 && i < gen.length && gen[i] !== (i < last.length ? last[i] : 0);
-    const uvDirty = uvG !== null && i >= 0 && i < uvG.length && uvG[i] !== (i < lastUv.length ? lastUv[i] : 0);
-    if (uvG !== null && i >= 0 && i < uvG.length && i >= lastUv.length) tally.lastUvShort++;
     k = end;
-    if (!vertDirty && !uvDirty) {
+    if (!vertDirty) {
       if (i >= 0 && i < gen.length) tally.clean++;
       continue;
     }
-    if (!vertDirty) tally.uvOnly++;
     if (i >= E) {
       tally.pastGeometry++;
       return -1;
@@ -70,7 +62,6 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
       tally.underThree++;
       return -1;
     }
-    const uvRun = uvOn && (uvG === null || uvDirty);
     const pastVerts = vOff + vN > V;
     if (iAt >= 0) {
       const pastIndices = iAt + 3 * run > I;
@@ -82,14 +73,13 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
           return -1;
         }
       }
-      tally[uvRun ? 'indexedUv' : 'indexed']++;
+      tally.indexed++;
       if (pastIndices) tally.pastIndices++;
       if (pastVerts) tally.pastVerts++;
     } else {
-      tally[uvRun ? 'fanUv' : 'fan']++;
+      tally.fan++;
       if (pastVerts) tally.pastVerts++;
     }
-    if (uvOn && uvG !== null) tally[uvDirty ? 'uvWritten' : 'uvSkipped']++;
   }
   return n > 0 ? 1 : 0;
 }
@@ -99,22 +89,19 @@ test('the corner kernel writes what rewriteExplicitMeshCorners writes, frame aft
   const r = rng(0x3e5c);
   const tally = {
     clean: 0, negative: 0, pastGen: 0, lastShort: 0, pastGeometry: 0, noMesh: 0, need: 0, underThree: 0, badIndex: 0,
-    fan: 0, fanUv: 0, indexed: 0, indexedUv: 0, pastVerts: 0, pastIndices: 0, longRun: 0,
-    uvOnly: 0, uvWritten: 0, uvSkipped: 0, lastUvShort: 0,
+    fan: 0, indexed: 0, pastVerts: 0, pastIndices: 0, longRun: 0,
   };
   const codes = { 0: 0, 1: 0, '-1': 0 };
-  const uvCalls = { none: 0, live: 0, captured: 0 };
   const pattern = new Uint32Array(s.outWords.length);
   for (let k = 0; k < FRAMES; k++) {
-    const { mode, n, views, stride, last, genNow, lastUvGen, uvGenNow, uvKind, step, gen, uvSource } = frameCall(r, s, k, pattern);
-    uvCalls[uvKind]++;
+    const { mode, n, views, stride, last, genNow, step, gen } = frameCall(r, s, k, pattern);
 
     s.outWords.set(pattern);
-    const jsCode = rewriteExplicitMeshCorners(s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+    const jsCode = rewriteExplicitMeshCorners(s.out, n, s.entity, views, stride, last, genNow);
     const jsWords = s.outWords.slice();
-    assert.equal(expected(s, views, n, step, gen, last, uvSource, lastUvGen, tally), jsCode, `frame ${k} (mode ${mode}): the test's mirror of the JS`);
+    assert.equal(expected(s, n, gen, last, tally), jsCode, `frame ${k} (mode ${mode}): the test's mirror of the JS`);
     s.outWords.set(pattern);
-    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow);
     assert.equal(code, jsCode, `frame ${k} (mode ${mode}, ${n} instances, stride ${stride}): return code`);
     const at = s.outWords.findIndex((w, q) => w !== jsWords[q]);
     assert.equal(at, -1, `frame ${k} (mode ${mode}, stride ${stride}): rows differ at word ${at} (row ${Math.floor(at / step)}, float ${at % step}): kernel 0x${(s.outWords[at] >>> 0).toString(16)}, JS 0x${(jsWords[at] >>> 0).toString(16)}`);
@@ -122,8 +109,7 @@ test('the corner kernel writes what rewriteExplicitMeshCorners writes, frame aft
   }
   for (const [branch, hits] of Object.entries(tally)) assert.ok(hits > 0, `no frame reached ${branch}`);
   for (const [code, hits] of Object.entries(codes)) assert.ok(hits > 0, `no frame returned ${code}`);
-  for (const [kind, hits] of Object.entries(uvCalls)) assert.ok(hits > 0, `no frame called with ${kind} UV generations`);
-  t.diagnostic(`${FRAMES} frames; codes ${JSON.stringify(codes)}; UV generations ${JSON.stringify(uvCalls)}; runs ${JSON.stringify(tally)}`);
+  t.diagnostic(`${FRAMES} frames; codes ${JSON.stringify(codes)}; runs ${JSON.stringify(tally)}`);
 });
 
 test('a call the kernel cannot take is an error, and an empty one returns 0', async () => {
@@ -139,22 +125,17 @@ test('a call the kernel cannot take is an error, and an empty one returns 0', as
   const cannot = /meshCorners: a call the kernel cannot take/;
   const calls = s.b.calls;
   const outside = new Float32Array(s.out.length);
-  assert.throws(() => rewriteCornersWasm(s.b, outside, n, s.entity, views, MESH_UV_FILL_FLOATS, last, gen), cannot, 'rows outside the memory');
+  assert.throws(() => rewriteCornersWasm(s.b, outside, n, s.entity, views, COLLIDER_FILL_FLOATS, last, gen), cannot, 'rows outside the memory');
   const copied = { ...views, meshVertexX: new Float32Array(s.geom.vertexX) };
-  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, copied, MESH_UV_FILL_FLOATS, last, gen), cannot, 'vertices other than the bound column');
+  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, copied, COLLIDER_FILL_FLOATS, last, gen), cannot, 'vertices other than the bound column');
   assert.throws(() => rewriteCornersWasm(s.b, s.out, s.entity.length + 1, s.entity, views, COLLIDER_FILL_FLOATS, last, gen), cannot, 'a count past the instance list');
-  // E-118: UV generations the kernel cannot read.
-  const uvGen = s.uvGen.subarray(0, E);
-  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, views, MESH_UV_FILL_FLOATS, last, gen, new Uint32Array(E), uvGen), cannot, 'drawn UV generations outside the memory');
-  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, views, MESH_UV_FILL_FLOATS, last, gen, s.lastUv.subarray(0, E), new Uint32Array(s.buffer, 0, E)), cannot, 'UV generations at byte 0, which the table reads as none');
-  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, views, MESH_UV_FILL_FLOATS, last, gen, s.lastUv.subarray(0, E), Array.from(uvGen)), cannot, 'UV generations that are not a Uint32Array');
+  assert.throws(() => rewriteCornersWasm(s.b, s.out, n, s.entity, views, COLLIDER_FILL_FLOATS, new Uint32Array(E), gen), cannot, 'drawn generations outside the memory');
   assert.equal(s.b.calls, calls, 'none of them reached the kernel');
-  // On the fill batch the UV generations are not read, so they cannot stop the call.
-  rewriteCornersWasm(s.b, s.out, n, s.entity, views, COLLIDER_FILL_FLOATS, last, gen, new Uint32Array(E), uvGen);
-  assert.equal(s.b.calls, calls + 1, 'the fill batch ignores them');
   assert.equal(rewriteCornersWasm(s.b, s.out, 0, s.entity, views, COLLIDER_FILL_FLOATS, last, gen), 0);
   assert.equal(rewriteCornersWasm(s.b, s.out, n, s.entity, { ...views, meshVertGen: null }, COLLIDER_FILL_FLOATS, last, null), 0);
-  assert.equal(s.b.calls, calls + 1, 'the early returns never reach the kernel');
+  assert.equal(s.b.calls, calls, 'the early returns never reach the kernel');
+  rewriteCornersWasm(s.b, s.out, n, s.entity, views, COLLIDER_FILL_FLOATS, last, gen);
+  assert.equal(s.b.calls, calls + 1, "a call it can take reaches it");
 });
 
 test('the bench scene hashes the same through every variant', async () => {

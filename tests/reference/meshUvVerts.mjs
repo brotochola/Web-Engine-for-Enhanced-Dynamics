@@ -11,7 +11,8 @@ import { MESH_UV_VERT_FLOATS } from '../../src/render/colliderFillBatch.js';
  * not move, E-118), its reach in every record (the square root of the largest x * x + y * y, as the pack computes it),
  * and its triangles' indices (MeshGeometry's, or its fan's, plus the run's first record) at its span. -1 when the records
  * or the triangles no longer match the mesh (the checks of rewrite_verts, in its order, all made before a run is
- * written). `lastUvGen` and `uvGenNow` as rewriteExplicitMeshCorners takes them.
+ * written). `lastUvGen`: the UV generations last drawn (null: none, every rewritten record stores its UVs); `uvGenNow`: the
+ * copy taken with genNow (the live MeshGeometry.uvGen without it).
  * @returns {{ result: number, firstRow: number, pastRow: number, firstIndex: number, pastIndex: number }} result 1
  *   done, -1 repack, 0 nothing to do; the records and the indices written (first >= past: none; firstIndex starts at
  *   0xffffffff)

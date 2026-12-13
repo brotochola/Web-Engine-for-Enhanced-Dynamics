@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MESH_UV_FILL_FLOATS, MESH_UV_VERT_FLOATS, COLLIDER_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
+import { MESH_UV_VERT_FLOATS, COLLIDER_FILL_FLOATS } from '../../src/render/colliderFillBatch.js';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 import { bindMeshCorners, rewriteCornersWasm } from '../../src/render/meshCornersClient.js';
@@ -56,11 +56,9 @@ test('a 16-bit arena binds rewrite_corners, a 32-bit one rewrite_corners_u32, an
  * What the JS should do with this frame, run by run (meshCornersWasm.test.js's mirror, over the arena's own
  * capacities and with the counts and indices read as the JS reads them, `| 0`), and the branches it takes.
  */
-function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
+function expected(s, n, gen, last, tally) {
   const g = s.geom;
   const ent = s.entity;
-  const uvOn = step >= MESH_UV_FILL_FLOATS && !!views.meshUvU && !!views.meshUvV;
-  const uvG = uvOn && lastUv ? uvGen : null;
   let k = 0;
   while (k < n) {
     const id = ent[k];
@@ -70,9 +68,8 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
     const run = end - k;
     if (i < 0) tally.negative++;
     const vertDirty = i >= 0 && i < gen.length && gen[i] !== (i < last.length ? last[i] : 0);
-    const uvDirty = uvG !== null && i >= 0 && i < uvG.length && uvG[i] !== (i < lastUv.length ? lastUv[i] : 0);
     k = end;
-    if (!vertDirty && !uvDirty) continue;
+    if (!vertDirty) continue;
     if (i >= E) {
       tally.pastGeometry++;
       return -1;
@@ -92,7 +89,6 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
       tally.underThree++;
       return -1;
     }
-    const uvRun = uvOn && (uvG === null || uvDirty);
     const pastVerts = vOff + vN > s.V;
     if (iAt >= 0) {
       let high = false;
@@ -106,11 +102,11 @@ function expected(s, views, n, step, gen, last, uvGen, lastUv, tally) {
         }
         if (ix > 65535) high = true;
       }
-      tally[uvRun ? 'indexedUv' : 'indexed']++;
+      tally.indexed++;
       if (iAt + 3 * run > s.I) tally.pastIndices++;
       if (high) tally.highIndex++;
     } else {
-      tally[uvRun ? 'fanUv' : 'fan']++;
+      tally.fan++;
     }
     if (vN > 65535) tally.bigMesh++;
     if (pastVerts) tally.pastVerts++;
@@ -125,18 +121,18 @@ async function compareFrames(opts, frames, seed, mustReach) {
   const r = rng(seed);
   const tally = {
     negative: 0, pastGeometry: 0, need: 0, underThree: 0, badIndex: 0, wideBadIndex: 0, hugeCount: 0,
-    fan: 0, fanUv: 0, indexed: 0, indexedUv: 0, pastVerts: 0, pastIndices: 0, highIndex: 0, bigMesh: 0,
+    fan: 0, indexed: 0, pastVerts: 0, pastIndices: 0, highIndex: 0, bigMesh: 0,
   };
   const codes = { 0: 0, 1: 0, '-1': 0 };
   const pattern = new Uint32Array(s.outWords.length);
   for (let k = 0; k < frames; k++) {
-    const { mode, n, views, stride, last, genNow, lastUvGen, uvGenNow, step, gen, uvSource } = frameCall(r, s, k, pattern);
+    const { mode, n, views, stride, last, genNow, gen } = frameCall(r, s, k, pattern);
     s.outWords.set(pattern);
-    const jsCode = rewriteExplicitMeshCorners(s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+    const jsCode = rewriteExplicitMeshCorners(s.out, n, s.entity, views, stride, last, genNow);
     const jsWords = s.outWords.slice();
-    assert.equal(expected(s, views, n, step, gen, last, uvSource, lastUvGen, tally), jsCode, `frame ${k} (mode ${mode}): the test's mirror of the JS`);
+    assert.equal(expected(s, n, gen, last, tally), jsCode, `frame ${k} (mode ${mode}): the test's mirror of the JS`);
     s.outWords.set(pattern);
-    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow);
     assert.equal(code, jsCode, `frame ${k} (mode ${mode}, ${n} instances, stride ${stride}): return code`);
     const at = s.outWords.findIndex((w, q) => w !== jsWords[q]);
     assert.equal(at, -1, `frame ${k} (mode ${mode}, stride ${stride}): word ${at}: kernel 0x${(s.outWords[at] >>> 0).toString(16)}, JS 0x${(jsWords[at] >>> 0).toString(16)}`);
@@ -150,10 +146,10 @@ async function compareFrames(opts, frames, seed, mustReach) {
 test('rewrite_corners_u32 writes what rewriteExplicitMeshCorners writes on a 32-bit arena, frame after frame', async (t) => {
   const small = await compareFrames({ width: 32 }, 800, 0xe130, [
     'negative', 'pastGeometry', 'need', 'underThree', 'badIndex', 'wideBadIndex', 'hugeCount',
-    'fan', 'fanUv', 'indexed', 'indexedUv', 'pastVerts', 'pastIndices',
+    'fan', 'indexed', 'pastVerts', 'pastIndices',
   ]);
   t.diagnostic(`1024 vertices, 800 frames: codes ${JSON.stringify(small.codes)}; ${JSON.stringify(small.tally)}`);
-  const large = await compareFrames({ V: 70000, I: 3072 }, 120, 0x1e130, ['indexed', 'indexedUv', 'highIndex', 'bigMesh', 'fan']);
+  const large = await compareFrames({ V: 70000, I: 3072 }, 120, 0x1e130, ['indexed', 'highIndex', 'bigMesh', 'fan']);
   t.diagnostic(`70 000 vertices, 120 frames: codes ${JSON.stringify(large.codes)}; ${JSON.stringify(large.tally)}`);
 });
 

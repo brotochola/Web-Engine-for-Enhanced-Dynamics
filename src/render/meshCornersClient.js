@@ -1,7 +1,6 @@
 // The WASM mesh corner rewrite (E-76 W11): loads meshCorners.wasm onto the mesh memory (meshMemory.js) and
 // runs the corner rewrite there with the bits of the JS one it replaced (rewriteExplicitMeshCorners, now
-// tests/reference/meshCorners.mjs), the UV generations
-// (E-118) included. The memory starts with the MeshGeometry block, where logic workers write the meshes, and
+// tests/reference/meshCorners.mjs) on the collider fill rows. The memory starts with the MeshGeometry block, where logic workers write the meshes, and
 // holds Pixi's mesh batches, their instance-to-entity lists and the generation copies as regions of their
 // own, so the kernel reads and writes every array where it lives. It is the only rewrite (the JS one is
 // tests/reference/meshCorners.mjs): a call it cannot take is an error, which only a wiring bug makes (an array
@@ -10,18 +9,20 @@
 // E-130: a 32-bit arena (renderer.maxMeshVerts past 65535) binds the kernel's rewrite_corners_u32 export, a
 // 16-bit one rewrite_corners, by the class of the columns at bind time; the call path is the same.
 // E-453: the UV batch's vertex records (packMeshUvVerts) are rewritten by rewrite_verts (rewrite_verts_u32), through
-// rewriteVertsWasm, on the same table; its reference is tests/reference/meshUvVerts.mjs.
+// rewriteVertsWasm, on the same table; its reference is tests/reference/meshUvVerts.mjs. The UV generations (E-118)
+// are its alone (N-242: the corner rewrite's UV rows ran only in tests).
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { MESH_CORNER_TABLE_SLOTS } from '../util/wasmMemoryMap.js';
-import { COLLIDER_FILL_FLOATS, MESH_UV_FILL_FLOATS, MESH_UV_VERT_FLOATS } from './colliderFillBatch.js';
+import { COLLIDER_FILL_FLOATS, MESH_UV_VERT_FLOATS } from './colliderFillBatch.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
 /** wasm/meshCorners.c's column table, slot for slot. */
 export const MESH_CORNER_SLOTS = [
-  'out', 'count', 'step', 'uvOn', 'entity', 'gen', 'genLen', 'last', 'lastLen',
+  'out', 'count', 'step', 'entity', 'gen', 'genLen', 'last', 'lastLen',
   'vertOffset', 'vertCount', 'indexOffset', 'indexCount', 'geomN',
   'vertexX', 'vertexY', 'uvU', 'uvV', 'vertCap', 'indices', 'indexCap',
+  // rewrite_verts only: the UV generations captured and drawn (E-118).
   'uvGen', 'uvGenLen', 'lastUv', 'lastUvLen',
   // DX-MESHUPLOAD, written by the kernel: the rows the call rewrote, [firstRow, pastRow).
   'firstRow', 'pastRow',
@@ -34,35 +35,34 @@ if (MESH_CORNER_SLOTS.length > MESH_CORNER_TABLE_SLOTS) throw new Error('meshCor
 const OUT = 0;
 const COUNT = 1;
 const STEP = 2;
-const UV_ON = 3;
-const ENTITY = 4;
-const GEN = 5;
-const GEN_LEN = 6;
-const LAST = 7;
-const LAST_LEN = 8;
-const VERT_OFFSET = 9;
-const VERT_COUNT = 10;
-const INDEX_OFFSET = 11;
-const INDEX_COUNT = 12;
-const GEOM_N = 13;
-const VERTEX_X = 14;
-const VERTEX_Y = 15;
-const UV_U = 16;
-const UV_V = 17;
-const VERT_CAP = 18;
-const INDICES = 19;
-const INDEX_CAP = 20;
-const UV_GEN = 21;
-const UV_GEN_LEN = 22;
-const LAST_UV = 23;
-const LAST_UV_LEN = 24;
-const FIRST_ROW = 25;
-const PAST_ROW = 26;
-const DRAW_INDICES = 27;
-const SPAN = 28;
-const SPAN_LEN = 29;
-const FIRST_INDEX = 30;
-const PAST_INDEX = 31;
+const ENTITY = 3;
+const GEN = 4;
+const GEN_LEN = 5;
+const LAST = 6;
+const LAST_LEN = 7;
+const VERT_OFFSET = 8;
+const VERT_COUNT = 9;
+const INDEX_OFFSET = 10;
+const INDEX_COUNT = 11;
+const GEOM_N = 12;
+const VERTEX_X = 13;
+const VERTEX_Y = 14;
+const UV_U = 15;
+const UV_V = 16;
+const VERT_CAP = 17;
+const INDICES = 18;
+const INDEX_CAP = 19;
+const UV_GEN = 20;
+const UV_GEN_LEN = 21;
+const LAST_UV = 22;
+const LAST_UV_LEN = 23;
+const FIRST_ROW = 24;
+const PAST_ROW = 25;
+const DRAW_INDICES = 26;
+const SPAN = 27;
+const SPAN_LEN = 28;
+const FIRST_INDEX = 29;
+const PAST_INDEX = 30;
 
 /** The MeshGeometry columns the kernel reads, with the class each must have, in a 16-bit arena. */
 const GEOMETRY_COLUMNS = {
@@ -161,15 +161,19 @@ function geometryBound(g, views) {
     views.meshVertexX === g.vertexX && views.meshVertexY === g.vertexY && views.meshIndices === g.indices;
 }
 
-/**
- * Both calls' generation slots: the vertex generations now and drawn, and the UV ones when the caller keeps them (E-118;
- * byte 0 is the MeshGeometry block, never a generation array, so the table takes 0 as "none").
- */
-function writeGenerationSlots(t, gen, lastVertGen, uvGen, lastUvGen) {
+/** Both calls' vertex generation slots: the generations now and drawn. */
+function writeGenerationSlots(t, gen, lastVertGen) {
   t[GEN] = gen.byteOffset;
   t[GEN_LEN] = gen.length;
   t[LAST] = lastVertGen.byteOffset;
   t[LAST_LEN] = lastVertGen.length;
+}
+
+/**
+ * rewriteVertsWasm's UV generation slots, when the caller keeps them (E-118; byte 0 is the MeshGeometry block, never a
+ * generation array, so the table takes 0 as "none").
+ */
+function writeUvGenerationSlots(t, uvGen, lastUvGen) {
   t[UV_GEN] = uvGen !== null ? uvGen.byteOffset : 0;
   t[UV_GEN_LEN] = uvGen !== null ? uvGen.length : 0;
   t[LAST_UV] = uvGen !== null ? lastUvGen.byteOffset : 0;
@@ -177,28 +181,19 @@ function writeGenerationSlots(t, gen, lastVertGen, uvGen, lastUvGen) {
 }
 
 /**
- * rewriteExplicitMeshCorners(out, count, entityOfInstance, views, stride, lastVertGen, genNow, lastUvGen,
- * uvGenNow) through the kernel: same arguments, same result, same bits. `b.calls` counts the calls the kernel
- * ran; a call it cannot take throws.
+ * rewriteExplicitMeshCorners(out, count, entityOfInstance, views, stride, lastVertGen, genNow) through the kernel:
+ * same arguments, same result, same bits. `b.calls` counts the calls the kernel ran; a call it cannot take throws.
  */
-export function rewriteCornersWasm(b, out, count, entityOfInstance, views, stride, lastVertGen, genNow, lastUvGen, uvGenNow) {
+export function rewriteCornersWasm(b, out, count, entityOfInstance, views, stride, lastVertGen, genNow) {
   const n = count | 0;
   const gen = genNow || views.meshVertGen;
   // rewriteExplicitMeshCorners' own early return.
   if (!out || n <= 0 || !entityOfInstance || !gen || !lastVertGen) return 0;
   const step = (stride | 0) > 0 ? (stride | 0) : COLLIDER_FILL_FLOATS;
-  const g = b.geom;
-  const uvOn = step >= MESH_UV_FILL_FLOATS && !!views.meshUvU && !!views.meshUvV;
-  // E-118: the UV generations as the JS picks them. Byte 0 is the MeshGeometry block, never a generation
-  // array, so the table takes 0 as "none".
-  const uvGen = uvOn && lastUvGen ? (uvGenNow || views.meshUvGen || null) : null;
   if (
-    !(out instanceof Float32Array) || out.buffer !== b.buffer ||
-    (n - 1) * step + (uvOn ? MESH_UV_FILL_FLOATS : 6) > out.length ||
+    !(out instanceof Float32Array) || out.buffer !== b.buffer || (n - 1) * step + 6 > out.length ||
     !u32In(b, entityOfInstance, n) || !u32In(b, gen, 0) || !u32In(b, lastVertGen, 0) ||
-    !geometryBound(g, views) ||
-    (uvOn && (views.meshUvU !== g.uvU || views.meshUvV !== g.uvV)) ||
-    (uvGen !== null && (!u32In(b, uvGen, 0) || uvGen.byteOffset === 0 || !u32In(b, lastUvGen, 0)))
+    !geometryBound(b.geom, views)
   ) {
     throw new Error(
       'meshCorners: a call the kernel cannot take (rows, instance list, generations or MeshGeometry columns that are ' +
@@ -209,9 +204,8 @@ export function rewriteCornersWasm(b, out, count, entityOfInstance, views, strid
   t[OUT] = out.byteOffset;
   t[COUNT] = n;
   t[STEP] = step;
-  t[UV_ON] = uvOn ? 1 : 0;
   t[ENTITY] = entityOfInstance.byteOffset;
-  writeGenerationSlots(t, gen, lastVertGen, uvGen, lastUvGen);
+  writeGenerationSlots(t, gen, lastVertGen);
   b.calls++;
   return b.rewrite(b.tableByte);
 }
@@ -250,9 +244,9 @@ export function rewriteVertsWasm(b, target, count, views, lastVertGen, genNow, l
   t[OUT] = out.byteOffset;
   t[COUNT] = n;
   t[STEP] = MESH_UV_VERT_FLOATS;
-  t[UV_ON] = 1;
   t[ENTITY] = target.vertexEntity.byteOffset;
-  writeGenerationSlots(t, gen, lastVertGen, uvGen, lastUvGen);
+  writeGenerationSlots(t, gen, lastVertGen);
+  writeUvGenerationSlots(t, uvGen, lastUvGen);
   t[DRAW_INDICES] = target.indices.byteOffset;
   t[SPAN] = target.indexSpan.byteOffset;
   t[SPAN_LEN] = target.indexSpan.length >> 1;

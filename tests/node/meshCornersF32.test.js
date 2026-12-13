@@ -1,10 +1,10 @@
 // The float32 mesh corner rewrites (tests/fixtures/wasm/meshCornersF32.wasm, from wasm/test/meshCornersF32.c)
 // against the shipped kernel (meshCorners.wasm, through meshCornersClient.js), on meshCornersWasm.test.js's
-// 800 random frames (fans and index lists, UV rows or not, the UV generations, torn spans, odd strides, NaN
+// 800 random frames (fans and index lists, torn spans, odd strides, NaN
 // payloads, zeros, infinities, subnormals). The rewrite computes nothing, so the stated tolerance (corner
 // positions within 1e-3 px) is met with room: each frame's return code and every word of the row region
 // (corners, and the words the rewrite must leave alone) are the shipped kernel's bit for bit, for
-// rewrite_corners_f32 and rewrite_corners_f32x4. The bench scene's eight variants hash alike in
+// rewrite_corners_f32 and rewrite_corners_f32x4. The bench scene's four variants hash alike in
 // meshCornersWasm.test.js. Mutants caught: the f32x4 kernel reading y for x, and every vertex 2e-3 px off.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,14 +48,14 @@ test('the float32 corner rewrites write what the shipped kernel writes, bit for 
   const codes = { 0: 0, 1: 0, '-1': 0 };
   const worst = { f32: 0, f32x4: 0 };
   for (let f = 0; f < FRAMES; f++) {
-    const { mode, n, views, stride, last, genNow, lastUvGen, uvGenNow } = frameCall(r, s, f, pattern);
+    const { mode, n, views, stride, last, genNow } = frameCall(r, s, f, pattern);
     s.outWords.set(pattern);
-    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+    const code = rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow);
     const ref = s.outWords.slice();
     codes[code]++;
     for (const [name, bound] of Object.entries(variants)) {
       s.outWords.set(pattern);
-      const got = rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+      const got = rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow);
       assert.equal(got, code, `frame ${f} (mode ${mode}, stride ${stride}) ${name}: return code`);
       const d = worstDifference(ref, s.outWords);
       assert.ok(d.worst <= TOLERANCE_PX, `frame ${f} ${name}: word ${d.at} off by ${d.worst}`);
@@ -76,9 +76,9 @@ test('a kernel that reads the wrong column, or a corner 2e-3 px off, is caught',
   const r = rng(0x3e5c);
   const pattern = new Uint32Array(s.outWords.length);
   // Frame 0 rewrites rows (mode 0: fans and index lists, finite corners mostly).
-  const { n, views, stride, last, genNow, lastUvGen, uvGenNow } = frameCall(r, s, 0, pattern);
+  const { n, views, stride, last, genNow } = frameCall(r, s, 0, pattern);
   s.outWords.set(pattern);
-  assert.equal(rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow), 1);
+  assert.equal(rewriteCornersWasm(s.b, s.out, n, s.entity, views, stride, last, genNow), 1);
   const ref = s.outWords.slice();
   assert.ok(ref.some((w, q) => w !== pattern[q]), 'the frame writes corners');
   // The x and y columns swapped in the table: the kernel copies y for x.
@@ -87,7 +87,7 @@ test('a kernel that reads the wrong column, or a corner 2e-3 px off, is caught',
   const t = s.b.table;
   [t[VX], t[VY]] = [t[VY], t[VX]];
   s.outWords.set(pattern);
-  rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+  rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow);
   [t[VX], t[VY]] = [t[VY], t[VX]];
   assert.ok(worstDifference(ref, s.outWords).worst > TOLERANCE_PX, 'x and y swapped');
   // Every vertex 2e-3 px to the right of where the shipped kernel read it (a finite corner moves).
@@ -95,7 +95,7 @@ test('a kernel that reads the wrong column, or a corner 2e-3 px off, is caught',
   const saved = vx.slice();
   for (let q = 0; q < vx.length; q++) if (Number.isFinite(vx[q]) && Math.abs(vx[q]) < 256) vx[q] += 2e-3;
   s.outWords.set(pattern);
-  rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow, lastUvGen, uvGenNow);
+  rewriteCornersWasm(bound, s.out, n, s.entity, views, stride, last, genNow);
   vx.set(saved);
   const d = worstDifference(ref, s.outWords);
   assert.ok(d.worst > TOLERANCE_PX && d.worst < 4e-3, `a corner 2e-3 px off is caught (${d.worst} px)`);

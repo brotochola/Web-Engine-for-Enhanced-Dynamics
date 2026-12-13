@@ -6,7 +6,7 @@ import { MeshGeometry, resetMeshGeometryWarns } from '../../src/core/meshGeometr
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import {
   sampleMeshFillPose,
-  MESH_UV_FILL_FLOATS,
+  COLLIDER_FILL_FLOATS,
 } from '../../src/render/colliderFillBatch.js';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
 import { checksumFloats, timeIt } from './microbenchHelpers.mjs';
@@ -153,10 +153,7 @@ function rewriteHoisted(out, count, entityOfInstance, views, stride, lastVertGen
   const gen = views.meshVertGen;
   const vx = views.meshVertexX;
   const vy = views.meshVertexY;
-  const u = views.meshUvU;
-  const v = views.meshUvV;
   const indices = views.meshIndices;
-  const uvOn = step >= 24 && u && v;
   let k = 0;
   while (k < n) {
     const i = entityOfInstance[k] | 0;
@@ -187,14 +184,6 @@ function rewriteHoisted(out, count, entityOfInstance, views, stride, lastVertGen
           out[base + 3] = vy[ib];
           out[base + 4] = vx[ic];
           out[base + 5] = vy[ic];
-          if (uvOn) {
-            out[base + 18] = u[ia];
-            out[base + 19] = v[ia];
-            out[base + 20] = u[ib];
-            out[base + 21] = v[ib];
-            out[base + 22] = u[ic];
-            out[base + 23] = v[ic];
-          }
         }
       } else {
         for (let t = 0; t < run; t++) {
@@ -208,14 +197,6 @@ function rewriteHoisted(out, count, entityOfInstance, views, stride, lastVertGen
           out[base + 3] = vy[ib];
           out[base + 4] = vx[ic];
           out[base + 5] = vy[ic];
-          if (uvOn) {
-            out[base + 18] = u[ia];
-            out[base + 19] = v[ia];
-            out[base + 20] = u[ib];
-            out[base + 21] = v[ib];
-            out[base + 22] = u[ic];
-            out[base + 23] = v[ic];
-          }
         }
       }
     }
@@ -245,17 +226,16 @@ function probeRewrite() {
   };
   const ids = new Uint32Array(tris);
   fillRuns(ids, built.tris, entities);
-  const outA = new Float32Array(tris * MESH_UV_FILL_FLOATS);
-  const outB = new Float32Array(tris * MESH_UV_FILL_FLOATS);
+  const outA = new Float32Array(tris * COLLIDER_FILL_FLOATS);
+  const outB = new Float32Array(tris * COLLIDER_FILL_FLOATS);
   const last = new Uint32Array(entities);
   for (let i = 0; i < entities; i++) Atomics.store(MeshGeometry.vertGen, i, 1);
-  const codeA = rewriteExplicitMeshCorners(outA, tris, ids, views, MESH_UV_FILL_FLOATS, last);
+  const codeA = rewriteExplicitMeshCorners(outA, tris, ids, views, COLLIDER_FILL_FLOATS, last);
   last.fill(0);
-  const codeB = rewriteHoisted(outB, tris, ids, views, MESH_UV_FILL_FLOATS, last);
+  const codeB = rewriteHoisted(outB, tris, ids, views, COLLIDER_FILL_FLOATS, last);
   if (codeA !== 1 || codeB !== 1) throw new Error(`rewrite codes ${codeA} ${codeB}`);
   const sumA = checksumFloats(outA, tris * 6);
   const sumB = checksumFloats(outB, tris * 6);
-  const sumUvA = checksumFloats(outA.subarray(18), 6);
   if (sumA !== sumB) throw new Error(`rewrite checksum ${sumA} !== ${sumB}`);
   for (let i = 0; i < outA.length; i++) {
     if (outA[i] !== outB[i]) throw new Error(`rewrite mismatch at ${i}`);
@@ -263,16 +243,16 @@ function probeRewrite() {
   last.fill(0);
   const a = timeIt('rewrite shipped', (iters) => {
     for (let i = 0; i < iters; i++) {
-      rewriteExplicitMeshCorners(outA, tris, ids, views, MESH_UV_FILL_FLOATS, last);
+      rewriteExplicitMeshCorners(outA, tris, ids, views, COLLIDER_FILL_FLOATS, last);
     }
   }, { iterations: 2 });
   const b = timeIt('rewrite hoisted', (iters) => {
     for (let i = 0; i < iters; i++) {
-      rewriteHoisted(outB, tris, ids, views, MESH_UV_FILL_FLOATS, last);
+      rewriteHoisted(outB, tris, ids, views, COLLIDER_FILL_FLOATS, last);
     }
   }, { iterations: 2 });
   MeshGeometry.reset();
-  return { sumA, sumUvA, a, b, tris };
+  return { sumA, a, b, tris };
 }
 
 function writeVerticesFast(entity, positions) {

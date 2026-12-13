@@ -1,9 +1,10 @@
-// E-118. setVertices writes positions only, so Pixi's rewrite stores the UV batch's UV corners only for meshes
-// whose UV generation moved (setMesh, setPlane and setRope bump it; setVertices does not). Frame after frame
-// of random MeshRenderer calls (setVertices on grids, fans and stars, setRope, setMesh with new UVs or new
-// indices, setPlane, new topologies, clearMesh), Pixi's sequence runs twice on the same meshes: without the UV
-// generations (every rewritten UV row stores its UVs, as before E-118) and with them. Both batches must hold
-// the same words on both sides after every frame, and the words a full repack of that frame writes.
+// E-118. setVertices writes positions only, so Pixi's rewrite stores the UV batch's UVs only for meshes whose UV
+// generation moved (setMesh, setPlane and setRope bump it; setVertices does not). Frame after frame of random
+// MeshRenderer calls (setVertices on grids, fans and stars, setRope, setMesh with new UVs or new indices, setPlane,
+// new topologies, clearMesh), Pixi's sequence runs twice on the same meshes: without the UV generations (every
+// rewritten vertex record stores its UVs) and with them. The fill rows and the UV batch's vertex records (E-453,
+// rewriteMeshUvVerts) and indices must hold the same words on both sides after every frame, and the words a full
+// repack of that frame writes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,17 +12,21 @@ import { MeshGeometry, resetMeshGeometryWarns } from '../../src/core/meshGeometr
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import {
   COLLIDER_FILL_FLOATS,
-  MESH_UV_FILL_FLOATS,
+  MESH_UV_VERT_FLOATS,
   packColliderFill,
+  packMeshUvVerts,
+  packedMeshUvIndices,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
-import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
+import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 
 const E = 40;
 const MAX_VERTS = 8192;
 const MAX_INDICES = 24576;
 const CAP = 6000;
+/** The UV batch's index room: 3 a triangle. */
+const INDEX_CAP = CAP * 3;
 const FRAMES = 300;
 
 function rng(seed) {
@@ -94,14 +99,24 @@ function makeViews() {
 
 /** One side's batches and generations, as a MESH layer's skip state holds them. */
 function makeSide(uvGen) {
+  const verts = new Float32Array(CAP * MESH_UV_VERT_FLOATS);
   return {
     uvGen,
     fill: new Float32Array(CAP * COLLIDER_FILL_FLOATS),
-    uv: new Float32Array(CAP * MESH_UV_FILL_FLOATS),
     fillEntity: new Uint32Array(CAP),
-    uvEntity: new Uint32Array(CAP),
+    // The UV batch's target (MeshUvFillBatch's arrays): its vertex records, their entities, its indices and spans.
+    uv: {
+      verts,
+      vertsU32: new Uint32Array(verts.buffer),
+      capacity: CAP,
+      vertexEntity: new Uint32Array(CAP),
+      indices: new Uint32Array(INDEX_CAP),
+      indexCapacity: INDEX_CAP,
+      indexSpan: new Uint32Array(E * 2),
+    },
     fillCount: 0,
     uvCount: 0,
+    uvIndexCount: 0,
     lastRevision: -1,
     lastVertGen: new Uint32Array(E),
     lastUvGen: new Uint32Array(E),
@@ -116,9 +131,8 @@ function fullPack(side, views) {
   views.instanceEntity = side.fillEntity;
   views.outU32 = new Uint32Array(side.fill.buffer);
   side.fillCount = packColliderFill(side.fill, CAP, 0, views);
-  views.instanceEntity = side.uvEntity;
-  views.outU32 = new Uint32Array(side.uv.buffer);
-  side.uvCount = packMeshUvFill(side.uv, CAP, 0, views);
+  side.uvCount = packMeshUvVerts(side.uv, 0, views);
+  side.uvIndexCount = packedMeshUvIndices();
   side.full++;
 }
 
@@ -136,8 +150,8 @@ function pixiFrame(side, views) {
     const uv = side.uvCount <= 0
       ? 1
       : side.uvGen
-        ? rewriteExplicitMeshCorners(side.uv, side.uvCount, side.uvEntity, views, MESH_UV_FILL_FLOATS, side.lastVertGen, side.frameVertGen, side.lastUvGen, side.frameUvGen)
-        : rewriteExplicitMeshCorners(side.uv, side.uvCount, side.uvEntity, views, MESH_UV_FILL_FLOATS, side.lastVertGen, side.frameVertGen);
+        ? rewriteMeshUvVerts(side.uv, side.uvCount, views, side.lastVertGen, side.frameVertGen, side.lastUvGen, side.frameUvGen).result
+        : rewriteMeshUvVerts(side.uv, side.uvCount, views, side.lastVertGen, side.frameVertGen).result;
     if (fill < 0 || uv < 0) full = true;
     else side.rewrites++;
   }
@@ -301,7 +315,7 @@ function logicTick(r, api, shapes, stats) {
   }
 }
 
-test('the UV batch holds the same words with and without the UV generations, and what a full repack writes', (t) => {
+test('the UV batch records hold the same words with and without the UV generations, and what a full repack writes', (t) => {
   const r = rng(0xe118);
   const geomBytes = MeshGeometry.getBufferSize(MAX_VERTS, MAX_INDICES, E);
   MeshGeometry.reset();
@@ -310,7 +324,7 @@ test('the UV batch holds the same words with and without the UV generations, and
   MeshGeometry.initializeArrays(new SharedArrayBuffer(geomBytes), MAX_VERTS, MAX_INDICES, E);
   const api = [];
   for (let i = 0; i < E; i++) api.push(new MeshRenderer(i));
-  const stats = { positionsOnly: 0, uvWrites: 0, skippedRuns: 0, uvRows: 0 };
+  const stats = { positionsOnly: 0, uvWrites: 0, skippedRuns: 0, uvRecords: 0 };
   quiet(() => {
     const shapes = spawn(r, api);
     const views = makeViews();
@@ -328,19 +342,23 @@ test('the UV batch holds the same words with and without the UV generations, and
       pixiFrame(after, views);
       fullPack(truth, views);
       assert.equal(after.fillCount, before.fillCount, `frame ${f}: fill rows`);
-      assert.equal(after.uvCount, before.uvCount, `frame ${f}: UV rows`);
-      assert.equal(truth.uvCount, before.uvCount, `frame ${f}: UV rows against a full repack`);
-      stats.uvRows += before.uvCount;
+      assert.equal(after.uvCount, before.uvCount, `frame ${f}: UV records`);
+      assert.equal(truth.uvCount, before.uvCount, `frame ${f}: UV records against a full repack`);
+      assert.equal(truth.uvIndexCount, before.uvIndexCount, `frame ${f}: UV indices against a full repack`);
+      stats.uvRecords += before.uvCount;
       const fillFloats = before.fillCount * COLLIDER_FILL_FLOATS;
-      const uvFloats = before.uvCount * MESH_UV_FILL_FLOATS;
-      for (const [name, a, b] of [
-        ['fill, with against without', words(after.fill, fillFloats), words(before.fill, fillFloats)],
-        ['UV, with against without', words(after.uv, uvFloats), words(before.uv, uvFloats)],
-        ['fill, without against a full repack', words(before.fill, fillFloats), words(truth.fill, fillFloats)],
-        ['UV, without against a full repack', words(before.uv, uvFloats), words(truth.uv, uvFloats)],
+      const uvFloats = before.uvCount * MESH_UV_VERT_FLOATS;
+      const uvIndices = before.uvIndexCount;
+      for (const [name, a, b, per] of [
+        ['fill, with against without', words(after.fill, fillFloats), words(before.fill, fillFloats), COLLIDER_FILL_FLOATS],
+        ['UV records, with against without', words(after.uv.verts, uvFloats), words(before.uv.verts, uvFloats), MESH_UV_VERT_FLOATS],
+        ['UV indices, with against without', after.uv.indices.subarray(0, uvIndices), before.uv.indices.subarray(0, uvIndices), 3],
+        ['fill, without against a full repack', words(before.fill, fillFloats), words(truth.fill, fillFloats), COLLIDER_FILL_FLOATS],
+        ['UV records, without against a full repack', words(before.uv.verts, uvFloats), words(truth.uv.verts, uvFloats), MESH_UV_VERT_FLOATS],
+        ['UV indices, without against a full repack', before.uv.indices.subarray(0, uvIndices), truth.uv.indices.subarray(0, uvIndices), 3],
       ]) {
         const at = firstDiff(a, b);
-        assert.equal(at, -1, `frame ${f}, ${name}: word ${at} (row ${Math.floor(at / (name.startsWith('fill') ? COLLIDER_FILL_FLOATS : MESH_UV_FILL_FLOATS))})`);
+        assert.equal(at, -1, `frame ${f}, ${name}: word ${at} (record or triangle ${Math.floor(at / per)})`);
       }
     }
     // The frames reached what the test is about: rewrites (not only repacks), skipped UV corners, UV writes.
@@ -350,7 +368,7 @@ test('the UV batch holds the same words with and without the UV generations, and
   });
   assert.ok(stats.skippedRuns > 200, `${stats.skippedRuns} UV-batch meshes moved only their positions on a rewrite frame`);
   assert.ok(stats.uvWrites > 200, `${stats.uvWrites} in-place UV writes`);
-  assert.ok(stats.uvRows > 1000, `${stats.uvRows} UV rows compared`);
+  assert.ok(stats.uvRecords > 1000, `${stats.uvRecords} UV records compared`);
 });
 
 test('setVertices leaves the UV generation; the in-place UV writes bump it; a new topology does not need to', () => {

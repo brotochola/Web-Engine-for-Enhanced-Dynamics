@@ -49,9 +49,6 @@ const R_TEX_ID = 12;
 const R_TILE_INV = 13; // tix, tiy
 const R_TILE_OFF = 15; // tou, tov
 const R_BODY = 17;
-const R_UV0 = 18; // MESH_UV_FILL rows only: u, v per corner
-const R_UV1 = 20;
-const R_UV2 = 22;
 
 export const FILL_ROW = Object.freeze({
   V0: R_V0,
@@ -65,18 +62,12 @@ export const FILL_ROW = Object.freeze({
   TILE_INV: R_TILE_INV,
   TILE_OFF: R_TILE_OFF,
   BODY: R_BODY,
-  UV0: R_UV0,
-  UV1: R_UV1,
-  UV2: R_UV2,
 });
 
 export const COLLIDER_FILL_FLOATS = R_BODY + 1;
 export const COLLIDER_FILL_STRIDE = COLLIDER_FILL_FLOATS * 4;
 /** E-452: the vec4 attributes a collider row is read as (aRow0..aRow3); its last 2 floats are aRow4, a vec2. */
 const COLLIDER_ROW_VEC4 = COLLIDER_FILL_FLOATS >> 2;
-/** Explicit mesh with per-vertex UVs. 18 collider floats plus uv0, uv1, uv2. */
-export const MESH_UV_FILL_FLOATS = R_UV2 + 2;
-export const MESH_UV_FILL_STRIDE = MESH_UV_FILL_FLOATS * 4;
 /** lastRevision < 0 means no packed frame yet (always pack). */
 export const COLLIDER_FILL_PACK_FIRST_FRAME = -1;
 
@@ -967,10 +958,9 @@ export function packColliderFill(out, cap, layerId, views) {
  * Rewrite pose/paint on already-packed local tris. Fixture topology must match.
  * @returns {number} instance count (same as `count`)
  */
-export function packColliderFillPoseOnly(out, cap, count, entityOfInstance, views, stride) {
+export function packColliderFillPoseOnly(out, cap, count, entityOfInstance, views) {
   const n = count | 0;
   if (!out || n <= 0 || !entityOfInstance) return 0;
-  const step = (stride | 0) > 0 ? (stride | 0) : COLLIDER_FILL_FLOATS;
   const outU32 = packOutU32(out, views);
   const offsetX = views.offsetX;
   const offsetY = views.offsetY;
@@ -986,7 +976,7 @@ export function packColliderFillPoseOnly(out, cap, count, entityOfInstance, view
     const explicit = explicitMeshOffset(i, views) >= 0;
     const ox = !explicit && offsetX ? offsetX[i] : 0;
     const oy = !explicit && offsetY ? offsetY[i] : 0;
-    const base = k * step;
+    const base = k * COLLIDER_FILL_FLOATS;
     out[base + 6] = pose[0] + c * ox - s * oy;
     out[base + 7] = pose[1] + s * ox + c * oy;
     out[base + 8] = c;

@@ -3,8 +3,9 @@
 // the arrays it bound before E-130: the same classes at the same byte offsets in a block of the same size, from
 // the scene's boot path too, and the MeshRenderer calls take and refuse what they did. Past 65535 a mesh may pass
 // 65535 vertices and its indices 65535: setMesh, setPlane, setPolygon and setRope store it, a save keeps it, and
-// Pixi's packs and corner rewrite write its rows from the vertices its indices name. The packs and the rewrite
-// write the same words from a 32-bit arena as from a 16-bit one, frame after frame of MeshRenderer edits.
+// Pixi's packs and rewrites write its fill rows and UV vertex records (E-453) from the vertices its indices name. The
+// packs and the rewrites write the same words from a 32-bit arena as from a 16-bit one, frame after frame of
+// MeshRenderer edits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -24,12 +25,15 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Query } from '../../src/core/query.js';
 import {
   COLLIDER_FILL_FLOATS,
-  MESH_UV_FILL_FLOATS,
+  MESH_UV_VERT,
+  MESH_UV_VERT_FLOATS,
   packColliderFill,
+  packMeshUvVerts,
+  packedMeshUvIndices,
   resetColliderFillMeshLayerWarn,
 } from '../../src/render/colliderFillBatch.js';
-import { packMeshUvFill } from '../reference/meshUvFill.mjs';
 import { rewriteExplicitMeshCorners } from '../reference/meshCorners.mjs';
+import { rewriteMeshUvVerts } from '../reference/meshUvVerts.mjs';
 import { triangulateSimplePolygon } from '../../src/render/meshTriangulate.js';
 import { applyMeshes, packMeshes } from '../../src/core/save/worldBufferSave.js';
 import { decodeSaveUncompressed, encodeSaveUncompressed } from '../../src/core/save/entitySaveSnapshot.js';
@@ -518,16 +522,25 @@ function makeViews(n) {
 }
 
 /** One MESH layer's batches and generations, as Pixi's skip state holds them. */
-function makeSide(e, fillCap, uvCap) {
+function makeSide(e, fillCap, uvCap, uvIndexCap) {
+  const verts = new Float32Array(uvCap * MESH_UV_VERT_FLOATS);
   return {
     fillCap,
-    uvCap,
     fill: new Float32Array(fillCap * COLLIDER_FILL_FLOATS),
-    uv: new Float32Array(uvCap * MESH_UV_FILL_FLOATS),
     fillEntity: new Uint32Array(fillCap),
-    uvEntity: new Uint32Array(uvCap),
+    // The UV batch's target (MeshUvFillBatch's arrays): its vertex records, their entities, its indices and spans.
+    uv: {
+      verts,
+      vertsU32: new Uint32Array(verts.buffer),
+      capacity: uvCap,
+      vertexEntity: new Uint32Array(uvCap),
+      indices: new Uint32Array(uvIndexCap),
+      indexCapacity: uvIndexCap,
+      indexSpan: new Uint32Array(e * 2),
+    },
     fillCount: 0,
     uvCount: 0,
+    uvIndexCount: 0,
     lastRevision: -1,
     lastVertGen: new Uint32Array(e),
     lastUvGen: new Uint32Array(e),
@@ -542,12 +555,11 @@ function fullPack(side, views) {
   views.instanceEntity = side.fillEntity;
   views.outU32 = new Uint32Array(side.fill.buffer);
   side.fillCount = packColliderFill(side.fill, side.fillCap, 0, views);
-  views.instanceEntity = side.uvEntity;
-  views.outU32 = new Uint32Array(side.uv.buffer);
-  side.uvCount = packMeshUvFill(side.uv, side.uvCap, 0, views);
+  side.uvCount = packMeshUvVerts(side.uv, 0, views);
+  side.uvIndexCount = packedMeshUvIndices();
 }
 
-/** Pixi's MESH frame: the generations captured, the corner rewrite when the topology held, else a full pack. */
+/** Pixi's MESH frame: the generations captured, the rewrites when the topology held, else a full pack. */
 function pixiFrame(side, views) {
   const rev = MeshGeometry.revision[0] | 0;
   side.frameVertGen.set(MeshGeometry.vertGen);
@@ -556,7 +568,7 @@ function pixiFrame(side, views) {
   if (!full) {
     const a = rewriteExplicitMeshCorners(side.fill, side.fillCount, side.fillEntity, views, COLLIDER_FILL_FLOATS, side.lastVertGen, side.frameVertGen);
     const b = side.uvCount > 0
-      ? rewriteExplicitMeshCorners(side.uv, side.uvCount, side.uvEntity, views, MESH_UV_FILL_FLOATS, side.lastVertGen, side.frameVertGen, side.lastUvGen, side.frameUvGen)
+      ? rewriteMeshUvVerts(side.uv, side.uvCount, views, side.lastVertGen, side.frameVertGen, side.lastUvGen, side.frameUvGen).result
       : 1;
     if (a < 0 || b < 0) full = true;
     else side.rewrites++;
@@ -571,6 +583,14 @@ function pixiFrame(side, views) {
 }
 
 const words = (f, n) => new Uint32Array(f.buffer, f.byteOffset, n);
+/** The UV batch's packed words: its records, then its indices. */
+const uvWords = (side) => {
+  const recordFloats = side.uvCount * MESH_UV_VERT_FLOATS;
+  const out = new Uint32Array(recordFloats + side.uvIndexCount);
+  out.set(words(side.uv.verts, recordFloats));
+  out.set(side.uv.indices.subarray(0, side.uvIndexCount), recordFloats);
+  return out;
+};
 
 function firstDiff(a, b) {
   const n = Math.max(a.length, b.length);
@@ -664,8 +684,8 @@ function editRun(width) {
   const api = [];
   const shapes = [];
   const frames = [];
-  const side = makeSide(EDIT_E, EDIT_CAP, EDIT_CAP);
-  const truth = makeSide(EDIT_E, EDIT_CAP, EDIT_CAP);
+  const side = makeSide(EDIT_E, EDIT_CAP, EDIT_CAP, EDIT_CAP * 3);
+  const truth = makeSide(EDIT_E, EDIT_CAP, EDIT_CAP, EDIT_CAP * 3);
   quiet(() => {
     for (let i = 0; i < EDIT_E; i++) {
       api.push(new MeshRenderer(i));
@@ -680,12 +700,13 @@ function editRun(width) {
       pixiFrame(side, views);
       fullPack(truth, views);
       const fill = words(side.fill, side.fillCount * COLLIDER_FILL_FLOATS).slice();
-      const uv = words(side.uv, side.uvCount * MESH_UV_FILL_FLOATS).slice();
+      const uv = uvWords(side);
       assert.equal(truth.fillCount, side.fillCount, `${width}-bit frame ${f}: fill rows against a full pack`);
-      assert.equal(truth.uvCount, side.uvCount, `${width}-bit frame ${f}: UV rows against a full pack`);
+      assert.equal(truth.uvCount, side.uvCount, `${width}-bit frame ${f}: UV records against a full pack`);
+      assert.equal(truth.uvIndexCount, side.uvIndexCount, `${width}-bit frame ${f}: UV indices against a full pack`);
       const atFill = firstDiff(fill, words(truth.fill, truth.fillCount * COLLIDER_FILL_FLOATS));
       assert.equal(atFill, -1, `${width}-bit frame ${f}: fill word ${atFill} against a full pack`);
-      const atUv = firstDiff(uv, words(truth.uv, truth.uvCount * MESH_UV_FILL_FLOATS));
+      const atUv = firstDiff(uv, uvWords(truth));
       assert.equal(atUv, -1, `${width}-bit frame ${f}: UV word ${atUv} against a full pack`);
       frames.push({ fill, uv });
     }
@@ -694,7 +715,7 @@ function editRun(width) {
   return { frames, rewrites: side.rewrites, full: side.full };
 }
 
-test('the packs and the corner rewrite write the same rows from a 32-bit arena as from a 16-bit one', (t) => {
+test('the packs and the rewrites write the same rows and records from a 32-bit arena as from a 16-bit one', (t) => {
   const a = editRun(16);
   const b = editRun(32);
   assert.ok(a.rewrites > EDIT_FRAMES / 2 && a.full > 5, `${a.rewrites} frames rewritten, ${a.full} packed`);
@@ -705,20 +726,18 @@ test('the packs and the corner rewrite write the same rows from a 32-bit arena a
     assert.equal(atFill, -1, `frame ${f}: fill word ${atFill}`);
     const atUv = firstDiff(b.frames[f].uv, a.frames[f].uv);
     assert.equal(atUv, -1, `frame ${f}: UV word ${atUv}`);
-    rows += a.frames[f].uv.length / MESH_UV_FILL_FLOATS + a.frames[f].fill.length / COLLIDER_FILL_FLOATS;
+    rows += a.frames[f].uv.length / MESH_UV_VERT_FLOATS + a.frames[f].fill.length / COLLIDER_FILL_FLOATS;
   }
   assert.ok(rows > EDIT_FRAMES * 200, `${rows} rows compared`);
-  t.diagnostic(`${a.rewrites} rewrites, ${a.full} full packs, ${rows} rows`);
+  t.diagnostic(`${a.rewrites} rewrites, ${a.full} full packs, ${rows} rows and records`);
   MeshGeometry.reset();
 });
 
-/** Each packed row's corners are the words of the vertices (and UVs) its triangle names. */
+/** Each packed fill row's corners are the words of the vertices its triangle names. */
 function assertCorners(rows, count, step, entity, tri, label) {
   const g = MeshGeometry;
   const vx = new Uint32Array(g.vertexX.buffer, g.vertexX.byteOffset, g.vertexX.length);
   const vy = new Uint32Array(g.vertexY.buffer, g.vertexY.byteOffset, g.vertexY.length);
-  const u = new Uint32Array(g.uvU.buffer, g.uvU.byteOffset, g.uvU.length);
-  const v = new Uint32Array(g.uvV.buffer, g.uvV.byteOffset, g.uvV.length);
   const w = words(rows, count * step);
   const corner = [0, 0, 0];
   let k = 0;
@@ -731,13 +750,44 @@ function assertCorners(rows, count, step, entity, tri, label) {
       for (let c = 0; c < 3; c++) {
         const at = vOff + corner[c];
         if (w[base + c * 2] !== vx[at] || w[base + c * 2 + 1] !== vy[at]) assert.fail(`${label}: entity ${e} triangle ${t} corner ${c}`);
-        if (step === MESH_UV_FILL_FLOATS && (w[base + 18 + c * 2] !== u[at] || w[base + 19 + c * 2] !== v[at])) {
-          assert.fail(`${label}: entity ${e} triangle ${t} UV ${c}`);
-        }
       }
     }
   }
   assert.equal(k, count, `${label}: rows`);
+}
+
+/**
+ * The UV batch's records hold the words of each entity's vertices and UVs in order, and its indices the vertices each
+ * triangle names, from the entity's first record.
+ */
+function assertRecords(side, entity, tri, label) {
+  const g = MeshGeometry;
+  const vx = new Uint32Array(g.vertexX.buffer, g.vertexX.byteOffset, g.vertexX.length);
+  const vy = new Uint32Array(g.vertexY.buffer, g.vertexY.byteOffset, g.vertexY.length);
+  const u = new Uint32Array(g.uvU.buffer, g.uvU.byteOffset, g.uvU.length);
+  const v = new Uint32Array(g.uvV.buffer, g.uvV.byteOffset, g.uvV.length);
+  const w = side.uv.vertsU32;
+  const ix = side.uv.indices;
+  const corner = [0, 0, 0];
+  let k = 0;
+  let at = 0;
+  for (const e of entity) {
+    const vOff = g.vertOffset[e];
+    const vN = g.vertCount[e];
+    for (let q = 0; q < vN; q++) {
+      const base = (k + q) * MESH_UV_VERT_FLOATS;
+      if (w[base + MESH_UV_VERT.XY] !== vx[vOff + q] || w[base + MESH_UV_VERT.XY + 1] !== vy[vOff + q]) assert.fail(`${label}: entity ${e} vertex ${q}`);
+      if (w[base + MESH_UV_VERT.UV] !== u[vOff + q] || w[base + MESH_UV_VERT.UV + 1] !== v[vOff + q]) assert.fail(`${label}: entity ${e} UV ${q}`);
+    }
+    const n = g.indexOffset[e] >= 0 ? g.indexCount[e] / 3 : vN - 2;
+    for (let t = 0; t < n; t++, at += 3) {
+      tri(e, t, corner);
+      for (let c = 0; c < 3; c++) if (ix[at + c] !== k + corner[c]) assert.fail(`${label}: entity ${e} triangle ${t} index ${c}`);
+    }
+    k += vN;
+  }
+  assert.equal(k, side.uvCount, `${label}: records`);
+  assert.equal(at, side.uvIndexCount, `${label}: indices`);
 }
 
 function triOf(e, t, out) {
@@ -772,15 +822,17 @@ test('Pixi packs and rewrites the rows of meshes past 65 535 vertices from the v
   assert.equal(maxIndex, 90600, 'the plane names vertices past 65 535');
 
   const fillCap = 69998 + 65998;
-  const uvCap = 300 * 300 * 2;
+  const uvCap = 301 * 301;
+  const uvIndexCap = 300 * 300 * 2 * 3;
   const views = makeViews(E);
-  const side = makeSide(E, fillCap, uvCap);
+  const side = makeSide(E, fillCap, uvCap, uvIndexCap);
   pixiFrame(side, views);
   assert.equal(side.full, 1);
   assert.equal(side.fillCount, fillCap, 'the fan and the strip');
   assert.equal(side.uvCount, uvCap, 'the plane');
+  assert.equal(side.uvIndexCount, uvIndexCap, 'the plane');
   assertCorners(side.fill, side.fillCount, COLLIDER_FILL_FLOATS, [1, 2], triOf, 'fill pack');
-  assertCorners(side.uv, side.uvCount, MESH_UV_FILL_FLOATS, [0], triOf, 'UV pack');
+  assertRecords(side, [0], triOf, 'UV pack');
 
   // Positions only (setVertices) on all three, and the plane again (its UVs in place): the rewrite, then a full
   // pack of the same meshes holds the same words.
@@ -792,13 +844,13 @@ test('Pixi packs and rewrites the rows of meshes past 65 535 vertices from the v
   pixiFrame(side, views);
   assert.equal(side.rewrites, 1, 'a rewrite, not a pack');
   assertCorners(side.fill, side.fillCount, COLLIDER_FILL_FLOATS, [1, 2], triOf, 'fill rewrite');
-  assertCorners(side.uv, side.uvCount, MESH_UV_FILL_FLOATS, [0], triOf, 'UV rewrite');
+  assertRecords(side, [0], triOf, 'UV rewrite');
   plane.setPlane(500, 600, 300, 300);
   pixiFrame(side, views);
   assert.equal(side.rewrites, 2, 'the same plane again: a rewrite with its UVs');
-  const truth = makeSide(E, fillCap, uvCap);
+  const truth = makeSide(E, fillCap, uvCap, uvIndexCap);
   fullPack(truth, views);
   assert.equal(firstDiff(words(side.fill, fillCap * COLLIDER_FILL_FLOATS), words(truth.fill, fillCap * COLLIDER_FILL_FLOATS)), -1, 'fill rows');
-  assert.equal(firstDiff(words(side.uv, uvCap * MESH_UV_FILL_FLOATS), words(truth.uv, uvCap * MESH_UV_FILL_FLOATS)), -1, 'UV rows');
+  assert.equal(firstDiff(uvWords(side), uvWords(truth)), -1, 'UV records and indices');
   MeshGeometry.reset();
 });
