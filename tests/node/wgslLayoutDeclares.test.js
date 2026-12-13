@@ -30,6 +30,25 @@ function declared(wgsl) {
   return out;
 }
 
+/**
+ * The names the vertex entry reads, through the functions it calls (E-467: pixel depth's vertex asks the twin page's level
+ * count, and a layout that showed uMaps to the fragment alone made the pipeline invalid).
+ */
+function vertexReads(wgsl, entry) {
+  const bodies = new Map();
+  for (const m of wgsl.matchAll(/fn (\w+)\([^]*?\{\n([^]*?)\n\}\n/g)) bodies.set(m[1], m[2]);
+  const seen = new Set([entry]);
+  const names = new Set();
+  const queue = [entry];
+  while (queue.length > 0) {
+    for (const id of (bodies.get(queue.pop()) || '').match(/\b\w+\b/g) || []) {
+      names.add(id);
+      if (bodies.has(id) && !seen.has(id)) { seen.add(id); queue.push(id); }
+    }
+  }
+  return names;
+}
+
 function assertLayoutDeclared(label, program) {
   // Pixi's ProgramLayout is an array: 8.23's encoder sets the groups from 0 to layout.length (an object set none).
   assert.ok(Array.isArray(program.layout), `${label}: the layout is an array`);
@@ -41,8 +60,12 @@ function assertLayoutDeclared(label, program) {
     }
   }
   // And the GPU layout has an entry at each of those bindings.
+  // And the GPU layout has an entry at each of those bindings, visible to the vertex stage where the vertex reads it.
+  const inVertex = vertexReads(source, program.vertex.entryPoint);
   for (const [name, binding] of Object.entries(program.layout[2] || {})) {
-    assert.ok(program.gpuLayout[2].some((e) => e.binding === binding), `${label}: gpuLayout has ${name}'s binding ${binding}`);
+    const entry = program.gpuLayout[2].find((e) => e.binding === binding);
+    assert.ok(entry, `${label}: gpuLayout has ${name}'s binding ${binding}`);
+    if (inVertex.has(name)) assert.ok((entry.visibility & 1) !== 0, `${label}: ${name} is visible to the vertex, which reads it`);
   }
 }
 
