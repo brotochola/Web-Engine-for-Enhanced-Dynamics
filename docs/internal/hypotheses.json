@@ -20269,20 +20269,21 @@
     {
       "id": "E-470",
       "title": "vx, vy, angularVelocity and setAnimationSpeed compare and store inline as set x and set y do since E-459: +5.0 % on Node's setter frame (4 rounds), -5.8 % on d8 16's (3 rounds), once bundle bytecode sizes are checked (they are 69 to 70 bytes from source, 73 to 77 after esbuild and terser, past the 75-byte heap-number rule)",
-      "status": "parked",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
+      "status": "kept-kernel",
+      "statusText": "Reopened by the owner 2026-12-13 and built (R-2641). Was parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
       "date": "2026-11-16",
       "area": "engine",
       "kind": "speed",
-      "result": "measured 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
+      "result": "Built 2026-12-13 (owner reopened): compare-inline with the follow-up a static of the class held (RigidBody._velocityStored...), bit literal, fround module const; source 65-66 bytes, bundles 70-71 (Node V8); Node setterMicrobench axes +3.8 % (6/8), axesSame +6.6 % (8/8). d8 16 check and the bundle in d8: the PC.",
+      "next": "The PC: checkBundleSetters with d8 16 on a fresh bundle (75 or under) and setterMicrobench axes in d8 16 against main; d8 slower again: back to parked.",
       "refs": [],
       "aliases": [
         "compare-inline velocity setters"
       ],
       "records": [
         "R-1217",
-        "R-2261"
+        "R-2261",
+        "R-2641"
       ]
     },
     {
@@ -54618,6 +54619,19 @@
         "2f7b05309",
         "b6dd6f75a",
         "3763f9d35"
+      ]
+    },
+    {
+      "id": "R-2641",
+      "date": "2026-12-13",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
+      "verdict": "kept-kernel",
+      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
+      "commits": [
+        "839ffe76",
+        "78157848"
       ]
     }
   ],
