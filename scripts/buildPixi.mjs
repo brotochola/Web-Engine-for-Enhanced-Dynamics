@@ -405,7 +405,7 @@ function patchPixiDrawGarbage() {
       });
       // SST-7: and the pipelines built ahead (pipelinesAhead) and N-470's buffer names (attributeNamesKeyed), in this
       // onLoad: esbuild takes the first one that answers.
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]pipeline[\\/]PipelineSystem\.mjs$/, (src, file) => attributeNamesKeyed(pipelinesAhead(
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]pipeline[\\/]PipelineSystem\.mjs$/, (src, file) => colorFormatsKept(attributeNamesKeyed(pipelinesAhead(
         replaceOnce(
           src,
           '    let pipeline = this._pipeCache.get(key);\n    if (!pipeline) {\n' +
@@ -421,7 +421,7 @@ function patchPixiDrawGarbage() {
           file,
         ),
         file,
-      ), file));
+      ), file), file));
       patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]geometry[\\/]Geometry\.mjs$/, (src, file) =>
         replaceOnce(
           src,
@@ -682,6 +682,23 @@ function pipelinesAhead(src, file) {
 }
 
 /**
+ * E-485: a pass's colour formats interned without joining them into a new string at each pass: each render target keeps
+ * the list it was interned with and its id (a WeakMap, so a target dropped takes its entry along), and one that has not
+ * changed reuses the id.
+ */
+function colorFormatsKept(src, file) {
+  src = replaceOnce(src, '    this._colorFormats = ["bgra8unorm"];\n',
+    '    this._colorFormats = ["bgra8unorm"];\n    this._weedFormatIds = new WeakMap();\n', file);
+  return replaceOnce(src, '    this._colorFormatId = getColorFormatId(formats.join("|"));\n',
+    '    const kept = this._weedFormatIds.get(renderTarget);\n' +
+      '    let same = kept !== void 0 && kept.formats.length === formats.length;\n' +
+      '    for (let i = 0; same && i < formats.length; i++) same = kept.formats[i] === formats[i];\n' +
+      '    if (same) {\n      this._colorFormatId = kept.id;\n      return;\n    }\n' +
+      '    this._colorFormatId = getColorFormatId(formats.join("|"));\n' +
+      '    this._weedFormatIds.set(renderTarget, { formats: formats.slice(), id: this._colorFormatId });\n', file);
+}
+
+/**
  * N-470: on WebGPU Pixi caches the vertex buffers a draw binds by the geometry's layout key and the program's attribute
  * locations key, and the cached entry holds the program's attribute names. Neither key has the names, so two programs
  * with their attributes at the same locations, drawing geometries laid out alike, share one entry: the barrio's GPU
@@ -842,13 +859,26 @@ function patchPixiFrameEncoder() {
             '    if (encoder.weedFrame !== null) encoder.weedFrame.useBindGroup(batch.bindGroup);\n', file));
       patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuUniformBatchPipe\.mjs$/, (src, file) => {
         src = replaceOnce(src, '    this._renderer = renderer;\n    this._batchBuffer = new UboBatch(',
-          '    this._renderer = renderer;\n    this.weedUploaded = 0;\n    this._batchBuffer = new UboBatch(', file);
+          '    this._renderer = renderer;\n    this.weedUploaded = 0;\n    this.weedEpoch = 1;\n    this._batchBuffer = new UboBatch(', file);
+        // E-485: a group's bind group in this render call is stamped on the group with the call's epoch, not kept in a
+        // dictionary made again at each render call's end (an object and its grown properties a call).
+        src = replaceOnce(src,
+          '    if (!duplicate && this._bindGroupHash[group.uid]) {\n      return this._bindGroupHash[group.uid];\n    }\n',
+          '    if (!duplicate && group.weedBatchEpoch === this.weedEpoch) {\n      return group.weedBatchGroup;\n    }\n', file);
+        src = replaceOnce(src,
+          '    this._bindGroupHash[group.uid] = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
+            '    return this._bindGroupHash[group.uid];\n',
+          '    group.weedBatchEpoch = this.weedEpoch;\n' +
+            '    group.weedBatchGroup = this._getBindGroup(offset / minUniformOffsetAlignment);\n' +
+            '    return group.weedBatchGroup;\n', file);
+        src = replaceOnce(src, '    this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n    this._batchBuffer.clear();\n',
+          '    this.weedEpoch++;\n    this._batchBuffer.clear();\n', file);
         return replaceOnce(src, '  renderEnd() {\n    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n',
           '  renderEnd() {\n' +
             '    const frame = this._renderer.encoder.weedFrame;\n' +
             '    if (frame !== null && frame.active) {\n' +
             '      this.weedUpload();\n' +
-            '      this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n' +
+            '      this.weedEpoch++;\n' +
             '      return;\n' +
             '    }\n' +
             '    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n' +
@@ -880,6 +910,110 @@ function patchPixiFrameEncoder() {
   };
 }
 
+/**
+ * E-485: Pixi's WebGPU passes without garbage. Each pass built its descriptor anew (a map's closure and array, an
+ * attachment object a colour target, the depth attachment, the descriptor, a result pair, the open pass's record) and
+ * the uniform batch's groups get the fields its bind group cache stamps on them in their constructor. WebGPU reads a
+ * pass descriptor when the pass begins, so each render target keeps one and fills it in place; a field the pass does
+ * not set is undefined, which WebGPU reads as absent.
+ */
+function patchPixiWebGpuPassGarbage() {
+  return {
+    name: 'patch-pixi-webgpu-pass-garbage',
+    setup(build) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]shader[\\/]UniformGroup\.mjs$/, (src, file) =>
+        replaceOnce(src, '    this.isUniformGroup = true;\n',
+          '    this.isUniformGroup = true;\n    this.weedBatchEpoch = 0;\n    this.weedBatchGroup = null;\n', file));
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]renderTarget[\\/]GpuRenderTarget\.mjs$/, (src, file) =>
+        replaceOnce(src, 'class GpuRenderTarget {\n  constructor() {\n',
+          'class GpuRenderTarget {\n  constructor() {\n    this.weedDescriptor = null;\n', file));
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]renderTarget[\\/]GpuRenderTargetAdaptor\.mjs$/, (src, file) => {
+        src = replaceOnce(src, '    this._activePass = null;\n  }\n  init(',
+          '    this._activePass = null;\n' +
+            '    this._weedPass = { renderTarget: null, mipLevel: 0, layer: 0, depthStencil: false };\n' +
+            '    this._weedBuilt = { descriptor: null, restore: null };\n' +
+            '  }\n  init(', file);
+        src = replaceOnce(src, '    this._activePass = { renderTarget, mipLevel, layer, depthStencil: hasDepthStencil };\n',
+          '    const pass = this._weedPass;\n' +
+            '    pass.renderTarget = renderTarget;\n    pass.mipLevel = mipLevel;\n    pass.layer = layer;\n' +
+            '    pass.depthStencil = hasDepthStencil;\n    this._activePass = pass;\n', file);
+        src = replaceOnce(src,
+          '    const colorAttachments = renderTarget.colorAttachments.map(\n      (colorAttachment, i) => {\n',
+          '    const weedDesc = gpuRenderTarget.weedDescriptor ?? (gpuRenderTarget.weedDescriptor = {\n' +
+            '      colorAttachments: [], depthStencilAttachment: void 0, label: void 0, weedDepth: null });\n' +
+            '    const sourceAttachments = renderTarget.colorAttachments;\n' +
+            '    let colorAttachments = weedDesc.colorAttachments;\n' +
+            '    if (colorAttachments.length !== sourceAttachments.length) {\n' +
+            '      colorAttachments = weedDesc.colorAttachments = [];\n' +
+            '      for (let i = 0; i < sourceAttachments.length; i++) {\n' +
+            '        colorAttachments.push({ view: null, resolveTarget: void 0, storeOp: "store", loadOp: "load", depthSlice: void 0, clearValue: void 0 });\n' +
+            '      }\n' +
+            '    }\n' +
+            '    for (let i = 0; i < sourceAttachments.length; i++) {\n      {\n        const colorAttachment = sourceAttachments[i];\n', file);
+        src = replaceOnce(src,
+          '        const baseAttachment = {\n' +
+            '          view,\n' +
+            '          resolveTarget,\n' +
+            '          storeOp: transient ? "discard" : colorAttachment.storeOp ?? "store",\n' +
+            '          loadOp\n' +
+            '        };\n' +
+            '        if (colorTexture.dimension === "3d") {\n' +
+            '          baseAttachment.depthSlice = layer;\n' +
+            '        }\n' +
+            '        if (load) {\n' +
+            '          baseAttachment.clearValue = [0, 0, 0, 0];\n' +
+            '        } else if (loadOp === "clear") {\n' +
+            '          baseAttachment.clearValue = colorAttachment.clearValue ?? clearValue ?? renderTargetSystem.defaultClearColor;\n' +
+            '        }\n',
+          '        const baseAttachment = colorAttachments[i];\n' +
+            '        baseAttachment.view = view;\n' +
+            '        baseAttachment.resolveTarget = resolveTarget;\n' +
+            '        baseAttachment.storeOp = transient ? "discard" : colorAttachment.storeOp ?? "store";\n' +
+            '        baseAttachment.loadOp = loadOp;\n' +
+            '        baseAttachment.depthSlice = colorTexture.dimension === "3d" ? layer : void 0;\n' +
+            '        baseAttachment.clearValue = load ? WEED_CLEAR_NONE : loadOp === "clear"' +
+            ' ? colorAttachment.clearValue ?? clearValue ?? renderTargetSystem.defaultClearColor : void 0;\n', file);
+        src = replaceOnce(src, '        return baseAttachment;\n      }\n    );\n', '      }\n    }\n', file);
+        src = replaceOnce(src,
+          '      depthStencilAttachment = {\n' +
+            '        view: this._renderer.texture.getTextureRenderTargetView(\n' +
+            '          attachment.texture,\n' +
+            '          mipLevel,\n' +
+            '          layer,\n' +
+            '          attachment.viewDescriptor\n' +
+            '        )\n' +
+            '      };\n',
+          '      depthStencilAttachment = weedDesc.weedDepth ?? (weedDesc.weedDepth = {\n' +
+            '        view: null, stencilLoadOp: void 0, stencilStoreOp: void 0, stencilClearValue: void 0, stencilReadOnly: void 0,\n' +
+            '        depthLoadOp: void 0, depthStoreOp: void 0, depthClearValue: void 0, depthReadOnly: void 0 });\n' +
+            '      depthStencilAttachment.view = this._renderer.texture.getTextureRenderTargetView(\n' +
+            '        attachment.texture, mipLevel, layer, attachment.viewDescriptor);\n' +
+            '      depthStencilAttachment.stencilLoadOp = void 0;\n      depthStencilAttachment.stencilStoreOp = void 0;\n' +
+            '      depthStencilAttachment.stencilClearValue = void 0;\n      depthStencilAttachment.stencilReadOnly = void 0;\n' +
+            '      depthStencilAttachment.depthLoadOp = void 0;\n      depthStencilAttachment.depthStoreOp = void 0;\n' +
+            '      depthStencilAttachment.depthClearValue = void 0;\n      depthStencilAttachment.depthReadOnly = void 0;\n', file);
+        src = replaceOnce(src,
+          '    const descriptor = {\n' +
+            '      colorAttachments,\n' +
+            '      depthStencilAttachment,\n' +
+            '      label: renderTarget.label\n' +
+            '    };\n' +
+            '    return { descriptor, restore: restoreList };\n',
+          '    weedDesc.depthStencilAttachment = depthStencilAttachment;\n' +
+            '    weedDesc.label = renderTarget.label;\n' +
+            '    const built = this._weedBuilt;\n' +
+            '    built.descriptor = weedDesc;\n' +
+            '    built.restore = restoreList;\n' +
+            '    return built;\n', file);
+        return replaceOnce(src, 'class GpuRenderTargetAdaptor {\n',
+          '/** E-485: the clear value of an attachment opened with clear in place of load. */\n' +
+            'const WEED_CLEAR_NONE = [0, 0, 0, 0];\n' +
+            'class GpuRenderTargetAdaptor {\n', file);
+      });
+    },
+  };
+}
+
 const result = await esbuild.build({
   absWorkingDir: root,
   entryPoints: [path.join(root, 'scripts', 'buildPixiWorker.js')],
@@ -889,7 +1023,7 @@ const result = await esbuild.build({
   outfile: path.join(root, 'src', 'vendor', 'pixi.min.js'),
   plugins: [
     stubPixiBackends(), patchPixiDrawGarbage(), patchPixiPassGarbage(), patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
-    patchPixiDualSource(), patchPixiStencilMark(),
+    patchPixiDualSource(), patchPixiStencilMark(), patchPixiWebGpuPassGarbage(),
   ],
   logLevel: 'info',
 });
