@@ -11,7 +11,7 @@
 import { LightEmitter } from '../../components/lightEmitter.js';
 import { Transform } from '../../components/transform.js';
 import {
-  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, TextureSource, UniformGroup,
+  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, UniformGroup,
 } from '../../vendor/pixi.min.js';
 import {
   GPU_HDR_STAMP,
@@ -62,12 +62,12 @@ import {
 } from '../volumeShadowMap.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
-import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
+import { rgba32FloatSource } from '../dataTexture.js';
 import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { mapDepthState } from './shadowMaps.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
-const PIXI = Object.freeze({ Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, TextureSource });
+const PIXI = Object.freeze({ Container, Geometry, GlProgram, Mesh, RenderTexture, Shader });
 
 /**
  * The frames a much smaller lamps' map must be asked for, in a row, before the atlas is made again (E-551: past twice the
@@ -279,28 +279,14 @@ export class PixiLampMap {
     const width = Math.max(1, this.tileData.length / (4 * LAMP_TILE_ROWS));
     if (this.tileSource === null || this.tileSource.width !== width) {
       const old = this.tileSource;
-      this.tileSource = PIXI.TextureSource.from({
-        resource: this.tileData,
-        width,
-        height: LAMP_TILE_ROWS,
-        format: 'rgba32float',
-        scaleMode: 'nearest',
-        addressMode: 'clamp-to-edge',
-        autoGenerateMipmaps: false,
-      });
-      this.tileSource.uploadMethodId = this.worker._useWebGpu ? 'external' : 'unknown';
+      this.tileSource = rgba32FloatSource(this.tileData, width, LAMP_TILE_ROWS, this.worker._useWebGpu);
       // Never unloaded by Pixi's texture GC while the programs keep it bound.
       this.tileSource.autoGarbageCollect = false;
       // Every program that binds it moves to the new one before the old one is destroyed.
       this._pointTilePrograms();
       if (old) old.destroy();
     }
-    if (this.worker._useWebGpu) {
-      const renderer = this.worker.pixiApp?.renderer;
-      if (renderer?.gpu?.device) writeRgba32Float(renderer, this.tileSource, this.tileData, width, LAMP_TILE_ROWS, 'weed-lamp-tiles');
-      return;
-    }
-    this.worker._uploadRgba32FloatGl(this.tileSource, this.tileData, width, LAMP_TILE_ROWS);
+    this.worker.uploadRgba32Float(this.tileSource, this.tileData, width, LAMP_TILE_ROWS, 'weed-lamp-tiles');
   }
 
   /**

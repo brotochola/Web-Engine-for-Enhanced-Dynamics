@@ -173,6 +173,7 @@ import {
 } from '../render/rendererBackend.js';
 import { limitsOfRenderer } from '../render/gpuLimits.js';
 import { requestWeedGpu } from '../render/webgpu/requestGpuDevice.js';
+import { writeRgba32Float } from '../render/webgpu/pinGpuTexture.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { PixiAssets } from '../render/pixi/assets.js';
 import { PixiScenery } from '../render/pixi/scenery.js';
@@ -1611,6 +1612,24 @@ class PixiRenderer extends AbstractWorker {
     }
     if (this.entitiesBatch) this.entitiesBatch.hide();
     return 0;
+  }
+
+  /**
+   * An rgba32float data texture's texels up (dataTexture.js's rgba32FloatSource), on either backend.
+   * @param {string} label the GPUTexture's label on WebGPU
+   * @param {number} [columns] see _uploadRgba32FloatGl
+   * @param {number} [rows] see _uploadRgba32FloatGl
+   * @returns {boolean} false on WebGPU before it has a device (nothing went up)
+   */
+  uploadRgba32Float(source, data, width, height, label, columns = width, rows = height) {
+    if (this._useWebGpu) {
+      const renderer = this.pixiApp?.renderer;
+      if (!renderer?.gpu?.device) return false;
+      writeRgba32Float(renderer, source, data, width, height, label, columns, rows);
+      return true;
+    }
+    this._uploadRgba32FloatGl(source, data, width, height, columns, rows);
+    return true;
   }
 
   /**
