@@ -1252,7 +1252,9 @@ const S2_WGSL = '  let weedS2 = uStatics[weedRow + 2u];\n';
  * E-455 step 3: an indexed sprite vertex shader (spriteIndexedVertex: its statics fetched) that reads the instances'
  * G-buffer words, made to take the word from the statics row where the instance carries GBUF_STATICS_MARK: every
  * `aInstGbuf.x` reads `weedGbufWord`, set right after the statics are fetched. The band and the foot stay the
- * instance's (the mark's are those of a statics frame). Any other shader comes back as it is, as one already made so.
+ * instance's (the mark's are those of a statics frame); N-185: every `aInstGbuf.y` reads `weedGbufY`, the band plus the
+ * id's high part from the statics word's bits 24 up (gbufWord.js GBUF_STATICS_HIGH_SHIFT; its low 24 bits are the word).
+ * Any other shader comes back as it is, as one already made so.
  * @param {string} source
  * @returns {string}
  */
@@ -1261,10 +1263,14 @@ export function gbufWordFromStaticsGlsl(source) {
     return source;
   }
   return source
-    .replace(/aInstGbuf\.xy(?![a-z])/g, 'vec2(weedGbufWord, aInstGbuf.y)')
+    .replace(/aInstGbuf\.xy(?![a-z])/g, 'vec2(weedGbufWord, weedGbufY)')
     .replace(/aInstGbuf\.x(?![a-z])/g, 'weedGbufWord')
-    .replace(GBUF_ATTR_GLSL, () => `${GBUF_ATTR_GLSL}float weedGbufWord; // E-455 step 3: the instance's word, or its statics row's\n`)
-    .replace(S2_GLSL, () => `${S2_GLSL}  weedGbufWord = aInstGbuf.x < ${GBUF_STATICS_MARK + 0.5} ? uintBitsToFloat(weedS2.w) : aInstGbuf.x;\n`);
+    .replace(/aInstGbuf\.y(?![a-z])/g, 'weedGbufY')
+    .replace(GBUF_ATTR_GLSL, () => `${GBUF_ATTR_GLSL}float weedGbufWord; // E-455 step 3: the instance's word, or its statics row's\n`
+      + 'float weedGbufY; // N-185: its band and its id\'s high part (· 256)\n')
+    .replace(S2_GLSL, () => `${S2_GLSL}  bool weedGbufStatics = aInstGbuf.x < ${GBUF_STATICS_MARK + 0.5};\n`
+      + '  weedGbufWord = weedGbufStatics ? float(weedS2.w & 16777215u) : aInstGbuf.x;\n'
+      + '  weedGbufY = weedGbufStatics ? aInstGbuf.y + float(weedS2.w >> 24u) * 256.0 : aInstGbuf.y;\n');
 }
 
 /**
@@ -1278,8 +1284,11 @@ export function gbufWordFromStaticsWgsl(source) {
     return source;
   }
   return source
-    .replace(/aInstGbuf\.xy(?![a-z])/g, 'vec2<f32>(weedGbufWord, aInstGbuf.y)')
+    .replace(/aInstGbuf\.xy(?![a-z])/g, 'vec2<f32>(weedGbufWord, weedGbufY)')
     .replace(/aInstGbuf\.x(?![a-z])/g, 'weedGbufWord')
-    .replace(S2_WGSL, () => `${S2_WGSL}  // E-455 step 3: the instance's word, or its statics row's.\n`
-      + `  let weedGbufWord = select(aInstGbuf.x, bitcast<f32>(weedS2.w), aInstGbuf.x < ${GBUF_STATICS_MARK + 0.5});\n`);
+    .replace(/aInstGbuf\.y(?![a-z])/g, 'weedGbufY')
+    .replace(S2_WGSL, () => `${S2_WGSL}  // E-455 step 3: the instance's word, or its statics row's; N-185: its band and its id's high part (· 256).\n`
+      + `  let weedGbufStatics = aInstGbuf.x < ${GBUF_STATICS_MARK + 0.5};\n`
+      + '  let weedGbufWord = select(aInstGbuf.x, f32(weedS2.w & 16777215u), weedGbufStatics);\n'
+      + '  let weedGbufY = select(aInstGbuf.y, aInstGbuf.y + f32(weedS2.w >> 24u) * 256.0, weedGbufStatics);\n');
 }

@@ -46,6 +46,8 @@ export const ELEVATION = queryNumber('elevation', 70);
 export const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const VOLUMES = Math.max(0, Math.floor(queryNumber('volumes', 0)));
 export const PER_ENTITY = Math.max(0, Math.floor(queryNumber('perEntity', 0)));
+/** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: the wide G-buffer ids. */
+export const IDS32 = queryNumber('ids32', 0) === 1;
 
 export const stressSceneConfig = {
   requested: {
@@ -59,6 +61,7 @@ export class LampShadowStressScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     seed: SEED,
+    ...(IDS32 ? { entityIdWidth: 32 } : {}),
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 255 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },

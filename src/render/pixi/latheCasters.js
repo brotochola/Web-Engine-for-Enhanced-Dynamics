@@ -18,6 +18,7 @@ import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
 import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { mapDepthState } from './shadowMaps.js';
+import { mapTexelIds } from '../sunShadowMap.js';
 
 /** The lathe casters' passes for one renderer worker. */
 export class PixiLatheCasters {
@@ -103,12 +104,12 @@ export class PixiLatheCasters {
       const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
       const source = lamp ? latheLampWgsl(keyed) : latheSunWgsl(keyed);
       const options = { statics: true, lampTiles: lamp, lathe: true };
-      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, source, lamp ? 'mainFragLamp' : 'mainFragMap', name, options) };
+      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, options) };
     } else {
       if (!shaders?.shadowVert) return null;
       const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
       const vertex = lamp ? latheLampVertex(keyed) : latheSunVertex(keyed);
-      program = { glProgram: glProgramFrom(GlProgram, vertex, lamp ? LATHE_LAMP_FRAGMENT : LATHE_SUN_FRAGMENT, name) };
+      program = { glProgram: glProgramFrom(GlProgram, vertex, mapTexelIds(lamp ? LATHE_LAMP_FRAGMENT : LATHE_SUN_FRAGMENT), name) };
     }
     const r = casters.resources;
     const shader = entities.makeKeyedRowsShader(program, {

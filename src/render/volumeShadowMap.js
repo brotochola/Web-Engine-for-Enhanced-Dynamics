@@ -81,8 +81,8 @@ export function volumeMapWgsl(source) {
 }
 
 // DX-GBUF: a volume's entity is its vertices' body (the pose table's index), as the G-buffer's id (gbufWord.js).
-const VOLUME_ID_GLSL = '  vSunId = float(int(aInstBody + 0.5) % 65535 + 1);';
-const VOLUME_ID_WGSL = '  out.vSunId = f32(u32(aInstBody + 0.5) % 65535u + 1u);\n';
+const VOLUME_ID_GLSL = '  vSunId = floor(aInstBody + 0.5) + 1.0;';
+const VOLUME_ID_WGSL = '  out.vSunId = floor(aInstBody + 0.5) + 1.0;\n';
 
 // The lamp's landing in GLSL, after meshUvFill.vert.glsl's gl_Position (its xy, f, world and mvp in scope).
 const LAMP_GLSL = `

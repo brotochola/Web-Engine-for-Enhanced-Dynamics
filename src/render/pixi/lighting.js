@@ -54,7 +54,7 @@ import {
   TextureSource,
 } from '../../vendor/pixi.min.js';
 import { lightingSource } from '../faceMap.js';
-import { gbufEntityId } from '../gbufWord.js';
+import { gbufEntityId, gbufWideIds } from '../gbufWord.js';
 import { rtPixelScale, rtPixelSize } from '../gpuShadowCasters.js';
 import { bindEdgeTargets, lightEdgesHost, lightEdgesQuad, mixedShareFrom, rgbOnlyHost, showUnshadedEdges, unshadedEdgesHost } from '../lightEdges.js';
 import {
@@ -400,6 +400,8 @@ export class PixiLighting {
       walls: wallsOn,
       shadowSamples: this.worker._shadowSamples,
       floorNormals: floorNormalsOn,
+      // N-185: ids past 16 bits (a scene past 65 536 entities).
+      wideIds: gbufWideIds(),
     }).replace(
       /MAX_LIGHTS/g,
       String(this.worker.maxLights | 0)

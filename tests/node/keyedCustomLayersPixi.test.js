@@ -277,10 +277,10 @@ test('the batch of a custom layer writes the owner of a decoration into the shar
   for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
   const words = new Map();
   px._scatterStaticsGpu = (source, updates, count) => {
-    const floats = new Float32Array(updates.buffer, updates.byteOffset, updates.length);
     for (let u = 0; u < count; u++) {
       const at = u * GPU_KEYED_ROW_WORDS;
-      words.set(updates[at + GPU_KEYED_KEY_WORD], floats[at + 11]);
+      // N-185: the statics word is a u32 (the word | its id's high part << 24, 0 under 65 535 entities).
+      words.set(updates[at + GPU_KEYED_KEY_WORD], updates[at + 11]);
     }
   };
   const entities = s.totalEntityCount;

@@ -329,7 +329,7 @@ INLINE int32_t gather(uint32_t table, uint32_t light, double lx, double ly, doub
       continue;
     }
     if (k.occCode) {
-      /* lampWallRow.js wallEdgeCode(gbufEntityId(i), block): the id (i % 65535) + 1, the opacity as Math.round(block *
+      /* lampWallRow.js wallEdgeCode(gbufIdLow(i), block): the id (i % 65535) + 1, the opacity as Math.round(block *
          255) kept in 1..255. */
       int32_t o = k.oBlock ? (int32_t)__builtin_floor((double)k.oBlock[i] * 255.0 + 0.5) : 255;
       if (o < 1) o = 1;

@@ -110,6 +110,8 @@ export const LAMP_SHIFT = queryNumber('lampShift', 0);
 /** `?worldFloor=1`: a procedural floor (a worldRect layer) over the ground; `?worldFloorCache=0` paints it every frame (E-504). */
 export const WORLD_FLOOR = queryNumber('worldFloor', 0) === 1;
 export const WORLD_FLOOR_CACHE = queryNumber('worldFloorCache', 1) === 1;
+/** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: its shadow maps and light pass take the wide G-buffer ids. */
+export const IDS32 = queryNumber('ids32', 0) === 1;
 export const stressSceneConfig = {
   requested: {
     hour: HOUR,
@@ -129,6 +131,7 @@ export const stressSceneConfig = {
     decoAlpha: DECO_ALPHA,
     worldFloor: WORLD_FLOOR ? 1 : 0,
     worldFloorCache: WORLD_FLOOR_CACHE ? 1 : 0,
+    ids32: IDS32 ? 1 : 0,
   },
 };
 
@@ -137,6 +140,7 @@ export class DxCaptureScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     seed: SEED,
+    ...(IDS32 ? { entityIdWidth: 32 } : {}),
     ...(Number.isFinite(PITCH) ? { camera: { pitch: PITCH } } : {}),
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },

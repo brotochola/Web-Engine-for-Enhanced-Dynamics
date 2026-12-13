@@ -65,6 +65,7 @@ import { sunShadowGpuProgram } from '../webgpu/instancedSpriteWgsl.js';
 import { rgba32FloatSource } from '../dataTexture.js';
 import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { mapDepthState } from './shadowMaps.js';
+import { mapTexelIds } from '../sunShadowMap.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
 const PIXI = Object.freeze({ Container, Geometry, GlProgram, Mesh, RenderTexture, Shader });
@@ -516,11 +517,11 @@ export class PixiLampMap {
     if (this.worker._useWebGpu) {
       if (!shaders?.shadowWgsl) return null;
       const source = lampMapWgsl(spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: true }));
-      return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragLamp', 'lamp-map-keyed', { lampTiles: true, statics: true }) };
+      return { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), 'mainFragLamp', 'lamp-map-keyed', { lampTiles: true, statics: true }) };
     }
     if (!shaders?.shadowVert || !shaders?.sunMapFrag) return null;
     const vertex = lampMapVertex(spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: true }));
-    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, lampMapFragment(shaders.sunMapFrag), 'lamp-map-keyed') };
+    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, mapTexelIds(lampMapFragment(shaders.sunMapFrag)), 'lamp-map-keyed') };
   }
 
   /**
@@ -998,27 +999,27 @@ export class PixiLampMap {
       const shaders = this.worker._engineShaders;
       this.volumeProgram = this.worker._useWebGpu
         ? {
-            gpuProgram: volumeMapGpuProgram(GpuProgram, volumeLampWgsl(shaders.meshUvFill), 'mainFragLamp', 'lamp-map-volumes', {
+            gpuProgram: volumeMapGpuProgram(GpuProgram, mapTexelIds(volumeLampWgsl(shaders.meshUvFill)), 'mainFragLamp', 'lamp-map-volumes', {
               lampTiles: true,
             }),
           }
         : {
             glProgram: PIXI.GlProgram.from({
               vertex: volumeLampVertex(shaders.meshUvFillVert),
-              fragment: VOLUME_LAMP_FRAGMENT,
+              fragment: mapTexelIds(VOLUME_LAMP_FRAGMENT),
               name: 'lamp-map-volumes',
             }),
           };
       this.volumeCacheProgram = this.worker._useWebGpu
         ? {
-            gpuProgram: volumeMapGpuProgram(GpuProgram, volumeLampWgsl(shaders.meshUvFill), 'mainFragLampCache', 'lamp-map-volume-cache', {
+            gpuProgram: volumeMapGpuProgram(GpuProgram, mapTexelIds(volumeLampWgsl(shaders.meshUvFill)), 'mainFragLampCache', 'lamp-map-volume-cache', {
               lampTiles: true,
             }),
           }
         : {
             glProgram: PIXI.GlProgram.from({
               vertex: volumeLampVertex(shaders.meshUvFillVert),
-              fragment: VOLUME_LAMP_CACHE_FRAGMENT,
+              fragment: mapTexelIds(VOLUME_LAMP_CACHE_FRAGMENT),
               name: 'lamp-map-volume-cache',
             }),
           };

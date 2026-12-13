@@ -11,7 +11,7 @@ import { Transform } from '../../src/components/transform.js';
 import { ShapeType } from '../../src/box2d/box2dConstants.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
-import { gbufEntityId } from '../../src/render/gbufWord.js';
+import { gbufIdLow } from '../../src/render/gbufWord.js';
 import { OCC_CIRCLE, OCC_POLY } from '../../src/render/visibility/angularSweep.js';
 import { writeOrientedBoxVerts, writePolygonVerts } from './angularSweep.mjs';
 import { wallEdgeCode } from '../../src/render/visibility/lampWallRow.js';
@@ -211,7 +211,7 @@ function gatherLightJs(pre, lightIdx, args, results, evI32, evF64, maxEvents) {
       }
       if (!packed) continue;
       // The code its edges carry in the lamp's row (its entity and how much it blocks), as the kernel writes it (OL-12).
-      wallOccCode[occCount] = wallEdgeCode(gbufEntityId(nIdx), occluderBlock[nIdx]);
+      wallOccCode[occCount] = wallEdgeCode(gbufIdLow(nIdx), occluderBlock[nIdx]);
       occCount++;
     }
   }

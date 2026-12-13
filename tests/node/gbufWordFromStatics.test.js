@@ -17,8 +17,8 @@ const spriteVert = readEngineShader('instancedSprite.vert.glsl');
 const spriteWgsl = readEngineShader('instancedSprite.wgsl');
 
 /** The reads of the word left on the instance's own stream: only weedGbufWord's own line may read aInstGbuf.x. */
-function wordReadsOutside(source, assignment) {
-  return source.split('\n').filter((l) => /aInstGbuf\.x(?![a-z])/.test(l) && !l.includes(assignment)).length;
+function wordReadsOutside(source, ...assignments) {
+  return source.split('\n').filter((l) => /aInstGbuf\.x(?![a-z])/.test(l) && !assignments.some((a) => l.includes(a))).length;
 }
 
 test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord, the plain ones are left alone', () => {
@@ -30,8 +30,11 @@ test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord
   for (const [label, source] of cases) {
     assert.ok(source.includes('in vec3 aInstGbuf;'), `${label}: reads the words`);
     const out = gbufWordFromStaticsGlsl(source);
-    assert.match(out, /weedGbufWord = aInstGbuf\.x < -1\.5 \? uintBitsToFloat\(weedS2\.w\) : aInstGbuf\.x;/, `${label}: the word set`);
-    assert.equal(wordReadsOutside(out, 'weedGbufWord ='), 0, `${label}: every other read goes through weedGbufWord`);
+    assert.match(out, /bool weedGbufStatics = aInstGbuf\.x < -1\.5;\n  weedGbufWord = weedGbufStatics \? float\(weedS2\.w & 16777215u\) : aInstGbuf\.x;/, `${label}: the word set`);
+    // N-185: the band and the id's high part, the statics word's bits 24 up where the statics carry the word.
+    assert.match(out, /weedGbufY = weedGbufStatics \? aInstGbuf\.y \+ float\(weedS2\.w >> 24u\) \* 256\.0 : aInstGbuf\.y;/, `${label}: y set`);
+    assert.equal(out.split('\n').filter((l) => /aInstGbuf\.y(?![a-z])/.test(l) && !l.includes('weedGbufY =')).length, 0, `${label}: every y read goes through weedGbufY`);
+    assert.equal(wordReadsOutside(out, 'weedGbufWord =', 'weedGbufStatics ='), 0, `${label}: every other read goes through weedGbufWord`);
     assert.ok(out.indexOf('weedGbufWord =') > out.indexOf('uvec4 weedS2 ='), `${label}: set after the statics are fetched`);
     assert.equal(gbufWordFromStaticsGlsl(out), out, `${label}: a second pass changes nothing`);
   }
@@ -50,8 +53,9 @@ test('E-455 step 3: the indexed WGSL programs read the word through weedGbufWord
   ]) {
     assert.ok(source.includes('aInstGbuf: vec3<f32>'), `${label}: reads the words`);
     const out = gbufWordFromStaticsWgsl(source);
-    assert.match(out, /let weedGbufWord = select\(aInstGbuf\.x, bitcast<f32>\(weedS2\.w\), aInstGbuf\.x < -1\.5\);/, `${label}: the word set`);
-    assert.equal(wordReadsOutside(out, 'let weedGbufWord'), 0, `${label}: every other read goes through weedGbufWord`);
+    assert.match(out, /let weedGbufStatics = aInstGbuf\.x < -1\.5;\n  let weedGbufWord = select\(aInstGbuf\.x, f32\(weedS2\.w & 16777215u\), weedGbufStatics\);/, `${label}: the word set`);
+    assert.match(out, /let weedGbufY = select\(aInstGbuf\.y, aInstGbuf\.y \+ f32\(weedS2\.w >> 24u\) \* 256\.0, weedGbufStatics\);/, `${label}: y set`);
+    assert.equal(wordReadsOutside(out, 'let weedGbufWord', 'let weedGbufStatics', 'let weedGbufY'), 0, `${label}: every other read goes through weedGbufWord`);
     assert.equal(gbufWordFromStaticsWgsl(out), out, `${label}: a second pass changes nothing`);
   }
   const plain = faceMapWgsl(spriteWgsl, { gbuf: true });

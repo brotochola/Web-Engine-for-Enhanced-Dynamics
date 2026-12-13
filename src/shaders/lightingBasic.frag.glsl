@@ -90,7 +90,12 @@ vec2 weedWorldToNorm(vec2 world) {
 // DX-GBUF: the entity id a shadow map's texel keeps (its highest caster's, B·256 + A; 0 none) and whether it is the
 // pixel's own (selfId: the G-buffer's id there, 0 none): a caster's own shadow never paints its own sprite.
 bool ownTexel(vec4 m, float selfId) {
+  // #if WIDEIDS
+  return selfId > 0.5 && abs(floor(m.b * 255.0 + 0.5) * 256.0 + floor(m.a * 255.0 + 0.5) + mod(floor(m.g * 255.0 + 0.5), 16.0) * 65536.0 - selfId) < 0.5;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return selfId > 0.5 && abs(floor(m.b * 255.0 + 0.5) * 256.0 + floor(m.a * 255.0 + 0.5) - selfId) < 0.5;
+  // #endif !WIDEIDS
 }
 
 // #if WALLS
@@ -156,7 +161,12 @@ float wallVisibility(vec2 p, float tag, float selfId) {
   if (uWalls.x > 0.0) {
     float into = clamp(1.0 + inside / uWalls.x, 0.0, 1.0);
     beyond += (1.0 - beyond) * into * into * (3.0 - 2.0 * into);
+  // #if WIDEIDS
+  } else if (selfId > 0.5 && abs(owner - (mod(selfId - 1.0, 65535.0) + 1.0)) < 0.5) {
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   } else if (selfId > 0.5 && abs(owner - selfId) < 0.5) {
+  // #endif !WIDEIDS
     beyond = 1.0;
   }
   return mix(beyond, 1.0, lit);
@@ -173,7 +183,12 @@ uniform vec4 uSunMapRect;
 // higher caster that is not the pixel's own entity (selfId) what its opacity (G, DX-CASTER) leaves.
 float sunTap(ivec2 c, ivec2 size, float above, float selfId) {
   vec4 m = texelFetch(uSunMap, clamp(c, ivec2(0), size - 1), 0);
+  // #if WIDEIDS
+  return m.r * 512.0 > above && !ownTexel(m, selfId) ? 1.0 - floor(floor(m.g * 255.0 + 0.5) / 16.0) / 15.0 : 1.0;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return m.r * 512.0 > above && !ownTexel(m, selfId) ? 1.0 - m.g : 1.0;
+  // #endif !WIDEIDS
 }
 
 // How much of the sun reaches floor point p (x, y on the floor, z up): 1 lit, 1 - opacity in the shade, from
@@ -274,7 +289,12 @@ vec2 lampFadeSpan(vec4 cut) {
 // the ray, lampShadowMap.js lampRayDepth: more is nearer; an empty texel, 0, holds none).
 float lampTap(vec2 cell, vec2 uv, float h, vec2 toAtlas, float bound, float selfId) {
   vec4 m = textureLod(uLampMap, (cell + clamp(uv, h, 1.0 - h)) * toAtlas, 0.0);
+  // #if WIDEIDS
+  return m.r > bound && !ownTexel(m, selfId) ? 1.0 - floor(floor(m.g * 255.0 + 0.5) / 16.0) / 15.0 : 1.0;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   return m.r > bound && !ownTexel(m, selfId) ? 1.0 - m.g : 1.0;
+  // #endif !WIDEIDS
 }
 
 // How much of the light at floor point l, height e reaches point p (x, y on the floor, z up): 1 lit, 0 in its shadow,
@@ -424,7 +444,12 @@ float selfShadowToward(vec3 p, vec3 l, float reach, float selfId) {
 // #if IDS
     if (selfId > 0.5) {
       vec4 g = textureLod(uFaceIds, fc, 0.0);
+      // #if WIDEIDS
+      if (abs(floor(g.r * 255.0 + 0.5) * 256.0 + floor(g.g * 255.0 + 0.5) + floor(floor(g.b * 255.0 + 0.5) / 2.0) * 65536.0 - selfId) > 0.5) continue;
+      // #endif WIDEIDS
+      // #if !WIDEIDS
       if (abs(floor(g.r * 255.0 + 0.5) * 256.0 + floor(g.g * 255.0 + 0.5) - selfId) > 0.5) continue;
+      // #endif !WIDEIDS
     }
 // #endif IDS
     if (f.r > 0.0 && faceHeight(f) > qz + uSelfShadow.z + t * 0.25) return 0.0;
@@ -481,7 +506,12 @@ float selfShadowToward(vec3 p, vec3 l, float reach, float selfId) {
 // #if IDS
     if (selfId > 0.5) {
       vec4 gi = texelFetch(uFaceIds, tc, 0);
+      // #if WIDEIDS
+      if (abs(floor(gi.r * 255.0 + 0.5) * 256.0 + floor(gi.g * 255.0 + 0.5) + floor(floor(gi.b * 255.0 + 0.5) / 2.0) * 65536.0 - selfId) > 0.5) continue;
+      // #endif WIDEIDS
+      // #if !WIDEIDS
       if (abs(floor(gi.r * 255.0 + 0.5) * 256.0 + floor(gi.g * 255.0 + 0.5) - selfId) > 0.5) continue;
+      // #endif !WIDEIDS
     }
 // #endif IDS
     run = f.r > 0.0 && faceHeight(f) > base + rise * (rise < 0.0 ? tOut : tIn) ? run + 1.0 : 0.0;
@@ -755,7 +785,12 @@ void main() {
     float cover = 1.0;
 // #if IDS
     vec4 ids = textureLod(uFaceIds, faceAt, 0.0);
+    // #if WIDEIDS
+    selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5) + floor(floor(ids.b * 255.0 + 0.5) / 2.0) * 65536.0;
+    // #endif WIDEIDS
+    // #if !WIDEIDS
     selfId = floor(ids.r * 255.0 + 0.5) * 256.0 + floor(ids.g * 255.0 + 0.5);
+    // #endif !WIDEIDS
     selfOn = selfId < 0.5 || mod(floor(ids.b * 255.0 + 0.5), 2.0) > 0.5;
 // #if EDGES
     cover = ids.a;
@@ -798,7 +833,12 @@ void main() {
   // OL-4: whose pixel this is (the G-buffer's id: a sprite lying on the floor writes no face, but its entity). A wall's
   // own pixels stay lit beyond its edge.
   vec4 wallIds = textureLod(uFaceIds, gl_FragCoord.xy / uViewport, 0.0);
+  // #if WIDEIDS
+  float wallSelf = floor(wallIds.r * 255.0 + 0.5) * 256.0 + floor(wallIds.g * 255.0 + 0.5) + floor(floor(wallIds.b * 255.0 + 0.5) / 2.0) * 65536.0;
+  // #endif WIDEIDS
+  // #if !WIDEIDS
   float wallSelf = floor(wallIds.r * 255.0 + 0.5) * 256.0 + floor(wallIds.g * 255.0 + 0.5);
+  // #endif !WIDEIDS
 // #endif WALLS
 
   // The cones first (each times its cone), then every other light as before.
