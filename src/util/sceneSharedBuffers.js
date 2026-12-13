@@ -442,7 +442,9 @@ function initializeBulletBuffers(scene) {
   );
   resetFreeList(freeListTop, freeList, maxBullets, 1);
 
-  createActiveAndPublishedLists(buffers, 'activeBulletsData', 'visibleBulletsData', maxBullets);
+  // DX-GPUBULLETS: the GPU draws every live bullet from its emit, so bullets have an active list and no visible one.
+  const BulletSlot = PoolSlotArray(maxBullets);
+  buffers.activeBulletsData = new SharedArrayBuffer((1 + maxBullets) * BulletSlot.BYTES_PER_ELEMENT);
 
   // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the particle worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.

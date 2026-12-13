@@ -1,42 +1,32 @@
-// Thread for tests/node/visibleListTear.test.js (N-112): a real particle worker booted on a scene's decoration or bullet
-// buffers, as sceneWorkerBootstrap hands them over, that writes the pool's visible list as fast as it goes with the
-// camera alternating between two views, until the test sets `stop`: the decorations' screen test (updateDecorationScreen)
-// or the bullet tick (tickAllBullets, on bullets that stand still). It first posts each view's list as the worker writes
-// it alone, then, on 'go', loops and posts how many lists it wrote.
+// Thread for tests/node/visibleListTear.test.js (N-112): a real particle worker booted on a scene's decoration buffers,
+// as sceneWorkerBootstrap hands them over, that writes the visible list as fast as it goes with the camera alternating
+// between two views, until the test sets `stop` (the decorations' screen test, updateDecorationScreen). It first posts
+// each view's list as the worker writes it alone, then, on 'go', loops and posts how many lists it wrote.
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { calculateCameraScreenBounds } from '../../src/util/utils.js';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 
-const { kind, config, n, buffers, views, stop } = workerData;
+const { config, n, buffers, views, stop } = workerData;
 const halt = new Int32Array(stop);
-const decorations = kind === 'decorations';
-const Component = decorations ? 'DecorationComponent' : 'BulletComponent';
-
-function extra() {
-  if (decorations) {
-    return {
-      maxDecorations: n,
-      decorationFreeList: buffers.freeList,
-      decorationFreeListTop: buffers.freeListTop,
-      activeDecorationsData: buffers.active,
-      activeDecorationsLock: buffers.activeLock,
-      visibleDecorationsData: buffers.visible,
-    };
-  }
-  return {};
-}
+const Component = 'DecorationComponent';
 
 const worker = await loadWorker('particleWorker.js', 'particleWorker');
-// The bullets' init comes whole (tests/helpers/bulletWorker.mjs): their tick reads more than the pool.
-await initWorker(worker, buffers.init ?? {
+await initWorker(worker, {
   config,
   globalEntityCount: 16,
   buffers: {
     componentData: { [Component]: buffers.component },
     componentDataByte: { [Component]: buffers.componentByte },
   },
-  extra: extra(),
+  extra: {
+    maxDecorations: n,
+    decorationFreeList: buffers.freeList,
+    decorationFreeListTop: buffers.freeListTop,
+    activeDecorationsData: buffers.active,
+    activeDecorationsLock: buffers.activeLock,
+    visibleDecorationsData: buffers.visible,
+  },
 });
 // The lists are written once there is a camera; each frame's bounds are set below, as _frameCameraBounds caches them.
 worker.cameraData = new Float32Array(16);
@@ -46,17 +36,13 @@ function frame(v) {
   const [x, y, w, h] = views[v];
   calculateCameraScreenBounds(1, x, y, w, h, 0, worker._cameraBounds, 0);
   worker._frameCamValid = true;
-  if (decorations) {
-    worker.refreshActiveDecorationSnapshot();
-    worker.updateDecorationScreen();
-  } else {
-    worker.tickAllBullets(1000 / 60, 1);
-  }
+  worker.refreshActiveDecorationSnapshot();
+  worker.updateDecorationScreen();
 }
 
 /** The list the worker wrote last: its indices as they stand. */
 function lastList() {
-  const list = decorations ? worker.visibleDecorationsData : worker.visibleBulletsData;
+  const list = worker.visibleDecorationsData;
   return Array.from(list.subarray(1, 1 + list[0]));
 }
 

@@ -6,7 +6,6 @@ import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
-import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
 import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT } from '../components/transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
@@ -103,7 +102,6 @@ import {
     setEmitKeyFrames,
     writeEmitAdobeAssets,
     writeEmitAdobeColumns,
-    writeEmitBulletColumns,
     writeEmitGlowColumns,
     writeEmitLiquidFunColumns,
     writeEmitColumns,
@@ -118,7 +116,6 @@ import {
     EMIT_MARKS,
     EMIT_SORT_KEY,
     EMIT_TILES_DIRTY,
-    EMIT_WARN_BULLET_START,
     EMIT_WARN_LF_START,
     EMIT_WARN_NO_ANIM,
     EMIT_WARN_NO_START,
@@ -163,7 +160,6 @@ const PERSIST_REST = 60;
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
 const DecorationComponent = DecorationComponentImport;
-const BulletComponent = BulletComponentImport;
 const Transform = TransformImport;
 const RigidBody = RigidBodyImport;
 const Collider = ColliderImport;
@@ -635,9 +631,8 @@ const EMPTY_I16 = new Int16Array(0);
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
     DECORATION: 1,
-    BULLET: 2,
 });
-const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration', 'bullet']);
+const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration']);
 
 /**
  * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
@@ -1366,9 +1361,6 @@ class PreRenderWorker extends AbstractWorker {
         // worker was handed one list (a kernel or a test), which the collect then reads as it is.
         this.visibleDecorationsCtl = new Int32Array(0);
         this.visibleDecorationsCopies = [];
-        // N-112: the visible bullets' published list, the same way.
-        this.visibleBulletsCtl = new Int32Array(0);
-        this.visibleBulletsCopies = [];
     }
 
     _warnOnce(flagName, message) {
@@ -2277,7 +2269,6 @@ class PreRenderWorker extends AbstractWorker {
         if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
         this.collectVisibleDecorations();
-        this.collectVisibleBullets();
         if (detail) this.collectTimeThisFrame = performance.now() - started;
 
         this.buildRenderQueue(deltaTime);
@@ -2969,13 +2960,6 @@ class PreRenderWorker extends AbstractWorker {
         return this.visibleDecorationsCopies[takePublishedList(ctl)];
     }
 
-    /** N-112. The visible bullet list to collect, as _takeVisibleDecorations takes the decorations'. */
-    _takeVisibleBullets() {
-        const ctl = this.visibleBulletsCtl;
-        if (ctl.length === 0) return this.visibleBulletsData;
-        return this.visibleBulletsCopies[takePublishedList(ctl)];
-    }
-
     /**
      * DX-GLOWRADIUS: the key a light's halo sorts at, into out[0]: right after its entity's sprite, on that sprite's sort
      * line (_storeEntitySortY on the drawn pose: its picture's bottom edge when it is not feet-anchored, so a lamp whose
@@ -3006,82 +2990,6 @@ class PreRenderWorker extends AbstractWorker {
         out[0] = spriteYSortKey(out[1], Y_SORT_K);
         const z = sr.zIndex ? sr.zIndex[p] | 0 : 0;
         if (z !== 0) out[0] += z * this._zBand;
-    }
-
-    /**
-     * Collect visible bullets for render queue
-     * Uses visibleBulletsData SAB populated by particle_worker
-     */
-    collectVisibleBullets() {
-        if (!this.maxBullets || this.maxBullets === 0 || !BulletComponent.active) return;
-
-        // collectRenderable queues nothing then.
-        if (!this.renderQueueEnabled) return;
-
-        const visibleData = this._takeVisibleBullets();
-        if (!visibleData) return;
-
-        const visibleCount = visibleData[0];
-        const y = BulletComponent.y;
-        const trailWidth = BulletComponent.trailWidth;
-        const active = BulletComponent.active;
-        // E-137. A bullet whose mask is none or the entities layer's bit alone (the pool's default,
-        // Layer.resolveSubscriptions) goes to the main collector, its rows (and its trail's) written here as
-        // _writeRenderable writes them, without collectRenderable's dispatch and bit scan (E-98c and E-98e for
-        // sprites); other masks take that path. `n` is the collector's count, synced around that call and after
-        // the loop. The last key goes back to COLLECT_Y, where the loop left it before: computed once after the loop
-        // from the last bullet's index (E-284: a double carried from one bullet to the next was a heap number each).
-        const layerMask = BulletComponent.layerMask || null;
-        const entitiesBit = Layer.entitiesId != null ? Layer.entitiesMask() : 0;
-        const rY = this._renderableY;
-        const rType = this._renderableType;
-        const rIndex = this._renderableIndex;
-        const maxItems = this.renderQueueMaxItems;
-        let n = this._renderableCount;
-        let last = -1;
-
-        for (let idx = 0; idx < visibleCount; idx++) {
-            const i = visibleData[1 + idx];
-            if (!active[i]) continue;
-            const key = y[i] * Y_SORT_K;
-            const trail = trailWidth[i] > 0;
-            last = i;
-            const mask = layerMask === null ? 0 : layerMask[i];
-            if (mask === 0 || mask === entitiesBit) {
-                if (n < maxItems) {
-                    rY[n] = key;
-                    rType[n] = 4;
-                    rIndex[n] = i;
-                    n++;
-                } else {
-                    this._collectorFull();
-                }
-                if (trail) {
-                    if (n < maxItems) {
-                        rY[n] = key - 1;
-                        rType[n] = 5;
-                        rIndex[n] = i;
-                        n++;
-                    } else {
-                        this._collectorFull();
-                    }
-                }
-            } else {
-                this._renderableCount = n;
-                COLLECT_Y[0] = key;
-                this.collectRenderable(4, i);
-                if (trail) {
-                    COLLECT_Y[0] = key - 1;
-                    this.collectRenderable(5, i);
-                }
-                n = this._renderableCount;
-            }
-        }
-        this._renderableCount = n;
-        if (last >= 0) {
-            const key = y[last] * Y_SORT_K;
-            COLLECT_Y[0] = trailWidth[last] > 0 ? key - 1 : key;
-        }
     }
 
     _entityYSort() {
@@ -3115,8 +3023,6 @@ class PreRenderWorker extends AbstractWorker {
             const g = LightEmitter.glowLayerId[index] | 0;
             if (g) mask = 1 << g;
             else mask = SpriteRenderer.layerMask ? SpriteRenderer.layerMask[index] | 0 : 0;
-        } else if (type === 4 || type === 5) {
-            mask = BulletComponent.layerMask ? BulletComponent.layerMask[index] | 0 : 0;
         } else if (type === 6) {
             const P = LpcAnimComponent.active && LpcAnimComponent.active[index] ? LpcAnimComponent : AdobeAnimComponent;
             mask = P.layerMask ? P.layerMask[index] | 0 : 0;
@@ -3743,7 +3649,7 @@ class PreRenderWorker extends AbstractWorker {
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
             : (this._keyedHits >= 3 && this._keyedHitFrame === this._emitWasm.keyFrame - 1 ? EMIT_SEEN : 0) | (this._keyedMarks[this._queueBuf] !== 0 || this._keyedChangeFrame > keySince ? EMIT_MARKS : 0);
-        if (!this._writeEmitTable(source, this._resolveBuiltinTextureId('_bulletTrail'))) {
+        if (!this._writeEmitTable(source)) {
             return this._emitRefused('a column it reads is outside the render-queue memory');
         }
         // E-333: a queue whose persist frames keep missing rests from them (no try, no remember) for PERSIST_REST frames.
@@ -3831,14 +3737,12 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * E-112, W4c. preRenderEmit.wasm's column table for this frame; false when the kernel cannot take the
-     * frame (no texture tables yet, a column outside its memory), and the JS runs it. W4d: with BulletComponent
-     * in the memory the kernel writes the bullet and trail rows too, the trail's texture `trailTexture`; else
-     * they are left to the JS. With LightEmitter and Transform there, the glow rows too.
+     * frame (no texture tables yet, a column outside its memory), and the JS runs it. With LightEmitter and Transform
+     * in the memory the kernel writes the glow rows too.
      */
-    _writeEmitTable(source, trailTexture) {
+    _writeEmitTable(source) {
         const b = this._emitWasm;
         if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, DecorationComponent, source)) return false;
-        writeEmitBulletColumns(b, BulletComponent, trailTexture);
         writeEmitGlowColumns(b, LightEmitter, Transform, this._resolveBuiltinTextureId('_lightHalo'));
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
@@ -4013,10 +3917,6 @@ class PreRenderWorker extends AbstractWorker {
                 `animStart:${globalAnimIdx}`,
                 `[PRE_RENDER] animationFrameStart missing for globalAnimIdx=${globalAnimIdx} entity=${idx}`
             );
-            return;
-        }
-        if (kind === EMIT_WARN_BULLET_START) {
-            this._resolveAnimFrameStart(BulletComponent.textureId[idx], ANIM_LABEL_TAG.BULLET);
             return;
         }
         if (kind === EMIT_WARN_LF_START) {

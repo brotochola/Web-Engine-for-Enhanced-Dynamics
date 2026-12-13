@@ -678,9 +678,6 @@ class ParticleWorker extends AbstractWorker {
     // was handed one list (a kernel or a test): the screen test then writes visibleDecorationsData in place.
     this.visibleDecorationsCtl = new Int32Array(0);
     this.visibleDecorationsCopies = [];
-    // N-112: the visible bullets' published list, the same way (tickAllBullets writes it each frame).
-    this.visibleBulletsCtl = new Int32Array(0);
-    this.visibleBulletsCopies = [];
   }
 
   /**
@@ -1600,12 +1597,6 @@ class ParticleWorker extends AbstractWorker {
     const activeData = this.activeBulletsData;
     // A bullet another thread despawned hits nothing more: ended before the tick moves it.
     if (activeData) BulletPool.endLive(activeData, true);
-    // N-112's visible list stays empty: nothing collects bullets for the queue any more.
-    const ctl = this.visibleBulletsCtl;
-    const copy = ctl.length === 0 ? -1 : backPublishedList(ctl);
-    if (copy >= 0) this.visibleBulletsData = this.visibleBulletsCopies[copy];
-    if (this.visibleBulletsData) this.visibleBulletsData[0] = 0;
-    if (copy >= 0) publishList(ctl, copy);
 
     const { activeCount } = BulletPool.tick(
       dtRatio,

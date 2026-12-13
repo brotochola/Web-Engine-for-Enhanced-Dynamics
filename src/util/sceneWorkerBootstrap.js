@@ -422,7 +422,6 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     bulletFreeList: scene.buffers.bulletFreeList || null,
     bulletFreeListTop: scene.buffers.bulletFreeListTop || null,
     activeBulletsData: scene.buffers.activeBulletsData || null,
-    visibleBulletsData: scene.buffers.visibleBulletsData || null,
     impactBuffer: scene.buffers.impactBuffer || null,
     totalLogicWorkers: scene.numberOfLogicWorkers,
     renderQueue: {
