@@ -27885,7 +27885,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2529"
+        "R-2529",
+        "R-2771"
       ],
       "result": "",
       "statusText": "The owner's idea, 2026-12-06 (ONE_PATH_REVIEW.md, step 6 of \"Open with the owner\": Predator stays as it is, its civil sheets are whole-frame with no floor row). A demo, not engine work: public APIs only.",
@@ -30474,6 +30475,26 @@
       "result": "",
       "statusText": "Seen in the films of DX-ONEEMIT, 2026-12-11 (the zenithal particle scene: blood in the air near the lamp loses its glow). The particles are drawn after the entities and test the place mark, which holds only pixels of alpha 0.5 and up; the CPU particles stood in the painter's queue and the halo was drawn over them. In the guide and in NEXT_RELEASE.md.",
       "next": "Done (R-2503). Not done: the halos split by the particles' box, which would spare the full mark; it needs the box in the sprites' colour program."
+    },
+    {
+      "id": "N-656",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-13",
+      "title": "A .lpc character's layers drawn out of order with pixel depth (long hair behind the torso, flickering) when they cross a multiple of 128 in the batch",
+      "aliases": [
+        "lpc layers out of order",
+        "hair behind torso",
+        "painter step wrap"
+      ],
+      "refs": [],
+      "records": [
+        "R-2770"
+      ],
+      "result": "Fixed: 0 px differ at every batch position (was up to 5 791 px), WebGL and WebGPU",
+      "statusText": "The owner, 2026-12-13, in Predators LPC (N-491): a blond long-haired man's hair goes behind his torso by turns, walking up and lying dead. All of a piece root's layers stand on its foot (N-534), so pixel depth's painter step (an instance's low 7 bits) alone orders them; a root whose layers crossed a multiple of 128 drew the later ones behind, and the batch's order moves as entities come and go. Probe: lpcDeathScene ?before=<n>.",
+      "next": ""
     },
     {
       "id": "E-650",
@@ -56025,6 +56046,31 @@
       "text": "Merged 5665fe9f (b367b104, tool 1a443c78; suites node 4 865/0, demos 225/0, buildWasm --check clean). wasm/shadowStamp.c: the box gather writes every caster and keeps the in-range ones with m += !(d2 > rangeSq) (every light here has lim 293 or 165, about half the box in range, so the range branch mispredicted); on an exact grid it skips cells whose nearest point is past the range (cell_gap2, the ring walk's own margin). Same candidates in the same order: bit-identical (replay checksum, 240-frame reference test, new shadowStampGatherCull.test with edge cases that catch a 0.01 % over-eager cull). Kernel on the Predator crowd=3.5 light3d night zoom-out capture (50 406 casters, 48 lights): Chrome 1.262 -> 1.121 ms a frame (-11.2 %, 8/9 rounds); Node median ratio 0.887 (273/300). Scene ABAB 4 pairs GTX vs 28279e69: pre-render 9.478 -> 9.279 ms (-2.1 %, 3/4), NEUTRAL; Predator default guard neutral. Captures 0 px WebGL and WebGPU. Left: per-caster rows about 15 ns each (needs PMC), pack_casters_keyed_scan_xy not looked at. Radeon not run.",
       "commits": [
         "b367b104"
+      ]
+    },
+    {
+      "id": "R-2770",
+      "date": "2026-12-13",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "Piece layers take their root's painter step",
+      "verdict": "kept",
+      "text": "**kept** (378e262a; the probe's knob 09f08daf). A layer's painter step is now its root's, clamped so the last layer fits under 128, plus its index (PIECE_PAINTER_GLSL / _WGSL in spriteIndexed.js); a row that is not a piece keeps its own. GLSL and WGSL, the colour programs and the G-buffer's.\n\nThe probe (lpcDeathScene ?before=0,120,122..128, Playwright Chromium on the Radeon, the body's area against ?before=0): before, m10 dying up (die_shot_gut, hold 7) differed by up to 5 791 px at 124-126, w03 dying down (die_shot_knockback, hold 6) at 124-126, m07 at 123-125. After: 0 px at every position, WebGL and WebGPU, for m10 up, w03 down and m07 walking up. A test evaluates the programs' own step text over ids 0..399 and 1..16 layers (spriteIndexed.test.js). A few integer operations per piece vertex: no speed measured (no STEP_MS sees a vertex shader; the cost is far below any GPU pass's noise). Suites: test:node 4 865 pass, test:demos 225 pass.",
+      "commits": [
+        "378e262a",
+        "09f08daf"
+      ]
+    },
+    {
+      "id": "R-2771",
+      "date": "2026-12-13",
+      "time": "20:01",
+      "timeFrom": "recorded",
+      "title": "Predators LPC: people steer, no shaking",
+      "verdict": "kept",
+      "text": "**kept** (3a64b8ac): the owner, 2026-12-13, \"predators lpc anda super mal, los personajes vibran\". The people set their velocity outright every tick (the collisions' pushes thrown away, a crowd shoved back into a wall each tick) and faced their velocity, so their facing flipped. Now a tick asks for half the way to the velocity wanted; a person faces its stroll point, flight or target; people closer than 22 px step apart; one held back 15 ticks turns aside; a civilian runs on 1.5 s after losing sight of the police; police keep their target and stand to aim; a dead body is a trigger (the living walk over it, bullets fly through); linear damping 2 (was 4).\n\nMeasured in the scene (headless, --src): direction changes 15.13 -> 0.19 per person per second; people shaking 68 % -> 5.9 %. The owner looked at it: \"esta mucho mejor\". Demo code only, public APIs.",
+      "commits": [
+        "3a64b8ac"
       ]
     }
   ],
