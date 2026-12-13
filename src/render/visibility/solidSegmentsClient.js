@@ -19,7 +19,7 @@ import { engineWasmUrl } from '../../wasm/engine.js';
 
 
 /** wasm/solidSegments.c's context table, slot for slot. */
-export const SOLID_CTX = ['dist', 'owner', 'active', 'cos', 'sin', 'cosF', 'sinF', 'tan'];
+const SOLID_CTX = ['dist', 'owner', 'active', 'cos', 'sin', 'cosF', 'sinF', 'tan'];
 if (SOLID_CTX.length !== SOLID_CTX_SLOTS) throw new Error('solidSegments: the context table and its region disagree');
 const F32_PAD = 4;
 

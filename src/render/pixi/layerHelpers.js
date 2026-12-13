@@ -17,7 +17,7 @@ export function layerIsVisible(id) {
   return Layer._visible[i] !== 0;
 }
 
-export function setLookUniform1(map, floats, store, name, value) {
+function setLookUniform1(map, floats, store, name, value) {
   const e = map[name];
   if (!e || e.size !== 1) return;
   if (floats) floats[e.offset] = value;

@@ -4,7 +4,7 @@
  */
 
 /** The visible cells: [startX, startY, endX, endY), `pad` more cells before the start, clamped to the grid. */
-export const VISIBLE_CELLS = new Int32Array(4);
+const VISIBLE_CELLS = new Int32Array(4);
 
 export function visibleCells(camera, canvas, zoom, cellSize, cols, rows, pad) {
   const out = VISIBLE_CELLS;
@@ -39,7 +39,7 @@ export function strokeGridLines(ctx, camera, zoom, cellSize, x0, y0, x1, y1, max
 }
 
 /** An arrow centred on (sx, sy) along the unit (dx, dy), `arrowLen` px long, its head 30° each side. */
-export function strokeArrow(ctx, sx, sy, dx, dy, arrowLen) {
+function strokeArrow(ctx, sx, sy, dx, dy, arrowLen) {
   ctx.beginPath();
   ctx.moveTo(sx - dx * arrowLen * 0.5, sy - dy * arrowLen * 0.5);
   ctx.lineTo(sx + dx * arrowLen * 0.5, sy + dy * arrowLen * 0.5);

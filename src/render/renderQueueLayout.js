@@ -78,7 +78,7 @@ const FIELDS = [
  */
 export const RENDER_QUEUE_CAMERA_BYTES = 28;
 export const RENDER_QUEUE_POSE_READY_OFFSET = 16;
-export const RENDER_QUEUE_STAMP_OFFSET = 20;
+const RENDER_QUEUE_STAMP_OFFSET = 20;
 export const RENDER_QUEUE_ANIM_CLOCK_OFFSET = 24;
 
 /**

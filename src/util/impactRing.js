@@ -24,7 +24,7 @@ const RING_FRAMES = 8;
 const MIN_SLOTS = 256;
 
 /** The ring's records for up to `maxImpactsPerFrame` impacts a frame: RING_FRAMES frames, a power of two. */
-export function impactRingSlots(maxImpactsPerFrame) {
+function impactRingSlots(maxImpactsPerFrame) {
   const want = Math.max(1, maxImpactsPerFrame | 0) * RING_FRAMES;
   let slots = MIN_SLOTS;
   while (slots < want) slots *= 2;

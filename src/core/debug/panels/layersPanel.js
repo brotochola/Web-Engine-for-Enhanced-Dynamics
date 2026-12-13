@@ -40,7 +40,7 @@ export function layerDetailsText(layer, meta) {
  * draws into its render texture: built-in layers have none of their own, and a custom layer without a look draws its
  * pieces straight onto the stage, where they take the Out Blend (unless its config set shader.containerBlend, N-79).
  */
-export function containerBlendBlocked(layer, meta) {
+function containerBlendBlocked(layer, meta) {
   if (layer.builtIn) return 'Built-in layers draw no pieces of their own into a render texture';
   if (!layer.hasShader && meta?.containerBlendSet !== true) {
     return 'No look shader: the layer draws in one pass onto the scene, with its Out Blend';
@@ -49,7 +49,7 @@ export function containerBlendBlocked(layer, meta) {
 }
 
 /** DBG-4: why a layer's Y-Sort box cannot change, or null where it can (Layer#ySortable). */
-export function ySortBlocked(layer) {
+function ySortBlocked(layer) {
   if (layer.ySortable) return null;
   if (!layer.hasRenderQueue) return 'This layer has no sprite queue to sort';
   return 'It started unsorted, so the scene reserved no painter for it: set ySort: true in its config '

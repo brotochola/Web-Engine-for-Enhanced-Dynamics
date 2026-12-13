@@ -91,11 +91,11 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * map, the entity ids map, both in one pass (MRT), the unshaded colour (DX-UNSHADED). Their names and fragment entries
  * (WGSL).
  */
-export const AUX_FACE = 0;
-export const AUX_GBUF = 1;
+const AUX_FACE = 0;
+const AUX_GBUF = 1;
 export const AUX_UNSHADED = 2;
 /** E-457: the unshaded mask, the quads of the instances that can be unshaded in the stencil, where the unshaded pass draws. */
-export const AUX_UNSHADED_MASK = 3;
+const AUX_UNSHADED_MASK = 3;
 /**
  * N-266: with pixel depth the unshaded pass is two, as the canvas's colour is: AUX_UNSHADED the solid pixels that are not
  * unshaded (black, writing the depth), this one the soft and the unshaded ones (testing it).

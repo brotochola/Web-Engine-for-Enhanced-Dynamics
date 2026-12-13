@@ -52,7 +52,7 @@ export function missingListenerTags(EntityClass, components, BaseClass) {
  * @param {Function} EntityClass
  * @param {Function} BaseClass
  */
-export function callsIsCollidingWith(EntityClass, BaseClass) {
+function callsIsCollidingWith(EntityClass, BaseClass) {
   let proto = EntityClass.prototype;
   const stop = BaseClass.prototype;
   while (proto && proto !== stop) {

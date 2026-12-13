@@ -1560,4 +1560,4 @@ export class NavGrid {
 }
 
 // Export constants for external use
-export { FLOWFIELD_STATUS, PATH_STATUS, DIRECTION, DIR_TO_VEC };
+export { DIRECTION, DIR_TO_VEC };

@@ -205,10 +205,10 @@ export const GPU_HDR_STAMP_LIGHTS = 11;
  */
 export const GPU_HDR_IXUP = 12;
 export const GPU_HDR_IXUP_TEX = 13;
-export const GPU_HDR_IXUP_GEN_A = 14;
-export const GPU_HDR_IXUP_ROWS_A = 15;
-export const GPU_HDR_IXUP_GEN_B = 16;
-export const GPU_HDR_IXUP_ROWS_B = 17;
+const GPU_HDR_IXUP_GEN_A = 14;
+const GPU_HDR_IXUP_ROWS_A = 15;
+const GPU_HDR_IXUP_GEN_B = 16;
+const GPU_HDR_IXUP_ROWS_B = 17;
 /** E-514: the room for each list: a quarter of the indexed statics rows (past it every row goes up as before). */
 export function gpuIndexedUpdateRows(maxSprites) {
   return gpuIndexedStaticRows(maxSprites) >> 2;

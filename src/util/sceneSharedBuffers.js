@@ -471,7 +471,7 @@ function maxFramePieces(asset, max) {
  * @param {object} scene with its classes registered
  * @returns {number}
  */
-export function lightEmitterSlots(scene) {
+function lightEmitterSlots(scene) {
   let n = 0;
   const registered = scene.registeredClasses || [];
   for (let i = 0; i < registered.length; i++) {
@@ -750,7 +750,7 @@ export function sceneEntitySlots(registered) {
  * null when no type asks), whether the spatial workers find what moved themselves (E-615: no physics worker)]:
  * createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
  */
-export function spatialPublishSpec(scene) {
+function spatialPublishSpec(scene) {
   const { config } = scene;
   const workers = config.spatial?.numberOfSpatialWorkers | 0;
   if (!(workers > 0)) return null;
@@ -870,7 +870,7 @@ function customLayerRows(scene) {
 }
 
 /** The custom sprite layers with a render queue (initializeSceneLayers first): [{ layerId, maxItems }] in id order. */
-export function customLayerQueueSpecs() {
+function customLayerQueueSpecs() {
   const out = [];
   const layerMetas = Layer._metadata?.layers || [];
   for (let i = 0; i < layerMetas.length; i++) {

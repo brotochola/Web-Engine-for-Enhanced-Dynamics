@@ -65,7 +65,7 @@ export const FRAME_CLOCK_BYTES = HEADER_BYTES + SLOT_COUNT * SLOT_BYTES;
 const HEADER_SEQ = 4;
 const HEADER_GEN = 5;
 
-export const SLOT_NAME = Object.freeze([
+const SLOT_NAME = Object.freeze([
   'main',
   'physics',
   'renderer',

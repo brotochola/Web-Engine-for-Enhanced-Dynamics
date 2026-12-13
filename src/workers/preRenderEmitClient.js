@@ -113,7 +113,7 @@ export const EMIT_WARN_DECO_START = 2;
 export const EMIT_WARN_LF_START = 4;
 
 /** The component columns the kernel reads, by slot: [slot, component field]. */
-export const EMIT_SPRITE_COLUMNS = [
+const EMIT_SPRITE_COLUMNS = [
   ['sScaleX', 'scaleX'], ['sScaleY', 'scaleY'], ['sAlpha', 'alpha'], ['sTint', 'tint'], ['sAnchorX', 'anchorX'],
   ['sAnchorY', 'anchorY'], ['sInherit', 'inheritTransformRotation'], ['sRotC', 'spriteRotC'], ['sRotS', 'spriteRotS'],
   ['sRepeatX', 'repeatX'], ['sRepeatY', 'repeatY'], ['sTileMode', 'tileMode'], ['sTileOffU', 'tileOffsetU'],
@@ -121,34 +121,34 @@ export const EMIT_SPRITE_COLUMNS = [
   ['sAnim', 'animationState'], ['sAnimated', 'isAnimated'], ['sRate', 'animationRate'], ['sLoop', 'loop'],
   ['sStart', 'animationStart'],
 ];
-export const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
-export const EMIT_DECORATION_COLUMNS = [
+const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
+const EMIT_DECORATION_COLUMNS = [
   ['dScaleX', 'scaleX'], ['dScaleY', 'scaleY'], ['dAlpha', 'alpha'], ['dTint', 'tint'], ['dTexture', 'textureId'],
   ['dAnchorX', 'anchorX'], ['dAnchorY', 'anchorY'],
 ];
 /** The queue columns the kernel writes, by slot: [slot, pre-render field]. */
-export const EMIT_QUEUE_COLUMNS = [
+const EMIT_QUEUE_COLUMNS = [
   ['qX', 'renderQueueX'], ['qY', 'renderQueueY'], ['qScaleX', 'renderQueueScaleX'], ['qScaleY', 'renderQueueScaleY'],
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
   ['qZ', 'renderQueueZ'],
 ];
 /** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
-export const EMIT_ADOBE_COLUMNS = [
+const EMIT_ADOBE_COLUMNS = [
   ['aaActive', 'active'], ['aaStart', 'animationStart'], ['aaRate', 'animationRate'], ['aaLoop', 'loop'],
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
 /** DX-GPUANIM phase 5: LpcAnimComponent's, by slot: a .lpc character's root reads them instead (preRenderEmit.c PieceCols). */
-export const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
+const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
 /** The glow rows' LightEmitter columns, by slot; with Transform's x, y and facing (tX, tY, tRotC, tRotS) of the light's entity. */
-export const EMIT_GLOW_COLUMNS = [
+const EMIT_GLOW_COLUMNS = [
   ['lColor', 'color'], ['lBrightness', 'brightness'], ['lRadius', 'radius'],
   ['lGlowOffset', 'glowOffsetY'], ['lGlow', 'glow'], ['lOffsetX', 'offsetX'], ['lOffsetY', 'offsetY'],
   ['lGlowRadius', 'glowRadius'],
 ];
 /** The LiquidFun rows' render buffer columns, by slot (pre-render's liquidFun views; baseAlpha may be missing). */
-export const EMIT_LF_COLUMNS = [
+const EMIT_LF_COLUMNS = [
   ['lfX', 'x'], ['lfY', 'y'], ['lfScaleX', 'scaleX'], ['lfScaleY', 'scaleY'], ['lfAlpha', 'alpha'], ['lfRotC', 'rotC'],
   ['lfRotS', 'rotS'], ['lfTint', 'tint'], ['lfTexture', 'textureId'],
 ];
@@ -168,7 +168,7 @@ const REC = {
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
 
 /** Queue columns pre-render may not have (0 in the table, the kernel skips them). */
-export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
+const EMIT_OPTIONAL_QUEUE_COLUMNS = [
   ['qType', 'renderQueueType'], ['qSortKey', 'renderQueueSortKey'], ['qRepeatX', 'renderQueueRepeatX'],
   ['qRepeatY', 'renderQueueRepeatY'], ['qTileMode', 'renderQueueTileMode'], ['qTileOffU', 'renderQueueTileOffsetU'],
   ['qTileOffV', 'renderQueueTileOffsetV'], ['qTileMulX', 'renderQueueTileMulX'], ['qTileMulY', 'renderQueueTileMulY'],
@@ -583,7 +583,7 @@ export function bumpEmitDecorationEpoch(b) {
 }
 
 /** E-194 step 2: every LiquidFun record is read again from the next emit on. */
-export function bumpEmitLiquidFunCompare(b) {
+function bumpEmitLiquidFunCompare(b) {
   b.lfCmpEpoch = (b.lfCmpEpoch + 1) >>> 0 || 1;
 }
 

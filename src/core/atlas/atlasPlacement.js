@@ -110,7 +110,7 @@ function rectOnPage(corners, k, width, height, p, page) {
  * MAX_ARRAY_TEXTURE_LAYERS, WebGPU's default maxTextureArrayLayers), and what the texture table's page keeps exactly
  * (instancedSpriteBatch.js TEX_LUT_PAGE_STRIDE).
  */
-export const ATLAS_MAX_PAGES = 256;
+const ATLAS_MAX_PAGES = 256;
 
 /**
  * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits, a new page when none holds
