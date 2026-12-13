@@ -62,4 +62,11 @@ test('a sweep row says failed with the error, or the numbers with its notes', ()
   assert.equal(ok, '| ballsScene | webgl | ok | 9.0 | 8.00 | 2.00 | hot, 1 console, hidden |');
   const failed = summaryRow('carScene', 'webgpu', { result: null, error: 'boot | died', console: [], levels: [] }, false);
   assert.equal(failed, '| carScene | webgpu | **failed** | | | | boot / died |');
+  // A scene written for one backend, run on the other, did not fail: it is not for that backend.
+  const glsl = summaryRow('planetScene', 'webgpu', { result: null, console: [], levels: [],
+    error: 'Error: WeedJS: Layer "water" look shader "planetWater" is GLSL (/demos/shaders/planetWater.frag), but renderer.backend is "webgpu".' }, false);
+  assert.equal(glsl, '| planetScene | webgpu | n/a | | | | needs WebGL (a GLSL look shader) |');
+  const compute = summaryRow('landingScene', 'webgl', { result: null, console: [], levels: [],
+    error: 'Error: WeedJS: Layer "fire" uses a compute shader, which requires WebGPU. This scene has renderer.backend "webgl".' }, false);
+  assert.equal(compute, '| landingScene | webgl | n/a | | | | needs WebGPU (a compute shader) |');
 });

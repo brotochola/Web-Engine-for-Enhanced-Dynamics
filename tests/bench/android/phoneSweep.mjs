@@ -34,9 +34,19 @@ export function heatOk(s) {
   return s.thermalStatus === 0 && s.batteryC < MAX_BATTERY_C;
 }
 
+/** What a scene written for one backend says when run on the other (the engine's own errors): not a failure. */
+function backendItNeeds(error) {
+  if (/compute shader, which requires WebGPU/.test(error)) return 'needs WebGPU (a compute shader)';
+  if (/look shader "[^"]*" is WGSL .*but renderer\.backend is "webgl"/.test(error)) return 'needs WebGPU (a WGSL look shader)';
+  if (/look shader "[^"]*" is GLSL .*but renderer\.backend is "webgpu"/.test(error)) return 'needs WebGL (a GLSL look shader)';
+  return '';
+}
+
 /** One summary.md row from a run's record. */
 export function summaryRow(scene, backend, record, hot) {
   const r = record.result;
+  const needs = r ? '' : backendItNeeds(record.error || '');
+  if (needs) return `| ${scene} | ${backend} | n/a | | | | ${needs} |`;
   if (!r) return `| ${scene} | ${backend} | **failed** | | | | ${(record.error || '').replace(/\|/g, '/').slice(0, 160)} |`;
   const sec = r.measurementDurationMs / 1000;
   const own = (kind) => {
