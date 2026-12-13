@@ -8,14 +8,8 @@ import {
   LOGIC_STATS,
   PRE_RENDER_STATS,
   CUSTOM_STATS,
-  WORKER_DISPLAY_CONFIG,
-  WORKER_ROW_ORDER,
   createStatsReader,
   createMultiWorkerStatsReaderArray,
-  workerLoadPct,
-  computeRestMs,
-  displayHeadKeys,
-  displayDetailStart,
 } from '../../../util/workersUtils.js';
 
 /** The previous-value caches' start: nothing written yet (CR-23: the constructor and attach() each had a copy). */
@@ -154,20 +148,3 @@ export class StatsCollector {
     return out;
   }
 }
-
-// Re-export stat constants for convenience
-export {
-  RENDERER_STATS,
-  PARTICLE_STATS,
-  PHYSICS_STATS,
-  SPATIAL_STATS,
-  LOGIC_STATS,
-  PRE_RENDER_STATS,
-  CUSTOM_STATS,
-  WORKER_DISPLAY_CONFIG,
-  WORKER_ROW_ORDER,
-  workerLoadPct,
-  computeRestMs,
-  displayHeadKeys,
-  displayDetailStart,
-};
