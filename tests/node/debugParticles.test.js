@@ -9,7 +9,8 @@ import { Layer } from '../../src/core/layer.js';
 import { DebugOverlay } from '../../src/core/debug/debugOverlay.js';
 import { PerformancePanel } from '../../src/core/debug/panels/performancePanel.js';
 import { PoolsPanel } from '../../src/core/debug/panels/poolsPanel.js';
-import { StatsCollector, RENDERER_STATS } from '../../src/core/debug/stats/statsCollector.js';
+import { StatsCollector } from '../../src/core/debug/stats/statsCollector.js';
+import { RENDERER_STATS } from '../../src/util/workersUtils.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };

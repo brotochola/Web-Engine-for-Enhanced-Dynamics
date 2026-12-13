@@ -23,7 +23,7 @@ import {
   computeRestMs,
   displayHeadKeys,
   displayDetailStart,
-} from '../stats/statsCollector.js';
+} from '../../../util/workersUtils.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
 const COMMON_KEYS = ['STEP_MS', 'LOAD', 'FPS'];
