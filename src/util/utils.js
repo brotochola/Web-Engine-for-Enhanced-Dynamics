@@ -1194,6 +1194,44 @@ export function createMetaballCanvas(radius = METABALL_TEXTURE_RADIUS, color = 0
   return canvas;
 }
 
+/** The engine's tracer (DX-GPUBULLETS): its size, px. */
+export const TRACER_WIDTH = 64;
+export const TRACER_HEIGHT = 4;
+
+/**
+ * The engine's tracer, the default bullet's picture (`_tracer`): a streak whose tail (left) is transparent, then yellow,
+ * then a white-hot head (right), its two middle rows the core and the outer two a soft halo. No red. Written pixel by
+ * pixel, so every browser draws the same one.
+ * @returns {HTMLCanvasElement|OffscreenCanvas}
+ */
+export function createTracerCanvas() {
+  const w = TRACER_WIDTH;
+  const h = TRACER_HEIGHT;
+  const canvas = create2dCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(w, h);
+  const px = image.data;
+  for (let x = 0; x < w; x++) {
+    const t = (x + 0.5) / w; // 0 at the tail, 1 at the head
+    const body = t * t; // fades out behind the head
+    const hot = Math.min(1, Math.max(0, (t - 0.8) / 0.2)); // the last fifth turns white
+    const r = 255;
+    const g = Math.round(214 + (255 - 214) * hot);
+    const b = Math.round(70 + (235 - 70) * hot);
+    for (let y = 0; y < h; y++) {
+      const core = y === 1 || y === 2;
+      const a = core ? body : body * (0.25 + 0.35 * hot);
+      const at = (y * w + x) * 4;
+      px[at] = r;
+      px[at + 1] = g;
+      px[at + 2] = b;
+      px[at + 3] = Math.round(255 * Math.min(1, a));
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
 /**
  * Create a horizontal line texture (e.g. 10x1) with white pixels and gradient alpha.
  * Used for bullet trails: left edge fades (prev position), right edge bright (curr position).
