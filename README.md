@@ -2,7 +2,7 @@
 
 **A multithreaded 2D game engine that makes the browser behave like a modern game console.**
 
-`~1 MB` · `ECS` · `Box2D 3.2 on WebAssembly` · `LiquidFun fluids` · `WebGL + WebGPU` · `50,000+ entities at 60 FPS`
+`~1.7 MB` · `ECS` · `Box2D 3.2 on WebAssembly` · `LiquidFun fluids` · `WebGL + WebGPU` · `50,000+ entities at 60 FPS`
 
 ![npm](https://img.shields.io/npm/v/@weed.js/engine?label=npm&color=cb3837) ![license](https://img.shields.io/badge/license-ISC-blue) ![SharedArrayBuffer](https://img.shields.io/badge/zero--copy-SharedArrayBuffer-0f766e) ![WebGPU](https://img.shields.io/badge/WebGL%20%2B%20WebGPU-ready-5c3ee8)
 
@@ -21,8 +21,8 @@ Many browser games run simulation and rendering on a single thread. This engine 
 | **50,000+ entities** chasing, shooting and fleeing, driven by state machines | **60 FPS**                    |
 | **Bunnymark** sprite stress test                                             | **250,000 sprites at 60 FPS** |
 | **18 WebAssembly kernels** (hand-written C, SIMD) for the hottest engine loops | pre-render **−42 %** (Predator), **−70 %** (10,000 animated characters) against the all-JS engine |
-| Production bundle (Box2D + LiquidFun WASM included)                          | **≈ 1 MB**                    |
-| Unit tests                                                                   | **1986** node tests (26 Oct 2026) |
+| Production bundle (Box2D + LiquidFun WASM included)                          | **≈ 1.7 MB**                  |
+| Unit tests                                                                   | **4,831** node tests (13 Dec 2026) |
 
 Measured on a mid-range laptop: AMD Ryzen 7 4800H, 16 GB RAM, NVIDIA GTX 1650. Benchmark methodology: [`tests/bench/BENCHMARK_METHODOLOGY.md`](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/tests/bench/BENCHMARK_METHODOLOGY.md).
 
@@ -163,6 +163,18 @@ Both styles work: `import WEED from '@weed.js/engine'` and then `WEED.Scene`, or
 **Scene files use the global `WEED`.** The workers load your scene file too, so write it without an import: `const { Scene, GameObject } = WEED;`. The page's import defines `WEED`, and each worker defines its own. The file then runs on whichever build the page loaded. An import of the other build from a scene file would load a second engine.
 
 `SharedArrayBuffer` needs cross-origin isolation (COOP/COEP) on the page that hosts the game. Hosts that cannot send those headers (GitHub Pages, any static server) need only `weed-sw.js`, which ships with the engine, next to your `index.html`: the engine registers it and reloads once on the first visit. Per-host setup (Vercel, Netlify, GitHub Pages, itch.io): [`docs/guide/DEPLOY.md`](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/DEPLOY.md).
+
+### Browsers
+
+| Browser | |
+| --- | --- |
+| Chrome and Edge on Windows, Linux and ChromeOS (x64 and ARM) | Supported: what the engine is built and measured on |
+| Firefox (desktop) | Runs: every demo booted in release Firefox 158 (October 2026); not checked at each release |
+| Safari, and any browser on iOS or macOS | Not supported |
+| Phones and tablets (Android) | Not tested yet |
+
+WebGL is the default renderer; WebGPU draws a scene that sets `renderer.backend: 'webgpu'` or has a compute layer or a
+WGSL-only look. A page that is not cross-origin isolated does not start and says why ([DEPLOY.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/DEPLOY.md)).
 
 ### CDN (jsDelivr)
 
@@ -418,6 +430,7 @@ Docs live in the GitHub repo, not in the npm tarball. Start with the [docs index
 | [docs/guide/RAYCASTING.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/RAYCASTING.md)                     | Grid-based raycast API                                          |
 | [docs/guide/ENTITY_TEMPLATE.js](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/ENTITY_TEMPLATE.js)           | Copy-paste entity starter                                       |
 | [docs/guide/DEPLOY.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/DEPLOY.md)                             | Headers for SharedArrayBuffer per host (Vercel, Netlify, GitHub Pages, itch.io), and `weed-sw.js` for hosts without them |
+| [docs/guide/MIGRATING.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/MIGRATING.md)                       | Moving a game to a new release: what it must change (from v0.18.0: particles, bullets, the baked atlas, sound, saves) |
 
 ---
 
