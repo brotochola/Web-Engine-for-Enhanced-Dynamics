@@ -38,7 +38,14 @@ var CH_RELEASED = 6;
 var CH_CLOCK_MS = 7;
 var releasedI32 = null;
 
-var EAR_WORDS = 24;
+var EAR_WORDS = 40;
+// AU-8: the ear's words of the bus each bus gets quieter under (+1; 0 none) and its volume then.
+var EAR_DUCK_UNDER = 24;
+var EAR_DUCK_VOLUME = 32;
+// AU-8: the other bus is loud above this peak; the quieter bus goes down over DUCK_ATTACK_S, back over DUCK_RELEASE_S.
+var DUCK_LOUD = 0.05;
+var DUCK_ATTACK_S = 0.08;
+var DUCK_RELEASE_S = 1;
 // AU-7: the ear's words of each bus's zoomedOutCutoffHz and run-time cutoffHz (SoundManager.EAR_ZOOMED_CUTOFF, EAR_CUTOFF).
 var EAR_ZOOMED_CUTOFF = 8;
 var EAR_CUTOFF = 16;
@@ -290,6 +297,9 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._pauseFrom = new Float32Array(BUS_N).fill(1);
     // AU-7, per bus: the low-pass's two poles, left and right.
     this._lp = new Float32Array(BUS_N * 4);
+    // AU-8, per bus: its peak last block (before its compressor) and its gain under the bus it makes room for.
+    this._busPeak = new Float32Array(BUS_N);
+    this._duck = new Float32Array(BUS_N).fill(1);
     this._voiceBase = 0;
     this._earBase = 0;
     // A followed entity's place and generation (the page's Transform and spawn generations), or null.
@@ -358,6 +368,28 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (z < hz) hz = z;
     }
     return hz;
+  }
+
+  /**
+   * AU-8: bus's gain under the bus it makes room for (quieterUnder), after this block: toward its volume while that
+   * bus's last peak is above DUCK_LOUD, back toward 1 otherwise. 1 for a bus that makes room for none.
+   */
+  _duckGain(bus, dt) {
+    var e = this._earBase;
+    var duck = this._duck;
+    var under = e === 0 ? 0 : this._i32[e + EAR_DUCK_UNDER + bus];
+    if (!(under > 0)) {
+      duck[bus] = 1;
+      return 1;
+    }
+    var loud = this._busPeak[under - 1] > DUCK_LOUD;
+    var target = loud ? this._f32[e + EAR_DUCK_VOLUME + bus] : 1;
+    var d = duck[bus];
+    var k = 1 - Math.exp(-dt / (loud ? DUCK_ATTACK_S : DUCK_RELEASE_S));
+    d += (target - d) * k;
+    if (Math.abs(d - target) < 1e-4) d = target;
+    duck[bus] = d;
+    return d;
   }
 
   /** AU-5: where the ear and the voices are in the slot buffer, or 0 where it has none. */
@@ -586,12 +618,27 @@ class MixerProcessor extends AudioWorkletProcessor {
       var hz = this._cutoffOf(bus);
       if (hz < OPEN_HZ) lowPass(this._lp, bus * 4, busL, busR, frames, 1 - Math.exp((-2 * Math.PI * hz) / sampleRate));
       else this._lp.fill(0, bus * 4, bus * 4 + 4);
-      var gain = smoothGain(env[bus], blockPeak(busL, busR, frames), chF[cb + 4], chF[cb + 5], chF[cb + 6], chF[cb + 7], dt);
+      var peak = blockPeak(busL, busR, frames);
+      var gain = smoothGain(env[bus], peak, chF[cb + 4], chF[cb + 5], chF[cb + 6], chF[cb + 7], dt);
       env[bus] = gain;
       chF[cb + 3] = gain;
-      for (var i = 0; i < frames; i++) {
-        L[i] += busL[i] * gain;
-        if (R) R[i] += busR[i] * gain;
+      var duck0 = this._duck[bus];
+      var duck1 = this._duckGain(bus, dt);
+      this._busPeak[bus] = peak;
+      if (duck0 === 1 && duck1 === 1) {
+        for (var i = 0; i < frames; i++) {
+          L[i] += busL[i] * gain;
+          if (R) R[i] += busR[i] * gain;
+        }
+      } else {
+        // AU-8: ramped across the block, from the last block's room to this one's.
+        var g = gain * duck0;
+        var dg = (gain * duck1 - g) / frames;
+        for (var i = 0; i < frames; i++) {
+          g += dg;
+          L[i] += busL[i] * g;
+          if (R) R[i] += busR[i] * g;
+        }
       }
     }
   }

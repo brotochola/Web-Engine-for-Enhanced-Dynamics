@@ -79,7 +79,7 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   audio: {
     ...keys(AUDIO_DEFAULTS),
     compressor: COMPRESSOR,
-    channels: { [NAMED]: { ...keys(['volume', 'pan', 'maxVoices', 'zoomedOutCutoffHz']), compressor: COMPRESSOR } },
+    channels: { [NAMED]: { ...keys(['volume', 'pan', 'maxVoices', 'zoomedOutCutoffHz']), quieterUnder: { ...keys(['channel', 'volume']) }, compressor: COMPRESSOR } },
   },
   assets: keys(ASSETS_DEFAULTS),
   logic: keys(LOGIC_DEFAULTS, ['tickBuckets']),

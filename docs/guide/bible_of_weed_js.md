@@ -2955,6 +2955,7 @@ audio: {
 - `volume` is clamped to 0..1 and `pan` to -1..1.
 - `maxVoices` is the most sounds that can play at once on that bus. A value below 1 or a missing one uses 128. The default `main` bus uses 32.
 - `zoomedOutCutoffHz` (20 to 20000) muffles the bus as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per bus, after its voices are added; an open one costs nothing.
+- `quieterUnder: { channel: 'sfx', volume: 0.6 }` makes room: while `sfx` is loud, this bus goes down to 60 % (in about 0.1 s), and comes back over about a second once the fight ends. Off unless a channel says so; a music bus is where it goes.
 - `compressor` is per bus. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
 
 Each sound is declared once in the scene's `static audios`, with its bus and the rest; `play` takes only where it is:

@@ -302,3 +302,32 @@ test('AU-7: a channel\'s low-pass closes as the camera zooms out, and cutoffHz s
     delete globalThis.Camera;
   }
 });
+
+test('AU-8: a channel quieterUnder another goes down to its volume while that one is loud, and comes back over about a second', () => {
+  const { id, run, send } = boot();
+  SoundManager.configureChannels({
+    sfx: { volume: 1, pan: 0, maxVoices: 8, compressor: false },
+    music: { volume: 1, pan: 0, maxVoices: 8, compressor: false, quieterUnder: { channel: 'sfx', volume: 0.6 } },
+  });
+  send({ type: 'channels', channelCount: 2, maxVoices: [8, 8], voiceCap: SoundManager.voiceCap });
+  SoundManager._writeEar(); // no camera: the ear is off, the room-making words are written all the same
+  const music = SoundManager._resolveChannel('music');
+  const sfx = SoundManager._resolveChannel('sfx');
+  playTone(id, music, { volume: 0.2 });
+  const blocks = (seconds) => Math.round((seconds * RATE) / BLOCK);
+  let last = 0;
+  for (let k = 0; k < blocks(0.1); k++) last = run().L[BLOCK - 1];
+  const alone = last;
+  const shot = playTone(id, sfx, { volume: 0.5 });
+  for (let k = 0; k < blocks(0.5); k++) last = run().L[BLOCK - 1];
+  assert.ok(Math.abs(last - (alone * 0.6 + 0.25 * Math.SQRT1_2)) < 0.01, `music at 60 % under the shots: ${last}`);
+  SoundManager.stopVoice(shot);
+  for (let k = 0; k < blocks(0.3); k++) last = run().L[BLOCK - 1];
+  assert.ok(last < alone * 0.9, `still coming back after 0.3 s: ${last} vs ${alone}`);
+  for (let k = 0; k < blocks(4); k++) last = run().L[BLOCK - 1];
+  assert.ok(Math.abs(last - alone) < 1e-3, `back after the fight: ${last} vs ${alone}`);
+  assert.throws(
+    () => SoundManager.configureChannels({ a: { quieterUnder: { channel: 'nope', volume: 0.5 } } }),
+    /quieterUnder/,
+  );
+});

@@ -16,7 +16,8 @@
 //     +6 cursor  (Float32) fractional sample position (worklet writes)
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
 //   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame: x, y, height, 1 / floorScaleY, pan per
-//   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time), then
+//   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time; AU-8:
+//   then the bus each one gets quieter under (+1, 0: none; Int32) and how quiet (Float32)), then
 //   each slot's voice (VOICE_STRIDE):
 //     +0 uses (Int32: the slot's plays so far; a voice handle carries it), +1 flags (VOICE_SPATIAL | STOPPING | FOLLOW),
 //     +2 x, +3 y, +4 z, +5 radius, +6 volume before the distance (Float32), +7 followed entity, +8 its generation (Int32)
@@ -97,7 +98,10 @@ export class SoundManager {
   static STATE_CLAIMING = 2;
 
   // AU-5: the ear and the voices, after the slots (layout at the top of this file).
-  static EAR_WORDS = 24;
+  static EAR_WORDS = 40;
+  /** AU-8: words of the ear holding each bus's quieterUnder bus (+1; 0 none), then its volume under it. */
+  static EAR_DUCK_UNDER = 24;
+  static EAR_DUCK_VOLUME = 32;
   /** AU-7: words of the ear holding each bus's zoomedOutCutoffHz, then each bus's cutoffHz (0: none). */
   static EAR_ZOOMED_CUTOFF = 8;
   static EAR_CUTOFF = 16;
@@ -111,6 +115,9 @@ export class SoundManager {
   static _earBase = 0;
   /** AU-7, the page's: each bus's zoomedOutCutoffHz (0: none), copied into the ear every frame. */
   static _zoomedOutCutoff = new Float32Array(8);
+  /** AU-8, the page's: each bus's quieterUnder bus (+1; 0: none) and its volume then, copied into the ear every frame. */
+  static _duckUnder = new Int32Array(8);
+  static _duckVolume = new Float32Array(8);
   static _voiceBase = 0;
 
   // Slot SAB views (shared between workers and main thread)
@@ -477,6 +484,19 @@ export class SoundManager {
       this._writeCompressor(b, this.DEFAULT_BUS_COMPRESSOR, false);
     }
     this._channelCount = list.length;
+    // AU-8: each bus's quieterUnder, by the other bus's index (named after all are known).
+    this._duckUnder.fill(0);
+    this._duckVolume.fill(1);
+    for (let i = 0; i < list.length; i++) {
+      const q = list[i].quieterUnder;
+      if (!q) continue;
+      const under = this._channelNameToIndex.get(q.channel);
+      if (under === undefined || under === i) {
+        throw new Error(`WeedJS: audio.channels.${list[i].name}.quieterUnder names "${q.channel}", not another channel`);
+      }
+      this._duckUnder[i] = under + 1;
+      this._duckVolume[i] = q.volume;
+    }
     Atomics.store(i32, 5, 0);
     this._resetBusTails();
     this._channelRev++;
@@ -547,7 +567,16 @@ export class SoundManager {
           throw new Error(`WeedJS: audio.channels.${name}.zoomedOutCutoffHz must be 20 to 20000 Hz (got ${def.zoomedOutCutoffHz})`);
         }
       }
-      list.push({ name, volume, pan, maxVoices, compressor, zoomedOutCutoffHz });
+      let quieterUnder = null;
+      if (def.quieterUnder !== undefined) {
+        const q = def.quieterUnder;
+        const v = q && Number(q.volume);
+        if (!q || typeof q.channel !== 'string' || !(v >= 0 && v <= 1)) {
+          throw new Error(`WeedJS: audio.channels.${name}.quieterUnder is { channel: 'name', volume: 0..1 }`);
+        }
+        quieterUnder = { channel: q.channel, volume: v };
+      }
+      list.push({ name, volume, pan, maxVoices, compressor, zoomedOutCutoffHz, quieterUnder });
     }
     return list;
   }
@@ -1371,6 +1400,13 @@ export class SoundManager {
     if (e === 0) return;
     const i32 = this._i32;
     const f32 = this._f32;
+    // The channels' cutoffs (AU-7) and the room they make (AU-8), with a camera or without.
+    const zc = this._zoomedOutCutoff;
+    for (let bus = 0; bus < 8; bus++) {
+      f32[e + this.EAR_ZOOMED_CUTOFF + bus] = zc[bus];
+      i32[e + this.EAR_DUCK_UNDER + bus] = this._duckUnder[bus];
+      f32[e + this.EAR_DUCK_VOLUME + bus] = this._duckVolume[bus];
+    }
     const Camera = globalThis.Camera;
     const view = Camera ? Camera._data : null;
     const cw = view ? Camera.canvasWidth : 0;
@@ -1400,8 +1436,6 @@ export class SoundManager {
     f32[e + 4] = (f[2] - f[6]) * toPan;
     f32[e + 5] = (f[4] - f[6]) * toPan;
     f32[e + 7] = zoom;
-    const zc = this._zoomedOutCutoff;
-    for (let bus = 0; bus < 8; bus++) f32[e + this.EAR_ZOOMED_CUTOFF + bus] = zc[bus];
     Atomics.store(i32, e + 6, 1);
   }
 

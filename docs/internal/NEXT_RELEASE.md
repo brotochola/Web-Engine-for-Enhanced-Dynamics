@@ -1197,3 +1197,5 @@ Before it:
 - **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that bus,
   open at zoom 1 or closer, at that frequency at zoom 0.25 and below, in equal steps to the ear between. `channel(name)
   .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.
+- **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
+  volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
