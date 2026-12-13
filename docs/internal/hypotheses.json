@@ -30228,7 +30228,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-9"
       ],
-      "records": [],
+      "records": [
+        "R-2608"
+      ],
       "result": "",
       "statusText": "The steps of everyone who walks near the camera as one voice whose volume and place follow them, in demo code.",
       "next": "After AU-5. Needs a recording of steps."
@@ -54353,6 +54355,15 @@
       "title": "Music that makes room, off unless asked",
       "verdict": "kept",
       "text": "Built and pushed, off unless a channel declares quieterUnder. Rendered 12 s (music at 0.5 under sfx): 4-5 s -24.7 -> -27.1 dBFS, 10-11 s -25.0 -> -25.5 (coming back). WAVs D:\\claude\\plans\\audio-2026-12-11\\au8-sin.wav, au8-con.wav for the owner's ear: the plan says he hears it before it stays."
+    },
+    {
+      "id": "R-2608",
+      "date": "2026-12-12",
+      "time": "21:43",
+      "timeFrom": "recorded",
+      "title": "Predator channels set; LPC Crowd steps wait for a recording",
+      "verdict": "kept",
+      "text": "Predator part done and pushed: sfx, bullet_hits and voice get zoomedOutCutoffHz 1200; bgm quieterUnder sfx 0.6 (the declarations were done in AU-2). Volumes left for the owner's ear. LPC Crowd's steps loop not done: demos/audios has no recording of steps, and recordings are not invented; waits for one. Flash pool note: one 6 s demoWarnings run of Predator at crowd 1 filled the 1 024 Flash pool (N-331 measured a peak of about 630), a second run did not; left as is, since a bigger pool changes Predator's entity count and load."
     }
   ],
   "leads": [
