@@ -27,7 +27,7 @@ export const HEIGHT_UNITS = 64;
 /** The largest height a twin texel holds, in px. */
 export const HEIGHT_MAX = 65535 / HEIGHT_UNITS;
 /** An edge pixel lower than every opaque neighbour by more than this (px) takes their height: see fixOutline. */
-export const OUTLINE_STEP = 3;
+const OUTLINE_STEP = 3;
 /** DX-RELIEF: how far a relief map's white bulges (px) when its sheet does not say (`reliefMap: { png, strength }`). */
 export const RELIEF_STRENGTH = 8;
 /** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; core/atlas/twinPage.js twinFormatFor picks). */

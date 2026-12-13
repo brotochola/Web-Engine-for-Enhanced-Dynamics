@@ -73,8 +73,6 @@ export class ToolManager {
     this._internalEntitiesSet = new Set(['Flash']);
     this._typeNameById = [];
     this._pickHits = new Uint16Array(PICK_CAP);
-    this._pickHitCount = 0;
-    this._pickCycle = 0;
 
     this._toolIndicator = null;
     this._inspectorFloat = null;
@@ -796,7 +794,6 @@ export class ToolManager {
         if (this._tryPickHit(id, mx, my, r2)) hits[n++] = id;
       }
     }
-    this._pickHitCount = n;
     if (n === 0) return -1;
 
     if (cycle && this.selectedEntityIndex >= 0) {

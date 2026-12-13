@@ -16,7 +16,7 @@
 // One reader: the reading word is pre-render's. Anyone else (the debug panel) only peeks at a count.
 import { PoolSlotArray, poolSlotBytes } from './poolSlotWidth.js';
 
-export const PUBLISHED_LIST_COPIES = 3;
+const PUBLISHED_LIST_COPIES = 3;
 const HEADER_BYTES = 64;
 const LINE = 64;
 

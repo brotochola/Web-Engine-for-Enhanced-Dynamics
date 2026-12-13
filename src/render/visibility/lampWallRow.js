@@ -24,7 +24,7 @@
 /** Directions a row indexes. A power of two, four a texel. */
 export const WALL_BINS = 256;
 /** Texels the directions' index takes. */
-export const WALL_BIN_TEXELS = WALL_BINS / 4;
+const WALL_BIN_TEXELS = WALL_BINS / 4;
 /** A row's first vertex texel. */
 export const WALL_VERT0 = 1 + WALL_BIN_TEXELS;
 /**

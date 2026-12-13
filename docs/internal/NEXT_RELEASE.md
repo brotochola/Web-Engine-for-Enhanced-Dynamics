@@ -93,11 +93,21 @@ In the next release (since v0.18.0):
   `finalizeAdobeAnimateAssets`. `Scene.bigAtlasJson` describes the atlas by name.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **`Decoration.despawnMany(ids, count)`** (E-650): many decorations despawned in one call, as that many `despawn` calls
+  would, with the decoration list's lock and the grid's taken once for up to 1 024 of them. `spawnMany` now does the same
+  (its slots taken in one go, its texture looked up once), and so does an entity's despawn for its attached decorations.
+  Nothing a game wrote changes; a loop of `despawn` can become one call.
 - **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
   that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
 - **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
   preset emitted from an entity every frame with no call from the game (a trail, exhaust, a smoking wreck), until the
   entity despawns; `unfollow(handle)` and `setFollowRate(handle, rate)`. Nothing a game had changes.
+- **A footprint written in an `isometricPrism` sheet's json wins over the inferred one** (N-569): the frame's own
+  `footprint` (new), else `meta.footprints` by its place. The inferred one won before, so a sheet that had both now casts
+  and collides with the written one.
+- **An `isometricPrism` sheet drawn for another camera warns at load** (N-570): its pictures' square front corners give the
+  `floorScaleY` they were drawn for; more than 15 % from the camera they are read with (the sheet's `artCamera`, else the
+  scene's), the sheet warns once with the number read. Nothing else changes: the warning names the `artCamera` to write.
 - **`collider.fitToFootprint()`** (DX-FOOTCOLLIDER): the collider from the footprint a picture shows (a sheet with
   `isometricPrism: true`, or a render's `meta.footprints`), one convex polygon under the drawing, on the floor of the camera
   it was drawn for. A building's collider was typed by hand, or `fitToSprite`'s box of the whole picture. An atlas baked
@@ -1233,3 +1243,9 @@ Before it:
   .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.
 - **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
   volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
+- **A scene change keeps the workers** (SST-9, `new GameEngine({ keepWorkers })`, default `true`). The spatial, logic,
+  particle and pre-render workers of the scene that ends are reset and configured by the next scene instead of new ones
+  being started (the renderer and physics are still new). The engine's own state is reset; module-level state of the
+  game's own files (a top-level `let`, a static a game class writes) now stays in those workers across scene changes,
+  as it always did on the main thread. A game that relied on a fresh module in a worker resets it in `create()`, or
+  passes `keepWorkers: false`.

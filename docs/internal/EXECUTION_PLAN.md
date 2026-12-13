@@ -3728,7 +3728,12 @@ pass works out with their place.
 
 ### E-650 Decorations that spawn, despawn and change while the game runs
 
-**Asked by the owner, 2026-12-11. Plan only, nothing is built.** A game that leaves blood on its walls, breaks windows or
+**Asked by the owner, 2026-12-11.** **State 2026-12-13:** steps 1 and 2 built (R-2627: the change ring, the particle worker's
+replay, DECORATION_EDGE_EPOCH). Step 3 is built too, with `Decoration.despawnMany` (the owner left the API to us): see the
+register's latest E-650 record. Step 5's `litWindows.js` now uses `Decoration.setAlpha`. Left for the PC: step 0's scene
+knobs, the storm that decides step 4, the paint case that decides the rest of step 5, and the scene ABAB of steps 1 to 3.
+
+A game that leaves blood on its walls, breaks windows or
 cuts grass spawns, despawns, tints and fades decorations all the time, among hundreds of thousands that hold still. Today
 the engine is tuned for decorations placed at load.
 

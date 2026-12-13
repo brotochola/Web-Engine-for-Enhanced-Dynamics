@@ -154,6 +154,14 @@ polygon collider's vertices (its ED-20), but not for compound pieces.
 A footprint written in the sheet's json has to win over the inferred one: today the inferred one wins in `atlasBuild.js`.
 The owner agreed. That change is worth having without the editor: it lets anybody correct a back by hand.
 
+The json half built 2026-12-13 (`sourceFrames.js`; tests: `tests/node/footprintJson.test.js`): a frame's entry may hold its
+own `footprint` ([[x, y], ...], floor px around the frame's pivot, y towards the camera, on its art's floor, up to 16
+vertices), which wins over `meta.footprints` by its place, and either wins over the inferred one; the prism's height and maps
+stay inferred. That is the format the editor saves. The editor's half waits for the `visual_editor` branch (PR 9, the
+owner's, not on main): draw the frame's footprint (`SpriteSheetRegistry.footprintOf`, or the atlas json's `footprint`) over
+the placed sprite as a polygon with handles (ED-20's), and write the moved vertices into the sheet's json as that frame's
+`footprint`, in the same units (undo the sprite's anchor, scale and the floor: `footprintToLocal` backwards).
+
 ## Step 5. The camera's angle read from the picture (N-570)
 
 Today the engine does not detect it: the sheet's `artCamera`, or the scene's camera, says it. A building with a square
@@ -168,6 +176,12 @@ front corner gives it away. If its two bottom edges fall `a` and `b` px a px of 
 
 Not exact enough to replace `artCamera` silently. The use proposed is a warning at load when the two are far apart, with the
 number read. It says nothing about a round plan or one without a square corner.
+
+Built 2026-12-13: `floorScaleFromCorner(footprint, floorScaleY)` in `prismInference.js` (the front corner the lowest vertices,
+a level run at its middle; the sides out to the leftmost and the rightmost vertex), and one warning a sheet in
+`sourceFrames.js` when the median over its frames is more than `ART_CAMERA_SLACK` (15 %) from the camera they were read
+with. The demo's pictures read 0.736, 0.498 and 0.540 (by hand above: 0.736, 0.505, 0.543), whatever camera they are read
+with; boxes drawn here with four cameras, turned 10° to 80°, read within 6 %. Tests: `tests/node/prismArtCamera.test.js`.
 
 ## Order
 

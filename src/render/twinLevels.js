@@ -12,14 +12,14 @@
 import { TextureSource } from '../vendor/pixi.min.js';
 
 /** The upload method of the twin page's source (registerTwinLevelsUpload): its resource is { levels, widths, heights }. */
-export const TWIN_LEVELS_UPLOAD = 'weedTwinLevels';
+const TWIN_LEVELS_UPLOAD = 'weedTwinLevels';
 
 /**
  * The page's RGBA8 bytes as the GPU receives them (unpremultiplied), rows from the top.
  * @param {ImageBitmap} bitmap
  * @returns {Uint8Array}
  */
-export function twinPageBytes(bitmap) {
+function twinPageBytes(bitmap) {
   const w = bitmap.width;
   const h = bitmap.height;
   const canvas = new OffscreenCanvas(1, 1);

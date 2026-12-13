@@ -46,13 +46,13 @@ export {
  * DX-BARRIOS: the word of the pool's list header (its lock's buffer, after decorationSpatial.js's) that turns 1, for good,
  * once a decoration carries a face's normal: faces are in use, and the G-buffer turns on by itself (no lighting.faces).
  */
-export const DECORATION_FACES_IN_USE = 5;
+const DECORATION_FACES_IN_USE = 5;
 /**
  * E-506: the word of the list header that moves (+1) each time a decoration starts swaying after its spawn (the facade's
  * sway = true, impulseSway): the particle worker lists the swaying decorations again then. A spawn moves the list's own
  * epoch, which does the same.
  */
-export const DECORATION_SWAY_EPOCH = 6;
+const DECORATION_SWAY_EPOCH = 6;
 
 /**
  * E-650: the active list's change ring: every change of the list writes a record here, under the list's lock, before
@@ -63,7 +63,7 @@ export const DECORATION_SWAY_EPOCH = 6;
  * finds it at e1, no more than the ring's records later and no clear between, replays e0..e1 instead of copying it.
  */
 export const DECORATION_RING_WORDS = 3;
-export const DECORATION_RING_CLEAR = -1;
+const DECORATION_RING_CLEAR = -1;
 /** E-650: the ring's records for a pool of `maxDecorations`: a sixteenth of the pool, at least 1 024, a power of two. */
 export function decorationRingRecords(maxDecorations) {
   const want = Math.max(1024, Math.ceil(maxDecorations / 16));
@@ -93,6 +93,15 @@ const PER_DECORATION_KEYS = Object.freeze([
 ]);
 
 const isValueList = (value) => Array.isArray(value) || ArrayBuffer.isView(value);
+
+/**
+ * E-650 step 3: a batch (spawnMany, despawnMany, an entity's attached decorations) goes in chunks of this many: their
+ * slots popped in one go, each lock taken once a chunk (a chunk bounds how long the list's lock is held, and the ring
+ * holds at least as many records).
+ */
+const BATCH_CHUNK = 1024;
+const batchSlots = new Int32Array(BATCH_CHUNK);
+const batchAttached = new Uint8Array(BATCH_CHUNK);
 
 /** N-273: DecorationComponent.owner's value for a spawn's `owner` (a GameObject or an entity index): its index + 1, 0 none. */
 function ownerSlot(owner) {
@@ -455,11 +464,96 @@ export class DecorationPool extends SharedAtomicPool {
     const row = entityIdx * maxA;
     const n = countArr[entityIdx];
     countArr[entityIdx] = 0;
+    // E-650 step 3: they leave as one batch (each lock once), in the order the one-by-one despawns took.
+    let got = 0;
     for (let k = 0; k < n; k++) {
       const d = idxArr[row + k];
       idxArr[row + k] = 0;
       DecorationComponent.parentEntityIndex[d] = decorationNoParent();
-      this._despawnDecorationCore(d, true);
+      if (this._retire(d)) {
+        batchSlots[got] = d;
+        batchAttached[got] = 1;
+        if (++got === BATCH_CHUNK) {
+          this._unlistMany(batchSlots, batchAttached, got);
+          got = 0;
+        }
+      }
+    }
+    if (got > 0) this._unlistMany(batchSlots, batchAttached, got);
+  }
+
+  /**
+   * E-650 step 3: the first half of a despawn, outside the locks: whether slot `index` is live, and if so it is no longer
+   * (inactive, off screen, its facade gone). The caller then takes it out of the grid and the list (_unlistMany).
+   * @param {number} index
+   * @returns {boolean}
+   */
+  static _retire(index) {
+    if (!this.initialized || !this.freeList || !this.freeListTop) return false;
+    if (index < 0 || index >= this.maxCount) return false;
+    if (DecorationComponent.active[index] === 0) return false;
+    evictDecorationFacade(index);
+    DecorationComponent.active[index] = 0;
+    DecorationComponent.isItOnScreen[index] = 0;
+    return true;
+  }
+
+  /**
+   * E-650 step 3: the second half of `n` despawns (_retire'd slots, `attached[k]` 1 where slot k had a parent): out of the
+   * grid under its lock once, out of the active list under its lock once (each one's row taken as one despawn takes it,
+   * in order: the same list and ring records as one by one), then back to the free list in the same order.
+   */
+  static _unlistMany(slots, attached, n) {
+    if (DecorationSpatial.head !== null && DecorationSpatial.cellOf !== null) {
+      DecorationSpatial._lockSpatial();
+      try {
+        for (let k = 0; k < n; k++) DecorationSpatial._removeUnlocked(slots[k]);
+      } finally {
+        DecorationSpatial._unlockSpatial();
+      }
+    }
+    if (this.activeDecorationsData) {
+      this._lockActiveList();
+      try {
+        for (let k = 0; k < n; k++) this._unlistUnlocked(slots[k], attached[k] === 1);
+      } finally {
+        this._unlockActiveList();
+      }
+    }
+    for (let k = 0; k < n; k++) this.returnToPool(slots[k]);
+  }
+
+  /**
+   * Slot `index`'s row out of the active list (the last row moved into it, E-273), its ring record written. The caller
+   * holds the list's lock.
+   */
+  static _unlistUnlocked(index, wasAttached) {
+    const data = this.activeDecorationsData;
+    const listPos = DecorationComponent.listPos;
+    const count = data[0];
+    // E-273: its row from listPos (0: not listed); the walk only if the column disagrees with the list.
+    let at = listPos ? listPos[index] - 1 : -1;
+    if (at < 0 || at >= count || data[1 + at] !== index) {
+      at = -1;
+      for (let i = 0; i < count; i++) {
+        if (data[1 + i] === index) {
+          at = i;
+          break;
+        }
+      }
+    }
+    if (at >= 0) {
+      const last = count - 1;
+      const moved = data[1 + last];
+      data[1 + at] = moved;
+      data[1 + last] = 0;
+      data[0] = last;
+      if (listPos) {
+        listPos[moved] = at + 1;
+        listPos[index] = 0;
+      }
+      if (wasAttached) this._countAttached(-1);
+      this._countListChange(last, at, moved);
     }
   }
 
@@ -487,33 +581,7 @@ export class DecorationPool extends SharedAtomicPool {
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
-        const data = this.activeDecorationsData;
-        const listPos = DecorationComponent.listPos;
-        const count = data[0];
-        // E-273: its row from listPos (0: not listed); the walk only if the column disagrees with the list.
-        let at = listPos ? listPos[index] - 1 : -1;
-        if (at < 0 || at >= count || data[1 + at] !== index) {
-          at = -1;
-          for (let i = 0; i < count; i++) {
-            if (data[1 + i] === index) {
-              at = i;
-              break;
-            }
-          }
-        }
-        if (at >= 0) {
-          const last = count - 1;
-          const moved = data[1 + last];
-          data[1 + at] = moved;
-          data[1 + last] = 0;
-          data[0] = last;
-          if (listPos) {
-            listPos[moved] = at + 1;
-            listPos[index] = 0;
-          }
-          if (wasAttached) this._countAttached(-1);
-          this._countListChange(last, at, moved);
-        }
+        this._unlistUnlocked(index, wasAttached);
       } finally {
         this._unlockActiveList();
       }
@@ -583,6 +651,35 @@ export class DecorationPool extends SharedAtomicPool {
       textureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture) ?? 0;
     }
 
+    const hasParent = this._writeSpawned(i, config, textureId);
+
+    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
+    // N-141: its reach into the pool's largest, before the list shows it to the screen test.
+    this.noteReach(i);
+
+    if (this.activeDecorationsData) {
+      this._lockActiveList();
+      try {
+        this._listUnlocked(i, hasParent);
+      } finally {
+        this._unlockActiveList();
+      }
+    }
+
+    // World-owned only — parented decorations are resolved every frame and stay out of the hash
+    if (!hasParent) {
+      DecorationSpatial.insert(i);
+    }
+
+    return i;
+  }
+
+  /**
+   * Spawn's columns for slot `i` from `config` (the texture resolved: `textureId`), the slot claimed last (active 1).
+   * E-650 step 3: spawn and spawnMany's batches write each decoration with it, in the same order of random draws.
+   * @returns {boolean} whether it has a parent (then it stays out of the grid)
+   */
+  static _writeSpawned(i, config, textureId) {
     // Cache array references for performance (zero allocation - just reference copying)
     const x = DecorationComponent.x;
     const y = DecorationComponent.y;
@@ -735,31 +832,18 @@ export class DecorationPool extends SharedAtomicPool {
 
     // Claim this slot (must be last - signals to other workers that this slot is in use)
     DecorationComponent.active[i] = 1;
+    return hasParent;
+  }
 
-    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
-    // N-141: its reach into the pool's largest, before the list shows it to the screen test.
-    this.noteReach(i);
-
-    if (this.activeDecorationsData) {
-      this._lockActiveList();
-      try {
-        const slot = this.activeDecorationsData[0];
-        this.activeDecorationsData[1 + slot] = i;
-        this.activeDecorationsData[0] = slot + 1;
-        if (DecorationComponent.listPos) DecorationComponent.listPos[i] = slot + 1;
-        if (hasParent) this._countAttached(1);
-        this._countListChange(slot + 1, slot, i);
-      } finally {
-        this._unlockActiveList();
-      }
-    }
-
-    // World-owned only — parented decorations are resolved every frame and stay out of the hash
-    if (!hasParent) {
-      DecorationSpatial.insert(i);
-    }
-
-    return i;
+  /** Slot `i` appended to the active list, its ring record written. The caller holds the list's lock. */
+  static _listUnlocked(i, hasParent) {
+    const data = this.activeDecorationsData;
+    const slot = data[0];
+    data[1 + slot] = i;
+    data[0] = slot + 1;
+    if (DecorationComponent.listPos) DecorationComponent.listPos[i] = slot + 1;
+    if (hasParent) this._countAttached(1);
+    this._countListChange(slot + 1, slot, i);
   }
 
   /**
@@ -792,17 +876,27 @@ export class DecorationPool extends SharedAtomicPool {
   static spawnMany(config) {
     if (hasPerDecorationValues(config)) return this._spawnManyPerDecoration(config);
     const count = config.count ?? 1;
+    // E-650 step 3: the texture resolved once; the slots popped, and each lock taken, once a chunk (_publishSpawned).
+    let textureId = 0;
+    if (config.texture) textureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture) ?? 0;
+    const slots = batchSlots;
+    const parented = batchAttached;
     let spawned = 0;
-
-    for (let i = 0; i < count; i++) {
-      const index = this.spawn(config);
-      if (index >= 0) {
-        spawned++;
-      } else {
-        break; // Pool is full
+    while (spawned < count) {
+      const want = count - spawned < BATCH_CHUNK ? count - spawned : BATCH_CHUNK;
+      const got = this.acquireIndices(want, slots, 0);
+      for (let k = 0; k < got; k++) {
+        const i = slots[k];
+        parented[k] = this._writeSpawned(i, config, textureId) ? 1 : 0;
+        this.noteReach(i);
+      }
+      this._publishSpawned(slots, parented, got);
+      spawned += got;
+      if (got < want) {
+        console.warn('DecorationPool: No free slots available');
+        break;
       }
     }
-
     return spawned;
   }
 
@@ -819,17 +913,60 @@ export class DecorationPool extends SharedAtomicPool {
     }
     const count = config.count ?? lists[0].length;
     const out = config.out;
-    // One config for every decoration, its per-decoration keys written before each spawn.
+    // One config for every decoration, its per-decoration keys written before each one's columns.
     const one = Object.assign({}, config);
+    const textureEach = isValueList(config.texture);
+    let textureId = 0;
+    if (!textureEach && config.texture) textureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture) ?? 0;
+    const slots = batchSlots;
+    const parented = batchAttached;
     let spawned = 0;
-    for (let i = 0; i < count; i++) {
-      for (let k = 0; k < keys.length; k++) one[keys[k]] = lists[k][i];
-      const index = this.spawn(one);
-      if (index < 0) break; // Pool is full
-      if (out) out[spawned] = index;
-      spawned++;
+    while (spawned < count) {
+      const want = count - spawned < BATCH_CHUNK ? count - spawned : BATCH_CHUNK;
+      const got = this.acquireIndices(want, slots, 0);
+      for (let k = 0; k < got; k++) {
+        const d = spawned + k;
+        for (let j = 0; j < keys.length; j++) one[keys[j]] = lists[j][d];
+        let tex = textureId;
+        if (textureEach) tex = one.texture ? SpriteSheetRegistry.getAnimationIndex('bigAtlas', one.texture) ?? 0 : 0;
+        const i = slots[k];
+        parented[k] = this._writeSpawned(i, one, tex) ? 1 : 0;
+        this.noteReach(i);
+        if (out) out[d] = i;
+      }
+      this._publishSpawned(slots, parented, got);
+      spawned += got;
+      if (got < want) {
+        console.warn('DecorationPool: No free slots available');
+        break;
+      }
     }
     return spawned;
+  }
+
+  /**
+   * E-650 step 3: `n` decorations whose columns are written (_writeSpawned), shown: appended to the active list under its
+   * lock once, in order (the same rows and ring records as one spawn after another), then the world-owned ones
+   * (`parented[k]` 0) into the grid under its lock once.
+   */
+  static _publishSpawned(slots, parented, n) {
+    if (n <= 0) return;
+    if (this.activeDecorationsData) {
+      this._lockActiveList();
+      try {
+        for (let k = 0; k < n; k++) this._listUnlocked(slots[k], parented[k] === 1);
+      } finally {
+        this._unlockActiveList();
+      }
+    }
+    if (DecorationSpatial.head !== null && DecorationSpatial.cellOf !== null) {
+      DecorationSpatial._lockSpatial();
+      try {
+        for (let k = 0; k < n; k++) if (parented[k] === 0) DecorationSpatial._insertUnlocked(slots[k]);
+      } finally {
+        DecorationSpatial._unlockSpatial();
+      }
+    }
   }
 
   /**
@@ -861,6 +998,46 @@ export class DecorationPool extends SharedAtomicPool {
     DecorationComponent.parentEntityIndex[index] = decorationNoParent();
 
     return this._despawnDecorationCore(index, wasAttached);
+  }
+
+  /**
+   * E-650 step 3: despawn the first `count` pool indices of `ids` (all of them by default), as many despawn() calls in
+   * that order would, with each lock taken once for up to 1 024 of them: blood that dries, a wall's broken windows, a
+   * cut field. An index that is not live (out of range, already despawned, or twice in `ids`) is skipped.
+   * @param {ArrayLike<number>} ids
+   * @param {number} [count] - default ids.length
+   * @returns {number} how many were despawned
+   */
+  static despawnMany(ids, count = ids.length) {
+    if (!this.initialized || !this.freeList || !this.freeListTop) {
+      console.warn('DecorationPool.despawnMany() called before initialization');
+      return 0;
+    }
+    const n = count < ids.length ? count | 0 : ids.length;
+    const noParent = decorationNoParent();
+    const parentOf = DecorationComponent.parentEntityIndex;
+    const slots = batchSlots;
+    const attached = batchAttached;
+    let got = 0;
+    let done = 0;
+    for (let k = 0; k < n; k++) {
+      const index = ids[k];
+      if (!(index >= 0 && index < this.maxCount) || DecorationComponent.active[index] === 0) continue;
+      const p = parentOf[index];
+      const wasAttached = p !== noParent;
+      if (wasAttached) this.removeAttached(p, index);
+      parentOf[index] = noParent;
+      this._retire(index);
+      slots[got] = index;
+      attached[got] = wasAttached ? 1 : 0;
+      if (++got === BATCH_CHUNK) {
+        this._unlistMany(slots, attached, got);
+        done += got;
+        got = 0;
+      }
+    }
+    if (got > 0) this._unlistMany(slots, attached, got);
+    return done + got;
   }
 
   /**

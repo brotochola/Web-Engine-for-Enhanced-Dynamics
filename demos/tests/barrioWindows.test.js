@@ -24,7 +24,9 @@ test('windows come on one by one, each fading in, and go off the same way', () =
   const alphas = new Float32Array(200);
   let seed = 1;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const windows = new LitWindows(panes, random, alphas);
+  const windows = new LitWindows(panes, random, (pane, alpha) => {
+    alphas[pane] = alpha;
+  });
   let now = 0;
   const litCount = () => alphas.reduce((count, alpha) => count + (alpha > 0.9 ? 1 : 0), 0);
   windows.update(21, now);

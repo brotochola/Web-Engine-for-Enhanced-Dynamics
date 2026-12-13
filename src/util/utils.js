@@ -30,7 +30,7 @@ export function usableCanvasSize(width, height) {
 }
 
 /** True when the main thread has stored 0 on the presenting SAB (hide or unload). */
-export function presentingFlagHidden(flag) {
+function presentingFlagHidden(flag) {
   return !!(flag && Atomics.load(flag, 0) === 0);
 }
 
@@ -1195,8 +1195,8 @@ export function createMetaballCanvas(radius = METABALL_TEXTURE_RADIUS, color = 0
 }
 
 /** The engine's tracer (DX-GPUBULLETS): its size, px. */
-export const TRACER_WIDTH = 64;
-export const TRACER_HEIGHT = 4;
+const TRACER_WIDTH = 64;
+const TRACER_HEIGHT = 4;
 
 /**
  * The engine's tracer, the default bullet's picture (`_tracer`): a streak whose tail (left) is transparent, then yellow,

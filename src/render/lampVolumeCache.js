@@ -32,7 +32,7 @@ export const LAMP_CACHE_REPAINT_GAP = 30;
  * 0.033; lampShadowStressScene's blocks (?volumes=300: 9 000 indices, halves of 256², 0.14) drew in 0.017 and copied in
  * 0.024.
  */
-export const LAMP_CACHE_MIN_INDICES_PER_TEXEL = 0.5;
+const LAMP_CACHE_MIN_INDICES_PER_TEXEL = 0.5;
 
 /**
  * Whether the cache pays for volumes of `indices` indices (all their layers') under lamps whose floor halves are `size`
@@ -51,7 +51,7 @@ export function lampCachePays(indices, size) {
  * @param {number} column the half tile it draws into: its column in the target, in tiles
  * @param {number} row its row
  */
-export function writeLampListEntry(data, width, at, tile, column, row, side) {
+function writeLampListEntry(data, width, at, tile, column, row, side) {
   const i = (LAMP_TILE_LIST_ROW * width + at) * 4;
   data[i] = tile;
   data[i + 1] = column;

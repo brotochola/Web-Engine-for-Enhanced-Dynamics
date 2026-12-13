@@ -20,14 +20,14 @@ import { GROUND_SCALE_Y_MIN } from './lightRadius.js';
 
 const DEG = Math.PI / 180;
 /** Largest accepted heightScaleY: a px of height drawn as two on the screen is already a stretched picture. */
-export const HEIGHT_SCALE_Y_MAX = 2;
+const HEIGHT_SCALE_Y_MAX = 2;
 
 function finite(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
 /** pitch, clamped to [0, 90]; null when unset or not a number. */
-export function resolvePitch(value) {
+function resolvePitch(value) {
   if (!finite(value)) return null;
   return value < 0 ? 0 : value > 90 ? 90 : value;
 }

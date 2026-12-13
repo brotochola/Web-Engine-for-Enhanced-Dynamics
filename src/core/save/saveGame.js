@@ -209,7 +209,7 @@ async function captureStoppedWorld(scene, options) {
  * @param {object} scene
  * @param {object} payload
  */
-export function assertPayloadCompatible(scene, payload) {
+function assertPayloadCompatible(scene, payload) {
   if (!payload || payload.magic !== SAVE_MAGIC) {
     throw new Error('SaveGame: invalid payload');
   }

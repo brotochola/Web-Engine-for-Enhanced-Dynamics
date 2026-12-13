@@ -103,6 +103,45 @@ export function prismMapsFor(pixels) {
 }
 
 /**
+ * N-570: the floorScaleY of the camera a picture was drawn for, read from its footprint's front corner, taken to be square:
+ * if its two floor edges fall a and b screen px a px of width (from the front corner out to the leftmost and the rightmost
+ * corner), a square corner turned any way gives a * b = floorScaleY². The footprint is in floor px read with `floorScaleY`
+ * (inferPrism's), so the reading does not depend on it. NaN when the plan has no front corner below both side corners (a
+ * round plan reads something, a plan without a square corner a wrong number: it is a check, not a camera).
+ * @param {Array<[number, number]>} footprint
+ * @param {number} floorScaleY the floor its y is in
+ * @returns {number}
+ */
+export function floorScaleFromCorner(footprint, floorScaleY) {
+  const n = footprint.length;
+  if (n < 3) return NaN;
+  let frontY = -Infinity;
+  let left = 0;
+  let right = 0;
+  for (let k = 0; k < n; k++) {
+    const [x, y] = footprint[k];
+    if (y * floorScaleY > frontY) frontY = y * floorScaleY;
+    if (x < footprint[left][0]) left = k;
+    if (x > footprint[right][0]) right = k;
+  }
+  // The front corner: the lowest vertices on the screen (a level run of the contour, within half a px), at their middle.
+  let sum = 0;
+  let count = 0;
+  for (const [x, y] of footprint) {
+    if (y * floorScaleY >= frontY - 0.5) {
+      sum += x;
+      count++;
+    }
+  }
+  const frontX = sum / count;
+  const [lx, ly] = footprint[left];
+  const [rx, ry] = footprint[right];
+  const a = (frontY - ly * floorScaleY) / (frontX - lx);
+  const b = (frontY - ry * floorScaleY) / (rx - frontX);
+  return a > 0 && b > 0 && frontX > lx && rx > frontX ? Math.sqrt(a * b) : NaN;
+}
+
+/**
  * The prism a frame of an isometric sheet shows: its footprint and height, and (with `maps`) its height and normal maps.
  * @param {{ data: Uint8ClampedArray|Uint8Array, x: number, y: number, width: number, height: number }} pixels the sheet's
  *   pixels the trim read (sourceFrames.js); outside them is transparent

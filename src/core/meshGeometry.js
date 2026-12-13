@@ -12,8 +12,8 @@
 
 import { spinPause } from '../util/spinPause.js';
 
-export const MESH_INDEX_WIDTH_16 = 16;
-export const MESH_INDEX_WIDTH_32 = 32;
+const MESH_INDEX_WIDTH_16 = 16;
+const MESH_INDEX_WIDTH_32 = 32;
 /** The largest vertex arena with 16-bit counts and indices, and the most vertices one mesh has there. */
 export const MAX_MESH_VERTS_U16 = 65535;
 /** The largest vertex arena at 32 bits, and the most vertices one mesh has there. */
@@ -24,8 +24,8 @@ export const MAX_MESH_VERTS_U32 = 1048576;
  */
 export const MAX_MESH_INDICES = 4194304;
 /** setPlane's cells per axis: (254 + 1)^2 vertices fit 16 bits, and (1023 + 1)^2 is MAX_MESH_VERTS_U32. */
-export const MAX_PLANE_SEGMENTS_U16 = 254;
-export const MAX_PLANE_SEGMENTS_U32 = 1023;
+const MAX_PLANE_SEGMENTS_U16 = 254;
+const MAX_PLANE_SEGMENTS_U32 = 1023;
 
 /** The arena's index width for a vertex arena of `maxVerts`: 16 up to 65535, 32 past it. */
 export function meshIndexWidth(maxVerts) {

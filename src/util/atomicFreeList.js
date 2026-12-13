@@ -150,7 +150,7 @@ export function pushFl4(top, links, index, startIndex = 0) {
 /** Entity pools. Rebound by bindEntityFreeList. Default matches width 16. */
 export let popEntity = popU16;
 export let pushEntity = pushU16;
-export let popEntities = popIndicesU16;
+let popEntities = popIndicesU16;
 export let resetEntity = resetU16;
 
 export function bindEntityFreeList(width32) {

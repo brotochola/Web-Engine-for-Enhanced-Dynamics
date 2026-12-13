@@ -20,7 +20,7 @@ import { pictureNormalPageFromBlobs, tilesetNormalPageFromBlobs } from '../rende
  * @param {{ bytes: ArrayBuffer, tilemapId: string, index: number, what: string, url: string }} msg
  * @returns {{ sab: SharedArrayBuffer, meta: object }}
  */
-export function tilemapJob(msg) {
+function tilemapJob(msg) {
   const tiled = tiledFromBytes(msg.bytes, msg.what, msg.url);
   loadMark('tilemap parsed');
   const out = TileMap.buffersFromTiled(tiled, msg.tilemapId, msg.index | 0);
@@ -33,7 +33,7 @@ export function tilemapJob(msg) {
  * promise: its pictures decode first).
  * @param {object} msg
  */
-export async function runTilemapNormalsMessage(msg) {
+async function runTilemapNormalsMessage(msg) {
   try {
     const result = msg.job === 'pictureNormals' ? await pictureNormalPageFromBlobs(msg) : await tilesetNormalPageFromBlobs(msg);
     loadMark('tilemap normals made');

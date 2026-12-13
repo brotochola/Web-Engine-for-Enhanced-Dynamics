@@ -765,6 +765,32 @@ Decoration.setTint(poolIndex, 0xffaa66);
 
 Positions outside world bounds are not inserted (same OOB rule as entity `Grid`).
 
+### Many decorations at once (`spawnMany`, `despawnMany`)
+
+A game that leaves blood on its walls, breaks windows or cuts a field spawns and removes decorations in bursts. Do it in
+one call each: `Decoration.spawnMany(config)` spawns `config.count` decorations (or one for each element of the arrays
+it is given), and `Decoration.despawnMany(ids, count)` despawns the first `count` pool indices of `ids` (all of them by
+default). Either does what that many `spawn` or `despawn` calls would, in the same order, and takes the decoration
+list's lock and the grid's once for up to 1 024 of them, where a loop takes both for each one. `despawnMany` skips an
+index that is not live: one already gone, one twice in `ids`. It returns how many it despawned. A parent's attached
+decorations leave the same way when it despawns.
+
+```javascript
+// Module scope: the indices of the stains, kept to clean them up later.
+const stains = new Uint16Array(256);
+let stainCount = 0;
+
+// Blood where a bullet hit: three stains of one texture (spawnMany fills `out` when given arrays).
+stainCount += Decoration.spawnMany({
+  x: [hitX - 6, hitX, hitX + 5], y: [hitY, hitY + 4, hitY - 3], texture: 'blood', alpha: 0.8,
+  out: stains.subarray(stainCount),
+});
+
+// The level is cleaned: every stain at once.
+Decoration.despawnMany(stains, stainCount);
+stainCount = 0;
+```
+
 Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. Decorations sway only while on screen: world-owned ones in the particle worker's sway kernel (none at a zoom that hides them, `preRender.hideDecorationsAtZoom`), attached ones in its attachment pass, which still places the off-screen ones every frame (the cull needs where they are) but skips their sine. An impulse waits off screen, and a decoration that comes on screen sways from its second frame there.
 
 One-shot nudge (half sine 0→π, then settle): `Decoration.get(i).impulseSway(amplitude, frequency)` — same frequency scale as continuous sway (`dPhase/dt_ms = 0.002 * freq`). No-op if already looping or mid-impulse. Modes: `SWAY_OFF` / `SWAY_LOOP` / `SWAY_IMPULSE`.
@@ -2463,7 +2489,7 @@ static assets = {
 - How much the normals shade is yours to say, for the sun and for the lamps apart: `config.lighting.normalShading: { sun: { strength, subtract }, lamps: { strength, subtract } }`, each `subtract` from 0 to 1 and each `strength` from 0 to 100. A light's shading on a pixel is what its normal takes from that light: 0 where the pixel is lit as it is drawn, 1 where it gets nothing. `subtract` comes off the shading first, and what falls under 0 stays 0: a face shaded less than that is lit as drawn, so only the faces that turn away from the light darken. `strength` then multiplies what is left: 0 lights the sprite as it is drawn (at its place in 3D), 1 with nothing subtracted lights it by its normals. Over 1 it darkens what is left faster, up to the whole shading and never past it: `sun: { strength: 6, subtract: 0.5 }` leaves nearly every face as drawn and shades the few turned well away from the sun as much as their normals say. The sun's shading runs from 0 to `1 - sun.skyLight` (0.6 by default), so a `subtract` over that leaves nothing; a lamp's runs from 0 to 1. The default, `{ sun: { strength: 1, subtract: 0.5 }, lamps: { strength: 1, subtract: 0 } }`, shades by day only the faces turned well away from the sun, by a tenth of the sun's light at most (a picture already carries its painted light), and shows the relief whole under a lamp; `sun: { strength: 0.8, subtract: 0.2 }` shades more of each sprite, and `sun: { strength: 0 }` leaves it as drawn. Faces do not read it: a face is always lit by its normal.
 - `artCamera` is the camera the pictures and maps were drawn for, `{ floorScaleY, heightScaleY }` (or `"artCamera"` in the json's `meta`; the assets entry wins). Its heights are scaled when the sheet loads, by its `heightScaleY` over the scene's, so a pixel rises on the scene's screen as much as in the picture: a sheet drawn for 0.752 in a scene of 0.866 gets its heights times 0.868. The card a render casts (a car, a cow) is worked out on the floor its picture was drawn on, its `floorScaleY`, and not on the scene's: a car drawn for 0.736 in a scene of 0.5 stands on its own wheels. Without it, the sheet is taken as drawn for the scene's camera. `SpriteSheetRegistry.artCameraOf(sheet)` reads it on any worker.
 - The normals are turned from the camera's space into the floor's with `config.camera`, whatever the `artCamera`.
-- `isometricPrism: true` on a sheet whose frames are drawn in the camera's projection (or its `artCamera`'s) and each show a prism, a building or a crate: when the atlas loads, each frame's footprint and height are read from its picture (its bottom contour is the front of the footprint, out to the corners where the floor ends; the corner columns give the walls' height; the back edge is the front turned about the plan's centre), and its height and normal maps are made from them, so it casts its solid and takes light as one, as a render with maps does, with no numbers typed by hand. An eave, a cornice or an awning that juts out past the walls is drawn and lit but not read as a wall, and a ridge or a chimney does not stretch the plan. A pitched roof is cut flat at the eaves, and an L-shaped plan keeps the wing its front edge draws: `setBox`, `addLevel` or `setHull` stay the exact tools. A frame seen front-on (a wall within 3° of facing the camera) gets no prism, and the sheet warns once naming it: its outline cannot tell the wall's height from the roof's depth, so draw it turned 4° or more, or give its entity a volume by hand. It needs a camera that shows height (`config.camera`, or the sheet's `artCamera`); a sheet that brings maps of its own keeps them, and the option warns. The debug UI's 3D world shows each inferred footprint in its Solids layer. `collider.fitToFootprint()` makes a collider of it (Sprite size, above).
+- `isometricPrism: true` on a sheet whose frames are drawn in the camera's projection (or its `artCamera`'s) and each show a prism, a building or a crate: when the atlas loads, each frame's footprint and height are read from its picture (its bottom contour is the front of the footprint, out to the corners where the floor ends; the corner columns give the walls' height; the back edge is the front turned about the plan's centre), and its height and normal maps are made from them, so it casts its solid and takes light as one, as a render with maps does, with no numbers typed by hand. An eave, a cornice or an awning that juts out past the walls is drawn and lit but not read as a wall, and a ridge or a chimney does not stretch the plan. A pitched roof is cut flat at the eaves, and an L-shaped plan keeps the wing its front edge draws: `setBox`, `addLevel` or `setHull` stay the exact tools. A frame seen front-on (a wall within 3° of facing the camera) gets no prism, and the sheet warns once naming it: its outline cannot tell the wall's height from the roof's depth, so draw it turned 4° or more, or give its entity a volume by hand. It needs a camera that shows height (`config.camera`, or the sheet's `artCamera`), and it reads the pictures with that camera: when their front corners, taken to be square, say they were drawn for another one (their two floor edges' slopes give its `floorScaleY`, more than 15 % off), the sheet warns once with the number read, so a 2:1 picture in a scene of another camera with no `artCamera` is caught at load. A round plan, or one whose front corner is not square, can read wrong: it is a check, never a camera the engine takes; a sheet that brings maps of its own keeps them, and the option warns. The debug UI's 3D world shows each inferred footprint in its Solids layer. A picture does not show its back, so the inference guesses it (the front turned half a turn): a footprint written in the sheet's json wins over the inferred one, in the frame's entry (`"frames": { "house": { "frame": {…}, "pivot": {…}, "footprint": [[x, y], …] } }`) or in `meta.footprints` by the frame's place. It is read as the inferred one is: floor px around the frame's `pivot` (else its bottom middle), y towards the camera, on the floor of the sheet's `artCamera` (else the scene's), up to 16 vertices. The light's columns and `collider.fitToFootprint()` take it; the height and the maps stay the inferred ones. `collider.fitToFootprint()` makes a collider of it (Sprite size, above).
 - The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
 - They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (a bake writes `bigAtlas_maps.png` beside it, and `bigAtlas.bin` names it).
 - `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
@@ -3055,7 +3081,15 @@ A play on a paused channel returns -1 (one kept for later would burst at the res
 
 **Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed via `_releaseBootAssets()`. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
 
-**Engine destroy** (`await game.destroy()`): destroys the active scene, then `SoundManager.dispose()` (closes `AudioContext` and disconnects the worklet), removes the canvas.
+**Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, particle and pre-render
+workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
+pools, registries, bindings, the names it put on the worker's global, a new worker object) and the next scene
+configures it again, so a menu → level or level → level change does not load and compile their code and kernels again.
+The renderer and the physics worker are still made new. What stays is the game's own module-level state: a `let` at
+the top of a game file, a static field a game class sets itself, in the workers as on the main thread (where it always
+stayed). A game that counts on a fresh module there resets it in `create()`, or passes `keepWorkers: false`.
+
+**Engine destroy** (`await game.destroy()`): destroys the active scene, terminates the workers kept for a next scene, then `SoundManager.dispose()` (closes `AudioContext` and disconnects the worklet), removes the canvas.
 
 Within a single page session, worker scripts are fetched once (`WORKER_CACHE_BUST` in `sceneWorkerBootstrap.js`); scene cycles reuse the browser's compiled-module cache.
 
@@ -3075,6 +3109,7 @@ const game = new GameEngine({
   preventDefaultKeys: true,  // preventDefault on arrows, space, tab (default: true)
   injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true; false with a container)
   presentWhenHidden: false,  // skip GPU present while the tab/window is not in front (default)
+  keepWorkers: true,         // a scene change keeps the engine workers for the next scene (default; false: new ones)
   debug: true,
 });
 

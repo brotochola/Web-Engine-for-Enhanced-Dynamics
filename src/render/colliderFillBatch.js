@@ -73,7 +73,7 @@ export const FILL_ROW = Object.freeze({
 export const COLLIDER_FILL_FLOATS = R_BODY + 1;
 export const COLLIDER_FILL_STRIDE = COLLIDER_FILL_FLOATS * 4;
 /** E-452: the vec4 attributes a collider row is read as (aRow0..aRow3); its last 2 floats are aRow4, a vec2. */
-export const COLLIDER_ROW_VEC4 = COLLIDER_FILL_FLOATS >> 2;
+const COLLIDER_ROW_VEC4 = COLLIDER_FILL_FLOATS >> 2;
 /** Explicit mesh with per-vertex UVs. 18 collider floats plus uv0, uv1, uv2. */
 export const MESH_UV_FILL_FLOATS = R_UV2 + 2;
 export const MESH_UV_FILL_STRIDE = MESH_UV_FILL_FLOATS * 4;
@@ -593,7 +593,7 @@ function placeOnCollider(table, o, i, views) {
  * `out` (entityCount long); gen and stamp mark the ones taken. A batch builds it after a pack, its rows' only writer.
  * @returns {number} the entities listed
  */
-export function listMeshPoseEntities(instanceEntity, n, entityCount, gen, stamp, out) {
+function listMeshPoseEntities(instanceEntity, n, entityCount, gen, stamp, out) {
   let m = 0;
   let k = 0;
   while (k < n) {
@@ -687,7 +687,7 @@ export function meshPoseTableRows(entityCount) {
   return poseRows + ((poseRows + 3) >> 2);
 }
 
-export function meshFillPaintDirty(views) {
+function meshFillPaintDirty(views) {
   const ep = views.paintEpoch;
   if (ep) return (ep[0] | 0) !== (views.lastPaintEpoch | 0);
   const d = views.meshDirty;

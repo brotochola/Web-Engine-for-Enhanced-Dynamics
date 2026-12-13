@@ -162,7 +162,7 @@ export function collectSceneWorkerScriptUrls(registeredClasses, origin = '') {
   ];
 }
 
-export function collectSharedResourceScriptUrls(regs, origin = '') {
+function collectSharedResourceScriptUrls(regs, origin = '') {
   return [
     ...new Set(
       (regs || [])

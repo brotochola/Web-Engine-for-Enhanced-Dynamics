@@ -705,7 +705,7 @@ export function vyAt(i, bits) {
 }
 
 /** set angularVelocity's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
-export function angularVelocityAt(i, bits) {
+function angularVelocityAt(i, bits) {
   const w = SETTER_ARGS[0];
   if ((bits & HAS_BODY) === 0) return;
   const B = RigidBodyClass;

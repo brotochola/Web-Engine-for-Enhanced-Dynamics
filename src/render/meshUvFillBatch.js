@@ -29,7 +29,7 @@ export function meshUvFillProgram(useWebGpu, shaders, name) {
 }
 
 /** The vec4 attributes a vertex record is read as (aVert0..aVert3): MESH_UV_VERT_FLOATS / 4. */
-export const MESH_UV_VERT_VEC4 = MESH_UV_VERT_FLOATS / 4;
+const MESH_UV_VERT_VEC4 = MESH_UV_VERT_FLOATS / 4;
 
 export class MeshUvFillBatch extends FillBatchBase {
   /**

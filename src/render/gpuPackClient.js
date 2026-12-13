@@ -55,7 +55,7 @@ export const LAMP_LIGHT_DOUBLES = 4;
  * (CASTER_WAY_RECORD_WORDS u32), the frame that record last moved in (a u32) and a bit set while that record is not the
  * default (u32 words).
  */
-export const CASTER_WAYS_BLOCK_WORDS = 32;
+const CASTER_WAYS_BLOCK_WORDS = 32;
 /**
  * gpuPack.c CW_*: the block's words. MOVED (the latest frame any record moved in) and SET_COUNT (how many held records are
  * not the default) are the kernel's from one scan to the next (casterWaysByte leaves them; 0 in a new region).
@@ -477,7 +477,7 @@ export const GPU_KEYED_HELD_WORDS = 12;
  * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
  * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
-export const GPU_KEYED_EXTRA_WORDS = 16;
+const GPU_KEYED_EXTRA_WORDS = 16;
 /** DX-ONEPATH: where the pose diff's results start among those words. */
 export const GPU_KEYED_EXTRA_POSES_WORD = 8;
 /** DX-ONEPATH: the word of those the keyed pack reads its records' limit from (gpuPack.c pack_keyed's extra[4]). */
@@ -826,7 +826,7 @@ export function poseZAnyWasm(b, q, count) {
  * E-372: the sun frames' block's words (gpuPack.c KS_*), the first of the region's (keyedSunViews' `block`). DX-ONEPATH
  * 4b: DirectionalSprite's aimX, aimY, facingFrom and facing last, for the frames the uniform path does not give.
  */
-export const KEYED_SUN = Object.freeze({
+const KEYED_SUN = Object.freeze({
   TYPES: 0, ENTITIES: 1, ENTITY_COUNT: 2, ACTIVE: 3, MODE: 4, DIRECTION: 5, ANIMATION: 6, CASTS: 7, ORIENT: 8, KIND: 9,
   SHEET: 10, FRAME: 11, SHEETS: 12, LIST: 13, LIST_CAP: 14, AIM_X: 15, AIM_Y: 16, FACING_FROM: 17, FACING: 18,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).
@@ -1033,7 +1033,7 @@ const CASTER_WAY_COLUMNS = [
 ];
 
 /** E-393: the lamps' frames' block's words (gpuPack.c LF_*: keyedSunViews' `lampBlock`). */
-export const LAMP_FRAMES = Object.freeze({
+const LAMP_FRAMES = Object.freeze({
   ACTIVE: 0, MODE: 1, DIRECTION: 2, ANIMATION: 3, ORIENT: 4, KIND: 5, SHEET: 6, FRAME: 7, ENTITY_COUNT: 8, SHEETS: 9,
   LIGHTS: 10, LIST: 11, LIST_CAP: 12, QUARTER: 13, AIM_X: 14, AIM_Y: 15, FACING_FROM: 16, FACING: 17,
   // DX-ONEPATH decision 2: the sheet table's descriptors (a sheet id past them has none).

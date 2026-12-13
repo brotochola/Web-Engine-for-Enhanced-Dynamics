@@ -21,7 +21,7 @@ export const LPC_CLIP_FPS = 1000;
 /** The directions of a `.lpc` action, in the fork's order (a clip per action and direction). */
 export const LPC_DIRECTIONS = Object.freeze(['up', 'left', 'down', 'right']);
 /** A LUT slot's length fits a u16. */
-export const CLIP_Q_MAX = 0xffff;
+const CLIP_Q_MAX = 0xffff;
 
 const gcd = (a, b) => {
   while (b) [a, b] = [b, a % b];
@@ -29,7 +29,7 @@ const gcd = (a, b) => {
 };
 
 /** A duration as the integer milliseconds the clock counts (the generator writes integers). */
-export const clipMs = (t) => Math.max(0, Math.round(+t || 0));
+const clipMs = (t) => Math.max(0, Math.round(+t || 0));
 
 /**
  * The fork reader's `ExtendedClip.indexAt` (tools/extended-viewer/index.html): the frame shown `ms` after the start,
@@ -95,7 +95,7 @@ export function clipTiming(durations, loop, loopFrom = 0) {
 /** A clip's timing row in a piece asset: LUT base, q | loop flag, duration, loop start, ground x and y (f32 bits). */
 export const CLIP_TIMING_WORDS = 6;
 /** The loop flag in a timing row's second word (q is its low 16 bits). */
-export const CLIP_TIMING_LOOP = 0x10000;
+const CLIP_TIMING_LOOP = 0x10000;
 /** A clip without a timing row (uniform frames: an Adobe clip): its LUT base. */
 export const CLIP_UNIFORM = 0xffffffff;
 

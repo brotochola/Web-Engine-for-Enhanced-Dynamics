@@ -15,8 +15,8 @@ export const ENTITY_ID_WIDTH_16 = 16;
 export const ENTITY_ID_WIDTH_32 = 32;
 export const MAX_ENTITIES_U16 = 65535;
 export const MAX_ENTITIES_U32 = (1 << 20) - 1;
-export const ENTITY_ID_NONE_U16 = 0xffff;
-export const ENTITY_ID_NONE_U32 = 0xffffffff;
+const ENTITY_ID_NONE_U16 = 0xffff;
+const ENTITY_ID_NONE_U32 = 0xffffffff;
 
 /**
  * The frame bits of the spatial processed-pair stamp (wasm/spatialGather.c packs it; packSpatialPairStamp in
