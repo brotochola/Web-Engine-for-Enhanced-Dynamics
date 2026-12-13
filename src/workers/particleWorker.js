@@ -15,6 +15,8 @@ import {
   advanceImpulsePhase as advanceImpulsePhaseImport,
   swayFrequencyForBucket as swayFrequencyForBucketImport,
 } from '../util/decorationSway.js';
+import { decorationOnGpu, decorationsOnGpu } from '../render/decorationGpuDraw.js';
+import { Layer } from '../core/layer.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { BulletPool as BulletPoolImport } from '../core/bulletPool.js';
 import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
@@ -548,6 +550,9 @@ class ParticleWorker extends AbstractWorker {
     this.decorationHideZoom = PRE_RENDER_DEFAULTS.hideDecorationsAtZoom;
     this._activeDecorationSnapshot = null;
     this._activeDecorationSnapshotCount = 0;
+    // E-203: whether the renderer draws the world's decorations from its copy on the GPU (decorationGpuDraw.js): those
+    // leave this worker's screen test's list and its sway (it places, tests and sways the attached and custom-layer ones).
+    this._decoOnGpu = false;
     // E-506: the snapshot's swaying decorations (sway not off), in its order, the list the sway kernels walk; its count,
     // and the snapshot copy and sway epoch it was made from.
     this._swayingDecorations = null;
@@ -723,6 +728,7 @@ class ParticleWorker extends AbstractWorker {
     // W22: the sway kernel, bound below when the scene laid its regions out (a worker initialized again drops
     // the last one).
     this._swayWasm = null;
+    this._decoOnGpu = decorationsOnGpu(data.renderQueueLayout, this.maxDecorations);
     if (this.maxDecorations > 0) {
       const buckets = this.config?.particle?.swayFrequencyBuckets | 0;
       this._swayBuckets = buckets > 1 ? buckets : 0;
@@ -1043,7 +1049,9 @@ class ParticleWorker extends AbstractWorker {
         snap[row] = slot;
         snapPos[slot] = row;
         if (cellOf[slot] < 0) this._addOutsideDecoration(slot);
-        if (swaying && sway[slot] !== SWAY_OFF) this._addSwayingDecoration(slot);
+        if (swaying && sway[slot] !== SWAY_OFF && !(this._decoOnGpu && decorationOnGpu(slot, (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0))) {
+          this._addSwayingDecoration(slot);
+        }
         if (attached && parentEntityIndex[slot] !== noParent) {
           this._attachedDecorationSnapshot[this._attachedDecorationSnapshotCount++] = slot;
         }
@@ -1456,7 +1464,8 @@ class ParticleWorker extends AbstractWorker {
     if (copy >= 0) this.visibleDecorationsData = this.visibleDecorationsCopies[copy];
     // E-335: through the decoration grid where it can (the same list and flags); the full test otherwise.
     if (this._updateDecorationScreenGrid()) {
-      if (copy >= 0) publishList(ctl, copy);
+      if (this._decoOnGpu) this._dropGpuDecorations();
+    if (copy >= 0) publishList(ctl, copy);
       return;
     }
     const activeCount = this._activeDecorationSnapshotCount;
@@ -1466,10 +1475,28 @@ class ParticleWorker extends AbstractWorker {
     } else {
       this.updateDecorationScreenVisibility();
     }
+    if (this._decoOnGpu) this._dropGpuDecorations();
     if (copy >= 0) publishList(ctl, copy);
     if (DecorationSpatial.head !== null) this._rememberDecorationScreen();
     this._decorationScreenProbe = (this._decorationScreenProbe + 1) & 15;
     if (this._decorationScreenProbe === 0) this._sampleDecorationScreenFlips();
+  }
+
+  /**
+   * E-203: the decorations the renderer draws from its copy on the GPU taken out of the visible list the test wrote
+   * (pre-render collects and emits the rest), in its order.
+   */
+  _dropGpuDecorations() {
+    const list = this.visibleDecorationsData;
+    if (!list) return;
+    const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+    const n = list[0];
+    let m = 0;
+    for (let k = 1; k <= n; k++) {
+      const i = list[k];
+      if (!decorationOnGpu(i, elsewhere)) list[++m] = i;
+    }
+    list[0] = m;
   }
 
   /**
@@ -1740,11 +1767,14 @@ class ParticleWorker extends AbstractWorker {
       const out = this._swayingDecorations;
       const sway = DecorationComponent.sway;
       const count = this._activeDecorationSnapshotCount;
+      // E-203: the GPU sways the ones it draws from its copy.
+      const onGpu = this._decoOnGpu;
+      const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
       let n = 0;
       for (let k = 0; k < count; k++) {
         const i = snap[k];
         out[n] = i;
-        n += sway[i] !== SWAY_OFF ? 1 : 0;
+        n += sway[i] !== SWAY_OFF && !(onGpu && decorationOnGpu(i, elsewhere)) ? 1 : 0;
       }
       // E-650: each one's place, for a list change that takes it out (_removeSwayingDecoration).
       const places = this._swayingPos;

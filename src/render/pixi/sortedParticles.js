@@ -171,7 +171,8 @@ export class PixiSortedParticles {
     zones[1] = NO_ZONE;
     zones[2] = 0;
     if (!(SpriteRenderer.zIndexUsers() > 0) || !batch.mesh.visible) return;
-    entityZones(zones, batch.dataU32, batch.mesh.geometry.instanceCount | 0, worker.renderQueueSortKey, zSortBand(worker.config.worldHeight || 0));
+    entityZones(zones, batch.dataU32, batch.mesh.geometry.instanceCount | 0, worker.renderQueueSortKey, zSortBand(worker.config.worldHeight || 0),
+      worker._decoDraw !== null ? worker._decoDraw.chunks.keyOf : undefined);
   }
 
   /** One layer's draws this frame; whether it shows any. */

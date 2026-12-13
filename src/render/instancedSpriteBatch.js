@@ -70,6 +70,7 @@ import { PlaceMark } from './placeMark.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 import { whiteAtlasSource } from './atlasPages.js';
+import { mergeDecorationStream } from './decorationStreamMerge.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -191,6 +192,9 @@ const EMPTY_UPLOAD_OPTS = Object.freeze({
 const NO_GBUF_U8 = new Uint8Array(0);
 const NO_GBUF_I16 = new Int16Array(0);
 const NO_GBUF_U32 = new Uint32Array(0);
+/** E-203: a merge without owners or keys, and a stream without sort keys. */
+const DECO_NO_OWNER = new Uint32Array(0);
+const DECO_NO_KEYS = new Float32Array(0);
 
 /**
  * Per-textureId LUT: origW, origH, u0, v0, u1, v1, trimX, trimY, trimW, trimH, and the frame's base (frameBase.js
@@ -862,6 +866,16 @@ export class InstancedSpriteBatch {
     this._ringRowsVersion = new Int32Array([-1, -1]);
     this._keyStreamValid = false;
     this._keyStreamCount = -1;
+    // E-203: the world's decorations this frame draws from their copy on the GPU (decorationGpuDraw.js: its gather, null:
+    // none), their first statics key (the entity count) and whether the stream is in the painter's order; merged into
+    // each keyed frame's stream (_mergeDecorations). The stream's row words as u32.
+    this._decoDraw = null;
+    this._decoKeyBase = 0;
+    this._decoSorted = false;
+    this._decoOwner = DECO_NO_OWNER;
+    this._decoGbuf = { words: new Float32Array(0), owner: new Uint32Array(0), entities: 0, zIndex: NO_GBUF_I16, key: new Uint32Array(0) };
+    this._sharedPoseU32 = new Uint32Array(this._sharedPose.buffer, this._sharedPose.byteOffset, this._sharedPose.length);
+    this._decoSrcRows = new Uint32Array(0);
     // DX-ONEPATH: the queue frames known to hold what the GPU holds now: the last one and a bit for each of the 31 before it
     // (bit 0 that one), so a frame pre-render says is the same as one of them (the keyed header's SAME) is kept whole.
     this._sameLast = 0;
@@ -2501,6 +2515,10 @@ export class InstancedSpriteBatch {
     if (!this.split) throw new Error(`WeedJS: ${this._label}: a plain batch commits rows (commitInstances), it packs no frame (upload)`);
     const ctx = this._beginUpload(q, opts);
     if (!ctx) {
+      // E-203: no queue row, decorations in view: a frame of them alone.
+      if (this.keyed && this._keyOwner === null && this._decoDraw !== null && this._decoDraw.count > 0) {
+        return this._uploadDecorationsAlone(q);
+      }
       // N-500: an empty frame still moves the owner's DRAWN, which its followers' marks count from.
       this.keyedEmptyFrame();
       return 0;
@@ -2553,8 +2571,14 @@ export class InstancedSpriteBatch {
     // E-455 step 3: the words in the slots' statics where the pack can (no bands): its programs read them there.
     k.gbufStatics = this.gbuf;
     k.pieces = roots !== 0;
-    const out = packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
-    if (out < 0) return this._keyedDeclined(H, q, ctx);
+    const packed = packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
+    if (packed < 0) return this._keyedDeclined(H, q, ctx);
+    // E-203: the world's decorations into the stream, in the painter's order.
+    const decorations = this._decoDraw !== null && this._decoDraw.count > 0;
+    const out = decorations
+      ? this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, packed, this.capacity,
+        k.gbufWritten && k.gbufInStatics !== true ? this._sharedGbuf : null)
+      : packed;
     // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers.
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
@@ -2575,7 +2599,8 @@ export class InstancedSpriteBatch {
     else this._staticsRecordHint = 4294967295;
     // DX-ONEPATH: a frame whose rows and slots are the last frame's, as many: this.data, the slot copy and the ring slots
     // that took them hold them already (a still scene: nothing goes up).
-    const kept = this._keyStreamValid && !k.streamChanged && out === this._keyStreamCount;
+    const kept = this._keyStreamValid && out === this._keyStreamCount
+      && (decorations ? this._streamHeld(out) : !k.streamChanged);
     let posesHeld = true;
     if (out > 0) {
       if (kept) {
@@ -2721,7 +2746,18 @@ export class InstancedSpriteBatch {
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
     const held = this._keyedHold(H, since, since > this._keyDrawn);
     if (held >= 0) return held;
-    const n = count < this.capacity ? count : this.capacity;
+    let n = count < this.capacity ? count : this.capacity;
+    // E-203: the world's decorations into the stream pre-render packed, in its buffers (this queue frame's).
+    if (this._decoDraw !== null && this._decoDraw.count > 0) {
+      const pose = src.spritePose;
+      if (this._decoSrcRows.buffer !== pose.buffer || this._decoSrcRows.byteOffset !== pose.byteOffset) {
+        this._decoSrcRows = new Uint32Array(pose.buffer, pose.byteOffset, Math.min(pose.length, src.spriteSlots.length));
+      }
+      const cap = Math.min(this.capacity, this._decoSrcRows.length);
+      const words = this.gbuf && src.spriteGbuf instanceof Float32Array && src.spriteGbuf.length >= cap * GPU_GBUF_FLOATS
+        ? src.spriteGbuf : null;
+      n = this._mergeDecorations(q, this._decoSrcRows, src.spriteSlots, n, cap, words);
+    }
     if (n > 0) {
       this.copyIn(this.data, src.spritePose, n);
       this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
@@ -2822,6 +2858,77 @@ export class InstancedSpriteBatch {
    * words), which leave this batch's own limit as it is; `sendAll`, sends from a pack that keeps no held words
    * (keyShare.sendAll), which go up scattered.
    */
+  /**
+   * E-203: the world's decorations this frame draws (decorationGpuDraw.js, its gather; null: none), their first statics
+   * key and whether the stream is in the painter's order (a y-sorted scene's). The next keyed frame merges them.
+   * @param {object|null} draw
+   * @param {number} keyBase
+   * @param {boolean} sorted
+   * @param {Uint32Array} owner DecorationComponent.owner (their G-buffer words: an owned one's owner's id)
+   */
+  setDecorations(draw, keyBase, sorted, owner) {
+    this._decoDraw = draw;
+    this._decoOwner = owner instanceof Uint32Array ? owner : DECO_NO_OWNER;
+    this._decoKeyBase = keyBase | 0;
+    this._decoSorted = sorted === true;
+  }
+
+  /**
+   * E-203: the gathered decorations merged into a keyed frame's stream of `n` instances (row words `rows`, statics rows
+   * `slots`; with `words`, its G-buffer block an instance), at most `cap` (decorationStreamMerge.js). Returns the count.
+   */
+  _mergeDecorations(q, rows, slots, n, cap, words) {
+    const d = this._decoDraw;
+    let gbuf = null;
+    if (words !== null) {
+      gbuf = this._decoGbuf;
+      gbuf.words = words;
+      gbuf.owner = this._decoOwner;
+      gbuf.entities = this._decoKeyBase;
+      gbuf.zIndex = this._keyedPack.gbufZ;
+      gbuf.key = q.key || DECO_NO_OWNER;
+    }
+    return mergeDecorationStream(rows, slots, n, q.sortKey || DECO_NO_KEYS, d.gathered, d.gatheredKeys, d.count,
+      this._decoKeyBase, cap, this._decoSorted && q.sortKey !== null && q.sortKey !== undefined, gbuf);
+  }
+
+  /**
+   * E-203: a keyed frame of the world's decorations alone (the queue has no row): their stream, no statics but theirs
+   * (written as their marks come), no queue pose. DRAWN moves on as for an empty frame.
+   * @returns {number} the instances drawn
+   */
+  _uploadDecorationsAlone(q) {
+    const n = this._mergeDecorations(q, this._sharedPoseU32, this._sharedSlots, 0, this.capacity, null);
+    this.keyedEmptyFrame();
+    const kept = this._keyStreamValid && n === this._keyStreamCount && this._streamHeld(n);
+    if (!kept) {
+      this.copyIn(this.data, this._sharedPose, n);
+      this.copyIn(this._slotData, this._sharedSlots, n * GPU_INDEXED_SLOT_FLOATS);
+      this._slotsVersion++;
+      this._rowsVersion++;
+    }
+    this._noteHeldFrame(this.keyedFrame >>> 0, false);
+    this._sameMask = 0;
+    this._keyStreamValid = true;
+    this._keyStreamCount = n;
+    this._keyStreamScan = 0;
+    const drawn = this._finishUpload(n, 4, true);
+    this.dropOpaquePass();
+    return drawn;
+  }
+
+  /** E-203: whether the merged stream's first `n` instances are the ones this.data and the slot copy hold. */
+  _streamHeld(n) {
+    const a = this._sharedPoseU32;
+    const b = this.dataU32;
+    for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
+    const s = this._sharedSlots;
+    const t = this._slotData;
+    const m = n * GPU_INDEXED_SLOT_FLOATS;
+    for (let i = 0; i < m; i++) if (s[i] !== t[i]) return false;
+    return true;
+  }
+
   /**
    * E-203: the statics of the world decorations whose slots were marked (`count` updates of GPU_KEYED_ROW_WORDS in
    * `records`, decorationStatics.js), written by the renderer rather than packed from a queue: the held words take them

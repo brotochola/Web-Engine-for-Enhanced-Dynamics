@@ -18,6 +18,10 @@ import { ColliderFixture } from '../core/colliderFixture.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
 import { DecorationCopy } from '../render/decorationCopy.js';
+import { DecorationGpuDraw, decorationsOnGpu } from '../render/decorationGpuDraw.js';
+import { decorationFeetWanted } from '../render/decorationStatics.js';
+import { resolveFaces } from '../render/faceMap.js';
+import { calculateCameraScreenBounds } from '../util/utils.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { PRE_RENDER_DEFAULTS } from '../util/configDefaults.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -427,6 +431,15 @@ class PixiRenderer extends AbstractWorker {
     this._animClips = null;
     // E-203: the decorations' copy on the GPU (decorationCopy.js), made with the batches that read it (_decorationCopy).
     this._decoCopy = null;
+    // E-203: the world's decorations drawn from that copy (decorationGpuDraw.js: their chunks, statics and this frame's
+    // gather; null: none drawn so), their first statics key (the entity count), the statics' terms and their signature
+    // (a change owes every slot's statics again), and the view's bounds the gather reads.
+    this._decoDraw = null;
+    this._decoKeyBase = 0;
+    this._decoKeyedSlots = 0;
+    this._decoTerms = { keyBase: 0, frameStart: new Int32Array(0), faces: false, feet: false, ySort: false, gbuf: false, entities: 0 };
+    this._decoTermsSig = -1;
+    this._decoBounds = { zoom: 1, cameraOffsetX: 0, cameraOffsetY: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
     // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
     // layers': keyedFollowerOptions), which a new clip table re-points with it.
     this._keyedFollowers = [];
@@ -1314,6 +1327,7 @@ class PixiRenderer extends AbstractWorker {
           this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null,
           DecorationComponent.owner || null);
       }
+      this._prepareDecorations(this.entitiesBatch);
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
     this._writeEntityGlow = (packOpts) => {
@@ -1389,6 +1403,7 @@ class PixiRenderer extends AbstractWorker {
     this._bindRenderQueueTo(q, this.renderQueueCount[0]);
     batch.keyedFrame = this.lastReadFrame;
     batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+    this._prepareDecorations(batch);
     return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
       this.renderQueueMaxItems);
   }
@@ -1476,6 +1491,9 @@ class PixiRenderer extends AbstractWorker {
         } else if (packedFlags & GPU_FLAG_KEYED_DECLINED) {
           // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
           this.visibleEntityCount = batch.keyedFrameDeclined();
+        } else if (packedN === 0 && this._decoDraw !== null) {
+          // E-203: no sprite rows, maybe decorations in view: a keyed frame of them alone.
+          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, 0);
         } else if (packedN === 0) {
           // No sprite rows: pre-render's pack wrote none. Nothing to draw; N-500: the keyed header's DRAWN still moves on
           // to this queue frame (the custom layers' marks count from it).
@@ -1826,6 +1844,13 @@ class PixiRenderer extends AbstractWorker {
     this._decoCopy = new DecorationCopy(this.maxDecorations | 0, ops);
     this._decoCopy.writeAll();
     this._decoCopy.upload();
+    // E-203: the decorations it draws, filed whole (the copy's rows were all written), where the keyed statics have their
+    // keys (pre-render's emit lays them out past the entities).
+    if ((this.maxDecorations | 0) > 0 && this._decoKeyedSlots >= (this.maxDecorations | 0)) {
+      this._decoDraw = new DecorationGpuDraw(this.maxDecorations | 0, this.config?.worldWidth || 0, this.config?.worldHeight || 0);
+      this._decoDraw.elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+      this._decoDraw.takeAll();
+    }
     return this._decoCopy;
   }
 
@@ -1840,6 +1865,47 @@ class PixiRenderer extends AbstractWorker {
       pre?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom);
     this._decoCopy.takeMarks(this._queueAnimClock, fade);
     this._decoCopy.upload();
+    if (this._decoDraw !== null) this._decoDraw.takeChanged(this._decoCopy.changed, this._decoCopy.changedCount);
+  }
+
+  /**
+   * E-203: the world's decorations for the entities' keyed batch this frame: the statics their marks owe, written into
+   * its statics, and those in view gathered from their chunks (the particle worker's screen test's bounds: the view
+   * grown by the cull margin and the pool's reach, none while the zoom hides them), which its keyed frame merges into
+   * its stream.
+   * @param {object} batch
+   */
+  _prepareDecorations(batch) {
+    const draw = this._decoDraw;
+    if (draw === null || !batch.keyed) return;
+    const t = this._decoTerms;
+    t.keyBase = this._decoKeyBase;
+    t.entities = this._decoKeyBase;
+    t.frameStart = this.assets.animationFrameStart || t.frameStart;
+    t.faces = resolveFaces(this.config?.lighting).enabled && DecorationPool.facesInUse();
+    t.feet = decorationFeetWanted(GpuParticles.sortsWithEntities(this.config), this.config?.renderer?.pixelDepth,
+      cameraFloorScaleY(this.config), cameraHeightScaleY(this.config) > 0, gbufWanted(this.config, this.assets.atlas));
+    t.ySort = Layer.anyYSorting();
+    t.gbuf = batch.gbuf === true;
+    const sig = (t.faces ? 1 : 0) | (t.feet ? 2 : 0) | (t.ySort ? 4 : 0) | (t.gbuf ? 8 : 0);
+    if (sig !== this._decoTermsSig) {
+      this._decoTermsSig = sig;
+      draw.takeAll();
+    }
+    draw.flushStatics(batch, t);
+    const fade = this._decoCopy.fade;
+    const zoom = this._renderZoom || 1;
+    if (!(fade > 0)) {
+      draw.clearGather();
+    } else {
+      const b = calculateCameraScreenBounds(zoom, this._renderCameraX, this._renderCameraY, this.canvasWidth,
+        this.canvasHeight, this.config?.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio, this._decoBounds,
+        this._renderCameraRot || 0);
+      const m = DecorationPool.maxReach() * zoom;
+      draw.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
+        (b.maxX + m + b.cameraOffsetX) / zoom, (b.maxY + m + b.cameraOffsetY) / zoom, batch.capacity | 0);
+    }
+    batch.setDecorations(draw, this._decoKeyBase, this._painter !== null, DecorationComponent.owner);
   }
 
   _animClipTable() {
@@ -2068,6 +2134,9 @@ class PixiRenderer extends AbstractWorker {
     // Close-out group B: Pixi's pack scratch is there whenever the emit's regions are (its custom layers and glow
     // batch pack through it in either pack mode); the entities' rows only in pixi pack mode.
     if (!memory || !layout || !(layout.pixiTableByte >= 0)) return;
+    // E-203: the decorations' statics keys, past the entities' (pre-render's emit lays them out for a keyed scene).
+    this._decoKeyBase = layout.emit ? layout.emit.entities | 0 : 0;
+    this._decoKeyedSlots = decorationsOnGpu(layout, data.maxDecorations | 0) ? layout.emit.keyedDecorations | 0 : 0;
     this._pixiGpuPack = await bindGpuPack(memory, {
       tableByte: layout.pixiTableByte,
       tableSlots: layout.pixiTableSlots | 0 || layout.tableSlots,
