@@ -466,6 +466,11 @@ export const GPU_KEYED_TEX_ONLY = 0x40000000;
  * phase 4: an animation record's start and word, else the depth term 0 and the texture's float bits).
  */
 export const GPU_KEYED_TEX_WORDS = 3;
+/**
+ * N-521: a tint update's u32 words (gpuPack.c KEYED_TINT_WORDS): the statics row, then its word 5, the packed tint
+ * (alpha << 24 | tint): a row whose tint word alone changed goes up so (8 bytes instead of an update's 64).
+ */
+export const GPU_KEYED_TINT_WORDS = 2;
 /** DX-GPUANIM phase 4: the held words kept apart for each key (`keyed.heldTexByte`): words 6 and 4 of its statics. */
 export const GPU_KEYED_HELD_TEX_WORDS = 2;
 /** E-492: a key's held words (gpuPack.c KEYED_HELD_WORDS): the statics row the renderer's statics hold for it. */
@@ -473,7 +478,7 @@ export const GPU_KEYED_HELD_WORDS = 12;
 /**
  * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
  * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
- * the records it may list (in) and three spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
+ * the records it may list (in), N-521's tint updates' byte (in) and count (out) and a spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
  * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
  * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
@@ -482,6 +487,9 @@ const GPU_KEYED_EXTRA_WORDS = 16;
 export const GPU_KEYED_EXTRA_POSES_WORD = 8;
 /** DX-ONEPATH: the word of those the keyed pack reads its records' limit from (gpuPack.c pack_keyed's extra[4]). */
 const KEYED_EXTRA_LIMIT_WORD = 4;
+/** N-521: the words of those where the pack reads its tint updates' byte (in) and writes their count (out). */
+const KEYED_EXTRA_TINT_AT_WORD = 5;
+const KEYED_EXTRA_TINT_COUNT_WORD = 6;
 /** DX-ONEPATH: the first word of the stale rows' bits (gpuPack.c EXTRA_STALE). */
 export const GPU_KEYED_EXTRA_STALE_WORD = 16;
 /** The keys of a texture row of the statics (spriteIndexed.js STATICS_TEX_ROW; gpuQueueLayout GPU_INDEXED_TEX_ROW). */
@@ -673,6 +681,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
     ? keyed.extraByte : 0;
   // The records the pack may list (keyed.recordLimit; past them the frame's statics must go up densely).
   if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_LIMIT_WORD] = keyed.recordLimit >>> 0;
+  // N-521: the tint updates' region (room for as many as the updates), where the caller has one.
+  const tintByte = keyed.tintUpdatesByte > 0 && keyed.tintUpdatesByte + packed * GPU_KEYED_TINT_WORDS * 4 <= b.buffer.byteLength
+    ? keyed.tintUpdatesByte : 0;
+  if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_TINT_AT_WORD] = tintByte;
   let out = all
     ? keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, table, key, indexByte, count,
       invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces)
@@ -699,13 +711,16 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
     keyed.keyMin = 0;
     keyed.keyMax = 0;
     keyed.over = 0;
+    keyed.tintUpdates = 0;
   } else if (extraByte > 0) {
     const e = extraByte >> 2;
     keyed.streamChanged = b.u32[e] !== 0;
     keyed.keyMin = b.u32[e + 1];
     keyed.keyMax = b.u32[e + 2];
     keyed.over = b.u32[e + 3];
+    keyed.tintUpdates = tintByte > 0 ? b.u32[e + KEYED_EXTRA_TINT_COUNT_WORD] : 0;
   } else {
+    keyed.tintUpdates = 0;
     keyed.streamChanged = true;
     keyed.keyMin = 0;
     keyed.keyMax = (keyed.heldKeys >>> 0) > 0 ? (keyed.heldKeys >>> 0) - 1 : 0;

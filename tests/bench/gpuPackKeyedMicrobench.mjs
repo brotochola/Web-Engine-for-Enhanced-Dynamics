@@ -38,7 +38,10 @@
  * `--order queue` draws the queue's order with no index list. The pack gets its results' words (keyed.extraByte) and the
  * held texture words as Pixi lays them out (two words a key).
  * `--change tint` makes each frame's changes flip a row's tint instead of its texture (keyedPackStressScene's churn: the
- * statics' colour word alone changes).
+ * statics' colour word alone changes). N-521: the pack also gets room for tint updates (`keyed.tintUpdatesByte`, two u32
+ * a row: a key and its packed tint word), which a tree whose pack does not write them ignores. `--record-limit N` caps
+ * the records a pack may list (`keyed.recordLimit`, Pixi's after a dense frame: the span over KEYED_SCATTER_COST, 4096 at
+ * least); past it a send goes into the held words alone.
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -72,7 +75,7 @@ export async function setup(rows, entities, orderKind) {
   // E-492: and the held words (keyRows * 48 bytes); E-193: the marks; E-361: the held texture words (keyRows * 8);
   // DX-ONEPATH: the results' words.
   const bytes = rows * 160 + keyRows * ROW_WORDS * 4 + rows * ROW_WORDS * 4 + entities * 4 + rows * 8 + keyRows * 48 + rows
-    + keyRows * 8 + keyRows / 256 + (2 << 20);
+    + keyRows * 8 + keyRows / 256 + rows * 8 + (2 << 20);
   const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) + 16, maximum: 32768, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -176,6 +179,8 @@ export async function setup(rows, entities, orderKind) {
   const heldTex = alloc(Uint32Array, keyRows * HELD_TEX_WORDS);
   // DX-ONEPATH: the keyed pack's results' words (gpuPackClient.js keyedExtraWords), for a tree whose pack takes them.
   const extra = alloc(Uint32Array, 16 + Math.ceil(Math.ceil(keyRows / 1024) / 32));
+  // N-521: the tint updates (a key and its packed tint word each), for a tree whose pack writes them; after the rest.
+  const tintUpdates = alloc(Uint32Array, rows * 2);
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
@@ -183,7 +188,7 @@ export async function setup(rows, entities, orderKind) {
   });
   return {
     q, b, order, drawRows, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
-    zIndex, gbufOut, gbufData, held, keyRows, marks, heldTex, extra,
+    zIndex, gbufOut, gbufData, held, keyRows, marks, heldTex, extra, tintUpdates,
   };
 }
 
@@ -220,7 +225,7 @@ export function framesMs(change, pack, frames, warm = 20) {
 
 export async function run({
   rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false,
-  evict = 0, changeKind = 'texture',
+  evict = 0, changeKind = 'texture', recordLimit = 4294967295,
 } = {}) {
   const s = await setup(rows | 0, entities | 0, order);
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
@@ -267,18 +272,24 @@ export async function run({
       // E-361: the held texture words, for a tree whose pack takes them.
       heldTexByte: s.heldTex.byteOffset,
       // DX-ONEPATH: the results' words.
-      extraByte: s.extra.byteOffset, recordLimit: 4294967295,
+      extraByte: s.extra.byteOffset, recordLimit: recordLimit >>> 0,
+      // N-521: the tint updates, for a tree whose pack writes them.
+      tintUpdatesByte: s.tintUpdates.byteOffset, tintUpdates: 0,
     };
     // The held words as Pixi starts them (zeros), for a tree that resets them.
     if (client.resetKeyedHeld) client.resetKeyedHeld(s.b.buffer, keyed);
     let updates = 0;
     let texUpdates = 0;
+    let tintUpdates = 0;
+    let over = 0;
     let calls = 0;
     const pack = () => {
       keyed.epoch = (keyed.epoch + 1) >>> 0 || 1;
       const n = client.packKeyedRowsByRowWasm(s.b, s.q, ctx(), s.drawRows, s.slots, keyed, rows);
       updates += keyed.updates;
       texUpdates += keyed.texUpdates | 0;
+      tintUpdates += keyed.tintUpdates | 0;
+      over += keyed.over | 0;
       calls++;
       return n;
     };
@@ -286,9 +297,11 @@ export async function run({
     updates = 0;
     calls = 0;
     texUpdates = 0;
+    tintUpdates = 0;
+    over = 0;
     cases.keyed = {
       ms: framesMs(change, pack, frames), check: rowSum(s.drawRows, rows), updatesPerFrame: updates / calls,
-      texUpdatesPerFrame: texUpdates / calls,
+      texUpdatesPerFrame: texUpdates / calls, tintUpdatesPerFrame: tintUpdates / calls, overPerFrame: over / calls,
     };
     if (cases.keyed.check !== rowCheck) throw new Error('the keyed pack\'s rows are not the painter\'s list');
     if (gbuf) {
@@ -343,7 +356,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    evict: +evict || 0, change: changeKind, cases,
+    evict: +evict || 0, change: changeKind, recordLimit: recordLimit >>> 0, cases,
   };
 }
 
@@ -365,9 +378,12 @@ if (fromCli) {
     gbuf: args.gbuf === 'bands' ? 'bands' : Boolean(args.gbuf),
     evict: Number(args.evict ?? 0),
     changeKind: args.change === 'tint' ? 'tint' : 'texture',
+    recordLimit: args['record-limit'] !== undefined ? Number(args['record-limit']) : 4294967295,
   });
   for (const [name, c] of Object.entries(report.cases)) {
-    const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame` : '';
+    const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame`
+      + (c.tintUpdatesPerFrame > 0 ? `, ${c.tintUpdatesPerFrame.toFixed(0)} tint updates` : '')
+      + (c.overPerFrame > 0 ? `, ${c.overPerFrame.toFixed(0)} past the limit` : '') : '';
     console.log(`${name.padEnd(6)} ${c.ms.toFixed(3)} ms a pack (check ${c.check.toFixed(1)}${extra})`);
   }
   if (args.output) writeReport(String(args.output), report);

@@ -114,6 +114,11 @@ static __attribute__((noinline)) uint32_t gbuf_owner_word(const uint32_t *owner,
 /* DX-GPUANIM phase 4: the word of a statics row that holds a record's start (the indexed rows' depth term, 0). */
 #define INDEXED_START_WORD 4
 #define RECORD_WORDS ((1u << INDEXED_TEX_WORD) | (1u << INDEXED_START_WORD))
+/* N-521: the word of a statics row that holds its packed tint (alpha << 24 | tint), and a tint update's u32: the key, then
+   that word. A row whose tint word alone differs from its held words (a flash, a fade, keyedPackStressScene's churn) goes
+   up as one (8 bytes against an update's 64), and its held words take that word alone. */
+#define INDEXED_TINT_WORD 5
+#define KEYED_TINT_WORDS 2
 
 /* E-514: which of a statics row's 12 words (s0, s1, s2) differ from the row at b, a bit a word. */
 INLINE uint32_t statics_diff(const v128_t s0, const v128_t s1, const v128_t s2, const uint32_t *b) {
@@ -157,6 +162,9 @@ typedef struct {
      each) whose held words' texture words are stale (a bit each; 0: none kept), which keyed_held_merge puts back. */
   uint32_t limit, over;
   uint32_t *stale;
+  /* N-521: the tint updates (KEYED_TINT_WORDS each; 0: none) and their count. */
+  uint32_t *tintUpdates;
+  uint32_t wu;
 } KeyedSends;
 
 /* DX-ONEPATH: the keys of a texture row of the statics (spriteIndexed.js STATICS_TEX_ROW), and its log2. */
@@ -230,6 +238,16 @@ INLINE void keyed_send(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t s, cons
   if (!diff) return;
   c->kmin = s < c->kmin ? s : c->kmin;
   c->kmax = s > c->kmax ? s : c->kmax;
+  /* N-521: a tint word alone goes up as a tint update, always listed (it is never a send past the records). */
+  if (c->tintUpdates && diff == (1u << INDEXED_TINT_WORD)) {
+    const uint32_t tint = (uint32_t)wasm_i32x4_extract_lane(s1, 1);
+    uint32_t *tw = c->tintUpdates + c->wu * KEYED_TINT_WORDS;
+    tw[0] = s;
+    tw[1] = tint;
+    c->wu++;
+    h[INDEXED_TINT_WORD] = tint;
+    return;
+  }
   const int listed = c->u + c->tu < c->limit;
   c->over += (uint32_t)!listed;
   if (c->texUpdates && (diff & ~RECORD_WORDS) == 0) {
@@ -324,7 +342,13 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
    held texture words at once), extra[3] counts those, and the caller rewrites the frame's statics densely (which it does
    past a share anyway: the records it would not use are not written). From extra[EXTRA_STALE] on, a bit a texture row
    of the statics (STATICS_ROW_KEYS keys) whose held words' texture words are older than the held texture words (E-361:
-   a texture update lands in those alone), for keyed_held_merge. */
+   a texture update lands in those alone), for keyed_held_merge.
+   N-521: extra[EXTRA_TINT_AT] (in) is where the tint updates go (KEYED_TINT_WORDS each, room for as many as updates; 0:
+   none, and a row whose tint word alone changed goes up as an update), extra[EXTRA_TINT_COUNT] (out) how many went there.
+   They are not among the records the frame may list (extra[4]): each is listed, and its held words take its tint word.
+   A frame whose statics go up densely for its other records leaves them unread (the held words hold them). */
+#define EXTRA_TINT_AT 5
+#define EXTRA_TINT_COUNT 6
 #define EXTRA_STALE 16
 INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indices, uint32_t count, uint32_t cap,
                            double invDepthDenom, float *slots, uint32_t keyBase, uint32_t *updates,
@@ -378,6 +402,8 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.limit = extra ? extra[4] : 0xffffffffu;
   c.over = 0;
   c.stale = extra && heldTex ? extra + EXTRA_STALE : 0;
+  c.tintUpdates = extra && !sendAll && extra[EXTRA_TINT_AT] ? (uint32_t *)(uintptr_t)extra[EXTRA_TINT_AT] : 0;
+  c.wu = 0;
   const uint32_t words = (markRows + 31u) >> 5;
   __builtin_memset(marks, 0, words * 4u);
   const uint32_t n = count < cap ? count : cap;
@@ -524,6 +550,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
     extra[1] = c.kmin;
     extra[2] = c.kmax;
     extra[3] = c.over;
+    extra[EXTRA_TINT_COUNT] = c.wu;
   }
   return out;
 }

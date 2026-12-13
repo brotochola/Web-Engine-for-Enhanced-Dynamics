@@ -10,12 +10,16 @@
 // E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS: a key's row, then its words 4 and 6) are a second draw, a
 // 1 x 1 rectangle at the row's second texel with only its red and blue channels written (spriteIndexed.js weedS1.x and
 // weedS1.z: DX-GPUANIM phase 4's animation record, or the depth term and the texture's word): 12 bytes instead of 64.
+// N-521: the tint updates (gpuPack.c KEYED_TINT_WORDS: a key's row, then its packed tint word, weedS1.y) are a third draw,
+// a point each at the row's second texel with only its green channel written: 8 bytes instead of 64.
 // DX-ONEPATH: a by-row keyed batch's pose texture (spriteIndexed.js: the queue's x, y, rotC and rotS columns and,
 // DX-WORLD3D 1b, the rows' lifts as POSE_BLOCKS blocks of RGBA32UI texels, four rows a texel) takes the quads of rows
 // whose poses changed (gpuPack.c keyed_pose_diff's records: the quad, then its texel of each block) the same way:
 // POSE_BLOCKS points a record, one a block, each the texel's four words (scatterPosesGl).
 
-import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
+import {
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
+} from '../gpuPackClient.js';
 import { POSE_BLOCKS } from '../gpuQueueLayout.js';
 import {
   POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, STATICS_TEX_ROW_SHIFT,
@@ -85,6 +89,33 @@ flat in uvec2 vWords;
 out uvec4 outValue;
 void main() {
   outValue = uvec4(vWords.x, 0u, vWords.y, 0u);
+}
+`;
+
+// N-521: a tint update a point (a vertex each, no instancing), its texel's green channel.
+const TINT_VERTEX = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in uvec2 aTint;
+uniform vec2 uSize;
+flat out uint vWord;
+void main() {
+  int row = int(aTint.x);
+  int x = (row & ${STATICS_TEX_ROW - 1}) * ${STATICS_TEXELS_PER_ROW} + 1;
+  int y = row >> ${STATICS_TEX_ROW_SHIFT};
+  gl_Position = vec4((vec2(float(x), float(y)) + 0.5) / uSize * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = 1.0;
+  vWord = aTint.y;
+}
+`;
+
+const TINT_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+flat in uint vWord;
+out uvec4 outValue;
+void main() {
+  outValue = uvec4(0u, vWord, 0u, 0u);
 }
 `;
 
@@ -188,6 +219,14 @@ export function createStaticsScatterGl(gl) {
   gl.enableVertexAttribArray(0);
   gl.vertexAttribIPointer(0, 3, gl.UNSIGNED_INT, GPU_KEYED_TEX_WORDS * 4, 0);
   gl.vertexAttribDivisor(0, 1);
+  // N-521: the tint updates' vertex array: a record a vertex.
+  const tintProgram = link(gl, TINT_VERTEX, TINT_FRAGMENT);
+  const tintVao = gl.createVertexArray();
+  const tintBuffer = gl.createBuffer();
+  gl.bindVertexArray(tintVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tintBuffer);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, GPU_KEYED_TINT_WORDS * 4, 0);
   // DX-ONEPATH: the pose records' vertex array: a record an instance (its quad, then a block's texel words each), the
   // block a point of four, from a buffer of its own (an attribute of every vertex, as the rectangles' corners are).
   const poseProgram = link(gl, POSE_VERTEX, POSE_FRAGMENT);
@@ -225,6 +264,14 @@ export function createStaticsScatterGl(gl) {
     texSize: gl.getUniformLocation(texProgram, 'uSize'),
     texWidth: 0,
     texHeight: 0,
+    // N-521: the tint updates' draw.
+    tintProgram,
+    tintVao,
+    tintBuffer,
+    tintBufferBytes: 0,
+    tintSize: gl.getUniformLocation(tintProgram, 'uSize'),
+    tintWidth: 0,
+    tintHeight: 0,
     framebuffer: gl.createFramebuffer(),
     attached: null,
     uSize: gl.getUniformLocation(program, 'uSize'),
@@ -335,10 +382,12 @@ function restoreGlState(gl, saved) {
 /**
  * Draw `count` updates (`updates`, GPU_KEYED_ROW_WORDS u32 each, not in shared memory) into `texture`, a
  * `width` x `height` RGBA32UI texture of statics rows, then E-189's `texCount` texture updates (`texUpdates`,
- * GPU_KEYED_TEX_WORDS u32 each). `renderer` is Pixi's WebGL renderer, whose colorMask system and render target adaptor
- * hold the mask and the viewport GL has.
+ * GPU_KEYED_TEX_WORDS u32 each), then N-521's `tintCount` tint updates (`tintUpdates`, GPU_KEYED_TINT_WORDS u32 each).
+ * `renderer` is Pixi's WebGL renderer, whose colorMask system and render target adaptor hold the mask and the viewport GL
+ * has.
  */
-export function scatterStaticsGl(s, renderer, texture, updates, count, width, height, texUpdates = null, texCount = 0) {
+export function scatterStaticsGl(s, renderer, texture, updates, count, width, height, texUpdates = null, texCount = 0,
+  tintUpdates = null, tintCount = 0) {
   const gl = s.gl;
   const fbo = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
   const readFbo = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
@@ -372,6 +421,15 @@ export function scatterStaticsGl(s, renderer, texture, updates, count, width, he
       s.texBufferBytes = texUpdates.byteLength;
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, texUpdates, 0, texCount * GPU_KEYED_TEX_WORDS);
+  }
+  const tintDraw = tintCount > 0 && tintUpdates !== null;
+  if (tintDraw) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, s.tintBuffer);
+    if (s.tintBufferBytes < tintUpdates.byteLength) {
+      gl.bufferData(gl.ARRAY_BUFFER, tintUpdates.byteLength, gl.DYNAMIC_DRAW);
+      s.tintBufferBytes = tintUpdates.byteLength;
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, tintUpdates, 0, tintCount * GPU_KEYED_TINT_WORDS);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, s.framebuffer);
   if (s.attached !== texture) {
@@ -407,6 +465,19 @@ export function scatterStaticsGl(s, renderer, texture, updates, count, width, he
     // four (what Pixi's cache holds here) below.
     gl.colorMask(true, false, true, false);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, texCount);
+    gl.colorMask(true, true, true, true);
+  }
+  if (tintDraw) {
+    gl.useProgram(s.tintProgram);
+    if (s.tintWidth !== width || s.tintHeight !== height) {
+      gl.uniform2f(s.tintSize, width, height);
+      s.tintWidth = width;
+      s.tintHeight = height;
+    }
+    gl.bindVertexArray(s.tintVao);
+    // The green channel alone (word 5); the mask goes back to all four as above.
+    gl.colorMask(false, true, false, false);
+    gl.drawArrays(gl.POINTS, 0, tintCount);
     gl.colorMask(true, true, true, true);
   }
 
