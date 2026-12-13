@@ -26508,7 +26508,8 @@
         "R-2495",
         "R-2497",
         "R-2623",
-        "R-2624"
+        "R-2624",
+        "R-2717"
       ],
       "result": "",
       "next": "LW-0 done again on 2026-12-12 (R-2497): by the plan's rule a lighting worker pays (2.8 ms of lighting work a frame at lighting.updateInterval 1, 1.3 ms at 2, in Predator light3d by night; Pixi draws the previous queue on 39-45 % of frames). But most of those late queues come from Pixi's queue wait giving up for 120 frames after one timeout (E-198), not from the lighting work. Cheaper first step, before LW-1: change that give-up (shorter, or per-frame), judged by INPUT_LAG_MS and Pixi's frames without a wait. The owner decides which goes first.",
@@ -55444,6 +55445,15 @@
       "title": "Spatial false sharing: at most 0.4 % of Boids' spatial step; store-on-change slower; dropped",
       "verdict": "dropped",
       "text": "Dropped at the premise, no code. Since E-586 each spatial worker owns one contiguous range of rows, so both write the same entity only at the range edge; the rest is plain false sharing of neighbouring ids, which \"only the owner writes\" cannot remove (and one writer would let the other worker read last frame's pose, not bit-identical). Kernel (two worker_threads in lockstep, x/y/size stores into a shared Float32Array, 4 floats an entity): 60 000 entities contiguous 104.8-122.7 vs random ownership 102.8-129.6 us a frame per thread (noise); 100 000: 145 vs 182 us, at most 0.6-0.7 ns an entity, under 0.4 % of Boids' spatial step (8.2 ms). Storing only on change was slower in every random run (+40..80 us at 60 000 with 80 % static): reading a line the other core wrote costs the same transfer. Note: Boids and Buenos Aires run 2 spatial workers by default on this PC (the row said dormant at one)."
+    },
+    {
+      "id": "R-2717",
+      "date": "2026-12-13",
+      "time": "16:47",
+      "timeFrom": "recorded",
+      "title": "Light worker premise: 0.1-0.5 ms of light work in Buenos Aires and Misty, pre-render never slowest; stays parked",
+      "verdict": "parked",
+      "text": "Premise re-checked on today's main, GTX 1650, --src, STEP_MS - WAIT_MS: light/shadow CPU work is 0.1-0.5 ms a frame. Buenos Aires 17.5 h: pre-render 1.01 (shadow pass 0.03 + lights in view 0.05), Pixi 1.52 (shadows 0.04); Buenos Aires hour=22: pre-render 0.85 (0.16 + 0.07), Pixi 1.13 (0.20); Misty Field: pre-render 0.35 (0.07 + 0.01), Pixi 0.90 (0.16). All 60 fps, vsync-bound; pre-render is never the slowest worker (spatial 1.9-2.1, physics 1.6-1.8 in BA). CPU trace BA night: light functions about 3 % of pre-render busy time; pre-render waits for the pose 74 %. The 2.8 ms table (R-2497) is Predator light3d at night with lighting.updateInterval 1, which no demo uses (1.3 ms at 2), already parked by R-2624. Shadow pass waits on pre-render's emit, so a worker of its own would start Pixi at most 0.2 ms earlier here (latency, not frame time). Stays parked; reopen only when a scene shows pre-render slowest with 2 ms+ of light work at updateInterval 2."
     }
   ],
   "leads": [
