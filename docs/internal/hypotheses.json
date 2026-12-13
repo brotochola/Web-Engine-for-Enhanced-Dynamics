@@ -26329,7 +26329,8 @@
         "R-2372",
         "R-2686",
         "R-2687",
-        "R-2688"
+        "R-2688",
+        "R-2706"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -55298,6 +55299,18 @@
       "title": "Predator's worker gap is one hot row; whole-row ownership cannot split it (perfect split -3 %)",
       "verdict": "note",
       "text": "Follow-up on Predator's spatial worker 0 being 5-7 % slower (crowd=2.5&spatialWorkers=2): not hidden work (worker 0's step is the logicDone wait plus update(); the weighing runs inside update()), but one hot row. The world centre y=2500 lies in row 19, worker 0's last row, where the fight gathers; with rowsPerBlock 2 the edge cannot move by one row and stays at 20 of 40 for all 44 weighings. With rowsPerBlock=1 the row moves (worker 0 11.4 -> 9.9 ms, worker 1 10.0 -> 11.0: one row is about 1.3 ms) and the imbalance just flips sides, flipping back every ~600 frames. A perfect split would be about 10.6 ms (-3 %), out of reach with whole-row ownership; closing it needs part of a row per worker, a bigger grid change. Parked: spatial (about 10.7 ms) is not Predator's critical path (physics about 15.5 ms). Side note: with rowsPerBlock 1 some hysteresis would stop the flips; not needed at the default."
+    },
+    {
+      "id": "R-2706",
+      "date": "2026-12-13",
+      "time": "06:15",
+      "timeFrom": "recorded",
+      "title": "measure:all v0.18.0 -> main on this PC: crowd logic -65 %, renderer -25..-32 %; spatial, boids logic, fsmTick, mouseRead slower",
+      "verdict": "note",
+      "text": "measure:all on this PC, v0.18.0 (8c4ee4f5) against main 791e2de8, the R-2356 method (sceneAb --mode window --draw --pairs 4; GTX 1650 = installed Chrome, Radeon = Playwright Chromium; kernels ci/sweep.mjs 5 rounds). Kept as docs/internal/measures/2026-12-13-pc-v0-18-0-main-{gtx,radeon,kernels}.json. Other agents held the lock for about 42 of the kernel run's 68 minutes: the kernel spread is wider than usual.\nSlowest worker a scene (STEP_MS-WAIT_MS), GTX / Radeon: bunnyMark preRender 1.58 -> 0.68 (-57 %) / 1.98 -> 0.76 (-62 %); predator spatial 1.69 -> 1.95 (+17 %, 4/4) / +7 %; predatorCrowd physics 10.0 -> 11.7 (+15 %, 3/4) / +1 %; boids spatial +3 % / +6 %; balls physics +3 % / +18 % (Radeon worse in every worker, likely noise, to recheck); littleCity spatial +9 % (2/4) / -1 %; particleEmit preRender -96 % / -95 % (CPU particles deleted, scene changed); decals 0 / +4 %; ray logic -20 % / -17 %. Also: predatorCrowd spatial +27 % / +18 % (4/4), logic -65 / -60 %, renderer -25 / -32 %, particle about -90 %; predator logic -28 %; renderer +10-25 % in bunnyMark, predator (GTX), balls, littleCity, decals; boids logic +18-19 % (4/4).\nKernels (121 of 145 ran, checksums agree): median case +0.1 %. Slower on main, clear: audioMixer -52 %, neighborAggregates -44 %, rayLosCrowd -23 %, fsmTick -23 %, mouseRead -21 %, fsmTickAll -13 %, prismaticJoint -12 %, preRenderEmitWasm wasmKeyedSkip -10 %, moveExport -9 %, spawnPath -8 %, liquidFunExtract -6 %, collisionHooks -6 %. Since then: audio mixer fixed (R-2688), spatial edges fixed (E-586, R-2704), ray kernels explained (R-2688). Faster: liquidFunCapturePairs +257 %, preRenderPersistWasm +169-199 %, liquidFunComputeDepth +173 %, decorationChange +100 %, preRenderCollectWasm +70 %, solidSegmentsWasm +33 % and 30 more past +3 %.",
+      "commits": [
+        "24d27ae9"
+      ]
     }
   ],
   "leads": [
