@@ -987,7 +987,20 @@ export async function bootSceneWorkers(scene) {
       : null;
   if (fetchedTexts) loadMark('scripts fetched');
   if (useInlineWorkers) debugWorkerLog('[Scene] Using inline workers (single-file bundle mode)');
-  createSceneWorkerInstances(scene, createSceneWorkerFactory(useInlineWorkers, cacheBust));
+  const makeWorker = createSceneWorkerFactory(useInlineWorkers, cacheBust);
+  // SST-9: the workers the last scene left in the engine's pool (GameEngine keepWorkers) first; the rest are made.
+  const pool = scene.game?._workerPool || null;
+  let kept = 0;
+  createSceneWorkerInstances(scene, (workerName) => {
+    const worker = pool !== null ? pool.take(workerName) : null;
+    if (worker === null) return makeWorker(workerName);
+    kept++;
+    return worker;
+  });
+  // What this scene did not take waits for no one.
+  if (pool !== null) pool.terminateAll();
+  scene.workersKept = kept;
+  if (kept > 0) loadMark('workers kept');
   const workers = bootedWorkers(scene);
   for (const worker of workers) {
     worker.onerror = workerErrorHandler(scene, worker.name);

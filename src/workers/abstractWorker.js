@@ -105,9 +105,18 @@ import { GpuParticles } from '../core/gpuParticles.js';
 import { setDevChecks } from '../core/debug/devChecks.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
 import { bindLatencyStamp } from '../util/latencyStamp.js';
+import { resetEngineModules } from '../util/engineModuleReset.js';
 
 // SST-0: the engine's modules are evaluated (this one runs after everything it imports).
 loadMark('modules');
+
+/**
+ * SST-9: the worker global's own keys when its first worker was made (the engine's modules evaluated, no scene yet). A
+ * worker kept for the next scene deletes every other key in its reset: the game's classes, the engine names
+ * registerCoreClasses put there, the seeded generator, as a new worker has none of them.
+ * @type {Set<string|symbol>|null}
+ */
+let workerGlobalKeys = null;
 
 /**
  * AbstractWorker - Base class for all game engine workers
@@ -117,6 +126,7 @@ export class AbstractWorker {
   constructor(selfRef) {
     loadMark('constructed');
     this.self = selfRef;
+    if (workerGlobalKeys === null) workerGlobalKeys = new Set(Reflect.ownKeys(selfRef));
 
     // Explicit queue preserves ordering without building a promise chain per message.
     this._pendingMessages = [];
@@ -1435,6 +1445,11 @@ export class AbstractWorker {
         this.rebindSurface();
         break;
 
+      case 'reset':
+        // SST-9: the scene ended and the page keeps this worker for the next one.
+        await this._resetForNextScene();
+        break;
+
       case 'hotSwap':
         this.hotSwap(e.data).then((result) => {
           self.postMessage({ msg: 'hotSwapResult', id: e.data.id, worker: this.constructor.name, ...result });
@@ -1446,6 +1461,48 @@ export class AbstractWorker {
         break;
     }
   }
+
+  /**
+   * SST-9: the scene this worker ran ended and the page keeps the worker for the next one (GameEngine keepWorkers). The
+   * worker stops, lets go of what the scene made (releaseSceneResources, each worker's own), closes its ports, clears
+   * the engine's module state (engineModuleReset.js) and the names the scene put on the worker global, and a new
+   * instance of its class takes over the global's messages: the next scene's 'boot' and 'init' find the worker as a new
+   * one, with its code, its compiled modules and what releaseSceneResources keeps. Replies 'resetDone'.
+   */
+  async _resetForNextScene() {
+    this.isPaused = true;
+    this._clearFrameSchedulers();
+    let error = null;
+    try {
+      await this.releaseSceneResources();
+    } catch (e) {
+      error = e;
+    }
+    for (const port of this.workerPorts.values()) port?.close?.();
+    this.workerPorts.clear();
+    const componentClasses = [...collectAllComponentsFromClasses(this.registeredClasses, self).values()];
+    const entityClasses = [];
+    for (const info of this.registeredClasses || []) {
+      const C = self[info.name];
+      if (typeof C === 'function') entityClasses.push(C);
+    }
+    resetEngineModules(entityClasses, componentClasses, self.rng);
+    const scope = this.self;
+    let instanceKey = null;
+    for (const key of Reflect.ownKeys(scope)) {
+      if (scope[key] === this) instanceKey = key;
+      if (!workerGlobalKeys.has(key)) Reflect.deleteProperty(scope, key);
+    }
+    const next = new this.constructor(scope);
+    if (instanceKey !== null) scope[instanceKey] = next;
+    scope.postMessage({ msg: 'resetDone', error: error ? String(error?.stack || error) : null });
+  }
+
+  /**
+   * SST-9: what this worker made for its scene, released before the worker is kept for the next (_resetForNextScene).
+   * A worker that holds no more than its shared memories' views and its instance's fields has nothing to do here.
+   */
+  async releaseSceneResources() {}
 
   /**
    * Debug hot swap (core/debug/hotSwap.js): load the new version of a game script

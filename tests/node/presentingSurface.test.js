@@ -120,6 +120,8 @@ function flagEngine() {
       setPresenting(on) { seen.push(['post', on, Atomics.load(flag, 0)]); },
       killWorkers() { terminated.push(1); },
     },
+    // SST-9: the workers kept between scenes (none here), which a page that goes away terminates too.
+    _workerPool: { terminateAll() {} },
     rebindSurface: GameEngine.prototype.rebindSurface,
     setPresenting: GameEngine.prototype.setPresenting,
     _armHidePresenting: GameEngine.prototype._armHidePresenting,
