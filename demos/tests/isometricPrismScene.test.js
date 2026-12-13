@@ -8,7 +8,8 @@ import '../../tests/helpers/registerWebRoot.mjs';
 // the real art, eaves, cornices and awnings included), the barn's inferred plan against its 3D render's, each picture's
 // camera and anchor, and what the mouse grabs. The light and the shadows themselves are seen in Chromium.
 
-const { inferPrism } = await import('../../src/core/atlas/prismInference.js');
+const { inferPrism, prismMapsFor } = await import('../../src/core/atlas/prismInference.js');
+const { createHash } = await import('node:crypto');
 const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
 const { BUILDINGS, CAMERAS, IsometricPrismScene, pickThing } = await import('../../demos/isometricPrismScene/isometricPrismScene.js');
 
@@ -85,6 +86,28 @@ test('the barn: its picture alone gives about the plan and the wall height its 3
   for (const [x, y] of truth) assert.ok(toOutline(barn.footprint, x, y) < 14, `render (${x}, ${y}) near the inferred plan`);
   for (const [x, y] of barn.footprint) assert.ok(toOutline(truth, x, y) < 14, `inferred (${x.toFixed(0)}, ${y.toFixed(0)}) near the render's`);
   assert.ok(barn.footprint.length <= 6, `a diamond keeps few vertices (${barn.footprint.length})`);
+});
+
+// What the inference read from the three pictures before the front-on check (N-571, 2026-12-12): footprint, height and the
+// first 16 hex of the sha256 of its height map then its normal map.
+const BEFORE_FRONT_ON = {
+  barn45: { footprint: [[-206, -14.93731584116403], [8.5, 199.61436054877552], [199, 9.505280203259463], [-15.5, -205.0463961866801]], height: 122.39659380419403, maps: '1f5590823bfa94b5' },
+  brickBuilding: { footprint: [[-98.5008, 15.98879999999997], [-37.0008, 79.98879999999997], [-18.000799999999998, 97.98879999999997], [-15.000799999999998, 97.98879999999997], [98.4992, -16.01120000000003], [36.9992, -80.01120000000003], [17.999200000000002, -98.01120000000003], [14.999200000000002, -98.01120000000003]], height: 355.64776582080947, maps: '211af08fda81926d' },
+  cornerHouse: { footprint: [[-79.49600000000001, 0.8729536070146486], [-63.99600000000001, 7.801156837290157], [-51.99600000000001, 28.585766528116682], [-23.99600000000001, 49.37037621894321], [-17.99600000000001, 70.15498590976974], [-10.99600000000001, 73.61908752490748], [24.00399999999999, 68.42293510220085], [26.00399999999999, 51.10242702651208], [79.50399999999999, -0.8590972005542284], [64.00399999999999, -7.787300430829736], [52.00399999999999, -28.571910121656263], [24.00399999999999, -49.35651981248279], [18.00399999999999, -70.14112950330932], [11.00399999999999, -73.60523111844707], [-23.99600000000001, -68.40907869574043], [-25.99600000000001, -51.08857062005166]], height: 338.02958450407857, maps: 'e05f5c839db0c3be' },
+};
+
+test('the front-on check (N-571) leaves the three angled pictures bit for bit as they were read, their maps too', () => {
+  for (const [name, before] of Object.entries(BEFORE_FRONT_ON)) {
+    const { frames, meta } = json(asset(`${name}.json`));
+    const { width, height, data } = decodePng(readFileSync(asset(`${name}.png`)));
+    const pixels = { data, x: 0, y: 0, width, height };
+    const maps = prismMapsFor(pixels);
+    const spec = { anchorX: frames[name].pivot.x, anchorY: frames[name].pivot.y, ...meta.artCamera };
+    const prism = inferPrism(pixels, { x: 0, y: 0, w: width, h: height }, null, spec, maps);
+    assert.deepEqual(prism, { footprint: before.footprint, height: before.height }, name);
+    const hash = createHash('sha256').update(maps.heights.data).update(maps.normals.data).digest('hex').slice(0, 16);
+    assert.equal(hash, before.maps, `${name}'s maps`);
+  }
 });
 
 test('the mouse grabs a lamp along its post and a building near the middle of its plan, the nearest first', () => {

@@ -61,6 +61,12 @@ frame gets no prism; at 90° it gets a wrong one, silently. No reading of the al
 contour is level or nearly so, infer nothing and warn, naming the frame and the way out (a footprint and a height written in
 the sheet's json).
 
+Built 2026-12-12: a side of the bottom contour (the front corner out to a floor corner) within 3° of level, or with no
+columns, gives no prism (`inferPrism`'s `frontOn`, `LEVEL_DEGREES`), and the sheet warns once naming its frames. There is no
+height in a sheet's json to point to yet, so the warning names what exists: draw it turned 4° or more, or a volume by hand
+(`shadowCaster.setBox`, `addLevel`, `setHull`). The same house now reads 85 to 101 % of its area from 4° to 86°, and nothing
+from 0° to 3° and 87° to 90°. The three demo pictures read bit for bit as before (golden in the demo's tests).
+
 ## The API
 
 ```js
