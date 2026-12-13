@@ -11391,7 +11391,8 @@
       ],
       "records": [
         "R-0854",
-        "R-1958"
+        "R-1958",
+        "R-2699"
       ]
     },
     {
@@ -55215,6 +55216,15 @@
       "title": "Pre-render collect garbage: 221 B a frame, not worth a C signature change",
       "verdict": "dropped",
       "text": "Premise too small: mamushkaDig's pre-render collect site is 221 B a frame (13 KB/s) of 518 B/frame in all; the fix needs a new C signature for the four collect exports, a wasm rebuild and test fleet changes."
+    },
+    {
+      "id": "R-2699",
+      "date": "2026-12-13",
+      "time": "04:56",
+      "timeFrom": "recorded",
+      "title": "Decals on the GPU: the CPU stamp must stay for getColor and saves; up to 1 ms of an idle Pixi worker to win",
+      "verdict": "parked",
+      "text": "Premise on today's code (src, headless, traces; GPU on the GTX 1650, WebGL). decalBlitStressScene (1024 stamps a tick): particle worker 1.91 ms a frame, wasm stamp_tiles 82 % of it (about 1.5 ms); Pixi 1.22 ms with decal work about 0.4 ms (premultiply, upload, instances); GPU tile draws 1.80 ms. decalStampStressScene: particle 2.65 ms (stamp_tiles about 2.5 ms), Pixi 1.57 ms with about 1 ms of decal work (1.6 MB uploaded a frame); GPU tile draw 1.40 ms at idle clocks. Every owner is under the 6 ms floor at 60 fps, in scenes built only to flood decals.\nThe CPU stamp cannot leave: the synchronous public Decal.getColor(x, y) and saves (Decal.packSnapshot) read the CPU tiles. GPU stamping would do the work twice and save only Pixi's premultiply and upload (0.4-1 ms of an idle Pixi worker); the GPU time is the tile drawing, which stays. Winning the particle worker's 1.5-2.5 ms needs an async getColor and a save readback (an API change). Stays parked, as R-1958."
     }
   ],
   "leads": [
