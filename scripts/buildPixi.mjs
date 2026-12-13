@@ -203,18 +203,23 @@ function patchPixiPassGarbage() {
 `,
           file,
         ));
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]GCSystem\.mjs$/, (src, file) =>
-        replaceOnce(
-          src,
-          `    for (const child of renderGroup.renderGroupChildren) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]GCSystem\.mjs$/, (src, file) => {
+        // The render call's clock in whole ms, a small integer: it is stored in every resource a draw touches
+        // (`_gcLastUsed`), through a setter (BufferResource) and stores of many shapes, and a fractional ms boxed a heap
+        // number at each of them. The GC compares it with a timeout of seconds.
+        src = replaceOnce(src, '    this.enabled = options.gcActive;\n    this.now = performance.now();\n',
+          '    this.enabled = options.gcActive;\n    this.now = Math.floor(performance.now());\n', file);
+        src = replaceOnce(src, '  prerender({ container }) {\n    this.now = performance.now();\n',
+          '  prerender({ container }) {\n    this.now = Math.floor(performance.now());\n', file);
+        return replaceOnce(src, `    for (const child of renderGroup.renderGroupChildren) {
       this._updateInstructionGCTick(child, gcTick);
     }
 `,
           `    const weedChildren = renderGroup.renderGroupChildren;
     for (let i = 0; i < weedChildren.length; i++) this._updateInstructionGCTick(weedChildren[i], gcTick);
 `,
-          file,
-        ));
+          file);
+      });
       patchModule(build, /[\\/]color[\\/]Color\.mjs$/, (src, file) =>
         replaceOnce(
           src,
