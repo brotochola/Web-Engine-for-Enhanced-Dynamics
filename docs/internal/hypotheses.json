@@ -17827,12 +17827,12 @@
     {
       "id": "E-347",
       "title": "updateNavGrid rebuilds the walkability every 300 frames in Predator and clears every flowfield and path even when nothing changed, so every requester recomputes every 5 s",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "nav",
       "kind": "speed",
-      "result": "Parked by the 2026-11-16 triage (expected gain 11-17 KB/s; Allocation-only): reopen when the code moves or a scene shows it. Read (R-1103): predatorScene.js -> navGrid.js -> particleWorker.js -> NavGrid.invalidate. Heap pass (R-1100): getColliderBounds 12-17 and rebuildWalkabilityFromIndices 11-12 KB/s (a cold handler that boxes every double).",
+      "result": "Taken 2026-12-13: rebuildWalkabilityFromIndices builds into a scratch and invalidates + writes only on a difference; Predator's 300-frame rebuild with still obstacles no longer clears every flowfield and path (navRebuildUnchanged.test.js).",
       "next": "Build into a scratch, compare, swap and invalidate only on a change; flowfieldsComputedThisFrame over 10 s.",
       "refs": [
         "EXECUTION_PLAN.md#E-347"
@@ -17843,7 +17843,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1103"
+        "R-1103",
+        "R-2598"
       ]
     },
     {
@@ -54232,6 +54233,18 @@
       "commits": [
         "ef6cc4f",
         "424ca5a"
+      ]
+    },
+    {
+      "id": "R-2598",
+      "date": "2026-12-13",
+      "time": "00:22",
+      "timeFrom": "recorded",
+      "title": "E-347 taken: the nav rebuild invalidates only when the walkability changed",
+      "verdict": "kept-hygiene",
+      "text": "**E-347 taken (hygiene): the walkability rebuild invalidates the flowfields and paths only when the walkability changed.**\n2026-12-13, cloud container, Node suites; no scene run (off the per-frame path: a message handler every 300 frames).\n\n- The code on main before: `ParticleWorker.rebuildWalkabilityFromIndices` (particleWorker.js, the `REBUILD_FROM_INDICES`\n  handler that `NavGrid.updateNavGrid` posts) called `NavGrid.invalidate()` first, then refilled the shared walkability.\n  Predator calls `updateNavGrid` every 300 frames with obstacles that do not move, so every flowfield and path was\n  cleared every 5 s and every requester computed its field again.\n- The change: the rebuild writes a private Uint8Array (`_walkBuild`, declared in the constructor), compares it with the\n  shared walkability, and only on a difference invalidates (still first) and copies it in. Same grid: nothing happens.\n- Test: `navRebuildUnchanged.test.js` (real particle worker from workerHarness, navigation memory as a scene makes\n  it): a rebuild that changes the grid bumps the version and clears the field; two rebuilds to the same grid keep the\n  version and the field's slot. It fails on the old code. test:node and test:demos green.\n\nVerdict kept-hygiene: the recompute every 5 s is gone when nothing moved. The 11-17 KB/s the heap pass charged to the\nhandler (getColliderBounds boxing in a cold function) is unchanged by design: it runs once per 300 frames.\nFOR THE PC (optional): Predator's `flowfieldsComputedThisFrame` over 10 s should drop to the requests of new targets only.",
+      "commits": [
+        "e2915d9"
       ]
     }
   ],
