@@ -8846,7 +8846,8 @@
         "EXECUTION_PLAN.md#Left open (design calls for the owner)"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2622"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8855,7 +8856,7 @@
       "next": "A per-layer clear time the vertex shader compares with each birth; an API on every writer thread; a test and the GPU particle gate.",
       "id": "DX-GPCLEAR",
       "title": "Clear a GPU particle layer (a level restart without a scene reload)",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
     {
@@ -11093,7 +11094,7 @@
     {
       "id": "DX-ADDBOX",
       "title": "VolumeShadowCaster.addBox: a setBox that adds a box instead of replacing the volume",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-11-10): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-10",
       "result": "",
@@ -11109,7 +11110,8 @@
       ],
       "records": [
         "R-0853",
-        "R-1890"
+        "R-1890",
+        "R-2621"
       ]
     },
     {
@@ -18043,7 +18045,8 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2619"
       ]
     },
     {
@@ -18065,13 +18068,14 @@
       ],
       "records": [
         "R-1101",
-        "R-2604"
+        "R-2604",
+        "R-2620"
       ]
     },
     {
       "id": "E-357",
       "title": "b2MinW/b2MaxW compile to compare+bitselect (emscripten's _mm_min_ps emulation) where wasm_f32x4_pmin/pmax are one instruction each",
-      "status": "parked",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested; blocked 2026-11-16: its Box2D build (origin's solver-skip-second-point) is not in the local Box2D clone, so main keeps its box2dWasm.wasm (integrate/pr12 1f5dc1e9); it waits for that branch in the Box2D repo (SIMD and no-SIMD builds) and the LiquidFun gates",
       "date": "2026-11-15",
       "area": "physics",
@@ -18091,7 +18095,8 @@
         "R-1107",
         "R-1208",
         "R-1538",
-        "R-2604"
+        "R-2604",
+        "R-2618"
       ]
     },
     {
@@ -54476,6 +54481,51 @@
         "305ba9964",
         "a899ddf48"
       ]
+    },
+    {
+      "id": "R-2621",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
+    },
+    {
+      "id": "R-2618",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "pmin/pmax in the wide solver: same bits, neutral",
+      "verdict": "kept-hygiene",
+      "text": "Done (fork b92ff7a, WeedJS module on main): b2MinW/b2MaxW are wasm_f32x4_pmin(b, a)/pmax(b, a), bit-identical to _mm_min_ps/_mm_max_ps (emscripten's compare + bitselect). Module 438 410 -> 437 946 bytes, no-SIMD built. ABAB 4 pairs --owner physics: Predator 1.124 -> 1.115 ms, liquidFunStress water=1.5 5.018 -> 5.181 ms (3 rigid bodies; its cost is particles, untouched); both under the 6 ms floor: neutral, kept as hygiene. The solver-skip-second-point branch R-2604 mentioned was not needed: the two functions are the same in both."
+    },
+    {
+      "id": "R-2619",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: at most 1.6 % of physics",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: b2SplitIsland is 1.6 % of the physics threads (the row's number), so a cooldown gains at most that, under the 3 % a sitting can tell, while it changes when islands sleep and the snapshot format (a new island field). Left parked until a scene shows the split higher."
+    },
+    {
+      "id": "R-2620",
+      "date": "2026-12-12",
+      "time": "22:15",
+      "timeFrom": "recorded",
+      "title": "Not built: needs its share measured first",
+      "verdict": "note",
+      "text": "Not built, 2026-12-12: a rewrite of Box2D's serial contact begin/end paths (slots written in the collide loop, a radix sort), several hours in the fork, with no number yet of its share in a scene of today's main. Left parked: first the count of events and new pairs a step in a contact-heavy scene."
+    },
+    {
+      "id": "R-2622",
+      "date": "2026-12-13",
+      "time": "01:17",
+      "timeFrom": "recorded",
+      "title": "DX-GPCLEAR built: ParticleEmitter.clear(layer), a per-ring CLEARED mark any thread raises; renderer and decal stamps leave out what is before it",
+      "verdict": "kept",
+      "text": "**DX-GPCLEAR built: `ParticleEmitter.clear(layer)` takes every particle of a layer off every thread's ring at once, from any thread (a level restart without a scene reload). The entities' particles when no layer is given.** Nothing timed: a call a game makes once in a while, and the renderer's added cost is one atomic load a ring and a frame.\n\n- **Design:** each ring's header has a CLEARED word (GPU_RING.CLEARED, word 6, free before). A clear reads each ring's CALLS and raises that ring's mark to it, with a compare-exchange loop so the mark only goes up. It takes no ring, so any thread can do it (main, logic, physics, particle). The renderer (RingCalls) loads the mark before CALLS. When the mark moves, it drops the live calls before it and moves `taken` past them, so they are never listed or drawn again. The writer counts calls before the mark as gone in its overflow check, so a ring refilled after a clear reports no lost live particles. The decal stamps (GpuDecalStamps) now keep one WaitingStamps per layer. A reader that sees its ring's mark move skips the unread calls before it and drops its layer's waiting stamps, so particles cleared in the air leave no decal. Decals already on the floor stay.\n- **Order:** an emit after the clear on the same thread is drawn. An emit another thread makes at the same moment may fall on either side. For the decals only, an emit of that layer made within one particle-worker tick of the clear may lose its decals with the cleared ones (the waiting stamps are dropped per layer).\n- **Tests:** `gpuParticleClear.test.js` (5, on the real GpuParticleLayerBatch and GpuDecalStamps): both threads' rings cleared from a thread with no ring while another layer keeps its particles; emits after the clear drawn on both threads and after a renderer that missed frames; repeated and empty clears, and an unknown layer warns once; no overflow after a cleared long-lived call (fails without the writer's drop); in-air decals not stamped, later ones are. `gpuDecalStamps.test.js` adjusted for the per-layer queue. `particlePresetAlloc.test.js` still allocates nothing (the writer checks the mark against its last-seen int before calling the drop). Node 4735/4735, demos 223/223.\n- **For the PC:** gpuParticlesStressScene or Big Blast on WebGL and WebGPU: call `WEED.ParticleEmitter.clear('<layer>')` from the console mid-burst. Everything of the layer must vanish on the next frame, and a burst emitted right after must show."
     }
   ],
   "leads": [
