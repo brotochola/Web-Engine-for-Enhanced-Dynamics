@@ -23,6 +23,12 @@ const DRIVERS = knob('drivers', DRIVERS_MAX, DRIVERS_MAX);
 const PLANTED = knob('planted', 0, 1000000);
 const WORLD_W = PLANTED > 0 ? 18540 : 4000;
 const WORLD_H = PLANTED > 0 ? 8550 : 3000;
+/** E-650: `?tints=N`, `?alphas=N`, `?moves=N` (each at most 4096): that many random still decorations of `?planted=` get a new
+ * tint, alpha or place each driver tick; `?victims=random`: a driver despawns a random one of its own, not the newest. */
+const TINTS = knob('tints', 0, 4096);
+const ALPHAS = knob('alphas', 0, 4096);
+const MOVES = knob('moves', 0, 4096);
+const RANDOM_VICTIMS = new URLSearchParams(globalThis.location?.search || '').get('victims') === 'random';
 
 function churnConfig(numberOfLogicWorkers) {
   return {
@@ -74,6 +80,13 @@ function plantChurnDrivers(scene) {
       spawnPerTick: SPAWN_PER_TICK,
       despawnPerTick: DESPAWN_PER_TICK,
       liveCap: LIVE_CAP,
+      planted: PLANTED,
+      worldW: WORLD_W,
+      worldH: WORLD_H,
+      tints: TINTS,
+      alphas: ALPHAS,
+      moves: MOVES,
+      randomVictims: RANDOM_VICTIMS,
     });
   }
   Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);

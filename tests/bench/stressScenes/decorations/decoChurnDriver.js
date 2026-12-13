@@ -17,10 +17,24 @@ export class DecoChurnDriver extends GameObject {
   static despawnPerTick = 8;
   static liveCap = 500;
 
-  onSpawned({ seed, spawnPerTick, despawnPerTick, liveCap } = {}) {
+  /**
+   * E-650's knobs, with `planted` still decorations at the pool's first indices over a world of worldW x worldH: each
+   * tick `tints`, `alphas` and `moves` of them, picked at random, get a new tint, alpha or place; `randomVictims`
+   * despawns a random live churned decoration instead of the newest.
+   */
+  onSpawned({ seed, spawnPerTick, despawnPerTick, liveCap, planted = 0, worldW = WORLD_W, worldH = WORLD_H,
+    tints = 0, alphas = 0, moves = 0, randomVictims = false } = {}) {
     this.x = -10000;
     this.y = -10000;
     this._initScratch({ seed, spawnPerTick, despawnPerTick, liveCap });
+    this._planted = planted | 0;
+    this._worldW = +worldW;
+    this._worldH = +worldH;
+    this._tints = tints | 0;
+    this._alphas = alphas | 0;
+    this._moves = moves | 0;
+    this._randomVictims = !!randomVictims;
+    this._rng = this._mulberry32(this._seed ^ 0x650);
   }
 
   _initScratch({ seed, spawnPerTick, despawnPerTick, liveCap } = {}) {
@@ -56,7 +70,15 @@ export class DecoChurnDriver extends GameObject {
     if (live.length >= this._liveCap) {
       for (let n = 0; n < this._despawnPerTick; n++) {
         if (!live.length) break;
-        Decoration.despawn(live.pop());
+        if (this._randomVictims) {
+          const k = (this._rng() * live.length) | 0;
+          const victim = live[k];
+          live[k] = live[live.length - 1];
+          live.pop();
+          Decoration.despawn(victim);
+        } else {
+          Decoration.despawn(live.pop());
+        }
       }
     }
     const positions = this._positions;
@@ -82,5 +104,17 @@ export class DecoChurnDriver extends GameObject {
       cursor++;
     }
     this._cursor = cursor;
+    if (this._planted > 0) this._changePlanted();
+  }
+
+  /** E-650: tints, alphas and moves of random still decorations. */
+  _changePlanted() {
+    const rng = this._rng;
+    const planted = this._planted;
+    for (let n = 0; n < this._tints; n++) Decoration.setTint((rng() * planted) | 0, (rng() * 0xffffff) | 0);
+    for (let n = 0; n < this._alphas; n++) Decoration.setAlpha((rng() * planted) | 0, 0.3 + rng() * 0.7);
+    for (let n = 0; n < this._moves; n++) {
+      Decoration.setPosition((rng() * planted) | 0, rng() * this._worldW, rng() * this._worldH);
+    }
   }
 }
