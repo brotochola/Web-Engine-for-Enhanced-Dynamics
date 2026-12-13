@@ -260,3 +260,45 @@ test('AU-6: a paused channel fades out in about 10 ms, keeps its voices where th
   assert.ok(Math.abs(run().L[BLOCK - 1] - full) < 1e-3, 'full again');
   void bus;
 });
+
+/** The tone's high part: a 12 kHz sine at 0.5. Returns the block's peak after a few blocks. */
+function sinePeak(run) {
+  let peak = 0;
+  for (let k = 0; k < 6; k++) {
+    const { L } = run();
+    if (k < 5) continue;
+    for (const v of L) peak = Math.max(peak, Math.abs(v));
+  }
+  return peak;
+}
+
+test('AU-7: a channel\'s low-pass closes as the camera zooms out, and cutoffHz sets one at run time (the lower wins)', () => {
+  bootCamera();
+  try {
+    const { run, send } = boot();
+    SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 8, zoomedOutCutoffHz: 500 }, ui: { maxVoices: 8 } });
+    const sine = new Float32Array(RATE);
+    for (let i = 0; i < RATE; i++) sine[i] = 0.5 * Math.sin((2 * Math.PI * 12000 * i) / RATE);
+    SoundManager._assignId('sine');
+    const sineId = SoundManager._nameToId.get('sine');
+    send({ type: 'load', id: sineId, channels: [sine], length: RATE });
+    SoundManager._writeEar();
+    const voice = playTone(sineId, SoundManager._resolveChannel('sfx'));
+    const open = sinePeak(run);
+    assert.ok(open > 0.3, `zoom 1: open (${open})`);
+    Camera._data[0] = 0.25;
+    SoundManager._writeEar();
+    const closed = sinePeak(run);
+    assert.ok(closed < open * 0.05, `zoom 0.25: 12 kHz through a 500 Hz low-pass (${closed})`);
+    Camera._data[0] = 1;
+    SoundManager._writeEar();
+    SoundManager.channel('sfx').cutoffHz = 2000;
+    assert.equal(SoundManager.channel('sfx').cutoffHz, 2000);
+    const set = sinePeak(run);
+    assert.ok(set < open * 0.1 && set > closed, `cutoffHz 2000 (${set})`);
+    SoundManager.stopVoice(voice);
+    assert.throws(() => SoundManager.configureChannels({ sfx: { zoomedOutCutoffHz: 5 } }), /zoomedOutCutoffHz/);
+  } finally {
+    delete globalThis.Camera;
+  }
+});

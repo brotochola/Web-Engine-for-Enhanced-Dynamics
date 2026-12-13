@@ -2944,7 +2944,7 @@ Every sound plays on a bus. With no `audio.channels` there is one bus named `mai
 audio: {
   maxSlots: 128,
   channels: {
-    sfx:   { volume: 1,   pan: 0, maxVoices: 24, compressor: { threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 } },
+    sfx:   { volume: 1,   pan: 0, maxVoices: 24, zoomedOutCutoffHz: 800, compressor: { threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 } },
     music: { volume: 0.7, pan: 0, maxVoices: 4,  compressor: false },
   },
   // Master compressor: after the buses are summed, before the master volume.
@@ -2954,6 +2954,7 @@ audio: {
 
 - `volume` is clamped to 0..1 and `pan` to -1..1.
 - `maxVoices` is the most sounds that can play at once on that bus. A value below 1 or a missing one uses 128. The default `main` bus uses 32.
+- `zoomedOutCutoffHz` (20 to 20000) muffles the bus as the camera rises: nothing at zoom 1 or closer, that low-pass at zoom 0.25 and below, in equal steps to the ear between them. Give it to the world's sounds, not to the music or the buttons. `channel(name).cutoffHz = 2000` sets one at run time (0: none); the lower of the two is heard. The filter is one per bus, after its voices are added; an open one costs nothing.
 - `compressor` is per bus. `false` turns it off. Missing fields take the defaults (threshold 0.6, ratio 4, attack 0.01, release 0.15). Values are clamped: threshold 0..1, ratio 1..100, attack 0..2, release 0..4. The master `audio.compressor` takes the same fields (its defaults are in the example above).
 
 Each sound is declared once in the scene's `static audios`, with its bus and the rest; `play` takes only where it is:
@@ -3003,6 +3004,7 @@ const sfx = WEED.SoundManager.channel('sfx');
 sfx.volume = 0.5;
 sfx.pan = -0.3;
 sfx.muted = true;
+sfx.cutoffHz = 1200;                 // a low-pass at run time (0: open)
 sfx.pause();                         // its voices fade out in ~10 ms and keep their place; sfx.resume() brings them back
 sfx.reduction;                       // compressor gain on this bus, 1 = not cutting
 WEED.SoundManager.listChannels();    // ['sfx', 'music']

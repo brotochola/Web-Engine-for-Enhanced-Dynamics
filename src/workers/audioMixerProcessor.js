@@ -38,7 +38,13 @@ var CH_RELEASED = 6;
 var CH_CLOCK_MS = 7;
 var releasedI32 = null;
 
-var EAR_WORDS = 8;
+var EAR_WORDS = 24;
+// AU-7: the ear's words of each bus's zoomedOutCutoffHz and run-time cutoffHz (SoundManager.EAR_ZOOMED_CUTOFF, EAR_CUTOFF).
+var EAR_ZOOMED_CUTOFF = 8;
+var EAR_CUTOFF = 16;
+var OPEN_HZ = 20000;
+// ln(4): the zoomed-out cutoff is reached at zoom 0.25, in equal steps to the ear (of the frequency's log) from zoom 1.
+var LN_4 = Math.log(4);
 var VOICE_STRIDE = 10;
 // AU-6: a bus's word 2, bit 1: paused. Its voices fade out over PAUSE_FADE_S and keep their place.
 var CH_PAUSED = 2;
@@ -213,6 +219,29 @@ function mixVoice(i32, f32, b, asset, pitch, loop, gL, gR, dL, dR, busL, busR, f
   // A slot the host stole for another sound while this one was mixed keeps the cursor the host wrote.
   if (!ended && f32[b + 6] === start) f32[b + 6] = cursor;
 }
+// AU-7: a two-pole low-pass (two one-pole stages, coefficient a) over a bus's block, in place; its state at lp[o..o+3].
+function lowPass(lp, o, busL, busR, frames, a) {
+  var l1 = lp[o];
+  var l2 = lp[o + 1];
+  for (var i = 0; i < frames; i++) {
+    l1 += (busL[i] - l1) * a;
+    l2 += (l1 - l2) * a;
+    busL[i] = l2;
+  }
+  lp[o] = l1;
+  lp[o + 1] = l2;
+  if (!busR) return;
+  var r1 = lp[o + 2];
+  var r2 = lp[o + 3];
+  for (var j = 0; j < frames; j++) {
+    r1 += (busR[j] - r1) * a;
+    r2 += (r1 - r2) * a;
+    busR[j] = r2;
+  }
+  lp[o + 2] = r1;
+  lp[o + 3] = r2;
+}
+
 // AudioWorkletGlobalScope: performance missing in some browsers
 var now = typeof performance !== 'undefined' && performance.now
   ? function () { return performance.now(); }
@@ -259,6 +288,8 @@ class MixerProcessor extends AudioWorkletProcessor {
     // AU-6, per bus: the pause fade at the block's start and end (1: playing, 0: paused through).
     this._pauseEnv = new Float32Array(BUS_N).fill(1);
     this._pauseFrom = new Float32Array(BUS_N).fill(1);
+    // AU-7, per bus: the low-pass's two poles, left and right.
+    this._lp = new Float32Array(BUS_N * 4);
     this._voiceBase = 0;
     this._earBase = 0;
     // A followed entity's place and generation (the page's Transform and spawn generations), or null.
@@ -309,6 +340,24 @@ class MixerProcessor extends AudioWorkletProcessor {
         this._entGen = d.gen || null;
       }
     }.bind(this);
+  }
+
+  /** AU-7: bus's cutoff this block: the lower of its run-time cutoffHz and its zoomedOutCutoffHz at the ear's zoom. */
+  _cutoffOf(bus) {
+    var e = this._earBase;
+    if (e === 0) return OPEN_HZ;
+    var f32 = this._f32;
+    var hz = f32[e + EAR_CUTOFF + bus];
+    if (!(hz > 0) || hz > OPEN_HZ) hz = OPEN_HZ;
+    var zoomed = f32[e + EAR_ZOOMED_CUTOFF + bus];
+    var zoom = f32[e + 7];
+    if (zoomed > 0 && zoomed < OPEN_HZ && zoom > 0 && zoom < 1 && Atomics.load(this._i32, e + 6) === 1) {
+      var t = Math.log(1 / zoom) / LN_4;
+      if (t > 1) t = 1;
+      var z = OPEN_HZ * Math.pow(zoomed / OPEN_HZ, t);
+      if (z < hz) hz = z;
+    }
+    return hz;
   }
 
   /** AU-5: where the ear and the voices are in the slot buffer, or 0 where it has none. */
@@ -534,6 +583,9 @@ class MixerProcessor extends AudioWorkletProcessor {
       var cb = CH_HEADER + bus * CH_STRIDE;
       var busL = this._busL[bus];
       var busR = R ? this._busR[bus] : null;
+      var hz = this._cutoffOf(bus);
+      if (hz < OPEN_HZ) lowPass(this._lp, bus * 4, busL, busR, frames, 1 - Math.exp((-2 * Math.PI * hz) / sampleRate));
+      else this._lp.fill(0, bus * 4, bus * 4 + 4);
       var gain = smoothGain(env[bus], blockPeak(busL, busR, frames), chF[cb + 4], chF[cb + 5], chF[cb + 6], chF[cb + 7], dt);
       env[bus] = gain;
       chF[cb + 3] = gain;

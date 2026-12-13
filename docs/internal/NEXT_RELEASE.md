@@ -1194,3 +1194,6 @@ Before it:
 - **Pause and resume** (AU-6). `SoundManager.pauseAll({ except })`, `resumeAll()`, and `pause()`, `resume()`, `paused` on
   a channel. A paused voice fades out in about 10 ms and keeps its place in the recording; a play on a paused channel
   returns -1.
+- **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that bus,
+  open at zoom 1 or closer, at that frequency at zoom 0.25 and below, in equal steps to the ear between. `channel(name)
+  .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.

@@ -1062,6 +1062,8 @@ export interface AudioChannel {
   muted: boolean;
   /** The bus compressor's linear gain; 1 = not cutting. */
   readonly reduction: number;
+  /** A low-pass at run time, Hz (0: open); the lower of it and zoomedOutCutoffHz's rule is heard. */
+  cutoffHz: number;
   /** Fade its voices out (about 10 ms), keeping their place; a play on it returns -1 until resume(). */
   pause(): void;
   /** Fade its voices back in where they were. */

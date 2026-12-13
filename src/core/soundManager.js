@@ -15,7 +15,9 @@
 //     +5 loop    (Int32)   0=once 1=loop
 //     +6 cursor  (Float32) fractional sample position (worklet writes)
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
-//   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame), then each slot's voice (VOICE_STRIDE):
+//   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame: x, y, height, 1 / floorScaleY, pan per
+//   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time), then
+//   each slot's voice (VOICE_STRIDE):
 //     +0 uses (Int32: the slot's plays so far; a voice handle carries it), +1 flags (VOICE_SPATIAL | STOPPING | FOLLOW),
 //     +2 x, +3 y, +4 z, +5 radius, +6 volume before the distance (Float32), +7 followed entity, +8 its generation (Int32)
 
@@ -95,7 +97,10 @@ export class SoundManager {
   static STATE_CLAIMING = 2;
 
   // AU-5: the ear and the voices, after the slots (layout at the top of this file).
-  static EAR_WORDS = 8;
+  static EAR_WORDS = 24;
+  /** AU-7: words of the ear holding each bus's zoomedOutCutoffHz, then each bus's cutoffHz (0: none). */
+  static EAR_ZOOMED_CUTOFF = 8;
+  static EAR_CUTOFF = 16;
   static VOICE_STRIDE = 10;
   /** A voice is (uses << VOICE_SLOT_BITS) | slot. */
   static VOICE_SLOT_BITS = 13;
@@ -104,6 +109,8 @@ export class SoundManager {
   static VOICE_FOLLOW = 4;
   /** Words of the ear, then of slot 0's voice, in the slot buffer (0: the buffer has none). */
   static _earBase = 0;
+  /** AU-7, the page's: each bus's zoomedOutCutoffHz (0: none), copied into the ear every frame. */
+  static _zoomedOutCutoff = new Float32Array(8);
   static _voiceBase = 0;
 
   // Slot SAB views (shared between workers and main thread)
@@ -451,6 +458,7 @@ export class SoundManager {
       this._channelNames[i] = entry.name;
       this._channelNameToIndex.set(entry.name, i);
       this._channelMaxVoices[i] = entry.maxVoices;
+      this._zoomedOutCutoff[i] = entry.zoomedOutCutoffHz || 0;
       const b = header + i * stride;
       f32[b] = entry.volume;
       f32[b + 1] = entry.pan;
@@ -460,6 +468,7 @@ export class SoundManager {
     }
     for (let i = list.length; i < this.MAX_CHANNELS; i++) {
       const b = header + i * stride;
+      this._zoomedOutCutoff[i] = 0;
       this._channelMaxVoices[i] = this.maxVoicesPerChannel;
       f32[b] = 1;
       f32[b + 1] = 0;
@@ -531,7 +540,14 @@ export class SoundManager {
       const compressor = def.compressor === false
         ? { threshold: 1, ratio: 1, attack: 0.01, release: 0.15 }
         : this._clampCompressor(def.compressor, this.DEFAULT_BUS_COMPRESSOR);
-      list.push({ name, volume, pan, maxVoices, compressor });
+      let zoomedOutCutoffHz = 0;
+      if (def.zoomedOutCutoffHz !== undefined) {
+        zoomedOutCutoffHz = Number(def.zoomedOutCutoffHz);
+        if (!(zoomedOutCutoffHz >= 20 && zoomedOutCutoffHz <= 20000)) {
+          throw new Error(`WeedJS: audio.channels.${name}.zoomedOutCutoffHz must be 20 to 20000 Hz (got ${def.zoomedOutCutoffHz})`);
+        }
+      }
+      list.push({ name, volume, pan, maxVoices, compressor, zoomedOutCutoffHz });
     }
     return list;
   }
@@ -1383,6 +1399,9 @@ export class SoundManager {
     f32[e + 3] = 1 / this._floorScaleY;
     f32[e + 4] = (f[2] - f[6]) * toPan;
     f32[e + 5] = (f[4] - f[6]) * toPan;
+    f32[e + 7] = zoom;
+    const zc = this._zoomedOutCutoff;
+    for (let bus = 0; bus < 8; bus++) f32[e + this.EAR_ZOOMED_CUTOFF + bus] = zc[bus];
     Atomics.store(i32, e + 6, 1);
   }
 
@@ -2049,6 +2068,25 @@ class AudioChannel {
     const word = SoundManager._channelWord(this.name);
     const i32 = SoundManager._channelI32;
     if (word >= 0 && i32) Atomics.and(i32, word + 2, ~CHANNEL_PAUSED);
+  }
+
+  /**
+   * AU-7: the channel's low-pass, set at run time (Hz; 20000 or more, or 0: open). The mixer takes the lower of this and
+   * its zoomedOutCutoffHz rule.
+   */
+  get cutoffHz() {
+    const e = SoundManager._earBase;
+    const bus = SoundManager._resolveChannel(this.name);
+    if (e === 0 || bus < 0) return 0;
+    return SoundManager._f32[e + SoundManager.EAR_CUTOFF + bus];
+  }
+
+  set cutoffHz(value) {
+    const e = SoundManager._earBase;
+    const bus = SoundManager._resolveChannel(this.name);
+    if (e === 0 || bus < 0) return;
+    const hz = Number(value);
+    SoundManager._f32[e + SoundManager.EAR_CUTOFF + bus] = hz > 0 ? (hz < 20 ? 20 : hz) : 0;
   }
 
   get paused() {
