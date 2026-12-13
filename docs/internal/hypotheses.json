@@ -8866,7 +8866,8 @@
         "EXECUTION_PLAN.md#Left open (design calls for the owner)"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2672"
       ],
       "date": "2026-10-29",
       "area": "particle",
@@ -8875,7 +8876,7 @@
       "next": "A sideways acceleration in the emit's row and the closed form (with drag, which every particle has since DX-ONEEMIT); tests of the two shaders against the JS evaluator.",
       "id": "DX-GPWIND",
       "title": "Wind for particles",
-      "status": "blocked",
+      "status": "parked",
       "statusText": "nice to have (owner, 2026-10-29): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)"
     },
     {
@@ -13598,7 +13599,7 @@
     {
       "id": "E-240",
       "title": "Logic reads its neighbour rows a core away: get neighborCount 12 % and getNeighbor 8 % of Predator's logic",
-      "status": "open",
+      "status": "dropped",
       "statusText": "proposed 2026-11-13 from a Predator CPU trace, not tested",
       "date": "2026-11-13",
       "area": "spatial",
@@ -13624,7 +13625,8 @@
         "R-0997",
         "R-1010",
         "R-1038",
-        "R-1231"
+        "R-1231",
+        "R-2673"
       ]
     },
     {
@@ -16190,7 +16192,7 @@
     {
       "id": "E-378",
       "title": "The pixel depth (DX-DEPTH) costs the colour pass +30 % on WebGL and +90 % on WebGPU: every fragment writes its depth, also a sprite without maps whose depth is its foot's",
-      "status": "open",
+      "status": "kept",
       "statusText": "Proposed 2026-11-15 on dx/light3d; first step kept 2026-11-19 on both backends (89563a89, 96021a42): the edge pass's cull with a nearest atlas",
       "date": "2026-11-15",
       "area": "render",
@@ -16213,7 +16215,8 @@
         "R-2026",
         "R-2067",
         "R-2073",
-        "R-2087"
+        "R-2087",
+        "R-2674"
       ]
     },
     {
@@ -54921,6 +54924,33 @@
       "title": "CR-39 (physics worker as a module) paused: no gain the owner sees",
       "verdict": "note",
       "text": "Owner 2026-12-13 asked what it buys; nothing visible, so paused. Partial work on branches cr39-physics-module and cr39-es6 (fork), not merged."
+    },
+    {
+      "id": "R-2672",
+      "date": "2026-12-13",
+      "time": "00:51",
+      "timeFrom": "recorded",
+      "title": "Parked by the owner: wind for particles is not needed",
+      "verdict": "note",
+      "text": "Owner 2026-12-13: not needed."
+    },
+    {
+      "id": "R-2673",
+      "date": "2026-12-13",
+      "time": "00:51",
+      "timeFrom": "recorded",
+      "title": "Dropped: what is left is the rows crossing cores, which padding cannot remove",
+      "verdict": "note",
+      "text": "E-289 took the getters' megamorphic loads (R-1010). The rest is the data moving from spatial's core to logic's: spatial writes a frame's rows before logic reads them (the frame-end bell), so there is no concurrent writer on a line and padding has nothing to fix; R-1038 found the rows change almost entirely each frame, so they must travel. No sitting can change that verdict."
+    },
+    {
+      "id": "R-2674",
+      "date": "2026-12-13",
+      "time": "00:51",
+      "timeFrom": "recorded",
+      "title": "Closed: the edge cull and the G-buffer split are on main; the colour pass's nearest-first draw stays parked (R-2073)",
+      "verdict": "note",
+      "text": "Steps kept: R-1559/R-1566 (edge pass), R-2087 (G-buffer by vertex depth where instances are large). Left as parked notes, not work: the pay rule's thresholds from three scenes, and the WebGPU pre-warm of the split G-buffer pipelines (a first-frame compile only with light3d on WebGPU)."
     }
   ],
   "leads": [
