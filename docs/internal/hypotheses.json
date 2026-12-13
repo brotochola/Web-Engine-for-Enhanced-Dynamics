@@ -16916,7 +16916,8 @@
         "R-1218",
         "R-1231",
         "R-1236",
-        "R-1522"
+        "R-1522",
+        "R-2689"
       ]
     },
     {
@@ -18039,7 +18040,7 @@
     {
       "id": "E-355",
       "title": "Box2D splits the same island every step when one body is sleepy and any of its contacts broke: b2SplitIsland 1.6 % of the physics threads",
-      "status": "parked",
+      "status": "dropped",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "physics",
@@ -18056,7 +18057,8 @@
       "records": [
         "R-1101",
         "R-2604",
-        "R-2619"
+        "R-2619",
+        "R-2690"
       ]
     },
     {
@@ -55099,6 +55101,24 @@
       "commits": [
         "f79cfd31"
       ]
+    },
+    {
+      "id": "R-2689",
+      "date": "2026-12-13",
+      "time": "04:10",
+      "timeFrom": "recorded",
+      "title": "Circle contacts from body sims: 99 % of contacts are recycled, under 1 % to win",
+      "verdict": "parked",
+      "text": "Premise re-measured on today's code with a probe build (installed Chrome, headed, detailed stats): ballsHeavy (12 000 balls) physics 12.9 ms, collide 2.70 ms, 43 125 of 43 388 awake contacts recycled (99.4 %); contactDrain ?balls=8000 99.0 % recycled; crowd harness (38 000 walkers) 92 %. E-313 helps only contacts that take a full update (0.6-8 %): under 1 % of physics even if halved. Body-sim layout: a recycled contact's hot fields are 40 bytes and b2BodySim is 96 bytes, so every other sim starts mid-line; only a 64+32 hot/cold split of b2BodySim would fit, a large refactor. Stays parked; confirms R-1110 and R-1522."
+    },
+    {
+      "id": "R-2690",
+      "date": "2026-12-13",
+      "time": "04:10",
+      "timeFrom": "recorded",
+      "title": "Island split cooldown: -1.2 %, 2 of 4 pairs; the split is off the critical path",
+      "verdict": "dropped",
+      "text": "Built: b2Island.splitCooldownStep, a split that finds one piece leaves the island out of the candidates for 10 steps (by stepIndex, deterministic; snapshot version 13 -> 14). SIMD and no-SIMD built; node suite green. ballsHeavy ABAB 4 pairs: physics STEP_MS-WAIT_MS 6.467 -> 6.248 ms, paired -1.2 %, worse in 2 of 4: neutral, under the 3 % bar. contactDrain has no splits. Why: b2SplitIsland (1.78 ms a step in one big pile) runs as its own task beside the solver stages, off the critical path; skipping it frees a pool thread's CPU but does not shorten the step. Patch kept out of the tree."
     }
   ],
   "leads": [
