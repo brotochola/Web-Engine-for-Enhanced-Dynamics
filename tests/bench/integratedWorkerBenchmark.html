@@ -15,6 +15,11 @@
     if (new URLSearchParams(location.search).has('stockDriver')) {
       document.write('<script src="stockDriver.js"><\/script>');
     }
+    // ?viewport=device: demos/index.html's viewport tag, so a phone lays the page out at its own CSS width and the canvas
+    // is what a demo gets there (DX-ANDROID). Without it a phone lays the page out 980 px wide.
+    if (new URLSearchParams(location.search).get('viewport') === 'device') {
+      document.write('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />');
+    }
   </script>
 </head>
 <body>
@@ -380,6 +385,10 @@
       const selfShadowMarch = new URLSearchParams(location.search).get('selfShadowMarch');
       const lightResolutionKey = Number(new URLSearchParams(location.search).get('lightResolution'));
       const lightResolution = lightResolutionKey > 0 ? lightResolutionKey : null;
+      // ?rendererBackend=webgl|webgpu sets renderer.backend in any scene, over the scene's own value, so a sweep runs every
+      // scene on both backends without a knob in each (DX-ANDROID). A scene's ?backend= knob, where it has one, is its own.
+      const rendererBackendKey = new URLSearchParams(location.search).get('rendererBackend');
+      const rendererBackend = rendererBackendKey === 'webgl' || rendererBackendKey === 'webgpu' ? rendererBackendKey : null;
 
       // Override scene debug flags before Scene applies defaults / boots workers
       SceneClass.config = {
@@ -412,6 +421,7 @@
               },
             }
           : {}),
+        ...(rendererBackend ? { renderer: { ...(SceneClass.config.renderer || {}), backend: rendererBackend } } : {}),
         ...((selfShadowMarch || lightResolution !== null) && SceneClass.config.lighting
           ? {
               lighting: {
