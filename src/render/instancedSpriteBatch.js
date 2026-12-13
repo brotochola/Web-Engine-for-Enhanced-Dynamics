@@ -41,7 +41,7 @@ import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.
 import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, poseZAnyWasm,
+  GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, poseZAnyWasm,
   packKeyedAllByRowWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
@@ -753,6 +753,9 @@ export class InstancedSpriteBatch {
       // E-189: the texture updates' byte (0: none, the texture-only rows go up whole) and the last pack's count.
       texUpdatesByte: k && k.texUpdatesByte > 0 ? k.texUpdatesByte | 0 : 0,
       texUpdates: 0,
+      // N-521: the tint updates' byte (0: none, a row whose tint alone changed goes up whole) and the last pack's count.
+      tintUpdatesByte: k && k.tintUpdatesByte > 0 ? k.tintUpdatesByte | 0 : 0,
+      tintUpdates: 0,
       // E-492: the words the statics hold, a key's each (keyRows keys; byte 0: none, no keyed frame), which the pack
       // compares each row with: one already there goes up no more.
       heldByte: k && k.heldByte > 0 ? k.heldByte | 0 : 0,
@@ -890,6 +893,11 @@ export class InstancedSpriteBatch {
     const texCopy = (texWords > 0 && arena && arena.f32(texWords)) || new Float32Array(texWords);
     this._keyTexUpdates = new Uint32Array(texCopy.buffer, texCopy.byteOffset, texWords);
     this._keyTexUpdatesF = new Float32Array(texCopy.buffer, texCopy.byteOffset, texWords);
+    // N-521: the tint updates, likewise.
+    const tintWords = this._keyedPack.tintUpdatesByte > 0 ? updateRows * GPU_KEYED_TINT_WORDS : 0;
+    this._sharedTintUpdates = tintWords > 0 ? new Uint32Array(buf, this._keyedPack.tintUpdatesByte, tintWords) : new Uint32Array(0);
+    const tintCopy = (tintWords > 0 && arena && arena.f32(tintWords)) || new Float32Array(tintWords);
+    this._keyTintUpdates = new Uint32Array(tintCopy.buffer, tintCopy.byteOffset, tintWords);
     this._keyHeader = k ? new Uint32Array(buf, k.headerByte, PIXI_KEYED_HEADER_WORDS) : new Uint32Array(PIXI_KEYED_HEADER_WORDS);
     // The queue frame and buffer of the next upload (the caller's), and the last queue frame the texture took keyed (0:
     // none; E-312: pre-render marks every change after the one the header's DRAWN says, which this batch stores).
@@ -2522,7 +2530,7 @@ export class InstancedSpriteBatch {
     this._keyedDrawnNow(H, frame);
     const n = k.updates;
     const nt = k.texUpdates;
-    if (n > 0 || nt > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
+    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
     else this._staticsRecordHint = 4294967295;
     // DX-ONEPATH: a frame whose rows and slots are the last frame's, as many: this.data, the slot copy and the ring slots
     // that took them hold them already (a still scene: nothing goes up).
@@ -2543,7 +2551,7 @@ export class InstancedSpriteBatch {
     }
     // DX-ONEPATH: the frames known to hold what the GPU holds: this one's pack changed nothing the GPU holds (the stream,
     // the poses, the statics, the G-buffer words), so the ones before it still do; else this one alone.
-    const unchanged = kept && posesHeld && n === 0 && nt === 0 && k.over === 0 && roots === 0
+    const unchanged = kept && posesHeld && n === 0 && nt === 0 && k.tintUpdates === 0 && k.over === 0 && roots === 0
       && !(this.gbufPacked && k.gbufChanged);
     this._noteHeldFrame(frame, unchanged);
     if (roots !== 0) this._sameMask = 0;
@@ -2604,7 +2612,7 @@ export class InstancedSpriteBatch {
     }
     const n = k.updates;
     const nt = k.texUpdates;
-    if (n > 0 || nt > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
+    if (n > 0 || nt > 0 || k.tintUpdates > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
     if (out > 0) {
       this.copyIn(this.data, this._sharedPose, out);
       this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
@@ -2747,6 +2755,7 @@ export class InstancedSpriteBatch {
     k.gbufChanged = false;
     k.updates = 0;
     k.texUpdates = 0;
+    k.tintUpdates = 0;
     k.over = 0;
     // DX-ONEPATH step 2: the GPU's poses are this frame's (the same as the frame two before's).
     this._posesFrame = frame >>> 0;
@@ -2774,6 +2783,11 @@ export class InstancedSpriteBatch {
    */
   _commitKeyedStatics(n, nt, k = this._keyedPack, sendAll = false) {
     const own = k === this._keyedPack;
+    // N-521: the tint updates (a key and its tint word each), which a pack that keeps no held words never writes. They
+    // never send the statics dense: one costs less than the row a dense upload would send for it (8 bytes up and a word
+    // written against 48 bytes copied twice), and a frame dense for its other records leaves them (the held words hold
+    // them).
+    const nw = sendAll ? 0 : k.tintUpdates | 0;
     let dense = false;
     if (own) this._staticsRecordHint = 4294967295;
     if (this._denseStatics && !sendAll && k.keyMin <= k.keyMax) {
@@ -2806,9 +2820,10 @@ export class InstancedSpriteBatch {
     if (nt > 0) this.copyIn(this._keyTexUpdates, this._sharedTexUpdates, nt * GPU_KEYED_TEX_WORDS);
     if (mirror) this._mirrorKeyedStatics(n, nt);
     if (dense) return;
+    if (nw > 0) this.copyIn(this._keyTintUpdates, this._sharedTintUpdates, nw * GPU_KEYED_TINT_WORDS);
     this._statics.scatter(
       this._staticsSource, this._keyUpdates, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
-      this._keyTexUpdates, nt,
+      this._keyTexUpdates, nt, this._keyTintUpdates, nw,
     );
     this.keyedCounts.staticsScattered++;
   }

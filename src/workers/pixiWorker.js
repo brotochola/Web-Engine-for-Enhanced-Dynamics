@@ -1841,8 +1841,9 @@ class PixiRenderer extends AbstractWorker {
       upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
       // E-177: a keyed batch's changed statics into its texture.
       // E-189: and its texture updates.
-      scatter: (source, updates, count, width, height, texUpdates, texCount) =>
-        this._scatterStaticsGl(source, updates, count, width, height, texUpdates, texCount),
+      // N-521: and its tint updates.
+      scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
+        this._scatterStaticsGl(source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount),
       // DX-ONEPATH: a by-row keyed batch's changed pose quads into its pose texture (four blocks of `block` floats).
       scatterPoses: (source, records, count, block) => this._scatterPosesGl(source, records, count, block),
     };
@@ -1879,14 +1880,15 @@ class PixiRenderer extends AbstractWorker {
    * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
    * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
    */
-  _scatterStaticsGl(source, updates, count, width, height, texUpdates = null, texCount = 0) {
+  _scatterStaticsGl(source, updates, count, width, height, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
     const renderer = this.pixiApp?.renderer;
     const gl = renderer?.gl;
     const texSys = renderer?.texture;
-    if (!gl || !texSys || (count <= 0 && texCount <= 0)) return;
+    if (!gl || !texSys || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
     if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
     const texture = texSys.getGlSource(source).texture;
-    scatterStaticsGl(this._staticsScatterGl, renderer, texture, updates, count, width, height, texUpdates, texCount);
+    scatterStaticsGl(this._staticsScatterGl, renderer, texture, updates, count, width, height, texUpdates, texCount,
+      tintUpdates, tintCount);
   }
 
   /**
@@ -1936,15 +1938,16 @@ class PixiRenderer extends AbstractWorker {
    * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
    * pipelines made on the first call.
    */
-  _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0) {
+  _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
     const renderer = this.pixiApp?.renderer;
     const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || (count <= 0 && texCount <= 0)) return;
+    if (!device || !renderer.buffer || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
     if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
       this._staticsScatterGpu = createStaticsScatterGpu(device);
     }
     scatterStaticsGpu(
       this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this._frameEncoder,
+      tintUpdates, tintCount,
     );
   }
 
@@ -2035,6 +2038,8 @@ class PixiRenderer extends AbstractWorker {
           updatesByte: layout.pixiKeyUpdatesByte,
           headerByte: layout.pixiKeyHeaderByte,
           texUpdatesByte: layout.pixiKeyTexUpdatesByte ?? -1,
+          // N-521: and its tint updates.
+          tintUpdatesByte: layout.pixiKeyTintUpdatesByte ?? -1,
           // DX-ONEPATH step 2: the updates its regions hold (the custom layers pack keyed into them too).
           updateRows: layout.pixiKeyUpdateRows | 0,
           // E-492: the words the statics hold, which the keyed pack compares each row with (keyRows keys).
@@ -2161,8 +2166,8 @@ class PixiRenderer extends AbstractWorker {
         : this._useWebGpu
           ? {
               maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
-              scatter: (source, updates, count, width, height, texUpdates, texCount) =>
-                this._scatterStaticsGpu(source, updates, count, texUpdates, texCount),
+              scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
+                this._scatterStaticsGpu(source, updates, count, texUpdates, texCount, tintUpdates, tintCount),
               writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
               // DX-ONEPATH: a by-row batch's changed pose quads into its pose buffer, and a range of a buffer from its data
               // (a dense rewrite of the statics or the poses).

@@ -296,6 +296,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'pixiKeyUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_ROW_BYTES },
       // E-189: their texture updates (gpuPack.c KEYED_TEX_WORDS each), as many.
       { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_TEX_BYTES },
+      // N-521: their tint updates (gpuPack.c KEYED_TINT_WORDS each), as many.
+      { name: 'pixiKeyTintUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_TINT_BYTES },
       // E-492: what its statics hold, a key's words each (gpuPack.c KEYED_HELD_WORDS), which the keyed pack compares with.
       { name: 'pixiKeyHeld', owner: 'Pixi', bytes: (pixiExtra ? pixiExtra.keyRows | 0 : 0) * PIXI_KEYED_HELD_BYTES },
     );
@@ -363,7 +365,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
 }
 
 /**
- * DX-ONEPATH step 2: the keyed updates Pixi's pack regions hold (pixiKeyUpdates, pixiKeyTexUpdates): the most rows a batch
+ * DX-ONEPATH step 2: the keyed updates Pixi's pack regions hold (pixiKeyUpdates, pixiKeyTexUpdates, pixiKeyTintUpdates): the most rows a batch
  * that shares the keyed statics packs (`pixiExtra.updateRows`, the queue's `n` without it); 0 without keyed frames.
  */
 function keyedUpdateRows(pixiExtra, n) {
@@ -528,6 +530,9 @@ export const EMIT_DECO_KEYED_BYTES = 32;
  * phase 4's animation record or the depth term and the texture's float bits).
  */
 const PIXI_KEYED_TEX_BYTES = 12;
+
+/** N-521: a keyed frame's tint update (gpuPack.c KEYED_TINT_WORDS u32: the statics row, then its packed tint word). */
+const PIXI_KEYED_TINT_BYTES = 8;
 
 /** E-492: a key's held words, what the renderer's statics hold for it (gpuPack.c KEYED_HELD_WORDS u32). */
 const PIXI_KEYED_HELD_BYTES = 48;

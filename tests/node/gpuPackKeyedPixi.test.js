@@ -21,7 +21,9 @@ import { Query } from '../../src/core/query.js';
 import { pieceClipBases } from '../../src/render/pieceClipTable.js';
 import { createViews } from '../../src/render/renderQueueLayout.js';
 import { GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
-import { GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
+import {
+  GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TINT_WORDS,
+} from '../../src/render/gpuPackClient.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
@@ -130,7 +132,16 @@ async function bindPixi(px, scene, webgpu) {
     px.renderQueueCameraBuffers[b] = null;
     px.renderQueuePoseReadyBuffers[b] = null;
   }
-  const tex = { made: [], texels: null, scattered: 0, uploads: 0, poses: null, poseUploads: 0 };
+  const tex = { made: [], texels: null, scattered: 0, tinted: 0, uploads: 0, poses: null, poseUploads: 0 };
+  // N-521: a tint update writes its row's word 5 alone (the second texel's green channel; the storage buffer's word 5).
+  const tint = (tintUpdates, tintCount) => {
+    for (let u = 0; u < (tintCount | 0); u++) {
+      const at = u * GPU_KEYED_TINT_WORDS;
+      tex.texels[tintUpdates[at] * GPU_INDEXED_STATIC_FLOATS + 5] = tintUpdates[at + 1];
+    }
+    tex.scattered += tintCount | 0;
+    tex.tinted += tintCount | 0;
+  };
   px._gpuRecordTexture = () => ({
     maxSize: 16384,
     make(bits, width, height, label) {
@@ -153,7 +164,7 @@ async function bindPixi(px, scene, webgpu) {
       tex.texels.set(bits.subarray(y0 * width * 4, (y0 + rows) * width * 4), y0 * width * 4);
       tex.uploads++;
     },
-    scatter(source, updates, count, width, height, texUpdates, texCount) {
+    scatter(source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) {
       for (let u = 0; u < count; u++) {
         const at = u * GPU_KEYED_ROW_WORDS;
         tex.texels.set(updates.subarray(at, at + GPU_INDEXED_STATIC_FLOATS), updates[at + GPU_KEYED_KEY_WORD] * GPU_INDEXED_STATIC_FLOATS);
@@ -161,6 +172,7 @@ async function bindPixi(px, scene, webgpu) {
       // E-189: a texture update writes its row's texture word alone.
       for (let u = 0; u < (texCount | 0); u++) tex.texels[texUpdates[2 * u] * GPU_INDEXED_STATIC_FLOATS + 6] = texUpdates[2 * u + 1];
       tex.scattered += count + (texCount | 0);
+      tint(tintUpdates, tintCount);
     },
     // DX-ONEPATH: a by-row batch's changed pose quads (the wiring test below looks at what the batch was given alone).
     scatterPoses() {},
@@ -168,7 +180,7 @@ async function bindPixi(px, scene, webgpu) {
   if (webgpu) {
     // E-187: the storage buffer's compute pass, as the shader writes it (staticsScatterGpu.js), into a copy of the buffer.
     px.pixiApp = { renderer: { gpu: { device: { limits: { maxStorageBufferBindingSize: 1 << 27 } } } } };
-    px._scatterStaticsGpu = (source, updates, count, texUpdates, texCount) => {
+    px._scatterStaticsGpu = (source, updates, count, texUpdates, texCount, tintUpdates, tintCount) => {
       tex.source = source;
       tex.texels ||= new Uint32Array(source.data.length);
       for (let u = 0; u < count; u++) {
@@ -177,6 +189,7 @@ async function bindPixi(px, scene, webgpu) {
       }
       for (let u = 0; u < (texCount | 0); u++) tex.texels[texUpdates[2 * u] * GPU_INDEXED_STATIC_FLOATS + 6] = texUpdates[2 * u + 1];
       tex.scattered += count + (texCount | 0);
+      tint(tintUpdates, tintCount);
     };
     // DX-ONEPATH: a dense rewrite of a range of a buffer (writeBuffer from the batch's copy): the statics' into the same
     // copy, a by-row batch's poses' counted.
@@ -237,11 +250,11 @@ function restyle(w, k, r) {
  * frame's buffer, a sprite's key its entity with the changed bit when it changed after the frame Pixi last drew keyed
  * (the header's DRAWN; 0: every sprite), and that frame goes into the buffer's SINCE word. Returns the buffer.
  */
-function emitFrame(px, m, w, changedAt, frame, n, r) {
+function emitFrame(px, m, w, changedAt, frame, n, r, style = restyle, share = 0.05) {
   for (let k = 0; k < MAX; k++) {
     w.x[k] += 1;
-    if (r() < 0.05) {
-      restyle(w, k, r);
+    if (r() < share) {
+      style(w, k, r);
       changedAt[k] = frame;
     }
   }
@@ -355,6 +368,54 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
   assert.equal(scattered[1], 0, 'frame 1: every row, densely');
   for (const f of [2, 3, 4, 5, 6, 7, 8, 11, 12]) assert.ok(scattered[f] < MAX / 5, `frame ${f}: ${scattered[f]} scattered`);
   assert.ok(scattered[10] > scattered[11] && scattered[10] < (2 * MAX) / 5, `frame 10: ${scattered[10]} scattered (two frames)`);
+});
+
+// N-521: a sprite whose tint or alpha alone changes (a flash, a fade: keyedPackStressScene's churn) goes up as a tint
+// update, its key and its packed tint word, and the statics end as the queue's, row for row, as with whole updates.
+for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone changes goes up as a tint update (${backend})`, async () => {
+  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+  const scene = await quietly(() => pixiScene(backend));
+  assert.ok(scene.renderQueueMemory.layout.pixiKeyTintUpdatesByte > 0, 'the scene lays out the tint updates');
+  const tex = await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
+  const batch = px.entitiesBatch;
+  let order = null;
+  px._pixiEntityPack.afterSprites = (n, idx) => {
+    order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
+  };
+  const r = rng(521);
+  const world = makeWorld(r);
+  const changedAt = new Uint32Array(MAX).fill(1);
+  // Half the sprites a frame: a new tint, or a new alpha (the same packed word, its top byte).
+  const recolor = (w, k, g) => {
+    if (g() < 0.5) w.tint[k] = (g() * 0xffffff) >>> 0;
+    else w.alpha[k] = g();
+  };
+  let tinted = 0;
+  for (let f = 1; f <= 6; f++) {
+    const b = emitFrame(px, scene.renderQueueMemory, world, changedAt, f, MAX - 100, r, f === 1 ? restyle : recolor, f === 1 ? 0.05 : 0.5);
+    const q = px.renderQueueBuffers[b];
+    px.lastReadFrame = f;
+    px._setReadBuffer(b);
+    const before = tex.tinted;
+    px.updateSpritesFromRenderQueue();
+    if (f > 1) {
+      assert.ok(tex.tinted - before > MAX / 4, `frame ${f}: ${tex.tinted - before} tint updates`);
+    }
+    tinted += tex.tinted - before;
+    const n = px.visibleEntityCount | 0;
+    assert.equal(n, q.count[0], `frame ${f}: every row drawn`);
+    for (let k = 0; k < n; k++) {
+      const i = order[k];
+      const row = batch._slotData[k * GPU_INDEXED_SLOT_FLOATS];
+      const want = rowStatics(q, i);
+      for (let j = 0; j < GPU_INDEXED_STATIC_FLOATS; j++) {
+        if (tex.texels[row * GPU_INDEXED_STATIC_FLOATS + j] !== want[j]) assert.fail(`frame ${f}: slot ${k} static ${j}`);
+      }
+    }
+  }
+  assert.ok(tinted > 0);
+  // Only the rows without a key go up whole after the first frame: the sprites' changes are their tint words.
+  assert.ok(batch._keyedPack.updates < MAX / 10, `${batch._keyedPack.updates} whole updates in the last frame`);
 });
 
 // E-562: the keyed statics' CPU copy (E-395's staticsMirror) on either backend, a slot for every key, filled from the keyed

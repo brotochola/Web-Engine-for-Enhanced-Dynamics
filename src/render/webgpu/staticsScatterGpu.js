@@ -14,8 +14,12 @@
 // lifts as POSE_BLOCKS blocks of floats, spriteIndexed.js spriteRowsWgsl) takes the quads of rows whose poses changed
 // (gpuPack.c keyed_pose_diff's records: the quad, then its four words of each block) by a third dispatch
 // (scatterPosesGpu): a record's POSE_BLOCKS vec4<u32>, one a block.
+// N-521: the tint updates (KEYED_TINT_WORDS: a key's row, then its packed tint word, S1.y) by a third dispatch in the
+// statics' pass, after the other two.
 
-import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
+import {
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
+} from '../gpuPackClient.js';
 
 const WORKGROUP = 64;
 
@@ -49,6 +53,20 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let row = tex[at] * 12u;
   words[row + 4u] = tex[at + 1u];
   words[row + 6u] = tex[at + 2u];
+}
+`;
+
+const TINT_WGSL = /* wgsl */ `
+struct Params { count: u32, pad0: u32, pad1: u32, pad2: u32 };
+@group(0) @binding(0) var<storage, read_write> words: array<u32>;
+@group(0) @binding(1) var<storage, read> tint: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= params.count) { return; }
+  let at = i * ${GPU_KEYED_TINT_WORDS}u;
+  words[tint[at] * 12u + 5u] = tint[at + 1u];
 }
 `;
 
@@ -99,6 +117,11 @@ export function createStaticsScatterGpu(device) {
     texParams: params('weed-statics-scatter-tex-params'),
     rowUpdates: null,
     texUpdates: null,
+    // N-521: the tint updates' pipeline, parameters, buffer and bind group.
+    tint: pipeline(TINT_WGSL, 'weed-statics-scatter-tint'),
+    tintParams: params('weed-statics-scatter-tint-params'),
+    tintUpdates: null,
+    tintGroup: null,
     // DX-ONEPATH: the pose scatter's pipeline, parameters, records' buffer and bind group (for the pose buffer it was
     // made over), and what its pass reads and writes for a frame's encoder.
     poses: pipeline(POSES_WGSL, 'weed-poses-scatter'),
@@ -114,7 +137,7 @@ export function createStaticsScatterGpu(device) {
     count: new Uint32Array(4),
     submit: [null],
     // E-464b: what the pass reads and writes, for a frame's encoder (scatterStaticsGpu's `frame`).
-    uses: [null, null, null, null, null],
+    uses: [null, null, null, null, null, null, null],
   };
 }
 
@@ -185,8 +208,8 @@ export function scatterPosesGpu(state, poses, records, count, block, frame = nul
 }
 
 /**
- * `count` full updates (GPU_KEYED_ROW_WORDS u32 each) and `texCount` texture updates (GPU_KEYED_TEX_WORDS u32 each)
- * into `statics` (a GPUBuffer of three vec4<u32> a key), submitted now, or recorded into the open frame's encoder
+ * `count` full updates (GPU_KEYED_ROW_WORDS u32 each), `texCount` texture updates (GPU_KEYED_TEX_WORDS u32 each)
+ * and N-521's `tintCount` tint updates (GPU_KEYED_TINT_WORDS u32 each) into `statics` (a GPUBuffer of three vec4<u32> a key), submitted now, or recorded into the open frame's encoder
  * (E-464b, frameEncoder.js) where the frame's passes that read the statics follow it.
  * @param {ReturnType<typeof createStaticsScatterGpu>} state
  * @param {GPUBuffer} statics
@@ -195,15 +218,20 @@ export function scatterPosesGpu(state, poses, records, count, block, frame = nul
  * @param {Uint32Array|null} texUpdates
  * @param {number} texCount
  * @param {{ encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
+ * @param {Uint32Array|null} [tintUpdates]
+ * @param {number} [tintCount]
  */
-export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0, frame = null) {
+export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0, frame = null,
+  tintUpdates = null, tintCount = 0) {
   const n = count > 0 ? count | 0 : 0;
   const nt = texUpdates !== null && texCount > 0 ? texCount | 0 : 0;
-  if (n === 0 && nt === 0) return;
+  const nw = tintUpdates !== null && tintCount > 0 ? tintCount | 0 : 0;
+  if (n === 0 && nt === 0 && nw === 0) return;
   const { device } = state;
   const queue = device.queue;
   state.rowUpdates = grow(state, state.rowUpdates, Math.max(n, 1) * GPU_KEYED_ROW_WORDS * 4, 'weed-statics-updates');
   state.texUpdates = grow(state, state.texUpdates, Math.max(nt, 1) * GPU_KEYED_TEX_WORDS * 4, 'weed-statics-tex-updates');
+  state.tintUpdates = grow(state, state.tintUpdates, Math.max(nw, 1) * GPU_KEYED_TINT_WORDS * 4, 'weed-statics-tint-updates');
   if (state.groupStatics !== statics) {
     state.groupStatics = statics;
     state.rowGroup = device.createBindGroup({
@@ -222,6 +250,14 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
         { binding: 2, resource: { buffer: state.texParams } },
       ],
     });
+    state.tintGroup = device.createBindGroup({
+      layout: state.tint.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: statics } },
+        { binding: 1, resource: { buffer: state.tintUpdates } },
+        { binding: 2, resource: { buffer: state.tintParams } },
+      ],
+    });
   }
   const c = state.count;
   if (n > 0) {
@@ -234,6 +270,11 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     c[0] = nt;
     queue.writeBuffer(state.texParams, 0, c.buffer, 0, 16);
   }
+  if (nw > 0) {
+    queue.writeBuffer(state.tintUpdates, 0, tintUpdates.buffer, tintUpdates.byteOffset, nw * GPU_KEYED_TINT_WORDS * 4);
+    c[0] = nw;
+    queue.writeBuffer(state.tintParams, 0, c.buffer, 0, 16);
+  }
   let shared = null;
   if (frame !== null) {
     const uses = state.uses;
@@ -242,6 +283,8 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     uses[2] = state.rowParams;
     uses[3] = state.texUpdates;
     uses[4] = state.texParams;
+    uses[5] = state.tintUpdates;
+    uses[6] = state.tintParams;
     shared = frame.encoderFor(uses);
   }
   const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-statics-scatter' });
@@ -255,6 +298,11 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     pass.setPipeline(state.tex);
     pass.setBindGroup(0, state.texGroup);
     pass.dispatchWorkgroups(Math.ceil(nt / WORKGROUP));
+  }
+  if (nw > 0) {
+    pass.setPipeline(state.tint);
+    pass.setBindGroup(0, state.tintGroup);
+    pass.dispatchWorkgroups(Math.ceil(nw / WORKGROUP));
   }
   pass.end();
   if (shared !== null) return;
