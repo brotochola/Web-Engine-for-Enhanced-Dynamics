@@ -30197,7 +30197,7 @@
       "id": "AU-8",
       "kind": "feature",
       "area": "audio",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Music that goes down by itself while another channel is loud, and comes back (quieterUnder); off unless asked for",
       "aliases": [
@@ -30207,7 +30207,9 @@
       "refs": [
         "AUDIO_PLAN.md#AU-8"
       ],
-      "records": [],
+      "records": [
+        "R-2607"
+      ],
       "result": "",
       "statusText": "Proposed 2026-12-11, not decided: the owner hears it first.",
       "next": "After AU-7."
@@ -54342,6 +54344,15 @@
       "title": "Low-pass per channel, closes as the camera zooms out",
       "verdict": "kept",
       "text": "Built and pushed. zoomedOutCutoffHz per channel (log steps from zoom 1 to 0.25), channel(name).cutoffHz at run time, lower wins; two-pole low-pass per bus before its compressor, skipped when open. Test: 12 kHz sine under a 500 Hz cutoff at zoom 0.25 falls under 5 % of its open peak. Suites node 4730, demos 223. Not measured in a scene: an open filter is skipped (no cost); a closed one is 2 multiply-adds a sample a bus."
+    },
+    {
+      "id": "R-2607",
+      "date": "2026-12-12",
+      "time": "21:41",
+      "timeFrom": "recorded",
+      "title": "Music that makes room, off unless asked",
+      "verdict": "kept",
+      "text": "Built and pushed, off unless a channel declares quieterUnder. Rendered 12 s (music at 0.5 under sfx): 4-5 s -24.7 -> -27.1 dBFS, 10-11 s -25.0 -> -25.5 (coming back). WAVs D:\\claude\\plans\\audio-2026-12-11\\au8-sin.wav, au8-con.wav for the owner's ear: the plan says he hears it before it stays."
     }
   ],
   "leads": [
