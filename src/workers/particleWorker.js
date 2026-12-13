@@ -569,6 +569,8 @@ class ParticleWorker extends AbstractWorker {
     // Navigation
     this.navEnabled = false;
     this.scratch = null;
+    // E-347: the walkability a rebuild builds, compared with the shared one before anything is invalidated.
+    this._walkBuild = new Uint8Array(0);
     // W14: navFlowfield.wasm on the navigation memory, bound with navigation.
     this._flowWasm = null;
     // E-213: the logic workers' nav request rings, drained at the start of each nav step.
@@ -1832,13 +1834,6 @@ class ParticleWorker extends AbstractWorker {
   rebuildWalkabilityFromIndices(entityIndices) {
     if (!this.scratch) return;
 
-    // Invalidate FIRST: clears all READY slots and bumps the version before
-    // walkability changes, so logic workers never sample flowfields computed
-    // against the OLD walkability while the NEW one is being written.
-    // Re-requests triggered by the cleared slots queue behind this handler
-    // (same thread) and compute on the fully rebuilt grid.
-    NavGrid.invalidate();
-
     const walkability = NavGrid.getWalkabilityArray();
     const cellSize = NavGrid._cellSize;
     const gridWidth = this.gridWidth;
@@ -1848,7 +1843,13 @@ class ParticleWorker extends AbstractWorker {
     const maxCol = gridWidth - 1;
     const maxRow = gridHeight - 1;
 
-    walkability.fill(1);
+    // E-347: built apart first. A scene that rebuilds on a timer (Predator every 300 frames) with the obstacles where
+    // they were finds the same walkability, and the flowfields and paths computed on it stay valid: invalidating them
+    // made every requester compute its field again.
+    const total = walkability.length;
+    if (this._walkBuild.length !== total) this._walkBuild = new Uint8Array(total);
+    const build = this._walkBuild;
+    build.fill(1);
 
     for (let i = 0; i < entityIndices.length; i++) {
       const idx = entityIndices[i];
@@ -1858,10 +1859,27 @@ class ParticleWorker extends AbstractWorker {
 
       for (let row = _cellRangeResult.minRow; row <= _cellRangeResult.maxRow; row++) {
         for (let col = _cellRangeResult.minCol; col <= _cellRangeResult.maxCol; col++) {
-          walkability[row * gridWidth + col] = 0;
+          build[row * gridWidth + col] = 0;
         }
       }
     }
+
+    let changed = false;
+    for (let c = 0; c < total; c++) {
+      if (build[c] !== walkability[c]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+
+    // Invalidate FIRST: clears all READY slots and bumps the version before
+    // walkability changes, so logic workers never sample flowfields computed
+    // against the OLD walkability while the NEW one is being written.
+    // Re-requests triggered by the cleared slots queue behind this handler
+    // (same thread) and compute on the fully rebuilt grid.
+    NavGrid.invalidate();
+    walkability.set(build);
 
     this.cachedFlowfieldsCount = 0;
     this.cachedPathsCount = 0;

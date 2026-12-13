@@ -831,7 +831,8 @@ export class NavGrid {
   /**
    * Request particle worker to rebuild walkability from entity indices
    * Can be called from any worker that has NavGrid initialized.
-   * This invalidates ALL cached flowfields and paths.
+   * When the walkability it builds differs from the current one, this invalidates ALL cached flowfields and paths;
+   * the same walkability keeps them (E-347).
    *
    * @param {number[]} entityIndices - Array of entity indices to mark as obstacles
    */
