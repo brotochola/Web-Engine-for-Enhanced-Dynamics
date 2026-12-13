@@ -236,18 +236,22 @@ export class PredatorScene extends WEED.Scene {
           volume: 0.7,
           pan: 0,
           maxVoices: 128,
+          // AU-7: the fight muffles as the camera rises (open at zoom 1, this at 0.25); the ui and the music stay clear.
+          zoomedOutCutoffHz: 1200,
           compressor: { threshold: 0.5, ratio: 15, attack: 0.000, release: 0.12 },
         },
         bullet_hits: {
           volume: 0.33,
           pan: 0,
           maxVoices: 32,
+          zoomedOutCutoffHz: 1200,
           compressor: { threshold: 0.5, ratio: 4, attack: 0.005, release: 0.12 },
         },
         voice: {
           volume: 0.7,
           pan: 0,
           maxVoices: 32,
+          zoomedOutCutoffHz: 1200,
           compressor: { threshold: 0.5, ratio: 6, attack: 0.01, release: 0.18 },
         },
         ui: {
@@ -260,6 +264,8 @@ export class PredatorScene extends WEED.Scene {
           volume: 0.7,
           pan: 0,
           maxVoices: 4,
+          // AU-8: the music makes room while the guns are loud.
+          quieterUnder: { channel: 'sfx', volume: 0.6 },
           compressor: { threshold: 1, ratio: 1, attack: 0.01, release: 0.15 },
         },
       },
