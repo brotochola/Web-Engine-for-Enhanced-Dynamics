@@ -164,3 +164,23 @@ test('slot rows or row words outside the memory, too few row words and tables th
   assert.ok(s.slotsShared.every((v) => v === -7));
   assert.ok(call({}) > 0);
 });
+
+test('E-203: a decoration\'s instance (row word 255 << 24 | slot) is left out by row and by slot, whatever its slot', async () => {
+  const s = await setupOpaqueRows({ n: 2000, kind: 'bunny', seed: 0xdec0, frames: 40 });
+  const words = new Uint32Array(s.rows.buffer, s.rows.byteOffset, 2000);
+  // Slots far past the queue's rows (a million planted): a read there would be outside every column.
+  for (let k = 0; k < 2000; k += 3) {
+    const w = (0xff000000 | (0xffffff - k)) >>> 0;
+    words[k] = w;
+    s.ownRows[k] = w;
+  }
+  const q = s.q;
+  for (const n of [1, 3, 4, 5, 64, 65, 1999, 2000]) {
+    const m = same(s, n, `${n} slots`);
+    for (let r = 0; r < m; r++) assert.notEqual(bits(s.out, m * 3)[r * 3] >>> 24, 255, `${n}: row ${r} is no decoration`);
+    const want = buildOpaqueKeyedSlots(s.ownRows, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
+    const got = opaqueKeyedSlotsWasm(s.pack, q, s.rows, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, null);
+    assert.equal(got, want, `${n}: slot rows`);
+    assert.ok(n < 4 || want > 0, `${n}: some rows stay`);
+  }
+});

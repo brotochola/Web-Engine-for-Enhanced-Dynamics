@@ -173,3 +173,27 @@ test('places hold in a 16-bit float from the middle of the view: a floor step of
   assert.ok(Math.abs(placeOf(0)) < 0.25 && Math.abs(placeOf(720)) < 0.25);
   assert.ok(placeOf(361) - placeOf(360) > 2 ** -13, `${placeOf(361) - placeOf(360)}`);
 });
+
+test('E-203: decorations drawn from the copy count in the zones by their own key, whatever their slot', () => {
+  const band = zSortBand(720);
+  const key = (y, z) => orderSortKey(spriteYSortKey(y, DECORATION_Y_SORT_SCALE), z, true, band);
+  const zones = new Float32Array(3);
+  // Sprites [y, zIndex] (rows 0..) and decorations [y] (slots far past the rows), merged in the painter's order.
+  const zonesOf = (sprites, decorations) => {
+    const sortKey = Float32Array.from(sprites, (s) => key(s[0], s[1]));
+    const decoKeys = new Float64Array(5000);
+    const items = sprites.map((s, row) => ({ key: sortKey[row], word: row }));
+    decorations.forEach((y, j) => {
+      const slot = 4000 + j;
+      decoKeys[slot] = y * DECORATION_Y_SORT_SCALE;
+      items.push({ key: Math.fround(decoKeys[slot]), word: (0xff000000 | slot) >>> 0 });
+    });
+    items.sort((a, b) => a.key - b.key);
+    const words = Uint32Array.from(items, (o) => o.word);
+    entityZones(zones, words, words.length, sortKey, band, decoKeys);
+    return [...zones];
+  };
+  assert.deepEqual(zonesOf([[10, 1], [300, -1]], [5, 50, 600]), [1, 4, 1], 'the decorations at zIndex 0, between');
+  assert.deepEqual(zonesOf([[10, -2]], [5, 50]), [1, 3, 1], 'over a sprite under 0, none over');
+  assert.deepEqual(zonesOf([], [5, 50]), [0, 2, 0], 'decorations alone');
+});

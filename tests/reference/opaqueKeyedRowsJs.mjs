@@ -30,6 +30,8 @@ export function buildOpaqueKeyedRows(rows, slots, n, alpha, texture, scaleX, sca
   const outBits = new Uint32Array(out.buffer, out.byteOffset, out.length);
   for (let k = n - 1; k >= 0; k--) {
     const row = rows[k];
+    // E-203: a decoration's instance (top byte 255) is no queue row: left out.
+    if (row >>> 24 === 255) continue;
     const i = row & 0xffffff;
     // packed_tint: (a clamped to [0, 1]) * 255 + 0.5, truncated; 255 for a at 254.5 / 255 and up (and past 1), not NaN.
     if (!(alpha[i] * 255 + 0.5 >= 255)) continue;
@@ -68,6 +70,7 @@ export function buildOpaqueKeyedSlots(rows, n, alpha, texture, scaleX, scaleY, t
   let sum = 0;
   let m = 0;
   for (let k = n - 1; k >= 0; k--) {
+    if (rows[k] >>> 24 === 255) continue;
     const i = rows[k] & 0xffffff;
     if (!(alpha[i] * 255 + 0.5 >= 255)) continue;
     const tex = texture[i];
