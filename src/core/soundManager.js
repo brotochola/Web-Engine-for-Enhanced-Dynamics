@@ -61,6 +61,8 @@ function pitchDrawInto(out, at) {
 const PLAY_F = new Float64Array(14);
 /** _writeEar's scratch: the ear's world point and three points the camera projects (the pan's two axes). */
 const EAR_F = new Float64Array(8);
+/** AU-6: a bus's word 2, bit 1: paused (bit 0 muted, bits 8.. its maxVoices). */
+const CHANNEL_PAUSED = 2;
 const INF = Infinity;
 
 /**
@@ -544,6 +546,22 @@ export class SoundManager {
     return typeof id === 'number' ? id : -1;
   }
 
+  /**
+   * AU-6: pause every channel but those named in `except` (a pause menu's music and clicks keep playing). A game's
+   * scene.pause() and Time.scale touch no sound: it calls this with them.
+   */
+  static pauseAll({ except = [] } = {}) {
+    const keep = Array.isArray(except) ? except : [except];
+    for (const name of this._channelNameToIndex.keys()) {
+      if (!keep.includes(name)) this.channel(name).pause();
+    }
+  }
+
+  /** AU-6: resume every channel. */
+  static resumeAll() {
+    for (const name of this._channelNameToIndex.keys()) this.channel(name).resume();
+  }
+
   /** Bus handle. volume, pan, and muted read and write the shared bus buffer. */
   static channel(name) {
     const key = typeof name === 'string' ? name : '';
@@ -804,6 +822,8 @@ export class SoundManager {
     f[0] = finalVolume;
     const i32 = this._i32;
     if (!i32 || (loop !== 1 && Atomics.load(SoundTable.contextStopped, 0) !== 0)) return -1;
+    const chI = this._channelI32;
+    if (chI && (chI[this.CHANNEL_HEADER + channelIndex * this.CHANNEL_STRIDE + 2] & CHANNEL_PAUSED) !== 0) return -1;
     if (sound >= 0 && !this._gateOpen(sound)) return -1;
     this._resolveRateRange();
     // AU-3: a sound with a place starts at a random moment of the next frame, so the plays of one frame do not all start
@@ -2012,6 +2032,29 @@ class AudioChannel {
     if (word < 0 || !i32) return;
     if (value) Atomics.or(i32, word + 2, 1);
     else Atomics.and(i32, word + 2, ~1);
+  }
+
+  /**
+   * AU-6: pause the channel. Its voices fade out in about 10 ms and keep their place in the recording; a play on it
+   * returns -1 until resume() (a kept one would burst at the resume).
+   */
+  pause() {
+    const word = SoundManager._channelWord(this.name);
+    const i32 = SoundManager._channelI32;
+    if (word >= 0 && i32) Atomics.or(i32, word + 2, CHANNEL_PAUSED);
+  }
+
+  /** AU-6: its voices fade back in where they were. */
+  resume() {
+    const word = SoundManager._channelWord(this.name);
+    const i32 = SoundManager._channelI32;
+    if (word >= 0 && i32) Atomics.and(i32, word + 2, ~CHANNEL_PAUSED);
+  }
+
+  get paused() {
+    const word = SoundManager._channelWord(this.name);
+    const i32 = SoundManager._channelI32;
+    return word >= 0 && !!i32 && (i32[word + 2] & CHANNEL_PAUSED) !== 0;
   }
 
   /** Linear compressor gain for this bus. 1 = the envelope is not cutting. */

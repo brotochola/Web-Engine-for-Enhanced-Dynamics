@@ -1191,3 +1191,6 @@ Before it:
   the camera every audio block, not only when it starts; a followed entity's place is read by the mixer from shared
   memory (no logic work). Every stop fades out in one block (2.7 ms) instead of cutting (a click). A loop out of earshot
   keeps its voice and sounds when the camera arrives; before, `play` returned -1 for it.
+- **Pause and resume** (AU-6). `SoundManager.pauseAll({ except })`, `resumeAll()`, and `pause()`, `resume()`, `paused` on
+  a channel. A paused voice fades out in about 10 ms and keeps its place in the recording; a play on a paused channel
+  returns -1.

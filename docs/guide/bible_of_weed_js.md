@@ -3003,10 +3003,20 @@ const sfx = WEED.SoundManager.channel('sfx');
 sfx.volume = 0.5;
 sfx.pan = -0.3;
 sfx.muted = true;
+sfx.pause();                         // its voices fade out in ~10 ms and keep their place; sfx.resume() brings them back
 sfx.reduction;                       // compressor gain on this bus, 1 = not cutting
 WEED.SoundManager.listChannels();    // ['sfx', 'music']
 WEED.SoundManager.getMasterReduction();
 ```
+
+A pause menu pauses the sound itself: `scene.pause()` and `Time.scale` touch no sound.
+
+```javascript
+WEED.SoundManager.pauseAll({ except: ['music', 'ui'] }); // the menu's music and clicks keep playing
+WEED.SoundManager.resumeAll();
+```
+
+A play on a paused channel returns -1 (one kept for later would burst at the resume).
 
 ---
 

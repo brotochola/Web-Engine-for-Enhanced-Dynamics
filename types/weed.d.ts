@@ -1062,6 +1062,11 @@ export interface AudioChannel {
   muted: boolean;
   /** The bus compressor's linear gain; 1 = not cutting. */
   readonly reduction: number;
+  /** Fade its voices out (about 10 ms), keeping their place; a play on it returns -1 until resume(). */
+  pause(): void;
+  /** Fade its voices back in where they were. */
+  resume(): void;
+  readonly paused: boolean;
 }
 
 export interface AdobeAnimClipBounds {
@@ -4293,6 +4298,9 @@ export declare class SoundManager {
   static stop(name: string): void;
   /** Fade out every voice. */
   static stopAll(): void;
+  /** Pause every channel but those in `except` (a pause menu's music). scene.pause() and Time.scale touch no sound. */
+  static pauseAll(options?: { except?: string | string[] }): void;
+  static resumeAll(): void;
   /** Fade out one voice. A voice whose sound has ended (its slot plays another since) does nothing, here and below. */
   static stopVoice(voice: number): void;
   /** The voice follows the entity (its Transform x, y, z, every audio block). When the entity despawns, a loop fades out. */

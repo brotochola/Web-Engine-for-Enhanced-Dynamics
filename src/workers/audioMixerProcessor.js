@@ -40,6 +40,9 @@ var releasedI32 = null;
 
 var EAR_WORDS = 8;
 var VOICE_STRIDE = 10;
+// AU-6: a bus's word 2, bit 1: paused. Its voices fade out over PAUSE_FADE_S and keep their place.
+var CH_PAUSED = 2;
+var PAUSE_FADE_S = 0.01;
 var VOICE_SPATIAL = 1;
 var VOICE_STOPPING = 2;
 var VOICE_FOLLOW = 4;
@@ -253,6 +256,9 @@ class MixerProcessor extends AudioWorkletProcessor {
     this._gR = new Float32Array(0);
     this._seen = new Int32Array(0);
     this._panOut = new Float32Array(1);
+    // AU-6, per bus: the pause fade at the block's start and end (1: playing, 0: paused through).
+    this._pauseEnv = new Float32Array(BUS_N).fill(1);
+    this._pauseFrom = new Float32Array(BUS_N).fill(1);
     this._voiceBase = 0;
     this._earBase = 0;
     // A followed entity's place and generation (the page's Transform and spawn generations), or null.
@@ -380,9 +386,17 @@ class MixerProcessor extends AudioWorkletProcessor {
     else if (buses > BUS_N) buses = BUS_N;
     var pickCount = this._pickCount;
     pickCount.fill(0);
+    var pauseStep = frames / (sampleRate * PAUSE_FADE_S);
+    var pauseEnv = this._pauseEnv;
+    var pauseFrom = this._pauseFrom;
     for (var bus = 0; bus < buses; bus++) {
       this._busL[bus].fill(0, 0, frames);
       this._busR[bus].fill(0, 0, frames);
+      var pe = pauseEnv[bus];
+      pauseFrom[bus] = pe;
+      if (chI[CH_HEADER + bus * CH_STRIDE + 2] & CH_PAUSED) pe = pe > pauseStep ? pe - pauseStep : 0;
+      else pe = pe < 1 - pauseStep ? pe + pauseStep : 1;
+      pauseEnv[bus] = pe;
     }
 
     var activeN = 0;
@@ -401,9 +415,14 @@ class MixerProcessor extends AudioWorkletProcessor {
         releaseVoice(i32, f32, b);
         continue;
       }
-      active[activeN++] = s;
       var voiceBus = i32[b + 7] & 255;
       if (voiceBus < 0 || voiceBus >= buses) voiceBus = 0;
+      // AU-6: paused through: the voice keeps its place and is not mixed; a stop there needs no fade.
+      if (pauseEnv[voiceBus] === 0 && pauseFrom[voiceBus] === 0) {
+        if (vb !== 0 && (i32[vb + s * VOICE_STRIDE + 1] & VOICE_STOPPING) !== 0) releaseVoice(i32, f32, b);
+        continue;
+      }
+      active[activeN++] = s;
       var cb = CH_HEADER + voiceBus * CH_STRIDE;
       var cVol = chF[cb];
       var tv = f32[b + 4];
@@ -494,6 +513,13 @@ class MixerProcessor extends AudioWorkletProcessor {
       }
       this._gL[s] = endL;
       this._gR[s] = endR;
+      // AU-6: the bus's pause fade on top.
+      var p0 = pauseFrom[voiceBus];
+      var p1 = pauseEnv[voiceBus];
+      startL *= p0;
+      startR *= p0;
+      endL *= p1;
+      endR *= p1;
       mixVoice(
         i32, f32, b, asset, pitch, loop,
         startL, startR, (endL - startL) / frames, (endR - startR) / frames,

@@ -235,3 +235,28 @@ test('AU-5: setVoiceVolume and setVoicePitch change a playing voice', () => {
   const cursor = SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6];
   assert.equal(cursor, BLOCK + 2 * BLOCK, 'twice as fast');
 });
+
+test('AU-6: a paused channel fades out in about 10 ms, keeps its voices where they were, refuses plays, and fades back in', () => {
+  const { id, bus, run } = boot();
+  SoundManager.configureChannels({ sfx: { volume: 1, pan: 0, maxVoices: 8 }, ui: { volume: 1, pan: 0, maxVoices: 8 } });
+  const sfx = SoundManager._resolveChannel('sfx');
+  const voice = playTone(id, sfx);
+  const full = run().L[BLOCK - 1];
+  SoundManager.pauseAll({ except: ['ui'] });
+  assert.equal(SoundManager.channel('sfx').paused, true);
+  assert.equal(SoundManager.channel('ui').paused, false);
+  assert.equal(playTone(id, sfx, { loop: 0 }), -1, 'no play on a paused channel');
+  const first = run().L;
+  assert.ok(first[BLOCK - 1] < full && first[BLOCK - 1] > 0, 'fading, not cut');
+  for (let k = 0; k < 4; k++) run();
+  const cursorAt = () => SoundManager._f32[SoundManager.HEADER_SIZE + (voice & 8191) * SoundManager.SLOT_SIZE + 6];
+  const kept = cursorAt();
+  assert.ok(run().L.every((v) => v === 0), 'silent once paused');
+  assert.equal(cursorAt(), kept, 'its place kept');
+  SoundManager.resumeAll();
+  const back = run().L;
+  assert.ok(back[0] < full * 0.5 && back[BLOCK - 1] > 0, 'fading back in');
+  for (let k = 0; k < 4; k++) run();
+  assert.ok(Math.abs(run().L[BLOCK - 1] - full) < 1e-3, 'full again');
+  void bus;
+});
