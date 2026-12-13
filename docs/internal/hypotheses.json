@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -11093,7 +11093,7 @@
     {
       "id": "DX-ADDBOX",
       "title": "VolumeShadowCaster.addBox: a setBox that adds a box instead of replacing the volume",
-      "status": "blocked",
+      "status": "kept",
       "statusText": "nice to have (owner, 2026-11-10): a feature, not speed; waits until a game asks for it; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-10",
       "result": "",
@@ -11109,7 +11109,8 @@
       ],
       "records": [
         "R-0853",
-        "R-1890"
+        "R-1890",
+        "R-2617"
       ]
     },
     {
@@ -54447,6 +54448,15 @@
       "title": "Not measured: emissiveStressScene is gone",
       "verdict": "note",
       "text": "Could not be measured as asked: emissiveStressScene is no longer in the repo (the stress scene E-457 and this row were measured in). Left parked; measuring it needs a sheet-glow stress scene first."
+    },
+    {
+      "id": "R-2617",
+      "date": "2026-12-13",
+      "time": "01:15",
+      "timeFrom": "recorded",
+      "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
+      "verdict": "kept",
+      "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
     }
   ],
   "leads": [
