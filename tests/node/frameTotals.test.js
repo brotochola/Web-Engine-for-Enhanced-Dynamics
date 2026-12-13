@@ -16,15 +16,15 @@ import {
   HIST_BIN_MS,
   HIST_CEILING_MS,
   SLOT_BYTES,
-  formatHistMs,
   FRAME_TOTALS_BYTES,
   createFrameTotalsBuffer,
   bindFrameTotals,
   addFrame,
   readTotals,
   setWaitTotals,
-  totalsWindow,
 } from '../../src/util/frameTotals.js';
+import * as windowModule from '../bench/frameTotalsWindow.mjs';
+import { formatHistMs, totalsWindow } from '../bench/frameTotalsWindow.mjs';
 import { WAIT_OVERRUN_SLACK_MS, noteWaitEnd, waitTotals } from '../../src/util/waitMeter.js';
 import { SLOT_COUNT, frameClockSlot } from '../../src/util/frameClock.js';
 import { PRE_RENDER_STATS, SPATIAL_STATS } from '../../src/util/workersUtils.js';
@@ -242,4 +242,10 @@ test('the base worker\'s frame loop feeds the totals with the step it publishes'
   assert.ok(win.stepMs >= 0.3, `step ${win.stepMs}`);
   // The totals hold the doubles the Float32 stats slot rounds.
   assert.ok(Math.abs(win.stepMs - published / 20) < 1e-3, `${win.stepMs} vs ${published / 20}`);
+});
+
+test("the benches' window module writes the histogram as frameTotals.js lays it out", () => {
+  assert.equal(windowModule.HIST_BINS, HIST_BINS);
+  assert.equal(windowModule.HIST_BIN_MS, HIST_BIN_MS);
+  assert.equal(windowModule.HIST_CEILING_MS, HIST_CEILING_MS);
 });

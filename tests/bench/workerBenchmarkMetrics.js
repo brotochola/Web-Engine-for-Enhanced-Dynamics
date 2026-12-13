@@ -9,6 +9,7 @@ import {
   createMultiWorkerStatsReaderArray,
 } from '../../src/util/workersUtils.js';
 import { frameClockSlot } from '../../src/util/frameClock.js';
+import { totalsWindow } from './frameTotalsWindow.mjs';
 
 const FRAME_RATE_STRIDE_FLOATS = 16;
 
@@ -216,8 +217,8 @@ export function createWorkerBenchmarkReader(scene, { frameTotals = null } = {}) 
 
   return {
     sceneName,
-    /** Diffs two snapshots' totals of one worker (frameTotals.totalsWindow), or null without the buffer. */
-    totalsWindow: totalsView ? frameTotals.totalsWindow : null,
+    /** Diffs two snapshots' totals of one worker (frameTotalsWindow.mjs totalsWindow), or null without the buffer. */
+    totalsWindow: totalsView ? totalsWindow : null,
     workerLayout: workerReaders.map(({ id, type, workerIndex, frameRateIndex }) => ({
       id,
       type,
