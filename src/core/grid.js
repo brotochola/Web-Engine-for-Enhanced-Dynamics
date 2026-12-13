@@ -40,7 +40,7 @@ const DEFAULT_MAX_NEIGHBORS = SPATIAL_DEFAULTS.maxNeighbors; // Max neighbors pe
  * Grid - Static class for row-based spatial partitioning
  *
  * ROW OWNERSHIP MODEL:
- * - Worker i owns row blocks where: floor(row / rowsPerBlock) % totalWorkers === workerId
+ * - Each worker owns one contiguous range of rows, its edges moved to split the work (E-586, spatialOwnership.js)
  * - Each worker rebuilds its own rows and computes neighbors for entities in those rows
  * - Workers can READ any cell/neighbor but only WRITE to owned data
  * - No synchronization needed - row ownership prevents all races
@@ -65,7 +65,7 @@ export class Grid {
   static totalCells = 0;
   static maxEntitiesPerCell = SPATIAL_DEFAULTS.maxEntitiesPerCell; // Configured from scene
   static maxNeighbors = SPATIAL_DEFAULTS.maxNeighbors; // Configured from scene
-  static rowsPerBlock = SPATIAL_DEFAULTS.rowsPerBlock; // Default to 1 (interleaved)
+  static rowsPerBlock = SPATIAL_DEFAULTS.rowsPerBlock; // The granularity of the spatial workers' ranges' edges
 
   // Computed from maxEntitiesPerCell (set during initialize)
   static cellByteSize = 0; // Bytes per cell

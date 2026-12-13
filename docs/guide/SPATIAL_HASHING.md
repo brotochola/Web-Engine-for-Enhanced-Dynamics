@@ -10,7 +10,8 @@ Implementation: `src/workers/spatialWorker.js`, `src/core/grid.js`. High-level w
 
 Multiple spatial workers cooperate on one logical grid **without** double-buffering the grid or neighbor arrays:
 
-- Each worker **owns** a set of **grid rows** (derived from `rowsPerBlock` and `totalSpatialWorkers`).
+- Each worker **owns** one contiguous range of **grid rows**. The ranges start as an even split; every 30 frames the
+  first worker moves their edges (on multiples of `rowsPerBlock`) so each worker's frames take about as long.
 - A worker may **read** any cell; it **writes** only cells in its owned rows and neighbor rows for entities it is responsible for.
 - **No locks** on the grid: ownership guarantees non-overlapping writes.
 
