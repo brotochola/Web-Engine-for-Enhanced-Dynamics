@@ -130,7 +130,7 @@ async function main() {
       continue;
     }
     const j = judgeRun(res.report);
-    points.push({ load, entities: def.entities(load), workers: j.workers.map((w) => ({ id: w.id, meanMs: w.meanMs })) });
+    points.push({ load, entities: def.entities(load), workers: j.workers.map((w) => ({ id: w.id, meanMs: w.meanMs, frames: w.frames })) });
   }
   if (points.length < 2) throw new Error('fewer than two loads ran');
   const curve = scalingCurve(points, { knee: Number(args.knee ?? 1.5) });
