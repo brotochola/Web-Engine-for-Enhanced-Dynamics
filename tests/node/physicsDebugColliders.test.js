@@ -152,3 +152,36 @@ test('collider debug uses Transform when pose SAB is still zeros', () => {
   assert.equal(out.x, 12);
   assert.equal(out.y, 34);
 });
+
+// N-303: velocity and acceleration draw through one vector stroke; the paths stay as they were.
+test('velocity and acceleration vectors: one segment an entity, scaled, capped at 80 px, none under 0.01', () => {
+  initSoA();
+  const dbg = new PhysicsDebugRenderer();
+  Transform.active[1] = 1;
+  Transform.active[2] = 1;
+  Transform.x[1] = 10;
+  Transform.y[1] = 20;
+  Transform.x[2] = 30;
+  RigidBody.vx = new Float32Array(N);
+  RigidBody.vy = new Float32Array(N);
+  RigidBody.ax = new Float32Array(N);
+  RigidBody.ay = new Float32Array(N);
+  RigidBody.vx[0] = 100; // 100 * 0.05 = 5 px
+  RigidBody.vy[1] = -4000; // 200 px, capped to 80
+  RigidBody.vx[2] = 0.005; // under 0.01: none
+  RigidBody.ax[0] = 0.25; // 0.25 * 50 = 12.5 px
+  RigidBody.ay[1] = 0.125;
+  const canvas = { width: 400, height: 400 };
+  const camera = { x: 0, y: 0 };
+  const vel = mockCtx();
+  vel.setLineDash = () => {};
+  dbg.drawVelocityVectors(vel, canvas, camera, 1, null, null);
+  assert.deepEqual(vel.points, [0, 0, 5, 0, 10, 20, 10, -60]);
+  assert.equal(vel.strokeStyle, 'rgba(0, 136, 255, 0.9)');
+  const acc = mockCtx();
+  acc.setLineDash = () => {};
+  dbg.drawAccelerationVectors(acc, canvas, camera, 1, null, null);
+  assert.deepEqual(acc.points, [0, 0, 12.5, 0, 10, 20, 10, 26.25]);
+  assert.equal(acc.strokeStyle, 'rgba(255, 0, 68, 0.9)');
+  assert.equal(acc.lineWidth, 2);
+});
