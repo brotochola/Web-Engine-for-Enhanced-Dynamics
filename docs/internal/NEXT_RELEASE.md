@@ -98,6 +98,9 @@ In the next release (since v0.18.0):
 - **`ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })`** (DX-GPFOLLOW): a
   preset emitted from an entity every frame with no call from the game (a trail, exhaust, a smoking wreck), until the
   entity despawns; `unfollow(handle)` and `setFollowRate(handle, rate)`. Nothing a game had changes.
+- **An `isometricPrism` sheet drawn for another camera warns at load** (N-570): its pictures' square front corners give the
+  `floorScaleY` they were drawn for; more than 15 % from the camera they are read with (the sheet's `artCamera`, else the
+  scene's), the sheet warns once with the number read. Nothing else changes: the warning names the `artCamera` to write.
 - **`collider.fitToFootprint()`** (DX-FOOTCOLLIDER): the collider from the footprint a picture shows (a sheet with
   `isometricPrism: true`, or a render's `meta.footprints`), one convex polygon under the drawing, on the floor of the camera
   it was drawn for. A building's collider was typed by hand, or `fitToSprite`'s box of the whole picture. An atlas baked
