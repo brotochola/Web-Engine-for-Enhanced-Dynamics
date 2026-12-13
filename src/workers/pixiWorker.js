@@ -64,6 +64,9 @@ import {
 } from '../render/renderViews.js';
 import { LIGHT_EDGES_DUAL_BLEND, wallEdgesWanted } from '../render/lightEdges.js';
 import { additiveFragGlsl } from '../render/shaderVariants.js';
+import {
+  ENGINE_SHADERS_GLSL, ENGINE_SHADERS_WGSL, PARTICLE_SHADERS_GLSL, PARTICLE_SHADERS_WGSL,
+} from '../render/engineShaderFiles.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
   GPU_HDR_SPRITE,
@@ -232,6 +235,13 @@ function fetchEngineShader(path) {
     if (!String(s).trim()) throw errorShaderFetchFailed(name, path, 'empty');
     return withShaderChunks(shaderSourceLf(s));
   });
+}
+
+/** N-303 CR-17: fetches each `[key, file]` of an engineShaderFiles.js table into `sh[key]`. */
+function fetchShadersInto(sh, files) {
+  return Promise.all(files.map(([key, file]) => fetchEngineShader('/src/shaders/' + file).then((src) => {
+    sh[key] = src;
+  })));
 }
 
 /**
@@ -3867,124 +3877,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
    * N-303 CR-14: the additive variant is made from its base as it arrives (shaderVariants.js).
    */
   _fetchEngineShaders() {
-    this._engineShaders = {};
-    const sh = this._engineShaders;
-    const shaderFetches = [];
-    if (this._useWebGpu) {
-      shaderFetches.push(
-        fetchEngineShader('/src/shaders/instancedSprite.wgsl').then((s) => {
-          sh.sprite = s;
-        }),
-        fetchEngineShader('/src/shaders/instancedSpriteShadow.wgsl').then((s) => {
-          sh.shadowWgsl = s;
-        }),
-        fetchEngineShader('/src/shaders/lfSplat.wgsl').then((s) => {
-          sh.lfSplat = s;
-        }),
-        fetchEngineShader('/src/shaders/lfLightSplat.wgsl').then((s) => {
-          sh.lfLightSplat = s;
-        }),
-        fetchEngineShader('/src/shaders/fullscreenLook.vert.wgsl').then((s) => {
-          sh.lookVert = s;
-        }),
-        fetchEngineShader('/src/shaders/lightingBasic.wgsl').then((s) => {
-          sh.lightingFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/colliderFill.wgsl').then((s) => {
-          sh.colliderFill = s;
-        }),
-        fetchEngineShader('/src/shaders/meshUvFill.wgsl').then((s) => {
-          sh.meshUvFill = s;
-        }),
-        fetchEngineShader('/src/shaders/tilemapGid.wgsl').then((s) => {
-          sh.tilemapGid = s;
-        }),
-        // DX-FLOORNORMALS: a tilemap's relief for the floor normal target.
-        fetchEngineShader('/src/shaders/tilemapGidNormal.wgsl').then((s) => {
-          sh.tilemapGidNormal = s;
-        }),
-        // DX-FLOORNORMALS: a tiling or static layer's picture's relief for it.
-        fetchEngineShader('/src/shaders/floorPictureNormal.wgsl').then((s) => {
-          sh.floorPictureNormal = s;
-        }),
-        fetchEngineShader('/src/shaders/decalTile.wgsl').then((s) => {
-          sh.decalTile = s;
-        })
-      );
-    } else {
-      shaderFetches.push(
-        fetchEngineShader('/src/shaders/instancedSprite.vert.glsl').then((s) => {
-          sh.spriteVert = s;
-        }),
-        fetchEngineShader('/src/shaders/instancedSpriteShadow.vert.glsl').then((s) => {
-          sh.shadowVert = s;
-        }),
-        fetchEngineShader('/src/shaders/instancedSprite.frag.glsl').then((s) => {
-          sh.spriteFrag = s;
-          sh.spriteFragAdd = additiveFragGlsl(s);
-        }),
-        fetchEngineShader('/src/shaders/lfSplat.vert.glsl').then((s) => {
-          sh.lfSplatVert = s;
-        }),
-        fetchEngineShader('/src/shaders/lfSplat.frag.glsl').then((s) => {
-          sh.lfSplatFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/lfLightSplat.vert.glsl').then((s) => {
-          sh.lfLightSplatVert = s;
-        }),
-        fetchEngineShader('/src/shaders/lfLightSplat.frag.glsl').then((s) => {
-          sh.lfLightSplatFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/fullscreenLook.vert.glsl').then((s) => {
-          sh.lookVert = s;
-        }),
-        fetchEngineShader('/src/shaders/faceMap.frag.glsl').then((s) => {
-          sh.faceFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/sunShadowMap.frag.glsl').then((s) => {
-          sh.sunMapFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/lightingBasic.frag.glsl').then((s) => {
-          sh.lightingFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/colliderFill.vert.glsl').then((s) => {
-          sh.colliderFillVert = s;
-        }),
-        fetchEngineShader('/src/shaders/colliderFill.frag.glsl').then((s) => {
-          sh.colliderFillFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/meshUvFill.vert.glsl').then((s) => {
-          sh.meshUvFillVert = s;
-        }),
-        fetchEngineShader('/src/shaders/meshUvFill.frag.glsl').then((s) => {
-          sh.meshUvFillFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/tilemapGid.vert.glsl').then((s) => {
-          sh.tilemapGidVert = s;
-        }),
-        fetchEngineShader('/src/shaders/tilemapGid.frag.glsl').then((s) => {
-          sh.tilemapGidFrag = s;
-        }),
-        // DX-FLOORNORMALS: a tilemap's relief for the floor normal target.
-        fetchEngineShader('/src/shaders/tilemapGidNormal.frag.glsl').then((s) => {
-          sh.tilemapGidNormalFrag = s;
-        }),
-        // DX-FLOORNORMALS: a tiling or static layer's picture's relief for it.
-        fetchEngineShader('/src/shaders/floorPictureNormal.vert.glsl').then((s) => {
-          sh.floorPictureNormalVert = s;
-        }),
-        fetchEngineShader('/src/shaders/floorPictureNormal.frag.glsl').then((s) => {
-          sh.floorPictureNormalFrag = s;
-        }),
-        fetchEngineShader('/src/shaders/decalTile.vert.glsl').then((s) => {
-          sh.decalTileVert = s;
-        }),
-        fetchEngineShader('/src/shaders/decalTile.frag.glsl').then((s) => {
-          sh.decalTileFrag = s;
-        })
-      );
-    }
-    return Promise.all(shaderFetches);
+    const sh = (this._engineShaders = {});
+    if (this._useWebGpu) return fetchShadersInto(sh, ENGINE_SHADERS_WGSL);
+    return fetchShadersInto(sh, ENGINE_SHADERS_GLSL).then(() => {
+      sh.spriteFragAdd = additiveFragGlsl(sh.spriteFrag);
+    });
   }
 
   /**
@@ -4037,31 +3934,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
    * scene that has one.
    */
   async _fetchParticleShaders(data) {
+    if (!data.gpuParticles?.layers?.length) return;
     const sh = this._engineShaders;
-    const shaderFetches = [];
-    // GPU particle layers (LAYER_KIND.PARTICLES): their programs, only in a scene that has one.
-    if (data.gpuParticles?.layers?.length) {
-      if (this._useWebGpu) {
-        shaderFetches.push(
-          fetchEngineShader('/src/shaders/gpuParticle.wgsl').then((s) => {
-            sh.gpuParticle = s;
-          })
-        );
-      } else {
-        shaderFetches.push(
-          fetchEngineShader('/src/shaders/gpuParticle.vert.glsl').then((s) => {
-            sh.gpuParticleVert = s;
-          }),
-          fetchEngineShader('/src/shaders/gpuParticle.frag.glsl').then((s) => {
-            sh.gpuParticleFrag = s;
-            sh.gpuParticleFragAdd = additiveFragGlsl(s);
-          })
-        );
-      }
-      await Promise.all(shaderFetches);
-      if (this.atlasScaleMode === 'nearest') applyParticleSnap(sh, this._useWebGpu, this.pixelSnapCorners);
-      loadMark('particle shaders fetched');
-    }
+    await fetchShadersInto(sh, this._useWebGpu ? PARTICLE_SHADERS_WGSL : PARTICLE_SHADERS_GLSL);
+    if (!this._useWebGpu) sh.gpuParticleFragAdd = additiveFragGlsl(sh.gpuParticleFrag);
+    if (this.atlasScaleMode === 'nearest') applyParticleSnap(sh, this._useWebGpu, this.pixelSnapCorners);
+    loadMark('particle shaders fetched');
   }
 
   /**

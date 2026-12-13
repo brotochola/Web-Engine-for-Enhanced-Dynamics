@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { ENGINE_SHADERS_GLSL, ENGINE_SHADERS_WGSL } from '../../src/render/engineShaderFiles.js';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(dir, '../../src/render/instancedSpriteBatch.js'), 'utf8');
@@ -181,9 +182,9 @@ test('lighting GLSL loop bound is MAX_LIGHTS token', () => {
   assert.doesNotMatch(lighting, /\$\{this\.maxLights\}/);
   // N-256 PW-6: the light pass is src/render/pixi/lighting.js's.
   assert.match(readFileSync(join(dir, '../../src/render/pixi/lighting.js'), 'utf8'), /\/MAX_LIGHTS\/g/);
-  assert.match(pixiSrc, /lightingBasic\.frag\.glsl/);
-  assert.match(pixiSrc, /instancedSprite\.wgsl/);
-  assert.match(pixiSrc, /instancedSprite\.vert\.glsl/);
+  // N-303 CR-17: the renderer fetches them from engineShaderFiles.js's tables (bundleEngineShaders.test.js).
+  const fetched = [...ENGINE_SHADERS_GLSL, ...ENGINE_SHADERS_WGSL].map(([, file]) => file);
+  for (const file of ['lightingBasic.frag.glsl', 'instancedSprite.wgsl', 'instancedSprite.vert.glsl']) assert.ok(fetched.includes(file), file);
 });
 
 test('lighting WGSL reconstructs world from framebuffer Y without flip', () => {
