@@ -1,6 +1,5 @@
-import { resetSpriteLookups } from '../components/spriteRenderer.js';
 import { debugWorkerLog } from './debugLog.js';
-import { clearEntityTypes } from '../core/entityTypes.js';
+import { resetEngineModules } from './engineModuleReset.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
 import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
@@ -21,7 +20,6 @@ import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '..
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
-import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
@@ -29,13 +27,11 @@ import { LightOccluder } from '../components/lightOccluder.js';
 import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { Grab } from '../components/grab.js';
-import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { DebugFlags } from '../core/debug/debugFlags.js';
 import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
 import Keyboard from '../core/keyboard.js';
-import { Flash } from '../core/flash.js';
 import { Camera } from '../core/camera.js';
 import { cameraHeightScaleY } from './cameraView.js';
 import { CLOCK_BYTES, Time } from '../core/timeScale.js';
@@ -53,7 +49,6 @@ import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
 import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
-import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
@@ -64,7 +59,6 @@ import {
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
 import { Grid } from '../core/grid.js';
-import { Ray } from '../core/ray.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
 import {
   RENDERER_STATS,
@@ -88,7 +82,6 @@ import { createMeshMemory, meshLayerCapacities, meshLayerIds } from './meshMemor
 import { SoundManager } from '../core/soundManager.js';
 import { Query } from '../core/query.js';
 import { SharedResource } from '../core/sharedResource.js';
-import { customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
 import {
@@ -103,11 +96,10 @@ import {
   BODY_DIRTY,
   bindBodySyncBuffers,
 } from '../box2d/box2dBodySync.js';
-import { bindCommandRing } from '../box2d/box2dCommandRing.js';
 import { bindStaticSceneryGen, bindStaticTypes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
 import { createListUpdateRings } from './listUpdateRing.js';
-import { poolExhaustionBytes, bindPoolExhaustion, unbindPoolExhaustion } from './poolExhaustion.js';
+import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
 import { impactRingBytes } from './impactRing.js';
 import { createPublishedList } from './publishedList.js';
@@ -1580,32 +1572,12 @@ function initializeSharedResourceBuffers(scene) {
 
 export function teardownSceneSharedState(scene) {
   scene._sceneLayersReady = false;
-  GpuParticles.reset();
   SoundManager.reset();
   if (scene.loadedAudioNames) scene.loadedAudioNames.length = 0;
 
   scene.keyboard = {};
-  Keyboard.initialize(null, null);
 
-  // A game's component class outlives the scene; its id does not: the next scene numbers its own from 0.
-  for (const pool of Object.values(scene.componentPools || {})) pool.ComponentClass.componentId = null;
-
-  for (const registration of scene.registeredClasses) {
-    const EntityClass = registration.class;
-    if (EntityClass.instances) EntityClass.instances = [];
-    EntityClass.poolSize = 0;
-    EntityClass.freeList = null;
-    EntityClass.freeListTop = null;
-    EntityClass._activeList = null;
-    EntityClass.entityIndices = null;
-    EntityClass.startIndex = undefined;
-    EntityClass.endIndex = undefined;
-    EntityClass.entityType = undefined;
-    if (EntityClass.sharedBuffer !== undefined) EntityClass.sharedBuffer = null;
-  }
-
-  GameObject.classByType.length = 0;
-  clearEntityTypes();
+  // The scene's shared flags and lists, cleared while the components' views still point at them.
   clearActiveFlags(Transform.active, scene.totalEntityCount);
   clearActiveFlags(RigidBody.active, scene.totalEntityCount);
   clearActiveFlags(Collider.active, scene.totalEntityCount);
@@ -1640,72 +1612,15 @@ export function teardownSceneSharedState(scene) {
     clearActiveFlags(BulletComponent.active, scene.config.bullet.maxBullets);
   }
 
-  Mouse.reset();
+  // SST-9: the module state, as a kept worker clears its own (engineModuleReset.js).
+  resetEngineModules(
+    scene.registeredClasses.map((registration) => registration.class),
+    Object.values(scene.componentPools || {}).map((pool) => pool.ComponentClass),
+    scene.rng,
+  );
 
-  if (scene.config.lighting.maxFlashes > 0 && Flash.instances) {
-    Flash.instances = [];
-  }
-
-  if (globalThis.rng === scene.rng) {
-    globalThis.rng = null;
-  }
-
-  bindSpawnCommandRing(null);
-  bindEntityIdWidth(16);
-  GameObject.activeEntitiesData = null;
-  GameObject.forceProcessOnLogicWorker = null;
-  Messages.pins = null;
-  GameObject.entityTypeHasForcedLogicWorker = null;
-  GameObject.entityTypeForcedLogicWorkerCount = null;
-  bindBodySyncBuffers(null);
-  bindCommandRing(null); // it holds Transform.life
-  bindStaticSceneryGen(null);
-  bindStaticTypes(null);
-  GameObject.instances = [];
-  resetSpriteLookups();
-
-  Sun.unbind();
-
-  Camera._reset();
-  Time.unbind();
-  Tween.unbind();
-  unbindPoolExhaustion();
-  Messages.unbind();
-  customWorkerRoutes.unbind();
-  Mouse._data = null;
-  Gamepad.initialize(null);
-  Ray.debugFlags = null;
-  Ray.debugBuffer = null;
-  NavGrid.reset();
-  Grid.reset();
-  Joint.reset();
-  ColliderFixture.reset();
-  TileMap.reset();
-  Decal.bindStampRing(null);
-  Decal.bindStampApply(null);
-  Decal.bindAtlas(null);
-  LiquidFun.unbindSabs();
-  DecorationPool.reset();
-  BulletPool.reset();
-  // Releases the _postToRenderer closure (would otherwise retain the
-  // terminated renderer Worker), resolves pending background promises,
-  // and drops SAB-backed config/uniform views from the previous scene.
-  Layer.reset();
-  SharedResource.resetAll();
   if (scene.sharedResourceRegs) scene.sharedResourceRegs = [];
-  SpriteSheetRegistry.clearForSceneUnload();
-  AdobeAnimRegistry.clearForSceneUnload();
-
   scene.registeredClasses = [];
   scene.totalEntityCount = 0;
   scene.audioMetrics = SoundManager.createMetrics();
-
-  // N-75: the components' views go with the scene. Transform's pose, RigidBody and the neighbour rows view Box2D's
-  // memory (the engine block), the rest the scene's other memories, so a page that destroys the engine keeps none
-  // of them alive. The next scene binds its own (scene.js clears the views of a component it does not pool).
-  for (const C of [Transform, RigidBody, Collider, SpriteRenderer, MeshRenderer, AdobeAnimComponent, LpcAnimComponent,
-    DecorationComponent, BulletComponent, ShadowCaster, VolumeShadowCaster, DirectionalSprite, FlashComponent, LightEmitter, LightOccluder]) {
-    C.clearArrays();
-  }
-  GameObject.neighborData = null;
 }
