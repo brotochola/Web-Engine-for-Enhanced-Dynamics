@@ -49,6 +49,29 @@ export class DecorationChunks {
     this._dirtyList = new Int32Array(chunks);
     /** The largest |sortOffsetY| filed: a row of chunks holds feet this far from where they are drawn and culled. */
     this.maxSortReach = 0;
+    /** Each row of chunks' version: moved by every change to one of its chunks (gather's cache of the row is stale). */
+    this.rowVersion = new Uint32Array(this.rows);
+    /**
+     * gather's cache, a row of chunks: the slots and keys (float32) of its chunks [c0, c1] merged, at the row's version.
+     * A view that pans inside the same columns copies them as they are.
+     */
+    this._rowSlots = new Array(this.rows);
+    this._rowKeys = new Array(this.rows);
+    for (let r = 0; r < this.rows; r++) {
+      this._rowSlots[r] = new Uint32Array(0);
+      this._rowKeys[r] = new Float32Array(0);
+    }
+    this._rowCount = new Int32Array(this.rows);
+    this._rowC0 = new Int32Array(this.rows).fill(NONE);
+    this._rowC1 = new Int32Array(this.rows).fill(NONE);
+    this._rowAt = new Uint32Array(this.rows);
+    /** gather's scratch for a row of several chunks: two lists of slots and keys and their runs' ends, ping-pong. */
+    this._mSlotsA = new Uint32Array(0);
+    this._mSlotsB = new Uint32Array(0);
+    this._mKeysA = new Float64Array(0);
+    this._mKeysB = new Float64Array(0);
+    this._mRuns = new Int32Array(0);
+    this._mRunsB = new Int32Array(0);
   }
 
   /**
@@ -118,7 +141,11 @@ export class DecorationChunks {
       this.lists[c][at] = i;
       this.keys[c][at] = this.keyOf[i];
     }
-    for (let d = 0; d < dirtyCount; d++) this._sortChunk(this._dirtyList[d]);
+    for (let d = 0; d < dirtyCount; d++) {
+      const c = this._dirtyList[d];
+      this._sortChunk(c);
+      this.rowVersion[(c / this.cols) | 0]++;
+    }
   }
 
   /** Chunk c's list sorted by (key, slot). */
@@ -175,6 +202,7 @@ export class DecorationChunks {
     list[lo] = i;
     keys[lo] = key;
     this.counts[c] = n + 1;
+    this.rowVersion[(c / this.cols) | 0]++;
   }
 
   _remove(i) {
@@ -195,6 +223,7 @@ export class DecorationChunks {
     list.copyWithin(lo, lo + 1, n);
     keys.copyWithin(lo, lo + 1, n);
     this.counts[c] = n - 1;
+    this.rowVersion[(c / this.cols) | 0]++;
     this.chunkOf[i] = NONE;
     this.filed--;
   }
@@ -221,35 +250,156 @@ export class DecorationChunks {
 
   /**
    * The slots of the chunks that hold a foot in the world rectangle [minX, maxX] x [minY, maxY] (the view grown by the
-   * pool's largest reach: the caller's), into `out` in draw order: rows of chunks from the top, each from the left.
+   * pool's largest reach: the caller's), into `out` in painter order, and each one's sort key as the painter compares it
+   * (its float32) into `outKeys`: rows of chunks from the top, each row's chunks merged by (key, slot), so two
+   * decorations side by side across a chunk's side keep the order one sorted list would give them. A row's feet all
+   * lie in its band (the world's edge rows take what lies past them), so the rows follow each other in key order too.
    * Stops when `out` is full.
    * @param {number} minX
    * @param {number} minY
    * @param {number} maxX
    * @param {number} maxY
    * @param {Uint32Array} out
+   * @param {Float32Array} outKeys
    * @returns {number} how many
    */
-  gather(minX, minY, maxX, maxY, out) {
+  gather(minX, minY, maxX, maxY, out, outKeys) {
     const r = this.maxSortReach;
     const c0 = this._clampCol(Math.floor(minX / DECO_CHUNK_PX));
     const c1 = this._clampCol(Math.floor(maxX / DECO_CHUNK_PX));
     const r0 = this._clampRow(Math.floor((minY - r) / DECO_CHUNK_PX));
     const r1 = this._clampRow(Math.floor((maxY + r) / DECO_CHUNK_PX));
-    const room = out.length;
+    const room = Math.min(out.length, outKeys.length);
     let n = 0;
-    for (let row = r0; row <= r1; row++) {
-      for (let col = c0; col <= c1; col++) {
-        const c = row * this.cols + col;
-        const k = this.counts[c];
-        if (k === 0) continue;
-        const take = k < room - n ? k : room - n;
-        out.set(take === k ? this.lists[c].subarray(0, k) : this.lists[c].subarray(0, take), n);
-        n += take;
-        if (n === room) return n;
+    for (let row = r0; row <= r1 && n < room; row++) {
+      if (this._rowC0[row] !== c0 || this._rowC1[row] !== c1 || this._rowAt[row] !== this.rowVersion[row]) {
+        this._cacheRow(row, c0, c1);
       }
+      const k = this._rowCount[row];
+      if (k === 0) continue;
+      const take = k < room - n ? k : room - n;
+      out.set(take === k ? this._rowSlots[row].subarray(0, k) : this._rowSlots[row].subarray(0, take), n);
+      outKeys.set(take === k ? this._rowKeys[row].subarray(0, k) : this._rowKeys[row].subarray(0, take), n);
+      n += take;
     }
     return n;
+  }
+
+  /** gather's cache of row `row` made again for the chunks [c0, c1]: one chunk copied, more merged (_mergeRow). */
+  _cacheRow(row, c0, c1) {
+    let runs = 0;
+    let only = NONE;
+    let total = 0;
+    for (let col = c0; col <= c1; col++) {
+      const c = row * this.cols + col;
+      const k = this.counts[c];
+      if (k === 0) continue;
+      if (runs === 0) only = c;
+      runs++;
+      total += k;
+    }
+    if (this._rowSlots[row].length < total) {
+      const size = Math.max(total, this._rowSlots[row].length * 2, 64);
+      this._rowSlots[row] = new Uint32Array(size);
+      this._rowKeys[row] = new Float32Array(size);
+    }
+    const slots = this._rowSlots[row];
+    const keys = this._rowKeys[row];
+    if (runs === 1) {
+      slots.set(this.lists[only].subarray(0, total));
+      const from = this.keys[only];
+      for (let k = 0; k < total; k++) keys[k] = from[k];
+    } else if (runs > 1) {
+      this._mergeRow(row, c0, c1, runs, total, slots, keys);
+    }
+    this._rowCount[row] = total;
+    this._rowC0[row] = c0;
+    this._rowC1[row] = c1;
+    this._rowAt[row] = this.rowVersion[row];
+  }
+
+  /**
+   * A row of `runs` non-empty chunks (`total` slots) merged by (key, slot) into out and outKeys (the row's cache): the
+   * chunks copied side by side into a scratch, then adjacent runs merged pairwise (ping-pong) until one is left.
+   */
+  _mergeRow(row, c0, c1, runs, total, out, outKeys) {
+    if (this._mSlotsA.length < total) {
+      const size = Math.max(total, this._mSlotsA.length * 2, 1024);
+      this._mSlotsA = new Uint32Array(size);
+      this._mSlotsB = new Uint32Array(size);
+      this._mKeysA = new Float64Array(size);
+      this._mKeysB = new Float64Array(size);
+    }
+    if (this._mRuns.length < runs + 1) {
+      this._mRuns = new Int32Array(Math.max(runs + 1, this._mRuns.length * 2));
+      this._mRunsB = new Int32Array(this._mRuns.length);
+    }
+    let aS = this._mSlotsA;
+    let aK = this._mKeysA;
+    let bS = this._mSlotsB;
+    let bK = this._mKeysB;
+    let ends = this._mRuns;
+    let endsB = this._mRunsB;
+    let at = 0;
+    let r = 0;
+    for (let col = c0; col <= c1; col++) {
+      const c = row * this.cols + col;
+      const k = this.counts[c];
+      if (k === 0) continue;
+      aS.set(this.lists[c].subarray(0, k), at);
+      aK.set(this.keys[c].subarray(0, k), at);
+      at += k;
+      ends[r++] = at;
+    }
+    while (runs > 1) {
+      let w = 0;
+      let nr = 0;
+      let from = 0;
+      for (let p = 0; p < runs; p += 2) {
+        const mid = ends[p];
+        if (p + 1 === runs) {
+          // The odd run out goes over as it is.
+          bS.set(aS.subarray(from, mid), w);
+          bK.set(aK.subarray(from, mid), w);
+          w = mid;
+          endsB[nr++] = w;
+          from = mid;
+          continue;
+        }
+        const hi = ends[p + 1];
+        let i = from;
+        let j = mid;
+        while (i < mid && j < hi) {
+          const ki = aK[i];
+          const kj = aK[j];
+          if (ki < kj || (ki === kj && aS[i] < aS[j])) {
+            bS[w] = aS[i];
+            bK[w++] = ki;
+            i++;
+          } else {
+            bS[w] = aS[j];
+            bK[w++] = kj;
+            j++;
+          }
+        }
+        while (i < mid) {
+          bS[w] = aS[i];
+          bK[w++] = aK[i++];
+        }
+        while (j < hi) {
+          bS[w] = aS[j];
+          bK[w++] = aK[j++];
+        }
+        endsB[nr++] = w;
+        from = hi;
+      }
+      runs = nr;
+      let t = aS; aS = bS; bS = t;
+      const tk = aK; aK = bK; bK = tk;
+      const te = ends; ends = endsB; endsB = te;
+    }
+    out.set(aS.subarray(0, total));
+    for (let k = 0; k < total; k++) outKeys[k] = aK[k];
   }
 
   _clampCol(c) {
@@ -264,6 +414,7 @@ export class DecorationChunks {
   clear() {
     this.chunkOf.fill(NONE);
     this.counts.fill(0);
+    for (let r = 0; r < this.rows; r++) this.rowVersion[r]++;
     this.filed = 0;
     this.maxSortReach = 0;
   }

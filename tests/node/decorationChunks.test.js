@@ -58,6 +58,39 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
     copy.takeMarks(0);
     chunks.update(copy.changed, copy.changedCount, DecorationChunks.worldOwned);
   };
+  // A view gathers every foot in it, each once, in painter order across the chunks (key, then slot), each with its key's
+  // float32; gather's cache of a row follows every change to its chunks (the same view checked each frame).
+  const out = new Uint32Array(N);
+  const outKeys = new Float32Array(N);
+  let rnd2 = mulberry32(0x203d);
+  const checkViews = (views) => {
+    for (let v = 0; v < views; v++) {
+      const x0 = rnd2() * W;
+      const y0 = rnd2() * H;
+      const x1 = x0 + rnd2() * 2500;
+      const y1 = y0 + rnd2() * 1500;
+      const n = chunks.gather(x0, y0, x1, y1, out, outKeys);
+      const got = new Set(out.subarray(0, n));
+      assert.equal(got.size, n, 'each once');
+      let lastRow = -1;
+      for (let k = 0; k < n; k++) {
+        const row = Math.floor(chunks.chunkOf[out[k]] / chunks.cols);
+        assert.ok(row >= lastRow, 'rows from the top');
+        lastRow = row;
+        assert.equal(outKeys[k], Math.fround(keyOf(out[k])), `slot ${out[k]}'s key`);
+        if (k > 0) {
+          const a = keyOf(out[k - 1]);
+          const b = keyOf(out[k]);
+          assert.ok(a < b || (a === b && out[k - 1] < out[k]), `painter order at ${k}`);
+        }
+      }
+      for (let i = 0; i < N; i++) {
+        if (!DecorationChunks.worldOwned(i)) continue;
+        if (D.x[i] >= x0 && D.x[i] <= x1 && D.y[i] >= y0 && D.y[i] <= y1) assert.ok(got.has(i), `slot ${i} in view`);
+      }
+    }
+  };
+
   for (let f = 0; f < 120; f++) {
     // Every 15th frame a burst past the one-by-one path's limit (a field planted, a cut): its chunks refiled whole.
     const changes = f % 15 === 14 ? 900 : 40;
@@ -91,29 +124,11 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
     }
     frame();
     checkChunks(chunks);
+    rnd2 = mulberry32(0x203d);
+    checkViews(3);
   }
-  // A view gathers every foot in it, each once, rows of chunks in order.
-  const out = new Uint32Array(N);
-  for (let v = 0; v < 50; v++) {
-    const x0 = rnd() * W;
-    const y0 = rnd() * H;
-    const x1 = x0 + rnd() * 2500;
-    const y1 = y0 + rnd() * 1500;
-    const n = chunks.gather(x0, y0, x1, y1, out);
-    const got = new Set(out.subarray(0, n));
-    assert.equal(got.size, n, 'each once');
-    let lastRow = -1;
-    for (let k = 0; k < n; k++) {
-      const row = Math.floor(chunks.chunkOf[out[k]] / chunks.cols);
-      assert.ok(row >= lastRow, 'rows from the top');
-      lastRow = row;
-    }
-    for (let i = 0; i < N; i++) {
-      if (!DecorationChunks.worldOwned(i)) continue;
-      if (D.x[i] >= x0 && D.x[i] <= x1 && D.y[i] >= y0 && D.y[i] <= y1) assert.ok(got.has(i), `slot ${i} in view`);
-    }
-  }
-  assert.equal(chunks.gather(0, 0, W, H, new Uint32Array(7)), 7, 'stops when out is full');
+  checkViews(50);
+  assert.equal(chunks.gather(0, 0, W, H, new Uint32Array(7), new Float32Array(7)), 7, 'stops when out is full');
   Decoration.despawnAll();
   frame();
   assert.equal(chunks.filed, 0, 'despawnAll empties the chunks');
