@@ -297,6 +297,8 @@ export async function readSheet(sheet, config, options) {
 
   // DX-SHADOW3D: each frame's footprint (floor px around its anchor), when its json has them: a render's solid sweeps its
   // cells north to it (sunShadowMap.js); and how its renders cast the sun's shadow: 'sprite', their card; else their solid.
+  // N-569: a frame's entry may hold its own (`footprint`), which wins over meta.footprints and over an inferred one; on an
+  // isometricPrism sheet it is read as the inferred one is, around the frame's pivot on its art's floor.
   const footprints = meta.footprints ?? meta.light3d?.footprints;
   const sunCard = (meta.shadowCast?.sun ?? meta.light3d?.cast?.sun) === 'sprite';
   const renderDirections = isRenderDirections(config.directions ?? sheet.directions);
@@ -327,15 +329,19 @@ export async function readSheet(sheet, config, options) {
       if (!sheet.pieces) frame.lathe = latheProfileOf(opaque, whole.w, whole.h, frame.base);
       frame.setTexels(scan);
     }
+    // N-569: a footprint written in the json (the frame's own `footprint`, else meta.footprints by its place) wins over an
+    // inferred one: a picture does not show its back, and a hand can correct it. The prism's height and maps stay inferred.
+    const written = readFootprint(data.footprint) ?? (Array.isArray(footprints) ? readFootprint(footprints[ordinal]) : null);
     if (prism !== null) frame.footprint = prismFootprint(prism, pixels, data, whole, trim, name);
     frame.prism = frame.footprint !== null;
+    if (frame.prism && written !== null) frame.footprint = written;
     if (frame.prism) {
       // DX-FOOTCOLLIDER: read around the frame's pivot (else the sprites' default), on the floor of the camera it was read with.
       frame.footprintFloor = prism.spec.floorScaleY;
       frame.footprintAnchorX = data.pivot ? data.pivot.x : 0.5;
       frame.footprintAnchorY = data.pivot ? data.pivot.y : 1;
-    } else if (Array.isArray(footprints)) {
-      frame.footprint = readFootprint(footprints[ordinal]);
+    } else if (written !== null) {
+      frame.footprint = written;
       // A render's: around the anchor its entity draws it on, on its art's floor, else the scene's.
       frame.footprintFloor = artCamera !== null ? artCamera.floorScaleY : options.sceneFloorScaleY > 0 ? options.sceneFloorScaleY : 1;
     }
