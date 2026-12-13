@@ -1460,7 +1460,11 @@ class PixiRenderer extends AbstractWorker {
           // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
           this.visibleEntityCount = batch.keyedFrameDeclined();
         } else if (packedN === 0) {
-          // No sprite rows: pre-render's pack wrote none. Nothing to draw.
+          // No sprite rows: pre-render's pack wrote none. Nothing to draw; N-500: the keyed header's DRAWN still moves on
+          // to this queue frame (the custom layers' marks count from it).
+          batch.keyedFrame = this.lastReadFrame;
+          batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+          batch.keyedEmptyFrame();
           batch.hide();
           this.visibleEntityCount = 0;
         } else {

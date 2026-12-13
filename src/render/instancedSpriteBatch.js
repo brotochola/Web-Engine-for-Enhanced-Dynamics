@@ -2462,7 +2462,11 @@ export class InstancedSpriteBatch {
     this.pieceFrameRows = 0;
     if (!this.split) throw new Error(`WeedJS: ${this._label}: a plain batch commits rows (commitInstances), it packs no frame (upload)`);
     const ctx = this._beginUpload(q, opts);
-    if (!ctx) return 0;
+    if (!ctx) {
+      // N-500: an empty frame still moves the owner's DRAWN, which its followers' marks count from.
+      this.keyedEmptyFrame();
+      return 0;
+    }
     if (this._keyOwner !== null) return this._uploadKeyedShared(q, ctx);
     if (this.keyed) return this._uploadKeyed(q, ctx);
     return this._packRefused(SPLIT_POSE_FLOATS * 4, 'a split batch draws keyed frames, and this one has no keyed regions '
@@ -2971,6 +2975,25 @@ export class InstancedSpriteBatch {
         + 'on screen until a frame packs.');
     }
     return this._keyedMiss(H);
+  }
+
+  /**
+   * N-500: a queue frame (`keyedFrame`, its buffer `keyedBuffer`) that gives this keyed batch no rows: its entities queue
+   * was empty, or its list held none (glow rows only). Nothing of it is sent, so the statics hold that frame as they hold
+   * the one before, and DRAWN moves on as for a frame drawn: the custom layers and the glows (its followers) read their
+   * marks from it, and with DRAWN left behind every frame marked their changed rows again until an entity drew. A key
+   * that changed meanwhile comes marked as it enters a queue (N-238: one missing from the queue frame before counts as
+   * changed), so an empty frame with every row marked answers an ask too. A batch whose marks count from past what its
+   * statics hold, or that waits for its all-marked frame, leaves DRAWN as it is (a frame with rows answers that,
+   * _keyedHold). A follower, or a batch not keyed: nothing.
+   * Pixi calls it for a frame pre-render packed no sprite rows of (pre-render pack mode); upload calls it for its own.
+   */
+  keyedEmptyFrame() {
+    if (!this.keyed || this._keyOwner !== null) return;
+    const H = this._keyHeader;
+    const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + (this.keyedBuffer & 1)) >>> 0;
+    if (this._askWait > 0 || (this._askedAllMarked && since !== 0) || since > this._keyDrawn) return;
+    this._keyedDrawnNow(H, this.keyedFrame >>> 0);
   }
 
   /**
