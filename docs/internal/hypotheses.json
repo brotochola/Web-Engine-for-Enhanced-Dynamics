@@ -11375,10 +11375,10 @@
       "id": "E-202",
       "title": "Decals stamped on the GPU",
       "status": "parked",
-      "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
+      "statusText": "Parked 2026-12-13 (R-2699, R-2721): the 228 ms/s premise is stale; Pixi decal JS 0.03 ms a frame in lpcBlast mega, under 0.01 in Predator; the CPU stamp (1.3 ms of a 3.6 ms particle worker in lpcBlast mega) stays anyway, getColor and saves read it",
       "date": "2026-11-10",
       "result": "",
-      "next": "decalBlitStressScene spends 228 ms/s in Pixi uploading CPU-blended tiles. The stamp ring goes to Pixi, which draws instanced quads into a render target per tile. Open: save becomes a readback, context loss, stamps across tiles. Owner: decalBlitStressScene's Pixi.",
+      "next": "Reopen only if a GPU-process trace (PC, GTX 1650) shows the decal uploads as a visible cost, or a scene puts the particle worker at 6 ms or more with stamp_tiles at 3 % or more.",
       "area": "render",
       "kind": "gpu",
       "refs": [
@@ -11392,7 +11392,8 @@
       "records": [
         "R-0854",
         "R-1958",
-        "R-2699"
+        "R-2699",
+        "R-2721"
       ]
     },
     {
@@ -55484,6 +55485,15 @@
       "title": "Mesh poses read on the GPU by entity: premise stale, pose code under 3 % of Pixi in every production scene",
       "verdict": "dropped",
       "text": "**Mesh poses read on the GPU by entity: the premise is stale, no production scene shows the pose code (no-go)** 2026-12-13, cloud, main 41425cd, headed Chromium under Xvfb on SwiftShader, `profileSceneSweep.mjs --pass cpu` (6 s warm-up, 8 s window). JS self/inclusive time of the Pixi worker only: the GPU side means nothing here, and the renderer is held at 10 FPS in the cloud, so the shares are of Pixi's JS frame (`update` in pixiWorker.js, inclusive).\n\n| scene | Pixi JS frame (incl. ms in window) | pose code (incl. ms) | share | renderer STEP_MS |\n| --- | --- | --- | --- | --- |\n| volumeStressScene (stress) | 52.9 | trackMeshFillPose 7.9 + uploadPoseTable 6.5 (writeMeshPoseTable 6.3) = 14.4 | 27 % of the JS frame, about 4 % of STEP_MS | 2.98 |\n| sunStreetScene | 60.1 | none in the top 30 (self cut-off 0.40 ms) | < 3 % | 13.1 (3 frames, one long) |\n| uChainScene | 109.4 | none (cut-off 0.67) | < 3 % | 1.14 |\n| proceduralTreeScene | 69.9 | none (cut-off 0.57) | < 3 % | 2.05 |\n| planetPhysicsScene | 414.9 | trackMeshPoseLiveOrLatched self 2.2 | 0.5 % | 2.76 |\n| destructibleTerrainScene (?backend=webgl) | 307.4 | none (cut-off 0.94; customLayers' whole frame 27 ms) | < 2 % | 2.21 |\n\nmeshGalleryScene and gearChainScene ask for WebGPU only and did not start in the cloud; Predator, littleCity and carScene draw no mesh fills (their `volume:` is audio).\n\nVerdict: no-go. The 55 % of 2026-11-16 was the stress scene before E-453's indexed records; today the pose code is 27 % of Pixi's JS in that stress scene alone, and under the profile's cut-off (below 3 % of Pixi's JS frame) in every production scene that draws mesh fills, with Pixi baselines far under 6 ms. Reopen only if a game draws thousands of moving meshes and its Pixi trace shows trackMeshFillPose / writeMeshPoseTable at 3 % or more."
+    },
+    {
+      "id": "R-2721",
+      "date": "2026-12-13",
+      "time": "19:57",
+      "timeFrom": "recorded",
+      "title": "Decals on the GPU: in production-like scenes the decal path is under 0.01 ms a frame (Predator) and 1.3 ms of a 3.6 ms particle worker (lpcBlast mega, CPU stamp that must stay)",
+      "verdict": "parked",
+      "text": "Premise re-checked on main (41425cd94) in the production-like scenes R-2699 left out. Cloud, headless Chromium with SwiftShader, `--src`, CPU traces (profileSceneSweep cpu pass). The JS and wasm times are CPU times and hold up. The Pixi GL and GPU times are SwiftShader's and are not counted.\n- **lpcBlastScene, crowd=200, autoblast=400, mega=1 (gore at decalsResolution 1, about 270 000 particles visible), 10 s after 6 s of warm-up.** The particle worker's STEP_MS is 3.6 ms (60 fps). Its wasm stamp_tiles takes 77.6 ms/s, about 1.3 ms a frame and 46 % of the worker, with 12 ms/s more in GPU-particle landing bookkeeping (gpuDecalStamps, waitingStamps). Pixi's decal JS (decalTiles._uploadRun) takes 1.5 ms/s, about 0.03 ms a frame. DECAL_TILES_DIRTY averages 57 and DECAL_TILES_UPLOADED 27 a frame (the upload cap is 32). This is the worst case: every blast hits the whole crowd.\n- **Predator, crowd=2.5, 15 s after 15 s of warm-up.** stamp_tiles takes 0.18 ms/s, gpuDecalStamps.update 0.5 ms/s, and Pixi's _uploadRun plus premultiply_simd 0.13 ms/s. Each is under 0.01 ms a frame. Tiles dirty in a fight, from R-2090: 35-53 % of frames have any, a median of 2 and a p90 of 92 when stamping.\n- **No-go.** The only owner with a real decal share is the particle worker in a flooded gore scene, at a 3.6 ms baseline (under the 6 ms floor). Its cost is the CPU stamp, which has to stay for Decal.getColor and saves (R-2699), so GPU stamping would not remove it. What GPU stamping could remove (Pixi's premultiply and upload JS) is at most 0.03 ms a frame in production-like scenes. The texture upload is GPU-driver time this machine cannot see. R-2699 put it at 0.4-1 ms of an idle Pixi worker in the decal stress scenes only.\n- **Reopen if** a scene shows the particle worker at 6 ms or more with stamp_tiles 3 % or more and the owner accepts an async getColor plus a save readback. Or if a PC trace (GTX 1650, Predator or lpcBlast mega) shows the decal texSubImage uploads as a visible GPU-process cost."
     }
   ],
   "leads": [
