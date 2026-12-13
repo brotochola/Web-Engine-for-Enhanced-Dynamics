@@ -5,14 +5,17 @@
 // equal keys), before each above. A frame the painter does not sort (no y-sort, no painter) gets them after its rows, as
 // the collector put them there.
 //
+// Two steps, so a frame can tell it holds the stream it drew before: each stream row's place among the decorations
+// (decorationPlaces: how many go before it), then the merged stream written from the pack's rows, the decorations and
+// those places into the batch's copy (writeMergedStream). The pack's own rows stay as it wrote them, so its compare with
+// the frame before (the keyed pack's streamChanged) still holds; a frame whose pack, gather and places are the last
+// frame's writes nothing.
+//
 // A decoration's instance: its row word is DECO_ROW_MARK | slot (the by-row programs draw it from the GPU's copy), its
 // statics row its key (keyBase + slot, E-188). With a G-buffer block of words an instance (gpuPack.c GBUF_FLOATS), a
 // decoration's words are gbuf_owner_word's (an owned decoration carries its owner's id, else 0) and the foot is its own;
 // with zIndex bands, each instance's band is counted again over the merged stream as the pack counts it (a decoration
 // is a row of zIndex 0).
-//
-// The merge goes from the end of the stream back, in place: the rows already in it move up by the decorations that go
-// after them, and none is overwritten before it is read.
 
 import { DECO_ROW_MARK } from './decorationGpuSway.js';
 import { GBUF_FOOT_NONE, GBUF_MAX_BANDS } from './gbufWord.js';
@@ -30,7 +33,8 @@ const NO_Z = -32769;
  * The G-buffer terms of a stream with a block of words an instance; `null` for a stream without (its words in the statics,
  * or no G-buffer).
  * @typedef {object} DecoMergeGbuf
- * @property {Float32Array} words GBUF_FLOATS an instance, the stream's
+ * @property {Float32Array} words GBUF_FLOATS an instance, the pack's (n instances)
+ * @property {Float32Array} out GBUF_FLOATS an instance, the merged stream's
  * @property {Uint32Array} owner DecorationComponent.owner (an owned decoration's owner, entity + 1; 0: none)
  * @property {number} entities the entity count (a key under it is an entity's)
  * @property {Int16Array} zIndex SpriteRenderer.zIndex, or an empty one: no bands
@@ -38,57 +42,137 @@ const NO_Z = -32769;
  */
 
 /**
- * The decorations `decoSlots[0..m)` (keys `decoKeys`, in painter order) into the stream `rows`/`slots` of `n` instances.
- * Returns the new count, at most `cap`: a stream that would pass it leaves out the last decorations.
- * @param {Uint32Array} rows each instance's row word (row | layer << 24)
- * @param {Float32Array} slots each instance's statics row (a float)
+ * Each of the stream's `n` rows' place among the `m` decorations (keys `decoKeys`, ascending): into places[i], how many
+ * of them go before row i, those whose key is below its own (`sortKey` by queue row; the rows ascend too). A stream the
+ * painter does not sort (`sorted` false) has them all after its rows: every place 0. Returns whether a place differs
+ * from what `places` held.
+ * @param {Uint32Array} rows each row's word (row | layer << 24)
  * @param {number} n
- * @param {Float32Array} sortKey the queue's sort keys by row; ignored when `sorted` is false
- * @param {Uint32Array} decoSlots
+ * @param {Float32Array} sortKey
  * @param {Float32Array} decoKeys
  * @param {number} m
+ * @param {boolean} sorted
+ * @param {Int32Array} places room for n
+ * @returns {boolean}
+ */
+export function decorationPlaces(rows, n, sortKey, decoKeys, m, sorted, places) {
+  let changed = false;
+  if (!sorted) {
+    for (let i = 0; i < n; i++) {
+      if (places[i] !== 0) {
+        places[i] = 0;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const key = sortKey[rows[i] & ROW_MASK];
+    if (j < m && decoKeys[j] < key) {
+      // Galloping: few rows among many decorations step over them in a few compares.
+      let lo = j + 1;
+      let step = 1;
+      while (lo + step <= m && decoKeys[lo + step - 1] < key) {
+        lo += step;
+        step += step;
+      }
+      let hi = lo + step - 1 < m ? lo + step - 1 : m;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (decoKeys[mid] < key) lo = mid + 1;
+        else hi = mid;
+      }
+      j = lo;
+    }
+    if (places[i] !== j) {
+      places[i] = j;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * The merged stream into `outRows`/`outSlots`: the pack's `n` rows (`rows`, `slots`) with the decorations
+ * `decoSlots[0..m)` before each at its place (decorationPlaces), the rest after the last. Returns n + m.
+ * @param {Uint32Array} rows
+ * @param {Float32Array} slots each row's statics row (a float)
+ * @param {number} n
+ * @param {Uint32Array} decoSlots
+ * @param {number} m
+ * @param {Int32Array} places
  * @param {number} keyBase a decoration's statics row is keyBase + its slot
- * @param {number} cap
- * @param {boolean} sorted whether the stream is in the painter's order
- * @param {DecoMergeGbuf|null} gbuf
+ * @param {Uint32Array} outRows
+ * @param {Float32Array} outSlots
  * @returns {number}
  */
-export function mergeDecorationStream(rows, slots, n, sortKey, decoSlots, decoKeys, m, keyBase, cap, sorted, gbuf) {
-  if (m > cap - n) m = cap - n > 0 ? cap - n : 0;
-  if (m === 0) return n;
-  const total = n + m;
-  if (gbuf !== null) {
-    if (sorted) mergeGbuf(rows, slots, n, sortKey, decoSlots, decoKeys, m, keyBase, gbuf);
-    else appendGbuf(rows, slots, n, decoSlots, m, keyBase, gbuf);
-    if (gbuf.zIndex.length !== 0) countBands(rows, total, gbuf);
-    return total;
-  }
-  if (!sorted) {
-    for (let j = 0; j < m; j++) {
+export function writeMergedStream(rows, slots, n, decoSlots, m, places, keyBase, outRows, outSlots) {
+  let w = 0;
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const p = places[i];
+    for (; j < p; j++) {
       const s = decoSlots[j];
-      rows[n + j] = (DECO_ROW_MARK | s) >>> 0;
-      slots[n + j] = keyBase + s;
+      outRows[w] = (DECO_ROW_MARK | s) >>> 0;
+      outSlots[w++] = keyBase + s;
     }
-    return total;
+    outRows[w] = rows[i];
+    outSlots[w++] = slots[i];
   }
-  let i = n - 1;
-  let j = m - 1;
-  let w = total - 1;
-  // Until the decorations run out: the rows below them are where they were.
-  while (j >= 0) {
-    if (i >= 0 && sortKey[rows[i] & ROW_MASK] > decoKeys[j]) {
-      rows[w] = rows[i];
-      slots[w] = slots[i];
-      i--;
-    } else {
-      const s = decoSlots[j];
-      rows[w] = (DECO_ROW_MARK | s) >>> 0;
-      slots[w] = keyBase + s;
-      j--;
-    }
-    w--;
+  for (; j < m; j++) {
+    const s = decoSlots[j];
+    outRows[w] = (DECO_ROW_MARK | s) >>> 0;
+    outSlots[w++] = keyBase + s;
   }
-  return total;
+  return w;
+}
+
+/**
+ * The merged stream's G-buffer words into gbuf.out, as writeMergedStream lays the instances out (`outRows`, its rows):
+ * a row's words from gbuf.words, a decoration's from its owner; then, with zIndex bands, each instance's band counted
+ * again over the merged stream.
+ * @param {number} n
+ * @param {Uint32Array} decoSlots
+ * @param {number} m
+ * @param {Int32Array} places
+ * @param {Uint32Array} outRows
+ * @param {DecoMergeGbuf} gbuf
+ */
+export function writeMergedGbuf(n, decoSlots, m, places, outRows, gbuf) {
+  const words = gbuf.words;
+  const out = gbuf.out;
+  const owner = gbuf.owner;
+  const entities = gbuf.entities;
+  let w = 0;
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const p = places[i];
+    for (; j < p; j++) decoWords(out, (w++) * GBUF_FLOATS, owner, entities, decoSlots[j]);
+    const o = (w++) * GBUF_FLOATS;
+    const f = i * GBUF_FLOATS;
+    out[o] = words[f];
+    out[o + 1] = words[f + 1];
+    out[o + 2] = words[f + 2];
+  }
+  for (; j < m; j++) decoWords(out, (w++) * GBUF_FLOATS, owner, entities, decoSlots[j]);
+  if (gbuf.zIndex.length !== 0) countBands(outRows, n + m, gbuf);
+}
+
+/**
+ * The opaque pass's instance numbers (the pack's stream rows, `count` of them, every `stride` floats from `at` in `out`)
+ * moved to their place in the merged stream: row i is instance i + places[i].
+ * @param {Float32Array} out
+ * @param {number} count
+ * @param {number} stride
+ * @param {number} at
+ * @param {Int32Array} places
+ */
+export function placeOpaqueRows(out, count, stride, at, places) {
+  for (let r = 0, o = at; r < count; r++, o += stride) {
+    const i = out[o];
+    out[o] = i + places[i];
+  }
 }
 
 /** Decoration slot s's G-buffer word and high part, as gpuPack.c gbuf_owner_word, into out[o], out[o + 1], out[o + 2]. */
@@ -105,52 +189,13 @@ function decoWords(out, o, owner, entities, s) {
   out[o + 2] = GBUF_FOOT_NONE;
 }
 
-/** mergeDecorationStream's sorted merge with a block of G-buffer words an instance, moved with their rows. */
-function mergeGbuf(rows, slots, n, sortKey, decoSlots, decoKeys, m, keyBase, gbuf) {
-  const words = gbuf.words;
-  const owner = gbuf.owner;
-  const entities = gbuf.entities;
-  let i = n - 1;
-  let j = m - 1;
-  let w = n + m - 1;
-  while (j >= 0) {
-    const o = w * GBUF_FLOATS;
-    if (i >= 0 && sortKey[rows[i] & ROW_MASK] > decoKeys[j]) {
-      const f = i * GBUF_FLOATS;
-      rows[w] = rows[i];
-      slots[w] = slots[i];
-      words[o] = words[f];
-      words[o + 1] = words[f + 1];
-      words[o + 2] = words[f + 2];
-      i--;
-    } else {
-      const s = decoSlots[j];
-      rows[w] = (DECO_ROW_MARK | s) >>> 0;
-      slots[w] = keyBase + s;
-      decoWords(words, o, owner, entities, s);
-      j--;
-    }
-    w--;
-  }
-}
-
-/** mergeDecorationStream's unsorted stream with G-buffer words: the decorations after its rows. */
-function appendGbuf(rows, slots, n, decoSlots, m, keyBase, gbuf) {
-  for (let j = 0; j < m; j++) {
-    const s = decoSlots[j];
-    rows[n + j] = (DECO_ROW_MARK | s) >>> 0;
-    slots[n + j] = keyBase + s;
-    decoWords(gbuf.words, (n + j) * GBUF_FLOATS, gbuf.owner, gbuf.entities, s);
-  }
-}
-
 /**
  * Each instance's band counted again over the merged stream, as gpuPack.c's keyed pack counts it: a new band where the
  * zIndex changes (an entity's from its key, 0 for any other row and for a decoration), at most GBUF_MAX_BANDS; the
  * band float keeps the id's high part (· 256) it held.
  */
 function countBands(rows, total, gbuf) {
-  const words = gbuf.words;
+  const words = gbuf.out;
   const key = gbuf.key;
   const zIndex = gbuf.zIndex;
   const entities = gbuf.entities;

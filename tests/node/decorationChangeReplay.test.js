@@ -13,6 +13,8 @@ import { DecorationComponent } from '../../src/components/decorationComponent.js
 import { Transform } from '../../src/components/transform.js';
 import { DecorationPool, decorationNoParent, decorationRingRecords } from '../../src/core/decorationPool.js';
 import { DecorationSpatial } from '../../src/core/decorationSpatial.js';
+import { Layer } from '../../src/core/layer.js';
+import { decorationOnGpu } from '../../src/render/decorationGpuDraw.js';
 import { SWAY_OFF } from '../../src/util/decorationSway.js';
 import { calculateCameraScreenBounds } from '../../src/util/utils.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
@@ -25,8 +27,10 @@ const WORLD_H = 6000;
 const VIEW_W = 1920;
 const VIEW_H = 1080;
 const PARENTS = 16;
+/** E-203: a layer drawn by a collector of its own (the GPU copy leaves its decorations to the CPU). */
+const ELSEWHERE = 1 << 6;
 
-async function boot(n, ring) {
+async function boot(n, ring, gpu = false) {
   const scene = buildPoolScene({ decorations: n, maxAttached: 8, entities: PARENTS, world: [WORLD_W, WORLD_H] });
   const b = scene.buffers;
   const worker = await loadWorker('particleWorker.js', 'particleWorker');
@@ -53,6 +57,7 @@ async function boot(n, ring) {
     },
   });
   if (!worker.cameraData) worker.cameraData = new Float32Array(16);
+  worker._decoOnGpu = gpu;
   worker._decoSnapshotEpoch = -1;
   worker._decoPrevKnown = false;
   for (const [key, Ctor] of [['active', Uint8Array], ['x', Float32Array], ['y', Float32Array], ['rotC', Float32Array], ['rotS', Float32Array]]) {
@@ -69,8 +74,10 @@ async function boot(n, ring) {
 }
 
 /** One game, frame by frame; `onFrame(f, worker)` reads the worker after each. */
-async function play(n, ring, seed, frames, onFrame) {
-  const worker = await boot(n, ring);
+async function play(n, ring, seed, frames, onFrame, { gpu = false, layered = false } = {}) {
+  const worker = await boot(n, ring, gpu);
+  // E-203: the layer drawn elsewhere, past the worker's start (which reads the scene's layers).
+  if (layered) Layer._spriteQueueBits = (Layer._spriteQueueBits | ELSEWHERE) >>> 0;
   const rnd = mulberry32(seed);
   const live = [];
   const spawn = (cfg) => {
@@ -89,12 +96,14 @@ async function play(n, ring, seed, frames, onFrame) {
       return;
     }
     const off = r < 0.12; // off the world: outside the grid
-    spawn({
+    const i = spawn({
       x: off ? WORLD_W + 50 + rnd() * 400 : rnd() * WORLD_W,
       y: off ? rnd() * WORLD_H : rnd() * WORLD_H,
       sway: rnd() < 0.2,
       swayAmplitude: 0.03,
     });
+    // E-203: some on a layer drawn elsewhere (set before the worker reads the list).
+    if (layered && i >= 0 && rnd() < 0.3) D.layerMask[i] |= ELSEWHERE;
   };
   const despawnRandom = () => {
     for (let tries = 0; tries < 4 && live.length > 0; tries++) {
@@ -235,3 +244,32 @@ for (const [n, label] of [[3000, '16-bit slots'], [70000, '32-bit slots']]) {
     assert.ok(worker._decoSnapshotCopies > replays, 'and the list copied after a burst or a clear');
   });
 }
+
+test('E-203: with the GPU copy, the screen test and the sway list hold the decorations the CPU draws alone', async () => {
+  const n = 3000;
+  const frames = 200;
+  const bits = Layer._spriteQueueBits;
+  const elsewhere = ELSEWHERE;
+  try {
+    const all = [];
+    await play(n, true, 0x203e, frames, (f, w) => all.push(capture(w, n)), { layered: true });
+    let tested = 0;
+    await play(n, true, 0x203e, frames, (f, w) => {
+      const got = capture(w, n);
+      const want = all[f];
+      const where = `frame ${f}`;
+      assert.deepEqual(got.snap, want.snap, `${where}: the snapshot`);
+      const cpu = (i) => !decorationOnGpu(i, elsewhere);
+      assert.deepEqual(got.visible, want.visible.filter(cpu), `${where}: the visible list, the CPU's alone`);
+      assert.deepEqual(got.attached, want.snap.filter(cpu), `${where}: the CPU's list, in the snapshot's order`);
+      if (got.swaying !== null) {
+        const expected = got.snap.filter((i) => D.sway[i] !== SWAY_OFF && cpu(i)).sort((a, b) => a - b);
+        assert.deepEqual(got.swaying, expected, `${where}: the swaying list`);
+      }
+      tested += got.visible.length;
+    }, { gpu: true, layered: true });
+    assert.ok(tested > frames, 'decorations drawn elsewhere were in view');
+  } finally {
+    Layer._spriteQueueBits = bits;
+  }
+});
