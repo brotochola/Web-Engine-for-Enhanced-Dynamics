@@ -20868,12 +20868,12 @@
     {
       "id": "E-489",
       "title": "littleCity's logic spends 5.7 % (10.8 ms/s) in requestVectorFromStaticFlowfield navGrid.js:447: a Map.get by name on every call (:448) and doubles stored into the caller's object (:465-466)",
-      "status": "parked",
+      "status": "running",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
-      "result": "Parked (checked 2026-12-13, R-2604): requestVectorFromStaticFlowfield (navGrid.js) unchanged; Node scratch 15.4 ns a call, a name cache only -7 to -11 % (the Map.get is a small part). The real fix is a new handle API with typed-array output: owner decision, then littleCity logic CPU.",
+      "result": "Built (2026-12-13): NavGrid.getStaticFlowfieldHandle + sampleStaticFlowfield into a typed array; kernel 24-25 -> 21.6-22.7 ns a call. littleCity logic CPU before/after on the PC decides kept or kept-kernel.",
       "next": "Resolve the flowfield once per caller (an index), write the vector into a Float32Array or the caller's columns; logic CPU before and after.",
       "refs": [],
       "aliases": [
@@ -20881,7 +20881,8 @@
       ],
       "records": [
         "R-1229",
-        "R-2604"
+        "R-2604",
+        "R-2617"
       ]
     },
     {
@@ -54457,6 +54458,20 @@
       "title": "DX-ADDBOX built: shadowCaster.addBox adds a box to the volume, setBox's box kept as a level",
       "verdict": "kept",
       "text": "**DX-ADDBOX built: `shadowCaster.addBox(width, depth, bottom, top, { offsetX, offsetY, topScale, floorScaleY })` adds a box to the volume, from `bottom` up to `top`, where `setBox` replaces it.** Also `ShadowCaster.addBox(i, …)`, `ShadowCaster.sun.addBox` and `shadowCaster.sun.addBox` (the lamps' warns, as their other volume setters). Nothing timed: a setter called once, off every hot path.\n\n- The box is `setBox`'s (one helper writes both's corners and checks), written as a level with `keep` (`writeLevel`), the plan's design: the same mesh as an `addLevel` of the box's outline and roof (`volumeShadowCaster.test.js` compares them vertex for vertex).\n- Refused with one warning per kind, volume left as it was: a width or depth not above 0, a top at or under its bottom, a value not finite, a negative topScale; an arena with no room puts the old volume back (as addLevel).\n- Tests: 4 in `volumeShadowCaster.test.js`, the instance/static twins in `directionalLightShadowStatics.test.js`. `npm run test:node` green, `check:types` green.\n- Docs: LAYER_ROUTING.md (the example adds a chimney), types/weed.d.ts, NEXT_RELEASE.md.\n\nThe owner decided it on 2026-10-29/11-10 and asked for it on 2026-12-13; the API was ours to choose (the register's `next`). For the PC: none needed (no picture changes until a game calls it); a look at Sun Street with a box added is optional."
+    },
+    {
+      "id": "R-2617",
+      "date": "2026-12-13",
+      "time": "01:11",
+      "timeFrom": "recorded",
+      "title": "A static flowfield by handle: kernel -9 to -11 % a call; littleCity samples by handle",
+      "verdict": "kept-kernel",
+      "text": "**E-489 built: a static flowfield by handle.** `NavGrid.getStaticFlowfieldHandle(name)` once (-1 when there is no such field), then `NavGrid.sampleStaticFlowfield(handle, x, y, out)` with `out` a Float64Array (or Float32Array) of two; same numbers as `requestVectorFromStaticFlowfield` (tests/node/staticFlowfieldHandle.test.js compares every point of two fields, inside, on edges and outside). The by-name call keeps its own code: routed through the handle it was 5 % slower in the kernel. littleCity's people and traffic cars take the handle in `onSpawned` and sample into a module Float64Array.\n\nKernel (`tests/bench/staticFlowfieldSampleMicrobench.mjs`, 4 096 calls over two alternating 256 x 256 fields; Node, cloud container, noisy, other agents' suites running), five runs: by name 24.0 / 24.0 / 24.2 / 24.2 / 25.1 ns a call (before and after, the same code); by handle 21.6 / 21.9 / 22.1 / 22.5 / 22.7 ns (one run 17.9): about -9 to -11 %, as R-2604's one-entry cache. The lookup by name was a small part; the rest is the two divisions, the floors and the bounds.\n\nScene: not measured here (headless Chromium runs at about 4 fps). Plan for the PC: littleCity logic CPU, main before the merge against after, `profileSceneSweep.mjs` cpu pass (or ABAB of logic `STEP_MS - WAIT_MS`); the row's 5.7 % should fall to about 5 %, under the scene's limit, so the expected verdict is kept-kernel and the API stays either way.",
+      "commits": [
+        "186875303",
+        "2c6af6db5",
+        "843c979d3"
+      ]
     }
   ],
   "leads": [

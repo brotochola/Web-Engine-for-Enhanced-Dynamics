@@ -3451,11 +3451,24 @@ export declare class NavGrid {
   ): Promise<void>;
   static serializeStaticFlowfields(): Record<string, NavGridSerializableStaticFlowfield>;
 
+  /** By name: a game that samples every frame gets the handle once and calls sampleStaticFlowfield. */
   static requestVectorFromStaticFlowfield(
     name: string,
     worldX: number,
     worldY: number,
     outVec: Vec2Mutable
+  ): void;
+  /**
+   * A static flowfield's handle for sampleStaticFlowfield, or -1 when no field has that name. Valid until the scene
+   * unloads; a field registered again under the same name keeps it.
+   */
+  static getStaticFlowfieldHandle(name: string): number;
+  /** out[0], out[1] get the direction (-1..1), or 0, 0 outside the field, where it has none, or for handle -1. */
+  static sampleStaticFlowfield(
+    handle: number,
+    worldX: number,
+    worldY: number,
+    out: Float64Array | Float32Array
   ): void;
   static reset(): void;
 

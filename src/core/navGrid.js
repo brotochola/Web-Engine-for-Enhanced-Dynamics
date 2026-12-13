@@ -203,6 +203,9 @@ export class NavGrid {
   // Static (pre-baked) flowfields loaded from JSON
   // Map<name, { gridWidth, gridHeight, cellSize, vectors: Int8Array }>
   static _staticFlowfields = new Map();
+  // E-489: the same fields by handle (an index into this list, given out by getStaticFlowfieldHandle), and the name's.
+  static _staticFlowfieldList = [];
+  static _staticFlowfieldHandles = new Map();
 
   // =========================================================
   // Byte offsets in the SAB (calculated in initialize)
@@ -372,12 +375,24 @@ export class NavGrid {
    * @param {Int8Array} data.vectors - Flat vector data (2 bytes per cell: X, Y in [-127, 127])
    */
   static registerStaticFlowfield(name, data) {
-    this._staticFlowfields.set(name, {
+    this._setStaticFlowfield(name, {
       gridWidth: data.gridWidth,
       gridHeight: data.gridHeight,
       cellSize: data.cellSize,
       vectors: data.vectors instanceof Int8Array ? data.vectors : new Int8Array(data.vectors),
     });
+  }
+
+  /** A name registered again keeps its handle and gets the new cells. */
+  static _setStaticFlowfield(name, ff) {
+    this._staticFlowfields.set(name, ff);
+    const handle = this._staticFlowfieldHandles.get(name);
+    if (handle === undefined) {
+      this._staticFlowfieldHandles.set(name, this._staticFlowfieldList.length);
+      this._staticFlowfieldList.push(ff);
+    } else {
+      this._staticFlowfieldList[handle] = ff;
+    }
   }
 
   /**
@@ -428,7 +443,7 @@ export class NavGrid {
     for (const entry of loaded) {
       if (!entry) continue;
       entry[1].vectors = sharedCells(entry[1].vectors);
-      this._staticFlowfields.set(entry[0], entry[1]);
+      this._setStaticFlowfield(entry[0], entry[1]);
     }
   }
 
@@ -450,7 +465,53 @@ export class NavGrid {
   }
 
   /**
-   * Sample a pre-baked static flowfield at a world position.
+   * A static flowfield's handle, for sampleStaticFlowfield (E-489): ask once by name (when a game object spawns, or
+   * the first time), then sample by handle every frame, without the lookup by name. -1 when no field has that name
+   * (sampling -1 gives 0, 0). A handle stays valid until the scene unloads; a field registered again under the same
+   * name keeps it.
+   *
+   * @param {string} name - Flowfield identifier (as in the scene's static assets)
+   * @returns {number} the handle, or -1
+   */
+  static getStaticFlowfieldHandle(name) {
+    const handle = this._staticFlowfieldHandles.get(name);
+    return handle === undefined ? -1 : handle;
+  }
+
+  /**
+   * Sample a static flowfield by handle at a world position: out[0], out[1] get the direction, each in -1..1, and 0, 0
+   * where the field has no direction, outside it, or for handle -1. Same numbers as requestVectorFromStaticFlowfield.
+   *
+   * @param {number} handle - From getStaticFlowfieldHandle
+   * @param {number} worldX - World X position to sample
+   * @param {number} worldY - World Y position to sample
+   * @param {Float64Array|Float32Array} out - At least two slots
+   */
+  static sampleStaticFlowfield(handle, worldX, worldY, out) {
+    const ff = this._staticFlowfieldList[handle];
+    if (ff === undefined) {
+      out[0] = 0;
+      out[1] = 0;
+      return;
+    }
+
+    const cellX = Math.floor(worldX / ff.cellSize);
+    const cellY = Math.floor(worldY / ff.cellSize);
+
+    if (cellX < 0 || cellX >= ff.gridWidth || cellY < 0 || cellY >= ff.gridHeight) {
+      out[0] = 0;
+      out[1] = 0;
+      return;
+    }
+
+    const idx = (cellY * ff.gridWidth + cellX) * 2;
+    out[0] = ff.vectors[idx] / 127;
+    out[1] = ff.vectors[idx + 1] / 127;
+  }
+
+  /**
+   * Sample a pre-baked static flowfield at a world position, by name. A game that samples every frame gets the
+   * field's handle once (getStaticFlowfieldHandle) and calls sampleStaticFlowfield instead.
    *
    * @param {string} name - Flowfield identifier (must match a registered flowfield)
    * @param {number} worldX - World X position to sample
@@ -458,6 +519,7 @@ export class NavGrid {
    * @param {Object} outVec - Output vector {x, y} to fill (float values in [-1, 1])
    */
   static requestVectorFromStaticFlowfield(name, worldX, worldY, outVec) {
+    // sampleStaticFlowfield's body, copied: through the handle this path cost 5 to 25 % more (E-489's kernel).
     const ff = this._staticFlowfields.get(name);
     if (!ff) {
       outVec.x = 0;
@@ -502,6 +564,8 @@ export class NavGrid {
     this._pendingFlowfieldRequests.clear();
     this._pendingPathRequests.clear();
     this._staticFlowfields.clear();
+    this._staticFlowfieldList.length = 0;
+    this._staticFlowfieldHandles.clear();
   }
 
   /** A number, not a string: no allocation on the per-agent path calls (E-212). Exact below 2^53 cells squared. */
