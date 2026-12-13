@@ -1628,7 +1628,7 @@ class PreRenderWorker extends AbstractWorker {
             const collectLayout = data.renderQueueLayout?.collect || null;
             const gpuQueueOn = !!(data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps);
             const painterLayout = gpuQueueOn ? data.renderQueueLayout?.preRenderPainter || null : null;
-            const painterOn = gpuQueueOn && this._ySort && !!data.renderQueueMemory && painterLayout !== null;
+            const painterOn = gpuQueueOn && this._ySort && painterLayout !== null;
             if (painterOn && painterLayout.rows < maxItems) {
                 throw new Error(`[PRE_RENDER] the painter state holds ${painterLayout.rows} rows for a queue of ${maxItems}`);
             }
@@ -1655,14 +1655,14 @@ class PreRenderWorker extends AbstractWorker {
             // memory (the scene lays them out whenever the emit reads sprites or glows).
             this._collectWasm = collectBound;
             // W4c: in the memory, where the emit kernel's persist path reads them.
-            const persistRows = emitLayout && emitLayout.persistRows === maxItems ? maxItems : 0;
+            const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
             const persistView = (Type, byte, b) => (persistRows
                 ? new Type(emitBuffer, byte + b * persistRows * Type.BYTES_PER_ELEMENT, persistRows)
                 : new Type(maxItems));
-            this._persistEntity = [0, 1].map((b) => persistView(Int32Array, emitLayout?.persistEntityByte, b));
-            this._persistType = [0, 1].map((b) => persistView(Uint8Array, emitLayout?.persistTypeByte, b));
-            this._persistFrame = [0, 1].map((b) => persistView(Uint16Array, emitLayout?.persistFrameByte, b));
-            this._persistAnim = [0, 1].map((b) => persistView(Uint16Array, emitLayout?.persistAnimByte, b));
+            this._persistEntity = [0, 1].map((b) => persistView(Int32Array, emitLayout.persistEntityByte, b));
+            this._persistType = [0, 1].map((b) => persistView(Uint8Array, emitLayout.persistTypeByte, b));
+            this._persistFrame = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistFrameByte, b));
+            this._persistAnim = [0, 1].map((b) => persistView(Uint16Array, emitLayout.persistAnimByte, b));
             this._persistCount = [0, 0];
             this._keyedHitFrame = 0;
             this._keyedHits = 0;
