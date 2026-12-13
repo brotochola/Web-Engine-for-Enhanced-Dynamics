@@ -29536,7 +29536,7 @@
         "FOOTPRINT_COLLIDER_PLAN.md#N-570"
       ],
       "records": [
-        "R-2642"
+        "R-2643"
       ],
       "result": "Built: the demo's pictures read 0.736, 0.498, 0.540; boxes within 6 %; a sheet more than 15 % off its camera warns once with the number",
       "statusText": "Filed 2026-12-10. The engine does not detect the angle: artCamera or the scene's camera says it. By hand on three pictures: 0.736 against 0.736, 0.505 against 0.5, 0.543 against 0.577 (bays on its front). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 5.",
@@ -54637,7 +54637,7 @@
       ]
     },
     {
-      "id": "R-2642",
+      "id": "R-2643",
       "date": "2026-12-13",
       "time": "02:25",
       "timeFrom": "recorded",
