@@ -21482,7 +21482,7 @@
     {
       "id": "DX-CURBS",
       "title": "Buenos Aires demo: the curb's shadow strip and the cobbles' relief by the sun, drawn in the floor shader with the sun through Layer.setUniform (no engine change)",
-      "status": "parked",
+      "status": "kept",
       "statusText": "backlog (owner 2026-11-16: \"si es muy caro no\"; not in the first version); left for the end of the backlog (owner, 2026-11-23, R-1890) Parked by the owner 2026-12-07 (\"hasta que yo te diga\").",
       "date": "2026-11-16",
       "area": "demos",
@@ -21496,7 +21496,8 @@
       "next": "Etapa 3 (if city/barrio focus continues): curb shadow strip and cobbles relief in floor shader via Layer.setUniform (no engine change).",
       "records": [
         "R-1890",
-        "R-2300"
+        "R-2300",
+        "R-2738"
       ]
     },
     {
@@ -55657,6 +55658,15 @@
       "title": "Pose code under 1 % of Pixi in gearChain/meshGallery; stays parked",
       "verdict": "parked",
       "text": "profileSceneSweep --pass cpu, WebGPU: gearChainScene Pixi busy 209 ms/s, 82 % of it _waitForQueue, real work about 0.6 ms a frame, pose code under 1 %; meshGalleryScene Pixi 45 ms/s. Far under the reopen bar (3 % of Pixi with STEP_MS 6 ms+). Stays parked."
+    },
+    {
+      "id": "R-2738",
+      "date": "2026-12-13",
+      "time": "21:00",
+      "timeFrom": "recorded",
+      "title": "Built: the barrio's kerbs cast a sun shadow strip and its cobbles show relief under the sun and lamps, as a floor normalFragment (demo only, ?relief=0 / R)",
+      "verdict": "kept",
+      "text": "DX-CURBS built on claude/dx-curbs (from main 24ce1a3b), commit 3b27e11f, demo code only (no engine change), the owner's OK of 2026-12-13.\n\nWhat: the barrio's floor layer gets a shader.normalFragment (DX-FLOORNORMALS' API), demos/buenosAiresScene/floorNormal.frag\nand .wgsl, line for line alike. It finds the street under each pixel as floor.frag's pixelMat does (same three candidates,\nsame choice, sidewalks and pits left out) and writes a normal in three places, alpha 0 elsewhere (lit flat):\n- the kerb's shadow: beside a kerb whose sidewalk faces the sun, out to 0.07 + 0.15 m / tan(E) times the sun's share across\n  the kerb, a normal leaning away from the sun by asin(sinE) - asin(sinE - max(sinE, .25)), so floorReliefSun takes the\n  direct share off whole and leaves the sky; inside a house's shadow it takes nothing more. The kerb's direction per pixel\n  is not in the baked data; it is the street's centre line's nearest point (exact along a street and round its rounded\n  ends); the roundabout's kerb gets none. floor.frag (the colour) is untouched, so the sun's moves never repaint the floor.\n- the kerb's 7 cm line leans toward the street (lamps and a sun on the street's side light it, the far side darkens).\n- each cobble of adoquin(): a cushion 1.2 cm high rounded over 5 cm, a 3 % lean of its own, joints flat; faded out from a\n  light texel of 6 cm to 12 cm (at resolution 0.5: from zoom ~2.5 up), where it would only shimmer.\nThe scene sends uSunX/Y/Z and uKerbSun (0 at Sun.intensity 0.05, 1 from 0.2) through Layer.setUniform only when they move\npast a step (1/256, 1/32): about once a second on the 8-minute day, never with the clock stopped. ?relief=0 leaves the\nnormalFragment out (the floor's normal pass is not drawn: main's picture); R toggles uRelief. README and panel updated.\n\nPictures (Playwright Chromium, SwiftShader WebGL, 960x540 at deviceScaleFactor 2, focus=15050,5380 zoom=3, still=1,\ndayMinutes=0), /mnt/project-files/curbs/: antes/despues-tarde (17.5 h, sun at 7.8 deg), antes/despues-noche (22 h), and\nlado-a-lado-*. Afternoon: a ~1 m dark strip along the kerb whose sidewalk faces the sun, the cobbles in relief. Night: the\ncobbles' domes catch the lamp, the kerb's face away from it darkens. Mean luma of four regions within 1-2 % of before.\n?relief=0 vs before: the floor identical (the differing pixels are people's idle frames). Zoom 1.2: only the strip shows,\nno shimmer. WebGPU: the barrio loses its device on SwiftShader on main as well (?relief=0), so no WebGPU picture here; the\nWGSL compiles (createShaderModule + getCompilationInfo: no messages, under the engine's floorNormalFragmentWgsl wrapper),\nthe GLSL compiles and links on WebGL2.\n\nSuites: test:demos 225/225 (new demos/tests/barrioFloorRelief.test.js: both wrappers accept the shaders, GLSL and WGSL read\nthe same uniforms, all on the layer), test:node 4836 pass, 0 fail.\n\nNot measured here (GPU work; the cloud draws on SwiftShader): on the PC, the floor normals pass and the light pass,\nbefore (?relief=0) vs after, still and with ?pan=40, on the GTX 1650 (installed Chrome) and the Radeon (Playwright\nChromium), WebGL (glFrameRecorder --gpu-draws) and WebGPU (webgpuFrameRecorder), and the normalFragment's link time on\nANGLE D3D11 (floor.frag's is ~2.2 s). Expected from DX-FLOORNORMALS' numbers: light pass +0.03-0.16 ms, the normals pass\nonly while the view moves or the sun steps.\n\nVerdict: done, waiting for the owner's look at the pictures and the PC's GPU numbers."
     }
   ],
   "leads": [
