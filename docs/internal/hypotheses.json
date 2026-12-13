@@ -22688,7 +22688,8 @@
       ],
       "records": [
         "R-1890",
-        "R-2261"
+        "R-2261",
+        "R-2773"
       ]
     },
     {
@@ -56085,6 +56086,15 @@
       "commits": [
         "e7992153"
       ]
+    },
+    {
+      "id": "R-2773",
+      "date": "2026-12-13",
+      "time": "20:36",
+      "timeFrom": "recorded",
+      "title": "The owner: Pixi pull requests after WeedJS is finished",
+      "verdict": "note",
+      "text": "The owner, 2026-12-13: he wants the patches sent to Pixi as pull requests, after WeedJS is finished (\"terminemos weedjs primero, dps mandamos esos arreglos a pixi\"). Stays parked until then. What the build carries (scripts/buildPixi.mjs), sorted for that day: Pixi's own bugs first, small and easy to take: N-458 (the boot's loop never ends with the WebGL context lost) and N-470 (WebGPU's vertex buffer cache keyed without the attribute names, so two programs share an entry); then E-475 (links on the driver's threads, KHR_parallel_shader_compile: Predator by night waited 2.1 s at its start); then the garbage ones (pass, draw, WebGPU pass, colour formats, the WebGL sync's for…in, E-148). Not to send, WeedJS's own: the dual-source blend mode (E-575), the stencil mark (N-299), the frame encoder (E-464b), the pipelines ahead and their twins (SST-7, N-563). Each has to be written again on Pixi's TypeScript source with its test; the pull requests open from the owner's GitHub account (no gh on this PC)."
     }
   ],
   "leads": [
