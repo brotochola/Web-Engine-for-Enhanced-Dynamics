@@ -41,9 +41,11 @@ const RESULT_PREFIX = '@@collisionHooks ';
 const WARM_PAIRS = 64;
 const SEED = 0x5eed0528;
 
-let enterSum = 0;
-let staySum = 0;
-let exitSum = 0;
+// The hooks' sums (enter, stay, exit) as exact doubles (a round's stay sum reaches 1e12; the checksum's imul wraps them
+// as the old `| 0` did). As Smi `let`s summed with `| 0` they overflowed mid-run, and that deopt of the hook, inlined
+// into the logic worker's contact code, came or not by when V8 compiled it: instance 13.7 or 17.5 ns a call with the
+// same engine code.
+const SUMS = new Float64Array(3);
 let calls = 0;
 
 function crowdClass(form, stay) {
@@ -52,15 +54,15 @@ function crowdClass(form, stay) {
       return class Crowd extends GameObject {
         static components = [CollisionListener];
         onCollisionEnter(other) {
-          enterSum = (enterSum + 3 * this.index + other) | 0;
+          SUMS[0] = SUMS[0] + 3 * this.index + other;
           calls++;
         }
         onCollisionStay(other) {
-          staySum = (staySum + 3 * this.index + other) | 0;
+          SUMS[1] = SUMS[1] + 3 * this.index + other;
           calls++;
         }
         onCollisionExit(other) {
-          exitSum = (exitSum + 3 * this.index + other) | 0;
+          SUMS[2] = SUMS[2] + 3 * this.index + other;
           calls++;
         }
       };
@@ -68,11 +70,11 @@ function crowdClass(form, stay) {
     return class Crowd extends GameObject {
       static components = [CollisionListener];
       onCollisionEnter(other) {
-        enterSum = (enterSum + 3 * this.index + other) | 0;
+        SUMS[0] = SUMS[0] + 3 * this.index + other;
         calls++;
       }
       onCollisionExit(other) {
-        exitSum = (exitSum + 3 * this.index + other) | 0;
+        SUMS[2] = SUMS[2] + 3 * this.index + other;
         calls++;
       }
     };
@@ -81,15 +83,15 @@ function crowdClass(form, stay) {
     return class Crowd extends GameObject {
       static components = [CollisionListener];
       static onCollisionEnter(i, other) {
-        enterSum = (enterSum + 3 * i + other) | 0;
+        SUMS[0] = SUMS[0] + 3 * i + other;
         calls++;
       }
       static onCollisionStay(i, other) {
-        staySum = (staySum + 3 * i + other) | 0;
+        SUMS[1] = SUMS[1] + 3 * i + other;
         calls++;
       }
       static onCollisionExit(i, other) {
-        exitSum = (exitSum + 3 * i + other) | 0;
+        SUMS[2] = SUMS[2] + 3 * i + other;
         calls++;
       }
     };
@@ -97,11 +99,11 @@ function crowdClass(form, stay) {
   return class Crowd extends GameObject {
     static components = [CollisionListener];
     static onCollisionEnter(i, other) {
-      enterSum = (enterSum + 3 * i + other) | 0;
+      SUMS[0] = SUMS[0] + 3 * i + other;
       calls++;
     }
     static onCollisionExit(i, other) {
-      exitSum = (exitSum + 3 * i + other) | 0;
+      SUMS[2] = SUMS[2] + 3 * i + other;
       calls++;
     }
   };
@@ -189,21 +191,19 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
     }
     cursor = 0;
     prev = -1;
-    enterSum = 0;
-    staySum = 0;
-    exitSum = 0;
+    SUMS.fill(0);
     calls = 0;
     const t0 = performance.now();
     for (let f = 0; f < frames; f++) frame();
     return performance.now() - t0;
   };
   runRound();
-  const checksum = (Math.imul(enterSum, 31) + Math.imul(staySum, 17) + exitSum) >>> 0;
+  const checksum = (Math.imul(SUMS[0], 31) + Math.imul(SUMS[1], 17) + SUMS[2]) >>> 0;
   const callCount = calls;
   const runs = [];
   for (let r = 0; r < rounds; r++) {
     runs.push(runRound());
-    const again = (Math.imul(enterSum, 31) + Math.imul(staySum, 17) + exitSum) >>> 0;
+    const again = (Math.imul(SUMS[0], 31) + Math.imul(SUMS[1], 17) + SUMS[2]) >>> 0;
     if (again !== checksum || calls !== callCount) throw new Error(`${name}: the checksum moved in round ${r}`);
   }
   const ms = [...runs].sort((p, q) => p - q)[runs.length >> 1];
