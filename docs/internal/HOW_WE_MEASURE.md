@@ -792,6 +792,15 @@ node tests/bench/<name>Microbench.mjs --output <file>
 node tests/bench/runKernelVariants.mjs --script tests/bench/<kernel>.mjs --variants base,<v>
 node tests/bench/runKernelsVsRev.mjs --vs <rev> [--changed]
 
+# A kernel in Chrome's V8 (d8 release: its timing) and under Bun (JavaScriptCore, Safari's engine) beside Node.
+# A Bun/Node gap says nothing about Chrome until d8 has run the kernel (Node's V8 is older than Chrome's).
+WEED_D8=<d8.exe> node tests/bench/d8/runD8.mjs --release --kernels tests/bench/<kernel>.mjs
+WEED_BUN=D:/perf-tools/bun/bun-windows-x64/bun.exe node tests/bench/bun/runBun.mjs --node \
+  --kernels tests/bench/<kernel>.mjs[+--arg+value] [--rounds 3] --output <file>
+# The node:test files under Bun (1.4: only through `bun test`, the ./ is needed; the Box2D helper's gc() and
+# v8.setFlagsFromString are V8's, so those files fail there)
+D:/perf-tools/bun/bun-windows-x64/bun.exe test ./tests/node/<file>.test.js
+
 # Owner pair: both sides from worktrees, 4 pairs, then 4 more only if they do not decide
 # (from Git Bash, MSYS_NO_PATHCONV=1 keeps /demos/... from becoming a Windows path)
 MSYS_NO_PATHCONV=1 node tests/bench/runPredatorAbab.mjs --name E-81 --vs <base> --hyp-rev <rev> --owner spatial \
