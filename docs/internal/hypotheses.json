@@ -21783,11 +21783,11 @@
     {
       "id": "SST-9",
       "title": "Workers kept across scene changes: a pool reset between scenes instead of terminating every worker (code, wasm, GPU context, programs and the canvas kept)",
-      "status": "parked",
-      "statusText": "Planned 2026-11-17 (DX-STARTUP), not started; approved 2026-11-23 (owner): faster scene changes; the engine resets its own state (A, B, A equals a fresh A); a game's own globals and statics are the game's business, and the guide says so",
+      "status": "kept",
+      "statusText": "KEPT 2026-12-13: steps 1 and 2 merged (PRs 55, 56; R-2652, R-2659), soak passed (R-2710); status fixed in R-2712",
       "date": "2026-11-17",
       "result": "Steps 1-2 of 3 (engine workers but physics kept; source change 2 368 -> 485 ms, bundle 496 -> 383 ms headless); physics left",
-      "next": "Deferred until scene-to-scene transitions (menu -> levels) become a focus.",
+      "next": "Step 3: physics kept across scene changes (R-2659).",
       "area": "load",
       "kind": "speed",
       "refs": [
@@ -21804,7 +21804,8 @@
         "R-2659",
         "R-2660",
         "R-2665",
-        "R-2710"
+        "R-2710",
+        "R-2712"
       ]
     },
     {
@@ -24476,17 +24477,18 @@
         "R-1518",
         "R-2514",
         "R-2520",
-        "R-2668"
+        "R-2668",
+        "R-2713"
       ],
       "refs": [],
       "id": "SST-14",
       "title": "In a source build every worker evaluates the scene's module and through /src/index.js the page's engine graph: 77 to 93 modules, 1.0 to 1.1 MB on top of its own 165 to 220 (scene.js and its buffers, GameEngine, DebugUI's panels), about 330 ms of each worker's start",
-      "status": "parked",
+      "status": "kept",
       "kind": "speed",
       "area": "load",
       "date": "2026-11-18",
-      "statusText": "the debug overlay off the workers' graph 2026-11-19 (a372aca5, R-1513); Scene.init's page-only imports left",
-      "next": "Deferred unless source-mode startup time hurts dev iteration."
+      "statusText": "KEPT 2026-12-12: PR 22 merged (R-2514, R-2520); status fixed in R-2713",
+      "next": "Nothing left."
     },
     {
       "records": [
@@ -28574,7 +28576,7 @@
     {
       "kind": "feature",
       "area": "core",
-      "status": "running",
+      "status": "kept",
       "date": "2026-12-09",
       "result": "",
       "refs": [],
@@ -28585,12 +28587,13 @@
         "lpc turn",
         "frameTurn"
       ],
-      "records": [],
+      "records": [
+        "R-2715"
+      ],
       "next": "Merged into main (3c7f1227). The owner looks at the moved frames: lane 2's list (5 833 steps moved onto the anchor, 5 137 turned poses on the ground row, 33 the old guess missed).",
       "id": "DX-LPC4",
       "title": ".lpc document version 4: every frame of every action rests on its action's anchor (the art carries no motion: x, y and z come from code), a turned pose says its turn per frame (degrees clockwise), no per-frame ground points; version 3 refused",
-      "statusText": "Plan of 2026-12-09 (the owner: aligned in every frame, a per-frame turn, v3 refused). Lane 2 built it on w3d/lpc, merged into world3d: lpcFile.js reads version 4 only, pieceClipTable.js takes the turned flag from the file (stepWholeTurned and the pivot guess removed), the 47 characters exported again (characters.lpc a0c072acfe), lpcAligned.test.js checks every step rests on its anchor. Parity over 111 625 steps: 101 697 identical, 5 833 moved down onto the anchor (runs lose their bounce, jump and blast heights go to code, sit facing up step 2 comes down 10 px), 5 137 turned poses on the ground row instead of the guessed pivot row, 33 turned poses the guess missed; none unexplained.",
-      "rank": 1
+      "statusText": "KEPT 2026-12-09: merged into main with world3d (3c7f1227); status fixed in R-2715"
     },
     {
       "kind": "wasm",
@@ -29564,7 +29567,7 @@
       "id": "N-569",
       "kind": "feature",
       "area": "tools",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The visual editor draws a sprite's inferred footprint, its vertices can be corrected by hand, and the footprint saved in the sheet's json wins over the inferred one",
       "aliases": [
@@ -29575,11 +29578,12 @@
         "FOOTPRINT_COLLIDER_PLAN.md#N-569"
       ],
       "records": [
-        "R-2644"
+        "R-2644",
+        "R-2714"
       ],
       "result": "",
-      "statusText": "Filed 2026-12-10. A picture does not show its back, so the inference guesses it by symmetry. Today the inferred footprint wins over the json's (atlasBuild.js). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 4. The owner, 2026-12-10: the json's footprint wins over the inferred one; the editor comes after the pictures loaded straight into a game.",
-      "next": "Wait for the owner's word; after DX-FOOTCOLLIDER. The json-wins half can go first."
+      "statusText": "KEPT 2026-12-13, engine half: PR 51 (R-2644); status fixed in R-2714",
+      "next": "The editor half (draw, correct and write the footprint) waits for the visual editor (branch visual_editor, not in main)."
     },
     {
       "id": "N-570",
@@ -55380,6 +55384,55 @@
         "41885e27",
         "ee8b8128",
         "396702a4"
+      ]
+    },
+    {
+      "id": "R-2712",
+      "date": "2026-12-13",
+      "time": "19:32",
+      "timeFrom": "recorded",
+      "title": "SST-9's status follows its merges: steps 1 and 2 kept (PRs 55, 56), step 3 left",
+      "verdict": "note",
+      "text": "Status fix, no new work. The row said parked (R-2665, 00:50) but steps 1 and 2 merged after it, on 2026-12-13 (PR 55 bd750767, PR 56 9c4b3dd6; R-2652, R-2659) and the soak passed (R-2710). Left: step 3, physics kept across scene changes (R-2659's last paragraph).",
+      "commits": [
+        "bd7507672",
+        "9c4b3dd67"
+      ]
+    },
+    {
+      "id": "R-2713",
+      "date": "2026-12-13",
+      "time": "19:32",
+      "timeFrom": "recorded",
+      "title": "SST-14's status follows its merge: the page-only modules out of the workers (PR 22) kept",
+      "verdict": "note",
+      "text": "Status fix, no new work. The row said parked (R-2668, 2026-12-13 00:50) but PR 22 had merged before it (af911c7f, 2026-12-12 19:17 ART): Scene's page-only modules load from init and a source worker evaluates 55 fewer modules (R-2514), warm first frame -7 % in Predator by night, -4 % in the barrio (R-2520). Nothing is left of the row's own next step.",
+      "commits": [
+        "af911c7f9"
+      ]
+    },
+    {
+      "id": "R-2714",
+      "date": "2026-12-13",
+      "time": "19:32",
+      "timeFrom": "recorded",
+      "title": "N-569's status follows its merge: the engine half kept (PR 51), the editor half waits for the visual editor",
+      "verdict": "note",
+      "text": "Status fix, no new work. The row said open, but its engine half merged on 2026-12-13 (PR 51 be952662, R-2644): a footprint written in the sheet's json wins over the inferred one. Left: the editor half (draw the inferred footprint, move its vertices by hand, write it to the json), which waits for the visual editor; that editor lives on the visual_editor branch, not merged into main.",
+      "commits": [
+        "be9526627"
+      ]
+    },
+    {
+      "id": "R-2715",
+      "date": "2026-12-13",
+      "time": "19:32",
+      "timeFrom": "recorded",
+      "title": "DX-LPC4's status follows its merge: .lpc version 4 merged with world3d",
+      "verdict": "note",
+      "text": "Status fix, no new work. The row said running, but .lpc document version 4 merged into main with world3d (3c7f1227, 2026-12-09 plan): lpcFile.js reads version 4 only, the 47 characters exported again, lpcAligned.test.js checks every step on its anchor. Left: the owner's look at the moved frames (the row's next).",
+      "commits": [
+        "3c7f1227e"
       ]
     }
   ],
