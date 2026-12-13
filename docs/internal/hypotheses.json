@@ -17692,7 +17692,7 @@
       "records": [
         "R-1100",
         "R-1103",
-        "R-2581"
+        "R-2597"
       ]
     },
     {
@@ -54220,6 +54220,19 @@
       "title": "The compute pose snapshot copies full capacity: still there",
       "verdict": "note",
       "text": "**The compute pose snapshot copies full capacity: still there** 2026-12-13, the sweep of the rows the 2026-11-16 triage parked, read against main 192a32d: left parked, where the code is now and what decides it.\n\nparked (swept 2026-12-13): still there: CustomLayers.snapshotComputePose (customLayers.js, called from pixiWorker's frame consume) copies 8 pose arrays at poseCapacity whenever a compute layer exists; landing's fire packs bodies, so it needs them. The Pixi worker has no high-water entity index to bound the copy, and packBox2dBodies reads by the collider feed's indices. Decides: landing ?backend=webgpu Pixi CPU (the snapshot's share now); the fix that keeps the clock (pose copied before pre-render is woken) bounds the copy by a published high-water entity id, a design call."
+    },
+    {
+      "id": "R-2597",
+      "date": "2026-12-13",
+      "time": "00:12",
+      "timeFrom": "recorded",
+      "title": "E-343 taken: a query republishes only when its types' lists changed (kernel -36 to -49 %)",
+      "verdict": "kept-kernel",
+      "text": "**E-343 taken: a precomputed query is republished only when one of its types' active lists changed since its last publish.**\n2026-12-13, cloud container (4 cores, other agents' suites running: Node numbers are noisy), Node kernel only.\n\n- The code on main before: `processListUpdates` (logicWorker.js) called `QuerySystem.publishPrecomputedActiveQueries` on any\n  population change (one boolean), which recopied every precomputed query; a Flash (no sprite) spawned or despawned\n  recopied the crowd's sprite and collider queries, and the pre-render collect copied the new view again (E-217).\n- The change (querySystem.js): each query keeps its types' `GameObject.typeListVersions` (E-180, moved by\n  `_typeListChanged` after every list write) from its last publish, read before the copy; equal versions skip the query.\n  No versions, or a type without its own list (the copy reads the active list then), publish as before.\n- Kernel (`querySystemMicrobench.mjs`, new case `publish_small_type_changed`: a 16 384-entity crowd type and a 32-entity\n  Flash type, three queries, the Flash list changes before each publish): 18.1 / 18.1 / 18.5 ms for 800 publishes before,\n  9.3 / 11.9 / 11.7 after (-36 to -49 %). The untouched `publish_precomputed` case stays 13.3-14.2 ms.\n- Tests: `queryPublishListVersions.test.js` (the engine's own list writes move the versions; only the changed type's\n  queries republish, with the right ids; nothing changed publishes nothing; no own list or no versions publish every\n  time). test:node 4711 pass, test:demos 223 pass.\n\nVerdict kept-kernel: the copy the row measured (3.4 % of a logic worker at crowd 2.5, R-1100) is skipped for every\nquery whose types did not change. FOR THE PC: Predator crowd 2.5 CPU pass (`profileSceneSweep.mjs --pass cpu --only\npredatorScene`) should show `copyTypeActiveListToBuffer` well under 3.4 % of logic, and the pre-render collect's copies\nfewer; no ABAB is needed for a change this size off the per-entity path.",
+      "commits": [
+        "ef6cc4f",
+        "424ca5a"
+      ]
     }
   ],
   "leads": [
