@@ -107,6 +107,7 @@ import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
 import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
 import { Messages } from '../core/messages.js';
+import { createSpatialOwnership } from './spatialOwnership.js';
 import { bindInputStamp, createLatencyStampBuffer } from './latencyStamp.js';
 
 /** Cell count ceiling. Not an entity id. 2^20 covers a 4096 px world at a 4 px cell. */
@@ -1402,6 +1403,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     buffers.entityPosData = publish
       ? publish.buffer
       : new SharedArrayBuffer(totalEntityCount * 4 * 4);
+    // E-586: with two spatial workers or more, which rows each owns (a range each, its edges following the work).
+    buffers.spatialOwnership = createSpatialOwnership(gridRows, numberOfSpatialWorkers | 0, config.spatial.rowsPerBlock);
 
     scene.gridMetadata = {
       cellSize,
@@ -1465,6 +1468,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     buffers.gridBuffer = null;
     buffers.cellSleepingBuffer = null;
     buffers.entityPosData = null;
+    buffers.spatialOwnership = null;
     scene.gridMetadata = null;
     Grid.reset();
   }

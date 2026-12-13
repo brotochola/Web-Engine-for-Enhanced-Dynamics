@@ -80,7 +80,7 @@ The world is divided into cells. Each cell stores a count + entity indices.
 
 | Writer                                                                                              | Reader                   |
 | --------------------------------------------------------------------------------------------------- | ------------------------ |
-| Spatial workers (each owns row blocks where `floor(row / rowsPerBlock) % workerCount === workerId`) | Physics, logic, particle |
+| Spatial workers (each owns one contiguous range of grid rows, its edges moved to split their work) | Physics, logic, particle |
 
 ### `neighborData` -- Per-Entity Neighbor List
 

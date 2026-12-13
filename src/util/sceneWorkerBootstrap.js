@@ -219,6 +219,7 @@ export function buildSceneSharedBuffers(scene) {
     gridBuffer: scene.buffers.gridBuffer,
     cellSleepingBuffer: scene.buffers.cellSleepingBuffer,
     entityPosData: scene.buffers.entityPosData,
+    spatialOwnership: scene.buffers.spatialOwnership || null,
     rendererStats: scene.buffers.rendererStats,
     particleStats: scene.buffers.particleStats,
     physicsStats: scene.buffers.physicsStats,

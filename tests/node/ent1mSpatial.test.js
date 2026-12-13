@@ -66,7 +66,8 @@ test('neighbours at 1 048 575 entities: ids 2^19 apart in one cluster each list 
   Collider.active.fill(0);
   for (let g = 0; g < groups.length; g++) {
     const cx = 200 + CLUSTER_GAP * (g % 20);
-    const cy = 300 + CLUSTER_GAP * ((g / 20) | 0);
+    // Rows of clusters down the whole map (5 000 px), so each spatial worker's range of rows holds some (E-586).
+    const cy = 300 + 2 * CLUSTER_GAP * ((g / 20) | 0);
     groups[g].forEach((e, j) => {
       Transform.active[e] = 1;
       Collider.active[e] = 1;

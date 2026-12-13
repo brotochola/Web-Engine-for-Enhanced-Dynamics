@@ -2,7 +2,8 @@
 // SPATIAL WORKER - Row-Based Partitioned Spatial Hashing & Neighbor Detection
 // =============================================================================
 //
-// ARCHITECTURE: Each spatial worker owns row blocks where floor(row / rowsPerBlock) % workerCount === workerId
+// ARCHITECTURE: Each spatial worker owns one contiguous range of grid rows, its edges moved to split the work (E-586,
+// src/util/spatialOwnership.js)
 // - No double buffering (neither grid nor neighbors)
 // - Each worker rebuilds its own rows AND computes neighbors for entities in those rows
 // - Workers can READ any cell but only WRITE to owned rows/entities
@@ -64,6 +65,10 @@ import { tickBucketPhase } from '../util/logicOwner.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { HEADER_BYTES, LOGIC_SLOT0, MAX_LOGIC, SLOT_BYTES, TIME_ORIGIN } from '../util/frameClock.js';
+import {
+  OWN_ACQUIRED, OWN_MAX_WORKERS, OWN_RELEASED, OWN_SEQ, OWN_TIME_STRIDE, contiguousOwnership, rebalanceOwnership,
+  spatialOwnershipLayout,
+} from '../util/spatialOwnership.js';
 
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
@@ -130,6 +135,12 @@ const MV_SPRITE = 16; // a loose entity's SpriteRenderer.active when it was binn
 const TYPED_NEIGHBOR_LEAD = 2;
 // E-274: _writtenCounts before a cell's first write (a count is a byte).
 const COUNT_UNWRITTEN = 0xffff;
+// E-586: worker 0 weighs the rows' map every OWN_PERIOD frames, and moves its edges when one worker's work is over
+// OWN_IMBALANCE of the mean and the new map is expected to take OWN_MIN_GAIN off it. A row between two owners: OWN_NONE.
+const OWN_PERIOD = 30;
+const OWN_IMBALANCE = 1.015;
+const OWN_MIN_GAIN = 0.005;
+const OWN_NONE = 255;
 // E-136. The pose generation moves by 2, so it is always even: a row marked with this was cleared and
 // is published again.
 const POSE_GEN_NONE = 1;
@@ -185,12 +196,34 @@ class SpatialWorker extends AbstractWorker {
     this.totalCells = 0;
 
     // Pre-computed owned rows for this worker
-    this.ownedRows = null; // Int32Array of row indices
+    this.ownedRows = new Int32Array(0); // row indices
     this.ownedRowCount = 0;
 
     // O(1) row ownership lookup: rowOwnership[row] → workerId
     // Replaces expensive (row / rowsPerBlock | 0) % totalWorkers in hot loops
     this.rowOwnership = null; // Uint8Array(gridHeight)
+
+    // E-586: the hand-over of rows between the spatial workers (spatialOwnership.js), bound when the scene made its
+    // buffer (two spatial workers or more): each worker owns one range of rows, whose edges follow the work.
+    this._ownCtl = new Int32Array(0);
+    this._ownCommitted = new Uint8Array(0);
+    this._ownProposal = new Uint8Array(0);
+    /** This worker's line of the time region: [0] its frames' work in ms, summed, [1] its frames. */
+    this._ownTime = new Float64Array(0);
+    /** Every worker's lines (worker 0 reads them when it weighs the map). */
+    this._ownTimes = new Float64Array(0);
+    /** Each row's load (its cells' counts squared), written by its owner after each full rebuild; its own when unshared. */
+    this._rowLoad = new Int32Array(0);
+    /** The proposal this worker last took up, and whether it holds every row that proposal gives it. */
+    this._ownSeq = 0;
+    this._ownComplete = true;
+    /** Worker 0: frames since it last weighed the map, the seq and the time lines it read then, and its scratch. */
+    this._ownFrames = 0;
+    this._ownWeighedSeq = -1;
+    this._ownLastTimes = new Float64Array(0);
+    this._ownMs = new Float64Array(0);
+    this._ownCost = new Float64Array(0);
+    this._ownScratch = new Uint8Array(0);
 
     // Pre-computed entity positions (interleaved for cache locality)
     // Layout: [x, y, halfExtent, pad] per entity (stride 4, 16 bytes each)
@@ -434,17 +467,25 @@ class SpatialWorker extends AbstractWorker {
     // Pre-compute row ownership lookup: rowOwnership[row] → workerId
     // This replaces expensive (row / rowsPerBlock | 0) % totalWorkers in hot loops
     this.rowOwnership = new Uint8Array(this.gridHeight);
-    const ownedRows = [];
-    for (let row = 0; row < this.gridHeight; row++) {
-      const blockIndex = (row / this.rowsPerBlock) | 0;
-      const owner = blockIndex % this.totalSpatialWorkers;
-      this.rowOwnership[row] = owner;
-      if (owner === this.workerId) {
-        ownedRows.push(row);
-      }
+    // E-586: one contiguous range of rows each (spatialOwnership.js), from the scene's committed map, whose edges then
+    // follow the work; without the scene's buffer (a harness), the even split by rows, which stays.
+    const ownership = data.buffers?.spatialOwnership;
+    const workers = this.totalSpatialWorkers;
+    if (ownership && workers > 1 && workers <= OWN_MAX_WORKERS) {
+      const layout = spatialOwnershipLayout(this.gridHeight);
+      this._ownCtl = new Int32Array(ownership, 0, OWN_ACQUIRED + OWN_MAX_WORKERS);
+      this._ownTimes = new Float64Array(ownership, layout.timeByte, workers * OWN_TIME_STRIDE);
+      this._ownTime = new Float64Array(ownership, layout.timeByte + this.workerId * OWN_TIME_STRIDE * 8, 2);
+      this._ownCommitted = new Uint8Array(ownership, layout.committedByte, this.gridHeight);
+      this._ownProposal = new Uint8Array(ownership, layout.proposalByte, this.gridHeight);
+      this._rowLoad = new Int32Array(ownership, layout.loadByte, this.gridHeight);
+      this._ownSeq = Atomics.load(this._ownCtl, OWN_SEQ);
+      this.rowOwnership.set(this._ownCommitted);
+    } else {
+      this._rowLoad = new Int32Array(this.gridHeight);
+      contiguousOwnership(null, this.gridHeight, workers, this.rowsPerBlock, this.rowOwnership);
     }
-    this.ownedRows = new Int32Array(ownedRows);
-    this.ownedRowCount = ownedRows.length;
+    this._setOwnedRows();
 
     // Initialize pre-computed entity position buffer (interleaved for cache locality)
     // Layout: [x, y, halfExtent, pad] per entity (stride 4, 16 bytes each)
@@ -558,7 +599,7 @@ class SpatialWorker extends AbstractWorker {
     if (this.ownedRowCount > 0) {
       debugWorkerLog(
         `SPATIAL WORKER ${this.workerId}: Initialized with ${this.ownedRowCount} rows ` +
-        `(rows ${this.ownedRows[0]} to ${this.ownedRows[this.ownedRowCount - 1]} step ${this.totalSpatialWorkers}), ` +
+        `(rows ${this.ownedRows[0]} to ${this.ownedRows[this.ownedRowCount - 1]} one range of ${this.totalSpatialWorkers}), ` +
         `precomputed ${this._circlePatterns.length} circle patterns`
       );
     } else {
@@ -730,7 +771,21 @@ class SpatialWorker extends AbstractWorker {
    */
   update(deltaTime, dtRatio, resuming) {
     this._resetFrameCounters();
+    // E-586: the rows this frame works on (a hand-over in flight, or worker 0 weighing the map), and this frame's work
+    // for the next weighing.
+    const owning = this._ownCtl.length !== 0;
+    const ownStart = owning ? performance.now() : 0;
+    if (owning) this._ownershipStep();
+    this._updateRows();
+    if (owning) {
+      const time = this._ownTime;
+      time[0] += performance.now() - ownStart;
+      time[1] += 1;
+    }
+  }
 
+  /** update()'s work on this worker's rows: their grid, then their entities' lists. */
+  _updateRows() {
     // STEP 1: Rebuild grid (only owned rows), or rewrite it for what changed (E-126)
     const detail = this.collectDetailedStats;
     let startTime = detail ? performance.now() : 0;
@@ -753,6 +808,117 @@ class SpatialWorker extends AbstractWorker {
     if (detail) {
       this.neighborSearchTimeThisFrame = performance.now() - startTime;
     }
+  }
+
+  /**
+   * E-586: the frame's step of the rows' hand-over (spatialOwnership.js). A new proposal: give up at once the rows it
+   * takes away, and say so; while one is in flight: take each row it gives once its old owner has given it up; when
+   * this worker holds all of them, say so. Worker 0, every OWN_PERIOD frames with no hand-over in flight, weighs a new
+   * map from the workers' work and the rows' loads.
+   */
+  _ownershipStep() {
+    const ctl = this._ownCtl;
+    const seq = Atomics.load(ctl, OWN_SEQ);
+    if (seq !== this._ownSeq || !this._ownComplete) {
+      const fresh = seq !== this._ownSeq;
+      this._ownSeq = seq;
+      this._applyOwnership(seq);
+      // Rows given up are not touched from here on: the frames before this one are done.
+      if (fresh) Atomics.store(ctl, OWN_RELEASED + this.workerId, seq);
+      if (this._ownComplete) Atomics.store(ctl, OWN_ACQUIRED + this.workerId, seq);
+      return;
+    }
+    if (this.workerId !== 0 || ++this._ownFrames < OWN_PERIOD) return;
+    this._ownFrames = 0;
+    const workers = this.totalSpatialWorkers;
+    for (let w = 0; w < workers; w++) if (Atomics.load(ctl, OWN_ACQUIRED + w) < seq) return;
+    // Every worker holds the proposal: it is the committed map now.
+    const rows = this.gridHeight;
+    const committed = this._ownCommitted;
+    committed.set(this._ownProposal);
+    // Each worker's mean work a frame since the last weighing. A period with a hand-over in it (its frames rebuild the
+    // lists of the rows that moved) or one without frames from every worker is not weighed: it only starts the next.
+    const times = this._ownTimes;
+    if (this._ownLastTimes.length !== times.length) {
+      this._ownLastTimes = new Float64Array(times.length);
+      this._ownMs = new Float64Array(workers);
+      this._ownCost = new Float64Array(rows);
+      this._ownScratch = new Uint8Array(rows);
+    }
+    const last = this._ownLastTimes;
+    const ms = this._ownMs;
+    let weigh = this._ownWeighedSeq === seq;
+    for (let w = 0; w < workers; w++) {
+      const at = w * OWN_TIME_STRIDE;
+      const frames = times[at + 1] - last[at + 1];
+      ms[w] = frames >= OWN_PERIOD / 2 ? (times[at] - last[at]) / frames : 0;
+      if (!(ms[w] > 0)) weigh = false;
+      last[at] = times[at];
+      last[at + 1] = times[at + 1];
+    }
+    this._ownWeighedSeq = seq;
+    if (!weigh) return;
+    const next = this._ownScratch;
+    if (
+      !rebalanceOwnership(
+        this._rowLoad, committed, ms, rows, workers, this.rowsPerBlock, OWN_IMBALANCE, OWN_MIN_GAIN, this._ownCost, next,
+      )
+    ) {
+      return;
+    }
+    this._ownProposal.set(next);
+    Atomics.store(ctl, OWN_SEQ, seq + 1);
+  }
+
+  /**
+   * E-586: this worker's rows under proposal `seq`: a row the proposal gives it that it held already, or whose old owner
+   * has given it up for this proposal (none is ever held twice); the rest, none. A row it takes has its cell counts
+   * written in full the next rebuild (E-274's copy of them is another owner's), and any change starts the grid over
+   * (E-126's state was latched for the rows it had).
+   */
+  _applyOwnership(seq) {
+    const rows = this.gridHeight;
+    const me = this.workerId;
+    const ctl = this._ownCtl;
+    const committed = this._ownCommitted;
+    const proposal = this._ownProposal;
+    const owner = this.rowOwnership;
+    const written = this._writtenCounts;
+    const width = this.gridWidth;
+    let complete = true;
+    let changed = false;
+    for (let r = 0; r < rows; r++) {
+      const p = proposal[r];
+      let mine = false;
+      if (p === me) {
+        const c = committed[r];
+        if (c === me || Atomics.load(ctl, OWN_RELEASED + c) >= seq) mine = true;
+        else complete = false;
+      }
+      const had = owner[r] === me;
+      owner[r] = mine ? me : p === me ? OWN_NONE : p;
+      if (mine === had) continue;
+      changed = true;
+      if (mine) written.fill(COUNT_UNWRITTEN, r * width, (r + 1) * width);
+    }
+    if (changed) {
+      this._setOwnedRows();
+      this._mvSeeded = false;
+    }
+    this._ownComplete = complete;
+  }
+
+  /** ownedRows from rowOwnership. */
+  _setOwnedRows() {
+    const owner = this.rowOwnership;
+    const me = this.workerId;
+    let n = 0;
+    for (let r = 0; r < owner.length; r++) if (owner[r] === me) n++;
+    const out = new Int32Array(n);
+    n = 0;
+    for (let r = 0; r < owner.length; r++) if (owner[r] === me) out[n++] = r;
+    this.ownedRows = out;
+    this.ownedRowCount = n;
   }
 
   /** The per-frame counters update() and the prime start from (reportFPS publishes a frame's). */
@@ -1022,17 +1188,22 @@ class SpatialWorker extends AbstractWorker {
     // E-274: a count is written only when it changed. Each cell's count is a cache line of the shared grid (an empty
     // world's cells too); this worker's copy of what it wrote is a dense array, and only the owner writes a count.
     const writtenCounts = this._writtenCounts;
+    // E-586: and each row's load, its counts squared, for the next weighing of the rows' map.
+    const rowLoad = this._rowLoad;
     for (let r = 0; r < ownedRowCount; r++) {
       const row = ownedRows[r];
       const rowBase = row * gridWidth;
+      let load = 0;
       for (let col = 0; col < gridWidth; col++) {
         const cellIndex = rowBase + col;
         const count = localCounts[cellIndex];
+        load += count * count;
         if (writtenCounts[cellIndex] !== count) {
           gridCounts[cellIndex * cellByteSize] = count;
           writtenCounts[cellIndex] = count;
         }
       }
+      rowLoad[row] = load;
     }
     if (poseChanged) this._poseChanged = true;
     this._noBodyCount = noBody;
@@ -1480,17 +1651,22 @@ class SpatialWorker extends AbstractWorker {
     // world's cells too); this worker's copy of what it wrote is a dense array, and only the owner writes a count.
     const writtenCounts = this._writtenCounts;
     const cellByteSize = Grid.cellByteSize;
+    // E-586: and each row's load, its counts squared, for the next weighing of the rows' map.
+    const rowLoad = this._rowLoad;
     for (let r = 0; r < ownedRowCount; r++) {
       const row = ownedRows[r];
       const rowBase = row * gridWidth;
+      let load = 0;
       for (let col = 0; col < gridWidth; col++) {
         const cellIndex = rowBase + col;
         const count = localCounts[cellIndex];
+        load += count * count;
         if (writtenCounts[cellIndex] !== count) {
           gridCounts[cellIndex * cellByteSize] = count;
           writtenCounts[cellIndex] = count;
         }
       }
+      rowLoad[row] = load;
     }
     if (poseChanged) this._poseChanged = true;
     this._noBodyCount = noBody;

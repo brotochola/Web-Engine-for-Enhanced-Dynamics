@@ -34,6 +34,12 @@ const k = await setupSpatialKernel({
 });
 const workers = k.workers;
 const meta = k.gridMetadata;
+// The rows each worker owned when the hashes were taken: blocks of rowsPerBlock rows in turn (since E-586 the workers
+// own one range each). The rebuild's bytes are hashed under that map, so a worker's edges here are many and close.
+for (const w of workers) {
+  for (let r = 0; r < w.gridHeight; r++) w.rowOwnership[r] = ((r / rowsPerBlock) | 0) % workerCount;
+  w._setOwnedRows();
+}
 
 // The world. Kinds, by draw: sprite-only points (offsets, some NaN), circles (radius 0 and NaN among them), turned
 // boxes (zero sizes among them), polygons without vertices (getColliderBounds' own branch), entities with neither a

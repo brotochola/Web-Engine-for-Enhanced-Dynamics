@@ -53,7 +53,8 @@ frames after four waits in a row run out) and reads the inputs of this vsync, no
 3. For each entity in owned rows, find neighbors within `visualRange`
 4. Write `totalCount` + neighbor indices
 
-**Row ownership:** `blockIndex = floor(row / rowsPerBlock)`, `owner = blockIndex % totalSpatialWorkers`
+**Row ownership:** one contiguous range of rows per worker, its edges (multiples of `rowsPerBlock`) moved now and then so
+the workers' frames take about as long; a row changes owner only after the old owner has let it go.
 
 Each worker writes only its own rows. No overlap.
 
@@ -558,9 +559,8 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
 
 ### Spatial Workers
 
-- Grid rows divided into blocks of `rowsPerBlock` (default 2)
-- `blockIndex = floor(row / rowsPerBlock)`
-- `owner = blockIndex % totalSpatialWorkers`
+- Grid rows split into one contiguous range per worker, the edges on multiples of `rowsPerBlock` (default 2)
+- Every 30 frames the first worker moves the edges when one worker's frames take over 1.5 % more than the mean
 - Each worker clears + rebuilds only its owned rows. Zero overlap.
 
 ### Logic Workers
