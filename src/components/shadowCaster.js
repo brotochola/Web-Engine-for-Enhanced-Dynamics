@@ -346,6 +346,12 @@ function castLevel(i, sun, lamps, outline, bottom, top, topOutline, options) {
   castVolume(i, sun, lamps, CAST_KIND.BOX);
 }
 
+function castAddBox(i, sun, lamps, width, depth, bottom, top, options) {
+  if (!volumeAllowed(sun, 'addBox')) return;
+  VolumeShadowCaster.addBox(i, ownsMesh(i), width, depth, bottom, top, options);
+  castVolume(i, sun, lamps, CAST_KIND.BOX);
+}
+
 function castHull(i, sun, lamps, points, options) {
   if (!volumeAllowed(sun, 'setHull')) return;
   VolumeShadowCaster.setHull(i, ownsMesh(i), points, options);
@@ -408,6 +414,11 @@ class CastSideByIndex {
   /** One more level on what the volume has (ShadowCaster.addLevel's arguments after the index). */
   addLevel(i, outline, bottom, top, topOutline, options) {
     castLevel(i, this._sun, this._lamps, outline, bottom, top, topOutline, options);
+  }
+
+  /** DX-ADDBOX: a box added to the volume (ShadowCaster.addBox's arguments after the index). */
+  addBox(i, width, depth, bottom, top, options) {
+    castAddBox(i, this._sun, this._lamps, width, depth, bottom, top, options);
   }
 
   /** The convex volume around points, which replaces the volume (ShadowCaster.setHull's arguments after the index). */
@@ -480,6 +491,12 @@ class CastSide {
   /** One more level on what the volume has (ShadowCaster.addLevel's arguments). */
   addLevel(outline, bottom, top, topOutline, options) {
     this._side.addLevel(this._caster.index, outline, bottom, top, topOutline, options);
+    return this._caster;
+  }
+
+  /** DX-ADDBOX: a box added to the volume (ShadowCaster.addBox's arguments). */
+  addBox(width, depth, bottom, top, options) {
+    this._side.addBox(this._caster.index, width, depth, bottom, top, options);
     return this._caster;
   }
 
@@ -574,6 +591,11 @@ export class ShadowCaster extends Component {
   /** E-533: one more level on entity i's volume (shadowCaster.addLevel, by index). */
   static addLevel(i, outline, bottom, top, topOutline, options) {
     castLevel(i, true, true, outline, bottom, top, topOutline, options);
+  }
+
+  /** DX-ADDBOX: a box added to entity i's volume, for every light (shadowCaster.addBox, by index). */
+  static addBox(i, width, depth, bottom, top, options) {
+    castAddBox(i, true, true, width, depth, bottom, top, options);
   }
 
   /** E-533: the convex volume around points, for every light (shadowCaster.setHull, by index). */
@@ -713,6 +735,20 @@ export const CASTER_METHODS = {
    */
   addLevel(outline, bottom, top, topOutline, options) {
     ShadowCaster.addLevel(this.index, outline, bottom, top, topOutline, options);
+    return this;
+  },
+
+  /**
+   * DX-ADDBOX: a box added to what the volume has, for every light: a tower on a house, a chimney, a second wing. setBox's
+   * box from `bottom` up to `top`, which keeps the volume (setBox replaces it).
+   * @param {number} width along x, the way the entity looks
+   * @param {number} depth across it, on the floor
+   * @param {number} bottom height of its floor, screen px (0: on the ground)
+   * @param {number} top height of its roof
+   * @param {{ offsetX?: number, offsetY?: number, topScale?: number, floorScaleY?: number }} [options] as setBox's
+   */
+  addBox(width, depth, bottom, top, options) {
+    ShadowCaster.addBox(this.index, width, depth, bottom, top, options);
     return this;
   },
 
