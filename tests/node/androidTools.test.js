@@ -20,10 +20,11 @@ test('the phone state reads battery, heat, clocks and the app in front', () => {
   assert.equal(parseState(STATE.replace('AC powered: false', 'AC powered: true')).charging, true);
 });
 
-test('the heat gate opens at thermal status 0 under 36 C only', () => {
+test('the heat gate opens at thermal status 0 under 39 C only', () => {
   assert.equal(heatOk({ thermalStatus: 0, batteryC: 32.2 }), true);
   assert.equal(heatOk({ thermalStatus: 1, batteryC: 32.2 }), false);
-  assert.equal(heatOk({ thermalStatus: 0, batteryC: 36 }), false);
+  assert.equal(heatOk({ thermalStatus: 0, batteryC: 36.6 }), true, 'a charging phone, idle');
+  assert.equal(heatOk({ thermalStatus: 0, batteryC: 39 }), false);
   assert.equal(heatOk({ thermalStatus: NaN, batteryC: 30 }), false);
 });
 

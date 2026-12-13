@@ -18,14 +18,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { connectPhone, phoneState, setTunnels, withPhoneLock } from './adb.mjs';
+import { SERVER_PORT, connectPhone, phoneState, setTunnels, withPhoneLock } from './adb.mjs';
 import { runOnPhone } from './phoneBench.mjs';
 import { ALL_SCENE_PATHS, scenesOfBoth } from '../ci/sceneList.mjs';
 import { SCENES as CI_SCENES } from '../ci/sceneAb.mjs';
 import { parseArgs } from '../microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const MAX_BATTERY_C = 36;
+// Thermal status 0 is the gate that matters (Android throttles from 1 up); the battery is a backstop: charging holds it at
+// 36-37 C with the phone idle (2026-12-13), so 36 kept a charging phone waiting with nothing throttled.
+export const MAX_BATTERY_C = 39;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function heatOk(s) {
@@ -45,6 +47,16 @@ export function summaryRow(scene, backend, record, hot) {
   const notes = [hot ? 'hot' : '', record.console.length ? `${record.console.length} console` : '',
     record.levels.some((l) => l && l[1] !== 'v') ? 'hidden' : ''].filter(Boolean).join(', ');
   return `| ${scene} | ${backend} | ok | ${drawn} | ${own('renderer')} | ${own('logic')} | ${notes} |`;
+}
+
+/**
+ * Stops the sweep when the PC's server is down: the phone then gets an empty page and every run after it would be
+ * recorded as a failure of its scene (2026-12-13: the server went with a stopped task, Predator "did not get ready").
+ */
+async function assertServerUp() {
+  const url = `http://localhost:${SERVER_PORT}/tests/bench/integratedWorkerBenchmark.html`;
+  const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(10000) }).catch(() => null);
+  if (!res || !res.ok) throw new Error(`the server does not answer ${url}: start it (npm run dev), then --resume`);
 }
 
 async function waitForCool(serial, log) {
@@ -92,6 +104,7 @@ async function main() {
         const { state, hot } = await waitForCool(serial, log);
         let r;
         try {
+          await assertServerUp();
           r = await runOnPhone({ serial, scene: scene.path, sceneExport: scene.exportName, query: scene.query, backend,
             warmupMs, durationMs, bundle: Boolean(a.bundle), shot: Boolean(a.shot), output });
         } catch (e) {

@@ -70,7 +70,7 @@ The Radeon draws the same scene at 1920 x 1080 at 37-38 fps off and 57-58 fps on
 - **Heat:**
   - Before each run, log the battery's temperature, the thermal status, the battery level, charging or not, and the
     CPU clocks.
-  - Start a run only at thermal status 0 and a battery under 36 °C. Pause 20-30 s between runs, longer if the battery
+  - Start a run only at thermal status 0 and a battery under 39 °C (charging keeps an idle phone at 36-37 °C). Pause 20-30 s between runs, longer if the battery
     got warmer.
   - A run that ended above status 0 is marked as such and not compared.
   - Phones slow down within minutes, so A and B alternate (ABAB) and an A/A comes first: it gives the phone's detection
