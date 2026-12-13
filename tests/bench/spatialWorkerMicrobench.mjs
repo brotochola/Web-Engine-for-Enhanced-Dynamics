@@ -41,6 +41,7 @@ import { bindEntityIdWidth, EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../.
 import { packSpatialPairStamp, spatialJsClass } from '../reference/spatialGather.mjs';
 import { getColliderBounds, getCellRange, _boundsResult, _cellRangeResult, SHAPE_CIRCLE } from '../../src/util/colliderUtils.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from '../../src/util/spatialPublishMemory.js';
+import { createSpatialOwnership } from '../../src/util/spatialOwnership.js';
 import { resolveNeighborAggregates } from '../../src/util/neighborAggregatesSpec.js';
 import { checksumInts, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import {
@@ -201,6 +202,9 @@ export async function setupSpatialKernel(opts = {}) {
   bindEntityIdWidth(idWidth);
   const { buffers, gridMetadata } = spatialBuffers(cfg, n);
   buffers.messageSpawnGen = new SharedArrayBuffer(n * 2);
+  // E-586: `opts.ownership` gives the workers the scene's ownership buffer (one range of rows each, its edges following
+  // the work), as sceneSharedBuffers does for two spatial workers or more; without it each keeps the even split by rows.
+  if (opts.ownership) buffers.spatialOwnership = createSpatialOwnership(gridMetadata.gridRows, workersCount, cfg.rowsPerBlock ?? 1);
   // E-199: `opts.aggregates` (with `opts.types`) gives the preset's classes neighbour aggregates: a function of the
   // classes by name (stand-ins, for ofType) that returns { [className]: its static neighborAggregates }.
   const classes = opts.types ? kernelClasses(opts.types, n) : [];

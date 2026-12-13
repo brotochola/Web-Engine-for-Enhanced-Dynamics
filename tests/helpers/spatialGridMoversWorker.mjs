@@ -387,10 +387,11 @@ function frameWorld(f) {
     // leaves: the cell is over its cap until then, and the path gives up.
     if (f === 16) moveTo(61, 1600, 700);
     if (f === 19) moveTo(61, 2600, 2600);
-    // A body whose Y rounds up to the next row in float32 (the home row findNeighbors reads).
+    // A body whose Y rounds up to the next row in float32 (the home row findNeighbors reads), at the edge between two
+    // workers' rows (E-586: rows 0-7 are worker 0's, 8-15 worker 1's).
     if (f === 24) {
       Transform.x[62] = 2000;
-      Transform.y[62] = 767.5;
+      Transform.y[62] = 1023.5;
       Collider.offsetY[62] = 0.49999988;
       list1(62);
     }

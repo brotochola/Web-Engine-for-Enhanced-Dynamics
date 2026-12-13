@@ -56,7 +56,8 @@ for (const [name, spatial] of Object.entries(CONFIGS)) {
     assert.ok(shipped.published > 0, 'neighbours are published');
     for (const [label, r] of Object.entries({ f32, f32x4, free, x4 })) {
       assert.equal(r.stats.unexplained, 0, `${label}: ${r.stats.problems.join('; ')}`);
-      assert.ok(r.stats.calls >= 3 * base.frames && r.stats.rows > 1000, `${label}: the lock step ran (${r.stats.calls} calls)`);
+      // Most frames gather in each of the three workers (a range of rows with few entities may have no list due, E-586).
+      assert.ok(r.stats.calls >= 2 * base.frames && r.stats.rows > 1000, `${label}: the lock step ran (${r.stats.calls} calls)`);
       assert.ok(r.stats.worstRelGap <= EDGE_REL, `${label}: worst flip ${r.stats.worstRelGap}`);
     }
     // The lock step restores the shipped rows: the same frames as the shipped gather alone.

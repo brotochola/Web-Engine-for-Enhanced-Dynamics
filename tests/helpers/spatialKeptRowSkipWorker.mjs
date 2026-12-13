@@ -69,7 +69,8 @@ if (mutant === 'perWorker') {
 }
 
 // The worker whose rows hold every row an entity's circle covers (-1 when it spans two workers' rows).
-const ownerOfRow = (row) => ((row / CFG.rowsPerBlock) | 0) % 3;
+// E-586: each worker owns one range of rows, as the workers hold them.
+const ownerOfRow = (row) => k.workers[0].rowOwnership[row];
 function soleOwner(i) {
   const r = Collider.radius[i];
   const y = Transform.y[i];
@@ -106,7 +107,8 @@ function script(f) {
   if (f >= 50 && f % 3 === 0) Transform.y[walker] += 0.5;
   // Into worker 1's rows with a range of 0, in one frame: worker 1 never published its row, worker 0 did.
   if (f === 62) {
-    Transform.y[mover] += CFG.rowsPerBlock * CFG.cellSize;
+    const into = k.workers[0].rowOwnership.indexOf(1);
+    Transform.y[mover] += (into - ((Transform.y[mover] / CFG.cellSize) | 0) + 1) * CFG.cellSize;
     Collider.visualRange[mover] = 0;
   }
 }
