@@ -25,12 +25,12 @@ export const MUZZLE_SPRITE = ParticleEmitter.define({
   lifespan: 50,
 });
 
-// The weapons' bullets (E-541), one preset a weapon (Person.WEAPONS names its own): the bullet sprite, its tip at the
-// muzzle (anchorX 1), a trail 4 px wide, and the weapon's damage. The shot passes its place, the muzzle's height, its
-// velocity and its shooter.
-const BULLET_LOOK = { texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4 };
-export const PISTOL_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.66 });
-export const MACHINE_GUN_BULLET = BulletPool.define({ ...BULLET_LOOK, damage: 0.2 });
+// The weapons' bullets (E-541), one preset a weapon (Person.WEAPONS names its own): the engine's tracer (DX-GPUBULLETS)
+// and the weapon's damage, each shot 10 % faster or slower so a squad's tracers do not fly in step. The shot passes its
+// place, the muzzle's height, its velocity and its shooter.
+const VARIED_SPEED = { min: 0.9, max: 1.1 };
+export const PISTOL_BULLET = BulletPool.define({ damage: 0.66, speedFactor: VARIED_SPEED });
+export const MACHINE_GUN_BULLET = BulletPool.define({ damage: 0.2, speedFactor: VARIED_SPEED });
 
 /** The muzzle's flash: orange, 18 ms, no halo; spawned at the gun's height (person.js passes it as z), which casts its shadows. */
 export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });

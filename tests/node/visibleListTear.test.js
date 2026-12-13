@@ -1,14 +1,13 @@
 // N-112: pre-render reads a visible list while the particle worker writes the next one, each on its own loop. With
 // one list, a read that overlapped a write mixed the two (an index twice, another missing), and the missing ones
 // were not drawn that frame: in Conurbano-weed decorations blinked while the camera moved. A real particle worker in
-// a thread of its own writes the decoration list (or the bullet list) with the camera alternating between two views,
+// a thread of its own writes the decoration list with the camera alternating between two views,
 // as fast as it goes; a real pre-render on the main thread, bound by its own init path, collects it as fast as it
 // goes, and every collect must be one view's list whole: the same indices, each once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import { BulletPool } from '../../src/core/bulletPool.js';
 import { DecorationPool } from '../../src/core/decorationPool.js';
 import { Layer } from '../../src/core/layer.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
@@ -171,17 +170,6 @@ test('pre-render collects one whole decoration list while the particle worker wr
   const scene = buildPoolScene({ decorations: N, world: [9000, 2000] });
   for (let k = 0; k < N; k++) assert.ok(DecorationPool.spawn({ x: 5 + k * 2, y: 100, sway: false }) >= 0);
   const { reads, torn, switches, frames } = await race(t, 'decorations', scene);
-  assert.equal(torn, 0, `${torn} of ${reads} collects were no view's list whole (${frames} writes)`);
-  assert.ok(switches >= 30, `the reader saw the list change under it (${switches} times in ${reads} reads, ${frames} writes)`);
-});
-
-test('pre-render collects one whole bullet list while the particle worker ticks the next', async (t) => {
-  const scene = buildBulletScene(N, { world: [9000, 2000] });
-  // Bullets that stand still: the tick moves none and casts no ray, and lists them against the camera.
-  for (let k = 0; k < N; k++) {
-    assert.ok(BulletPool.spawn({ x: 5 + k * 2, y: 100, vx: 0, vy: 0, damage: 1, ownerId: 0 }) >= 0);
-  }
-  const { reads, torn, switches, frames } = await race(t, 'bullets', scene);
   assert.equal(torn, 0, `${torn} of ${reads} collects were no view's list whole (${frames} writes)`);
   assert.ok(switches >= 30, `the reader saw the list change under it (${switches} times in ${reads} reads, ${frames} writes)`);
 });

@@ -425,6 +425,31 @@ class Campfire extends GameObject {
 - **Per thread, for good.** A preset id belongs to the thread that defined it: define presets at the top of the module that uses them, so each worker that imports it has its own. A scene change keeps them. The layer and the textures are names, looked up again in each scene.
 - **When to use `emit`.** It is the one-off form: a level's opening fireworks, a tool, a config built at run time from data. It compiles its config on each call and allocates the caller's literal, which a one-off can afford and a per-shot or per-frame emit cannot. The keys mean the same in both forms.
 
+## Bullets
+
+A `BulletPool` bullet is drawn as a particle of its preset's layer (the entities' by default), one emit per shot: a streak that grows out of the muzzle, keeps its length in flight and drains into the point where it ended. The hit test stays on the CPU (the particle worker casts each bullet's step every frame); the GPU hears only when a bullet ends, so the drawn head stops where it hit.
+
+```javascript
+const { BulletPool } = WEED;
+
+// Module level: a weapon. Every key is optional; BulletPool.DEFAULT is the engine's tracer with them all left out.
+const RIFLE = BulletPool.define({
+  damage: 0.66,
+  speedFactor: { min: 0.9, max: 1.1 }, // each shot's speed times a number drawn here
+  lifespan: 1000, // ms it flies when it hits nothing
+  streakMs: 100, // the streak's length in ms of flight; 0 draws the picture facing its flight
+  texture: '_tracer', // white-hot head, yellow body fading out
+  unshaded: true, // a tracer glows by night
+});
+
+// Per shot: x, y, z (the muzzle's height, positive up), vx, vy (px/s), the shooter's index (-1: none). Nothing allocated.
+BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, this.index);
+```
+
+- **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. The sprite keys of before (`trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers`) throw, each saying what took its place.
+- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticles`.
+- **Ending one.** `BulletPool.despawn(i)` from any thread: the particle worker ends it at its next frame, and its streak drains where it is.
+
 ## Following an entity
 
 `ParticleEmitter.follow(entity, preset, options)` emits a preset from an entity on every frame, with no other call from the game: a trail, a smoking wreck, an engine's exhaust. It stops by itself when the entity despawns.

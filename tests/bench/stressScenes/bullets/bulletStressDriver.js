@@ -65,15 +65,8 @@ export class BulletStressDriver extends GameObject {
     let spawned = 0;
     for (let n = 0; n < this._spawnPerTick; n++) {
       const slot = cursor % POSITION_SLOTS;
-      const i = BulletPool.spawn({
-        x: positions[slot * 2],
-        y: positions[slot * 2 + 1],
-        vx: dirs[slot * 2] * SPEED,
-        vy: dirs[slot * 2 + 1] * SPEED,
-        damage: 1,
-        ownerId,
-        shooterEntityType: 0,
-      });
+      const i = BulletPool.spawnPreset(BulletPool.DEFAULT, positions[slot * 2], positions[slot * 2 + 1], 0,
+        dirs[slot * 2] * SPEED, dirs[slot * 2 + 1] * SPEED, ownerId);
       if (i < 0) break;
       spawned++;
       cursor++;

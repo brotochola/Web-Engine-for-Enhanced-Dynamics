@@ -1615,7 +1615,7 @@ const name = this.layerName;   // 'water', 'entities', etc.
 
 ### Routing Particles, Decorations, and Bullets to Layers
 
-Decorations and bullets subscribe via `layer` / `layers`. A particle names the layer that holds it in its emit's `layer`: a `LAYER_KIND.PARTICLES` layer, which has no sprite queue and no subscribers:
+Decorations subscribe via `layer` / `layers`. A particle names the layer that holds it in its emit's `layer`: a `LAYER_KIND.PARTICLES` layer, which has no sprite queue and no subscribers. A bullet is a particle too (drawn by the GPU), so its preset's `layer` is a particle layer:
 
 ```javascript
 WEED.ParticleEmitter.emit({
@@ -1630,17 +1630,13 @@ WEED.Decoration.spawn({
   layer: 'canopy',
 });
 
-WEED.BulletPool.spawn({
-  x: this.x, y: this.y, vx: 10, vy: 0,
-  damage: 25, ownerId: this.index,
-  texture: 'laser',
-  layer: 'laser',
-});
+const LASER = WEED.BulletPool.define({ damage: 25, texture: 'laser', layer: 'laserFx' }); // module level
+WEED.BulletPool.spawnPreset(LASER, this.x, this.y, 20, 600, 0, this.index);
 
 this.lightEmitter.glowLayer = 'glow';
 ```
 
-Omit `layer`/`layers` → entities bit; a particle with no `layer` is one of the entities' layer (`particle.maxParticles`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
+Omit `layer`/`layers` → entities bit; a particle or a bullet with no `layer` is one of the entities' layer (`particle.maxParticles`, at least four times `bullet.maxBullets`). See `docs/guide/PARTICLES.md` and `docs/guide/LAYER_ROUTING.md`.
 
 ### Sprite size (`setDisplaySize` / `fitToSprite`)
 
@@ -2086,10 +2082,12 @@ WEED.Flash.spawn({
 const MUZZLE_FLASH = WEED.Flash.define({ lifespan: 50, color: 0xffaa00, radius: 1000, castShadows: false });
 WEED.Flash.spawnPreset(MUZZLE_FLASH, this.x, this.y, 30);
 
-// Bullets fired again and again: a preset a weapon (its look and its damage), spawned with x, y, offsetY, vx, vy and
-// the shooter's index (its entity type is read from it): nothing allocated per shot. spawn({...}) stays the one-off form.
-const RIFLE_BULLET = WEED.BulletPool.define({ texture: 'bullet', damage: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4 });
-WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, -30, aimX * 800, aimY * 800, this.index);
+// Bullets fired again and again: a preset a weapon (its rules and its look), spawned with x, y, z (the muzzle's height,
+// positive up), vx, vy and the shooter's index (its entity type is read from it): nothing allocated per shot. The GPU
+// draws each as a particle: a tracer streak out of the muzzle, gone where it hit. BulletPool.DEFAULT is the engine's
+// (the '_tracer' texture, 1000 ms lifespan, 100 ms streak, unshaded). spawn({...}) stays the one-off form.
+const RIFLE_BULLET = WEED.BulletPool.define({ damage: 1, speedFactor: { min: 0.9, max: 1.1 } });
+WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, 30, aimX * 800, aimY * 800, this.index);
 
 // Query (same call from Scene and GameObject). Box2d.queryAABB is fixtures; Query.query is ECS.
 const all = Query.query([WEED.Transform, WEED.Collider]); // all matching slots, active or inactive
@@ -3170,7 +3168,7 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Do not write an empty `tick(){}`. If the type has no tick override, or `static tickInterval = 0`, logic workers skip that type's active list. `CameraInOutListener` still visits. Collision / hit / impact callbacks still run. Do not assign `this.tick` on an instance.
 - Optional batch: define `static tickAll(list, count, dtRatio)` and do **not** override `tick()`. The logic worker packs this worker's live indices and calls `tickAll` once. Write SoA (`SpriteRenderer.alpha[list[i]]`), not `this.spriteRenderer`. A sprite whose statics you write that way (alpha, tint, scale, anchor, sprite, animation, tiles) needs `SpriteRenderer.renderDirty[i] = 1` and `SpriteRenderer.keyedDirty[i] = 1`, what `markDirty()` sets: without them, frames that reuse the last queue draw the old values. The animation's rate has its call, `SpriteRenderer.setAnimationSpeed(i, speed)`, and a body's velocity `RigidBody.setVelocity(i, vx, vy)`. Positions need nothing. If both `tick` and `tickAll` exist, instance `tick` wins. A `tickAll` type that lists `CameraInOutListener` keeps `tickAll`: its `onScreenEnter` / `onScreenExit` run after the ticks, with no instance in their static form. `tickInterval` works as for `tick()`: with `static tickInterval = 4` and `logic.staggeredUpdates` on, each frame's `list` holds the quarter of the entities `tick()` would tick on that frame, so each one comes once in 4 frames. `dtRatio` is the frame's, as `tick()` gets it: scale by the interval what accumulates between calls. A type with FSM components and neither `tick()` nor `tickAll` ticks this way, its `tickAll` being `FSM.tickAll` (see State machines).
 - Use particles/decorations for short-lived or static visuals instead of full entities. A particle cannot be read back: for something the game must follow, use an entity or a decoration.
-- Bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `bullet.maxBullets` when they appear. A particle layer's capacity is finite too: past it the oldest particles in view are left out, with one warning ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)). A bullet gives its slot back when it hits, or when it has left the world and the screen; one standing still lives until `BulletPool.despawn(i)`.
+- Bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `bullet.maxBullets` when they appear. A particle layer's capacity is finite too: past it the oldest particles in view are left out, with one warning ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)). A bullet gives its slot back when it hits, when it has left the world going away, or when it has flown its preset's `lifespan` (1000 ms by default; one standing still ends at once).
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
 - Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.

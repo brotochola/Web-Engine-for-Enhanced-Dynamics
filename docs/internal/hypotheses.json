@@ -30434,7 +30434,8 @@
         "GPU_BULLETS_PLAN.md"
       ],
       "records": [
-        "R-2493"
+        "R-2493",
+        "R-2628"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11, in a talk over two games' tracers: no red, not lit (unshaded), no additive blend, no layer of their own in Predator; the CPU's ray from the last position to this one stays and the GPU is told when a bullet ended; the engine's default bullet is Predator's tracer; no garbage, paths unified. Plan only, nothing built. The API was shown to him in the talk: his OK before the merge.",
@@ -54571,6 +54572,21 @@
       "title": "DX-GPFOLLOW built: ParticleEmitter.follow, on the caller's thread and ring, from Transform in shared memory, ends when the entity's life moves; 0 bytes a frame",
       "verdict": "kept",
       "text": "**DX-GPFOLLOW built: `ParticleEmitter.follow(entity, preset, { rate, offsetX, offsetY, offsetZ, dirX, dirY, turn })` emits a preset from an entity every frame, with no other call from the game, until the entity despawns. `unfollow(handle)` and `setFollowRate(handle, rate)` go with it.** Nothing timed against main: a per-tick emit was already cheap (E-161). What a frame of followers allocates was counted: nothing.\n\n- **Where it runs (the choice):** on the thread that called `follow`, from that thread's own frame (`GpuParticleFollow.tick()`: the page's `updateInternal` after `Scene.update`, and each logic worker's `update` after `Tween.tick`), into that thread's own ring. Not on the particle worker, which E-646 suggested: it has no ring (fddbf14 took them away, 11 to 23 MB a ring a layer) and it starts its frame about 16 ms late unless notified (R-2507). A ring of its own for every layer, plus a notify, would cost more than one emit a frame on a thread that already runs. The entity's pose comes from shared memory (Transform.x/y/z/rotC/rotS), so the entity may belong to any logic worker.\n- **Ends:** when `Transform.life[i]` moves (a despawn, or the slot taken by another entity in the same frame). While `Transform.active[i]` is not 1 (a spawn under way: follow called from `onSpawned`) it waits and owes nothing. A new scene (GpuParticles' layers array replaced) drops every follower.\n- **Rate:** particles a second of sim time, with the fraction carried from frame to frame (rounded up past 1e-6, so 60/s at 60 Hz is one a frame). A pause emits nothing. One frame after a stall emits for at most 250 ms.\n- **Garbage:** the state is in typed arrays and the emit goes through EMIT_ARGS and `_emitPreset`. `tests/helpers/particleFollowDriver.mjs` runs 32 followers on 32 entities that move and turn, 2 000 frames after the warm-up and settling (98 133 particles). V8's sampling heap profiler counts 0 bytes in `src/` (Node 22, `--no-maglev --no-concurrent-recompilation`, cloud).\n- **Tests:** `gpuParticleFollow.test.js`, 5 tests: the rate and the pause; the offset turned with the entity, and `turn: false`, read back from the ring with the shader's math in JS; the wait for the spawn and the end at a despawn (a new entity in the slot gets no trail); unfollow, setFollowRate, the refusals, a thread that cannot emit, a new scene; the allocation count.\n- **Seen in Chromium** (headless, Playwright's build, WebGL, software): gpuParticlesStressScene `?trail=48&columns=0&follow=1` against the same without `follow`. The same trails, now from followers started in the logic worker's `onSpawned` (screenshots in particles-api/, follow/ and emit-per-tick/).\n- **For the PC:** the same pair on the GTX 1650 and on WebGPU (`&backend=webgpu`). What decides it: the trails look the same, and logic's STEP_MS with `follow=1` is no higher."
+    },
+    {
+      "id": "R-2628",
+      "date": "2026-12-13",
+      "time": "02:01",
+      "timeFrom": "recorded",
+      "title": "Bullets drawn as GPU tracers: streak, unshaded, ends table; spawnPreset API (steps 1-2)",
+      "verdict": "note",
+      "text": "DX-GPUBULLETS steps 1 and 2 (PR #38, this PR): bullets are drawn by the GPU as particles.\n\n- Step 1 (PR #38): particles gain `streakMs` (HAS.STREAK; the tail is where the flight was streakMs ago, along the same\n  path, bounces and floor included) and `unshaded` (GPU_FLAG.UNSHADED, drawn again into the lighting's unshaded target);\n  a table of ends (SAB, ring of 4096 slot ids, per slot generation + end ms) uploaded as a dirty span (GpuParticleEnds).\n- Step 2: BulletPool.spawnPreset emits one particle per shot (GpuParticles._emitBullet, HAS.ENDS); the particle worker\n  writes each end (impact point, lifespan reach, despawn) as distance/speed ms after birth; both shaders stop the head\n  there (gpuBulletEnds.test.js: within 0.5 px, GLSL and WGSL run as JS). `_tracer` built-in (64x4, yellow to white-hot);\n  three baked atlases baked again. API: define keys damage, lifespan, speedFactor, texture, streakMs, scale, alpha, tint,\n  unshaded, lightRadius, layer; old sprite keys throw; spawnPreset(preset, x, y, z, vx, vy, ownerId); BulletPool.DEFAULT.\n- Found on the way: one call per shot in a ring of maxBullets calls lapped live bullets in bulletStressScene (a pool kept\n  full fires as fast as its bullets hit): the entities' ring holds 4 calls per bullet, and the overflow walk counts a\n  bullet's call over once its end is told. No allocation per shot (particlePresetAlloc.test.js); spawnPreset front 71 bytes.\n- Not measured (headless SwiftShader at ~4 fps): GPU draw cost, Predator ABAB. Left: step 3 (the sprite columns, the\n  visible list, the queue's bullet and trail rows, the WASM's bullet_row/trail_row on a rebuild).",
+      "commits": [
+        "f28ac8526",
+        "545d165c3",
+        "27626eb28",
+        "dc71b27e1"
+      ]
     }
   ],
   "leads": [

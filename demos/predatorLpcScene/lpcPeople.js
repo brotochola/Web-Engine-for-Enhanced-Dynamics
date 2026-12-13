@@ -278,7 +278,7 @@ export class LpcPolice extends GameObject {
     playAction(i, 'pistol_shoot', false);
     const muzzleX = Transform.x[i] + dirX * MUZZLE_DISTANCE;
     const muzzleY = Transform.y[i] + dirY * MUZZLE_DISTANCE;
-    BulletPool.spawnPreset(PISTOL_BULLET, muzzleX, muzzleY, -MUZZLE_HEIGHT, dirX * BULLET_SPEED, dirY * BULLET_SPEED, i);
+    BulletPool.spawnPreset(PISTOL_BULLET, muzzleX, muzzleY, MUZZLE_HEIGHT, dirX * BULLET_SPEED, dirY * BULLET_SPEED, i);
     Flash.spawnPreset(MUZZLE_FLASH, muzzleX, muzzleY, MUZZLE_HEIGHT);
     SoundManager.play('pistola_disparo', muzzleX, muzzleY, MUZZLE_HEIGHT);
   }

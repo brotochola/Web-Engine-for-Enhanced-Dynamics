@@ -88,7 +88,8 @@ export class ToolManager {
     this._onToolMouseUp = null;
     this._onToolMouseMove = null;
 
-    this._bulletCfg = { x: 0, y: 0, vx: 12, vy: 0, damage: 0, ownerId: 0xffff, texture: 'bullet', scale: 1 };
+    // The pool painter's bullet: the engine's tracer, harmless, slow enough to see.
+    this._bulletPreset = BulletPool.define({ damage: 0, lifespan: 5000 });
   }
 
   init() {
@@ -297,10 +298,7 @@ export class ToolManager {
       const x = Mouse.x + ox;
       const y = Mouse.y + oy;
       if (kind === 'bullet') {
-        const cfg = this._bulletCfg;
-        cfg.x = x;
-        cfg.y = y;
-        BulletPool.spawn(cfg);
+        BulletPool.spawnPreset(this._bulletPreset, x, y, 0, 120, 0, -1);
       }
     }
   }

@@ -39,6 +39,7 @@ import { PARTICLE_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { NAVIGATION_DEFAULTS, PRE_RENDER_DEFAULTS, DECORATION_DEFAULTS } from '../util/configDefaults.js';
 import { bindDecorationSway, swayingInMemory, writeSwayColumns } from './decorationSwayClient.js';
 import { bindBulletTick } from '../core/bulletTickClient.js';
+import { bindBulletEnds } from '../util/bulletEnds.js';
 import { bindNavFlowfield } from './navFlowfieldClient.js';
 import { bindNavRequestRings, drainNavRequests, NAV_REQUEST_FLOWFIELD } from '../util/navRequestRing.js';
 import { bindDecalStamp, flushDecalStamps } from './decalStampClient.js';
@@ -1590,20 +1591,21 @@ class ParticleWorker extends AbstractWorker {
 
   /**
    * Tick all active bullets: move, raycast prev→next, write impacts, despawn on hit, or once a bullet can hit nothing
-   * any more (gone from the world and from the screen).
-   * Builds activeBulletsData and visibleBulletsData. Logic workers poll impactBuffer at frame start.
+   * any more (gone from the world), its lifespan ran out or a thread despawned it. DX-GPUBULLETS: each end is told to the
+   * GPU (BulletPool's table of ends), which draws the bullets from their emits: no visible list goes to pre-render.
+   * Logic workers poll impactBuffer at frame start.
    */
   tickAllBullets(deltaTime, dtRatio) {
-    const x = BulletComponent.x;
-    const y = BulletComponent.y;
-    const isItOnScreen = BulletComponent.isItOnScreen;
-
+    if (BulletPool._ends === null && GpuParticles.bulletEnds !== null) BulletPool._ends = bindBulletEnds(GpuParticles.bulletEnds);
     const activeData = this.activeBulletsData;
-    // N-112: the visible list goes to a copy pre-render does not hold, published at each way out once it is whole.
+    // A bullet another thread despawned hits nothing more: ended before the tick moves it.
+    if (activeData) BulletPool.endLive(activeData, true);
+    // N-112's visible list stays empty: nothing collects bullets for the queue any more.
     const ctl = this.visibleBulletsCtl;
     const copy = ctl.length === 0 ? -1 : backPublishedList(ctl);
     if (copy >= 0) this.visibleBulletsData = this.visibleBulletsCopies[copy];
-    const visibleData = this.visibleBulletsData;
+    if (this.visibleBulletsData) this.visibleBulletsData[0] = 0;
+    if (copy >= 0) publishList(ctl, copy);
 
     const { activeCount } = BulletPool.tick(
       dtRatio,
@@ -1622,54 +1624,31 @@ class ParticleWorker extends AbstractWorker {
       );
     }
 
-    if (activeCount <= 0 || !this.cameraData || !visibleData) {
-      if (visibleData) visibleData[0] = 0;
-      if (copy >= 0) publishList(ctl, copy);
-      return;
-    }
-
-    const cameraBounds = this._frameCameraBounds();
-    if (!cameraBounds) {
-      visibleData[0] = 0;
-      if (copy >= 0) publishList(ctl, copy);
-      return;
-    }
-    const camZoom = cameraBounds.zoom;
-    const camOffX = cameraBounds.cameraOffsetX;
-    const camOffY = cameraBounds.cameraOffsetY;
-    const minX = cameraBounds.minX;
-    const maxX = cameraBounds.maxX;
-    const minY = cameraBounds.minY;
-    const maxY = cameraBounds.maxY;
-
-    // Where a bullet's ray ends: the grid's edge (whole cells, so it can reach past the world's) or the world's.
-    const endX = Math.max(this.config.worldWidth, Grid.gridWidth * Grid.cellSize);
-    const endY = Math.max(this.config.worldHeight, Grid.gridHeight * Grid.cellSize);
-    const vx = BulletComponent.vx;
-    const vy = BulletComponent.vy;
-
-    let visibleCount = 0;
-    for (let idx = 0; idx < activeCount; idx++) {
-      const i = activeData[1 + idx];
-      const bx = x[i];
-      const by = y[i];
-      const sx = bx * camZoom - camOffX;
-      const sy = by * camZoom - camOffY;
-      const onScreen = sx > minX && sx < maxX && sy > minY && sy < maxY;
-      isItOnScreen[i] = onScreen ? 1 : 0;
-      if (onScreen) {
-        visibleData[1 + visibleCount++] = i;
-      } else if (
-        (bx < 0 && vx[i] < 0) || (bx > endX && vx[i] > 0) || (by < 0 && vy[i] < 0) || (by > endY && vy[i] > 0) ||
-        bx !== bx || by !== by
-      ) {
-        // Nothing to hit and nothing to see from here on: a miss kept its slot for good, until the pool ran out. (The
-        // last two: a bullet at NaN, a direction normalised from 0, 0.)
-        BulletPool.despawn(i);
+    if (activeCount > 0) {
+      // Where a bullet's ray ends: the grid's edge (whole cells, so it can reach past the world's) or the world's.
+      const endX = Math.max(this.config.worldWidth, Grid.gridWidth * Grid.cellSize);
+      const endY = Math.max(this.config.worldHeight, Grid.gridHeight * Grid.cellSize);
+      const x = BulletComponent.x;
+      const y = BulletComponent.y;
+      const vx = BulletComponent.vx;
+      const vy = BulletComponent.vy;
+      for (let idx = 0; idx < activeCount; idx++) {
+        const i = activeData[1 + idx];
+        const bx = x[i];
+        const by = y[i];
+        if (
+          (bx < 0 && vx[i] < 0) || (bx > endX && vx[i] > 0) || (by < 0 && vy[i] < 0) || (by > endY && vy[i] > 0) ||
+          bx !== bx || by !== by
+        ) {
+          // Nothing to hit from here on: a miss kept its slot for good, until the pool ran out. (The last two: a bullet
+          // at NaN, a direction normalised from 0, 0.)
+          BulletPool.despawn(i);
+        }
       }
+      // Its lifespan ran out, or a thread despawned it since.
+      BulletPool.endLive(activeData, false);
     }
-    visibleData[0] = visibleCount;
-    if (copy >= 0) publishList(ctl, copy);
+    BulletPool.publishEnds();
   }
 
   // ========================================

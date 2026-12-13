@@ -1,5 +1,5 @@
 // The atlas's built-in textures: small canvases the engine draws itself (the empty pixel, the light gradients, the
-// metaball, the bullet trail, the white square and circles), in every atlas whatever the scene declares. A baked atlas from
+// metaball, the bullet trail, the bullets' tracer, the white square and circles), in every atlas whatever the scene declares. A baked atlas from
 // before one of them does not load (bakedAtlas.js). Drawn on the page (they need utils.js's canvases, which a worker
 // does not import), handed to the atlas worker as ImageBitmaps.
 
@@ -8,6 +8,7 @@ import {
   createBulletTrailCanvas,
   createCircularGradientCanvas,
   createMetaballCanvas,
+  createTracerCanvas,
   LIGHT_GLOW_COMPACT_SPAN,
   LIGHT_GRADIENT_TEXTURE_RADIUS,
   METABALL_TEXTURE_RADIUS,
@@ -28,6 +29,8 @@ export const BUILTIN_TEXTURES = Object.freeze([
   { name: '_lightHalo', glow: true },
   { name: '_metaball' },
   { name: '_bulletTrail' },
+  // DX-GPUBULLETS: the engine's tracer, the default bullet's picture.
+  { name: '_tracer' },
   { name: '_white' },
   { name: '_whiteCircle' },
   { name: '_whiteCircle_64x64' },
@@ -54,6 +57,8 @@ function drawBuiltin(name) {
     case '_bulletTrail':
       // Bullet trail line (10 × 1 white, its alpha a gradient from the previous position to the current one).
       return createBulletTrailCanvas(10, 1, 0xffffff);
+    case '_tracer':
+      return createTracerCanvas();
     case '_white': {
       // White square (8 × 8 solid white: a default or background texture).
       const canvas = create2dCanvas(8, 8);

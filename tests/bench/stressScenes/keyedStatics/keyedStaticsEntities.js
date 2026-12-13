@@ -52,20 +52,7 @@ export class KeyedStaticsBulletDriver extends GameObject {
     for (let k = 0; k < KeyedStaticsBulletDriver.perTick; k++) {
       const n = this._n++;
       const y = b.y0 + (((n * 0.6180339887) % 1) * (b.y1 - b.y0));
-      BulletPool.spawn({
-        x: b.x,
-        y,
-        vx: 1500,
-        vy: 0,
-        damage: 1,
-        ownerId: this.index,
-        shooterEntityType: 0,
-        texture: 'bullet',
-        scale: 1,
-        anchorX: 1,
-        anchorY: 0.5,
-        trailWidth: 3,
-      });
+      BulletPool.spawnPreset(BulletPool.DEFAULT, b.x, y, 0, 1500, 0, this.index);
     }
   }
 }

@@ -114,16 +114,9 @@ Decoration.spawn({
 
 **Bullets:**
 ```javascript
-BulletPool.spawn({
-  x: this.x,
-  y: this.y,
-  vx: 10,
-  vy: 0,
-  damage: 25,
-  ownerId: this.index,
-  texture: 'laser',
-  layer: 'laser',
-});
+// A bullet is a GPU particle: its preset's layer is a LAYER_KIND.PARTICLES layer (the entities' when left out).
+const LASER = BulletPool.define({ damage: 25, texture: 'laser', layer: 'laserFx' });
+BulletPool.spawnPreset(LASER, this.x, this.y, 20, 600, 0, this.index);
 ```
 
 **Entities:**

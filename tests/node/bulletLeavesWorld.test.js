@@ -1,7 +1,7 @@
 // A shot that hits nothing: only a hit gave a bullet back to its pool, so every miss kept its slot for good and a game
 // fell silent once maxBullets shots had missed. The real particle worker on a scene's buffers: a bullet that can hit
-// nothing any more (past the world's edge and still going away, off the screen, or at no position at all) gives its
-// slot back, and the others stay.
+// nothing any more (past the world's edge and still going away, or at no position at all) gives its slot back, and
+// the others stay until their lifespan (DX-GPUBULLETS).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -54,20 +54,23 @@ test('a bullet with no position gives its slot back', async () => {
   assert.equal(BulletComponent.active[i], 0);
 });
 
-test('a bullet that can still hit or be seen stays', async () => {
+test('a bullet that can still hit stays until its lifespan\'s reach; one that cannot goes', async () => {
   const { tick, W, H } = await boot();
+  // DX-GPUBULLETS: the GPU draws a bullet from its emit, so being on the screen keeps none: only what it can still hit.
   const kept = {
     'in the world, off the screen': shoot(W - 50, H - 50, -60, 0),
-    'standing still outside': shoot(W + 500, 100, 0, 0),
     'coming in from the right': shoot(W + 500, 100, -60, 0),
     'coming in from above': shoot(W - 100, -900, 0, 60),
-    'past the edge, on the screen': shoot(-5, 300, -60, 0),
   };
-  const gone = { right: shoot(W + 500, 100, 60, 0), above: shoot(W - 100, -900, 60, -60) };
+  const gone = {
+    right: shoot(W + 500, 100, 60, 0),
+    above: shoot(W - 100, -900, 60, -60),
+    'past the edge, on the screen': shoot(-5, 300, -60, 0),
+    'standing still (its reach is 0)': shoot(W + 500, 100, 0, 0),
+  };
   tick(3);
   for (const [what, i] of Object.entries(kept)) assert.equal(BulletComponent.active[i], 1, what);
   for (const [what, i] of Object.entries(gone)) assert.equal(BulletComponent.active[i], 0, `gone: ${what}`);
-  tick(600); // the last one leaves the screen too
-  assert.equal(BulletComponent.active[kept['past the edge, on the screen']], 0);
-  assert.equal(BulletComponent.active[kept['standing still outside']], 1);
+  tick(61); // the default lifespan: 1000 ms
+  for (const [what, i] of Object.entries(kept)) assert.equal(BulletComponent.active[i], 0, `its lifespan: ${what}`);
 });
