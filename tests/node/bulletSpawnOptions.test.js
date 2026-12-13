@@ -5,85 +5,20 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
-import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { installAtlas } from '../helpers/atlas.mjs';
 
-// E-286: BulletPool.spawn is a small front that copies the options into a Float64Array and its arguments, and a body
-// that never sees the options object (so a caller's literal can be removed once the front is inlined). Every column a
-// spawn writes must come out as the spawn before E-286 wrote it, kept here as the reference: defaults, the facing's
-// three forms, texture names found and missing, layer subscriptions, values that are not numbers.
+import { BULLET_ENDS, bindBulletEnds, createBulletEnds } from '../../src/util/bulletEnds.js';
+import { GPU_ENDS } from '../../src/util/gpuParticleLayout.js';
 
-/** BulletPool.spawn before E-286, writing slot `i` (the column writes of the shipped body, from the options). */
-function referenceSpawn(i, config, warned) {
-  const bc = BulletComponent;
-  const px = config.x;
-  const py = config.y;
-  bc.x[i] = px;
-  bc.y[i] = py;
-  bc.startX[i] = px;
-  bc.startY[i] = py;
-  bc.trailWidth[i] = config.trailWidth ?? 0;
-  bc.prevX[i] = px;
-  bc.prevY[i] = py;
-  bc.vx[i] = config.vx;
-  bc.vy[i] = config.vy;
-  bc.damage[i] = config.damage;
-  bc.ownerId[i] = config.ownerId;
-  bc.ownerLife[i] = Transform.life[config.ownerId] ?? 0;
-  bc.shooterEntityType[i] = config.shooterEntityType ?? 0;
-  let texId = 0;
-  if (config.texture) {
-    const resolved = SpriteSheetRegistry.getAnimationIndex('bigAtlas', config.texture);
-    if (resolved === undefined) warned.add(config.texture);
-    else texId = resolved;
-  }
-  bc.textureId[i] = texId;
-  bc.scale[i] = config.scale ?? 1;
-  bc.alpha[i] = config.alpha ?? 1;
-  bc.tint[i] = config.tint ?? 0xffffff;
-  const speedSq = config.vx * config.vx + config.vy * config.vy;
-  if (speedSq > 1e-12) {
-    const inv = 1 / Math.sqrt(speedSq);
-    bc.bulletRotC[i] = config.vx * inv;
-    bc.bulletRotS[i] = config.vy * inv;
-    bc.speed[i] = speedSq * inv;
-  } else {
-    bc.bulletRotC[i] = 1;
-    bc.bulletRotS[i] = 0;
-    bc.speed[i] = 0;
-  }
-  if (config.spriteRotC != null && config.spriteRotS != null) {
-    bc.spriteRotC[i] = config.spriteRotC;
-    bc.spriteRotS[i] = config.spriteRotS;
-  } else if (config.spriteRotation == null && config.rotation == null) {
-    bc.spriteRotC[i] = bc.bulletRotC[i];
-    bc.spriteRotS[i] = bc.bulletRotS[i];
-  } else {
-    const a = config.spriteRotation ?? config.rotation ?? 0;
-    bc.spriteRotC[i] = Math.cos(a);
-    bc.spriteRotS[i] = Math.sin(a);
-  }
-  bc.anchorX[i] = config.anchorX ?? 0;
-  bc.anchorY[i] = config.anchorY ?? 0.5;
-  bc.offsetY[i] = config.offsetY ?? 0;
-  bc.layerMask[i] = Layer.resolveSubscriptions(config);
-  bc.isItOnScreen[i] = 0;
-  bc.active[i] = 1;
-}
+// BulletPool.spawn, a one-off shot from literal keys (a preset's and the shot's own), and how a bullet ends: a despawn on
+// the particle worker frees its slot at once and tells the GPU; one from another thread is asked for and done at that
+// worker's next tick (BulletPool.endLive), as a bullet past its lifespan's reach is.
 
 const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA);
+const columnsAt = (i) => COLUMNS.map((key) => [key, BulletComponent[key][i]]);
 
-function columnsAt(i) {
-  return COLUMNS.map((key) => [key, BulletComponent[key][i]]);
-}
-
-function scramble(i) {
-  for (const key of COLUMNS) BulletComponent[key][i] = 77;
-}
-
-function setupPool(count) {
+function setupPool(count, ends = true) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   BulletComponent.initializeArrays(new SharedArrayBuffer(BulletComponent.getBufferSize(count)), count);
@@ -94,7 +29,7 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  // tracer is animation 5 of the atlas and slug 9.
+  if (ends) BulletPool._ends = bindBulletEnds(createBulletEnds(count));
   installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, sand: 1, dust: 1, tracer: 1, smoke: 1, spark: 1, glow: 1, slug: 1 } });
 }
 
@@ -112,66 +47,6 @@ function quietConsole() {
     },
   };
 }
-
-const CASES = [
-  { x: 120.25, y: 33.5, vx: 1059.3, vy: -1062.1, damage: 1, ownerId: 7, shooterEntityType: 0 }, // the stress driver's
-  { x: 1, y: 2, vx: 3, vy: 4 },
-  {
-    x: 10, y: 20, vx: 300, vy: 0, damage: 2.5, ownerId: 3, shooterEntityType: 4, texture: 'tracer', scale: 0.5,
-    alpha: 0.25, tint: 0xff0000, rotation: 1.2, anchorX: 0.5, anchorY: 0.25, offsetY: -3, trailWidth: 2, layer: 'decals',
-  },
-  { x: 5, y: 6, vx: 0, vy: 100, spriteRotC: 0.6, spriteRotS: 0.8, rotation: 2 },
-  { x: 5, y: 6, vx: 0, vy: 100, spriteRotation: 0.3, rotation: 2 },
-  { x: 5, y: 6, vx: 0, vy: 100, spriteRotation: null, rotation: 0.7 },
-  { x: 5, y: 6, vx: 0, vy: 100, spriteRotC: 0.6, rotation: 0.7 },
-  { x: 5, y: 6, vx: 0, vy: 100, spriteRotC: 0.6 },
-  { x: 0, y: 0, vx: 0, vy: 0, damage: 1, ownerId: 1 },
-  { x: 9, y: 9, vx: 1, vy: 1, scale: null, alpha: null, tint: null, shooterEntityType: null, anchorY: null },
-  { x: '12.5', y: '7', vx: '300', vy: '-40', damage: '3', ownerId: '2', rotation: '1' },
-  { x: 1, y: 1, vx: 50, vy: 50, layers: ['decals', 'entities'] },
-  { x: 1, y: 1, vx: 50, vy: 50, layers: null },
-  { x: 1, y: 1, vx: 50, vy: 50, layers: 'lighting', layer: 'decals' },
-  { x: 1, y: 1, vx: 50, vy: 50, layer: null },
-  { x: 1, y: 1, vx: 50, vy: 50, layer: 'nowhere' },
-  { x: 1, y: 1, vx: 50, vy: 50, texture: 'nope' },
-  { x: 1, y: 1, vx: 50, vy: 50, texture: 'nope' },
-  { x: 1, y: 1, vx: 50, vy: 50, texture: '' },
-  { x: 1, y: 1, vx: 50, vy: 50, ownerId: 70000, tint: 0x1ffffffff, damage: NaN, offsetY: Infinity },
-  { x: -1e-9, y: 3e38, vx: 1e-7, vy: -1e-7 },
-];
-
-test('every column a spawn writes matches the spawn before E-286', () => {
-  setupPool(8);
-  // Both sides read the textures from the atlas: without one they would agree on 0.
-  assert.deepEqual([SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'tracer'), SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'slug')], [5, 9]);
-  const quiet = quietConsole();
-  try {
-    const r = mulberry32(0xe286);
-    const cases = [...CASES];
-    for (let k = 0; k < 40; k++) {
-      cases.push({
-        x: r() * 4000, y: r() * 3000, vx: (r() - 0.5) * 3000, vy: (r() - 0.5) * 3000, damage: 1, ownerId: k,
-        shooterEntityType: 0, scale: k % 3 ? 0.5 + r() : undefined, rotation: k % 4 ? undefined : r() * 6,
-      });
-    }
-    const warnedBefore = new Set();
-    for (const config of cases) {
-      const i = BulletPool.spawn(config);
-      assert.ok(i >= 0, `spawn ${JSON.stringify(config)}`);
-      const got = columnsAt(i);
-      scramble(i);
-      referenceSpawn(i, config, warnedBefore);
-      assert.deepEqual(got, columnsAt(i), `columns for ${JSON.stringify(config)}`);
-      BulletPool.despawn(i);
-    }
-    assert.deepEqual([...BulletPool._warnedMissingTextures], [...warnedBefore]);
-    assert.equal(quiet.said.filter(([, m]) => m.includes('BulletPool.spawn: texture "nope"')).length, 1, 'one warning');
-  } finally {
-    quiet.restore();
-    BulletPool.reset();
-    Layer.reset();
-  }
-});
 
 test('a full pool returns -1 with one warning and leaves the taken slots as they are', () => {
   setupPool(2);
@@ -194,14 +69,67 @@ test('a full pool returns -1 with one warning and leaves the taken slots as they
   }
 });
 
-test('a spawn keeps no reference to the layers it was given', () => {
-  setupPool(2);
+test('spawn() reuses one preset for every one-off shot, its keys written again each time', () => {
+  setupPool(4);
   try {
-    const layers = ['decals'];
-    const i = BulletPool.spawn({ x: 1, y: 1, vx: 1, vy: 0, layers });
-    assert.equal(BulletComponent.layerMask[i], Layer.resolveSubscriptions({ layers }));
-    const j = BulletPool.spawn({ x: 1, y: 1, vx: 1, vy: 0 });
-    assert.equal(BulletComponent.layerMask[j], Layer.entitiesMask(), 'the next spawn without layers draws with the entities');
+    const before = BulletPool.define({});
+    for (let k = 0; k < 10; k++) BulletPool.despawn(BulletPool.spawn({ x: k, y: 0, vx: 10, vy: 0, damage: k, lifespan: 100 + k }));
+    const after = BulletPool.define({});
+    assert.ok(after - before <= 2, `ten one-off shots took ${after - before - 1} presets`);
+    const i = BulletPool.spawn({ x: 0, y: 0, z: 3, vx: 0, vy: 50, damage: 4, lifespan: 200 });
+    assert.equal(BulletComponent.damage[i], 4);
+    assert.equal(BulletComponent.reach[i], 10);
+  } finally {
+    BulletPool.reset();
+    Layer.reset();
+  }
+});
+
+test('a despawn from another thread is asked for, and the particle worker\'s next tick ends it where it is', () => {
+  setupPool(4, false);
+  try {
+    const i = BulletPool.spawnPreset(BulletPool.DEFAULT, 100, 50, 0, 1000, 0, -1);
+    BulletPool.despawn(i);
+    assert.equal(BulletComponent.active[i], 1, 'no table of ends here: the slot stays until the particle worker frees it');
+    assert.equal(BulletComponent.despawnAsked[i], 1);
+    // The particle worker: it moved 30 px, then ends what was asked for.
+    const ends = bindBulletEnds(createBulletEnds(4));
+    BulletPool._ends = ends;
+    BulletComponent.x[i] = 130;
+    const live = new Uint16Array([1, i]);
+    assert.equal(BulletPool.endLive(live, true), 1);
+    assert.equal(BulletComponent.active[i], 0);
+    BulletPool.publishEnds();
+    assert.equal(Atomics.load(ends.header, BULLET_ENDS.WRITTEN), 1);
+    const at = i * GPU_ENDS.WORDS;
+    assert.equal(ends.table[at + GPU_ENDS.GENERATION], BulletComponent.generation[i]);
+    assert.ok(Math.abs(ends.tableFloats[at + GPU_ENDS.END_F] - 30) < 1e-4, 'ended 30 ms after its birth (30 px at 1000 px/s)');
+    assert.equal(ends.ring[0], i);
+    // The slot is free again: the next shot takes it, a generation on.
+    const g = BulletComponent.generation[i];
+    assert.equal(BulletPool.spawnPreset(BulletPool.DEFAULT, 0, 0, 0, 1, 0, -1), i);
+    assert.equal(BulletComponent.generation[i], g + 1);
+    assert.equal(BulletComponent.despawnAsked[i], 0);
+  } finally {
+    BulletPool.reset();
+    Layer.reset();
+  }
+});
+
+test('a bullet past its lifespan\'s reach ends there; one short of it flies on', () => {
+  setupPool(4);
+  try {
+    const id = BulletPool.define({ lifespan: 500 });
+    const a = BulletPool.spawnPreset(id, 0, 0, 0, 0, 200, -1);
+    const b = BulletPool.spawnPreset(id, 0, 0, 0, 0, 200, -1);
+    BulletComponent.y[a] = 100.5;
+    BulletComponent.y[b] = 99;
+    const live = new Uint16Array([2, a, b]);
+    assert.equal(BulletPool.endLive(live, true), 0, 'the pass before the tick ends only despawns');
+    assert.equal(BulletPool.endLive(live, false), 1);
+    assert.deepEqual([BulletComponent.active[a], BulletComponent.active[b]], [0, 1]);
+    const at = a * GPU_ENDS.WORDS;
+    assert.ok(Math.abs(BulletPool._ends.tableFloats[at + GPU_ENDS.END_F] - 502.5) < 1e-3);
   } finally {
     BulletPool.reset();
     Layer.reset();

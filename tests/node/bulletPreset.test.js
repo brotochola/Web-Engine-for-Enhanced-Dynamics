@@ -5,17 +5,18 @@ import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { Layer } from '../../src/core/layer.js';
-import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { installAtlas } from '../helpers/atlas.mjs';
+import { bindBulletEnds, createBulletEnds } from '../../src/util/bulletEnds.js';
 
 // E-541: a bullet from a preset (BulletPool.define once, spawnPreset per shot) is the bullet spawn() writes from the
-// preset's keys and the shot's: every column, the facing's three forms, layers, a missing texture. The shot's
-// shooterEntityType is its owner's entity type, its damage the preset's (a weapon is a preset). A preset takes only the look's keys; a shot's offsetY left undefined
-// is the preset's.
+// preset's keys and the shot's: every column the tick reads. The shot's shooterEntityType is its owner's entity type, its
+// damage the preset's (a weapon is a preset). DX-GPUBULLETS: a preset's keys are the bullet's rules and its particle
+// look; the old sprite keys throw, each naming what took its place.
 
-const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA);
+// The generation counts a slot's shots: two spawns in a row through the same slot differ in it by design.
+const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA).filter((key) => key !== 'generation');
 const columnsAt = (i) => COLUMNS.map((key) => [key, BulletComponent[key][i]]);
 const ENTITIES = 16;
 
@@ -30,7 +31,8 @@ function setupPool(count) {
   BulletPool.reset();
   BulletPool.initialize(count);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
-  // bullet is animation 3 and tracer 5 of the atlas.
+  // The particle worker's view: a despawn frees its slot at once.
+  BulletPool._ends = bindBulletEnds(createBulletEnds(count));
   installAtlas({ animations: { _empty: 1, brick: 1, fire: 1, bullet: 1, sand: 1, tracer: 1 } });
   Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(ENTITIES)), ENTITIES);
   for (let e = 0; e < ENTITIES; e++) Transform.entityType[e] = (e * 3) % 7;
@@ -46,22 +48,18 @@ function quietConsole() {
   };
 }
 
-/** Preset looks: Predator's rifle, and every key and facing form. */
+/** Preset looks: Predator's rifle, and every key. */
 const LOOKS = [
-  { damage: 0.66, texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4 },
+  { damage: 0.66, speedFactor: 1.1 },
   {},
-  { texture: 'tracer', scale: 0.5, alpha: 0.25, tint: 0xff0000, rotation: 1.2, anchorX: 0.5, anchorY: 0.25, trailWidth: 2, layer: 'decals' },
-  { damage: 2.5, spriteRotC: 0.6, spriteRotS: 0.8, rotation: 2 },
-  { spriteRotation: 0.3, rotation: 2 },
-  { spriteRotC: 0.6 },
-  { layers: ['decals', 'entities'] },
-  { texture: 'nope', offsetY: -7 },
+  { texture: 'tracer', scale: 0.5, alpha: 0.25, tint: 0xff0000, streakMs: 40, layer: 'decals', lifespan: 300 },
+  { damage: 2.5, streakMs: 0, texture: 'bullet', unshaded: false },
+  { lightRadius: 30, speedFactor: 0.5, lifespan: 5000 },
+  { texture: 'nope' },
 ];
 
 test('a preset spawn writes every column spawn() writes from the same keys', () => {
   setupPool(8);
-  // Both sides read the textures from the atlas: without one they would agree on 0.
-  assert.deepEqual([SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'bullet'), SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'tracer')], [3, 5]);
   const restore = quietConsole();
   try {
     const ids = LOOKS.map((look) => BulletPool.define(look));
@@ -69,17 +67,15 @@ test('a preset spawn writes every column spawn() writes from the same keys', () 
     for (let k = 0; k < 200; k++) {
       const p = k % LOOKS.length;
       const shot = {
-        x: r() * 4000, y: r() * 3000, offsetY: k % 5 === 0 ? undefined : -r() * 40,
+        x: r() * 4000, y: r() * 3000, z: r() * 40,
         vx: (r() - 0.5) * 3000, vy: (r() - 0.5) * 3000, ownerId: k % 4 === 0 ? -1 : k % ENTITIES,
       };
-      const a = BulletPool.spawnPreset(ids[p], shot.x, shot.y, shot.offsetY, shot.vx, shot.vy, shot.ownerId);
+      const a = BulletPool.spawnPreset(ids[p], shot.x, shot.y, shot.z, shot.vx, shot.vy, shot.ownerId);
       assert.ok(a >= 0);
       const got = columnsAt(a);
       BulletPool.despawn(a);
       const literal = {
         ...LOOKS[p], ...shot,
-        offsetY: shot.offsetY ?? LOOKS[p].offsetY,
-        damage: LOOKS[p].damage ?? 1,
         shooterEntityType: shot.ownerId >= 0 ? Transform.entityType[shot.ownerId] : 0,
       };
       const b = BulletPool.spawn(literal);
@@ -91,6 +87,39 @@ test('a preset spawn writes every column spawn() writes from the same keys', () 
     BulletPool.reset();
     Layer.reset();
   }
+});
+
+test('a shot\'s columns: its speed times the preset\'s factor, its reach the lifespan\'s, a new generation per shot', () => {
+  setupPool(2);
+  try {
+    const id = BulletPool.define({ damage: 0.5, speedFactor: 2, lifespan: 250 });
+    const i = BulletPool.spawnPreset(id, 10, 20, 7, 300, -400, 3);
+    const bc = BulletComponent;
+    assert.deepEqual([bc.x[i], bc.y[i], bc.startX[i], bc.startY[i], bc.vx[i], bc.vy[i]], [10, 20, 10, 20, 600, -800]);
+    assert.equal(bc.speed[i], 1000);
+    assert.equal(bc.reach[i], 250);
+    assert.equal(bc.damage[i], 0.5);
+    assert.equal(bc.ownerId[i], 3);
+    assert.equal(bc.shooterEntityType[i], Transform.entityType[3]);
+    const g = bc.generation[i];
+    BulletPool.despawn(i);
+    const j = BulletPool.spawnPreset(id, 0, 0, 0, 1, 0, -1);
+    assert.equal(j, i, 'the freed slot is taken again');
+    assert.equal(bc.generation[j], g + 1);
+    assert.equal(bc.shooterEntityType[j], 0, 'no owner: type 0 (a one-off shot\'s type does not stay)');
+  } finally {
+    BulletPool.reset();
+    Layer.reset();
+  }
+});
+
+test('the old keys throw and name what took their place', () => {
+  for (const key of ['trailWidth', 'anchorX', 'anchorY', 'rotation', 'spriteRotation', 'spriteRotC', 'spriteRotS', 'offsetY', 'layers']) {
+    assert.throws(() => BulletPool.define({ [key]: 1 }), new RegExp(`"${key}" is gone \\(DX-GPUBULLETS\\)`));
+    assert.throws(() => BulletPool.spawn({ x: 0, y: 0, vx: 1, vy: 0, [key]: 1 }), /is gone/);
+  }
+  assert.throws(() => BulletPool.define({ lifespan: 0 }), RangeError);
+  assert.throws(() => BulletPool.define({ streakMs: -1 }), RangeError);
 });
 
 test('a preset takes only the look\'s keys, and an id define did not return throws', () => {

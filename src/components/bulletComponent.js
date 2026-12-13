@@ -46,6 +46,14 @@ export class BulletComponent extends Component {
 
     // === Layer Routing ===
     layerMask: Uint16Array,
+
+    // DX-GPUBULLETS: the GPU draws a bullet from its emit (BulletPool); these are what tell it the bullet ended.
+    /** The slot's count of bullets, bumped at each spawn: the table of ends (bulletEnds.js) names a bullet by it. */
+    generation: Uint32Array,
+    /** How far it flies when it hits nothing, px: its speed times its lifespan. */
+    reach: Float32Array,
+    /** BulletPool.despawn from a thread that is not the particle worker: that worker ends it at its next tick. */
+    despawnAsked: Uint8Array,
   };
 
   static bulletCount = 0;

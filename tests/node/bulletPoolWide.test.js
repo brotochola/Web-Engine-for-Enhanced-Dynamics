@@ -3,7 +3,7 @@
 // - at 65 535 bullets the 16-bit free list and [count, index, ...] lists it always had, viewed as Uint16Array (the
 //   visible list in three copies since N-112);
 // - at 200 000: FL4 and u32 lists; every slot spawns once, the particle worker's tick lists all 200 000 live
-//   bullets and culls a visible list past 65 535 (what pre-render draws), despawned slots spawn again;
+//   bullets (DX-GPUBULLETS: the visible list stays empty), despawned slots spawn again;
 // - past MAX_POOL_SLOTS the scene refuses the pool.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ test('at 65 535 bullets the pool keeps its 16-bit free list and lists', async ()
   assert.ok(worker.activeBulletsData instanceof Uint16Array && worker.visibleBulletsData instanceof Uint16Array);
 });
 
-test('200 000 bullets: 32-bit slots through the pool, the tick and the visible list', async (t) => {
+test('200 000 bullets: 32-bit slots through the pool and the tick', async () => {
   const n = 200000;
   const scene = buildBulletScene(n);
   const b = scene.buffers;
@@ -41,18 +41,18 @@ test('200 000 bullets: 32-bit slots through the pool, the tick and the visible l
   const worker = await bootBulletWorker(scene);
   assert.ok(worker.activeBulletsData instanceof Uint32Array && worker.visibleBulletsData instanceof Uint32Array);
 
-  // Still bullets (no velocity: the tick moves nothing and casts no ray) all over the world.
+  // Slow bullets (1 px/s: a lifespan's reach of 1 px, a ray of a 60th of one a tick) all over the world.
   const r = mulberry32(0x129b1);
   const seen = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
-    const i = BulletPool.spawn({ x: r() * 4000, y: r() * 3000, vx: 0, vy: 0, damage: 1, ownerId: 0 });
+    const i = BulletPool.spawn({ x: r() * 4000, y: r() * 3000, vx: 1, vy: 0, damage: 1, ownerId: 0 });
     assert.ok(i >= 0 && !seen[i], `spawn ${k}: slot ${i}`);
     seen[i] = 1;
   }
   const warn = console.warn;
   console.warn = () => {};
   try {
-    assert.equal(BulletPool.spawn({ x: 1, y: 1, vx: 0, vy: 0, damage: 1, ownerId: 0 }), -1, 'the pool is full');
+    assert.equal(BulletPool.spawn({ x: 1, y: 1, vx: 1, vy: 0, damage: 1, ownerId: 0 }), -1, 'the pool is full');
   } finally {
     console.warn = warn;
   }
@@ -69,30 +69,22 @@ test('200 000 bullets: 32-bit slots through the pool, the tick and the visible l
   };
   tick();
   const active = worker.activeBulletsData;
-  // The copy this tick wrote (N-112: each tick writes a copy pre-render does not hold).
-  const visible = worker.visibleBulletsData;
   assert.equal(active[0], n, 'every bullet in the active list');
   const listed = new Uint8Array(n);
   for (let k = 1; k <= active[0]; k++) listed[active[k]]++;
   assert.ok(listed.every((c) => c === 1), 'each slot once');
-  let maxVisible = -1;
-  for (let k = 1; k <= visible[0]; k++) {
-    const i = visible[k];
-    assert.equal(BulletComponent.isItOnScreen[i], 1);
-    if (i > maxVisible) maxVisible = i;
-  }
-  assert.ok(visible[0] > 1000 && maxVisible > 65535, `${visible[0]} in view, up to slot ${maxVisible}`);
+  // DX-GPUBULLETS: no visible list (the GPU draws bullets from their emits): it stays empty.
+  assert.equal(worker.visibleBulletsData[0], 0);
   // Despawn the slots past 65 535 and spawn them again.
   for (let i = 65536; i < n; i++) BulletPool.despawn(i);
   tick();
   assert.equal(active[0], 65536);
   const again = new Set();
-  for (let k = 65536; k < n; k++) again.add(BulletPool.spawn({ x: 10, y: 10, vx: 0, vy: 0, damage: 1, ownerId: 0 }));
+  for (let k = 65536; k < n; k++) again.add(BulletPool.spawn({ x: 10, y: 10, vx: 1, vy: 0, damage: 1, ownerId: 0 }));
   assert.equal(again.size, n - 65536);
   assert.ok([...again].every((i) => i >= 65536 && i < n), 'the returned slots');
   tick();
   assert.equal(active[0], n);
-  t.diagnostic(`${worker.visibleBulletsData[0]} of ${n} in view, up to slot ${maxVisible}`);
 });
 
 test('the scene refuses a bullet pool past MAX_POOL_SLOTS', () => {

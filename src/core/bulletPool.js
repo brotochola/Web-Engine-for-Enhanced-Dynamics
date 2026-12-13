@@ -3,51 +3,130 @@
 // Straight-line movement, raycast collision (prev→next), no physics
 //
 // EXTENDS SharedAtomicPool for thread-safe free list management
+//
+// DX-GPUBULLETS: a bullet is drawn as a GPU particle, a call of one into the shooter's ring (GpuParticles._emitBullet):
+// a streak that grows out of the muzzle, keeps its length in flight and drains into where it ended. The hit test stays on
+// the CPU (the particle worker's tick, wasm/bulletTick.c, a ray from its last place to this one); the GPU is told only
+// when a bullet ends, in the table of ends (bulletEnds.js): a hit, its lifespan, a despawn.
 
 import { BulletComponent } from '../components/bulletComponent.js';
 import { Transform } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
-import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { SharedAtomicPool } from './sharedAtomicPool.js';
-import { Layer } from './layer.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { ChainPoints } from './chainPoints.js';
 import { Grid } from './grid.js';
 import { writeBulletColumns } from './bulletTickClient.js';
+import { ARG_X, ARG_Y, ARG_Z, EMIT_ARGS } from './emitArgs.js';
+import { BULLET_SHOT, GpuParticles, SHOT } from './gpuParticles.js';
+import { rngFill } from '../util/utils.js';
+import { GPU_FRAME_MS } from '../util/gpuParticleLayout.js';
+import { publishBulletEnds, writeBulletEnd } from '../util/bulletEnds.js';
 
-// E-286: one spawn's numbers from spawn() to its body (x, y, vx, vy, damage, ownerId, shooterEntityType, trailWidth,
-// scale, alpha, tint, anchorX, anchorY, offsetY, then the sprite's facing: cos, sin, angle).
-const SPAWN_IN = new Float64Array(17);
-// The layer subscription for Layer.resolveSubscriptions, which reads `layers` and `layer`; cleared after each spawn.
-const SPAWN_SUBSCRIPTION = { layers: undefined, layer: undefined };
-
-// E-541: presets. A preset holds what is the same for every shot of a weapon (its look); a shot passes only what
-// varies. Its numbers sit in a row of presetRows (SPAWN_IN's trailWidth, scale, alpha, tint, anchorX, anchorY, then
-// the sprite's facing: cos, sin, angle, then the offsetY a shot that passes none takes, then the damage), its facing kind in
-// presetFacing, its texture name and layer subscription in arrays by id. Per thread, like every preset: each logic
-// worker defines its own at module load.
-const PRESET_STRIDE = 11;
+/** A preset's keys (the API of BulletPool.define): a bullet's rules, then its look. */
 const PRESET_KEYS = Object.freeze([
-  'damage', 'texture', 'trailWidth', 'scale', 'alpha', 'tint', 'anchorX', 'anchorY', 'offsetY',
-  'rotation', 'spriteRotation', 'spriteRotC', 'spriteRotS', 'layer', 'layers',
+  'damage', 'lifespan', 'speedFactor', 'texture', 'streakMs', 'scale', 'alpha', 'tint', 'unshaded', 'lightRadius', 'layer',
 ]);
 const PRESET_KEY_SET = new Set(PRESET_KEYS);
+/** The keys of before DX-GPUBULLETS, each with what took its place. */
+const GONE_KEYS = Object.freeze({
+  trailWidth: 'the trail line is gone: the tracer is one picture (streakMs)',
+  anchorX: 'the head is always where the bullet is',
+  anchorY: 'the head is always where the bullet is',
+  rotation: 'a bullet faces its flight',
+  spriteRotation: 'a bullet faces its flight',
+  spriteRotC: 'a bullet faces its flight',
+  spriteRotS: 'a bullet faces its flight',
+  offsetY: 'the muzzle\'s height is spawnPreset\'s z (positive up, as particles)',
+  layers: 'one layer: `layer`',
+});
+/** spawn()'s keys besides a preset's: the shot's own. */
+const SHOT_KEYS = new Set(['x', 'y', 'z', 'vx', 'vy', 'ownerId', 'shooterEntityType']);
+
+/** The engine's bullet: Predator's tracer. */
+const DEFAULTS = Object.freeze({ damage: 1, lifespan: 1000, streakMs: 100, texture: '_tracer' });
+
+// A preset's numbers, by id: damage, lifespan (ms), the speed factor's low end and its span, the streak (ms), and the
+// particle preset that draws it (ParticleEmitter's keys). Per thread, like every preset: each logic worker defines its
+// own at module load.
+const PRESET_STRIDE = 6;
+const P = Object.freeze({ DAMAGE: 0, LIFESPAN: 1, SPEED_LOW: 2, SPEED_SPAN: 3, STREAK: 4, DRAWN_BY: 5 });
 let presetRows = new Float64Array(PRESET_STRIDE * 8);
-let presetFacing = new Uint8Array(8);
-const presetTexture = [];
-const presetLayers = [];
-const presetLayer = [];
 let presetCount = 0;
+/** spawn()'s one-off shot: a preset written again each call, its id taken by the first. */
+let literalPreset = -1;
+
+// One shot's numbers from spawnPreset's front to its core (E-286, E-541: a double passed to a call TurboFan does not
+// inline is boxed): x, y, z, vx, vy, ownerId, then a one-off shot's shooterEntityType (NaN: the owner's).
+const SPAWN_IN = new Float64Array(7);
+SPAWN_IN[6] = NaN;
+const DRAWN = new Float64Array(1);
+
+/** The particle keys that draw a preset (its look), from its own. */
+function drawnBy(config, lifespan, streak) {
+  return {
+    layer: config.layer,
+    texture: config.texture ?? DEFAULTS.texture,
+    scale: config.scale,
+    alpha: config.alpha,
+    tint: config.tint,
+    lightRadius: config.lightRadius,
+    unshaded: config.unshaded ?? true,
+    // Its life on the GPU: the flight, then the streak's drain into where it ended.
+    lifespan: lifespan + streak,
+    streakMs: streak > 0 ? streak : undefined,
+    gravity: 0,
+  };
+}
+
+function checkKeys(config, what, own) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) {
+    throw new TypeError(`BulletPool.${what}(config): config must be an object`);
+  }
+  for (const key of Object.keys(config)) {
+    if (PRESET_KEY_SET.has(key) || (own && SHOT_KEYS.has(key))) continue;
+    if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GPUBULLETS): ${GONE_KEYS[key]}`);
+    throw new TypeError(`BulletPool.${what}: "${key}" is not a preset key (${PRESET_KEYS.join(', ')}); a shot's own values are spawnPreset's arguments`);
+  }
+}
+
+/** Preset `id`'s row from `config`, and the particle preset that draws it. */
+function writePreset(id, config) {
+  const lifespan = config.lifespan ?? DEFAULTS.lifespan;
+  const streak = config.streakMs ?? DEFAULTS.streakMs;
+  if (!(lifespan > 0)) throw new RangeError(`BulletPool.define: lifespan must be more than 0 ms, got ${lifespan}`);
+  if (!(streak >= 0)) throw new RangeError(`BulletPool.define: streakMs must be 0 or more, got ${streak}`);
+  const factor = config.speedFactor ?? 1;
+  const low = typeof factor === 'number' ? factor : Math.min(factor.min ?? 1, factor.max ?? 1);
+  const high = typeof factor === 'number' ? factor : Math.max(factor.min ?? 1, factor.max ?? 1);
+  if ((id + 1) * PRESET_STRIDE > presetRows.length) {
+    const grown = new Float64Array(presetRows.length * 2);
+    grown.set(presetRows);
+    presetRows = grown;
+  }
+  const r = id * PRESET_STRIDE;
+  presetRows[r + P.DAMAGE] = config.damage ?? DEFAULTS.damage;
+  presetRows[r + P.LIFESPAN] = lifespan;
+  presetRows[r + P.SPEED_LOW] = low;
+  presetRows[r + P.SPEED_SPAN] = high - low;
+  presetRows[r + P.STREAK] = streak;
+  const drawn = drawnBy(config, lifespan, streak);
+  if (id < presetCount) GpuParticles._redefine(presetRows[r + P.DRAWN_BY], drawn); // spawn()'s, written again
+  else presetRows[r + P.DRAWN_BY] = GpuParticles._define(drawn);
+}
 
 export class BulletPool extends SharedAtomicPool {
   static poolName = 'BulletPool';
   // E-129: 32-bit slot ids past 65 535 bullets.
   static slotIdsFromMax = true;
   static _warnedPoolExhausted = false;
-  static _warnedMissingTextures = new Set();
   static _tickResult = { activeCount: 0, impactWrite: 0 };
   /** W19: the bullet tick kernel (bulletTickClient.js), bound by the particle worker on the engine block. */
   static _wasm = null;
+  /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the particle worker. Null elsewhere. */
+  static _ends = null;
+  /** The engine's bullet, every default: Predator's tracer. */
+  static DEFAULT = 0;
 
   static get maxBullets() {
     return this.maxCount;
@@ -56,332 +135,218 @@ export class BulletPool extends SharedAtomicPool {
   static initialize(maxBullets) {
     super.initialize(maxBullets);
     this._warnedPoolExhausted = false;
-    this._warnedMissingTextures.clear();
   }
 
   /**
-   * Spawn a bullet. Called from logic_worker when entity shoots.
-   *
-   * @param {Object} config
-   * @param {number} config.x - Start X
-   * @param {number} config.y - Start Y
-   * @param {number} config.vx - Velocity X
-   * @param {number} config.vy - Velocity Y
-   * @param {number} config.damage - Damage on hit
-   * @param {number} config.ownerId - Shooter entity index (its own bullets pass through it while it lives)
-   * @param {number} config.shooterEntityType - Entity type ID for team/friendly fire
-   * @param {string} [config.texture] - Texture name (default "bullet")
-   * @param {number} [config.scale=1] - Scale
-   * @param {number} [config.alpha=1] - Alpha
-   * @param {number} [config.tint=0xFFFFFF] - Tint
-   * @param {number} [config.rotation=0] - Rotation in radians
-   * @param {number} [config.anchorX=0] - Anchor X (0=left tip, 0.5=center)
-   * @param {number} [config.anchorY=0.5] - Anchor Y (0.5=vertical center)
-   * @param {number} [config.offsetY=0] - Visual Y offset (e.g., muzzle height); sort at y, render at y + offsetY
-   * @param {string|number} [config.layer] - Subscribe to one layer (same as layers: [layer])
-   * @param {Array<string|number>} [config.layers] - Subscription list; omit = ENTITIES
-   * @returns {number} Bullet index or -1 if pool full
-   */
-  static spawn(config) {
-    // E-286: the options' numbers go to the body through SPAWN_IN, the rest as arguments, so the body never sees the
-    // object. Games pass a literal here, and a literal handed to a function TurboFan does not inline (the body is too
-    // big) is allocated, with a heap number for each double field, on every call; this front is small enough to be
-    // inlined into the caller, where escape analysis then removes the literal. The defaults are the body's, as before.
-    const f = SPAWN_IN;
-    f[0] = config.x;
-    f[1] = config.y;
-    f[2] = config.vx;
-    f[3] = config.vy;
-    f[4] = config.damage;
-    f[5] = config.ownerId;
-    f[6] = config.shooterEntityType ?? 0;
-    f[7] = config.trailWidth ?? 0;
-    f[8] = config.scale ?? 1;
-    f[9] = config.alpha ?? 1;
-    f[10] = config.tint ?? 0xffffff;
-    f[11] = config.anchorX ?? 0;
-    f[12] = config.anchorY ?? 0.5;
-    f[13] = config.offsetY ?? 0;
-    // The sprite's facing: 1 = given as cos and sin, 2 = as an angle, 0 = the velocity's.
-    let facing = 0;
-    const rotC = config.spriteRotC;
-    const rotS = config.spriteRotS;
-    if (rotC != null && rotS != null) {
-      f[14] = rotC;
-      f[15] = rotS;
-      facing = 1;
-    } else {
-      const angle = config.spriteRotation ?? config.rotation;
-      if (angle != null) {
-        f[16] = angle;
-        facing = 2;
-      }
-    }
-    return this._spawnIn(undefined, config.texture, config.layers, config.layer, facing);
-  }
-
-  /** E-541: SPAWN_IN, read by spawnPreset through the class (a bundle's module slots do not widen its operands). */
-  static _spawnArgs = SPAWN_IN;
-
-  /**
-   * E-541: a bullet preset, defined once (at module load, per thread), for spawnPreset: what is the same for every shot
-   * of a weapon. Its keys are spawn()'s that are not the shot's own: damage (1 by default), texture, trailWidth, scale,
-   * alpha, tint, anchorX, anchorY, offsetY (the default when a shot passes none), the sprite's facing (spriteRotation or
-   * rotation in radians, or spriteRotC and spriteRotS; none: the velocity's) and layer or layers. A shot's position,
-   * velocity and shooter are spawnPreset's arguments: a weapon is a preset. An unknown key throws.
+   * A bullet preset, defined once (at module load, per thread), for spawnPreset: a weapon. Its keys: damage (1), lifespan
+   * (ms it flies when it hits nothing, 1000), speedFactor (each shot's speed times a number drawn from it, 1), texture
+   * ('_tracer', a name or a list), streakMs (100; 0: the picture at its own size, facing its flight), scale, alpha, tint,
+   * unshaded (true), lightRadius and layer (the entities'). An unknown key throws.
    * @param {Object} config
    * @returns {number} the preset's id
    */
   static define(config) {
-    if (config === null || typeof config !== 'object' || Array.isArray(config)) {
-      throw new TypeError('BulletPool.define(config): config must be an object');
-    }
-    for (const key of Object.keys(config)) {
-      if (!PRESET_KEY_SET.has(key)) {
-        throw new TypeError(
-          `BulletPool.define: "${key}" is not a preset key (${PRESET_KEYS.join(', ')}); a shot's own values are spawnPreset's arguments`
-        );
-      }
-    }
+    checkKeys(config, 'define', false);
     const id = presetCount;
-    if ((id + 1) * PRESET_STRIDE > presetRows.length) {
-      const grown = new Float64Array(presetRows.length * 2);
-      grown.set(presetRows);
-      presetRows = grown;
-      const facing = new Uint8Array(presetFacing.length * 2);
-      facing.set(presetFacing);
-      presetFacing = facing;
-    }
-    // spawn()'s defaults, so a preset and a literal spawn with the same keys write the same bullet.
-    const r = id * PRESET_STRIDE;
-    presetRows[r] = config.trailWidth ?? 0;
-    presetRows[r + 1] = config.scale ?? 1;
-    presetRows[r + 2] = config.alpha ?? 1;
-    presetRows[r + 3] = config.tint ?? 0xffffff;
-    presetRows[r + 4] = config.anchorX ?? 0;
-    presetRows[r + 5] = config.anchorY ?? 0.5;
-    let facing = 0;
-    const rotC = config.spriteRotC;
-    const rotS = config.spriteRotS;
-    if (rotC != null && rotS != null) {
-      presetRows[r + 6] = rotC;
-      presetRows[r + 7] = rotS;
-      facing = 1;
-    } else {
-      const angle = config.spriteRotation ?? config.rotation;
-      if (angle != null) {
-        presetRows[r + 8] = angle;
-        facing = 2;
-      }
-    }
-    presetRows[r + 9] = config.offsetY ?? 0;
-    presetRows[r + 10] = config.damage ?? 1;
-    presetFacing[id] = facing;
-    presetTexture[id] = config.texture;
-    presetLayers[id] = config.layers;
-    presetLayer[id] = config.layer;
+    writePreset(id, config);
     presetCount = id + 1;
     return id;
   }
 
   /**
-   * E-541: a bullet from a preset, with what varies per shot. The same bullet as spawn() given the preset's keys and
-   * these; nothing allocated. A front small enough for V8 to inline whatever its caller's budget (it writes the doubles
-   * into SPAWN_IN and calls a core with the preset's id), where spawn()'s literal escapes in a caller that has spent
-   * its budget (Predator's shot: 34 KB a frame on a logic worker before this).
-   * @param {number} preset - BulletPool.define's id
-   * @param {number} x - start x
-   * @param {number} y - start y
-   * @param {number} offsetY - the visual y offset (a muzzle's height); undefined: the preset's
+   * A bullet from a preset, with what varies per shot; nothing allocated. A front small enough for V8 to inline whatever
+   * its caller's budget (E-541): it writes the doubles into SPAWN_IN and calls the core with the preset's id.
+   * @param {number} preset - BulletPool.define's id (BulletPool.DEFAULT: the engine's)
+   * @param {number} x - the muzzle's x
+   * @param {number} y - the muzzle's y: the floor's place under it, what the bullet's ray and sort take
+   * @param {number} z - the muzzle's height above the floor, px, positive up (as particles and Transform.z)
    * @param {number} vx - velocity x (px/s)
    * @param {number} vy - velocity y (px/s)
    * @param {number} ownerId - the shooter's entity index (its entity type is read from it), or -1
    * @returns {number} the bullet's index, or -1 when the pool is full
    */
-  static spawnPreset(preset, x, y, offsetY, vx, vy, ownerId) {
+  static spawnPreset(preset, x, y, z, vx, vy, ownerId) {
     const f = this._spawnArgs;
     f[0] = x;
     f[1] = y;
-    f[2] = vx;
-    f[3] = vy;
+    f[2] = z;
+    f[3] = vx;
+    f[4] = vy;
     f[5] = ownerId;
-    f[13] = offsetY;
-    // spawn()'s body, too big to inline, reads the preset's row, so a caller pays only for this front's bytes (a
-    // mid-sized core inlined with a front spends the caller's budget: E-538).
     return this._spawnIn(preset);
   }
 
+  /** SPAWN_IN, read by spawnPreset through the class (a bundle's module slots do not widen its operands). */
+  static _spawnArgs = SPAWN_IN;
+
   /**
-   * E-541: a preset's numbers into SPAWN_IN beside the shot's (an offsetY the shot did not pass, NaN, is the
-   * preset's), and the shooter's entity type from its index. Called by spawn()'s body for a preset's spawn.
-   * @param {number} preset
-   * @private
+   * A one-off shot: a preset's keys and the shot's own (x, y, z, vx, vy, ownerId, shooterEntityType: the owner's when not
+   * given). A weapon that fires often is a preset (define, spawnPreset): this writes its look again each call.
+   * @param {Object} config
+   * @returns {number} the bullet's index, or -1 when the pool is full
    */
-  static _fillPresetArgs(preset) {
-    if (!(preset >= 0 && preset < presetCount)) {
-      throw new RangeError(`BulletPool.spawnPreset: ${preset} is not a preset (BulletPool.define returns one)`);
+  static spawn(config) {
+    checkKeys(config, 'spawn', true);
+    if (literalPreset < 0) {
+      literalPreset = presetCount;
+      writePreset(literalPreset, config);
+      presetCount++;
+    } else {
+      writePreset(literalPreset, config);
     }
     const f = SPAWN_IN;
-    const rows = presetRows;
-    const r = preset * PRESET_STRIDE;
-    const owner = f[5];
-    const types = Transform.entityType;
-    f[6] = owner >= 0 && types && owner < types.length ? types[owner] : 0;
-    f[4] = rows[r + 10];
-    f[7] = rows[r];
-    f[8] = rows[r + 1];
-    f[9] = rows[r + 2];
-    f[10] = rows[r + 3];
-    f[11] = rows[r + 4];
-    f[12] = rows[r + 5];
-    f[14] = rows[r + 6];
-    f[15] = rows[r + 7];
-    f[16] = rows[r + 8];
-    if (f[13] !== f[13]) f[13] = rows[r + 9];
+    f[0] = config.x;
+    f[1] = config.y;
+    f[2] = config.z ?? 0;
+    f[3] = config.vx;
+    f[4] = config.vy;
+    f[5] = config.ownerId ?? -1;
+    f[6] = config.shooterEntityType ?? NaN;
+    return this._spawnIn(literalPreset);
   }
 
   /**
-   * spawn()'s body (E-286): the numbers in SPAWN_IN; the texture name, the layer subscription (`layers`, `layer`) and
-   * the facing's kind as arguments, after an undefined preset. From spawnPreset (E-541), the preset's id alone: its row
-   * supplies the look and the damage.
+   * The core of every spawn: the slot, the CPU's columns (what the tick reads) and the GPU's emit.
    * @private
    */
-  static _spawnIn(preset, texture, layers, layer, facing) {
-    // E-541: a preset's spawn (spawnPreset passes its id; spawn() passes none) takes its look from the preset's row.
-    if (preset !== undefined) {
-      this._fillPresetArgs(preset);
-      texture = presetTexture[preset];
-      layers = presetLayers[preset];
-      layer = presetLayer[preset];
-      facing = presetFacing[preset];
+  static _spawnIn(preset) {
+    if (!(preset >= 0 && preset < presetCount)) {
+      throw new RangeError(`BulletPool.spawnPreset: ${preset} is not a preset (BulletPool.define returns one)`);
     }
     const i = this.acquireIndex();
     if (i < 0) {
       if (!this._warnedPoolExhausted) {
         this._warnedPoolExhausted = true;
-        console.warn(
-          `BulletPool.spawn: pool exhausted (maxBullets=${this.maxCount}). Increase bullet.maxBullets.`
-        );
+        console.warn(`BulletPool.spawn: pool exhausted (maxBullets=${this.maxCount}). Increase bullet.maxBullets.`);
       }
       return -1;
     }
-
-    const x = BulletComponent.x;
-    const y = BulletComponent.y;
-    const startX = BulletComponent.startX;
-    const startY = BulletComponent.startY;
-    const prevX = BulletComponent.prevX;
-    const prevY = BulletComponent.prevY;
-    const vx = BulletComponent.vx;
-    const vy = BulletComponent.vy;
-    const speed = BulletComponent.speed;
-    const damage = BulletComponent.damage;
-    const ownerId = BulletComponent.ownerId;
-    const ownerLife = BulletComponent.ownerLife;
-    const shooterEntityType = BulletComponent.shooterEntityType;
-    const textureId = BulletComponent.textureId;
-    const scale = BulletComponent.scale;
-    const alpha = BulletComponent.alpha;
-    const tint = BulletComponent.tint;
-    const spriteRotC = BulletComponent.spriteRotC;
-    const spriteRotS = BulletComponent.spriteRotS;
-    const bulletRotC = BulletComponent.bulletRotC;
-    const bulletRotS = BulletComponent.bulletRotS;
-    const anchorX = BulletComponent.anchorX;
-    const anchorY = BulletComponent.anchorY;
-    const offsetY = BulletComponent.offsetY;
-    const trailWidth = BulletComponent.trailWidth;
-    // Every number is read before the calls below (texture, layers), which could reach another spawn.
     const f = SPAWN_IN;
+    const rows = presetRows;
+    const r = preset * PRESET_STRIDE;
     const px = f[0];
     const py = f[1];
-    const pvx = f[2];
-    const pvy = f[3];
-    x[i] = px;
-    y[i] = py;
-
-    startX[i] = px;
-    startY[i] = py;
-
-    trailWidth[i] = f[7];
-
-    prevX[i] = px;
-    prevY[i] = py;
-    vx[i] = pvx;
-    vy[i] = pvy;
-    damage[i] = f[4];
-    ownerId[i] = f[5];
+    let factor = rows[r + P.SPEED_LOW];
+    if (rows[r + P.SPEED_SPAN] !== 0) {
+      rngFill(DRAWN, 0, 1);
+      factor += DRAWN[0] * rows[r + P.SPEED_SPAN];
+    }
+    const pvx = f[3] * factor;
+    const pvy = f[4] * factor;
+    const owner = f[5];
+    const bc = BulletComponent;
+    bc.x[i] = px;
+    bc.y[i] = py;
+    bc.startX[i] = px;
+    bc.startY[i] = py;
+    bc.prevX[i] = px;
+    bc.prevY[i] = py;
+    bc.vx[i] = pvx;
+    bc.vy[i] = pvy;
+    bc.damage[i] = rows[r + P.DAMAGE];
+    bc.ownerId[i] = owner;
     const lives = Transform.life;
-    const owner = ownerId[i];
-    ownerLife[i] = lives && owner < lives.length ? lives[owner] : 0;
-    shooterEntityType[i] = f[6];
-
-    scale[i] = f[8];
-    alpha[i] = f[9];
-    tint[i] = f[10];
-    {
-      const speedSq = pvx * pvx + pvy * pvy;
-      if (speedSq > 1e-12) {
-        const inv = 1 / Math.sqrt(speedSq);
-        bulletRotC[i] = pvx * inv;
-        bulletRotS[i] = pvy * inv;
-        speed[i] = speedSq * inv;
-      } else {
-        bulletRotC[i] = 1;
-        bulletRotS[i] = 0;
-        speed[i] = 0;
-      }
-    }
-    if (facing === 1) {
-      spriteRotC[i] = f[14];
-      spriteRotS[i] = f[15];
-    } else if (facing === 0) {
-      spriteRotC[i] = bulletRotC[i];
-      spriteRotS[i] = bulletRotS[i];
+    bc.ownerLife[i] = owner >= 0 && lives && owner < lives.length ? lives[owner] : 0;
+    const types = Transform.entityType;
+    const given = f[6];
+    f[6] = NaN; // spawn() writes it for its one shot; spawnPreset never does
+    bc.shooterEntityType[i] = given === given ? given : owner >= 0 && types && owner < types.length ? types[owner] : 0;
+    const speedSq = pvx * pvx + pvy * pvy;
+    let speed = 0;
+    if (speedSq > 1e-12) {
+      speed = Math.sqrt(speedSq);
+      bc.bulletRotC[i] = pvx / speed;
+      bc.bulletRotS[i] = pvy / speed;
     } else {
-      const a = f[16];
-      spriteRotC[i] = Math.cos(a);
-      spriteRotS[i] = Math.sin(a);
+      bc.bulletRotC[i] = 1;
+      bc.bulletRotS[i] = 0;
     }
-    anchorX[i] = f[11];
-    anchorY[i] = f[12];
-    offsetY[i] = f[13];
+    bc.speed[i] = speed;
+    const lifespan = rows[r + P.LIFESPAN];
+    bc.reach[i] = speed * lifespan * 0.001;
+    const generation = (bc.generation[i] + 1) >>> 0;
+    bc.generation[i] = generation;
+    bc.despawnAsked[i] = 0;
+    bc.active[i] = 1;
 
-    let texId = 0;
-    if (texture) {
-      const resolvedTextureId = SpriteSheetRegistry.getAnimationIndex('bigAtlas', texture);
-      if (resolvedTextureId === undefined) {
-        if (!this._warnedMissingTextures.has(texture)) {
-          this._warnedMissingTextures.add(texture);
-          console.warn(
-            `BulletPool.spawn: texture "${texture}" not found in bigAtlas; using textureId 0.`
-          );
-        }
-      } else {
-        texId = resolvedTextureId;
-      }
-    }
-    textureId[i] = texId;
-    const subscription = SPAWN_SUBSCRIPTION;
-    subscription.layers = layers;
-    subscription.layer = layer;
-    BulletComponent.layerMask[i] = Layer.resolveSubscriptions(subscription);
-    subscription.layers = undefined;
-    subscription.layer = undefined;
-    BulletComponent.isItOnScreen[i] = 0;
-    BulletComponent.active[i] = 1;
-
+    // The GPU's: a call of one particle, its velocity in px a frame of the particles' clock.
+    const a = EMIT_ARGS;
+    a[ARG_X] = px;
+    a[ARG_Y] = py;
+    a[ARG_Z] = f[2];
+    const shot = BULLET_SHOT;
+    shot[SHOT.VX] = pvx * (GPU_FRAME_MS * 0.001);
+    shot[SHOT.VY] = pvy * (GPU_FRAME_MS * 0.001);
+    shot[SHOT.SLOT] = i;
+    shot[SHOT.GENERATION] = generation;
+    shot[SHOT.LIFESPAN] = lifespan;
+    shot[SHOT.STREAK] = rows[r + P.STREAK];
+    if (GpuParticles.writerSlot >= 0) GpuParticles._emitBullet(rows[r + P.DRAWN_BY]);
     return i;
   }
 
   /**
-   * Despawn bullet by index. Called from particle_worker when bullet hits or from logic.
+   * End bullet `i` now: it hits nothing more, and the GPU drains its streak from where it is. From the particle worker
+   * at once; from any other thread at the particle worker's next tick (despawnAsked).
    */
   static despawn(i) {
     if (i < 0 || i >= this.maxCount) return;
-    if (BulletComponent.active[i] === 0) return;
-    BulletComponent.active[i] = 0;
+    const bc = BulletComponent;
+    if (bc.active[i] === 0) return;
+    if (this._ends === null) {
+      bc.despawnAsked[i] = 1;
+      return;
+    }
+    this._end(i, bc.x[i], bc.y[i]);
+    bc.active[i] = 0;
     this.returnToPool(i);
+  }
+
+  /**
+   * The particle worker's: bullet `i` ended at (x, y), told to the GPU as ms after its birth (its distance from the
+   * muzzle over its speed, so the drawn head stops there whatever the clocks did).
+   * @private
+   */
+  static _end(i, x, y) {
+    const ends = this._ends;
+    if (ends === null) return;
+    const bc = BulletComponent;
+    const dx = x - bc.startX[i];
+    const dy = y - bc.startY[i];
+    const speed = bc.speed[i];
+    const ms = speed > 0 ? (Math.sqrt(dx * dx + dy * dy) / speed) * 1000 : 0;
+    writeBulletEnd(ends, i, bc.generation[i], ms);
+  }
+
+  /**
+   * The particle worker's, each frame, over the live bullets (`activeData`, [count, index, ...]): those a lifespan or a
+   * despawn ended (`asked`: only despawns, before the tick moves them), told to the GPU and freed. Returns how many it
+   * freed. The list is not compacted: the next tick builds it again.
+   */
+  static endLive(activeData, asked) {
+    const bc = BulletComponent;
+    const active = bc.active;
+    const x = bc.x;
+    const y = bc.y;
+    const n = activeData[0];
+    let freed = 0;
+    for (let k = 1; k <= n; k++) {
+      const i = activeData[k];
+      if (active[i] === 0) continue;
+      let end = bc.despawnAsked[i] !== 0;
+      if (!end && !asked) {
+        const dx = x[i] - bc.startX[i];
+        const dy = y[i] - bc.startY[i];
+        const reach = bc.reach[i];
+        end = dx * dx + dy * dy >= reach * reach;
+      }
+      if (!end) continue;
+      this._end(i, x[i], y[i]);
+      active[i] = 0;
+      this.returnToPool(i);
+      freed++;
+    }
+    return freed;
   }
 
   /**
@@ -414,9 +379,19 @@ export class BulletPool extends SharedAtomicPool {
     // the buffers other workers read.
     const returned = k.returned;
     const back = res[3];
-    for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
     const activeCount = res[0] - 1;
     const impactWrite = res[1];
+    // DX-GPUBULLETS: a hit's end is its impact's point (the n-th returned bullet wrote the n-th impact, up to the cap);
+    // past the cap, the end of its step.
+    if (this._ends !== null) {
+      const impacts = k.impacts;
+      for (let n = 0; n < back; n++) {
+        const i = returned[n];
+        if (n < impactWrite) this._end(i, impacts[n * 6 + 2], impacts[n * 6 + 3]);
+        else this._end(i, BulletComponent.x[i], BulletComponent.y[i]);
+      }
+    }
+    for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
     if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);
     activeData[0] = activeCount;
     if (impactHeader) {
@@ -429,10 +404,17 @@ export class BulletPool extends SharedAtomicPool {
     return this._tickResult;
   }
 
+  /** The ends written this frame, to the renderer (the particle worker, after its tick). */
+  static publishEnds() {
+    if (this._ends !== null) publishBulletEnds(this._ends);
+  }
+
   static reset() {
     super.reset();
     this._wasm = null;
+    this._ends = null;
     this._warnedPoolExhausted = false;
-    this._warnedMissingTextures.clear();
   }
 }
+
+BulletPool.DEFAULT = BulletPool.define({});

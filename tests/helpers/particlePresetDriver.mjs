@@ -17,6 +17,7 @@ import { Transform } from '../../src/components/transform.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Flash } from '../../src/core/flash.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
+import { bindBulletEnds, createBulletEnds } from '../../src/util/bulletEnds.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
@@ -53,7 +54,7 @@ function nextFrame() {
   simNow[0] += 1000 / 60;
   simSeq[0] += 2;
 }
-installAtlas({ animations: { _whiteCircle: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, bullet: 1 } });
+installAtlas({ animations: { _whiteCircle: 1, muzzle1: 1, muzzle2: 1, muzzle3: 1, bullet: 1, _tracer: 1 } });
 globalThis.rng = seededRandom(538, 'presetDriver');
 
 // The flash's columns, and GameObject's spawn reduced to what it does for a Flash here: an index, then onSpawned (the
@@ -72,6 +73,8 @@ const bulletTop = new Int32Array(new SharedArrayBuffer(8));
 resetFreeList(bulletTop, bulletFreeList, BULLETS, 1);
 BulletPool.initialize(BULLETS);
 BulletPool.initializeFreeList(bulletFreeList.buffer, bulletTop.buffer);
+// DX-GPUBULLETS: the driver frees its bullets as the particle worker does, each end told in a table of ends.
+BulletPool._ends = bindBulletEnds(createBulletEnds(BULLETS));
 // E-542: the sound's slots and Predator's bus, and a camera over the shots (play's spatial path: pan and falloff).
 SoundManager.setEnabled(true);
 SoundManager.initializeSlotSAB({
@@ -126,7 +129,7 @@ const SPARKS = ParticleEmitter.define({
   despawnOnGroundContact: true,
 });
 const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
-const BULLET = BulletPool.define({ damage: 1, texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4 });
+const BULLET = BulletPool.define({ damage: 1, speedFactor: { min: 0.9, max: 1.1 } });
 
 // A spray that stays on the floor, and smoke that grows and fades.
 const BLOOD = ParticleEmitter.define({
@@ -184,7 +187,7 @@ function presetShot(s) {
   sink += ParticleEmitter.emitPreset(MUZZLE, x, y + 1, h, 1, dx, dy);
   sink += Flash.spawnPreset(MUZZLE_FLASH, x, y, h);
   sink += ParticleEmitter.emitPreset(SPARKS, x, y + 1, h, SPARK_COUNT[s], dx, dy);
-  sink += BulletPool.spawnPreset(BULLET, x, y, -h, dx * 800, dy * 800, s & 15);
+  sink += BulletPool.spawnPreset(BULLET, x, y, h, dx * 800, dy * 800, s & 15);
   sink += SoundManager.play('ametralladora_disparo', x, y, 34);
 }
 
@@ -221,8 +224,7 @@ function literalShot(s) {
     tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5, max: 0.8 }, despawnOnGroundContact: true,
   });
   sink += BulletPool.spawn({
-    x, y, offsetY: -h, vx: DX[s] * 800, vy: DY[s] * 800, damage: 1, ownerId: s & 15, shooterEntityType: 0,
-    texture: 'bullet', scale: 1, anchorX: 1, anchorY: 0.5, trailWidth: 4,
+    x, y, z: h, vx: DX[s] * 800, vy: DY[s] * 800, damage: 1, ownerId: s & 15, shooterEntityType: 0, speedFactor: { min: 0.9, max: 1.1 },
   });
   sink += SoundManager.play('ametralladora_disparo', x, y, 34);
 }
@@ -247,6 +249,7 @@ function endSounds() {
 function recycleBullets() {
   const active = BulletComponent.active;
   for (let i = 0; i < BULLETS; i++) if (active[i]) BulletPool.despawn(i);
+  BulletPool.publishEnds();
 }
 
 /** A shot and a hit, a frame apart from the next. */

@@ -19,15 +19,19 @@ import { cameraHeightScaleY } from '../util/cameraView.js';
 import { LAYER_KIND, PARTICLE_DEFAULTS, resolveZenithalMaxHeight } from '../util/configDefaults.js';
 import { gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { rngFill } from '../util/utils.js';
-import { createBulletEnds } from '../util/bulletEnds.js';
+import { bindBulletEnds, createBulletEnds } from '../util/bulletEnds.js';
 import {
   GPU_CALL,
   GPU_CALL_PARTICLES,
   GPU_CALL_WORDS,
+  GPU_ENDS,
   GPU_RECIPE,
   GPU_RECIPE_WORDS,
   GPU_RECORD_FLOATS,
   GPU_RING,
+  GPU_FRAME_MS,
+  GPU_RECIPE_HAS,
+  GPU_STREAK,
   gpuLayerLayout,
   gpuRingCapacity,
   gpuWriterCount,
@@ -35,6 +39,8 @@ import {
 
 /** A ring with nothing alive moves its epoch to now when it is this far behind (keeps float32 births precise). */
 const EPOCH_REBASE_MS = 60000;
+/** DX-GPUBULLETS: the calls the entities' ring holds per bullet of the pool (its shots since the oldest in flight). */
+const BULLET_CALLS = 4;
 /** Particles of a layer whose config says no `maxParticles`. */
 const LAYER_PARTICLES = 100000;
 /** The most a layer can hold a thread. */
@@ -48,6 +54,15 @@ export const EMIT_KEYS = new Set([
   'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'blendMode', 'despawnOnGroundContact', 'fadeOnTheFloor',
   'streakMs', 'unshaded',
 ]);
+
+/**
+ * DX-GPUBULLETS: a bullet's own numbers for _emitBullet, beside EMIT_ARGS' place: its velocity (px/frame), its slot in
+ * the table of ends, its generation, its lifespan (ms: where its head stops) and its streak (ms).
+ */
+export const BULLET_SHOT = new Float64Array(6);
+export const SHOT = Object.freeze({ VX: 0, VY: 1, SLOT: 2, GENERATION: 3, LIFESPAN: 4, STREAK: 5 });
+const ENDS_HAS = GPU_RECIPE_HAS.ENDS << 16;
+const AIMED_FACE_HAS = (GPU_RECIPE_HAS.AIMED | GPU_RECIPE_HAS.FACE) << 16;
 
 /** The sim clock of the call, and the numbers it draws: typed arrays, so no double is boxed. */
 const NOW = new Float64Array(1);
@@ -97,6 +112,8 @@ export class GpuParticles {
   static _warned = new Set();
   /** DX-GPUBULLETS: the bullets' ends (bulletEnds.js), in a scene with bullets; null in one without. */
   static bulletEnds = null;
+  /** bulletEnds bound (bindBulletEnds), for the overflow check of the rings that hold bullets: null without bullets. */
+  static _endsView = null;
   /**
    * Main thread, after Layer.initializeFromConfig: the memory of every layer that has particles.
    * @param {object} config the scene's: layers, particle, camera, lighting
@@ -106,11 +123,13 @@ export class GpuParticles {
     this.reset();
     this.writers = gpuWriterCount(numberOfLogicWorkers);
     this.lights = config.lighting?.enabled === true && config.lighting.particleLights === true;
-    // DX-GPUBULLETS: a bullet is a particle of the entities' layer (or of its preset's), one call of one each: that layer
-    // holds at least as many as there are bullets (a power of two more would double a large ring for a few bullets).
+    // DX-GPUBULLETS: a bullet is a particle of the entities' layer (or of its preset's), one call of one each. A ring's
+    // calls go in order, so it holds every shot since the oldest still flying: BULLET_CALLS times the pool, for bullets
+    // that hit in a fraction of their lifespan (a pool kept full fires again as fast as they hit).
     const maxBullets = config.bullet?.maxBullets | 0;
     this.bulletEnds = maxBullets > 0 ? createBulletEnds(maxBullets) : null;
-    const inEntities = Math.max(config.particle?.maxParticles | 0, maxBullets);
+    this._endsView = this.bulletEnds === null ? null : bindBulletEnds(this.bulletEnds);
+    const inEntities = Math.max(config.particle?.maxParticles | 0, maxBullets * BULLET_CALLS);
     const entities = Layer.getById(Layer.entitiesId);
     if (inEntities > 0 && entities) this._makeLayer(entities, inEntities, { sortWithEntities: config.renderer?.ySort === true }, config);
     for (const [name, layerConfig] of Object.entries(config.layers || {})) {
@@ -170,6 +189,7 @@ export class GpuParticles {
     this.writers = data?.writers | 0;
     this.lights = data?.lights === true;
     this.bulletEnds = data?.bulletEnds ?? null;
+    this._endsView = this.bulletEnds === null ? null : bindBulletEnds(this.bulletEnds);
     for (const info of data?.layers || []) this._bindLayer(info);
   }
 
@@ -179,6 +199,7 @@ export class GpuParticles {
     this.writers = 0;
     this.lights = false;
     this.bulletEnds = null;
+    this._endsView = null;
     this.writerSlot = -1;
   }
 
@@ -253,6 +274,16 @@ export class GpuParticles {
     // One defined while its scene runs is ready for its first emit; a module's own are compiled by it.
     if (this.writerSlot >= 0 && this.layerOf(config.layer) !== null) this._compilePreset(preset);
     return PRESETS.push(preset) - 1;
+  }
+
+  /**
+   * DX-GPUBULLETS: preset `k` (from _define) with another config, compiled again at its next emit (BulletPool.spawn's
+   * one-off shot reuses its preset so).
+   */
+  static _redefine(k, config) {
+    const preset = PRESETS[k];
+    preset.config = config;
+    preset.layers = null;
   }
 
   /** A preset's effect for the layers and the atlas of now. */
@@ -348,6 +379,65 @@ export class GpuParticles {
     return n;
   }
 
+  /**
+   * DX-GPUBULLETS: one bullet, a call of one particle of preset `k` (BulletPool's, defined with ParticleEmitter's keys)
+   * at EMIT_ARGS' x, y and z, with BULLET_SHOT's numbers: a straight flight at a float velocity, its slot and generation
+   * in the table of ends, and a box from the muzzle to where its lifespan takes it. Returns 1, or 0 when it has no layer.
+   */
+  static _emitBullet(k) {
+    const preset = PRESETS[k];
+    if (preset.layers !== this._layers || preset.atlas !== SpriteSheetRegistry.atlas) this._compilePreset(preset);
+    const { effect, info } = preset;
+    if (info === null) {
+      clearEmitArgs();
+      return 0;
+    }
+    const ring = info.rings[this.writerSlot];
+    const { header, callBits, recipeBits: bits, recipes: floats, calls: callFloats } = ring;
+    Time.readSimNowInto(NOW, 0);
+    this._moveEpoch(ring);
+    GPU_CALL_BIRTH[0] = NOW[0] - ring.epoch[0];
+    const particles = header[GPU_RING.PUBLISHED] >>> 0;
+    const calls = header[GPU_RING.CALLS] >>> 0;
+    if (((calls + 1 - ring.oldestLive) >>> 0) > ring.readableCalls) this._checkOverflow(info, ring, calls + 1);
+    const row = calls & (ring.callRows - 1);
+    const x = EMIT_ARGS[0];
+    const y = EMIT_ARGS[1];
+    const z = EMIT_ARGS[2];
+    writeGpuCall(effect, ring, row, info);
+    clearEmitArgs();
+    const shot = BULLET_SHOT;
+    const b = row * GPU_RECIPE_WORDS;
+    bits[b + GPU_RECIPE.FRAME_0_HAS] = (bits[b + GPU_RECIPE.FRAME_0_HAS] & ~AIMED_FACE_HAS) | ENDS_HAS
+      | (shot[SHOT.STREAK] > 0 ? 0 : GPU_RECIPE_HAS.FACE << 16);
+    bits[b + GPU_STREAK.GENERATION] = shot[SHOT.GENERATION];
+    floats[b + GPU_STREAK.STREAK_F] = shot[SHOT.STREAK];
+    bits[b + GPU_STREAK.SLOT] = shot[SHOT.SLOT];
+    floats[b + GPU_STREAK.VX_F] = shot[SHOT.VX];
+    floats[b + GPU_STREAK.VY_F] = shot[SHOT.VY];
+    rngFill(DRAWN, 0, 1);
+    bits[b + GPU_RECIPE.SEED] = DRAWN[0] * 4294967296;
+    // The box: the flight from the muzzle to where the lifespan stops its head, the picture's half round it.
+    const c = row * GPU_CALL_WORDS;
+    const reach = shot[SHOT.LIFESPAN] / GPU_FRAME_MS;
+    const toX = x + shot[SHOT.VX] * reach;
+    const toY = y + shot[SHOT.VY] * reach;
+    const half = effect.box[BOX.HALF] + effect.box[BOX.LIGHT];
+    const above = effect.heighted && z > 0 ? z * info.heightScaleY : 0;
+    callFloats[c + GPU_CALL.MIN_X_F] = (x < toX ? x : toX) - half;
+    callFloats[c + GPU_CALL.MAX_X_F] = (x > toX ? x : toX) + half;
+    callFloats[c + GPU_CALL.MIN_Y_F] = (y < toY ? y : toY) - half - above;
+    callFloats[c + GPU_CALL.MAX_Y_F] = (y > toY ? y : toY) + half;
+    callBits[c + GPU_CALL.FIRST] = particles;
+    callBits[c + GPU_CALL.COUNT] = 1;
+    callBits[c + GPU_CALL.EPOCH_GEN] = header[GPU_RING.EPOCH_GEN] >>> 0;
+    const end = ring.epoch[0] + callFloats[c + GPU_CALL.END_F];
+    if (end > ring.liveUntil[0]) ring.liveUntil[0] = end;
+    header[GPU_RING.PUBLISHED] = particles + 1;
+    Atomics.store(header, GPU_RING.CALLS, (calls + 1) | 0);
+    return 1;
+  }
+
   /** The layer an emit of this thread goes to, or null with the reason said once. */
   static _emitLayer(layer) {
     const info = this.layerOf(layer);
@@ -375,6 +465,24 @@ export class GpuParticles {
     ring.oldestLive = Atomics.load(header, GPU_RING.CALLS) >>> 0;
   }
 
+  /**
+   * DX-GPUBULLETS: whether call `row` is a bullet whose streak has drained (at `now`, ms from the ring's epoch): its call
+   * lives a whole lifespan by its END_F, but most end sooner (a hit), and a ring of as many calls as there are bullets
+   * would lap the calls of bullets long gone. The table of ends says: its end told (its streak drained since), or a newer
+   * shot of its slot ended since.
+   */
+  static _bulletOver(ring, row, now) {
+    const ends = this._endsView;
+    const b = row * GPU_RECIPE_WORDS;
+    if (ends === null || ((ring.recipeBits[b + GPU_RECIPE.FRAME_0_HAS] >>> 16) & GPU_RECIPE_HAS.ENDS) === 0) return false;
+    const at = ring.recipeBits[b + GPU_STREAK.SLOT] * GPU_ENDS.WORDS;
+    if (at >= ends.table.length) return false;
+    const generation = ring.recipeBits[b + GPU_STREAK.GENERATION];
+    const told = Atomics.load(ends.table, at + GPU_ENDS.GENERATION);
+    if (told !== generation) return ((told - generation) | 0) > 0;
+    return ring.recipes[b + GPU_RECIPE.BIRTH_F] + ends.tableFloats[at + GPU_ENDS.END_F] + ring.recipes[b + GPU_STREAK.STREAK_F] <= now;
+  }
+
   /** Calls still alive about to be written over, with the ring at `calls` (absolute). */
   static _checkOverflow(info, ring, calls) {
     const now = NOW[0];
@@ -384,7 +492,7 @@ export class GpuParticles {
     if (((before - ring.oldestLive) >>> 0) > ring.callRows) ring.oldestLive = (before - ring.callRows) >>> 0;
     while (ring.oldestLive !== before) {
       const c = (ring.oldestLive & (ring.callRows - 1)) * GPU_CALL_WORDS;
-      if (epoch + ring.calls[c + GPU_CALL.END_F] > now) break;
+      if (epoch + ring.calls[c + GPU_CALL.END_F] > now && !this._bulletOver(ring, ring.oldestLive & (ring.callRows - 1), now - epoch)) break;
       ring.oldestLive = (ring.oldestLive + 1) >>> 0;
     }
     if (((calls - ring.oldestLive) >>> 0) <= ring.readableCalls) return;

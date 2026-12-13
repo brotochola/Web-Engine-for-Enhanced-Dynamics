@@ -1713,55 +1713,46 @@ export interface DecorationSpawnManyConfig
   out?: Int32Array | Uint32Array | number[];
 }
 
-export interface BulletSpawnConfig {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  damage: number;
-  ownerId: number;
-  shooterEntityType?: number;
-  texture?: string;
-  scale?: number;
-  alpha?: number;
-  tint?: number;
-  rotation?: number;
-  spriteRotation?: number;
-  /** The sprite's turn as its cosine and sine, instead of spriteRotation. */
-  spriteRotC?: number;
-  spriteRotS?: number;
-  anchorX?: number;
-  anchorY?: number;
-  offsetY?: number;
-  /** Layer name or id to render on. Omitted (and no `layers`) = the entities layer. */
-  layer?: string | number;
-  /** Layer names / ids; wins over `layer`. */
-  layers?: string | number | Array<string | number>;
-  trailWidth?: number;
-}
-
 /**
- * E-541: a bullet preset (BulletPool.define): what is the same for every shot of a weapon. A shot's position,
- * velocity and shooter are BulletPool.spawnPreset's arguments.
+ * DX-GPUBULLETS: a bullet preset (BulletPool.define): what is the same for every shot of a weapon, its rules and its
+ * look. A bullet is drawn as a GPU particle: a streak that grows out of the muzzle, keeps its length in flight and is gone
+ * where it hit. A shot's position, height, velocity and shooter are BulletPool.spawnPreset's arguments. The keys of before
+ * (trailWidth, anchorX/Y, rotation, spriteRotation, spriteRotC/S, offsetY, layers) throw, each naming what took its place.
  */
 export interface BulletPresetConfig {
   /** 1 by default. */
   damage?: number;
-  texture?: string;
+  /** ms it flies when it hits nothing: 1000 by default (its reach is its speed times this). */
+  lifespan?: number;
+  /** Each shot's speed times this (1 by default), or a number drawn from { min, max } per shot. */
+  speedFactor?: number | { min?: number; max?: number };
+  /** '_tracer' (the engine's tracer) by default; a texture or animation name, or a list (one drawn per shot). */
+  texture?: string | string[];
+  /** The streak's length in ms of flight: 100 by default; 0 draws the picture at its own size, facing its flight. */
+  streakMs?: number;
+  /** The picture's scale across the flight (and along it, with streakMs 0). */
   scale?: number;
   alpha?: number;
   tint?: number;
-  rotation?: number;
-  spriteRotation?: number;
-  spriteRotC?: number;
-  spriteRotS?: number;
-  anchorX?: number;
-  anchorY?: number;
-  /** The offsetY a shot that passes none takes. */
-  offsetY?: number;
+  /** Drawn at full brightness whatever the light (true by default): a tracer glows by night. */
+  unshaded?: boolean;
+  /** A light it carries (particles' lightRadius), in a scene whose lighting has particleLights. */
+  lightRadius?: number;
+  /** The particle layer it is drawn on: the entities' by default. */
   layer?: string | number;
-  layers?: string | number | Array<string | number>;
-  trailWidth?: number;
+}
+
+/** BulletPool.spawn's one-off shot: a preset's keys and the shot's own. */
+export interface BulletSpawnConfig extends BulletPresetConfig {
+  x: number;
+  y: number;
+  /** The muzzle's height above the floor, px, positive up (as particles): 0 by default. */
+  z?: number;
+  vx: number;
+  vy: number;
+  ownerId?: number;
+  /** The owner's entity type by default. */
+  shooterEntityType?: number;
 }
 
 export interface JointDistanceOpts {
@@ -6413,14 +6404,18 @@ export declare class BulletPool extends SharedAtomicPool {
   static poolName: string;
   static get maxBullets(): number;
   static initialize(maxBullets: number): void;
+  /** The engine's bullet (every default: the tracer, 1000 ms, 100 ms streak), for spawnPreset. */
+  static DEFAULT: number;
+  /** A one-off shot from literal keys; a weapon that fires often is a preset (define, spawnPreset). */
   static spawn(config: BulletSpawnConfig): number;
-  /** E-541: a bullet preset, defined once per thread (at module load); returns its id. An unknown key throws. */
+  /** A bullet preset, defined once per thread (at module load); returns its id. An unknown or removed key throws. */
   static define(config: BulletPresetConfig): number;
   /**
-   * E-541: a bullet from a preset, nothing allocated: the bullet spawn() writes from the preset's keys and these. The
-   * shooter's entity type is read from `ownerId`; `offsetY` undefined is the preset's. Returns the bullet's index or -1.
+   * A bullet from a preset, nothing allocated. `z` is the muzzle's height above the floor (px, positive up); the shooter's
+   * entity type is read from `ownerId` (-1: none). Returns the bullet's index or -1 when the pool is full.
    */
-  static spawnPreset(preset: number, x: number, y: number, offsetY: number | undefined, vx: number, vy: number, ownerId: number): number;
+  static spawnPreset(preset: number, x: number, y: number, z: number, vx: number, vy: number, ownerId: number): number;
+  /** Ends bullet `i` where it is: it hits nothing more, and its streak drains there. */
   static despawn(i: number): void;
   static reset(): void;
 }

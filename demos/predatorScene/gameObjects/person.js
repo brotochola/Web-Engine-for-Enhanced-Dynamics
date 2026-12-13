@@ -336,9 +336,9 @@ export class Person extends Lootable {
     }
     const vx = shotDirX * speed;
     const vy = shotDirY * speed;
-    // The weapon's bullet preset holds its look and damage (E-541: no config object per shot); i is the shooter. Its
-    // offsetY is screen px, negative up: the gun's height drawn.
-    BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, -muzzleHeightPx, vx, vy, i);
+    // The weapon's bullet preset holds its look and damage (E-541: no config object per shot); i is the shooter. Its z
+    // is the gun's height, px, positive up (as the muzzle flash's).
+    BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, muzzleHeightPx, vx, vy, i);
 
     if (weapon.sound) {
       SoundManager.play(weapon.sound, muzzleX, muzzleY, muzzleHeightPx);

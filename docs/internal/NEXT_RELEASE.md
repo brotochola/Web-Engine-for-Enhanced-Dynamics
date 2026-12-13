@@ -52,6 +52,18 @@ In the next release (since v0.18.0):
 - **Particles gain `streakMs` and `unshaded`** (DX-GPUBULLETS): `streakMs` stretches the picture from where the particle was
   that many ms ago to where it is, facing its flight (sparks, rain, tracers); `unshaded: true` leaves it out of the light, by
   night as by day, where it stands among the entities. Nothing a game wrote before changes.
+- **Bullets are drawn by the GPU as tracers** (DX-GPUBULLETS): each shot is a particle, a streak that grows out of the muzzle,
+  keeps its length in flight and is gone where it hit (white-hot head, yellow body, unshaded); the trail line is gone. The
+  hit test is the CPU's, as before. What a game writes differently:
+  | Before | Now |
+  |---|---|
+  | `spawnPreset(preset, x, y, offsetY, vx, vy, ownerId)`, `offsetY` negative up | `spawnPreset(preset, x, y, z, vx, vy, ownerId)`, `z` the muzzle's height, positive up |
+  | `trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers` | gone: each throws, naming what took its place |
+  | a bullet with no `texture` drew nothing | `'_tracer'`, the engine's (`BulletPool.DEFAULT` is every default) |
+  | a bullet flew until it hit or left the world and the screen | also ends after its preset's `lifespan` (1000 ms); one standing still ends at once |
+  | `layer` a sprite layer | a particle layer (`LAYER_KIND.PARTICLES`); the entities' by default, which now holds at least `bullet.maxBullets` |
+  New keys: `lifespan`, `speedFactor` (a number or `{ min, max }` drawn per shot), `streakMs` (100), `unshaded` (true),
+  `lightRadius`. A baked atlas from before does not load (the `_tracer` built-in): bake it again.
 - **A particle's light ends at its radius, as a lamp's** (`lightRadius`, up to 1 024 px); its square edge showed at 1 % of it.
 - **On WebGL a thread that never emits takes no video memory for particles** (E-647): its ring's textures (about 9.6 MB at
   100 000 particles) are made at its first emit, which costs that frame about 1 ms once.
