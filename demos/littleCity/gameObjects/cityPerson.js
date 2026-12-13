@@ -6,7 +6,8 @@ import { CityPersonComponent } from '../components/cityPersonComponent.js';
 
 const { rng, GameObject, RigidBody, Collider, SpriteRenderer, Transform, NavGrid } = WEED;
 
-const _navVec = { x: 0, y: 0 };
+/** The flowfield's direction, filled by NavGrid.sampleStaticFlowfield. */
+const _nav = new Float64Array(2);
 
 const PEOPLE_SHEETS = [];
 function pushSheets(prefix, count) {
@@ -73,6 +74,8 @@ export class CityPerson extends GameObject {
 
     super.onSpawned(spawnConfig);
 
+    // The field's handle once, not its name every tick (E-489).
+    this._flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
     this.rigidBody.linearDamping = this.constructor.linearDamping;
     this.setFixedRotation(1);
 
@@ -124,14 +127,9 @@ export class CityPerson extends GameObject {
     const i = this.index;
     const follow = this.constructor.flowFollowStrength * CityPersonComponent.flowFollow[i];
 
-    NavGrid.requestVectorFromStaticFlowfield(
-      this.constructor.flowfieldName,
-      this.x,
-      this.y,
-      _navVec,
-    );
+    NavGrid.sampleStaticFlowfield(this._flowfield, this.x, this.y, _nav);
 
-    this.addAcceleration(_navVec.x * follow + rng() * 0.1 - 0.05, _navVec.y * follow + rng() * 0.1 - 0.05);
+    this.addAcceleration(_nav[0] * follow + rng() * 0.1 - 0.05, _nav[1] * follow + rng() * 0.1 - 0.05);
 
     const myX = this.x;
     const myY = this.y;
