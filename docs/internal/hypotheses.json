@@ -29484,7 +29484,7 @@
       "id": "N-568",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "fitToFootprint({ concave: true }): a concave plan (an L, a bay) as a compound body, its outline triangulated and the triangles merged into convex pieces",
       "aliases": [
@@ -29494,8 +29494,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-568"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2630"
+      ],
+      "result": "Built: the corner house's 14 triangles merged to 4 pieces; exact cover, no catching at the seams in Box2D",
       "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER."
     },
@@ -54602,6 +54604,20 @@
         "9b9f8eadb",
         "1d30887d2",
         "3256759bf"
+      ]
+    },
+    {
+      "id": "R-2630",
+      "date": "2026-12-13",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "fitToFootprint({ concave: true }): concave plans as merged convex pieces",
+      "verdict": "kept",
+      "text": "fitToFootprint({ concave: true }) built (FOOTPRINT_COLLIDER_PLAN.md step 3). cleanOutline drops repeated and collinear vertices; convexPieces ear-clips (meshTriangulate.js) and merges neighbouring triangles while the piece stays convex and within 8 vertices (Hertel-Mehlhorn's greedy pass); the collider takes them through replacePolygonsFlat (physics.maxFixturePoolSize), a convex outline stays one makePolygon. The merge is kept: the corner house's inferred plan 14 triangles to 4 pieces, an L 2, a U 3. Tests (Node): exact cover without overlap of an L, a U, a comb, two stars and the corner house, both windings (areas to 1e-4, a grid of points each in exactly one piece); a pool of 0 or 1 keeps the convex hull and warns \"needs 2 slots\"; in the shipped Box2D a box pushed along each wall of the L past its seam keeps 90 % of its speed. Off the hot path: no speed sitting. Kept. FOR THE PC: the demo with ?concave=1 and the physics view: the corner house's bays as pieces, walkers entering the bays.",
+      "commits": [
+        "2f7b05309",
+        "b6dd6f75a",
+        "3763f9d35"
       ]
     }
   ],
