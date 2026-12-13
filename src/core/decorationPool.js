@@ -33,8 +33,9 @@ import {
 } from '../util/configDefaults.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
-import { bucketFromSwayFrequency, swayFrequencyForBucket, skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW } from '../util/decorationSway.js';
+import { skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW } from '../util/decorationSway.js';
 import { spinPause } from '../util/spinPause.js';
+import { DecorationMarks } from './decorationMarks.js';
 
 export {
   DECORATION_Y_SORT_SCALE,
@@ -141,9 +142,6 @@ export class DecorationPool extends SharedAtomicPool {
   static _maxAttachedPerEntity = 0;
   /** canAttach said once that an entity could take no more attached decorations. */
   static _attachRefusedWarned = false;
-
-  /** From particle.swayFrequencyBuckets. >1 snaps spawn swayFrequency onto the 1..3 grid. */
-  static swayFrequencyBuckets = 0;
 
   /**
    * Get count of active decorations from the compact list
@@ -495,6 +493,7 @@ export class DecorationPool extends SharedAtomicPool {
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
     DecorationComponent.isItOnScreen[index] = 0;
+    DecorationMarks.mark(index);
     return true;
   }
 
@@ -577,6 +576,7 @@ export class DecorationPool extends SharedAtomicPool {
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
     DecorationComponent.isItOnScreen[index] = 0;
+    DecorationMarks.mark(index);
 
     if (this.activeDecorationsData) {
       this._lockActiveList();
@@ -620,7 +620,7 @@ export class DecorationPool extends SharedAtomicPool {
    * @param {boolean} [config.sway=false] - Enable sway animation
    * @param {boolean} [config.swaySkew=false] - Shear the sway instead of rotating it
    * @param {number} [config.swayAmplitude=0.025] - Sway rotation in radians (~1.4°)
-   * @param {number} [config.swayFrequency=1.0] - Sway speed multiplier. Snapped onto the 1..3 grid when swayFrequencyBuckets > 1
+   * @param {number} [config.swayFrequency=1.0] - Sway speed multiplier
    * @param {string|number} [config.layer] - Subscribe to one layer (same as layers: [layer])
    * @param {Array<string|number>} [config.layers] - Subscription list; omit = ENTITIES
    * @returns {number} - Index of spawned decoration, or -1 if pool is full
@@ -813,16 +813,11 @@ export class DecorationPool extends SharedAtomicPool {
     anchorY[i] = config.anchorY ?? 1;
     decorationTextureId[i] = textureId;
 
-    // Sway animation. Buckets > 1: store the grid frequency the particle worker already uses.
+    // Sway animation.
     DecorationComponent.swaySkew[i] = config.swaySkew ? 1 : 0;
     sway[i] = sheared ? 0 : config.swaySkew ? SWAY_LOOP_SKEW : config.sway ? SWAY_LOOP : 0;
     swayAmplitude[i] = config.swayAmplitude ?? 0.025;
-    {
-      const freq = config.swayFrequency ?? 1.0;
-      const k = this.swayFrequencyBuckets | 0;
-      swayFrequency[i] =
-        k > 1 ? swayFrequencyForBucket(bucketFromSwayFrequency(freq, k), k) : freq;
-    }
+    swayFrequency[i] = config.swayFrequency ?? 1.0;
     DecorationComponent.swayPhase[i] = 0;
 
     DecorationComponent.layerMask[i] = Layer.resolveSubscriptions(config);
@@ -830,8 +825,12 @@ export class DecorationPool extends SharedAtomicPool {
     // Initially off-screen (will be updated by culling)
     isItOnScreen[i] = 0;
 
+    DecorationComponent.swayStart[i] = 0;
+
     // Claim this slot (must be last - signals to other workers that this slot is in use)
     DecorationComponent.active[i] = 1;
+    // E-203: the renderer copies it to the GPU.
+    DecorationMarks.mark(i);
     return hasParent;
   }
 
@@ -1066,6 +1065,7 @@ export class DecorationPool extends SharedAtomicPool {
       isItOnScreen[i] = 0;
       parentEntityIndex[i] = decorationNoParent();
     }
+    DecorationMarks.markAll();
 
     // Clear activeDecorationsData compact list
     if (this.activeDecorationsData) {
@@ -1125,6 +1125,7 @@ export class DecorationPool extends SharedAtomicPool {
     this._listRingMask = 0;
     this._copyEpoch = -1;
     this._textureSizes = new Map();
+    DecorationMarks.reset();
     DecorationSpatial._epochs = null;
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;
@@ -1132,7 +1133,6 @@ export class DecorationPool extends SharedAtomicPool {
     this._attachmentEntityCount = 0;
     this._maxAttachedPerEntity = 0;
     this._attachRefusedWarned = false;
-    this.swayFrequencyBuckets = 0;
     DecorationSpatial.reset();
   }
 }

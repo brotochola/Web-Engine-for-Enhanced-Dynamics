@@ -143,19 +143,12 @@ test('with shadows the stamp scratch is in the render-queue memory (the stamp ha
 
 test('the sway arrays are in the render-queue memory, next to the decorations (W22, no switch)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'decorationSway'), false);
-  const grass = { decoration: { maxDecorations: 800 }, particle: { maxParticles: 0, swayFrequencyBuckets: 100 } };
+  const grass = { decoration: { maxDecorations: 800 }, particle: { maxParticles: 0 } };
   const on = buildScene({}, null, grass);
   const w = on.renderQueueMemory?.layout.sway;
   assert.ok(w, 'the sway regions');
   assert.equal(w.decorations, 800);
-  assert.equal(w.buckets, 100);
   assert.ok(on.renderQueueMemory.layout.emit.decorationByte >= 0, 'next to the decorations block');
-
-  const noGrid = { ...grass, particle: { maxParticles: 0, swayFrequencyBuckets: 0 } };
-  // Without a frequency grid the regions are there too, with no bucket tables: sway_free runs the loop.
-  const free = buildScene({}, null, noGrid).renderQueueMemory.layout.sway;
-  assert.ok(free, 'no bucket grid: the sway regions, for sway_free');
-  assert.equal(free.buckets, 0);
   assert.equal(buildScene({}, null).renderQueueMemory.layout.sway, null, 'no decorations');
 });
 

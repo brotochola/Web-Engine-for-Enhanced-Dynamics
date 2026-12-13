@@ -41,26 +41,35 @@ export const NO_ZONE = 16777216;
  * @param {number} count
  * @param {Float32Array} sortKey the queue's keys, by row
  * @param {number} band zSortBand
+ * @param {Float64Array} [decoKeys] E-203: each decoration slot's painter key (decorationChunks.js keyOf), for the
+ *   instances drawn from the decorations' copy (row word DECO_ROW_MARK | slot), merged at their float32 key
  */
-export function entityZones(out, rowWords, count, sortKey, band) {
-  const start = firstAtKey(rowWords, count, sortKey, 0, 0);
+export function entityZones(out, rowWords, count, sortKey, band, decoKeys = NO_DECO_KEYS) {
+  const start = firstAtKey(rowWords, count, sortKey, decoKeys, 0, 0);
   out[0] = start;
-  out[1] = firstAtKey(rowWords, count, sortKey, band, start);
+  out[1] = firstAtKey(rowWords, count, sortKey, decoKeys, band, start);
   let under = 0;
   for (let i = 0; i < start && under < 7; under++) {
-    const z = Math.floor(sortKey[rowWords[i] & 0xffffff] / band);
-    i = firstAtKey(rowWords, start, sortKey, (z + 1) * band, i + 1);
+    const z = Math.floor(instanceKey(rowWords[i], sortKey, decoKeys) / band);
+    i = firstAtKey(rowWords, start, sortKey, decoKeys, (z + 1) * band, i + 1);
   }
   out[2] = under;
 }
 
+const NO_DECO_KEYS = new Float64Array(0);
+
+/** An instance's painter key: its queue row's, or a decoration's (top byte 255) as the stream merge took it. */
+function instanceKey(word, sortKey, decoKeys) {
+  return word >>> 24 === 255 ? Math.fround(decoKeys[word & 0xffffff]) : sortKey[word & 0xffffff];
+}
+
 /** The first instance from `from` whose key is `key` or more; `count` when there is none. */
-function firstAtKey(rowWords, count, sortKey, key, from) {
+function firstAtKey(rowWords, count, sortKey, decoKeys, key, from) {
   let lo = from | 0;
   let hi = count | 0;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (sortKey[rowWords[mid] & 0xffffff] < key) lo = mid + 1;
+    if (instanceKey(rowWords[mid], sortKey, decoKeys) < key) lo = mid + 1;
     else hi = mid;
   }
   return lo;

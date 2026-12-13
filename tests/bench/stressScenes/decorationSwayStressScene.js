@@ -14,14 +14,7 @@
  *
  *   - 40 000 decorations, ALL swaying (`sway: true`), so none of the particle
  *     worker's time can be attributed to anything else;
- *   - `particle.swayDecimation = 1` (recalc every frame) - the worst case, and
- *     the default;
- *   - `swayFrequencyBuckets > 1` so spawns land on the 1..3 frequency grid and
- *     spread across buckets, because `bucketFromSwayFrequency` is itself 11.7 %
- *     of the particle worker in the Predator trace and would otherwise be an
- *     untested single-bucket path;
- *   - frequencies spread over the whole 1..3 grid rather than all identical, so
- *     the bucket walk is real work and not a degenerate all-one-bucket loop;
+ *   - frequencies spread over 1..3 rather than all identical;
  *   - no physics, no spatial, no lighting, no entities. Every worker other than
  *     particle should be near idle, so anything that moves is sway.
  *
@@ -73,17 +66,6 @@ const URL_COUNT = (() => {
 })();
 
 export const DECORATION_COUNT = URL_COUNT || 40000;
-
-/** `?buckets=` (default 3): particle.swayFrequencyBuckets; 0 is the engine's default, the sway without a grid. */
-export const SWAY_BUCKETS = (() => {
-  try {
-    const raw = new URLSearchParams(globalThis.location?.search || '').get('buckets');
-    const n = raw ? parseInt(raw, 10) : NaN;
-    return Number.isFinite(n) && n >= 0 ? n : 3;
-  } catch {
-    return 3;
-  }
-})();
 
 /**
  * F-07. What this scene resolved, so the runner can refuse a sweep that never
@@ -172,15 +154,11 @@ function spawnY(i) {
   return START_Y + ((spawnCells()[i] / COLS) | 0) * SPACING;
 }
 
-/**
- * Spawn i's sway. The frequency varies across the whole 1..3 grid: identical frequencies would let the worker skip
- * whole buckets, which is not the case this scene is trying to measure.
- */
+/** Spawn i's sway. The frequency varies over 1..3. */
 function spawnLook(i) {
   return {
     sway: true,
     swaySkew: i < SKEW_COUNT,
-    // 1.0 .. 3.0, stepped so all three buckets are populated.
     swayFrequency: 1 + (i % 3) * 0.5,
     swayAmplitude: 0.02 + (i % 5) * 0.005,
     tint: 0x88cc88,
@@ -202,14 +180,8 @@ export class DecorationSwayStressScene extends Scene {
     // maxDecorations at its default of 0 and the scene spawns nothing - which
     // looks exactly like a working scene, because the workers just report a
     // near-zero step and nobody notices.
-    decoration: { maxDecorations: DECORATION_COUNT, swayDecimation: 1, maxAttachedDecorationsPerEntity: ATTACHED_PER_ANCHOR || 32 },
-    particle: {
-      maxParticles: 0,
-      decals: false,
-      // Spread spawns across the 1..3 frequency grid so the bucket walk and
-      // `bucketFromSwayFrequency` do real work instead of degenerating.
-      swayFrequencyBuckets: SWAY_BUCKETS,
-    },
+    decoration: { maxDecorations: DECORATION_COUNT, maxAttachedDecorationsPerEntity: ATTACHED_PER_ANCHOR || 32 },
+    particle: { maxParticles: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 256 },
     // E-645: what the zoom hides does not sway, and this camera (0.15) is under the zoom that hides by default. They are
     // drawn here, up to maxVisibleRenderables.

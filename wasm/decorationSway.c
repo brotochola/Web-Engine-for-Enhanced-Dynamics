@@ -1,24 +1,12 @@
-/* Decoration sway (E-76 W22): the per-decoration loop of
-   ParticleWorker._updateDecorationSwayBuckets (src/workers/particleWorker.js) over the frame's active
-   snapshot, with its bucket cache (bucketFromSwayFrequency on a miss) and the impulse phase step
-   (advanceImpulsePhase). Every array is a byte offset into the imported shared memory, read from a table
-   of u32 offsets (SWAY_SLOTS in src/workers/decorationSwayClient.js): the DecorationComponent columns,
-   which the scene keeps in a region of the render-queue memory (E-112), and the particle worker's
-   snapshot, phase tables, bucket tables and cache, in its sway regions there. What stays JS: the frame's per-bucket
-   Math.sin / Math.cos and the cache reset when the bucket count changes (before the call), and every
-   Math.sin / Math.cos the loop takes per decoration (after it). Those decorations come back in the trig
-   list with their angle, and the kernel writes neither rotC nor rotS for them: an impulse with a finite,
-   non-zero phase, and a sway angle of 0.08 rad or more. Predator's grass (SWAY_LOOP_SKEW) needs none.
-   Arithmetic in float32 where a stated tolerance allows it (below); the rest as the JS does it: float32 columns
-   widened to double, every operation in double in the JS
-   order, a Float32Array store a (float) conversion, Math.round as V8 rounds (the ceiling, less one when
-   that is more than half above), a Uint16Array store ToUint16. The snapshot holds each live decoration
-   once (DecorationPool's active list), so the decorations of the trig list can be finished after the
-   call. The four early continues run first, without a branch, over a chunk of the snapshot at a time: in
-   Predator about half the blades are on screen, and their flags in snapshot order are as random as their
-   positions, which no branch predictor learns (a choice not yet timed against the plain loop). Returns
-   the length of the trig list. sway_decorations and sway_free in these comments are the same sways in the JS's double
-   arithmetic, the tests' oracle: wasm/test/decorationSwayDouble.c. */
+/* Decoration sway (E-76 W22, E-505): the particle worker's sway of the decorations it draws itself, the attached and
+   custom-layer ones (E-203: the world's are swayed by the GPU from its copy), over the frame's list of swaying
+   decorations (or its active snapshot). Every array is a byte offset into the imported shared memory, read from a
+   table of u32 offsets (SWAY_SLOTS in src/workers/decorationSwayClient.js): the DecorationComponent columns, which
+   the scene keeps in a region of the render-queue memory (E-112), and the particle worker's snapshot and chunk list,
+   in its sway regions there. The four early continues run first, without a branch, over a chunk of the snapshot at a
+   time (their flags in snapshot order are as random as the decorations' positions, which no branch predictor learns).
+   sway_free in these comments is the same sway in the JS's double arithmetic, the tests' oracle:
+   wasm/test/decorationSwayDouble.c. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 #include "fdlibmSincos.h"
@@ -37,12 +25,8 @@
 /* Below this |angle| the JS takes 1 for its cosine and the angle for its sine. */
 #define SMALL_ANGLE 0.08
 
-/* A trig-list entry: the decoration's index (the snapshot is u16), with this bit for an impulse, whose
-   Math.sin(phase) * swayAmplitude the JS takes first. Without it the value is the sway angle. */
-#define TRIG_IMPULSE 0x10000u
-
 enum {
-  T_SNAPSHOT,    /* u16: the frame's active snapshot (DecorationPool.copyActiveSnapshot) */
+  T_SNAPSHOT,    /* u16: the frame's active snapshot (DecorationPool.copyActiveSnapshot), or its swaying list */
   T_ACTIVE,      /* u8 */
   T_PARENT,      /* u16, or u32 with T_PARENT_WIDE (entityIdWidth 32) */
   T_PARENT_WIDE,
@@ -53,14 +37,8 @@ enum {
   T_FREQUENCY,   /* f32 */
   T_PHASE,       /* f32: an impulse's phase */
   T_ROT_C, T_ROT_S, T_BASE_ROT_C, T_BASE_ROT_S, /* f32 */
-  T_PHASE_SIN, T_PHASE_COS,   /* f32 per decoration: sin and cos of i * 0.1 */
-  T_BUCKET_SIN, T_BUCKET_COS, /* f32 per bucket, this frame's */
-  T_BUCKET_OF,   /* u16 cache: the bucket last derived for each decoration */
-  T_BUCKET_FREQ, /* f32 cache: the frequency it was derived from (-1 when none) */
   T_LIST,        /* u16 scratch: the decorations of one chunk that pass the early continues */
   T_LIST_CAP,    /* its length, which is the chunk (at least 1) */
-  T_TRIG,        /* u32 out: index | TRIG_IMPULSE */
-  T_TRIG_VALUE,  /* f64 out: the impulse's phase, or the sway angle */
   SLOT_COUNT
 };
 
@@ -83,26 +61,7 @@ INLINE uint32_t let_through(const uint16_t *snapshot, uint32_t begin, uint32_t e
   return n;
 }
 
-/* The float32 sway (E-76 W22, the float32 pass): sway_decorations_f32x4 takes sway_decorations' arguments, reads the same column table and writes what it
-   writes: the same columns, bucket cache and trig list, with the same JS before the call (the per-bucket
-   Math.sin / Math.cos, the cache reset) and after it (Math.sin / Math.cos for the trig list). What changes is
-   the arithmetic of the sway itself, within the tolerance tests/node/decorationSwayF32.test.js states:
-
-   - A loop or skew decoration's angle, (sin a * cos p + cos a * sin p) * amplitude, in float32 from the
-     float32 tables and columns (sway_decorations widens each to double and rounds once at the end).
-   - Its rotation under 0.08 rad, base composed with (1, delta), in float32. The 0.08 test reads the float
-     angle: a decoration whose double angle is within a float32 rounding of 0.08 can take the other side of
-     the JS's own step there (cos 0.08 against 1), into or out of the trig list.
-   - Exact as sway_decorations: the bucket a frequency falls in (a cache miss, in double: a bucket one off
-     would be a different phase), an impulse's phase step and its end test (in double: a phase that ends a
-     frame early would change the mode column), every early continue, the trig list's impulses and their
-     phases.
-
-   It takes four entries of the chunk's list at once when all four are skew decorations whose bucket the
-   cache holds (Predator's grass, every frame after the first): the inputs are gathered lane by lane (the list
-   is in snapshot order with gaps, so no column is contiguous), the angle is one f32x4 expression, the stores
-   go back lane by lane, so only decorations the JS would write are written. Anything else takes the scalar
-   step for one entry, with the same float operations. Returns the length of the trig list. */
+/* Four float32 values of a column, lane by lane (the list is in snapshot order with gaps: no column is contiguous). */
 INLINE v128_t gather4(const float *a, uint32_t i0, uint32_t i1, uint32_t i2, uint32_t i3) {
   v128_t v = wasm_v128_load32_zero(a + i0);
   v = wasm_v128_load32_lane(a + i1, v, 1);
@@ -110,174 +69,8 @@ INLINE v128_t gather4(const float *a, uint32_t i0, uint32_t i1, uint32_t i2, uin
   return wasm_v128_load32_lane(a + i3, v, 3);
 }
 
-/* sway_decorations with the float32 arithmetic above. */
-__attribute__((export_name("sway_decorations_f32x4")))
-uint32_t sway_decorations_f32x4(uint32_t table, uint32_t count, uint32_t k, double deltaTime) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  /* Every pointer is read once: the stores below may alias the table as far as the compiler knows. */
-  const uint16_t *snapshot = PTR(const uint16_t, T_SNAPSHOT);
-  const uint8_t *active = PTR(const uint8_t, T_ACTIVE);
-  const uint16_t *parent16 = PTR(const uint16_t, T_PARENT);
-  const uint32_t *parent32 = PTR(const uint32_t, T_PARENT);
-  const int wide = t[T_PARENT_WIDE] != 0;
-  const uint32_t noParent = t[T_NO_PARENT];
-  const uint8_t *onScreen = PTR(const uint8_t, T_ON_SCREEN);
-  uint8_t *swayMode = PTR(uint8_t, T_SWAY);
-  const float *amplitude = PTR(const float, T_AMPLITUDE);
-  const float *frequency = PTR(const float, T_FREQUENCY);
-  float *phase = PTR(float, T_PHASE);
-  float *rotC = PTR(float, T_ROT_C);
-  float *rotS = PTR(float, T_ROT_S);
-  const float *baseRotC = PTR(const float, T_BASE_ROT_C);
-  const float *baseRotS = PTR(const float, T_BASE_ROT_S);
-  const float *phaseSin = PTR(const float, T_PHASE_SIN);
-  const float *phaseCos = PTR(const float, T_PHASE_COS);
-  const float *bucketSin = PTR(const float, T_BUCKET_SIN);
-  const float *bucketCos = PTR(const float, T_BUCKET_COS);
-  uint16_t *bucketOf = PTR(uint16_t, T_BUCKET_OF);
-  float *bucketFreq = PTR(float, T_BUCKET_FREQ);
-  uint16_t *list = PTR(uint16_t, T_LIST);
-  const uint32_t cap = t[T_LIST_CAP];
-  uint32_t *trig = PTR(uint32_t, T_TRIG);
-  double *trigValue = PTR(double, T_TRIG_VALUE);
-
-  const double step = 2.0 / (double)(k - 1);
-  const double last = (double)(k - 1);
-  const double dtAngle = deltaTime * SWAY_ANGLE_PER_MS;
-  uint32_t nTrig = 0;
-
-  for (uint32_t begin = 0; begin < count; begin += cap) {
-    const uint32_t end = count - begin > cap ? begin + cap : count;
-    const uint32_t n = wide
-      ? let_through(snapshot, begin, end, active, parent16, parent32, 1, noParent, onScreen, swayMode, list)
-      : let_through(snapshot, begin, end, active, parent16, parent32, 0, noParent, onScreen, swayMode, list);
-    for (uint32_t e = 0; e < n;) {
-      if (e + 4 <= n) {
-        const uint32_t i0 = list[e], i1 = list[e + 1], i2 = list[e + 2], i3 = list[e + 3];
-        if (swayMode[i0] == SWAY_LOOP_SKEW && swayMode[i1] == SWAY_LOOP_SKEW && swayMode[i2] == SWAY_LOOP_SKEW &&
-            swayMode[i3] == SWAY_LOOP_SKEW) {
-          const v128_t f4 = gather4(frequency, i0, i1, i2, i3);
-          const uint32_t b0 = bucketOf[i0], b1 = bucketOf[i1], b2 = bucketOf[i2], b3 = bucketOf[i3];
-          if (wasm_i32x4_all_true(wasm_f32x4_eq(gather4(bucketFreq, i0, i1, i2, i3), f4)) &&
-              b0 < k && b1 < k && b2 < k && b3 < k) {
-            const v128_t sa = gather4(bucketSin, b0, b1, b2, b3);
-            const v128_t ca = gather4(bucketCos, b0, b1, b2, b3);
-            const v128_t d = wasm_f32x4_mul(
-                wasm_f32x4_add(wasm_f32x4_mul(sa, gather4(phaseCos, i0, i1, i2, i3)),
-                               wasm_f32x4_mul(ca, gather4(phaseSin, i0, i1, i2, i3))),
-                gather4(amplitude, i0, i1, i2, i3));
-            rotC[i0] = SWAY_SKEW_C;
-            rotS[i0] = wasm_f32x4_extract_lane(d, 0);
-            rotC[i1] = SWAY_SKEW_C;
-            rotS[i1] = wasm_f32x4_extract_lane(d, 1);
-            rotC[i2] = SWAY_SKEW_C;
-            rotS[i2] = wasm_f32x4_extract_lane(d, 2);
-            rotC[i3] = SWAY_SKEW_C;
-            rotS[i3] = wasm_f32x4_extract_lane(d, 3);
-            e += 4;
-            continue;
-          }
-        }
-      }
-      const uint32_t i = list[e++];
-      const uint32_t mode = swayMode[i];
-      float delta = 0.0f;
-      if (mode == SWAY_LOOP || mode == SWAY_LOOP_SKEW) {
-        const float f = frequency[i];
-        float sa;
-        float ca;
-        if (bucketFreq[i] != f) {
-          /* A miss: bucketFromSwayFrequency(f, k) in double, as decorationSway.c. */
-          const double x = ((double)f - 1.0) / step;
-          double b = __builtin_ceil(x);
-          if (b - 0.5 > x) b -= 1.0;
-          if (b < 0.0) b = 0.0;
-          if (b > last) b = last;
-          const uint32_t bi = b == b ? (uint32_t)b : 0u;
-          bucketOf[i] = (uint16_t)bi;
-          bucketFreq[i] = f;
-          if (b == b) {
-            sa = bucketSin[bi];
-            ca = bucketCos[bi];
-          } else {
-            sa = (float)b;
-            ca = sa;
-          }
-        } else {
-          const uint32_t bi = bucketOf[i];
-          if (bi < k) {
-            sa = bucketSin[bi];
-            ca = bucketCos[bi];
-          } else {
-            sa = __builtin_nanf("");
-            ca = sa;
-          }
-        }
-        delta = (sa * phaseCos[i] + ca * phaseSin[i]) * amplitude[i];
-        if (mode == SWAY_LOOP_SKEW) {
-          rotC[i] = SWAY_SKEW_C;
-          rotS[i] = delta;
-          continue;
-        }
-      } else if (mode == SWAY_IMPULSE) {
-        /* advanceImpulsePhase and the test against IMPULSE_DONE, in double as decorationSway.c. */
-        const double next = (double)phase[i] + dtAngle * (double)frequency[i];
-        if (next >= JS_PI || next == IMPULSE_DONE) {
-          swayMode[i] = SWAY_OFF;
-          phase[i] = 0.0f;
-          rotC[i] = baseRotC[i];
-          rotS[i] = baseRotS[i];
-          continue;
-        }
-        phase[i] = (float)next;
-        if (next != 0.0 && next - next == 0.0) {
-          trig[nTrig] = i | TRIG_IMPULSE;
-          trigValue[nTrig] = next;
-          nTrig++;
-          continue;
-        }
-        /* Math.sin of +-0 is that zero, of NaN or -Infinity NaN: a zero or NaN product, exact in float. */
-        delta = (float)((next == 0.0 ? next : next - next) * (double)amplitude[i]);
-      }
-      if (delta != 0.0f) {
-        const float ad = delta < 0.0f ? -delta : delta;
-        float dc;
-        float ds;
-        if ((double)ad < SMALL_ANGLE) {
-          dc = 1.0f;
-          ds = delta;
-        } else if (ad - ad == 0.0f) {
-          trig[nTrig] = i;
-          trigValue[nTrig] = (double)delta;
-          nTrig++;
-          continue;
-        } else {
-          dc = delta - delta;
-          ds = dc;
-        }
-        const float bc = baseRotC[i];
-        const float bs = baseRotS[i];
-        rotC[i] = bc * dc - bs * ds;
-        rotS[i] = bs * dc + bc * ds;
-      } else {
-        rotC[i] = baseRotC[i];
-        rotS[i] = baseRotS[i];
-      }
-    }
-  }
-  return nTrig;
-}
-
-/* E-129: the same sway for a pool past 65 535 decorations, whose snapshot and chunk list are u32 (the sway
-   regions lay them out at 4 bytes a slot; the client binds this export when they do). A copy of
-   sway_decorations_f32x4 with those lists widened, and the trig list's impulse bit at
-   bit 31 (TRIG_IMPULSE_U32), above any slot index, where the 16-bit sway keeps it at bit 16. The bucket cache
-   holds bucket ids, not slots, and stays u16. */
-
-/* A u32 trig-list entry: the decoration's index, with this bit for an impulse. */
-#define TRIG_IMPULSE_U32 0x80000000u
-
-/* let_through on a u32 snapshot into a u32 list. */
+/* E-129: past 65 535 decorations the snapshot and the chunk list are u32 (the sway regions lay them out at 4 bytes a
+   slot; the client binds the _u32 export when they do): let_through on a u32 snapshot into a u32 list. */
 INLINE uint32_t let_through_u32(const uint32_t *snapshot, uint32_t begin, uint32_t end, const uint8_t *active,
                                 const uint16_t *parent16, const uint32_t *parent32, int wide, uint32_t noParent,
                                 const uint8_t *onScreen, const uint8_t *sway, uint32_t *list) {
@@ -292,175 +85,14 @@ INLINE uint32_t let_through_u32(const uint32_t *snapshot, uint32_t begin, uint32
   return n;
 }
 
-/* sway_decorations_f32x4 on a u32 snapshot and list. */
-__attribute__((export_name("sway_decorations_f32x4_u32")))
-uint32_t sway_decorations_f32x4_u32(uint32_t table, uint32_t count, uint32_t k, double deltaTime) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  /* Every pointer is read once: the stores below may alias the table as far as the compiler knows. */
-  const uint32_t *snapshot = PTR(const uint32_t, T_SNAPSHOT);
-  const uint8_t *active = PTR(const uint8_t, T_ACTIVE);
-  const uint16_t *parent16 = PTR(const uint16_t, T_PARENT);
-  const uint32_t *parent32 = PTR(const uint32_t, T_PARENT);
-  const int wide = t[T_PARENT_WIDE] != 0;
-  const uint32_t noParent = t[T_NO_PARENT];
-  const uint8_t *onScreen = PTR(const uint8_t, T_ON_SCREEN);
-  uint8_t *swayMode = PTR(uint8_t, T_SWAY);
-  const float *amplitude = PTR(const float, T_AMPLITUDE);
-  const float *frequency = PTR(const float, T_FREQUENCY);
-  float *phase = PTR(float, T_PHASE);
-  float *rotC = PTR(float, T_ROT_C);
-  float *rotS = PTR(float, T_ROT_S);
-  const float *baseRotC = PTR(const float, T_BASE_ROT_C);
-  const float *baseRotS = PTR(const float, T_BASE_ROT_S);
-  const float *phaseSin = PTR(const float, T_PHASE_SIN);
-  const float *phaseCos = PTR(const float, T_PHASE_COS);
-  const float *bucketSin = PTR(const float, T_BUCKET_SIN);
-  const float *bucketCos = PTR(const float, T_BUCKET_COS);
-  uint16_t *bucketOf = PTR(uint16_t, T_BUCKET_OF);
-  float *bucketFreq = PTR(float, T_BUCKET_FREQ);
-  uint32_t *list = PTR(uint32_t, T_LIST);
-  const uint32_t cap = t[T_LIST_CAP];
-  uint32_t *trig = PTR(uint32_t, T_TRIG);
-  double *trigValue = PTR(double, T_TRIG_VALUE);
-
-  const double step = 2.0 / (double)(k - 1);
-  const double last = (double)(k - 1);
-  const double dtAngle = deltaTime * SWAY_ANGLE_PER_MS;
-  uint32_t nTrig = 0;
-
-  for (uint32_t begin = 0; begin < count; begin += cap) {
-    const uint32_t end = count - begin > cap ? begin + cap : count;
-    const uint32_t n = wide
-      ? let_through_u32(snapshot, begin, end, active, parent16, parent32, 1, noParent, onScreen, swayMode, list)
-      : let_through_u32(snapshot, begin, end, active, parent16, parent32, 0, noParent, onScreen, swayMode, list);
-    for (uint32_t e = 0; e < n;) {
-      if (e + 4 <= n) {
-        const uint32_t i0 = list[e], i1 = list[e + 1], i2 = list[e + 2], i3 = list[e + 3];
-        if (swayMode[i0] == SWAY_LOOP_SKEW && swayMode[i1] == SWAY_LOOP_SKEW && swayMode[i2] == SWAY_LOOP_SKEW &&
-            swayMode[i3] == SWAY_LOOP_SKEW) {
-          const v128_t f4 = gather4(frequency, i0, i1, i2, i3);
-          const uint32_t b0 = bucketOf[i0], b1 = bucketOf[i1], b2 = bucketOf[i2], b3 = bucketOf[i3];
-          if (wasm_i32x4_all_true(wasm_f32x4_eq(gather4(bucketFreq, i0, i1, i2, i3), f4)) &&
-              b0 < k && b1 < k && b2 < k && b3 < k) {
-            const v128_t sa = gather4(bucketSin, b0, b1, b2, b3);
-            const v128_t ca = gather4(bucketCos, b0, b1, b2, b3);
-            const v128_t d = wasm_f32x4_mul(
-                wasm_f32x4_add(wasm_f32x4_mul(sa, gather4(phaseCos, i0, i1, i2, i3)),
-                               wasm_f32x4_mul(ca, gather4(phaseSin, i0, i1, i2, i3))),
-                gather4(amplitude, i0, i1, i2, i3));
-            rotC[i0] = SWAY_SKEW_C;
-            rotS[i0] = wasm_f32x4_extract_lane(d, 0);
-            rotC[i1] = SWAY_SKEW_C;
-            rotS[i1] = wasm_f32x4_extract_lane(d, 1);
-            rotC[i2] = SWAY_SKEW_C;
-            rotS[i2] = wasm_f32x4_extract_lane(d, 2);
-            rotC[i3] = SWAY_SKEW_C;
-            rotS[i3] = wasm_f32x4_extract_lane(d, 3);
-            e += 4;
-            continue;
-          }
-        }
-      }
-      const uint32_t i = list[e++];
-      const uint32_t mode = swayMode[i];
-      float delta = 0.0f;
-      if (mode == SWAY_LOOP || mode == SWAY_LOOP_SKEW) {
-        const float f = frequency[i];
-        float sa;
-        float ca;
-        if (bucketFreq[i] != f) {
-          /* A miss: bucketFromSwayFrequency(f, k) in double, as decorationSway.c. */
-          const double x = ((double)f - 1.0) / step;
-          double b = __builtin_ceil(x);
-          if (b - 0.5 > x) b -= 1.0;
-          if (b < 0.0) b = 0.0;
-          if (b > last) b = last;
-          const uint32_t bi = b == b ? (uint32_t)b : 0u;
-          bucketOf[i] = (uint16_t)bi;
-          bucketFreq[i] = f;
-          if (b == b) {
-            sa = bucketSin[bi];
-            ca = bucketCos[bi];
-          } else {
-            sa = (float)b;
-            ca = sa;
-          }
-        } else {
-          const uint32_t bi = bucketOf[i];
-          if (bi < k) {
-            sa = bucketSin[bi];
-            ca = bucketCos[bi];
-          } else {
-            sa = __builtin_nanf("");
-            ca = sa;
-          }
-        }
-        delta = (sa * phaseCos[i] + ca * phaseSin[i]) * amplitude[i];
-        if (mode == SWAY_LOOP_SKEW) {
-          rotC[i] = SWAY_SKEW_C;
-          rotS[i] = delta;
-          continue;
-        }
-      } else if (mode == SWAY_IMPULSE) {
-        /* advanceImpulsePhase and the test against IMPULSE_DONE, in double as decorationSway.c. */
-        const double next = (double)phase[i] + dtAngle * (double)frequency[i];
-        if (next >= JS_PI || next == IMPULSE_DONE) {
-          swayMode[i] = SWAY_OFF;
-          phase[i] = 0.0f;
-          rotC[i] = baseRotC[i];
-          rotS[i] = baseRotS[i];
-          continue;
-        }
-        phase[i] = (float)next;
-        if (next != 0.0 && next - next == 0.0) {
-          trig[nTrig] = i | TRIG_IMPULSE_U32;
-          trigValue[nTrig] = next;
-          nTrig++;
-          continue;
-        }
-        /* Math.sin of +-0 is that zero, of NaN or -Infinity NaN: a zero or NaN product, exact in float. */
-        delta = (float)((next == 0.0 ? next : next - next) * (double)amplitude[i]);
-      }
-      if (delta != 0.0f) {
-        const float ad = delta < 0.0f ? -delta : delta;
-        float dc;
-        float ds;
-        if ((double)ad < SMALL_ANGLE) {
-          dc = 1.0f;
-          ds = delta;
-        } else if (ad - ad == 0.0f) {
-          trig[nTrig] = i;
-          trigValue[nTrig] = (double)delta;
-          nTrig++;
-          continue;
-        } else {
-          dc = delta - delta;
-          ds = dc;
-        }
-        const float bc = baseRotC[i];
-        const float bs = baseRotS[i];
-        rotC[i] = bc * dc - bs * ds;
-        rotS[i] = bs * dc + bc * ds;
-      } else {
-        rotC[i] = baseRotC[i];
-        rotS[i] = baseRotS[i];
-      }
-    }
-  }
-  return nTrig;
-}
-
-
 /* Close-out (group B): the sway with every Math.sin and Math.cos in C, so no decoration is finished in JS.
 
-   sway_free (here sway_free_f32x4 and its _u32 form) is ParticleWorker.updateDecorationSway's loop for a scene without a frequency grid
-   (particle.swayFrequencyBuckets 0 or 1, the default): a loop or skew decoration's angle is
-   sin(swayBaseAngle * swayFrequency + i * 0.1) * swayAmplitude, an impulse's sin(phase) * swayAmplitude after the
-   same phase step as sway_decorations. sway_trig finishes the trig list sway_decorations and its variants leave
-   (an impulse's sine, an angle of 0.08 rad or more), in their order. The sines and cosines are fdlibm's
+   sway_free (here sway_free_f32x4 and its _u32 form) is ParticleWorker.updateDecorationSway's loop: a loop or skew
+   decoration's angle is sin(swayBaseAngle * swayFrequency + i * 0.1) * swayAmplitude, an impulse's
+   sin(phase) * swayAmplitude after its phase step (advanceImpulsePhase). The sines and cosines are fdlibm's
    (weed_sincos, musl's code, which V8's Math.sin and Math.cos match to an ulp, and exactly after the float32
    store: E-76 Q2); an argument past its medium reduction (|x| >= 2^20 pi/2, past about three days of play at a
-   frequency of 3) is first taken modulo 2 pi. tests/node/decorationSwayFree.test.js states the tolerance against
+   frequency of 3) is first taken modulo 2 pi. tests/node/decorationSwayWasm.test.js states the tolerance against
    the JS. Arithmetic otherwise as the JS: float32 columns widened to double, a Float32Array store a (float). */
 
 #define TWO_PI 0x1.921fb54442d18p+2
@@ -474,8 +106,7 @@ INLINE void sway_sincos(double x, double *s, double *c) {
   }
 }
 
-/* The rotation the JS composes for a decoration whose angle is `delta` (the end of updateDecorationSway's loop and
-   of _finishSwayTrig). */
+/* The rotation the JS composes for a decoration whose angle is `delta` (the end of updateDecorationSway's loop). */
 INLINE void sway_rotate(uint32_t i, double delta, float *rotC, float *rotS, const float *baseRotC,
                         const float *baseRotS) {
   if (delta != 0.0) {
@@ -502,7 +133,7 @@ INLINE void sway_rotate(uint32_t i, double delta, float *rotC, float *rotS, cons
   }
 }
 
-/* One decoration of the unbucketed loop, after the early continues. */
+/* One decoration of the loop, after the early continues. */
 INLINE void sway_free_one(uint32_t i, double baseAngle, double dtAngle, uint8_t *sway, const float *amplitude,
                           const float *frequency, float *phase, float *rotC, float *rotS, const float *baseRotC,
                           const float *baseRotS) {
@@ -558,40 +189,12 @@ INLINE void sway_free_one(uint32_t i, double baseAngle, double dtAngle, uint8_t 
   const uint32_t cap = t[T_LIST_CAP];                                          \
   const double dtAngle = deltaTime * SWAY_ANGLE_PER_MS;
 
-/* The trig list of sway_decorations (or a variant), finished as _finishSwayTrig did: entry t is the decoration's
-   index under `indexMask`, with `impulseBit` for an impulse whose value is its phase (else the value is the sway
-   angle). */
-__attribute__((export_name("sway_trig")))
-void sway_trig(uint32_t table, uint32_t n, uint32_t indexMask, uint32_t impulseBit) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  const float *amplitude = PTR(const float, T_AMPLITUDE);
-  float *rotC = PTR(float, T_ROT_C);
-  float *rotS = PTR(float, T_ROT_S);
-  const float *baseRotC = PTR(const float, T_BASE_ROT_C);
-  const float *baseRotS = PTR(const float, T_BASE_ROT_S);
-  const uint32_t *trig = PTR(const uint32_t, T_TRIG);
-  const double *trigValue = PTR(const double, T_TRIG_VALUE);
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t e = trig[k];
-    const uint32_t i = e & indexMask;
-    double delta = trigValue[k];
-    if ((e & impulseBit) != 0) {
-      double s;
-      double c;
-      sway_sincos(delta, &s, &c);
-      delta = s * (double)amplitude[i];
-    }
-    sway_rotate(i, delta, rotC, rotS, baseRotC, baseRotS);
-  }
-}
-
-/* E-505: the free sway in float32, four loop decorations at a time: what
-   sway_decorations_f32x4 is to sway_decorations. A loop or skew decoration's angle, sin(baseAngle * frequency + i * 0.1) * amplitude: the argument in
+/* E-505: the free sway in float32, four loop decorations at a time. A loop or skew decoration's angle, sin(baseAngle * frequency + i * 0.1) * amplitude: the argument in
    double in the JS order and reduced to [-pi, pi] in double, its sine in float32 (an odd polynomial over
    [-pi/2, pi/2], sin(pi - x) = sin x folding the rest), the amplitude's product and a loop decoration's small-angle
    rotation (its base composed with (1, angle)) in float32. Four entries of the list at once when all four are loop
    or skew decorations and every loop one's angle is under 0.08 rad (in float32: an angle that rounds across it takes
-   the other side of the JS's step, as in sway_decorations_f32x4); an impulse, or an angle past it, takes
+   the other side of the JS's step); an impulse, or an angle past it, takes
    sway_free_one for the four, exact as sway_free. tests/node/decorationSwayWasm.test.js states the tolerance. */
 
 /* sin over [-pi, pi] in float32 lanes: x + c3 x^3 + ... + c9 x^9 over [-pi/2, pi/2], minimax with the slope at 0 kept

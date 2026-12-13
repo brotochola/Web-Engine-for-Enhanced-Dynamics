@@ -767,15 +767,6 @@ export const ENGINE_FEATURES = [
     load: [],
   },
   {
-    id: 'swayBuckets',
-    name: 'Decoration sway frequency buckets',
-    module: 'src/workers/particleWorker.js',
-    kernel: { script: 'tests/bench/swayBucketMicrobench.mjs', opsKey: 'cases.n20k.opsPerSec' },
-    scene: null,
-    primary: ['particle_STEP_MS'],
-    load: [],
-  },
-  {
     id: 'decorationCollect',
     name: 'Pre-render decoration collect',
     module: 'src/workers/preRenderWorker.js',

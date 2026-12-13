@@ -1042,6 +1042,9 @@ void keyed_pose_take_flat(uint32_t table, uint32_t count, uint32_t heldByte, uin
    n rows). At coverByte (0: not worked out), a double: the rows' cover, each one's frame's solid texels (areaByte, a float
    a frame, under `areas`) times its scale's, in world px, in float32 sums of a block. Returns the rows. */
 #define OPAQUE_ROW_FLOATS 3
+/* E-203: a row word's top byte that makes it a decoration's instance (decorationGpuSway.js DECO_ROW_MARK): the GPU draws
+   it from the decorations' copy. The opaque pass leaves it out: no queue row holds its alpha or texture. */
+#define DECO_ROW_TOP 255u
 #define OPAQUE_ALPHA 0x1.feff00p-1f
 
 INLINE uint32_t opaque_frame(uint32_t tex, const uint8_t *texels, uint32_t frames, uint32_t mask) {
@@ -1072,14 +1075,16 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
   uint32_t k = n;
   for (; k >= 4; k -= 4) {
     const v128_t R = wasm_v128_load(rows + k - 4);
-    const v128_t at = wasm_v128_and(R, rowMask);
+    /* E-203: a decoration's instance (DECO_ROW_MARK) is no queue row: read row 0 for it, and leave it out. */
+    const v128_t deco = wasm_i32x4_eq(wasm_u32x4_shr(R, 24), wasm_i32x4_splat(255));
+    const v128_t at = wasm_v128_andnot(wasm_v128_and(R, rowMask), deco);
     const uint32_t i0 = wasm_u32x4_extract_lane(at, 0), i1 = wasm_u32x4_extract_lane(at, 1);
     const uint32_t i2 = wasm_u32x4_extract_lane(at, 2), i3 = wasm_u32x4_extract_lane(at, 3);
     v128_t alpha = wasm_v128_load32_zero(A + i0);
     alpha = wasm_v128_load32_lane(A + i1, alpha, 1);
     alpha = wasm_v128_load32_lane(A + i2, alpha, 2);
     alpha = wasm_v128_load32_lane(A + i3, alpha, 3);
-    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit));
+    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit)) & ~(uint32_t)wasm_i32x4_bitmask(deco);
     if (ok == 0) continue;
     const uint32_t t0 = TX[i0], t1 = TX[i1], t2 = TX[i2], t3 = TX[i3];
     ok &= opaque_frame(t0, texels, frames, mask) | opaque_frame(t1, texels, frames, mask) << 1 |
@@ -1121,6 +1126,7 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
   }
   while (k > 0) {
     k--;
+    if ((rows[k] >> 24) == DECO_ROW_TOP) continue;
     const uint32_t i = rows[k] & 0x00ffffffu;
     const uint32_t tex = TX[i];
     if (!(A[i] >= OPAQUE_ALPHA) || !opaque_frame(tex, texels, frames, mask)) continue;
@@ -1151,7 +1157,9 @@ INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n,
   double cover = 0.0;
   uint32_t k = n;
   for (; k >= 4; k -= 4) {
-    const v128_t at = wasm_v128_and(wasm_v128_load(idx + k - 4), wasm_i32x4_const_splat(0x00ffffff));
+    const v128_t R = wasm_v128_load(idx + k - 4);
+    const v128_t deco = wasm_i32x4_eq(wasm_u32x4_shr(R, 24), wasm_i32x4_splat(255));
+    const v128_t at = wasm_v128_andnot(wasm_v128_and(R, wasm_i32x4_const_splat(0x00ffffff)), deco);
     const uint32_t i0 = wasm_u32x4_extract_lane(at, 0);
     const uint32_t i1 = wasm_u32x4_extract_lane(at, 1);
     const uint32_t i2 = wasm_u32x4_extract_lane(at, 2);
@@ -1160,7 +1168,7 @@ INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n,
     alpha = wasm_v128_load32_lane(A + i1, alpha, 1);
     alpha = wasm_v128_load32_lane(A + i2, alpha, 2);
     alpha = wasm_v128_load32_lane(A + i3, alpha, 3);
-    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit));
+    uint32_t ok = (uint32_t)wasm_i32x4_bitmask(wasm_f32x4_ge(alpha, limit)) & ~(uint32_t)wasm_i32x4_bitmask(deco);
     if (ok == 0) continue;
     const uint32_t t0 = TX[i0], t1 = TX[i1], t2 = TX[i2], t3 = TX[i3];
     ok &= opaque_frame(t0, texels, frames, mask) | opaque_frame(t1, texels, frames, mask) << 1 |
@@ -1192,6 +1200,7 @@ INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n,
   }
   while (k > 0) {
     k--;
+    if ((idx[k] >> 24) == DECO_ROW_TOP) continue;
     const uint32_t i = idx[k] & 0x00ffffffu;
     const uint32_t tex = TX[i];
     if (!(A[i] >= OPAQUE_ALPHA) || !opaque_frame(tex, texels, frames, mask)) continue;

@@ -1,0 +1,266 @@
+// E-203: a decoration's sway worked out where it is drawn, from its copy on the GPU (decorationCopy.js), in three forms
+// that give the same facing: GLSL (DECO_SWAY_GLSL), WGSL (DECO_SWAY_WGSL) and JS (decoSwayFacing, the oracle of the
+// parity test and what a facade reads). Nothing advances a frame: a row holds what its sway is, the clock says where it is.
+//
+// A row's sway words (DECO_COPY: the copy's words 4 to 7):
+//   AMP    the amplitude, radians (float)
+//   RATE   radians a ms: SWAY_ANGLE_PER_MS times the frequency, rounded to a float once (decoSwayRate)
+//   PHASE  a loop's phase at its clock base (radians, in [0, 2π)); an impulse's start, ms after its clock base
+//   FLAGS  the mode (DECO_SWAY_MODE_*) and the clock base it counts from (DECO_SWAY_BASE_BIT)
+//
+// The clock: sim ms (animationClock.js clockTime's clock), less one of two bases. A float32 of hours of ms times a rate
+// would step by hundredths of a radian, so each row counts from a base near now: its PHASE holds where its loop stood at
+// the base, worked out in double when the row is written (decoSwayPhase), and the GPU gets the two bases' distances from
+// now (decoSwayClocks). When now passes REBASE_MS from the newer base, the other base moves to now and the rows are
+// written again from it, a share a frame (decorationCopy.js); a row still on the old base draws right meanwhile.
+//
+// A loop's angle is RATE · (now − base) + PHASE, its sway sin(angle) · AMP; an impulse's angle RATE · (now − base − PHASE),
+// its sway sin(angle) · AMP from 0 to π and 0 outside. The particle worker's sway (decorationSway.wasm) gives the same
+// angles from its own clock: a loop sin(t · 0.002 · frequency + slot · 0.1) · amplitude, an impulse the same half sine.
+// The facing composes the sway onto the base facing as it did: a turn by it (1, sway) under SMALL_ANGLE, a shear
+// (SWAY_SKEW_C, sway) for a loop that shears.
+
+import { SWAY_ANGLE_PER_MS, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../util/decorationSway.js';
+
+/** The copy's words a decoration (decorationCopy.js): two RGBA32 texels. */
+export const DECO_COPY_WORDS = 8;
+/** The words of a copy row. */
+export const DECO_COPY = Object.freeze({
+  X: 0, // where it is drawn: x + offsetX (float)
+  Y: 1, // y + offsetY (float)
+  C: 2, // its base facing's cosine, or a shear's marker (decorationSway.js skewMarkerC)
+  S: 3, // its base facing's sine, or skewX
+  AMP: 4,
+  RATE: 5,
+  PHASE: 6,
+  FLAGS: 7,
+});
+/**
+ * The copy's first row is no decoration's: the frame's header, which every program that draws from the copy reads with
+ * the rows (decoration slot s is copy row s + DECO_COPY_HEAD). Its words: the two clocks (decoSwayClocks) and the zoom's
+ * fade (pre-render's decorationZoomAlpha, 1 where it shows them whole), as floats.
+ */
+export const DECO_COPY_HEAD = 1;
+export const DECO_HEAD = Object.freeze({ CLOCK0: 0, CLOCK1: 1, FADE: 2 });
+/**
+ * A by-row instance's word (spriteIndexed.js aInstRow) whose top byte is this draws decoration slot `word & 0xffffff`
+ * from the copy (where it stands and its sway) instead of a queue row's pose: no queue row has it (a piece root's
+ * instances carry their layer in that byte, 255 only for a character of 256 layers, which a u8 cannot count anyway).
+ */
+export const DECO_ROW_MARK = 0xff000000;
+/** FLAGS' mode bits: the sway modes, as DecorationComponent.sway holds them. */
+export const DECO_SWAY_MODE_MASK = 3;
+/** FLAGS' bit of the clock base the row counts from (0 or 1). */
+export const DECO_SWAY_BASE_BIT = 4;
+/** A base older than this (ms) is replaced: 2^20 ms, 17.5 minutes; float32 holds (now − base) to 1/8 ms there. */
+export const DECO_SWAY_REBASE_MS = 1048576;
+/** Below this |sway| the facing turns by (1, sway): what the particle worker's sway did, to spare the cosine. */
+const SMALL_ANGLE = 0.08;
+/** The phase step a pool slot adds to its loop: what the particle worker's sway used (slot · 0.1). */
+const SLOT_PHASE = 0.1;
+const TWO_PI = 2 * Math.PI;
+const PI = Math.PI;
+
+// The constants as the shaders write them: the shortest literal that rounds to the same float (GLSL and WGSL both read it).
+const glFloat = (v) => {
+  const f = Math.fround(v);
+  let s = String(f);
+  for (let p = 1; p <= 9; p++) {
+    const t = f.toPrecision(p);
+    if (Math.fround(Number(t)) === f) {
+      s = String(Number(t));
+      break;
+    }
+  }
+  return s.includes('.') || s.includes('e') ? s : `${s}.0`;
+};
+
+/**
+ * A decoration's sway rate (radians a ms) from its frequency, as its row holds it: a float.
+ * @param {number} frequency
+ * @returns {number}
+ */
+export function decoSwayRate(frequency) {
+  return Math.fround(SWAY_ANGLE_PER_MS * frequency);
+}
+
+/**
+ * A loop's PHASE at clock base `base` (sim ms) for pool slot `slot` and rate `rate` (decoSwayRate): where its angle stands
+ * at the base, in [0, 2π), worked out in double so that the float row holds it to a float's step.
+ * @param {number} slot
+ * @param {number} rate
+ * @param {number} base
+ * @returns {number}
+ */
+export function decoSwayPhase(slot, rate, base) {
+  const a = (rate * base + slot * SLOT_PHASE) % TWO_PI;
+  return Math.fround(a < 0 ? a + TWO_PI : a);
+}
+
+/**
+ * The two clocks the shaders read this frame: now (sim ms, a double) less each base, as floats, into out[0] and out[1].
+ * @param {number} now
+ * @param {number} base0
+ * @param {number} base1
+ * @param {Float32Array|number[]} out
+ * @returns {Float32Array|number[]} out
+ */
+export function decoSwayClocks(now, base0, base1, out) {
+  out[0] = Math.fround(now - base0);
+  out[1] = Math.fround(now - base1);
+  return out;
+}
+
+/**
+ * The sway angle (radians) of a row's sway words at clock `t` (now less the row's base, a float), float for float as the
+ * shaders take it but for the sine (Math.sin: a GPU's is within a few float steps of it).
+ * @param {number} amp
+ * @param {number} rate
+ * @param {number} phase
+ * @param {number} mode a DECO_SWAY_MODE value (SWAY_*)
+ * @param {number} t
+ * @returns {number}
+ */
+export function decoSwayAngle(amp, rate, phase, mode, t) {
+  if (mode === SWAY_LOOP || mode === SWAY_LOOP_SKEW) {
+    return Math.fround(Math.fround(Math.sin(Math.fround(Math.fround(t * rate) + phase))) * amp);
+  }
+  if (mode === SWAY_IMPULSE) {
+    const p = Math.fround(Math.fround(t - phase) * rate);
+    return p >= 0 && p < PI ? Math.fround(Math.fround(Math.sin(p)) * amp) : 0;
+  }
+  return 0;
+}
+
+/**
+ * The facing a copy row draws with at the frame's clocks (decoSwayClocks), into out[0] (cosine, or a shear's marker) and
+ * out[1] (sine, or the shear): what DECO_SWAY_GLSL and DECO_SWAY_WGSL give.
+ * @param {Float32Array} f the copy's float view
+ * @param {Uint32Array} u the copy's u32 view
+ * @param {number} at the row's first word
+ * @param {number} t0 clock 0
+ * @param {number} t1 clock 1
+ * @param {Float32Array|number[]} out
+ * @returns {Float32Array|number[]} out
+ */
+export function decoSwayFacing(f, u, at, t0, t1, out) {
+  const flags = u[at + DECO_COPY.FLAGS];
+  const mode = flags & DECO_SWAY_MODE_MASK;
+  const c = f[at + DECO_COPY.C];
+  const s = f[at + DECO_COPY.S];
+  if (mode === SWAY_OFF) {
+    out[0] = c;
+    out[1] = s;
+    return out;
+  }
+  const t = (flags & DECO_SWAY_BASE_BIT) !== 0 ? t1 : t0;
+  const d = decoSwayAngle(f[at + DECO_COPY.AMP], f[at + DECO_COPY.RATE], f[at + DECO_COPY.PHASE], mode, t);
+  if (mode === SWAY_LOOP_SKEW) {
+    out[0] = SWAY_SKEW_C;
+    out[1] = d;
+    return out;
+  }
+  const ad = d < 0 ? -d : d;
+  const dc = ad < SMALL_ANGLE ? 1 : Math.fround(Math.cos(d));
+  const ds = ad < SMALL_ANGLE ? d : Math.fround(Math.sin(d));
+  out[0] = Math.fround(Math.fround(c * dc) - Math.fround(s * ds));
+  out[1] = Math.fround(Math.fround(s * dc) + Math.fround(c * ds));
+  return out;
+}
+
+/**
+ * GLSL: the facing of a copy row (its two texels' words as floats `p` = x, y, c, s and `w` = amp, rate, phase, flags bits)
+ * at the clocks `clocks` (decoSwayClocks). decoSwayFacing in GLSL ES 3.
+ */
+export const DECO_SWAY_GLSL =
+  '// E-203 (decorationGpuSway.js): a decoration\'s facing, its sway worked out from its copy row and the clocks.\n' +
+  'vec2 weedDecoSway(vec4 p, uvec4 w, vec2 clocks) {\n' +
+  `  uint mode = w.w & ${DECO_SWAY_MODE_MASK}u;\n` +
+  `  if (mode == ${SWAY_OFF}u) return p.zw;\n` +
+  `  float t = (w.w & ${DECO_SWAY_BASE_BIT}u) != 0u ? clocks.y : clocks.x;\n` +
+  '  float amp = uintBitsToFloat(w.x);\n' +
+  '  float rate = uintBitsToFloat(w.y);\n' +
+  '  float ph = uintBitsToFloat(w.z);\n' +
+  '  float d = 0.0;\n' +
+  `  if (mode == ${SWAY_IMPULSE}u) {\n` +
+  '    float a = (t - ph) * rate;\n' +
+  `    d = a >= 0.0 && a < ${glFloat(PI)} ? sin(a) * amp : 0.0;\n` +
+  '  } else {\n' +
+  '    d = sin(t * rate + ph) * amp;\n' +
+  '  }\n' +
+  `  if (mode == ${SWAY_LOOP_SKEW}u) return vec2(${glFloat(SWAY_SKEW_C)}, d);\n` +
+  `  vec2 r = abs(d) < ${glFloat(SMALL_ANGLE)} ? vec2(1.0, d) : vec2(cos(d), sin(d));\n` +
+  '  return vec2(p.z * r.x - p.w * r.y, p.w * r.x + p.z * r.y);\n' +
+  '}\n';
+
+/** DECO_SWAY_GLSL in WGSL. */
+export const DECO_SWAY_WGSL =
+  '// E-203 (decorationGpuSway.js): a decoration\'s facing, its sway worked out from its copy row and the clocks.\n' +
+  'fn weedDecoSway(p: vec4<f32>, w: vec4<u32>, clocks: vec2<f32>) -> vec2<f32> {\n' +
+  `  let mode = w.w & ${DECO_SWAY_MODE_MASK}u;\n` +
+  `  if (mode == ${SWAY_OFF}u) { return p.zw; }\n` +
+  `  let t = select(clocks.x, clocks.y, (w.w & ${DECO_SWAY_BASE_BIT}u) != 0u);\n` +
+  '  let amp = bitcast<f32>(w.x);\n' +
+  '  let rate = bitcast<f32>(w.y);\n' +
+  '  let ph = bitcast<f32>(w.z);\n' +
+  '  var d = 0.0;\n' +
+  `  if (mode == ${SWAY_IMPULSE}u) {\n` +
+  '    let a = (t - ph) * rate;\n' +
+  `    d = select(0.0, sin(a) * amp, a >= 0.0 && a < ${glFloat(PI)});\n` +
+  '  } else {\n' +
+  '    d = sin(t * rate + ph) * amp;\n' +
+  '  }\n' +
+  `  if (mode == ${SWAY_LOOP_SKEW}u) { return vec2<f32>(${glFloat(SWAY_SKEW_C)}, d); }\n` +
+  `  let r = select(vec2<f32>(cos(d), sin(d)), vec2<f32>(1.0, d), abs(d) < ${glFloat(SMALL_ANGLE)});\n` +
+  '  return vec2<f32>(p.z * r.x - p.w * r.y, p.w * r.x + p.z * r.y);\n' +
+  '}\n';
+
+/** The copy's width in RGBA32 texels on WebGL (decorationCopy.js DECO_COPY_TEX_WIDTH): 1 024 rows of two texels. */
+const COPY_ROW_SLOTS = 1024;
+const COPY_ROW_SHIFT = 10;
+
+/**
+ * GLSL, for the programs that draw keyed frames by queue row (spriteIndexed.js spriteIndexedVertex): a decoration row's
+ * place and facing from the copy (uDecoCopy, an RGBA32UI texture of DECO_COPY_TEX_WIDTH texels) at the header's clocks,
+ * and the header's fade (weedDecoFade). `slot` is the decoration's pool slot (the row word's low 24 bits).
+ */
+export const DECO_POSE_GLSL =
+  "uniform highp usampler2D uDecoCopy; // E-203: the decorations' copy (decorationCopy.js), its header first\n" +
+  DECO_SWAY_GLSL +
+  'void weedDecoPose(uint slot, out vec2 xy, out vec2 rot, out float fade) {\n' +
+  `  int s = int(slot) + ${DECO_COPY_HEAD};\n` +
+  `  ivec2 t = ivec2((s & ${COPY_ROW_SLOTS - 1}) * 2, s >> ${COPY_ROW_SHIFT});\n` +
+  '  vec4 p = uintBitsToFloat(texelFetch(uDecoCopy, t, 0));\n' +
+  '  uvec4 w = texelFetch(uDecoCopy, t + ivec2(1, 0), 0);\n' +
+  '  vec4 h = uintBitsToFloat(texelFetch(uDecoCopy, ivec2(0, 0), 0));\n' +
+  '  xy = p.xy;\n' +
+  `  rot = weedDecoSway(p, w, vec2(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}]));\n` +
+  `  fade = h[${DECO_HEAD.FADE}];\n` +
+  '}\n' +
+  // The packed tint (alpha << 24 | rgb) with its alpha faded by the zoom, as pre-render's emit faded it (alpha · fade).
+  'uint weedDecoTint(uint bits, float fade) {\n' +
+  '  if (fade >= 1.0) return bits;\n' +
+  '  uint a = uint(clamp(float(bits >> 24u) * fade, 0.0, 255.0) + 0.5);\n' +
+  '  return (a << 24u) | (bits & 0xffffffu);\n' +
+  '}\n';
+
+/** The group-2 binding of the copy in WGSL programs (past caster ways' CASTER_WAYS_BINDING). */
+export const DECO_COPY_BINDING = 11;
+
+/** DECO_POSE_GLSL in WGSL: the copy a storage buffer of vec4<u32> at DECO_COPY_BINDING. */
+export const DECO_POSE_WGSL =
+  '// E-203: the decorations\' copy (decorationCopy.js), its header first, two vec4<u32> a decoration.\n' +
+  `@group(2) @binding(${DECO_COPY_BINDING}) var<storage, read> uDecoCopy: array<vec4<u32>>;\n` +
+  DECO_SWAY_WGSL +
+  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32 }\n' +
+  'fn weedDecoPose(slot: u32) -> WeedDecoPose {\n' +
+  `  let at = (slot + ${DECO_COPY_HEAD}u) * 2u;\n` +
+  '  let p = bitcast<vec4<f32>>(uDecoCopy[at]);\n' +
+  '  let h = bitcast<vec4<f32>>(uDecoCopy[0]);\n' +
+  `  return WeedDecoPose(p.xy, weedDecoSway(p, uDecoCopy[at + 1u], vec2<f32>(h[${DECO_HEAD.CLOCK0}], h[${DECO_HEAD.CLOCK1}])), h[${DECO_HEAD.FADE}]);\n` +
+  '}\n' +
+  'fn weedDecoTint(bits: u32, fade: f32) -> u32 {\n' +
+  '  if (fade >= 1.0) { return bits; }\n' +
+  '  let a = u32(clamp(f32(bits >> 24u) * fade, 0.0, 255.0) + 0.5);\n' +
+  '  return (a << 24u) | (bits & 0xffffffu);\n' +
+  '}\n';

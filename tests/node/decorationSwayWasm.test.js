@@ -1,20 +1,15 @@
-// E-76 W22: the double sway kernel (sway_decorations, from wasm/test/decorationSwayDouble.c) against
-// the JS sway it replaced (tests/reference/decorationSwayJs.mjs, its bucket path) on a real
-// particle worker, every array the sway reads in one shared memory as decorationSwayWasmMicrobench lays it
-// out, the kernel run through that bench's wrapper (swayDecorationsWasm: the per-bucket Math.sin / Math.cos
-// in JS, the kernel, then Math.sin / Math.cos for the decorations it lists). Both sides start each frame from
-// the same bytes. The frames start from Predator's grass, then turn random to reach every branch of the JS
-// loop: inactive, parented, off-screen and non-swaying decorations; loop, skew, impulse and unknown modes;
-// bucket-cache hits and misses, NaN frequencies, frequencies past both ends of the grid, on a rounding tie
-// (Math.round takes a tie up) and on the cache's -1 sentinel after the grid shrank (a bucket past the new
-// grid: NaN in the JS); grids of 2, 3, 5, 7 and 100 buckets and one past 65 535 (the Uint16Array cache
-// wraps); impulses that end (past π, or at a phase of -1), that take Math.sin, and whose phase is ±0, NaN
-// or -Infinity; sway angles of ±0, under 0.08 rad, past it (Math.cos / Math.sin), NaN and infinite; NaN,
-// infinite and -0 base rotations; a zero, negative, NaN and huge deltaTime; empty, partial and full
-// snapshots in any order; chunks of 1, 37 and 1024 decorations; the 32-bit parent column. After every frame
-// each DecorationComponent column, the snapshot, the phase and bucket tables and the cache must hold what
-// the JS wrote, bit for bit, except that a NaN only has to be a NaN (V8 and WebAssembly may give it
-// different payloads).
+// E-76 W22, close-out group B: the double sway kernel (sway_free, from wasm/test/decorationSwayDouble.c) against
+// the JS sway it replaced (tests/reference/decorationSwayJs.mjs) on a real particle worker, every array the sway reads
+// in one shared memory as decorationSwayWasmMicrobench lays it out, the kernel run through that bench's wrapper
+// (swayFrameWasm). Both sides start each frame from the same bytes. The frames start from Predator's grass, then turn
+// random to reach every branch of the JS loop: inactive, parented, off-screen and non-swaying decorations; loop, skew,
+// impulse and unknown modes; impulses that end (past π, or at a phase of -1), that take Math.sin, and whose phase is
+// ±0, NaN or -Infinity; sway angles of ±0, under 0.08 rad, past it (Math.cos / Math.sin), NaN and infinite; NaN,
+// infinite and -0 base rotations; NaN, infinite and negative frequencies; a zero, negative, NaN and huge deltaTime;
+// empty, partial and full snapshots in any order; chunks of 1, 37 and 1024 decorations; the 32-bit parent column.
+// After every frame each DecorationComponent column and the snapshot must hold what the JS wrote, bit for bit (a NaN
+// only has to be a NaN: V8 and WebAssembly may give it different payloads), but rotC and rotS, whose sines are fdlibm's
+// (SWAY_TRIG_TOL). Then the worker's own path, and the float32 sway it binds against the double one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -25,21 +20,19 @@ import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { Camera } from '../../src/core/camera.js';
 import { decorationZoomAlpha } from '../../src/util/decorationZoom.js';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
-import { bucketFromSwayFrequency, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF } from '../../src/util/decorationSway.js';
-import { compareSwayStates, setupSwayKernel, SWAY_SLOTS, swayDecorationsWasm, TRIG_IMPULSE } from '../bench/decorationSwayWasmMicrobench.mjs';
+import { SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF } from '../../src/util/decorationSway.js';
+import { compareSwayStates, setupSwayKernel, SWAY_SLOTS, swayFrameWasm } from '../bench/decorationSwayWasmMicrobench.mjs';
 import { bindDoubleSway } from '../helpers/doubleKernels.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 import {
   DT,
   frameDelta,
-  K_MAX,
   LIST_CAPS,
   N,
   PHASES,
   pickSnapshot,
   rng,
   scramble,
-  setGrid,
   stateViews,
   useWideParents,
 } from '../helpers/decorationSwayScenarios.mjs';
@@ -47,13 +40,11 @@ import {
 const LIST_CAP_SLOT = SWAY_SLOTS.indexOf('listCap');
 
 /** Which branch of the JS each snapshot entry takes this frame, from the state before it (coverage only). */
-function classify(s, deltaTime, k, cov) {
+function classify(s, deltaTime, cov) {
   const D = DecorationComponent;
   const w = s.worker;
   const snap = w._activeDecorationSnapshot;
   const count = w._activeDecorationSnapshotCount;
-  const reset = w._swayBucketCacheK !== k;
-  const step = 2 / (k - 1);
   if (count === 0) cov.emptySnapshot++;
   if (count === N) cov.fullSnapshot++;
   for (let idx = 0; idx < count; idx++) {
@@ -64,22 +55,13 @@ function classify(s, deltaTime, k, cov) {
     else if (D.sway[i] === SWAY_OFF) cov.swayOff++;
     else if (D.sway[i] === SWAY_LOOP || D.sway[i] === SWAY_LOOP_SKEW) {
       cov[D.sway[i] === SWAY_LOOP ? 'loop' : 'skew']++;
-      const f = D.swayFrequency[i];
-      if ((reset ? -1 : w._swayBucketFreq[i]) !== f) {
-        cov.bucketMiss++;
-        const x = (f - 1) / step;
-        if (Number.isNaN(f)) cov.nanFrequency++;
-        else if (x - Math.floor(x) === 0.5) cov.roundingTie++;
-        if (bucketFromSwayFrequency(f, k) > 0xffff) cov.wrappedBucket++;
-      } else {
-        cov.bucketHit++;
-        if (w._swayBucketOf[i] >= k) cov.staleBucket++;
-      }
+      if (Number.isNaN(D.swayFrequency[i])) cov.nanFrequency++;
       if (D.sway[i] === SWAY_LOOP) {
         const amp = Math.abs(D.swayAmplitude[i]);
         if (amp === 0) cov.zeroAngle++;
         else if (amp < 0.075) cov.smallAngle++;
         else if (!Number.isFinite(amp)) cov.nonFiniteAngle++;
+        else cov.largeAngle++;
       }
     } else if (D.sway[i] === SWAY_IMPULSE) {
       const next = D.swayPhase[i] + deltaTime * 0.002 * D.swayFrequency[i];
@@ -102,7 +84,7 @@ function firstDiff(a, b) {
 }
 
 /**
- * The sines and cosines the kernel takes itself (sway_free, sway_trig) are fdlibm's, which V8's match to an ulp
+ * The sines and cosines the kernel takes are fdlibm's, which V8's match to an ulp
  * (E-76 Q2): a rotation it writes may differ from the JS's by that much after the composition and the float32
  * store, so rotC and rotS are held to SWAY_TRIG_TOL of the base rotation's size. An angle past fdlibm's medium
  * reduction (|x| >= 2^20 pi/2, about 1.6e6 rad: an amplitude, a frequency or an impulse phase no decoration has)
@@ -140,73 +122,67 @@ function runFrame(s, deltaTime) {
   const w = s.worker;
   const mem = new Uint8Array(s.buffer, 0, s.layout.bytes);
   const before = mem.slice();
-  const cacheK = w._swayBucketCacheK;
   updateDecorationSwayJs(w, deltaTime);
   const js = stateViews(s).map(([name, v]) => [name, v.slice()]);
-  const jsCacheK = w._swayBucketCacheK;
   mem.set(before);
-  w._swayBucketCacheK = cacheK;
-  const listed = swayDecorationsWasm(s.b, w, deltaTime);
+  const pre = beforeColumns();
+  const ran = swayFrameWasm(s.b, w, deltaTime);
+  const baseAngle = w.accumulatedTime * 0.002;
   const views = stateViews(s);
   for (let c = 0; c < views.length; c++) {
     const [name, v] = views[c];
-    const at = firstDiff(v, js[c][1]);
-    if (at >= 0) return { listed, diff: `${name}[${at}]: JS ${js[c][1][at]}, kernel ${v[at]}` };
+    const rot = name === 'rotC' || name === 'rotS';
+    const at = rot ? firstRotationDiff(v, js[c][1], DecorationComponent, pre, baseAngle, deltaTime) : firstDiff(v, js[c][1]);
+    if (at >= 0) return { ran, diff: `${name}[${at}]: JS ${js[c][1][at]}, kernel ${v[at]}` };
   }
-  if (w._swayBucketCacheK !== jsCacheK) return { listed, diff: `_swayBucketCacheK: JS ${jsCacheK}, kernel ${w._swayBucketCacheK}` };
-  return { listed, diff: null };
+  return { ran, diff: null };
 }
 
-test('the sway kernel writes what _updateDecorationSwayBuckets writes, frame after frame', async (t) => {
-  const s = await setupSwayKernel({ n: N, k: 100, kMax: K_MAX, listCap: 1024, seed: 0x5ee0 });
+test('the sway kernel writes what the JS sway writes, frame after frame', async (t) => {
+  const s = await setupSwayKernel({ n: N, listCap: 1024, seed: 0x5ee0 });
   const w = s.worker;
   const r = rng(0xdec0);
   const cov = {
-    inactive: 0, parented: 0, offScreen: 0, swayOff: 0, loop: 0, skew: 0, otherMode: 0,
-    bucketMiss: 0, bucketHit: 0, nanFrequency: 0, roundingTie: 0, wrappedBucket: 0, staleBucket: 0,
-    zeroAngle: 0, smallAngle: 0, nonFiniteAngle: 0, listedAngle: 0,
-    impulseEnds: 0, impulseAtMinusOne: 0, impulseZeroPhase: 0, impulseNaN: 0, impulseSin: 0, listedImpulse: 0,
+    inactive: 0, parented: 0, offScreen: 0, swayOff: 0, loop: 0, skew: 0, otherMode: 0, nanFrequency: 0,
+    zeroAngle: 0, smallAngle: 0, largeAngle: 0, nonFiniteAngle: 0,
+    impulseEnds: 0, impulseAtMinusOne: 0, impulseZeroPhase: 0, impulseNaN: 0, impulseSin: 0,
     emptySnapshot: 0, fullSnapshot: 0, wideFrames: 0,
   };
   let frame = 0;
   for (const p of PHASES) {
     if (p.wide) useWideParents(s);
-    if (w._swayBuckets !== p.k) setGrid(s, p.k);
     for (let f = 0; f < p.frames; f++, frame++) {
       s.b.table[LIST_CAP_SLOT] = LIST_CAPS[frame % LIST_CAPS.length];
       let deltaTime = DT;
       if (!p.predator) {
-        scramble(r, s, p.k, f === 0 ? 1 : 0.25, p.wide);
+        scramble(r, s, f === 0 ? 1 : 0.25, p.wide);
         pickSnapshot(r, s);
         deltaTime = frameDelta(r);
       }
       w.accumulatedTime += DT;
-      classify(s, deltaTime, p.k, cov);
+      classify(s, deltaTime, cov);
       if (p.wide) cov.wideFrames++;
-      const { listed, diff } = runFrame(s, deltaTime);
+      const { ran, diff } = runFrame(s, deltaTime);
       assert.equal(diff, null, `${p.name} frame ${f} (${w._activeDecorationSnapshotCount} in the snapshot, deltaTime ${deltaTime})`);
-      if (w._activeDecorationSnapshotCount > 0) assert.ok(listed >= 0, `${p.name} frame ${f}: the kernel ran`);
-      if (p.predator) assert.equal(listed, 0, `${p.name} frame ${f}: Predator's grass needs no Math.sin / Math.cos`);
-      for (let e = 0; e < listed; e++) cov[(s.b.trig[e] & TRIG_IMPULSE) !== 0 ? 'listedImpulse' : 'listedAngle']++;
+      if (w._activeDecorationSnapshotCount > 0) assert.equal(ran, 0, `${p.name} frame ${f}: the kernel ran`);
     }
   }
   for (const [branch, hits] of Object.entries(cov)) assert.ok(hits > 0, `no frame reached ${branch}`);
-  t.diagnostic(`${frame} frames: ${JSON.stringify(cov)}`);
+  t.diagnostic(`${frame} frames: ${JSON.stringify(cov)}; ${rotationsCompared.n} rotations within the tolerance and not bit for bit`);
 });
-
 
 /**
  * A particle worker booted on a render-queue memory with the sway regions (as the scene makes it: the
  * decorations block, then the sway arrays), with `preRender` as its config's.
  */
-async function bootWired(k, double = false, preRender = {}) {
+async function bootWired(double = false, preRender = {}) {
   const caps = gpuQueueCaps(64, { enabled: false });
   const m = createRenderQueueMemory(64, computeBufferSize(64), computeGpuQueueBufferSize(caps),
     { entities: 16, spriteBytes: 0, casterBytes: 0, decorationBytes: DecorationComponent.getBufferSize(N) }, null,
-    { decorations: N, buckets: k });
+    { decorations: N });
   const worker = await loadWorker('particleWorker.js', 'particleWorker');
   await initWorker(worker, {
-    config: { particle: { swayFrequencyBuckets: k }, decoration: { maxDecorations: N }, preRender },
+    config: { decoration: { maxDecorations: N }, preRender },
     globalEntityCount: 16,
     buffers: {
       componentData: { DecorationComponent: m.buffer },
@@ -222,59 +198,10 @@ async function bootWired(k, double = false, preRender = {}) {
       renderQueueLayout: m.layout,
     },
   });
-  // The worker binds the float32 sway; the double one (sway_decorations, the JS sway's bits) is bound here, as the oracle.
+  // The worker binds the float32 sway; the double one (sway_free, the JS sway's arithmetic) is bound here, as the oracle.
   if (double) worker._swayWasm = await bindDoubleSway(m.memory, m.layout.sway);
   return { m, worker };
 }
-
-// W22 wired: the worker binds the kernel itself and keeps its sway arrays in the memory.
-// updateDecorationSway with the kernel and without it must leave the same bytes, frame after frame, on the
-// random frames above: the worker's own path (writeSwayColumns, sway_decorations, sway_trig), with
-// the double sway bound in the float32 one's place. The rotations of the decorations sway_trig finishes are held to
-// SWAY_TRIG_TOL; every other byte is exact.
-test('updateDecorationSway through the kernel the worker binds writes what the JS writes', async (t) => {
-  const k = 100;
-  const { m, worker } = await bootWired(k, true);
-  const bound = worker._swayWasm;
-  assert.ok(bound, 'the worker bound the kernel at init');
-  for (const name of ['_activeDecorationSnapshot', '_phaseSin', '_phaseCos', '_bucketSin', '_bucketCos', '_swayBucketOf', '_swayBucketFreq']) {
-    assert.equal(worker[name].buffer, m.buffer, `${name} is in the memory`);
-  }
-  let calls = 0;
-  let listed = 0;
-  const kernel = bound.sway;
-  bound.sway = (...args) => {
-    calls++;
-    const n = kernel(...args);
-    listed += n;
-    return n;
-  };
-  const st = { worker };
-  const r = rng(0x5ee1);
-  const mem = new Uint8Array(m.buffer);
-  for (let f = 0; f < 60; f++) {
-    scramble(r, st, k, f === 0 ? 1 : 0.25, false);
-    pickSnapshot(r, st);
-    const deltaTime = frameDelta(r);
-    worker.accumulatedTime += DT;
-    const before = mem.slice();
-    const cacheK = worker._swayBucketCacheK;
-    updateDecorationSwayJs(worker, deltaTime);
-    const js = stateViews(st).map(([name, v]) => [name, v.slice()]);
-    mem.set(before);
-    worker._swayBucketCacheK = cacheK;
-    const pre = beforeColumns();
-    worker._swayWasm = bound;
-    worker.updateDecorationSway(deltaTime);
-    stateViews(st).forEach(([name, v], c) => {
-      const rot = name === 'rotC' || name === 'rotS';
-      const at = rot ? firstRotationDiff(v, js[c][1], DecorationComponent, pre, worker.accumulatedTime * 0.002, deltaTime) : firstDiff(v, js[c][1]);
-      assert.equal(at, -1, `frame ${f}: ${name}[${at}]: JS ${js[c][1][at]}, kernel ${v[at]}`);
-    });
-  }
-  assert.ok(calls >= 50 && listed > 0, `the kernel ran (${calls} calls) and listed decorations for sway_trig (${listed})`);
-  t.diagnostic(`${calls} kernel calls, ${listed} decorations finished by sway_trig`);
-});
 
 /** The columns the tolerance reads, as they are before a frame. */
 function beforeColumns() {
@@ -287,14 +214,14 @@ function beforeColumns() {
   };
 }
 
-// Close-out group B: without a frequency grid (particle.swayFrequencyBuckets 0, the default) the worker binds
-// sway_free and the whole loop runs in the kernel, every sine in it. updateDecorationSway with the kernel and
-// without it, on the random frames above: every byte exact but the rotations, which are held to SWAY_TRIG_TOL.
-test('updateDecorationSway without a frequency grid runs sway_free, within its tolerance of the JS', async (t) => {
-  const { m, worker } = await bootWired(0, true);
+// W22 wired: the worker binds the kernel itself and keeps its snapshot in the memory, and the whole loop runs in the
+// kernel, every sine in it. updateDecorationSway with the kernel (the worker's own path: writeSwayColumns, then
+// sway_free) and without it, on the random frames above: every byte exact but the rotations, held to SWAY_TRIG_TOL.
+test('updateDecorationSway through the kernel the worker binds, within its tolerance of the JS', async (t) => {
+  const { m, worker } = await bootWired(true);
   const bound = worker._swayWasm;
-  assert.ok(bound, 'the worker bound the kernel without a grid');
-  assert.equal(worker._swayBuckets, 0);
+  assert.ok(bound, 'the worker bound the kernel at init');
+  assert.equal(worker._activeDecorationSnapshot.buffer, m.buffer, 'the snapshot is in the memory');
   let calls = 0;
   const free = bound.free;
   bound.free = (...args) => {
@@ -305,7 +232,7 @@ test('updateDecorationSway without a frequency grid runs sway_free, within its t
   const r = rng(0x5ee3);
   const mem = new Uint8Array(m.buffer);
   for (let f = 0; f < 60; f++) {
-    scramble(r, st, 2, f === 0 ? 1 : 0.25, false);
+    scramble(r, st, f === 0 ? 1 : 0.25, false);
     pickSnapshot(r, st);
     const deltaTime = frameDelta(r);
     worker.accumulatedTime += DT;
@@ -327,69 +254,15 @@ test('updateDecorationSway without a frequency grid runs sway_free, within its t
   t.diagnostic(`${calls} sway_free calls, ${rotationsCompared.n} rotations within the tolerance and not bit for bit`);
 });
 
-// The worker's own: it binds sway_decorations_f32x4, and its frames on the
-// worker's own path stay within compareSwayStates' tolerance (decorationSwayF32.test.js) of the same path
-// with the double sway, which the test above ties to the JS.
-test('the float32 sway the worker binds is within its tolerance on the worker path', async (t) => {
-  const k = 100;
-  const { m, worker } = await bootWired(k, null);
+// E-505: the worker binds sway_free_f32x4, and its frames on the worker's own path stay within compareSwayStates'
+// tolerance of the same path with sway_free (which the tests above tie to the JS): the random frames above, then frames of the barrio's branches (loop and skew
+// decorations, amplitudes 0.01 to 0.05, frequencies 0.4 to 0.9, every one on screen), where it takes four at a time.
+test('the float32 sway the worker binds is sway_free_f32x4, within its tolerance of sway_free', async (t) => {
+  const { m, worker } = await bootWired(false);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel at init');
-  const f32 = bound.sway;
-  const f64 = (await bindDoubleSway(m.memory, m.layout.sway)).sway;
-  let trig = null;
-  const run = (fn) => (...args) => {
-    const n = fn(...args);
-    trig = { trig: bound.trig.slice(0, n), value: bound.trigValue.slice(0, n) };
-    return n;
-  };
-  const st = { worker };
-  const r = rng(0x5ee2);
-  const mem = new Uint8Array(m.buffer);
-  const stats = { stepFlips: 0, worst: 0 };
-  let frames = 0;
-  for (let f = 0; f < 60; f++) {
-    scramble(r, st, k, f === 0 ? 1 : 0.25, false);
-    pickSnapshot(r, st);
-    const deltaTime = frameDelta(r);
-    worker.accumulatedTime += DT;
-    const before = mem.slice();
-    const cacheK = worker._swayBucketCacheK;
-    trig = null;
-    bound.sway = run(f64);
-    worker.updateDecorationSway(deltaTime);
-    const ref = mem.slice();
-    const refTrig = trig;
-    const refCacheK = worker._swayBucketCacheK;
-    mem.set(before);
-    worker._swayBucketCacheK = cacheK;
-    trig = null;
-    bound.sway = run(f32);
-    worker.updateDecorationSway(deltaTime);
-    if (!refTrig) continue;
-    frames++;
-    assert.equal(worker._swayBucketCacheK, refCacheK, `frame ${f}: the cache grid`);
-    // The trig lists are compared as the kernels returned them; the bytes after the JS finished them.
-    const bad = compareSwayStates(stateViews(st), ref, mem.slice(), refTrig, trig, stats);
-    assert.equal(bad, null, `frame ${f}`);
-  }
-  bound.sway = f32;
-  assert.ok(frames >= 50, `${frames} frames swayed`);
-  t.diagnostic(`${frames} frames: rotation error at most ${(stats.worst * 100).toFixed(0)} % of its slack, ${stats.stepFlips} across the 0.08 rad step`);
-});
-
-// E-505: without a frequency grid the worker binds sway_free_f32x4, and
-// its frames on the worker's own path stay within compareSwayStates' tolerance of the same path with sway_free (which
-// the test above ties to the JS): the random frames above, then frames of the barrio's branches (loop and skew
-// decorations, amplitudes 0.01 to 0.05, frequencies 0.4 to 0.9, every one on screen), where it takes four at a time.
-test('without a frequency grid the float32 sway binds sway_free_f32x4, within its tolerance of sway_free', async (t) => {
-  const { m, worker } = await bootWired(0, null);
-  const bound = worker._swayWasm;
-  assert.ok(bound, 'the worker bound the kernel without a grid');
-  assert.equal(worker._swayBuckets, 0);
   const f32 = bound.free;
   const f64 = (await bindDoubleSway(m.memory, m.layout.sway)).free;
-  const none = { trig: new Uint32Array(0), value: new Float64Array(0) };
   const st = { worker };
   const r = rng(0x5ee4);
   const mem = new Uint8Array(m.buffer);
@@ -398,7 +271,7 @@ test('without a frequency grid the float32 sway binds sway_free_f32x4, within it
   let frames = 0;
   for (let f = 0; f < 80; f++) {
     if (f < 50) {
-      scramble(r, st, 2, f === 0 ? 1 : 0.25, false);
+      scramble(r, st, f === 0 ? 1 : 0.25, false);
     } else {
       for (let i = 0; i < N; i++) {
         D.active[i] = 1;
@@ -422,8 +295,7 @@ test('without a frequency grid the float32 sway binds sway_free_f32x4, within it
     mem.set(before);
     bound.free = f32;
     worker.updateDecorationSway(deltaTime);
-    // Without a grid the worker keeps no phase or bucket tables (their views are undefined).
-    const bad = compareSwayStates(stateViews(st).filter(([, v]) => v), ref, mem.slice(), none, none, stats);
+    const bad = compareSwayStates(stateViews(st), ref, mem.slice(), worker.accumulatedTime * 0.002, stats);
     assert.equal(bad, null, `frame ${f}`);
     frames++;
   }
@@ -434,7 +306,7 @@ test('without a frequency grid the float32 sway binds sway_free_f32x4, within it
 // Close-out group B: the sway runs only in its kernel. A worker whose memory has no sway regions for its decorations
 // (a memory made by hand, as setupSwayKernel's) leaves their rotations as they are, and says so once.
 test('a frame the sway kernel cannot take does not sway, and says so once', async () => {
-  const s = await setupSwayKernel({ n: N, k: 100, kMax: K_MAX, listCap: 1024, seed: 0x5ee5 });
+  const s = await setupSwayKernel({ n: N, listCap: 1024, seed: 0x5ee5 });
   const w = s.worker;
   assert.ok(w._swayWasm === null, 'no sway regions: no kernel');
   const D = DecorationComponent;
@@ -466,13 +338,13 @@ test('decorations the zoom hides do not sway, and come back where they would be'
   const D = DecorationComponent;
   const camera = new Float32Array(Camera.FLOAT_COUNT);
   const HIDDEN_FRAMES = 9;
-  for (const k of [100, 0]) {
-    const { m, worker } = await bootWired(k, false, { startFadingDecorationsAtZoom: 1, hideDecorationsAtZoom: 0.5 });
+  {
+    const { m, worker } = await bootWired(false, { startFadingDecorationsAtZoom: 1, hideDecorationsAtZoom: 0.5 });
     Camera.initialize(camera, 800, 600);
     worker.cameraData = camera;
     const st = { worker };
     const r = rng(0x645);
-    scramble(r, st, k || 2, 1, false);
+    scramble(r, st, 1, false);
     pickSnapshot(r, st);
     const mem = new Uint8Array(m.buffer);
     const start = mem.slice();
@@ -484,7 +356,7 @@ test('decorations the zoom hides do not sway, and come back where they would be'
     };
     const columns = () => stateViews(st).map(([name, v]) => [name, v.slice()]);
     const same = (expected, what) => stateViews(st).forEach(([name, v], c) => {
-      assert.equal(firstDiff(v, expected[c][1]), -1, `${k} buckets, ${what}: ${name}`);
+      assert.equal(firstDiff(v, expected[c][1]), -1, `${what}: ${name}`);
     });
 
     worker.accumulatedTime = HIDDEN_FRAMES * DT;
@@ -495,8 +367,7 @@ test('decorations the zoom hides do not sway, and come back where they would be'
     assert.ok(turned > 100, `${turned} turned by the sway`);
 
     mem.set(start);
-    worker._swayBucketCacheK = -1; // the bucket cache went back with the memory, and the swaying list
-    worker._swayingCopy = -1;
+    worker._swayingCopy = -1; // the swaying list went back with the memory
     const before = columns();
     worker.accumulatedTime = 0;
     for (let f = 0; f < HIDDEN_FRAMES; f++) frame(f % 2 ? 0.5 : 0.1);

@@ -217,7 +217,6 @@ export class PredatorScene extends WEED.Scene {
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,
-      swayFrequencyBuckets: 100,
     },
 
     decoration: {

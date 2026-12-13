@@ -153,7 +153,7 @@ export const WRITERS = {
   'DirectionalSprite.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:2029', '_resolveDirections: facing, directionIndex, lastX/lastY on the ticked bucket')], r: [] },
   'DecorationComponent.x': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:984', 'resolveAttachedDecorations, every attached decoration'), c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn')], r: [c('preRender', 'entity'), c('pixi', 'entity')] },
   'DecorationComponent.y': { same: 'DecorationComponent.x' },
-  'DecorationComponent.rotC': { w: [c('particle', 'entity', 'wasm/decorationSway.c:167', 'the sway kernel, every swayDecimation frames; attached ones too (particleWorker.js:984)')], r: [c('preRender', 'entity')] },
+  'DecorationComponent.rotC': { w: [c('particle', 'entity', 'wasm/decorationSway.c:167', 'the sway kernel, every frame; attached ones too')], r: [c('preRender', 'entity')] },
   'DecorationComponent.rotS': { same: 'DecorationComponent.rotC' },
   'DecorationComponent.isItOnScreen': { w: [c('particle', 'entity', 'src/workers/particleWorker.js:1190')], r: [c('preRender', 'entity')] },
   'DecorationComponent.*': { w: [c('logic', 'event', 'src/core/decorationPool.js:439', 'spawn (439, 650) and despawn (342); Predator: grass at boot')], r: [c('particle', 'entity'), c('preRender', 'entity')] },

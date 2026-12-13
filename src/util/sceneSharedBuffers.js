@@ -17,6 +17,7 @@ import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
 import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '../core/decorationPool.js';
+import { DecorationMarks, decorationMarkWords } from '../core/decorationMarks.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
@@ -362,7 +363,6 @@ function initializeDecorationBuffers(scene) {
   resetFreeList(freeListTop, freeList, maxDecorations, 1);
 
   DecorationPool.initialize(maxDecorations);
-  DecorationPool.swayFrequencyBuckets = config.particle?.swayFrequencyBuckets | 0;
   DecorationPool.initializeFreeList(buffers.decorationFreeList, buffers.decorationFreeListTop);
 
   createActiveAndPublishedLists(buffers, 'activeDecorationsData', 'visibleDecorationsData', maxDecorations);
@@ -371,6 +371,9 @@ function initializeDecorationBuffers(scene) {
   // E-650: the list's change ring (decorationPool.js).
   buffers.activeDecorationsRing = new SharedArrayBuffer(decorationRingRecords(maxDecorations) * DECORATION_RING_WORDS * 4);
   DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock, buffers.activeDecorationsRing);
+  // E-203: the slots changed since the renderer copied them to the GPU (decorationMarks.js).
+  buffers.decorationMarks = new SharedArrayBuffer(decorationMarkWords(maxDecorations) * 4);
+  DecorationMarks.bind(buffers.decorationMarks, maxDecorations);
 
   const cellSize = config.spatial?.cellSize || config.cellSize;
   const gridWidth = Math.ceil(config.worldWidth / cellSize);
@@ -628,12 +631,8 @@ export function renderQueueMemorySpec(scene) {
         maxLights: lighting.maxShadowCastingLights | 0,
       }
     : null;
-  // W22: the particle worker's decoration sway, on the decorations block (so only with the emit's), with a
-  // frequency grid (sway_decorations_f32x4) or without one (sway_free_f32x4, every decoration's own sine in the kernel).
-  const buckets = config.particle?.swayFrequencyBuckets | 0;
-  const sway = emit && emit.decorationBytes > 0
-    ? { decorations: config.decoration.maxDecorations | 0, buckets: buckets > 1 ? buckets : 0 }
-    : null;
+  // W22: the particle worker's decoration sway (sway_free_f32x4), on the decorations block (so only with the emit's).
+  const sway = emit && emit.decorationBytes > 0 ? { decorations: config.decoration.maxDecorations | 0 } : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this
   // memory, 15 floats a row.
   // DX-ONEPATH step 1(c): and where pre-render runs the keyed pack, so Pixi's keyed batch is made as it is where Pixi packs

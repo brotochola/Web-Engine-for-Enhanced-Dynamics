@@ -10,6 +10,7 @@ import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
 import { dropPausedPresses } from '../core/pausedInput.js';
 import { DecorationPool } from '../core/decorationPool.js';
+import { DecorationMarks } from '../core/decorationMarks.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
 import { BulletComponent } from '../components/bulletComponent.js';
@@ -686,7 +687,6 @@ export class AbstractWorker {
 
       // Initialize DecorationPool with shared free list (enables any worker to spawn decorations)
       DecorationPool.initialize(data.maxDecorations);
-      DecorationPool.swayFrequencyBuckets = this.config?.particle?.swayFrequencyBuckets | 0;
       if (data.decorationFreeList && data.decorationFreeListTop) {
         DecorationPool.initializeFreeList(data.decorationFreeList, data.decorationFreeListTop);
         this.reportLog(`initialized DecorationPool free list`);
@@ -695,6 +695,7 @@ export class AbstractWorker {
       // Initialize activeDecorationsData compact list (for optimized iteration)
       if (data.activeDecorationsData) {
         DecorationPool.initializeActiveList(data.activeDecorationsData, data.activeDecorationsLock || null, data.activeDecorationsRing || null);
+        DecorationMarks.bind(data.decorationMarks || null, data.maxDecorations | 0);
         // E-129: u32 past 65 535 decorations.
         this.activeDecorationsData = new (PoolSlotArray(data.maxDecorations | 0))(data.activeDecorationsData);
         this.reportLog(`initialized DecorationPool activeDecorationsData`);

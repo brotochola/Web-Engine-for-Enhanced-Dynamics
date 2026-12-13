@@ -2,13 +2,13 @@
 // (createSceneSharedBuffers, tests/helpers/poolScene.mjs) and a real particle worker booted on them:
 // - at 65 535 decorations: the 16-bit buffers it always had (free list, active and visible lists, the spatial
 //   hash, the attachment table, the sway snapshot and chunk list; the visible list in three copies since N-112),
-//   views of Uint16Array, the spatial hash's 0xffff, and the worker binds the 16-bit sway with the trig list's
-//   impulse at bit 16;
+//   views of Uint16Array, the spatial hash's 0xffff, and the worker binds the 16-bit sway;
 // - at 200 000 decorations: FL4, u32 lists, links and table, 0xffffffff; every slot spawns once, the spatial hash
 //   finds, moves and drops decorations past 65 535, attachments name them, despawns keep the active list right;
 //   the worker views the lists at 32 bits, culls into a visible list past 65 535, binds the _u32 sway (float32 by
-//   default), and with the double one its own sway path (writeSwayColumns, the kernel, _finishSwayTrig) writes
-//   what its JS sway writes, frame after frame, impulses and Math.cos / Math.sin past 65 535 included;
+//   default), and with the double one its own sway path (writeSwayColumns, the kernel) writes what its JS sway
+//   writes, frame after frame (the rotations within SWAY_TRIG_TOL: the kernel's sines are fdlibm's), impulses and
+//   Math.cos / Math.sin past 65 535 included;
 // - past MAX_POOL_SLOTS the scene refuses the pool.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,6 @@ import { SWAY_IMPULSE, SWAY_LOOP } from '../../src/util/decorationSway.js';
 import { MAX_POOL_SLOTS } from '../../src/util/poolSlotWidth.js';
 import { publishedListBytes } from '../../src/util/publishedList.js';
 import { alignToLine, SWAY_LIST_CAP } from '../../src/util/wasmMemoryMap.js';
-import { TRIG_IMPULSE, TRIG_IMPULSE_U32 } from '../../src/workers/decorationSwayClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bindDoubleSway } from '../helpers/doubleKernels.mjs';
@@ -30,7 +29,8 @@ import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { updateDecorationSwayJs } from '../reference/decorationSwayJs.mjs';
 
 const D = DecorationComponent;
-const K = 100;
+/** decorationSwayWasm.test.js's: how far a rotation from the kernel's fdlibm sines may be from the JS's. */
+const SWAY_TRIG_TOL = 1e-6;
 
 /** A particle worker on the scene's decoration buffers, as sceneWorkerBootstrap hands them over. */
 async function bootWorker(scene, double = false) {
@@ -58,7 +58,7 @@ async function bootWorker(scene, double = false) {
       renderQueueLayout: scene.renderQueueMemory.layout,
     },
   });
-  // The double sway (the JS sway's bits) bound in the float32 one's place, as the oracle.
+  // The double sway (the JS sway's arithmetic) bound in the float32 one's place, as the oracle.
   if (double) worker._swayWasm = await bindDoubleSway(scene.renderQueueMemory.memory, scene.renderQueueMemory.layout.sway);
   return worker;
 }
@@ -66,12 +66,12 @@ async function bootWorker(scene, double = false) {
 /** The sway regions' sizes, from their offsets (each on a cache line). */
 function swayRegionBytes(layout) {
   const s = layout.sway;
-  return { snapshot: s.phaseSinByte - s.snapshotByte, list: s.trigByte - s.listByte };
+  return { snapshot: s.listByte - s.snapshotByte, list: s.tableByte - s.listByte };
 }
 
 test('at 65 535 decorations the pool keeps the 16-bit buffers, links and sway', async () => {
   const n = 65535;
-  const scene = buildPoolScene({ decorations: n, maxAttached: 4, swayBuckets: K, world: [4096, 4096] });
+  const scene = buildPoolScene({ decorations: n, maxAttached: 4, world: [4096, 4096] });
   const b = scene.buffers;
   const cells = 32 * 32;
   assert.equal(b.decorationFreeList.byteLength, n * 2);
@@ -94,12 +94,12 @@ test('at 65 535 decorations the pool keeps the 16-bit buffers, links and sway', 
   assert.ok(worker.visibleDecorationsData instanceof Uint16Array && worker.activeDecorationsData instanceof Uint16Array);
   const s = worker._swayWasm;
   assert.ok(s, 'the worker bound the sway');
-  assert.deepEqual([s.slotBytes, s.trigIndexMask, s.trigImpulse], [2, 0xffff, TRIG_IMPULSE]);
+  assert.equal(s.slotBytes, 2);
 });
 
 test('200 000 decorations: 32-bit slots through the pool, the hash, attachments, culling and the sway', async (t) => {
   const n = 200000;
-  const scene = buildPoolScene({ decorations: n, maxAttached: 4, swayBuckets: K, world: [8192, 8192] });
+  const scene = buildPoolScene({ decorations: n, maxAttached: 4, world: [8192, 8192] });
   const b = scene.buffers;
   assert.equal(b.decorationFreeList.byteLength, n * 4);
   assert.equal(b.decorationFreeListTop.byteLength, 16);
@@ -151,7 +151,7 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
   assert.ok(worker._activeDecorationSnapshot instanceof Uint32Array);
   assert.ok(worker.visibleDecorationsData instanceof Uint32Array && worker.activeDecorationsData instanceof Uint32Array);
   const bound = worker._swayWasm;
-  assert.deepEqual([bound.slotBytes, bound.trigIndexMask, bound.trigImpulse], [4, 0x7fffffff, TRIG_IMPULSE_U32]);
+  assert.equal(bound.slotBytes, 4);
   const cam = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(cam, 1920, 1080);
   cam[0] = 0.25;
@@ -179,33 +179,32 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
     D.swayPhase[i] = 0.4;
   }
   const mem = new Uint8Array(scene.renderQueueMemory.buffer);
-  const views = () => [D.rotC, D.rotS, D.sway, D.swayPhase, worker._swayBucketOf, worker._swayBucketFreq];
-  let listed = 0;
-  let listedImpulse = 0;
-  const kernel = bound.sway;
-  bound.sway = (...args) => {
-    const m = kernel(...args);
-    listed += m;
-    for (let e = 0; e < m; e++) if (bound.trig[e] & TRIG_IMPULSE_U32) listedImpulse++;
-    return m;
+  const views = () => [D.rotC, D.rotS, D.sway, D.swayPhase];
+  let calls = 0;
+  const kernel = bound.free;
+  bound.free = (...args) => {
+    calls++;
+    return kernel(...args);
   };
+  let turned = 0;
   for (let f = 0; f < 12; f++) {
     worker.accumulatedTime += 1000 / 60;
     const before = mem.slice();
-    const cacheK = worker._swayBucketCacheK;
     updateDecorationSwayJs(worker, 1000 / 60);
     const js = views().map((v) => v.slice());
     mem.set(before);
-    worker._swayBucketCacheK = cacheK;
     worker._swayWasm = bound;
     worker.updateDecorationSway(1000 / 60);
     views().forEach((v, c) => {
-      const at = v.findIndex((x, i) => !Object.is(x, js[c][i]) && !(Number.isNaN(x) && Number.isNaN(js[c][i])));
+      // rotC and rotS (views 0 and 1) to the tolerance, the rest exactly.
+      const at = v.findIndex((x, i) => !Object.is(x, js[c][i]) && !(Number.isNaN(x) && Number.isNaN(js[c][i]))
+        && !(c < 2 && Math.abs(x - js[c][i]) <= SWAY_TRIG_TOL));
       assert.equal(at, -1, `frame ${f}: view ${c} at ${at}`);
     });
+    for (let i = 65537; i < n; i += 997) turned += D.active[i] && D.isItOnScreen[i] && !Object.is(D.rotS[i], D.baseRotS[i]) ? 1 : 0;
   }
-  assert.ok(listed > 0 && listedImpulse > 0, `${listed} trig entries, ${listedImpulse} impulses`);
-  t.diagnostic(`${live} live, ${visible[0]} in view, ${listed} trig entries (${listedImpulse} impulses)`);
+  assert.ok(calls === 12 && turned > 0, `${calls} kernel calls, ${turned} turns past 65 535`);
+  t.diagnostic(`${live} live, ${visible[0]} in view, ${turned} turns past 65 535`);
   // The worker's own sway at that width too.
   assert.equal((await bootWorker(scene))._swayWasm.slotBytes, 4);
 });
@@ -214,7 +213,7 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
 // hash finds, moves and drops slots past 2^19; freed slots come back; the worker culls slots past 2^19 into view.
 test('1 000 000 decorations: every slot once through FL4\'s 20-bit index, the hash and culling past 2^19', async (t) => {
   const n = 1000000;
-  const scene = buildPoolScene({ decorations: n, maxAttached: 4, swayBuckets: K, world: [16384, 16384] });
+  const scene = buildPoolScene({ decorations: n, maxAttached: 4, world: [16384, 16384] });
   assert.ok(DecorationPool.freeList instanceof Uint32Array && DecorationPool._popSlot === popFl4);
   const r = mulberry32(0xdec01);
   const seen = new Uint8Array(n);

@@ -399,6 +399,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     activeDecorationsData: scene.buffers.activeDecorationsData || null,
     activeDecorationsLock: scene.buffers.activeDecorationsLock || null,
     activeDecorationsRing: scene.buffers.activeDecorationsRing || null,
+    decorationMarks: scene.buffers.decorationMarks || null,
     visibleDecorationsData: scene.buffers.visibleDecorationsData || null,
     attachedDecorationCount: scene.buffers.attachedDecorationCount || null,
     attachedDecorationIndices: scene.buffers.attachedDecorationIndices || null,

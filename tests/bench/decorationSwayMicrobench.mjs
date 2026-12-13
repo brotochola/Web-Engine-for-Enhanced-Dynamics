@@ -9,9 +9,7 @@ import {
   tickDecorationSwayBuffers,
   tickSwayFormula,
   checksumRot,
-  buildPhaseTables,
   buildSinLut,
-  swayFrequencyForBucket,
   SWAY_LOOP,
   NO_PARENT,
 } from './decorationSwayKernel.mjs';
@@ -104,7 +102,6 @@ function assertApprox(actual, expected, eps, msg) {
 
 const FORMULA_NS = [8000, 20000];
 const FORMULA_TOL = 1e-3;
-const BUCKETS = { b32: 32, b100: 100 };
 
 function maxRotError(snapshot, count, rotC, rotS, refC, refS) {
   let max = 0;
@@ -119,15 +116,11 @@ function maxRotError(snapshot, count, rotC, rotS, refC, refS) {
 }
 
 function runFormulaVariant(variant) {
-  const k = BUCKETS[variant] || 0;
-  if (variant !== 'base' && variant !== 'lut' && !k) throw new Error(`unknown variant ${variant}`);
+  if (variant !== 'base' && variant !== 'lut') throw new Error(`unknown variant ${variant}`);
   setupPool(20000);
   const soa = soaViews();
-  const phase = buildPhaseTables(20000);
   const lut = variant === 'lut' ? buildSinLut() : null;
-  const sA = new Float32Array(k || 1);
-  const cA = new Float32Array(k || 1);
-  const mode = k ? { buckets: k, sA, cA, phaseSin: phase.phaseSin, phaseCos: phase.phaseCos } : { lut };
+  const mode = { lut };
   const rng = mulberry32(SEED);
   const cases = {};
   let worst = 0;
@@ -141,9 +134,7 @@ function runFormulaVariant(variant) {
       DecorationComponent.baseRotC[i] = 1;
       DecorationComponent.baseRotS[i] = 0;
       DecorationComponent.parentEntityIndex[i] = NO_PARENT;
-      DecorationComponent.swayFrequency[i] = k
-        ? swayFrequencyForBucket(i % k, k)
-        : 1 + rng() * 2;
+      DecorationComponent.swayFrequency[i] = 1 + rng() * 2;
     }
     const refC = new Float32Array(n);
     const refS = new Float32Array(n);
@@ -176,7 +167,7 @@ function runFormulaVariant(variant) {
     checksum: 0x5ea7,
     maxAbsRotError: worst,
     tolerance: FORMULA_TOL,
-    note: 'checksum is the tolerance pass, not bit-identical rot. lut/buckets stay within 1e-3 of Math.sin on the same frequencies.',
+    note: 'checksum is the tolerance pass, not bit-identical rot. lut stays within 1e-3 of Math.sin on the same frequencies.',
     cases,
   };
   if (OUTPUT) writeReport(OUTPUT, report);

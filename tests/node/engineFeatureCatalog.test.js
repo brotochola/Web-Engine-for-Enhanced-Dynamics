@@ -48,7 +48,6 @@ const REQUIRED = [
   'painterRadix',
   'publishPose',
   'preRenderWorker',
-  'swayBuckets',
   'decorationCollect',
   'decorationCollectYSort',
   'decorationCollectFaces',

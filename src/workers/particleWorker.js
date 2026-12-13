@@ -13,8 +13,9 @@ import {
   SWAY_ANGLE_PER_MS as SWAY_ANGLE_PER_MSImport,
   IMPULSE_DONE as IMPULSE_DONEImport,
   advanceImpulsePhase as advanceImpulsePhaseImport,
-  swayFrequencyForBucket as swayFrequencyForBucketImport,
 } from '../util/decorationSway.js';
+import { decorationOnGpu, decorationsOnGpu } from '../render/decorationGpuDraw.js';
+import { Layer } from '../core/layer.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { BulletPool as BulletPoolImport } from '../core/bulletPool.js';
 import { BulletComponent as BulletComponentImport } from '../components/bulletComponent.js';
@@ -36,7 +37,7 @@ import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { IMPACT_FLOATS, bindImpactRing, publishImpacts } from '../util/impactRing.js';
 import { backPublishedList, publishList } from '../util/publishedList.js';
 import { PARTICLE_STATS, createStatsWriter } from '../util/workersUtils.js';
-import { NAVIGATION_DEFAULTS, PRE_RENDER_DEFAULTS, DECORATION_DEFAULTS } from '../util/configDefaults.js';
+import { NAVIGATION_DEFAULTS, PRE_RENDER_DEFAULTS } from '../util/configDefaults.js';
 import { bindDecorationSway, swayingInMemory, writeSwayColumns } from './decorationSwayClient.js';
 import { bindBulletTick } from '../core/bulletTickClient.js';
 import { bindBulletEnds } from '../util/bulletEnds.js';
@@ -66,7 +67,6 @@ const SWAY_SKEW_C = SWAY_SKEW_CImport;
 const SWAY_ANGLE_PER_MS = SWAY_ANGLE_PER_MSImport;
 const IMPULSE_DONE = IMPULSE_DONEImport;
 const advanceImpulsePhase = advanceImpulsePhaseImport;
-const swayFrequencyForBucket = swayFrequencyForBucketImport;
 const BulletPool = BulletPoolImport;
 const BulletComponent = BulletComponentImport;
 const Transform = TransformImport;
@@ -541,13 +541,14 @@ class ParticleWorker extends AbstractWorker {
 
     // Decoration sway
     this.maxDecorations = 0;
-    this.swayDecimation = DECORATION_DEFAULTS.swayDecimation;
-    this._swayFrameCounter = 0;
     // E-645: the zooms pre-render fades and hides the decorations at (decorationZoom.js).
     this.decorationFadeStartZoom = PRE_RENDER_DEFAULTS.startFadingDecorationsAtZoom;
     this.decorationHideZoom = PRE_RENDER_DEFAULTS.hideDecorationsAtZoom;
     this._activeDecorationSnapshot = null;
     this._activeDecorationSnapshotCount = 0;
+    // E-203: whether the renderer draws the world's decorations from its copy on the GPU (decorationGpuDraw.js): those
+    // leave this worker's screen test's list and its sway (it places, tests and sways the attached and custom-layer ones).
+    this._decoOnGpu = false;
     // E-506: the snapshot's swaying decorations (sway not off), in its order, the list the sway kernels walk; its count,
     // and the snapshot copy and sway epoch it was made from.
     this._swayingDecorations = null;
@@ -572,8 +573,6 @@ class ParticleWorker extends AbstractWorker {
     this._swayWasm = null;
     // _swayRefused said its reason.
     this._swayRefusedWarned = false;
-    // The bucket count the sway's frequency cache was filled for; -1 until it is (no k is -1).
-    this._swayBucketCacheK = -1;
 
     // Navigation
     this.navEnabled = false;
@@ -723,9 +722,8 @@ class ParticleWorker extends AbstractWorker {
     // W22: the sway kernel, bound below when the scene laid its regions out (a worker initialized again drops
     // the last one).
     this._swayWasm = null;
+    this._decoOnGpu = decorationsOnGpu(data.renderQueueLayout, this.maxDecorations);
     if (this.maxDecorations > 0) {
-      const buckets = this.config?.particle?.swayFrequencyBuckets | 0;
-      this._swayBuckets = buckets > 1 ? buckets : 0;
       // W22: in the render-queue memory, where the sway kernel reads them, when the scene laid them out there.
       const swayLayout = this._swayRegions(data);
       const swayBuffer = swayLayout ? data.renderQueueMemory.buffer : null;
@@ -737,38 +735,6 @@ class ParticleWorker extends AbstractWorker {
         : null;
       this._swayingCopy = -1;
       this._attachedDecorationSnapshot = new Uint32Array(this.maxDecorations);
-      if (this._swayBuckets) {
-        this._phaseSin = swayView(Float32Array, swayLayout?.phaseSinByte, this.maxDecorations);
-        this._phaseCos = swayView(Float32Array, swayLayout?.phaseCosByte, this.maxDecorations);
-        for (let i = 0; i < this.maxDecorations; i++) {
-          const p = i * 0.1;
-          this._phaseSin[i] = Math.sin(p);
-          this._phaseCos[i] = Math.cos(p);
-        }
-        this._bucketSin = swayView(Float32Array, swayLayout?.bucketSinByte, this._swayBuckets);
-        this._bucketCos = swayView(Float32Array, swayLayout?.bucketCosByte, this._swayBuckets);
-        // Bucket cache for the sway hot loop. See `_updateDecorationSwayBuckets`.
-        //
-        // Deliberately self-validating rather than invalidated at the write
-        // sites: `swayFrequency` is written from three places (decoration.js:218,
-        // decoration.js:235, decorationPool.js:398) and an invalidation contract
-        // spanning those files is the kind of thing that rots silently - a stale
-        // bucket is a decoration swaying at the wrong frequency, which is nearly
-        // invisible in a screenshot and impossible to notice in a benchmark.
-        // Instead the cache stores the frequency it was derived from and
-        // recomputes whenever that no longer matches, so correctness stays local.
-        // Uint16, NOT Uint8: `swayFrequencyBuckets` is read straight from config with
-        // no upper bound, so a grid above 256 would wrap a Uint8 cache and hand
-        // back the wrong bucket - a decoration swaying at another decoration's
-        // frequency. 65535 buckets is far past any sane grid and the cache still
-        // costs two bytes per decoration.
-        this._swayBucketOf = swayView(Uint16Array, swayLayout?.bucketOfByte, this.maxDecorations);
-        this._swayBucketFreq = swayView(Float32Array, swayLayout?.bucketFreqByte, this.maxDecorations);
-        // A sentinel no real frequency can equal, so the first read always misses.
-        this._swayBucketFreq.fill(-1);
-        // The bucket count the cache was populated for; k can be reconfigured.
-        this._swayBucketCacheK = this._swayBuckets;
-      }
       if (swayLayout) {
         kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout).then((sway) => {
           this._swayWasm = sway;
@@ -888,8 +854,6 @@ class ParticleWorker extends AbstractWorker {
       // console.log(`[PARTICLE WORKER] Navigation initialized: ${this.gridWidth}x${this.gridHeight} grid`);
     }
 
-    // Sway decimation config
-    this.swayDecimation = data.config?.decoration?.swayDecimation ?? DECORATION_DEFAULTS.swayDecimation;
     this.cellSleeping = data.config?.spatial?.cellSleeping === true;
 
     // Screen visibility config
@@ -969,13 +933,8 @@ class ParticleWorker extends AbstractWorker {
       this.decalStampTimeThisFrame += performance.now() - startTime;
     }
 
-    // Update decoration sway (with decimation)
-    this._swayFrameCounter++;
-    if (this._swayFrameCounter >= this.swayDecimation) {
-      const stepDt = deltaTime * this.swayDecimation;
-      this._swayFrameCounter = 0;
-      this.updateDecorationSway(stepDt);
-    }
+    // Update decoration sway
+    this.updateDecorationSway(deltaTime);
 
     // Process navigation requests
     this.processNavigationRequests();
@@ -1043,7 +1002,9 @@ class ParticleWorker extends AbstractWorker {
         snap[row] = slot;
         snapPos[slot] = row;
         if (cellOf[slot] < 0) this._addOutsideDecoration(slot);
-        if (swaying && sway[slot] !== SWAY_OFF) this._addSwayingDecoration(slot);
+        if (swaying && sway[slot] !== SWAY_OFF && !(this._decoOnGpu && decorationOnGpu(slot, (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0))) {
+          this._addSwayingDecoration(slot);
+        }
         if (attached && parentEntityIndex[slot] !== noParent) {
           this._attachedDecorationSnapshot[this._attachedDecorationSnapshotCount++] = slot;
         }
@@ -1454,9 +1415,16 @@ class ParticleWorker extends AbstractWorker {
     const ctl = this.visibleDecorationsCtl;
     const copy = ctl.length === 0 ? -1 : backPublishedList(ctl);
     if (copy >= 0) this.visibleDecorationsData = this.visibleDecorationsCopies[copy];
+    // E-203: the GPU draws every world decoration but the attached ones: only those are tested.
+    if (this._gpuDrawsAllButAttached()) {
+      this._updateAttachedDecorationScreen();
+      if (copy >= 0) publishList(ctl, copy);
+      return;
+    }
     // E-335: through the decoration grid where it can (the same list and flags); the full test otherwise.
     if (this._updateDecorationScreenGrid()) {
-      if (copy >= 0) publishList(ctl, copy);
+      if (this._decoOnGpu) this._dropGpuDecorations();
+    if (copy >= 0) publishList(ctl, copy);
       return;
     }
     const activeCount = this._activeDecorationSnapshotCount;
@@ -1466,10 +1434,79 @@ class ParticleWorker extends AbstractWorker {
     } else {
       this.updateDecorationScreenVisibility();
     }
+    if (this._decoOnGpu) this._dropGpuDecorations();
     if (copy >= 0) publishList(ctl, copy);
     if (DecorationSpatial.head !== null) this._rememberDecorationScreen();
     this._decorationScreenProbe = (this._decorationScreenProbe + 1) & 15;
     if (this._decorationScreenProbe === 0) this._sampleDecorationScreenFlips();
+  }
+
+  /**
+   * E-203: whether the renderer draws every decoration from its copy on the GPU but the attached ones: no layer the
+   * decorations may be on is drawn elsewhere.
+   */
+  _gpuDrawsAllButAttached() {
+    return this._decoOnGpu && ((Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0) === 0;
+  }
+
+  /**
+   * E-203: the screen test over the attached decorations alone (the rest are the GPU's), as updateDecorationScreenVisibility
+   * tests them, in the snapshot's order. The grid's last-test flags are not kept: the next grid test runs whole.
+   */
+  _updateAttachedDecorationScreen() {
+    const visibleData = this.visibleDecorationsData;
+    if (!visibleData) return;
+    this._decoPrevKnown = false;
+    const list = this._attachedDecorationSnapshot;
+    const n = this._attachedDecorationSnapshotCount;
+    const bounds = n === 0 || !this.cameraData || !DecorationComponent.active ? null : this._decorationCameraBounds();
+    if (bounds === null || bounds === undefined) {
+      visibleData[0] = 0;
+      return;
+    }
+    const x = DecorationComponent.x;
+    const y = DecorationComponent.y;
+    const active = DecorationComponent.active;
+    const isItOnScreen = DecorationComponent.isItOnScreen;
+    const camZoom = bounds.zoom;
+    const cameraOffsetX = bounds.cameraOffsetX;
+    const cameraOffsetY = bounds.cameraOffsetY;
+    const minX = bounds.minX;
+    const maxX = bounds.maxX;
+    const minY = bounds.minY;
+    const maxY = bounds.maxY;
+    let visibleCount = 0;
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      if (!active[i]) continue;
+      const sx = x[i] * camZoom - cameraOffsetX;
+      const sy = y[i] * camZoom - cameraOffsetY;
+      if (sx > minX && sx < maxX && sy > minY && sy < maxY) {
+        isItOnScreen[i] = 1;
+        visibleData[1 + visibleCount] = i;
+        visibleCount++;
+      } else {
+        isItOnScreen[i] = 0;
+      }
+    }
+    visibleData[0] = visibleCount;
+  }
+
+  /**
+   * E-203: the decorations the renderer draws from its copy on the GPU taken out of the visible list the test wrote
+   * (pre-render collects and emits the rest), in its order.
+   */
+  _dropGpuDecorations() {
+    const list = this.visibleDecorationsData;
+    if (!list) return;
+    const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+    const n = list[0];
+    let m = 0;
+    for (let k = 1; k <= n; k++) {
+      const i = list[k];
+      if (!decorationOnGpu(i, elsewhere)) list[++m] = i;
+    }
+    list[0] = m;
   }
 
   /**
@@ -1700,9 +1737,8 @@ class ParticleWorker extends AbstractWorker {
   // ========================================
 
   /**
-   * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: on the
-   * frequency grid (particle.swayFrequencyBuckets > 1) _updateDecorationSwayBuckets, else sway_free_f32x4, every
-   * decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
+   * The decorations' sway (W22, close-out group B), in decorationSway.wasm on the render-queue memory: sway_free_f32x4,
+   * every decoration's own sine in the kernel. Parented decorations sway in resolveAttachedDecorations. A frame the kernel
    * cannot take does not sway, and the worker says why once (_swayRefused). The JS loops it replaced are
    * tests/reference/decorationSwayJs.mjs.
    * E-645: nothing sways while the zoom hides the decorations. They come back where they would be: a loop is a formula
@@ -1713,10 +1749,6 @@ class ParticleWorker extends AbstractWorker {
     const activeCount = this._activeDecorationSnapshotCount;
     if (activeCount === 0 || this._decorationsHidden()) return;
     const swayBaseAngle = this.accumulatedTime * SWAY_ANGLE_PER_MS;
-    if (this._swayBuckets > 1) {
-      this._updateDecorationSwayBuckets(deltaTime, swayBaseAngle);
-      return;
-    }
     if (!this._swayReady()) return;
     const bound = this._swayWasm;
     bound.free(bound.tableByte, this._swayKernelCount(), deltaTime, swayBaseAngle);
@@ -1736,15 +1768,19 @@ class ParticleWorker extends AbstractWorker {
     if (!swayingInMemory(this, this._swayWasm)) return this._activeDecorationSnapshotCount;
     const epoch = DecorationPool.swayEpoch();
     if (this._swayingCopy !== this._decoSnapshotCopies || epoch !== this._swayingEpoch || epoch < 0) {
-      const snap = this._activeDecorationSnapshot;
+      // E-203: the GPU sways the ones it draws from its copy; where that is all but the attached, only those are walked.
+      const attachedOnly = this._gpuDrawsAllButAttached();
+      const snap = attachedOnly ? this._attachedDecorationSnapshot : this._activeDecorationSnapshot;
       const out = this._swayingDecorations;
       const sway = DecorationComponent.sway;
-      const count = this._activeDecorationSnapshotCount;
+      const count = attachedOnly ? this._attachedDecorationSnapshotCount : this._activeDecorationSnapshotCount;
+      const onGpu = this._decoOnGpu && !attachedOnly;
+      const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
       let n = 0;
       for (let k = 0; k < count; k++) {
         const i = snap[k];
         out[n] = i;
-        n += sway[i] !== SWAY_OFF ? 1 : 0;
+        n += sway[i] !== SWAY_OFF && !(onGpu && decorationOnGpu(i, elsewhere)) ? 1 : 0;
       }
       // E-650: each one's place, for a list change that takes it out (_removeSwayingDecoration).
       const places = this._swayingPos;
@@ -1756,36 +1792,11 @@ class ParticleWorker extends AbstractWorker {
     return this._swayingCount;
   }
 
-  /**
-   * The sway on the frequency grid: this frame's per-bucket Math.sin / Math.cos and the cache reset, then
-   * sway_decorations_f32x4 (the bucket cache and the impulse step per decoration), then the Math.sin / Math.cos of the
-   * decorations it listed (an impulse's sine, an angle of 0.08 rad or more), finished in C too.
-   */
-  _updateDecorationSwayBuckets(deltaTime, swayBaseAngle) {
-    const k = this._swayBuckets;
-    const sA = this._bucketSin;
-    const cA = this._bucketCos;
-    for (let b = 0; b < k; b++) {
-      const a = swayBaseAngle * swayFrequencyForBucket(b, k);
-      sA[b] = Math.sin(a);
-      cA[b] = Math.cos(a);
-    }
-    // A reconfigured bucket count invalidates every cached bucket at once.
-    if (this._swayBucketCacheK !== k) {
-      this._swayBucketCacheK = k;
-      this._swayBucketFreq.fill(-1);
-    }
-    if (!this._swayReady()) return;
-    const bound = this._swayWasm;
-    const n = bound.sway(bound.tableByte, this._swayKernelCount(), k, deltaTime);
-    if (n > 0) bound.finishTrig(bound.tableByte, n, bound.trigIndexMask, bound.trigImpulse);
-  }
-
-  /** W22. The scene's sway regions when they fit this worker's decorations and grid, else null (no sway). */
+  /** W22. The scene's sway regions when they fit this worker's decorations, else null (no sway). */
   _swayRegions(data) {
     const s = data.renderQueueLayout?.sway;
     if (!s || !data.renderQueueMemory) return null;
-    if (s.decorations !== this.maxDecorations || s.buckets !== this._swayBuckets) return null;
+    if (s.decorations !== this.maxDecorations) return null;
     // The kernel reads DecorationComponent where the scene bound it: the memory's decorations block.
     const rotC = DecorationComponent.rotC;
     if (!rotC || rotC.buffer !== data.renderQueueMemory.buffer) return null;

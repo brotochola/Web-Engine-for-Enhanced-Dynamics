@@ -18,7 +18,7 @@ Holder.components = [SpriteRenderer];
 
 /**
  * @param {{ entities?: number, staggeredUpdates?: boolean, decorations?: number, bullets?: number, wasm?: object, maxAttached?: number,
- *   swayBuckets?: number, world?: [number, number], cellSize?: number, physics?: boolean }} [opts]
+ *   world?: [number, number], cellSize?: number, physics?: boolean }} [opts]
  */
 export function buildPoolScene(opts = {}) {
   const log = console.log;
@@ -42,8 +42,8 @@ export function buildPoolScene(opts = {}) {
         worldHeight,
         canvasWidth: 1920,
         canvasHeight: 1080,
-        particle: { maxParticles: 0, decals: false, swayFrequencyBuckets: opts.swayBuckets ?? 0 },
-        decoration: { maxDecorations: opts.decorations ?? 0, maxAttachedDecorationsPerEntity: opts.maxAttached ?? 0, swayDecimation: 1 },
+        particle: { maxParticles: 0, decals: false },
+        decoration: { maxDecorations: opts.decorations ?? 0, maxAttachedDecorationsPerEntity: opts.maxAttached ?? 0 },
         bullet: { maxBullets: opts.bullets ?? 0, maxImpactsPerFrame: 64 },
         physics: { maxJoints: 0, ...(noPhysics ? { enabled: false } : null) },
         spatial: { cellSize: opts.cellSize ?? 128, maxNeighbors: 8, maxEntitiesPerCell: 8, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },

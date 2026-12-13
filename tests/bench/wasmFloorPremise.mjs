@@ -3,13 +3,10 @@
  * E-76 Q3 premise: each candidate loop against its memory floor (E-18's stripped-loop method), and
  * a calibration of that method on the one loop whose WASM answer is known. One case per process.
  *
- *   node tests/bench/wasmFloorPremise.mjs --case sway [--order sequential|shuffled]
  *   node tests/bench/wasmFloorPremise.mjs --case stamp
  *   node tests/bench/wasmFloorPremise.mjs --case gather
  *   node --allow-natives-syntax tests/bench/wasmFloorPremise.mjs --case publish
  *
- * sway    W22: the JS _updateDecorationSwayBuckets (tests/reference; real worker, 20 000 decorations) against
- *         the same loop with its float maths replaced by XOR of the loaded words, same stores.
  * stamp   W23: the shipped stampLightRange (Predator fixture) against a copy of its grid walk and
  *         range filter, and that copy against two floors (loads only; loads and every item stored).
  * gather  W5: the shipped findNeighborsForOwnedEntities against a patched copy that keeps every
@@ -25,68 +22,7 @@
 import { parseArgs } from './microbenchHelpers.mjs';
 
 const args = parseArgs();
-const which = String(args.case || 'sway');
-
-async function swayCase() {
-  // Q3 for W22: the JS ParticleWorker._updateDecorationSwayBuckets (tests/reference) against its memory floor:
-  // the same loop, the same loads and the same two stores, with the float maths replaced by XOR of
-  // the loaded words (through Uint32Array aliases of the same bytes). Real worker, 20 000 decorations.
-  const { DecorationComponent } = await import('../../src/components/decorationComponent.js');
-  const { mulberry32, warmNormalCompile } = await import('./microbenchHelpers.mjs');
-  const { initWorker, loadWorker } = await import('./workerHarness.mjs');
-  const { abab, machineState } = await import('./wasmKernelHelpers.mjs');
-  const { swayBucketsJs, updateDecorationSwayJs } = await import('../reference/decorationSwayJs.mjs');
-  const n = Number(args.n ?? 20000), K = 100;
-  const order = String(args.order || 'sequential');
-  const worker = await loadWorker('particleWorker.js', 'particleWorker');
-  const sab = new SharedArrayBuffer(DecorationComponent.getBufferSize(n));
-  await initWorker(worker, { config: { particle: { swayFrequencyBuckets: K }, decoration: { maxDecorations: n } }, globalEntityCount: 16, buffers: { componentData: { DecorationComponent: sab } }, extra: { maxDecorations: n } });
-  const rng = mulberry32(0x5ea71e);
-  const snap = worker._activeDecorationSnapshot;
-  const ids = Array.from({ length: n }, (_, i) => i);
-  if (order === 'shuffled') for (let i = n - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [ids[i], ids[j]] = [ids[j], ids[i]]; }
-  for (let i = 0; i < n; i++) {
-    snap[i] = ids[i];
-    DecorationComponent.active[i] = 1; DecorationComponent.sway[i] = 1; DecorationComponent.isItOnScreen[i] = 1;
-    DecorationComponent.parentEntityIndex[i] = worker._noParent;
-    DecorationComponent.baseRotC[i] = 1; DecorationComponent.baseRotS[i] = 0;
-    DecorationComponent.swayAmplitude[i] = 0.05 + rng() * 0.03;
-    DecorationComponent.swayFrequency[i] = 1 + (i % K) * (2 / (K - 1));
-  }
-  worker._activeDecorationSnapshotCount = n;
-  worker.accumulatedTime = 1000;
-  updateDecorationSwayJs(worker, 16.67); // fills the phase tables and the bucket cache
-
-  const u32 = (a) => new Uint32Array(a.buffer, a.byteOffset, a.length);
-  const D = DecorationComponent;
-  const A = { rotC: u32(D.rotC), rotS: u32(D.rotS), bc: u32(D.baseRotC), bs: u32(D.baseRotS), f: u32(D.swayFrequency), amp: u32(D.swayAmplitude), pc: u32(worker._phaseCos), ps: u32(worker._phaseSin), sA: u32(worker._bucketSin), cA: u32(worker._bucketCos), bf: u32(worker._swayBucketFreq) };
-  function swayFloor(w, count) {
-    const activeData = w._activeDecorationSnapshot, active = D.active, sway = D.sway, parent = D.parentEntityIndex, onScreen = D.isItOnScreen;
-    const bucketOf = w._swayBucketOf, noParent = w._noParent;
-    const { rotC, rotS, bc, bs, f, amp, pc, ps, sA, cA, bf } = A;
-    for (let idx = 0; idx < count; idx++) {
-      const i = activeData[idx];
-      if (!active[i]) continue;
-      if (parent[i] !== noParent) continue;
-      if (!onScreen[i]) continue;
-      if (sway[i] === 0) continue;
-      const b = bucketOf[i];
-      const x = f[i] ^ bf[i] ^ pc[i] ^ ps[i] ^ amp[i] ^ sA[b] ^ cA[b];
-      rotC[i] = bc[i] ^ x;
-      rotS[i] = bs[i] ^ x;
-    }
-  }
-  let t = 1000;
-  const shipped = (count) => { t += 16.67; worker._activeDecorationSnapshotCount = count; swayBucketsJs(worker, 16.67, t * 0.002); };
-  const floor = (count) => swayFloor(worker, count);
-  warmNormalCompile(() => shipped(64));
-  warmNormalCompile(() => floor(64));
-  worker._activeDecorationSnapshotCount = n;
-  const r = abab({ shipped: () => shipped(n), floor: () => floor(n) }, { rounds: 9, label: `sway ${order} n=${n}` });
-  const ratio = r.cases.floor.opsPerSec / r.cases.shipped.opsPerSec;
-  console.log(`shipped/floor time ratio ${ratio.toFixed(3)} (screened, floor, if <= ~1.2) | power ${machineState().power}`);
-
-}
+const which = String(args.case || 'stamp');
 
 async function stampCase() {
   // Q3 for W23: the share of stampLightRange that is its gather loop, and that loop against its
@@ -270,6 +206,6 @@ async function publishCase() {
 
 }
 
-const cases = { sway: swayCase, stamp: stampCase, gather: gatherCase, publish: publishCase };
+const cases = { stamp: stampCase, gather: gatherCase, publish: publishCase };
 if (!cases[which]) throw new Error(`unknown case ${which}`);
 await cases[which]();
