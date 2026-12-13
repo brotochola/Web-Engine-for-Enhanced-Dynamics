@@ -10,7 +10,7 @@
 //   litWindows.js     the windows at dusk; standardObjects.js the objects' index, as the classes need it
 //
 // URL: ?hour=17.5, ?dayMinutes=8 (0 stops the clock), ?people=5000 (default 5000, 2000 on 4 logical cores or fewer),
-// ?resolution=0.5, ?backend=webgpu, ?floorCache=0
+// ?resolution=0.5, ?backend=webgpu, ?relief=0 (the floor lit flat: no kerb shadows, no cobbles in relief), ?floorCache=0
 // (paint the floor every frame), ?still=1 (cars and people stopped where they are born, the panel's C and P: two loads
 // show the same street), ?pan=40 (the camera drifts right by itself, world px a second).
 // The camera is WeedJS's free camera (WASD or the arrows, the wheel toward the pointer; the barrio always fills the screen), plus
@@ -69,6 +69,12 @@ const STILL = WEED.params?.get('still') === '1';
  * the sun and every lamp over the faces' heights. `?selfShadow=0` turns it off, to weigh it.
  */
 const SELF_SHADOW = WEED.params?.get('selfShadow') !== '0';
+/**
+ * The floor's relief for the light (DX-CURBS, floorNormal.frag): the kerbs' shadow strip from the sun, the kerb's face and
+ * the cobbles lit by the sun and the lamps. `?relief=0` leaves it out (no normalFragment: the floor lit flat, as before);
+ * the panel's R turns it off and on while the scene runs.
+ */
+const RELIEF = WEED.params?.get('relief') !== '0';
 /**
  * The light (its shadow maps and its pass) computed every second frame, the rest every frame (lighting.updateInterval,
  * N-508). `?lightInterval=1` computes it every frame, to weigh what the interval saves and see what it shows;
@@ -273,6 +279,7 @@ export class BuenosAiresScene extends Scene {
         zIndex: 0.5,
         shader: {
           fragment: { webgl: '/demos/buenosAiresScene/floor.frag', webgpu: '/demos/buenosAiresScene/floor.wgsl' },
+          ...(RELIEF ? { normalFragment: { webgl: '/demos/buenosAiresScene/floorNormal.frag', webgpu: '/demos/buenosAiresScene/floorNormal.wgsl' } } : {}),
           cache: FLOOR_CACHE,
           worldRect: { width: META.WW, height: META.WH },
           textures: [
@@ -289,6 +296,9 @@ export class BuenosAiresScene extends Scene {
             // The roundabout (Parque Chas has one): its centre, its island's and its road's radius, in metres.
             uRX: f32(ROUNDABOUT ? ROUNDABOUT.mx : 0), uRY: f32(ROUNDABOUT ? ROUNDABOUT.my : 0),
             uRI: f32(ROUNDABOUT ? ROUNDABOUT.ri : 0), uRE: f32(ROUNDABOUT ? ROUNDABOUT.re : 0),
+            // DX-CURBS, floorNormal.frag only: relief on (the panel's R), towards the sun in the floor's metres and how
+            // much of the kerbs' shadow shows (updateKerbSun).
+            uRelief: f32(1), uSunX: f32(0), uSunY: f32(0), uSunZ: f32(1), uKerbSun: f32(0),
           },
         },
       },
@@ -344,6 +354,10 @@ export class BuenosAiresScene extends Scene {
   panel = null;
   paused = DAY_MINUTES <= 0;
   nightOn = false;
+  /** The floor's relief shown (the panel's R; RELIEF loads it). */
+  reliefOn = RELIEF;
+  /** The kerbs' sun as last sent to the floor (updateKerbSun): x, y, z towards the sun, the shadow's strength. */
+  kerbSun = new Float64Array([NaN, NaN, NaN, NaN]);
   people = 0;
   cars = 0;
   nextReadout = 0;
@@ -495,6 +509,7 @@ export class BuenosAiresScene extends Scene {
       { key: 'c', keyName: 'C', label: 'Cars', note: 'stopped where they are, to look at one', press: () => this.toggleSwitch(OFF.CARS) },
       { key: 'p', keyName: 'P', label: 'People', note: 'stopped where they are', press: () => this.toggleSwitch(OFF.PEOPLE) },
       { key: 'q', keyName: 'Q', label: 'Light resolution', note: 'lighting.resolution: 0.25, 0.5 or 1 (reloads)', press: () => this.nextResolution() },
+      ...(RELIEF ? [{ key: 'r', keyName: 'R', label: 'Floor relief', note: 'the kerbs\' shadow and the cobbles lit in relief (?relief=0 leaves it out)', press: () => this.toggleRelief() }] : []),
     ]);
     this.showStates();
   }
@@ -510,6 +525,7 @@ export class BuenosAiresScene extends Scene {
     this.dragCamera(dtRatio);
     const now = performance.now();
     this.windows?.update(Sun.hour, now);
+    if (RELIEF) this.updateKerbSun();
     if (now >= this.nextReadout) {
       this.nextReadout = now + 250;
       this.showReadout();
@@ -535,6 +551,7 @@ export class BuenosAiresScene extends Scene {
     if (Keyboard.isPressed('c')) this.toggleSwitch(OFF.CARS);
     if (Keyboard.isPressed('p')) this.toggleSwitch(OFF.PEOPLE);
     if (Keyboard.isPressed('q')) this.nextResolution();
+    if (RELIEF && Keyboard.isPressed('r')) this.toggleRelief();
     if (Keyboard.isPressed('h')) this.panel.toggle();
     if (Keyboard.z) Sun.setTimeOfDay((Sun.hour + 24 - SCRUB_HOURS * dtRatio) % 24);
     if (Keyboard.x) Sun.setTimeOfDay((Sun.hour + SCRUB_HOURS * dtRatio) % 24);
@@ -588,6 +605,38 @@ export class BuenosAiresScene extends Scene {
     Sun.setTimeOfDay(HOURS.find((h) => h > hour + 0.1) ?? HOURS[0]);
   }
 
+  toggleRelief() {
+    this.reliefOn = !this.reliefOn;
+    Layer.get('floor').setUniform('uRelief', this.reliefOn ? 1 : 0);
+    this.showStates();
+  }
+
+  /**
+   * DX-CURBS: the sun as floorNormal.frag needs it for the kerbs' shadow: towards the sun in the floor's metres (x, y up,
+   * z) and how much of the shadow shows (0 at Sun.intensity 0.05, whole from 0.2: the sun's own term fades it after). Sent only
+   * when it moved past a step (1/256 of the direction, 1/32 of the strength), since a new uniform redraws the floor's
+   * normals: about once a second on the 8-minute day, never with the clock stopped.
+   */
+  updateKerbSun() {
+    const e = (Sun.elevation * Math.PI) / 180;
+    // Sun.shadowDir is the shadows' direction on the screen, where the floor is drawn META.SYN tall and y points down.
+    const dx = -Sun.shadowDirX;
+    const dy = Sun.shadowDirY / META.SYN;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    const q = (v, step) => Math.round(v * step) / step;
+    const x = q((dx / len) * Math.cos(e), 256);
+    const y = q((dy / len) * Math.cos(e), 256);
+    const z = q(Math.sin(e), 256);
+    const strength = q(Math.max(0, Math.min(1, (Sun.intensity - 0.05) / 0.15)), 32);
+    const last = this.kerbSun;
+    if (x === last[0] && y === last[1] && z === last[2] && strength === last[3]) return;
+    last[0] = x;
+    last[1] = y;
+    last[2] = z;
+    last[3] = strength;
+    Layer.get('floor').setUniform('uSunX', x).setUniform('uSunY', y).setUniform('uSunZ', z).setUniform('uKerbSun', strength);
+  }
+
   toggleNight() {
     this.nightOn = !this.nightOn;
     Sun.nightIntensity = this.nightOn ? NIGHT_LIGHT : 0;
@@ -614,6 +663,7 @@ export class BuenosAiresScene extends Scene {
     panel.show('c', off(OFF.CARS) ? 'stopped' : 'driving');
     panel.show('p', off(OFF.PEOPLE) ? 'stopped' : 'walking');
     panel.show('q', String(RESOLUTION));
+    if (RELIEF) panel.show('r', this.reliefOn ? 'on' : 'off');
   }
 
   showReadout() {
