@@ -196,6 +196,13 @@ export interface GameEngineConfig {
   /** Keep presenting to the canvas while the document is hidden. Default false. */
   presentWhenHidden?: boolean;
   /**
+   * A scene change keeps the engine's spatial, logic, particle and pre-render workers (their code, compiled modules
+   * and kernels) and configures them for the next scene, instead of starting new ones. Default true. The engine resets
+   * its own state; module-level state of the game's own files stays, in the workers as on the page. false: every
+   * scene starts new workers.
+   */
+  keepWorkers?: boolean;
+  /**
    * URL of the service worker that makes the page cross-origin isolated (SharedArrayBuffer) on
    * hosts that cannot send COOP/COEP, resolved against the page. Default 'weed-sw.js', next to the
    * page, with a bundle; '/weed-sw.js', the site root, when the engine runs from source (its
@@ -2446,6 +2453,8 @@ export declare class GameEngine {
   preventDefaultKeys: boolean;
   injectStyles: boolean;
   presentWhenHidden: boolean;
+  /** Whether a scene change keeps the engine workers (GameEngineConfig.keepWorkers). */
+  keepWorkers: boolean;
   /** The element the canvas fills (config.container); null when it covers the window. */
   container: HTMLElement | null;
   canvasWidth: number;

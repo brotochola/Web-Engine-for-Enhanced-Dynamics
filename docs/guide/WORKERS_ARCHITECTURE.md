@@ -597,9 +597,13 @@ Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. Pre-render is
 
 ## Scene and Engine Teardown
 
-**Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates all workers, runs `teardownSceneSharedState()` (`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the particle-worker MessageChannel port), and `_releaseBootAssets()` (closes transferred `ImageBitmap`s and drops atlas references). `SoundManager.reset()` clears audio slots but keeps the `AudioContext` open.
+**Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers (on a scene change with
+`keepWorkers`, the default, the spatial, logic, particle and pre-render workers are reset instead and wait in the
+engine's pool, `core/workerPool.js`, for the next scene's boot: `AbstractWorker._resetForNextScene` releases the scene,
+clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs) and the
+names the scene put on the worker global, and a new instance of the worker class takes the global's messages), runs `teardownSceneSharedState()` (`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the particle-worker MessageChannel port), and `_releaseBootAssets()` (closes transferred `ImageBitmap`s and drops atlas references). `SoundManager.reset()` clears audio slots but keeps the `AudioContext` open.
 
-**`GameEngine.destroy()`**: destroys the active scene, then `SoundManager.dispose()` (closes `AudioContext`, disconnects worklet), removes the canvas.
+**`GameEngine.destroy()`**: destroys the active scene, terminates the workers kept in the pool, then `SoundManager.dispose()` (closes `AudioContext`, disconnects worklet), removes the canvas.
 
 Worker script URLs use a single per-page cache-bust token (`WORKER_CACHE_BUST` in `sceneWorkerBootstrap.js`) so scene cycles within one session reuse compiled worker modules.
 

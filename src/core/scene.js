@@ -2,6 +2,7 @@
 // Handles workers, SharedArrayBuffers, entity registration, and scene lifecycle
 // GameEngine owns canvas / page lifecycle; Scene owns the running world.
 
+import { resetWorkerForPool } from './workerPool.js';
 import { noteEntityType } from './entityTypes.js';
 import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
@@ -386,6 +387,16 @@ class Scene extends SceneCore {
     this.box2dBlock = null;
 
     // Workers
+    // SST-9: the scene reached its start (_runLifecycle): only then are its workers kept for the next scene.
+    this._lifecycleDone = false;
+    /** SST-9: how many of this scene's workers a scene change kept (GameEngine keepWorkers), 0 when all were made. */
+    this.workersKept = 0;
+    /**
+     * SST-9: the engine's worker pool when a scene change keeps the workers (GameEngine sets it before destroy(), which
+     * a game's scene may override without passing anything on); null otherwise.
+     * @type {import('./workerPool.js').WorkerPool|null}
+     */
+    this._workerPoolOnDestroy = null;
     this.workers = {
       spatialWorkers: [], // Multiple spatial workers for parallel neighbor detection
       logicWorkers: [],
@@ -1428,6 +1439,7 @@ class Scene extends SceneCore {
     }
     loadMark('start');
     this._takeMainLoadMarks();
+    this._lifecycleDone = true;
   }
 
   /**
@@ -2959,6 +2971,10 @@ class Scene extends SceneCore {
     }
     GameObject.scene = null;
 
+    // SST-9: a scene change with GameEngine keepWorkers: the workers it keeps reset and wait in the engine's pool.
+    const pool = this._workerPoolOnDestroy;
+    this._workerPoolOnDestroy = null;
+    if (pool !== null && this._lifecycleDone && !this._workersKilled) await this._giveWorkersToPool(pool);
     this.killWorkers();
 
     // The page's state ends with the scene, whether or not its init ran (SST-14: the module loads here if it did not).
@@ -2967,6 +2983,34 @@ class Scene extends SceneCore {
     this._releaseBootAssets();
 
     debugWorkerLog(`✅ Scene ${this.constructor.name}: Destroyed!`);
+  }
+
+  /**
+   * SST-9: the workers a scene change keeps (workerPool.js KEPT_WORKER_SCRIPTS) reset for the next scene and go to
+   * `pool`; one that does not reset in time is terminated. They leave this scene's lists, so killWorkers ends the rest.
+   * @param {import('./workerPool.js').WorkerPool} pool
+   */
+  async _giveWorkersToPool(pool) {
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+    const w = this.workers;
+    const kept = [];
+    for (const worker of w.spatialWorkers) kept.push(['spatialWorker', worker]);
+    for (const worker of w.logicWorkers) kept.push(['logicWorker', worker]);
+    if (w.particle) kept.push(['particleWorker', w.particle]);
+    for (const worker of w.preRenderWorkers) kept.push(['preRenderWorker', worker]);
+    w.spatialWorkers = [];
+    w.logicWorkers = [];
+    w.particle = null;
+    w.preRenderWorkers = [];
+    const reset = await Promise.all(kept.map(([, worker]) => resetWorkerForPool(worker)));
+    for (let i = 0; i < kept.length; i++) {
+      const [script, worker] = kept[i];
+      if (reset[i]) pool.give(script, worker);
+      else worker.terminate();
+    }
   }
 
   /**

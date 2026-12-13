@@ -307,6 +307,8 @@ export const ENGINE_DEFAULTS = Object.freeze({
   resizeDebounceMs: 150,
   /** Keep presenting to the canvas while the document is hidden. Default off: skip swapchain present. */
   presentWhenHidden: false,
+  /** SST-9: keep the engine workers across scene changes (GameEngine keepWorkers); false starts new ones each scene. */
+  keepWorkers: true,
   // isolationServiceWorker has no fixed default: defaultIsolationServiceWorker() in
   // util/crossOriginIsolation.js (next to the page for bundles, the site root from source).
 });

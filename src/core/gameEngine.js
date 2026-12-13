@@ -30,6 +30,7 @@ import {
 import { isTypingTarget } from '../util/typingTarget.js';
 import { loadMark } from '../util/loadMarks.js';
 import { compileEngineWasm } from '../util/engineWasmPage.js';
+import { WorkerPool } from './workerPool.js';
 
 // N-301: how long a lost WebGL context may take to come back, and how soon a second loss after a restart is fatal.
 const GPU_RESTORE_WAIT_MS = 10000;
@@ -59,6 +60,11 @@ class GameEngine {
     this.preventContextMenu = config.preventContextMenu ?? ENGINE_DEFAULTS.preventContextMenu;
     this.preventDefaultKeys = config.preventDefaultKeys ?? ENGINE_DEFAULTS.preventDefaultKeys;
     this.presentWhenHidden = config.presentWhenHidden ?? ENGINE_DEFAULTS.presentWhenHidden;
+    // SST-9: a scene change keeps the engine workers (their code, compiled modules and kernels) for the next scene,
+    // which configures them again, instead of terminating them and starting new ones.
+    this.keepWorkers = config.keepWorkers ?? ENGINE_DEFAULTS.keepWorkers;
+    /** SST-9: the workers kept between two scenes (workerPool.js); empty while a scene runs. */
+    this._workerPool = new WorkerPool();
     // The element the canvas fills (an element or a selector); null: the canvas covers the window.
     this.container =
       typeof config.container === 'string'
@@ -314,6 +320,7 @@ class GameEngine {
     const scene = this.currentScene;
     this.currentScene = null;
     scene?.killWorkers();
+    this._workerPool.terminateAll();
   }
 
   _onDocumentHidden() {
@@ -529,6 +536,7 @@ class GameEngine {
       // Destroy current scene
       if (this.currentScene) {
         debugWorkerLog(`📤 Unloading scene: ${this.currentScene.constructor.name}`);
+        if (this.keepWorkers) this.currentScene._workerPoolOnDestroy = this._workerPool;
         await this.currentScene.destroy();
         this.currentScene = null;
 
@@ -830,6 +838,8 @@ class GameEngine {
       await this.currentScene.destroy();
       this.currentScene = null;
     }
+    // SST-9: workers kept for a scene that will not come (a load that failed after the last scene ended).
+    this._workerPool.terminateAll();
 
     // Full audio teardown (scene switches keep the AudioContext alive on purpose;
     // engine destruction is the only place it should be closed)
