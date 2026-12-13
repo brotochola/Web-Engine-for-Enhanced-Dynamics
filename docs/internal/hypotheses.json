@@ -17454,7 +17454,7 @@
     {
       "id": "E-333",
       "title": "persist_remember runs every frame in Predator though the persist path never hits (0 of 631 tries, R-1045): 2.4 % of pre-render at crowd 2.5",
-      "status": "parked",
+      "status": "kept",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "pre-render",
@@ -17471,7 +17471,8 @@
       "records": [
         "R-1100",
         "R-1102",
-        "R-2589"
+        "R-2589",
+        "R-2614"
       ]
     },
     {
@@ -54417,6 +54418,15 @@
       "title": "Checked on main: 2.8 % of landing's Pixi",
       "verdict": "note",
       "text": "Checked on main (landingScene backend=webgpu, CPU trace): snapshotComputePose (now customLayers.js) 75.9 ms, 2.8 % of Pixi's busy time, about 7 % of its non-wait time; the row's 6.8 % holds. Left parked: about 2.5 ms/s."
+    },
+    {
+      "id": "R-2614",
+      "date": "2026-12-12",
+      "time": "22:03",
+      "timeFrom": "recorded",
+      "title": "Persist rests after 8 misses: Predator's 2.9 % of pre-render gone",
+      "verdict": "kept",
+      "text": "Done on main: after 8 persist misses in a row the queue rests 60 frames, then two frames decide. CPU traces on this PC: Predator crowd=2.5 pre-render loses persist_remember 105.5 ms + persist_take_dirty 81.6 ms of the window (2.9 % of pre-render), busy 523 -> 516 ms/s; BunnyMark, where persist hits, unchanged (persist_plain 26.4 -> 25.9 %, busy 132 -> 131 ms/s). Traces only, no ABAB pair: the cost it removes is gone from the trace, and a 1-3 % pre-render change is below what a Predator pair can tell."
     }
   ],
   "leads": [
