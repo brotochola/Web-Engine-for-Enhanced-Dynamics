@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { MEASURES_DIR, compareKernels, compareScenes, listMeasures, measureOf } from '../../scripts/measures.mjs';
+import { MEASURES_DIR, compareKernels, compareScenes, listMeasures, measureOf, measureOfCurves } from '../../scripts/measures.mjs';
 
 function ciOut(jobs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-measures-'));
@@ -66,7 +66,8 @@ test('two measures are compared on the CPU models both saw', () => {
 test('the kept measures read, each with both sides\' revisions and its VMs\' CPUs', () => {
   for (const m of listMeasures()) {
     assert.match(m.file, /^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.json$/);
-    assert.match(`${m.a} ${m.b}`, /^[0-9a-f]{40} [0-9a-f]{40}$/, m.file);
+    // A one-sided measure (this PC's scaling curves) has no side a.
+    assert.match(`${m.a ?? 'none'} ${m.b}`, /^([0-9a-f]{40}|none) [0-9a-f]{40}$/, m.file);
     assert.ok(Object.values(m.vms).every((v) => v.cpu), m.file);
   }
   assert.ok(fs.existsSync(MEASURES_DIR));
@@ -89,4 +90,20 @@ test('a scene worker of a measure: its VMs\' own differences, whether they agree
     fs.rmSync(one, { recursive: true, force: true });
     fs.rmSync(two, { recursive: true, force: true });
   }
+});
+
+test('scaling curves kept as a one-sided measure: a scene a load, each worker once, and compared on side b only', () => {
+  const vm = { id: 'pc-1', machine: 'pc', cpu: 'Ryzen, GTX', threads: 16, node: 'v22', v8: '12' };
+  const curve = (ms) => ({ scene: 'S', knob: 'n', points: [
+    { load: 2000, entities: 2000, workers: [{ id: 'spatial', meanMs: 2 * ms, frames: 300 }, { id: 'logic', meanMs: null, frames: 0 }] },
+    { load: 1000, entities: 1000, workers: [{ id: 'spatial', meanMs: ms, frames: 301 }] },
+  ] });
+  const x = { file: 'x', ...measureOfCurves('x', 'd', 'f'.repeat(40), [curve(1)], vm) };
+  const y = { file: 'y', ...measureOfCurves('y', 'd', 'e'.repeat(40), [curve(1.5)], vm) };
+  assert.deepEqual(Object.keys(x.scenes), ['S n=1000', 'S n=2000']);
+  assert.deepEqual(x.scenes['S n=2000'], { query: 'n=2000', changed: null, workers: { spatial: { 'pc-1': { a: [], b: [2], framesA: [], framesB: [300] } } } });
+  assert.equal(x.a, null);
+  const rows = compareScenes(x, 'b', y, 'b');
+  assert.deepEqual(rows.map((r) => [r.scene, r.x, r.y]), [['S n=1000', 1, 1.5], ['S n=2000', 2, 3]]);
+  assert.deepEqual(compareScenes(x, 'a', y, 'b'), []);
 });

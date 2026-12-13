@@ -74,7 +74,7 @@ export function compareScenes(mx, sx, my, sy) {
       const kinds = new Set(Object.keys(wx).map((vm) => mx.vms[vm]?.machine));
       for (const machine of kinds) {
         const of = (m, w, side) => Object.entries(w).filter(([vm]) => m.vms[vm]?.machine === machine)
-          .map(([vm, v]) => ({ vm, ms: v[side].every((x) => x > 0) ? median(v[side]) : null, frames: Math.min(...v[side === 'a' ? 'framesA' : 'framesB'].map((f) => f ?? -1)) }))
+          .map(([vm, v]) => ({ vm, ms: v[side].length && v[side].every((x) => x > 0) ? median(v[side]) : null, frames: Math.min(...v[side === 'a' ? 'framesA' : 'framesB'].map((f) => f ?? -1)) }))
           .filter((v) => v.ms !== null);
         const vx = of(mx, wx, sx);
         const vy = of(my, wy, sy);

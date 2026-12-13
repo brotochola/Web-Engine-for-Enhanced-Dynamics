@@ -6,6 +6,7 @@
  * compared later.
  *
  *   node scripts/measures.mjs save <name> [--date 2026-11-25] [--from <dir with ci-out>]   a fetched measure:all kept
+ *   node scripts/measures.mjs save-curves <name> <curve.json>... --rev <sha> --cpu "<CPU, GPU>"   this PC's scaling curves
  *   node scripts/measures.mjs list                              (the page: npm run dev, then /docs/internal/measures.html)
  *   node scripts/measures.mjs compare <measure>[:a|:b] <measure>[:a|:b] [--bar 5] [--all]
  *
@@ -14,6 +15,7 @@
  * within 5 %, so a difference under 10 % is the machines', not the engine's. The table says which CPUs it has.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,6 +69,25 @@ export function measureOf(name, date, dir, numbers) {
   return out;
 }
 
+/**
+ * A measure from scaling curves on one machine (runScalingCurve.mjs --json, E-224): one side only, `b` at `rev`; a scene a
+ * load ("<scene> <knob>=<load>"), each worker's ms a frame and its frames as that VM's single run. `vm`: { id, machine, cpu,
+ * threads, node, v8 }. Pure.
+ */
+export function measureOfCurves(name, date, rev, curves, vm) {
+  const out = { name, date, a: null, b: rev, mode: 'window', exact: null, vms: { [vm.id]: { machine: vm.machine, cpu: vm.cpu, threads: vm.threads, node: vm.node, v8: vm.v8, started: date } }, kernels: {}, scenes: {} };
+  for (const c of curves) {
+    for (const p of [...c.points].sort((x, y) => x.load - y.load)) {
+      const s = (out.scenes[`${c.scene} ${c.knob}=${p.load}`] = { query: `${c.knob}=${p.load}`, changed: null, workers: {} });
+      for (const w of p.workers) {
+        if (!Number.isFinite(w.meanMs)) continue;
+        s.workers[w.id] = { [vm.id]: { a: [], b: [short(w.meanMs)], framesA: [], framesB: [w.frames ?? null] } };
+      }
+    }
+  }
+  return out;
+}
+
 /** One line a VM's values, so the files' diffs stay small; keys sorted by how they came. */
 function textOf(m) {
   const lines = (o, pad) => Object.entries(o).map(([k, v]) => `${pad}${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n');
@@ -109,6 +130,18 @@ function main() {
     fs.writeFileSync(file, textOf(m));
     writeIndex();
     console.log(`${file}: ${Object.keys(m.vms).length} VMs, ${Object.keys(m.kernels).length} kernels, ${Object.keys(m.scenes).length} scenes, ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
+  } else if (cmd === 'save-curves') {
+    // save-curves <name> <curve.json>... --rev <sha> --cpu "<CPU, GPU (browser, window)>" [--date d]: this PC's own curves.
+    const name = rest[0];
+    const files = rest.slice(1).filter((f, i, all) => !f.startsWith('--') && !all[i - 1]?.startsWith('--'));
+    const date = opt('--date') ?? new Date().toLocaleDateString('sv');
+    const vm = { id: 'pc-1', machine: 'pc', cpu: opt('--cpu') ?? os.cpus()[0]?.model?.trim(), threads: os.cpus().length, node: process.version, v8: process.versions.v8 };
+    const m = measureOfCurves(name, date, opt('--rev'), files.map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))), vm);
+    fs.mkdirSync(MEASURES_DIR, { recursive: true });
+    const file = path.join(MEASURES_DIR, `${date}-${name}.json`);
+    fs.writeFileSync(file, textOf(m));
+    writeIndex();
+    console.log(`${file}: ${files.length} curves, ${Object.keys(m.scenes).length} scene loads, ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
   } else if (cmd === 'list') {
     for (const m of listMeasures()) {
       console.log(`${m.file.padEnd(52)} ${(m.a ?? '').slice(0, 8)} ${(m.b ?? '').slice(0, 8)}  ${Object.keys(m.kernels).length} kernels, ${Object.keys(m.scenes).length} scenes, ${Object.keys(m.vms).length} VMs`);
@@ -129,7 +162,7 @@ function main() {
       console.log(`${pct(o.log).padStart(9)}  ${o.key}  [${o.list.map((r) => `${pct(r.log)} ${r.cpu}`).slice(0, 5).join('; ')}]`);
     }
   } else {
-    console.log('usage: measures.mjs save <name> | list | compare <measure>[:a|:b] <measure>[:a|:b]');
+    console.log('usage: measures.mjs save <name> | save-curves <name> <curve.json>... | list | compare <measure>[:a|:b] <measure>[:a|:b]');
     process.exitCode = 1;
   }
 }
