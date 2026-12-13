@@ -29525,7 +29525,7 @@
       "id": "N-570",
       "kind": "feature",
       "area": "assets",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "The camera an isometric picture was drawn for, read from its square front corner (floor scale = sqrt of the two bottom edges' slopes), to warn when artCamera does not match",
       "aliases": [
@@ -29535,8 +29535,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-570"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2642"
+      ],
+      "result": "Built: the demo's pictures read 0.736, 0.498, 0.540; boxes within 6 %; a sheet more than 15 % off its camera warns once with the number",
       "statusText": "Filed 2026-12-10. The engine does not detect the angle: artCamera or the scene's camera says it. By hand on three pictures: 0.736 against 0.736, 0.505 against 0.5, 0.543 against 0.577 (bays on its front). docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 5.",
       "next": "Wait for the owner's word. Low priority; needs nothing else."
     },
@@ -54632,6 +54634,19 @@
       "commits": [
         "839ffe76",
         "78157848"
+      ]
+    },
+    {
+      "id": "R-2642",
+      "date": "2026-12-13",
+      "time": "02:25",
+      "timeFrom": "recorded",
+      "title": "The camera a picture was drawn for, read from its square front corner, warns at load",
+      "verdict": "kept",
+      "text": "N-570 built: floorScaleFromCorner reads the floorScaleY an isometric picture was drawn for from its inferred footprint's square front corner (sqrt of its two floor edges' screen slopes; independent of the camera the footprint was read with), and an isometricPrism sheet warns once at load when the median over its frames is more than 15 % (ART_CAMERA_SLACK) from the camera it is read with, naming the number read and the artCamera to write. Node: the demo's pictures read 0.736, 0.498, 0.540 (by hand 0.736, 0.505, 0.543; their artCameras 0.736, 0.5, 0.577, so all silent); boxes drawn with floorScaleY 0.3, 0.5, 0.577, 0.736 turned 10 to 80 degrees read within 6 %; 2:1 art in a barn-camera scene warns \"about 0.50\", the same with its artCamera or in a 2:1 scene is silent. Load time only. Kept.",
+      "commits": [
+        "015f95eeb",
+        "b04d6764f"
       ]
     }
   ],
