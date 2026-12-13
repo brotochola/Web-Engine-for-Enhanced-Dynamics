@@ -283,6 +283,9 @@ import {
 // This enables OffscreenCanvas and WebGL support in web workers
 DOMAdapter.set(WebWorkerAdapter);
 
+// E-198 / E-563 step 0: the most frames a run of queue-wait timeouts turns the waits off for.
+const QUEUE_WAIT_OFF_MAX = 120;
+
 // Create PIXI-like namespace for compatibility with existing code patterns
 const PIXI = Object.freeze({
   Application,
@@ -478,6 +481,8 @@ class PixiRenderer extends AbstractWorker {
     // timeout, its own step without the wait (an average), and the wall time between its frames (an average).
     this._queueWait = false;
     this._queueWaitOffUntil = 0;
+    // E-563 step 0: the frames the last timeout turned the waits off for (0 after a wait that did not time out).
+    this._queueWaitBackoff = 0;
     this._queueWaitStepMs = NaN;
     this._queueWaitPeriodMs = NaN;
     this._queueWaitLastStart = NaN;
@@ -2259,7 +2264,9 @@ class PixiRenderer extends AbstractWorker {
    * step and a millisecond, so the frame is still drawn on its vsync. Each frame drew the queue pre-render published a
    * vsync earlier (Pixi starts before it publishes, about 2 ms in): waiting takes that frame off the input's way to the
    * screen. The wait goes into WAIT_MS. A timeout (pre-render slower than the frame allows) turns the waits off for
-   * 120 frames. Returns the ready frame after it.
+   * 2 frames, twice as many after each timeout in a row, at most QUEUE_WAIT_OFF_MAX (E-563 step 0: one late queue in
+   * Predator turned them off for 120, so 3 hiccups in 15 s drew 40 % of its frames a vsync late). Returns the ready
+   * frame after it.
    */
   _waitForQueue(readyFrame) {
     const frame = this.frameNumber | 0;
@@ -2289,7 +2296,13 @@ class PixiRenderer extends AbstractWorker {
     // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
     // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
     // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
-    if (r === 'timed-out') this._queueWaitOffUntil = frame + 120;
+    if (r === 'timed-out') {
+      const off = this._queueWaitBackoff > 0 ? this._queueWaitBackoff * 2 : 2;
+      this._queueWaitBackoff = off < QUEUE_WAIT_OFF_MAX ? off : QUEUE_WAIT_OFF_MAX;
+      this._queueWaitOffUntil = frame + this._queueWaitBackoff;
+    } else {
+      this._queueWaitBackoff = 0;
+    }
     return Atomics.load(this.renderQueueSync, 0);
   }
 
