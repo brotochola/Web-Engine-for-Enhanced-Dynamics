@@ -9,7 +9,8 @@ const DRIVERS_MAX = 8;
  * 500, at most 2400: eight drivers under maxDecorations, so every driver reaches its cap and churns; at 2500 the pool
  * filled first and the drivers short of their cap never despawned). The despawn cost grows with both. */
 const knob = (name, fallback, max) => {
-  const n = Number(WEED.params?.get(name));
+  // The page's query (WEED has no params object: these knobs read nothing before E-650's scene).
+  const n = Number(new URLSearchParams(globalThis.location?.search || '').get(name));
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), max) : fallback;
 };
 const SPAWN_PER_TICK = knob('churn', 8, 256);
