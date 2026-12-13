@@ -318,6 +318,11 @@ export class PredatorScene extends WEED.Scene {
       // E-595: `?atlasMip=nearest` (or `linear`): the whole atlas read through that mip filter (renderer.atlasMipmapFilter),
       // for the GPU pairs that weigh it. Without it the scene leaves the key out: trilinear, the engine's default.
       ...(['nearest', 'linear'].includes(predatorSearchParam('atlasMip')) ? { atlasMipmapFilter: predatorSearchParam('atlasMip') } : {}),
+      // DX-AUTOQUALITY: `?autoQuality=1` lets the renderer lower the quality while the frames run long
+      // (renderer.autoQuality); `?renderScale=0.5` draws the frame at that share of the canvas. Without them the scene
+      // leaves the keys out: the engine's defaults (off, 1).
+      ...(predatorSearchParam('autoQuality') === '1' ? { autoQuality: true } : {}),
+      ...(Number(predatorSearchParam('renderScale')) > 0 ? { renderScale: Number(predatorSearchParam('renderScale')) } : {}),
     },
     // ?light3d=1 packs the atlas on load (the baked one lacks the farm's renders): room for the barn's 16 views and the trees.
     ...(LIGHT3D ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
