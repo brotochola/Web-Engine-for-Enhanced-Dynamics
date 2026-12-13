@@ -355,8 +355,9 @@ them: pre-render pack mode's glow rows (pre-render's pack, `includeType` 3), and
 `pack_sprites_general` (and its screen form, `setTargetSpace`, the screen `uTileWorld`) go. Still split, not plain: a
 follower's or the owner's declined frame (`packSplitRowsWasm`), which step 2's FULL/miss bullet replaces.
 
-**Open:** a scene whose entities queue is empty never moves DRAWN (only the entity batch stores it), so its layers' marked
-rows go again every frame until the entities draw (compared with the held words: correct, about today's cost). The glow
+**Open:** a scene whose entities queue is empty never moved DRAWN (only the entity batch stores it), so its layers' marked
+rows went again every frame until the entities drew (compared with the held words: correct, about today's cost). Fixed
+2026-12-13 as N-500: an empty frame moves DRAWN too (`InstancedSpriteBatch.keyedEmptyFrame`). The glow
 follower relies on the entity batch's `pieceFrameRows === -1` meaning "kept the frame before" and on `_posesFrame`
 (set by `_commitPoseRows`, `_uploadPoseRows`, `_keepSameFrame`): keep both when the miss handling changes.
 

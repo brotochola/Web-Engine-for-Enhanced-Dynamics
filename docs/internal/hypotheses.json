@@ -27809,7 +27809,7 @@
       "id": "N-500",
       "kind": "speed",
       "area": "render",
-      "status": "parked",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "A scene whose entities queue is empty never moves the keyed header's DRAWN (only the entity batch stores it), so its custom layers' marked rows are sent again every frame until an entity draws",
       "aliases": [
@@ -27819,11 +27819,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2261"
+        "R-2261",
+        "R-2650"
       ],
-      "result": "",
-      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
-      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
+      "result": "Fixed 2026-12-13 (owner reopened): InstancedSpriteBatch.keyedEmptyFrame moves DRAWN on a frame with no entity rows (Pixi pack and pre-render pack modes), never while an all-marked ask is pending; keyedLayerBatches.test.js's two N-500 cases fail before.",
+      "statusText": "Reopened by the owner 2026-12-13 and fixed. Was parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
+      "next": "Done."
     },
     {
       "id": "N-501",
@@ -54599,6 +54600,19 @@
       ]
     },
     {
+      "id": "R-2641",
+      "date": "2026-12-13",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
+      "verdict": "kept-kernel",
+      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
+      "commits": [
+        "839ffe76",
+        "78157848"
+      ]
+    },
+    {
       "id": "R-2629",
       "date": "2026-12-13",
       "time": "02:13",
@@ -54610,6 +54624,18 @@
         "9b9f8eadb",
         "1d30887d2",
         "3256759bf"
+      ]
+    },
+    {
+      "id": "R-2650",
+      "date": "2026-12-13",
+      "time": "02:25",
+      "timeFrom": "recorded",
+      "title": "N-500 fixed: an empty keyed frame moves DRAWN (keyedEmptyFrame), so the layers' marks no longer go again every frame",
+      "verdict": "kept-hygiene",
+      "text": "**N-500 fixed (reopened by the owner 2026-12-13): a keyed frame that gives the entity batch no rows now moves the keyed header's DRAWN, as a frame drawn does.** Before, the custom layers' and glows' marks counted from the last frame an entity drew, so their changed rows were marked and packed again every frame until one did. Commit 180c2651, branch claude/n500-empty-queue-drawn.\n\n- `InstancedSpriteBatch.keyedEmptyFrame()`: an owner (keyed, not a follower) with a frame of no rows stores DRAWN = keyedFrame through `_keyedDrawnNow`. This covers an empty entities queue, and an entity list with no rows (a frame of glow rows only). It does nothing while the batch waits for an all-marked frame (SINCE not 0) or when its marks count from past what its statics hold. A frame with rows answers those as before. An empty all-marked frame answers the ask.\n- Callers: `upload` when `_beginUpload` has no frame (Pixi pack mode), and pixiWorker's pre-render pack branch for a frame with no sprite rows (`packedN === 0`), which now sets keyedFrame and keyedBuffer first.\n- Why it is safe: nothing of the entity batch is sent in such a frame. A key that changed meanwhile is marked when it enters a queue again, because N-238 counts a key missing from the queue frame before as changed.\n\nTests: two new cases in keyedLayerBatches.test.js. Both fail before the fix and pass after. (1) DRAWN moves on through three frames with the entities queue empty and the layer drawing keyed, then through an empty list, pre-render mode's call, and never from a follower. (2) An empty frame leaves an all-marked ask standing until the frame asked for, then answers it. Node 4787/4788; the one failure is waitMeterParity's timing test under load, which passes alone. Demos 223/223.\n\nNo speed claim (no real scene has custom layers with an empty entities queue, R-2261). Nothing for the PC beyond the usual captures if a layer scene is run: customLayerStressScene with no entities should send nothing on still frames.",
+      "commits": [
+        "180c2651"
       ]
     },
     {
@@ -54627,17 +54653,13 @@
       ]
     },
     {
-      "id": "R-2641",
-      "date": "2026-12-13",
-      "time": "02:12",
+      "id": "R-2642",
+      "date": "2026-12-12",
+      "time": "23:26",
       "timeFrom": "recorded",
-      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
-      "verdict": "kept-kernel",
-      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
-      "commits": [
-        "839ffe76",
-        "78157848"
-      ]
+      "title": "Bullets: old CPU path deleted (step 3), looks and Predator guard checked",
+      "verdict": "kept",
+      "text": "Step 3 done (2b448cdb): the CPU bullet path is gone. Removed: bullet_row/trail_row and the B_* slots in preRenderEmit.c (wasm rebuilt), collectVisibleBullets and the visible bullet list (particle worker, buffers, panel), and 11 sprite columns of BulletComponent. The _bulletTrail builtin stays until the baked atlases are made again.\nChecks: node 4772/0 (4790/0 after pulling PR 46), demos 223/0. bulletStressScene headless, 5 s: 60 fps, no errors; particle STEP_MS 4.13, pre-render 1.21 (wait 1.00).\nLooks, step 1-2 (films, 18 runs): GTX 1650 and Radeon, WebGL and WebGPU, day and night, all drawn with no errors; white head, yellow body that fades. Streaks are faint on light ground.\nPredator guard ABAB (d4127c88 vs ee759602, 4 pairs): neutral. logic 0.565 -> 0.535, spatial 3.249 -> 3.295, physics 1.146 -> 1.215, renderer 1.048 -> 1.040, particle 0.092 -> 0.086, pre-render 1.753 -> 1.794 ms; 60 fps on both."
     },
     {
       "id": "R-2643",
@@ -54651,15 +54673,6 @@
         "015f95eeb",
         "b04d6764f"
       ]
-    },
-    {
-      "id": "R-2642",
-      "date": "2026-12-12",
-      "time": "23:26",
-      "timeFrom": "recorded",
-      "title": "Bullets: old CPU path deleted (step 3), looks and Predator guard checked",
-      "verdict": "kept",
-      "text": "Step 3 done (2b448cdb): the CPU bullet path is gone. Removed: bullet_row/trail_row and the B_* slots in preRenderEmit.c (wasm rebuilt), collectVisibleBullets and the visible bullet list (particle worker, buffers, panel), and 11 sprite columns of BulletComponent. The _bulletTrail builtin stays until the baked atlases are made again.\nChecks: node 4772/0 (4790/0 after pulling PR 46), demos 223/0. bulletStressScene headless, 5 s: 60 fps, no errors; particle STEP_MS 4.13, pre-render 1.21 (wait 1.00).\nLooks, step 1-2 (films, 18 runs): GTX 1650 and Radeon, WebGL and WebGPU, day and night, all drawn with no errors; white head, yellow body that fades. Streaks are faint on light ground.\nPredator guard ABAB (d4127c88 vs ee759602, 4 pairs): neutral. logic 0.565 -> 0.535, spatial 3.249 -> 3.295, physics 1.146 -> 1.215, renderer 1.048 -> 1.040, particle 0.092 -> 0.086, pre-render 1.753 -> 1.794 ms; 60 fps on both."
     },
     {
       "id": "R-2644",

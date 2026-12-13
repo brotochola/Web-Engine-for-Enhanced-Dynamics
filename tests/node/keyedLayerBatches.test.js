@@ -408,3 +408,68 @@ test('while its owner waits for an all-marked frame, a follower keeps its frame 
   assert.equal(layer.upload(qL, worldOpts(qL)), L);
   assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 4, 'DRAWN moves on');
 });
+
+test('N-500: a frame whose entities queue is empty still moves DRAWN, so the layers\' marks count from it', async () => {
+  const s = await setup();
+  const { owner, layer, qE, qL, header, rng } = s;
+  for (let i = 0; i < N; i++) writeRow(qE, i, (i | GPU_KEYED_CHANGED) >>> 0, rng);
+  for (let i = 0; i < L; i++) writeRow(qL, i, ((N + i) | GPU_KEYED_CHANGED) >>> 0, rng);
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
+  frame(s, 1);
+  assert.equal(owner.upload(qE, worldOpts(qE)), N);
+  assert.equal(layer.upload(qL, worldOpts(qL)), L);
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 1);
+  // Frames 2 to 4: no entity in the entities' queue, the layer drawn. Each frame's marks count from the frame before.
+  qE.count = 0;
+  for (let i = 0; i < L; i++) qL.key[i] = (qL.key[i] & ~GPU_KEYED_CHANGED) >>> 0;
+  for (let f = 2; f <= 4; f++) {
+    Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + ((f - 1) & 1), Atomics.load(header, PIXI_KEYED_HEADER.DRAWN));
+    frame(s, f);
+    assert.equal(owner.upload(qE, worldOpts(qE)), 0, `frame ${f}: no entity drawn`);
+    assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), f, `frame ${f}: DRAWN moves on with no entity`);
+    assert.equal(layer.upload(qL, worldOpts(qL)), L, `frame ${f}: the layer drawn keyed`);
+  }
+  // An entity list with no rows (a frame of glow rows only) does the same.
+  qE.count = N;
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 4);
+  frame(s, 5);
+  assert.equal(owner.upload(qE, worldOpts(qE, { indices: new Uint16Array(N), indexCount: 0 })), 0);
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 5);
+  // Pre-render pack mode's empty frame (Pixi calls keyedEmptyFrame) too.
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 5);
+  frame(s, 6);
+  owner.keyedEmptyFrame();
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 6);
+  // A follower's empty frame never takes the header.
+  frame(s, 7);
+  qL.count = 0;
+  assert.equal(layer.upload(qL, worldOpts(qL)), 0);
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 6, 'a layer never stores DRAWN');
+});
+
+test('N-500: an empty frame leaves DRAWN alone while the owner waits for its all-marked frame, and answers the one asked for', async () => {
+  const s = await setup();
+  const { owner, qE, header, rng } = s;
+  for (let i = 0; i < N; i++) writeRow(qE, i, (i | GPU_KEYED_CHANGED) >>> 0, rng);
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
+  frame(s, 1);
+  owner.upload(qE, worldOpts(qE));
+  // Frame 2 misses (marks from frame 9): the owner asks for an all-marked frame (DRAWN 0).
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 9);
+  frame(s, 2);
+  owner.upload(qE, worldOpts(qE));
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 0);
+  // Frame 3, empty, still in flight (marks from frame 1): the ask stands.
+  qE.count = 0;
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 1);
+  frame(s, 3);
+  assert.equal(owner.upload(qE, worldOpts(qE)), 0);
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 0, 'the ask stands');
+  assert.equal(owner._askedAllMarked, true);
+  // Frame 4, empty, the one asked for (marks from 0): answered.
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 0);
+  frame(s, 4);
+  assert.equal(owner.upload(qE, worldOpts(qE)), 0);
+  assert.equal(owner._askedAllMarked, false, 'answered');
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 4);
+});
