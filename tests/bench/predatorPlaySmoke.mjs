@@ -32,6 +32,14 @@ const CLICK = { x: 980, y: 420 };
 /** The impacts after the click that the third question is asked of, and how long it waits for them. */
 const IMPACTS_AFTER_CLICK = 60;
 const FIGHT_TIMEOUT_MS = 20000;
+/**
+ * How long the mouse's world point must hold still before the click: the camera glides to ?cam and ?zoom, the world
+ * under a still pointer moves while it does, and a click then lands where the camera was at the logic's frame, not
+ * where the page reads the mouse a frame later (a slow machine is still gliding when the fight is on).
+ */
+const STILL_MS = 1000;
+/** The longest wait for the camera to stop and for the click to reach the logic, on the slowest machine. */
+const SETTLE_TIMEOUT_MS = 30000;
 
 const failures = [];
 const check = (ok, what) => {
@@ -118,12 +126,20 @@ try {
   check(opening.civilians < before.civilians, `civilians die (${before.civilians} -> ${opening.civilians})`);
 
   await page.mouse.move(CLICK.x, CLICK.y);
-  await page.waitForTimeout(100);
+  // The camera at rest first: the mouse's world point the same for STILL_MS.
+  let last = await look();
+  for (let stillSince = Date.now(), end = stillSince + SETTLE_TIMEOUT_MS; Date.now() - stillSince < STILL_MS && Date.now() < end;) {
+    await page.waitForTimeout(100);
+    const now = await look();
+    if (Math.abs(now.mouse.x - last.mouse.x) > 0.5 || Math.abs(now.mouse.y - last.mouse.y) > 0.5) stillSince = Date.now();
+    last = now;
+  }
   await page.mouse.down();
   await page.waitForTimeout(60);
   await page.mouse.up();
-  const clicked = await until((s) => s.rally.x !== opening.rally.x, 2000);
-  const off = Math.sqrt((clicked.rally.x - clicked.mouse.x) ** 2 + (clicked.rally.y - clicked.mouse.y) ** 2);
+  const offOf = (s) => Math.sqrt((s.rally.x - s.mouse.x) ** 2 + (s.rally.y - s.mouse.y) ** 2);
+  const clicked = await until((s) => s.rally.x !== opening.rally.x && offOf(s) < 5, SETTLE_TIMEOUT_MS);
+  const off = offOf(clicked);
   check(clicked.rally.x !== opening.rally.x && off < 5, `a click moves the rally point under the mouse (${off.toFixed(1)} px off it)`);
   check(clicked.rally.radius > 500, `it grows to hold the squad (radius ${clicked.rally.radius.toFixed(0)})`);
 
