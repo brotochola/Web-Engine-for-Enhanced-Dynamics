@@ -8,7 +8,8 @@ import { avoidTurnSign } from '../avoidSteer.js';
 
 const { DirectionalSprite, RigidBody, Collider, CollisionListener, Transform, NavGrid, dot2 } = WEED;
 
-const _navVec = { x: 0, y: 0 };
+/** The flowfield's direction, filled by NavGrid.sampleStaticFlowfield. */
+const _nav = new Float64Array(2);
 // _avoidAhead's result, rewritten per call (one per car per frame otherwise).
 const _avoid = { brake: 0, steer: 0 };
 
@@ -49,34 +50,26 @@ export class TrafficCar extends Car {
 
   onSpawned(spawnConfig = {}) {
     const cfg = { ...spawnConfig };
+    // The field's handle once, not its name every tick (E-489).
+    this._flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
     if (cfg.rotation == null) {
-      NavGrid.requestVectorFromStaticFlowfield(
-        this.constructor.flowfieldName,
-        cfg.x || 0,
-        cfg.y || 0,
-        _navVec,
-      );
-      if (_navVec.x !== 0 || _navVec.y !== 0) {
-        cfg.rotation = Math.atan2(_navVec.y, _navVec.x);
+      NavGrid.sampleStaticFlowfield(this._flowfield, cfg.x || 0, cfg.y || 0, _nav);
+      if (_nav[0] !== 0 || _nav[1] !== 0) {
+        cfg.rotation = Math.atan2(_nav[1], _nav[0]);
       }
     }
     super.onSpawned(cfg);
     // Allow slow-speed steering so a bad bump does not freeze the car
     this.carComponent.minSteerSpeed = 8;
-    this._lastNavX = _navVec.x;
-    this._lastNavY = _navVec.y;
+    this._lastNavX = _nav[0];
+    this._lastNavY = _nav[1];
   }
 
   _sampleFlowfield(worldX, worldY) {
-    const name = this.constructor.flowfieldName;
+    const handle = this._flowfield;
     for (let i = 0; i < _PROBE.length; i++) {
-      NavGrid.requestVectorFromStaticFlowfield(
-        name,
-        worldX + _PROBE[i][0],
-        worldY + _PROBE[i][1],
-        _navVec,
-      );
-      if (_navVec.x * _navVec.x + _navVec.y * _navVec.y >= 0.01) return true;
+      NavGrid.sampleStaticFlowfield(handle, worldX + _PROBE[i][0], worldY + _PROBE[i][1], _nav);
+      if (_nav[0] * _nav[0] + _nav[1] * _nav[1] >= 0.01) return true;
     }
     return false;
   }
@@ -135,19 +128,19 @@ export class TrafficCar extends Car {
     if (!found) {
       // Stay on last known road heading so a brief off-road bump does not kill drive
       if (this._lastNavX * this._lastNavX + this._lastNavY * this._lastNavY < 0.01) return;
-      _navVec.x = this._lastNavX;
-      _navVec.y = this._lastNavY;
+      _nav[0] = this._lastNavX;
+      _nav[1] = this._lastNavY;
     } else {
-      this._lastNavX = _navVec.x;
-      this._lastNavY = _navVec.y;
+      this._lastNavX = _nav[0];
+      this._lastNavY = _nav[1];
     }
 
-    const lenSq = _navVec.x * _navVec.x + _navVec.y * _navVec.y;
+    const lenSq = _nav[0] * _nav[0] + _nav[1] * _nav[1];
     if (lenSq < 0.01) return;
 
     const inv = 1 / Math.sqrt(lenSq);
-    const nx = _navVec.x * inv;
-    const ny = _navVec.y * inv;
+    const nx = _nav[0] * inv;
+    const ny = _nav[1] * inv;
     const fx = this.forwardX;
     const fy = this.forwardY;
     const cross = fx * ny - fy * nx;
