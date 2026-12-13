@@ -19,6 +19,7 @@ import { Layer } from './layer.js';
 import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decorationFacades.js';
 import {
   DECORATION_ATTACHED_COUNT,
+  DECORATION_EDGE_EPOCH,
   DECORATION_LIST_EPOCH,
   DECORATION_MAX_REACH,
   DECORATION_MOVE_EPOCH,
@@ -223,6 +224,11 @@ export class DecorationPool extends SharedAtomicPool {
     }
   }
 
+  /** E-650: how many moves took a world-owned decoration into or out of the grid; -1 without the word. */
+  static edgeEpoch() {
+    const lock = this._activeListLock;
+    return lock !== null && lock.length > DECORATION_EDGE_EPOCH ? Atomics.load(lock, DECORATION_EDGE_EPOCH) : -1;
+  }
 
   /** E-179c: how many times the active list has changed; -1 without the counters (a lock buffer with no room). */
   static listEpoch() {

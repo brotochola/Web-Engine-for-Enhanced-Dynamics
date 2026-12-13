@@ -1492,7 +1492,10 @@ class ParticleWorker extends AbstractWorker {
     if (!cameraBounds || decorationGridRange(cameraBounds) === 0) return false;
     const snap = this._activeDecorationSnapshot;
     const snapPos = this._decoSnapPos;
-    const indexKey = moveEpoch;
+    // E-650: a move changes the outside list only when it crosses the grid's edge (the edge count), where the header
+    // has that word; any move otherwise.
+    const edgeEpoch = DecorationPool.edgeEpoch();
+    const indexKey = edgeEpoch >= 0 ? edgeEpoch : moveEpoch;
     if (this._decoIndexedCopy !== this._decoSnapshotCopies || this._decoIndexedMoveEpoch !== indexKey) {
       this._decoOutsideCount = indexDecorationSnapshot(snap, snapCount, snapPos, this._decoOutside);
       placeOutside(this._decoOutside, this._decoOutsideCount, this._decoOutsidePos);
