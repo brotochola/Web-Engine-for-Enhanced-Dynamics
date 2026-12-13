@@ -20244,7 +20244,8 @@
       ],
       "records": [
         "R-1215",
-        "R-1960"
+        "R-1960",
+        "R-2703"
       ]
     },
     {
@@ -55264,6 +55265,15 @@
         "f7aa1993",
         "a96d65d0"
       ]
+    },
+    {
+      "id": "R-2703",
+      "date": "2026-12-13",
+      "time": "05:18",
+      "timeFrom": "recorded",
+      "title": "WebGPU entity draws: within the clocks in the scenes; the kernel gap of 5-10 % is the per-pixel atlas page read",
+      "verdict": "parked",
+      "text": "Re-measured on 31d558fc; nothing built. Kernel (gpuPassBench --passes color, real colour-pass shaders, same instances, 1920x1080): GTX 1650 (installed Chrome) WebGL 0.79-0.83 ms, WebGPU 0.84-0.87 (+5 to +10 %); Radeon (Playwright Chromium) 1.664 against 1.745 (+4.9 %). Scenes (colour pass, GTX): light3dCompare hour 12 WebGL 1.232 ms at 735 MHz, WebGPU 1.182 at 825 MHz; Predator light3d night entity pass WebGL 0.764 at 1020 MHz, WebGPU 0.676 at 1305 MHz: within the clocks. Radeon light3dCompare 1.135 against 1.267 (+12 %, one recording, no clock).\nNot the renderer: 3-5 draws a pass, submit gaps outside the passes, same load/store, formats, samplers; WGSL and GLSL equivalent. A constant fragment colour gives parity (0.560 / 0.555), so the gap is the atlas read; a constant page instead of weedPage(vRepeat) brings WebGPU 0.85 -> 0.80 and WebGL 0.833 -> 0.755 (gap +1.9 %). Flat vRepeat, i32 page and u32 page did not help. The one lever left, a single-page atlas shader variant (about 6-9 % of the kernel, 0.04-0.07 ms in scenes), is a variant per page count for a small gain: not built. The kernel's image hash differs between backends on the GTX (995c6f23 / af46af38), equal on the Radeon: not investigated."
     }
   ],
   "leads": [
