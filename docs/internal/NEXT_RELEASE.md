@@ -412,6 +412,10 @@ In the next release (since v0.18.0):
   game's own files (a top-level `let`, a static a game class writes) now stays in those workers across scene changes,
   as it always did on the main thread. A game that relied on a fresh module in a worker resets it in `create()`, or
   passes `keepWorkers: false`.
+- **Four bundles: the debug build as a classic script again** (DX-ONEBUNDLE). `weed.bundle.min.js` (UMD, sets
+  `window.WEED`) is back beside `weed.bundle.esm.min.js`, so both builds, production and debug, come as a module and as a
+  `<script>`. `@weed.js/engine/debug` resolves `require` (and `default`) to it, as `@weed.js/engine` does to the
+  production UMD.
 
 In v0.18.0 (since v0.17.0):
 

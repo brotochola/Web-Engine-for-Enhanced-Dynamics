@@ -159,5 +159,5 @@ const esmConfig = {
     resolveLoader: umdConfig.resolveLoader,
 };
 
-// N-172: the production build as UMD (script tags, CommonJS) and ESM; the debug build as ESM only (@weed.js/engine/debug).
-export default isProd ? [umdConfig, esmConfig] : [esmConfig];
+// Each build, the production one and the debug one (@weed.js/engine/debug), as UMD (script tags, CommonJS) and ESM.
+export default [umdConfig, esmConfig];

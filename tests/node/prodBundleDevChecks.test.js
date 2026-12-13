@@ -41,7 +41,7 @@ for (const name of ['weed.prod.bundle.min.js', 'weed.prod.bundle.esm.min.js']) {
   });
 }
 
-for (const name of ['weed.bundle.esm.min.js']) {
+for (const name of ['weed.bundle.esm.min.js', 'weed.bundle.min.js']) {
   test(`${name} (debug) holds every run-time guard's text`, { skip: !existsSync(dist(name)) && 'not built' }, () => {
     const text = bundleText(name);
     assert.deepEqual(RUN_TIME.filter((piece) => !text.includes(piece)), []);

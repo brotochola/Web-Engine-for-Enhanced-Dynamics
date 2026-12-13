@@ -1,11 +1,11 @@
 /**
  * Build script for single-file bundle with inline workers
  *
- * Emits 3 artifacts (N-172): the production build as ESM and UMD, the debug build as ESM:
+ * Emits 4 artifacts: the production and the debug build, each as ESM and UMD (the owner, 2026-12-13: two by two):
  *   weed.prod.bundle.esm.min.js / weed.prod.bundle.min.js
- *   weed.bundle.esm.min.js
+ *   weed.bundle.esm.min.js / weed.bundle.min.js
  * Each one gzips its workers, Box2D, the shaders and the debug CSS inside, base64-embedded, inflated once at the first
- * scene (DecompressionStream): the file itself small, as the owner asked (2026-11-24, 11-28). The debug UMD is gone.
+ * scene (DecompressionStream): the file itself small, as the owner asked (2026-11-24, 11-28).
  * The production bundles' GLSL and WGSL carry no comments, indentation or blank lines (E-560, scripts/shaderStrip.js).
  *
  * Workers share one worker_common chunk (AbstractWorker graph). Box2D WASM is
@@ -16,7 +16,7 @@
  * the page chunk are gzipped in a stream of their own, inflated synchronously as the bundle is evaluated
  * (scripts/bundleInflate.js) and run from their text.
  *
- * --files adds the file mode (SST-8) in dist/files/: the three bundles again, each starting its
+ * --files adds the file mode (SST-8) in dist/files/: the four bundles again, each starting its
  * workers, Box2D and engine.wasm from files in a folder beside it (debug-<hash>/, prod-<hash>/).
  */
 
@@ -70,6 +70,7 @@ export const BUILD_STAMP_FILE = '.build-version';
 export const BUNDLE_ARTIFACTS = [
 
     'weed.bundle.esm.min.js',
+    'weed.bundle.min.js',
     'weed.prod.bundle.min.js',
     'weed.prod.bundle.esm.min.js',
 ];
@@ -892,8 +893,7 @@ async function webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource
     const label = `${prod ? 'prod' : 'debug'} file mode`;
     const source = writeFileModeBundleEntry({ ...folder, audioWorkletSource, debugUICSS, engineShaders, prod });
     await webpackBundleEntry({ prod, env, label, source });
-    const esmOnly = [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: true, compressed: false })}`];
-    return prod ? [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: false, compressed: false })}`, ...esmOnly] : esmOnly;
+    return [false, true].map((esm) => `${FILE_MODE_DIR}/${bundleFileName({ prod, esm })}`);
 }
 
 function printSizeBreakdown(label, sizes, box2dSourceLen) {
@@ -927,10 +927,8 @@ async function webpackBundle({ prod, compressed, workers, workerCommon, pageChun
     });
     await webpackBundleEntry({ prod, env, label, source });
 
-    // webpack.bundle.config.js: the production build as UMD and ESM, the debug build as ESM only.
-    return prod
-        ? [bundleFileName({ prod, esm: false, compressed }), bundleFileName({ prod, esm: true, compressed })]
-        : [bundleFileName({ prod, esm: true, compressed })];
+    // webpack.bundle.config.js: each build as UMD and ESM.
+    return [false, true].map((esm) => bundleFileName({ prod, esm }));
 }
 
 async function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletSource }) {
@@ -1020,7 +1018,7 @@ async function main() {
     const t0 = performance.now();
     const buildFileMode = process.argv.includes('--files');
     console.log(
-        '🌿 Building WeedJS single-file bundles (prod ESM + UMD, debug ESM)' +
+        '🌿 Building WeedJS single-file bundles (prod and debug, each ESM + UMD)' +
         (buildFileMode ? ' and the file mode (dist/files/)' : '') + '...\n',
     );
 
@@ -1086,7 +1084,7 @@ async function main() {
         const pad = ' '.repeat(Math.max(1, 42 - name.length));
         console.log(`   ${name}:${pad}${kb(stats.size)}`);
     }
-    console.log('   (workers share worker_common; WASM gzip in all 3)');
+    console.log('   (workers share worker_common; WASM gzip in each)');
     if (buildFileMode) {
         console.log(`   (${FILE_MODE_DIR}/: the file mode, its workers, Box2D and wasm in ${FILE_MODE_DIR}/debug-<hash>/ and ${FILE_MODE_DIR}/prod-<hash>/)`);
     }

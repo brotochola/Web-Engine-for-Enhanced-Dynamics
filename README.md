@@ -194,7 +194,7 @@ Or a classic script tag (UMD, sets `window.WEED`):
 <script src="https://cdn.jsdelivr.net/npm/@weed.js/engine/dist/weed.prod.bundle.min.js"></script>
 ```
 
-Pin a version for real apps: `@<version>/...`, with the version you installed (it is in your `package.json`, and the engine exports it as `VERSION`). Bare `/npm/@weed.js/engine/...` tracks latest. `package.json` `main` / `module` / `exports["."]` are the uncompressed **prod** files. Debug is `exports["./debug"]` or `weed.bundle*.min.js` on the CDN. Gzip-embedded worker variants add `.compressed` before `.min.js` (smaller disk, inflate on first load).
+Pin a version for real apps: `@<version>/...`, with the version you installed (it is in your `package.json`, and the engine exports it as `VERSION`). Bare `/npm/@weed.js/engine/...` tracks latest. There are four files, the **prod** and the **debug** build each as a module (`.esm.min.js`) and as a classic script (`.min.js`): `weed.prod.bundle.esm.min.js`, `weed.prod.bundle.min.js`, `weed.bundle.esm.min.js`, `weed.bundle.min.js`. `package.json` `main` / `module` / `exports["."]` are the prod ones; `exports["./debug"]` the debug ones.
 
 ---
 
