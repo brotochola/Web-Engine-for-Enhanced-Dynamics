@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -170,4 +171,14 @@ test('the veil stays up while the page reloads into an isolated one', async () =
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     navigator: { serviceWorker: { controller: null, getRegistration: async () => ({ active }), register: async () => ({ active }) } },
   });
+});
+
+// The engine's modules load before the gate runs: on a page that is not isolated yet nothing they make at load time may
+// need SharedArrayBuffer, or the page throws before weed-sw.js can reload it (SoundTable.contextStopped did, 0.19.0's
+// smokeNewGame "online"). A process of its own: this one has loaded every module already.
+test('the engine loads on a page without SharedArrayBuffer', () => {
+  const index = new URL('../../src/index.js', import.meta.url).href;
+  const script = `delete globalThis.SharedArrayBuffer; await import(${JSON.stringify(index)}); console.log('loaded');`;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.match(out, /loaded/);
 });

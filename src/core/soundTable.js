@@ -108,8 +108,12 @@ export class SoundTable {
   /** AU-3, shared by every thread: each sound's last play, on the mixer's clock (ms), and its volume. */
   static lastPlayMs = new Int32Array(0);
   static lastPlayVolume = new Float32Array(0);
-  /** AU-3, shared: 1 while the page's audio is stopped (before the first click); SoundManager._noteContextState. */
-  static contextStopped = new Int32Array(new SharedArrayBuffer(4));
+  /**
+   * AU-3, shared: 1 while the page's audio is stopped (before the first click); SoundManager._noteContextState. A plain
+   * word until build() moves it into the table's shared memory: this module loads on a page that is not cross-origin
+   * isolated yet (no SharedArrayBuffer), before weed-sw.js reloads it.
+   */
+  static contextStopped = new Int32Array(1);
 
   /** From the checked declarations, their buses' indices and their recordings' asset ids (one array per sound). */
   static build(sounds, channelIndices, assetIds) {
