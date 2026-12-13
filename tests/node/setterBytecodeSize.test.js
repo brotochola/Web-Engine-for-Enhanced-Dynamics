@@ -11,17 +11,19 @@ import { fileURLToPath } from 'node:url';
 // bytecode the callee's own optimized code inlined, and a setter is optimized on its own early (interpreted ticks call
 // it): N-215's 26-byte set x counted 26 + 181 from then on (Node 22's trace).
 //
-// set x and set y compare and store inline and call a function that takes no double. A bundle makes them longer than
-// their source does (an operand past a module's 255th slot takes 4 bytes more; esbuild and terser made set x 62 bytes
-// from 58), so their source stays two such operands under 75. The other setters pass their values through a Float32
-// scratch to a function that takes the entity: their own bytecode stays at the scratch store and the call.
+// set x and set y compare and store inline and call a function that takes no double; since E-470 so do set vx, set vy,
+// set angularVelocity and setAnimationSpeed (their body or sprite bit tested first, the follow-up a static of the
+// component class they already hold). A bundle makes them longer than their source does (an operand past a module's
+// 255th slot takes 4 bytes more; esbuild and terser made set x 62 bytes from 58), so their source stays two such
+// operands under 75 (scripts/checkBundleSetters.mjs reads the bundle's). The other setters pass their values through a
+// Float32 scratch to a function that takes the entity: their own bytecode stays at the scratch store and the call.
 // This reads the lengths from V8 (this Node's: V8 16 gives this source the same for set x and set y).
 
 const DRIVER = fileURLToPath(new URL('../helpers/setterBytecodeDriver.mjs', import.meta.url));
 /** V8's --max-inlined-bytecode-size-small-with-heapnum-in-out default, less two widened operands of a bundle. */
 const COMPARE_INLINE_MAX = 75 - 2 * 4;
-const COMPARE_INLINE = ['set x', 'set y'];
-const ONE_VALUE = ['set vx', 'set vy', 'set angularVelocity', 'set alpha', 'setAlpha', 'setAnimationSpeed'];
+const COMPARE_INLINE = ['set x', 'set y', 'set vx', 'set vy', 'set angularVelocity', 'setAnimationSpeed'];
+const ONE_VALUE = ['set alpha', 'setAlpha'];
 // E-533: these call their component's core directly (SETTER_ARGS, then alphaAt(i, bits)): a wrapper between them took a
 // caller's inlining budget (setterMicrobench moving -19 %, set y left out of the frame). Under the heap-number rule
 // with a bundle's margin, as set x.
