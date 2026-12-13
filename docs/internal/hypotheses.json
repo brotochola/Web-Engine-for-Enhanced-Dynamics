@@ -13291,7 +13291,8 @@
         "Pixi garbage"
       ],
       "records": [
-        "R-2585"
+        "R-2585",
+        "R-2611"
       ],
       "result": "parked (swept 2026-12-13): still there. On Pixi 8.23 (DX-PIXI823, R-2055) Pixi's own sites stay at about 336 KB/s on WebGL (338 after the upgrade), WebGPU 520 -> 526 (E-485). Not measurable in Node. Decides: heapSampleWorkers on Predator light3d (WebGL) after 60 s of warm-up, Pixi's own sites by name; then the render calls and buffer updates a frame (glFrameRecorder) for the cheapest patch."
     },
@@ -14680,7 +14681,8 @@
       ],
       "records": [
         "R-0980",
-        "R-2587"
+        "R-2587",
+        "R-2611"
       ]
     },
     {
@@ -20756,7 +20758,8 @@
       ],
       "records": [
         "R-1229",
-        "R-2594"
+        "R-2594",
+        "R-2611"
       ]
     },
     {
@@ -20795,7 +20798,8 @@
       "records": [
         "R-1229",
         "R-1426",
-        "R-2595"
+        "R-2595",
+        "R-2611"
       ]
     },
     {
@@ -54384,6 +54388,15 @@
       "title": "CPU check on main: 5.4 % of logic, was 8.2",
       "verdict": "kept",
       "text": "Checked on main after the merged change (profileSceneSweep --pass cpu, headed): get isButton0Down is 5.4 % of logic's busy time (20.5 ms; isDownAt no longer shows apart), was 8.2 %. Holds."
+    },
+    {
+      "id": "R-2611",
+      "date": "2026-12-12",
+      "time": "21:51",
+      "timeFrom": "recorded",
+      "title": "Heap pass on main: mamushkaDig 242 -> 27 KB/s, landing 12.8 -> 8.6 KB/f",
+      "verdict": "note",
+      "text": "Heap pass on main, 2026-12-12 (heapSampleWorkers --headed, 60 s warm-up, 8 s sample, Chrome on this PC):\n- E-227, Predator light3d=1 WebGL, Pixi worker: 112 KB/s, 1.9 KB a frame in all. Pixi's own sites (addChild/removeChildren from meshLayers renderFillToRt 16 KB/s, _updateRenderGroups 5, prerender 4, draw 3) about 30 KB/s, was about 140. The rest is the engine's small per-frame sites (gpuRingArray _sendPiece 14 KB/s). Left parked: too small for a row.\n- E-283, mamushkaDig pre-render: 26.8 KB/s in all (456 B a frame), was 242 KB/s; the collect's site 5.8 KB/s. Done by the kernel work since.\n- E-483, landing Pixi: updateCustomLayers no longer among the sites; the 8.6 KB a frame left is Pixi's own WebGPU code (landing runs WebGPU here), E-485's.\n- E-485, WebGPU, Pixi's own: landing 8.6 KB a frame (was 12.8), badPiggies 4.7 (was 7.6): bind 2.0 KB/f, _buildDescriptor 1.7, render 0.8, setBindGroup 0.5. Still Pixi's; the fix stays the row's (patch Pixi's bind and descriptor caches). Left parked: about 500 KB/s, minor GCs only."
     }
   ],
   "leads": [
