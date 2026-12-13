@@ -30,6 +30,15 @@ import { viewScreenToWorld } from '../util/viewBounds.js';
  *
  * NOT an entity. For a spatial query, use Grid.getEntitiesInRadius(Mouse.x, Mouse.y, radius).
  */
+// E-490: the table's layout as numbers, for the held-button and presence getters a tick may read thousands of times a
+// frame (adobeAnimateScene: 10 000): reads of Mouse's static fields and its _slot call cost more than the read itself.
+// Mouse.HEADER, STRIDE, MAX, _DOWN and _PRESENT below say the same (mouseLayout test).
+const HEADER = 8;
+const STRIDE = 7;
+const MAX = 4;
+const SLOT0_DOWN = HEADER; // slot 0's down word (_DOWN 0)
+const PRESENT = 0;
+
 export class Mouse {
   static _data = null;
 
@@ -218,7 +227,8 @@ export class Mouse {
   // ============================================
 
   static get isButton0Down() {
-    return this.isDownAt(0);
+    const d = Mouse._data;
+    return d ? d[SLOT0_DOWN] === 1 : false;
   }
   static set isButton0Down(value) {
     if (this._data) this._data[this._slot(0) + this._DOWN] = value ? 1 : 0;
@@ -240,8 +250,9 @@ export class Mouse {
 
   static isDownAt(i) {
     i = i | 0;
-    if (!this._data || i < 0 || i >= this.MAX) return false;
-    return this._data[this._slot(i) + this._DOWN] === 1;
+    const d = Mouse._data;
+    if (!d || i < 0 || i >= MAX) return false;
+    return d[HEADER + i * STRIDE] === 1;
   }
 
   /** Contacts with the primary button down. Hover and right-click do not count. */
@@ -279,7 +290,8 @@ export class Mouse {
   // ============================================
 
   static get isPresent() {
-    return this._data ? this._data[this._PRESENT] === 1 : false;
+    const d = Mouse._data;
+    return d ? d[PRESENT] === 1 : false;
   }
   static set isPresent(value) {
     if (this._data) this._data[this._PRESENT] = value ? 1 : 0;
