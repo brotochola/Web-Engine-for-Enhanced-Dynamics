@@ -26,6 +26,7 @@ import { pathToFileURL } from 'node:url';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { GameObject as SrcGameObject } from '../../src/core/gameObject.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
@@ -181,8 +182,9 @@ function checksum(n) {
 async function main() {
   const args = parseArgs();
   const n = Number(args.n ?? 4096);
-  const goFile = args.go ? path.resolve(String(args.go)) : path.resolve(import.meta.dirname, '../../src/core/gameObject.js');
-  const { GameObject } = await import(pathToFileURL(goFile).href);
+  // This tree's GameObject imported statically, so the kernel bundles for d8 (runD8.mjs), which has no import.meta.dirname.
+  const goFile = args.go ? path.resolve(String(args.go)) : 'src/core/gameObject.js';
+  const { GameObject } = args.go ? await import(pathToFileURL(goFile).href) : { GameObject: SrcGameObject };
   const cases = {};
   const sums = {};
   // N-237: the columns are bound once; each case starts from them reset.
@@ -216,7 +218,7 @@ async function main() {
     feature: 'gameobject-setters',
     functions: ['GameObject set x', 'set y', 'setVelocity', 'set vx', 'set vy', 'set angularVelocity', 'setAnimationSpeed', 'set alpha'],
     n,
-    go: path.relative(path.resolve(import.meta.dirname, '../..'), goFile),
+    go: args.go ? path.relative(process.cwd(), goFile) : goFile,
     cases,
   };
   if (args.output) writeReport(String(args.output), report);
