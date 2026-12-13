@@ -30318,7 +30318,7 @@
       "id": "E-646",
       "kind": "speed",
       "area": "particle",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-11",
       "title": "The particle worker is mostly idle since the particles are the GPU's: give it work another worker does now",
       "aliases": [
@@ -30329,7 +30329,8 @@
       "refs": [],
       "records": [
         "R-2507",
-        "R-2522"
+        "R-2522",
+        "R-2676"
       ],
       "result": "",
       "statusText": "The owner's question, 2026-12-11. What is left in it: decorations' sway and lists, the decals' landings and stamps, RigidBody.speed. In Predator's big fight it takes 3.7 ms a step (decorations, mostly), in a scene without them next to nothing.",
@@ -54961,6 +54962,15 @@
       "title": "Waits for the phone sitting (E-524): discarding depth pays only on tile-based GPUs",
       "verdict": "note",
       "text": "On this PC's GPUs (GTX 1650, Radeon iGPU: immediate-mode) a discard store ties by construction, and Pixi restarts passes on one target within a frame, so a discard is safe only on each target's last pass: worth building only with a tile-based phone to show the gain. Waits on E-524 (the owner's Android phone)."
+    },
+    {
+      "id": "R-2676",
+      "date": "2026-12-13",
+      "time": "00:56",
+      "timeFrom": "recorded",
+      "title": "Boids with 3 spatial workers: spatial -12.4 % a worker, physics +0.8 ms; the idle particle worker gets no spatial share, the knob already does it",
+      "verdict": "note",
+      "text": "Boids (40 000 boids, spatial gates the frame), ?spatialWorkers=2 against 3, ABAB 4 pairs, installed Chrome, GTX 1650, headed, src, one build (main 18e452f4), 2026-12-13 ~01:10.\nspatial STEP_MS a worker 9.370 -> 8.212 ms (-12.4 %, 3 of 4 better), each worker processes a third instead of a half (ENTITIES_PROCESSED -33 %); physics 5.77 -> 6.54 ms (the extra thread shares the cores); 60 fps both; particle worker 0.018 ms a frame (idle).\nWhat it says for E-646: handing the idle particle worker a share of spatial's gather (candidate 1) would buy at most what a third spatial worker buys, about 1.2 ms off spatial's step for 6 ms more CPU across the threads, and the particle worker would also have to be woken by a notify (it starts 16 ms late, R-2507). The config knob already gives that to a game that needs it (spatial.numberOfSpatialWorkers); nothing to build."
     }
   ],
   "leads": [
