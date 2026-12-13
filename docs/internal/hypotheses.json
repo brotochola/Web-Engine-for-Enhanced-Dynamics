@@ -20928,7 +20928,7 @@
         "R-1229",
         "R-2596",
         "R-2613",
-        "R-2623"
+        "R-2625"
       ]
     },
     {
@@ -54543,6 +54543,19 @@
       "title": "LW-0's light scenes: 0.06-0.37 ms of lighting work; parked after step 0",
       "verdict": "parked",
       "text": "LW-0's light scenes, measured 2026-12-13 after step 0 (headed installed Chrome, GTX 1650, --src, detailed stats, 10 s warm-up, 10 s measured):\n- lampShadowStressScene lampShadows=map lamps=48 walkers=2000: pre-render 2.38 ms STEP (1.94 of it waiting), SHADOW_Q_MS 0.15; Pixi SHADOWS_MS 0.10, LIGHTS_MS 0.01. Slowest worker: renderer 2.84.\n- sunShadowMapStressScene lamps=48 hour=22: pre-render 0.86, SHADOW_Q_MS 0.37; Pixi SHADOWS_MS 0.20. Slowest: renderer 1.49.\n- spotLightStressScene cars=200 props=2000 shadowLights=200: pre-render 0.87, SHADOW_Q_MS 0.06; Pixi 0.03. Slowest: renderer 1.56.\nVerdict by the plan's rule: park. No light scene has pre-render as its slowest worker or 2 ms of lighting work; Predator light3d by night has 2.8 ms only at lighting.updateInterval 1, 1.3 ms at the default 2, and pre-render is not its slowest worker (spatial 6.0, pre-render 3.8 in step 0's sitting). The other half of the rule, late queues, came from the 120-frame give-up, fixed by step 0 (Pixi waits on 99.9 % of frames). Reopen when a scene shows pre-render as the slowest worker with its lighting work at 2 ms or more."
+    },
+    {
+      "id": "R-2625",
+      "date": "2026-12-13",
+      "time": "01:23",
+      "timeFrom": "recorded",
+      "title": "Compute pose snapshot bounded by physics' body high-water: kernel 37 -> 18 us at half the slots, 3 us at 1 000; landing's high-water is ~97 % of capacity",
+      "verdict": "kept-kernel",
+      "text": "**E-491 built: the compute pose snapshot is bounded by a body high-water that physics publishes.** Physics' `addDenseBody` (weedjsPost.js) raises `bodySlotHighWater` (one past the highest slot that ever held a body this scene) and stores it in the pose sync's new word 4 before any publish holds that slot. The scene's init puts it back to 0. `poseSync` grows from 16 to 20 bytes; the word is appended. `PixiCustomLayers.snapshotComputePose` copies the 8 arrays only below it, through cached subarray views. A rise of the bound or new buffers makes one whole copy. Without the word (a 4-word sync), every slot is copied. Internal; nothing a game sees.\n\nParity: `tests/node/computePoseSnapshotBound.test.js`. Over 40 frames, with bodies arriving in bursts and spawns that drop a slot's rotation past the bound, the snapshot equals a copy of every slot bit for bit, every frame. It does too after a new scene on new buffers (the bound back to 0, the old snapshot arrays reused) and with a 4-word sync. The physics side is tested too: the high-water only rises.\n\nKernel (`tests/bench/computePoseSnapshotMicrobench.mjs`, capacity 12 441 = landingScene's entity total; Node, cloud container, noisy), three runs each, us a frame:\n\n| live bodies (high-water) | before | after |\n| --- | --- | --- |\n| 12 441 | 36.6 / 37.1 / 36.6 | 37.3 / 47.5 / 37.1 |\n| 6 000 | 36.8 / 36.8 / 37.7 | 17.9 / 18.0 / 17.9 |\n| 1 000 | 37.2 / 36.9 / 36.8 | 3.1 / 3.0 / 2.8 |\n\nChecksums are identical before and after in every case.\n\n**What it means for landing: about nothing.** Its title is 11 300 to 12 000 bricks out of a pool of 12 000 (`layoutWord` shrinks the cells until they fit). Its Ground is slot 12 000 and is spawned at start, so the high-water is at least 12 001 of 12 441: the copy keeps about 97 % of its rows. The full-capacity copy there is mostly rows the compute layer reads. The bound pays where the body classes sit low and large pools without bodies sit above them, or where pools are mostly empty.\n\nWhat would cut landing's cost is not copying the previous pose. It is the frame before's current pose, which this worker already copied, so double-buffering the snapshot would halve the copy. That changes which numbers the previous pose holds when physics has already reused the slot (today the copy can read the next frame's pose there), so it is a correctness change of its own, not a parity one. It is not built. Plan for the PC: landing `?backend=webgpu` Pixi CPU trace, main against this. Expected: snapshotComputePose's share unchanged within noise.",
+      "commits": [
+        "305ba9964",
+        "a899ddf48"
+      ]
     }
   ],
   "leads": [
