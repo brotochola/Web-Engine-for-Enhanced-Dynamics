@@ -46,13 +46,13 @@ export {
  * DX-BARRIOS: the word of the pool's list header (its lock's buffer, after decorationSpatial.js's) that turns 1, for good,
  * once a decoration carries a face's normal: faces are in use, and the G-buffer turns on by itself (no lighting.faces).
  */
-export const DECORATION_FACES_IN_USE = 5;
+const DECORATION_FACES_IN_USE = 5;
 /**
  * E-506: the word of the list header that moves (+1) each time a decoration starts swaying after its spawn (the facade's
  * sway = true, impulseSway): the particle worker lists the swaying decorations again then. A spawn moves the list's own
  * epoch, which does the same.
  */
-export const DECORATION_SWAY_EPOCH = 6;
+const DECORATION_SWAY_EPOCH = 6;
 
 /**
  * E-650: the active list's change ring: every change of the list writes a record here, under the list's lock, before
@@ -63,7 +63,7 @@ export const DECORATION_SWAY_EPOCH = 6;
  * finds it at e1, no more than the ring's records later and no clear between, replays e0..e1 instead of copying it.
  */
 export const DECORATION_RING_WORDS = 3;
-export const DECORATION_RING_CLEAR = -1;
+const DECORATION_RING_CLEAR = -1;
 /** E-650: the ring's records for a pool of `maxDecorations`: a sixteenth of the pool, at least 1 024, a power of two. */
 export function decorationRingRecords(maxDecorations) {
   const want = Math.max(1024, Math.ceil(maxDecorations / 16));

@@ -381,7 +381,7 @@ const REST_STAT = Object.freeze({
  * @param {Float32Array} view
  * @param {Record<string, number>} schema
  */
-export function readDisplayStat(stat, view, schema) {
+function readDisplayStat(stat, view, schema) {
   if (!view || !schema || stat.src === null) return NaN;
   const key = stat.src || stat.key;
   const idx = schema[key];

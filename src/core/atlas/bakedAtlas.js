@@ -32,7 +32,7 @@ export function siblingAssetUrl(url, name) {
  * @param {ImageBitmap} bitmap
  * @returns {{ texels: Uint8ClampedArray, width: number, height: number } | null}
  */
-export function bitmapTexels(bitmap) {
+function bitmapTexels(bitmap) {
   const width = bitmap.width;
   const height = bitmap.height;
   if (typeof OffscreenCanvas !== 'function') return null;

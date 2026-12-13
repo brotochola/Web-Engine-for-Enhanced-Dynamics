@@ -12,7 +12,7 @@
  */
 
 /** The engine's frame uniforms that change every frame (applyEngineLookUniforms); the others follow the camera. */
-export const WORLD_RECT_EVERY_FRAME_UNIFORMS = Object.freeze(['uTime', 'uDt']);
+const WORLD_RECT_EVERY_FRAME_UNIFORMS = Object.freeze(['uTime', 'uDt']);
 /** Frames of a changing view the target is painted for before the layer draws on the stage instead. */
 export const WORLD_RECT_DIRECT_AFTER = 2;
 /** Frames of the same view, drawn on the stage, before the target is painted again and shown. */

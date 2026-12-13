@@ -31,7 +31,7 @@ export const STATICS_TEXELS_PER_ROW = GPU_INDEXED_STATIC_FLOATS / 4;
  */
 export const POSE_TEX_TEXELS = 1024;
 export const POSE_ROW_FLOATS = POSE_TEX_TEXELS * 4;
-export const POSE_ROW_SHIFT = 12;
+const POSE_ROW_SHIFT = 12;
 
 /**
  * DX-GPUANIM phase 4: the clip table every program that reads the statics binds (animClipTable.js): texel 0 the queue
@@ -40,7 +40,7 @@ export const POSE_ROW_SHIFT = 12;
  * array<vec4<u32>> at group 2's ANIM_CLIPS_BINDING on WebGPU.
  */
 export const ANIM_TABLE_TEXELS = 1024;
-export const ANIM_TABLE_SHIFT = 10;
+const ANIM_TABLE_SHIFT = 10;
 export const ANIM_CLIPS_BINDING = 9;
 /**
  * DX-ONEPATH item 4: group 2's binding of the keyed casters' records by key (casterWays.js) in the shadow maps' WGSL

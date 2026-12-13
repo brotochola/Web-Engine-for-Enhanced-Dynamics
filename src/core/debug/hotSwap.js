@@ -105,7 +105,7 @@ function shapeOf(value) {
  * other statics holding classes). Pairs need the same name.
  * @returns {Map<Function, Function>} running → new
  */
-export function pairClasses(oldNs, freshNs) {
+function pairClasses(oldNs, freshNs) {
   const pairs = new Map();
   const visit = (o, f) => {
     if (o === f || !isClass(o) || !isClass(f) || o.name !== f.name || pairs.has(o)) return;

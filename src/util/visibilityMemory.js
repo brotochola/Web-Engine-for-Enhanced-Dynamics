@@ -58,7 +58,7 @@ export function visibilityMemoryOpts({ maxVerts, entities, fixtures }) {
 }
 
 /** The solids region for a fixture pool: every outline edge it can make, capped. */
-export function solidRegionBytes(fixtures) {
+function solidRegionBytes(fixtures) {
   const edges = Math.max(0, fixtures | 0) * MAX_POLYGON_VERTICES;
   return alignToLine(edges * SOLID_EDGE_BYTES);
 }
@@ -68,7 +68,7 @@ export function solidRegionBytes(fixtures) {
  * @param {{ maxOccluders: number, poolVerts: number, maxVerts: number, entities: number, fixtures?: number }} opts
  *   fixtures: the fixture pool (ColliderFixture.maxCount); 0 leaves the compound raster's regions out
  */
-export function visibilityMemoryRegions({ maxOccluders, poolVerts, maxVerts, entities, fixtures = 0 }) {
+function visibilityMemoryRegions({ maxOccluders, poolVerts, maxVerts, entities, fixtures = 0 }) {
   const occ = Math.max(1, maxOccluders | 0);
   const pool = Math.max(4, poolVerts | 0);
   const out = Math.max(1, maxVerts | 0);

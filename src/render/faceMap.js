@@ -26,7 +26,7 @@ import { hasOnce, requireMarks } from './shaderEdit.js';
 import { WEED_UV_GLSL } from './shaderChunks.js';
 
 /** The face map texel's height steps a px (15 bits: 4 095 px). */
-export const FACE_Z_UNITS = 8;
+const FACE_Z_UNITS = 8;
 /** N-271: a face row's codes reach the GPU as code / FACE_CODE_SCALE in its tile offsets: exact in a float32 to 2^24. */
 export const FACE_CODE_SCALE = 65536;
 /** N-271: the normal's octahedral u and v in a face row, 12 bits each: FACE_OCT_MID + FACE_OCT_HALF · u. */

@@ -33,8 +33,8 @@ export const COLLECT_SLOTS = [
   'cCasts',
 ];
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
-export const COLLECT_MODE_BODIES = 1;
-export const COLLECT_MODE_SORT_Y = 2;
+const COLLECT_MODE_BODIES = 1;
+const COLLECT_MODE_SORT_Y = 2;
 if (COLLECT_SLOTS.length > COLLECT_TABLE_SLOTS) throw new Error('preRenderCollect: the column table outgrew its region');
 const SLOT = Object.fromEntries(COLLECT_SLOTS.map((name, k) => [name, k]));
 

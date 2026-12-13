@@ -21,17 +21,17 @@ import { gpuProgramFromWgsl } from '../webgpu/pixiMeshWgsl.js';
 import { createDecalArrayTexture, writeRgba8Layers } from '../webgpu/pinGpuTexture.js';
 
 /** E-552: a chunk's array texture holds at most this many bytes of texels, so big tiles make chunks of fewer layers. */
-export const DECAL_CHUNK_BYTES = 8 << 20;
+const DECAL_CHUNK_BYTES = 8 << 20;
 /** E-552: a chunk has at least this many layers (WebGPU's default view of a 1-layer texture is not an array). */
-export const DECAL_CHUNK_MIN_LAYERS = 2;
+const DECAL_CHUNK_MIN_LAYERS = 2;
 /** E-270: one upload takes at most this many bytes of tiles (at least one tile). */
-export const DECAL_RUN_BYTES = 1 << 18;
+const DECAL_RUN_BYTES = 1 << 18;
 
 /**
  * E-552: the layers of a chunk of tiles of `tilePx` texels a side: DECAL_CHUNK_BYTES' worth, at least two, at most what the
  * context holds (`maxLayers`, the array textures' layer limit) and the grid's tiles.
  */
-export function decalChunkLayers(tilePx, maxLayers, totalTiles) {
+function decalChunkLayers(tilePx, maxLayers, totalTiles) {
   const bytes = Math.max(1, tilePx * tilePx * 4);
   const byBytes = Math.floor(DECAL_CHUNK_BYTES / bytes);
   return Math.max(DECAL_CHUNK_MIN_LAYERS, Math.min(byBytes, Math.max(DECAL_CHUNK_MIN_LAYERS, maxLayers | 0), Math.max(DECAL_CHUNK_MIN_LAYERS, totalTiles | 0)));

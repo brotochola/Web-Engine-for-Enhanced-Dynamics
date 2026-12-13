@@ -41,7 +41,7 @@ void main() {
 }
 `;
 
-export const LIGHT_SHIFT_WGSL = `${PIXI_GROUPS_WGSL}
+const LIGHT_SHIFT_WGSL = `${PIXI_GROUPS_WGSL}
 
 @group(2) @binding(0) var uSource: texture_2d<f32>;
 struct LightShift {

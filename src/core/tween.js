@@ -15,7 +15,7 @@ import { EntityIdArray } from '../util/entityIdWidth.js';
 import { Messages } from './messages.js';
 
 export const TWEEN_KIND_PAINT = 0;
-export const TWEEN_KIND_XY = 1;
+const TWEEN_KIND_XY = 1;
 export const TWEEN_KIND_ZOOM = 2;
 
 const KIND_PAINT = TWEEN_KIND_PAINT;

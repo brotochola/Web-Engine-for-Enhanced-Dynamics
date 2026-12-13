@@ -9,7 +9,7 @@ import { LATHE_PROFILE_FLOATS } from '../../../render/latheProfile.js';
 import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
 
 /** What a frame stands on: nothing measured (the picture's lowest row), an ellipse (one view: feet, a trunk) or a contact (a render). */
-export const BASE_NONE = 0;
+const BASE_NONE = 0;
 export const BASE_ELLIPSE = 1;
 export const BASE_RENDER = 2;
 

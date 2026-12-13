@@ -15,7 +15,7 @@ import { MAX_CUSTOM } from '../util/frameClock.js';
 export const CUSTOM_SEND_ENVELOPE = 'weedCustomSend';
 
 /** The options a `static customWorkers` row takes. */
-export const CUSTOM_WORKER_OPTIONS = Object.freeze(['count', 'fixedFps', 'noLimitFPS']);
+const CUSTOM_WORKER_OPTIONS = Object.freeze(['count', 'fixedFps', 'noLimitFPS']);
 
 /**
  * The copy that gets a message the sender left to the engine: the fewest unfinished messages, the first such from
