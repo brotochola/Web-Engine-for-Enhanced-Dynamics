@@ -169,6 +169,12 @@ front corner gives it away. If its two bottom edges fall `a` and `b` px a px of 
 Not exact enough to replace `artCamera` silently. The use proposed is a warning at load when the two are far apart, with the
 number read. It says nothing about a round plan or one without a square corner.
 
+Built 2026-12-13: `floorScaleFromCorner(footprint, floorScaleY)` in `prismInference.js` (the front corner the lowest vertices,
+a level run at its middle; the sides out to the leftmost and the rightmost vertex), and one warning a sheet in
+`sourceFrames.js` when the median over its frames is more than `ART_CAMERA_SLACK` (15 %) from the camera they were read
+with. The demo's pictures read 0.736, 0.498 and 0.540 (by hand above: 0.736, 0.505, 0.543), whatever camera they are read
+with; boxes drawn here with four cameras, turned 10° to 80°, read within 6 %. Tests: `tests/node/prismArtCamera.test.js`.
+
 ## Order
 
 Step 1 waits for the atlas's columns. Step 2 follows it, and the two are useful by themselves. Steps 3, 4 and 5 are
