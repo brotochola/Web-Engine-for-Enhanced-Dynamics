@@ -16,6 +16,19 @@ export const LOCKSTEP_VISUAL_SCENES = [
     match: 'exact',
   },
   {
+    // balls on WebGPU (sceneChangeParity reads `backend`; runLockstepVisual draws it with the scene's own renderer).
+    id: 'balls-webgpu',
+    module: '/demos/ballsScene/ballsScene.js',
+    exportName: 'BallsScene',
+    backend: 'webgpu',
+    steps: 90,
+    dtMs: 16.67,
+    minActive: 9004,
+    minLiquidFun: 0,
+    zoom: 0.15,
+    match: 'exact',
+  },
+  {
     id: 'water',
     module: '/demos/waterAndBoxesScene/waterAndBoxesScene.js',
     exportName: 'WaterAndBoxesScene',

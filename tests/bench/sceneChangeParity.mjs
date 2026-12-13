@@ -43,6 +43,8 @@ async function loadAndRun({ spec, steps }) {
     SceneClass.config = { ...SceneClass.config, manualStep: true };
     SceneClass.__parityManualStep = true;
   }
+  // A catalog entry with `backend` runs its scene on that renderer (balls-webgpu: the same world drawn by WebGPU).
+  if (spec.backend) SceneClass.config = { ...SceneClass.config, renderer: { ...SceneClass.config.renderer, backend: spec.backend } };
   await game.loadScene(spec.module, { export: spec.exportName });
   const scene = game.currentScene;
   const { Camera, LiquidFun } = WEED;
