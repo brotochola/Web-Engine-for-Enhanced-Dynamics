@@ -11485,7 +11485,7 @@
     {
       "id": "E-206",
       "title": "Visibility as a polar shadow map on the GPU",
-      "status": "open",
+      "status": "parked",
       "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
       "date": "2026-11-10",
       "result": "",
@@ -11502,7 +11502,8 @@
         "1D shadow map"
       ],
       "records": [
-        "R-0854"
+        "R-0854",
+        "R-2667"
       ]
     },
     {
@@ -20878,7 +20879,7 @@
     {
       "id": "E-489",
       "title": "littleCity's logic spends 5.7 % (10.8 ms/s) in requestVectorFromStaticFlowfield navGrid.js:447: a Map.get by name on every call (:448) and doubles stored into the caller's object (:465-466)",
-      "status": "running",
+      "status": "kept-kernel",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "logic",
@@ -20893,7 +20894,8 @@
         "R-1229",
         "R-2604",
         "R-2617",
-        "R-2657"
+        "R-2657",
+        "R-2664"
       ]
     },
     {
@@ -21759,7 +21761,7 @@
     {
       "id": "SST-9",
       "title": "Workers kept across scene changes: a pool reset between scenes instead of terminating every worker (code, wasm, GPU context, programs and the canvas kept)",
-      "status": "running",
+      "status": "parked",
       "statusText": "Planned 2026-11-17 (DX-STARTUP), not started; approved 2026-11-23 (owner): faster scene changes; the engine resets its own state (A, B, A equals a fresh A); a game's own globals and statics are the game's business, and the guide says so",
       "date": "2026-11-17",
       "result": "Steps 1-2 of 3 (engine workers but physics kept; source change 2 368 -> 485 ms, bundle 496 -> 383 ms headless); physics left",
@@ -21778,7 +21780,8 @@
         "R-1890",
         "R-2652",
         "R-2659",
-        "R-2660"
+        "R-2660",
+        "R-2665"
       ]
     },
     {
@@ -24342,7 +24345,8 @@
         "R-1905",
         "R-2261",
         "R-2432",
-        "R-2645"
+        "R-2645",
+        "R-2671"
       ]
     },
     {
@@ -24445,12 +24449,13 @@
         "R-1513",
         "R-1518",
         "R-2514",
-        "R-2520"
+        "R-2520",
+        "R-2668"
       ],
       "refs": [],
       "id": "SST-14",
       "title": "In a source build every worker evaluates the scene's module and through /src/index.js the page's engine graph: 77 to 93 modules, 1.0 to 1.1 MB on top of its own 165 to 220 (scene.js and its buffers, GameEngine, DebugUI's panels), about 330 ms of each worker's start",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "load",
       "date": "2026-11-18",
@@ -27231,7 +27236,9 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2669"
+      ],
       "refs": [
         "ONE_PATH_REVIEW.md#DX-ONEPATH"
       ],
@@ -27239,7 +27246,7 @@
       "date": "2026-12-02",
       "id": "E-592",
       "title": "Pre-render's keyed pack, exact: held tables in pre-render so packGpuSprites='preRender' keeps Pixi mode's pose diff, dense statics and SAME frames",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "render",
       "statusText": "Filed 2026-12-02 by the owner. DX-ONEPATH step 1(c) built the simple mode (R-2225): pre-render's keyed pack lists every row marked since Pixi's DRAWN with no held words, and Pixi uploads it: the statics always scattered (no dense rewrite), every row's pose up every frame (no pose diff), no SAME frames. Measured there (R-2225): still, Pixi 1.41-1.49 / 1.64-1.67 ms (GTX / Radeon) against Pixi mode's 0.26-0.27 / 0.27-0.28; churn on the Radeon, Pixi 4.70-4.96 against 3.64-3.73 (75 000 scattered records a frame, not traced). Designs considered: (A) two tables in pre-render, confirmed (the GPU's at DRAWN, moved forward by applying the frames' records up to DRAWN) and sent; a marked row goes when it differs from either; right with skips, re-sends while Pixi lags a frame. (B) Pixi never skips a keyed frame in this mode: it applies every frame's records in order (both pending buffers when it fell behind; today's backpressure already keeps both intact until its release), each buffer carries the frame its records patch (BASE; 0 a full frame), a broken chain asks pre-render for a full frame; pre-render's held = what it sent, dense spans and pose spans snapshotted per queue buffer. The lean was B (no re-sends; about 2 x keyRows x 48 bytes of snapshots).",
@@ -29758,7 +29765,7 @@
       "id": "E-612",
       "kind": "wasm",
       "area": "spatial",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-11",
       "title": "The neighbour gather's reject four candidates at a time, in an export of its own so Boids keeps its loop",
       "aliases": [
@@ -29768,7 +29775,9 @@
       "refs": [
         "SIMD_PLAN.md#E-612"
       ],
-      "records": [],
+      "records": [
+        "R-2670"
+      ],
       "result": "",
       "statusText": "Filed 2026-12-11 from the read for SIMD after E-607; nothing built or timed. Premise: gather_batch 42.4 % of Predator's spatial (R-1100), before R-2418 changed the load. E-147 tried it inside the shared loop: Predator -1.8 %, Boids 3 % worse. Estimate: -2 to -5 %; a tie is likely.",
       "next": "Not worth its cost today (a tie is likely). If it is reopened: the Chrome replay (spatialGatherReplayKernel.mjs) on a fresh Predator capture; no scene unless it reads 10 % or more."
@@ -30440,7 +30449,7 @@
       "id": "DX-GPUBULLETS",
       "kind": "dx",
       "area": "particle",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-11",
       "title": "Bullets drawn as GPU particles: one picture a bullet, a streak that grows out of the muzzle and drains into the hit, unshaded; the trail line and the bullets' queue rows go, and one GPU path for particles, bullets and decorations",
       "aliases": [
@@ -30461,7 +30470,8 @@
       "records": [
         "R-2493",
         "R-2628",
-        "R-2642"
+        "R-2642",
+        "R-2666"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-11, in a talk over two games' tracers: no red, not lit (unshaded), no additive blend, no layer of their own in Predator; the CPU's ray from the last position to this one stays and the GPU is told when a bullet ended; the engine's default bullet is Predator's tracer; no garbage, paths unified. Plan only, nothing built. The API was shown to him in the talk: his OK before the merge.",
@@ -54839,6 +54849,78 @@
       "title": "Isometric Prisms on the PC: footprint polygons under the walls, walkers outside, in the three cameras and concave; a dragged barn takes its polygon",
       "verdict": "note",
       "text": "Looked at on the PC (installed Chrome, GTX 1650): demos/index.html?scene=isometricprism with the debug UI's colliders view, 8 s of walkers, for ?camera=barn, ?camera=iso, ?camera=pixel and ?concave=1. In every one each building has its footprint polygon under its walls (the corner house's L in pieces with concave=1) and the walkers stand outside them, none inside. Dragging the first barn down 160 px moved its polygon with it; the walkers stay out of its new place. No page errors (one 404: the dev server's hot-reload probe the static server lacks)."
+    },
+    {
+      "id": "R-2664",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Closed: the flowfield resolved once is on main (R-2657, a tie in littleCity)",
+      "verdict": "note",
+      "text": "Closing the row: the change is on main, littleCity read it as noise (R-2657)."
+    },
+    {
+      "id": "R-2665",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Parked by the owner: scene changes are not a priority now",
+      "verdict": "note",
+      "text": "Owner 2026-12-13: leave scene changes as they are, other backlog first. What is on main stays (R-2660)."
+    },
+    {
+      "id": "R-2666",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Done: bullets as GPU particles, the CPU path deleted (R-2642)",
+      "verdict": "note",
+      "text": "Steps 1-3 on main; nothing open."
+    },
+    {
+      "id": "R-2667",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Parked: polar visibility on the GPU only if visibility becomes a bottleneck",
+      "verdict": "note",
+      "text": "Its own next step said deferred; parked until a scene shows the cost."
+    },
+    {
+      "id": "R-2668",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Parked: source-mode start only if it hurts iteration",
+      "verdict": "note",
+      "text": "Its own next step said deferred."
+    },
+    {
+      "id": "R-2669",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Parked: the exact keyed pack only when a game uses packGpuSprites preRender",
+      "verdict": "note",
+      "text": "Conditional on a game; none does."
+    },
+    {
+      "id": "R-2670",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "Parked: the four-wide gather reject was judged not worth it",
+      "verdict": "note",
+      "text": "A tie is likely; parked."
+    },
+    {
+      "id": "R-2671",
+      "date": "2026-12-13",
+      "time": "00:50",
+      "timeFrom": "recorded",
+      "title": "CR-39 (physics worker as a module) paused: no gain the owner sees",
+      "verdict": "note",
+      "text": "Owner 2026-12-13 asked what it buys; nothing visible, so paused. Partial work on branches cr39-physics-module and cr39-es6 (fork), not merged."
     }
   ],
   "leads": [
