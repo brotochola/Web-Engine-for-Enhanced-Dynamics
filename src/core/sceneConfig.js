@@ -6,7 +6,8 @@
  * - A live key reads its value now and takes a write from the next frame on every worker: lighting.updateInterval and
  *   the day cycle's keys (LightingControl's words), the sun's keys Sun changes at run time (Sun's words: a write is
  *   `Sun.skyLight = v`, a read is `Sun.skyLight`, so the two ways see each other), and renderer.atlasMipmapFilter
- *   (E-595, RendererControl's word: the renderer restyles the atlas at its next frame).
+ *   (E-595, RendererControl's word: the renderer restyles the atlas at its next frame), and DX-AUTOQUALITY's
+ *   renderer.renderScale, renderer.autoQuality and renderer.autoQualityMinFps (RendererControl's words too).
  * - Every other key applies when the scene loads: a write after the start throws, naming the key (a write that changed
  *   nothing on the workers was a silent no-op before). So do a new key and a delete.
  *
@@ -16,7 +17,7 @@
  */
 
 import { LightingControl } from './lightingControl.js';
-import { RendererControl, atlasMipmapFilterOf } from './rendererControl.js';
+import { RendererControl, atlasMipmapFilterOf, autoQualityMinFpsOf, renderScaleOf } from './rendererControl.js';
 import { Sun } from './sun.js';
 import { LIGHT_UPDATE_INTERVAL_MAX } from '../util/configDefaults.js';
 
@@ -114,6 +115,47 @@ const LIVE_KEYS = new Map([
       },
     },
   ],
+  [
+    'renderer.renderScale',
+    {
+      read(raw, key) {
+        return RendererControl.isBound ? RendererControl.renderScale : raw[key];
+      },
+      write(raw, key, value) {
+        const scale = renderScaleOf(value);
+        RendererControl.renderScale = scale;
+        raw[key] = scale;
+      },
+    },
+  ],
+  [
+    'renderer.autoQuality',
+    {
+      read(raw, key) {
+        return RendererControl.isBound ? RendererControl.autoQuality : raw[key];
+      },
+      write(raw, key, value) {
+        if (typeof value !== 'boolean') {
+          throw new TypeError(`WeedJS: config.renderer.autoQuality is true or false; got ${describe(value)}.`);
+        }
+        RendererControl.autoQuality = value;
+        raw[key] = value;
+      },
+    },
+  ],
+  [
+    'renderer.autoQualityMinFps',
+    {
+      read(raw, key) {
+        return RendererControl.isBound ? RendererControl.autoQualityMinFps : raw[key];
+      },
+      write(raw, key, value) {
+        const fps = autoQualityMinFpsOf(value);
+        RendererControl.autoQualityMinFps = fps;
+        raw[key] = fps;
+      },
+    },
+  ],
 ]);
 
 /** The paths of the live keys, for the guide, the types and the tests. */
@@ -146,7 +188,8 @@ function loadOnlyError(path) {
   return new TypeError(
     `WeedJS: config.${path} applies when the scene loads: set it in the scene's static config` +
       `${LOAD_ONLY_HINTS.get(path) || ''}. While it runs, the scene's config takes lighting.updateInterval, the ` +
-      `sun's keys (lighting.sun) and renderer.atlasMipmapFilter (see the guide's "The scene's config while it runs").`
+      `sun's keys (lighting.sun), renderer.atlasMipmapFilter, renderer.renderScale, renderer.autoQuality and ` +
+      `renderer.autoQualityMinFps (see the guide's "The scene's config while it runs").`
   );
 }
 

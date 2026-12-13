@@ -80,7 +80,7 @@ export class PixiLightTick {
    * @param {boolean} resuming the first frame after a pause
    */
   begin(frame, resuming) {
-    const n = LightingControl.updateInterval;
+    const n = LightingControl.frameInterval;
     // 1: both every frame (they stay true while the interval is 1).
     if (n === 1 && this.interval === 1) return;
     const changed = n !== this.interval;

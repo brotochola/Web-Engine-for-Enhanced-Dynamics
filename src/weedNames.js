@@ -22,6 +22,7 @@ export { NavGrid } from './core/navGrid.js';
 export { Grid } from './core/grid.js';
 export { NeighborAggregates } from './core/neighborAggregates.js';
 export { Sun } from './core/sun.js';
+export { AutoQuality } from './core/autoQuality.js';
 export { Layer } from './core/layer.js';
 export { TileMap } from './core/tileMap.js';
 export { SpriteSheetRegistry } from './core/spriteSheetRegistry.js';

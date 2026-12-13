@@ -27,6 +27,8 @@ const { Scene, Camera, Sun, LAYER_KIND } = WEED;
  * - `?shadows=0` lighting.shadows off: no shadow maps, the sun's self-shadow alone (default 1: the sun's map and
  *   the lamps', as the light bench).
  * - `?hour=` (default 16), `?backend=webgl|webgpu` (default webgl), `?still=1` the lamps hold still (captures to compare).
+ * - `?autoQuality=1` renderer.autoQuality on (DX-AUTOQUALITY: the renderer lowers the quality while the frames run long);
+ *   `?renderScale=` renderer.renderScale. Left out, neither key is written: the engine's defaults.
  *
  * The 6 ms floor is a STEP_MS rule; here the knobs (`?n=` until the view is covered, then `?res=`, `?lamps=`, `?rays=`,
  * `?steps=`) take the frames under the display's rate, the regime where the presented frames can show a cost.
@@ -47,6 +49,8 @@ export const SHADOWS = param('shadows') !== '0';
 export const HOUR = paramNumber('hour', 16);
 export const BACKEND = paramBackend();
 export const STILL = param('still') === '1';
+const AUTO_QUALITY = param('autoQuality') === '1';
+const RENDER_SCALE = param('renderScale') === null ? null : paramNumber('renderScale', 1);
 
 export const stressSceneConfig = {
   requested: {
@@ -90,7 +94,14 @@ export class SelfShadowStressScene extends Scene {
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
     particle: { maxParticles: 0, decals: false },
-    renderer: { backend: BACKEND, ySort: true, noLimitFPS: false, maxVisibleRenderables: N + 64 },
+    renderer: {
+      backend: BACKEND,
+      ySort: true,
+      noLimitFPS: false,
+      maxVisibleRenderables: N + 64,
+      ...(AUTO_QUALITY ? { autoQuality: true } : {}),
+      ...(RENDER_SCALE !== null ? { renderScale: RENDER_SCALE } : {}),
+    },
     preRender: { noLimitFPS: false },
     camera: { ...BENCH_CAMERA },
     layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },

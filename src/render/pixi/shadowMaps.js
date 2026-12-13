@@ -300,7 +300,7 @@ export class PixiShadowMaps {
     const need = sunMapMargins(this.sunMapTerms, tallest, hs, this.worker._groundScaleY || 1, s, this.sunMapNeed);
     // DX-LIGHTTICK: with lighting.updateInterval above 1 the light pass may read the map a frame after it was drawn, the
     // camera moved by up to LIGHT_FOLLOW_MAX_PX (more computes both at once): the map reaches that much further each way.
-    if (LightingControl.updateInterval > 1) {
+    if (LightingControl.frameInterval > 1) {
       const follow = LIGHT_FOLLOW_MAX_PX * (w / (this.worker.canvasWidth || w));
       for (let i = 0; i < 4; i++) need[i] += follow;
     }

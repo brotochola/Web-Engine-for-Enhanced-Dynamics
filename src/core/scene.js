@@ -8,7 +8,7 @@ import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
 import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { liveSceneConfig } from './sceneConfig.js';
-import { resolveAtlasMipmapFilter } from './rendererControl.js';
+import { autoQualityMinFpsOf, renderScaleOf, resolveAtlasMipmapFilter } from './rendererControl.js';
 import { popEntity } from '../util/atomicFreeList.js';
 import { Messages } from './messages.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
@@ -1032,6 +1032,12 @@ class Scene extends SceneCore {
       this.config.renderer.atlasMipmapFilter,
       this.config.renderer.atlasScaleMode
     );
+    // DX-AUTOQUALITY: the frame's share of the canvas and the quality governor's keys; a wrong value throws here, at load.
+    this.config.renderer.renderScale = renderScaleOf(this.config.renderer.renderScale);
+    if (typeof this.config.renderer.autoQuality !== 'boolean') {
+      throw new TypeError(`WeedJS: config.renderer.autoQuality is true or false; got ${String(this.config.renderer.autoQuality)}.`);
+    }
+    this.config.renderer.autoQualityMinFps = autoQualityMinFpsOf(this.config.renderer.autoQualityMinFps);
     // DX-ONEPATH: the values that went are errors, not defaults.
     const interpolation = this.config.preRender.interpolation;
     if (interpolation != null && typeof interpolation !== 'boolean') {

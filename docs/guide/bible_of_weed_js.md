@@ -71,6 +71,7 @@ A few keys are live. Reading one gives its value now, and writing one reaches ev
 - `lighting.sun`: every key except `startHour` and `colors`. Each one writes the word the `Sun` accessor of the same name writes (the night's keys are `Sun.nightIntensity`, `nightColor`, `nightFrom` and `nightTo`), with Sun's ranges, so the two ways read the same value.
 - `lighting.sun.dayCycle.enabled` and `dayDurationMinutes` (minutes above 0; anything else throws a RangeError).
 - `renderer.atlasMipmapFilter`: `'linear'` or `'nearest'` (anything else throws a RangeError); the renderer reads the atlas that way from its next frame ("Sprites seen small" below).
+- `renderer.renderScale`, `renderer.autoQuality` and `renderer.autoQualityMinFps` ("Fewer pixels on a weak GPU" below).
 
 ```javascript
 // A quality menu, on the page or in an entity: the light every second frame from the next one.
@@ -194,6 +195,37 @@ Scene.config.renderer.atlasMipmapFilter = lowQuality ? 'nearest' : 'linear';
 - Anything else throws when the scene loads; a write while it runs takes `'linear'` or `'nearest'` (a RangeError otherwise).
 - Without mip levels (`renderer.mipmaps: false`, or a nearest atlas without them) there is one level and it changes nothing.
 - WebGL and WebGPU.
+
+### Fewer pixels on a weak GPU (`renderer.renderScale`, `renderer.autoQuality`)
+
+On an integrated GPU the pixels are often what a frame waits for. `renderer.renderScale` draws the frame at a share of the canvas's width and height, from 0.25 to 1 (the default), and the browser stretches the picture back to the canvas. The game's coordinates, the camera and the mouse stay the canvas's. At 0.5 the frame draws a quarter of the pixels, softer.
+
+`renderer.autoQuality` (off by default) lets the renderer choose: while the frames are drawn slower than `renderer.autoQualityMinFps` (55 by default) for about a second, it lowers the quality one step, the cheapest loss first:
+
+1. the light at half its `lighting.resolution` (where the light draws into a target of its own, as it does under 1);
+2. the light and the shadows computed every other frame (`lighting.updateInterval` 2 at least; a larger one of the game's stays);
+3. the frame at 3/4 of `renderer.renderScale`;
+4. the frame at 1/2 of it.
+
+A scene without lighting has the last two. With the frame rate back for 5 seconds it raises the quality a step; a step up that has to come down again within 3 seconds failed, and the next try of it waits twice as long (up to 2 minutes), so a load between two levels settles instead of swinging. Level 0 is the scene as configured. `AutoQuality.level` reads the level on any thread (to show it in a menu, or spawn less), and `AutoQuality.maxLevel` the scene's lowest.
+
+```javascript
+static config = {
+  renderer: { autoQuality: true, autoQualityMinFps: 50 },
+};
+
+// A graphics menu, on the page or in an entity: the three keys are live.
+Scene.config.renderer.autoQuality = menu.auto;
+Scene.config.renderer.renderScale = menu.auto ? 1 : menu.resolution; // 0.25 to 1
+
+// What it chose: 0 as configured, up to AutoQuality.maxLevel.
+const reduced = AutoQuality.level > 0;
+```
+
+- What it buys where the GPU sets the frame: on a Radeon iGPU at 1920 × 1080, a stress scene of self-shadowed renders and 16 lamps drew 38 frames a second as configured and 58 with `autoQuality`, settled at level 1 (the light at half resolution); with 64 lamps, 18 and 58, at level 4.
+- It reads only the time between the frames the renderer draws. A frame set by another worker (physics or the game's logic) gets no faster from fewer pixels: the levels go down and stay there, and the frames keep their rate. Turn it on where the GPU is what the frame waits for.
+- Each change of level makes the light's target again or resizes the canvas's pixels, a frame's hitch at most; with `autoQuality` off and `renderScale` 1 the renderer reads one word a frame and draws as before.
+- The debug UI's GPU row shows the level (Quality).
 
 ### Static flowfields
 

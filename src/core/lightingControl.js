@@ -13,7 +13,7 @@
 import { lightUpdateIntervalOf } from '../util/configDefaults.js';
 
 export class LightingControl {
-  /** Bytes of the buffer: four words (three used). */
+  /** Bytes of the buffer: four words. */
   static BYTE_LENGTH = 16;
 
   /** The words. */
@@ -24,6 +24,11 @@ export class LightingControl {
     DAY_CYCLE: 1,
     /** N-508: lighting.sun.dayCycle.dayDurationMinutes, the real minutes of a whole day. Float32. */
     DAY_MINUTES: 2,
+    /**
+     * DX-AUTOQUALITY: the least interval the renderer's quality level asks (0 or 1: none); the frames compute the light at
+     * the larger of it and UPDATE_INTERVAL (frameInterval). The renderer writes it. Int32.
+     */
+    QUALITY_INTERVAL: 3,
   });
 
   /** The words' views, or null where no scene with lighting bound one (every frame computes the light). */
@@ -66,6 +71,26 @@ export class LightingControl {
     const w = this._i32;
     if (w === null) return;
     Atomics.store(w, LightingControl.WORDS.UPDATE_INTERVAL, lightUpdateIntervalOf(v));
+  }
+
+  /**
+   * DX-AUTOQUALITY: the interval the frames compute the light at: updateInterval, or the quality level's if that is
+   * larger (1 with no buffer bound). Pre-render and the renderer read this one; the game's config reads updateInterval.
+   */
+  static get frameInterval() {
+    const w = this._i32;
+    if (w === null) return 1;
+    const n = Atomics.load(w, LightingControl.WORDS.UPDATE_INTERVAL);
+    const q = Atomics.load(w, LightingControl.WORDS.QUALITY_INTERVAL);
+    const m = n > q ? n : q;
+    return m > 1 ? m : 1;
+  }
+
+  /** DX-AUTOQUALITY: the quality level's least interval (0: none), the renderer's; nothing with no buffer bound. */
+  static set qualityInterval(v) {
+    const w = this._i32;
+    if (w === null) return;
+    Atomics.store(w, LightingControl.WORDS.QUALITY_INTERVAL, v | 0);
   }
 
   /** N-508: lighting.sun.dayCycle.enabled now (false with no buffer bound). */

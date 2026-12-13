@@ -204,6 +204,9 @@ class GameEngine {
       s.position = 'fixed';
       s.top = '0';
       s.left = '0';
+      // DX-AUTOQUALITY: shown at the canvas's size whatever its pixels (renderer.renderScale draws fewer, the page stretches).
+      s.width = this.canvasWidth + 'px';
+      s.height = this.canvasHeight + 'px';
       document.body.appendChild(this.canvas);
     }
     s.touchAction = 'none';

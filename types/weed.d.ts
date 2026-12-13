@@ -514,6 +514,22 @@ export interface SceneRendererConfig extends Record<string, unknown> {
    */
   atlasMipmapFilter?: 'linear' | 'nearest' | null;
   /**
+   * DX-AUTOQUALITY: the share of the canvas's width and height the frame draws, 0.25 to 1 (default 1); the browser
+   * stretches the picture to the canvas. 0.5 draws a quarter of the pixels, for a weak GPU. The game's coordinates, the
+   * camera and the mouse stay the canvas's; the light's and the look layers' targets keep their own shares. Anything else
+   * throws. Live: `Scene.config.renderer.renderScale = 0.75` draws the next frame at it.
+   */
+  renderScale?: number;
+  /**
+   * DX-AUTOQUALITY: while the frames are drawn slower than autoQualityMinFps, lower the quality a step at a time: the
+   * light at half its resolution, the light and shadows every other frame, then the frame at 3/4 and 1/2 of
+   * renderScale; with the frame rate back for a while, raise it a step (a step that failed waits longer before the next
+   * try). {@link AutoQuality.level} reads where it is. false (default): the scene draws as configured. Live.
+   */
+  autoQuality?: boolean;
+  /** DX-AUTOQUALITY: the frames a second under which autoQuality lowers the quality, 10 to 240 (default 55). Live. */
+  autoQualityMinFps?: number;
+  /**
    * DX-DEPTH: each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
    * a face (a decoration with a normal) at its plane's depth, every other pixel at its sprite's foot, the painter breaking
    * ties. Unset (the default), on with an oblique camera (floorScaleY under 1) when a sheet has maps (heightMap, normalMap
@@ -2694,7 +2710,7 @@ export declare class Scene {
    * scene's config, resolved over the engine's defaults, the same on every thread (the page, an entity on a logic worker,
    * a custom worker; null when none runs there); on the page a scene's `this.config` is the same once it runs. Live keys
    * (`lighting.updateInterval`, `lighting.sun`'s but startHour and colors, `lighting.sun.dayCycle`'s,
-   * `renderer.atlasMipmapFilter`) read their value now and take a write from the next frame on every worker:
+   * `renderer.atlasMipmapFilter`, `renderer.renderScale`, `renderer.autoQuality`, `renderer.autoQualityMinFps`) read their value now and take a write from the next frame on every worker:
    * `Scene.config.lighting.updateInterval = 2`. Any other key
    * applies when the scene loads: a write to it while the scene runs throws a TypeError naming it.
    */
@@ -3685,6 +3701,21 @@ export interface SunInitConfig {
  * Static sun / directional light + day cycle state, backed by a SharedArrayBuffer.
  * All members are static; there are no instances.
  */
+/**
+ * DX-AUTOQUALITY: where `renderer.autoQuality` has the quality, on any thread. The renderer writes it; the settings are
+ * the scene's config.
+ */
+export declare class AutoQuality {
+  /**
+   * The level the renderer draws at: 0 as configured, up to maxLevel, each a step down (the light at half its
+   * resolution, the light and shadows every other frame, the frame at 3/4 and 1/2 of renderer.renderScale; a scene
+   * without lighting has the last two). 0 with autoQuality off.
+   */
+  static readonly level: number;
+  /** The lowest quality's level: the steps this scene has (0 until the renderer's first frame). */
+  static readonly maxLevel: number;
+}
+
 export declare class Sun {
   static readonly BYTE_LENGTH: 96;
   static readonly OFFSETS: SunOffsets;
@@ -6618,6 +6649,7 @@ export interface WeedNamespace extends WeedEnums {
   Grid: typeof Grid;
   NeighborAggregates: typeof NeighborAggregates;
   Sun: typeof Sun;
+  AutoQuality: typeof AutoQuality;
   Layer: typeof Layer;
   TileMap: typeof TileMap;
   Keyboard: typeof Keyboard;
