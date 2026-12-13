@@ -212,18 +212,18 @@ test('a burst is drawn over the next ticks, ahead of its landings, and none is l
     assert.equal(expected.length, PEOPLE * 40);
     let drawn = 0;
     let ticks = 0;
-    while (stamps._waiting.count > drawn || ticks === 0) {
-      drawn = stamps._waiting.count;
+    while (stamps._waitings[0].count > drawn || ticks === 0) {
+      drawn = stamps._waitings[0].count;
       assert.equal(tick().length, 0, 'none lands while they are drawn');
       ticks++;
-      assert.ok(stamps._waiting.count - drawn <= 5000, 'an eighth of them a tick');
+      assert.ok(stamps._waitings[0].count - drawn <= 5000, 'an eighth of them a tick');
     }
     assert.equal(drawn, expected.length);
     assert.equal(ticks - 1, 8);
     let k = 0;
     for (let frame = 0; frame < 120; frame++) for (const stamp of tick()) assertStamp(stamp, expected[k], `stamp ${k++}`);
     assert.equal(k, expected.length);
-    assert.equal(stamps._waiting.count, 0);
+    assert.equal(stamps._waitings[0].count, 0);
 
     // On the floor at birth: those of a tick's turn all come with it.
     emit({ count: 4000, z: 0, gravity: 1, x: 7 });
@@ -263,7 +263,7 @@ test('a landing past the wheel\'s turn waits for its time, with the ones that ar
       }
     }
     assert.equal(k, 605);
-    assert.equal(stamps._waiting.count, 0);
+    assert.equal(stamps._waitings[0].count, 0);
   });
 });
 
@@ -299,10 +299,10 @@ test('a clock set back drops what waited: its particles are not on the screen an
   scene({ now: 50000 }, ({ tick, stamps }) => {
     emit({ count: 700, z: 60, gravity: 0.1 });
     for (let frame = 0; frame < 3; frame++) tick();
-    assert.equal(stamps._waiting.count, 700);
+    assert.equal(stamps._waitings[0].count, 700);
     Time._setSimNow(2000);
     tick();
-    assert.equal(stamps._waiting.count, 0);
+    assert.equal(stamps._waitings[0].count, 0);
     emit({ count: 3, x: 4, z: 20, gravity: 0.4 });
     let after = 0;
     for (let frame = 0; frame < 30; frame++) after += tick().length;
@@ -318,7 +318,7 @@ test('several bursts use the pages of the first', { concurrency: false }, () => 
       let stamped = 0;
       for (let frame = 0; frame < 120; frame++) stamped += tick().length;
       assert.equal(stamped, 15000);
-      pages.push(stamps._waiting._pageFloats.length);
+      pages.push(stamps._waitings[0]._pageFloats.length);
     }
     assert.ok(pages[3] <= pages[0] + 8, `pages after each: ${pages}`);
   });
@@ -424,7 +424,7 @@ test('with particle.decals off nothing is stamped and nothing throws, and a part
     }
     assert.equal(stamped, 0, 'no stamps');
     assert.equal(worker._gpuDecalStamps.update(), 0);
-    assert.equal(worker._gpuDecalStamps._waiting.count, 0, 'and none waiting for its landing');
+    assert.ok(worker._gpuDecalStamps._waitings.every((w) => w.count === 0), 'and none waiting for its landing');
 
     // The particle still ends where it lands: drawn still for the frames the stamp would take, then gone.
     const rec = new Float32Array(GPU_RECORD_FLOATS);

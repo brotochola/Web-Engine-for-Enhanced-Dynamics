@@ -58,11 +58,33 @@ function overLife(from, to, ease) {
 
 /** One writer's ring of one GPU layer, and how far its particles have been drawn. */
 class RingReader {
-  constructor(ring) {
+  /**
+   * @param {object} ring
+   * @param {WaitingStamps} waiting its layer's stamps that wait
+   */
+  constructor(ring, waiting) {
     this.ring = ring;
+    this.waiting = waiting;
     /** The call to read next (an absolute count), and the first of its particles not drawn yet. */
     this.call = 0;
     this.index = 0;
+    /** DX-GPCLEAR: the ring's CLEARED mark as last seen. */
+    this.cleared = 0;
+  }
+
+  /**
+   * DX-GPCLEAR: whether the layer was cleared since the last look. The calls before the mark are not read; the stamps
+   * already waiting are the caller's to drop, those of an emit made right after the clear with them (a tick's worth).
+   */
+  wasCleared() {
+    const cleared = Atomics.load(this.ring.header, GPU_RING.CLEARED) >>> 0;
+    if (cleared === this.cleared) return false;
+    this.cleared = cleared;
+    if (((cleared - this.call) | 0) > 0) {
+      this.call = cleared;
+      this.index = 0;
+    }
+    return true;
   }
 
   /** How many particles were published and not read. */
@@ -119,7 +141,8 @@ export class GpuDecalStamps {
   constructor(worker) {
     this.worker = worker;
     this._readers = [];
-    this._waiting = new WaitingStamps(0);
+    /** Each GPU layer's stamps that wait (DX-GPCLEAR drops one layer's). */
+    this._waitings = [];
     /** Particles drawn a tick until none is behind. */
     this._pace = 0;
     /** The reader a tick starts with, so that no ring waits for another's burst. */
@@ -128,9 +151,14 @@ export class GpuDecalStamps {
 
   /** @param {Array<null | { rings: object[] }>} layers the scene's GPU layers (GpuParticles.layers) */
   bind(layers) {
-    const rings = layers.filter(Boolean).flatMap((layer) => layer.rings);
-    this._readers = rings.map((ring) => new RingReader(ring));
-    this._waiting = new WaitingStamps(rings.reduce((sum, ring) => sum + ring.capacity, 0));
+    this._readers = [];
+    this._waitings = [];
+    for (const layer of layers) {
+      if (!layer) continue;
+      const waiting = new WaitingStamps(layer.rings.reduce((sum, ring) => sum + ring.capacity, 0));
+      this._waitings.push(waiting);
+      for (const ring of layer.rings) this._readers.push(new RingReader(ring, waiting));
+    }
   }
 
   /** One tick: the new calls' particles drawn, the landed ones' stamps into the kernel's records; how many of these. */
@@ -138,37 +166,43 @@ export class GpuDecalStamps {
     if (this._readers.length === 0 || this.worker._decalWasm === null) return 0;
     Time.readSimNowInto(NOW, 0);
     const tick = Math.floor(NOW[0] / STAMP_TICK_MS) | 0;
-    this._waiting.startTick(tick);
+    const waitings = this._waitings;
+    for (let w = 0; w < waitings.length; w++) waitings[w].startTick(tick);
     this._drawNew();
-    return this._waiting.stampDue(tick, this.worker);
+    let stamped = 0;
+    for (let w = 0; w < waitings.length; w++) stamped += waitings[w].stampDue(tick, this.worker);
+    return stamped;
   }
 
   _drawNew() {
     const readers = this._readers;
     let behind = 0;
-    for (let r = 0; r < readers.length; r++) behind += readers[r].behind();
+    for (let r = 0; r < readers.length; r++) {
+      if (readers[r].wasCleared()) readers[r].waiting.clear();
+      behind += readers[r].behind();
+    }
     if (behind === 0) {
       this._pace = 0;
       return;
     }
     this._pace = Math.min(Math.max(this._pace, Math.ceil(behind / DRAW_TICKS), LEAST_DRAWN), MOST_DRAWN);
-    let left = Math.min(this._pace, this._waiting.most - this._waiting.count);
+    let left = this._pace;
     this._turn++;
     for (let r = 0; r < readers.length; r++) {
       const reader = readers[(this._turn + r) % readers.length];
+      const waiting = reader.waiting;
       while (left > 0) {
-        const n = reader.draw(Math.min(left, BATCH));
+        const n = reader.draw(Math.min(left, BATCH, waiting.most - waiting.count));
         if (n === 0) break;
         left -= n;
         gpuParticleLandings(REC, REC_BITS, n, LANDINGS);
-        this._wait(n);
+        this._wait(n, waiting);
       }
     }
   }
 
   /** The stamps of the `n` particles in REC, each as its particle looks when it lands, as the shaders work it out. */
-  _wait(n) {
-    const waiting = this._waiting;
+  _wait(n, waiting) {
     for (let k = 0; k < n; k++) {
       const l = k * GPU_LANDING_FIELDS;
       const age = LANDINGS[l + GPU_LANDING.AGE];

@@ -78,6 +78,8 @@ In the next release (since v0.18.0):
   `finalizeAdobeAnimateAssets`. `Scene.bigAtlasJson` describes the atlas by name.
 - **`CAST_VIEW` is exported** (N-537), beside `CAST_KIND`: `AUTO`, `FROM_LIGHT` and `FROM_CAMERA`, the values of the
   column `ShadowCaster.view` (bits 0-1 the sun's, 2-3 the lamps'), for code that reads it in bulk.
+- **`ParticleEmitter.clear(layer)`** (DX-GPCLEAR): every particle of a layer gone at once, from any thread, for a level
+  that restarts without loading the scene again; left without a layer, the entities' particles. Nothing a game had changes.
 - **Saves are format 11; earlier ones do not load** (N-546). v0.18.0 changed what a save holds and left the number at 10, so
   a save of v0.17.0 loaded half right. A save of v0.17.0 or v0.18.0 is refused now, with the version it has.
 - **A save survives an update that reorders the game's lists.** Characters (`.lpc` and Adobe), their clips and actions, layers,

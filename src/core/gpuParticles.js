@@ -78,6 +78,8 @@ function bindRing(sab, r) {
     // writer-side: the oldest call that may still be alive, and the sim ms the last of them all ends
     oldestLive: 0,
     liveUntil: new Float64Array(1).fill(-Infinity),
+    // writer-side: the CLEARED mark (DX-GPCLEAR) as the writer last applied it, the header's int32
+    clearedSeen: 0,
   };
 }
 
@@ -367,6 +369,7 @@ export class GpuParticles {
     const now = NOW[0];
     const epoch = ring.epoch[0];
     const before = ring.header[GPU_RING.CALLS] >>> 0;
+    if (Atomics.load(ring.header, GPU_RING.CLEARED) !== ring.clearedSeen) this._dropCleared(ring);
     if (((before - ring.oldestLive) >>> 0) > ring.callRows) ring.oldestLive = (before - ring.callRows) >>> 0;
     while (ring.oldestLive !== before) {
       const c = (ring.oldestLive & (ring.callRows - 1)) * GPU_CALL_WORDS;
@@ -375,6 +378,46 @@ export class GpuParticles {
     }
     if (((calls - ring.oldestLive) >>> 0) <= ring.readableCalls) return;
     this.lost(info, ring, `wrote over emits whose particles were still alive: a thread's ring holds ${ring.callRows} emits here, from the oldest alive to the newest. Emit more particles a call, or raise its maxParticles.`);
+  }
+
+  /**
+   * DX-GPCLEAR: every particle of `layer` emitted so far is gone, on every thread's ring; an emit after the call, on this
+   * thread, is drawn. Any thread can call it: it takes no ring of its own, it raises each ring's CLEARED mark to the calls
+   * that ring has, and the renderer and the decal stamps leave out what is before it. An emit another thread makes at
+   * the same moment may fall either side.
+   * @param {string|number} [layer] a name or an id; the entities' when not given
+   * @returns {boolean} whether the layer has particles (one that has none warns once)
+   */
+  static clear(layer) {
+    const info = this.layerOf(layer);
+    if (info === null) {
+      this._warnOnce(`clear:${layer}`, layer === undefined
+        ? 'ParticleEmitter.clear: this scene holds no particles among its entities (particle.maxParticles)'
+        : `ParticleEmitter.clear: "${layer}" is not a layer of particles (LAYER_KIND.PARTICLES)`);
+      return false;
+    }
+    for (let r = 0; r < info.rings.length; r++) {
+      const ring = info.rings[r];
+      const header = ring.header;
+      const calls = Atomics.load(header, GPU_RING.CALLS);
+      // Raised, never lowered: a clear on another thread may have read more calls.
+      for (let mark = Atomics.load(header, GPU_RING.CLEARED); ((calls - mark) | 0) > 0;) {
+        const was = Atomics.compareExchange(header, GPU_RING.CLEARED, mark, calls);
+        if (was === mark) break;
+        mark = was;
+      }
+      if (r === this.writerSlot) this._dropCleared(ring);
+    }
+    return true;
+  }
+
+  /** The writer's view of its ring after a clear: what is before the mark is not alive, and its time need not pass. */
+  static _dropCleared(ring) {
+    ring.clearedSeen = Atomics.load(ring.header, GPU_RING.CLEARED);
+    const cleared = ring.clearedSeen >>> 0;
+    if (((cleared - ring.oldestLive) | 0) <= 0) return;
+    ring.oldestLive = cleared;
+    if (cleared === Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) ring.liveUntil[0] = -Infinity;
   }
 
   /** Particles of `ring` still alive were lost: counted, and said once a layer and thread. */
