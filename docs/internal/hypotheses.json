@@ -26555,7 +26555,8 @@
         "R-2624",
         "R-2717",
         "R-2719",
-        "R-2722"
+        "R-2722",
+        "R-2769"
       ],
       "result": "",
       "next": "Nothing: not done. Reopen only with a new measurement that shows the cost.",
@@ -56013,6 +56014,18 @@
       "title": "First phone sitting (Moto g84, Adreno 619): it boots and draws; autoQuality's scene 3.2 -> 13.9 fps (980 x 1719), 9.0 -> 23.1 (432 x 800), GPU-bound past the pixels",
       "verdict": "note",
       "text": "**First sitting on a phone: WeedJS boots and draws on the owner's Moto g84 5G (Snapdragon 695, Adreno 619, Android 14, Chrome 158). DX-AUTOQUALITY's scene is GPU-bound there: 3.2 fps drawn at 980 x 1719 and 9.0 at a demo's 432 x 800; the governor takes it to 13.9 and 23.1 fps at level 4. The cost does not shrink with the pixels, and logic loses frames while the GPU is saturated.**\n\nReached over wireless adb (`D:\\tv_hack\\tools\\platform-tools`, mdns), `adb reverse tcp:8000` to this PC's dev server, and raw CDP on one reused empty tab: Playwright's connectOverCDP hangs on the owner's many tabs, and Chrome on Android refuses `/json/new`. Same bench page, `?src=1`, prepare / beginMeasure / collect, `seriesMs` 1000, quality level read once a second. Phone unplugged, battery 40-41 %, battery 31-32 °C, thermal status 0. selfShadowStressScene `lamps=16 n=1200` (R-2766's scene), warm-up 15 s, window 20 s (the first off run 10 s), one run each.\n\n- **980 x 1719** (the bench page has no viewport tag, so the layout is 980 CSS px wide): off 3.2 fps drawn, renderer own 15.1 ms, logic 18.7 fps; on 13.9 fps, renderer 3.6 ms, logic 46.8 fps, level 4 the whole window (it went 0, 1, 2, 3, 4 in the warm-up).\n- **432 x 800** (what a demo gets: demos/index.html has `width=device-width`, the screen is 432 x 960 CSS px, and the engine draws 1 px a CSS px): off 9.0 fps, renderer 9.2 ms, logic 40.1 fps; on 23.1 fps, renderer 4.6 ms, logic 34.7 fps, level 4.\n- The Radeon draws the same scene at 1920 x 1080 at 37-38 fps off and 57-58 on (R-2766).\n\nReading: the GPU sets the frame (the renderer's own time is 9-15 ms; it waits the rest). At level 4 of a demo-sized canvas (216 x 400 px) it still draws only 23 fps, so the cost is in what does not shrink with the canvas (the 16 lamps' shadow maps, the casters, the passes): AND-4 (a). Logic never reaches 60 although its own time is 1-2 ms, and falls to 19 fps while the GPU is saturated: AND-5.\n\nThe phone, probed: WebGL 2 through ANGLE on OpenGL ES 3.2, MAX_TEXTURE_SIZE 8192, 16 units, no timer query (no GPU time on WebGL); WebGPU adapter qualcomm / adreno-6xx with timestamp-query, ASTC, ETC2, float32-blendable, textures to 16384; wasm SIMD; 8 cores (2 at 2.2 GHz, 6 at 1.8 GHz); 1080 x 2400 at DPR 2.5; 60/90/120 Hz. The engine reads devicePixelRatio nowhere but the audio panel: a demo on this phone draws 0.35 MP and the browser stretches it 2.5x (AND-5).\n\nThe plan for the rest: ANDROID_MEASURE_ALL_PLAN.md (DX-ANDROID), which folds in E-524, E-523 and E-502."
+    },
+    {
+      "id": "R-2769",
+      "date": "2026-12-13",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "Light stamp kernel: branchless gather and cell skip, -11 % in Chrome, scene -2 % (kept-kernel)",
+      "verdict": "kept-kernel",
+      "text": "Merged 5665fe9f (b367b104, tool 1a443c78; suites node 4 865/0, demos 225/0, buildWasm --check clean). wasm/shadowStamp.c: the box gather writes every caster and keeps the in-range ones with m += !(d2 > rangeSq) (every light here has lim 293 or 165, about half the box in range, so the range branch mispredicted); on an exact grid it skips cells whose nearest point is past the range (cell_gap2, the ring walk's own margin). Same candidates in the same order: bit-identical (replay checksum, 240-frame reference test, new shadowStampGatherCull.test with edge cases that catch a 0.01 % over-eager cull). Kernel on the Predator crowd=3.5 light3d night zoom-out capture (50 406 casters, 48 lights): Chrome 1.262 -> 1.121 ms a frame (-11.2 %, 8/9 rounds); Node median ratio 0.887 (273/300). Scene ABAB 4 pairs GTX vs 28279e69: pre-render 9.478 -> 9.279 ms (-2.1 %, 3/4), NEUTRAL; Predator default guard neutral. Captures 0 px WebGL and WebGPU. Left: per-caster rows about 15 ns each (needs PMC), pack_casters_keyed_scan_xy not looked at. Radeon not run.",
+      "commits": [
+        "b367b104"
+      ]
     }
   ],
   "leads": [
