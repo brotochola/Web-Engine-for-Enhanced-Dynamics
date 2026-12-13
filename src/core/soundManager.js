@@ -21,6 +21,7 @@ import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
 import { spinPause } from '../util/spinPause.js';
 import {
+  DEFAULT_SOUND_RADIUS,
   parseSoundDeclarations,
   SoundTable,
   SOUND_CHANNEL,
@@ -49,10 +50,12 @@ function pitchDrawInto(out, at) {
 
 // E-285, E-542: the play being written. 0 volume, 1 pitch, 2 pan: what _fillSlot stores. 3 the sound's volume, 4 and 5
 // its pitch range (_playIn writes them), 6 and 7 the world point (then its screen point), 9 its height: what play() was
-// given; 8 the spatial gain; 10 where the slot's cursor starts (AU-3: below 0, a start later in the frame). No double crosses a call on play's path: the slot writers once built a closure over their arguments per
+// given; 8 the spatial gain; 10 where the slot's cursor starts (AU-3: below 0, a start later in the frame); 11 the
+// sound's radius (AU-4). No double crosses a call on play's path: the slot writers once built a closure over their arguments per
 // play (audioStorm's logic 7.3 MB/s), and TurboFan boxes a double passed to a callee it leaves out or stored in a
 // scratch object's field (Predator's battle: 7.7 KB a frame on each logic worker).
-const PLAY_F = new Float64Array(11);
+const PLAY_F = new Float64Array(12);
+const INF = Infinity;
 
 /**
  * AU-3: a sound with a place and no minMsBetweenPlays of its own plays at most once in this many ms (the louder one gets
@@ -63,6 +66,10 @@ const DEFAULT_SPATIAL_MIN_MS = 45;
 const LOUDER_GETS_THROUGH = 1.5;
 /** AU-3: a sound with a place starts at a random moment of the next frame (output frames at 48 kHz: 16.7 ms). */
 const SPREAD_FRAMES = 800;
+/** AU-4: where a sound's volume has halved, as a share of its radius (by ear: a fifth). */
+const HALF_VOLUME_SHARE = 0.2;
+/** AU-4: the pan at the screen's edge (left -, right +). */
+const EDGE_PAN = 0.7;
 
 export class SoundManager {
   static _enabled = true;
@@ -164,6 +171,9 @@ export class SoundManager {
    * context is suspended (before the page's first click).
    */
   static CHANNEL_CLOCK_MS = 7;
+
+  /** AU-4: config.camera.floorScaleY on this thread (the scene and each worker set it): the floor's measure for distances. */
+  static _floorScaleY = 1;
 
   /** PLAY_F, for tests and kernels: the slot writers read the play's volume, pitch and pan from [0..2] (E-542). */
   static _playArgs = PLAY_F;
@@ -689,7 +699,7 @@ export class SoundManager {
   /**
    * Play a sound declared in `static audios` (AU-2): its channel, volume, pitch, loop and recordings are there. name is
    * the sound's name or its getSoundId index; x and y its place in the world (left out or not finite: not spatial, a
-   * button's click); z its height (kept for AU-4: not heard yet). Its slot, or -1 (disabled, unknown, inaudible, or
+   * button's click); z its height above the floor. Its slot, or -1 (disabled, unknown, inaudible, or
    * dropped by a full bus).
    *
    * E-542: a front, so a caller out of inlining budget (a game object's shot) still inlines it. It writes the doubles a
@@ -735,6 +745,7 @@ export class SoundManager {
     f[3] = doubles[d];
     f[4] = doubles[d + 1];
     f[5] = doubles[d + 2];
+    f[11] = doubles[d + 4];
     return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL], s);
   }
 
@@ -795,6 +806,7 @@ export class SoundManager {
     f[5] = pitch;
     f[6] = Number.NaN;
     f[7] = Number.NaN;
+    f[11] = DEFAULT_SOUND_RADIUS;
     return this._playAssetIn(id, loop ? 1 : 0, channelIndex, -1);
   }
 
@@ -1678,16 +1690,22 @@ export class SoundManager {
   }
 
   /**
-   * The play's place on screen: 1 when audible, 0 when not. Reads the world point at PLAY_F[6], [7] (not finite: not
-   * spatial, gain 1 and pan 0); writes the gain into PLAY_F[8] and the pan into PLAY_F[2] (E-542: no result object, no
-   * double across a call).
+   * AU-4: the play's volume from where the camera hears it: 1 when it is audible (its gain in PLAY_F[8], its pan in [2]),
+   * 0 when it is not. Reads the world point at PLAY_F[6], [7] (not finite: not spatial, gain 1 and pan 0), the height at
+   * [9] (not finite: on the floor) and the sound's radius at [11]. No double crosses a call (E-542).
+   *
+   * The ear hangs over the middle of the view: on the floor at zoom 1 or closer, rising as the view opens,
+   * h = (1 / zoom - 1) * canvasHeight / 2. The distance is on the floor's own measure, as the lights':
+   *   d² = dx² + (dy / floorScaleY)² + (z - h)²,  gain = s² / (s² + d²) * (1 - (d / radius)⁴)²
+   * with s a fifth of the radius: half as loud there, and nothing at the radius. No square root. The pan follows the
+   * screen (a turned camera too): EDGE_PAN at its edges.
    */
   static _computeSpatial() {
     const f = PLAY_F;
     f[8] = 1;
     f[2] = 0;
 
-    if (!Number.isFinite(f[6]) || !Number.isFinite(f[7])) return 1;
+    if (!(f[6] === f[6]) || !(f[7] === f[7]) || f[6] === INF || f[6] === -INF || f[7] === INF || f[7] === -INF) return 1;
 
     const Camera = globalThis.Camera;
     if (!Camera || typeof Camera.worldToScreenInPlace !== 'function') return 1;
@@ -1695,33 +1713,32 @@ export class SoundManager {
     const ch = Camera.canvasHeight;
     if (!(cw > 0 && ch > 0)) return 1;
 
-    const zoom = Camera.zoom;
-    const zoomGain = (zoom > 0 && zoom < 1) ? zoom : 1;
-
-    // Screen space through the drawn camera, so pan follows screen x and the
-    // falloff is the same at any camera angle. Unturned, this equals the old
-    // world-space form: pan over 1.5 view widths, silent one width outside.
-    Camera.worldToScreenInPlace(f, 6);
-    const sx = f[6];
-    const sy = f[7];
-    f[2] = Math.max(-1, Math.min(1, (sx - cw * 0.5) / (cw * 1.5)));
-
-    const dxOut = sx < 0 ? -sx : sx > cw ? sx - cw : 0;
-    const dyOut = sy < 0 ? -sy : sy > ch ? sy - ch : 0;
-    const outsideDistance = Math.sqrt(dxOut * dxOut + dyOut * dyOut);
-
-    if (outsideDistance <= 0) {
-      f[8] = zoomGain;
-      return 1;
-    }
-
-    const gain = 1 - outsideDistance / cw;
-    if (gain <= 0) {
+    // The view's zoom and corner straight from the camera's floats: its getters return doubles, boxed when not inlined
+    // (E-542).
+    const view = Camera._data;
+    if (!view) return 1;
+    const zoom = view[0] > 0 ? view[0] : 1;
+    const earHeight = zoom < 1 ? (1 / zoom - 1) * ch * 0.5 : 0;
+    const dx = f[6] - (view[1] + cw / (2 * zoom));
+    const dy = (f[7] - (view[2] + ch / (2 * zoom))) / this._floorScaleY;
+    const z = f[9] === f[9] ? f[9] : 0;
+    const dz = z - earHeight;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const radius = f[11] > 0 ? f[11] : DEFAULT_SOUND_RADIUS;
+    const r2 = radius * radius;
+    if (!(d2 < r2)) {
       f[8] = 0;
       return 0;
     }
+    const q = d2 / r2;
+    const edge = 1 - q * q;
+    const s2 = r2 * HALF_VOLUME_SHARE * HALF_VOLUME_SHARE;
+    f[8] = (s2 / (s2 + d2)) * edge * edge;
 
-    f[8] = gain * zoomGain;
+    // The pan from the screen, through the drawn camera (so it follows a turn).
+    Camera.worldToScreenInPlace(f, 6);
+    const pan = ((f[6] - cw * 0.5) / (cw * 0.5)) * EDGE_PAN;
+    f[2] = pan < -1 ? -1 : pan > 1 ? 1 : pan;
     return 1;
   }
 

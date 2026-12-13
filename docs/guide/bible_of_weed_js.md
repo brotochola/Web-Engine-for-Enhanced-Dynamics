@@ -2966,7 +2966,7 @@ static audios = {
   theme: { src: '/audio/theme.mp3', channel: 'music', loop: true },
 };
 
-// play(name, x, y, z): x and y its place in the world (left out: not spatial), z its height (not heard yet)
+// play(name, x, y, z): x and y its place in the world (left out: not spatial), z its height above the floor
 WEED.SoundManager.play('shot', this.x, this.y);
 WEED.SoundManager.play('theme');
 ```
@@ -2975,9 +2975,10 @@ WEED.SoundManager.play('theme');
 - `pitch` is a rate, or a range `[lowest, highest]` each play draws from (the sound's own random numbers: `rng()` is not touched).
 - A key, a bus or a value that is not one throws when the scene loads, naming the sound.
 - `minMsBetweenPlays`: a sound plays at most once in that time, counted on the mixer's own clock for every thread together; a play 1.5 times as loud as the last one still sounds (a far shot does not silence a near one). A play with a place has 45 ms unless the sound says otherwise (0: no limit); one without a place has none. A battle of a thousand guns then sounds like a battle, not like an engine.
+- A play with a place is heard from the camera: the ear hangs over the middle of the view, on the floor at zoom 1 or closer and rising as the view opens (`(1 / zoom - 1) × canvasHeight / 2`). The distance is the lights' (`dx² + (dy / floorScaleY)² + (z - ear)²`) and so is the curve: the volume halves a fifth of the way to the sound's `radius` (default 3000 world px) and is 0 at it. The pan follows the screen, turned camera too: 0.7 at its edges.
 - A play with a place starts at a random moment of the next 16.7 ms, so the plays of one frame do not all start together (a 60 Hz buzz). One without a place, a button's click, starts at once.
 
-`play` returns the slot, or -1 when nothing played (sound not declared, spatial source too far off screen, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
+`play` returns the slot, or -1 when nothing played (sound not declared, a place past its radius, or the sound was dropped). `SoundManager.getSoundId(name)` gives the sound's index, which `play` takes in place of the name.
 
 When a bus is at its `maxVoices`, a new sound with a volume above the quietest one playing on that bus replaces it. A new sound that is not louder is dropped. Each drop is counted in `SoundManager.getMetrics().dropped` (`SoundManager.clearDropped()` resets it). The compared volume is the one after the spatial fade. Total playing sounds are also capped by `audio.maxSlots`.
 

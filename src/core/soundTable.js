@@ -6,7 +6,9 @@
 // loud) is in shared memory, one word each, so its minimum time between plays holds across every thread.
 
 /** The keys a declared sound takes: any other throws when the scene loads. */
-const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsBetweenPlays']);
+const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsBetweenPlays', 'radius']);
+/** AU-4: how far (world px) a sound with a place is heard when it declares no radius. */
+export const DEFAULT_SOUND_RADIUS = 3000;
 
 /** Int32 fields of one sound: its first recording in `variants`, how many, its bus, loop (0/1), the last one picked. */
 export const SOUND_START = 0;
@@ -15,8 +17,11 @@ export const SOUND_CHANNEL = 2;
 export const SOUND_LOOP = 3;
 export const SOUND_LAST = 4;
 export const SOUND_INTS = 5;
-/** Float64 fields of one sound: volume, lowest pitch, highest pitch, minimum ms between plays (NaN: the default). */
-export const SOUND_DOUBLES = 4;
+/**
+ * Float64 fields of one sound: volume, lowest pitch, highest pitch, minimum ms between plays (NaN: the default), radius
+ * (world px: nothing is heard farther from the camera).
+ */
+export const SOUND_DOUBLES = 5;
 /** A last play far enough in the past that the first play of every sound gets through. */
 const LONG_AGO_MS = -0x40000000;
 
@@ -43,7 +48,9 @@ export function parseSoundDeclarations(manifest) {
   }
   for (const name of Object.keys(manifest)) {
     const def = manifest[name];
-    const sound = { name, srcs: null, channel: '', volume: 1, pitchLo: 1, pitchHi: 1, loop: 0, minMs: Number.NaN };
+    const sound = {
+      name, srcs: null, channel: '', volume: 1, pitchLo: 1, pitchHi: 1, loop: 0, minMs: Number.NaN, radius: DEFAULT_SOUND_RADIUS,
+    };
     if (typeof def === 'string') {
       sound.srcs = [def];
       out.push(sound);
@@ -75,6 +82,10 @@ export function parseSoundDeclarations(manifest) {
       } else {
         sound.pitchLo = sound.pitchHi = positiveNumber(name, 'pitch', p);
       }
+    }
+    if (def.radius !== undefined) {
+      sound.radius = positiveNumber(name, 'radius', def.radius);
+      if (!(sound.radius > 0)) fail(name, 'has radius 0: a sound with a place needs one above 0.');
     }
     if (def.minMsBetweenPlays !== undefined) sound.minMs = positiveNumber(name, 'minMsBetweenPlays', def.minMsBetweenPlays);
     if (def.loop !== undefined) {
@@ -128,6 +139,7 @@ export class SoundTable {
       this.doubles[d + 1] = sound.pitchLo;
       this.doubles[d + 2] = sound.pitchHi;
       this.doubles[d + 3] = sound.minMs ?? Number.NaN;
+      this.doubles[d + 4] = sound.radius ?? DEFAULT_SOUND_RADIUS;
       for (let k = 0; k < ids.length; k++) this.variants[at++] = ids[k];
     }
   }

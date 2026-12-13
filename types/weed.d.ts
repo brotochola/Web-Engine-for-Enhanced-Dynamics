@@ -4149,6 +4149,11 @@ export interface SoundDeclaration {
    * last one gets through anyway. Default: 45 for a play with a place, none without one. 0: no limit.
    */
   minMsBetweenPlays?: number;
+  /**
+   * How far from the camera (world px, on the floor's measure, height included) a play with a place is heard. Its volume
+   * halves a fifth of the way out and is 0 at the radius. Default 3000.
+   */
+  radius?: number;
 }
 
 /** `static audios`: each sound by name, as a url or a {@link SoundDeclaration}. */
@@ -4279,7 +4284,7 @@ export declare class SoundManager {
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
    * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
-   * its place in the world (left out: not spatial, a button's click); z its height above the floor (not heard yet).
+   * its place in the world (left out: not spatial, a button's click); z its height above the floor.
    * Its slot, or -1 (disabled, unknown, inaudible, or dropped by a full bus).
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
