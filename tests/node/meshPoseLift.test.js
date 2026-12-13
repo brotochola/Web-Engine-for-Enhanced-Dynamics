@@ -88,7 +88,7 @@ test('both batches upload each entity\'s lift beside its pose, sampled or from t
 test('an entity in no row writes no lift; the tallest is 0 with everything on the floor', () => {
   const table = new Float32Array(meshPoseTableRows(4) * 1024);
   const views = meshViews(4, [0, 0, 0, 9], 1);
-  const tallest = writeMeshPoseTable(table, new Int32Array(4), 1, new Uint32Array([0, 1, 2]), 3, 4, views, null, 1024);
+  const tallest = writeMeshPoseTable(table, new Int32Array([0, 1, 2]), 3, 4, views, null, 1024);
   assert.equal(tallest, 0);
   assert.equal(table[1024 + 3], 0, 'entity 3 is in no row');
 });

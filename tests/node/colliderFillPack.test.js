@@ -1122,3 +1122,29 @@ test('fill row: the UV pack and both corner rewrites write FILL_ROW', () => {
     V0: [10, 20], V1: [99, 22], V2: [13, 23], UV0: [0.05, 0.55], UV1: [0.25, 0.75], UV2: [0.35, 0.95], ...PAINTED,
   });
 });
+
+test('E-397: the pose table keeps its entity list between packs: new poses each frame, new entities after a pack', () => {
+  const ids = new Uint32Array([0, 0, 2, 2, 2, 0]);
+  const views = {
+    entityCount: 3,
+    x: new Float32Array([10, 20, 30]),
+    y: new Float32Array([1, 2, 3]),
+    rotC: new Float32Array([1, 1, 1]),
+    rotS: new Float32Array([0, 0, 0]),
+  };
+  const ctx = { poseTable: null, _poseGen: null, _poseStamp: 0, mesh: { visible: false } };
+  const upload = () => ColliderFillBatch.prototype.uploadPoseTable.call(ctx, ids, ids.length, views);
+  upload();
+  assert.equal(ctx._poseListCount, 2);
+  assert.equal(ctx.poseTable[8], 30);
+  views.x[2] = 31;
+  upload();
+  assert.equal(ctx.poseTable[8], 31, 'a moved entity, no pack: its new pose');
+  ids[2] = 1;
+  ids[3] = 1;
+  ids[4] = 1;
+  ctx._poseListStale = true; // what a pack's upload() says
+  upload();
+  assert.equal(ctx._poseListCount, 2);
+  assert.equal(ctx.poseTable[4], 20, 'after a pack: the entity it brought');
+});

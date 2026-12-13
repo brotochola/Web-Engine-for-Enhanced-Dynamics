@@ -143,6 +143,7 @@ export class MeshUvFillBatch extends FillBatchBase {
    * @returns {number} the indices drawn
    */
   upload(count, indexCount) {
+    this._poseListStale = true;
     this.version = (this.version + 1) | 0;
     const n = Math.min(count | 0, this.capacity);
     const m = Math.min(indexCount | 0, this.indexCapacity);

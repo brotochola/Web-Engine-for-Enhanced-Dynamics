@@ -589,15 +589,35 @@ function placeOnCollider(table, o, i, views) {
 }
 
 /**
- * Both batches' uploadPoseTable: the texel (x, y, cos, sin at entity * 4) of each entity in instanceEntity[0, n),
- * once per stamp (a run of its rows, or a later one), in [0, entityCount). With framePose, the layer's record after
+ * E-397: the distinct entities of instanceEntity[0, n) in [0, entityCount), each once (its first run of rows), into
+ * `out` (entityCount long); gen and stamp mark the ones taken. A batch builds it after a pack, its rows' only writer.
+ * @returns {number} the entities listed
+ */
+export function listMeshPoseEntities(instanceEntity, n, entityCount, gen, stamp, out) {
+  let m = 0;
+  let k = 0;
+  while (k < n) {
+    const i = instanceEntity[k] | 0;
+    let end = k + 1;
+    while (end < n && (instanceEntity[end] | 0) === i) end++;
+    k = end;
+    if (i < 0 || i >= entityCount || gen[i] === stamp) continue;
+    gen[i] = stamp;
+    out[m++] = i;
+  }
+  return m;
+}
+
+/**
+ * Both batches' uploadPoseTable: the texel (x, y, cos, sin at entity * 4) of each entity in entities[0, m)
+ * (listMeshPoseEntities), in [0, entityCount). With framePose, the layer's record after
  * this frame's trackMeshFillPose, a mesh it recorded live and visible takes the pose recorded there: this frame's,
  * already the Float32 the table stores, so the same bits. Any other entity, or no framePose, samples its pose.
  * DX-WORLD3D 1g: and each one's lift, its Transform.z x heightScaleY (screen px), at zAt + entity (the rows after the
  * poses: meshPoseTableRows), which the record holds too.
  * @returns {number} the tallest lift written, 0 when none is above the floor
  */
-export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityCount, views, framePose, zAt) {
+export function writeMeshPoseTable(table, entities, m, entityCount, views, framePose, zAt) {
   const za = zAt | 0;
   const offX = views.offsetX || null;
   const offY = views.offsetY || null;
@@ -614,14 +634,9 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
     const fc = framePose.rotC;
     const fs = framePose.rotS;
     const fz = framePose.z;
-    let k = 0;
-    while (k < n) {
-      const i = instanceEntity[k] | 0;
-      let end = k + 1;
-      while (end < n && (instanceEntity[end] | 0) === i) end++;
-      k = end;
-      if (i < 0 || i >= entityCount || gen[i] === stamp) continue;
-      gen[i] = stamp;
+    for (let k = 0; k < m; k++) {
+      const i = entities[k];
+      if (i >= entityCount) continue;
       const o = i * 4;
       if (fa[i] !== 0 && fv[i] !== 0) {
         table[o] = fx[i];
@@ -645,14 +660,9 @@ export function writeMeshPoseTable(table, gen, stamp, instanceEntity, n, entityC
   }
   const vz = meshZColumn(views, entityCount);
   const hs = meshHeightScale(views);
-  let k = 0;
-  while (k < n) {
-    const i = instanceEntity[k] | 0;
-    let end = k + 1;
-    while (end < n && (instanceEntity[end] | 0) === i) end++;
-    k = end;
-    if (i < 0 || i >= entityCount || gen[i] === stamp) continue;
-    gen[i] = stamp;
+  for (let k = 0; k < m; k++) {
+    const i = entities[k];
+    if (i >= entityCount) continue;
     const pose = readMeshFillPose(i, views, meshFillPoseSource(i, views));
     const o = i * 4;
     table[o] = pose[0];
@@ -1255,6 +1265,12 @@ export class FillBatchBase {
     this._poseWidth = 0;
     this._poseHeight = 0;
     this._poseDirty = false;
+    // E-397: the distinct entities of the rows (listMeshPoseEntities), built again after a pack (upload) or on new rows.
+    this._poseList = new Int32Array(0);
+    this._poseListCount = 0;
+    this._poseListStale = true;
+    this._poseListRows = new Uint32Array(0);
+    this._poseListN = 0;
     // DX-WORLD3D 1g: the tallest lift (screen px) the last upload wrote, which the sun map's margins take.
     this._poseTallestZ = 0;
     this.shader = null;
@@ -1333,10 +1349,19 @@ export class FillBatchBase {
     // A table of another height moves where the lifts start: a new one, so no lift is read from a pose's row.
     if (!this.poseTable || this.poseTable.length !== need) this.poseTable = new Float32Array(need);
     if (!this._poseGen || this._poseGen.length < entityCount) this._poseGen = new Int32Array(entityCount);
-    const stamp = (this._poseStamp + 1) | 0 || 1;
-    this._poseStamp = stamp;
+    let list = this._poseList;
+    if (this._poseListStale !== false || this._poseListRows !== instanceEntity || this._poseListN !== n
+      || !list || list.length !== entityCount) {
+      if (!list || list.length !== entityCount) list = this._poseList = new Int32Array(entityCount);
+      const stamp = (this._poseStamp + 1) | 0 || 1;
+      this._poseStamp = stamp;
+      this._poseListCount = listMeshPoseEntities(instanceEntity, n, entityCount, this._poseGen, stamp, list);
+      this._poseListStale = false;
+      this._poseListRows = instanceEntity;
+      this._poseListN = n;
+    }
     this._poseTallestZ = writeMeshPoseTable(
-      this.poseTable, this._poseGen, stamp, instanceEntity, n, entityCount, views, framePose, poseRows * 1024,
+      this.poseTable, list, this._poseListCount, entityCount, views, framePose, poseRows * 1024,
     );
     this._poseWidth = width;
     this._poseHeight = height;
@@ -1428,6 +1453,7 @@ export class ColliderFillBatch extends FillBatchBase {
    * @returns {number}
    */
   upload(count) {
+    this._poseListStale = true;
     const n = count | 0;
     if (n <= 0) {
       this.geometry.instanceCount = 0;
