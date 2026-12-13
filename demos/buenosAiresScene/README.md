@@ -22,6 +22,7 @@ Open it from the demo menu (Buenos Aires), or `demos/index.html?scene=buenosaire
 | `unshaded` | the windows' lit panes (an unshaded sheet), a lamp's lit glass, the traffic lights' lamps |
 | Particles (`ParticleEmitter.emit`) | the fountain's jet: a batch every 100 ms, one config reused |
 | A `worldRect` shader layer | the floor, painted pixel by pixel from the editor's baked data (`floor.frag`, `floor.wgsl`) |
+| `shader.normalFragment` (a floor in relief) | the kerbs' shadow strip from the sun, the kerb's face and the cobbles lit by the sun and the lamps (`floorNormal.frag`, `floorNormal.wgsl`); `?relief=0` or R turns it off |
 | `lighting.sun` with a day cycle | an 8-minute day, the sun on the camera's side, no higher than 60° |
 
 The cars keep the traffic law (`traffic.js`): the speed limit of each street (Ley 24.449, art. 51), traffic lights on a
@@ -44,9 +45,11 @@ Drag, the wheel or WASD move the camera. The panel's buttons do what their keys 
 | O | car lights off (headlights and beacons) |
 | C, P | stop the cars, stop the people |
 | Q | `lighting.resolution` 0.25, 0.5 or 1 (reloads) |
+| R | the floor's relief off and on (the kerbs' shadow, the cobbles) |
 
 URL parameters: `hour` (17.5), `dayMinutes` (8; 0 stops the clock), `people` (5000, up to what the entity pools leave:
-a physics scene holds 65 535 entities), `resolution` (0.5), `backend=webgpu`.
+a physics scene holds 65 535 entities), `resolution` (0.5), `backend=webgpu`, `relief=0` (the floor lit flat: no kerb
+shadows, no cobbles in relief; the floor's normals are not drawn at all).
 
 ## Files
 
@@ -64,6 +67,15 @@ a physics scene holds 65 535 entities), `resolution` (0.5), `backend=webgpu`.
   `loadingLine.js`: the loading screen.
 - `floor.frag`, `floor.wgsl`: the floor, written to decide what each pixel is and then draw it once (D3D's compiler
   inlines every call, and a shader that drew as it went took 6 s to link on Windows).
+- `floorNormal.frag`, `floorNormal.wgsl`: the floor's relief for the light (the layer's `normalFragment`, DX-CURBS). It
+  finds the street under each pixel as `floor.frag` does and writes a normal in three places: beside a kerb whose
+  sidewalk faces the sun, as far as a 15 cm kerb's shadow reaches (0.15 m / tan(elevation), times the sun's share across
+  the kerb), a normal leaning away from the sun, so the light pass takes the sun's direct share off there and leaves its
+  sky; the kerb's 7 cm line, leaning toward the street; and each cobble, a low cushion lit by the sun and the lamps,
+  faded out when a light texel grows past about a third of a stone (from zoom 2.5 up at `resolution` 0.5). The kerb's
+  direction is the nearest point of the street's centre line, so it follows a street's rounded ends too; the
+  roundabout's kerb gets none. The scene sends the sun (`updateKerbSun`) when it moves past a step, about once a second
+  on the 8-minute day.
 - `barrio/`: the Editor de Barrios' package for Parque Chas: `parquechas.scene.json` (what is placed), `meta.js` (the
   setup the scene reads before its config: world size, camera, counts, the traffic grid's size and crossings, the
   roundabout), `piso.bin.gz` and `transito.bin.gz` (the floor's baked data and the traffic grid), the flowfields
@@ -71,7 +83,7 @@ a physics scene holds 65 535 entities), `resolution` (0.5), `backend=webgpu`.
   `ventanas`).
 
 Tests: `demos/tests/barrioLoader.test.js` (the loader on a small package, `demos/tests/fixtures/barrioMini`),
-`barrioTraffic.test.js` (the traffic rules) and `barrioWindows.test.js`; `npm run test:demos` runs them.
+`barrioTraffic.test.js` (the traffic rules), `barrioWindows.test.js` and `barrioFloorRelief.test.js` (the floor's relief shaders against its layer); `npm run test:demos` runs them.
 
 ## Credits
 
