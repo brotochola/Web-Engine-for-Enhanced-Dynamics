@@ -68,7 +68,7 @@ Parallax is a property (0 = glued to camera, 1 = world), not a kind. Cover keeps
 
 Every renderable carries a **Uint16 `layerMask`**: bit `i` means subscribed to layer `i`. `Layer.resolveSubscriptions({ layer }` / `{ layers })` builds that mask. Each layer still decides what the bit means (sprite queue, density splat, compute pack).
 
-Omit `layer`/`layers` → entities bit. `layers: []` on a decoration, a bullet or a LiquidFun emit → mask 0 (drawn nowhere). GameObject `setLayers([])` → entities sprite, no compute.
+Omit `layer`/`layers` → entities bit. `layers: []` on a decoration or a LiquidFun emit → mask 0 (drawn nowhere). GameObject `setLayers([])` → entities sprite, no compute.
 
 ### Renderable Types
 
@@ -77,8 +77,7 @@ Omit `layer`/`layers` → entities bit. `layers: []` on a decoration, a bullet o
 | 0 | Entity | `SpriteRenderer.layerMask` (sprites) / `MeshRenderer.layerMask` (MESH fill) | entities bit (`setLayer` also ORs entities if feeder is not SPRITES) |
 | 2 | Decoration | `DecorationComponent.layerMask` | entities bit |
 | 3 | Light Glow | `LightEmitter.glowLayer` (a layer name) or entity `layerMask` | entities |
-| 4 | Bullet | `BulletComponent.layerMask` | entities bit |
-| 5 | Bullet Trail | same as parent bullet | entities bit |
+| 4 | Bullet | none: a bullet is a GPU particle, drawn on its preset's `layer` (a `LAYER_KIND.PARTICLES` layer) | the entities' particles |
 | 7 | LiquidFun | thin SAB `layerMask` | entities bit |
 
 Sprite-queue bits: collect **once per bit**. Density bits: splat LiquidFun's particles, no type-7 into that layer's sprite queue. Compute bits: pack LiquidFun's particles (`x,y,vx,vy`) and/or colliders. See [COMPUTE_LAYERS.md](./COMPUTE_LAYERS.md).
