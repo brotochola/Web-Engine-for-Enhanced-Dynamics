@@ -21,6 +21,7 @@ import {
 } from '../vendor/pixi.min.js';
 import { ATLAS_VIEW, whiteAtlasSource } from './atlasPages.js';
 import { RingCalls } from './gpuParticleCalls.js';
+import { GpuParticleEnds } from './gpuParticleEnds.js';
 import {
   FLOOR_VIEW, GPU_PARTICLE_PASS, PARTICLE_PLACES_FRAGMENT, SORTED_PARTICLE_ENTRIES, gpuParticlePasses, particlePlacesVertex,
   particlePlacesWgsl, sortedParticleFragment, sortedParticleVertex, sortedParticleWgsl, unshadedParticleVertex, unshadedParticleWgsl,
@@ -199,7 +200,7 @@ export class GpuParticleLayerBatch {
    * @param {object} opts.atlasSource
    * @param {object} opts.lutSource
    * @param {object} opts.animStartSource
-   * @param {import('./gpuParticleEnds.js').GpuParticleEnds} opts.ends the bullets' ends, every layer's (DX-GPUBULLETS)
+   * @param {GpuParticleEnds} [opts.ends] the bullets' ends, every layer's (DX-GPUBULLETS); none: one of its own, empty
    * @param {string} opts.blendMode Pixi blend mode name ('normal', 'add', ...)
    * @param {boolean} [opts.additive] color-only output (an additive layer drawn on the stage)
    * @param {boolean} [opts.pixelSnap]
@@ -233,7 +234,10 @@ export class GpuParticleLayerBatch {
     /** A sorted layer's floor span (pixelDepth.js pixelDepthTerms): setFloorView. */
     this._floorTerms = new Float32Array(4);
     const atlas = opts.atlasSource || whiteAtlasSource();
-    const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: opts.lutSource, uAnimStart: opts.animStartSource, uEnds: opts.ends.source };
+    /** A table of ends of its own where it was given none (a layer drawn alone: tests, tools), released with it. */
+    this._ownEnds = opts.ends ? null : new GpuParticleEnds(null, textures);
+    const ends = opts.ends ?? this._ownEnds;
+    const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: opts.lutSource, uAnimStart: opts.animStartSource, uEnds: ends.source };
     this.rings = info.rings.map((ring, r) => new RingDraw(ring, this.passes, resources, this._uniforms(lightsScaleY ?? 1), `${this.label}-ring${r}`, textures));
   }
 
@@ -362,5 +366,6 @@ export class GpuParticleLayerBatch {
     for (const r of this.rings) r.destroy();
     this.rings.length = 0;
     for (const pass of this.passes) pass.container.destroy({ children: false });
+    if (this._ownEnds !== null) this._ownEnds.destroy();
   }
 }
