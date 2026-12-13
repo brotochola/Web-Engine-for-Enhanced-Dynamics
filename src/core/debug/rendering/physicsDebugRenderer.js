@@ -25,6 +25,8 @@ import { SpriteSheetRegistry } from '../../spriteSheetRegistry.js';
 import { decorationNoParent } from '../../decorationPool.js';
 import { strokeGridLines, visibleCells } from './gridDraw.js';
 const EMPTY_DASH = [];
+/** The velocity and acceleration vectors' longest drawn length, in screen px. */
+const VECTOR_MAX_LEN = 80;
 const DASH_DECO_PARENT = [4, 3];
 
 export class PhysicsDebugRenderer {
@@ -338,19 +340,7 @@ export class PhysicsDebugRenderer {
       } else if (shape === ShapeType.Polygon) {
         const count = Collider.polyCount?.[i] || 0;
         if (count >= 3) {
-          const base = i * 8;
-          const vx = Collider.polyVertexX;
-          const vy = Collider.polyVertexY;
-          ctx.beginPath();
-          for (let v = 0; v < count; v++) {
-            const lx = vx[base + v];
-            const ly = vy[base + v];
-            const wx = sx + (c * lx - s * ly) * zoom;
-            const wy = sy + (s * lx + c * ly) * zoom;
-            if (v === 0) ctx.moveTo(wx, wy);
-            else ctx.lineTo(wx, wy);
-          }
-          ctx.closePath();
+          this._tracePolygon(ctx, Collider.polyVertexX, Collider.polyVertexY, i * 8, count, sx, sy, c, s, zoom);
           ctx.stroke();
         } else {
           const w = width[i];
@@ -388,22 +378,24 @@ export class PhysicsDebugRenderer {
     ColliderFixture.forEach(entityIdx, (fi) => {
       const count = ColliderFixture.vertCount[fi] | 0;
       if (count < 3) return;
-      const base = ColliderFixture.vertBase(fi);
-      const vx = ColliderFixture.vertexX;
-      const vy = ColliderFixture.vertexY;
-      ctx.beginPath();
-      for (let v = 0; v < count; v++) {
-        const lx = vx[base + v];
-        const ly = vy[base + v];
-        const wx = sx + (c * lx - s * ly) * zoom;
-        const wy = sy + (s * lx + c * ly) * zoom;
-        if (v === 0) ctx.moveTo(wx, wy);
-        else ctx.lineTo(wx, wy);
-      }
-      ctx.closePath();
+      this._tracePolygon(ctx, ColliderFixture.vertexX, ColliderFixture.vertexY, ColliderFixture.vertBase(fi), count, sx, sy, c, s, zoom);
       if (fill) ctx.fill();
       ctx.stroke();
     });
+  }
+
+  /** A closed path through `count` local vertices from `base` of (vx, vy), turned by (c, s) and scaled about (sx, sy). */
+  _tracePolygon(ctx, vx, vy, base, count, sx, sy, c, s, zoom) {
+    ctx.beginPath();
+    for (let v = 0; v < count; v++) {
+      const lx = vx[base + v];
+      const ly = vy[base + v];
+      const wx = sx + (c * lx - s * ly) * zoom;
+      const wy = sy + (s * lx + c * ly) * zoom;
+      if (v === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    }
+    ctx.closePath();
   }
 
   /**
@@ -520,32 +512,8 @@ export class PhysicsDebugRenderer {
     const pos = this._pos;
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(0, 136, 255, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'miter';
-    ctx.setLineDash(EMPTY_DASH);
-    const maxLen = 80;
-    ctx.beginPath();
-    for (let i = 0; i < active.length; i++) {
-      if (!active[i] || !this._inCull(Transform.x[i], Transform.y[i])) continue;
-      if (this._skipUnselected(i, selectedOnly, selectedIdx)) continue;
-      const velX = vx[i];
-      const velY = vy[i];
-      if (Math.abs(velX) < 0.01 && Math.abs(velY) < 0.01) continue;
-
-      let dx = velX * scale * zoom;
-      let dy = velY * scale * zoom;
-      const len = Math.sqrt(dx * dx + dy * dy);
-      if (len > maxLen) { const s = maxLen / len; dx *= s; dy *= s; }
-
-      this._worldXY(i, pose, pos);
-      const sx = (pos.x - camera.x) * zoom;
-      const sy = (pos.y - camera.y) * zoom;
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + dx, sy + dy);
-    }
-    ctx.stroke();
+    const maxLen = VECTOR_MAX_LEN;
+    this._strokeVectors(ctx, camera, zoom, pose, vx, vy, scale, 'rgba(0, 136, 255, 0.9)', selectedOnly, selectedIdx);
 
     if (selectedIdx >= 0 && active[selectedIdx] && this._inCull(Transform.x[selectedIdx], Transform.y[selectedIdx])) {
       this._worldXY(selectedIdx, pose, pos);
@@ -597,31 +565,38 @@ export class PhysicsDebugRenderer {
 
   drawAccelerationVectors(ctx, canvas, camera, zoom, flags, pose) {
     this._beginCull(camera, canvas, zoom);
-    const active = Transform.active;
     const ax = RigidBody.ax;
     const ay = RigidBody.ay;
     if (!ax || !ay) return;
-    const scale = 50;
     const { selectedOnly, selectedIdx } = this._selectedFilter(flags);
-    const pos = this._pos;
-
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 0, 68, 0.9)';
+    this._strokeVectors(ctx, camera, zoom, pose, ax, ay, 50, 'rgba(255, 0, 68, 0.9)', selectedOnly, selectedIdx);
+    ctx.restore();
+  }
+
+  /**
+   * One path of every culled (and, with selectedOnly, selected) entity's vector (vx, vy) * scale from its origin, at most
+   * VECTOR_MAX_LEN px long; under 0.01 a component, none. The caller saves and restores the context around it.
+   */
+  _strokeVectors(ctx, camera, zoom, pose, vx, vy, scale, color, selectedOnly, selectedIdx) {
+    const active = Transform.active;
+    const pos = this._pos;
+    const maxLen = VECTOR_MAX_LEN;
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
     ctx.setLineDash(EMPTY_DASH);
-    const maxLen = 80;
     ctx.beginPath();
     for (let i = 0; i < active.length; i++) {
       if (!active[i] || !this._inCull(Transform.x[i], Transform.y[i])) continue;
       if (this._skipUnselected(i, selectedOnly, selectedIdx)) continue;
-      const accX = ax[i];
-      const accY = ay[i];
-      if (Math.abs(accX) < 0.01 && Math.abs(accY) < 0.01) continue;
+      const vecX = vx[i];
+      const vecY = vy[i];
+      if (Math.abs(vecX) < 0.01 && Math.abs(vecY) < 0.01) continue;
 
-      let dx = accX * scale * zoom;
-      let dy = accY * scale * zoom;
+      let dx = vecX * scale * zoom;
+      let dy = vecY * scale * zoom;
       const len = Math.sqrt(dx * dx + dy * dy);
       if (len > maxLen) { const s = maxLen / len; dx *= s; dy *= s; }
 
@@ -632,7 +607,6 @@ export class PhysicsDebugRenderer {
       ctx.lineTo(sx + dx, sy + dy);
     }
     ctx.stroke();
-    ctx.restore();
   }
 
   // ------- sleeping entities -------
@@ -712,19 +686,7 @@ export class PhysicsDebugRenderer {
       } else if (shape === ShapeType.Polygon) {
         const count = Collider.polyCount?.[i] || 0;
         if (count >= 3) {
-          const base = i * 8;
-          const vx = Collider.polyVertexX;
-          const vy = Collider.polyVertexY;
-          ctx.beginPath();
-          for (let v = 0; v < count; v++) {
-            const lx = vx[base + v];
-            const ly = vy[base + v];
-            const wx = sx + (c * lx - s * ly) * zoom;
-            const wy = sy + (s * lx + c * ly) * zoom;
-            if (v === 0) ctx.moveTo(wx, wy);
-            else ctx.lineTo(wx, wy);
-          }
-          ctx.closePath();
+          this._tracePolygon(ctx, Collider.polyVertexX, Collider.polyVertexY, i * 8, count, sx, sy, c, s, zoom);
           ctx.fill();
           ctx.stroke();
         } else {
