@@ -32,6 +32,8 @@
 //   ?tour=1          the sun turns by itself (films)
 //   ?plans=1         start with the 3D world's solids drawn (the inferred plans)
 //   ?walkers=0       no walkers (default 10)
+//   ?concave=1       each building's collider is its exact plan in convex pieces (fitToFootprint({ concave: true })),
+//                    not one convex polygon: the corner house's bays
 //   ?sunAngle=215 ?sunHeight=40 ?sunStrength=1   the sun to start with
 //   ?backend=webgpu
 
@@ -120,7 +122,7 @@ export class Building extends GameObject {
     this.setAnimation(b.animation);
     // Its walls stop bodies where the picture draws them: the polygon it stands on, read from the picture.
     this.rigidBody.static = 1;
-    this.collider.fitToFootprint();
+    this.collider.fitToFootprint({ concave: CONCAVE });
   }
 
   onMessage(data) {
@@ -132,6 +134,8 @@ export class Building extends GameObject {
 // Walkers: something that bumps into the buildings' colliders
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** ?concave=1: the buildings' exact plans, in convex pieces of the fixture pool. */
+const CONCAVE = param('concave') === '1';
 const WALKERS = Math.round(numberParam('walkers', 10, 0, 100));
 const WALKER_RADIUS = 9;
 const WALKER_SPEED = 110;
@@ -254,7 +258,7 @@ export class IsometricPrismScene extends Scene {
     worldHeight: WORLD_HEIGHT,
     logic: { numberOfLogicWorkers: 1 },
     // Seen from above: nothing falls. The buildings' colliders are their footprints, the walkers stop at them.
-    physics: { gravity: { x: 0, y: 0 } },
+    physics: { gravity: { x: 0, y: 0 }, maxFixturePoolSize: CONCAVE ? 32 : 0 },
     particle: { maxParticles: 0, decals: false },
     // The y-sort puts a lamp in front of or behind a building.
     renderer: { backend: param('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },

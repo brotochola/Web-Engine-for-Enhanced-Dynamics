@@ -29485,7 +29485,7 @@
       "id": "N-568",
       "kind": "feature",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-10",
       "title": "fitToFootprint({ concave: true }): a concave plan (an L, a bay) as a compound body, its outline triangulated and the triangles merged into convex pieces",
       "aliases": [
@@ -29495,8 +29495,10 @@
       "refs": [
         "FOOTPRINT_COLLIDER_PLAN.md#N-568"
       ],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2630"
+      ],
+      "result": "Built: the corner house's 14 triangles merged to 4 pieces; exact cover, no catching at the seams in Box2D",
       "statusText": "Filed 2026-12-10. The triangulator (meshTriangulate.js) and replacePolygons exist; the corner house is 14 triangles before merging. An inferred plan's back is a guess, so exact pieces pay on a render's footprint or one corrected by hand. docs/internal/FOOTPRINT_COLLIDER_PLAN.md, step 3. The owner, 2026-12-10: { concave: true } as proposed.",
       "next": "Wait for the owner's word; after DX-FOOTCOLLIDER."
     },
@@ -54592,19 +54594,6 @@
       ]
     },
     {
-      "id": "R-2641",
-      "date": "2026-12-13",
-      "time": "02:12",
-      "timeFrom": "recorded",
-      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
-      "verdict": "kept-kernel",
-      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
-      "commits": [
-        "839ffe76",
-        "78157848"
-      ]
-    },
-    {
       "id": "R-2629",
       "date": "2026-12-13",
       "time": "02:13",
@@ -54616,6 +54605,33 @@
         "9b9f8eadb",
         "1d30887d2",
         "3256759bf"
+      ]
+    },
+    {
+      "id": "R-2630",
+      "date": "2026-12-13",
+      "time": "02:20",
+      "timeFrom": "recorded",
+      "title": "fitToFootprint({ concave: true }): concave plans as merged convex pieces",
+      "verdict": "kept",
+      "text": "fitToFootprint({ concave: true }) built (FOOTPRINT_COLLIDER_PLAN.md step 3). cleanOutline drops repeated and collinear vertices; convexPieces ear-clips (meshTriangulate.js) and merges neighbouring triangles while the piece stays convex and within 8 vertices (Hertel-Mehlhorn's greedy pass); the collider takes them through replacePolygonsFlat (physics.maxFixturePoolSize), a convex outline stays one makePolygon. The merge is kept: the corner house's inferred plan 14 triangles to 4 pieces, an L 2, a U 3. Tests (Node): exact cover without overlap of an L, a U, a comb, two stars and the corner house, both windings (areas to 1e-4, a grid of points each in exactly one piece); a pool of 0 or 1 keeps the convex hull and warns \"needs 2 slots\"; in the shipped Box2D a box pushed along each wall of the L past its seam keeps 90 % of its speed. Off the hot path: no speed sitting. Kept. FOR THE PC: the demo with ?concave=1 and the physics view: the corner house's bays as pieces, walkers entering the bays.",
+      "commits": [
+        "2f7b05309",
+        "b6dd6f75a",
+        "3763f9d35"
+      ]
+    },
+    {
+      "id": "R-2641",
+      "date": "2026-12-13",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "E-470 built: the four one-value body and speed setters compare and store inline; Node setter frame +3.8 to +6.6 %, bundle bytecode 70-71 (set x 71)",
+      "verdict": "kept-kernel",
+      "text": "**E-470 built (reopened by the owner 2026-12-13): set vx, set vy, set angularVelocity and setAnimationSpeed compare and store inline as set x does, then call a static of the component class they already hold with the index. Node setterMicrobench, 8 alternating rounds: axes +3.8 % (6/8), axesSame +6.6 % (8/8), moving +6.1 % (7/8), same checksums.** Branch claude/e470-velocity-setters, kernel case 839ffe76, change 78157848.\n\nEach setter: `const i = this.index; if (this._componentBits & 8 /* HAS_BODY */) { const B = RigidBody; const col = B.vx; if (col[i] !== fround(value)) { col[i] = value; B._velocityStored(i); } }`. The bit is tested before the column is read (without physics vx, vy and angularVelocity are not bound). The follow-ups (`RigidBody._velocityStored`, `_angularVelocityStored`, `SpriteRenderer._animationSpeedStored`) take only the index and read the value back from the column. vxAt, vyAt, angularVelocityAt and setAnimationSpeedAt stay for the by-index statics.\n\nWhat brought the parked 69 to 77 bytes under the limit:\n- the follow-up as a static of the class the setter already holds in a register, not a module import (in the bundle an import is a namespace slot plus a property: `(0,o.SI)(e)`);\n- the component bit as a literal (an import is a module-cell load and a hole check);\n- `const fround = Math.fround` at module level (one slot instead of the global Math and its property).\n\n| bytecode (this Node's V8 12.4) | set x | set vx | set vy | set angularVelocity | setAnimationSpeed |\n| --- | --- | --- | --- | --- | --- |\n| source, first try (module import, HAS_BODY import) | 66 | 82 | 82 | 79 | 80 |\n| source, kept | 66 | 65 | 65 | 65 | 66 |\n| prod and debug ESM bundles (checkBundleSetters.mjs), kept | 71 | 70 | 70 | 70 | 71 |\n\nAll within set x's own margin. setterBytecodeSize.test.js now holds the four in set x's group (67 from source).\n\nKernel: `node tests/bench/setterMicrobench.mjs --cases axes,axesSame,moving [--go src/core/gameObject.before.js]` (new cases axes: x, y, then vx, vy, angularVelocity to new values one by one, setAnimationSpeed the same; axesSame: all the same values). Node 22, cloud container with other agents' suites running (noisy), 4096 walkers, medians of 8 alternating rounds in ops/s:\n\n| case | before | after | | after faster |\n| --- | --- | --- | --- | --- |\n| axes | 11 718 | 12 166 | +3.8 % | 6/8 |\n| axesSame | 17 154 | 18 278 | +6.6 % | 8/8 |\n| moving (setAnimationSpeed the same value) | 11 749 | 12 463 | +6.1 % | 7/8 |\n\nTests: node 4775/4777 (typesDrift fixed after this run by the underscore names; waitMeterParity's timing test failed once under load and passes alone, before and after), demos 223/223. New: the velocity setters of an entity without a body with the columns unbound (physics off) do nothing; the literal bits pinned to entityTypes.\n\nNot judged here (Node 22 lacks the heap-number inlining rule, R-1217): the d8 16 sign (-5.8 % there in 2026-11) and the bundle's bytecode in d8. FOR THE PC: `node scripts/checkBundleSetters.mjs --d8 D:/perf-tools/v8/release/v8.exe` after `npm run make_bundle` (every setter at 75 or under, no closure), and setterMicrobench's axes in d8 16 against main; if d8 is still slower, the row goes back to parked with the bundle numbers.",
+      "commits": [
+        "839ffe76",
+        "78157848"
       ]
     }
   ],

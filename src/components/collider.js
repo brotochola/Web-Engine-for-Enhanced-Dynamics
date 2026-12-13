@@ -21,11 +21,23 @@ import { Transform } from './transform.js';
 import { SpriteRenderer } from './spriteRenderer.js';
 import { markMeshCollider } from './meshRenderer.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
-import { convexOutline, footprintToLocal } from '../core/footprintCollider.js';
+import { cleanOutline, convexOutline, convexPieces, footprintToLocal } from '../core/footprintCollider.js';
 
 const _chainFailWarned = new Set();
 /** DX-FOOTCOLLIDER: the sheets' animations already warned of having no footprint. */
 const _noFootprintWarned = new Set();
+
+/** N-568: the concave pieces left out (no room in the pool, or an outline that crosses itself), once a reason and a size. */
+const _concaveWarned = new Set();
+function warnConcave(i, pieces, code) {
+  const key = `${code}:${pieces}`;
+  if (_concaveWarned.has(key)) return;
+  _concaveWarned.add(key);
+  const why = code === 'pool-exhausted' || code === 'not-initialized'
+    ? `it needs ${pieces} slots of physics.maxFixturePoolSize, free`
+    : code === 'crosses itself' ? 'the outline crosses itself' : `the pieces were refused (${code})`;
+  console.warn(`WeedJS: collider.fitToFootprint({ concave: true }) on entity ${i}: ${why}; it keeps the convex polygon`);
+}
 
 /**
  * The footprint of the frame entity i's sprite shows, in its collider's local px (footprintCollider.js), or null (warned
@@ -582,16 +594,33 @@ class Collider extends Component {
 
   /**
    * DX-FOOTCOLLIDER: the collider from the footprint the sprite's picture shows (an isometricPrism sheet's inferred one, or
-   * the one a render's json brings): one convex polygon of at most 8 vertices, the footprint's convex hull, under the
-   * drawing (its picture's camera, the sprite's anchor, scale and flip). The offset becomes 0. Call after setSprite or
-   * setAnimation, setAnchor and setScale, and again when the frame changes (a DirectionalSprite's onDirectionChanged): the
-   * floor is foreshortened, so a footprint does not turn with the body.
+   * the one a render's json brings), under the drawing (its picture's camera, the sprite's anchor, scale and flip). By
+   * default one convex polygon of at most 8 vertices, the footprint's convex hull. With `concave: true` (N-568) the exact
+   * outline, as convex pieces of the body (replacePolygonsFlat: slots of physics.maxFixturePoolSize); a convex outline is
+   * one polygon either way, and with no room in the pool it keeps the convex polygon and warns with the slots it needed.
+   * The offset becomes 0. Call after setSprite or setAnimation, setAnchor and setScale, and again when the frame changes (a
+   * DirectionalSprite's onDirectionChanged): the floor is foreshortened, so a footprint does not turn with the body.
    * @param {number} index
+   * @param {{ concave?: boolean }} [options]
    * @returns {boolean} false, warned once a sheet's animation, when the sprite's frame has no footprint: the collider stays
    */
-  static fitToFootprint(index) {
+  static fitToFootprint(index, options) {
     const local = footprintLocalOf(index, 'fitToFootprint');
     if (local === null) return false;
+    if (options?.concave === true) {
+      const outline = cleanOutline(local, local.length / 2);
+      const n = outline.length / 2;
+      const pieces = n >= 3 ? convexPieces(outline, n) : null;
+      if (pieces !== null && pieces.pieces > 1) {
+        if (Collider.replacePolygonsFlat(index, pieces.xy, pieces.counts, pieces.pieces)) {
+          Collider.setOffset(index, 0, 0);
+          return true;
+        }
+        warnConcave(index, pieces.pieces, ColliderFixture.lastReplaceError.code);
+      } else if (pieces === null && n >= 3) {
+        warnConcave(index, 0, 'crosses itself');
+      }
+    }
     const hull = convexOutline(local, local.length / 2);
     if (hull.length === 0 || !Collider.makePolygon(index, hull)) return false;
     Collider.setOffset(index, 0, 0);
@@ -652,11 +681,13 @@ class Collider extends Component {
   }
 
   /**
-   * The collider from the footprint the sprite's picture shows (Collider.fitToFootprint): one convex polygon.
+   * The collider from the footprint the sprite's picture shows (Collider.fitToFootprint): one convex polygon; with
+   * `{ concave: true }` the exact outline in convex pieces (physics.maxFixturePoolSize).
+   * @param {{ concave?: boolean }} [options]
    * @returns {boolean} false when the frame has no footprint (warned once)
    */
-  fitToFootprint() {
-    return Collider.fitToFootprint(this.index);
+  fitToFootprint(options) {
+    return Collider.fitToFootprint(this.index, options);
   }
 
   get offsetX() {
