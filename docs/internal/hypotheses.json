@@ -27091,14 +27091,15 @@
     },
     {
       "records": [
-        "R-2182"
+        "R-2182",
+        "R-2704"
       ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-586",
       "title": "Two spatial workers search overlapping rows (blocks of 2 rows against a 2-3 cell radius: 60 % of a worker's searched rows are the other's); bigger blocks cut spatial's CPU 6-18 % but unbalance the workers where entities cluster, so the slowest worker gains nothing",
-      "status": "parked",
+      "status": "kept",
       "kind": "speed",
       "area": "spatial",
       "statusText": "Found 2026-11-29 in E-295's full sitting (R-2175): rowsPerBlock 20 in Boids, mean of the two workers -6.5 % but the slowest -2.9 % (skew 11 %); Predator NEUTRAL past its A/A",
@@ -55274,6 +55275,19 @@
       "title": "WebGPU entity draws: within the clocks in the scenes; the kernel gap of 5-10 % is the per-pixel atlas page read",
       "verdict": "parked",
       "text": "Re-measured on 31d558fc; nothing built. Kernel (gpuPassBench --passes color, real colour-pass shaders, same instances, 1920x1080): GTX 1650 (installed Chrome) WebGL 0.79-0.83 ms, WebGPU 0.84-0.87 (+5 to +10 %); Radeon (Playwright Chromium) 1.664 against 1.745 (+4.9 %). Scenes (colour pass, GTX): light3dCompare hour 12 WebGL 1.232 ms at 735 MHz, WebGPU 1.182 at 825 MHz; Predator light3d night entity pass WebGL 0.764 at 1020 MHz, WebGPU 0.676 at 1305 MHz: within the clocks. Radeon light3dCompare 1.135 against 1.267 (+12 %, one recording, no clock).\nNot the renderer: 3-5 draws a pass, submit gaps outside the passes, same load/store, formats, samplers; WGSL and GLSL equivalent. A constant fragment colour gives parity (0.560 / 0.555), so the gap is the atlas read; a constant page instead of weedPage(vRepeat) brings WebGPU 0.85 -> 0.80 and WebGL 0.833 -> 0.755 (gap +1.9 %). Flat vRepeat, i32 page and u32 page did not help. The one lever left, a single-page atlas shader variant (about 6-9 % of the kernel, 0.04-0.07 ms in scenes), is a variant per page count for a small gain: not built. The kernel's image hash differs between backends on the GTX (995c6f23 / af46af38), equal on the Radeon: not investigated."
+    },
+    {
+      "id": "R-2704",
+      "date": "2026-12-13",
+      "time": "05:50",
+      "timeFrom": "recorded",
+      "title": "Spatial workers own one row range each, balanced by measured work: Boids spatial -14 %, 8/8",
+      "verdict": "kept",
+      "text": "Kept (e933bd01 + docs d4359b80, merged 82c65c91). With 2+ spatial workers each owns one contiguous range of rows (src/util/spatialOwnership.js); every 30 frames worker 0 weighs each worker's mean update() ms against per-row loads (cell counts squared) and moves the edges (multiples of rowsPerBlock, which now only sets edge granularity) when one worker is over 1.5 % above the mean; safe hand-over (no row with two owners, gained rows written in full, E-126 grid state latched again).\nPremise (Boids 60 000, today's main, multi-arm 4 rounds): A/A -1.0 %, static halves -9.4 % (4/4), rowsPerBlock=20 -8.6 %. Change, Boids 60 000 ABAB 8 pairs vs 791e2de8, slowest spatial worker STEP_MS-WAIT_MS: 9.55 -> 8.18 ms, -14.0 %, 8/8, cv 2/3 %; workers within 1-2 % of each other. Lists published a frame in Boids 3 000 -> 2 079 (-31 %), winning back 981be2c4's cost (R-2688). VISIBLE_ENTITIES moved 13.5 % (emergent flock motion; an A/A read -18 % on that key), ENTITIES_PROCESSED within 2.8 %.\nPredator crowd=2.5 spatialWorkers=2, --fresh, 8 pairs: neutral, all under the 6 ms floor; spatial 7.77 -> 8.38 moved pair by pair with physics (+15.6 %, cv 21-25 %: machine contention); in pairs with physics steady, spatial -4 / +6 / -1.5 %. Open: in Predator worker 0 stays 5-7 % slower than worker 1 (the weighing reads only update(); weighing the whole step may close it). Suites: node 4 831/0, demos 223/0.",
+      "commits": [
+        "e933bd01",
+        "d4359b80"
+      ]
     }
   ],
   "leads": [
