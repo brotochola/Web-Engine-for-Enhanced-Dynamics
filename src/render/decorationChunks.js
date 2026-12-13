@@ -61,6 +61,13 @@ export class DecorationChunks {
       this._rowSlots[r] = new Uint32Array(0);
       this._rowKeys[r] = new Float32Array(0);
     }
+    /** Each cached row's positions (x, y), as gather tests them: a copy made with the cache, read in order. */
+    this._rowX = new Array(this.rows);
+    this._rowY = new Array(this.rows);
+    for (let r = 0; r < this.rows; r++) {
+      this._rowX[r] = new Float32Array(0);
+      this._rowY[r] = new Float32Array(0);
+    }
     this._rowCount = new Int32Array(this.rows);
     this._rowC0 = new Int32Array(this.rows).fill(NONE);
     this._rowC1 = new Int32Array(this.rows).fill(NONE);
@@ -72,11 +79,7 @@ export class DecorationChunks {
     this._mKeysB = new Float64Array(0);
     this._mRuns = new Int32Array(0);
     this._mRunsB = new Int32Array(0);
-    /** The last gather's rows and columns and how many it returned; changed: whether its result differs from the one before. */
-    this._gc0 = NONE;
-    this._gc1 = NONE;
-    this._gr0 = NONE;
-    this._gr1 = NONE;
+    /** How many the last gather returned; changed: whether its list differs from the one before. */
     this._gn = -1;
     this.changed = true;
   }
@@ -256,12 +259,13 @@ export class DecorationChunks {
   }
 
   /**
-   * The slots of the chunks that hold a foot in the world rectangle [minX, maxX] x [minY, maxY] (the view grown by the
-   * pool's largest reach: the caller's), into `out` in painter order, and each one's sort key as the painter compares it
-   * (its float32) into `outKeys`: rows of chunks from the top, each row's chunks merged by (key, slot), so two
-   * decorations side by side across a chunk's side keep the order one sorted list would give them. A row's feet all
-   * lie in its band (the world's edge rows take what lies past them), so the rows follow each other in key order too.
-   * Stops when `out` is full.
+   * The decorations whose position lies inside the world rectangle (minX, maxX) x (minY, maxY) (the view grown by the
+   * pool's largest reach: the caller's), from the chunks that can hold them, into `out` in painter order, and each one's
+   * sort key as the painter compares it (its float32) into `outKeys`: rows of chunks from the top, each row's chunks
+   * merged by (key, slot), so two decorations side by side across a chunk's side keep the order one sorted list would
+   * give them. A row's feet all lie in its band (the world's edge rows take what lies past them), so the rows follow each
+   * other in key order too. The test reads each row's own copy of its positions, made with its cache. Stops when `out`
+   * is full. `changed` says whether the list differs from what `out` held.
    * @param {number} minX
    * @param {number} minY
    * @param {number} maxX
@@ -277,8 +281,7 @@ export class DecorationChunks {
     const r0 = this._clampRow(Math.floor((minY - r) / DECO_CHUNK_PX));
     const r1 = this._clampRow(Math.floor((maxY + r) / DECO_CHUNK_PX));
     const room = Math.min(out.length, outKeys.length);
-    // The same chunks, none of them changed since: the same slots and keys, in the same order.
-    let changed = c0 !== this._gc0 || c1 !== this._gc1 || r0 !== this._gr0 || r1 !== this._gr1;
+    let changed = false;
     let n = 0;
     for (let row = r0; row <= r1 && n < room; row++) {
       if (this._rowC0[row] !== c0 || this._rowC1[row] !== c1 || this._rowAt[row] !== this.rowVersion[row]) {
@@ -286,17 +289,25 @@ export class DecorationChunks {
         changed = true;
       }
       const k = this._rowCount[row];
-      if (k === 0) continue;
-      const take = k < room - n ? k : room - n;
-      out.set(take === k ? this._rowSlots[row].subarray(0, k) : this._rowSlots[row].subarray(0, take), n);
-      outKeys.set(take === k ? this._rowKeys[row].subarray(0, k) : this._rowKeys[row].subarray(0, take), n);
-      n += take;
+      const slots = this._rowSlots[row];
+      const keys = this._rowKeys[row];
+      const xs = this._rowX[row];
+      const ys = this._rowY[row];
+      for (let j = 0; j < k; j++) {
+        const px = xs[j];
+        const py = ys[j];
+        if (px > minX && px < maxX && py > minY && py < maxY) {
+          const i = slots[j];
+          if (out[n] !== i) {
+            out[n] = i;
+            changed = true;
+          }
+          outKeys[n] = keys[j];
+          if (++n === room) break;
+        }
+      }
     }
     this.changed = changed || n !== this._gn;
-    this._gc0 = c0;
-    this._gc1 = c1;
-    this._gr0 = r0;
-    this._gr1 = r1;
     this._gn = n;
     return n;
   }
@@ -318,6 +329,8 @@ export class DecorationChunks {
       const size = Math.max(total, this._rowSlots[row].length * 2, 64);
       this._rowSlots[row] = new Uint32Array(size);
       this._rowKeys[row] = new Float32Array(size);
+      this._rowX[row] = new Float32Array(size);
+      this._rowY[row] = new Float32Array(size);
     }
     const slots = this._rowSlots[row];
     const keys = this._rowKeys[row];
@@ -327,6 +340,15 @@ export class DecorationChunks {
       for (let k = 0; k < total; k++) keys[k] = from[k];
     } else if (runs > 1) {
       this._mergeRow(row, c0, c1, runs, total, slots, keys);
+    }
+    const xs = this._rowX[row];
+    const ys = this._rowY[row];
+    const x = DecorationComponent.x;
+    const y = DecorationComponent.y;
+    for (let k = 0; k < total; k++) {
+      const i = slots[k];
+      xs[k] = x[i];
+      ys[k] = y[i];
     }
     this._rowCount[row] = total;
     this._rowC0[row] = c0;

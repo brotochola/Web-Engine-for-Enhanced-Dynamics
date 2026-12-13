@@ -86,8 +86,13 @@ test('chunks hold the world-owned decorations by foot, in painter order, through
       }
       for (let i = 0; i < N; i++) {
         if (!DecorationChunks.worldOwned(i)) continue;
-        if (D.x[i] >= x0 && D.x[i] <= x1 && D.y[i] >= y0 && D.y[i] <= y1) assert.ok(got.has(i), `slot ${i} in view`);
+        const inside = D.x[i] > x0 && D.x[i] < x1 && D.y[i] > y0 && D.y[i] < y1;
+        assert.equal(got.has(i), inside, `slot ${i} ${inside ? 'in' : 'out of'} view`);
       }
+      // E-203: the same view again, nothing changed between: the same list, and gather says so.
+      const again = chunks.gather(x0, y0, x1, y1, out, outKeys);
+      assert.equal(again, n, 'the same count');
+      assert.equal(chunks.changed, false, 'an unchanged gather says so');
     }
   };
 
