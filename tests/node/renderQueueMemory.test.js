@@ -425,8 +425,8 @@ test('E-193, E-361, DX-ONEPATH: the keyed pack\'s marks, its held texture words,
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows
-// without a key after them), and their records are a region of their own.
-test('E-188: keyed decorations take the keys past the entities and a record each', () => {
+// without a key after them). DX-GPUDECO: the decorations' copy draws them, so the emit lays out no records for them.
+test('E-188: keyed decorations take the keys past the entities, and the emit no records', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
@@ -438,20 +438,14 @@ test('E-188: keyed decorations take the keys past the entities and a record each
   });
   const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(0), null, null, true).layout;
   assert.equal(plain.pixiKeyBase, entities);
-  assert.equal(plain.emit.decoKeyedByte, -1);
   assert.equal(plain.emit.keyedDecorations, 0);
   const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(decorations), null, null, true);
   const L = m.layout;
   assert.equal(L.pixiKeyBase, entities + decorations, 'the decorations\' slots past the entities');
   assert.equal(L.pixiKeyRows, Math.ceil((entities + decorations + MAX) / 1024) * 1024);
   assert.equal(L.emit.keyedDecorations, decorations);
-  const records = L.emit.decoKeyedByte;
-  assert.ok(records > 0 && records % 64 === 0, 'the records start on a line');
-  assert.ok(records + decorations * 32 <= m.buffer.byteLength);
-  assert.ok(new Uint32Array(m.buffer, records, decorations * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
-  for (const [name, at] of [['header', L.emit.keyHeaderByte], ['updates', L.pixiKeyUpdatesByte]]) {
-    assert.ok(at + 64 <= records || at >= records + decorations * 32, `the records do not overlap the ${name}`);
-  }
+  assert.equal(L.emit.decoKeyedByte, undefined, 'no decoration records');
+  assert.equal(L.emit.decoChangeByte, undefined, 'no decoration change frames');
 });
 
 // E-194: with emit.keyedLiquidFun the LiquidFun particles' keys follow the keyed decorations (the slots of rows without
@@ -475,7 +469,5 @@ test('E-194: keyed LiquidFun particles take the keys past the keyed decorations 
   const records = L.emit.lfKeyedByte;
   assert.ok(records > 0 && records % 64 === 0, 'the records start on a line');
   assert.ok(records + particles * 32 <= m.buffer.byteLength);
-  const deco = L.emit.decoKeyedByte;
-  assert.ok(records >= deco + decorations * 32 || records + particles * 32 <= deco, 'apart from the decorations\' records');
   assert.ok(new Uint32Array(m.buffer, records, particles * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
 });

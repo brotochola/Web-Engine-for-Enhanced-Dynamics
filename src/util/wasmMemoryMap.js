@@ -188,21 +188,18 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // E-177: the keyed frames' header on a line of its own (PIXI_KEYED_HEADER: Pixi's last keyed frame, pre-render's
       // frame each buffer's marks count from).
       { name: 'emitKeyHeader', owner: 'pre-render and Pixi', bytes: emit.pixiKeyed ? CACHE_LINE_BYTES : 0 },
-      // E-188: the keyed decorations' records (EMIT_DECO_KEYED_BYTES a decoration slot: the statics it last emitted).
-      { name: 'emitDecoKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * EMIT_DECO_KEYED_BYTES : 0 },
-      // E-194: the keyed LiquidFun particles' records (EMIT_DECO_KEYED_BYTES a particle index, the same record).
-      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_DECO_KEYED_BYTES : 0 },
+      // E-194: the keyed LiquidFun particles' records (EMIT_KEYED_RECORD_BYTES a particle index: the statics it last emitted).
+      { name: 'emitLfKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * EMIT_KEYED_RECORD_BYTES : 0 },
       // E-194: the compare epoch each LiquidFun particle's record was last checked at (u32 an index).
       { name: 'emitLfChecked', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 4 : 0 },
-      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed decoration slot's and
-      // LiquidFun particle's record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
+      // E-312: the queue frame each entity's statics and its texture last changed in, and each keyed LiquidFun particle's
+      // record, so a key stays marked until Pixi draws past it; N-238: then the last queue frame each
       // was emitted in, so one entering the view is marked (preRenderEmit.c K_CHANGE_WORDS, CHANGE_WORDS: u32 each).
       { name: 'emitKeyChange', owner: 'pre-render', bytes: emit.pixiKeyed ? e * 12 : 0 },
       // DX-GPUANIM phase 6: what each entity's piece root last emitted as one keyed row (EMIT_ROOT_KEYED_BYTES: its
       // record's two words, its scale, alpha, tint and anchor, the frame it was last one row in), for a scene with
       // piece components.
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
-      { name: 'emitDecoChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * 8 : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
     // Each custom sprite layer's two queue buffers (pre-render writes, Pixi reads) and its collector: y and index
@@ -510,8 +507,8 @@ const PIXI_KEYED_ROW_BYTES = 64;
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
 const EMIT_ROOT_KEYED_BYTES = 36;
 
-/** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
-export const EMIT_DECO_KEYED_BYTES = 32;
+/** E-188, E-194: the bytes of a keyed LiquidFun particle's record (preRenderEmit.c KEYED_RECORD_WORDS u32). */
+export const EMIT_KEYED_RECORD_BYTES = 32;
 
 /**
  * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM

@@ -23,7 +23,6 @@ import { FlashComponent as FlashComponentImport } from '../components/flashCompo
 import { LightOccluder as LightOccluderImport } from '../components/lightOccluder.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
-import { resolveFaces } from '../render/faceMap.js';
 import { gbufIdLow, gbufWanted } from '../render/gbufWord.js';
 import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from '../render/visibility/lampWallRow.js';
 import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from '../render/visibility/wallRowCache.js';
@@ -74,7 +73,6 @@ import { PRE_RENDER_STATS, createMultiWorkerStatsWriter } from '../util/workersU
 import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../util/sortIndexByKey.js';
 import { Time } from '../core/timeScale.js';
 import { clockTime } from '../util/animationClock.js';
-import { GpuParticles } from '../core/gpuParticles.js';
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
@@ -96,7 +94,7 @@ import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeColl
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
-    bumpEmitDecorationEpoch,
+    bumpEmitKeyEpoch,
     setEmitGpuPieces,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
@@ -630,9 +628,8 @@ const EMPTY_I16 = new Int16Array(0);
  */
 const ANIM_LABEL_TAG = Object.freeze({
     LIQUID_FUN: 0,
-    DECORATION: 1,
 });
-const ANIM_LABEL_NAMES = Object.freeze(['liquidFun', 'decoration']);
+const ANIM_LABEL_NAMES = Object.freeze(['liquidFun']);
 
 /**
  * Copy the first n elements of src into dst, two views of one class (copies run per skipped shadow frame), with no view
@@ -1000,14 +997,6 @@ class PreRenderWorker extends AbstractWorker {
         // said (the rows keep the sprite's own frame: an engine bug).
         this._keyedSunUnframedWarned = false;
         this._lampFramesDeclinedWarned = false;
-        // DX-FACES: decoration rows carry their face in the tile offsets, this frame (the faces-in-use word, once a
-        // decoration got a normal), in a lit scene (_facesWatch).
-        this._faces = false;
-        this._facesWatch = false;
-        // N-450: the decoration rows that are no face carry their depth foot code (preRenderEmit.c depth_foot_code) in
-        // the tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
-        // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
-        this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
@@ -1853,20 +1842,7 @@ class PreRenderWorker extends AbstractWorker {
         // so it can never outlive them (a cached null would silently pin every
         // sort line to the pose for the rest of the session).
         this._spriteSortArrays = null;
-        this._facesWatch = resolveFaces(this.config?.lighting).enabled;
-        this._faces = false;
-        const sortedParticles = GpuParticles.sortsWithEntities(this.config);
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.atlas ?? null);
-        {
-            // N-450: the decorations' painter feet ride in their rows for the pixel depth; N-505: and for the face map,
-            // which stands an owned decoration on its owner's line where heights show. And for the depth GPU particles
-            // among the entities test, whatever the camera.
-            const wantDepth = this.config?.renderer?.pixelDepth;
-            const heights = cameraHeightScaleY(this.config) > 0;
-            this._depthFeet = sortedParticles || wantDepth === true
-                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && heights)
-                || (this._gbufOn && heights);
-        }
 
         if (
             data.shadows &&
@@ -3542,10 +3518,7 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
         if (source.persist) this._emitPieceInstances = 0;
         const rqTileMode = this.renderQueueTileMode;
-        // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
-        // write their face in the tile offsets, so every other row must clear what a face left in its slot.
-        this._faces = this._facesWatch && DecorationPool.facesInUse();
-        const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
+        const tilesDirty = rqTileMode !== null && this._tiledTileColumns.has(rqTileMode);
         const writeSortKey = !!(this.renderQueueSortKey && source.hasOrder);
         const ySort = !!source.ySort;
         // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -3563,7 +3536,7 @@ class PreRenderWorker extends AbstractWorker {
             if (keySince === 0) {
                 // Every keyed row marked: the records read again once (as Pixi's resync requests had them), and a full
                 // emit (N-148: a persist frame keeps the rows it holds, written for another frame's marks).
-                if (!this._keyedAllMarked) bumpEmitDecorationEpoch(this._emitWasm);
+                if (!this._keyedAllMarked) bumpEmitKeyEpoch(this._emitWasm);
                 persistBuf = -1;
             }
             this._keyedAllMarked = keySince === 0;
@@ -3675,7 +3648,7 @@ class PreRenderWorker extends AbstractWorker {
      */
     _writeEmitTable(source) {
         const b = this._emitWasm;
-        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, DecorationComponent, source)) return false;
+        if (!b.texturesReady || !writeEmitColumns(b, this, SpriteRenderer, ShadowCaster, source)) return false;
         writeEmitGlowColumns(b, LightEmitter, Transform, this._resolveBuiltinTextureId('_lightHalo'));
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
@@ -3821,7 +3794,7 @@ class PreRenderWorker extends AbstractWorker {
             | (tilesDirty ? EMIT_TILES_DIRTY : 0) | (bounds ? EMIT_BOUNDS : 0)
             | (othersOnly ? EMIT_OTHERS_ONLY : 0);
         const written = b.emitRows(b.tableByte, source.count, source.maxItems, flags,
-            deltaTime / 1000, this._decorationZoomAlpha, this._zBand);
+            deltaTime / 1000, this._zBand);
         if (written === EMIT_DECLINED) return -1;
         const results = b.results;
         const u32 = b.u32;
@@ -3852,11 +3825,7 @@ class PreRenderWorker extends AbstractWorker {
             );
             return;
         }
-        if (kind === EMIT_WARN_LF_START) {
-            this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
-            return;
-        }
-        this._resolveAnimFrameStart(DecorationComponent.textureId[idx], ANIM_LABEL_TAG.DECORATION);
+        if (kind === EMIT_WARN_LF_START) this._resolveAnimFrameStart(this.liquidFun.textureId[idx], ANIM_LABEL_TAG.LIQUID_FUN);
     }
 
     /**
@@ -3935,7 +3904,7 @@ class PreRenderWorker extends AbstractWorker {
         const header = this._keyedHeader;
         const drawn = Atomics.load(header, PIXI_KEYED_HEADER.DRAWN) >>> 0;
         const keySince = drawn < keyFrame ? drawn : 0;
-        if (keySince === 0 && !this._keyedAllMarked) bumpEmitDecorationEpoch(b);
+        if (keySince === 0 && !this._keyedAllMarked) bumpEmitKeyEpoch(b);
         this._keyedAllMarked = keySince === 0;
         setEmitKeyFrames(b, keyFrame, keySince, false);
         Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);

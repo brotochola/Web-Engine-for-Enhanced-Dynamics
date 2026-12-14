@@ -8,7 +8,6 @@ import { bootEmitWorker, oneAnimationMetadata } from '../helpers/preRenderEmitBo
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
-import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { Layer } from '../../src/core/layer.js';
 import { clockRate } from '../../src/util/animationClock.js';
 import { EMIT_NO_CASTERS, EMIT_PERSIST_MISS, EMIT_SEEN, writeEmitColumns, writePersistColumns } from '../../src/workers/preRenderEmitClient.js';
@@ -76,7 +75,7 @@ function hold(w, rows) {
   }
   w._fillEmitSource(rows.length, N, w._renderableY, w._renderableType, w._renderableIndex, w.renderQueueX, w.renderQueueY,
     w.renderQueueRotC, w.renderQueueRotS, w.renderQueueZ, true, false, false);
-  assert.ok(writeEmitColumns(w._emitWasm, w, SpriteRenderer, ShadowCaster, DecorationComponent, w._emitSource));
+  assert.ok(writeEmitColumns(w._emitWasm, w, SpriteRenderer, ShadowCaster, w._emitSource));
   assert.ok(writePersistColumns(w._emitWasm, w, SpriteRenderer, 0));
   w._emitWasm.persistRemember(w._emitWasm.tableByte, rows.length, N);
   w._persistCount[0] = rows.length;

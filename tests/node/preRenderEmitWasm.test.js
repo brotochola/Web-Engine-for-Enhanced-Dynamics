@@ -1,12 +1,10 @@
 // E-112 (W4a): the emit kernel (preRenderEmit.wasm, through preRenderEmitClient.js) against the shipped
 // PreRenderWorker.emitSpriteQueue on a real worker, every column in the render-queue memory as the scene
 // lays it out. Both sides start from the same state and run 30 frames; for every frame the kernel's sprite
-// and decoration rows, the animation state (frame, last texture, bounds) and the missing-texture warnings
-// must be what the JS made, and the rows of other types must be listed and left alone. The mix covers what
+// rows, the animation state (frame, last texture, bounds) and the missing-texture warnings must be what the JS made, and the rows of other types must be listed and left alone. The mix covers what
 // the kernel copies from the JS: tiled sprites (world and local) and the tiles-dirty frames after them,
 // sprites without an animation or a first frame, play-once animations held on their last frame, zIndex,
-// Y-sort on and off, NaN and -0 shadow terms, decorations with and without a texture, and a collector
-// longer than the queue. With LightEmitter and Transform there, the glow rows
+// Y-sort on and off, NaN and -0 shadow terms, and a collector longer than the queue. With LightEmitter and Transform there, the glow rows
 // (hidden by their scale or their alpha, NaN and -0 roots and offsets, every glow strength, the entity's zIndex). With
 // the LiquidFun render buffer and pre-render's previous positions there, the LiquidFun rows (interpolated or not, with
 // and without baseAlpha).
@@ -14,7 +12,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
-import { writeDecorationStatics } from '../../src/render/decorationStatics.js';
 import { GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
@@ -24,7 +21,6 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { computeBufferSize, createViews, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
-import { depthFootCode } from '../reference/renderMathJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
@@ -36,12 +32,11 @@ import {
   EMIT_PERSIST_MISS,
   EMIT_SORT_KEY,
   EMIT_TILES_DIRTY,
-  EMIT_WARN_DECO_START,
   EMIT_WARN_NO_ANIM,
   EMIT_WARN_NO_START,
   EMIT_WARN_LF_START,
   EMIT_Y_SORT,
-  bumpEmitDecorationEpoch,
+  bumpEmitKeyEpoch,
   writeEmitColumns,
   writeEmitGlowColumns,
   writeEmitLiquidFunColumns,
@@ -124,7 +119,7 @@ function textureMetadata() {
   };
 }
 
-async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persist = false, bullets = false, lights = false, liquidFun = false, interpolate = false, noBaseAlpha = false, customLayer = false, keyed = false, keyedDecorations = false, keyedLiquidFun = false, faces = false, feet = false }) {
+async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persist = false, bullets = false, lights = false, liquidFun = false, interpolate = false, noBaseAlpha = false, customLayer = false, keyed = false, keyedDecorations = false, keyedLiquidFun = false }) {
   const caps = gpuQueueCaps(maxItems, { enabled: false });
   // W4d: with `bullets`, BulletComponent in the memory where the scene puts it (the bullet tick's regions, W19).
   // With `lights`, LightEmitter in the emit's blocks and Transform's pose in the collect's (a scene without physics).
@@ -149,7 +144,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     customLayers: customLayer ? [{ layerId: CL, maxItems: CLMAX, queueBytes: computeBufferSize(CLMAX) }] : [],
     // E-177: with `keyed`, the keyed frames' resync header (and the main queue's key column and flags bound).
     pixiKeyed: keyed,
-    // E-188: with `keyedDecorations` too, the decorations' records (their rows keyed by pool slot past the entities).
+    // E-188: with `keyedDecorations` too, the decorations' keys past the entities (the decorations' copy draws them).
     keyedDecorations: keyed && keyedDecorations ? DECOS : 0,
     // E-194: with `keyedLiquidFun` too, the LiquidFun particles' records (keyed by index past the decorations).
     keyedLiquidFun: keyed && liquidFun && keyedLiquidFun ? LFN : 0,
@@ -235,7 +230,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   }
   assert.equal(worker._renderableType.buffer, m.buffer, 'the collector is in the memory');
   assert.equal(BulletComponent.x.buffer === m.buffer, bullets, `BulletComponent is ${bullets ? '' : 'not '}in the memory`);
-  worker._decorationZoomAlpha = 0.75;
   worker._animEndByType = new Uint8Array(256).fill(1);
 
   const r = rng(seed);
@@ -282,28 +276,6 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     sr.animationStart[i] = kind === 4 ? (rc() * 40) | 0 : (CLOCK0 - (i % 43 === 0 ? -500 : back)) & CLOCK_MASK;
   }
   worker._clockNow = clockAt(0);
-  const meta2 = meta;
-  for (let d = 0; d < DECOS; d++) {
-    DecorationComponent.scaleX[d] = r();
-    DecorationComponent.scaleY[d] = r();
-    DecorationComponent.alpha[d] = r();
-    DecorationComponent.tint[d] = (r() * 0xffffff) >>> 0;
-    DecorationComponent.textureId[d] = d % 47 === 0 ? meta2.animationFrameStart.length + 9 : d % 12;
-    DecorationComponent.anchorX[d] = r();
-    DecorationComponent.anchorY[d] = r();
-    // DX-FACES: every third one is no face.
-    DecorationComponent.faceOct[d] = faces && d % 3 !== 0 ? 0x0101 + ((r() * 0xfafa) | 0) : 0;
-    DecorationComponent.faceZ[d] = faces && d % 3 !== 0 ? (r() * 0xffff) | 0 : 0;
-  }
-  worker._faces = faces;
-  // N-450: where the camera may draw pixel depth, the decorations' depth feet (the collect's: none, tiny, past the code's
-  // reach both ways, NaN, -0, and anything in between).
-  for (let d = 0; d < DECOS; d++) {
-    const dy = d % 5 === 0 ? 0 : d % 7 === 0 ? NaN : d % 11 === 0 ? -0 : d % 13 === 0 ? 1e9 : d % 17 === 0 ? -1e9
-      : d % 19 === 0 ? 0.001 : (r() - 0.5) * 600;
-    DecorationComponent.depthFootDy[d] = feet ? dy : 0;
-  }
-  worker._depthFeet = feet;
 
   // Lights: no glow (the scale's floor: a radius under about 12), too faint (the alpha's), NaN and -0 radii, NaN and
   // -0 glow offsets, every strength and brightness.
@@ -356,8 +328,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     worker._poseAlpha = 0.37;
   }
 
-  // The collector: sprites, decorations and a few rows of other types, poses in the queue (E-98d).
-  // With `bullets` (BulletComponent in the memory, as the scene lays it out), a quarter of the rows are glows.
+  // The collector: sprites and rows of other types (glows, LiquidFun particles), poses in the queue (E-98d).
   const types = [];
   const indices = [];
   let other = 0;
@@ -373,7 +344,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
       types.push(0);
       indices.push(keyed ? unique[un++ % N] : pickEntity);
     }
-    else if (pick < (bullets ? 0.75 : 0.92)) { types.push(2); indices.push(Math.floor(r() * DECOS)); }
+    else if (pick < (bullets ? 0.75 : 0.92)) { types.push(3); indices.push((k * 7919) % N); }
     else if (liquidFun && k % 3 === 2) { types.push(7); indices.push(lfnext++ % LFN); }
     else if (lights && k % 3 !== 0) { types.push(3); indices.push((k * 7919) % N); }
     else if (bullets) { types.push(3); indices.push(Math.floor(other / 3) % POOL); other++; }
@@ -595,8 +566,8 @@ async function runCase(t, opts) {
   const k = await setup(opts);
   const { worker, b, source, types, count, maxItems } = k;
   const n = Math.min(count, maxItems);
-  /** The rows the kernel writes: sprites and decorations, and glows with LightEmitter in the memory. */
-  const ours = (type) => type === 0 || type === 2 || (k.lights && type === 3)
+  /** The rows the kernel writes: sprites, and glows with LightEmitter in the memory. */
+  const ours = (type) => type === 0 || (k.lights && type === 3)
     || (k.liquidFun && type === 7);
   if (k.liquidFun) {
     // The LiquidFun rows reach every case the kernel copies.
@@ -680,45 +651,16 @@ async function runCase(t, opts) {
   if (k.keyed) SpriteRenderer.keyedDirty.fill(1);
   for (let f = 0; f < FRAMES; f++) {
     worker._clockNow = clockAt(f);
-    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource), 'every column is in the memory');
+    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, kernelSource), 'every column is in the memory');
     assert.equal(writeEmitGlowColumns(b, LightEmitter, Transform, worker._resolveBuiltinTextureId('_lightHalo')), k.lights, 'the glow columns');
     const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
     assert.equal(writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
       worker._resolveBuiltinTextureId('_whiteCircle')), k.liquidFun, 'the LiquidFun columns');
-    const tilesDirty = worker.renderQueueTileMode !== null && (worker._faces || worker._tiledTileColumns.has(worker.renderQueueTileMode));
+    const tilesDirty = worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode);
     const flags = EMIT_SORT_KEY | (k.ySort ? EMIT_Y_SORT : 0) | (tilesDirty ? EMIT_TILES_DIRTY : 0) | EMIT_BOUNDS;
-    const written = b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, worker._decorationZoomAlpha, worker._zBand);
+    const written = b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, worker._zBand);
     assert.notEqual(written, EMIT_DECLINED);
     assert.equal(written, n, `frame ${f}: rows written`);
-    if (worker._faces) {
-      // The face in the row, from the component: the JS side mirrors the kernel, so the two could be wrong together.
-      let faces = 0;
-      for (let r = 0; r < n; r++) {
-        if (worker._renderableType[r] !== 2) continue;
-        const d = worker._renderableIndex[r];
-        assert.equal(worker.renderQueueTileOffsetU[r], DecorationComponent.faceOct[d], `frame ${f} row ${r}: the normal`);
-        // N-450: with feet, one that is no face carries its foot instead (below).
-        if (!worker._depthFeet || DecorationComponent.faceOct[d] !== 0) {
-          assert.equal(worker.renderQueueTileOffsetV[r], DecorationComponent.faceZ[d], `frame ${f} row ${r}: the height`);
-        }
-        if (DecorationComponent.faceOct[d] !== 0) faces++;
-      }
-      assert.ok(faces > 50, `frame ${f}: ${faces} faces drawn`);
-    }
-    if (worker._depthFeet) {
-      // N-450: one that is no face carries its depth foot code in V (U 0), whatever its slot's height says.
-      let codes = 0;
-      for (let r = 0; r < n; r++) {
-        if (worker._renderableType[r] !== 2) continue;
-        const d = worker._renderableIndex[r];
-        const oct = worker._faces ? DecorationComponent.faceOct[d] : 0;
-        assert.equal(worker.renderQueueTileOffsetU[r], oct, `frame ${f} row ${r}: the normal`);
-        const v = oct !== 0 ? DecorationComponent.faceZ[d] : depthFootCode(DecorationComponent.depthFootDy[d]);
-        assert.equal(worker.renderQueueTileOffsetV[r], v, `frame ${f} row ${r}: the height or the foot`);
-        if (oct === 0 && v !== 0) codes++;
-      }
-      assert.ok(codes > 50, `frame ${f}: ${codes} feet drawn`);
-    }
     if (results[2] && worker.renderQueueTileMode !== null) worker._tiledTileColumns.add(worker.renderQueueTileMode);
     if (k.keyed) keyMarks.push(checkKeys(k, n, `frame ${f}`, keySt));
     const js = jsFrames[f];
@@ -728,7 +670,8 @@ async function runCase(t, opts) {
       assert.deepEqual(Buffer.from(now.state[s].buffer, now.state[s].byteOffset, now.state[s].byteLength),
         Buffer.from(js.snap.state[s].buffer, js.snap.state[s].byteOffset, js.snap.state[s].byteLength), `frame ${f}: state ${s}`);
     }
-    // Rows: sprites and decorations equal to the JS's, bit for bit; the others untouched and listed.
+    // Rows: sprites (and glows, LiquidFun particles where the kernel writes them) equal to the JS's, bit for bit; the
+    // others untouched and listed.
     // [collector row, queue row] pairs: the same row without an Adobe root.
     const foreign = [];
     for (let r = 0; r < results[3]; r++) foreign.push([b.u32[b.foreignAt + 2 * r], b.u32[b.foreignAt + 2 * r + 1]]);
@@ -789,7 +732,6 @@ function warnKey(worker, idx, kind) {
     const g = worker.proxyToGlobalAnim[SpriteRenderer.spritesheetId[idx]][SpriteRenderer.animationState[idx]];
     return `animStart:${g}`;
   }
-  if (kind === EMIT_WARN_DECO_START) return `frameStart:decoration:${DecorationComponent.textureId[idx]}`;
   if (kind === EMIT_WARN_LF_START) return `frameStart:liquidFun:${worker.liquidFun.textureId[idx]}`;
   return `kind ${kind}`;
 }
@@ -800,15 +742,6 @@ test('the emit kernel writes what emitSpriteQueue writes, Y-sorted', async (t) =
 
 test('the emit kernel writes what emitSpriteQueue writes, without Y-sort', async (t) => {
   await runCase(t, { ySort: false, seed: 0xbeef });
-});
-
-test('DX-FACES: a decoration\'s row carries its face in the tile offsets, and a sprite\'s row stays untiled', async (t) => {
-  await runCase(t, { ySort: true, faces: true });
-});
-
-test('N-450: a decoration that is no face carries its depth foot code in V where the camera may draw pixel depth', async (t) => {
-  await runCase(t, { ySort: true, faces: true, feet: true, seed: 0x450 });
-  await runCase(t, { ySort: true, feet: true, seed: 0x451 });
 });
 
 test("E-177: the emit marks a sprite's key when its statics changed since the emit before", async (t) => {
@@ -828,9 +761,9 @@ test('E-312: after a queue frame Pixi did not draw, the next emit marks the chan
   const emitAt = (frame, since) => {
     w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, kernelSource));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
   };
   emitAt(1, 0);
   const first = checkKeys(k, n, 'frame 1', st);
@@ -877,9 +810,9 @@ test('E-312 step 2: with K_SKIP the emit writes tint and anchor of marked keyed 
   const emitAt = (frame, since, skip) => {
     w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since, skip);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, kernelSource));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
   };
   // The first frame (K_SINCE 0) marks every row, so it skips none even when told to.
   const skipped = ['renderQueueTint', 'renderQueueAnchorX', 'renderQueueAnchorY'];
@@ -961,8 +894,8 @@ test('N-238: a sprite out of view in the frame Pixi drew keyed is marked as it c
   const emitAt = (frame, since) => {
     w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, kernelSource));
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
   };
   const plain = (e) => SpriteRenderer.repeatX[e] === 0 && SpriteRenderer.repeatY[e] === 0;
   // 40 rows of sprites that do not repeat (a repeating one is marked every frame), and entities never in the queue to
@@ -1025,12 +958,12 @@ test('N-238: a sprite out of view in the frame Pixi drew keyed is marked as it c
     w._queueBuf = buf;
     w._setWriteBuffer(buf);
     setEmitKeyFrames(b, frame, frame - 1);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, kernelSource));
     assert.ok(writePersistColumns(b, w, SpriteRenderer, buf));
     const got = b.persistFrame(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand);
     if (got === EMIT_PERSIST_MISS) {
       b.persistTakeDirty(b.tableByte, count, maxItems);
-      assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+      assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
       b.persistRemember(b.tableByte, count, maxItems);
     }
     return got;
@@ -1045,99 +978,47 @@ test('N-238: a sprite out of view in the frame Pixi drew keyed is marked as it c
   assert.notEqual(persistAt(11, 0), EMIT_PERSIST_MISS, 'buffer 0\'s rows, every sprite in view in the frame before');
 });
 
-// N-238, the keys by slot and by index: a keyed decoration slot first in view in a frame Pixi skipped, and a LiquidFun
-// particle whose statics changed there, out of view in the frame Pixi then drew keyed, are marked as they come back.
-test('N-238: a decoration slot or LiquidFun particle out of view in the frame Pixi drew keyed is marked as it comes back', async () => {
-  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  const n = Math.min(count, maxItems);
-  const kernelSource = { ...source, persist: true };
-  const lf = w.liquidFun;
-  const white = w._resolveBuiltinTextureId('_whiteCircle');
+// N-238, the keys by index: a LiquidFun particle whose statics changed in a frame Pixi skipped, out of view in the frame Pixi
+// then drew keyed, is marked as it comes back.
+test('N-238: a LiquidFun particle out of view in the frame Pixi drew keyed is marked as it comes back', async () => {
+  const k = await keyedLfScene();
+  const { worker: w, lf, emitAt, announce } = k;
   const cType = w._renderableType;
   const cIndex = w._renderableIndex;
-  SpriteRenderer.keyedDirty.fill(1);
-  // Pixi's statics texture for the decoration and LiquidFun keys, as the marked rows of the frames it draws leave it.
-  const copy = new Uint32Array((DECOS + LFN) * 12);
-  const ours = (r) => cType[r] === 2 || cType[r] === 7;
-  const keyOf = (r) => (cType[r] === 2 ? cIndex[r] : DECOS + cIndex[r]);
-  const emitAt = (frame, since, drawn) => {
-    w._clockNow = clockAt(frame);
-    setEmitKeyFrames(b, frame, since);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    const marked = new Set();
-    for (let r = 0; drawn && r < n; r++) {
-      if (!ours(r) || w.renderQueueKey[r] < KEY_CHANGED) continue;
-      copy.set(rowStatics(w, r, !!b.gpuFrames), keyOf(r) * 12);
-      marked.add(keyOf(r));
-    }
-    for (let r = 0; drawn && r < n; r++) {
-      if (!ours(r)) continue;
-      const want = rowStatics(w, r, !!b.gpuFrames);
-      for (let j = 0; j < 12; j++) {
-        if (copy[keyOf(r) * 12 + j] !== want[j]) {
-          assert.fail(`frame ${frame}: row ${r}'s ${cType[r] === 2 ? 'decoration' : 'particle'} ${cIndex[r]}, statics word ${j}: ${copy[keyOf(r) * 12 + j]} vs ${want[j]}`);
-        }
-      }
-    }
-    return marked;
-  };
-  // Ten decoration rows, and slots in no row to hold them: ten stand-ins, and ten first in view in the skipped frame.
-  const decoRows = [];
-  const used = new Set();
-  for (let r = 0; r < n; r++) {
-    if (cType[r] !== 2) continue;
-    used.add(cIndex[r]);
-    if (decoRows.length < 10 && r % 2 === 0) decoRows.push(r);
-  }
-  const spareSlots = [];
-  for (let d = 0; d < DECOS; d++) if (!used.has(d)) spareSlots.push(d);
-  assert.ok(decoRows.length === 10 && spareSlots.length >= 20, `${decoRows.length} rows, ${spareSlots.length} spare slots`);
-  const standIns = spareSlots.slice(0, 10);
-  const firstSeen = spareSlots.slice(10, 20);
-  const holdDecos = (list) => decoRows.forEach((r, j) => { cIndex[r] = list[j]; });
+  const markedOf = (m) => new Set([...m.keys()].filter((key) => m.get(key)));
   // Three LiquidFun particles in view, every row of theirs, and a particle in view to stand in for them.
   const lfRows = [];
-  for (let r = 0; r < n; r++) if (cType[r] === 7) lfRows.push(r);
+  for (let r = 0; r < k.n; r++) if (cType[r] === 7) lfRows.push(r);
   const particles = [...new Set(lfRows.map((r) => cIndex[r]))].slice(0, 4);
   assert.equal(particles.length, 4);
   const [stand, ...changed] = particles;
   const theirRows = lfRows.filter((r) => changed.includes(cIndex[r]));
   // Frame 1, drawn.
-  holdDecos(standIns);
   emitAt(1, 0, true);
-  // Frame 2, which Pixi does not draw: ten slots enter the view, three particles change a static (physics announces it).
-  holdDecos(firstSeen);
+  // Frame 2, which Pixi does not draw: three particles change a static (physics announces it).
   for (const p of changed) lf.tint[p] = (lf.tint[p] ^ 0x00ff00) >>> 0;
-  Atomics.add(lf.staticsEpoch, 0, 1);
+  announce();
   emitAt(2, 1, false);
-  // Frame 3, drawn keyed: the ten slots and the three particles out of view.
-  holdDecos(standIns);
+  // Frame 3, drawn keyed: the three particles out of view.
   for (const r of theirRows) cIndex[r] = stand;
   emitAt(3, 1, true);
   // Frame 4: back in view, marked, so Pixi's copy holds their statics (emitAt checks every row's).
-  holdDecos(firstSeen);
   lfRows.forEach((r) => { if (theirRows.includes(r)) cIndex[r] = k.indices[r]; });
-  const back = emitAt(4, 3, true);
-  for (const d of firstSeen) assert.ok(back.has(d), `decoration ${d}: back in view, marked`);
+  const back = markedOf(emitAt(4, 3, true));
   for (const p of changed) assert.ok(back.has(DECOS + p), `particle ${p}: back in view, marked`);
   // Frame 5: marked once.
-  const again = emitAt(5, 4, true);
-  for (const d of firstSeen) assert.ok(!again.has(d), `decoration ${d}: not marked again`);
+  const again = markedOf(emitAt(5, 4, true));
   for (const p of changed) assert.ok(!again.has(DECOS + p), `particle ${p}: not marked again`);
 });
 
 /**
- * N-469: a scene with keyed decorations and keyed LiquidFun particles, emitted frame by frame, with Pixi's statics texture
- * for their keys (decoration slot d at d, LiquidFun particle p at DECOS + p) as the marked rows of the frames it draws
- * leave it. `emitAt(frame, since, drawn)`: the queue frame, the one Pixi last drew keyed (E-312), whether Pixi draws this
- * one keyed; it returns each key drawn and whether its first row was marked (a later row of a key is never marked), and
- * with `drawn` fails on any row whose statics the copy does not hold. `announce()`: physics says a LiquidFun static moved.
+ * N-469: a scene with keyed LiquidFun particles (their keys past the decorations'), emitted frame by frame, with Pixi's
+ * statics texture for their keys (particle p at DECOS + p) as the marked rows of the frames it draws leave it.
+ * `emitAt(frame, since, drawn)`: the queue frame, the one Pixi last drew keyed (E-312), whether Pixi draws this one keyed;
+ * it returns each key drawn and whether its first row was marked (a later row of a key is never marked), and with
+ * `drawn` fails on any row whose statics the copy does not hold. `announce()`: physics says a LiquidFun static moved.
  */
-async function keyedDecoLfScene() {
+async function keyedLfScene() {
   const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true });
   const { worker: w, b, source, count, maxItems } = k;
   const n = Math.min(count, maxItems);
@@ -1148,15 +1029,15 @@ async function keyedDecoLfScene() {
   const cIndex = w._renderableIndex;
   SpriteRenderer.keyedDirty.fill(1);
   const copy = new Uint32Array((DECOS + LFN) * 12);
-  const ours = (r) => cType[r] === 2 || cType[r] === 7;
-  const keyOf = (r) => (cType[r] === 2 ? cIndex[r] : DECOS + cIndex[r]);
+  const ours = (r) => cType[r] === 7;
+  const keyOf = (r) => DECOS + cIndex[r];
   const emitAt = (frame, since, drawn) => {
     w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, kernelSource));
     assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
     const marked = new Map();
     for (let r = 0; r < n; r++) {
       if (!ours(r)) continue;
@@ -1172,7 +1053,7 @@ async function keyedDecoLfScene() {
       const key = keyOf(r);
       for (let j = 0; j < 12; j++) {
         if (copy[key * 12 + j] !== want[j]) {
-          assert.fail(`frame ${frame}: row ${r}'s ${cType[r] === 2 ? 'decoration' : 'LiquidFun particle'} ${cIndex[r]}, statics word ${j}: the copy holds ${copy[key * 12 + j]}, the row ${want[j]}`);
+          assert.fail(`frame ${frame}: row ${r}'s LiquidFun particle ${cIndex[r]}, statics word ${j}: the copy holds ${copy[key * 12 + j]}, the row ${want[j]}`);
         }
       }
     }
@@ -1182,12 +1063,12 @@ async function keyedDecoLfScene() {
   return { ...k, n, lf, emitAt, announce };
 }
 
-// N-469: change_mark (decorations, LiquidFun particles) moved a key's change frame to the frame that marked it, so with
-// Pixi a frame behind the emit (it has drawn frame f - 2 as pre-render emits f) a key that changed once was marked again
-// on every frame after. Now, as a sprite's: marked in the frame of the change and the next (Pixi may draw that one before
-// the change's), then not.
-test('N-469: with Pixi a frame behind, a decoration or LiquidFun particle that changed once is marked until Pixi draws past it', async () => {
-  const k = await keyedDecoLfScene();
+// N-469: change_mark (LiquidFun particles; decorations had it too) moved a key's change frame to the frame that marked it,
+// so with Pixi a frame behind the emit (it has drawn frame f - 2 as pre-render emits f) a key that changed once was
+// marked again on every frame after. Now, as a sprite's: marked in the frame of the change and the next (Pixi may draw
+// that one before the change's), then not.
+test('N-469: with Pixi a frame behind, a LiquidFun particle that changed once is marked until Pixi draws past it', async () => {
+  const k = await keyedLfScene();
   const { lf, emitAt, announce } = k;
   let f = 0;
   const lagged = () => { f++; return emitAt(f, Math.max(0, f - 2), true); };
@@ -1196,69 +1077,38 @@ test('N-469: with Pixi a frame behind, a decoration or LiquidFun particle that c
   lagged();
   for (let j = 0; j < 3; j++) assert.deepEqual(markedOf(lagged()), [], `frame ${f}: nothing changed, nothing marked`);
   const m = lagged();
-  const decos = [...m.keys()].filter((key) => key < DECOS);
-  const parts = [...m.keys()].filter((key) => key >= DECOS).map((key) => key - DECOS);
-  assert.ok(decos.length > 10 && parts.length > 10, `${decos.length} decorations, ${parts.length} LiquidFun particles drawn`);
-  const [d0, d1] = decos;
+  const parts = [...m.keys()].map((key) => key - DECOS);
+  assert.ok(parts.length > 10, `${parts.length} LiquidFun particles drawn`);
   const [p0, p1] = parts;
-  DecorationComponent.tint[d0] = (DecorationComponent.tint[d0] ^ 0x00ff00) >>> 0;
-  DecorationComponent.alpha[d1] *= 0.5;
   lf.tint[p0] = (lf.tint[p0] ^ 0x00ff00) >>> 0;
   lf.scaleX[p1] *= 1.5;
   announce();
-  const want = [d0, d1, DECOS + p0, DECOS + p1].sort((x, y) => x - y);
+  const want = [DECOS + p0, DECOS + p1].sort((x, y) => x - y);
   assert.deepEqual(markedOf(lagged()), want, 'the frame of the change');
   assert.deepEqual(markedOf(lagged()), want, 'the next, which Pixi may draw before it has drawn the change\'s');
   for (let j = 0; j < 5; j++) assert.deepEqual(markedOf(lagged()), [], `frame ${f}: Pixi has drawn the change`);
   // Pixi stalled on the frame before a change: the change is marked on every frame until Pixi draws past it.
   const stalled = f - 1;
-  DecorationComponent.textureId[d1] = (DecorationComponent.textureId[d1] + 1) % 12;
+  lf.alpha[p1] *= 0.5;
+  announce();
   f++;
   const at = f;
-  assert.deepEqual(markedOf(emitAt(f, stalled, true)), [d1], 'the frame of the change');
-  for (let j = 0; j < 3; j++) { f++; assert.deepEqual(markedOf(emitAt(f, stalled, true)), [d1], `frame ${f}: Pixi has not drawn the change`); }
+  assert.deepEqual(markedOf(emitAt(f, stalled, true)), [DECOS + p1], 'the frame of the change');
+  for (let j = 0; j < 3; j++) { f++; assert.deepEqual(markedOf(emitAt(f, stalled, true)), [DECOS + p1], `frame ${f}: Pixi has not drawn the change`); }
   f++;
   assert.deepEqual(markedOf(emitAt(f, at, true)), [], 'drawn past it');
 });
 
-// N-505 put the owner's id in a decoration's statics (its G-buffer word), and the record did not compare it: a slot freed
-// by one entity and taken by another in the same tick (the pool gives back the last slot freed), the same in all the rest,
-// kept the old owner's id on Pixi's side, so the light pass took its pixels as the old owner's.
-test('N-505: a decoration slot whose owner alone changed is marked where there is a G-buffer, and not where there is none', async () => {
-  for (const gbuf of [true, false]) {
-    const k = await keyedDecoLfScene();
-    k.worker._gbufOn = gbuf;
-    const owner = DecorationComponent.owner;
-    const decos = [...new Set(Array.from({ length: k.n }, (_, r) => r).filter((r) => k.worker._renderableType[r] === 2)
-      .map((r) => k.worker._renderableIndex[r]))];
-    const [d0, d1] = decos;
-    owner.fill(0);
-    owner[d0] = 101;
-    const markedOf = (m) => [...m.keys()].filter((key) => m.get(key));
-    let f = 0;
-    const emit = () => { f++; return markedOf(k.emitAt(f, f - 1, true)); };
-    emit();
-    assert.deepEqual(emit(), [], 'nothing changed, nothing marked');
-    owner[d0] = 201;
-    assert.deepEqual(emit(), gbuf ? [d0] : [], 'another owner, everything else the same');
-    assert.deepEqual(emit(), [], 'marked once');
-    owner[d1] = 7;
-    assert.deepEqual(emit(), gbuf ? [d1] : [], 'a loose decoration that gets an owner');
-    owner[d0] = 0;
-    assert.deepEqual(emit(), gbuf ? [d0] : [], 'and one that loses it');
-  }
-});
-
-// N-469: Pixi's copy, replayed from the marked rows of the frames it draws keyed (in their order), holds every decoration
-// and LiquidFun row's statics in each of them, with Pixi drawing 0 to 3 frames behind the emit, skipping frames, keys
-// changing (LiquidFun's announced), leaving the view and coming back. Three seeds, 100 frames each.
-test('N-469: Pixi\'s copy of the decoration and LiquidFun statics holds every row\'s, with Pixi behind and skipping frames', async () => {
+// N-469: Pixi's copy, replayed from the marked rows of the frames it draws keyed (in their order), holds every LiquidFun
+// row's statics in each of them, with Pixi drawing 0 to 3 frames behind the emit, skipping frames, keys changing
+// (announced), leaving the view and coming back. Three seeds, 100 frames each.
+test('N-469: Pixi\'s copy of the LiquidFun statics holds every row\'s, with Pixi behind and skipping frames', async () => {
   for (const seed of [0x469a, 0x469b, 0x469c]) {
-    const k = await keyedDecoLfScene();
+    const k = await keyedLfScene();
     const { worker: w, lf, emitAt, announce } = k;
     const cIndex = w._renderableIndex;
     const rows = [];
-    for (let r = 0; r < k.n; r++) if (w._renderableType[r] === 2 || w._renderableType[r] === 7) rows.push(r);
+    for (let r = 0; r < k.n; r++) if (w._renderableType[r] === 7) rows.push(r);
     const home = rows.map((r) => cIndex[r]);
     const rnd = rng(seed);
     const drawnFrames = [];
@@ -1267,27 +1117,17 @@ test('N-469: Pixi\'s copy of the decoration and LiquidFun statics holds every ro
     let quiet = 0;
     for (let frame = 1; frame <= 100; frame++) {
       for (let j = 0; j < rows.length; j++) {
-        const r = rows[j];
+        const p = home[j];
         const x = rnd();
-        if (w._renderableType[r] === 2) {
-          const d = home[j];
-          if (x < 0.02) DecorationComponent.tint[d] = (rnd() * 0xffffff) >>> 0;
-          else if (x < 0.03) DecorationComponent.alpha[d] = rnd();
-          else if (x < 0.04) DecorationComponent.textureId[d] = (rnd() * 12) | 0;
-          else if (x < 0.05) DecorationComponent.scaleX[d] = rnd();
-        } else {
-          const p = home[j];
-          if (x < 0.02) lf.tint[p] = (rnd() * 0xffffff) >>> 0;
-          else if (x < 0.03) lf.alpha[p] = rnd();
-          else if (x < 0.04) lf.scaleY[p] = 0.2 + rnd();
-          lf.x[p] += 1;
-        }
+        if (x < 0.02) lf.tint[p] = (rnd() * 0xffffff) >>> 0;
+        else if (x < 0.03) lf.alpha[p] = rnd();
+        else if (x < 0.04) lf.scaleY[p] = 0.2 + rnd();
+        lf.x[p] += 1;
       }
       announce();
-      // Some rows show another key of their type (a key leaves the view, another doubles).
+      // Some rows show another particle (one leaves the view, another doubles).
       rows.forEach((r, j) => {
-        const other = rows[(j + 1) % rows.length];
-        cIndex[r] = rnd() < 0.06 && w._renderableType[other] === w._renderableType[r] ? home[(j + 1) % rows.length] : home[j];
+        cIndex[r] = rnd() < 0.06 ? home[(j + 1) % rows.length] : home[j];
       });
       // Pixi has drawn the frames it drew up to 0 to 3 frames back; it draws this one keyed or skips it.
       const lag = (rnd() * 4) | 0;
@@ -1298,7 +1138,7 @@ test('N-469: Pixi\'s copy of the decoration and LiquidFun statics holds every ro
       if (drawn) drawnFrames.push(frame);
     }
     rows.forEach((r, j) => { cIndex[r] = home[j]; });
-    assert.ok(marks > 300 && quiet > 3000, `seed ${seed}: marked ${marks}, unmarked ${quiet} keys`);
+    assert.ok(marks > 300 && quiet > 1000, `seed ${seed}: marked ${marks}, unmarked ${quiet} keys`);
   }
 });
 
@@ -1320,8 +1160,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
     { ySort: true, keyed: true, allColumns: true },
     { ySort: true, keyed: true, skip: true, allColumns: true, seed: 0x330 },
     { ySort: false, keyed: true, seed: 0x331 },
-    { ySort: true, keyed: true, keyedDecorations: true, faces: true, allColumns: true, seed: 0x332 },
-    { ySort: true, faces: true },
+    { ySort: true, keyed: true, keyedDecorations: true, allColumns: true, seed: 0x332 },
     { ySort: true, bullets: true, lights: true, seed: 0x320 },
   ];
   for (const opts of cases) {
@@ -1361,16 +1200,16 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
         }
         // Pixi drew the frame before; with \`skip\`, nothing reads an unmarked row's statics (K_SKIP).
         setEmitKeyFrames(b, f + 1, f, opts.skip === true);
-        assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, src), 'every column is in the memory');
+        assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, src), 'every column is in the memory');
         if (f === 0 && inQueue) {
           const missing = ALL_COLUMNS.filter((name) => b.table[EMIT_SLOTS.indexOf(name)] === 0);
           if (opts.allColumns) assert.deepEqual(missing, [], 'the frame takes the all-columns copy (E-330)');
           else assert.ok(missing.length > 0 || !opts.ySort, 'the frame takes another copy');
         }
         writeEmitGlowColumns(b, LightEmitter, Transform, w._resolveBuiltinTextureId('_lightHalo'));
-        const tilesDirty = w.renderQueueTileMode !== null && (w._faces || w._tiledTileColumns.has(w.renderQueueTileMode));
+        const tilesDirty = w.renderQueueTileMode !== null && w._tiledTileColumns.has(w.renderQueueTileMode);
         const flags = EMIT_SORT_KEY | (k.ySort ? EMIT_Y_SORT : 0) | (tilesDirty ? EMIT_TILES_DIRTY : 0) | EMIT_BOUNDS;
-        assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n, `frame ${f}: rows`);
+        assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n, `frame ${f}: rows`);
         if (b.results[2] && w.renderQueueTileMode !== null) w._tiledTileColumns.add(w.renderQueueTileMode);
         frames.push({ queue: queueA.slice(), state: k.snapshot().state, counts: Array.from(b.results.subarray(0, 4)) });
       }
@@ -1633,8 +1472,8 @@ test('a frame with an Adobe root or a LiquidFun row is declined before anything 
   for (const type of [6, 7]) {
     worker._renderableType[17] = type;
     const before = k.snapshot();
-    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source));
-    const written = b.emitRows(b.tableByte, source.count, source.maxItems, EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS, DT / 1000, 1, worker._zBand);
+    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, source));
+    const written = b.emitRows(b.tableByte, source.count, source.maxItems, EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS, DT / 1000, worker._zBand);
     assert.equal(written, EMIT_DECLINED, `type ${type}`);
     const after = k.snapshot();
     assert.deepEqual(Buffer.from(after.queue), Buffer.from(before.queue), 'the queue is untouched');
@@ -1647,9 +1486,9 @@ test('a column outside the memory makes the table refuse, so the JS emits', asyn
   const { worker, b, source } = k;
   const saved = SpriteRenderer.alpha;
   SpriteRenderer.alpha = new Float32Array(N);
-  assert.equal(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source), false);
+  assert.equal(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, source), false);
   SpriteRenderer.alpha = saved;
-  assert.equal(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source), true);
+  assert.equal(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, source), true);
 });
 
 test('emitSpriteQueue through the kernel writes every row the JS loop writes, other types included', async (t) => {
@@ -1698,7 +1537,7 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
       assert.deepEqual([...wasm[f].snap.tiled], [...js[f].snap.tiled], `frame ${f}: tiled columns`);
       assert.deepEqual(wasm[f].warns, js[f].warns, `frame ${f}: warnings`);
     }
-    t.diagnostic(`ySort ${ySort}, LiquidFun ${liquidFun}: ${js[0].written} rows, ${k.types.filter((x) => x !== 0 && x !== 2).length} of other types`);
+    t.diagnostic(`ySort ${ySort}, LiquidFun ${liquidFun}: ${js[0].written} rows, ${k.types.filter((x) => x !== 0).length} of other types`);
   }
 });
 
@@ -1836,7 +1675,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   /** This frame's column table, its flags, and the full emit a miss leads to. */
   const frameTable = (buf, st) => {
     const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, st.z, true, true, ySort);
-    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source), 'every column is in the memory');
+    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, source), 'every column is in the memory');
     assert.ok(writePersistColumns(b, worker, SpriteRenderer, buf), 'and the persist rows');
     const sort = !!(worker.renderQueueSortKey && worker._queueHasOrder());
     return (sort ? EMIT_SORT_KEY : 0) | (sort && worker._entityYSort() ? EMIT_Y_SORT : 0) | EMIT_BOUNDS;
@@ -1844,7 +1683,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   const fullEmit = (flags) => {
     const tilesDirty = worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode);
     const written = b.emitRows(b.tableByte, count, maxItems, flags | (tilesDirty ? EMIT_TILES_DIRTY : 0), DT / 1000,
-      worker._decorationZoomAlpha, worker._zBand);
+      worker._zBand);
     assert.notEqual(written, EMIT_DECLINED);
     if (b.results[2] && worker.renderQueueTileMode !== null) worker._tiledTileColumns.add(worker.renderQueueTileMode);
   };
@@ -1952,7 +1791,7 @@ test('persist_frame misses on a frame with an Adobe root, which it held last tim
   const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
     worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, worker.renderQueueZ, true, true, false);
   const frame = () => {
-    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source));
+    assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, source));
     assert.ok(writePersistColumns(b, worker, SpriteRenderer, 0));
     b.persistRemember(b.tableByte, count, maxItems);
     return b.persistFrame(b.tableByte, count, maxItems, 0, DT / 1000, worker._zBand);
@@ -2053,166 +1892,15 @@ test('without ShadowCaster the kernel leaves the shadow terms the full emit wrot
   await runWiredPersist(t, [{ ySort: true, seed: 0xa13 }], false);
 });
 
-// E-188: with the keyed decorations' records laid out, a decoration row's key is its pool slot past the entities, marked
-// when the statics the row got differ from the ones its slot last emitted (a texture, an alpha, a tint, the zoom's fade),
-// or its record is from an earlier epoch (pre-render moves it when Pixi asks for every statics again). The first
-// emit of a slot marks it; its rows later in the same frame do not need to.
-test('DX-FACES: a decoration keyed by its slot is marked when its face changes', async () => {
-  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, faces: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  const n = Math.min(count, maxItems);
-  const kernelSource = { ...source, persist: true };
-  SpriteRenderer.keyedDirty.fill(1);
-  const frame = () => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS | EMIT_TILES_DIRTY;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    const marked = new Map();
-    for (let r = 0; r < n; r++) {
-      if (w._renderableType[r] !== 2) continue;
-      const d = w._renderableIndex[r];
-      if (!marked.has(d)) marked.set(d, w.renderQueueKey[r] >= KEY_CHANGED);
-    }
-    return marked;
-  };
-  const drawn = [...frame().keys()];
-  assert.ok(drawn.length > 50, 'decorations drawn');
-  assert.ok([...frame().values()].every((x) => !x), 'faces that held mark none');
-  const [d0, d1] = drawn;
-  DecorationComponent.faceOct[d0] = (DecorationComponent.faceOct[d0] ^ 0x0102) || 0x0101;
-  DecorationComponent.faceZ[d1] = (DecorationComponent.faceZ[d1] + 8) & 0xffff;
-  const m = frame();
-  assert.deepEqual(drawn.filter((d) => m.get(d)), [d0, d1], 'a normal and a height mark their slot alone');
-});
-
-test('N-450: a decoration keyed by its slot is marked when its depth foot code changes, a face never by its foot', async () => {
-  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, faces: true, feet: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  const n = Math.min(count, maxItems);
-  const kernelSource = { ...source, persist: true };
-  SpriteRenderer.keyedDirty.fill(1);
-  const frame = () => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS | EMIT_TILES_DIRTY;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    const marked = new Map();
-    for (let r = 0; r < n; r++) {
-      if (w._renderableType[r] !== 2) continue;
-      const d = w._renderableIndex[r];
-      if (!marked.has(d)) marked.set(d, w.renderQueueKey[r] >= KEY_CHANGED);
-    }
-    return marked;
-  };
-  const drawn = [...frame().keys()];
-  assert.ok(drawn.length > 50, 'decorations drawn');
-  assert.ok([...frame().values()].every((x) => !x), 'feet that held mark none');
-  const plain = drawn.filter((d) => DecorationComponent.faceOct[d] === 0 && Math.abs(DecorationComponent.depthFootDy[d]) < 1000);
-  const face = drawn.find((d) => DecorationComponent.faceOct[d] !== 0);
-  assert.ok(plain.length >= 2 && face !== undefined);
-  const [d0, d1] = plain;
-  DecorationComponent.depthFootDy[d0] = DecorationComponent.depthFootDy[d0] === 37.5 ? 38.5 : 37.5;
-  DecorationComponent.depthFootDy[d1] += 1;
-  DecorationComponent.depthFootDy[face] = 99;
-  const m = frame();
-  assert.deepEqual(drawn.filter((d) => m.get(d)), [d0, d1], 'a foot whose code moved marks its slot alone, a face none');
-});
-
-// A row belongs to whatever sorts there next: a zoom changes what is on screen, and every row after that changes hands.
-test('DX-FACES: a sprite that sorts into a row a face held carries no face', async () => {
-  const k = await setup({ ySort: true, faces: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  const n = Math.min(count, maxItems);
-  const emit = () => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, source));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS | EMIT_TILES_DIRTY;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-  };
-  emit();
-  const faces = [];
-  const plain = [];
-  for (let r = 0; r < n; r++) {
-    const e = w._renderableIndex[r];
-    if (w._renderableType[r] === 2 && w.renderQueueTileOffsetU[r] !== 0) faces.push(r);
-    if (w._renderableType[r] === 0 && SpriteRenderer.repeatX[e] === 0 && SpriteRenderer.repeatY[e] === 0) plain.push(r);
-  }
-  const pairs = Math.min(faces.length, plain.length);
-  assert.ok(pairs > 50, `${pairs} rows change hands`);
-  for (let p = 0; p < pairs; p++) {
-    const [a, c] = [faces[p], plain[p]];
-    const [type, index] = [w._renderableType[a], w._renderableIndex[a]];
-    w._renderableType[a] = w._renderableType[c];
-    w._renderableIndex[a] = w._renderableIndex[c];
-    w._renderableType[c] = type;
-    w._renderableIndex[c] = index;
-  }
-  emit();
-  for (let p = 0; p < pairs; p++) {
-    assert.equal(w.renderQueueTileOffsetU[faces[p]], 0, `row ${faces[p]}: a sprite is no face`);
-    assert.equal(w.renderQueueTileOffsetV[faces[p]], 0, `row ${faces[p]}: and has no face's height`);
-    const d = w._renderableIndex[plain[p]];
-    assert.equal(w.renderQueueTileOffsetU[plain[p]], DecorationComponent.faceOct[d], `row ${plain[p]}: the face that moved there`);
-  }
-});
-
-test('E-188: the emit keys a decoration by its pool slot, marked when its statics moved', async () => {
-  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  assert.ok(b.decoKeyedByte >= 0, 'the records are laid out');
-  const n = Math.min(count, maxItems);
-  const kernelSource = { ...source, persist: true };
-  SpriteRenderer.keyedDirty.fill(1);
-  const frame = () => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    // Each decoration slot drawn this frame: whether its first row was marked; and every row's key.
-    const marked = new Map();
-    for (let r = 0; r < n; r++) {
-      const raw = w.renderQueueKey[r];
-      const key = (raw & ~KEY_FLAGS) >>> 0;
-      if (w._renderableType[r] === 0) {
-        assert.equal(key, w._renderableIndex[r], `row ${r}: a sprite keeps its entity's key`);
-        continue;
-      }
-      if (w._renderableType[r] !== 2) continue;
-      const d = w._renderableIndex[r];
-      assert.equal(key, N + d, `row ${r}: decoration ${d}'s key is its slot past the entities`);
-      if (!marked.has(d)) marked.set(d, raw >= KEY_CHANGED);
-      else assert.ok(raw < KEY_CHANGED, `row ${r}: decoration ${d}'s later row is not marked again`);
-    }
-    return marked;
-  };
-  const all = (m) => [...m.values()].every(Boolean);
-  const none = (m) => [...m.values()].every((x) => !x);
-  let m = frame();
-  assert.ok(m.size > 50, `decorations drawn (${m.size})`);
-  assert.ok(all(m), 'the first emit marks every decoration');
-  assert.ok(none(frame()), 'statics that held mark none');
-  const drawn = [...m.keys()];
-  const [d0, d1, d2] = drawn;
-  DecorationComponent.textureId[d0] = (DecorationComponent.textureId[d0] + 1) % 12;
-  DecorationComponent.alpha[d1] *= 0.5;
-  DecorationComponent.tint[d2] = (DecorationComponent.tint[d2] ^ 0x00ff00) >>> 0;
-  m = frame();
-  assert.deepEqual(drawn.filter((d) => m.get(d)), [d0, d1, d2], 'a texture, an alpha and a tint mark their slot alone');
-  assert.ok(none(frame()));
-  w._decorationZoomAlpha = 0.5;
-  assert.ok(all(frame()), 'the zoom\'s fade moves every decoration\'s alpha');
-  assert.ok(none(frame()));
-  bumpEmitDecorationEpoch(b);
-  assert.ok(all(frame()), 'a new epoch marks every decoration');
-  assert.ok(none(frame()));
-});
-
-// E-194: with the keyed LiquidFun records laid out, a LiquidFun row's key is its particle index past the keyed
-// decorations, marked as a decoration's is: when the statics its row got differ from the ones that index last emitted
+// E-194: with the keyed LiquidFun records laid out, a LiquidFun row's key is its particle index past the decorations'
+// keys, marked when the statics its row got differ from the ones that index last emitted
 // (LiquidFun compacts its buffers, so a particle that moved index is marked where its statics differ), or the record is
 // from an earlier epoch. Pixi's copy, replayed from the marked rows, always holds every LiquidFun row's statics.
-test('E-194: the emit keys a LiquidFun particle by its index past the keyed decorations, marked when its statics moved', async () => {
+test('E-194: the emit keys a LiquidFun particle by its index past the decorations\' keys, marked when its statics moved', async () => {
   const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true });
   const { worker: w, b, source, count, maxItems } = k;
   assert.ok(b.lfKeyedByte >= 0, 'the records are laid out');
-  assert.equal(b.lfKeyBase, N + DECOS, 'past the keyed decorations');
+  assert.equal(b.lfKeyBase, N + DECOS, 'past the decorations\' keys');
   const n = Math.min(count, maxItems);
   const kernelSource = { ...source, persist: true };
   const lf = w.liquidFun;
@@ -2222,10 +1910,10 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
   const copy = new Uint32Array(LFN * 12);
   // check: Pixi's copy holds every row's statics (not after a change physics did not announce, by design).
   const frame = (check = true) => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, kernelSource));
     assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand), n);
     const marked = new Map();
     for (let r = 0; r < n; r++) {
       if (w._renderableType[r] !== 7) continue;
@@ -2280,7 +1968,7 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
   m = frame();
   assert.deepEqual(drawn.filter((p) => m.get(p)), [a, c], 'two particles that traded indices mark both');
   assert.ok(none(frame()));
-  bumpEmitDecorationEpoch(b);
+  bumpEmitKeyEpoch(b);
   assert.ok(all(frame()), 'a new epoch marks every particle');
   assert.ok(none(frame()));
   // A frame with the counter unmoved reads no record: a record made stale behind the emit's back stays unread.
@@ -2304,8 +1992,8 @@ test('N-220: a frame through writeEmitColumns alone reads no stale gate (glows, 
   const { worker: w, b, source, count, maxItems } = k;
   const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
   const frame = () => {
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, source));
-    return b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand);
+    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, source));
+    return b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._zBand);
   };
   const start = k.snapshot();
   for (const s of GATES) b.table[SLOT[s]] = 0;
@@ -2318,52 +2006,4 @@ test('N-220: a frame through writeEmitColumns alone reads no stale gate (glows, 
   for (const s of GATES) assert.equal(b.table[SLOT[s]], 0, `${s}: shut by writeEmitColumns`);
   assert.equal(stale, clean);
   assert.deepEqual(k.snapshot().queue, cleanQueue, 'the rows a frame with clean gates writes');
-});
-
-// E-203: the renderer writes a world decoration's statics row itself when its slot is marked (decorationStatics.js), the
-// row pre-render's emit and the keyed pack gave it: its scale, anchor, packed tint, texture, its face or depth foot code
-// and its owner's G-buffer word. Here both from the same columns, every combination of faces and feet, the zoom's fade 1
-// (the renderer's row holds the decoration's own alpha; the programs fade it).
-test('E-203: a world decoration\'s statics row from its columns is the one the emit and the keyed pack give it', async () => {
-  for (const [faces, feet] of [[false, false], [true, false], [false, true], [true, true]]) {
-    const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, faces, feet });
-    const { worker: w, b, source, count, maxItems } = k;
-    const D = DecorationComponent;
-    const r = rng(0xdec0 + (faces ? 1 : 0) + (feet ? 2 : 0));
-    for (let d = 0; d < DECOS; d++) {
-      D.y[d] = r() * 3000;
-      D.offsetY[d] = d % 9 === 0 ? 0 : (r() - 0.5) * 400;
-      D.sortOffsetY[d] = d % 5 === 0 ? D.offsetY[d] : (r() - 0.5) * 400;
-      // As the collect writes it (preRenderCollect.c deco_walk): the painter's foot less the drawn y.
-      D.depthFootDy[d] = feet ? Math.fround((D.y[d] + D.sortOffsetY[d]) - (D.y[d] + D.offsetY[d])) : 0;
-      D.owner[d] = d % 4 === 0 ? 0 : d % 4 === 1 ? 1 + ((r() * N) | 0) : d % 4 === 2 ? N + 1 + d : 1;
-      if (d % 23 === 0) D.alpha[d] = d % 2 ? 1.5 : -0.25;
-    }
-    w._decorationZoomAlpha = 1;
-    const n = Math.min(count, maxItems);
-    assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, { ...source, persist: true }));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS | (faces || feet ? EMIT_TILES_DIRTY : 0);
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    const terms = { keyBase: N, frameStart: w.animationFrameStart, faces, feet, ySort: true, gbuf: true, entities: N };
-    const mine = new Uint32Array(GPU_KEYED_ROW_WORDS);
-    const mineF = new Float32Array(mine.buffer);
-    let rows = 0;
-    for (let q = 0; q < n; q++) {
-      if (w._renderableType[q] !== 2) continue;
-      const d = w._renderableIndex[q];
-      // gpuPack.c keyed_send from the row's columns.
-      const want = rowStatics(w, q);
-      const wantF = new Float32Array(want.buffer);
-      wantF[9] = (w.renderQueueTileOffsetU ? w.renderQueueTileOffsetU[q] : 0) / 65536;
-      wantF[10] = (w.renderQueueTileOffsetV ? w.renderQueueTileOffsetV[q] : 0) / 65536;
-      const o = D.owner[d];
-      want[11] = o !== 0 && o <= N ? (((o - 1) % 65535) + 1 | (Math.floor((o - 1) / 65535) << 24)) >>> 0 : 0;
-      const found = writeDecorationStatics(d, mine, mineF, 0, terms);
-      assert.equal(found, D.textureId[d] < w.animationFrameStart.length, `decoration ${d}: whether its texture was found`);
-      assert.deepEqual([...mine.subarray(0, 12)], [...want], `faces ${faces} feet ${feet}: decoration ${d}'s statics`);
-      assert.equal(mine[GPU_KEYED_KEY_WORD], N + d, 'its key: its slot past the entities');
-      rows++;
-    }
-    assert.ok(rows > 50, `decoration rows compared (${rows})`);
-  }
 });

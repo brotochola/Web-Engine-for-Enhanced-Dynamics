@@ -12,7 +12,7 @@
 // DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
 
 import {
-  alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions, SWAY_LIST_CAP,
+  alignToLine, EMIT_KEYED_RECORD_BYTES, painterStateLayout, RAY_TABLE_BYTES, renderQueueMemoryRegions, SWAY_LIST_CAP,
   WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
@@ -239,7 +239,7 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         resultsByte: r.packResults.byte,
         // Phase 4: the regions are a block of Box2D's memory, so Transform's pose in Box2D's heap is in it too.
         inBox2dBlock: Boolean(place),
-        emit: emit ? emitLayout(r, emit.entities | 0, n, emit.customLayers, keyed ? keyedKeys(emit) + n : -1) : null,
+        emit: emit ? emitLayout(r, emit, n, keyed ? keyedKeys(emit) + n : -1) : null,
         stamp: stamp ? stampLayout(r, stamp) : null,
         sway: sway ? swayLayout(r, sway) : null,
         collect: collect ? collectLayout(r, collect) : null,
@@ -341,7 +341,9 @@ function keyedKeys(emit) {
  * table's first slot past the entities' queue rows, from which each custom layer's keyless rows take theirs in
  * turn (-1: no keyed frames).
  */
-function emitLayout(r, entities, rows, customLayers, layerKeys = -1) {
+function emitLayout(r, emit, rows, layerKeys = -1) {
+  const entities = emit.entities | 0;
+  const customLayers = emit.customLayers;
   const block = (region) => (region.bytes > 0 ? region.byte : -1);
   let nextKey = layerKeys;
   const layerKeyBase = (c) => {
@@ -402,18 +404,17 @@ function emitLayout(r, entities, rows, customLayers, layerKeys = -1) {
     persistAnimByte: r.emitPersistAnim.byte,
     // E-177: the keyed frames' resync header, -1 without them.
     keyHeaderByte: r.emitKeyHeader.bytes > 0 ? r.emitKeyHeader.byte : -1,
-    // E-188: the keyed decorations' records and how many (-1 and 0: decoration rows keyless).
-    decoKeyedByte: r.emitDecoKeyed.bytes > 0 ? r.emitDecoKeyed.byte : -1,
-    keyedDecorations: r.emitDecoKeyed.bytes / EMIT_DECO_KEYED_BYTES,
+    // E-188: the keys of the decorations' slots, past the entities' (0: none, a scene whose frames are not keyed), which
+    // the decorations' copy draws (DX-GPUDECO).
+    keyedDecorations: emit.pixiKeyed ? emit.keyedDecorations | 0 : 0,
     // E-194: the keyed LiquidFun particles' records and how many (-1 and 0: LiquidFun rows keyless).
     lfKeyedByte: r.emitLfKeyed.bytes > 0 ? r.emitLfKeyed.byte : -1,
-    keyedLiquidFun: r.emitLfKeyed.bytes / EMIT_DECO_KEYED_BYTES,
+    keyedLiquidFun: r.emitLfKeyed.bytes / EMIT_KEYED_RECORD_BYTES,
     lfCheckedByte: r.emitLfChecked.bytes > 0 ? r.emitLfChecked.byte : -1,
-    // E-312: the change frames of the entities, keyed decorations and LiquidFun particles (-1: none).
+    // E-312: the change frames of the entities and keyed LiquidFun particles (-1: none).
     keyChangeByte: r.emitKeyChange.bytes > 0 ? r.emitKeyChange.byte : -1,
     // DX-GPUANIM phase 6: the keyed piece roots' records (-1: none).
     rootKeyedByte: r.emitRootKeyed.bytes > 0 ? r.emitRootKeyed.byte : -1,
-    decoChangeByte: r.emitDecoChange.bytes > 0 ? r.emitDecoChange.byte : -1,
     lfChangeByte: r.emitLfChange.bytes > 0 ? r.emitLfChange.byte : -1,
     // W27: the Adobe emit's regions, -1 without them (no AdobeAnimComponent).
     adobeAnimByte: r.adobeAnim ? block(r.adobeAnim) : -1,

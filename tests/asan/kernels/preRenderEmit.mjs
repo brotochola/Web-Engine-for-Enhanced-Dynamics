@@ -9,8 +9,8 @@
  * The emit keeps state from frame to frame, so each kernel call is run twice from the same bytes: every block of the
  * case is copied, the ASan kernel runs, its blocks are copied, the first copy is put back, the shipped kernel runs, and
  * every block must hold the same bytes after both (a write to the wrong region shows too). Cases: the test's runCase
- * scenes (Y-sort on and off, faces, keyed frames, a queue filled to its capacity, bullets, glows,
- * LiquidFun interpolated and not, without baseAlpha, keyed decorations and LiquidFun), 30 frames each, and
+ * scenes (Y-sort on and off, keyed frames, a queue filled to its capacity, bullets, glows,
+ * LiquidFun interpolated and not, without baseAlpha, keyed LiquidFun past the decorations' keys), 30 frames each, and
  * its persist path (persist_frame and persist_remember on alternating buffers, with dirty sprites, changed animations,
  * swapped rows and a frame past its animation's end on schedule), Y-sorted and not, the stash in the queue and not.
  * DX-GPUANIM phase 6: piece roots (collector type 6, Adobe and .lpc) on preRenderEmitPieceRoots.test.js's scene, frame
@@ -225,7 +225,6 @@ async function setup(ctx, S, o) {
   if (SpriteRenderer.scaleX.buffer !== buffer || worker._renderableType.buffer !== buffer) {
     throw new Error('preRenderEmit: the worker did not bind its columns on the ASan memory');
   }
-  worker._decorationZoomAlpha = 0.75;
   worker._animEndByType = new Uint8Array(256).fill(1);
 
   const r = rng(seed);
@@ -264,18 +263,6 @@ async function setup(ctx, S, o) {
     // DX-GPUANIM: a stamp up to 4 s back (the draw the old clock's phase took); anchors made on the first frame.
     sr.animationStart[i] = (987654 - ((r() * 4000) | 0)) & 0x3fffffff;
   }
-  for (let d = 0; d < DECOS; d++) {
-    DecorationComponent.scaleX[d] = r();
-    DecorationComponent.scaleY[d] = r();
-    DecorationComponent.alpha[d] = r();
-    DecorationComponent.tint[d] = (r() * 0xffffff) >>> 0;
-    DecorationComponent.textureId[d] = d % 47 === 0 ? meta.animationFrameStart.length + 9 : d % 12;
-    DecorationComponent.anchorX[d] = r();
-    DecorationComponent.anchorY[d] = r();
-    DecorationComponent.faceOct[d] = o.faces && d % 3 !== 0 ? 0x0101 + ((r() * 0xfafa) | 0) : 0;
-    DecorationComponent.faceZ[d] = o.faces && d % 3 !== 0 ? (r() * 0xffff) | 0 : 0;
-  }
-  worker._faces = !!o.faces;
 
   const rb = rng(seed ^ 0xb011e7);
   const bc = BulletComponent;
@@ -344,8 +331,8 @@ async function setup(ctx, S, o) {
       types.push(0);
       indices.push(o.keyed ? unique[un++ % N] : pickEntity);
     } else if (pick < (o.bullets ? 0.75 : 0.92)) {
-      types.push(2);
-      indices.push(Math.floor(r() * DECOS));
+      types.push(3);
+      indices.push((k * 7919) % N);
     } else if (o.liquidFun && k % 3 === 2) {
       types.push(7);
       indices.push(lfnext++ % LFN);
@@ -433,16 +420,16 @@ function emitCase(S, opts, frames) {
       C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
       // DX-GPUANIM: each frame 1/60 s later on the sprites' clock.
       worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
-      if (!C.writeEmitColumns(b, worker, S.SpriteRenderer, S.ShadowCaster, S.DecorationComponent, kernelSource)) {
+      if (!C.writeEmitColumns(b, worker, S.SpriteRenderer, S.ShadowCaster, kernelSource)) {
         return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
       }
       C.writeEmitGlowColumns(b, S.LightEmitter, S.Transform, worker._resolveBuiltinTextureId('_lightHalo'));
       const lfPrev = worker.interpolatePhysicsPose && worker._prevLfX ? worker._prevLfCount : 0;
       C.writeEmitLiquidFunColumns(b, worker.liquidFun, worker._prevLfX, worker._prevLfY, lfPrev, worker._poseAlpha,
         worker._resolveBuiltinTextureId('_whiteCircle'));
-      const tilesDirty = worker.renderQueueTileMode !== null && (worker._faces || worker._tiledTileColumns.has(worker.renderQueueTileMode));
+      const tilesDirty = worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode);
       const flags = C.EMIT_SORT_KEY | (k.ySort ? C.EMIT_Y_SORT : 0) | (tilesDirty ? C.EMIT_TILES_DIRTY : 0) | C.EMIT_BOUNDS;
-      const args = [b.tableByte, count, maxItems, flags, DT / 1000, worker._decorationZoomAlpha, worker._zBand];
+      const args = [b.tableByte, count, maxItems, flags, DT / 1000, worker._zBand];
       const d = dualCall(session, `frame ${f}`, () => K.asan.emitRows(...args), () => K.shipped.emitRows(...args));
       if (d.mismatch) return { calls: K.counter.n, rows, mismatch: d.mismatch };
       if (d.value === C.EMIT_DECLINED) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the kernel declined the frame` };
@@ -537,7 +524,7 @@ function persistCase(S, opts, frames) {
         b.testKeyFrame = (b.testKeyFrame | 0) + 1;
         C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
         worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
-        if (!C.writeEmitColumns(b, worker, SR, S.ShadowCaster, S.DecorationComponent, source) || !C.writePersistColumns(b, worker, SR, buf)) {
+        if (!C.writeEmitColumns(b, worker, SR, S.ShadowCaster, source) || !C.writePersistColumns(b, worker, SR, buf)) {
           return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
         }
         const sort = !!(worker.renderQueueSortKey && worker._queueHasOrder());
@@ -555,7 +542,7 @@ function persistCase(S, opts, frames) {
           const take = dualCall(session, `frame ${f} persist_take_dirty`, () => K.asan.persistTakeDirty(...targs), () => K.shipped.persistTakeDirty(...targs));
           if (take.mismatch) return { calls: K.counter.n, rows, mismatch: take.mismatch };
           const tilesDirty = worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode);
-          const args = [b.tableByte, count, maxItems, flags | (tilesDirty ? C.EMIT_TILES_DIRTY : 0), DT / 1000, worker._decorationZoomAlpha, worker._zBand];
+          const args = [b.tableByte, count, maxItems, flags | (tilesDirty ? C.EMIT_TILES_DIRTY : 0), DT / 1000, worker._zBand];
           const d = dualCall(session, `frame ${f} emit_rows`, () => K.asan.emitRows(...args), () => K.shipped.emitRows(...args));
           if (d.mismatch) return { calls: K.counter.n, rows, mismatch: d.mismatch };
           if (d.value === C.EMIT_DECLINED) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the kernel declined the frame` };
@@ -835,7 +822,7 @@ function pieceCase(S, o) {
       const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType, worker._renderableIndex,
         pose.x, pose.y, pose.rc, pose.rs, pose.z, true, false, false);
       if (!worker._writeEmitTable(source, 0)) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the table is refused` };
-      const args = [b.tableByte, count, capacity, C.EMIT_BOUNDS, 1 / 60, 1, worker._zBand];
+      const args = [b.tableByte, count, capacity, C.EMIT_BOUNDS, 1 / 60, worker._zBand];
       const d = dualCall(session, `frame ${f}`, () => K.asan.emitRows(...args), () => K.shipped.emitRows(...args));
       if (d.mismatch) return { calls: K.counter.n, rows, mismatch: d.mismatch };
       if (d.value === C.EMIT_DECLINED) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the kernel declined the frame` };
@@ -872,7 +859,6 @@ const PIECE_CASES = [
 const EMIT_CASES = [
   ['Y-sorted', { ySort: true }],
   ['without Y-sort', { ySort: false, seed: 0xbeef }],
-  ['faces', { ySort: true, faces: true }],
   ['keyed frames', { ySort: true, keyed: true }],
   ['a queue filled to its capacity', { ySort: true, maxItems: 600, count: 600, seed: 0xfeed }],
   ['bullets, Y-sorted', { ySort: true, bullets: true, seed: 0xb0b }],
@@ -882,7 +868,7 @@ const EMIT_CASES = [
   ['LiquidFun, interpolated', { ySort: true, liquidFun: true, interpolate: true, seed: 0x1f01 }],
   ['LiquidFun', { ySort: false, liquidFun: true, interpolate: false, seed: 0x1f02 }],
   ['LiquidFun without baseAlpha', { ySort: true, liquidFun: true, interpolate: true, noBaseAlpha: true, seed: 0x1f03 }],
-  ['keyed decorations and LiquidFun', { ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true, seed: 0x1f04 }],
+  ['keyed LiquidFun past the decorations\' keys', { ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true, seed: 0x1f04 }],
   ['a custom layer in the memory', { ySort: true, customLayer: true, seed: 0xc1 }],
 ];
 

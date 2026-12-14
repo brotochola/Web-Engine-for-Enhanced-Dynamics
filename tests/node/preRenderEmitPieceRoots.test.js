@@ -175,7 +175,7 @@ async function boot({ casters = false } = {}) {
     const b = worker._emitWasm;
     setEmitKeyFrames(b, frame, since);
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
-    const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, 1, worker._zBand);
+    const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, worker._zBand);
     assert.ok(rows >= 0, 'the kernel took the frame');
     return { rows, instances: b.results[0] };
   };

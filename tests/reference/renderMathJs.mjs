@@ -125,7 +125,7 @@ export function readLightDataTexel(data, maxLights, lightIndex, out = {}) {
 export const DEPTH_FOOT_MAX = 16777215;
 
 /**
- * N-450: the depth foot code (depthFootTerms.js; wasm/preRenderEmit.c depth_foot_code is this function's twin) of a
+ * N-450: the depth foot code (depthFootTerms.js; src/render/decorationStatics.js decorationFootCode is this function's twin) of a
  * foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
  * rounds to 0 or is not a number.
  * @param {number} dy
