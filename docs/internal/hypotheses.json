@@ -22257,7 +22257,8 @@
         "R-1341",
         "R-1428",
         "R-1584",
-        "R-2781"
+        "R-2781",
+        "R-2785"
       ]
     },
     {
@@ -30635,7 +30636,10 @@
         "R-2779",
         "R-2780",
         "R-2782",
-        "R-2783"
+        "R-2783",
+        "R-2786",
+        "R-2787",
+        "R-2788"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
@@ -56219,6 +56223,42 @@
         "a5d42526",
         "4443e75c"
       ]
+    },
+    {
+      "id": "R-2785",
+      "date": "2026-12-14",
+      "time": "00:53",
+      "timeFrom": "recorded",
+      "title": "AND-4 (c) second sitting on the Moto g84: the opaque pass doubles bunnyMark's frames on WebGL (4 of 4 pairs, +81 to +153 %), Predator within its noise, nothing on WebGPU; the tiled rule costs heavy overdraw half its frames on the Adreno",
+      "verdict": "note",
+      "text": "AND-4 (c), second sitting (after R-2781): E-448's opaque pass off and on (`?opaquePass=0|1`) over three scenes on both\nbackends, Moto g84 (Adreno 619, Chrome 158), clean main b9592249 on :8002, on battery, the screen at 60 Hz throughout,\n8 s warm-up, 15 s window, 2 rounds with the order swapped, 00:35-00:53 on 2026-12-14.\n\n| Scene | Backend | Drawn fps off → on, r0 | r1 |\n|---|---|---|---|\n| bunnyMark 20 000 | webgl | 23.7 → 42.8 (+81 %) | 29.2 → 59.9 (+105 %) |\n| bunnyMark 20 000 | webgpu | 40.9 → 39.3 (-4 %) | 40.2 → 41.1 (+2 %) |\n| bunnyMarkStress | webgl | 59.1 → 58.3 | 58.1 → 59.7 (at the screen's 60) |\n| bunnyMarkStress | webgpu | 55.9 → 56.7 | 55.7 → 55.1 |\n| predator (crowd 1) | webgl | 29.1 → 23.3 (-20 %) | 22.7 → 24.0 (+6 %) |\n| predator | webgpu | 22.9 → 22.2 | 23.0 → 22.3 |\n\n- **WebGL, heavy overdraw: the pass doubles the frames** (4 of 4 pairs over both sittings: +81 to +153 %). The Adreno\n  bins and tests depth early at low resolution; it does not remove hidden pixels by itself as a deferred tiler does.\n- **WebGL, Predator: no reading.** -20 % and +6 %, inside Predator's spread on this phone (R-2778).\n- **WebGPU: no gain anywhere** (-4 to +2 %); R-2781's GPU time read +8 % with the pass.\n\nSo E-502's tiled rule (off, from vendor guidance) costs this phone half its frames where sprites overlap many times, on\nWebGL. Next: where the pass starts to pay on the Adreno (N-472's method: keyedPackStressScene's 20 000 bunnies at\ngrowing scales, off against on), then the rule for a Qualcomm GPU on WebGL with its own fragments-kept count."
+    },
+    {
+      "id": "R-2786",
+      "date": "2026-12-14",
+      "time": "01:10",
+      "timeFrom": "recorded",
+      "title": "dx-android-profile's governor fix on the phone: with the screen dropped to 30 then 24 Hz untouched, Predator climbs back to full quality at 69 s and stays there (R-2783's run sat at level 4 for 10 minutes)",
+      "verdict": "note",
+      "text": "dx-android-profile's governor fix (a20828c8: at the last level, frames long for 10 s become the ceiling and the better\nlevels are tried again) on the phone: Predator crowd 0.4, lightInterval 1, WebGL, 4 minutes untouched, on battery,\nthe branch on :8001, 01:05-01:10 on 2026-12-14 (and5Heat.mjs --minutes=4).\n\nThe screen went 60 Hz → 30 Hz at 32 s → 24 Hz at 80 s → 45 Hz at 142 s, nobody touching it. The governor's level,\nsecond by second (from the bench page's AutoQuality.level):\n\n- 0-6 s: 0, 1, 2, 3, 4 (booting at 60 Hz, the descent paid).\n- 39 s: the 30 Hz frames at the last level become the ceiling; 3 at 39 s, 2 at 47 s, a dip back to 4 at 53-55 s as the\n  screen fell to 24 Hz, then 2 at 56 s, 1 at 64 s, **0 at 69 s**.\n- 102-107 s: the screen rose to 45 Hz, the 24 Hz ceiling was forgotten, a descent to 4 bought nothing and was undone:\n  0 at 107 s with 45 Hz as the ceiling, and 0 to the end.\n- Drawn frames: 29-30 a second at 30 Hz, 23-25 at 24 Hz, 39-46 at 45 Hz; the renderer 2.1-3.5 ms a frame throughout.\n\nR-2783's run (before the fix, the same scene and screen behaviour): level 4 for all 10 minutes. Now the scene is at full\nquality from 69 s on, whatever the screen's rate."
+    },
+    {
+      "id": "R-2787",
+      "date": "2026-12-14",
+      "time": "01:05",
+      "timeFrom": "recorded",
+      "title": "AND-5 touch to screen on the Moto g84 (CDP touches): 21-30 ms at 60 fps (1.2-1.6 frames), 86-91 ms in Predator at 24 fps (2 frames)",
+      "verdict": "note",
+      "text": "AND-5, touch to screen on the phone: E-197's INPUT_LAG (main stamps each input; the renderer times the first frame it\ndraws with it) with a finger moving across the canvas every 100 ms, sent over CDP (`phoneBench.mjs --input-every 100`,\nnew). CDP's touches start in Chrome's renderer, so this is the engine's latency without Android's input path and the\ndigitizer. Clean main b9592249 on :8002, 8 s warm-up, 15 s window, one run each, 01:00-01:05 on 2026-12-14.\n\n| Scene | Backend | Drawn fps | Input to screen, median (p95) | Frames at that rate |\n|---|---|---|---|---|\n| balls | webgl | 59.4 | 21.7 ms (48.4) | 1.3 |\n| balls | webgpu | 59.3 | 20.8 ms (36.0) | 1.2 |\n| boids | webgl | 59.9 | 23.5 ms (44.7) | 1.4 |\n| boids | webgpu | 54.6 | 29.5 ms (56.5) | 1.6 |\n| predator | webgl | 23.8 | 91.4 ms (152.4) | 2.2 |\n| predator | webgpu | 23.3 | 85.6 ms (154.7) | 2.0 |\n\nAt 60 fps a touch shows within 1.2-1.6 frames; at Predator's 24 fps it takes two\nframes, about 90 ms, so the phone's frame rate is what a player feels."
+    },
+    {
+      "id": "R-2788",
+      "date": "2026-12-14",
+      "time": "00:59",
+      "timeFrom": "recorded",
+      "title": "AND-5 cores and AND-4 Predator's WebGPU frame on the Moto g84: Android puts the busiest workers on the small cores half the time (no thread near a core's limit, about 270 % of 800 %); the GPU sets Predator's 24-27 fps, 60 % of it the canvas pass (14-16 ms at 0.33 MP)",
+      "verdict": "note",
+      "text": "AND-5, which cores the threads run on, and AND-4, where Predator's GPU frame goes on WebGPU. Moto g84 (Snapdragon 695:\ncpu0-5 Cortex-A55 up to 1.8 GHz, cpu6-7 Cortex-A78 up to 2.2 GHz; Adreno 619), clean main b9592249 on :8002, on battery,\n2026-12-14 00:53-00:59.\n\n**Cores** (and5Cores.mjs: a 30 s run while `top -H` samples Chrome's busiest renderer process and its GPU process every\n3 s, each thread's %CPU and the core it last ran on). Predator, crowd 1:\n\n| Thread (WebGL run) | %CPU when busy | On a big core |\n|---|---|---|\n| the two busiest workers (spatial, physics: 17.5 ms own a frame) | 36-38 % | 2 and 5 of 10 samples |\n| the next two | 19-26 % | 3 and 5 of 10 |\n| the other seven workers | 9-16 % | 5 to 8 of 9 |\n| Chrome's GPU process main thread | 16 % (23 % on WebGPU) | 6 of 8 |\n\n- **Android places threads by the energy they cost, not by who waits on whom:** the busiest workers run on the small\n  cores half the time or more, the light ones mostly on the big. No worker is near a core's limit (at most 53 % on\n  WebGPU) and the eight cores sum to about 270 % of 800 %. The engine cannot set affinity; fewer, busier threads would\n  be the ones Android moves up (the Box2D thread count is the next sitting).\n- **R-2783's guess (\"the engine runs on the small cores\") was half right:** the big cores' clocks sat low because the\n  threads on them were light.\n\n**Predator's GPU frame on WebGPU** (phoneGpuRecorder.mjs `--gpu-passes`, 2 windows of 3 s, 67-72 frames each): the\nframe's span on the GPU is 23.9 and 25.3 ms, the GPU busy 55-64 % of each 42 ms period. By pass, ms a frame:\n\n| Pass | r0 | r1 |\n|---|---|---|\n| the canvas (432 x 757, depth; first draw the tilemap) | 13.94 | 16.02 |\n| the entities' unshaded mask (432 x 757, depth) | 2.88 | 3.01 |\n| the lamps' shadow atlas (4096 x 2048, depth, 0.4 a frame) | 2.76 | 3.62 |\n| the G-buffer (108 x 189) | 1.55 | 1.55 |\n| the sun's shadow map (156 x 237) | 1.29 | 1.18 |\n| the light (108 x 189) | 0.47 | 0.49 |\n\n- **The canvas pass is 60 % of the GPU's frame:** 14-16 ms for 0.33 megapixels. There are no timestamps inside passes on\n  this phone, so what inside it costs is the next reading (`--split-passes`: each draw in a pass of its own).\n- **The GPU sets Predator's 24-27 fps here, not the CPU:** 24-25 ms of the engine's passes a frame, then Chrome's own\n  compositing on the same GPU, shown on 60 Hz vsyncs (two to three a frame). The busiest worker needs 17.5 ms, every\n  worker runs at the main thread's rate (24 on WebGL, 34 on WebGPU), and the renderer waits 6-8 ms of its 10-15 ms step.\n  A cheaper canvas pass is what would buy frames."
     }
   ],
   "leads": [
