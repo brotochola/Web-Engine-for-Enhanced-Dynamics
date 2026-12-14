@@ -1373,7 +1373,7 @@ export type WeedParticleColorOp =
  * range each particle draws its own from; what changes over a life (`scale`, `alpha`, `tint`, `rotation`,
  * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px per frame (16.67 ms);
  * gravity px per frame²; drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation degrees; spread radians;
- * angularVelocity degrees per ms. A literal emit ignores a key it does not know; `define` throws a TypeError for one.
+ * angularVelocity degrees per ms. A key neither emit nor define knows throws a TypeError, with the key it may have meant.
  */
 export interface ParticleEmitConfig {
   /**
@@ -6058,8 +6058,8 @@ export type ParticlePresetConfig = ParticleEmitConfig;
  */
 export declare class ParticleEmitter {
   /**
-   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}).
-   * Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
+   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}). A key
+   * an emit does not know throws a TypeError, as in define. Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
    * `layer` is not a particle layer; one warning), or from a thread that cannot emit. An emit of more than the layer's
    * ring holds is cut to it, with a warning.
    */

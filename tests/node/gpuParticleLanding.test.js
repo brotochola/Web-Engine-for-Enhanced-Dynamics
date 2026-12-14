@@ -482,7 +482,7 @@ test('gpuParticleLandings gives each particle\'s landing as it is drawn', { conc
       emit({
         count: 1, z: z0, vz, gravity: g, drag: d / (GPU_FRAME_MS / 1000), x: between(0, 900), y: between(0, 900), vx: between(-5, 5), vy: between(-5, 5),
         lifespan: k % 7 === 0 ? Infinity : between(200, 6000), bounces: whole(0, 3), bounciness: between(0, 0.8),
-        heighted: k % 10 !== 0, // a flat one has no floor
+        flat: k % 10 === 0, // a flat one has no floor
       });
     }
     const { records, recordBits } = drawnRecords();

@@ -17,6 +17,7 @@ import { GPU_CALL_BIRTH, writeAlong, writeGpuCall } from './gpuCallRow.js';
 import { BOX, GpuEffect } from './gpuEffect.js';
 import { cameraHeightScaleY } from '../util/cameraView.js';
 import { LAYER_KIND, PARTICLE_DEFAULTS, resolveZenithalMaxHeight } from '../util/configDefaults.js';
+import { nearestKey } from '../util/configKeys.js';
 import { gpuParticleRecords } from '../util/gpuParticleRecord.js';
 import { rngFill } from '../util/utils.js';
 import { bindBulletEnds, createBulletEnds } from '../util/bulletEnds.js';
@@ -46,7 +47,7 @@ const LAYER_PARTICLES = 100000;
 /** The most a layer can hold a thread. */
 const MOST_PARTICLES = 1 << 24;
 
-/** The keys of an emit's config: a preset refuses any other, so a typo in one shows. */
+/** The keys of an emit's config: emit and define refuse any other, so a typo in one shows. */
 export const EMIT_KEYS = new Set([
   'layer', 'flat', 'count', 'x', 'y', 'z', 'toX', 'toY', 'dirX', 'dirY', 'speed', 'spread', 'angleXY', 'vx', 'vy', 'vz', 'gravity',
   'drag', 'lifespan', 'delay', 'scale', 'scaleX', 'scaleY', 'alpha', 'tint', 'lightRadius', 'rotation', 'angularVelocity',
@@ -54,6 +55,29 @@ export const EMIT_KEYS = new Set([
   'bounces', 'bounciness', 'bounceFriction', 'stayOnTheFloor', 'blendMode', 'despawnOnGroundContact', 'fadeOnTheFloor',
   'streakMs', 'unshaded',
 ]);
+
+/**
+ * `cfg` is an object of EMIT_KEYS alone, or a TypeError says the first key that is not one, and the key it may have
+ * meant. A for-in, not Object.keys: V8 walks the keys its shape keeps, so a literal emit allocates nothing more for the
+ * check and pays a lookup in the Set a key.
+ * @param {object} cfg
+ * @param {string} what the call: 'emit' or 'define'
+ */
+function checkEmitKeys(cfg, what) {
+  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) notAConfig(what);
+  for (const key in cfg) if (!EMIT_KEYS.has(key)) unknownEmitKey(key, what);
+}
+
+function notAConfig(what) {
+  clearEmitArgs();
+  throw new TypeError(`ParticleEmitter.${what}(config): config must be an object`);
+}
+
+function unknownEmitKey(key, what) {
+  clearEmitArgs();
+  const near = nearestKey(key, EMIT_KEYS);
+  throw new TypeError(`ParticleEmitter.${what}: "${key}" is not an emit key${near ? `; did you mean "${near}"?` : ''} (${[...EMIT_KEYS].join(', ')})`);
+}
 
 /**
  * DX-GPUBULLETS: a bullet's own numbers for _emitBullet, beside EMIT_ARGS' place: its velocity (px/frame), its slot in
@@ -234,13 +258,13 @@ export class GpuParticles {
   }
 
   /**
-   * ParticleEmitter.emit, and a with* chain's emit (`chained`: its overrides are this emit's). Returns how many were emitted.
+   * ParticleEmitter.emit's config, compiled as preset 0 and emitted: _emitPreset's, for an emit given a config. Returns how
+   * many were emitted.
    * @param {object} cfg
-   * @param {boolean} [chained]
    */
-  static _emit(cfg, chained) {
-    if (chained) takeChain();
-    const info = cfg ? this._emitLayer(cfg.layer) : null;
+  static _emitLiteral(cfg) {
+    checkEmitKeys(cfg, 'emit');
+    const info = this._emitLayer(cfg.layer);
     if (info === null) {
       clearEmitArgs(); // the with* overrides were this emit's
       return 0;
@@ -266,12 +290,7 @@ export class GpuParticles {
    * @param {object} config emit's
    */
   static _define(config) {
-    if (config === null || typeof config !== 'object' || Array.isArray(config)) {
-      throw new TypeError('ParticleEmitter.define(config): config must be an object');
-    }
-    for (const key of Object.keys(config)) {
-      if (!EMIT_KEYS.has(key)) throw new TypeError(`ParticleEmitter.define: "${key}" is not an emit key (${[...EMIT_KEYS].join(', ')})`);
-    }
+    checkEmitKeys(config, 'define');
     const preset = makePreset(structuredClone(config));
     // One defined while its scene runs is ready for its first emit; a module's own are compiled by it.
     if (this.writerSlot >= 0 && this.layerOf(config.layer) !== null) this._compilePreset(preset);
@@ -314,16 +333,19 @@ export class GpuParticles {
   }
 
   /**
-   * One emit of preset `k` (0: the config _emit has just compiled), with EMIT_ARGS over it, into this thread's ring of its
-   * layer. The one core of every emit: past the 460 bytes of bytecode TurboFan inlines, so a game's code that emits ten
-   * presets pays the size of their fronts and no more (particlePresetFronts.test.js). `chained` comes first, so a front
-   * binds it (ParticleEmitter's false, a with* chain's true) and passes the preset alone: a chain's emit takes its
-   * overrides (takeChain), any other emit leaves them.
+   * One emit of preset `k` (0: the config _emitLiteral has just compiled), with EMIT_ARGS over it, into this thread's ring
+   * of its layer. The one core of every emit: past the 460 bytes of bytecode TurboFan inlines, so a game's code that emits
+   * ten presets pays the size of their fronts and no more (particlePresetFronts.test.js). `chained` comes first, so a
+   * front binds it (ParticleEmitter's false, a with* chain's true) and passes the preset alone: a chain's emit takes its
+   * overrides (takeChain), any other emit leaves them. A literal emit comes in here too, with its config (`cfg`, and `k`
+   * 0): what it compiles and checks costs its caller no inlining budget.
    * @param {boolean} chained
    * @param {number} k
+   * @param {object} [cfg] ParticleEmitter.emit's config
    */
-  static _emitPreset(chained, k) {
+  static _emitPreset(chained, k, cfg) {
     if (chained) takeChain();
+    if (cfg !== undefined) return this._emitLiteral(cfg);
     const preset = PRESETS[k];
     if (preset === undefined) {
       clearEmitArgs();

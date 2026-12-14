@@ -152,6 +152,27 @@ test('the with* overrides act on the next emit of a preset and of emit alike, an
   }
 });
 
+test('a literal emit is as strict as define: a key it does not know throws, with the one it may have meant', () => {
+  startScene();
+  try {
+    const before = callsOf(ring());
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, sped: 3 }), (error) =>
+      error instanceof TypeError && /^ParticleEmitter\.emit: "sped" is not an emit key; did you mean "speed"\?/.test(error.message));
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', lifeSpan: 300 }), /did you mean "lifespan"\?/);
+    assert.throws(() => ParticleEmitter.emit({ layer: 'smoke', maxParticles: 3 }), /"maxParticles" is not an emit key \(layer,/);
+    for (const bad of [undefined, null, 3, []]) assert.throws(() => ParticleEmitter.emit(bad), /emit\(config\): config must be an object/);
+    // A chain's emit that throws so has spent the chain, and wrote nothing.
+    assert.throws(() => ParticleEmitter.withVz(9).emit({ layer: 'smoke', sped: 3 }), TypeError);
+    assert.equal(callsOf(ring()), before, 'none of them wrote a row');
+    const place = { x: 1, y: 2, z: 3, count: 4, dirX: 1, dirY: 0 };
+    checkSame('nothing left over', () => ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), { ...SMOKE, ...place });
+    // Every key it knows is one define takes, and the reverse: the next test.
+    assert.equal(ParticleEmitter.emit({ layer: 'smoke', ...SMOKE, ...place }), 4);
+  } finally {
+    endScene();
+  }
+});
+
 test('a with* chain whose emit a branch skipped leaks into no other emit: a direct one, nor the next chain', () => {
   startScene();
   try {
@@ -250,7 +271,8 @@ test('define keeps a copy of its config, and throws on a key emit does not read'
     checkSame('as it was defined', () => ParticleEmitter.emitPreset(preset, 1, 2, 3, 4, 1, 0), { ...SMOKE, x: 1, y: 2, z: 3, count: 4, dirX: 1, dirY: 0 });
 
     for (const bad of [undefined, null, 3, []]) assert.throws(() => ParticleEmitter.define(bad), /config must be an object/);
-    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', sped: 3 }), /"sped" is not an emit key/);
+    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', sped: 3 }), /define: "sped" is not an emit key; did you mean "speed"\?/);
+    assert.throws(() => ParticleEmitter.define({ layer: 'smoke', puff: 3 }), /"puff" is not an emit key \(layer, flat,/, 'no key near it: the list');
     for (const none of [1e6, 0]) assert.throws(() => ParticleEmitter.emitPreset(none, 0, 0), /not a preset/);
 
     // Every key emit reads can be in a preset.

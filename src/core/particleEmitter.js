@@ -97,7 +97,7 @@ export class ParticleEmitChain {
    * @returns {number} how many were emitted
    */
   static emit(config) {
-    return GpuParticles._emit(config, true);
+    return GpuParticles._emitPreset(true, 0, config ?? null);
   }
 
   /**
@@ -138,12 +138,13 @@ export class ParticleEmitter {
    * (scale, alpha, tint, rotation, angularVelocity), { from, to, ease }. One number of `rng()` is drawn a call (and one
    * more for a `count` range), and a particle's numbers come from it, so a seeded scene emits the same particles again.
    *
-   * Any thread that runs game code can call it: the main thread and each logic worker.
+   * Any thread that runs game code can call it: the main thread and each logic worker. A key it does not know throws a
+   * TypeError, as define's do.
    * @param {Object} config the keys: docs/guide/PARTICLES.md
    * @returns {number} how many were emitted
    */
   static emit(config) {
-    return GpuParticles._emit(config, false);
+    return GpuParticles._emitPreset(false, 0, config ?? null);
   }
 
   /**

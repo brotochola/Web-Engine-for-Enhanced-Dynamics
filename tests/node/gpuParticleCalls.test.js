@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GpuParticles } from '../../src/core/gpuParticles.js';
+import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { RingCalls } from '../../src/render/gpuParticleCalls.js';
@@ -37,7 +38,7 @@ function setup(maxParticles) {
   return {
     ring,
     reader,
-    emit: (count, at = {}) => GpuParticles._emit({ layer: 'smoke', count, x: 0, y: 0, lifespan: 5000, ...at }),
+    emit: (count, at = {}) => ParticleEmitter.emit({ layer: 'smoke', count, x: 0, y: 0, lifespan: 5000, ...at }),
     /** This frame's list, as [call row, its particles in the list]. */
     frame(view = EVERYWHERE) {
       Time.readSimNowInto(now, 0);

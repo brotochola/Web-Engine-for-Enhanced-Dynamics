@@ -41,7 +41,7 @@ const emitted = ParticleEmitter.emit({
 
 ## The keys of an emit
 
-Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A literal `emit` ignores a key it does not know; `define` throws a `TypeError` for one.
+Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A key an emit does not know throws a `TypeError`, in `emit` as in `define`, naming the key it may have meant (`lifeSpan`: did you mean `lifespan`?): a typo shows.
 
 Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms); `gravity` px per frame²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation` degrees; `spread` radians; `angularVelocity` degrees per ms. A speed in px/s is `speed / 60`.
 
