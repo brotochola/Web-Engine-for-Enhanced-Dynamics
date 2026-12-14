@@ -30695,7 +30695,7 @@
       "id": "N-658",
       "kind": "bug",
       "area": "particles",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "The renderer reads a particle ring's calls without checking that the writer lapped: a nearly full ring can list more particles than its words hold",
       "aliases": [
@@ -30705,7 +30705,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2803"
+        "R-2803",
+        "R-2811"
       ],
       "result": "",
       "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F7), by reading; not triggered. The decal stamper re-reads the ring's count after copying and drops what may be torn (gpuDecalStamps.js). The renderer's reader does not: RingDraw.update (gpuParticleBatch.js) loads the call count once, then _look and _list (gpuParticleCalls.js) read each call's row, _list reading COUNT a second time. The only margin is readableCalls, one largest emit. If the writer laps meanwhile, _list can count more particles than `words` holds: the writes past the end are dropped by the typed array, but the list's count and the instance count keep the larger number. Needs a ring close to full of live calls.",
@@ -30715,7 +30716,7 @@
       "id": "N-659",
       "kind": "bug",
       "area": "audio",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "A voice's sample position is a float32 read back every block: past 2^22 samples (87 s at 48 kHz) a pitch other than 1 jumps phase each block",
       "aliases": [
@@ -30724,7 +30725,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2803"
+        "R-2803",
+        "R-2810"
       ],
       "result": "",
       "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F8), confirmed by reading src/workers/audioMixerProcessor.js: a voice's word +6 is a Float32 cursor, and each 128-frame block loads it, advances a double and stores it back. A float32 holds 24 bits: past 2^22 samples the stored position moves in half samples, past 2^24 (5.8 minutes) in whole even ones. At pitch 1 the advance stays exact; at any other pitch every block starts from a rounded position, a small phase jump 375 times a second on long music or ambience. Short loops are safe: the cursor wraps at the recording's length.",
@@ -30800,7 +30802,7 @@
       "id": "N-663",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "repeatReadsGlsl and repeatReadsWgsl return null both for 'no atlas read' and 'the pattern matched nothing': a reformatted sprite shader silently loses its repeat program and N-563 comes back",
       "aliases": [
@@ -30809,7 +30811,9 @@
         "repeat twin regex miss"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2812"
+      ],
       "result": "",
       "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F4), by reading src/render/repeatPrograms.js: the twin is made by a regex over the pass's final shader text, and a text with no match returns null, the same answer as a shader that never reads the atlas. A sprite pass whose read is written another way (a variable, spaces, a new bias form) draws every frame with the first program and the mip line at each repeat's edge (N-563) is back, with no error. tests/bench/gpuPass/passes.js hides it the same way (`?? spec.glsl.fragment`).",
       "next": "A text that still reads uTexture after the rewrite throws, naming the pass; null stays only for a shader with no atlas read at all. A test per sprite pass that its twin exists, and one that a read the regex does not know throws."
@@ -56724,6 +56728,46 @@
       "title": "AU-9: LPC Crowd's steps parked by the owner (no sense for now)",
       "verdict": "parked",
       "text": "**AU-9's crowd steps are parked by the owner: they make no sense for now.** 2026-12-14.\n\nThe owner was asked for a recording of steps for LPC Crowd's loop and answered \"¿para qué queremos pasos? por ahora no\ntiene sentido\". AU-9's Predator part was already kept (R-2608). The loop of a crowd's steps, the only part left, is not\nbuilt, and no recording is needed. Reopen it only at the owner's word."
+    },
+    {
+      "id": "R-2810",
+      "date": "2026-12-14",
+      "time": "14:41",
+      "timeFrom": "recorded",
+      "title": "The audio cursor is a Float64: a long voice at any pitch keeps its place to the sample",
+      "verdict": "kept-hygiene",
+      "text": "The cursor of each voice is now a Float64 over the slot's words +8 and +9 (commit f416f271); the slot grew from 8 to 10 words (SoundManager.SLOT_SIZE 10, the worklet's S and CURSOR), and word +6 is unused. The slot had no free word for an Int32 whole part beside the old float; the voice block's one free word does not exist in the buffers without voices. A double keeps the mix the same shape: one load, one compare (the steal check, now f64[c] === start) and one store per voice per block, the per-sample loops untouched. H = 4 and S = 10 keep every cursor 8-byte aligned. The play's start, readPlayingVoices, releaseVoice and both mix loops moved with it; weed.d.ts (SLOT_SIZE 10), MEMORY_STRUCTURE.md section 13 and the audio microbenches too (2d4f1e40).\n\nTest (audioMixerLoop.test.js): a voice at pitch 1.1 mixed for 29 790 blocks of 128 frames to past 2^22 samples, then 375 more, against a cursor counted sample by sample in doubles: every sample within 1e-6, the stored cursor equal to the double. On the old mixer it fails at block 29 835 (0.70 off the reference's sound). The audio tests (14 files) 95/95. No speed sitting: nothing in the per-sample loops changed, the slot is 40 bytes instead of 32.\n\nVerdict: fixed. A long sound at any pitch other than 1 no longer jumps phase every block.",
+      "commits": [
+        "f416f271",
+        "2d4f1e40",
+        "f0590a64"
+      ]
+    },
+    {
+      "id": "R-2811",
+      "date": "2026-12-14",
+      "time": "14:41",
+      "timeFrom": "recorded",
+      "title": "The renderer's particle list checks the ring's count after reading it and leaves out the calls the writer came round to",
+      "verdict": "kept-hygiene",
+      "text": "RingCalls.list (src/render/gpuParticleCalls.js, commit a88ac72c) reads the ring's call count once more after _look and _list, and uses the decal reader's test (gpuDecalStamps.js): the frame is lapped when CALLS minus the oldest call in view is past readableCalls. On a lap (_lapped, its own path) the calls the writer may be on are dropped from view, oldest first, and the list is written again, whole; it repeats until the oldest call left is safe. _list also clamps its count to words.length (and changedFrom with it) and writes the next list whole. Normal path: one Atomics load per ring per frame when a call is in view, nothing in the loops.\n\nThe fix departs from the row's \"drop the frame's new rows\": a lap tears the oldest rows the list reads, not the newest, and in an overloaded ring the list's head moves every frame, so dropping the new words would blank the whole ring for a frame. The calls left out are written over by the next frame anyway. Both readers of a ring now agree on what lapped means; the decal reader still drops its whole batch.\n\nTests: gpuParticleCalls.test.js laps the ring between _look and _list (old code: the list counted 1122 particles, its words hold 1024); gpuParticleBatch.test.js drives the real RingDraw with the writer emitting during the recipe upload (old code draws rows 1 and 2 while they are written; new code draws rows 3..127, then 128 the next frame). The particle tests (12 files) 152/152.\n\nVerdict: fixed, by a reading of the review (not seen in a scene).",
+      "commits": [
+        "a88ac72c",
+        "f0590a64"
+      ]
+    },
+    {
+      "id": "R-2812",
+      "date": "2026-12-14",
+      "time": "14:41",
+      "timeFrom": "recorded",
+      "title": "An atlas read the repeat program's rewrite does not know throws, naming the pass, instead of giving no twin",
+      "verdict": "kept-hygiene",
+      "text": "repeatReadsGlsl and repeatReadsWgsl (src/render/repeatPrograms.js, commit 319ec048) now check the rewritten text before weedRead's helpers go in: any atlas read whose mip level the GPU takes from the place (GLSL texture, textureOffset, textureProj, textureProjOffset on uTexture, spaces allowed; WGSL textureSample, textureSampleBias) still there throws, naming the pass (GlProgram's SHADER_NAME, or the WebGPU program's name) and quoting the line. null is left only for a shader with no such read. Reads that choose their own level (textureLod, textureGrad, texelFetch; textureSampleLevel, textureSampleGrad, textureLoad: the sun and lamp maps' cards) and size queries are not misses: a level the shader picks has no jump at a repeat.\n\nSurvey: real batches built over the option matrix (both backends, mip bias -1/0/0.5, pixel snap, premultiplied or additive, pixel depth, faces, height frames, stencil mark, floor mark, G-buffer, unshaded, floor cover, keyed with the opaque pass): 638 distinct fragment texts. Every pass RepeatPrograms gets has its twin except WebGL's unshaded mask, which reads no atlas (null, right). None of today's shaders throws.\n\nWhere a miss shows: WebGL, at load for the G-buffer's three programs (prepare), else in the first frames that repeat a texture; WebGPU, in the first frames that repeat a texture. No load-time check on WebGPU: the texts come only from engine shader files, and repeatPrograms.test.js makes the twin of every real pass on both backends (7 batch kinds x bias -1/0), so a reformatted shader fails the suite. tests/bench/gpuPass/passes.js: the fallback covers only a real null; a throw becomes that pass's { error }. That shows the bench's own gbufferMrt pass reads the array atlas with a 2D coordinate on both backends (stale, bench only, untouched).\n\nTests: repeatPrograms.test.js 13/13 (the two throw tests fail on the old file; with the patterns narrowed, 9 of 13 fail naming n563-face-rows-fragment), six sprite batch test files 31/31.\n\nVerdict: fixed. A sprite shader the rewrite cannot read now fails the suite and, failing that, throws, instead of bringing back the line at each repeat's edge.",
+      "commits": [
+        "319ec048",
+        "f0590a64"
+      ]
     }
   ],
   "leads": [
