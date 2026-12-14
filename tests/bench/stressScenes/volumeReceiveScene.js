@@ -104,7 +104,7 @@ export class VolumeReceiveScene extends Scene {
     particle: { maxParticles: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true },
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
-    ...(PITCH > 0 ? { camera: { pitch: PITCH } } : {}),
+    ...(PITCH > 0 ? { camera: { pitch: (PITCH * Math.PI) / 180 } } : {}), // ?pitch= is degrees; the config, radians
     layers: { ground: { kind: LAYER_KIND.COVER, texture: '_white', zIndex: 0 } },
     lighting: {
       enabled: true,

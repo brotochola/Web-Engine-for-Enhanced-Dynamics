@@ -108,7 +108,7 @@ export class CasterRimScene extends Scene {
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
-    ...(PITCH === null ? {} : { camera: { pitch: PITCH } }),
+    ...(PITCH === null ? {} : { camera: { pitch: (PITCH * Math.PI) / 180 } }), // ?pitch= is degrees; the config, radians
     renderer: {
       ySort: true,
       backend: params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl',

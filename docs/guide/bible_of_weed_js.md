@@ -2114,7 +2114,7 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 // Particles (see docs/guide/PARTICLES.md)
 // emit: a particle has height: z px above the floor (positive up, as Transform.z), drawn z × heightScaleY up,
 //   a floor at z 0, and stands among the sprites by the y of its floor. Where the camera looks straight down
-//   (camera.pitch 90) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
+//   (camera.pitch π/2) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
 // flat: true: no height and no floor, gravity on vy, drawn where its y is
 WEED.ParticleEmitter.emit({
   x: this.x,
@@ -2309,13 +2309,13 @@ A light reaches `LightEmitter.radius` px. Its falloff is `I / (I + d²)` with `I
 
 | Key | What it is | Default |
 | --- | --- | --- |
-| `pitch` | degrees from the horizon: `90` straight down, `0` from the side | unset |
+| `pitch` | radians from the horizon: `Math.PI / 2` straight down, `0` from the side | unset |
 | `floorScaleY` | how much the floor is foreshortened vertically on screen | `sin(pitch)` (`1` at pitch 0), or `1` without a pitch |
 | `heightScaleY` | screen px that a px of height rises (faces, height maps, the shadow maps, pixel depth) | `cos(pitch)` (`0` at pitch 0), or `1` without a pitch |
 
 `floorScaleY` and `heightScaleY` are keys of their own because pictures do not always follow the trigonometry: LPC characters and carScene's cars are drawn with a floor of `0.736` and heights of `0.752`. Write `pitch` alone when your pictures follow it, the two scales when they do not. A sheet drawn for another camera than the scene's says so with its `artCamera` (Sprites lit as surfaces, below), and its heights are scaled to the scene's camera when it loads.
 
-Pitch 90 (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: 90 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
+Pitch `Math.PI / 2` (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: Math.PI / 2 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
 
 A circle on the floor is drawn `floorScaleY` times as tall as it is wide, so a light reaches `R` across and `R * floorScaleY` up and down: an ellipse.
 
@@ -2427,7 +2427,7 @@ export class FarmScene extends Scene {
     worldWidth: 1500,
     worldHeight: 960,
     renderer: { ySort: true },
-    camera: { pitch: 47 },
+    camera: { pitch: 0.82 }, // radians: about 47° above the floor
     lighting: {
       enabled: true,
       baseAmbient: 0.12,
@@ -2495,7 +2495,7 @@ A spritesheet can bring twins of itself, same frames in the same places: how hig
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },               // the scene's camera (or floorScaleY / heightScaleY)
+  camera: { pitch: Math.PI / 4 },     // the scene's camera, radians (or floorScaleY / heightScaleY)
   lighting: { enabled: true },
 };
 static assets = {
@@ -2625,7 +2625,7 @@ With `lighting.shadows` the sun draws its casters into a shadow map, and the lig
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },
+  camera: { pitch: Math.PI / 4 },
   lighting: {
     enabled: true,
     shadows: true,
@@ -2780,7 +2780,7 @@ With `lighting.shadows` each lamp that casts gets a shadow map of its own, a squ
 
 ```javascript
 static config = {
-  camera: { pitch: 47 },
+  camera: { pitch: 0.82 }, // about 47°
   lighting: { enabled: true, shadows: true },
 };
 
@@ -2813,7 +2813,7 @@ The painter draws the entities back to front by their feet, so a long object is 
 ```javascript
 static config = {
   renderer: { ySort: true }, // the painter
-  camera: { pitch: 47 },     // oblique: pixel depth turns on when a sheet has maps or a decoration is a face
+  camera: { pitch: 0.82 },   // oblique (about 47°): pixel depth turns on when a sheet has maps or a decoration is a face
 };
 ```
 
@@ -2873,7 +2873,7 @@ In an oblique or isometric view a wall is a sprite, and the light pass reads eac
 
 ```javascript
 static config = {
-  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: 30 }
+  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: Math.PI / 6 }
   lighting: {
     enabled: true,
     sun: {

@@ -40,12 +40,12 @@ test('no camera draws what WeedJS always drew: a floor of 1, heights of 1, a fla
   assert.equal(cameraHeightScaleY({}), 1);
 });
 
-test('pitch gives the floor sin(pitch) and heights cos(pitch); 90 straight down and 0 from the side are flat views', () => {
-  const c = resolveCamera({ pitch: 47 });
-  close(c.floorScaleY, Math.sin((47 * Math.PI) / 180));
-  close(c.heightScaleY, Math.cos((47 * Math.PI) / 180));
+test('pitch (radians) gives the floor sin(pitch) and heights cos(pitch); π/2 straight down and 0 from the side are flat views', () => {
+  const c = resolveCamera({ pitch: 0.82 });
+  close(c.floorScaleY, Math.sin(0.82));
+  close(c.heightScaleY, Math.cos(0.82));
   assert.equal(c.oblique, true);
-  const down = resolveCamera({ pitch: 90 });
+  const down = resolveCamera({ pitch: Math.PI / 2 });
   assert.equal(down.floorScaleY, 1);
   assert.equal(down.heightScaleY, 0);
   assert.equal(down.oblique, false, 'straight down is flat');
@@ -61,14 +61,14 @@ test('pitch gives the floor sin(pitch) and heights cos(pitch); 90 straight down 
   assert.equal(kept.floorScaleY, 0.5, 'a side view that sets the keys keeps them');
   assert.equal(kept.heightScaleY, 0.25);
   // Only 0 itself: a degree off the side is the trigonometry again, the floor at its smallest scale.
-  const nearSide = resolveCamera({ pitch: 1 });
-  assert.equal(nearSide.floorScaleY, GROUND_SCALE_Y_MIN, 'sin(1°) is below the smallest floor scale');
-  close(nearSide.heightScaleY, Math.cos(Math.PI / 180));
-  assert.equal(resolveCamera({ pitch: 30 }).oblique, true);
+  const nearSide = resolveCamera({ pitch: 0.017 });
+  assert.equal(nearSide.floorScaleY, GROUND_SCALE_Y_MIN, 'sin(0.017), about 1°, is below the smallest floor scale');
+  close(nearSide.heightScaleY, Math.cos(0.017));
+  assert.equal(resolveCamera({ pitch: Math.PI / 6 }).oblique, true);
 });
 
 test('floorScaleY and heightScaleY win over pitch: pictures that do not follow the trigonometry', () => {
-  const lpc = resolveCamera({ pitch: 47, floorScaleY: 0.736, heightScaleY: 0.752 });
+  const lpc = resolveCamera({ pitch: 0.82, floorScaleY: 0.736, heightScaleY: 0.752 });
   assert.equal(lpc.floorScaleY, 0.736);
   assert.equal(lpc.heightScaleY, 0.752);
   assert.equal(resolveCamera({ floorScaleY: 0.7 }).heightScaleY, 1, 'only the floor: heights stay 1, as before');
@@ -77,12 +77,12 @@ test('floorScaleY and heightScaleY win over pitch: pictures that do not follow t
 
 test('values out of range are clamped, and a value that is no number is ignored, each named', () => {
   const problems = [];
-  const c = resolveCamera({ pitch: 120, floorScaleY: 3, heightScaleY: -1 }, problems);
-  assert.equal(c.pitch, 90);
+  const c = resolveCamera({ pitch: 2, floorScaleY: 3, heightScaleY: -1 }, problems);
+  assert.equal(c.pitch, Math.PI / 2);
   assert.equal(c.floorScaleY, 1);
   assert.equal(c.heightScaleY, 0);
   assert.equal(problems.length, 3);
-  assert.match(problems.join('\n'), /camera\.pitch 120 is outside 0\.\.90: clamped/);
+  assert.match(problems.join('\n'), /camera\.pitch 2 is outside 0\.\.π\/2 \(radians\): clamped/);
   const nan = [];
   resolveCamera({ heightScaleY: 'x' }, nan);
   assert.match(nan.join('\n'), /camera\.heightScaleY is x, not a number: ignored/);
@@ -93,13 +93,13 @@ test('the old keys are unknown keys', () => {
   // DX-BARRIOS: lighting.faces as a whole (its heightScaleY was DX-CAMERA's first).
   assert.deepEqual(items.map((i) => i.path), ['lighting.groundScaleY', 'lighting.faces']);
   assert.match(unknownConfigKeyText('Town', items[0]), /^Town\.config\.lighting\.groundScaleY is not a config key, so it does nothing\./);
-  assert.deepEqual(unknownConfigKeys({ camera: { pitch: 47, floorScaleY: 0.7, heightScaleY: 0.7 } }), []);
+  assert.deepEqual(unknownConfigKeys({ camera: { pitch: 0.82, floorScaleY: 0.7, heightScaleY: 0.7 } }), []);
 });
 
 test('faces take the camera\'s heightScaleY', () => {
   assert.equal(resolveFaces({ faces: { enabled: true } }, { heightScaleY: 0.866 }).heightScaleY, 0.866);
   assert.equal(resolveFaces({ faces: { enabled: true } }, null).heightScaleY, 1);
-  assert.equal(resolveFaces(null, { pitch: 60 }).heightScaleY, Math.cos(Math.PI / 3));
+  assert.equal(resolveFaces(null, { pitch: Math.PI / 3 }).heightScaleY, Math.cos(Math.PI / 3));
 });
 
 class Crate extends GameObject {}
@@ -107,16 +107,16 @@ class Crate extends GameObject {}
 test('a scene resolves its camera once and names what it fixed', () => {
   class Street extends Scene {
     static entities = [[Crate, 4]];
-    static config = { worldWidth: 2000, worldHeight: 2000, camera: { pitch: 200, floorScaleY: 0.7 } };
+    static config = { worldWidth: 2000, worldHeight: 2000, camera: { pitch: 3.5, floorScaleY: 0.7 } };
   }
   let scene = null;
   const lines = warningsOf(() => {
     scene = new Street({});
   });
-  assert.equal(scene.config.camera.pitch, 90);
+  assert.equal(scene.config.camera.pitch, Math.PI / 2);
   assert.equal(scene.config.camera.floorScaleY, 0.7);
   assert.equal(scene.config.camera.heightScaleY, 0);
-  assert.deepEqual(lines, ['WeedJS: Street.config.camera.pitch 200 is outside 0..90: clamped']);
+  assert.deepEqual(lines, ['WeedJS: Street.config.camera.pitch 3.5 is outside 0..π/2 (radians): clamped']);
   class Plain extends Scene {
     static entities = [[Crate, 4]];
     static config = { worldWidth: 2000, worldHeight: 2000 };
@@ -146,31 +146,31 @@ function wallsFor(camera, { enabled = true, walls = true } = {}) {
 }
 
 test('walls are the scene\'s to ask for (lighting.walls), with lighting on, whatever its camera', () => {
-  const down = wallsFor({ pitch: 90 });
+  const down = wallsFor({ pitch: Math.PI / 2 });
   assert.equal(down.walls, true, 'straight down');
   assert.deepEqual(down.lines, []);
   assert.ok(down.pools.LightOccluder, 'the walls\' columns are pooled');
   assert.ok(down.pools.LightEmitter, 'and the lights the sweep runs for');
   // The sweep runs on the world as the screen shows it, where sight lines are straight whatever the floor's scale.
-  for (const camera of [{ pitch: 0 }, undefined, { pitch: 47 }, { pitch: 45 }, { floorScaleY: 0.7 }, { pitch: 47, floorScaleY: 0.736, heightScaleY: 0.752 }]) {
+  for (const camera of [{ pitch: 0 }, undefined, { pitch: 0.82 }, { pitch: Math.PI / 4 }, { floorScaleY: 0.7 }, { pitch: 0.82, floorScaleY: 0.736, heightScaleY: 0.752 }]) {
     const name = JSON.stringify(camera);
     const lit = wallsFor(camera);
     assert.equal(lit.walls, true, name);
     assert.ok(lit.pools.LightOccluder, `${name}: the columns are pooled`);
     assert.deepEqual(lit.lines, [], `${name}: nothing to warn about`);
   }
-  assert.equal(wallsFor({ pitch: 120 }).walls, true, 'clamped to 90');
+  assert.equal(wallsFor({ pitch: 2 }).walls, true, 'clamped to π/2');
 
-  const unasked = wallsFor({ pitch: 90 }, { walls: null });
+  const unasked = wallsFor({ pitch: Math.PI / 2 }, { walls: null });
   assert.equal(unasked.walls, false, 'a flat camera alone asks for no walls');
   assert.equal(unasked.pools.LightOccluder, undefined, 'and pools no columns');
   assert.deepEqual(unasked.lines, []);
-  assert.equal(wallsFor({ pitch: 90 }, { walls: false }).walls, false);
-  const unlit = wallsFor({ pitch: 90 }, { enabled: false });
+  assert.equal(wallsFor({ pitch: Math.PI / 2 }, { walls: false }).walls, false);
+  const unlit = wallsFor({ pitch: Math.PI / 2 }, { enabled: false });
   assert.equal(unlit.walls, false, 'no lighting, no walls');
   assert.equal(unlit.pools.LightOccluder, undefined);
   assert.deepEqual(unlit.lines, [], 'and nothing to warn about');
-  assert.equal(wallsFor({ pitch: 47 }, { walls: 'yes' }).walls, false, 'true asks for them, nothing else does');
+  assert.equal(wallsFor({ pitch: 0.82 }, { walls: 'yes' }).walls, false, 'true asks for them, nothing else does');
 });
 
 test('OL-15: a scene that still writes the old fan pass\'s keys is told they are no keys, and its walls are the light pass\'s', () => {
@@ -185,7 +185,7 @@ test('OL-15: a scene that still writes the old fan pass\'s keys is told they are
     static config = {
       worldWidth: 2000,
       worldHeight: 2000,
-      camera: { pitch: 90 },
+      camera: { pitch: Math.PI / 2 },
       lighting: { enabled: true, baseAmbient: 0.5, walls: true, maxOccluderSelfLit: 2048 },
       debug: { lightFans: true },
     };
@@ -208,7 +208,7 @@ test('a scene that still writes lighting.raycasted is told it is no key, and it 
     static config = {
       worldWidth: 2000,
       worldHeight: 2000,
-      camera: { pitch: 90 },
+      camera: { pitch: Math.PI / 2 },
       lighting: { enabled: true, baseAmbient: 0.5, raycasted: true },
     };
   }

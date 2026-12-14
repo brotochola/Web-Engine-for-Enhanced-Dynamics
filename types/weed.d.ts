@@ -561,11 +561,11 @@ export type SceneConfig = Record<string, unknown> & {
    */
   entityIdWidth?: 'auto' | 16 | 32;
   /**
-   * DX-CAMERA: what the camera is, once for the scene. `pitch` is degrees from the horizon (90 straight down, 0 from the
-   * side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its width, which
-   * makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of height rises
-   * (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
-   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch 90 and
+   * DX-CAMERA: what the camera is, once for the scene. `pitch` is radians from the horizon (`Math.PI / 2` straight down, 0
+   * from the side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its
+   * width, which makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of
+   * height rises (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
+   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch π/2 and
    * pitch 0 are the two flat views: the plane that faces the camera (the ground from above, the backdrop the lights pool
    * on from the side) is the floor, drawn as it is (floorScaleY 1), and height points at the camera (heightScaleY 0), so
    * a sprite without a height map lies in that plane. The pitch picks nothing else about the light: walls are
@@ -605,7 +605,7 @@ export type SceneConfig = Record<string, unknown> & {
      * warns once and emits nothing. Up to 1 048 575.
      */
     maxParticles?: number;
-    /** Where the camera looks straight down (`camera.pitch` 90, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
+    /** Where the camera looks straight down (`camera.pitch` π/2, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
     zenithalMaxHeight?: number;
     /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
     zenithalScaleFactor?: number;

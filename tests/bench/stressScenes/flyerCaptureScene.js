@@ -131,7 +131,7 @@ export class FlyerCaptureScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     seed: 0x532,
-    camera: { pitch: PITCH },
+    camera: { pitch: (PITCH * Math.PI) / 180 }, // ?pitch= is degrees; the config, radians
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { gravity: { x: 0, y: 0 } },

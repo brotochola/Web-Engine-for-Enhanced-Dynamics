@@ -49,7 +49,7 @@ export function checkConfig({ lighting = {}, renderer = {}, layers = {} } = {}) 
     particle: { maxParticles: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true, interpolation: false, noLimitFPS: false, ...renderer },
     preRender: { noLimitFPS: false },
-    camera: { pitch: 45 },
+    camera: { pitch: Math.PI / 4 },
     layers: { ground: { kind: LAYER_KIND.COVER, texture: '_white', zIndex: 0 }, ...layers },
     lighting: { enabled: true, resolution: 1, shadowResolution: 1, maxLights: 16, ...lighting },
   };

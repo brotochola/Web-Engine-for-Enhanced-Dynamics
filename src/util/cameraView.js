@@ -2,9 +2,9 @@
 // worker and component can read it without pulling in the scene.
 //
 // config.camera = { pitch, floorScaleY, heightScaleY }:
-// - pitch: degrees from the horizon, 90 straight down (zenithal), 0 from the side. Unset: the picture WeedJS always
+// - pitch: radians from the horizon, π/2 straight down (zenithal), 0 from the side. Unset: the picture WeedJS always
 //   drew, a floor that is not foreshortened and heights that rise as many px as they measure.
-//   A flat view is pitch 90 or pitch 0. In both, the plane that faces the camera is what the engine calls the floor
+//   A flat view is pitch π/2 or pitch 0. In both, the plane that faces the camera is what the engine calls the floor
 //   (the ground seen from above; from the side, the backdrop the lights pool on), drawn as it is (floorScaleY 1), and
 //   what it calls height points at the camera, so it rises no px (heightScaleY 0): a sprite lies in that plane, and a
 //   height map's heights come towards the viewer (OL-4).
@@ -18,7 +18,7 @@
 import { CAMERA_DEFAULTS } from './configDefaults.js';
 import { GROUND_SCALE_Y_MIN } from './lightRadius.js';
 
-const DEG = Math.PI / 180;
+const HALF_PI = Math.PI / 2;
 /** Largest accepted heightScaleY: a px of height drawn as two on the screen is already a stretched picture. */
 const HEIGHT_SCALE_Y_MAX = 2;
 
@@ -26,10 +26,10 @@ function finite(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** pitch, clamped to [0, 90]; null when unset or not a number. */
+/** pitch, clamped to [0, π/2]; null when unset or not a number. */
 function resolvePitch(value) {
   if (!finite(value)) return null;
-  return value < 0 ? 0 : value > 90 ? 90 : value;
+  return value < 0 ? 0 : value > HALF_PI ? HALF_PI : value;
 }
 
 /**
@@ -42,7 +42,7 @@ export function resolveFloorScaleY(camera) {
   if (!finite(v)) {
     const pitch = resolvePitch(camera?.pitch);
     // From the side (pitch 0) the floor is the plane that faces the camera, as from above.
-    v = pitch === null || pitch === 0 ? 1 : Math.sin(pitch * DEG);
+    v = pitch === null || pitch === 0 ? 1 : Math.sin(pitch);
   }
   if (!(v > 0)) return GROUND_SCALE_Y_MIN;
   return v > 1 ? 1 : v < GROUND_SCALE_Y_MIN ? GROUND_SCALE_Y_MIN : v;
@@ -50,7 +50,7 @@ export function resolveFloorScaleY(camera) {
 
 /**
  * Screen px a px of height rises: camera.heightScaleY, else cos(pitch) (0 at pitch 0, a flat view from the side, as at
- * 90), else 1; in [0, HEIGHT_SCALE_Y_MAX].
+ * π/2), else 1; in [0, HEIGHT_SCALE_Y_MAX].
  * @param {object|null|undefined} camera config.camera, resolved or as the game wrote it
  */
 export function resolveHeightScaleY(camera) {
@@ -60,8 +60,8 @@ export function resolveHeightScaleY(camera) {
     if (pitch === null) return 1;
     // From the side, as from above, height points at the camera.
     if (pitch === 0) return 0;
-    v = Math.cos(pitch * DEG);
-    // cos(90°) in doubles is 6e-17: a camera straight down sees no height.
+    v = Math.cos(pitch);
+    // cos(π/2) in doubles is 6e-17: a camera straight down sees no height.
     if (v < 1e-9) v = 0;
   }
   return v < 0 ? 0 : v > HEIGHT_SCALE_Y_MAX ? HEIGHT_SCALE_Y_MAX : v;
@@ -80,7 +80,9 @@ export function resolveCamera(camera, problems = null) {
       const v = c[key];
       if (v !== undefined && v !== null && !finite(v)) problems.push(`camera.${key} is ${String(v)}, not a number: ignored`);
     }
-    if (finite(c.pitch) && (c.pitch < 0 || c.pitch > 90)) problems.push(`camera.pitch ${c.pitch} is outside 0..90: clamped`);
+    if (finite(c.pitch) && (c.pitch < 0 || c.pitch > HALF_PI)) {
+      problems.push(`camera.pitch ${c.pitch} is outside 0..π/2 (radians): clamped`);
+    }
     if (finite(c.floorScaleY) && (c.floorScaleY <= 0 || c.floorScaleY > 1)) {
       problems.push(`camera.floorScaleY ${c.floorScaleY} is outside (0, 1]: clamped`);
     }

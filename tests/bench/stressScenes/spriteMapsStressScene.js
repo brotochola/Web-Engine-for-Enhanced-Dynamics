@@ -109,7 +109,7 @@ export class SpriteMapsStressScene extends Scene {
     decoration: { maxDecorations: 4 },
     renderer: { backend: BACKEND, ySort: true, noLimitFPS: false, maxVisibleRenderables: N + 64 },
     preRender: { noLimitFPS: false },
-    camera: { pitch: 45 },
+    camera: { pitch: Math.PI / 4 },
     lighting: {
       enabled: true,
       baseAmbient: 0.06,

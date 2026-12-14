@@ -1023,7 +1023,7 @@ export function normalShadingOf(lighting) {
 /**
  * What the scene's camera is (src/util/cameraView.js resolves it). Unset, the picture WeedJS always drew: a floor that is
  * not foreshortened and heights that rise as many px as they measure.
- * - pitch: degrees from the horizon, 90 straight down, 0 from the side. Gives floorScaleY = sin(pitch) and
+ * - pitch: radians from the horizon, Math.PI / 2 straight down, 0 from the side. Gives floorScaleY = sin(pitch) and
  *   heightScaleY = cos(pitch) unless they are set.
  * - floorScaleY: how tall the floor is drawn against its width, in (0, 1]. Light pools are measured on the floor, so a
  *   light reaches R across and R * floorScaleY up and down: an ellipse. 1 = straight down (round pools), ~0.7 = a 3/4

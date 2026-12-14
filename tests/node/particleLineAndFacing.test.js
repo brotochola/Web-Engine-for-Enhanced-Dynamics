@@ -271,7 +271,7 @@ test('lightRadius: its two ends beside the tint, and the box holds the light whe
 });
 
 test('seen from straight above, a height makes a particle larger and fainter, and moves it nowhere', { concurrency: false }, () => {
-  startScene({ camera: { pitch: 90 }, particle: { zenithalScaleFactor: 2, zenithalAlphaFade: 0.5, zenithalMaxHeight: 200 } });
+  startScene({ camera: { pitch: Math.PI / 2 }, particle: { zenithalScaleFactor: 2, zenithalAlphaFade: 0.5, zenithalMaxHeight: 200 } });
   try {
     const info = GpuParticles.layerOf();
     assert.equal(info.heightScaleY, 0);
@@ -287,7 +287,7 @@ test('seen from straight above, a height makes a particle larger and fainter, an
   } finally {
     endScene();
   }
-  startScene({ camera: { pitch: 45 } });
+  startScene({ camera: { pitch: Math.PI / 4 } });
   try {
     assert.deepEqual([GpuParticles.layerOf().growth, GpuParticles.layerOf().fade], [0, 0], 'seen aslant, a height is up the picture');
   } finally {

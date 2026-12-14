@@ -39,8 +39,9 @@
  *   --base auto|frame|<row>     the foot row. auto (default): the commonest lowest opaque row among the frames of one
  *                               height, so an animation does not bounce; frame: each frame's own; a number: that row
  *                               from the top of each (untrimmed) frame
- *   --pitch <deg>               the camera the art was drawn for, as config.camera.pitch: heightScaleY = cos(pitch),
- *                               floorScaleY = sin(pitch); without it both are 1 (the engine's rule, cameraView.js)
+ *   --pitch <radians>           the camera the art was drawn for, as config.camera.pitch (0 to π/2, 1.5708 straight
+ *                               down): heightScaleY = cos(pitch), floorScaleY = sin(pitch); without it both are 1 (the
+ *                               engine's rule, cameraView.js)
  *   --height-scale-y <k>        screen px a px of height rises (config.camera.heightScaleY; LPC art: 0.752)
  *   --floor-scale-y <k>         the floor's foreshortening (config.camera.floorScaleY; LPC art: 0.736)
  *   --normals height|relief     height (default): from the final heights, as the engine derives them from a heightMap;
@@ -589,7 +590,7 @@ function main() {
   const profile = PROFILES[profileName];
   if (!profile) fail(`--profile takes ${Object.keys(PROFILES).join(', ')} (got "${profileName}")`);
   const camera = {
-    pitch: args.pitch === undefined ? undefined : numberArg(args, 'pitch', 0, 0, 90),
+    pitch: args.pitch === undefined ? undefined : numberArg(args, 'pitch', 0, 0, Math.PI / 2),
     heightScaleY: numberArg(args, 'height-scale-y', undefined, 0, 2),
     floorScaleY: numberArg(args, 'floor-scale-y', undefined, 0.01, 1),
   };

@@ -18,8 +18,8 @@
 //   ?zoom= ?cx= ?cy=  the camera (default: the whole farm); ?panel=0 hides the panel and the marks (captures)
 //   ?only=hatch_rojo,arboles,civil7  only those things (none: the grass alone); ?lamps=0 no lamps (captures, checks)
 //   ?backend=webgpu
-//   ?pitch= ?floor= ?height=  camera.pitch, floorScaleY, heightScaleY (default 47, 0.736, 0.752, the art's; floor=auto
-//                 and height=auto leave them to the pitch: sin and cos)
+//   ?pitch= ?floor= ?height=  camera.pitch in degrees (the config takes it in radians), floorScaleY, heightScaleY
+//                 (default 47, 0.736, 0.752, the art's; floor=auto and height=auto leave them to the pitch: sin and cos)
 //   ?walls=1      lighting.walls: the lamps' 'wall' kind (shadowCaster.lamps.setWall) stops them, with any camera
 //   ?normalSun= ?normalLamps=  lighting.normalShading's strength for the sun and for the lamps: how much of the shading a
 //                 sprite's own normals cause counts, 0 (lit as drawn) to 1, and over 1 (up to 100) what is left after the
@@ -342,7 +342,7 @@ export class LightBenchScene extends Scene {
     // Pixel art: the atlas sampled nearest (a car drawn at twice its sheet stays crisp, sprites snap to the pixel).
     renderer: { backend: BACKEND, ySort: true, noLimitFPS: false, atlasScaleMode: 'nearest', ...(DEPTH !== null ? { pixelDepth: DEPTH } : {}) },
     camera: {
-      pitch: PITCH,
+      pitch: PITCH * DEG,
       ...(FLOOR !== null ? { floorScaleY: FLOOR } : {}),
       ...(HEIGHT !== null ? { heightScaleY: HEIGHT } : {}),
     },
@@ -822,8 +822,8 @@ export class LightBenchScene extends Scene {
     const scene = p.section('Scene (each change reloads)', { open: false });
     scene.range({
       label: 'Camera pitch', min: 0, max: 90, step: 1, value: PITCH, format: (v) => `${v}°`,
-      note: 'camera.pitch: degrees from the horizon. 90 is straight down and 0 from the side (flat views: no height on the ' +
-        'screen); anything between is oblique. Walls are not the pitch\'s: the Walls switch below.',
+      note: 'camera.pitch: radians from the horizon, shown here in degrees. 90° (π/2) is straight down and 0 from the side ' +
+        '(flat views: no height on the screen); anything between is oblique. Walls are not the pitch\'s: the Walls switch below.',
       onChange: (v) => this._reload('pitch', v),
     });
     scene.range({

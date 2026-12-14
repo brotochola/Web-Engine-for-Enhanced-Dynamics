@@ -188,9 +188,11 @@ export function sceneCode(s) {
   const floor = s.floorScaleY === null ? '' : `, floorScaleY: ${num(s.floorScaleY, 3)}`;
   const height = s.heightScaleY === null ? '' : `, heightScaleY: ${num(s.heightScaleY, 3)}`;
   // Straight down or from the side: the floor as drawn, and no height on the screen (the pitch says nothing of walls).
+  // s.pitch is the bench's degrees; the config takes radians.
   const flat = s.pitch === 90 || s.pitch === 0;
-  out.push(line(2, `camera: { pitch: ${num(s.pitch, 1)}${floor}${height} },`,
-    floor || height ? 'how the pictures were drawn' : flat ? 'a flat view: floor 1, no height' : 'floor sin(pitch), heights cos(pitch)'));
+  const pitch = s.pitch === 90 ? 'Math.PI / 2' : num(s.pitch / DEG, 3);
+  out.push(line(2, `camera: { pitch: ${pitch}${floor}${height} },`,
+    `${num(s.pitch, 1)}°: ${floor || height ? 'how the pictures were drawn' : flat ? 'a flat view: floor 1, no height' : 'floor sin(pitch), heights cos(pitch)'}`));
   const depth = s.depth === null ? '' : `, pixelDepth: ${s.depth}`;
   out.push(line(2, `renderer: { backend: '${s.backend}', ySort: true${depth} },`,
     s.depth === null ? 'pixel depth: on by itself (oblique, maps)' : s.depth ? 'depth corrects the painter' : 'the painter alone'));

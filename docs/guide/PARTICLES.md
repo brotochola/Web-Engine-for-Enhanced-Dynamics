@@ -284,7 +284,7 @@ ParticleEmitter.emit({
 
 ## Seen from straight above
 
-Where the camera looks straight down (`camera: { pitch: 90 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. A camera that looks from the side (`pitch: 0`) has no height to draw either, and does the same: there, give `flat: true` to what moves up and down the screen. The scene's `particle` keys set the curve:
+Where the camera looks straight down (`camera: { pitch: Math.PI / 2 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. A camera that looks from the side (`pitch: 0`) has no height to draw either, and does the same: there, give `flat: true` to what moves up and down the screen. The scene's `particle` keys set the curve:
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -297,7 +297,7 @@ const { Scene, ParticleEmitter } = WEED;
 
 export class TopDownScene extends Scene {
   static config = {
-    camera: { pitch: 90 },
+    camera: { pitch: Math.PI / 2 },
     particle: { maxParticles: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
   };
 }

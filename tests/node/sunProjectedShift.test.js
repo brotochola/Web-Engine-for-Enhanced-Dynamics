@@ -24,7 +24,7 @@ beforeEach(() => Sun.unbind());
 afterEach(() => Sun.unbind());
 
 /** No camera, oblique by pitch, a floor alone (headlights), and two scales of their own (the LPC art's). */
-const CAMERAS = [{}, { pitch: 47 }, { pitch: 30 }, { floorScaleY: 0.7 }, { floorScaleY: 0.736, heightScaleY: 0.752 }];
+const CAMERAS = [{}, { pitch: 0.82 }, { pitch: Math.PI / 6 }, { floorScaleY: 0.7 }, { floorScaleY: 0.736, heightScaleY: 0.752 }];
 
 test("the layer moves a vertex by the shift the sun's map lands it by, at every hour and camera", () => {
   bootSun();
@@ -98,6 +98,6 @@ test("N-468: Sun.shadowLengthRatio is the length the sun's map draws, and the la
 });
 
 test('before the sun is bound, the layer moves nothing', () => {
-  const shift = new PixiCustomLayers({ config: { camera: { pitch: 47 } } })._sunProjectedShift();
+  const shift = new PixiCustomLayers({ config: { camera: { pitch: 0.82 } } })._sunProjectedShift();
   assert.deepEqual(Array.from(shift), [0, 0]);
 });
