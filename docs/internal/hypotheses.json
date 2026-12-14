@@ -22256,7 +22256,8 @@
         "R-1321",
         "R-1341",
         "R-1428",
-        "R-1584"
+        "R-1584",
+        "R-2781"
       ]
     },
     {
@@ -30631,7 +30632,8 @@
         "R-2776",
         "R-2777",
         "R-2778",
-        "R-2779"
+        "R-2779",
+        "R-2780"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
@@ -56166,6 +56168,24 @@
       "commits": [
         "ab1488ee"
       ]
+    },
+    {
+      "id": "R-2780",
+      "date": "2026-12-13",
+      "time": "23:51",
+      "timeFrom": "recorded",
+      "title": "AND-5 logic clock on the Moto g84: logic follows the main thread's frames (40 fps at 9 drawn); a fixed 60 Hz logic clock costs Predator 21-43 % of its drawn frames (2 of 2 pairs), so rAF pacing stays the phone's default",
+      "verdict": "note",
+      "text": "AND-5, the logic clock on the phone (Moto g84, Adreno 619, Chrome 158; on battery; clean main b9592249 on :8002;\nWebGL; 8 s warm-up, 15 s window; 2 rounds, the order swapped in the second). `?logicFixedFps=60` runs the logic\nworkers on their own 60 Hz timer; the default (`raf`) paces them with the main thread's frames.\n\n| Scene | Clock | Drawn fps r0 / r1 | Main fps | Logic fps | Logic own ms | Physics fps |\n| --- | --- | --- | --- | --- | --- | --- |\n| selfShadow16 | raf | 9.1 / 9.1 | 40.2 / 40.0 | 40.2 / 40.0 | 2.0 / 2.0 | - |\n| selfShadow16 | fixed60 | 9.1 / 9.1 | 39.9 / 39.4 | 60.0 / 60.0 | 2.2 / 2.2 | - |\n| predator | raf | 40.0 / 39.9 | 46.1 / 44.9 | 46.1 / 44.9 | 1.4 / 1.2 | 46.0 / 44.9 |\n| predator | fixed60 | 22.9 / 31.6 | 24.0 / 34.2 | 60.0 / 60.0 | 1.4 / 0.9 | 24.0 / 34.2 |\n\n- **Logic follows the main thread's frames, not the drawn ones.** In selfShadow16 the GPU draws 9 fps, the main thread\n  and logic run at 40. R-2779's \"logic runs at the drawn rate\" held in scenes where the main thread ran at that rate;\n  R-2768's 18.7 fps (3.2 drawn, 980 x 1719) was not timed against the main thread's frames.\n- **A fixed 60 Hz logic clock holds 60 on the phone, and costs Predator its frames:** drawn 40.0 to 22.9 and 39.9 to\n  31.6 (-43 %, -21 %, 2 pairs of 2), the main thread and physics with it. Logic's own time stays 0.9-1.4 ms; what\n  costs is a third more logic frames on a CPU of 2 big and 6 small cores, beside the renderer, physics and spatial.\n- **selfShadow16 does not move:** the GPU sets its frame (9 fps either way).\n\nVerdict: keep. The default (logic paced by the main thread's frames) is right for phones; `logic.fixedFps` stays a\ngame's choice. Not a speed claim: two pairs, Predator's spread on the phone is wide (R-2778), but both pairs point the\nsame way."
+    },
+    {
+      "id": "R-2781",
+      "date": "2026-12-13",
+      "time": "23:57",
+      "timeFrom": "recorded",
+      "title": "AND-4 (c) E-502's tiled case on the Moto g84 (Adreno 619): bunnyMark 20 000 draws 23.5 -> 44-60 fps with the opaque pass on WebGL (2 of 2), while on WebGPU the pass costs the GPU about 8 % at the same 40 fps; the tiled rule is wrong for WebGL there",
+      "verdict": "note",
+      "text": "AND-4 (c), E-502's tiled case on the phone (Moto g84, Adreno 619, Chrome 158; on battery; clean main b9592249 on :8002).\n`debug.opaquePass` 'auto' leaves E-448's opaque pass off on tiled GPUs from vendor guidance (a tiler removes hidden\nsurfaces itself), never measured. bunnyMark 20 000 bunnies, `?opaquePass=0|1`, 23:52-23:57.\n\n**WebGL: the pass doubles the drawn frames.** 8 s warm-up, 15 s window, 2 pairs, the order swapped in the second.\n\n| | Drawn fps r0 / r1 | Renderer own ms | Pre-render own ms |\n| --- | --- | --- | --- |\n| off | 23.4 / 23.6 | 3.70 / 2.60 | 4.33 / 2.83 |\n| on | 43.8 / 59.7 | 2.67 / 2.43 | 2.69 / 2.06 |\n\n+87 % and +153 % (2 of 2), up to the screen's 60. The Adreno is a binning GPU with a low-resolution depth test (LRZ),\nnot a deferred one that removes hidden pixels: opaque sprites drawn first with depth spare it the blended ones under\nthem, as on the GTX 1650.\n\n**WebGPU: the pass costs the GPU about 8 %.** phoneGpuRecorder.mjs `--gpu-passes` (timestamps around the passes), 8 s\nwarm-up, 3 s recorded, 3 pairs. The frame's GPU span: off 14.42 / 14.61 / 14.48 ms, on 15.66 / 15.79 / 20.77 ms\n(+8.6 %, +8.1 %, +43 %; the last pair drew 88 frames against 119 and is an outlier). Frames in the 3 s about the same\n(116-127, 88 in the outlier): about 40 fps either way. Dawn draws through Vulkan there; why the pass pays on one backend\nand not the other is not known (LRZ off with discard and depth writes in the Vulkan driver is one guess).\n\nVerdict: E-502's tiled rule is wrong for WebGL on the Adreno 619. One scene and one phone: before 'auto' changes,\nbunnyMarkStress and Predator on both backends, drawn fps on WebGPU too (the next sitting)."
     }
   ],
   "leads": [
