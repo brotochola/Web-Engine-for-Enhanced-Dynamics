@@ -17,7 +17,9 @@ v0.16.0 to v0.18.0. What is open, by who it waits for:
    one foot), `N-514` (a trimmed tiling floor with relief maps). Parked: `DX-ONEBUNDLE` (which bundle files; the owner, 2026-12-12).
 3. **On the owner's phone** (a Moto g84, Adreno 619, reached over wireless adb since 2026-12-13): `DX-ANDROID`
    ([ANDROID_MEASURE_ALL_PLAN.md](./ANDROID_MEASURE_ALL_PLAN.md): every scene on WebGL and WebGPU, measure:all on the
-   phone), which folds in `E-524` and `E-523` (a tile-based phone GPU). Still a device we do not have: `M18` (Apple GPUs).
+   phone; what was learned: [the report](./reports/ANDROID_MEASURE_ALL_2026-12.md)), which folds in `E-524` and `E-523`
+   (a tile-based phone GPU). Next: the plan for phones and the governor, made with the owner. Still a device we do not have:
+   `M18` (Apple GPUs).
 4. **Every release:** measure:all against the one before it (`DX-MEASURES`), the notes of
    [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it.
 
@@ -173,3 +175,4 @@ results are records of the register.
 | [`DX_NORMALS_DESIGN.md`](./reports/DX_NORMALS_DESIGN.md) | November 2026. A design never built as written: light by the way a surface faces (normal maps), and what DX-FACES built. Superseded by DX-LIGHT3D's maps and DX-BARRIOS. |
 | [`DX_VOLLIGHTS_DESIGN.md`](./reports/DX_VOLLIGHTS_DESIGN.md) | November 2026. A plan never built as written: lamps and headlights cast a volume's shadow (DX-VOLUME's phase 3). Superseded by DX-LIGHT3D's lamp shadow maps and DX-BARRIOS. |
 | [`ASUS_BUGS_2026-11-20.md`](./reports/ASUS_BUGS_2026-11-20.md) | November 2026. The ASUS bug session's handoff: mipmaps in Predator rejected, 13 bugs fixed on `asus/bugs-2026-11-20`, what to check before merging it. |
+| [`ANDROID_MEASURE_ALL_2026-12.md`](./reports/ANDROID_MEASURE_ALL_2026-12.md) | December 2026. WeedJS on the owner's Moto g84 (DX-ANDROID, AND-6): the screen, each thread and core, the GPU, the frames shown, input, memory, heat and battery; the owner's questions of 12-14 answered; where the plan for phones and the governor could start. |

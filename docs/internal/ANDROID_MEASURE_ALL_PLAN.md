@@ -247,7 +247,7 @@ starting points for the plan the owner and I make next.
 - **AND-2:** the nine scenes and the capacity curves (R-2779, R-2782, R-2792). Not done: the production bundle's side of
   every scene, and `calibrateScoreboardLoads.mjs` on the phone.
 - **AND-3:**
-  - the kernels: the phone's side ran (94 of 101); the PC's side and the comparison are pending;
+  - the kernels: 1.70x slower than this PC at the median, up to 5.6x on memory-heavy ones (R-2802);
   - two revisions ABAB: at the next release.
 - **AND-4:**
   - (a) selfShadowStress (R-2775) and Predator's GPU frame draw by draw (R-2790);

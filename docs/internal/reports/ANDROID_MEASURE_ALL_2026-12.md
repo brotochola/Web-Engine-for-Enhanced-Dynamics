@@ -44,7 +44,11 @@ lost waiting.
 - **11 busy threads on 8 cores.** Android spreads them, and the busiest spend about half their time on the small cores
   (R-2788, R-2798). A page cannot pin a thread, and Chrome's performance hints are off on Qualcomm chips (vendor reading in
   the plan).
-- The CPU is 4-7 times slower per worker than GitHub's Linux ARM machines, and 10-21 times in predatorCrowd (R-2779).
+- **A worker in a scene is far slower than the phone's core alone.** Alone on the page's thread, the repo's microbenches
+  run 1.70x slower than on this PC at the median, up to 5.6x on memory-heavy ones (R-2802). In a scene the workers run 4-7
+  times slower than on GitHub's Linux ARM machines, and 10-21 times in predatorCrowd (R-2779). The difference is the small
+  cores, eleven threads sharing eight, and memory shared with the GPU: a phone's budget is set by those, not by a
+  kernel's speed.
 - **The GPU frame is 23.7 ms** (WebGPU pass timestamps, R-2790). The canvas's sprites take 9.3 ms of it, the tilemap 2.2,
   and the lamp atlas's clear 1.9. Writing a 4096 x 2048 target back to memory costs that much on a tiler.
 - Predator turns from GPU-bound to CPU-bound between crowd 0.8 and 1.5 (R-2792). Its default crowd sits where both limits
@@ -137,8 +141,6 @@ to 0.25 on both backends, at the same watts (R-2795). The work is the world's, n
   owner's setting.
 - **Repeated deopts** (not "never optimized", which R-2797 rules out): they need `--trace-deopt`, a Chrome command-line
   file the phone's Chrome flags must allow.
-- **The phone's V8 against the PC's, kernel by kernel** (AND-3): the phone's side ran 94 of 101 kernels. The PC's side
-  waits for the shared sitting lock. (Pending.)
 - **The screen held at 60 Hz:** a phone setting. With it, steady 30 is every 2nd refresh, and the comparison with 45 Hz is
   clean.
 
