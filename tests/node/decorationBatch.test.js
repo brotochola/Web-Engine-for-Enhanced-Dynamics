@@ -99,6 +99,8 @@ function clearAttachedOneByOne(p) {
   const row = p * maxA;
   const c = countArr[p];
   countArr[p] = 0;
+  // DX-GPUDECO: a parent no more (the parents epoch, as the batch moves it).
+  if (c > 0) DecorationPool._countParentsChange();
   for (let k = 0; k < c; k++) {
     const d = idxArr[row + k];
     idxArr[row + k] = 0;

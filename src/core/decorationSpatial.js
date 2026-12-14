@@ -34,6 +34,19 @@ export const DECORATION_ATTACHED_COUNT = 4;
  * move inside the grid leaves it as it was.
  */
 export const DECORATION_EDGE_EPOCH = 7;
+/**
+ * DX-GPUDECO (contract C3): moves (+1) each time an entity's attached count (DecorationPool._attachedDecorationCount)
+ * goes from 0 to 1 or drops to 0, after the count is written: the entities that have attached decorations changed.
+ * Pre-render's list of the parents changes only then; it builds it again when it reads a new value.
+ */
+export const DECORATION_PARENTS_EPOCH = 8;
+/**
+ * DX-GPUDECO (contract C3): the largest reach (px, rounded up) an attached decoration has had from its parent's position
+ * since the last despawnAll: its |local| plus its own reach (DecorationPool.decorationReach), raised as
+ * DECORATION_MAX_REACH is, at spawn and whenever its local, size, anchor or offset changes. Pre-render grows a parent's
+ * cull by it.
+ */
+export const DECORATION_ATTACHED_REACH = 9;
 
 export class DecorationSpatial {
   static cellSize = 0;

@@ -159,18 +159,12 @@ export class Decoration {
 
   /** decoration.localX = v by pool id: where an attached decoration hangs from its parent. */
   static setLocalX(id, v) {
-    if (liveAt(id)) {
-      DecorationComponent.localX[id] = v;
-      markDrawn(id);
-    }
+    if (liveAt(id)) localXAt(id, v);
   }
 
   /** decoration.localY = v by pool id. */
   static setLocalY(id, v) {
-    if (liveAt(id)) {
-      DecorationComponent.localY[id] = v;
-      markDrawn(id);
-    }
+    if (liveAt(id)) localYAt(id, v);
   }
 
   /** Both local coordinates at once by pool id. */
@@ -178,6 +172,7 @@ export class Decoration {
     if (!liveAt(id)) return;
     DecorationComponent.localX[id] = x;
     DecorationComponent.localY[id] = y;
+    DecorationPool.noteReach(id); // DX-GPUDECO: the attached reach
     markDrawn(id);
   }
 
@@ -391,20 +386,14 @@ export class Decoration {
     return this._isCurrent() ? DecorationComponent.localX[this.index] : 0;
   }
   set localX(v) {
-    if (this._isCurrent()) {
-      DecorationComponent.localX[this.index] = v;
-      markDrawn(this.index);
-    }
+    if (this._isCurrent()) localXAt(this.index, v);
   }
 
   get localY() {
     return this._isCurrent() ? DecorationComponent.localY[this.index] : 0;
   }
   set localY(v) {
-    if (this._isCurrent()) {
-      DecorationComponent.localY[this.index] = v;
-      markDrawn(this.index);
-    }
+    if (this._isCurrent()) localYAt(this.index, v);
   }
 
   get anchorX() {
@@ -641,6 +630,19 @@ function scaleXAt(i, v) {
 function scaleYAt(i, v) {
   DecorationComponent.scaleY[i] = v;
   DecorationPool.noteReach(i); // N-141
+  markDrawn(i);
+}
+
+/** DX-GPUDECO: an attached decoration's local raises the attached reach (the parents' cull). */
+function localXAt(i, v) {
+  DecorationComponent.localX[i] = v;
+  DecorationPool.noteReach(i);
+  markDrawn(i);
+}
+
+function localYAt(i, v) {
+  DecorationComponent.localY[i] = v;
+  DecorationPool.noteReach(i);
   markDrawn(i);
 }
 

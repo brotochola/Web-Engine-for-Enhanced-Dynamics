@@ -19,10 +19,12 @@ import { Layer } from './layer.js';
 import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decorationFacades.js';
 import {
   DECORATION_ATTACHED_COUNT,
+  DECORATION_ATTACHED_REACH,
   DECORATION_EDGE_EPOCH,
   DECORATION_LIST_EPOCH,
   DECORATION_MAX_REACH,
   DECORATION_MOVE_EPOCH,
+  DECORATION_PARENTS_EPOCH,
   DecorationSpatial,
 } from './decorationSpatial.js';
 import {
@@ -110,6 +112,16 @@ function ownerSlot(owner) {
   if (owner === undefined || owner === null) return 0;
   const index = typeof owner === 'number' ? owner : owner.index;
   return Number.isInteger(index) && index >= 0 ? index + 1 : 0;
+}
+
+/** N-141: header word `word` raised to `v` (an integer) unless it holds as much already, against concurrent raises. */
+function raiseHeaderWord(lock, word, v) {
+  let cur = Atomics.load(lock, word);
+  while (v > cur) {
+    const seen = Atomics.compareExchange(lock, word, cur, v);
+    if (seen === cur) break;
+    cur = seen;
+  }
 }
 
 /** Whether a spawnMany config gives any key one value per decoration. */
@@ -284,25 +296,45 @@ export class DecorationPool extends SharedAtomicPool {
     return Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy);
   }
 
-  /** N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset). */
+  /**
+   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset).
+   * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
+   * reach (the local's setters call it too).
+   */
   static noteReach(i) {
     const lock = this._activeListLock;
     if (lock === null || lock.length <= DECORATION_MAX_REACH) return;
     const r = this.decorationReach(i);
-    if (!(r > 0)) return;
-    const v = Math.ceil(r);
-    let cur = Atomics.load(lock, DECORATION_MAX_REACH);
-    while (v > cur) {
-      const seen = Atomics.compareExchange(lock, DECORATION_MAX_REACH, cur, v);
-      if (seen === cur) break;
-      cur = seen;
-    }
+    if (r > 0) raiseHeaderWord(lock, DECORATION_MAX_REACH, Math.ceil(r));
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent() || lock.length <= DECORATION_ATTACHED_REACH) return;
+    const lx = DecorationComponent.localX[i];
+    const ly = DecorationComponent.localY[i];
+    const a = Math.sqrt(lx * lx + ly * ly) + (r > 0 ? r : 0);
+    if (a > 0) raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(a));
   }
 
   /** N-141: the pool's largest reach (px), 0 without the header word. */
   static maxReach() {
     const lock = this._activeListLock;
     return lock !== null && lock.length > DECORATION_MAX_REACH ? Atomics.load(lock, DECORATION_MAX_REACH) : 0;
+  }
+
+  /** DX-GPUDECO (C3): the attached decorations' largest reach from their parent (px), 0 without the header word. */
+  static attachedReach() {
+    const lock = this._activeListLock;
+    return lock !== null && lock.length > DECORATION_ATTACHED_REACH ? Atomics.load(lock, DECORATION_ATTACHED_REACH) : 0;
+  }
+
+  /** DX-GPUDECO (C3): how many times the entities with attached decorations changed; -1 without the header word. */
+  static parentsEpoch() {
+    const lock = this._activeListLock;
+    return lock !== null && lock.length > DECORATION_PARENTS_EPOCH ? Atomics.load(lock, DECORATION_PARENTS_EPOCH) : -1;
+  }
+
+  /** DX-GPUDECO (C3): an entity's attached count went from 0 to 1 or dropped to 0 (after it was written). */
+  static _countParentsChange() {
+    const lock = this._activeListLock;
+    if (lock !== null && lock.length > DECORATION_PARENTS_EPOCH) Atomics.add(lock, DECORATION_PARENTS_EPOCH, 1);
   }
 
   /** E-179c: how many times a world-owned decoration has moved; -1 without the counters. */
@@ -426,6 +458,8 @@ export class DecorationPool extends SharedAtomicPool {
     if (c >= maxA) return false;
     idxArr[entityIdx * maxA + c] = decoIdx;
     countArr[entityIdx] = c + 1;
+    // DX-GPUDECO: a new parent.
+    if (c === 0) this._countParentsChange();
     return true;
   }
 
@@ -442,6 +476,8 @@ export class DecorationPool extends SharedAtomicPool {
         idxArr[row + k] = idxArr[row + c - 1];
         idxArr[row + c - 1] = 0;
         countArr[entityIdx] = c - 1;
+        // DX-GPUDECO: a parent no more.
+        if (c === 1) this._countParentsChange();
         return;
       }
     }
@@ -459,7 +495,10 @@ export class DecorationPool extends SharedAtomicPool {
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
     const row = entityIdx * maxA;
     const n = countArr[entityIdx];
+    if (n === 0) return;
     countArr[entityIdx] = 0;
+    // DX-GPUDECO: a parent no more.
+    this._countParentsChange();
     // E-650 step 3: they leave as one batch (each lock once), in the order the one-by-one despawns took.
     let got = 0;
     for (let k = 0; k < n; k++) {
@@ -1049,6 +1088,8 @@ export class DecorationPool extends SharedAtomicPool {
 
     if (this._attachedDecorationCount) {
       this._attachedDecorationCount.fill(0);
+      // DX-GPUDECO: no parent left.
+      this._countParentsChange();
     }
     if (this._attachedDecorationIndices) {
       this._attachedDecorationIndices.fill(0);
@@ -1074,6 +1115,10 @@ export class DecorationPool extends SharedAtomicPool {
         // N-141: no decoration left, no reach.
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_MAX_REACH) {
           Atomics.store(this._activeListLock, DECORATION_MAX_REACH, 0);
+        }
+        // DX-GPUDECO: nor an attached one's.
+        if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_REACH) {
+          Atomics.store(this._activeListLock, DECORATION_ATTACHED_REACH, 0);
         }
         // E-334: none attached either.
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_COUNT) {
