@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (early hours) — Four Days Since v0.18.0, Measured Before They Ship
+
+**The next release is ready, and it was measured before it goes out.** Four days since v0.18.0 and a thousand
+commits: the CPU particles gone, one way to draw a sprite, sound, a quality governor, the first runs on a phone.
+measure:all ran both versions on GitHub's four machines, and then on the laptop, drawing for real on both of its GPUs.
+
+**Where the work is, it went down a lot.** In Predator's crowd on Linux the logic worker takes 72 % less, the renderer
+about half and the particle worker almost nothing. On the laptop, with the scene drawn in a window, the crowd's logic
+went from 5.3 to 1.8 ms a frame and its renderer from 5.3 to 3.6 ms. The particles stress scene went down 75 to 98 % in
+every worker.
+
+**Some things got slower, and they are written down.** The crowd's spatial worker is 9 to 11 % slower on the laptop; two
+days ago it was 27 %, before each spatial worker got one block with fewer edges to cross (E-586). bunnyMark's logic and
+renderer are 12 to 16 % slower. The production bundle grew 5 % (1591 to 1671 KB): what came in outweighs the particles
+that left. And one that has no explanation yet: the balls scene on the integrated Radeon is slower in every worker, 18 to
+56 %, two days running, while on the GTX it barely moves. Every worker at once, and only on the GPU that shares the
+CPU's chip, looks like power and clocks more than code. It waits in the register.
+
+**The measuring nearly broke the clone.** On the first try a script handed git a path that Git Bash does not translate.
+Both revisions came out empty, and the kernel sweep, asked to fetch nothing, fetched origin's tip shallowly into the
+main clone: git then believed main was nine commits deep. Nothing was lost. The sweep now takes only full commit ids,
+and fetches shallowly only into a clone that is already shallow.
+
 ## Monday 14 December 2026 (early hours) — What a Phone Does With Every Frame
 
 **Before deciding anything about phones, the owner wanted the phone understood:** every thread, every core, the GPU, the

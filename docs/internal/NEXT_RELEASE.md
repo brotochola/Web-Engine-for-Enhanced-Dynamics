@@ -37,6 +37,7 @@ it: `measures/2026-12-14-measure-v0-18-0-main-12-14.json`.
 | Predator crowd*, spatial | 9.29 / 6.76 ms | 9.28 / 7.35 ms | +1 / +8 % |
 | decals, particle | 1.19 / 1.25 ms | 1.23 / 1.32 ms | +4 / +7 % |
 | engine.wasm | 410.4 KB | 388.6 KB | -5.3 % |
+| production bundle (ESM) | 1591 KB (gzip 1194) | 1671 KB (gzip 1255) | +5.1 % (gzip +5.1 %) |
 
 Of 113 kernels, 15 to 23 are faster on each machine and 4 to 8 slower (the median of all +0.1 %). Slower on two machines
 or more: a crowd's sight rays -30 % (`rayLosCrowd`), the audio mixer -10 to -24 %, the opaque keyed rows -11 %, a
