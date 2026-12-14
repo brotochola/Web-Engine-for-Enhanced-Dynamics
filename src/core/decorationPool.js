@@ -299,7 +299,7 @@ export class DecorationPool extends SharedAtomicPool {
   /**
    * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset).
    * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
-   * reach (the local's setters call it too).
+   * reach (the local's setters through noteLocal).
    */
   static noteReach(i) {
     const lock = this._activeListLock;
@@ -311,6 +311,21 @@ export class DecorationPool extends SharedAtomicPool {
     const ly = DecorationComponent.localY[i];
     const a = Math.sqrt(lx * lx + ly * ly) + (r > 0 ? r : 0);
     if (a > 0) raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(a));
+  }
+
+  /**
+   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame): the attached reach raised as noteReach raises
+   * it. Its own reach is read only when the pool's largest (no less than its own: noteReach raised it) could take its
+   * |local| past the word, so a local that moves inside it reads nothing more.
+   */
+  static noteLocal(i) {
+    const lock = this._activeListLock;
+    if (lock === null || lock.length <= DECORATION_ATTACHED_REACH) return;
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
+    const lx = DecorationComponent.localX[i];
+    const ly = DecorationComponent.localY[i];
+    if (Math.sqrt(lx * lx + ly * ly) + Atomics.load(lock, DECORATION_MAX_REACH) <= Atomics.load(lock, DECORATION_ATTACHED_REACH)) return;
+    this.noteReach(i);
   }
 
   /** N-141: the pool's largest reach (px), 0 without the header word. */

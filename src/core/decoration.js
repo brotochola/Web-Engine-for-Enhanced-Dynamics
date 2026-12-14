@@ -172,7 +172,7 @@ export class Decoration {
     if (!liveAt(id)) return;
     DecorationComponent.localX[id] = x;
     DecorationComponent.localY[id] = y;
-    DecorationPool.noteReach(id); // DX-GPUDECO: the attached reach
+    DecorationPool.noteLocal(id); // DX-GPUDECO: the attached reach
     markDrawn(id);
   }
 
@@ -636,13 +636,13 @@ function scaleYAt(i, v) {
 /** DX-GPUDECO: an attached decoration's local raises the attached reach (the parents' cull). */
 function localXAt(i, v) {
   DecorationComponent.localX[i] = v;
-  DecorationPool.noteReach(i);
+  DecorationPool.noteLocal(i);
   markDrawn(i);
 }
 
 function localYAt(i, v) {
   DecorationComponent.localY[i] = v;
-  DecorationPool.noteReach(i);
+  DecorationPool.noteLocal(i);
   markDrawn(i);
 }
 
