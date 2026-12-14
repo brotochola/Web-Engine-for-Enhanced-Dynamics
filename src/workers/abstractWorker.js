@@ -22,12 +22,10 @@ import {
   missingWorkerEntityClasses,
   nativeImport,
 } from '../util/sceneScript.js';
-import { swapModule, hotModuleUrl } from '../core/debug/hotSwap.js';
+import { swapModule, hotModuleUrl, keepScriptRecords, loadedScriptUrl } from '../core/debug/hotSwap.js';
 import {
   seededRandom,
   loadEntityScripts,
-  evaluateBlobModule,
-  blobModules,
   collectAllComponentsFromClasses,
   initializeComponentViews,
   exposeComponentsGlobally,
@@ -1108,8 +1106,8 @@ export class AbstractWorker {
   }
 
   /**
-   * Scene and entity scripts read engine names from `WEED` or as globals.
-   * Bundled workers evaluate those files without imports (see loadSingleScript).
+   * Scene and entity scripts read engine names from `WEED` or as globals: both are set here, before the worker
+   * import()s them (loadEntityScripts).
    */
   registerCoreClasses() {
     self.WEED = WORKER_WEED;
@@ -1294,9 +1292,9 @@ export class AbstractWorker {
    * asset loads: { workerName, config, engineWasm, pageOrigin, sceneParams, scriptsToLoad, scriptTexts } (the
    * renderer's also carries its canvas). This default hands engine.wasm to the kernel loader (SST-2), keeps the config (init's replaces
    * it) and starts the game scripts, so their import or evaluation runs while the page loads the assets: the engine
-   * names on self first, and the page's params (a scene module may read WEED.params at its top level). A bundle's
-   * worker evaluates them from the texts the page fetched (scriptTexts, SST-3). It does not wait for them: init does
-   * (_loadGameScripts). A subclass that starts more calls super.boot(data) first.
+   * names on self first, and the page's params (a scene module may read WEED.params at its top level). Every script is
+   * a native import() of its URL; an inline scene script comes as module text (scriptTexts). It does not wait for
+   * them: init does (_loadGameScripts). A subclass that starts more calls super.boot(data) first.
    * @param {object} data the 'boot' message
    */
   async boot(data) {
@@ -1308,6 +1306,7 @@ export class AbstractWorker {
     if (!Array.isArray(scripts) || scripts.length === 0) return;
     setSceneParams(data.sceneParams);
     this.registerCoreClasses();
+    keepScriptRecords();
     this._bootScriptList = scripts.slice();
     this._bootScripts = loadEntityScripts(this._bootScriptList, null, null, data.scriptTexts || null).then(() => {
       loadMark('boot scripts');
@@ -1500,25 +1499,17 @@ export class AbstractWorker {
 
   /**
    * Debug hot swap (core/debug/hotSwap.js): load the new version of a game script
-   * and copy its code onto the classes this worker runs. A worker that never
-   * loaded the script has nothing to swap.
+   * and copy its code onto the classes this worker runs. A file this worker never
+   * loaded (the page's own script, a bundle) is none of the scene's: the page reloads.
    * @param {{ url: string, version: number }} data
    * @returns {Promise<{ swapped: string[], reload: string|null }>}
    */
   async hotSwap({ url, version }) {
+    if (loadedScriptUrl(url) === null) return { swapped: [], reload: `${url} is not one of the scene's scripts` };
     try {
-      let oldNs;
-      let freshNs;
-      if (typeof self.location?.href === 'string' && self.location.href.startsWith('blob:')) {
-        oldNs = blobModules.get(url);
-        if (!oldNs) return { swapped: [], reload: null };
-        const response = await fetch(hotModuleUrl(url, version));
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        freshNs = evaluateBlobModule(await response.text(), url, self);
-      } else {
-        oldNs = await nativeImport(url);
-        freshNs = await nativeImport(hotModuleUrl(url, version));
-      }
+      // The module the worker runs (import() of the same URL is its own module map's entry), then the new version's.
+      const oldNs = await nativeImport(url);
+      const freshNs = await nativeImport(hotModuleUrl(url, version));
       return swapModule(oldNs, freshNs);
     } catch (error) {
       return { swapped: [], reload: `could not load the new ${url} (${error && error.message})` };

@@ -142,10 +142,8 @@ test('its game registers cleanly, fills its pools, and the keys push the player'
   const { default: WEED } = await import('../../src/index.js');
   globalThis.WEED = WEED; // game.js reads the global, as on the page and in the workers
   const { warnMissingListenerTags } = await import('../../src/util/listenerTags.js');
-  const { transformBlobScript } = await import('../../src/util/utils.js');
   fs.renameSync(path.join(dir, 'game.js'), path.join(dir, 'game.mjs'));
   const { MyGame } = await import(pathToFileURL(path.join(dir, 'game.mjs')).href);
-  new Function('exports', 'WEED', transformBlobScript(files.get('game.js'), 'http://x/game.js')); // the bundle's workers
 
   const warnings = [];
   const registered = MyGame.entities.map(([C]) => ({ class: C, components: WEED.GameObject._collectComponents(C) }));

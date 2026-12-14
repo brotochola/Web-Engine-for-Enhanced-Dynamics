@@ -17,14 +17,16 @@ spawn. They are not an automated suite.
 |---|---|---|---|---|---|
 | `01-single-html-classic-inline` | one HTML | classic/global | local bundle | no | Works; the scene and entity are an inline script the workers get as text |
 | `02-single-html-esm-cdn` | one HTML | ESM | local bundle | no | Works; the entity is a blob module the workers import |
-| `03-multi-file-umd-static` | several static files | classic/global | local bundle | no | Works |
+| `03-multi-file-umd-static` | several static files | classic engine, module game files | local bundle | no | Works |
 | `04-multi-file-esm-static` | several static files | ESM | local bundle | no | Works |
 | `05-multi-file-esm-importmap-cdn` | several static files | ESM + import map | local bundle | no | Works |
 | `06-vite-npm` | bundler project | ESM/npm | npm | yes | Works; the recommended way |
 | `07-single-html-classic-blob-workaround` | one HTML | classic + blob module | local bundle | no | Works |
-| `10-embed-in-existing-app` | inside an existing page | classic/global | local bundle | no | Works; the canvas goes in a `container`, the entity comes from `entities.js` |
+| `10-embed-in-existing-app` | inside an existing page | classic engine, module game files | local bundle | no | Works; the canvas goes in a `container`, the entity comes from `entities.js` |
 
 Notes:
+- A game file (a scene, an entity) given by URL is an ES module that reads the global `WEED` and does not import the
+  engine: every worker imports it by its URL. A classic `<script src>` game file does not reach the workers.
 - Global or ESM, CDN or local are variants of a form, not new forms.
 - `10` is a way to embed the canvas in a page; it combines with `01`, `03` or `06`.
 - An inline scene script runs again inside each worker, with `GameEngine` stubbed: keep page-only code (the DOM, UI

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { swapModule, hotModuleUrl } from '../../src/core/debug/hotSwap.js';
+import { swapModule, hotModuleUrl, loadedScriptUrl } from '../../src/core/debug/hotSwap.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Component } from '../../src/core/component.js';
 import { markEngineAccessor } from '../../src/core/engineAccessors.js';
@@ -164,25 +164,40 @@ test('exports that are not classes swap only when unchanged', () => {
   assert.match(swapModule({}, { NEW: 1 }).reload, /NEW was added/);
 });
 
-test('bundled workers swap a one-file scene evaluated twice', async () => {
-  const { evaluateBlobModule } = await import('../../src/util/utils.js');
-  const { WORKER_WEED } = await import('../../src/workers/workerWeed.js');
-  const source = (speed) => `const { Scene, GameObject } = WEED;
-class Ant extends GameObject {
-  tick() { return ${speed}; }
+/** Run `fn` with this thread's record of fetched files (resource timing) holding `urls`, as a browser's would. */
+async function withRecords(urls, fn) {
+  const own = Object.prototype.hasOwnProperty.call(performance, 'getEntriesByType');
+  const saved = performance.getEntriesByType;
+  performance.getEntriesByType = (type) => (type === 'resource' ? urls.map((name) => ({ name })) : []);
+  try {
+    return await fn();
+  } finally {
+    if (own) performance.getEntriesByType = saved;
+    else delete performance.getEntriesByType;
+  }
 }
-export class AntScene extends Scene {
-  static entities = [[Ant, 2]];
-}
-`;
-  const context = { WEED: WORKER_WEED };
-  const live = evaluateBlobModule(source(1), 'http://x/ant.js', context);
-  const Ant = live.AntScene.entities[0][0];
-  Ant.instances = [Object.create(Ant.prototype)];
-  const fresh = evaluateBlobModule(source(7), 'http://x/ant.js', context);
-  const result = swapModule(live, fresh);
-  assert.equal(result.reload, null);
-  assert.equal(Ant.instances[0].tick(), 7);
+
+test('loadedScriptUrl: the URL a thread loaded a file under, its query included; null for a file it never loaded', () =>
+  withRecords(['http://x/game/ant.js?v=2', 'http://x/game/ant.png'], () => {
+    assert.equal(loadedScriptUrl('http://x/game/ant.js'), 'http://x/game/ant.js?v=2');
+    assert.equal(loadedScriptUrl('http://x/game/scene.js', 'http://x/game/scene.js?level=3'), 'http://x/game/scene.js?level=3');
+    assert.equal(loadedScriptUrl('http://x/game/main.js', 'http://x/game/scene.js'), null);
+  }));
+
+test("a worker turns down a file it never loaded (the page's own script) before its new version runs", async () => {
+  const { loadWorker } = await import('../bench/workerHarness.mjs');
+  const worker = await loadWorker('logicWorker.js', 'logicWorker');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-swap-'));
+  const file = path.join(dir, 'main.mjs');
+  fs.writeFileSync(file, 'globalThis.__weedPageScriptRuns = (globalThis.__weedPageScriptRuns ?? 0) + 1;\nexport {};\n');
+  try {
+    const url = pathToFileURL(file).href;
+    const result = await withRecords([], () => worker.hotSwap({ url, version: 1 }));
+    assert.deepEqual(result, { swapped: [], reload: `${url} is not one of the scene's scripts` });
+    assert.equal(globalThis.__weedPageScriptRuns, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a logic worker swaps a module it imported and answers what it swapped', async () => {
@@ -198,7 +213,7 @@ test('a logic worker swaps a module it imported and answers what it swapped', as
     const { Ship } = await import(url);
     const ship = Object.create(Ship.prototype);
     write(2);
-    const result = await worker.hotSwap({ url, version: 1 });
+    const result = await withRecords([url], () => worker.hotSwap({ url, version: 1 }));
     assert.deepEqual(result, { swapped: ['Ship'], reload: null });
     assert.equal(ship.tick(), 2);
     assert.equal(hotModuleUrl(url, 1), `${url}?weedHot=1`);

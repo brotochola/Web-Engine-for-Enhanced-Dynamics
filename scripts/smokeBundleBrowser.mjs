@@ -320,6 +320,46 @@ try {
       for (const e of errors.slice(0, 8)) console.log('   ', e);
     }
   }
+
+  // N-657: a scene whose files use the module forms the bundle's old import rewriter broke (a list of exports, a
+  // destructured export, re-exports, a namespace import, import text in a string). Every worker imports them as they
+  // are, so the sum a logic worker sends is the page's.
+  for (const bundle of [...BUNDLE_ARTIFACTS, ...fileModeBundles].filter((name) => name.includes('.esm.'))) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    const url = `http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?weedBundle=${encodeURIComponent(bundle)}`;
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 60000 });
+    const got = await page
+      .evaluate(() =>
+        window.__WEED_BENCHMARK__.prepare({
+          warmupMs: 1500,
+          durationMs: 500,
+          sampleIntervalMs: 100,
+          sceneModule: '/tests/helpers/moduleFormsSmokeScene.js',
+          sceneExport: 'ModuleFormsSmokeScene',
+          canvasWidth: 640,
+          canvasHeight: 360,
+        }),
+      )
+      .then(() => page.waitForFunction(() => window.__moduleFormsSmoke ?? null, undefined, { timeout: 30000 }))
+      .then((h) => h.jsonValue())
+      .catch((e) => {
+        errors.push(String(e));
+        return null;
+      });
+    await page.close();
+    const ok = Boolean(got) && got.worker.sum === got.page.sum && got.worker.url === got.page.url;
+    console.log(`${bundle} module forms: ${JSON.stringify(got)} ${ok ? 'OK' : 'FAIL'}`);
+    if (!ok) {
+      failed = true;
+      for (const e of errors.slice(0, 8)) console.log('   ', e);
+    }
+  }
 } finally {
   await browser.close();
   await server.close();

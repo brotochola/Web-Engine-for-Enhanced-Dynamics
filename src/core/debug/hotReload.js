@@ -1,9 +1,9 @@
 // Hot reload (debug build only; prod uses stubs/hotReload.js).
 //
 // `npm run dev` pushes a Server-Sent Event on /__weed/reload when a served file
-// changes. A script of the running scene (the scene file and what it imports)
-// is swapped in place, on the page and in every worker (hotSwap.js): no reload,
-// the shared memory and everything in it stay as they are.
+// changes. A script of the running scene (a file its workers loaded: the scene
+// file and what it imports) is swapped in place, in every worker and on the page
+// (hotSwap.js): no reload, the shared memory and everything in it stay as they are.
 //
 // Anything else (an asset, a shader, the page, an engine file), or a change the
 // running game cannot take (components, pools, which hooks a class defines...),
@@ -12,8 +12,13 @@
 // sessionStorage, and reloads. The next loadScene of that URL restores it once.
 
 import { nativeImport } from '../../util/sceneScript.js';
-import { expandBlobEntityScripts } from '../../util/utils.js';
-import { swapModule, hotModuleUrl } from './hotSwap.js';
+import { swapModule, hotModuleUrl, keepScriptRecords, loadedScriptUrl } from './hotSwap.js';
+
+/**
+ * The engine's folder when the page runs it from its sources: its files are no game scripts. A bundle is one file
+ * and has no URL of its own here ('', as in atlasCache.js); the workers never load it, so they turn its change down.
+ */
+const ENGINE_ROOT = typeof __WEED_BUILD_INPUTS__ === 'string' ? '' : new URL('../../', import.meta.url).href;
 
 const SLOT = '__weed-hot-reload';
 const KEY = 'weed.hotReload';
@@ -39,6 +44,7 @@ export class HotReload {
   /** Listen for the dev server's change events. A server without the endpoint closes it quietly. */
   static start(game) {
     if (this._source !== null || typeof EventSource === 'undefined' || typeof location === 'undefined') return;
+    keepScriptRecords();
     let opened = false;
     const source = new EventSource(ENDPOINT);
     source.onopen = () => {
@@ -81,10 +87,10 @@ export class HotReload {
       return this.reloadKeepingState(game);
     }
     const url = new URL(file.replace(/^\/+/, ''), `${location.origin}/`).href;
-    const graph = await expandBlobEntityScripts([scene.sceneScriptUrl]);
-    // Swap the module under the URL the game loaded it with (the scene's may carry a query).
-    const loaded = graph.find((u) => u.split(/[?#]/)[0] === url);
-    if (!loaded) return this.reloadKeepingState(game);
+    if (ENGINE_ROOT !== '' && url.startsWith(ENGINE_ROOT)) return this.reloadKeepingState(game);
+    // Swap the module under the URL the page loaded it with (the scene's may carry a query).
+    const loaded = loadedScriptUrl(url, scene.sceneScriptUrl);
+    if (loaded === null) return this.reloadKeepingState(game);
 
     const result = await this.swapEverywhere(scene, loaded);
     if (result.reload) {
@@ -96,22 +102,16 @@ export class HotReload {
   }
 
   /**
-   * Swap a module on the page, then in every worker. The first thread that cannot
+   * Swap a module in every worker, then on the page. The first thread that cannot
    * take the change stops it: the caller reloads, which also drops partial swaps.
+   * Workers go first: one that never loaded the file (the page's own script) turns
+   * it down before the page runs its new version.
    * @param {object} scene
    * @param {string} url
    * @returns {Promise<{ swapped: string[], reload: string|null }>}
    */
   static async swapEverywhere(scene, url) {
     const version = ++this._version;
-    let here;
-    try {
-      here = swapModule(await nativeImport(url), await nativeImport(hotModuleUrl(url, version)));
-    } catch (error) {
-      return { swapped: [], reload: `could not load the new ${url} (${error && error.message})` };
-    }
-    if (here.reload) return here;
-
     // Every engine worker loaded the scene's scripts; the Box2D host did not.
     const workers = scene.getAllWorkers().filter((w) => w !== scene.workers.physics);
     const answers = await new Promise((resolve) => {
@@ -130,11 +130,15 @@ export class HotReload {
       };
       for (const worker of workers) worker.postMessage({ msg: 'hotSwap', url, version, id: version });
     });
-    if (!answers) return { swapped: here.swapped, reload: 'a worker did not answer the swap' };
+    if (!answers) return { swapped: [], reload: 'a worker did not answer the swap' };
     for (const answer of answers) {
-      if (answer.reload) return { swapped: here.swapped, reload: `${answer.worker}: ${answer.reload}` };
+      if (answer.reload) return { swapped: [], reload: `${answer.worker}: ${answer.reload}` };
     }
-    return here;
+    try {
+      return swapModule(await nativeImport(url), await nativeImport(hotModuleUrl(url, version)));
+    } catch (error) {
+      return { swapped: [], reload: `could not load the new ${url} (${error && error.message})` };
+    }
   }
 
   static stop() {

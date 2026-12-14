@@ -3,7 +3,7 @@
 // Shared utility functions for the multithreaded game engine
 // ============================================================================
 
-import { isEsModuleScript, nativeImport } from './sceneScript.js';
+import { INLINE_CLASSES_EXPORT, isInlineScriptUrl, nativeImport } from './sceneScript.js';
 import { GameObject } from '../core/gameObject.js';
 import { debugWorkerLog } from './debugLog.js';
 import { WEED_LOGO_ART } from './weedLogo.js';
@@ -1327,574 +1327,73 @@ export function calculateSpeed(vx, vy) {
   return Math.sqrt(vx * vx + vy * vy);
 }
 
-/** Wrapper params in loadSingleScript — must not emit `const X = ...` for these. */
-const BLOB_SCRIPT_PARAM_NAMES = new Set([
-  'exports', 'WEED', 'GameObject', 'Component', 'FSM', 'FSMState', 'Transform', 'RigidBody',
-  'Collider', 'SpriteRenderer', 'ShadowCaster', 'LightEmitter',
-  'FlashComponent', 'DecorationComponent', 'ParticleEmitter', 'DecorationPool', 'Flash',
-  'Box2d', 'Decal', 'Query', 'LiquidFun', 'Decoration',
-  'Mouse', 'Camera', 'NavGrid', 'Ray', 'ShapeType', 'rng', 'randomColor', 'distanceSq2D',
-  'getDirectionFromAngle', 'getDirection8FromVector', 'containerRadius', 'SpriteSheetRegistry',
-  'Keyboard', 'SoundManager', 'CollisionListener', 'CameraInOutListener', 'JointBreakListener',
-  'Grab', 'BLEND_MODES', 'DEFAULT_LAYERS', 'DECAL_STAMPS_BLEND_MODE',
-  'DEBUG_FLAGS', 'DEBUG_SELECTED_ENTITY_OFFSET', '__blobDefault',
-]);
-
-function isEngineImportSpec(spec) {
-  return (
-    spec.startsWith('/src/') ||
-    spec.startsWith('http://') ||
-    spec.startsWith('https://') ||
-    spec.startsWith('blob:') ||
-    spec.startsWith('data:')
-  );
-}
-
-function blobImportBinding(imported, local) {
-  if (!local || !/^[A-Za-z_$][\w$]*$/.test(local) || BLOB_SCRIPT_PARAM_NAMES.has(local)) {
-    return '';
-  }
-  const from = imported && /^[A-Za-z_$][\w$]*$/.test(imported) ? imported : local;
-  // Same name: no binding. The name reads the worker global when the code runs,
-  // like a module's live import, so modules that import each other (Person ↔
-  // Destination) load in any order. A top-level read before the other module
-  // is loaded throws, and the loader retries the script on its next pass.
-  if (from === local) return '';
-  // Renamed: bound once. `in`, not truthiness: `export const UP = 0` is loaded.
-  return `if (!('${from}' in globalThis)) throw new Error('blob-dep ${from}');
-const ${local} = globalThis.${from};`;
-}
-
-function blobNamedBindings(names) {
-  return names
-    .split(',')
-    .map((part) => {
-      const bits = part.trim().split(/\s+as\s+/);
-      const imported = bits[0].trim();
-      const local = bits[bits.length - 1].trim();
-      return blobImportBinding(imported, local);
-    })
-    .filter(Boolean)
-    .join('\n');
-}
-
 /**
- * N-96: a default import reads the default export of the module at the spec's
- * URL (resolved against the importer's, as expandBlobEntityScripts resolves it),
- * not a worker global, where two modules' defaults would share one name. Before
- * that module has run it throws, and the loader retries the importer next pass.
- */
-function blobDefaultBinding(local, spec, scriptPath) {
-  if (!/^[A-Za-z_$][\w$]*$/.test(local) || BLOB_SCRIPT_PARAM_NAMES.has(local)) return '';
-  let url = spec;
-  if (scriptPath) {
-    try {
-      url = new URL(spec, scriptPath).href;
-    } catch {
-      /* keep the spec */
-    }
-  }
-  return `const ${local} = __blobDefault(${JSON.stringify(url)});`;
-}
-
-/**
- * Blob eval cannot `import()`. Devs still write `import { MySoldier }`.
- * Engine specs are dropped (wrapper params). Sibling/demo imports read the
- * worker global the loader registers each export on (see blobImportBinding);
- * a default import reads its module's default export (blobDefaultBinding).
- * @param {string} scriptText
- * @param {string} [scriptPath] the importer's URL, which default imports resolve against
- */
-export function rewriteBlobImports(scriptText, scriptPath = '') {
-  return scriptText
-    .replace(/import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]\s*;?/g, (match, names, spec) => {
-      if (isEngineImportSpec(spec)) return '';
-      return blobNamedBindings(names);
-    })
-    .replace(/import\s+\*\s+as\s+\w+\s+from\s+['"][^'"]+['"]\s*;?/g, '')
-    .replace(/import\s+([A-Za-z_$][\w$]*)\s*,\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"]\s*;?/g, (match, name, names, spec) => {
-      if (isEngineImportSpec(spec)) return '';
-      const bindings = [name === 'WEED' ? '' : blobDefaultBinding(name, spec, scriptPath), blobNamedBindings(names)];
-      return bindings.filter(Boolean).join('\n');
-    })
-    .replace(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?/g, (match, name, spec) => {
-      if (isEngineImportSpec(spec) || name === 'WEED') return '';
-      return blobDefaultBinding(name, spec, scriptPath);
-    })
-    .replace(/import\s+['"][^'"]+['"]\s*;?/g, '');
-}
-
-/**
- * `const { … } = WEED` and `= enums`, one level of nested braces. Blob eval
- * turns them into `var`: a `var` may repeat a wrapper parameter, a `const`
- * may not, and the line still binds every name it lists, renames included.
- */
-const BLOB_WEED_DESTRUCTURE = /\b(?:const|let)(\s*\{(?:[^{}]|\{[^{}]*\})*\}\s*=\s*(?:WEED|enums)\b)/g;
-
-/**
- * A scene or entity module as a `new Function` body: imports become globals
- * (rewriteBlobImports), exports become `exports.X = …`. Strict, as the module
- * is: in sloppy code a write to a frozen or non-extensible object fails silently.
- */
-export function transformBlobScript(scriptText, scriptPath) {
-  // An exported declaration stays a declaration, so the module's own code can
-  // name it (`export const UP = 1; const MASK = 1 << UP;`); `exports` is filled
-  // at the end, once the whole module has run (the loader reads it then).
-  const exported = [];
-  let defaultName = '';
-  const body = rewriteBlobImports(scriptText, scriptPath)
-    .replace(BLOB_WEED_DESTRUCTURE, 'var$1')
-    .replace(/import\.meta\.url/g, `'${scriptPath}'`)
-    .replace(/export\s+(class|(?:async\s+)?function\s*\*?|const|let|var)\s*([A-Za-z_$][\w$]*)/g, (match, kind, name) => {
-      exported.push(name);
-      return `${kind.trim()} ${name}`;
-    })
-    // N-96: a named default declaration stays one (the module's code may call
-    // it); any other default is an expression.
-    .replace(/export\s+default\s+(class|(?:async\s+)?function\s*\*?)\s*([A-Za-z_$][\w$]*)/g, (match, kind, name) => {
-      defaultName = name;
-      return `${kind.trim()} ${name}`;
-    })
-    .replace(/export\s+default\s+/g, 'exports.default = ')
-    .replace(/export\s+\{\s*([^}]+)\s*\}/g, (match, names) => {
-      return names.split(',').map(n => {
-        const name = n.trim().split(/\s+as\s+/);
-        return `exports.${name[name.length - 1].trim()} = ${name[0].trim()};`;
-      }).join('\n');
-    });
-  const tail = exported.map((name) => `exports.${name} = ${name};`);
-  if (defaultName) tail.push(`exports.default = ${defaultName};`);
-  return "'use strict';\n" + body + (tail.length > 0 ? `\n${tail.join('\n')}\n` : '');
-}
-
-/**
- * Relative / demo / test module specifiers blob-eval must fetch.
- * `/src/` is already in the worker bundle — do not fetch it as an entity script.
- */
-export function collectBlobScriptDeps(scriptText, scriptUrl) {
-  const deps = [];
-  const re = /(?:from|import)\s+['"]([^'"]+)['"]/g;
-  let m;
-  while ((m = re.exec(scriptText))) {
-    const spec = m[1];
-    if (
-      spec.startsWith('/src/') ||
-      spec.startsWith('http://') ||
-      spec.startsWith('https://') ||
-      spec.startsWith('blob:') ||
-      spec.startsWith('data:')
-    ) {
-      continue;
-    }
-    if (spec.startsWith('.') || spec.startsWith('/demos/') || spec.startsWith('/tests/')) {
-      try {
-        deps.push(new URL(spec, scriptUrl).href);
-      } catch {
-        /* invalid specifier */
-      }
-    }
-  }
-  return deps;
-}
-
-/** DFS post-order so imported files eval before the importer. */
-export async function expandBlobEntityScripts(entryUrls, fetchText = fetch) {
-  const ordered = [];
-  const seen = new Set();
-
-  async function visit(url) {
-    if (seen.has(url)) return;
-    seen.add(url);
-    try {
-      const response = await fetchText(url);
-      if (response && response.ok) {
-        const text = await response.text();
-        const deps = collectBlobScriptDeps(text, url);
-        for (let i = 0; i < deps.length; i++) {
-          await visit(deps[i]);
-        }
-      }
-    } catch {
-      /* loadSingleScript reports fetch failures */
-    }
-    ordered.push(url);
-  }
-
-  for (let i = 0; i < entryUrls.length; i++) {
-    await visit(entryUrls[i]);
-  }
-  return ordered;
-}
-
-/**
- * SST-3: expandBlobEntityScripts' order from texts already fetched (fetchScriptGraph's { url → text }): the same DFS
- * post-order, imported files before their importer, with no fetch. A URL with no text is a leaf, as one whose fetch
- * failed is there.
- * @param {string[]} entryUrls
- * @param {Record<string, string>} texts
- * @returns {string[]}
- */
-export function orderBlobEntityScripts(entryUrls, texts) {
-  const ordered = [];
-  const seen = new Set();
-  const visit = (url) => {
-    if (seen.has(url)) return;
-    seen.add(url);
-    const text = texts[url];
-    if (typeof text === 'string') {
-      const deps = collectBlobScriptDeps(text, url);
-      for (let i = 0; i < deps.length; i++) visit(deps[i]);
-    }
-    ordered.push(url);
-  };
-  for (let i = 0; i < entryUrls.length; i++) visit(entryUrls[i]);
-  return ordered;
-}
-
-/**
- * SST-3: a bundled scene's game scripts for its blob workers, fetched once by the page: every file of the graph at
- * the same time, each file's imports (collectBlobScriptDeps) read as soon as it arrives and fetched then. A file that
- * does not load is left out (the worker's loader reports it).
- * @param {string[]} entryUrls
- * @param {typeof fetch} [fetchText]
- * @returns {Promise<Record<string, string>>} { url → text }
- */
-export async function fetchScriptGraph(entryUrls, fetchText = fetch) {
-  const texts = {};
-  const started = new Set();
-  const fetches = [];
-  const visit = (url) => {
-    if (started.has(url)) return;
-    started.add(url);
-    fetches.push((async () => {
-      let text = null;
-      try {
-        const response = await fetchText(url);
-        if (response && response.ok) text = await response.text();
-      } catch {
-        /* loadSingleScript reports fetch failures */
-      }
-      if (text === null) return;
-      texts[url] = text;
-      const deps = collectBlobScriptDeps(text, url);
-      for (let i = 0; i < deps.length; i++) visit(deps[i]);
-    })());
-  };
-  for (let i = 0; i < entryUrls.length; i++) visit(entryUrls[i]);
-  // Each file's fetch starts its imports' (a cycle too, without waiting on itself): done when no fetch is left.
-  for (let i = 0; i < fetches.length; i++) await fetches[i];
-  return texts;
-}
-
-/**
- * Load entity scripts dynamically and register them globally
- * Unified function used by both main thread and workers
+ * Load the game's scripts (its scene, entity and shared resource modules) and register their exports on this thread's
+ * global, where the engine finds the classes by name. The page and every worker, from source or from a bundle, import()
+ * each file as the browser's module it is: its own imports are the browser's to resolve, with any module syntax. A file
+ * does not import the engine: it reads the WEED global, defined before this runs (N-657).
  *
- * @param {Array<string>} scriptsToLoad - Array of script paths to load
- * @param {Object} globalContext - Global context to register classes (window for main thread, self for workers)
- * @param {boolean} verbose - Whether to log detailed information (optional)
- * @param {Record<string, string>|null} [scriptTexts] - SST-3: the scripts' texts the page fetched (a bundled worker
- *   evaluates from them, with no fetch of its own; a script missing there is fetched as before)
- * @returns {Promise<Object>} - Object mapping class names to classes
+ * A script the page found inline (no URL of its own, inline://weed/…) comes as the text of a module (inlineWorkerModule)
+ * and is imported from a blob of it.
+ *
+ * @param {string[]} scriptsToLoad absolute URLs, imported in this order
+ * @param {object|null} [globalContext] where the exports go (window on the page, self in a worker)
+ * @param {boolean|null} [verbose] log each name (default: on the page)
+ * @param {Record<string, string>|null} [scriptTexts] { inline URL → module text }
+ * @returns {Promise<Record<string, unknown>>} every name registered
  */
 export async function loadEntityScripts(scriptsToLoad, globalContext = null, verbose = null, scriptTexts = null) {
   const loadedClasses = {};
-
-  if (!scriptsToLoad || scriptsToLoad.length === 0) {
-    return loadedClasses;
-  }
-
-  // Auto-detect context if not provided
-  if (!globalContext) {
-    globalContext = typeof window !== 'undefined' ? window : self;
-  }
-
-  // Auto-detect verbosity if not specified (verbose in main thread, quiet in workers)
-  if (verbose === null) {
-    verbose = typeof window !== 'undefined';
-  }
-
+  if (!scriptsToLoad || scriptsToLoad.length === 0) return loadedClasses;
+  if (!globalContext) globalContext = typeof window !== 'undefined' ? window : self;
+  if (verbose === null) verbose = typeof window !== 'undefined';
   const contextName = typeof window !== 'undefined' ? 'Main Thread' : 'Worker';
-  const isWorker = typeof window === 'undefined';
-
-  // Detect if we're in a Blob-based worker (bundle mode) - import() won't work
-  const isBlobWorker = isWorker && typeof self !== 'undefined' &&
-    self.location && self.location.href && self.location.href.startsWith('blob:');
-
-  if (verbose) {
-    debugWorkerLog(`📦 ${contextName}: Loading ${scriptsToLoad.length} entity scripts...`);
-  }
-
-  // Blob: DFS then retry (Function eval, missing sibling on globalThis); from the page's texts when it sent them.
-  // Module import() failures stick in the module map — retry cannot unpoison. Inline script texts are also used by
-  // non-blob workers (dev/src) when loading synthetic inline:// scripts.
-  const texts = scriptTexts || null;
-  let pendingScripts = isBlobWorker
-    ? texts
-      ? orderBlobEntityScripts(scriptsToLoad, texts)
-      : await expandBlobEntityScripts(scriptsToLoad)
-    : [...scriptsToLoad];
-
-  if (!isBlobWorker) {
-    for (const scriptPath of pendingScripts) {
-      await loadSingleScript(
-        scriptPath,
-        loadedClasses,
-        globalContext,
-        isBlobWorker,
-        contextName,
-        verbose
-      );
-    }
-  } else {
-    const maxPasses = 8;
-    let pass = 0;
-
-    while (pendingScripts.length > 0 && pass < maxPasses) {
-      pass++;
-      const failedScripts = [];
-
-      for (const scriptPath of pendingScripts) {
-        const success = await loadSingleScript(
-          scriptPath,
-          loadedClasses,
-          globalContext,
-          isBlobWorker,
-          contextName,
-          verbose,
-          texts
-        );
-        if (!success) {
-          failedScripts.push(scriptPath);
-        }
-      }
-
-      if (failedScripts.length === pendingScripts.length) {
-        if (verbose) {
-          console.warn(
-            `⚠️ ${contextName}: Could not load ${failedScripts.length} scripts after ${pass} passes`
-          );
-        }
-        break;
-      }
-
-      pendingScripts = failedScripts;
+  for (let i = 0; i < scriptsToLoad.length; i++) {
+    const scriptPath = scriptsToLoad[i];
+    const text = scriptTexts !== null ? scriptTexts[scriptPath] : undefined;
+    const names = await importGameScript(scriptPath, text, contextName);
+    for (const key of Object.keys(names)) {
+      globalContext[key] = names[key];
+      loadedClasses[key] = names[key];
+      if (verbose) debugWorkerLog(`  ✓ Registered ${key} from ${scriptPath}`);
     }
   }
-
-  if (verbose) {
-    debugWorkerLog(
-      `✅ ${contextName}: Loaded ${Object.keys(loadedClasses).length} entity classes globally`
-    );
-  }
-
+  if (verbose) debugWorkerLog(`✅ ${contextName}: Loaded ${Object.keys(loadedClasses).length} entity classes globally`);
   return loadedClasses;
 }
 
 /**
- * Scripts a bundled (blob) worker evaluated, by URL, as first loaded. Hot swap
- * pairs a changed script's new classes with these running ones.
- * @type {Map<string, object>}
- */
-export const blobModules = new Map();
-
-/** The parameters of a bundled worker's module body, in the order evaluateBlobModule passes their values. */
-export const BLOB_WRAPPER_PARAMS = Object.freeze([
-  'exports', 'WEED',
-  'GameObject', 'Component', 'SharedResource', 'FSM', 'FSMState', 'Transform', 'RigidBody', 'Collider',
-  'SpriteRenderer', 'ShadowCaster', 'LightEmitter', 'FlashComponent',
-  'DecorationComponent', 'ParticleEmitter', 'DecorationPool', 'Flash', 'Box2d', 'Decal', 'Query', 'LiquidFun', 'Decoration', 'Mouse', 'Camera',
-  'NavGrid', 'Ray', 'ShapeType', 'rng', 'randomColor', 'distanceSq2D', 'getDirectionFromAngle', 'getDirection8FromVector',
-  'containerRadius', 'SpriteSheetRegistry', 'Keyboard', 'SoundManager',
-  'CollisionListener', 'CameraInOutListener', 'JointBreakListener', 'Grab',
-  'BLEND_MODES', 'DEFAULT_LAYERS', 'DECAL_STAMPS_BLEND_MODE',
-  'DEBUG_FLAGS', 'DEBUG_SELECTED_ENTITY_OFFSET', '__blobDefault',
-]);
-
-/** A blob module's default import: the default export of the module at `url`, once that module has run (N-96). */
-function blobDefault(url) {
-  const module = blobModules.get(url);
-  if (module === undefined || !('default' in module)) throw new Error(`blob-dep ${url}`);
-  return module.default;
-}
-
-const LIVE_NAME_SKIP = new Set(['window', 'self', 'globalThis', 'exports', 'arguments', 'eval']);
-
-/** Each name a line of the script declares (class, function, var, let, const), indented or not (an inline script is). */
-function collectDeclaredNames(text) {
-  const names = new Set();
-  const re = /^[ \t]*(?:class|function)\s+([A-Za-z_$][\w$]*)\b|^[ \t]*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\b/gm;
-  let m;
-  while ((m = re.exec(text))) {
-    const name = m[1] || m[2];
-    if (name && !LIVE_NAME_SKIP.has(name)) names.add(name);
-  }
-  return [...names];
-}
-
-/**
- * A getter on exports per declared name, put in front of the script: the loader reads the names when the wrapper
- * returns, which is before the end when a top-level await suspends the script (a tail would not have run yet). A later
- * `exports.X = X` (the module's own export) replaces the getter. No eval: a nested function calling eval made the hot
- * methods of every class the script declares slower (+12 to +16 % in a Node microbench); the getters cost nothing there.
- */
-function liveNamesPrologue(names) {
-  let s = '';
-  for (let i = 0; i < names.length; i++) {
-    const n = names[i];
-    s +=
-      `Object.defineProperty(exports,'${n}',{configurable:true,enumerable:true,` +
-      `get:function(){try{return ${n};}catch(e){return undefined;}},` +
-      `set:function(v){Object.defineProperty(exports,'${n}',{value:v,writable:true,enumerable:true,configurable:true});}});\n`;
-  }
-  return s;
-}
-
-/** The getters' values as plain properties; a name with none (a nested function's local, or after an await) goes. */
-function settleLiveNames(exports, names) {
-  for (let i = 0; i < names.length; i++) {
-    const d = Object.getOwnPropertyDescriptor(exports, names[i]);
-    if (!d || !d.get) continue;
-    const v = exports[names[i]];
-    if (v === undefined) delete exports[names[i]];
-    else Object.defineProperty(exports, names[i], { value: v, writable: true, enumerable: true, configurable: true });
-  }
-}
-
-/**
- * Evaluate a scene or entity script in a bundled (blob) worker, which cannot
- * import(): rewrite it as a function body and run it with the engine names.
- * Registers nothing; returns its exports.
- * @param {string} scriptText
+ * One game script's exports: import() of its URL, or of a blob of an inline script's module text (whose classes come
+ * as INLINE_CLASSES_EXPORT). A file that does not load stops the scene with its URL and why.
  * @param {string} scriptPath
- * @param {object} globalContext the worker global (self)
- * @returns {object} exports
+ * @param {string|undefined} inlineText
+ * @param {string} contextName
+ * @returns {Promise<Record<string, unknown>>}
  */
-export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
-  const exports = {};
-  const esModule = isEsModuleScript(scriptText);
-  // Every declared name is live from the start (an inline module exports nothing; the transform's own exports come
-  // at the end, after any top-level await).
-  let names;
-  let body;
-  if (esModule) {
-    // The transform keeps 'use strict' first.
-    const STRICT = "'use strict';\n";
-    const transformed = transformBlobScript(scriptText, scriptPath);
-    names = collectDeclaredNames(transformed);
-    body = STRICT + liveNamesPrologue(names) + transformed.slice(STRICT.length);
-  } else {
-    names = collectDeclaredNames(scriptText);
-    // `const { Scene, GameObject } = WEED` (the guide's line) repeats wrapper parameters: as a var it may.
-    body =
-      `var window = globalContext.window || globalContext;\n` +
-      `var self = globalContext.self || globalContext;\n` +
-      `var globalThis = globalContext.globalThis || globalContext;\n` +
-      liveNamesPrologue(names) +
-      scriptText.replace(BLOB_WEED_DESTRUCTURE, 'var$1');
-  }
-  const inWorker = typeof window === 'undefined';
-  // A top-level await (an inline module's `await game.loadScene(…)`, with or without an import or export) needs an
-  // async function; the loader reads the names where it stops.
-  const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
-  if (topLevelAwait) body = `return (async function(){\n${body}\n})();`;
-
-  // Build the wrapper with WEED globals as function parameters, for
-  // scripts that use engine names without destructuring them.
-  let wrapper;
-  try {
-    // A module may declare a globalContext of its own, so only a classic script's body has the parameter.
-    wrapper = esModule
-      ? new Function(...BLOB_WRAPPER_PARAMS, body)
-      : new Function(...BLOB_WRAPPER_PARAMS, 'globalContext', body);
-  } catch (compileError) {
-    // N-96: a syntax the transform left (it was `export default`) failed here, outside the evaluation's report, and
-    // the loader's retries are quiet in workers: the first sign was an importer's "X is not defined".
-    console.error(`  ✗ Error compiling ${scriptPath} for a bundled worker:`, compileError);
-    throw compileError;
-  }
-
-  // Workers set self.WEED (workerWeed.js) and the same names on self.
-  const g = globalContext; // shorthand for getting classes
-  const baseWeed = g.WEED || g;
-  const stubGameEngine = inWorker
-    ? class GameEngine { constructor() {} async loadScene() { return false; } destroy() {} }
-    : null;
-  const WEED = inWorker && baseWeed !== g ? { ...baseWeed, GameEngine: stubGameEngine } : baseWeed;
-  const e = WEED.enums || {};
-  const prevGameEngine = g.GameEngine;
-  if (inWorker) {
-    g.GameEngine = stubGameEngine;
-  }
-
-  let rest = null;
-  try {
-    rest = wrapper(
-      exports, WEED,
-      g.GameObject || WEED.GameObject,
-      g.Component || WEED.Component,
-      g.SharedResource || WEED.SharedResource,
-      g.FSM || WEED.FSM,
-      g.FSMState || WEED.FSMState,
-      g.Transform || WEED.Transform,
-      g.RigidBody || WEED.RigidBody,
-      g.Collider || WEED.Collider,
-      g.SpriteRenderer || WEED.SpriteRenderer,
-      g.ShadowCaster || WEED.ShadowCaster,
-      g.LightEmitter || WEED.LightEmitter,
-      g.FlashComponent || WEED.FlashComponent,
-      g.DecorationComponent || WEED.DecorationComponent,
-      g.ParticleEmitter || WEED.ParticleEmitter,
-      g.DecorationPool || WEED.DecorationPool,
-      g.Flash || WEED.Flash,
-      g.Box2d || WEED.Box2d,
-      g.Decal || WEED.Decal,
-      g.Query || WEED.Query,
-      g.LiquidFun || WEED.LiquidFun,
-      g.Decoration || WEED.Decoration,
-      g.Mouse || WEED.Mouse,
-      g.Camera || WEED.Camera,
-      g.NavGrid || WEED.NavGrid,
-      g.Ray || WEED.Ray,
-      g.ShapeType || e.ShapeType,
-      g.rng || WEED.rng,
-      g.randomColor || WEED.randomColor,
-      g.distanceSq2D || WEED.distanceSq2D,
-      g.getDirectionFromAngle || WEED.getDirectionFromAngle,
-      g.getDirection8FromVector || WEED.getDirection8FromVector,
-      g.containerRadius || WEED.containerRadius,
-      g.SpriteSheetRegistry || WEED.SpriteSheetRegistry,
-      g.Keyboard || WEED.Keyboard,
-      g.SoundManager || WEED.SoundManager,
-      g.CollisionListener || WEED.CollisionListener,
-      g.CameraInOutListener || WEED.CameraInOutListener,
-      g.JointBreakListener || WEED.JointBreakListener,
-      g.Grab || WEED.Grab,
-      e.BLEND_MODES,
-      e.DEFAULT_LAYERS,
-      e.DECAL_STAMPS_BLEND_MODE,
-      e.DEBUG_FLAGS,
-      e.DEBUG_SELECTED_ENTITY_OFFSET,
-      blobDefault,
-      globalContext,
-    );
-  } catch (evalError) {
-    console.error(`  ✗ Error evaluating ${scriptPath}:`, evalError);
-    console.error('First 500 chars of the script:', scriptText.substring(0, 500));
-    throw evalError;
-  } finally {
-    if (inWorker) {
-      g.GameEngine = prevGameEngine;
+async function importGameScript(scriptPath, inlineText, contextName) {
+  if (typeof inlineText === 'string') {
+    const url = URL.createObjectURL(new Blob([inlineText], { type: 'text/javascript' }));
+    try {
+      const module = await nativeImport(url);
+      return module[INLINE_CLASSES_EXPORT] || {};
+    } catch (error) {
+      throw new Error(
+        `WeedJS: the inline scene script (${scriptPath}) does not load in a worker: ${error?.message || error}. An inline ` +
+          'script cannot import (a worker has no page URL to resolve from): it reads the WEED global, so load the engine in ' +
+          'an earlier <script>, or give the classes a file of their own (scriptUrl).',
+        { cause: error },
+      );
+    } finally {
+      URL.revokeObjectURL(url);
     }
   }
-  if (topLevelAwait && rest && typeof rest.then === 'function') {
-    // What runs after the await is the page's (its DOM, its UI): in a worker it may throw, and the names are read.
-    rest.catch((error) => console.warn(`WeedJS: ${scriptPath} after its top-level await, in a worker:`, error));
+  if (isInlineScriptUrl(scriptPath)) throw new Error(`WeedJS: the text of ${scriptPath} did not reach this thread`);
+  try {
+    return await nativeImport(scriptPath);
+  } catch (error) {
+    const unresolved = contextName === 'Worker' ? unresolvedImportText(error, scriptPath) : null;
+    throw new Error(unresolved || `WeedJS: ${scriptPath} does not load (${contextName}): ${error?.message || error}`, { cause: error });
   }
-  settleLiveNames(exports, names);
-  // A classic script's names on globalContext too: the next classic script reads them as globals.
-  if (!esModule) for (const [k, v] of Object.entries(exports)) globalContext[k] = v;
-  return exports;
 }
 
 /**
@@ -1916,76 +1415,6 @@ export function unresolvedImportText(error, scriptPath) {
     'map. A scene or entity file does not import the engine; every worker defines WEED, so take the names from it ' +
     '(const { Scene, GameObject } = WEED), as docs/guide/FIRST_GAME.md does.'
   );
-}
-
-async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlobWorker, contextName, verbose, texts = null) {
-  try {
-    let module;
-    const inlineText = texts !== null ? texts[scriptPath] : undefined;
-    const canEvalText = isBlobWorker || typeof inlineText === 'string' || String(scriptPath).startsWith('inline://weed/');
-
-    if (canEvalText) {
-      // Blob workers can't import(); inline/classic scripts are provided as text.
-      let scriptText = inlineText;
-      if (typeof scriptText !== 'string') {
-        if (String(scriptPath).startsWith('inline://weed/')) {
-          throw new Error(`Inline script text missing for ${scriptPath}`);
-        }
-        const response = await fetch(scriptPath);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        scriptText = await response.text();
-      }
-
-      module = evaluateBlobModule(scriptText, scriptPath, globalContext);
-      if (isBlobWorker || String(scriptPath).startsWith('inline://weed/') || String(scriptPath).startsWith('blob:')) {
-        blobModules.set(scriptPath, module);
-      }
-    } else {
-      // Standard dynamic import for module-based workers and main thread
-      try {
-        module = await nativeImport(scriptPath);
-      } catch (importError) {
-        // Fallback for classic scripts (no ESM export/import): fetch + eval.
-        let scriptText = null;
-        try {
-          const response = await fetch(scriptPath);
-          if (response && response.ok) scriptText = await response.text();
-        } catch {
-          /* ignore */
-        }
-        if (typeof scriptText === 'string' && !isEsModuleScript(scriptText)) {
-          module = evaluateBlobModule(scriptText, scriptPath, globalContext);
-        } else {
-          throw importError;
-        }
-      }
-    }
-
-    // Make the exported class(es) available globally
-    Object.keys(module).forEach((key) => {
-      globalContext[key] = module[key];
-      loadedClasses[key] = module[key];
-      if (verbose) {
-        debugWorkerLog(`  ✓ Registered ${key} from ${scriptPath}`);
-      }
-    });
-    return true; // Success
-  } catch (error) {
-    if (isBlobWorker) {
-      if (verbose) {
-        console.warn(`  ⏳ ${contextName}: Deferred ${scriptPath} (dependency not ready)`);
-      }
-      return false;
-    }
-    // DX-GUARDS C10: an import a worker cannot resolve stops the load with what to do, instead of the later
-    // "entity classes not loaded".
-    const unresolved = contextName === 'Worker' ? unresolvedImportText(error, scriptPath) : null;
-    if (unresolved) throw new Error(unresolved);
-    console.error(`${contextName}: failed to load ${scriptPath}`, error);
-    return false;
-  }
 }
 
 // ============================================================================

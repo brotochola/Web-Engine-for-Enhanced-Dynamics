@@ -66,7 +66,7 @@ A few mistakes are not warned about: the engine does the right thing instead. Th
 | Mistake | What happened | What the engine says |
 | --- | --- | --- |
 | A wrong asset URL | A spritesheet's 404 page was parsed as JSON ("Unexpected token '<'"); an image failed with no URL; a sound failed to decode | An error with the URL and the HTTP status. A 200 that is not JSON (a dev server answering a missing file with its index page) says how the body starts. |
-| A scene or entity file that imports the engine (`import WEED from '@weed.js/engine'`), from source | Each worker failed to resolve it (workers do not see the page's import map), then said "entity classes not loaded" | That the file imports what a worker cannot resolve, and to take the names from `WEED`, which every worker defines (as [FIRST_GAME.md](./FIRST_GAME.md) does). With the bundle, the workers rewrite such imports and the file loads. |
+| A scene or entity file that imports the engine (`import WEED from '@weed.js/engine'`) | Each worker failed to resolve it (workers do not see the page's import map), then said "entity classes not loaded" | That the file imports what a worker cannot resolve, and to take the names from `WEED`, which every worker defines (as [FIRST_GAME.md](./FIRST_GAME.md) does). From source or from a bundle, a game file never imports the engine: every thread imports it as the module it is. |
 | A scene file that imports the engine from another URL than the page | A second copy of the engine: "Scene module has no Scene export" | That the scene extends a `Scene` from another copy of the engine. |
 
 ## Fixed instead

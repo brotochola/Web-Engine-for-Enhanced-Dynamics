@@ -1,5 +1,5 @@
-// DX-GUARDS C10: a scene file that imports the engine. With the bundle, the workers rewrite the import and it works.
-// From source, the page resolves '@weed.js/engine' through its import map and each worker could not: the worker
+// DX-GUARDS C10: a scene file that imports the engine, which no game file does (N-657: it reads the WEED global).
+// The page resolves '@weed.js/engine' through its import map and each worker could not: the worker
 // logged the import error, then threw "entity classes not loaded: X. Pass the scene module URL to loadScene()", and
 // loadScene never settled. A scene that imports the engine from another URL than the page holds a second copy of
 // it: the page read "Scene module has no Scene export". Both now say what happened (checked in Chromium too).

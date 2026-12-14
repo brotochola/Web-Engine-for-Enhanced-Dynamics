@@ -1,9 +1,35 @@
 // Scene module URL + worker class bind.
-// Workers import() one scene file; ESM loads the entity graph.
-// Optional per-class scriptUrl is leftover / blob escape hatch.
+// The page and every worker import() the scene file; the browser loads the entity graph it imports.
+// Optional per-class scriptUrl: a class whose file the scene's graph does not reach.
 
 // Webpack turns import() into a stub that only knows bundled module ids.
 export const nativeImport = new Function('specifier', 'return import(specifier)');
+
+/** The export of an inline scene script's worker module (inlineWorkerModule) that holds the classes it declares. */
+export const INLINE_CLASSES_EXPORT = '__weedInlineClasses';
+
+/**
+ * An inline scene script (a page's <script> that declares the scene, found by inferInlineSceneScript) as the module a
+ * worker imports from a blob of it (N-657): the script's own text, then one export with the classes the workers need,
+ * each read where the script declared it. A name the script does not declare is left out. The script's page-only
+ * start (`new GameEngine()`, `loadScene`) meets a GameEngine that does nothing: a worker has none.
+ * @param {string} text the script's text, classic or module
+ * @param {string[]} names the classes the workers need from it (sceneClassesWithoutScript)
+ * @returns {string}
+ */
+export function inlineWorkerModule(text, names) {
+  const reads = names.map((name) => `  try { classes.${name} = ${name}; } catch {}`);
+  return [
+    'const WEED = { ...globalThis.WEED, GameEngine: class GameEngine { async loadScene() { return false; } destroy() {} } };',
+    text,
+    `export const ${INLINE_CLASSES_EXPORT} = (() => {`,
+    '  const classes = {};',
+    ...reads,
+    '  return classes;',
+    '})();',
+    '',
+  ].join('\n');
+}
 
 export function toAbsoluteScriptUrl(path, origin = '') {
   if (!path) return path;
@@ -146,7 +172,6 @@ export function collectSceneWorkerScriptUrls(registeredClasses, origin = '') {
   // Module workers import() this list as entries. Auto-registered parents
   // (count 0) first poisons cyclic ESM (Lootable → Drop → MySoldier → Person).
   // Pooled types first; parent scripts load later as cache hits onto self.
-  // Blob workers ignore this order (expandBlobEntityScripts DFS).
   const ordered = (registeredClasses || []).slice().sort((a, b) => {
     const ac = a.count > 0 ? 1 : 0;
     const bc = b.count > 0 ? 1 : 0;
@@ -254,32 +279,6 @@ export async function inferSceneScriptUrl(SceneClass, opts = {}) {
 }
 
 /**
- * A classic scene script (no import or export) reads its entity and shared resource classes as globals, so the workers
- * need their files too: each such class with no scriptUrl gets the page script that declares it. An ES module scene
- * imports them and its workers load them through its graph, so it is left alone. Each page script is fetched once.
- * @param {Function} SceneClass
- * @param {string} sceneScriptUrl
- * @param {{ fetch?: typeof fetch, getEntries?: () => { name: string }[], origin?: string }} [opts]
- */
-export async function inferClassicSceneClassUrls(SceneClass, sceneScriptUrl, opts = {}) {
-  const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : null);
-  if (!fetchFn || !sceneScriptUrl) return;
-  const classes = sceneClassesWithoutScript(SceneClass);
-  if (classes.length === 0) return;
-  const sceneText = await fetchTextOrNull(fetchFn, sceneScriptUrl);
-  if (sceneText === null || isEsModuleScript(sceneText)) return;
-
-  const urls = pageScriptUrls(opts);
-  const texts = await Promise.all(urls.map((url) => fetchTextOrNull(fetchFn, url)));
-  for (let c = 0; c < classes.length; c++) {
-    const re = classDeclarationRe(classes[c].name);
-    const matches = urls.filter((url, i) => texts[i] !== null && re.test(texts[i]));
-    const url = pickDeclaringUrl(classes[c].name, matches);
-    if (url) classes[c].scriptUrl = url;
-  }
-}
-
-/**
  * The scene's entity and shared resource classes with no scriptUrl: the ones a worker cannot load by a file of their
  * own. None: the workers need no inline scene script (they never need the scene class itself).
  * @param {Function} SceneClass
@@ -295,11 +294,6 @@ export function sceneClassesWithoutScript(SceneClass) {
     }
   }
   return classes;
-}
-
-/** True when a script is an ES module: a line starts with an import or export statement. */
-export function isEsModuleScript(text) {
-  return /^\s*(?:import|export)\b/m.test(text);
 }
 
 /** The same-origin scripts the page has loaded (resource timing), each once. */
@@ -361,7 +355,7 @@ export function isInlineScriptUrl(url) {
 /**
  * Find an inline <script> that declares SceneClass (and usually its entities).
  * Used for single-file/no-build DX: workers can't import inline code by URL, so
- * we capture the text and send it through the scriptTexts/eval path.
+ * the page sends its text (inlineWorkerModule) and each worker imports a blob of it.
  * @param {Function} SceneClass
  * @param {{ document?: Document }} [opts]
  * @returns {{ url: string, text: string, mode: 'classic'|'module' }|null}

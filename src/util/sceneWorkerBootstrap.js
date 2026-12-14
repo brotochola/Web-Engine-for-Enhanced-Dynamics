@@ -1,6 +1,6 @@
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
-import { fetchScriptGraph, getPortTransferables, postWorkerInitMessage } from './utils.js';
+import { getPortTransferables, postWorkerInitMessage } from './utils.js';
 import { Messages } from '../core/messages.js';
 import { createCustomWorkerPorts, customPortsOf, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { debugWorkerLog } from './debugLog.js';
@@ -16,7 +16,7 @@ import { TileMap } from '../core/tileMap.js';
 import { NavGrid } from '../core/navGrid.js';
 import { SoundManager } from '../core/soundManager.js';
 import { SharedResource } from '../core/sharedResource.js';
-import { bootScriptsToLoad, collectWorkerScriptsToLoad, isInlineScriptUrl } from './sceneScript.js';
+import { bootScriptsToLoad, collectWorkerScriptsToLoad } from './sceneScript.js';
 import { frameClockSlot } from './frameClock.js';
 import { loadMark } from './loadMarks.js';
 import { GameObject } from '../core/gameObject.js';
@@ -974,20 +974,10 @@ export async function placeKeyedSunPool(scene) {
 export async function bootSceneWorkers(scene) {
   const pageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const scriptsToLoad = bootScriptsToLoad(scene, pageOrigin);
-  // SST-3: a bundle's workers are blobs, which cannot import(): the page fetches the scripts' graph once, every file at
-  // once while the embedded sources inflate, and each worker evaluates from those texts. Source builds import().
-  const blobWorkers = typeof window !== 'undefined' && window.WEED?.BUNDLE_MODE && window.WEED?.WorkerSources;
-  const inlineScriptTexts = scene._inlineScriptTexts || null;
-  const fetchableScripts = scriptsToLoad.filter((url) => !isInlineScriptUrl(url));
-  const [{ useInlineWorkers, cacheBust }, fetchedTexts] = await Promise.all([
-    workerMode(),
-    blobWorkers && fetchableScripts.length > 0 ? fetchScriptGraph(fetchableScripts) : null,
-  ]);
-  const scriptTexts =
-    fetchedTexts || inlineScriptTexts
-      ? { ...(fetchedTexts || {}), ...(inlineScriptTexts || {}) }
-      : null;
-  if (fetchedTexts) loadMark('scripts fetched');
+  // Every worker import()s the game's scripts by URL, a bundle's too (N-657); an inline scene script has no URL, so its
+  // module text goes with the boot message.
+  const scriptTexts = scene._inlineScriptTexts || null;
+  const { useInlineWorkers, cacheBust } = await workerMode();
   if (useInlineWorkers) debugWorkerLog('[Scene] Using inline workers (single-file bundle mode)');
   const makeWorker = createSceneWorkerFactory(useInlineWorkers, cacheBust);
   // SST-9: the workers the last scene left in the engine's pool (GameEngine keepWorkers) first; the rest are made.

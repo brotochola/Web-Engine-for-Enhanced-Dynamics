@@ -135,9 +135,13 @@ Module scripts are always fetched with CORS, and jsDelivr allows any origin, so 
 ## A Content-Security-Policy
 
 Most games set none. If yours does, its `script-src` (the page's, and the one the engine's worker scripts are served
-with) must allow `'unsafe-eval'`: the engine compiles a few small functions at run time (each worker's import of the
-scene's module, the field accessors of every component) and compiles its WebAssembly, which `'unsafe-eval'` also
-allows. Without it the engine does not start.
+with) must allow `'unsafe-eval'`: the engine compiles a few small functions at run time (each thread's import of the
+game's modules, the field accessors of every component) and compiles its WebAssembly, which `'unsafe-eval'` also
+allows. Without it the engine does not start. A scene declared in an inline `<script>` reaches the workers as a
+`blob:` module, so that page's `script-src` also allows `blob:`.
+
+The page and every worker import your scene and entity files as ES modules, so the server sends them with a JavaScript
+type (`text/javascript`; every static host does for `.js`).
 
 ## The player's GPU
 

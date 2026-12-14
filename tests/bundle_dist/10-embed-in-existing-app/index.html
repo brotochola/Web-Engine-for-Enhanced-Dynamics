@@ -29,8 +29,9 @@
     </div>
 
     <script src="../../../dist/weed.prod.bundle.min.js"></script>
-    <script src="./entities.js"></script>
-    <script>
+    <script type="module">
+      import { Ball } from './entities.js';
+
       const { GameEngine, Scene } = WEED;
 
       class MyScene extends Scene {
@@ -44,7 +45,8 @@
         container: document.getElementById('game-container'),
         autoResize: true,
       });
-      game.loadScene(MyScene, { scriptUrl: Ball.scriptUrl });
+      // The workers import the entity file; the scene is this page's own.
+      game.loadScene(MyScene, { scriptUrl: new URL('./entities.js', import.meta.url).href });
 
       document.getElementById('spawn').addEventListener('click', () => {
         Ball.spawn({ x: 100 + Math.random() * 400, y: 50 });

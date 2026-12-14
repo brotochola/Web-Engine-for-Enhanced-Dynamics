@@ -79,6 +79,39 @@ export function hotModuleUrl(url, version) {
   return `${url}${url.includes('?') ? '&' : '?'}weedHot=${version}`;
 }
 
+/** Resource records a thread keeps: the default 250 fills with an engine run from its sources (~160 files). */
+const SCRIPT_RECORDS = 4096;
+
+/** Keep this thread's record of every file it fetches, so a swap can tell the game's scripts. Call before they load. */
+export function keepScriptRecords() {
+  if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
+    performance.setResourceTimingBufferSize(SCRIPT_RECORDS);
+  }
+}
+
+/**
+ * The URL this thread loaded a file under, its query included, from the thread's own record of what it fetched
+ * (resource timing). Game files never import the engine, so nothing parses imports: the browser's record decides.
+ * @param {string} url the file's URL, without a query
+ * @param {string|null} [known] a URL the thread loaded that may be this file (the scene's, which may carry a query)
+ * @returns {string|null} null: this thread never loaded it
+ */
+export function loadedScriptUrl(url, known = null) {
+  const file = withoutQuery(url);
+  if (typeof known === 'string' && withoutQuery(known) === file) return known;
+  if (typeof performance === 'undefined') return null;
+  const records = performance.getEntriesByType('resource');
+  for (let i = 0; i < records.length; i++) {
+    if (withoutQuery(records[i].name) === file) return records[i].name;
+  }
+  return null;
+}
+
+function withoutQuery(url) {
+  const cut = url.search(/[?#]/);
+  return cut < 0 ? url : url.slice(0, cut);
+}
+
 function isClass(value) {
   return typeof value === 'function' && /^class[\s{]/.test(Function.prototype.toString.call(value));
 }

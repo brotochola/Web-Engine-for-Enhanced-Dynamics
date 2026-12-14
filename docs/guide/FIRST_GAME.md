@@ -34,6 +34,8 @@ const { Scene, GameObject, Component, RigidBody, Collider, SpriteRenderer, Colli
 const { Keyboard, Camera, Tween, Transform, ShapeType, PARTICLE_EASE } = WEED;
 ```
 
+Every thread imports the file as the ES module it is, so it may import your other files (`import { Coin } from './coin.js'`), never the engine. A linter that calls `WEED` undefined takes it as a global: in ESLint, `languageOptions: { globals: { WEED: 'readonly' } }`; in TypeScript, the package's `types/weed.d.ts`.
+
 ```js
 export class CoinRushScene extends Scene {
   static config = {

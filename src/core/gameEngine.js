@@ -18,8 +18,8 @@ import {
 } from '../util/crossOriginIsolation.js';
 import {
   ensureResourceTimingBuffer,
-  inferClassicSceneClassUrls,
   inferInlineSceneScript,
+  inlineWorkerModule,
   inferSceneScriptUrl,
   isSceneClass,
   pickSceneClass,
@@ -499,12 +499,6 @@ class GameEngine {
         SceneClass.scriptUrl = sceneScriptUrl;
       }
 
-      // A classic scene script reads its entities as globals: their files are found among the page's scripts. A module
-      // URL was imported as an ES module, whose workers get the entities through its imports.
-      if (sceneScriptUrl && !inlineScript && typeof source !== 'string') {
-        await inferClassicSceneClassUrls(SceneClass, sceneScriptUrl);
-      }
-
       // A hot reload of this very scene: restore what was running (once).
       let hotRestore = false;
       if (this.debugEnabled && !options.restorePayload && !options.restoreSlot) {
@@ -560,7 +554,10 @@ class GameEngine {
       // Not onKeyDown: a key held since the last scene is down, not pressed.
       for (const key of this._heldKeys.values()) this.currentScene.keyboard[key] = true;
       this.currentScene.sceneScriptUrl = sceneScriptUrl;
-      this.currentScene._inlineScriptTexts = inlineScript ? { [inlineScript.url]: inlineScript.text } : null;
+      // N-657: the workers import the inline script as a module of their own, which names the classes they need.
+      this.currentScene._inlineScriptTexts = inlineScript
+        ? { [inlineScript.url]: inlineWorkerModule(inlineScript.text, sceneClassesWithoutScript(SceneClass).map((C) => C.name)) }
+        : null;
       this.currentScene.data = options.data === undefined ? null : options.data;
       if (typeof options.onProgress === 'function') this.currentScene._onProgressOption = options.onProgress;
       if (restorePayload) {

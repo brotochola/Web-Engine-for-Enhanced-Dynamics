@@ -4,6 +4,12 @@ export function hotModuleUrl(url, version) {
   return `${url}${url.includes('?') ? '&' : '?'}weedHot=${version}`;
 }
 
+export function keepScriptRecords() {}
+
+export function loadedScriptUrl() {
+  return null;
+}
+
 export function swapModule() {
   return { swapped: [], reload: 'hot swap is off in production builds' };
 }
