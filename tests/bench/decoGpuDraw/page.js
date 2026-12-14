@@ -518,6 +518,9 @@ async function copyCasesGl(fields, { instances, zoom, samples }) {
   const prog = program(gl, copyVert(fields.m.DECO_POSE_GLSL));
   gl.useProgram(prog);
   const atlas = await loadAtlas(gl);
+  // The atlas went up premultiplied; the copy's words must go up as they are (Chrome's renderer crashes premultiplying
+  // an RGBA_INTEGER upload).
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   const u = (n) => gl.getUniformLocation(prog, n);
   gl.uniform4fv(u('uTexRect'), atlas.rects);
   gl.uniform2fv(u('uTexSize'), atlas.sizes);
@@ -704,11 +707,11 @@ window.__DECO_GPU__ = {
     };
   },
   /** DX-GPUDECO: world rows against attached rows from the engine's copy, on WebGL2 and WebGPU. */
-  async runCopy({ instances = 100000, perParent = 8, zoom = 0.25, samples = 9 }) {
+  async runCopy({ instances = 100000, perParent = 8, zoom = 0.25, samples = 9, backends = ['webgl', 'webgpu'] }) {
     const fields = await copyFields(instances, perParent, zoom);
     const opts = { instances, zoom, samples };
-    const webgl = await copyCasesGl(fields, opts);
-    const webgpu = await copyCasesGpu(fields, opts);
+    const webgl = backends.includes('webgl') ? await copyCasesGl(fields, opts) : null;
+    const webgpu = backends.includes('webgpu') ? await copyCasesGpu(fields, opts) : null;
     return { instances, perParent, zoom, canvas: [CANVAS_W, CANVAS_H], copyMB: +(fields.world.u.byteLength / 1048576).toFixed(1), webgl, webgpu };
   },
 };
