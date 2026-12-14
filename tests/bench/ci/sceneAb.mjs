@@ -7,7 +7,7 @@
  * workers already share them.
  *
  *   node tests/bench/ci/sceneAb.mjs --a <rev> --b <rev> [--pairs 3] [--scenes predator,boids | --set all] [--query k=v&k=v] [--mode shell] [--draw] [--channel chrome]
- *     [--bundle weed.prod.bundle.esm.min.js [--bundle-side a|b]]
+ *     [--bundle weed.prod.bundle.esm.min.js [--bundle-side a|b]] [--profile]
  *     [--warmup-ms 6000] [--duration-ms 8000] [--shard 1/2] --output file.json
  *
  * A pair is one observation of a worker's time: ln(B / A). What a scene draws, the GPU's time and the frames on the screen
@@ -17,6 +17,8 @@
  * worker that ran a few, cold, has no time to read. --bundle <file>: each side runs its own revision's dist/<file> (what
  * it shipped) instead of its sources, its rows named <scene>@bundle (N-172: a bundle's build can cost what its sources do
  * not); with --bundle-side, that side alone (rows <scene>@bundle-a or -b), so one revision's bundle runs against its sources.
+ * --profile: each run under Chrome's CPU profiler, its threads' hottest functions in the run's `profile` (the profiler's
+ * cost is in its times too, the same on both sides).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -60,7 +62,8 @@ export function runScene(root, scene, o, out) {
   const argv = [path.join(repoRoot, 'tests/bench/runIntegratedWorkerBenchmark.mjs'), '--src', '--root', root, ...(o.draw ? [] : ['--no-draw']),
     '--channel', o.channel ?? 'chromium', ...(o.mode === 'window' ? ['--headed'] : o.mode === 'headless' ? ['--new-headless'] : []),
     '--no-collect-detailed-stats', '--scene', scene.path, '--scene-export', scene.exportName,
-    '--warmup-ms', String(o.warmupMs), '--duration-ms', String(o.durationMs), '--output', out, ...(scene.query ? ['--query', scene.query] : [])];
+    '--warmup-ms', String(o.warmupMs), '--duration-ms', String(o.durationMs), '--output', out, ...(scene.query ? ['--query', scene.query] : []),
+    ...(o.profile ? ['--trace-cpu'] : [])];
   const virtual = o.mode === 'window' && process.platform === 'linux' && !process.env.DISPLAY;
   const command = virtual ? 'xvfb-run' : process.execPath;
   const full = virtual ? ['-a', '--server-args=-screen 0 2048x1280x24', process.execPath, ...argv] : argv;
@@ -78,7 +81,29 @@ export function runScene(root, scene, o, out) {
     if (v > 0) ms[kind] = +v.toPrecision(5);
     if (m[`${kind}_FRAMES`] > 0) frames[kind] = m[`${kind}_FRAMES`];
   }
-  return { ms, frames, entities: m.VISIBLE_ENTITIES ?? null, queue: m.RENDER_QUEUE_SIZE ?? null, particles: m.VISIBLE_PARTICLES ?? null };
+  const got = { ms, frames, entities: m.VISIBLE_ENTITIES ?? null, queue: m.RENDER_QUEUE_SIZE ?? null, particles: m.VISIBLE_PARTICLES ?? null };
+  if (o.profile) got.profile = profileOf(path.join(path.dirname(out), 'engine_trace.json'), o.warmupMs);
+  return got;
+}
+
+/**
+ * --profile: the run's CPU trace summed up per thread after the warm-up (summarizeChromeCpuTrace.mjs): each thread's busy
+ * ms a second and its 20 hottest functions by self ms. The trace itself is deleted: it weighs tens of MB.
+ */
+export function profileOf(trace, warmupMs) {
+  if (!fs.existsSync(trace)) return { error: 'no trace' };
+  const dir = path.join(path.dirname(trace), 'profile');
+  const r = spawnSync(process.execPath, [path.join(repoRoot, 'tests/bench/summarizeChromeCpuTrace.mjs'), trace, '--from-ms', String(warmupMs), '--out', dir],
+    { cwd: repoRoot, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 << 20 });
+  fs.rmSync(trace, { force: true });
+  const file = path.join(dir, 'cpu-summary.json');
+  if (r.status !== 0 || !fs.existsSync(file)) return { error: `summary exit ${r.status}` };
+  const summary = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  return summary.threads.map((t) => ({
+    kind: t.kind, busyMsPerS: +t.busyMsPerS.toFixed(1), gcMs: t.gcMs, windowMs: Math.round(t.windowMs),
+    self: t.self.slice(0, 20).map((f) => ({ key: f.key, ms: +f.ms.toFixed(1) })),
+  }));
 }
 
 function main() {
@@ -86,6 +111,7 @@ function main() {
   const o = {
     pairs: Number(args.pairs ?? 3), warmupMs: Number(args['warmup-ms'] ?? 6000), durationMs: Number(args['duration-ms'] ?? 8000),
     mode: String(args.mode ?? 'shell'), draw: Boolean(args.draw), channel: typeof args.channel === 'string' ? args.channel : 'chromium',
+    profile: Boolean(args.profile),
   };
   const sides = {
     a: ensureRevWorktree(String(args.a ?? 'HEAD'), { tag: 'a', srcOnly: false }),
