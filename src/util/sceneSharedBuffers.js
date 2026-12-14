@@ -17,7 +17,7 @@ import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
-import { DECORATION_RING_WORDS, DecorationPool, decorationRingRecords } from '../core/decorationPool.js';
+import { DecorationPool } from '../core/decorationPool.js';
 import { DecorationMarks, decorationMarkWords } from '../core/decorationMarks.js';
 import { DecorationSpatial } from '../core/decorationSpatial.js';
 import { BulletPool } from '../core/bulletPool.js';
@@ -104,7 +104,6 @@ import { createListUpdateRings } from './listUpdateRing.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
 import { impactRingBytes } from './impactRing.js';
-import { createPublishedList } from './publishedList.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.js';
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
 import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
@@ -214,17 +213,6 @@ function createSlotFreeListBuffers(buffers, freeListKey, freeListTopKey, count) 
     freeList: new (PoolSlotArray(count))(buffers[freeListKey]),
     freeListTop: new Int32Array(buffers[freeListTopKey]),
   };
-}
-
-/**
- * A slot pool's active list, and its visible list as a published list (N-112): three copies, so the reader never
- * reads the one the particle worker is writing.
- */
-function createActiveAndPublishedLists(buffers, activeKey, visibleKey, maxEntries) {
-  const Slot = PoolSlotArray(maxEntries);
-  buffers[activeKey] = new SharedArrayBuffer((1 + maxEntries) * Slot.BYTES_PER_ELEMENT);
-  new Slot(buffers[activeKey])[0] = 0;
-  buffers[visibleKey] = createPublishedList(maxEntries);
 }
 
 function clearActiveFlags(array, count) {
@@ -366,12 +354,14 @@ function initializeDecorationBuffers(scene) {
   DecorationPool.initialize(maxDecorations);
   DecorationPool.initializeFreeList(buffers.decorationFreeList, buffers.decorationFreeListTop);
 
-  createActiveAndPublishedLists(buffers, 'activeDecorationsData', 'visibleDecorationsData', maxDecorations);
+  // The active list: its count, then the live slots (E-129: u32 past 65 535). DX-GPUDECO: the decorations' copy draws
+  // every live one, so no worker publishes a visible list, and no change ring feeds a snapshot.
+  const Slot = PoolSlotArray(maxDecorations);
+  buffers.activeDecorationsData = new SharedArrayBuffer((1 + maxDecorations) * Slot.BYTES_PER_ELEMENT);
+  new Slot(buffers.activeDecorationsData)[0] = 0;
   // The list's lock and, past it on the same cache line, E-179c's change counts (decorationSpatial.js DECORATION_*_EPOCH).
   buffers.activeDecorationsLock = new SharedArrayBuffer(64);
-  // E-650: the list's change ring (decorationPool.js).
-  buffers.activeDecorationsRing = new SharedArrayBuffer(decorationRingRecords(maxDecorations) * DECORATION_RING_WORDS * 4);
-  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock, buffers.activeDecorationsRing);
+  DecorationPool.initializeActiveList(buffers.activeDecorationsData, buffers.activeDecorationsLock);
   // E-203: the slots changed since the renderer copied them to the GPU (decorationMarks.js).
   buffers.decorationMarks = new SharedArrayBuffer(decorationMarkWords(maxDecorations) * 4);
   DecorationMarks.bind(buffers.decorationMarks, maxDecorations);
