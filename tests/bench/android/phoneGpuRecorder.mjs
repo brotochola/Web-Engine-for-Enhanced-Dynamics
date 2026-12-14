@@ -9,13 +9,13 @@
  *
  *   node tests/bench/android/phoneGpuRecorder.mjs --scene /tests/bench/stressScenes/selfShadowStressScene.js
  *     --scene-export SelfShadowStressScene [--query lamps=16&n=1200] [--warmup-ms 10000] [--record-ms 3000]
- *     [--gpu-passes] [--viewport page] [--output tests/results/android/gpu.json]
+ *     [--gpu-passes] [--viewport page] [--port 8001] [--output tests/results/android/gpu.json]
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, withPhoneLock } from './adb.mjs';
+import { CDP_PORT, SERVER_PORT, chromeToFront, connectPhone, phoneState, reversePort, withPhoneLock } from './adb.mjs';
 import { findReusableTab, openCdp } from './cdp.mjs';
 import { parseArgs } from '../microbenchHelpers.mjs';
 import { installCreationHooks, recordInWorker } from '../webgpuRecorderWorker.mjs';
@@ -25,6 +25,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function recordOnPhone(o) {
   const serial = connectPhone();
+  const port = o.port || SERVER_PORT;
+  if (port !== SERVER_PORT) reversePort(serial, port);
   let tab = await findReusableTab(CDP_PORT);
   if (!tab || tab.missing) { chromeToFront(serial); await sleep(3000); tab = await findReusableTab(CDP_PORT); }
   if (!tab || tab.missing) throw new Error('no empty tab to reuse on the phone');
@@ -49,7 +51,7 @@ export async function recordOnPhone(o) {
     await cdp.send('Inspector.enable');
     await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     const qs = ['src=1', o.viewport === 'page' ? '' : 'viewport=device', 'rendererBackend=webgpu', o.query || ''].filter(Boolean).join('&');
-    await cdp.send('Page.navigate', { url: `http://localhost:${SERVER_PORT}/tests/bench/integratedWorkerBenchmark.html?${qs}` });
+    await cdp.send('Page.navigate', { url: `http://localhost:${port}/tests/bench/integratedWorkerBenchmark.html?${qs}` });
     await sleep(1500);
     for (let waited = 0; !(await cdp.evaluate('Boolean(window.__WEED_BENCHMARK__)').catch(() => false)); waited += 500) {
       if (waited > 60000) throw new Error('the bench page did not get ready');
@@ -80,7 +82,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const r = await withPhoneLock('phoneGpuRecorder', () => recordOnPhone({ scene: a.scene, sceneExport: a['scene-export'],
     query: a.query, viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 10000), recordMs: Number(a['record-ms'] || 3000),
-    mode: a['gpu-passes'] ? 'passes' : 'counts' }));
+    mode: a['gpu-passes'] ? 'passes' : 'counts', port: Number(a.port) || 0 }));
   if (r.error) { console.error(r.error); process.exit(1); }
   printResult(r);
   if (a.output) fs.writeFileSync(path.resolve(a.output), JSON.stringify(r, null, 1));
