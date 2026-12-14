@@ -503,6 +503,9 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
   the renderer was reading in the same frame, the renderer could list more particles than its buffer holds and draw
   rows half old, half new. It now reads the ring's count again after reading the calls, as the decal stamps did, and
   leaves out for that frame the oldest calls the writer had reached (the next frame writes over them anyway).
+- **`isItOnScreen` is gone from `Transform`, `SpriteRenderer`, `AdobeAnimComponent` and `LpcAnimComponent`** (N-664).
+  No thread wrote those columns any more: a game that read one always saw 0. Ask `Camera.isOnScreen(x, y)`, or listen
+  with `onScreenEnter` and `onScreenExit`. A decoration's `isItOnScreen` stays. A save made before skips the column.
 - **The workers' page describes today's engine** (N-660): [WORKERS_ARCHITECTURE.md](../guide/WORKERS_ARCHITECTURE.md),
   rewritten from the code (what each worker does in a frame, what it reads and writes, the waits between them).
 
