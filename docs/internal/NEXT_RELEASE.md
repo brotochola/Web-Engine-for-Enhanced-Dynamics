@@ -15,7 +15,7 @@ plain sprites, neighbours), world decorations drawn by the GPU, a large atlas pa
 over a minute, a baked atlas that downloads nothing else, less memory for many characters. Fixed: well over a hundred
 faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pause, input, tilemaps, saves), angles that
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
-texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1.
+texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1. One unit set across the API: px, ms, px/s, px/s², radians.
 
 **Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of
@@ -74,14 +74,14 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
   | `defineFlat({ … })`, `defineZenithal({ … })` | `define({ flat: true, … })`, `define({ … })` |
   | `layers: ['a', 'b']`, `renderOnly` | an emit for each layer |
   | `LAYER_KIND.GPU_PARTICLES` (`'gpuParticles'`) | `LAYER_KIND.PARTICLES` (`'particles'`) |
-  | a `SPRITES` layer an emit named | a `LAYER_KIND.PARTICLES` layer with a `maxParticles` of its own |
+  | a `SPRITES` layer an emit named | a `LAYER_KIND.PARTICLES` layer with a `maxParticlesPerThread` of its own |
   | `sortY`, `gpuRings`, `renderer.maxPainterSplits` | gone: nothing to set |
   | `lighting.maxParticleLights: 256` | `lighting.particleLights: true`, with no cap |
   | `CAMERA_TYPES`, `PARTICLE_SORT_BIAS` | gone: the view is the camera's |
 
   - **An emit with no `layer` goes among the entities**, sorted by its place on the floor where `renderer.ySort` is on and over
-    the sprites where it is not. `particle.maxParticles` is how many of those each thread that emits has room for (0: none).
-  - **A layer's `maxParticles` is for each thread that emits**, rounded up to a power of two: how many of its particles are
+    the sprites where it is not. `particle.maxParticlesPerThread` is how many of those each thread that emits has room for (0: none).
+  - **A layer's `maxParticlesPerThread` is for each thread that emits**, rounded up to a power of two: how many of its particles are
     drawn at once, in view. Past it the oldest are left out, with one warning. It was shared out between the threads and
     rounded down.
   - **Nothing reads a particle back**: `ParticleComponent.x[i]` and the pool's counts have no successor. The debug UI
@@ -140,7 +140,7 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
 - **Many characters take less memory** (E-601, E-602): their animation tables are in memory once, for all the characters and
   all the workers. The page of the LPC Crowd demo went from 2 877 to 2 203 MB.
 - **Normal maps that are alike are kept once** (E-603): lit, the 47 characters' went from 63 MB of video memory to 7.
-  `assets.shareNormalsWithinDegrees` (15 by default) says how alike; 0 shares identical maps only.
+  `assets.shareNormalsWithinAngle` (π/12, 15°, by default) says how alike; 0 shares identical maps only.
 - **Gone from `SpriteSheetRegistry`**, the loader's own pieces: `register`, `registerProxy`, `setDecalFrameMapping`,
   `frameDimensions`, `decalFrameNameToId`, `buildFrameDimensionArrays`, `MaxRectsPacker`, `createBigAtlas` (a scene's
   `assets` make its atlas, and the debug UI bakes it), `getFrameDimensions` and `getFrameDimensionsById` (the same
@@ -212,7 +212,7 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
 - **What flies keeps its shadow at the screen's edge** (N-541): an entity with a `Transform.z` past the view's side casts
   as long as its shadow lands in view; it popped off before, and an `.lpc` or Adobe character in the air vanished when
   its floor point left the screen.
-- **With the camera straight down or from the side (pitch 90 or 0), height is right in the light and the meshes** (N-543,
+- **With the camera straight down or from the side (pitch π/2 or 0), height is right in the light and the meshes** (N-543,
   N-544): what flies is lit at its height, not as the floor under it, and a mesh stays on its sprite instead of z px over
   it (with the lighting off, at any pitch).
 - **A decoration that changes owner takes the new owner's light** at once (N-542).
@@ -406,7 +406,7 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
 - **`Layer` uniforms take typed arrays**: a `Float32Array` was ignored without a word and the uniform stayed as it was.
 - **An `.lpc` action the character lacks is told once**, with the list of the ones it has; a mistyped name did nothing.
 - **`sway = true` after `sway = false` gives a decoration the sway it was spawned with**: one spawned with `swaySkew` came
-  back turning. New column `DecorationComponent.swaySkew`.
+  back turning.
 - **`GrabSystem` grabs on the press**: with the button already down, it picked up whatever the pointer passed over.
 - **`setWall` takes no options**: `shape` was in the types and nothing read it. A game that passes it still runs; in
   TypeScript it stops compiling.
@@ -479,11 +479,11 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
 - **Pause and resume** (AU-6). `SoundManager.pauseAll({ except })`, `resumeAll()`, and `pause()`, `resume()`, `paused` on
   a channel. A paused voice fades out in about 10 ms and keeps its place in the recording; a play on a paused channel
   returns -1.
-- **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that bus,
+- **A channel muffles as the camera rises** (AU-7). `audio.channels.<name>.zoomedOutCutoffHz`: a low-pass on that channel,
   open at zoom 1 or closer, at that frequency at zoom 0.25 and below, in equal steps to the ear between. `channel(name)
-  .cutoffHz` sets one at run time; the lower wins. One filter per bus, after its voices are added; open, it costs nothing.
+  .cutoffHz` sets one at run time; the lower wins. One filter per channel, after its voices are added; open, it costs nothing.
 - **Music that makes room** (AU-8, off unless a channel asks): `audio.channels.music.quieterUnder: { channel: 'sfx',
-  volume: 0.6 }` lowers that bus to 60 % while `sfx` is loud, and brings it back over about a second.
+  volume: 0.6 }` lowers that channel to 60 % while `sfx` is loud, and brings it back over about a second.
 - **A scene change keeps the workers** (SST-9, `new GameEngine({ keepWorkers })`, default `true`). The spatial, logic,
   particle, pre-render and renderer workers of the scene that ends are reset and configured by the next scene instead of
   new ones being started (the renderer makes a new Pixi application on the new canvas; physics is still new). The engine's own state is reset; module-level state of the
@@ -495,6 +495,64 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
   `<script>`. `@weed.js/engine/debug` resolves `require` (and `default`) to it, as `@weed.js/engine` does to the
   production UMD.
 
+- **Particles take the engine's units, and an emit says what it means** (DX-APIUNITS). `ParticleEmitter.emit`,
+  `define` and `withVz` take speeds in px/s, gravity in px/s², angles in radians and spin in rad/s, as the physics and
+  the bullets do. The engine turns them into the GPU's units once, when a preset is defined or once per literal emit,
+  never per particle or per frame; the shaders did not change. A key `emit` does not know throws a `TypeError` naming
+  the key you probably meant, as `define` always did. A `with*` starts a fresh chain that only its own `emit` or
+  `emitPreset` reads, so a chain a branch skipped no longer leaks into the next emit. The particle capacity key says
+  what it is: `maxParticlesPerThread`. `ParticleEmitter.stats(layer)` reads a layer's rings; `GpuParticles` is no
+  longer part of `WEED`.
+
+  | Before | Now |
+  | --- | --- |
+  | `speed`, `vx`, `vy`, `vz`, `withVz(vz)` in px a frame | px/s (the old value × 60) |
+  | `gravity` in px/frame², default 0.15 | px/s² (× 3600), default 540 |
+  | `angleXY`, `rotation` in degrees | radians (`spread` already was) |
+  | `angularVelocity` in degrees per ms | rad/s (deg/ms × π/180 × 1000) |
+  | `emit({ sped: 3 })` ignored the key | throws a `TypeError`: did you mean "speed"? |
+  | a `with*` chain left unspent reached the next emit | each `with*` on `ParticleEmitter` starts a new chain; only its own emit reads it |
+  | `particle.maxParticles`, a particle layer's `maxParticles` | `maxParticlesPerThread` (the old key is warned as unknown) |
+  | `GpuParticles.stats(layer)[GpuParticles.writerSlot]` | `ParticleEmitter.stats(layer)` (`capacity`, `emitted`, `emits`, `overflows`, `threads`) |
+- **Every angle is in radians** (DX-APIUNITS). The camera's pitch, the sun (`angle`, `elevation`, `maxElevation`,
+  `shadowAngleOffset`), `Decal.stamp`'s rotation, a directional sheet's direction keys and `startAngle`, and
+  `assets.shareNormalsWithinAngle` (it was `shareNormalsWithinDegrees`) take radians, as `rotation`, `facing`, the
+  lights and the joints already did. Each is read once (at load, in a setter, or live through `Scene.config`), never
+  per frame; `Decal.stamp` still takes `rotC` and `rotS`, which win. The debug panel's sliders still show degrees. The
+  `.lpc` file format keeps its degrees (a file, read once at load).
+
+  | Before | Now |
+  |---|---|
+  | `camera: { pitch: 45 }` | `camera: { pitch: Math.PI / 4 }` |
+  | `sun: { angle: 135, elevation: 45 }` | `sun: { angle: (3 * Math.PI) / 4, elevation: Math.PI / 4 }` |
+  | `Sun.shadowAngleOffset = 180` (default) | `Sun.shadowAngleOffset = Math.PI` (default) |
+  | `Decal.stamp({ rotation: { min: 0, max: 360 } })` | `Decal.stamp({ rotation: { min: 0, max: 2 * Math.PI } })` |
+  | `directions: { drive: { 45: 'drive_se' } }` | `directions: { drive: { [Math.PI / 4]: 'drive_se' } }` |
+  | `{ count: 32, startAngle: 90, anims: 'car_{i}' }` | `{ count: 32, startAngle: Math.PI / 2, anims: 'car_{i}' }` |
+  | `assets: { shareNormalsWithinDegrees: 15 }` | `assets: { shareNormalsWithinAngle: Math.PI / 12 }` |
+- **A decoration changes only through `Decoration`'s setters** (DX-APIUNITS): the facade (`Decoration.get(id).alpha = a`)
+  or the same setter by pool index (`Decoration.setAlpha(id, a)`, `Decoration.setLocalPosition(id, x, y)`, …), for a
+  world decoration and an attached one alike. Writing a `DecorationComponent` column by hand drew the change for an
+  attached decoration and silently not for a world one; `DecorationComponent` is no longer part of `WEED` or the types.
+  Each setter marks what the renderer must draw again and allocates nothing; on an attached decoration it marks nothing
+  (the renderer has nothing to redo for it), so the by-index setters in a loop are the cheap way to move many decorations
+  every frame.
+
+  | Before | Now |
+  |---|---|
+  | `DecorationComponent.alpha[id] = a` | `Decoration.setAlpha(id, a)` |
+  | `DecorationComponent.localX[id] = x; …localY[id] = y` | `Decoration.setLocalPosition(id, x, y)` |
+  | `DecorationComponent.tint[id] = c` (a world one: not drawn) | `Decoration.setTint(id, c)` or `Decoration.get(id).tint = c` |
+  | reading `DecorationComponent.baseRotC/S[id]` | `Decoration.get(id).baseRotation` |
+- **A mixer bus is a channel everywhere** (DX-APIUNITS). Errors, warnings, types and the guide say "channel", as the API
+  does (`audio.channels`, `SoundManager.channel(name)`, a sound's `channel` key); the bible's "Audio buses" section is
+  "Audio channels". `SoundManager.DEFAULT_BUS_COMPRESSOR` is `DEFAULT_CHANNEL_COMPRESSOR`. A sound declared with a
+  channel that is not a name throws "has channel …: it takes the name of a channel in audio.channels."
+- **Seven engine internals left `WEED`** (DX-APIUNITS): `DEBUG_SELECTED_ENTITY_OFFSET`, `ENTITY_GLOW_SORT_BIAS`,
+  `FORCE_PROCESS_ON_LOGIC_WORKER_NONE`, `logicWorkerThatShouldTick`, `resolveForceProcessOnLogicWorker`,
+  `decorationNoParent` and `setupWorkerCommunication` are off the `WEED` object, `WEED.enums`, the package's named
+  exports, the types and the workers' globals. To undo a class's logic-worker pin for one spawn, pass
+  `forceProcessOnLogicWorker: -1`.
 - **A long sound keeps its place at any pitch** (N-659). A voice's place in its recording was a 32-bit float read back
   every audio block: past 87 s at 48 kHz it moved in half samples, past 5.8 minutes in whole even ones, so music or
   ambience at a pitch other than 1 jumped a little 375 times a second. It is a double now. `SoundManager.SLOT_SIZE` is

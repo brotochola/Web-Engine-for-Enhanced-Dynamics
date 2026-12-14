@@ -6,6 +6,36 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (evening) — One Set of Units, and Bullets Behind the Trees Again
+
+**The API speaks one language now: px, ms, px/s, px/s² and radians.** The outside review counted the units a developer
+had to keep in mind: particles in pixels a frame and degrees, the camera's pitch and the sun in degrees, sprites,
+lights and joints in radians. The owner's rule: the API is written for the person, the inside for the machine,
+and a unit is converted once (when a preset is defined, when an asset loads, in a setter), never per particle or per
+frame. Anyone who thinks in degrees converts on their side; the engine doesn't keep two spellings of every key.
+Four agents did it at once, each on its own files.
+
+- **Particles take px/s, px/s², radians and rad/s** (DX-APIUNITS). A preset is turned into the GPU's per-frame units
+  when it is defined, a literal emit once per call; the shaders did not change. An emit with a key it does not know
+  throws and names the key you meant (`sped`: did you mean "speed"?), as `define` always did. A `with*` chain a
+  branch skipped no longer leaks into the next emit. `maxParticles` is `maxParticlesPerThread`, which is what it was.
+- **Every angle in the config is radians**: the camera's pitch, the sun, `Decal.stamp`'s rotation, a directional
+  sheet's keys, the normal-sharing angle. `Decal.stamp` keeps `rotC`/`rotS` for the hot calls.
+- **A decoration changes only through its setters.** Writing a column by hand drew the change on an attached decoration
+  and silently not on a world one; the columns are the engine's now, and a test runs every setter.
+- **Smaller surface**: seven engine internals left `WEED`; the sound code says "channel" everywhere, as its API does.
+
+**Bullets hide behind trees again** (N-665). The owner caught it in Predator: tracers glowing over the canopy. With
+lighting on, an unshaded particle is drawn a second time into the lighting's unshaded target, and that target had no
+depth, so nothing hid it. The fix draws the sprites' place mark into that target first (a depth-only draw, only while
+an unshaded particle lives) and gives the target a depth buffer once. Captures on both GPUs and both backends: the
+particles behind the blocks gone, nothing else changed, the unlit picture byte-identical. Its GPU cost is still to
+measure.
+
+**Four columns nobody read are gone** (N-664): `isItOnScreen` on transforms, sprites and both animation components.
+`Camera.isOnScreen(x, y)` and the screen enter and exit events answer the question; a save made before skips the
+column.
+
 ## Monday 14 December 2026 (afternoon) — What the Outside Reader Found, Fixed in an Afternoon
 
 **The outside review of the morning filed four bugs and pointed at a fifth; all five are fixed and on main.** The
