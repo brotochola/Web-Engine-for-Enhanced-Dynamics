@@ -1086,7 +1086,7 @@ export interface SoundManagerSlotSABConfig {
   maxSlots: number;
 }
 
-/** A mixer bus from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
+/** A mixer channel from `SoundManager.channel(name)`: its words live in a shared buffer, so any thread reads and writes them. */
 export interface AudioChannel {
   readonly name: string;
   /** 0..1. */
@@ -1094,7 +1094,7 @@ export interface AudioChannel {
   /** -1..1. */
   pan: number;
   muted: boolean;
-  /** The bus compressor's linear gain; 1 = not cutting. */
+  /** The channel compressor's linear gain; 1 = not cutting. */
   readonly reduction: number;
   /** A low-pass at run time, Hz (0: open); the lower of it and zoomedOutCutoffHz's rule is heard. */
   cutoffHz: number;
@@ -4211,7 +4211,7 @@ export interface SpriteSheetRuntimeData {
 export interface SoundDeclaration {
   /** One url, or several: each play picks one of them, never the one it played before. */
   src: string | readonly string[];
-  /** A bus declared in `audio.channels`. Default: the first. */
+  /** A channel declared in `audio.channels`. Default: the first. */
   channel?: string;
   /** Default 1. */
   volume?: number;
@@ -4358,10 +4358,10 @@ export declare class SoundManager {
   static getSoundId(name: string): number;
   static loadManifest(manifest: SoundManifest | null | undefined): Promise<void>;
   /**
-   * Play a sound declared in `static audios`: its bus, volume, pitch, loop and recordings come from there. x and y are
-   * its place in the world (left out: not spatial, a button's click); z its height above the floor.
+   * Play a sound declared in `static audios`: its channel, volume, pitch, loop and recordings come from there. x and y
+   * are its place in the world (left out: not spatial, a button's click); z its height above the floor.
    * Its voice (for stopVoice, follow, setVoiceVolume…), or -1 (disabled, unknown, a one-shot past its radius, or dropped
-   * by a full bus). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
+   * by a full channel). A loop past its radius keeps its voice, silent, and sounds when the camera comes.
    */
   static play(name: string | number, x?: number, y?: number, z?: number): number;
   /** Fade out every voice of a declared sound (a few ms). */
@@ -4393,13 +4393,13 @@ export declare class SoundManager {
   static getMasterVolume(): number;
   static setMuted(muted: boolean): void;
   static isMuted(): boolean;
-  /** Bus handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
+  /** Channel handle by name (declared in `audio.channels`); an undeclared name warns and reads/writes nothing. */
   static channel(name: string): AudioChannel;
-  /** The declared bus names, in declaration order. */
+  /** The declared channel names, in declaration order. */
   static listChannels(): string[];
   /** The master compressor's linear gain written by the worklet; 1 = not cutting. */
   static getMasterReduction(): number;
-  /** Zero the count of sounds dropped by a full bus (`getMetrics().dropped`). */
+  /** Zero the count of sounds dropped by a full channel (`getMetrics().dropped`). */
   static clearDropped(): void;
   /** Full teardown for engine shutdown (a scene switch uses {@link SoundManager.reset} and keeps the AudioContext). */
   static dispose(): Promise<void>;
