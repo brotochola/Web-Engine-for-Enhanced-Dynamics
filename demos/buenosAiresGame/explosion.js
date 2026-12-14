@@ -3,7 +3,7 @@
 
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { PersonaState } from '../buenosAiresScene/town.js';
-import { Civil, killCivil } from './civil.js';
+import { Civil, DEATH, killCivil } from './civil.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
 
@@ -28,7 +28,7 @@ export function explosion(x, y, radius, particles) {
     const dx = Transform.x[i] - x;
     const dy = Transform.y[i] - y;
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
-    killCivil(i, (dx / distance) * 400, (dy / distance) * 400);
+    killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED);
   }
   Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH });
 }

@@ -13,8 +13,9 @@ import { Auto } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { hitCar } from './effects.js';
-import { Civil, killCivil } from './civil.js';
-import { WEAPONS, WEAPON_ACTIONS, fire } from './armas.js';
+import { Civil, DEATH, killCivil } from './civil.js';
+import { WEAPONS, fire } from './armas.js';
+import { AnimFsm, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
 
 const {
@@ -25,10 +26,7 @@ const {
 /** The player's .lpc character, by its asset name (buenosAiresGameScene.js loads it). */
 export const PLAYER_CHARACTER = 'jugador';
 /** Every action the player plays: the rest of the file's take no room in the atlas. */
-export const PLAYER_ACTIONS = ['idle', 'walk', 'run', '1h_slash', ...WEAPON_ACTIONS];
-/** The throw: its action, and how long it shows before the player walks or aims again (ms). */
-const THROW_ACTION = '1h_slash';
-const THROW_SHOWS_MS = 380;
+export const PLAYER_ACTIONS = actionsOf([...new Set(WEAPONS.map((weapon) => weapon.anim).filter(Boolean))]);
 /** The player's size: a little taller than the barrio's people (0.56 to 0.64 of a 64 px LPC frame). */
 const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
@@ -75,6 +73,7 @@ const HANDBRAKE_SLOW_PER_FRAME = 0.97;
 const EMPTY_CAR_SLOW_PER_FRAME = 0.95;
 
 const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
+const _doing = { moving: false, running: false, aiming: false, firing: false };
 
 /** The nearest car (AutoState.car) whose edge is within REACH_PX of (x, y), other than `except`: its index, or -1. */
 export function nearestCar(x, y, except = -1) {
@@ -122,10 +121,10 @@ export class Jugador extends GameObject {
 
   /** performance.now() of the next shot or throw it may make. */
   nextShot = 0;
-  /** performance.now() until which a throw's action shows. */
-  throwingUntil = 0;
-  /** The action it plays ('' none yet): play() only when it changes. */
-  action = '';
+  /** Whether it fired this tick. */
+  fired = false;
+  /** Its poses with its weapon (animacion.js). */
+  fsm = new AnimFsm();
 
   /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the pistol when none). */
   onSpawned({ weapon = 0 } = {}) {
@@ -142,8 +141,8 @@ export class Jugador extends GameObject {
     this.personaState.person = 1;
     JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : 0;
     this.nextShot = 0;
-    this.throwingUntil = 0;
-    this.action = '';
+    this.fired = false;
+    this.fsm.reset();
   }
 
   onDespawned() {
@@ -156,7 +155,7 @@ export class Jugador extends GameObject {
     this.pickWeapon();
     const aiming = Mouse.isButton0Down;
     this.walk();
-    if (aiming) this.attack();
+    this.fired = aiming && this.attack();
     this.animate(aiming);
     Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
   }
@@ -190,33 +189,33 @@ export class Jugador extends GameObject {
   /** Its weapon toward the floor under the body the pointer is on: a shot, a rocket or a throw, as often as it allows. */
   attack() {
     const now = performance.now();
-    if (now < this.nextShot) return;
+    if (now < this.nextShot) return false;
     const weapon = WEAPONS[JugadorState.weapon[this.index]];
     this.nextShot = now + weapon.everyMs;
     const toX = Mouse.x;
     const toY = Mouse.y + CHEST_TO_FEET;
     if (weapon.thrown) {
       throwAt(weapon.thrown === 'granada' ? Granada : Molotov, this.x, this.y, toX, toY);
-      this.throwingUntil = now + THROW_SHOWS_MS;
-      this.action = '';
-      return;
+      this.fsm.threw(now);
+      return true;
     }
     const dx = toX - this.x;
     const dy = toY - this.y;
     const length = Math.sqrt(dx * dx + dy * dy);
-    if (length < 1) return;
+    if (length < 1) return false;
     const ux = dx / length;
     const uy = dy / length;
     // From just past its own collider, so the bullet does not hit the shooter.
     const fromX = this.x + ux * (PERSON_RADIUS + 2);
     const fromY = this.y + uy * (PERSON_RADIUS + 2);
     fire(weapon, fromX, fromY, GUN_HEIGHT, ux, uy, this.index);
+    return true;
   }
 
   /**
-   * Its action: with a gun, walking or running with it, aiming it (standing or walking) and shooting it standing; with
-   * nothing in its hands (a grenade, a molotov), idle, walk and run, and the throw. Aiming, it faces the pointer (the
-   * floor is drawn SYN tall: a screen px down is 1 / SYN on the floor); otherwise where it goes.
+   * Its pose (animacion.js's state machine): with a gun it stands, walks and runs with it, aims and shoots it; with
+   * empty hands (a grenade, a molotov) it stands, walks, runs and throws. Aiming, it faces the pointer (the floor is
+   * drawn SYN tall: a screen px down is 1 / SYN on the floor); otherwise where it goes.
    */
   animate(aiming) {
     const index = this.index;
@@ -225,24 +224,14 @@ export class Jugador extends GameObject {
     const speed = Math.sqrt(vx * vx + vy * vy);
     const moving = speed > 4;
     const running = speed > WALK_SPEED * 1.3;
-    const gun = WEAPONS[JugadorState.weapon[index]].anim;
+    const weapon = WEAPONS[JugadorState.weapon[index]];
     if (aiming) LpcAnimComponent.setFacing(index, Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x));
     else if (moving) LpcAnimComponent.setFacing(index, Math.atan2(vy / META.SYN, vx));
-    if (performance.now() < this.throwingUntil) {
-      this.play(THROW_ACTION, false);
-      return;
-    }
-    let action;
-    if (!gun) action = running ? 'run' : moving ? 'walk' : 'idle';
-    else if (aiming) action = moving ? `${gun}_aim_walk` : `${gun}_shoot`;
-    else action = running ? `${gun}_run` : moving ? `${gun}_walk` : `${gun}_aim`;
-    this.play(action, true);
-  }
-
-  play(action, loop) {
-    if (this.action === action) return;
-    this.action = action;
-    LpcAnimComponent.play(this.index, action, loop);
+    _doing.moving = moving;
+    _doing.running = running;
+    _doing.aiming = aiming && !weapon.thrown;
+    _doing.firing = this.fired && !weapon.thrown;
+    this.fsm.next(index, performance.now(), weapon.anim, _doing);
   }
 
   /** E beside a car: the player is in it (an AutoJugador at its pose), and this person is gone. */
@@ -351,7 +340,7 @@ export class AutoJugador extends Auto {
     const vx = RigidBody.vx[index];
     const vy = RigidBody.vy[index];
     if (vx * vx + vy * vy >= RUN_OVER_SPEED * RUN_OVER_SPEED) {
-      killCivil(other, vx, vy);
+      killCivil(other, vx, vy, DEATH.PUSHED);
     } else if (firstContact) {
       RigidBody.vx[other] += vx * PUSH_SHARE;
       RigidBody.vy[other] += vy * PUSH_SHARE;

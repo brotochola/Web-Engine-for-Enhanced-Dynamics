@@ -24,8 +24,13 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 
 ## What it does
 
-- A person shot once dies at once: its body (the last frame of LPC's `hurt`) and its blood are stamped into the floor's
-  decals and the entity goes back to the pool. No sprite or collider is left (as in Predators).
+- The barrio's people are .lpc characters (`?lpcPeople=12` of demos/img/lpc's 43), walking as the demo's
+  (`Caminante`). One shot kills: it plays a death (shot in the gut, knocked back, spun; a car or a blast makes it
+  fall), and on the death's last frame its body, lying, is stamped into the floor's decals (laid out from the
+  character's own loose parts, `parts.blown`) and the entity goes back to the pool. No sprite or collider is left
+  (as in Predators). A death throws 100 to 500 drops of blood, 0.2 to 2 px each.
+- The player's poses are a small state machine (`animacion.js`): with a gun it stands, walks, runs, aims and shoots
+  with that gun's actions; with empty hands it throws.
 - E takes a car: a car of the barrio (`AutoIA`, `AutoEstacionado`) is despawned, with its lights and beacon, and an
   `AutoJugador` of the same model spawned at its pose and speed. A car the player left stays where it stopped, and E
   takes it again. No animation between walking and driving yet.
@@ -49,7 +54,8 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 
 - `buenosAiresGameScene.js`: the scene, a `BuenosAiresScene` with its pools, the player, bullets, particles and decals.
 - `jugador.js`: the player on foot (`Jugador`) and at the wheel (`AutoJugador`), getting in and out (`nearestCar`, `takeCar`).
-- `civil.js`: the barrio's people (`Persona`), killed by a bullet or a car (`killCivil`).
+- `civil.js`: the barrio's people as .lpc characters (`Civil`), their deaths (`killCivil`) and lying bodies.
+- `animacion.js`: the poses with each weapon (`AnimFsm`).
 - `targets.js`: the barrio's houses, trees, props, traffic lights, fountains and cars, each with the `onGotShot` that
   throws its bits. The base demo spawns its barrio through `BuenosAiresScene.townClasses`, which this scene swaps.
 - `effects.js`: the shot, its flash, the blood, the bits each thing throws.

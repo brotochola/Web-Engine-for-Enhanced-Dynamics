@@ -35,11 +35,6 @@ export const WEAPONS = [
   { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov' },
 ];
 
-/** The actions of every weapon that has them, for the player's .lpc (the rest of its actions are left out of the atlas). */
-export const WEAPON_ACTIONS = [...new Set(WEAPONS.filter((weapon) => weapon.anim).map((weapon) => weapon.anim))].flatMap(
-  (anim) => ['walk', 'run', 'aim', 'aim_walk', 'shoot'].map((what) => `${anim}_${what}`),
-);
-
 /**
  * Fire `weapon` from (fromX, fromY), `height` px over the floor, along the unit vector (ux, uy): its bullets, or its
  * rocket. `owner` is the shooter (its own bullets do not hit it).

@@ -15,7 +15,14 @@ export const MUZZLE_FLASH = Flash.define({ lifespan: 30, color: 0xffaa00, radius
 
 // ---- blood ----
 
-/** A death's blood: drops of every size, thrown round the body and left on the floor (stains in the decals). */
+/** blood.png is this many px wide. */
+const BLOOD_PX = 32;
+/** A drop is 0.2 to 2 px across (no more than about 3 cm in the barrio's people's size: the owner's, 2026-12-14). */
+export const DROP_SCALE = { min: 0.2 / BLOOD_PX, max: 2 / BLOOD_PX };
+/** A death throws between these many drops. */
+export const DEATH_DROPS = { min: 100, max: 500 };
+
+/** A death's blood: fine drops of every size, thrown round the body and left on the floor (stains in the decals). */
 export const DEATH_BLOOD = ParticleEmitter.define({
   texture: 'blood',
   angleXY: ALL_AROUND,
@@ -23,7 +30,7 @@ export const DEATH_BLOOD = ParticleEmitter.define({
   vz: { min: 0, max: 220 },
   lifespan: 1500,
   gravity: 540,
-  scale: { min: 0.03, max: 0.32 },
+  scale: DROP_SCALE,
   rotation: ANY_TURN,
   alpha: { min: 0.55, max: 0.95 },
   tint: { min: 0x880000, max: 0xffffff },

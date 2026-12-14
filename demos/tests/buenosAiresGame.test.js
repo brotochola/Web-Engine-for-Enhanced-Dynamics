@@ -7,8 +7,9 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 const { BuenosAiresScene } = await import('../buenosAiresScene/buenosAiresScene.js');
 const { BuenosAiresGameScene } = await import('../buenosAiresGame/buenosAiresGameScene.js');
-const { Persona, PEOPLE_SHEETS } = await import('../buenosAiresScene/walkers.js');
-const { Civil } = await import('../buenosAiresGame/civil.js');
+const { Caminante, PEOPLE_SHEETS } = await import('../buenosAiresScene/walkers.js');
+const { Civil, CIVILIANS, CIVILIAN_ACTIONS } = await import('../buenosAiresGame/civil.js');
+const { POSE, actionOf } = await import('../buenosAiresGame/animacion.js');
 const { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } = await import('../buenosAiresGame/jugador.js');
 const { WEAPONS, Cohete } = await import('../buenosAiresGame/armas.js');
 const { Arrojable, Granada, Molotov, Fuego } = await import('../buenosAiresGame/arrojables.js');
@@ -22,7 +23,9 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   const gameTown = BuenosAiresGameScene.townClasses;
   assert.deepEqual(Object.keys(gameTown).sort(), Object.keys(demoTown).sort());
   for (const name of Object.keys(demoTown)) {
-    assert.ok(gameTown[name] === demoTown[name] || gameTown[name].prototype instanceof demoTown[name], `${name}: a subclass`);
+    // The people walk as the demo's (Caminante) and look their own way; the rest are the demo's classes, extended.
+    const Base = name === 'Persona' ? Caminante : demoTown[name];
+    assert.ok(gameTown[name] === Base || gameTown[name].prototype instanceof Base, `${name}: a subclass`);
     assert.ok(!game.has(demoTown[name]) || gameTown[name] === demoTown[name], `${name}: no pool of the demo's own class`);
     assert.equal(game.get(gameTown[name]), demo.get(demoTown[name]), `${name}: the demo's pool size`);
     if (name !== 'Persona') assert.equal(typeof gameTown[name].onGotShot, 'function', `${name} reacts to a bullet`);
@@ -33,25 +36,43 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   assert.equal(gameTown.Persona, Civil);
   assert.ok(game.get(Jugador) >= 1);
   assert.ok(game.get(AutoJugador) >= 1);
-  assert.ok(Civil.prototype instanceof Persona);
+  assert.ok(Civil.prototype instanceof Caminante);
   assert.ok(AutoJugador.prototype instanceof Auto, 'the player\'s car is the barrio\'s car: its body, lights and beacon');
   assert.equal(typeof Civil.prototype.onGotShot, 'function');
 });
 
-test('a dead person\'s body (hurt) is in the people\'s atlas, and the player is an .lpc character with every action it plays', () => {
+test('the people and the player are .lpc characters with every action they play; a death is one of them', () => {
   const sheets = BuenosAiresGameScene.assets.spritesheets;
-  for (const name of PEOPLE_SHEETS) {
-    assert.ok(!sheets[name].excludeAnimations.includes('hurt'), `${name} keeps hurt`);
-    assert.ok(sheets[name].excludeAnimations.includes('shoot_down'), `${name} leaves the shot out`);
-  }
-  const player = BuenosAiresGameScene.assets.LpcCharacters[PLAYER_CHARACTER];
-  assert.match(player.url, /^\/demos\/img\/lpc\/.+\.lpc$/);
+  for (const name of PEOPLE_SHEETS) assert.equal(sheets[name], undefined, `${name}: the demo's sheet is not loaded`);
+  const characters = BuenosAiresGameScene.assets.LpcCharacters;
   const fileActions = allActionsBut([]);
-  for (const action of PLAYER_ACTIONS) {
-    assert.ok(fileActions.includes(action), `${action}: an action of the .lpc files`);
-    assert.ok(!player.excludedActions.includes(action), `${action} is loaded`);
+  for (const name of [...CIVILIANS, PLAYER_CHARACTER]) {
+    assert.match(characters[name].url, /^\/demos\/img\/lpc\/.+\.lpc$/, name);
   }
+  for (const [name, actions] of [[CIVILIANS[0], CIVILIAN_ACTIONS], [PLAYER_CHARACTER, PLAYER_ACTIONS]]) {
+    for (const action of actions) {
+      assert.ok(fileActions.includes(action), `${action}: an action of the .lpc files`);
+      assert.ok(!characters[name].excludedActions.includes(action), `${name} loads ${action}`);
+    }
+  }
+  for (const death of ['die_shot_gut', 'fall_backward', 'fall_forward']) assert.ok(CIVILIAN_ACTIONS.includes(death), death);
+  assert.ok(!Civil.components.includes(WEED.DirectionalSprite) && Civil.components.includes(WEED.LpcAnimComponent));
   for (const texture of ['blood', 'square', 'smoke', 'smokePuff']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
+});
+
+test('with a gun every pose plays that gun\'s action; with empty hands, the plain ones', () => {
+  const out = {};
+  for (const weapon of WEAPONS) {
+    for (const pose of Object.values(POSE)) {
+      const { action } = actionOf(weapon.anim, pose, out);
+      if (pose === POSE.THROW) assert.equal(action, '1h_slash');
+      else if (weapon.anim) assert.ok(action.startsWith(`${weapon.anim}_`), `${weapon.name}: ${action}`);
+      else assert.ok(['idle', 'walk', 'run'].includes(action), `${weapon.name}: ${action}`);
+      assert.ok(PLAYER_ACTIONS.includes(action), `the player loads ${action}`);
+    }
+  }
+  assert.equal(actionOf('m16', POSE.RUN, out).action, 'm16_run');
+  assert.equal(actionOf('m16', POSE.IDLE, out).hold, true);
 });
 
 test('seven weapons on the number keys: four guns, the bazooka\'s rocket, and two things thrown', () => {

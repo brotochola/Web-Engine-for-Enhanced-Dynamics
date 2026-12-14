@@ -1,0 +1,112 @@
+// What an .lpc character with a weapon plays: a small state machine of poses, and the action each pose is with each
+// weapon. The same for the player and for anyone with a gun (the police, later).
+//
+//   pose        with a gun (pistol, ak47, m16, shotgun)        with nothing in its hands
+//   IDLE        <gun>_walk held on its first frame              idle
+//   WALK        <gun>_walk                                      walk
+//   RUN         <gun>_run                                       run
+//   AIM         <gun>_aim (standing, the button held)           idle
+//   AIM_WALK    <gun>_aim_walk (moving, aiming)                 walk
+//   SHOOT       <gun>_shoot (standing, firing)                  idle
+//   THROW       1h_slash, once                                  1h_slash, once
+//
+// The poses move as a person would: a shot is from AIM; after the last shot it stays aiming a moment (AIM_HOLD_MS)
+// before it lowers the gun and walks or stands again; a throw is played to its end before anything else. When the
+// characters get actions of their own for standing with a gun or raising it (characters.lpc, being exported again),
+// they go in this table and nothing else changes.
+
+const { LpcAnimComponent } = WEED;
+
+export const POSE = { IDLE: 0, WALK: 1, RUN: 2, AIM: 3, AIM_WALK: 4, SHOOT: 5, THROW: 6 };
+
+/** After the button is let go, it keeps aiming this long (ms). */
+export const AIM_HOLD_MS = 450;
+/** A throw shows this long (ms) before the next pose. */
+export const THROW_MS = 380;
+const THROW_ACTION = '1h_slash';
+
+/** The action of `pose` with `gun` (an LPC weapon prefix, or '' for empty hands), and whether it is held still. */
+export function actionOf(gun, pose, out) {
+  out.hold = false;
+  out.loop = true;
+  if (pose === POSE.THROW) {
+    out.action = THROW_ACTION;
+    out.loop = false;
+    return out;
+  }
+  if (!gun) {
+    out.action = pose === POSE.RUN ? 'run' : pose === POSE.WALK || pose === POSE.AIM_WALK ? 'walk' : 'idle';
+    return out;
+  }
+  switch (pose) {
+    case POSE.IDLE: out.action = `${gun}_walk`; out.hold = true; break;
+    case POSE.WALK: out.action = `${gun}_walk`; break;
+    case POSE.RUN: out.action = `${gun}_run`; break;
+    case POSE.AIM: out.action = `${gun}_aim`; break;
+    case POSE.AIM_WALK: out.action = `${gun}_aim_walk`; break;
+    default: out.action = `${gun}_shoot`;
+  }
+  return out;
+}
+
+/** Every action the poses play with these weapon prefixes (for a character's atlas). */
+export function actionsOf(guns) {
+  const out = { action: '', hold: false, loop: true };
+  const actions = new Set();
+  for (const gun of ['', ...guns]) {
+    for (const pose of Object.values(POSE)) actions.add(actionOf(gun, pose, out).action);
+  }
+  return [...actions];
+}
+
+/**
+ * One character's state machine: next() takes what it does this tick and plays the pose that follows. `now` is ms
+ * (performance.now()).
+ */
+export class AnimFsm {
+  pose = -1;
+  gun = '';
+  aimUntil = 0;
+  throwUntil = 0;
+  action = '';
+  out = { action: '', hold: false, loop: true };
+
+  reset() {
+    this.pose = -1;
+    this.gun = '';
+    this.aimUntil = 0;
+    this.throwUntil = 0;
+    this.action = '';
+  }
+
+  /** It threw: the throw plays now. */
+  threw(now) {
+    this.throwUntil = now + THROW_MS;
+  }
+
+  /**
+   * The pose for this tick: `aiming` the button held (`firing` a shot this tick), `moving` and `running` its speed.
+   * Plays it on entity `index` when it changes (and holds a still one on its first frame).
+   */
+  next(index, now, gun, { moving, running, aiming, firing }) {
+    let pose;
+    if (now < this.throwUntil) pose = POSE.THROW;
+    else {
+      if (aiming) this.aimUntil = now + AIM_HOLD_MS;
+      const stillAiming = aiming || now < this.aimUntil;
+      if (gun && stillAiming) pose = moving ? POSE.AIM_WALK : firing || aiming ? POSE.SHOOT : POSE.AIM;
+      else pose = running ? POSE.RUN : moving ? POSE.WALK : POSE.IDLE;
+    }
+    if (pose === this.pose && gun === this.gun) return pose;
+    this.pose = pose;
+    this.gun = gun;
+    const { action, hold, loop } = actionOf(gun, pose, this.out);
+    if (action !== this.action || hold) {
+      this.action = action;
+      LpcAnimComponent.play(index, action, loop);
+    }
+    if (hold) LpcAnimComponent.pause(index);
+    else LpcAnimComponent.resume(index);
+    return pose;
+  }
+}

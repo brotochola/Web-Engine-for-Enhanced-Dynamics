@@ -8,7 +8,7 @@
 // They have no body: they fly over people, cars and walls. Box2D does not know about them.
 
 import { META, PersonaState } from '../buenosAiresScene/town.js';
-import { Civil, killCivil } from './civil.js';
+import { Civil, DEATH, killCivil } from './civil.js';
 import { GLASS_BITS } from './effects.js';
 import { explosion } from './explosion.js';
 
@@ -279,7 +279,7 @@ export class Fuego extends GameObject {
       if (PersonaState.person[other] !== 1 || !GameObject.is(other, Civil)) continue;
       const dy = (Transform.y[other] - this.y) / META.SYN;
       const dx = Transform.x[other] - this.x;
-      if (dx * dx + dy * dy <= FIRE_RADIUS * FIRE_RADIUS) killCivil(other);
+      if (dx * dx + dy * dy <= FIRE_RADIUS * FIRE_RADIUS) killCivil(other, 0, 0, DEATH.BURNT);
     }
   }
 }

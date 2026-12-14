@@ -15,8 +15,8 @@
 
 import { BuenosAiresScene } from '../buenosAiresScene/buenosAiresScene.js';
 import { META, param } from '../buenosAiresScene/town.js';
-import { PEOPLE_SHEETS, LPC_UNUSED } from '../buenosAiresScene/walkers.js';
-import { Civil } from './civil.js';
+import { PEOPLE_SHEETS } from '../buenosAiresScene/walkers.js';
+import { Civil, CIVILIANS, CIVILIAN_ACTIONS } from './civil.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
 import { Cohete } from './armas.js';
@@ -35,12 +35,14 @@ const DECAL_RESOLUTION = [0.125, 0.25, 0.5, 1].includes(param('decalResolution',
 const MIN_ZOOM = 0.8;
 const MAX_ZOOM = 5;
 
-/** The people's sheets keep `hurt` (a dead one's body, stamped on the floor). */
-const KEEP_FOR_PEOPLE = new Set(['hurt']);
-const PEOPLE_EXCLUDE = LPC_UNUSED.filter((name) => !KEEP_FOR_PEOPLE.has(name));
-
-const SHEETS = { ...BuenosAiresScene.assets.spritesheets };
-for (const name of PEOPLE_SHEETS) SHEETS[name] = { ...SHEETS[name], excludeAnimations: PEOPLE_EXCLUDE };
+/** The demo's sheets but its people's: the game's people are .lpc characters (civil.js). */
+const SHEETS = Object.fromEntries(
+  Object.entries(BuenosAiresScene.assets.spritesheets).filter(([name]) => !PEOPLE_SHEETS.includes(name)),
+);
+/** The people's characters, with only the actions they play. */
+const CIVILIAN_ASSETS = Object.fromEntries(
+  CIVILIANS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(CIVILIAN_ACTIONS) }]),
+);
 
 /** The player's .lpc character (demos/img/lpc): ?personaje=m01 to w21, or a police one. */
 const PLAYER_ASKED = String(WEED.params?.get('personaje') ?? '');
@@ -88,6 +90,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
       ...bigBlastTextures,
     },
     LpcCharacters: {
+      ...CIVILIAN_ASSETS,
       [PLAYER_CHARACTER]: { url: `/demos/img/lpc/${PLAYER_FILE}.lpc`, excludedActions: allActionsBut(PLAYER_ACTIONS) },
     },
   };
