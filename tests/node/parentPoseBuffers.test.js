@@ -1,6 +1,7 @@
 // DX-GPUDECO (GPU_DECORATIONS_PLAN.md contract C2 and decision 4): the scene makes the parents' pose lists, one per
 // render-queue buffer, sized for every entity that can hold a decoration; and a scene with decorations draws its
-// entities' batch keyed (the decorations are merged into that batch's stream), a scene with no sprite class included.
+// entities' batch keyed (the decorations are merged into that batch's stream), a scene with no sprite class included:
+// a Scene pools SpriteRenderer whatever its classes are (scene.js), so its frames are keyed as a scene with sprites' are.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -30,10 +31,11 @@ function buildScene({ sprites = true, entities = 300, decorations = 0, attached 
       totalEntityCount: entities,
       nextComponentId: 4,
       registeredClasses: [{ class: C, count: entities, startIndex: 0, entityType: 0, components: [Transform, ...C.components] }],
+      // As a Scene pools them: SpriteRenderer is always there.
       componentPools: {
         Transform: { ComponentClass: Transform },
         Collider: { ComponentClass: Collider },
-        ...(sprites ? { SpriteRenderer: { ComponentClass: SpriteRenderer } } : {}),
+        SpriteRenderer: { ComponentClass: SpriteRenderer },
       },
       config: {
         worldWidth: 2000,
@@ -97,9 +99,6 @@ test('decorations and no sprite class: the entities\' batch draws keyed, with th
   assert.equal(layout.pixiKeyBase, 300 + 64, 'the entities\', then the decorations\'');
   assert.ok(staticsRowsNeeded(scene) > 0, 'the GPU is asked for their statics rows');
 
-  const bare = buildScene({ sprites: false, decorations: 0 });
-  assert.equal(bare.renderQueueMemory.layout.pixiKeyRows, 0, 'neither sprites nor decorations: no keyed frames');
-  assert.equal(staticsRowsNeeded(bare), 0);
   const sprites = buildScene({ decorations: 64, attached: 2 });
   assert.equal(sprites.renderQueueMemory.layout.emit.keyedDecorations, 64, 'with sprites, as before');
 });

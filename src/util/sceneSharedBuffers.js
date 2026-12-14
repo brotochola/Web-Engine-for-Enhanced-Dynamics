@@ -569,7 +569,7 @@ export function staticsRowsNeeded(scene) {
   const { config } = scene;
   const maxSprites = resolveMaxVisibleRenderables(scene);
   let rows = 0;
-  if (entitiesDrawKeyed(scene)) {
+  if (Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config)) {
     rows = keyedStaticsNeed({
       entities: scene.totalEntityCount,
       decorations: config.decoration?.maxDecorations | 0,
@@ -580,17 +580,6 @@ export function staticsRowsNeeded(scene) {
   }
   const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER;
   return indexed ? Math.max(rows, maxSprites) : rows;
-}
-
-/**
- * E-177: whether the entities' batch draws keyed frames: their sprites go keyed (keyedSpritesEnabled) in a scene with
- * sprites, or (DX-GPUDECO, its plan's decision 4) with decorations, which every keyed frame merges into the entities'
- * stream from the decorations' copy, so a scene with decorations and no sprite class draws them all the same.
- */
-function entitiesDrawKeyed(scene) {
-  const { config } = scene;
-  const sprites = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass);
-  return (sprites || (config.decoration?.maxDecorations | 0) > 0) && keyedSpritesEnabled(config);
 }
 
 export function resolveMaxVisibleRenderables(scene) {
@@ -629,7 +618,7 @@ export function renderQueueMemorySpec(scene) {
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
   // DX-ONEPATH step 1(c): and wherever pre-render runs the keyed pack (its slots there, an update a row).
-  const keyedPack = entitiesDrawKeyed(scene) && preRenderKeyedPack(config);
+  const keyedPack = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && preRenderKeyedPack(config);
   const indexed = keyedPack || (ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
     && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
@@ -901,7 +890,7 @@ function emitBlocks(scene) {
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
   const maxSprites = resolveMaxVisibleRenderables(scene);
-  const pixiKeyed = entitiesDrawKeyed(scene);
+  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
   // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
