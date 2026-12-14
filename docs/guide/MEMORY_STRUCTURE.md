@@ -628,7 +628,7 @@ Workers and the main thread write play commands into a slot array backed by a `S
 
 ### SAB Layout
 
-**Total size:** `(HEADER_SIZE + maxSlots × SLOT_SIZE) × 4` bytes. Default `audio.maxSlots = 128` → **4,112 bytes**. `SoundManager.initializeAudioWorklet`'s own default argument is 64; `Scene` passes the config default, which is 128.
+**Header and slots:** `(HEADER_SIZE + maxSlots × SLOT_SIZE) × 4` bytes. Default `audio.maxSlots = 128` → **5,136 bytes**. The listener (ear) words and each slot's voice block (position, radius, followed entity) come after the slots, in the same buffer. `SoundManager.initializeAudioWorklet`'s own default argument is 64; `Scene` passes the config default, which is 128.
 
 #### Header (4 × Int32/Float32, 16 bytes)
 
@@ -639,7 +639,7 @@ Workers and the main thread write play commands into a slot array backed by a `S
 |      2 | `mixGain`      | Float32 | Per-sound mix multiplier (0..1, default 0.5)                      |
 |      3 | `masterVolume` | Float32 | Global output multiplier (0..1, default 1.0)                      |
 
-#### Per-Slot Layout (8 × Int32/Float32, 32 bytes)
+#### Per-Slot Layout (10 words, 40 bytes)
 
 | Offset | Field     | Type    | Description                                           |
 | -----: | --------- | ------- | ----------------------------------------------------- |
@@ -649,8 +649,9 @@ Workers and the main thread write play commands into a slot array backed by a `S
 |     +3 | `pan`     | Float32 | Stereo pan (-1 left .. +1 right)                      |
 |     +4 | `volume`  | Float32 | Per-slot volume (0..1)                                |
 |     +5 | `loop`    | Int32   | `0` = one-shot, `1` = loop                            |
-|     +6 | `cursor`  | Float32 | Fractional sample position (written by worklet)       |
+|     +6 | (unused)  |         |                                                       |
 |     +7 | `channel` | Int32   | Bus in bits 0..7, that bus's voice-list index in bits 8..23 |
+| +8, +9 | `cursor`  | Float64 | Fractional sample position: the play writes its start, then the worklet. A double, so a long sound at any pitch keeps its place to the sample. |
 
 #### Slot Claiming Protocol
 
