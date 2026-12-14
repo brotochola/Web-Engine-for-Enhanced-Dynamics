@@ -607,13 +607,13 @@ function worldOwnedAt(id) {
 }
 
 /**
- * F10: a setter wrote slot `i`: a world-owned decoration is marked for the renderer's copy (decorationMarks.js), after
- * the write. An attached one is not: its copy row stays empty (spawn marked it so), and the particle worker and
- * pre-render take it from its columns every frame, so a setter called on it every frame (a car's lights) costs the
- * renderer nothing.
+ * F10: a setter wrote slot `i`: it is marked for the renderer's copy (decorationMarks.js), after the write. DX-GPUDECO:
+ * attached decorations too, as the GPU draws every decoration from its copy row (an attached one's row holds its local
+ * and its parent; the parent's pose comes each frame from the parents list). A setter on it every frame (a car's
+ * lights) costs one bit and one copy row a frame.
  */
 function markDrawn(i) {
-  if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) DecorationMarks.mark(i);
+  DecorationMarks.mark(i);
 }
 
 /** Whether a shear stands for decoration i's facing (it then does not turn or sway). */
