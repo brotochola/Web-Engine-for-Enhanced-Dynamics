@@ -30660,6 +30660,86 @@
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
       "next": "AND-0: the tools in tests/bench/android/ (adb.mjs, phoneBench.mjs, phoneSweep.mjs; the bench page's rendererBackend and viewport options), then AND-1's health sweep of the 97 scenes on both backends."
+    },
+    {
+      "id": "N-657",
+      "kind": "bug",
+      "area": "load",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "The bundle's workers load a game's own modules through a regex rewriter: export lists, re-exports and namespace imports break, in production only",
+      "aliases": [
+        "blob module rewriter",
+        "transformBlobScript",
+        "rewriteBlobImports",
+        "game modules in the bundle"
+      ],
+      "refs": [],
+      "records": [
+        "R-2803"
+      ],
+      "result": "",
+      "statusText": "Found by the external review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F1), probed there on transformBlobScript and collectBlobScriptDeps, and confirmed by reading src/util/utils.js (rewriteBlobImports, transformBlobScript, collectBlobScriptDeps, loadSingleScript). In the bundle every worker is a blob worker: a game's scene and entity files are fetched as text and rewritten into a new Function body. With --src the same files load as native modules, so only the shipped bundle sees this. Breaks: `export const A = 1, B = 2` loses B; `export const { a, b } = o`, `export { x } from` and `export * from` do not compile; `import * as H` is deleted, so H.x() throws when called; import or export text inside a string is rewritten; only ./, /demos/ and /tests/ specifiers are followed. Every export goes onto one global namespace a worker (two files exporting one name collide), and the load order is found by throwing and retrying, so a module's top-level code before the throw can run twice.",
+      "next": "First see whether a classic blob worker can import() an absolute same-origin URL in Chrome (the code already has nativeImport). If it can, the workers load game files natively and the rewriter, the dependency crawler and the retry loop go. If not, a real lexer (es-module-lexer), one namespace a module, and an error on syntax it does not support. A bundle test with each failing form above."
+    },
+    {
+      "id": "N-658",
+      "kind": "bug",
+      "area": "particles",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "The renderer reads a particle ring's calls without checking that the writer lapped: a nearly full ring can list more particles than its words hold",
+      "aliases": [
+        "particle ring lap",
+        "RingDraw lap check",
+        "readableCalls margin"
+      ],
+      "refs": [],
+      "records": [
+        "R-2803"
+      ],
+      "result": "",
+      "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F7), by reading; not triggered. The decal stamper re-reads the ring's count after copying and drops what may be torn (gpuDecalStamps.js). The renderer's reader does not: RingDraw.update (gpuParticleBatch.js) loads the call count once, then _look and _list (gpuParticleCalls.js) read each call's row, _list reading COUNT a second time. The only margin is readableCalls, one largest emit. If the writer laps meanwhile, _list can count more particles than `words` holds: the writes past the end are dropped by the typed array, but the list's count and the instance count keep the larger number. Needs a ring close to full of live calls.",
+      "next": "Clamp the count to words.length in _list, and re-check the ring's count after the pass as the decal reader does, dropping the frame's new rows when the writer lapped. A harness test that laps the ring between the two reads."
+    },
+    {
+      "id": "N-659",
+      "kind": "bug",
+      "area": "audio",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "A voice's sample position is a float32 read back every block: past 2^22 samples (87 s at 48 kHz) a pitch other than 1 jumps phase each block",
+      "aliases": [
+        "audio cursor float32",
+        "voice position precision"
+      ],
+      "refs": [],
+      "records": [
+        "R-2803"
+      ],
+      "result": "",
+      "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F8), confirmed by reading src/workers/audioMixerProcessor.js: a voice's word +6 is a Float32 cursor, and each 128-frame block loads it, advances a double and stores it back. A float32 holds 24 bits: past 2^22 samples the stored position moves in half samples, past 2^24 (5.8 minutes) in whole even ones. At pitch 1 the advance stays exact; at any other pitch every block starts from a rounded position, a small phase jump 375 times a second on long music or ambience. Short loops are safe: the cursor wraps at the recording's length.",
+      "next": "Keep the whole part in an Int32 word and the fraction in the float, or a Float64 view over two words (the slot has room); the host's writes and the steal check (f32[b + 6] === start) move with it. A test that mixes a long voice at pitch 1.1 against a double-precision reference; the audioMixer kernel says the speed side."
+    },
+    {
+      "id": "N-660",
+      "kind": "bug",
+      "area": "docs",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "The workers' architecture page and the internal index describe the engine before this week: the Pixi worker 'never touches game state', bullets with trails, six built items 'not to start unasked'",
+      "aliases": [
+        "stale architecture docs",
+        "WORKERS_ARCHITECTURE stale",
+        "internal index priorities stale"
+      ],
+      "refs": [],
+      "records": [
+        "R-2803"
+      ],
+      "result": "",
+      "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F9). docs/guide/WORKERS_ARCHITECTURE.md, a user page: the Pixi worker \"Never touches game state\" and updates ParticleContainer sprites (no such path); the particle worker ticks bullets with a trail and screen visibility and builds visible bullet lists, all deleted by DX-GPUBULLETS (2b448cdb). docs/internal/README.md's \"Current priorities, as of 2026-12-10\" lists as explicitly deferred (do not start unasked) E-203, SST-9, DX-AUTOQUALITY, DX-GPCLEAR, DX-GPFOLLOW and DX-ADDBOX, all built by 12-13, and calls the GPU bullets and audio plans \"nothing built\". CLAUDE.md sends every session to that README for priorities. instancedSpriteBatch.js's header describes what the batch was.",
+      "next": "Rewrite the architecture page's worker sections and buffer tables from today's code; bring the index's current priorities up to date from the register; the batch's header. The review's other idea (the priorities block generated from the register) is the owner's call."
     }
   ],
   "records": [
@@ -56404,6 +56484,15 @@
       "title": "AND-3 the microbenches in the Moto g84's V8 against this PC's: 1.70x slower at the median, up to 5.6x on memory-heavy kernels",
       "verdict": "note",
       "text": "AND-3, the repo's Node microbenches in the phone's V8 against this PC's (`tests/bench/android/phoneKernels.mjs`: one page loads each kernel with `node:` modules shimmed and prints its timings; the same page on the phone's Chrome 158 for Android, clean main on port 8002, 2026-12-14 01:20-01:55 plus 3 reruns at 02:51, and on this PC's headless Chromium 151 (Ryzen 7 4800H), port 8000, 03:12-03:22 under SITTING.lock). Each timing's phone time over the PC's, matched by label; kernels with their own print format matched by their \"label: N ms\" lines.\n\n- **334 timings in 87 kernels: the phone is 1.70x slower at the median** (10th percentile 1.36x, 90th 2.51x).\n- **The widest gaps are memory-heavy kernels:** decalBlitPack 5.6x, logicBlockRange 5.3x, sceneryCam 4.1x, liquidFunCapturePairs 3.7x, neighborAggregates 3.3x, textureUpload 3.2x, gpuPackKeyed 3.0x, spatialPublishRecount 2.9x. Arithmetic kernels are 1.3-1.7x: angularSweep 1.33x, decorationSway 1.33x, hypotVsSqrt 1.51x, ray 1.54x.\n- **So the phone's slowdown in scenes is not its single-core speed.** A kernel runs alone on the page's main thread, most likely on a big core. In a scene the same code runs 4-7 times slower than on GitHub's Linux ARM machines, 10-21 times in predatorCrowd (R-2779). Eleven busy threads share 8 cores, 6 of them small (R-2798), and the memory is shared with the GPU. Budgets for a phone are set by its small cores and its memory, not by a kernel's speed.\n- Ran on both sides: 93 of 101 on the PC, 94 on the phone. Failed on both: audioPanel and keyboardInput (they set `window`), entityInstanceBoot (needs `--expose-gc`), lampFrames and sunFrames (no JS passes since DX-ONEPATH), gatherInstancedRows and spawnSort (over 240 s). particleEase failed on the PC only, on its own sample-time check (2.31 ms).\n- Caveats: different Chrome versions (158 against 151). The phone's set of Predator runs (logic workers, 03:14-03:21) overlapped the PC's run: a node driver and the dev server, a light load. painterRadix (0.78x) and one tilemapGid timing (0.25x) read the phone faster, which is probably that noise."
+    },
+    {
+      "id": "R-2803",
+      "date": "2026-12-14",
+      "time": "13:24",
+      "timeFrom": "recorded",
+      "title": "Outside review of the architecture since DX-ONEPATH (Fable 5.2): four bugs filed, the architecture and API findings wait for the owner",
+      "verdict": "note",
+      "text": "The owner asked, 2026-12-14, for an outside review of everything since DX-ONEPATH before v0.19.0: Fable 5.2, read-only, told to criticise freely. Kept as docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md. Its view: the shared-memory layer (wasm kernels without state, the small one-writer protocols) is good; the risk is one level up.\nThe owner's decision the same day: the concrete bugs are filed, the architecture and API findings are talked over with him before anything is touched. Filed: N-657 (F1, the bundle's regex module rewriter; probed by the reviewer, confirmed by reading), N-658 (F7, the renderer's particle ring reader has no lap check; by reading), N-659 (F8, the audio cursor in float32; confirmed by reading), N-660 (F9, the workers' architecture page and the internal index out of date).\nWaiting for the owner: F2 the renderer as the meeting point of six feeds (PixiRenderer 4 277 lines, 248 constructor fields); F3 Pixi kept by a 1 036-line text patch and frameEncoder's prototype wrapping; F4 contracts kept by hand across JS, C, GLSL and WGSL, shader variants by regex (repeatReadsGlsl's silent null would bring N-563 back); F5 scene state reset by a hand list that keepWorkers relies on; F6 the decal's fixed 16-frame hold; F10 the API (mixed units in an emit, define strict and emit lax, stateful with* chains, internals exported, 236 config keys, world decoration columns not drawn on a direct write); F11 god classes; F12 tests on source text and a CI without a browser or a bundle; F13 two decoration paths and unbounded spin locks; F14 the bundle's shape; and the critique (a keep rule with no cost side, generated rather than copied hot loops, one shading language, the fixed worker set, the commit rate)."
     }
   ],
   "leads": [
