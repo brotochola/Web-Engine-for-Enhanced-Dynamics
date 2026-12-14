@@ -1,13 +1,39 @@
 /**
- * Shared SoA → one instanced Mesh upload for ENTITIES / cast shadows / custom layers.
- * Pixi v8 Geometry + Shader + Mesh.
- * Atlas is PMA-on-upload (Pixi ImageSource default). Fragment must:
- *   - scale rgb by instance alpha (vColor.a) so soft particles / smoke fade
- *   - NOT multiply by tex.a again (tex.rgb already has it) — that darkens trails
- * blendMode 'normal' expects PMA (ONE, ONE_MINUS_SRC_ALPHA).
+ * InstancedSpriteBatch: one instanced Pixi v8 Mesh (Geometry + Shader) of atlas sprites, on WebGL 2 or WebGPU.
+ * Two kinds:
  *
- * GPU record stays interleaved AoS (vertex fetch). CPU pack is compact: LUT
- * size/uv/trim and tint unpack live in the vertex shader (texelFetch uTexLut).
+ * - A split batch (`split: true`, needs `statics`) draws a render queue's keyed frames, by queue row. Every batch the
+ *   engine makes is one: the entities' (pixiWorker's entitiesBatch) and the batches that draw against its statics
+ *   (`keyShare`): the additive glows (entitiesGlowBatch) and each custom layer's. Each frame (upload) gpuPack.wasm
+ *   packs the queue inside the render-queue memory into a row stream (each instance's queue row) and a slot stream
+ *   (its key and depth), copied into the batch's arena. The poses (x, y, rotC, rotS) are the queue's own columns,
+ *   uploaded apart to a texture (WebGL) or a storage buffer (WebGPU). Each key's statics (scale, anchor, depth, tint,
+ *   texture, tiling) stay on the GPU and go up only when pre-render marked them changed and the GPU does not hold them
+ *   already, as scattered records or one dense rewrite, whichever costs less (KEYED_SCATTER_COST). A frame pre-render
+ *   says changed nothing is kept whole; a frame the batch cannot draw keeps the one before on screen and asks
+ *   pre-render for a frame with every row marked (KEYED_ASK_WAIT_MIN, KEYED_ASK_WAIT_MAX). Animation frames are picked
+ *   on the GPU from the clip table and its clock; Adobe Animate and `.lpc` characters' piece roots are expanded on the
+ *   GPU (setPieceClips); the world's decorations are merged in draw order, read from their GPU copy (setDecorations).
+ *   Only a split batch has pixel depth and its twin meshes, the G-buffer words, the opaque pass (opaqueHost: frames
+ *   with binary alpha drawn first, nearest first, writing depth), the stencil and floor marks (markHost), the passes
+ *   for the light over its own instances (face map, G-buffer, unshaded colour: the AUX_* passes), the casters' records
+ *   for the shadow passes (registerKeyedCasters, takeCasterWays) and the repeat programs for sprites that tile their
+ *   texture.
+ * - A plain batch (the default) draws rows its caller writes into `data`, INSTANCED_SPRITE_FLOATS a sprite, and commits
+ *   (commitInstances). It packs nothing: upload() throws.
+ *
+ * Each stream has two vertex buffers, swapped every upload; a keyed frame's streams go up only when the CPU copy is
+ * newer than the buffer's.
+ *
+ * Frames: each textureId's size, UVs, trim, atlas page and base are a row of the texture LUT (TEX_LUT_FLOATS each,
+ * and flag texels: soft-or-glow, additive) that the vertex shaders read with texelFetch (uTexLut); they unpack the
+ * tint too.
+ *
+ * Alpha: the atlas is premultiplied on upload (Pixi ImageSource's default). With `premultiplyAlpha` (the default) the
+ * fragment scales rgb by the instance's alpha, so soft particles and smoke fade, and does not multiply by tex.a again
+ * (tex.rgb has it already; doing so darkens trails); blend 'normal' is ONE, ONE_MINUS_SRC_ALPHA. A negative instance
+ * alpha draws that sprite additive (alpha written 0). With `premultiplyAlpha: false` every sprite takes the additive
+ * fragment (the glows, blend 'add').
  */
 
 import {
