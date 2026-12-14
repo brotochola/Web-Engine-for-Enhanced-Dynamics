@@ -4,32 +4,51 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-12-10)
+## Current priorities (as of 2026-12-14)
 
 The work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (also at the top of
-[`hypotheses.html`](./hypotheses.html)'s Backlog view). The queue of 2026-11-30 (its four stages) is done and shipped in
-v0.16.0 to v0.18.0. What is open, by who it waits for:
+[`hypotheses.html`](./hypotheses.html)'s Backlog view). On 2026-12-14 no row is ranked: the queue of 2026-11-30 shipped
+in v0.16.0 to v0.18.0, and by 2026-12-13 everything the 2026-12-10 list held was built, merged or closed (the backlog
+day of 2026-12-13 dropped or rejected what was not worth doing). The register holds 11 open rows and 9 parked ones, and
+nothing is running or blocked. What is open, by who it waits for:
 
-1. **Work anyone can pick:** `DX-LPC4` (rank 1: `.lpc` version 4 is merged, the owner looks at the moved frames);
-   `E-597` (the facing pass reads about 14 columns an entity, half of the crowd's logic); `N-521` (Pixi's keyed pack when every row moves; its tint-record follow-up `N-528` was dropped at the premise, R-2530); `E-378` (what the pixel depth costs
-   the colour pass); `N-491` (a copy of Predator with `.lpc` characters).
-2. **The owner decides first:** `N-537` (the 47 `.lpc` files exported again with their shadow marks), `N-492` (a standing card's shadow starts off
-   one foot), `N-514` (a trimmed tiling floor with relief maps). Parked: `DX-ONEBUNDLE` (which bundle files; the owner, 2026-12-12).
-3. **On the owner's phone** (a Moto g84, Adreno 619, reached over wireless adb since 2026-12-13): `DX-ANDROID`
-   ([ANDROID_MEASURE_ALL_PLAN.md](./ANDROID_MEASURE_ALL_PLAN.md): every scene on WebGL and WebGPU, measure:all on the
-   phone; what was learned: [the report](./reports/ANDROID_MEASURE_ALL_2026-12.md)), which folds in `E-524` and `E-523`
-   (a tile-based phone GPU). Next: [PHONE_PLAN.md](./PHONE_PLAN.md), the plan for phones and the governor, made with the owner on 2026-12-14 and
-   saved; he starts it in a few days. Still a device we do not have:
-   `M18` (Apple GPUs).
-4. **Every release:** measure:all against the one before it (`DX-MEASURES`), the notes of
-   [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it.
+1. **The outside architecture review** of 2026-12-14 ([the report](./reports/ARCHITECTURE_REVIEW_2026-12-14.md):
+   Fable 5.2 on everything since `DX-ONEPATH` (one path for each job: the clean-up of 2026-11-30), before v0.19.0).
+   Its five bugs are fixed: `N-657` (the bundle's workers loaded a game's modules through a regex rewriter), `N-658`
+   (the renderer read a particle ring without checking that its writer lapped), `N-659` (a voice's sample position was
+   a float32 read back every block), `N-660` (this index and the workers' architecture page were out of date) and
+   `N-663` (the sprite shaders' repeat rewrite returned null both for no atlas read and for a pattern that matched
+   nothing). Its architecture and API findings (the renderer as the meeting point of every feed, Pixi kept by text
+   patches, contracts kept by hand across JS, C, GLSL and WGSL, scene state in statics, the decal's fixed hold, the
+   API's consistency, god classes, tests on source text, two decoration paths, the bundle's shape) wait for the
+   owner's decision: nothing is touched before he decides.
+2. **The phone**, in another session: `DX-ANDROID` (every scene and measure:all on the owner's Moto g84, Adreno 619,
+   over wireless adb since 2026-12-13; [the plan](./ANDROID_MEASURE_ALL_PLAN.md),
+   [what was learned](./reports/ANDROID_MEASURE_ALL_2026-12.md)). Its measures are taken. Next:
+   [PHONE_PLAN.md](./PHONE_PLAN.md), the plan for phones and the governor, made with the owner on 2026-12-14 and saved;
+   he starts it in a few days. It takes in `DX-PHONEFPS` (the quality governor lowers what limits the frame: the
+   frame rate first when the CPU does, the pixels first when the GPU does), `E-654` (half precision in the fragment
+   shaders where the picture does not change), `E-655` (Predator's shaders wait on texture fetches 17 % of the time on
+   the Adreno 619: mipmaps when zoomed out, then compressed atlases), `E-656` (why WebGPU costs Predator 2.5 times
+   WebGL's GPU cycles on the Adreno 619), `N-661` (a held frame rate paced on a timer, not on the screen's refreshes),
+   `N-662` (the quality governor drops to its last level whenever the frame rate is under 55; the fix waits on the
+   branch `dx-android-profile`, with API changes the owner decides), `E-653` (on a tiled phone GPU the lamps' shadow
+   atlas costs as much to clear as to draw), `E-524` (no sitting on a tile-based phone GPU before this one) and
+   `E-523` (every render pass stores its depth and stencil, which a tiled GPU pays for).
+3. **Waits for something first:** `DX-BARRIOS` (the barrio editor and its Buenos Aires demo: its final pass of traces
+   is left for the end of the backlog).
+4. **Every release:** measure:all against the one before it (`DX-MEASURES` (every release's measures kept as data)),
+   the notes of [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), a [`DEVLOG.md`](./DEVLOG.md) entry. The owner cuts it; the
+   next is v0.19.0.
 
-**Explicitly deferred (do not start unasked):** `DX-FOOTCOLLIDER` and `N-568` to `N-570` (the collider from the footprint an isometric picture shows: decided, the owner says when),
-`E-563` (lighting worker; `DX-LIGHTTICK` is measured now, R-2277: the owner decides),
-`N-256` `PW-11`/`PW-12` (backend seam & `preRenderWorker.js` split), `N-303` remaining cold cleanups (`CR-17`/`CR-39`),
-`E-500` (batch split), `E-427`, `E-470`, `DX-ELASTIC`, `DX-AUTOQUALITY`, `DX-AGENTEVAL`, `E-145`/`E-203`/`E-206`/`E-521`/`E-522`,
-`SST-9`/`SST-10`/`SST-14`/`SST-20`, and the four `blocked` items (`DX-GPCLEAR`, `DX-GPFOLLOW`,
-`DX-GPWIND`, `DX-ADDBOX`).
+**Parked (not reopened until the owner says so):** `AU-9` (Predator's sound set on the new calls, and a crowd's steps as one loop in LPC Crowd), `N-303` (less code in `src/` without losing speed: the owner
+reopened it on 2026-12-13 though its row still reads parked; next `CR-17`, the engine shaders' fetch table, and
+`CR-39`, Box2D's glue as an ES module), `E-406` (warps left unallocated while the light pass waits on fetches), `E-478`
+(the collider batch's meshes and fans in indexed form), `E-592` (pre-render's keyed pack made exact, for a game that
+sets `packGpuSprites: 'preRender'`), `E-606` (the GPU clip table's layers smaller, only if a scene runs short of video
+memory), `DX-TREEHEIGHTS` (the barrio editor's trees export height maps), `DX-BARRIOSTREETS` (the barrio editor lays
+streets only in the cars' drawn directions), `DX-PIXIUPSTREAM` (the build's Pixi patches sent upstream, after WeedJS is
+finished).
 
 ## The register
 
@@ -80,8 +99,8 @@ v0.16.0 to v0.18.0. What is open, by who it waits for:
 | [`LPC_ATLAS_PLAN.md`](./LPC_ATLAS_PLAN.md) | Done 2026-12-10 (E-606 parked). Characters, the big atlas and its packing: the animation tables without repeats, the bake as a picture and a binary, normal maps shared within a tolerance, the packer in C. |
 | [`FOOTPRINT_COLLIDER_PLAN.md`](./FOOTPRINT_COLLIDER_PLAN.md) | Open (DX-FOOTCOLLIDER, filed 2026-12-10, nothing built): the collider from the footprint an isometric picture shows, `collider.fitToFootprint()`; concave plans in convex pieces (N-568), the footprint corrected by hand in the visual editor (N-569), the camera read from the picture (N-570), front-on pictures read wrong (N-571, fixed: no prism and a warning). Decided by the owner, who says when it starts; after LPC_ATLAS_PLAN's step 2. |
 | [`PHONE_PLAN.md`](./PHONE_PLAN.md) | Saved, not started (DX-ANDROID, made with the owner 2026-12-14; he starts it in a few days): one game on phones and PCs. Steady held rates (N-661), the phone branch merged (N-662), the opaque pass on Adreno and WebGL (E-502), a governor that lowers what limits the frame (DX-PHONEFPS: the frame rate first when the CPU limits), the phone GPU's rows (E-653 to E-656), a guide page for phones. The owner's four decisions are in it. |
-| [`GPU_BULLETS_PLAN.md`](./GPU_BULLETS_PLAN.md) | Open (DX-GPUBULLETS, filed 2026-12-11, nothing built; after the decorations and particles handoff): bullets drawn as GPU particles, one picture each with a streak that grows out of the muzzle and drains into the hit, unshaded; the CPU's ray stays and tells the GPU when a bullet ended; the trail line and the bullets' queue rows go; one GPU path for particles, bullets and decorations (E-203 builds on it). The API shown to the owner. |
-| [`AUDIO_PLAN.md`](./AUDIO_PLAN.md) | Open (DX-AUDIO, filed 2026-12-11, nothing built): why Predator's opening fight sounds like an engine, measured, and the sound redesign that fixes it. Sounds declared once and played with `play(name, x, y, z)`, a minimum time between plays, heard from the camera with the square of the distance, voices that follow their entity, pause and resume, a low-pass by zoom; what the owner decided, the API, steps AU-0 to AU-9. |
+| [`GPU_BULLETS_PLAN.md`](./GPU_BULLETS_PLAN.md) | Done (DX-GPUBULLETS, filed 2026-12-11, built by 2026-12-13, the old CPU bullet path deleted in 2b448cdb): bullets drawn as GPU particles, one picture each with a streak that grows out of the muzzle and drains into the hit, unshaded; the CPU's ray stays and tells the GPU when a bullet ended; the trail line and the bullets' queue rows go; one GPU path for particles, bullets and decorations (E-203 builds on it). The API shown to the owner. |
+| [`AUDIO_PLAN.md`](./AUDIO_PLAN.md) | Built (DX-AUDIO, filed 2026-12-11; AU-0 to AU-8 on main by 2026-12-13, AU-9's crowd steps parked until a recording): why Predator's opening fight sounds like an engine, measured, and the sound redesign that fixes it. Sounds declared once and played with `play(name, x, y, z)`, a minimum time between plays, heard from the camera with the square of the distance, voices that follow their entity, pause and resume, a low-pass by zoom; what the owner decided, the API, steps AU-0 to AU-9. |
 | [`BOX2D_MEMORY_PLAN.md`](./BOX2D_MEMORY_PLAN.md) | `physics.wasmMemoryMB`: a per-scene size for Box2D's memory, the out-of-memory error, the sizing survey, items (BM-xx). |
 | [`DX_BARRIOS_DESIGN.md`](./DX_BARRIOS_DESIGN.md) | DX-BARRIOS, approved 2026-11-16 and merged 2026-11-17 (its final pass of traces left for the end of the backlog): the barrio editor's package (a format-1 scene file with prefabs, palettes and `parent`), the Buenos Aires demo on it, and the engine pieces: `Transform.parent` (DX-PARENT), faces' plane depth (DX-FACEDEPTH), `emissive` → `unshaded` (DX-UNSHADED), the twin page only where maps are and shared maps (E-496, E-497), the maps fixes (DX-RELIEF), standard objects with height maps (DX-STDOBJECTS); who owns which files. |
 | [`SCENE_STARTUP_TIME_PLAN.md`](./SCENE_STARTUP_TIME_PLAN.md) | Done 2026-11-19 (DX-STARTUP; SST-9, SST-10, SST-14 and SST-20 left): every scene starts sooner with everything ready before the first frame (audio included); how a scene starts today, how load time is measured (the light protocol: the suites on every commit, a quick first-frame number per item, the full matrix once at the end), items SST-0 (the load waterfall) to SST-10 in order with their estimates and the file partition for parallel agents. |
@@ -178,4 +197,4 @@ results are records of the register.
 | [`DX_VOLLIGHTS_DESIGN.md`](./reports/DX_VOLLIGHTS_DESIGN.md) | November 2026. A plan never built as written: lamps and headlights cast a volume's shadow (DX-VOLUME's phase 3). Superseded by DX-LIGHT3D's lamp shadow maps and DX-BARRIOS. |
 | [`ASUS_BUGS_2026-11-20.md`](./reports/ASUS_BUGS_2026-11-20.md) | November 2026. The ASUS bug session's handoff: mipmaps in Predator rejected, 13 bugs fixed on `asus/bugs-2026-11-20`, what to check before merging it. |
 | [`ANDROID_MEASURE_ALL_2026-12.md`](./reports/ANDROID_MEASURE_ALL_2026-12.md) | December 2026. WeedJS on the owner's Moto g84 (DX-ANDROID, AND-6): the screen, each thread and core, the GPU, the frames shown, input, memory, heat and battery; the owner's questions of 12-14 answered; where the plan for phones and the governor could start. |
-| [`ARCHITECTURE_REVIEW_2026-12-14.md`](./reports/ARCHITECTURE_REVIEW_2026-12-14.md) | December 2026. An outside reviewer (Fable 5.2) on the architecture since DX-ONEPATH, before v0.19.0: what is good, fifteen findings, a critique and questions. Four bugs filed (N-657 to N-660); the architecture and API findings wait for the owner. |
+| [`ARCHITECTURE_REVIEW_2026-12-14.md`](./reports/ARCHITECTURE_REVIEW_2026-12-14.md) | December 2026. An outside reviewer (Fable 5.2) on the architecture since DX-ONEPATH, before v0.19.0: what is good, fifteen findings, a critique and questions. Five bugs filed (N-657 to N-660, N-663); the architecture and API findings wait for the owner. |
