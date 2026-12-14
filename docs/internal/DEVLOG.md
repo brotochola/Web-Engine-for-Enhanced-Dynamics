@@ -25,6 +25,36 @@ collisions had pushed, and faced wherever the push sent them. Now they ask for h
 face where they mean to go, keep a little room, and step aside when a wall holds them. Direction changes fell from 15
 to 0.2 a second per person.
 
+## Sunday 13 December 2026 (night) — Every Scene on the Phone, and a Phone That Draws at 45 Hz
+
+**All 97 scenes boot and draw on the Moto g84,** on WebGL and on WebGPU: 182 runs drew, 12 were a scene written for one
+backend run on the other, none failed, and not one printed an error. That was the first question, and it is answered.
+
+**The phone's Chrome often draws at 45 frames a second, whatever the engine does.** Late in the evening Android holds the
+90 Hz panel there and caps what apps draw at 60, so Chrome gets half of 90. Earlier the same scenes drew 60; unplugged,
+the screen went to 120. Most light scenes read 43-45 for the whole night for that reason. Every phone run now writes down
+the screen's rate before and after.
+
+That broke the quality governor before it ever shipped on phones: it lowers the quality while the frames come slower than
+55 a second, and at 45 they always do. The governor now checks that a descent bought something. If the last level draws
+no faster than where it began, it goes back to full quality and takes that frame rate as the scene's ceiling. On the PC it
+fixes an old case too, a frame that physics or the renderer's own CPU sets: before, the governor halved the resolution for
+nothing; now it tries, sees no gain, and stays sharp (painterMoveStress on the phone: 22 frames a second either way, at
+full resolution now).
+
+**Where the phone's GPU goes.** With WebGPU's timestamps, the scene of self-shadowed furniture and 16 lamps takes 153 ms
+of GPU a frame: about 92 of them are the light, computed per pixel over the lamps; the shadow maps are about 50. The
+evening's guess ("not the pixels") was wrong: it is mostly the light's per-pixel loop.
+
+**Sharp frames on phones (on a branch, waiting for the owner's look).** A phone has 2.5 device pixels along each CSS pixel,
+and the engine drew one, so the browser stretched a small picture. `renderScale: 'auto'`, the proposed default, draws at the
+screen's pixel ratio within a budget for the GPU. On the phone's GPU a frame's time grows 1-9 ms from 1x to 1.5x and jumps
+past it, so a phone's budget is 0.75 megapixels, 1.5x there. An integrated GPU never draws more than a full-HD frame.
+The governor comes on by default on phones' GPUs, off elsewhere.
+
+One lesson on measuring: on the phone, Predator's frame rate varies from 24 to 44 between identical six-second runs. A
+phone comparison needs the GPU's own times, or many long runs.
+
 ## Sunday 13 December 2026 (evening) — The First Time on a Phone
 
 **WeedJS had never run on a phone.** Tonight it ran on a Moto g84: a Snapdragon 695 with an Adreno 619, a tile-based
