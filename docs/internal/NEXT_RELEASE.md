@@ -44,6 +44,13 @@ prismatic joint -8 to -10 % (it now slides along its axis, N-557), a spawn's pat
 Linux x64 and ARM, Windows x64 and ARM (one timing test failed once on one Linux VM); the race stress broke no engine
 case.
 
+On a laptop (Ryzen 7 4800H, each scene drawn in a window on its GTX 1650 / its Radeon integrated GPU; the whole of it:
+`measures/2026-12-14-pc-v0-18-0-main-12-14-*.json`): Predator's crowd, logic 5.3 / 5.7 → 1.8 / 2.1 ms (-66 / -64 %),
+renderer 5.3 / 6.0 → 3.6 / 3.6 ms (-32 / -39 %), pre-render 8.8 / 9.0 → 6.0 / 6.8 ms (-32 / -24 %), physics -4 / -9 %,
+spatial +11 / +9 %; bunnyMark's pre-render -58 %; the particles stress -75 to -98 % in every worker. Slower: bunnyMark's
+logic and renderer +12 to +16 %, littleCity's renderer +22 to +28 %, and the balls scene on the Radeon, every worker +18
+to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its CPU agree with GitHub's (the median +0.3 %).
+
 - **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
   `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
   4 096 particles and nothing runs on the CPU for them afterwards: the GPU draws each one's numbers from the row, every frame. What a game
