@@ -7,6 +7,7 @@ import { Camera } from '../../camera.js';
 import { resolveCamera } from '../../../util/cameraView.js';
 
 const DEG = 180 / Math.PI;
+const HALF_PI = Math.PI / 2;
 
 /** The live read-out: zoom, the view's centre, the turn, what it follows, free or not. */
 export function cameraReadoutText(cam) {
@@ -21,9 +22,9 @@ export function cameraReadoutText(cam) {
 /** The projection config.camera resolves to (cameraView.js), read-only. */
 export function cameraProjectionText(cameraConfig) {
   const c = resolveCamera(cameraConfig);
-  const pitch = c.pitch === null ? 'unset' : `${c.pitch}°`;
+  const pitch = c.pitch === null ? 'unset' : `${+c.pitch.toFixed(3)} (${+(c.pitch * DEG).toFixed(1)}°)`;
   let view = c.oblique ? 'oblique: the floor foreshortened, heights shown' : 'flat';
-  if (!c.oblique && (c.pitch === 90 || c.pitch === 0)) view = `flat (pitch ${c.pitch}): lit as any other view`;
+  if (!c.oblique && (c.pitch === HALF_PI || c.pitch === 0)) view = `flat (pitch ${c.pitch === 0 ? '0' : 'π/2'}): lit as any other view`;
   else if (!c.oblique && c.pitch === null && c.heightScaleY > 0) view = 'classic: the floor as drawn, heights as measured';
   return `pitch ${pitch} · floorScaleY ${c.floorScaleY.toFixed(3)} · heightScaleY ${c.heightScaleY.toFixed(3)} · ${view}`;
 }

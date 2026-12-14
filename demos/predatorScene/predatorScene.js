@@ -386,8 +386,8 @@ export class PredatorScene extends WEED.Scene {
       // Sun/directional light configuration
       sun: {
         enabled: true, // Must be explicitly enabled
-        angle: 180, // Degrees (0=East, 90=South, 180=West, 270=North) - default facing south
-        elevation: 45, // Degrees above horizon (0=horizon, 90=overhead)
+        angle: Math.PI, // Radians (0=East, π/2=South, π=West, 3π/2=North) - default facing south
+        elevation: Math.PI / 4, // Radians above horizon (0=horizon, π/2=overhead)
         intensity: 1, // Light intensity (0-1), affects ambient brightness
         color: 0xffffff, // Sun color (warm white default)
         // How much of the sun a shadow takes out (0-1), as dark as the light bench's: the old 0.25, long shadows lightened,

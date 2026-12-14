@@ -29,8 +29,9 @@ const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
-const SUN_ANGLE = 135;
-const SUN_ELEVATION = 28;
+/** The sun, radians: 3π/4 (135°, its shadows down-left), 0.49 above the horizon (28°). */
+const SUN_ANGLE = (3 * Math.PI) / 4;
+const SUN_ELEVATION = 0.49;
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;
 

@@ -125,8 +125,9 @@ export class WallShadowScene extends Scene {
       maxShadowsPerEntity: 2,
       maxVolumes: 4,
       sun: {
-        enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: HOUR,
-        shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5, dayCycle: { enabled: false },
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1,
+        color: 0xfff4e0, shadowAlpha: 0.5, startHour: HOUR,
+        shadowAngleOffset: 0, maxElevation: Math.PI / 3, skyLight: 0.5, dayCycle: { enabled: false },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
     },

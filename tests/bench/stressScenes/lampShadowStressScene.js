@@ -66,7 +66,7 @@ export class LampShadowStressScene extends Scene {
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { backend: BACKEND, maxVisibleRenderables: Math.max(4000, WALKERS + 512) },
-    camera: { pitch: 47 },
+    camera: { pitch: 0.82 },
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
     },

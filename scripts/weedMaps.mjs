@@ -39,8 +39,9 @@
  *   --base auto|frame|<row>     the foot row. auto (default): the commonest lowest opaque row among the frames of one
  *                               height, so an animation does not bounce; frame: each frame's own; a number: that row
  *                               from the top of each (untrimmed) frame
- *   --pitch <deg>               the camera the art was drawn for, as config.camera.pitch: heightScaleY = cos(pitch),
- *                               floorScaleY = sin(pitch); without it both are 1 (the engine's rule, cameraView.js)
+ *   --pitch <radians>           the camera the art was drawn for, as config.camera.pitch (0 to π/2, 1.5708 straight
+ *                               down): heightScaleY = cos(pitch), floorScaleY = sin(pitch); without it both are 1 (the
+ *                               engine's rule, cameraView.js)
  *   --height-scale-y <k>        screen px a px of height rises (config.camera.heightScaleY; LPC art: 0.752)
  *   --floor-scale-y <k>         the floor's foreshortening (config.camera.floorScaleY; LPC art: 0.736)
  *   --normals height|relief     height (default): from the final heights, as the engine derives them from a heightMap;
@@ -56,7 +57,7 @@
  *   --directions <group>:<count>[:<startAngle>[:cw|ccw[:<anims>]]]
  *                               (repeatable) writes json.directions[group] = { count, startAngle, clockwise, anims }:
  *                               direction i is drawn by animation <anims> with {i} replaced by i (default
- *                               '<group>_{i}'), facing startAngle ± i · 360 / count world degrees (0 east, 90 south,
+ *                               '<group>_{i}'), facing startAngle ± i · 2π / count world radians (0 east, π/2 south,
  *                               default 0; cw, the default, adds)
  *   --out <dir>                 writes into this folder instead of beside the sheet (the json too, when it changes)
  *   --dry-run                   says what it would write, writes nothing
@@ -145,7 +146,7 @@ function parseDirections(text) {
     fail(`--directions "${text}": give group:count[:startAngle[:cw|ccw[:anims]]], count from 1 to 255`);
   }
   const startAngle = parts[2] === undefined || parts[2] === '' ? 0 : Number(parts[2]);
-  if (!Number.isFinite(startAngle)) fail(`--directions "${text}": the start angle is degrees`);
+  if (!Number.isFinite(startAngle)) fail(`--directions "${text}": the start angle is radians`);
   const turn = parts[3] === undefined || parts[3] === '' ? 'cw' : parts[3];
   if (turn !== 'cw' && turn !== 'ccw') fail(`--directions "${text}": the turn is cw or ccw`);
   const anims = parts.length > 4 ? parts.slice(4).join(':') : `${group}_{i}`;
@@ -589,7 +590,7 @@ function main() {
   const profile = PROFILES[profileName];
   if (!profile) fail(`--profile takes ${Object.keys(PROFILES).join(', ')} (got "${profileName}")`);
   const camera = {
-    pitch: args.pitch === undefined ? undefined : numberArg(args, 'pitch', 0, 0, 90),
+    pitch: args.pitch === undefined ? undefined : numberArg(args, 'pitch', 0, 0, Math.PI / 2),
     heightScaleY: numberArg(args, 'height-scale-y', undefined, 0, 2),
     floorScaleY: numberArg(args, 'floor-scale-y', undefined, 0.01, 1),
   };

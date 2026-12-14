@@ -128,7 +128,7 @@ export class SunStreetScene extends Scene {
         shadowAlpha: 0.7,
         // The noon sun 70° up, not overhead: a car keeps a shadow a third of its height long (1 / tan 70° = 0.36), so it
         // stands out at noon too.
-        maxElevation: 70,
+        maxElevation: 1.22,
         dayCycle: { enabled: true, dayDurationMinutes: DAY_MINUTES },
         night: { intensity: NIGHT_INTENSITY, color: 0x4a6cff, from: 0.4, to: 0.1 },
         colors: [

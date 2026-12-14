@@ -52,7 +52,7 @@ export class ZenithalParticleTestScene extends Scene {
       maxPolygonVertices: 5000,
     },
     // Straight down: the floor as drawn, and no height on the screen.
-    camera: { pitch: 90 },
+    camera: { pitch: Math.PI / 2 },
 
     layers: {
       ground: {

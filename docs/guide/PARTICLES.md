@@ -284,7 +284,7 @@ ParticleEmitter.emit({
 
 ## Seen from straight above
 
-Where the camera looks straight down (`camera: { pitch: 90 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. A camera that looks from the side (`pitch: 0`) has no height to draw either, and does the same: there, give `flat: true` to what moves up and down the screen. The scene's `particle` keys set the curve:
+Where the camera looks straight down (`camera: { pitch: Math.PI / 2 }`, or `heightScaleY: 0`) a height moves nothing up the screen. A particle higher up is drawn larger and fainter instead; there is nothing to choose in the emit. A camera that looks from the side (`pitch: 0`) has no height to draw either, and does the same: there, give `flat: true` to what moves up and down the screen. The scene's `particle` keys set the curve:
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -297,7 +297,7 @@ const { Scene, ParticleEmitter } = WEED;
 
 export class TopDownScene extends Scene {
   static config = {
-    camera: { pitch: 90 },
+    camera: { pitch: Math.PI / 2 },
     particle: { maxParticles: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
   };
 }
@@ -536,7 +536,7 @@ Particles with `stayOnTheFloor` stamp the floor where they land. The scene's `pa
 | `decalsTileSize` | World px of one tile of the floor (default 256) |
 | `decalsResolution` | Stamp pixels for each world px (default 0.5: a tile of 256 px is 128 pixels wide) |
 
-`Decal.stamp(config)` stamps the floor from game code, with no particle. It takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: degrees about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 23 })` stamps the scorch turned 23°; `rotation: { min: 0, max: 360 }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. A negative `scaleX` or `scaleY` stamps the picture mirrored, and a particle that is drawn flipped (`flipX`, `flipY`) lands flipped. An upright stamp (no `rotation`, or `0`) is stamped four pixels at a time; a turned one samples each floor pixel's centre turned back into the texture (nearest texel).
+`Decal.stamp(config)` stamps the floor from game code, with no particle. It takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: radians about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 0.4 })` stamps the scorch turned 0.4 rad (23°); `rotation: { min: 0, max: 2 * Math.PI }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. A negative `scaleX` or `scaleY` stamps the picture mirrored, and a particle that is drawn flipped (`flipX`, `flipY`) lands flipped. An upright stamp (no `rotation`, or `0`) is stamped four pixels at a time; a turned one samples each floor pixel's centre turned back into the texture (nearest texel).
 
 `Decal.stamp` from logic or the page is not synchronous with the atlas: the particle worker blends it on its next tick. In the particle worker, stamps are blended at the end of its tick, in one WebAssembly call. `Decal.getColor(x, y)` reads the atlas (packed `0xRRGGBBAA`, or `0` if empty or decals are off). The GPU upload follows the dirty tiles.
 

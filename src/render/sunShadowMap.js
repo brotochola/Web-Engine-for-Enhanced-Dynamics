@@ -85,17 +85,16 @@ export function sunMapTerms(towardsSun, out, maxLength = Infinity) {
 /**
  * DX-FACES: towards the sun in the floor's space (x, y, z), from its elevation and the shadows' direction on the screen (the
  * floor's y drawn groundScaleY tall). The light pass's faceSun and the sunProjected layers' shift both start here.
- * @param {number} elevationDeg Sun.elevation
+ * @param {number} elevation Sun.elevation, radians
  * @param {number} shadowDirX Sun.shadowDirX
  * @param {number} shadowDirY Sun.shadowDirY
  * @param {number} groundScaleY config.camera.floorScaleY (0 or NaN taken as 1)
  * @param {Float32Array|number[]} out x, y, z (out[3] is left as it is)
  * @returns {number} the elevation's sine
  */
-export function towardsSunInFloor(elevationDeg, shadowDirX, shadowDirY, groundScaleY, out) {
-  const a = (elevationDeg * Math.PI) / 180;
-  const sinE = Math.sin(a);
-  const cosE = Math.cos(a);
+export function towardsSunInFloor(elevation, shadowDirX, shadowDirY, groundScaleY, out) {
+  const sinE = Math.sin(elevation);
+  const cosE = Math.cos(elevation);
   const dirX = shadowDirX;
   const dirY = shadowDirY / (groundScaleY || 1);
   const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
@@ -132,7 +131,7 @@ const _terms = new Float32Array(4);
  * are h / heightScaleY px of height, which land (kx, ky) away a px of height along the sun's real elevation, no longer
  * than maxLength, the floor's y drawn groundScaleY tall. A volume's shadow on its layer then has the length and the
  * direction it has in the sun's map, under any camera.
- * @param {number} elevationDeg Sun.elevation
+ * @param {number} elevation Sun.elevation, radians
  * @param {number} shadowDirX Sun.shadowDirX
  * @param {number} shadowDirY Sun.shadowDirY
  * @param {number} groundScaleY config.camera.floorScaleY (0 or NaN taken as 1)
@@ -141,8 +140,8 @@ const _terms = new Float32Array(4);
  * @param {Float32Array|number[]} out the shift: x, y
  * @returns {Float32Array|number[]} out
  */
-export function sunProjectedShift(elevationDeg, shadowDirX, shadowDirY, groundScaleY, heightScaleY, maxLength, out) {
-  towardsSunInFloor(elevationDeg, shadowDirX, shadowDirY, groundScaleY, _towards);
+export function sunProjectedShift(elevation, shadowDirX, shadowDirY, groundScaleY, heightScaleY, maxLength, out) {
+  towardsSunInFloor(elevation, shadowDirX, shadowDirY, groundScaleY, _towards);
   sunMapTerms(_towards, _terms, maxLength);
   return volumeShiftFromTerms(_terms, heightScaleY, groundScaleY, out);
 }

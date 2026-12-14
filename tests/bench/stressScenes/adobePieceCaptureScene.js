@@ -28,8 +28,9 @@ const SPACING = 110;
 const WORLD_W = Math.max(4000, COLS * SPACING + 1000);
 const WORLD_H = Math.max(2250, Math.ceil(COUNT / COLS) * SPACING + 1000);
 /** ?lit=1: the sun's fixed direction (degrees: 0 east, 90 south) and elevation, low so the shadows are long. */
-const SUN_ANGLE = 135;
-const SUN_ELEVATION = 28;
+/** The sun, radians: 3π/4 (135°, its shadows down-left), 0.49 above the horizon (28°). */
+const SUN_ANGLE = (3 * Math.PI) / 4;
+const SUN_ELEVATION = 0.49;
 /** ?lit=1: the lamps' height over the floor and reach (px), their places in fractions of the grid's width and height. */
 const LAMP_ELEVATION = 160;
 const LAMP_RADIUS = 300;

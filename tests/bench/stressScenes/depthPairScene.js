@@ -92,7 +92,9 @@ export class DepthPairScene extends Scene {
       baseAmbient: 0.25,
       maxLights: 8,
       resolution: 1,
-      sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: 22, dayCycle: { enabled: false } },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1, startHour: 22, dayCycle: { enabled: false },
+      },
     },
   };
 

@@ -266,8 +266,9 @@ export class BuenosAiresScene extends Scene {
       // no higher than 60°, or at noon it would reach no wall. skyLight 0.5: a wall in the shade keeps half its light,
       // as the editor lit it.
       sun: {
-        enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
-        shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5,
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1,
+        color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
+        shadowAngleOffset: 0, maxElevation: Math.PI / 3, skyLight: 0.5,
         dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 8 },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
@@ -617,7 +618,7 @@ export class BuenosAiresScene extends Scene {
    * normals: about once a second on the 8-minute day, never with the clock stopped.
    */
   updateKerbSun() {
-    const e = (Sun.elevation * Math.PI) / 180;
+    const e = Sun.elevation;
     // Sun.shadowDir is the shadows' direction on the screen, where the floor is drawn META.SYN tall and y points down.
     const dx = -Sun.shadowDirX;
     const dy = Sun.shadowDirY / META.SYN;

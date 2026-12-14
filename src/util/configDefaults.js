@@ -264,9 +264,9 @@ export const ASSETS_DEFAULTS = Object.freeze({
   atlasPadding: 2,
   /**
    * E-603: frames that draw one part of their characters (an .lpc's pieces) with normals that differ by this mean angle
-   * or less, in degrees, keep one normal map; 0: only identical maps are shared
+   * or less, in radians (π/12: 15°), keep one normal map; 0: only identical maps are shared
    */
-  shareNormalsWithinDegrees: 15,
+  shareNormalsWithinAngle: Math.PI / 12,
   /** SST-6: a packed atlas kept in Cache Storage by a hash of its inputs, loaded from there next time; false packs each load */
   atlasCache: true,
 });
@@ -695,24 +695,26 @@ export const RENDERER_DEFAULTS = Object.freeze({
  */
 export const SUN_DEFAULTS = Object.freeze({
   enabled: false,
-  angle: 180,
-  elevation: 45,
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). */
+  angle: Math.PI,
+  /** Radians above the horizon: π/2 overhead. */
+  elevation: Math.PI / 4,
   intensity: 0.7,
   color: 0xffffff,
   shadowAlpha: 0.4,
   startHour: 12,
-  /** Degrees the sun reaches at noon on a day cycle. 90 = overhead, walls get no sun then (faces). */
-  maxElevation: 90,
+  /** Radians the sun reaches at noon on a day cycle. π/2 = overhead, walls get no sun then (faces). */
+  maxElevation: Math.PI / 2,
   /**
    * DX-BARRIOS (Sun.skyLight): the share of the sun's light that comes from the sky and lights every surface whatever way it
    * faces (faces, sprites with normals); the rest depends on where a surface looks. 0 to 1.
    */
   skyLight: 0.4,
   /**
-   * Degrees the sun's path is turned about the vertical (any number, like the sun's other angles). 180: the southern
+   * Radians the sun's path is turned about the vertical (any number, like the sun's other angles). π: the southern
    * hemisphere's path; 0: the sun on the camera's side.
    */
-  shadowAngleOffset: 180,
+  shadowAngleOffset: Math.PI,
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation (Sun.shadowLengthRatio).
@@ -1023,7 +1025,7 @@ export function normalShadingOf(lighting) {
 /**
  * What the scene's camera is (src/util/cameraView.js resolves it). Unset, the picture WeedJS always drew: a floor that is
  * not foreshortened and heights that rise as many px as they measure.
- * - pitch: degrees from the horizon, 90 straight down, 0 from the side. Gives floorScaleY = sin(pitch) and
+ * - pitch: radians from the horizon, Math.PI / 2 straight down, 0 from the side. Gives floorScaleY = sin(pitch) and
  *   heightScaleY = cos(pitch) unless they are set.
  * - floorScaleY: how tall the floor is drawn against its width, in (0, 1]. Light pools are measured on the floor, so a
  *   light reaches R across and R * floorScaleY up and down: an ellipse. 1 = straight down (round pools), ~0.7 = a 3/4

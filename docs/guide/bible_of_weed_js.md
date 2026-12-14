@@ -83,7 +83,7 @@ Sun.skyLight = 0.3;
 Scene.config.lighting.sun.skyLight; // 0.3 (as a float32: 0.30000001192092896)
 ```
 
-`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation, intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
+`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation (both radians, as every angle), intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
 
 Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. Such a write used to change the page's copy and none of the workers. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
 
@@ -327,13 +327,13 @@ floor.
 
 Characters of one body have nearly the same normals under the same piece, so a scene with many keeps them once: two
 characters' maps of one piece become one when the mean angle between their normals is at most
-`assets.shareNormalsWithinDegrees` of the scene's config (15 by default), and what the shared map lacks under a piece
+`assets.shareNormalsWithinAngle` of the scene's config (radians, `Math.PI / 12`, 15°, by default), and what the shared map lacks under a piece
 (longer hair, a wider skirt) is filled with that piece's own normals. A baked atlas keeps the maps as they were shared when it was baked. The normal maps of the 47 characters in
-`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 10 degrees and 7 at 15.
+`demos/img/lpc/` take 50 MB of video memory at 0, 17 at 0.17 (10°) and 7 at π/12 (15°).
 
 ```javascript
 static config = {
-  assets: { shareNormalsWithinDegrees: 10 }, // closer to each character's own maps, more video memory; 0: only identical maps
+  assets: { shareNormalsWithinAngle: 0.17 }, // radians (10°): closer to each character's own maps, more video memory; 0: only identical maps
 };
 ```
 
@@ -1220,7 +1220,7 @@ guard.directionalSprite.lookAt(player.x, player.y);
 if (guard.directionalSprite.direction === 'left') { /* … */ }
 ```
 
-- **The sheet's directions.** Without `directions`, animations named `<name>_<direction>` make the directionless names (`walk_up` … `walk_right` give `walk`). Direction names are `right`, `downRight`, `down`, `downLeft`, `left`, `upLeft`, `up`, `upRight`; keys may also be degrees of the world (0 east, 90 south), or, in a sheet with an `artCamera`, degrees on the floor it was drawn on: the engine draws the frame that points where the facing does on the screen (a car drawn at 45° on a floor of 0.736 points 36° on the screen). `mirrorX: true` in a group mirrors each drawn heading `a` into `180° - a` where the sheet has none (a car drawn looking right). The count form `{ count, startAngle, clockwise, anims: 'name_{i}' }` is for renders. A sheet's json may carry `directions` too; the assets entry wins. Mistakes are named once in the console.
+- **The sheet's directions.** Without `directions`, animations named `<name>_<direction>` make the directionless names (`walk_up` … `walk_right` give `walk`). Direction names are `right`, `downRight`, `down`, `downLeft`, `left`, `upLeft`, `up`, `upRight`; keys may also be radians of the world (0 east, π/2 south; `[Math.PI / 4]: 'walk_se'`), or, in a sheet with an `artCamera`, radians on the floor it was drawn on: the engine draws the frame that points where the facing does on the screen (a car drawn at π/4 on a floor of 0.736 points 0.63, about 36°, on the screen). `mirrorX: true` in a group mirrors each drawn heading `a` into `π - a` where the sheet has none (a car drawn looking right). The count form `{ count, startAngle, clockwise, anims: 'name_{i}' }` is for renders (`startAngle` in radians, default 0). A sheet's json may carry `directions` too; the assets entry wins. Mistakes are named once in the console.
 - **`facingFrom`**: `'manual'` (default: you write `facing` or call `lookAt`), `'velocity'` (from the body's velocity, or from how far it moved without a body; under 4 px/s it keeps its facing) or `'rotation'` (the entity's rotation picks the frame: cars).
 - **`turnMargin`** (radians, default a tenth of the step between two directions) keeps a facing on a border from flickering between two. 0 changes at the border.
 - `setAnimation` with a directionless name plays it in the facing's direction, and a new direction keeps the frame of the cycle. A plain animation of the sheet (`'walk_left'`, `'die'`) is shown as it is until the next directionless one.
@@ -2126,7 +2126,7 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 // Particles (see docs/guide/PARTICLES.md)
 // emit: a particle has height: z px above the floor (positive up, as Transform.z), drawn z × heightScaleY up,
 //   a floor at z 0, and stands among the sprites by the y of its floor. Where the camera looks straight down
-//   (camera.pitch 90) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
+//   (camera.pitch π/2) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
 // flat: true: no height and no floor, gravity on vy, drawn where its y is
 WEED.ParticleEmitter.emit({
   x: this.x,
@@ -2321,13 +2321,13 @@ A light reaches `LightEmitter.radius` px. Its falloff is `I / (I + d²)` with `I
 
 | Key | What it is | Default |
 | --- | --- | --- |
-| `pitch` | degrees from the horizon: `90` straight down, `0` from the side | unset |
+| `pitch` | radians from the horizon: `Math.PI / 2` straight down, `0` from the side | unset |
 | `floorScaleY` | how much the floor is foreshortened vertically on screen | `sin(pitch)` (`1` at pitch 0), or `1` without a pitch |
 | `heightScaleY` | screen px that a px of height rises (faces, height maps, the shadow maps, pixel depth) | `cos(pitch)` (`0` at pitch 0), or `1` without a pitch |
 
 `floorScaleY` and `heightScaleY` are keys of their own because pictures do not always follow the trigonometry: LPC characters and carScene's cars are drawn with a floor of `0.736` and heights of `0.752`. Write `pitch` alone when your pictures follow it, the two scales when they do not. A sheet drawn for another camera than the scene's says so with its `artCamera` (Sprites lit as surfaces, below), and its heights are scaled to the scene's camera when it loads.
 
-Pitch 90 (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: 90 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
+Pitch `Math.PI / 2` (straight down) and pitch 0 (from the side) are the two flat views. In both, the plane that faces the camera is the floor the lights pool on (the ground seen from above, the backdrop seen from the side), drawn as it is (`floorScaleY` 1), and height points at the camera (`heightScaleY` 0). A sprite without a height map lies in that plane: there are no standing cards in a flat view, since a card stands only where the camera shows height. A top-down game writes `camera: { pitch: Math.PI / 2 }`, a side view `camera: { pitch: 0 }`. The pitch decides nothing else about the light: walls are `lighting.walls` with any camera, and the maps, `unshaded`, the shadow maps and particle lights work in a flat view as in any other.
 
 A circle on the floor is drawn `floorScaleY` times as tall as it is wide, so a light reaches `R` across and `R * floorScaleY` up and down: an ellipse.
 
@@ -2439,7 +2439,7 @@ export class FarmScene extends Scene {
     worldWidth: 1500,
     worldHeight: 960,
     renderer: { ySort: true },
-    camera: { pitch: 47 },
+    camera: { pitch: 0.82 }, // radians: about 47° above the floor
     lighting: {
       enabled: true,
       baseAmbient: 0.12,
@@ -2447,7 +2447,7 @@ export class FarmScene extends Scene {
       shadowResolution: 1,
       shadows: true,
       selfShadow: true,
-      sun: { enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: 16, shadowAlpha: 0.7 },
+      sun: { enabled: true, angle: 3.75, elevation: Math.PI / 4, intensity: 1, startHour: 16, shadowAlpha: 0.7 }, // radians
     },
   };
 
@@ -2507,7 +2507,7 @@ A spritesheet can bring twins of itself, same frames in the same places: how hig
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },               // the scene's camera (or floorScaleY / heightScaleY)
+  camera: { pitch: Math.PI / 4 },     // the scene's camera, radians (or floorScaleY / heightScaleY)
   lighting: { enabled: true },
 };
 static assets = {
@@ -2632,12 +2632,12 @@ With `lighting.shadows` the sun draws its casters into a shadow map, and the lig
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
 - it takes out `Sun.shadowAlpha` (0 to 1) of the sun's light, the same share at every hour and for a long shadow as for a short one; the light bench uses `shadowAlpha: 0.7`;
-- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below 90 keeps one (70: about a third of the height);
+- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below π/2 keeps one (1.22, about 70°: about a third of the height);
 - it costs one map a frame whatever the number of casters, at `lighting.shadowResolution` of the canvas.
 
 ```javascript
 static config = {
-  camera: { pitch: 45 },
+  camera: { pitch: Math.PI / 4 },
   lighting: {
     enabled: true,
     shadows: true,
@@ -2792,7 +2792,7 @@ With `lighting.shadows` each lamp that casts gets a shadow map of its own, a squ
 
 ```javascript
 static config = {
-  camera: { pitch: 47 },
+  camera: { pitch: 0.82 }, // about 47°
   lighting: { enabled: true, shadows: true },
 };
 
@@ -2825,7 +2825,7 @@ The painter draws the entities back to front by their feet, so a long object is 
 ```javascript
 static config = {
   renderer: { ySort: true }, // the painter
-  camera: { pitch: 47 },     // oblique: pixel depth turns on when a sheet has maps or a decoration is a face
+  camera: { pitch: 0.82 },   // oblique (about 47°): pixel depth turns on when a sheet has maps or a decoration is a face
 };
 ```
 
@@ -2885,15 +2885,15 @@ In an oblique or isometric view a wall is a sprite, and the light pass reads eac
 
 ```javascript
 static config = {
-  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: 30 }
+  camera: { floorScaleY: 0.5, heightScaleY: 0.866 }, // or camera: { pitch: Math.PI / 6 }
   lighting: {
     enabled: true,
     sun: {
       enabled: true,
       dayCycle: { enabled: true, dayDurationMinutes: 8 },
       skyLight: 0.4,        // the sun's share that comes from the sky, the same on every face. Default 0.4.
-      shadowAngleOffset: 0, // degrees; the sun on the camera's side: with the default (180) a camera only ever sees walls against the light
-      maxElevation: 60,     // degrees at noon on a day cycle. Default 90: overhead, and no wall gets any sun then.
+      shadowAngleOffset: 0, // radians; the sun on the camera's side: with the default (π) a camera only ever sees walls against the light
+      maxElevation: Math.PI / 3, // radians at noon on a day cycle. Default π/2: overhead, and no wall gets any sun then.
     },
   },
 };

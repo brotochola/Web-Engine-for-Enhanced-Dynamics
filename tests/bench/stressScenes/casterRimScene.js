@@ -21,8 +21,9 @@ function num(key, fallback) {
   return raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? fallback : Number(raw);
 }
 const LAMP = params?.get('lamp') === '1';
-const SUN_ANGLE = num('sunAngle', 135);
-const SUN_ELEVATION = 35;
+/** ?sunAngle= is degrees; Sun's angles are radians. 35° above the horizon. */
+const SUN_ANGLE = (num('sunAngle', 135) * Math.PI) / 180;
+const SUN_ELEVATION = 0.61;
 const ZOOM = num('zoom', 5);
 const PITCH = num('pitch', null);
 const ALBEDO = params?.get('albedo') === '1';
@@ -108,7 +109,7 @@ export class CasterRimScene extends Scene {
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
-    ...(PITCH === null ? {} : { camera: { pitch: PITCH } }),
+    ...(PITCH === null ? {} : { camera: { pitch: (PITCH * Math.PI) / 180 } }), // ?pitch= is degrees; the config, radians
     renderer: {
       ySort: true,
       backend: params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl',

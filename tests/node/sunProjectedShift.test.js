@@ -24,7 +24,7 @@ beforeEach(() => Sun.unbind());
 afterEach(() => Sun.unbind());
 
 /** No camera, oblique by pitch, a floor alone (headlights), and two scales of their own (the LPC art's). */
-const CAMERAS = [{}, { pitch: 47 }, { pitch: 30 }, { floorScaleY: 0.7 }, { floorScaleY: 0.736, heightScaleY: 0.752 }];
+const CAMERAS = [{}, { pitch: 0.82 }, { pitch: Math.PI / 6 }, { floorScaleY: 0.7 }, { floorScaleY: 0.736, heightScaleY: 0.752 }];
 
 test("the layer moves a vertex by the shift the sun's map lands it by, at every hour and camera", () => {
   bootSun();
@@ -48,24 +48,24 @@ test("the layer moves a vertex by the shift the sun's map lands it by, at every 
 test("a px of height lands as far as the sun's real elevation says, over the camera's heightScaleY", () => {
   const out = new Float32Array(2);
   // A flat floor at 45°: one px along the shadow a px of height.
-  sunProjectedShift(45, 1, 0, 1, 1, 2, out);
+  sunProjectedShift(Math.PI / 4, 1, 0, 1, 1, 2, out);
   close(out[0], 1);
   close(out[1], 0);
   // Pitch 47: a screen px of height is 1 / cos 47 px of height, so the shadow along the screen is that much longer...
   const hs = Math.cos(47 * DEG);
   const g = Math.sin(47 * DEG);
-  sunProjectedShift(45, 1, 0, g, hs, 2, out);
+  sunProjectedShift(Math.PI / 4, 1, 0, g, hs, 2, out);
   close(out[0], 1 / hs);
   close(out[1], 0);
   // ...and towards the camera, the floor's y drawn g tall.
-  sunProjectedShift(45, 0, 1, g, hs, 2, out);
+  sunProjectedShift(Math.PI / 4, 0, 1, g, hs, 2, out);
   close(out[0], 0);
   close(out[1], g / hs);
   // At noon a vertex stays over its foot; near the horizon the shadow stops at the longest it is given.
-  sunProjectedShift(90, 0, 1, 1, 1, 2, out);
+  sunProjectedShift(Math.PI / 2, 0, 1, 1, 1, 2, out);
   close(out[0], 0);
   close(out[1], 0);
-  sunProjectedShift(2, 1, 0, 1, hs, 2, out);
+  sunProjectedShift(2 * DEG, 1, 0, 1, hs, 2, out);
   close(out[0], 2 / hs, 1e-5);
 });
 
@@ -89,15 +89,15 @@ test("N-468: Sun.shadowLengthRatio is the length the sun's map draws, and the la
     assert.ok(capped > 0, 'a low sun casts the longest shadow it is given');
     Sun.setTimeOfDay(12);
     close(Sun.shadowLengthRatio, 0);
-    Sun.elevation = 45;
+    Sun.elevation = Math.PI / 4;
     close(Sun.shadowLengthRatio, 1);
-    Sun.elevation = 60;
-    close(Sun.shadowLengthRatio, 1 / Math.tan(60 * DEG));
+    Sun.elevation = Math.PI / 3;
+    close(Sun.shadowLengthRatio, 1 / Math.tan(Math.PI / 3));
     Sun.unbind();
   }
 });
 
 test('before the sun is bound, the layer moves nothing', () => {
-  const shift = new PixiCustomLayers({ config: { camera: { pitch: 47 } } })._sunProjectedShift();
+  const shift = new PixiCustomLayers({ config: { camera: { pitch: 0.82 } } })._sunProjectedShift();
   assert.deepEqual(Array.from(shift), [0, 0]);
 });

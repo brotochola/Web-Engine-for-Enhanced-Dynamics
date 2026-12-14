@@ -79,7 +79,7 @@ test('every sun slider is a Sun property with a setter, and moving one sets it',
       const angle = panel.sliders.find((s) => s.spec.key === 'angle');
       angle.input.value = '135';
       angle.input.oninput();
-      assert.equal(Sun.angle, 135);
+      assert.equal(Sun.angle, Math.fround((3 * Math.PI) / 4), 'the slider shows degrees, Sun holds radians');
       assert.equal(angle.val.textContent, '135');
       const night = panel.sliders.find((s) => s.spec.key === 'nightIntensity');
       night.input.value = '0.25';

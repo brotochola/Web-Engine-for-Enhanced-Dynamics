@@ -73,7 +73,11 @@ export class KeyedPackStressScene extends Scene {
     lighting: SHADOWS
       ? {
           enabled: true, shadows: true, baseAmbient: 0.5, ...(GBUF ? { unshaded: true } : {}),
-          sun: { enabled: true, angle: 0.6, elevation: 0.5, intensity: 0.5, shadowAlpha: 0.6, dayCycle: { enabled: false } },
+          // The sun this scene has always had: 0.6° and 0.5° (written when the sun took degrees), now in radians.
+          sun: {
+            enabled: true, angle: (0.6 * Math.PI) / 180, elevation: (0.5 * Math.PI) / 180, intensity: 0.5,
+            shadowAlpha: 0.6, dayCycle: { enabled: false },
+          },
         }
       : GBUF ? { enabled: true, unshaded: true, ambient: 0.8 } : { enabled: false },
   };

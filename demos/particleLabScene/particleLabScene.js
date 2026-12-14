@@ -61,7 +61,7 @@ export class ParticleLabScene extends Scene {
       maxVisibleRenderables: 10000,
     },
     lighting: { enabled: false },
-    camera: { pitch: 90 },
+    camera: { pitch: Math.PI / 2 },
   };
 
   /** This scene's file, as the modes name it. */

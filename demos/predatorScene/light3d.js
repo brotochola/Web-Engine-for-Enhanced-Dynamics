@@ -18,7 +18,8 @@ const FARM = '/demos/lightBenchScene/assets/';
 /** The camera LPC art and the farm's renders were drawn with: the floor at 0.736, a px of height rising 0.752 px. */
 export const ART_FLOOR_SCALE_Y = 0.7364193217154872;
 export const ART_HEIGHT_SCALE_Y = 0.7516549042792687;
-export const LIGHT3D_PITCH = 47;
+/** camera.pitch, radians: about 47° above the floor (the scales above win where both are given). */
+export const LIGHT3D_PITCH = 0.82;
 
 /** A farm sheet with its height and normal maps, as the scene's assets list it. */
 export function farmSheet(name) {

@@ -90,7 +90,7 @@ export class CompoundVisPolyStressScene extends Scene {
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 4000 },
     preRender: { noLimitFPS: false },
     // Straight down: the floor of 1 the scene had without a camera, and no height on the screen.
-    camera: { pitch: 90 },
+    camera: { pitch: Math.PI / 2 },
     lighting: {
       enabled: true,
       // OL-4: the islands (and the ?boxes= boxes) are walls (shadowCaster.setWall): each light sweeps the ones in its reach.

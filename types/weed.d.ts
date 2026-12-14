@@ -550,11 +550,11 @@ export type SceneConfig = Record<string, unknown> & {
    */
   entityIdWidth?: 'auto' | 16 | 32;
   /**
-   * DX-CAMERA: what the camera is, once for the scene. `pitch` is degrees from the horizon (90 straight down, 0 from the
-   * side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its width, which
-   * makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of height rises
-   * (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
-   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch 90 and
+   * DX-CAMERA: what the camera is, once for the scene. `pitch` is radians from the horizon (`Math.PI / 2` straight down, 0
+   * from the side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its
+   * width, which makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of
+   * height rises (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
+   * trigonometry. An oblique camera (floorScaleY under 1) is what turns renderer.pixelDepth on by itself. Pitch π/2 and
    * pitch 0 are the two flat views: the plane that faces the camera (the ground from above, the backdrop the lights pool
    * on from the side) is the floor, drawn as it is (floorScaleY 1), and height points at the camera (heightScaleY 0), so
    * a sprite without a height map lies in that plane. The pitch picks nothing else about the light: walls are
@@ -573,13 +573,13 @@ export type SceneConfig = Record<string, unknown> & {
     /** The atlas's largest height in px (default 4096). */
     maxAtlasHeight?: number;
     /**
-     * Normal maps that are alike, kept once (default 15). Frames that draw the same part of their characters (the pieces of
-     * two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their normals is at most this many
-     * degrees; what the shared map lacks under a frame is filled with the frame's own normals. A higher angle takes less
-     * video memory and lights each character a little more by another's shape; 0 shares identical maps only. 0 to 180: any
-     * other value fails the load.
+     * Normal maps that are alike, kept once (default `Math.PI / 12`, 15°). Frames that draw the same part of their
+     * characters (the pieces of two `.lpc` characters: "walk up 3, torso") share one when the mean angle between their
+     * normals is at most this many radians; what the shared map lacks under a frame is filled with the frame's own normals.
+     * A higher angle takes less video memory and lights each character a little more by another's shape; 0 shares identical
+     * maps only. 0 to π: any other value fails the load.
      */
-    shareNormalsWithinDegrees?: number;
+    shareNormalsWithinAngle?: number;
     /**
      * SST-6: a packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
@@ -594,7 +594,7 @@ export type SceneConfig = Record<string, unknown> & {
      * warns once and emits nothing. Up to 1 048 575.
      */
     maxParticles?: number;
-    /** Where the camera looks straight down (`camera.pitch` 90, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
+    /** Where the camera looks straight down (`camera.pitch` π/2, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
     zenithalMaxHeight?: number;
     /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
     zenithalScaleFactor?: number;
@@ -1193,11 +1193,11 @@ export type SpriteDirectionEntry = string | { anim: string; flipX?: boolean };
 
 /**
  * DX-DIRSPRITE: a directionless animation's directions. Keys are direction names (`right`, `downRight`, `down`,
- * `downLeft`, `left`, `upLeft`, `up`, `upRight`) or degrees of the world (0 east, 90 south: y down); `mirrorX: true`
- * mirrors each drawn heading a into 180° - a where the sheet has none. A sheet with an {@link SceneSpritesheetAsset.artCamera}
- * gives degrees on the floor it was drawn on: the frame drawn is the one that points where the facing does on the screen.
- * Or the count form for renders: `count`
- * directions from `startAngle` (degrees, default 0), clockwise on the screen unless `clockwise: false`, each the
+ * `downLeft`, `left`, `upLeft`, `up`, `upRight`) or radians of the world (0 east, π/2 south: y down; a key is a string,
+ * so write `[Math.PI / 4]: 'walk_se'`); `mirrorX: true` mirrors each drawn heading a into π - a where the sheet has none.
+ * A sheet with an {@link SceneSpritesheetAsset.artCamera} gives radians on the floor it was drawn on: the frame drawn is
+ * the one that points where the facing does on the screen. Or the count form for renders: `count`
+ * directions from `startAngle` (radians, default 0), clockwise on the screen unless `clockwise: false`, each the
  * animation `anims` names with `{i}` replaced by its number.
  */
 export type SpriteDirectionGroup =
@@ -2686,7 +2686,7 @@ export declare class Decal {
   static getColor(x: number, y: number): number;
   /**
    * A floor stamp: the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` /
-   * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, degrees about its centre (clockwise on screen, as a
+   * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, radians about its centre (clockwise on screen, as a
    * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
    * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
    */
@@ -3667,13 +3667,15 @@ export interface SunNightConfig {
 /** Merged scene sun config (after `SUN_DEFAULTS`); passed to {@link Sun.initFromConfig}. */
 export interface SunInitConfig {
   enabled?: boolean;
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). Default π. */
   angle?: number;
+  /** Radians above the horizon, π/2 overhead. Default π/4. */
   elevation?: number;
   intensity?: number;
   color?: number;
   shadowAlpha?: number;
   startHour?: number;
-  /** Degrees the sun reaches at noon on a day cycle. Default 90: overhead. */
+  /** Radians the sun reaches at noon on a day cycle. Default π/2: overhead. */
   maxElevation?: number;
   /**
    * The share of the sun's light that comes from the sky and lights every surface (faces, sprites with maps) whatever way
@@ -3681,7 +3683,7 @@ export interface SunInitConfig {
    */
   skyLight?: number;
   /**
-   * Degrees the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default 180:
+   * Radians the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default π:
    * the southern hemisphere's path; 0 puts the sun on the camera's side ({@link Sun.shadowAngleOffset}).
    */
   shadowAngleOffset?: number;
@@ -3726,8 +3728,10 @@ export declare class Sun {
 
   static get enabled(): boolean;
   static set enabled(value: boolean);
+  /** Radians: where the sun is, 0 east, π/2 south (down the screen). */
   static get angle(): number;
   static set angle(value: number);
+  /** Radians above the horizon, π/2 overhead. */
   static get elevation(): number;
   static set elevation(value: number);
   static get intensity(): number;
@@ -3739,6 +3743,7 @@ export declare class Sun {
   static get hour(): number;
   static set hour(value: number);
 
+  /** Radians the sun reaches at noon on a day cycle, π/2 overhead (lighting.sun.maxElevation). */
   static get maxElevation(): number;
   static set maxElevation(value: number);
   /** What Sun.skyLight reads where no scene set it (no sun buffer): 0.4. */
@@ -3750,7 +3755,7 @@ export declare class Sun {
    */
   static get skyLight(): number;
   static set skyLight(value: number);
-  /** The sun's path turned about the vertical, in degrees, any number: 180 by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
+  /** The sun's path turned about the vertical, in radians, any number: π by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
   /**
