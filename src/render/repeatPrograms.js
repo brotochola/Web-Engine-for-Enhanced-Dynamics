@@ -16,6 +16,16 @@ const GLSL_READ = /texture\(uTexture, (?:weedAt\(\)|vec3\(uvd?, vRepeat\.z\))(?:
 const WGSL_READ = /textureSample(?:Bias)?\(uTexture, uSampler, (?:weedUv\([^()]*\)|uvd?), weedPage\(in\.vRepeat\)(?:, (-?[\d.]+))?\)/g;
 
 /**
+ * N-663: any atlas read whose level the GPU takes from the place, however it is written, and its line. One left after the
+ * rewrite is a form GLSL_READ or WGSL_READ does not know. The reads that choose their level (textureLod, textureGrad,
+ * texelFetch; textureSampleLevel, textureSampleGrad, textureLoad: the shadow maps' cards) and the size queries are not.
+ */
+const GLSL_OWN_LEVEL = /[^\n]*\btexture(?:Proj)?(?:Offset)?\s*\(\s*uTexture\b[^\n]*/;
+const WGSL_OWN_LEVEL = /[^\n]*\btextureSample(?:Bias)?\s*\(\s*uTexture\b[^\n]*/;
+/** The name GlProgram.from puts in a WebGL program's text. */
+const SHADER_NAME = /#define SHADER_NAME (\S+)/;
+
+/**
  * A sprite's texel: weedRepeat's read where its texture repeats, the plain one anywhere else. The plain read stays out of
  * the branch: one that takes its own level inside it makes D3D run both sides for every sprite.
  */
@@ -41,19 +51,36 @@ fn weedRead(vAtlasUV: vec4<f32>, vRepeat: vec3<f32>, vPlace: vec2<f32>, bias: f3
 `;
 
 /**
- * A sprite pass's fragment shader (GLSL) with its atlas reads made weedRead's, or null where it has none.
+ * N-663: `read`, the text whose atlas reads `pattern` made weedRead's, or null where `source` has none; throws where a read
+ * whose level the GPU takes is left (`ownLevel`), which would draw every frame with the first program and its line.
+ */
+function rewritten(source, read, ownLevel, pattern, name) {
+  const left = ownLevel.exec(read);
+  if (left !== null) {
+    throw new Error(`WeedJS: ${name}: an atlas read the repeat program cannot rewrite (repeatPrograms.js ${pattern} knows `
+      + `its forms; without it a repeated texture draws a line at each repeat's edge, N-563): ${left[0].trim()}`);
+  }
+  return read === source ? null : read;
+}
+
+/**
+ * A sprite pass's fragment shader (GLSL) with its atlas reads made weedRead's, or null where it has none whose level the
+ * GPU takes. Throws on such a read GLSL_READ does not know.
  * @param {string} fragment
+ * @param {string} [name] the pass, for the error (the program's own name where GlProgram.from put it in)
  * @returns {string|null}
  */
-export function repeatReadsGlsl(fragment) {
+export function repeatReadsGlsl(fragment, name = SHADER_NAME.exec(fragment)?.[1] ?? 'a sprite pass') {
   const read = fragment.replace(GLSL_READ, (_, bias) => `weedRead(${bias ?? '0.0'})`);
-  return read === fragment ? null : read.replace('void main() {', (main) => WEED_READ_GLSL + main);
+  const out = rewritten(fragment, read, GLSL_OWN_LEVEL, 'GLSL_READ', name);
+  return out === null ? null : out.replace('void main() {', (main) => WEED_READ_GLSL + main);
 }
 
 /** repeatReadsGlsl's WGSL twin, over a sprite pass's module (its every entry point). */
-export function repeatReadsWgsl(source) {
+export function repeatReadsWgsl(source, name = 'a sprite pass') {
   const read = source.replace(WGSL_READ, (_, bias) => `weedRead(in.vAtlasUV, in.vRepeat, in.vPlace, ${bias ?? '0.0'})`);
-  return read === source ? null : `${read}\n${WEED_READ_WGSL}`;
+  const out = rewritten(source, read, WGSL_OWN_LEVEL, 'WGSL_READ', name);
+  return out === null ? null : `${out}\n${WEED_READ_WGSL}`;
 }
 
 /** A WebGL program's second one, or null. */
@@ -65,7 +92,7 @@ function glTwin(program) {
 /** A WebGPU program's second one (its bindings the same), or null. */
 function gpuTwin(program) {
   const { vertex, fragment, layout, gpuLayout, name } = program;
-  const source = repeatReadsWgsl(fragment.source);
+  const source = repeatReadsWgsl(fragment.source, name);
   return source === null ? null : GpuProgram.from({
     vertex: { source: vertex.source === fragment.source ? source : vertex.source, entryPoint: vertex.entryPoint },
     fragment: { source, entryPoint: fragment.entryPoint },
@@ -79,7 +106,9 @@ function gpuTwin(program) {
  * The second programs of a renderer's sprite batches, each made the first time a frame asks for it and compiled away from
  * the frames (WebGL's links and WebGPU's pipelines run on the driver's threads: scripts/buildPixi.mjs weedLinkAhead,
  * weedTwinPipelines). Until one is ready its pass draws with the first program. They are Pixi's as the first ones are:
- * its caches keep them, and they go with the renderer.
+ * its caches keep them, and they go with the renderer. N-663: a pass whose atlas read the rewrite does not know throws as
+ * its twin is made: on WebGL at load for the G-buffer's (prepare), else in the first frames that repeat a texture.
+ * repeatPrograms.test.js makes the twin of every pass the engine builds.
  */
 export class RepeatPrograms {
   /** @param {object} renderer Pixi's @param {boolean} useWebGpu */
