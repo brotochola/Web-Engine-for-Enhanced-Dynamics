@@ -43,6 +43,7 @@ for (const [C, x, pin] of spawned) {
   assert.ok(GameObject._spawnAt(C, config, -1, false) >= 0);
 }
 logic.processListUpdates();
+const SPAWNED_X = new Set(spawned.map(([, x]) => x));
 const payload = await decodeSave(await encodeSave(await captureSavePayload(scene)));
 
 /** Load `saved` on a page with `workers` logic workers: each entity's pin and the worker that set it up, by its x. */
@@ -85,7 +86,8 @@ async function load(saved, workers) {
   const out = {};
   for (const i of [...liveIndicesOf(Loose), ...liveIndicesOf(Owned)]) {
     const x = Transform.x[i];
-    if (x >= 100 && x <= 220) out[x] = [GameObject.forceProcessOnLogicWorker[i], setUpBy.get(i) ?? 0];
+    // By the exact x of a spawn here: the world's own live entities have seeded x values, which a range could catch.
+    if (SPAWNED_X.has(x)) out[x] = [GameObject.forceProcessOnLogicWorker[i], setUpBy.get(i) ?? 0];
   }
   return out;
 }
