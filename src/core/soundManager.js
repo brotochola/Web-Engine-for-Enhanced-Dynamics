@@ -6,15 +6,17 @@
 //
 // SAB Layout (HEADER_SIZE + maxSlots * SLOT_SIZE words × 4 bytes):
 //   HEADER [0..3]: [maxSlots(i32), droppedCount(i32), mixGain(f32), masterVolume(f32)]
-//   Each SLOT [+0..+7]:
+//   Each SLOT [+0..+9]:
 //     +0 state   (Int32)   0=free 1=playing 2=claiming
 //     +1 audioId (Int32)
 //     +2 pitch   (Float32) playback rate
 //     +3 pan     (Float32) -1..+1
 //     +4 volume  (Float32) 0..1
 //     +5 loop    (Int32)   0=once 1=loop
-//     +6 cursor  (Float32) fractional sample position (worklet writes)
+//     +6 unused
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
+//     +8 cursor  (Float64, words +8 and +9: SLOT_CURSOR) fractional sample position (the play writes its start, then
+//                the worklet). N-659: a double, since a Float32 moved in half samples past 2^22 (87 s at 48 kHz).
 //   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame: x, y, height, 1 / floorScaleY, pan per
 //   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time; AU-8:
 //   then the bus each one gets quieter under (+1, 0: none; Int32) and how quiet (Float32)), then
@@ -64,6 +66,11 @@ function pitchDrawInto(out, at) {
 const PLAY_F = new Float64Array(14);
 /** _writeEar's scratch: the ear's world point and three points the camera projects (the pan's two axes). */
 const EAR_F = new Float64Array(8);
+/**
+ * N-659: the slot's word where its Float64 cursor starts (the worklet's CURSOR). HEADER_SIZE and SLOT_SIZE are even, so
+ * a slot's word b plus SLOT_CURSOR is too: the cursor is _f64[(b + SLOT_CURSOR) >> 1].
+ */
+const SLOT_CURSOR = 8;
 /** AU-6: a bus's word 2, bit 1: paused (bit 0 muted, bits 8.. its maxVoices). */
 const CHANNEL_PAUSED = 2;
 const INF = Infinity;
@@ -92,7 +99,7 @@ export class SoundManager {
   static HEADER_DROPPED = 1;
   static HEADER_MIX_GAIN = 2;
   static HEADER_MASTER_VOL = 3;
-  static SLOT_SIZE = 8;
+  static SLOT_SIZE = 10;
   static STATE_FREE = 0;
   static STATE_PLAYING = 1;
   static STATE_CLAIMING = 2;
@@ -124,6 +131,8 @@ export class SoundManager {
   static _sab = null;
   static _i32 = null;
   static _f32 = null;
+  /** The slot buffer's Float64 view: the slots' cursors (SLOT_CURSOR). */
+  static _f64 = null;
   static _maxSlots = 0;
 
   // AudioWorklet (main thread only)
@@ -324,6 +333,7 @@ export class SoundManager {
     this._sab = new SharedArrayBuffer(words * 4);
     this._i32 = new Int32Array(this._sab);
     this._f32 = new Float32Array(this._sab);
+    this._f64 = new Float64Array(this._sab, 0, this._sab.byteLength >> 3);
     this._i32.fill(0);
     Atomics.store(this._i32, 0, maxSlots);
     this._bindVoices();
@@ -697,12 +707,14 @@ export class SoundManager {
       this._sab = null;
       this._i32 = null;
       this._f32 = null;
+      this._f64 = null;
       this._maxSlots = 0;
       return;
     }
     this._sab = config.sab;
     this._i32 = new Int32Array(config.sab);
     this._f32 = new Float32Array(config.sab);
+    this._f64 = new Float64Array(config.sab, 0, config.sab.byteLength >> 3);
     this._maxSlots = config.maxSlots || this._i32[0] || AUDIO_DEFAULTS.maxSlots;
     this._bindVoices();
   }
@@ -1132,6 +1144,7 @@ export class SoundManager {
     this._sab = null;
     this._i32 = null;
     this._f32 = null;
+    this._f64 = null;
     this._processMsSab = null;
     this._processMsF32 = null;
     this._levelsSab = null;
@@ -1213,6 +1226,7 @@ export class SoundManager {
   static readPlayingVoices(out) {
     const i32 = this._i32;
     const f32 = this._f32;
+    const f64 = this._f64;
     let n = 0;
     if (i32 && f32) {
       const H = this.HEADER_SIZE;
@@ -1247,7 +1261,7 @@ export class SoundManager {
         voice.pan = f32[b + 3];
         voice.volume = f32[b + 4];
         voice.loop = i32[b + 5];
-        voice.cursor = f32[b + 6];
+        voice.cursor = f64[(b + SLOT_CURSOR) >> 1];
         voice.channel = channel;
         voice.channelName = this._channelNames[channel] || '';
         n++;
@@ -1369,10 +1383,10 @@ export class SoundManager {
     f32[b + 3] = PLAY_F[2];
     f32[b + 4] = PLAY_F[0];
     i32[b + 5] = loop ? 1 : 0;
-    f32[b + 6] = PLAY_F[10];
+    this._f64[(b + SLOT_CURSOR) >> 1] = PLAY_F[10];
     i32[b + 7] = channelIndex | 0;
     const vb = this._voiceBase;
-    if (vb !== 0) this._fillVoice(vb + ((b - this.HEADER_SIZE) >> 3) * this.VOICE_STRIDE);
+    if (vb !== 0) this._fillVoice(vb + ((b - this.HEADER_SIZE) / this.SLOT_SIZE) * this.VOICE_STRIDE);
     Atomics.store(i32, b, this.STATE_PLAYING);
   }
 
