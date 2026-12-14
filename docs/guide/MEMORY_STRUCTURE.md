@@ -223,7 +223,7 @@ Same Treiber stack as joints.
 
 ### `meshGeomData`
 
-Explicit visual mesh, one span per entity. Off unless `renderer.maxMeshVerts` > 0. Layout: `MeshGeometry.getBufferSize(maxMeshVerts, maxMeshIndices, entityCount)` — per entity `vertOffset` (`-1` = none), `vertCount`, `indexOffset` (`-1` = convex fan), `indexCount`, `hasUv`; arenas `vertexX/Y`, `uvU/V`, `indices`. `vertCount` and `indices` are `Uint16` while `maxMeshVerts` ≤ 65535 and `Uint32` past that (cap 1048576), chosen from `maxMeshVerts` when each worker binds the block; one `revision`. The free-span table sits in the same SAB behind a spin lock so logic workers can allocate. Pixi only reads. The Box2D worker does not bind it.
+Explicit visual mesh, one span per entity. Off unless `renderer.maxMeshVerts` > 0. Layout: `MeshGeometry.getBufferSize(maxMeshVerts, maxMeshIndices, entityCount)` — per entity `vertOffset` (`-1` = none), `vertCount`, `indexOffset` (`-1` = convex fan), `indexCount`, `hasUv`; arenas `vertexX/Y`, `uvU/V`, `indices`. `vertCount` and `indices` are `Uint16` while `maxMeshVerts` ≤ 65535 and `Uint32` past that (cap 1048576), chosen from `maxMeshVerts` when each worker binds the block; one `revision`. The free-span table sits in the same SAB behind a short lock so logic workers can allocate. Pixi only reads. The Box2D worker does not bind it.
 
 | Writer | Reader |
 | ------ | ------ |
@@ -624,7 +624,7 @@ One writer per slot, so slots need no cross-writer lock. Readers use `readFrame`
 
 ## 13. Audio Mixer SAB (SoundManager ↔ AudioWorklet)
 
-Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with channels also spin-locks that channel's voice list before the claim.
+Workers and the main thread write play commands into a slot array backed by a `SharedArrayBuffer`. The `AudioMixerProcessor` worklet reads the same SAB every `process()` call (~128 samples / ~2.9 ms at 44.1 kHz) and mixes all active sounds into stereo output. The slot state change is a `compareExchange`. A scene with channels also locks that channel's voice list before the claim.
 
 ### SAB Layout
 
@@ -657,7 +657,7 @@ Workers and the main thread write play commands into a slot array backed by a `S
 
 The slot itself is claimed with `Atomics.compareExchange`:
 
-1. On a named channel, the writer takes that channel's spinlock, then looks at the channel's own voice list (not every slot in the mixer).
+1. On a named channel, the writer takes that channel's lock, then looks at the channel's own voice list (not every slot in the mixer).
 2. `Atomics.compareExchange` moves a free slot from state `0` to `2` (claiming). A louder play on a full channel can take the quietest voice on that same channel.
 3. Write `audioId`, `pitch`, `pan`, `volume`, `loop`, zero `cursor`, and pack the channel into word `+7`.
 4. `Atomics.store` moves the slot to state `1` (playing). The channel lock is released.

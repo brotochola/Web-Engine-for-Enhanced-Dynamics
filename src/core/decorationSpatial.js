@@ -5,7 +5,7 @@
 
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { PoolSlotArray, poolSlotNone } from '../util/poolSlotWidth.js';
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
 import { DecorationMarks } from './decorationMarks.js';
 
 const NOT_IN_GRID = -1;
@@ -108,16 +108,15 @@ export class DecorationSpatial {
     this._lock = null;
   }
 
+  /** The grid's lock: spins briefly, then a worker sleeps on it (N-669, wordLock.js). */
   static _lockSpatial() {
     const lock = this._lock;
-    if (!lock) return;
-    while (Atomics.compareExchange(lock, 0, 0, 1) !== 0) {
-      spinPause();
-    }
+    if (lock) acquireWordLock(lock, 0);
   }
 
   static _unlockSpatial() {
-    if (this._lock) Atomics.store(this._lock, 0, 0);
+    const lock = this._lock;
+    if (lock) releaseWordLock(lock, 0);
   }
 
   /**
