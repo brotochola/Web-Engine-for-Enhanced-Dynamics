@@ -2,14 +2,16 @@ import { DecoChurnDriver } from './decorations/decoChurnDriver.js';
 
 const { Scene, Camera, Decoration, GameObject, SpriteRenderer } = WEED;
 
+const QUERY = WEED.params;
 const SEED = 0xdec0c4;
 const DRIVERS_MAX = 8;
 /** `?churn=N`: spawns and despawns per driver tick (default 8); `?liveCap=N`: each driver's live decorations (default
  * 500, at most 2400: eight drivers under maxDecorations, so every driver reaches its cap and churns; at 2500 the pool
  * filled first and the drivers short of their cap never despawned). The despawn cost grows with both. */
 const knob = (name, fallback, max) => {
-  // The page's query (WEED has no params object: these knobs read nothing before E-650's scene).
-  const n = Number(new URLSearchParams(globalThis.location?.search || '').get(name));
+  // WEED.params: the page's query on every thread (a worker's location has none, and the parents' pools must be the same
+  // in the workers as on the page).
+  const n = Number(QUERY.get(name));
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), max) : fallback;
 };
 const SPAWN_PER_TICK = knob('churn', 8, 256);
@@ -18,7 +20,6 @@ const LIVE_CAP = knob('liveCap', 500, 2400);
 /** E-650: `?drivers=N` (1..8, default 8) churning drivers; `?planted=N` (at most 1 000 000) still decorations over a world
  * of Buenos Aires' size (18 540 x 8 550), 4 % of them swaying, seen at zoom 1: the list one change makes the particle
  * worker redo. `?planted=336000&drivers=1&churn=1` is one spawn and one despawn a tick among Buenos Aires' count. */
-const QUERY = new URLSearchParams(globalThis.location?.search || '');
 /**
  * DX-GPUDECO step 0: `?attached=K` (1 to 255; default 0, none) plants `?parents=N` parents (default 2 000, at most
  * 20 000): entities spread over the world, each holding K attached decorations (addDecoration), as a tree holds its
