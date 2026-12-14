@@ -12,14 +12,15 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera } = WEED;
  *   3. unshaded, soft (alpha 0.4: the soft pass);
  *   4. unshaded, beside an unshaded sprite (a small lamp at the block's foot: the sprites' own unshaded pass runs too, with
  *      `?lamp=1`, the default).
- * By night (`?lit=1`, the default) the light is short of 1 everywhere, so the unshaded layer adds whatever the unshaded
- * target holds: a particle behind a block that the target does not hide shows over it. Nothing moves: for side-by-side
- * pictures and compareCaptures.mjs.
+ * By night (`?lit=1`, the default) the light is short of 1 everywhere, so whatever is drawn unshaded shows: an unshaded
+ * particle behind a block that its draw does not hide shows over it (N-670: they are drawn on the canvas after the
+ * lighting layer, against the canvas's depth). Nothing moves: for side-by-side pictures and compareCaptures.mjs.
  *
  * - `?lit=0`: no lighting (no unshaded pass: the colour pass alone).
  * - `?depth=pixel`: pixel depth (renderer.pixelDepth with a sheet with maps, the light bench's person, and its camera)
  *   instead of the place mark (placeMark.js, Predator's view).
- * - `?ambient=` (default 0.3), `?lamp=0` (no unshaded sprite: the target holds the particles alone, as Predator by day).
+ * - `?ambient=` (default 0.3), `?lamp=0` (no unshaded sprite: no unshaded target, only the particles after the light, as
+ *   Predator by day).
  * - `?tracers=1`: unshaded streaks (as BulletPool's tracers) fly along the row behind the blocks and back in front of
  *   them, a few a second: in motion, for the eye, not for byte-for-byte captures.
  * - `?res=` (default 1): lighting.resolution; under 1 with `?depth=pixel` the light is drawn by its edges (DX-LIGHTEDGES,
