@@ -1,0 +1,55 @@
+{
+  "name": "measure-v0-18-0-v0-19-0",
+  "plan": {
+    "revs": {
+      "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+      "b": "0a8553177736648a872557e48c233ad8271a2e0a"
+    }
+  },
+  "jobs": [
+    {
+      "task": "sweep",
+      "label": "kernels",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win"
+      ],
+      "vms": 4,
+      "shards": 4,
+      "args": {
+        "plan": "ci-request.json",
+        "rounds": 5
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+        "b": "0a8553177736648a872557e48c233ad8271a2e0a",
+        "pairs": 3
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes-bundle",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+        "b": "0a8553177736648a872557e48c233ad8271a2e0a",
+        "pairs": 3,
+        "bundle": "weed.prod.bundle.esm.min.js"
+      }
+    }
+  ]
+}
