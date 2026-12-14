@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.19.6",
+  "version": "0.19.7",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -113,7 +113,6 @@
     "bench:feature:decal": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/decalStampStressScene.js --scene-export DecalStampStressScene --output tests/results/decal-stress.json",
     "bench:micro:particle-ease": "node tests/bench/particleEaseMicrobench.mjs",
     "bench:micro:bullets": "node tests/bench/bulletTickWasmMicrobench.mjs",
-    "bench:micro:deco-sway": "node tests/bench/decorationSwayMicrobench.mjs",
     "bench:feature:particle-emit": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/particleEmitStressScene.js --scene-export ParticleEmitStressScene --output tests/results/particle-emit-stress.json",
     "bench:feature:bullets": "node tests/bench/runIntegratedWorkerBenchmark.mjs --src --scene /tests/bench/stressScenes/bulletStressScene.js --scene-export BulletStressScene --output tests/results/bullet-stress.json",
     "bench:product-confirm": "node tests/bench/runProductConfirm.mjs",
