@@ -30838,6 +30838,24 @@
       "next": "The owner's call (an API change): remove the four columns, their types and the guide's lines, and the debug overlay's shortcut; or write them again from one place. Recommended: remove them (one way to ask: Camera.isOnScreen and the listeners)."
     },
     {
+      "id": "N-665",
+      "kind": "bug",
+      "area": "particles",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "Bullets (unshaded GPU particles) are drawn over the entities in front of them: a tracer behind a tree shows over its canopy in Predator",
+      "aliases": [
+        "bullets not y-sorted",
+        "unshaded particles depth",
+        "tracer over trees"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "The owner's screenshot, 2026-12-14 (Predator, localhost, Chrome on this PC): tracers drawn over a jacaranda's canopy where they fly behind it. GPU_BULLETS_PLAN step 5 says the unshaded particles test the places' depth as their colour pass does; gpuParticleBatch.js gives the UNSHADED pass a depth test only for a sorted layer, and Predator's entities' layer is sorted (renderer.ySort true, bullets on the default layer). Suspect: the unshaded pass draws into the lighting's unshaded target, where the sprites' depth or places may not be. DX-GPUBULLETS's films (R-2628, R-2642) checked that the bullets draw, not that they hide behind what stands in front.",
+      "next": "Reproduce with a capture (a bullet behind a tall sprite, WebGL and WebGPU, lighting on and off), find what the unshaded draw tests, fix it so every particle of a sorted layer hides behind what stands in front, a test that would have caught it, captures old against new."
+    },
+    {
       "id": "E-653",
       "kind": "gpu",
       "area": "render",
