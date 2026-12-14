@@ -1,0 +1,321 @@
+// The player: on foot (Jugador), an LPC character that walks with WASD, aims with the mouse and shoots with its left button;
+// at the wheel (AutoJugador), any car of the barrio. E next to a car gets in: the person is gone and the car is the
+// player's (a driving car or a parked one is taken out of the barrio and an AutoJugador put in its place, the same model at
+// the same pose and speed). E again gets out by the driver's door and leaves the car where it stopped; E next to it takes
+// it again. No animation between the two yet.
+//
+// Both follow the camera themselves, and only the one the player is in does: a player who left a car leaves it standing.
+
+import { Auto } from '../buenosAiresScene/cars.js';
+import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
+import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
+import { PLAYER_BULLET, MUZZLE_FLASH } from './effects.js';
+
+const {
+  GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse, Camera,
+  BulletPool, Flash,
+} = WEED;
+
+/** The player's sheet (buenosAiresGameScene.js loads it with its `shoot` rows). */
+export const PLAYER_SHEET = 'jugador';
+/** An LPC frame's feet are on its row 62 of 64. */
+const FEET_ANCHOR_Y = 62 / 64;
+/** The player's size: a little taller than the barrio's people (0.56 to 0.64). */
+const PLAYER_SCALE = 0.64;
+/** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
+const WALK_SPEED = 55;
+/** How fast it gets to that speed (a share of the difference a second). */
+const WALK_GRIP = 10;
+/** A shot every this many ms while the button is held. */
+const SHOT_EVERY_MS = 140;
+/** Bullet speed, px/s. */
+const BULLET_SPEED = 1400;
+/** The gun's height over the feet, px of height (the muzzle's flash and the tracer start there). */
+const GUN_HEIGHT = 20;
+/**
+ * The pointer is on a body, not on its feet: the shot aims at the floor this far under the pointer (screen px), where
+ * the body under the pointer stands. A person's collider is a 4.5 px circle round the feet.
+ */
+const CHEST_TO_FEET = 16;
+/** E gets in a car whose edge is this close (px). */
+const REACH_PX = 26;
+/** Where the driver gets out: this far beside the car's edge (px). */
+const DOOR_GAP = 10;
+/** The camera's smoothing toward its target, and how far ahead of a moving car it looks (s). */
+const FOLLOW_SMOOTH = 0.12;
+const CAR_LOOK_AHEAD_S = 0.35;
+
+// The car's handling (AutoIA's numbers, a little livelier).
+const CAR_DRIVE_FORCE = 520;
+const CAR_REVERSE_SHARE = 0.5;
+const CAR_GRIP = 8;
+/** The hand brake (Space): the tyres keep this share of their grip (the editor's agarreMano, 0.12) and the car slows. */
+const HANDBRAKE_GRIP_SHARE = 0.12;
+const HANDBRAKE_SLOW_PER_FRAME = 0.97;
+const CAR_TURN_TORQUE = 11;
+const MIN_STEER_SPEED = 6;
+const MIN_STEER_FACTOR = 0.45;
+const MAX_STEER_SPEED = 160;
+/** An empty car rolls to a stop (its speed times this a frame). */
+const EMPTY_CAR_SLOW_PER_FRAME = 0.95;
+
+const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
+
+/** The nearest car (AutoState.car) whose edge is within REACH_PX of (x, y), other than `except`: its index, or -1. */
+export function nearestCar(x, y, except = -1) {
+  const cars = AutoState.car;
+  const active = Transform.active;
+  let best = -1;
+  let bestGap = REACH_PX;
+  for (let index = 0; index < cars.length; index++) {
+    if (cars[index] !== 1 || active[index] !== 1 || index === except) continue;
+    const dx = Transform.x[index] - x;
+    const dy = Transform.y[index] - y;
+    const reach = AutoState.halfLength[index] + bestGap;
+    if (dx * dx + dy * dy > reach * reach) continue;
+    // The gap to its box on the screen, roughly: the distance less the half side it faces.
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const half = Math.abs(dx) > Math.abs(dy) * 2 ? AutoState.halfLength[index] : AutoState.halfWidth[index];
+    const gap = distance - half;
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = index;
+    }
+  }
+  return best;
+}
+
+export class Jugador extends GameObject {
+  static deriveSpeed = true;
+  // PersonaState: the barrio's cars brake for the player as for anyone in their lane.
+  static components = [RigidBody, Collider, DirectionalSprite, ShadowCaster, PersonaState];
+
+  /** performance.now() of the next shot it may fire. */
+  nextShot = 0;
+  /** What it plays: 0 idle, 1 walk, 2 shoot, -1 nothing yet (setAnimation only when it changes). */
+  animation = -1;
+
+  onSpawned() {
+    this.setSpritesheet(PLAYER_SHEET);
+    this.directionalSprite.turnMargin = 0;
+    this.directionalSprite.facing = Math.PI / 2;
+    this.spriteRenderer.anchorX = 0.5;
+    this.spriteRenderer.anchorY = FEET_ANCHOR_Y;
+    this.setScale(PLAYER_SCALE * 0.94, PLAYER_SCALE);
+    this.rigidBody.linearDamping = 3;
+    this.setFixedRotation(1);
+    this.collider.radius = PERSON_RADIUS;
+    this.collider.visualRange = 0;
+    this.personaState.person = 1;
+    this.nextShot = 0;
+    this.animation = -1;
+    this.setAnimation('idle');
+  }
+
+  onDespawned() {
+    this.personaState.person = 0;
+  }
+
+  tick(dtRatio) {
+    if (!Transform.active[this.index]) return;
+    if (Keyboard.isPressed('e') && this.getIn()) return;
+    const aiming = Mouse.isButton0Down;
+    this.walk();
+    if (aiming) this.shoot();
+    this.animate(aiming);
+    Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
+  }
+
+  /** WASD: a velocity it reaches quickly; up and down the screen at the floor's scale. */
+  walk() {
+    const index = this.index;
+    let x = 0;
+    let y = 0;
+    if (Keyboard.isDown('a')) x -= 1;
+    if (Keyboard.isDown('d')) x += 1;
+    if (Keyboard.isDown('w')) y -= 1;
+    if (Keyboard.isDown('s')) y += 1;
+    const length = Math.sqrt(x * x + y * y) || 1;
+    const wantX = (x / length) * WALK_SPEED;
+    const wantY = (y / length) * WALK_SPEED * META.SYN;
+    this.addAcceleration((wantX - RigidBody.vx[index]) * WALK_GRIP, (wantY - RigidBody.vy[index]) * WALK_GRIP);
+  }
+
+  /** A shot toward the floor under the body the pointer is on, every SHOT_EVERY_MS. */
+  shoot() {
+    const now = performance.now();
+    if (now < this.nextShot) return;
+    this.nextShot = now + SHOT_EVERY_MS;
+    const dx = Mouse.x - this.x;
+    const dy = Mouse.y + CHEST_TO_FEET - this.y;
+    const length = Math.sqrt(dx * dx + dy * dy);
+    if (length < 1) return;
+    const ux = dx / length;
+    const uy = dy / length;
+    // From just past its own collider, so the bullet does not hit the shooter.
+    const fromX = this.x + ux * (PERSON_RADIUS + 2);
+    const fromY = this.y + uy * (PERSON_RADIUS + 2);
+    BulletPool.spawnPreset(PLAYER_BULLET, fromX, fromY, GUN_HEIGHT, ux * BULLET_SPEED, uy * BULLET_SPEED, this.index);
+    Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, GUN_HEIGHT);
+  }
+
+  /** Walk, stand, or shoot facing the pointer (the floor is drawn SYN tall: a screen px down is 1 / SYN on the floor). */
+  animate(aiming) {
+    const index = this.index;
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    const moving = vx * vx + vy * vy > 16;
+    if (aiming) {
+      this.directionalSprite.facing = Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x);
+      this.play(2, 'shoot', 0.5);
+    } else if (moving) {
+      this.directionalSprite.facing = Math.atan2(vy / META.SYN, vx);
+      this.play(1, 'walk', Math.sqrt(vx * vx + vy * vy) * 0.005);
+    } else {
+      this.play(0, 'idle', 0.03);
+    }
+  }
+
+  play(which, name, speed) {
+    if (this.animation !== which) {
+      this.animation = which;
+      this.setAnimation(name);
+    }
+    this.setAnimationSpeed(speed);
+  }
+
+  /** E beside a car: the player is in it (an AutoJugador at its pose), and this person is gone. */
+  getIn() {
+    const car = nearestCar(this.x, this.y);
+    if (car < 0) return false;
+    if (!takeCar(car)) return false;
+    this.despawn();
+    return true;
+  }
+}
+
+/**
+ * The car at `car` becomes the player's. An AutoJugador already is (one the player left): it is taken again. Any other
+ * (AutoIA, AutoEstacionado: their lights and beacons go with them) is despawned and an AutoJugador of its model spawned
+ * at its pose, with its speed. Returns whether the player is in a car now.
+ */
+export function takeCar(car) {
+  if (GameObject.is(car, AutoJugador)) {
+    AutoState.drives[car] = 1;
+    RigidBody.sleeping[car] = 0;
+    return true;
+  }
+  const sheet = SpriteRenderer.getSpritesheetName(car);
+  if (!sheet) return false;
+  const x = Transform.x[car];
+  const y = Transform.y[car];
+  const rotation = Math.atan2(Transform.rotS[car], Transform.rotC[car]);
+  const vx = RigidBody.vx[car];
+  const vy = RigidBody.vy[car];
+  if (!GameObject.is(car, Auto) || !GameObject.despawn(car)) return false;
+  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy });
+  return !!taken;
+}
+
+/**
+ * The player's car: the barrio's car (its sheet, its body, its headlights, a police car's beacon) driven by the keyboard.
+ * W and S throttle and reverse, A and D steer, Space the hand brake. AutoState.drives is 1 while the player is in it.
+ */
+export class AutoJugador extends Auto {
+  onSpawned(config = {}) {
+    super.onSpawned({ ...config, drives: 1 });
+    const state = this.autoState;
+    state.driveForce = CAR_DRIVE_FORCE;
+    state.lateralGrip = CAR_GRIP;
+    state.turnTorque = CAR_TURN_TORQUE;
+    state.minSteerSpeed = MIN_STEER_SPEED;
+    state.minSteerFactor = MIN_STEER_FACTOR;
+    state.maxSteerSpeed = MAX_STEER_SPEED;
+    // Driven from the first frame; its neighbours are not read (the driver is the player).
+    this.collider.visualRange = 0;
+    if (config.vx || config.vy) {
+      this.rigidBody.vx = config.vx || 0;
+      this.rigidBody.vy = config.vy || 0;
+    }
+  }
+
+  tick(dtRatio) {
+    super.tick();
+    const index = this.index;
+    if (!Transform.active[index]) return;
+    if (AutoState.drives[index] !== 1) {
+      this.roll(dtRatio);
+      return;
+    }
+    if (Keyboard.isPressed('e') && this.getOut()) return;
+    this.drive(dtRatio);
+    Camera.followEntity(index, CAR_LOOK_AHEAD_S, FOLLOW_SMOOTH, dtRatio);
+  }
+
+  /** The keyboard's throttle and steering, the tyres' grip (less with the hand brake), as AutoIA drives. */
+  drive(dtRatio) {
+    const index = this.index;
+    let forward = 0;
+    let turn = 0;
+    if (Keyboard.isDown('w')) forward += 1;
+    if (Keyboard.isDown('s')) forward -= CAR_REVERSE_SHARE;
+    if (Keyboard.isDown('a')) turn -= 1;
+    if (Keyboard.isDown('d')) turn += 1;
+    const handbrake = Keyboard.isDown(' ');
+    GameObject.getHeadingAxes(index, _heading);
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    const sideways = vx * _heading.rightX + vy * _heading.rightY;
+    const grip = AutoState.lateralGrip[index] * (handbrake ? HANDBRAKE_GRIP_SHARE : 1);
+    RigidBody.ax[index] -= _heading.rightX * sideways * grip;
+    RigidBody.ay[index] -= _heading.rightY * sideways * grip;
+    if (handbrake) {
+      const slow = Math.pow(HANDBRAKE_SLOW_PER_FRAME, dtRatio || 1);
+      RigidBody.vx[index] = vx * slow;
+      RigidBody.vy[index] = vy * slow;
+    }
+    if (forward) {
+      const push = AutoState.driveForce[index] * forward;
+      RigidBody.ax[index] += _heading.frontX * push;
+      RigidBody.ay[index] += _heading.frontY * push;
+    }
+    if (turn) {
+      const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
+      const speed = Math.abs(speedAlong);
+      if (speed >= AutoState.minSteerSpeed[index]) {
+        const least = AutoState.minSteerFactor[index];
+        const steering = least + (1 - least) * Math.min(speed / AutoState.maxSteerSpeed[index], 1);
+        RigidBody.angularAccel[index] += turn * AutoState.turnTorque[index] * steering * (speedAlong >= 0 ? 1 : -1);
+      }
+    }
+    if (forward || turn) RigidBody.sleeping[index] = 0;
+  }
+
+  /** Nobody in it: the tyres hold and it rolls to a stop. */
+  roll(dtRatio) {
+    const index = this.index;
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    if (vx * vx + vy * vy < 1) return;
+    GameObject.getHeadingAxes(index, _heading);
+    const sideways = vx * _heading.rightX + vy * _heading.rightY;
+    RigidBody.ax[index] -= _heading.rightX * sideways * CAR_GRIP;
+    RigidBody.ay[index] -= _heading.rightY * sideways * CAR_GRIP;
+    const slow = Math.pow(EMPTY_CAR_SLOW_PER_FRAME, dtRatio || 1);
+    RigidBody.vx[index] = vx * slow;
+    RigidBody.vy[index] = vy * slow;
+  }
+
+  /** E: the player gets out by the driver's door (the left of its heading), or the other one if that side is blocked. */
+  getOut() {
+    const index = this.index;
+    GameObject.getHeadingAxes(index, _heading);
+    const side = AutoState.halfWidth[index] + DOOR_GAP;
+    // The left of the heading is minus its right.
+    const x = this.x - _heading.rightX * side;
+    const y = this.y - _heading.rightY * side;
+    if (!Jugador.spawn({ x, y })) return false;
+    AutoState.drives[index] = 0;
+    return true;
+  }
+}

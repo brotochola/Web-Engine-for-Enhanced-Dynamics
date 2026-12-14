@@ -1,0 +1,41 @@
+# Buenos Aires: el juego
+
+The first step of a game on the Buenos Aires demo's barrio (Parque Chas): the barrio as the demo shows it, its houses,
+trees, traffic, people and light, and a player in it. Everything here is the demo's own code on WeedJS's public API; the
+engine does not change.
+
+Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=buenosairesgame`.
+
+## Controls
+
+| Key | |
+| --- | --- |
+| WASD | walk; in a car, throttle, reverse and steer |
+| Left button | shoot where the pointer is (aim at the body: the shot goes to the floor under it) |
+| E | get in the nearest car (any: driving, parked, a police car); E again gets out by the driver's door |
+| Space | the hand brake |
+| Wheel | zoom |
+| J, N, H | the demo's: jump the hour, the night's light, its panel |
+
+URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `focus=x,y`: where the player starts), and
+`zoom` (2.5) and `decalResolution` (0.5).
+
+## What it does
+
+- A person shot once dies at once: its body (the last frame of LPC's `hurt`) and its blood are stamped into the floor's
+  decals and the entity goes back to the pool. No sprite or collider is left (as in Predators).
+- E takes a car: a car of the barrio (`AutoIA`, `AutoEstacionado`) is despawned, with its lights and beacon, and an
+  `AutoJugador` of the same model spawned at its pose and speed. A car the player left stays where it stopped, and E
+  takes it again. No animation between walking and driving yet.
+- The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
+
+## Files
+
+- `buenosAiresGameScene.js`: the scene, a `BuenosAiresScene` with its pools, the player, bullets, particles and decals.
+- `jugador.js`: the player on foot (`Jugador`) and at the wheel (`AutoJugador`), getting in and out (`nearestCar`, `takeCar`).
+- `civil.js`: the barrio's people (`Persona`), killed by a bullet.
+- `effects.js`: the shot, its flash, the blood.
+
+Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
+
+Test: `demos/tests/buenosAiresGame.test.js` (`npm run test:demos`).

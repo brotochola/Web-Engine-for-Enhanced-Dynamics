@@ -22,6 +22,7 @@ const scenes = [
   { name: '⚽ Balls', url: '/demos/ballsScene/ballsScene.js' },
   { name: '☄️ Big Blast', url: '/demos/bigBlastScene/bigBlastScene.js', export: 'BigBlastScene' },
   { name: '🏘️ Buenos Aires', url: '/demos/buenosAiresScene/buenosAiresScene.js', export: 'BuenosAiresScene' },
+  { name: '🔫 Buenos Aires: el juego', url: '/demos/buenosAiresGame/buenosAiresGameScene.js', export: 'BuenosAiresGameScene' },
   { name: '💥 Blastforge', url: '/demos/blastforgeScene/blastforgeScene.js', export: 'BlastforgeScene' },
   { name: '🐦 Boids', url: '/demos/boidsScene/boidsScene.js' },
   { name: 'Box2D QueryAABB', url: '/demos/box2dQueryAabbScene/box2dQueryAabbScene.js' },
