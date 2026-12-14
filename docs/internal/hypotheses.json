@@ -30843,7 +30843,7 @@
       "id": "N-665",
       "kind": "bug",
       "area": "particles",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "Bullets (unshaded GPU particles) are drawn over the entities in front of them: a tracer behind a tree shows over its canopy in Predator",
       "aliases": [
@@ -30852,7 +30852,9 @@
         "tracer over trees"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2815"
+      ],
       "result": "",
       "statusText": "The owner's screenshot, 2026-12-14 (Predator, localhost, Chrome on this PC): tracers drawn over a jacaranda's canopy where they fly behind it. GPU_BULLETS_PLAN step 5 says the unshaded particles test the places' depth as their colour pass does; gpuParticleBatch.js gives the UNSHADED pass a depth test only for a sorted layer, and Predator's entities' layer is sorted (renderer.ySort true, bullets on the default layer). Suspect: the unshaded pass draws into the lighting's unshaded target, where the sprites' depth or places may not be. DX-GPUBULLETS's films (R-2628, R-2642) checked that the bullets draw, not that they hide behind what stands in front.",
       "next": "Reproduce with a capture (a bullet behind a tall sprite, WebGL and WebGPU, lighting on and off), find what the unshaded draw tests, fix it so every particle of a sorted layer hides behind what stands in front, a test that would have caught it, captures old against new."
@@ -56855,6 +56857,20 @@
         "cc242060",
         "2265dac4",
         "a4485520"
+      ]
+    },
+    {
+      "id": "R-2815",
+      "date": "2026-12-14",
+      "time": "16:07",
+      "timeFrom": "recorded",
+      "title": "Unshaded particles hide behind what stands in front of them: the unshaded target gets a depth and the place mark",
+      "verdict": "kept-hygiene",
+      "text": "Cause: with lighting on, unshaded particles are drawn a second time into the lighting's unshaded target, and the composite adds unshaded x (1 - light). That target held none of the sprites' depth (by day it held only the particles and had no depth attachment), so the UNSHADED pass's depth test passed everywhere and a tracer behind a tree crown glowed through it. The colour pass on the canvas was right, and with lighting off it always was. DX-GPUBULLETS's films checked that bullets draw, not that they hide.\n\nFix (c2828e9e, merged 46582ab3): placeMark.js gets a twin of the mark's depth-only mesh for the unshaded target, shown and hidden with the mark and destroyed with it; sortedParticles.js makes the mark in any view (pixel depth too) while a sorted layer has unshaded particles; lighting.js _renderUnshaded draws the sprites' unshaded pass, then the mark, then the particles, the target getting Pixi's own depth-stencil the first time (released with the RenderTarget); gpuParticleDepth.js's UNSHADED pass uses the mark's band (0.0) in GLSL and WGSL; instancedSpriteBatch.makePlaceMark works with pixel depth (and drops a WebGPU binding warning). Nothing is drawn while no unshaded particle lives.\n\nCaptures (test scene tests/bench/stressScenes/unshadedParticleDepthScene.js, 3fb37c29: four tall blocks, a particle behind and one in front of each; unshaded, lit, unshaded at alpha 0.4, unshaded beside an unshaded lamp): before, lit, the unshaded particles behind the blocks show through; after, hidden, the only pixels that differ being those particles (about 5 140 px with the mark, 5 188 with pixel depth); unlit, before and after byte-identical; moving _tracer streaks cut at the blocks after. GTX 1650 (installed Chrome, WebGL on ANGLE D3D11 and WebGPU) and the Radeon (Playwright's Chromium, WebGL and WebGPU).\n\nTests: sortedParticles.test.js (the UNSHADED pass's state, mark then particles, the twin, the depth made once and released, both backends, with and without pixel depth; 4 of 4 fail without the fix), gpuParticleDepth.test.js (band 0.0 for UNSHADED). Branch suites test:node 4863/0, test:demos 225/0.\n\nLeft: in the unshaded target a sprite's every pixel stands at its foot's depth (pixel depth's per-pixel depth is not redrawn there), so a particle just behind a roof's foot gets the lit colour there; particles do not hide each other in that target. Not measured: the GPU cost of one depth-only mark draw while unshaded particles live (Predator's fights), and the canvas-sized depth-stencil it allocates once. Not seen in Predator itself (no capture caught a tracer behind a tree); seen in the test scene. An alternative design (unshaded particles drawn on the canvas after the lighting, reading the light) would be exact and maybe cheaper by day.\n\nVerdict: fixed.",
+      "commits": [
+        "3fb37c29",
+        "c2828e9e",
+        "46582ab3"
       ]
     }
   ],
