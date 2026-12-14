@@ -11,7 +11,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'fable/f12*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
