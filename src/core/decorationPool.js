@@ -35,6 +35,7 @@ import { entityIdNone } from '../util/entityIdWidth.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW } from '../util/decorationSway.js';
 import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 import { DecorationMarks } from './decorationMarks.js';
 
 export {
@@ -1133,3 +1134,6 @@ export class DecorationPool extends SharedAtomicPool {
     DecorationSpatial.reset();
   }
 }
+
+// N-666 (F5): the pool's lists, rings, attachments and the spatial grid of the scene that ends.
+onSceneReset(() => DecorationPool.reset());

@@ -11,6 +11,7 @@
 // the columns is the same for both widths.
 
 import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const MESH_INDEX_WIDTH_16 = 16;
 const MESH_INDEX_WIDTH_32 = 32;
@@ -642,3 +643,6 @@ export class MeshGeometry {
     warnOnce('poly', 'WeedJS: MeshRenderer.setPolygon needs a simple outline (no holes)');
   }
 }
+
+// N-666 (F5): its views of the scene's mesh memory and its warnings (a kept worker used to keep them).
+onSceneReset(() => MeshGeometry.reset());
