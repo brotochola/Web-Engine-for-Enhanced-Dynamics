@@ -9,7 +9,7 @@ export { GameObject, Keyboard } from './core/gameObject.js';
 export { Component } from './core/component.js';
 export { FSM } from './core/fsm.js';
 export { FSMState } from './core/fsmState.js';
-export { DebugFlags, DEBUG_FLAGS, DEBUG_SELECTED_ENTITY_OFFSET } from './core/debug/debugFlags.js';
+export { DebugFlags, DEBUG_FLAGS } from './core/debug/debugFlags.js';
 export { DebugDraw } from './core/debug/debugDraw.js';
 export { Mouse } from './core/mouse.js';
 export { Gamepad } from './core/gamepad.js';
@@ -71,8 +71,6 @@ export {
   DECORATION_Y_SORT_SCALE,
   DECORATION_INNER_Z_MIN,
   DECORATION_INNER_Z_MAX,
-  ENTITY_GLOW_SORT_BIAS,
-  decorationNoParent,
   SWAY_OFF,
   SWAY_LOOP,
   SWAY_LOOP_SKEW,
@@ -109,8 +107,3 @@ export {
   DEFAULT_LAYERS,
   PARTICLE_EASE,
 } from './util/configDefaults.js';
-export {
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
-  resolveForceProcessOnLogicWorker,
-  logicWorkerThatShouldTick,
-} from './util/logicOwner.js';
