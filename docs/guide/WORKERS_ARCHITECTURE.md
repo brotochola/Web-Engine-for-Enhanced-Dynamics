@@ -461,7 +461,7 @@ manages; nothing is posted per sound.
 **How a sound plays:**
 
 1. Any thread (the page, a logic worker, a custom worker) calls `play()`. A slot moves free → claiming → playing with
-   `Atomics.compareExchange`. When the scene has channels, the writer first takes that channel's short spinlock, so the
+   `Atomics.compareExchange`. When the scene has channels, the writer first takes that channel's short lock, so the
    channel's voice list and the stealing of its quietest voice stay consistent; the worklet takes no lock.
 2. Each `process()` mixes the playing slots: pitch, volume and an equal-power pan, from PCM it holds.
 3. A voice with a place is heard from the ear (the camera, which the page writes once a frame) every block, so it pans
@@ -604,8 +604,12 @@ Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
   it taken), the rings (spawns, list updates, contacts, impacts, navigation requests, entity messages), the free-list
   heads, the layers' dirty flags, the sound slots, the query snapshots, and assorted stats and debug fields. Component
   columns rely on single-writer ownership instead of per-field atomics.
+- A few short sections take a lock in one shared word: the decoration list and grid, the joints' list, the mesh spans, a
+  layer's feed list and a sound channel's voice list. A worker that finds one taken spins briefly (10 to 100 µs,
+  by CPU), then sleeps on the word until the holder lets go, so a holder the OS deschedules (more threads than cores,
+  as on a phone) does not make its waiters burn their time slices. The page's main thread cannot sleep there: it spins.
 - If your game stutters, check `frameRateData` in the debug UI to find which worker is the bottleneck. A worker whose
   frame is mostly waiting is not the bottleneck: the stage before it is.
-- A play is a compare-and-swap on a slot; the channel's voice list takes a short spinlock first. If `droppedCount` rises,
+- A play is a compare-and-swap on a slot; the channel's voice list takes a short lock first. If `droppedCount` rises,
   check the channel's cap first: raise `audio.channels.<name>.maxVoices`. Raise `audio.maxSlots` only when the total of live
   voices reaches it, or `stop()` looping sounds.

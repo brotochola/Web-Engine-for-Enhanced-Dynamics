@@ -27,7 +27,7 @@
 import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
 import { Messages } from './messages.js';
 import {
   DEFAULT_SOUND_RADIUS,
@@ -1470,12 +1470,13 @@ export class SoundManager {
     }
   }
 
+  /** A bus's voice-list lock (logic workers and the page on a play): spins briefly, then a worker sleeps (N-669). */
   static _lockBus(chI, tail) {
-    while (Atomics.compareExchange(chI, tail, 0, 1) !== 0) spinPause();
+    acquireWordLock(chI, tail);
   }
 
   static _unlockBus(chI, tail) {
-    Atomics.store(chI, tail, 0);
+    releaseWordLock(chI, tail);
   }
 
   // A list entry at index i is this bus's voice only while the slot is PLAYING and

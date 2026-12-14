@@ -402,7 +402,7 @@ Despawning an entity removes its joints, after `onDespawned` (which can still re
 
 Physics sync iterates the dense active list (`activeIndices` / `activeCount`), not `0 .. maxJoints`.
 
-**Thread safety:** atomic free list + short spin lock on add/remove.
+**Thread safety:** atomic free list + a short lock on add/remove (a worker that finds it taken spins briefly, then sleeps until it is free).
 
 **Capacity:** `maxJoints` up to 65535; Box2D's joint table is sized from it (N-310).
 

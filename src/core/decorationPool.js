@@ -34,7 +34,7 @@ import {
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { skewMarkerC, SWAY_LOOP, SWAY_LOOP_SKEW } from '../util/decorationSway.js';
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
 import { DecorationMarks } from './decorationMarks.js';
 
 export {
@@ -151,18 +151,15 @@ export class DecorationPool extends SharedAtomicPool {
     return this.activeDecorationsData ? this.activeDecorationsData[0] : 0;
   }
 
+  /** The list's lock (word 0 of its header): spins briefly, then a worker sleeps on it (N-669, wordLock.js). */
   static _lockActiveList() {
     const lock = this._activeListLock;
-    if (!lock) return;
-    while (Atomics.compareExchange(lock, 0, 0, 1) !== 0) {
-      // Keep the critical section tiny (count + one swap/append). This lock is
-      // only for decoration list metadata, not for particle/render hot loops.
-      spinPause();
-    }
+    if (lock) acquireWordLock(lock, 0);
   }
 
   static _unlockActiveList() {
-    if (this._activeListLock) Atomics.store(this._activeListLock, 0, 0);
+    const lock = this._activeListLock;
+    if (lock) releaseWordLock(lock, 0);
   }
 
   /** DX-BARRIOS: whether any decoration has carried a face's normal (DECORATION_FACES_IN_USE); false without the word. */
