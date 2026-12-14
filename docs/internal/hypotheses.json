@@ -30736,7 +30736,7 @@
       "id": "N-660",
       "kind": "bug",
       "area": "docs",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-14",
       "title": "The workers' architecture page and the internal index describe the engine before this week: the Pixi worker 'never touches game state', bullets with trails, six built items 'not to start unasked'",
       "aliases": [
@@ -30746,7 +30746,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2803"
+        "R-2803",
+        "R-2813"
       ],
       "result": "",
       "statusText": "External review of 12-14 (docs/internal/reports/ARCHITECTURE_REVIEW_2026-12-14.md, F9). docs/guide/WORKERS_ARCHITECTURE.md, a user page: the Pixi worker \"Never touches game state\" and updates ParticleContainer sprites (no such path); the particle worker ticks bullets with a trail and screen visibility and builds visible bullet lists, all deleted by DX-GPUBULLETS (2b448cdb). docs/internal/README.md's \"Current priorities, as of 2026-12-10\" lists as explicitly deferred (do not start unasked) E-203, SST-9, DX-AUTOQUALITY, DX-GPCLEAR, DX-GPFOLLOW and DX-ADDBOX, all built by 12-13, and calls the GPU bullets and audio plans \"nothing built\". CLAUDE.md sends every session to that README for priorities. instancedSpriteBatch.js's header describes what the batch was.",
@@ -56767,6 +56768,21 @@
       "commits": [
         "319ec048",
         "f0590a64"
+      ]
+    },
+    {
+      "id": "R-2813",
+      "date": "2026-12-14",
+      "time": "14:43",
+      "timeFrom": "recorded",
+      "title": "The workers' architecture page and the internal index describe today's engine",
+      "verdict": "kept-hygiene",
+      "text": "docs/guide/WORKERS_ARCHITECTURE.md rewritten from today's code (1c1a52cd): each worker's frame, what it reads and writes, the four waits of a frame, a short \"who hands what to whom\" table in place of the long buffer tables, true message tables. Beside the review's three (the Pixi worker \"never touches game state\", ParticleContainer, bullets with trails and visible lists) the page also had: the particle worker reading derived rigid body values, bullets culled by cullingRatio, pre-render reading visible lists and advancing animation frames (the GPU picks them), \"Pixi never waits\", messages and a buffer that do not exist (fps, playSound, raycastDebugData, clearAll sent by nothing), a preRender.backpressure key (it is debug.preRenderBackpressure), audio spatialised on the caller's thread (the worklet does it), a hidden canvas still consuming the queue, a wrong data-flow diagram, no Box2D helper threads, list updates and nav requests as messages (rings now), internal ids. The page now has none.\n\ndocs/internal/README.md's current priorities as of 2026-12-14 (ff84fc35, merged with the phone plan's rows in 3c6eb3c9): nothing ranked; the review, the phone (PHONE_PLAN with DX-PHONEFPS and E-654 to E-656), DX-BARRIOS, the release routine; the parked list with AU-9. GPU_BULLETS_PLAN reads done, AUDIO_PLAN built. src/render/instancedSpriteBatch.js's header describes the split batch it is (29ee77be, comment lines only).\n\nLeft: other rows of the README's plans table are behind (CUSTOM_WORKERS_PLAN, MESSAGES_PLAN, FOOTPRINT_COLLIDER_PLAN, LPC_FACING_PLAN, GPU_ANIMATION_PLAN, ONE_PATH_REVIEW, LIGHTING_WORKER_PLAN, ELASTIC_WORKERS_PLAN, PIXI_WORKER_SPLIT_PLAN, CODE_REDUCTION_PLAN), and the bible's \"Worker Roles\" table is stale the same way the page was. The pixi worker still handles a clearAll message nothing sends; only tests build a plain (non-split) InstancedSpriteBatch.\n\nChecks: guideExamples.test.js 4/4; the batch's tests 31/31; the merged tree's suites ran with N-659, N-658 and N-663 (docs and a comment only here).",
+      "commits": [
+        "1c1a52cd",
+        "ff84fc35",
+        "29ee77be",
+        "3c6eb3c9"
       ]
     }
   ],
