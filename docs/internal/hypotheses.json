@@ -30858,6 +30858,26 @@
       "next": "Reproduce with a capture (a bullet behind a tall sprite, WebGL and WebGPU, lighting on and off), find what the unshaded draw tests, fix it so every particle of a sorted layer hides behind what stands in front, a test that would have caught it, captures old against new."
     },
     {
+      "id": "DX-APIUNITS",
+      "kind": "dx",
+      "area": "api",
+      "status": "running",
+      "date": "2026-12-14",
+      "title": "One unit set and one rule per API (the outside review's F10): px, ms, px/s, px/s², radians everywhere; a strict emit; with* chains that cannot leak; channel; maxParticlesPerThread; internals out of WEED; decorations through setters",
+      "aliases": [
+        "F10",
+        "API units",
+        "emit units",
+        "radians everywhere",
+        "maxParticlesPerThread"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "The owner, 2026-12-14: \"quiero q sea linda api, buena dx, y por detras todo super optimo.. no quiero hacer cambios de unidad de medida todo el tiempo por detras, los devs son inteligentes y pueden convertir lo q necesiten ellos, pero el motor tiene q tener linda api.. asi q decidi vos\". Decided: distances px, durations ms, velocities px/s, accelerations px/s², angles radians, angular velocity rad/s (particles had px per frame, px per frame², degrees and degrees per ms; Decal.stamp, DirectionalSprite, the camera's pitch, the sun's shadowAngleOffset and the normal maps' angle had degrees), each converted to the engine's own units once (at define, at load or set, or once per literal emit), never per particle or per frame, rotC/rotS kept on hot calls; a literal emit throws on an unknown key as define does; ParticleEmitter.withX() starts a fresh chain and a direct emit ignores a chain that never emitted; channel in everything a developer sees; particle.maxParticles and a layer's maxParticles become maxParticlesPerThread; GpuParticles and seven other internals leave WEED (ParticleEmitter.stats in GpuParticles' place); decorations change only through setters, DecorationComponent's columns no longer public. One API, no compat. Built 12-14 by four agents (particles, angles, sound and WEED, decorations), before v0.19.0.",
+      "next": "Merge the four branches, full suites, the cars demo's attached decorations measured (setters against columns), release notes with Before | Now tables."
+    },
+    {
       "id": "E-653",
       "kind": "gpu",
       "area": "render",
