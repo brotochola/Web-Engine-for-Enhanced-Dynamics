@@ -13,6 +13,8 @@ import { ParticleLabStub } from './gameObjects/particleLabStub.js';
 const { Scene, Camera, Mouse, ParticleEmitter, PARTICLE_EASE } = WEED;
 
 const EASE_KEYS = Object.keys(PARTICLE_EASE);
+/** The panel shows angles in degrees (and spin in degrees per second); the API takes radians (and rad/s). */
+const DEGREE = Math.PI / 180;
 const TEXTURES = ['_whiteCircle', 'blood', 'cloud', 'smoke'];
 /** How the particles are emitted; those with a height name the scene whose camera draws it so. */
 const MODES = [
@@ -141,7 +143,7 @@ export class ParticleLabScene extends Scene {
       texture: u.texture,
       count: { min: u.countMin, max: Math.max(u.countMin, u.countMax) },
       lifespan: u.lifespan,
-      angleXY: { min: u.angleMin, max: u.angleMax },
+      angleXY: { min: u.angleMin * DEGREE, max: u.angleMax * DEGREE },
       speed: { min: u.speedMin, max: Math.max(u.speedMin, u.speedMax) },
       gravity: u.gravity,
     };
@@ -170,18 +172,18 @@ export class ParticleLabScene extends Scene {
 
     if (u.rotationTween) {
       cfg.rotation = {
-        from: { min: u.rotationMin, max: u.rotationMax },
-        to: u.rotationTo,
+        from: { min: u.rotationMin * DEGREE, max: u.rotationMax * DEGREE },
+        to: u.rotationTo * DEGREE,
         ease,
       };
     } else if (u.rotationMin !== 0 || u.rotationMax !== 0) {
-      cfg.rotation = { min: u.rotationMin, max: u.rotationMax };
+      cfg.rotation = { min: u.rotationMin * DEGREE, max: u.rotationMax * DEGREE };
     }
 
     if (u.angularTween) {
-      cfg.angularVelocity = { from: u.angularFrom, to: u.angularTo, ease };
+      cfg.angularVelocity = { from: u.angularFrom * DEGREE, to: u.angularTo * DEGREE, ease };
     } else if (u.angularMin !== 0 || u.angularMax !== 0) {
-      cfg.angularVelocity = { min: u.angularMin, max: u.angularMax };
+      cfg.angularVelocity = { min: u.angularMin * DEGREE, max: u.angularMax * DEGREE };
     }
 
     this.emitCfg = cfg;
@@ -283,16 +285,16 @@ export class ParticleLabScene extends Scene {
     panel.appendChild(this._section('Motion'));
     this._addSlider(panel, 'Angle min °', 'angleMin', -180, 360, 1);
     this._addSlider(panel, 'Angle max °', 'angleMax', -180, 360, 1);
-    this._addSlider(panel, 'Speed min', 'speedMin', 0, 30, 0.1);
-    this._addSlider(panel, 'Speed max', 'speedMax', 0, 30, 0.1);
+    this._addSlider(panel, 'Speed min px/s', 'speedMin', 0, 1800, 1);
+    this._addSlider(panel, 'Speed max px/s', 'speedMax', 0, 1800, 1);
 
     this._zBlock = document.createElement('div');
     panel.appendChild(this._zBlock);
     this._addSlider(this._zBlock, 'Height min (air > 0)', 'zMin', 0, 300, 1);
     this._addSlider(this._zBlock, 'Height max', 'zMax', 0, 300, 1);
-    this._addSlider(this._zBlock, 'VZ min', 'vzMin', -30, 30, 0.1);
-    this._addSlider(this._zBlock, 'VZ max', 'vzMax', -30, 30, 0.1);
-    this._addSlider(panel, 'Gravity', 'gravity', -1, 2, 0.01);
+    this._addSlider(this._zBlock, 'VZ min px/s', 'vzMin', -1800, 1800, 1);
+    this._addSlider(this._zBlock, 'VZ max px/s', 'vzMax', -1800, 1800, 1);
+    this._addSlider(panel, 'Gravity px/s²', 'gravity', -3600, 7200, 10);
 
     panel.appendChild(this._section('Alpha'));
     this._addCheck(panel, 'Tween alpha → to', 'alphaTween');
@@ -319,10 +321,10 @@ export class ParticleLabScene extends Scene {
     this._addCheck(panel, 'Tween rotation', 'rotationTween');
     this._addSlider(panel, 'Rotation to °', 'rotationTo', 0, 720, 1);
     this._addCheck(panel, 'Tween angularVel', 'angularTween');
-    this._addSlider(panel, 'AngVel min', 'angularMin', -3, 3, 0.05);
-    this._addSlider(panel, 'AngVel max', 'angularMax', -3, 3, 0.05);
-    this._addSlider(panel, 'AngVel from', 'angularFrom', -3, 3, 0.05);
-    this._addSlider(panel, 'AngVel to', 'angularTo', -3, 3, 0.05);
+    this._addSlider(panel, 'AngVel min °/s', 'angularMin', -3000, 3000, 10);
+    this._addSlider(panel, 'AngVel max °/s', 'angularMax', -3000, 3000, 10);
+    this._addSlider(panel, 'AngVel from °/s', 'angularFrom', -3000, 3000, 10);
+    this._addSlider(panel, 'AngVel to °/s', 'angularTo', -3000, 3000, 10);
 
     panel.appendChild(this._section('Ease'));
     this._addSelect(

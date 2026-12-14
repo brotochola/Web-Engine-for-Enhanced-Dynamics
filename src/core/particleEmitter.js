@@ -44,7 +44,7 @@ export class ParticleEmitChain {
 
   /**
    * Every particle of the chain's emit is launched at this vz, whatever its preset or config says.
-   * @param {number} vz px of height per frame, positive up
+   * @param {number} vz px of height a second, positive up
    */
   static withVz(vz) {
     CHAIN_ARGS[CHAIN_VZ] = vz;
@@ -252,7 +252,7 @@ export class ParticleEmitter {
    * Starts a with* chain (ParticleEmitChain): every particle of its emit is launched at this vz, whatever its preset or
    * config says. The emit goes on the chain: `ParticleEmitter.withVz(vz).emitPreset(...)`. A new chain clears what an
    * earlier one left, and only the chain's own emit reads it.
-   * @param {number} vz px of height per frame, positive up
+   * @param {number} vz px of height a second, positive up
    * @returns {typeof ParticleEmitChain}
    */
   static withVz(vz) {

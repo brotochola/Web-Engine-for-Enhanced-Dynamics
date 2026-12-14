@@ -1371,9 +1371,10 @@ export type WeedParticleColorOp =
 /**
  * The keys of {@link ParticleEmitter.emit} and {@link ParticleEmitter.define}. Every number is a value or a `{ min, max }`
  * range each particle draws its own from; what changes over a life (`scale`, `alpha`, `tint`, `rotation`,
- * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px per frame (16.67 ms);
- * gravity px per frame²; drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation degrees; spread radians;
- * angularVelocity degrees per ms. A key neither emit nor define knows throws a TypeError, with the key it may have meant.
+ * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px/s; gravity px/s²;
+ * drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation, spread radians; angularVelocity rad/s. They are
+ * converted for the GPU once (at define, or once per literal emit), never per particle or frame. A key neither emit nor
+ * define knows throws a TypeError, with the key it may have meant.
  */
 export interface ParticleEmitConfig {
   /**
@@ -1410,19 +1411,19 @@ export interface ParticleEmitConfig {
   dirX?: number;
   /** See `dirX`. */
   dirY?: number;
-  /** px per frame along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
+  /** px/s along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
   speed?: WeedNumOrRange;
-  /** The heading of `speed` in degrees: 0 is +x, positive turns towards +y (down the screen). */
+  /** The heading of `speed` in radians: 0 is +x, positive turns towards +y (down the screen). */
   angleXY?: WeedNumOrRange;
   /** With a heading from `dirX` and `dirY`: each particle is turned by up to this many radians either side. A range is the angle itself. Default 0. */
   spread?: WeedNumOrRange;
-  /** px per frame along x, for particles with no `speed` and heading. Default 0. */
+  /** px/s along x, for particles with no `speed` and heading. Default 0. */
   vx?: WeedNumOrRange;
-  /** px per frame along y (down the screen), for particles with no `speed` and heading. Default 0. */
+  /** px/s along y (down the screen), for particles with no `speed` and heading. Default 0. */
   vy?: WeedNumOrRange;
-  /** px of height per frame, positive up. Ignored if `flat`. Default 0. */
+  /** px of height a second, positive up. Ignored if `flat`. Default 0. */
   vz?: WeedNumOrRange;
-  /** px/frame². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 0.15; flat 0. */
+  /** px/s². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 540; flat 0. */
   gravity?: number;
   /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
   drag?: WeedNumOrRange;
@@ -1459,9 +1460,9 @@ export interface ParticleEmitConfig {
    * with bullets). Default false.
    */
   unshaded?: boolean;
-  /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
+  /** Radians, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
   rotation?: WeedParticleOp;
-  /** Spin, degrees per millisecond, or over its life; goes on from `rotation`. Default 0. */
+  /** Spin, radians per second, or over its life; goes on from `rotation`. Default 0. */
   angularVelocity?: WeedParticleOp;
   /**
    * Each sprite is turned to the heading its particle is launched along: with a `speed`, `dirX` and `dirY` (with their
@@ -6082,7 +6083,7 @@ export declare class ParticleEmitter {
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
   /**
-   * Starts a {@link ParticleEmitChain}: its emit launches every particle at this vz (px of height per frame, positive up).
+   * Starts a {@link ParticleEmitChain}: its emit launches every particle at this vz (px of height a second, positive up).
    * A new chain clears what an earlier one left; only the chain's own emit reads it.
    */
   static withVz(vz: number): ParticleEmitChain;
@@ -6122,7 +6123,7 @@ export declare class ParticleEmitter {
  * branch skipped changes no other emit. One object for the thread: a chain allocates nothing.
  */
 export interface ParticleEmitChain {
-  /** Every particle launched at this vz (px of height per frame, positive up), whatever the preset or config says. */
+  /** Every particle launched at this vz (px of height a second, positive up), whatever the preset or config says. */
   withVz(vz: number): ParticleEmitChain;
   /** Every particle flipped so. */
   withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;

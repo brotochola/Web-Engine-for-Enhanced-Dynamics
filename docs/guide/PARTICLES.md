@@ -28,9 +28,9 @@ const emitted = ParticleEmitter.emit({
   z: 20, // px above the floor
   texture: '_whiteCircle',
   count: 30,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 4 },
-  vz: { min: 2, max: 5 }, // thrown up: they fall back and rest on the floor
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 240 },
+  vz: { min: 120, max: 300 }, // thrown up: they fall back and rest on the floor
   lifespan: { min: 600, max: 1200 },
   scale: { from: 0.4, to: 0.1 },
   alpha: { from: 1, to: 0 },
@@ -43,7 +43,7 @@ const emitted = ParticleEmitter.emit({
 
 Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A key an emit does not know throws a `TypeError`, in `emit` as in `define`, naming the key it may have meant (`lifeSpan`: did you mean `lifespan`?): a typo shows.
 
-Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms); `gravity` px per frame²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation` degrees; `spread` radians; `angularVelocity` degrees per ms. A speed in px/s is `speed / 60`.
+Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px/s; `gravity` px/s²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation`, `spread` radians; `angularVelocity` radians per second. They are converted to what the GPU steps by once: when `define` compiles a preset, or once per literal `emit`; never per particle or per frame.
 
 ### Where
 
@@ -60,13 +60,13 @@ Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms)
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `speed` | number or range | | px per frame along a heading: `dirX` and `dirY` (a unit direction; its length multiplies the speed), or `angleXY`. With no heading it does nothing |
+| `speed` | number or range | | px/s along a heading: `dirX` and `dirY` (a unit direction; its length multiplies the speed), or `angleXY`. With no heading it does nothing |
 | `dirX`, `dirY` | number | | The heading of `speed` |
-| `angleXY` | degrees, number or range | | The heading of `speed` as an angle: 0 is +x, positive turns towards +y (down the screen) |
+| `angleXY` | radians, number or range | | The heading of `speed` as an angle: 0 is +x, positive turns towards +y (down the screen) |
 | `spread` | radians | 0 | With a heading from `dirX` and `dirY` (the config's or the emit's): each particle is turned by up to this either side. A range is the angle itself |
-| `vx`, `vy` | number or range | 0 | Velocity in px per frame, for particles with no `speed` and heading |
-| `vz` | number or range | 0 | Velocity up, px per frame, positive up |
-| `gravity` | number | 0.15 (flat: 0) | px per frame². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
+| `vx`, `vy` | number or range | 0 | Velocity in px/s, for particles with no `speed` and heading |
+| `vz` | number or range | 0 | Velocity up, px/s, positive up |
+| `gravity` | number | 540 (flat: 0) | px/s². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
 | `drag` | number or range | 0 | Air drag, 1/s: velocities decay as e^(-drag·t) |
 | `lifespan` | number or range, ms | 1000 | How long each lives. `Infinity` has no end, nor has any life past 17 minutes (a range that reaches past them has no end for any of its particles): such a particle keeps its room. At 0 or less it is never drawn |
 | `delay` | number or range, ms | 0 | Each is born this long after the emit: a range makes a column that keeps coming |
@@ -95,8 +95,8 @@ With none of the three it rests where it landed until its `lifespan` ends.
 | `scaleX`, `scaleY` | the same | 1 | Both, with no `scale`: one axis each, a stretched picture. One of them alone scales both axes |
 | `alpha` | number, range or over-life | 1 | Opacity |
 | `tint` | colour `0xRRGGBB`, `{ min, max }` (a colour drawn between the two) or over-life | `0xffffff` | Colour multiplied over the picture |
-| `rotation` | degrees, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
-| `angularVelocity` | degrees per ms, number, range or over-life | 0 | Spin, going on from `rotation` |
+| `rotation` | radians, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
+| `angularVelocity` | radians per second, number, range or over-life | 0 | Spin, going on from `rotation` |
 | `faceDirection` | boolean | false | The picture is turned to the heading each particle is launched along: with a `speed`, `dirX` and `dirY` (with their `spread`) or `angleXY`; with no speed, `dirX` and `dirY`, else its `vx`, `vy` |
 | `rotC`, `rotS` | number | | A cosine and a sine you already have (`Transform.rotC[i]`, `Transform.rotS[i]`): the facing, with no trigonometry. They take the place of `faceDirection` |
 | `flipX`, `flipY` | boolean | false | Mirror the picture |
@@ -119,7 +119,7 @@ A number or range is kept as a low end and a width, and every number but `x`, `y
 
 ## Height and the floor
 
-A particle has a height: `z` is px above the floor, positive up, as `Transform.z`; `vz` is its speed up. `gravity` (0.15 px per frame²) takes from `vz` each frame. The particle is drawn `z × camera.heightScaleY` px above its place on the floor, and it stands among the sprites by the y of that place, so a spark 60 px up still passes behind what is in front of its feet.
+A particle has a height: `z` is px above the floor, positive up, as `Transform.z`; `vz` is its speed up. `gravity` (540 px/s² unless the emit gives one) takes from `vz` as it flies. The particle is drawn `z × camera.heightScaleY` px above its place on the floor, and it stands among the sprites by the y of that place, so a spark 60 px up still passes behind what is in front of its feet.
 
 ```javascript
 const { ParticleEmitter } = WEED;
@@ -131,10 +131,10 @@ ParticleEmitter.emit({
   y: this.y,
   z: 20,
   count: 300,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0.5, max: 3 },
-  vz: { min: 1, max: 4 },
-  gravity: 0.2,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 30, max: 180 },
+  vz: { min: 60, max: 240 },
+  gravity: 720,
   bounces: 1,
   bounciness: 0.3,
   stayOnTheFloor: true,
@@ -163,9 +163,9 @@ ParticleEmitter.emit({
   y: this.y,
   texture: '_whiteCircle',
   count: 3,
-  angleXY: { min: -180, max: 180 },
-  speed: { min: 1, max: 4 },
-  gravity: 0.8,
+  angleXY: { min: -Math.PI, max: Math.PI },
+  speed: { min: 60, max: 240 },
+  gravity: 2880,
   lifespan: 300,
   alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
   scale: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
@@ -188,8 +188,8 @@ ParticleEmitter.emit({
   z: 4,
   count: 12,
   texture: '_whiteCircle',
-  vz: { min: 0.2, max: 0.6 },
-  gravity: -0.004,
+  vz: { min: 12, max: 36 },
+  gravity: -14.4,
   lifespan: { min: 800, max: 1600 },
   tint: 0xff8800,
 });
@@ -266,8 +266,8 @@ ParticleEmitter.emit({
   x: this.x,
   y: this.y, // the chimney's foot: the row every puff stands on
   z: 90, // the chimney's top
-  vz: { min: 0.2, max: 0.6 },
-  gravity: -0.002,
+  vz: { min: 12, max: 36 },
+  gravity: -7.2,
   lifespan: 2500,
   scale: { from: 0.3, to: 1.2 },
   alpha: { from: 0.5, to: 0 },
@@ -309,9 +309,9 @@ ParticleEmitter.emit({
   z: { min: 40, max: 120 },
   texture: 'blood',
   count: 12,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 14 },
-  gravity: 1,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 840 },
+  gravity: 3600,
   stayOnTheFloor: true,
 });
 ```
@@ -330,10 +330,10 @@ const SPRAY = ParticleEmitter.define({
   layer: 'blood',
   x: { min: -4, max: 4 },               // 4 px either side of where the emit is
   z: { min: 10, max: 30 },              // this high above the emit's z
-  speed: { min: 0.5, max: 3 },
+  speed: { min: 30, max: 180 },
   spread: 0.4,                          // radians either side of the emit's direction
-  vz: { min: 1, max: 4 },
-  gravity: 0.2,
+  vz: { min: 60, max: 240 },
+  gravity: 720,
   stayOnTheFloor: true,
   lifespan: 10000,
   tint: { min: 0xd01818, max: 0x3c0006 },
@@ -355,7 +355,7 @@ class Victim extends GameObject {
 
 | Override | What it does |
 | --- | --- |
-| `withVz(vz)` | Every particle launched at this `vz` (a burst that rises at one speed) |
+| `withVz(vz)` | Every particle launched at this `vz`, px/s (a burst that rises at one speed) |
 | `withFlip(flipX, flipY)` | Every particle flipped so |
 | `withScaleFactor(f)` | `scale` (or `scaleX` and `scaleY`) times `f`: every value and range end, from and to (a fire that dies down) |
 | `withAlphaFactor(f)` | `alpha` times `f`, the same way |
@@ -368,8 +368,8 @@ const { GameObject, ParticleEmitter, Flash, Transform, rng } = WEED;
 const SPARKS = ParticleEmitter.define({
   texture: 'spark',
   spread: 0.2, // radians either side of the emit's direction
-  speed: { min: 2, max: 8 },
-  vz: { min: -1, max: 3 },
+  speed: { min: 120, max: 480 },
+  vz: { min: -60, max: 180 },
   lifespan: { min: 80, max: 200 },
   scale: { min: 0.2, max: 0.5 },
   tint: { min: 0xffcc00, max: 0xffffff },
@@ -400,9 +400,9 @@ const { GameObject, ParticleEmitter, Transform, rng } = WEED;
 
 const EMBERS = ParticleEmitter.define({
   texture: 'square',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0, max: 1 },
-  gravity: -0.1,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 0, max: 60 },
+  gravity: -360,
   lifespan: { min: 200, max: 500 },
   scale: 0.25,
   alpha: { min: 0.8, max: 1 },
@@ -412,7 +412,7 @@ class Campfire extends GameObject {
   /** `fade` goes from 1 to 0 as the fire dies: fewer, smaller and dimmer embers, each burst rising at its own speed. */
   static emitEmbers(i, fade) {
     const count = Math.floor(rng() * 3 * fade) + 1;
-    ParticleEmitter.withVz(rng() * 2 + 2)
+    ParticleEmitter.withVz(rng() * 120 + 120)
       .withScaleFactor(fade)
       .withAlphaFactor(fade)
       .emitPreset(EMBERS, Transform.x[i], Transform.y[i], 20, count);
@@ -457,7 +457,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 ```javascript
 const { GameObject, SpriteRenderer, ParticleEmitter } = WEED;
 
-const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 1.5, spread: 25, alpha: { from: 0.6, to: 0 } });
+const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 90, spread: 0.4, alpha: { from: 0.6, to: 0 } });
 
 export class Rocket extends GameObject {
   static components = [SpriteRenderer];

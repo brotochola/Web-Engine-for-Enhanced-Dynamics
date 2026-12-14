@@ -36,9 +36,9 @@ const LIFE_MS = 5000;
  */
 const STEP_MS = 50;
 const FILL = 0.97;
-/** How fast the arms turn (degrees per ms), and how wide an arm throws (degrees either side). */
-const TURN = 0.08;
-const SPREAD = 8;
+/** How fast the arms turn (radians per ms: 80° a second), and how wide an arm throws (radians either side: 8°). */
+const TURN = 0.0014;
+const SPREAD = 0.14;
 const COLORS = [0x47c6ff, 0xff4fd8, 0xffa63d, 0x8f6bff, 0x5dffa8, 0xff5a5a, 0xfff15a, 0x6ff0ff];
 
 /**
@@ -51,7 +51,7 @@ export class Arm extends GameObject {
 
   onSpawned({ arm = 0, arms = 1, batchMs = 0 } = {}) {
     this.batchMs = batchMs; // ?batchMs: one call per batchMs of the clock, its dots born over it
-    this.angle = (arm * 360) / arms; // where the arm throws its dots now (degrees)
+    this.angle = (arm * Math.PI * 2) / arms; // where the arm throws its dots now (radians)
     this.sweptFrom = this.angle; // the angle at its last call
     this.rate = NaN; // dots per ms that keep this worker's ring full
     this.owed = 0; // dots not thrown yet (the fraction carries over)
@@ -66,7 +66,7 @@ export class Arm extends GameObject {
       x: 0,
       y: 0,
       angleXY: { min: 0, max: 0 },
-      speed: { min: 2.3, max: 2.8 },
+      speed: { min: 138, max: 168 },
       drag: 0.32,
       delay: { min: 0, max: 0 }, // born over the frame, not all at its start
       lifespan: LIFE_MS,

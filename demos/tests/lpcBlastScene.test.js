@@ -21,8 +21,12 @@ const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
 const { LAYER_KIND } = await import('../../src/util/configDefaults.js');
-const { GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuRingCapacity } =
+const { GPU_FRAME_MS, GPU_STAMP_HOLD_FRAMES, gpuLayerLayout, gpuRingCapacity } =
   await import('../../src/util/gpuParticleLayout.js');
+const { PX_S, PX_S2 } = await import('../../tests/helpers/particleUnits.mjs');
+
+/** A frame of the GPU's particles (framesUntilLanding steps them), ms. */
+const FRAME_MS = GPU_FRAME_MS;
 
 /** The config of each preset the gore defines, by its id: catchGore() reads what a burst throws from them. */
 const PRESET_CONFIGS = new Map();
@@ -34,7 +38,7 @@ ParticleEmitter.define = function keepConfig(config) {
 };
 
 const {
-  BLOOD_DARK, BLOOD_RED, FRAME_MS, GORE_LAYER, GORE_LIFESPAN_MS, GUTS_PINK, GUTS_RED, blownParts, bleedInFlight,
+  BLOOD_DARK, BLOOD_RED, GORE_LAYER, GORE_LIFESPAN_MS, GUTS_PINK, GUTS_RED, blownParts, bleedInFlight,
   bleedOnHit, bleedOnLanding, burstIntoGibs,
 } = await import('../../demos/lpcBlastScene/gore.js');
 const {
@@ -167,9 +171,10 @@ test('a character without blown parts bursts into blood alone, with one warning'
 });
 
 /**
- * The frame (at 60 fps) on which a particle with height lands for good, a frame at a time: the rule its floor on the GPU
- * stands for (tests/reference/steppedParticles.mjs). Gravity first, then it moves while in the air (z > 0) or rising; on
- * the floor, falling, it bounces while it has bounces and the rebound beats two frames of gravity, else it lands.
+ * The frame (of GPU_FRAME_MS) on which a particle with height lands for good, a frame at a time: the rule its floor on
+ * the GPU stands for (tests/reference/steppedParticles.mjs). Gravity first, then it moves while in the air (z > 0) or
+ * rising; on the floor, falling, it bounces while it has bounces and the rebound beats two frames of gravity, else it
+ * lands. It steps in the recipe's units: a config's px/s and px/s² come in divided by PX_S and PX_S2 (landingFrame).
  * @param {number} z height, px of height (positive up)
  * @param {number} vz px of height/frame (positive up)
  * @param {number} gravity px of height/frame², taken from vz
@@ -206,20 +211,28 @@ test('framesUntilLanding steps a particle: fall, bounce, land', () => {
   assert.ok(framesUntilLanding(10, 4, 0.2, 0, 0) > 40);
 });
 
+/**
+ * framesUntilLanding of a particle `z` px up thrown at `vz` px of height/s, with `gravity` px of height/s² (a config's
+ * units): its frame of GPU_FRAME_MS.
+ */
+const landingFrame = (z, vz, gravity, bounces, bounciness) =>
+  framesUntilLanding(z, vz / PX_S, gravity / PX_S2, bounces, bounciness);
+
 const lowest = (value) => (typeof value === 'number' ? value : value.min);
 /** A key's highest value: the number itself, or a range's top. */
 const highest = (value) => (typeof value === 'number' ? value : value.max);
 const rangeOf = (value, change) => ({ min: change(lowest(value)), max: change(highest(value)) });
 
 /**
- * The config a preset's emit amounts to: its own, at the place, the heading, the count and the overrides the emit gives.
+ * The config a preset's emit amounts to: its own, at the place, the heading, the count and the overrides the emit gives,
+ * in a config's units (a chain's vz is px/frame in EMIT_ARGS, where takeChain leaves it: back to px/s).
  * @returns {object}
  */
 function asEmitted(preset, x, y, z, count, dirX, dirY) {
   const config = PRESET_CONFIGS.get(preset);
   const at = (key, place) => rangeOf(config[key] ?? 0, (v) => v + place);
   const speed = rangeOf(config.speed, (v) => v * EMIT_ARGS[ARG_SPEED_FACTOR]);
-  const vz = Number.isNaN(EMIT_ARGS[ARG_VZ]) ? config.vz : EMIT_ARGS[ARG_VZ];
+  const vz = Number.isNaN(EMIT_ARGS[ARG_VZ]) ? config.vz : EMIT_ARGS[ARG_VZ] * PX_S;
   return { ...config, x: at('x', x), y: at('y', y), z: at('z', z), count, dirX, dirY, speed, vz };
 }
 
@@ -283,14 +296,15 @@ test('a burst: parts spin, land on top of the blood and stay in view; guts and b
       const trail = (cfg) => lowest(cfg.z) === highest(cfg.z);
       const drops = emits.filter((cfg) => cfg.texture === '_whiteCircle' && !trail(cfg));
       assert.ok(drops.length > 0);
-      const lastDrop = Math.max(...drops.map((cfg) => framesUntilLanding(cfg.z.max, cfg.vz.max, cfg.gravity, 0, 0)));
+      const lastDrop = Math.max(...drops.map((cfg) => landingFrame(cfg.z.max, cfg.vz.max, cfg.gravity, 0, 0)));
       for (const part of parts) {
-        const landing = framesUntilLanding(lowest(part.z), part.vz, part.gravity, part.bounces, part.bounciness);
+        const landing = landingFrame(lowest(part.z), part.vz, part.gravity, part.bounces, part.bounciness);
         assert.ok(landing > lastDrop, `${part.texture} lands on frame ${landing}, after the blood (${lastDrop})`);
-        assert.deepEqual(part.rotation, { min: 0, max: 360 }, `${part.texture} starts at any angle`);
+        assert.deepEqual(part.rotation, { min: 0, max: Math.PI * 2 }, `${part.texture} starts at any angle`);
         const { min, max } = part.angularVelocity;
         assert.equal(Math.sign(min), Math.sign(max), `${part.texture} spins one way`);
-        for (const spin of [min, max]) assert.ok(Math.abs(spin) >= 0.36 && Math.abs(spin) <= 1.08, `${part.texture} spins one to three turns a second (${spin} deg/ms)`);
+        const TURN = Math.PI * 2;
+        for (const spin of [min, max]) assert.ok(Math.abs(spin) >= TURN && Math.abs(spin) <= 3 * TURN, `${part.texture} spins one to three turns a second (${spin} rad/s)`);
         assert.ok(part.speed.min > 0 && part.dirX > 0, `${part.texture} flies along the kick (+x)`);
       }
       for (const cfg of emits) {
@@ -334,8 +348,8 @@ test('a thrown person bleeds as it flies: about 70 drops a second from its chest
     for (const cfg of emits) {
       assert.equal(cfg.stayOnTheFloor, true);
       assert.ok(cfg.z.min > flight.z, 'from above its feet');
-      // 300 px/s is 5 px/frame: the drops keep its heading, slower, so they fall behind it.
-      assert.ok(cfg.vx.min > 0 && cfg.vx.max < 5, `vx ${cfg.vx.min}..${cfg.vx.max}`);
+      // The drops keep its heading, slower than its 300 px/s, so they fall behind it.
+      assert.ok(cfg.vx.min > 0 && cfg.vx.max < flight.vx, `vx ${cfg.vx.min}..${cfg.vx.max}`);
       assert.ok(isRed(cfg), 'red, never pink: pink is guts');
     }
     assert.equal(bleedInFlight({ ...flight, amount: 0 }), 0, 'the panel\'s Blood at 0: none');
@@ -408,7 +422,7 @@ test('every gore emit has a height, goes into the gore layer, stays on the floor
       assert.equal(cfg.stayOnTheFloor, true, what);
       assert.equal(cfg.lifespan, GORE_LIFESPAN_MS, `${what}: one lifespan for all`);
       const { gravity, bounces = 0, bounciness = 0 } = cfg;
-      const landing = framesUntilLanding(topOf(cfg), highest(cfg.vz), gravity, bounces, bounciness);
+      const landing = landingFrame(topOf(cfg), highest(cfg.vz), gravity, bounces, bounciness);
       const needed = landing * FRAME_MS + holdMs;
       assert.ok(cfg.lifespan >= needed, `${what} lands on frame ${landing}: needs ${needed} ms, lives ${cfg.lifespan}`);
     }

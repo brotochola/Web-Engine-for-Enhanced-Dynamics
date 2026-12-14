@@ -35,6 +35,7 @@ import {
 } from '../../src/util/gpuParticleLayout.js';
 import { evaluateGpuParticle, gpuTravel } from '../reference/gpuParticleEval.mjs';
 import { SteppedParticles } from '../reference/steppedParticles.mjs';
+import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 /** A layer of particles, as many as `maxParticles` in each thread's ring. */
@@ -157,14 +158,14 @@ test('a call draws one number for its seed, however many particles it has; its p
   const restore = setup(layerOf(1 << 16));
   try {
     assert.equal(drawsOf(() => emit({ count: 1, x: 0, y: 0 })), 1, 'a call, a seed');
-    assert.equal(drawsOf(() => emit({ count: 4000, x: { min: 0, max: 99 }, y: 0, speed: 1, angleXY: { min: 0, max: 360 } })), 1);
+    assert.equal(drawsOf(() => emit({ count: 4000, x: { min: 0, max: 99 }, y: 0, speed: 1 * PX_S, angleXY: { min: 0, max: 360 * DEG } })), 1);
     assert.equal(drawsOf(() => emit({ count: { min: 5, max: 9 }, x: 0, y: 0 })), 2, 'its count is drawn first');
     assert.equal(drawsOf(() => emit({ count: 5000, x: 0, y: 0 })), 2, 'a call of two rows has two seeds');
 
     // The seed is the draw, as a uint32; the same seed draws the same particles, another seed other ones.
     globalThis.rng = seededRandom(31337, 'seed');
     const first = seededRandom(31337, 'seed')();
-    const cfg = { count: 64, x: { min: -40, max: 40 }, y: { min: 0, max: 99 }, vx: { min: -2, max: 2 }, vy: -1, lifespan: { min: 400, max: 900 } };
+    const cfg = { count: 64, x: { min: -40, max: 40 }, y: { min: 0, max: 99 }, vx: { min: -2 * PX_S, max: 2 * PX_S }, vy: -1 * PX_S, lifespan: { min: 400, max: 900 } };
     emit(cfg);
     const row = callsOf() - 1;
     assert.equal(ring().recipeBits[row * GPU_RECIPE_WORDS + GPU_RECIPE.SEED], (first * 4294967296) >>> 0);
@@ -187,12 +188,12 @@ test('every number of a call is drawn inside the range the config gave', { concu
       count: 200,
       x: { min: -40, max: 40 },
       y: { min: 100, max: 164 },
-      angleXY: { min: 0, max: 90 },
-      speed: { min: 1, max: 3 },
+      angleXY: { min: 0, max: 90 * DEG },
+      speed: { min: 1 * PX_S, max: 3 * PX_S },
       lifespan: { min: 400, max: 912 },
       drag: { min: 0.5, max: 3 },
       delay: { min: 0, max: 160 },
-      gravity: 0.05,
+      gravity: 0.05 * PX_S2,
     }), 200);
     const all = drawnFrom(0, 200);
     const field = (index) => all.map((rec) => rec[index]);
@@ -209,11 +210,36 @@ test('every number of a call is drawn inside the range the config gave', { concu
   }
 });
 
+test('a config in px/s, px/s², radians and rad/s is the particle that steps in frames: converted once, at the emit', { concurrency: false }, () => {
+  const restore = setup();
+  try {
+    const frameS = GPU_FRAME_MS / 1000;
+    emit({ count: 8, x: 0, y: 0, angleXY: Math.PI / 2, speed: 240, gravity: 540, drag: 3, rotation: Math.PI, angularVelocity: 2 * Math.PI });
+    emit({ count: 8, x: 0, y: 0, flat: false, z: 10, vz: 120, vx: -60 });
+    const near = (what, value, expected, within) => assert.ok(Math.abs(value - expected) <= within, `${what}: ${value}, not ${expected}`);
+    for (const rec of drawnFrom(0, 8)) {
+      near('straight down at 240 px/s: 4 px a frame', rec[GPU_REC.VY], 240 * frameS, 4e-3);
+      near('no sideways speed (the angle is a half float)', rec[GPU_REC.VX], 0, 5e-3);
+      near('540 px/s²: 0.15 px a frame²', rec[GPU_REC.GRAVITY], 540 * frameS * frameS, 1e-7);
+      near('3/s of drag a frame', rec[GPU_REC.DRAG], 3 * frameS, 1e-3);
+      near('half a turn', rec[GPU_REC.ROT_FROM], Math.PI, 2e-3);
+      near('a turn a second, in rad/ms', rec[GPU_REC.SPIN_FROM], (2 * Math.PI) / 1000, 1e-5);
+    }
+    for (const rec of drawnFrom(1, 8)) {
+      near('vz 120 px/s', rec[GPU_REC.VZ], 120 * frameS, 2e-3);
+      near('vx -60 px/s', rec[GPU_REC.VX], -60 * frameS, 1e-3);
+      near('the default gravity of one with height, 540 px/s²', rec[GPU_REC.GRAVITY], 540 * frameS * frameS, 1e-7);
+    }
+  } finally {
+    restore();
+  }
+});
+
 test('a heading and a spread: the speed goes along dirX, dirY turned by up to the spread either way', { concurrency: false }, () => {
   const restore = setup();
   try {
-    emit({ count: 200, x: 0, y: 0, dirX: 0, dirY: -1, speed: { min: 1, max: 3 }, spread: 0.3 });
-    emit({ count: 200, x: 0, y: 0, dirX: 1, dirY: 0, speed: 2, spread: { min: 0.5, max: 0.9 } });
+    emit({ count: 200, x: 0, y: 0, dirX: 0, dirY: -1, speed: { min: 1 * PX_S, max: 3 * PX_S }, spread: 0.3 });
+    emit({ count: 200, x: 0, y: 0, dirX: 1, dirY: 0, speed: 2 * PX_S, spread: { min: 0.5, max: 0.9 } });
     const up = drawnFrom(0, 200);
     checkRange('speed', up.map((rec) => Math.sqrt(rec[GPU_REC.VX] ** 2 + rec[GPU_REC.VY] ** 2)), 1, 3);
     checkRange('turn from straight up', up.map((rec) => Math.atan2(rec[GPU_REC.VX], -rec[GPU_REC.VY])), -0.3, 0.3);
@@ -233,8 +259,8 @@ test('scale, alpha, tint, rotation and spin tween between their ends, over their
       scale: { from: { min: 0.25, max: 0.75 }, to: { min: 1.5, max: 2.5 }, ease: QUAD_OUT },
       alpha: { from: 1, to: 0, ease: QUAD_IN },
       tint: { from: { min: 0x102030, max: 0xf0e0d0 }, to: { min: 0, max: 0x808080 }, ease: CUBIC_IN },
-      rotation: { from: 0, to: { min: -90, max: 90 } },
-      angularVelocity: { from: { min: 0.1, max: 0.3 }, to: 0 },
+      rotation: { from: 0, to: { min: -90 * DEG, max: 90 * DEG } },
+      angularVelocity: { from: { min: 0.1 * DEG_MS, max: 0.3 * DEG_MS }, to: 0 },
     });
     emit({ count: 200, x: 0, y: 0, lifespan: 1000, scaleX: { from: 1, to: 2, ease: CUBIC_IN }, scaleY: 3, alpha: { min: 0.3, max: 1 }, flipX: true });
     emit({ count: 3, x: 0, y: 0, lifespan: 1000, scale: 2, flipY: true });
@@ -315,7 +341,7 @@ test('the floor\'s keys reach the particle: bounces, their share and friction, f
     const floorOf = (rec) => bitsOf(rec, GPU_REC.FLOOR_T);
     const bouncesOf = (rec) => (floorOf(rec) >>> GPU_FLOOR.BOUNCES_SHIFT) & GPU_FLOOR.MAX_BOUNCES;
     const shareOf = (rec, shift) => (floorOf(rec) >>> shift) & GPU_FLOOR.SHARE_MASK;
-    const flight = { flat: false, count: 200, x: 0, y: 300, z: { min: 20, max: 40 }, vz: { min: 0, max: 2 }, gravity: 0.1, lifespan: 20000 };
+    const flight = { flat: false, count: 200, x: 0, y: 300, z: { min: 20, max: 40 }, vz: { min: 0, max: 2 * PX_S }, gravity: 0.1 * PX_S2, lifespan: 20000 };
     const bouncing = { bounces: { min: 0, max: 2 }, bounciness: { min: 0.45, max: 0.5 }, bounceFriction: 0.6 };
     emit({ ...flight, ...bouncing, fadeOnTheFloor: 800, stayOnTheFloor: true });
     emit({ ...flight, despawnOnGroundContact: true, bounces: 2 });
@@ -448,7 +474,7 @@ test('emit writes one call row, then publishes the counts', { concurrency: false
   try {
     Time._advanceSimNow(5000);
     const n = emit({
-      count: 10, x: 100, y: { min: 200, max: 220 }, vx: 1, vy: -2, lifespan: 800,
+      count: 10, x: 100, y: { min: 200, max: 220 }, vx: 1 * PX_S, vy: -2 * PX_S, lifespan: 800,
       scale: { from: 1, to: 2, ease: PARTICLE_EASE.QUAD_OUT }, alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN }, tint: 0x336699,
     });
     assert.equal(n, 10);
@@ -503,7 +529,7 @@ test('a call over 4096 particles is several rows, each with a seed of its own; a
   const restore = setup(layerOf(1 << 16));
   try {
     const r = ring(0);
-    const cfg = { x: { min: 0, max: 100 }, y: 300, vx: { min: -2, max: 2 }, vy: -1, lifespan: 1000 };
+    const cfg = { x: { min: 0, max: 100 }, y: 300, vx: { min: -2 * PX_S, max: 2 * PX_S }, vy: -1 * PX_S, lifespan: 1000 };
     for (const [count, rows] of [[1, 1], [8, 1], [4000, 1], [4096, 1], [4097, 2], [8192, 2], [8193, 3]]) {
       const before = callsOf();
       assert.equal(emit({ ...cfg, count }), count);
@@ -571,7 +597,7 @@ test('a flat particle is where the steps put it, frame after frame', { concurren
   const restore = setup();
   try {
     emit({
-      count: 1, x: 10, y: 20, vx: 2.5, vy: -6, gravity: 0.2, lifespan: 2000,
+      count: 1, x: 10, y: 20, vx: 2.5 * PX_S, vy: -6 * PX_S, gravity: 0.2 * PX_S2, lifespan: 2000,
       scale: { from: 0.5, to: 2, ease: PARTICLE_EASE.CUBIC_OUT }, alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
     });
     const rec = drawn(0, 0);
@@ -593,7 +619,7 @@ test('a flat particle is where the steps put it, frame after frame', { concurren
 test('a heighted GPU particle rises like a CPU one, lands, and rests where it landed', { concurrency: false }, () => {
   const restore = setup();
   try {
-    emit({ flat: false, x: 0, y: 300, z: 2, vz: 1.5, gravity: 0.01, lifespan: 60000 });
+    emit({ flat: false, x: 0, y: 300, z: 2, vz: 1.5 * PX_S, gravity: 0.01 * PX_S2, lifespan: 60000 });
     const rec = drawn();
     const out = {};
     // z is px of height, positive up (Transform.z's): vz -= g; z += vz each frame: z(t) = z0 + vz·t - g·(t² + t)/2
@@ -623,7 +649,7 @@ test('a heighted GPU particle rises like a CPU one, lands, and rests where it la
 test('a heighted particle that stays on the floor or despawns there is drawn until it lands, and a few frames more', { concurrency: false }, () => {
   const restore = setup();
   try {
-    const fall = { flat: false, x: 0, y: 300, z: 20, vz: 0, gravity: 0.2, lifespan: 10000 };
+    const fall = { flat: false, x: 0, y: 300, z: 20, vz: 0, gravity: 0.2 * PX_S2, lifespan: 10000 };
     emit({ ...fall, stayOnTheFloor: true });
     emit({ ...fall, despawnOnGroundContact: true });
     emit({ ...fall, fadeOnTheFloor: 400 });
@@ -802,37 +828,37 @@ function walkCall(cfg, { heightScaleY = 1, layer = layerOf(1 << 15), step = 40, 
 const WALKED = {
   'a heighted burst that stays on the floor (LPC Blast\'s gore)': {
     flat: false, count: 150, x: { min: 100, max: 300 }, y: 50, z: { min: 10, max: 30 }, dirX: 1, dirY: 0, spread: 0.45,
-    speed: { min: 1, max: 4 }, vz: { min: 1, max: 4 }, gravity: 0.26, lifespan: 10000, scale: { min: 0.2, max: 0.6 },
+    speed: { min: 1 * PX_S, max: 4 * PX_S }, vz: { min: 1 * PX_S, max: 4 * PX_S }, gravity: 0.26 * PX_S2, lifespan: 10000, scale: { min: 0.2, max: 0.6 },
     stayOnTheFloor: true, bounces: { min: 0, max: 2 }, bounciness: { min: 0.3, max: 0.5 }, bounceFriction: 0.5,
   },
   'heighted puffs that despawn on the ground': {
-    flat: false, despawnOnGroundContact: true, count: 150, x: 0, y: 0, z: { min: 0, max: 20 }, vz: { min: -2, max: 6 },
-    gravity: 0.3, lifespan: 6000, angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 3 },
+    flat: false, despawnOnGroundContact: true, count: 150, x: 0, y: 0, z: { min: 0, max: 20 }, vz: { min: -2 * PX_S, max: 6 * PX_S },
+    gravity: 0.3 * PX_S2, lifespan: 6000, angleXY: { min: 0, max: 360 * DEG }, speed: { min: 0, max: 3 * PX_S },
   },
   'heighted, dragged, bouncing and fading on the floor': {
-    flat: false, fadeOnTheFloor: 400, drag: { min: 0.5, max: 1.5 }, bounces: 3, gravity: 0.2, z: 40, vz: 3, count: 150,
-    x: { min: -50, max: 50 }, y: 200, vx: { min: -3, max: 3 }, vy: { min: -3, max: 3 }, lifespan: 4000,
+    flat: false, fadeOnTheFloor: 400, drag: { min: 0.5, max: 1.5 }, bounces: 3, gravity: 0.2 * PX_S2, z: 40, vz: 3 * PX_S, count: 150,
+    x: { min: -50, max: 50 }, y: 200, vx: { min: -3 * PX_S, max: 3 * PX_S }, vy: { min: -3 * PX_S, max: 3 * PX_S }, lifespan: 4000,
   },
   'heighted, thrown down, bouncing high': {
-    flat: false, bounces: 4, bounciness: 0.9, gravity: 0.3, z: 50, vz: { min: -5, max: -1 }, count: 100,
-    x: 0, y: 100, vx: { min: -2, max: 2 }, vy: 1, lifespan: 5000,
+    flat: false, bounces: 4, bounciness: 0.9, gravity: 0.3 * PX_S2, z: 50, vz: { min: -5 * PX_S, max: -1 * PX_S }, count: 100,
+    x: 0, y: 100, vx: { min: -2 * PX_S, max: 2 * PX_S }, vy: 1 * PX_S, lifespan: 5000,
   },
   'heighted puffs that rise (negative gravity)': {
-    flat: false, gravity: -0.05, z: { min: 0, max: 10 }, vz: { min: 0, max: 0.5 }, count: 100, x: 0, y: 300,
-    vx: { min: -1, max: 1 }, vy: { min: -1, max: 1 }, lifespan: 3008, scale: { from: 0.5, to: 2 },
+    flat: false, gravity: -0.05 * PX_S2, z: { min: 0, max: 10 }, vz: { min: 0, max: 0.5 * PX_S }, count: 100, x: 0, y: 300,
+    vx: { min: -1 * PX_S, max: 1 * PX_S }, vy: { min: -1 * PX_S, max: 1 * PX_S }, lifespan: 3008, scale: { from: 0.5, to: 2 },
   },
   'a flat burst with drag, gravity, a delay, tweens, a turn and a spin': {
-    count: 150, x: 5, y: 6, vx: { min: -2, max: 3 }, vy: -4, gravity: 0.2, drag: 0.4, lifespan: { min: 304, max: 896 },
+    count: 150, x: 5, y: 6, vx: { min: -2 * PX_S, max: 3 * PX_S }, vy: -4 * PX_S, gravity: 0.2 * PX_S2, drag: 0.4, lifespan: { min: 304, max: 896 },
     delay: { min: 0, max: 96 }, scale: { from: { min: 1, max: 2 }, to: 0 }, alpha: { from: 1, to: 0 },
-    rotation: { min: 0, max: 360 }, angularVelocity: { min: -1, max: 1 },
+    rotation: { min: 0, max: 360 * DEG }, angularVelocity: { min: -1 * DEG_MS, max: 1 * DEG_MS },
   },
-  'a flat burst that falls': { count: 150, x: { min: 0, max: 200 }, y: 100, vx: { min: -1, max: 1 }, vy: -3, gravity: 0.15, lifespan: 2000 },
+  'a flat burst that falls': { count: 150, x: { min: 0, max: 200 }, y: 100, vx: { min: -1 * PX_S, max: 1 * PX_S }, vy: -3 * PX_S, gravity: 0.15 * PX_S2, lifespan: 2000 },
   'a flat burst that rises (negative gravity)': {
-    count: 150, x: 0, y: 500, vx: { min: -1, max: 1 }, vy: { min: -1, max: 1 }, gravity: -0.1, lifespan: 2000,
+    count: 150, x: 0, y: 500, vx: { min: -1 * PX_S, max: 1 * PX_S }, vy: { min: -1 * PX_S, max: 1 * PX_S }, gravity: -0.1 * PX_S2, lifespan: 2000,
   },
-  'a flat ring of endless particles': { count: 40, x: 0, y: 0, angleXY: { min: 0, max: 360 }, speed: 3, lifespan: Infinity },
+  'a flat ring of endless particles': { count: 40, x: 0, y: 0, angleXY: { min: 0, max: 360 * DEG }, speed: 3 * PX_S, lifespan: Infinity },
   'a flat burst of more than one row': {
-    count: 4200, x: { min: 0, max: 400 }, y: 300, vx: { min: -2, max: 2 }, vy: { min: -2, max: 2 }, lifespan: 512,
+    count: 4200, x: { min: 0, max: 400 }, y: 300, vx: { min: -2 * PX_S, max: 2 * PX_S }, vy: { min: -2 * PX_S, max: 2 * PX_S }, lifespan: 512,
   },
 };
 
@@ -871,11 +897,11 @@ test('the box holds the whole sprite: turned, spinning, and with a BACK ease tak
     const { BACK_IN, BACK_OUT, BACK_INOUT } = PARTICLE_EASE;
     const still = { x: 100, y: 50, lifespan: 1008, texture: 'boom_0' };
     const cases = {
-      turned: { ...still, rotation: 45, scale: 4 },
-      spinning: { ...still, angularVelocity: 0.36, scale: 4 },
+      turned: { ...still, rotation: 45 * DEG, scale: 4 },
+      spinning: { ...still, angularVelocity: 0.36 * DEG_MS, scale: 4 },
       'grows with BACK_OUT': { ...still, scale: { from: 0, to: 5, ease: BACK_OUT } },
       'shrinks and flips with BACK_INOUT': { ...still, scaleX: { from: 3, to: -3, ease: BACK_INOUT }, scaleY: 1 },
-      'grows with BACK_IN on y alone': { ...still, scaleX: 1, scaleY: { from: 5, to: 0, ease: BACK_IN }, rotation: { from: 0, to: 90 } },
+      'grows with BACK_IN on y alone': { ...still, scaleX: 1, scaleY: { from: 5, to: 0, ease: BACK_IN }, rotation: { from: 0, to: 90 * DEG } },
     };
     for (const [name, cfg] of Object.entries(cases)) {
       assert.deepEqual(walkCall(cfg, { step: 8, extent: 20 }).outside, [], `${name}: a corner of its 40 px frame left the box`);
@@ -890,7 +916,7 @@ test('the box holds the whole sprite: turned, spinning, and with a BACK ease tak
 test('on a tilted camera the box holds every heighted particle where the shader draws it', { concurrency: false }, () => {
   const heightScaleY = 0.5;
   const found = walkCall({
-    flat: false, count: 200, x: 0, y: 500, z: { min: 0, max: 40 }, vz: { min: 0, max: 6 }, gravity: 0.05, lifespan: 3008,
+    flat: false, count: 200, x: 0, y: 500, z: { min: 0, max: 40 }, vz: { min: 0, max: 6 * PX_S }, gravity: 0.05 * PX_S2, lifespan: 3008,
   }, { heightScaleY, step: 25 });
   assert.deepEqual(found.outside, []);
   assert.ok(found.top < 500 - 40 * heightScaleY, 'they rose above where they were born');
@@ -942,7 +968,7 @@ test('small calls every tick for long lives do not lap a ring that has rows for 
     const warned = warnings(() => {
       for (let tick = 0; tick < 2048; tick++) {
         Time._advanceSimNow(16);
-        emit({ count: 2, x: tick, y: 0, vx: 1, lifespan: 60000 });
+        emit({ count: 2, x: tick, y: 0, vx: 1 * PX_S, lifespan: 60000 });
       }
     });
     assert.deepEqual(GpuParticles.stats('smoke')[0], { capacity: 4096, published: 4096, calls: 2048, overflows: 0 });

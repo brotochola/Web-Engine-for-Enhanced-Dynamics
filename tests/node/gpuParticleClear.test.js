@@ -16,6 +16,7 @@ import { DECAL_MAX_STAMPS } from '../../src/util/wasmMemoryMap.js';
 import { GpuDecalStamps } from '../../src/workers/gpuDecalStamps.js';
 import { Texture } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { PX_S2 } from '../helpers/particleUnits.mjs';
 
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const SHADERS = {
@@ -188,7 +189,7 @@ test('clear: the writer counts what was cleared as gone, so a ring filled again 
 test('clear: the decals of particles still in the air are not stamped; those emitted after are', { concurrency: false }, () => {
   const s = setup();
   try {
-    const gore = (count) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, count, x: 0, y: 0, z: 40, gravity: 0.25, lifespan: 8000 });
+    const gore = (count) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, count, x: 0, y: 0, z: 40, gravity: 0.25 * PX_S2, lifespan: 8000 });
     gore(50);
     s.tick(); // the particle worker has read them: their stamps wait for their landing
     assert.equal(s.stamps._waitings[1].count, 50);

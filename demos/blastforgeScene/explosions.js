@@ -30,8 +30,8 @@
 // updateExplosions(deltaMs) sets off, so the worker that calls explode() must also call updateExplosions() every
 // tick. Everything follows game time and pauses when the game does.
 //
-// Units: presets use px, px/s and seconds. Particles move in px per frame at 60 fps, gravity is px/frame², drag is
-// 1/s, delays and lifespans are milliseconds.
+// Units: presets use px, px/s and seconds; so do the particles (px/s, gravity px/s², drag 1/s, angles in radians), but
+// their delays and lifespans are milliseconds.
 //
 // What the engine does not have yet, worked around where it matters:
 //   - Particles have no sideways acceleration: wind is a push at launch that their drag slows, so smoke and
@@ -51,7 +51,6 @@ const GLOW_RADIUS = 32;
 const PIECE_TEXTURE = '_whiteCircle'; // built-in, 8×8
 const PIECE_SIZE = 8;
 
-const FPS = 60;
 /** A 3/4 top-down view sees the ground squashed vertically. */
 const SQUASH = 0.85;
 const TAU = Math.PI * 2;
@@ -270,7 +269,7 @@ function emitFireball(blast) {
       const heat = 0.8 + 0.2 * (1 - depth);
       const peak = Math.max(heat, smokeShare * 0.9);
       const reach = radius * 1.15 * lobe.length;
-      const speed = { min: perFrame(reach * part.depth[0] * drag), max: perFrame(reach * part.depth[1] * drag) };
+      const speed = { min: reach * part.depth[0] * drag, max: reach * part.depth[1] * drag }; // px/s
       // Wind leans the lobe: the push is a share of the lobe's own speed.
       const lean = (wind * 0.5) / Math.max(1, reach * depth * drag);
       emitField({
@@ -347,8 +346,8 @@ function emitSmoke(blast) {
       count: perBillow[b],
       x: around(x + (centerX - x) * 0.3, billowRadius * 0.18),
       y: around(y + (centerY - y) * 0.3, billowRadius * 0.15),
-      vx: around(perFrame((travelX + wind * lifeS * 0.8) * cover), perFrame(spreadX * cover)),
-      vy: around(perFrame(travelY * cover), perFrame(spreadY * cover)),
+      vx: around((travelX + wind * lifeS * 0.8) * cover, spreadX * cover),
+      vy: around(travelY * cover, spreadY * cover),
       drag: SMOKE_DRAG,
       gravity: riseGravity(p.rise * random(0.7, 1.4), SMOKE_DRAG),
       delay: { min: startMs, max: startMs + 150 },
@@ -386,7 +385,7 @@ function emitDustRing(blast) {
       dirX: Math.cos(angle) + (wind * 0.35) / Math.max(1, speed),
       dirY: Math.sin(angle) * SQUASH,
       spread: Math.PI / DUST_RING_SECTORS,
-      speed: { min: perFrame(speed * 0.55), max: perFrame(speed * 1.15) },
+      speed: { min: speed * 0.55, max: speed * 1.15 },
       drag: { min: 2.6, max: 3.6 },
       gravity: riseGravity(p.rise * 0.15, 3.1),
       delay: { min: 0, max: 50 },
@@ -418,8 +417,8 @@ function emitEmbers(blast) {
       count: perSector[k],
       x: around(x + Math.cos(angle) * radius * 0.55, radius * 0.35),
       y: around(y + Math.sin(angle) * radius * 0.55 * SQUASH, radius * 0.35 * SQUASH),
-      vx: around(perFrame(Math.cos(angle) * out + wind), perFrame(25 * size + 14)),
-      vy: around(perFrame(Math.sin(angle) * out * SQUASH), perFrame(25 * size * SQUASH + 10)),
+      vx: around(Math.cos(angle) * out + wind, 25 * size + 14),
+      vy: around(Math.sin(angle) * out * SQUASH, 25 * size * SQUASH + 10),
       gravity: riseGravity(rise, 1),
       delay: { min: p.fireLife * 100, max: p.fireLife * 900 },
       lifespan: ms(1.2, 3.5),
@@ -457,8 +456,8 @@ function emitGroundFire(blast) {
         count: perCell[c],
         x: around(x + cx * radius, cell),
         y: around(y + cy * radius * SQUASH, cell * SQUASH),
-        vx: around(perFrame(wind), perFrame(6)),
-        vz: perFrame(rise), // thrown straight up, already at its rise speed
+        vx: around(wind, 6),
+        vz: rise, // thrown straight up, already at its rise speed
         drag: 2,
         gravity: riseGravity(rise, 2),
         delay,
@@ -485,7 +484,7 @@ function emitGroundFire(blast) {
         x: around(x, radius * 0.6),
         y: around(y, radius * 0.6 * SQUASH),
         z: 4, // starts a little above the flames' base
-        vx: around(perFrame(wind), perFrame(8)),
+        vx: around(wind, 8),
         drag: 1.5,
         gravity: riseGravity(p.rise * 1.3 + 8, 1.5),
         delay,
@@ -501,8 +500,8 @@ function emitGroundFire(blast) {
         count: emberN,
         x: around(x, radius * 0.6),
         y: around(y, radius * 0.6 * SQUASH),
-        vx: around(perFrame(wind), perFrame(15)),
-        vy: around(0, perFrame(10)),
+        vx: around(wind, 15),
+        vy: around(0, 10),
         gravity: riseGravity(p.rise + 14, 1),
         delay,
         lifespan: ms(1, 2.4),
@@ -536,14 +535,14 @@ function emitSparks(blast) {
       x: around(x, radius * 0.3),
       y: around(y, radius * 0.2),
       z: { min: 1, max: Math.max(1, radius * 0.3) },
-      vx: around(perFrame(vx), perFrame(speed * 0.3)),
-      vy: around(perFrame(vy), perFrame(speed * 0.3 * SQUASH)),
-      vz: around(perFrame(up), perFrame(up * 0.3)),
-      gravity: perFrameSquared(260 * Math.sqrt(size)),
+      vx: around(vx, speed * 0.3),
+      vy: around(vy, speed * 0.3 * SQUASH),
+      vz: around(up, up * 0.3),
+      gravity: 260 * Math.sqrt(size),
       lifespan: ms(seconds * 0.8, seconds * 1.2),
       scaleX: { from: length / PIECE_SIZE, to: Math.max(1.2, length * 0.4) / PIECE_SIZE },
       scaleY: (Math.random() < 0.3 ? 2 : 1.4) / PIECE_SIZE,
-      rotation: (Math.atan2(vy - up, vx) * 180) / Math.PI,
+      rotation: Math.atan2(vy - up, vx), // along its launch, as seen on the screen (up is -y there)
       tint: { from: palette.fire[6 - ((Math.random() * 2) | 0)], to: palette.fire[1] },
       bounces: 1,
       bounciness: 0.3,
@@ -568,10 +567,10 @@ function emitDebris(blast) {
       x: around(x, radius * 0.3),
       y: around(y, radius * 0.2),
       z: { min: 1, max: Math.max(1, radius * 0.2) },
-      vx: around(perFrame(Math.cos(angle) * speed), perFrame(speed * 0.35)),
-      vy: around(perFrame(Math.sin(angle) * speed * SQUASH), perFrame(speed * 0.35 * SQUASH)),
-      vz: around(perFrame(up), perFrame(up * 0.2)),
-      gravity: perFrameSquared(520 * Math.sqrt(size)),
+      vx: around(Math.cos(angle) * speed, speed * 0.35),
+      vy: around(Math.sin(angle) * speed * SQUASH, speed * 0.35 * SQUASH),
+      vz: around(up, up * 0.2),
+      gravity: 520 * Math.sqrt(size),
       lifespan: ms(1.8, 2.6), // lands in about 1.5 s; the last landing stamps and removes it
       scale: chunk / PIECE_SIZE,
       tint: { from: p.fire > 0 ? palette.fire[5] : rock, to: rock, ease: PARTICLE_EASE.CUBIC_OUT }, // mostly rock by the time it lands
@@ -661,10 +660,10 @@ function fieldStrength(count, puffRadius, area, target) {
 
 /**
  * The gravity that, with `drag` (1/s), settles to rising at `pxPerSecond`: a particle with drag d under
- * gravity g (negative pulls up) reaches the vertical speed -g / d. px/frame².
+ * gravity g (negative pulls up) reaches the vertical speed -g / d. px/s².
  */
 function riseGravity(pxPerSecond, drag) {
-  return -perFrame(pxPerSecond) * (drag / FPS);
+  return -pxPerSecond * drag;
 }
 
 /** `count` split into `parts` whole numbers that add up to it, at random. */
@@ -696,8 +695,6 @@ function draggedDistance(speed, drag, seconds) {
 const around = (center, half) => ({ min: center - half, max: center + half });
 /** A lifespan range in ms, from seconds. */
 const ms = (minSeconds, maxSeconds) => ({ min: minSeconds * 1000, max: maxSeconds * 1000 });
-const perFrame = (pxPerSecond) => pxPerSecond / FPS;
-const perFrameSquared = (pxPerSecondSquared) => pxPerSecondSquared / (FPS * FPS);
 
 const random = (min, max) => min + (max - min) * Math.random();
 /** Roughly normal, mean 0, spread about 1. */

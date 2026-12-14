@@ -23,6 +23,7 @@ import { STAMP_TICK_MS } from '../../src/workers/waitingStamps.js';
 import { bloodTexture } from '../bench/decalStampWasmMicrobench.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { evaluateGpuParticle, floorWalk } from '../reference/gpuParticleEval.mjs';
+import { DEG, DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 const TEXTURES = 64;
@@ -102,7 +103,7 @@ const scene = (options, body) => {
 
 const between = (a, b) => a + (b - a) * rng();
 const whole = (a, b) => Math.floor(between(a, b + 1));
-const emit = (cfg) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, x: 0, y: 0, z: 20, gravity: 0.25, lifespan: 8000, ...cfg });
+const emit = (cfg) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, x: 0, y: 0, z: 20, gravity: 0.25 * PX_S2, lifespan: 8000, ...cfg });
 
 /** The last call's particles cycle through these texture ids (there is no atlas here to name them). */
 function setFrames(ring, ids) {
@@ -170,19 +171,19 @@ test('every particle that stays leaves one stamp, as it looks when it lands, on 
       if (k % 3 === 0) run(between(6, 27));
       emit({
         count: whole(1, 12),
-        x: { min: 2000, max: 2900 }, y: { min: 100, max: 900 }, vx: { min: -5, max: 5 }, vy: { min: -5, max: 5 },
-        z: { min: 1, max: 60 }, vz: { min: -2, max: 6 }, gravity: between(0.15, 0.6), drag: k % 3 === 0 ? { min: 0, max: 3 } : 0,
+        x: { min: 2000, max: 2900 }, y: { min: 100, max: 900 }, vx: { min: -5 * PX_S, max: 5 * PX_S }, vy: { min: -5 * PX_S, max: 5 * PX_S },
+        z: { min: 1, max: 60 }, vz: { min: -2 * PX_S, max: 6 * PX_S }, gravity: between(0.15, 0.6) * PX_S2, drag: k % 3 === 0 ? { min: 0, max: 3 } : 0,
         lifespan: { min: 1000, max: 6000 }, delay: k % 4 === 0 ? { min: 0, max: 300 } : 0,
         bounces: { min: 0, max: 3 }, bounciness: { min: 0.1, max: 0.7 }, bounceFriction: 0.6,
         scaleX: over(0.2, 2), scaleY: k % 2 ? over(0.2, 2) : { min: 0.5, max: 1 }, alpha: k % 2 ? over(0.2, 1.2) : 1,
         tint: k % 3 ? { from: { min: 0xff2010, max: 0x802010 }, to: 0x102030, ease: ease() } : { min: 0xff0000, max: 0x400000 },
-        rotation: k % 2 ? { min: 0, max: 360 } : undefined, angularVelocity: k % 2 ? over(-0.5, 0.5) : undefined,
+        rotation: k % 2 ? { min: 0, max: 360 * DEG } : undefined, angularVelocity: k % 2 ? over(-0.5 * DEG_MS, 0.5 * DEG_MS) : undefined,
         flipX: k % 5 === 0, flipY: k % 7 === 0,
       });
       setFrames(ring, Array.from({ length: whole(1, 8) }, () => whole(1, TEXTURES - 1)));
     }
     // Those that leave none, at x 0: gone at the floor, resting or fading there, flat, or dead in the air.
-    for (const cfg of [{ despawnOnGroundContact: true }, { stayOnTheFloor: false }, { stayOnTheFloor: false, fadeOnTheFloor: 300 }, { flat: true, vy: 1 }, { z: 300, lifespan: 300 }]) {
+    for (const cfg of [{ despawnOnGroundContact: true }, { stayOnTheFloor: false }, { stayOnTheFloor: false, fadeOnTheFloor: 300 }, { flat: true, vy: 1 * PX_S }, { z: 300, lifespan: 300 }]) {
       emit({ count: 20, ...cfg });
     }
     for (let frame = 0; frame < 420; frame++) run(between(6, 27));
@@ -207,7 +208,7 @@ test('every particle that stays leaves one stamp, as it looks when it lands, on 
 test('a burst is drawn over the next ticks, ahead of its landings, and none is lost; one that lands at once is stamped at its turn', { concurrency: false }, () => {
   scene({ capacity: 65536 }, ({ ring, tick, stamps }) => {
     const PEOPLE = 1000;
-    for (let p = 0; p < PEOPLE; p++) emit({ count: 40, x: 1000 + p, z: { min: 20, max: 60 }, vz: { min: 0, max: 4 } });
+    for (let p = 0; p < PEOPLE; p++) emit({ count: 40, x: 1000 + p, z: { min: 20, max: 60 }, vz: { min: 0, max: 4 * PX_S } });
     const expected = expectedStamps(ring);
     assert.equal(expected.length, PEOPLE * 40);
     let drawn = 0;
@@ -226,8 +227,8 @@ test('a burst is drawn over the next ticks, ahead of its landings, and none is l
     assert.equal(stamps._waitings[0].count, 0);
 
     // On the floor at birth: those of a tick's turn all come with it.
-    emit({ count: 4000, z: 0, gravity: 1, x: 7 });
-    emit({ count: 4000, z: 0, gravity: 1, x: 8 });
+    emit({ count: 4000, z: 0, gravity: 1 * PX_S2, x: 7 });
+    emit({ count: 4000, z: 0, gravity: 1 * PX_S2, x: 8 });
     const came = [];
     for (let frame = 0; frame < 12; frame++) came.push(tick().length);
     assert.equal(came.reduce((a, b) => a + b), 8000);
@@ -237,7 +238,7 @@ test('a burst is drawn over the next ticks, ahead of its landings, and none is l
 
 test('landings follow the sim clock: none while it stands still, at its pace when it is slow', { concurrency: false }, () => {
   scene({}, ({ tick }) => {
-    emit({ count: 10, z: 20, gravity: 0.4 }); // ten frames down and one more
+    emit({ count: 10, z: 20, gravity: 0.4 * PX_S2 }); // ten frames down and one more
     let frames = 0;
     for (; frames < 5; frames++) assert.equal(tick().length, 0);
     for (let k = 0; k < 100; k++) assert.equal(tick(0).length, 0, 'paused');
@@ -249,7 +250,7 @@ test('landings follow the sim clock: none while it stands still, at its pace whe
 
 test('a landing past the wheel\'s turn waits for its time, with the ones that are near', { concurrency: false }, () => {
   scene({}, ({ ring, tick, stamps }) => {
-    emit({ count: 600, x: 3, z: { min: 40, max: 70 }, vz: -0.05, gravity: 0, lifespan: 60000 }); // 13 to 24 s down
+    emit({ count: 600, x: 3, z: { min: 40, max: 70 }, vz: -0.05 * PX_S, gravity: 0, lifespan: 60000 }); // 13 to 24 s down
     emit({ count: 5, x: 5, z: 30 });
     const expected = expectedStamps(ring);
     assert.equal(expected.length, 605);
@@ -297,13 +298,13 @@ test('what the writer wrote over before it was read is left out, and the rest is
 
 test('a clock set back drops what waited: its particles are not on the screen any more', { concurrency: false }, () => {
   scene({ now: 50000 }, ({ tick, stamps }) => {
-    emit({ count: 700, z: 60, gravity: 0.1 });
+    emit({ count: 700, z: 60, gravity: 0.1 * PX_S2 });
     for (let frame = 0; frame < 3; frame++) tick();
     assert.equal(stamps._waitings[0].count, 700);
     Time._setSimNow(2000);
     tick();
     assert.equal(stamps._waitings[0].count, 0);
-    emit({ count: 3, x: 4, z: 20, gravity: 0.4 });
+    emit({ count: 3, x: 4, z: 20, gravity: 0.4 * PX_S2 });
     let after = 0;
     for (let frame = 0; frame < 30; frame++) after += tick().length;
     assert.equal(after, 3, 'and it goes on from there');
@@ -314,7 +315,7 @@ test('several bursts use the pages of the first', { concurrency: false }, () => 
   scene({ capacity: 32768 }, ({ tick, stamps }) => {
     const pages = [];
     for (let burst = 0; burst < 4; burst++) {
-      for (let k = 0; k < 300; k++) emit({ count: 50, z: { min: 20, max: 60 }, vz: { min: 0, max: 4 } });
+      for (let k = 0; k < 300; k++) emit({ count: 50, z: { min: 20, max: 60 }, vz: { min: 0, max: 4 * PX_S } });
       let stamped = 0;
       for (let frame = 0; frame < 120; frame++) stamped += tick().length;
       assert.equal(stamped, 15000);
@@ -369,8 +370,8 @@ test('the particle worker\'s tick stamps them into the tiles, exactly as the sam
     Time._setSimNow(1000);
     const ring = GpuParticles.layerOf('gore').rings[0];
     emit({
-      count: 300, x: { min: 100, max: 900 }, y: { min: 100, max: 900 }, vx: { min: -2, max: 2 }, scale: { min: 0.4, max: 1.5 },
-      alpha: { min: 0.4, max: 1.1 }, tint: { min: 0xff0000, max: 0x300000 }, rotation: { min: 0, max: 360 }, flipX: true,
+      count: 300, x: { min: 100, max: 900 }, y: { min: 100, max: 900 }, vx: { min: -2 * PX_S, max: 2 * PX_S }, scale: { min: 0.4, max: 1.5 },
+      alpha: { min: 0.4, max: 1.1 }, tint: { min: 0xff0000, max: 0x300000 }, rotation: { min: 0, max: 360 * DEG }, flipX: true,
     });
     const expected = expectedStamps(ring);
     let stamped = 0;
@@ -414,7 +415,7 @@ test('with particle.decals off nothing is stamped and nothing throws, and a part
     GpuParticles.writerSlot = 0;
     Time._setSimNow(1000);
     // They fall 40 px in some 22 frames and stay where they land, in a scene that keeps no floor to stamp them into.
-    emit({ count: 50, x: { min: 100, max: 900 }, y: 300, z: 40, gravity: 0.2, lifespan: 60000 });
+    emit({ count: 50, x: { min: 100, max: 900 }, y: 300, z: 40, gravity: 0.2 * PX_S2, lifespan: 60000 });
     const landing = (1e7 - floorWalk(1e7, 40, 0, 0.2, 0, ring.recipeBits[GPU_RECIPE.FLOOR]).rest + 1) * GPU_FRAME_MS;
     let stamped = 0;
     for (let frame = 0; frame < 90; frame++) {

@@ -368,8 +368,8 @@ ParticleEmitter.emit({
   y: this.y,
   z: 20, // px above the floor
   count: 12,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 3 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 180 },
   lifespan: 800,
 });
 

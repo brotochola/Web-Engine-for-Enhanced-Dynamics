@@ -13,6 +13,7 @@ import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { seededRandom } from '../../src/util/utils.js';
+import { PX_S } from './particleUnits.mjs';
 
 const N = 32;
 
@@ -45,7 +46,7 @@ Transform.y = new Float32Array(N);
 Transform.rotC = new Float32Array(N).fill(1);
 Transform.rotS = new Float32Array(N);
 
-const SMOKE = ParticleEmitter.define({ layer: 'trail', lifespan: 400, speed: 1, spread: 20, scale: { from: 1, to: 2 } });
+const SMOKE = ParticleEmitter.define({ layer: 'trail', lifespan: 400, speed: 1 * PX_S, spread: 20, scale: { from: 1, to: 2 } });
 for (let i = 0; i < N; i++) {
   Transform.active[i] = 1;
   Transform.x[i] = i * 10;

@@ -2,6 +2,10 @@
 // units, and the numbers a call's end and box are worked out from. A literal emit compiles its config into one effect
 // every call; a preset has an effect of its own, compiled once. gpuCallRow.js writes a call from it.
 //
+// A config is in the engine's units (px, ms, px/s, px/s², 1/s, radians, rad/s); the recipe counts in frames of
+// GPU_FRAME_MS and spins in rad/ms. The compile is the one place a value goes from the first to the second (UNIT): nothing
+// converts per emit of a preset, per particle or per frame.
+//
 // A compile makes no garbage: the config is read once, into typed arrays.
 
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
@@ -23,7 +27,12 @@ import {
 import { PARTICLE_EASE_SHIFT, isFromToObject, resolveEaseId } from '../util/particleTween.js';
 
 const { LIFE_MS, SPAN_PX } = GPU_RECIPE_UNIT;
-const DEG = Math.PI / 180;
+/** A frame of the recipe's, in seconds: px/s times it is px/frame. */
+const FRAME_S = GPU_FRAME_MS / 1000;
+/** px/s² times it is px/frame². */
+const GRAVITY_UNIT = FRAME_S * FRAME_S;
+/** The gravity of a config with height that gives none, px/s²: the 0.15 px a frame² it was, rounded (0.04 % more). */
+const DEFAULT_GRAVITY = 540;
 
 /** An effect's ranges: the least and the greatest value a particle draws of each key. */
 export const RANGE = Object.freeze({
@@ -33,12 +42,14 @@ export const RANGE = Object.freeze({
 });
 const RANGES = 25;
 
-/** What a key's values are multiplied by: emit's units to the recipe's. */
+/** What a key's values are multiplied by: emit's units to the recipe's. The angles are radians in both (1). */
 const UNIT = scratch64(RANGES).fill(1);
-UNIT[RANGE.DRAG] = GPU_FRAME_MS / 1000; // 1/s to 1/frame
+for (const moving of [RANGE.SPEED, RANGE.VX, RANGE.VY, RANGE.VZ]) UNIT[moving] = FRAME_S; // px/s to px/frame
+UNIT[RANGE.DRAG] = FRAME_S; // 1/s to 1/frame
 UNIT[RANGE.LIFE] = 1 / LIFE_MS;
 UNIT[RANGE.DELAY] = 1 / LIFE_MS;
-for (const turned of [RANGE.ANGLE, RANGE.ROT, RANGE.ROT_TO, RANGE.SPIN, RANGE.SPIN_TO]) UNIT[turned] = DEG;
+UNIT[RANGE.SPIN] = 1 / 1000; // rad/s to rad/ms
+UNIT[RANGE.SPIN_TO] = 1 / 1000;
 UNIT[RANGE.BOUNCINESS] = GPU_FLOOR.SHARE_ONE;
 UNIT[RANGE.FRICTION] = GPU_FLOOR.SHARE_ONE;
 
@@ -55,7 +66,7 @@ for (const key of ['Z', 'VZ', 'DRAG', 'LIFE', 'DELAY', 'SCALE_X', 'SCALE_X_TO', 
 /** What else a call's count, end and box take (GpuEffect.box). */
 export const BOX = Object.freeze({
   COUNT: 0, COUNT_TO: 1, // what `count` is drawn between
-  GRAVITY: 2, // px/frame²
+  GRAVITY: 2, // px/frame², the recipe's
   HEADING: 3, // the length of (dirX, dirY)
   LIFE: 4, // frames, at the longest
   REACH: 5, // frames of travel at the speed it was born with, for those no floor stops
@@ -348,7 +359,7 @@ export class GpuEffect {
     const turned = box[BOX.FACING] !== 0;
     range(this, RANGE.Z, heighted ? cfg.z : 0, 0);
     range(this, RANGE.VZ, heighted ? cfg.vz : 0, 0);
-    const gravity = cfg.gravity ?? (heighted ? 0.15 : 0);
+    const gravity = (cfg.gravity ?? (heighted ? DEFAULT_GRAVITY : 0)) * GRAVITY_UNIT;
     box[BOX.GRAVITY] = gravity;
     floats[at + GPU_RECIPE.GRAVITY_F] = gravity;
     range(this, RANGE.DRAG, cfg.drag, 0);

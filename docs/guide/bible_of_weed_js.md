@@ -2116,13 +2116,15 @@ WEED.Camera.setAngle(rad);    // turn the view about the screen center (Camera.r
 //   a floor at z 0, and stands among the sprites by the y of its floor. Where the camera looks straight down
 //   (camera.pitch 90) a higher particle is drawn larger and fainter instead (the scene's particle.zenithal* keys).
 // flat: true: no height and no floor, gravity on vy, drawn where its y is
+// Units: px/s (speed, vx, vy, vz), px/s² (gravity, 540 by default), radians (angleXY, rotation, spread), rad/s
+//   (angularVelocity), 1/s (drag), ms (lifespan, delay); converted for the GPU once per emit, or once at define.
 WEED.ParticleEmitter.emit({
   x: this.x,
   y: this.y,
   z: 20,
   texture: 'blood',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 3 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 180 },
   lifespan: 800,
   stayOnTheFloor: true,
   layer: 'sparks',
@@ -2131,15 +2133,15 @@ WEED.ParticleEmitter.emit({
   flat: true,
   x: this.x, y: this.y,
   texture: '_whiteCircle',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 4 },
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 240 },
   lifespan: 300,
 });
 // A burst fired again and again (a shot's sparks) is a preset: defined once, at module level, then emitted with what
 // varies (x, y, z, count, dirX, dirY; undefined keeps the preset's). The same particles as the literal emit, nothing
 // allocated per shot. withVz / withFlip / withScaleFactor / withAlphaFactor / withSpeedFactor start a chain whose own
 // emitPreset (or emit) they act on, and no other emit. See docs/guide/PARTICLES.md, "Presets".
-const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 2, max: 8 }, lifespan: 150 });
+const SPARKS = WEED.ParticleEmitter.define({ texture: 'spark', spread: 0.2, speed: { min: 120, max: 480 }, lifespan: 150 });
 WEED.ParticleEmitter.emitPreset(SPARKS, this.x, this.y, 20, 12, aimX, aimY);
 
 // Flashes — pooled LightEmitter + FlashComponent (see docs/guide/FLASHES.md)

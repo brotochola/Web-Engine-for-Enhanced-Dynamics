@@ -28,6 +28,7 @@ import { SoundTable } from '../../src/core/soundTable.js';
 import { Camera } from '../../src/core/camera.js';
 import { seededRandom, rng } from '../../src/util/utils.js';
 import { installAtlas } from './atlas.mjs';
+import { DEG, PX_S, PX_S2 } from './particleUnits.mjs';
 
 const FLASHES = 64;
 const BULLETS = 256;
@@ -117,10 +118,10 @@ const MUZZLE = ParticleEmitter.define({
 });
 const SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
-  speed: { min: 0.1, max: 10 },
-  rotation: { min: 0, max: 360 },
-  vz: { min: -5, max: 1 },
-  gravity: 0.4,
+  speed: { min: 0.1 * PX_S, max: 10 * PX_S },
+  rotation: { min: 0, max: 360 * DEG },
+  vz: { min: -5 * PX_S, max: 1 * PX_S },
+  gravity: 0.4 * PX_S2,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
   texture: '_whiteCircle',
@@ -133,12 +134,12 @@ const BULLET = BulletPool.define({ damage: 1, speedFactor: { min: 0.9, max: 1.1 
 
 // A spray that stays on the floor, and smoke that grows and fades.
 const BLOOD = ParticleEmitter.define({
-  texture: '_whiteCircle', x: { min: -4, max: 4 }, spread: 0.4, speed: { min: 0.5, max: 4 },
-  vz: { min: 1, max: 4 }, gravity: 0.3, lifespan: 4000, scale: { min: 0.2, max: 0.6 }, tint: { min: 0xffff00, max: 0xffffff },
-  rotation: { min: 0, max: 360 }, bounces: 1, stayOnTheFloor: true,
+  texture: '_whiteCircle', x: { min: -4, max: 4 }, spread: 0.4, speed: { min: 0.5 * PX_S, max: 4 * PX_S },
+  vz: { min: 1 * PX_S, max: 4 * PX_S }, gravity: 0.3 * PX_S2, lifespan: 4000, scale: { min: 0.2, max: 0.6 }, tint: { min: 0xffff00, max: 0xffffff },
+  rotation: { min: 0, max: 360 * DEG }, bounces: 1, stayOnTheFloor: true,
 });
 const SMOKE = ParticleEmitter.define({
-  texture: '_whiteCircle', angleXY: { min: 0, max: 360 }, speed: 0.4, vz: 1, gravity: 0, drag: 1,
+  texture: '_whiteCircle', angleXY: { min: 0, max: 360 * DEG }, speed: 0.4 * PX_S, vz: 1 * PX_S, gravity: 0, drag: 1,
   lifespan: { min: 500, max: 900 }, scale: { from: 0.5, to: { min: 2, max: 3 } }, alpha: { from: 0.8, to: 0 }, count: { min: 3, max: 6 },
 });
 
@@ -165,7 +166,7 @@ for (let s = 0; s < SLOTS; s++) {
   DY[s] = Math.sin(s * 0.37);
   HEIGHT[s] = 34 + (s & 3) * 0.5;
   SPARK_COUNT[s] = Math.floor(rng() * 10) + 10;
-  VZ[s] = rng() * 2 + 2;
+  VZ[s] = (rng() * 2 + 2) * PX_S;
   FLIP_X[s] = rng() > 0.5 ? 1 : 0;
   FLIP_Y[s] = rng() > 0.5 ? 1 : 0;
   FADE[s] = 0.25 + rng() * 0.75;
@@ -224,7 +225,7 @@ function literalShot(s) {
   sink += Flash.spawnIndex({ x, y, z: h, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0 });
   sink += ParticleEmitter.emit({
     count: SPARK_COUNT[s], x, y: y + 1, z: h, dirX: DX[s], dirY: DY[s], spread: (10 * Math.PI) / 180,
-    speed: { min: 0.1, max: 10 }, rotation: { min: 0, max: 360 }, vz: { min: -5, max: 1 }, gravity: 0.4,
+    speed: { min: 0.1 * PX_S, max: 10 * PX_S }, rotation: { min: 0, max: 360 * DEG }, vz: { min: -5 * PX_S, max: 1 * PX_S }, gravity: 0.4 * PX_S2,
     lifespan: { min: 33, max: 100 }, scale: { min: 0.15, max: 0.5 }, texture: '_whiteCircle',
     tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5, max: 0.8 }, despawnOnGroundContact: true,
   });
@@ -237,8 +238,8 @@ function literalShot(s) {
 function literalHit(s) {
   sink += ParticleEmitter.emit({
     count: 4, x: PX[s], y: PY[s], z: 10.5, dirX: DX[s], dirY: DY[s], spread: (10 * Math.PI) / 180,
-    speed: { min: 0.1 * (1 + (s & 3) * 0.25), max: 10 * (1 + (s & 3) * 0.25) }, rotation: { min: 0, max: 360 }, vz: VZ[s],
-    gravity: 0.4, lifespan: { min: 33, max: 100 }, scale: { min: 0.15 * FADE[s] * 1.5, max: 0.5 * FADE[s] * 1.5 },
+    speed: { min: 0.1 * PX_S * (1 + (s & 3) * 0.25), max: 10 * PX_S * (1 + (s & 3) * 0.25) }, rotation: { min: 0, max: 360 * DEG }, vz: VZ[s],
+    gravity: 0.4 * PX_S2, lifespan: { min: 33, max: 100 }, scale: { min: 0.15 * FADE[s] * 1.5, max: 0.5 * FADE[s] * 1.5 },
     texture: '_whiteCircle', tint: { min: 0xffff00, max: 0xffffff }, alpha: { min: 0.5 * FADE[s], max: 0.8 * FADE[s] },
     flipX: FLIP_X[s] === 1, flipY: FLIP_Y[s] === 1, despawnOnGroundContact: true,
   });

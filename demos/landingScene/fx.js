@@ -37,8 +37,10 @@ export const fxAssets = {
 
 const around = (center, half) => ({ min: center - half, max: center + half });
 const range = (min, max) => ({ min, max });
-const ALL_WAYS = range(0, 360);
-const UP = range(262, 278); // angleXY: 270 is up (+y is down)
+const ALL_WAYS = range(0, Math.PI * 2); // radians
+/** angleXY of straight up: 1.5 π (270°), since +y is down. */
+const STRAIGHT_UP = Math.PI * 1.5;
+const UP = around(STRAIGHT_UP, 0.14); // give or take 8°
 
 function emit(cfg) {
   cfg.flat = true;
@@ -64,7 +66,7 @@ export function fxExplosion(x, y, s = 1) {
   // The fireball: hot puffs thrown out that stop on drag and rise, white-yellow cooling to deep orange.
   emit({
     layer: FX_GLOW, count: 110, x: around(x, 12 * s), y: around(y, 12 * s), angleXY: ALL_WAYS,
-    speed: range(1.5 * s, 7 * s), drag: 3.2, gravity: -0.02 * s, delay: range(0, 60), lifespan: range(450, 1000),
+    speed: range(90 * s, 420 * s), drag: 3.2, gravity: -72 * s, delay: range(0, 60), lifespan: range(450, 1000),
     texture: 'fxGlow',
     scale: { from: range(0.25 * s, 0.4 * s), to: range(0.6 * s, 1 * s), ease: PARTICLE_EASE.QUAD_OUT },
     alpha: { from: 0.55, to: 0, ease: PARTICLE_EASE.QUAD_IN },
@@ -73,7 +75,7 @@ export function fxExplosion(x, y, s = 1) {
   // Flame tongues licking out of it.
   emit({
     layer: FX_GLOW, count: 40, x: around(x, 14 * s), y: around(y, 14 * s), angleXY: ALL_WAYS,
-    speed: range(2 * s, 8 * s), drag: 3, lifespan: range(300, 650), rotation: ALL_WAYS, texture: 'fxFlame',
+    speed: range(120 * s, 480 * s), drag: 3, lifespan: range(300, 650), rotation: ALL_WAYS, texture: 'fxFlame',
     scale: { from: range(0.35 * s, 0.6 * s), to: range(0.8 * s, 1.2 * s), ease: PARTICLE_EASE.QUAD_OUT },
     alpha: { from: 0.7, to: 0, ease: PARTICLE_EASE.QUAD_IN },
     tint: { from: 0xffe2a0, to: 0xff3000, ease: PARTICLE_EASE.QUAD_OUT },
@@ -81,16 +83,17 @@ export function fxExplosion(x, y, s = 1) {
   // Smoke billows once the fire is out: they rise, turn, grow and cool from brown to grey.
   emit({
     layer: FX_SMOKE, count: 55, x: around(x, 26 * s), y: around(y, 22 * s), angleXY: ALL_WAYS,
-    speed: range(0.5 * s, 3 * s), drag: 1.6, gravity: -0.03 * s, delay: range(60, 380),
-    lifespan: range(2600, 5200), rotation: ALL_WAYS, angularVelocity: range(-0.03, 0.03), texture: 'fxPuff',
+    speed: range(30 * s, 180 * s), drag: 1.6, gravity: -108 * s, delay: range(60, 380),
+    lifespan: range(2600, 5200), rotation: ALL_WAYS, angularVelocity: range(-0.524, 0.524), texture: 'fxPuff',
     scale: { from: range(0.5 * s, 0.8 * s), to: range(1.8 * s, 2.8 * s), ease: PARTICLE_EASE.QUAD_OUT },
     alpha: { from: 0.85, to: 0, ease: PARTICLE_EASE.QUAD_IN },
     tint: { from: 0x2a1a12, to: 0x5e5e64, ease: PARTICLE_EASE.QUAD_OUT },
   });
   emit({
-    layer: FX_SMOKE, count: 8, x: around(x, 20 * s), y: around(y - 30 * s, 20 * s), angleXY: range(240, 300),
-    speed: range(0.3 * s, 1.2 * s), drag: 1, gravity: -0.025 * s, delay: range(250, 700),
-    lifespan: range(3500, 6000), rotation: ALL_WAYS, angularVelocity: range(-0.02, 0.02), texture: 'fxPuff',
+    layer: FX_SMOKE, count: 8, x: around(x, 20 * s), y: around(y - 30 * s, 20 * s),
+    angleXY: around(STRAIGHT_UP, Math.PI / 6), speed: range(18 * s, 72 * s), drag: 1, gravity: -90 * s,
+    delay: range(250, 700), lifespan: range(3500, 6000), rotation: ALL_WAYS, angularVelocity: range(-0.349, 0.349),
+    texture: 'fxPuff',
     scale: { from: range(0.8 * s, 1.2 * s), to: range(3 * s, 3.8 * s), ease: PARTICLE_EASE.QUAD_OUT },
     alpha: { from: 0.55, to: 0, ease: PARTICLE_EASE.QUAD_IN },
     tint: { from: 0x241c18, to: 0x6a6a70 },
@@ -98,7 +101,7 @@ export function fxExplosion(x, y, s = 1) {
   // Embers: thrown out, falling, cooling.
   emit({
     layer: FX_GLOW, count: 160, x: around(x, 10 * s), y: around(y, 10 * s), angleXY: ALL_WAYS,
-    speed: range(3 * s, 14 * s), drag: 1.1, gravity: 0.05 * s, lifespan: range(800, 2200), texture: '_whiteCircle',
+    speed: range(180 * s, 840 * s), drag: 1.1, gravity: 180 * s, lifespan: range(800, 2200), texture: '_whiteCircle',
     scale: { from: range(0.18, 0.32), to: 0.04 },
     alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
     tint: { from: 0xfff6c0, to: 0xff4a10 },
@@ -115,8 +118,8 @@ export class Campfire {
         rate: 95,
         cfg: {
           layer: FX_GLOW, count: 0, x: around(x, 20 * s), y: around(y - 14 * s, 5 * s), angleXY: UP,
-          speed: range(0.7 * s, 1.6 * s), drag: 0.6, gravity: -0.045 * s, lifespan: range(450, 850),
-          rotation: range(-12, 12), angularVelocity: range(-0.02, 0.02), texture: 'fxFlame',
+          speed: range(42 * s, 96 * s), drag: 0.6, gravity: -162 * s, lifespan: range(450, 850),
+          rotation: range(-0.209, 0.209), angularVelocity: range(-0.349, 0.349), texture: 'fxFlame',
           scale: { from: range(0.6 * s, 0.95 * s), to: range(0.15 * s, 0.25 * s), ease: PARTICLE_EASE.QUAD_IN },
           alpha: { from: 0.4, to: 0, ease: PARTICLE_EASE.QUAD_IN },
           tint: { from: 0xffb060, to: 0xff2000, ease: PARTICLE_EASE.QUAD_OUT },
@@ -127,7 +130,7 @@ export class Campfire {
         rate: 30,
         cfg: {
           layer: FX_GLOW, count: 0, x: around(x, 10 * s), y: around(y - 8 * s, 4 * s), angleXY: UP,
-          speed: range(0.1 * s, 0.4 * s), lifespan: range(250, 450), texture: 'fxGlow',
+          speed: range(6 * s, 24 * s), lifespan: range(250, 450), texture: 'fxGlow',
           scale: { from: range(0.5 * s, 0.7 * s), to: range(0.8 * s, 1 * s) },
           alpha: { from: 0.35, to: 0, ease: PARTICLE_EASE.QUAD_IN },
           tint: { from: 0xffc070, to: 0xff4000 },
@@ -148,9 +151,10 @@ export class Campfire {
       {
         rate: 8,
         cfg: {
-          layer: FX_SMOKE, count: 0, x: around(x, 8 * s), y: around(y - 70 * s, 8 * s), angleXY: range(255, 285),
-          speed: range(0.3 * s, 0.7 * s), drag: 0.5, gravity: -0.012 * s, lifespan: range(4000, 6000),
-          rotation: ALL_WAYS, angularVelocity: range(-0.03, 0.03), texture: 'fxPuff',
+          layer: FX_SMOKE, count: 0, x: around(x, 8 * s), y: around(y - 70 * s, 8 * s),
+          angleXY: around(STRAIGHT_UP, Math.PI / 12), speed: range(18 * s, 42 * s), drag: 0.5, gravity: -43.2 * s,
+          lifespan: range(4000, 6000),
+          rotation: ALL_WAYS, angularVelocity: range(-0.524, 0.524), texture: 'fxPuff',
           scale: { from: range(0.3 * s, 0.4 * s), to: range(1.6 * s, 2.2 * s), ease: PARTICLE_EASE.QUAD_OUT },
           alpha: { from: 0.45, to: 0, ease: PARTICLE_EASE.QUAD_IN },
           tint: { from: 0x332a26, to: 0x707078 },
@@ -160,8 +164,9 @@ export class Campfire {
       {
         rate: 22,
         cfg: {
-          layer: FX_GLOW, count: 0, x: around(x, 12 * s), y: around(y - 14 * s, 6 * s), angleXY: range(245, 295),
-          speed: range(1 * s, 3.5 * s), drag: 0.9, gravity: -0.01 * s, lifespan: range(1000, 2200),
+          layer: FX_GLOW, count: 0, x: around(x, 12 * s), y: around(y - 14 * s, 6 * s),
+          angleXY: around(STRAIGHT_UP, 0.436), speed: range(60 * s, 210 * s), drag: 0.9, gravity: -36 * s,
+          lifespan: range(1000, 2200),
           texture: '_whiteCircle',
           scale: { from: range(0.1, 0.18), to: 0.02 },
           alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },

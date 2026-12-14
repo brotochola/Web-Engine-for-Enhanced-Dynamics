@@ -9,6 +9,7 @@ import { RingCalls } from '../../src/render/gpuParticleCalls.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { GPU_CALL_PARTICLES, GPU_RING, GPU_WORD_INDEX_BITS } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
+import { PX_S } from '../helpers/particleUnits.mjs';
 
 // The renderer's list of a ring's particles to draw: which calls are in it, in what order, and what of it is sent.
 
@@ -104,7 +105,7 @@ test('the calls that ended and those out of view are not in the list, wherever t
 test('a particle moving into view is drawn from its call\'s birth on: the box holds its whole path', { concurrency: false }, () => {
   const { emit, frame, restore } = setup(1 << 14);
   try {
-    emit(100, { flat: true, x: -1000, y: 0, vx: 10, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
+    emit(100, { flat: true, x: -1000, y: 0, vx: 10 * PX_S, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
     assert.equal(frame(new Float32Array([1500, -50, 1600, 50])).length, 1);
     assert.equal(frame(new Float32Array([2500, -50, 2600, 50])).length, 0);
   } finally {
