@@ -85,6 +85,9 @@ export function parseState(text) {
     awake: /mWakefulness=Awake/.test(text),
     front: /topResumedActivity=\S+ \S+ ([\w.]+)\//.exec(text)?.[1] ?? '',
     cpuMHz: cur.sort((a, b) => a[0] - b[0]).map((c) => Math.round(c[1])),
+    // The rate apps draw at and the panel's (activeMode=45.00 Hz (90.00 Hz)): Android may hold Chrome under the panel.
+    renderHz: num(/activeMode=([\d.]+) Hz/),
+    panelHz: num(/activeMode=[\d.]+ Hz \(([\d.]+) Hz\)/),
   };
 }
 
@@ -94,6 +97,7 @@ const STATE_SHELL = [
   'dumpsys power | grep mWakefulness=',
   'dumpsys activity activities | grep topResumedActivity | head -1',
   'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo cpufreq ${c##*cpu} $(cat $c/cpufreq/scaling_cur_freq); done',
+  'dumpsys SurfaceFlinger | grep -m1 activeMode=',
 ].join('; ');
 
 export function phoneState(serial) {

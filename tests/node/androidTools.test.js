@@ -10,13 +10,13 @@ const STATE = [
   '  AC powered: false', '  USB powered: false', '  Wireless powered: false', '  level: 40', '  temperature: 322',
   'Thermal Status: 0', '  mWakefulness=Awake',
   '    topResumedActivity=ActivityRecord{b237e19 u0 com.android.chrome/com.google.android.apps.chrome.Main t8868}',
-  'cpufreq 6 2208000', 'cpufreq 0 1804800',
+  'cpufreq 6 2208000', 'cpufreq 0 1804800', '    activeMode=45.00 Hz (90.00 Hz)',
 ].join('\n');
 
 test('the phone state reads battery, heat, clocks and the app in front', () => {
   const s = parseState(STATE);
   assert.deepEqual(s, { batteryPct: 40, batteryC: 32.2, charging: false, thermalStatus: 0, awake: true,
-    front: 'com.android.chrome', cpuMHz: [1805, 2208] });
+    front: 'com.android.chrome', cpuMHz: [1805, 2208], renderHz: 45, panelHz: 90 });
   assert.equal(parseState(STATE.replace('AC powered: false', 'AC powered: true')).charging, true);
 });
 
