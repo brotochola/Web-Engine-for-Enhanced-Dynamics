@@ -1,0 +1,89 @@
+{
+  "name": "measure-v0-18-0-main-12-14",
+  "plan": {
+    "revs": {
+      "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+      "b": "28996676679553e4d0ca3ad458c8eb6bfb9cda20"
+    }
+  },
+  "jobs": [
+    {
+      "task": "sweep",
+      "label": "kernels",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win"
+      ],
+      "vms": 4,
+      "shards": 4,
+      "args": {
+        "plan": "ci-request.json",
+        "rounds": 5
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+        "b": "28996676679553e4d0ca3ad458c8eb6bfb9cda20",
+        "pairs": 3
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes-bundle",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+        "b": "28996676679553e4d0ca3ad458c8eb6bfb9cda20",
+        "pairs": 3,
+        "bundle": "weed.prod.bundle.esm.min.js"
+      }
+    },
+    {
+      "task": "tests",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win",
+        "winArm"
+      ]
+    },
+    {
+      "task": "race",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "winArm"
+      ],
+      "args": {
+        "seconds": 15,
+        "rounds": 2
+      }
+    },
+    {
+      "task": "scenes",
+      "machines": [
+        "linux"
+      ],
+      "shards": 2,
+      "label": "demos",
+      "args": {
+        "browser": "chromium",
+        "set": "demos",
+        "seconds": 4
+      }
+    }
+  ]
+}
