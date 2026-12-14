@@ -1086,7 +1086,7 @@ class PreRenderWorker extends AbstractWorker {
         this._parentsEpoch = NaN;
         this._parentCountBytes = EMPTY_U8;
         this._parentCountWords = EMPTY_U32;
-        this._parentView = new Float64Array(5);
+        this._parentView = new Float64Array(6);
         this._parentNone = EMPTY_U8;
         this._parentCols = {
             tActive: EMPTY_U8, tx: EMPTY_F32, ty: EMPTY_F32, tz: EMPTY_F32,
@@ -2950,11 +2950,13 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * DX-GPUDECO. The parents' cull box in world px (the view, its cull margin, and `reach`: the farthest an attached
      * decoration reaches from its parent), as the static scenery's walk turns a turned camera's box back into the world;
-     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D).
+     * everything while the cull is off. [4]: the world px a px of height lifts a parent (DX-WORLD3D); [5]: the reach, which
+     * the writer grows for a parent drawn larger than 1 (parentPoseList.js writeParentPoseList).
      */
     _parentsView(reach) {
         const v = this._parentView;
         v[4] = cameraHeightScaleY(this.config);
+        v[5] = +reach;
         if (this.skipCull) {
             v[0] = -INF;
             v[1] = -INF;

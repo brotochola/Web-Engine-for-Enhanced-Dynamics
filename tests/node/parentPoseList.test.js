@@ -102,7 +102,7 @@ function source(cols, calls) {
   };
 }
 
-const view = (minX, minY, maxX, maxY, lift = 0) => Float64Array.of(minX, minY, maxX, maxY, lift);
+const view = (minX, minY, maxX, maxY, lift = 0, reach = 0) => Float64Array.of(minX, minY, maxX, maxY, lift, reach);
 const ALL = view(-Infinity, -Infinity, Infinity, Infinity);
 
 test('the frame\'s list: parents in view with their drawn pose, key, foot, z and scale; the others stay parents', () => {
@@ -180,4 +180,23 @@ test('the writer says whether the buffer holds what it held: every word, the ent
   assert.equal(clearParentPoseList(list), 0, 'emptied');
   assert.equal(list.count[0], 0);
   assert.equal(clearParentPoseList(list), 1, 'empty again');
+});
+
+test('a parent drawn larger than 1 is kept by its decorations\' grown reach: reach · (its larger |scale| − 1) more', () => {
+  const cols = columns();
+  const list = bindParentPoseList(createParentPoseLists(N)[0], N);
+  // Parent 9 stands at x 90, 10 px past a box that ends at x 80 (the caller grew it by the reach, 8 px): out at scale 1.
+  const parents = Int32Array.of(9);
+  writeParentPoseList(list, parents, 1, view(20, 0, 80, 200, 0, 8), cols, source(cols, []));
+  assert.equal(list.count[0], 0, 'scale 1: its decorations reach 8 px, short of the view');
+  // Drawn at 2.5 (flipped): its decorations reach 8 · 2.5 = 20 px, so the box grows 12 px more.
+  cols.sActive[9] = 1;
+  cols.sScaleX[9] = -2.5;
+  cols.sScaleY[9] = 1;
+  writeParentPoseList(list, parents, 1, view(20, 0, 80, 200, 0, 8), cols, source(cols, []));
+  assert.equal(list.count[0], 1, 'scale 2.5: listed');
+  // Drawn smaller than 1, the box is the caller's (grown by the plain reach): not grown, not shrunk.
+  cols.sScaleX[9] = 0.5;
+  writeParentPoseList(list, parents, 1, view(20, 0, 80, 200, 0, 8), cols, source(cols, []));
+  assert.equal(list.count[0], 0, 'scale 0.5: out, as at scale 1');
 });

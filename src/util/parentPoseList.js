@@ -84,7 +84,8 @@ export function listParents(counts, words, n, out) {
 /**
  * The frame's list: each of `parents[0..n)` whose Transform is active and whose Transform.x, and y less its z lifted
  * (`view[4]`: the screen px a px of height lifts it, in world px), fall in [view[0], view[2]] × [view[1], view[3]] (the
- * view grown by the cull margin and the attached reach), with its drawn pose and key from
+ * view grown by the cull margin and the attached reach `view[5]`; a parent drawn larger than 1 grows it by reach · (its
+ * larger |scale| − 1), as its decorations reach that much farther), with its drawn pose and key from
  * `source._storeParentPose(p, out)` (out[KEY], X, Y, ROT_C, ROT_S and FOOT), its Transform.z, and its drawn scale: the
  * sprite's (cols.sActive), else a .lpc character's (cols.lpActive), else an Adobe Animate one's (cols.aaActive), else 1, 1.
  * A parent without a sprite, or whose sprite is culled, hidden or on another layer, is listed all the same; an inactive
@@ -93,7 +94,7 @@ export function listParents(counts, words, n, out) {
  * @param {ReturnType<typeof bindParentPoseList>} list
  * @param {Int32Array} parents
  * @param {number} n
- * @param {Float64Array} view minX, minY, maxX, maxY, lift
+ * @param {Float64Array} view minX, minY, maxX, maxY, lift, reach
  * @param {{ tActive: Uint8Array, tx: Float32Array, ty: Float32Array, tz: Float32Array,
  *   sActive: Uint8Array, sScaleX: Float32Array, sScaleY: Float32Array,
  *   lpActive: Uint8Array, lpScaleX: Float32Array, lpScaleY: Float32Array,
@@ -119,33 +120,39 @@ export function writeParentPoseList(list, parents, n, view, cols, source) {
   const maxX = view[2];
   const maxY = view[3];
   const lift = view[4];
+  const reach = +view[5] || 0;
   let k = 0;
   let diff = 0;
   for (let j = 0; j < n; j++) {
     const p = parents[j];
     if (tActive[p] !== 1) continue;
+    let sx = 1;
+    let sy = 1;
+    if (sActive[p] === 1) {
+      sx = cols.sScaleX[p];
+      sy = cols.sScaleY[p];
+    } else if (lpActive[p] === 1) {
+      sx = cols.lpScaleX[p];
+      sy = cols.lpScaleY[p];
+    } else if (aaActive[p] === 1) {
+      sx = cols.aaScaleX[p];
+      sy = cols.aaScaleY[p];
+    }
+    const ax = sx < 0 ? -sx : sx;
+    const ay = sy < 0 ? -sy : sy;
+    const m = ax > ay ? ax : ay;
+    const g = m > 1 ? reach * (m - 1) : 0;
     const x = tx[p];
     const z = tz[p];
     const y = ty[p] - z * lift;
-    if (!(x >= minX && x <= maxX && y >= minY && y <= maxY)) continue;
+    if (!(x >= minX - g && x <= maxX + g && y >= minY - g && y <= maxY + g)) continue;
     if (k >= cap) break;
     diff |= entity[k] ^ p;
     entity[k] = p;
     source._storeParentPose(p, out);
     out[5] = z;
-    if (sActive[p] === 1) {
-      out[7] = cols.sScaleX[p];
-      out[8] = cols.sScaleY[p];
-    } else if (lpActive[p] === 1) {
-      out[7] = cols.lpScaleX[p];
-      out[8] = cols.lpScaleY[p];
-    } else if (aaActive[p] === 1) {
-      out[7] = cols.aaScaleX[p];
-      out[8] = cols.aaScaleY[p];
-    } else {
-      out[7] = 1;
-      out[8] = 1;
-    }
+    out[7] = sx;
+    out[8] = sy;
     const o = k * PARENT_POSE_FLOATS;
     for (let f = 0; f < PARENT_POSE_FLOATS; f++) {
       const was = bits[o + f];
