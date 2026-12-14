@@ -49,17 +49,6 @@ export {
  */
 const DECORATION_FACES_IN_USE = 5;
 
-/**
- * DX-GPUDECO: the change ring is gone (no reader replays the list), and initializeActiveList takes no ring. These two
- * stay only because sceneSharedBuffers.js (lane L2) still sizes and passes the buffer; they go with that allocation.
- */
-export const DECORATION_RING_WORDS = 3;
-export function decorationRingRecords(maxDecorations) {
-  const want = Math.max(1024, Math.ceil(maxDecorations / 16));
-  let n = 1024;
-  while (n < want) n <<= 1;
-  return n;
-}
 
 /** Sentinel: decoration not parented. Width 16 = 0xffff; width 32 = 0xffffffff. */
 export function decorationNoParent() {

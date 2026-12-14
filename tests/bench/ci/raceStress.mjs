@@ -39,8 +39,6 @@ import { memoryFence } from '../../../src/util/memoryFence.js';
 import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
   from '../../../src/util/navRequestRing.js';
-import { backPublishedList, bindPublishedList, createPublishedList, publishList, takePublishedList }
-  from '../../../src/util/publishedList.js';
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
 
@@ -382,41 +380,6 @@ export const CASES = {
           if (Atomics.load(w, 2) !== seq) continue;
           accepted++;
           if (count !== LIST_N || !wholeParity(dst, LIST_N)) bad++;
-        }
-      }
-      return { reads, accepted, bad };
-    },
-  },
-  publishedList: {
-    kind: 'engine',
-    writers: 1,
-    setup: () => ({ sab: createPublishedList(LIST_N) }),
-    write({ sab }, stop) {
-      const { ctl, copies } = bindPublishedList(sab, LIST_N);
-      return loop(stop, (k) => {
-        const c = backPublishedList(ctl);
-        const list = copies[c];
-        const v = k & 0xfff;
-        list[0] = LIST_N;
-        for (let i = 1; i <= LIST_N; i++) list[i] = v;
-        publishList(ctl, c);
-      });
-    },
-    read({ sab }, until) {
-      const { ctl, copies } = bindPublishedList(sab, LIST_N);
-      let reads = 0;
-      let accepted = 0;
-      let bad = 0;
-      while (performance.now() < until) {
-        for (let i = 0; i < 64; i++) {
-          const list = copies[takePublishedList(ctl)];
-          reads++;
-          if (list[0] === 0) continue;
-          accepted++;
-          const v = list[1];
-          let same = list[0] === LIST_N;
-          for (let k = 2; k <= LIST_N; k++) if (list[k] !== v) same = false;
-          if (!same) bad++;
         }
       }
       return { reads, accepted, bad };
