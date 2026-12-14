@@ -8,6 +8,7 @@ import {
   maxEntitiesForWidth,
   MAX_ENTITIES_U16,
   MAX_ENTITIES_U32,
+  packPair,
 } from '../../src/util/entityIdWidth.js';
 import { packSpatialPairStamp, packSpatialPairStamp16 } from '../reference/spatialGather.mjs';
 import { Joint } from '../../src/core/joint.js';
@@ -427,4 +428,16 @@ test('width 32 slot pool stays Uint16 Treiber; entity popEntity is FL4', () => {
   } finally {
     bindEntityIdWidth(16);
   }
+});
+
+// E-10 / E-26: at 16 bits a pair's key is an int32 (JS << is 32-bit signed), never a double, and the sign bit is used.
+test('at 16-bit ids packPair keeps every key an int32, negative ones included', () => {
+  bindEntityIdWidth(16);
+  let sawNegative = false;
+  for (const [a, b] of [[0, 1], [65535, 65535], [1, 65535], [65535, 0], [32768, 32768]]) {
+    const k = packPair(a, b);
+    assert.ok(Number.isInteger(k) && k >= -2147483648 && k <= 2147483647, `packPair(${a}, ${b}) = ${k} is not an int32`);
+    if (k < 0) sawNegative = true;
+  }
+  assert.ok(sawNegative, 'no key used the sign bit');
 });

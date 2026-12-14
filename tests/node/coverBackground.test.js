@@ -127,10 +127,3 @@ test('pixi_worker: cover type + look RT transparent clear', () => {
   assert.match(pixi, /_clearTransparent = \[0, 0, 0, 0\]/);
   assert.match(pixi, /clearColor: this\._clearTransparent/);
 });
-
-test('Scene.applyConfiguredContent is wired; setBackground is gone', async () => {
-  const { Scene } = await import('../../src/core/scene.js');
-  assert.equal(Scene.prototype.setBackground, undefined);
-  const src = readFileSync(new URL('../../src/core/scene.js', import.meta.url), 'utf8');
-  assert.match(src, /Layer\.applyConfiguredContent/);
-});

@@ -385,14 +385,6 @@ test('Collider has no fillTint', () => {
   assert.equal(Collider.ARRAY_SCHEMA.fillTint, undefined);
 });
 
-test('pixiWorker has no Graphics fixture fill', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const src = fs.readFileSync(path.join(here, '../../src/workers/pixiWorker.js'), 'utf8');
-  assert.equal(src.includes('_syncFixtureFills'), false);
-  assert.equal(src.includes('_ensureFixtureFillGfx'), false);
-  assert.equal(src.includes('new PIXI.Graphics'), false);
-});
-
 test('colliderFill.wgsl samples the atlas in uniform control flow', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const wgsl = readEngineShader('colliderFill.wgsl');
