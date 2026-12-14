@@ -31101,6 +31101,28 @@
       ],
       "statusText": "Seen once, 2026-12-14 17:01, main 2958802c, Predator ?hour=14 in headless Chrome on the GTX 1650 (n665predator capture, 15 s warm-up, 12 shots), next to 'the Flash pool is full (1024 slots)'. Not seen in 6 more runs: 2 of 20 s and 1 of 60 s on main, 2 of 20 s and 1 of 60 s on 9d3eb8af (before DX-APIUNITS). Not shown to be today's change. Entity 40500 is high in the pool: maybe a recycled slot whose animationState a spawn left from its previous user, or a flash's.",
       "next": "Find which pool entity 40500 belongs to in Predator (its class and sheet 1's anims), whether animationState 31 can be stale on a spawn (a recycled slot, the Flash pool full), and make the run that shows it (longer, crowd 2)."
+    },
+    {
+      "id": "E-657",
+      "kind": "speed",
+      "area": "logic",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "Logic0's entity lists kept by the particle worker: the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
+      "aliases": [
+        "logic to particle worker",
+        "lists in the particle worker",
+        "list merge off logic0",
+        "processListUpdates in the particle worker",
+        "particle worker chores"
+      ],
+      "refs": [
+        "LOGIC_TO_PARTICLE_WORKER_PLAN.md"
+      ],
+      "records": [],
+      "result": "",
+      "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); the particle worker starts about 16 ms late on a third of Predator's frames (R-2507) and must be woken by logic's bell.",
+      "next": "LTP-0 of the plan, measurement only: runFramePhase and a CPU trace of logic0 (the merge against the rest of its step, on average and on its long frames) in Predator calm, fight and light3d by night, spawnStormScene ?logicWorkers=2 and queryChurnScene; logic0's STEP_MS - WAIT_MS against logic1's. Goes ahead if the merge is 3 %+ of logic0's step on average or 1 ms+ on its long frames; otherwise closed with the numbers."
     }
   ],
   "records": [
