@@ -6,7 +6,7 @@
  *
  *   node tests/bench/android/phoneBench.mjs --scene /demos/ballsScene/ballsScene.js --scene-export BallsScene
  *     [--query k=v&…] [--backend webgl|webgpu] [--viewport device|page] [--warmup-ms 8000] [--duration-ms 10000]
- *     [--bundle] [--shot] [--port 8001] [--no-draw] --output tests/results/android/run.json
+ *     [--bundle] [--shot] [--port 8001] [--no-draw] [--input-every 100] --output tests/results/android/run.json
  *
  * --port reads the page from another server on this PC (a worktree's, `PORT=8001 npm run dev` there): the phone's
  * localhost:port is reversed to it.
@@ -14,6 +14,7 @@
  * module through Playwright; here every worker the page starts waits for it before its first line, because the page
  * comes from a plain server and the bundle starts its workers from blob URLs. Only the renderer draws, so the others
  * are not changed by it.
+ * --input-every <ms>: a finger moves across the canvas that often (CDP touches), for the renderer's INPUT_LAG stats.
  *
  * Needs `adb.mjs connect` first (the tunnels). Why raw CDP: Playwright's connectOverCDP attaches to every tab the owner
  * has open and hangs, and Chrome on Android refuses /json/new, so the run reuses an empty new tab (or one already on
@@ -42,7 +43,9 @@ export function summarize(result) {
       fps: ran[0].exact.frames / sec,
     };
   }
-  return { drawnFps: kinds.renderer ? kinds.renderer.fps : 0, mainFps: result.mainThread.exact.frames / sec, kinds };
+  const lag = result.workersByType?.renderer?.[0]?.statsSamplesAverage;
+  const inputLag = Number(lag?.INPUT_LAG_N) > 0 ? { ms: Number(lag.INPUT_LAG_MS), p95Ms: Number(lag.INPUT_LAG_P95_MS) } : null;
+  return { drawnFps: kinds.renderer ? kinds.renderer.fps : 0, mainFps: result.mainThread.exact.frames / sec, kinds, inputLag };
 }
 
 /**
@@ -83,6 +86,8 @@ export async function runOnPhone(o) {
     });
   }
   const t0 = Date.now();
+  let touching = false;
+  let touchLoop = null;
   try {
     await cdp.send('Page.enable');
     await cdp.send('Inspector.enable');
@@ -113,6 +118,19 @@ export async function runOnPhone(o) {
         await sleep(1000);
       }
     };
+    // E-197 on the phone: a finger moving across the canvas every inputEveryMs, so the renderer's INPUT_LAG stats (input
+    // to the first frame drawn with it) have inputs to time. CDP's touches start in the renderer, not in Android's input
+    // path: the engine's latency, without the screen's digitizer.
+    touching = o.inputEveryMs > 0;
+    touchLoop = touching ? (async () => {
+      const at = (k) => [{ x: record.env.w * (k % 2 ? 0.6 : 0.4), y: record.env.h * (k % 3 ? 0.45 : 0.55) }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) }).catch(() => {});
+      for (let k = 1; touching; k++) {
+        await sleep(o.inputEveryMs);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(k) }).catch(() => {});
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }).catch(() => {});
+    })() : null;
     await tick(o.warmupMs);
     await cdp.evaluate('window.__WEED_BENCHMARK__.beginMeasure(), true');
     await tick(o.warmupMs + o.durationMs / 2);
@@ -122,6 +140,8 @@ export async function runOnPhone(o) {
       } catch (e) { cdp.log.push(`screenshot: ${e.message}`); }
     }
     await tick(o.warmupMs + o.durationMs);
+    touching = false;
+    await touchLoop;
     record.result = await cdp.evaluate('window.__WEED_BENCHMARK__.collect()');
   } catch (e) {
     record.error = e.message.slice(0, 600);
@@ -129,6 +149,8 @@ export async function runOnPhone(o) {
     record.fatal = await cdp.evaluate('document.getElementById("fatal-error-overlay")?.textContent?.replace(/\\s+/g, " ").trim().slice(0, 600) || null')
       .catch(() => null);
   } finally {
+    touching = false;
+    await touchLoop;
     if (o.noDraw) await cdp.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false }).catch(() => {});
     cdp.close();
   }
@@ -146,10 +168,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const r = await withPhoneLock('phoneBench', () => runOnPhone({ scene: a.scene, sceneExport: a['scene-export'], query: a.query, backend: a.backend,
     viewport: a.viewport, warmupMs: Number(a['warmup-ms'] || 8000), durationMs: Number(a['duration-ms'] || 10000),
     bundle: Boolean(a.bundle), shot: Boolean(a.shot), port: Number(a.port) || 0, noDraw: Boolean(a['no-draw']),
-    output: path.resolve(a.output) }));
+    inputEveryMs: Number(a['input-every'] || 0), output: path.resolve(a.output) }));
   if (!r.ok) { console.log(`FAILED: ${r.error}`); process.exit(1); }
   const s = r.summary;
   console.log(`drawn ${s.drawnFps.toFixed(1)} fps, main ${s.mainFps.toFixed(1)} fps; ` +
-    Object.entries(s.kinds).map(([k, v]) => `${k} ${v.ownMs.toFixed(2)} ms @ ${v.fps.toFixed(1)}`).join(', '));
+    Object.entries(s.kinds).map(([k, v]) => `${k} ${v.ownMs.toFixed(2)} ms @ ${v.fps.toFixed(1)}`).join(', ') +
+    (s.inputLag ? `; input to screen ${s.inputLag.ms.toFixed(1)} ms (p95 ${s.inputLag.p95Ms.toFixed(1)})` : ''));
   process.exit(0);
 }
