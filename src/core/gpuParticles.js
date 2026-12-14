@@ -37,6 +37,7 @@ import {
   gpuRingCapacity,
   gpuWriterCount,
 } from '../util/gpuParticleLayout.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** A ring with nothing alive moves its epoch to now when it is this far behind (keeps float32 births precise). */
 const EPOCH_REBASE_MS = 60000;
@@ -622,3 +623,5 @@ export class GpuParticles {
     }));
   }
 }
+
+onSceneReset(() => GpuParticles.reset());

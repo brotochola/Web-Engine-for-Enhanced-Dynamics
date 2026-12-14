@@ -8,6 +8,7 @@ import Keyboard from './keyboard.js';
 import { Mouse } from './mouse.js';
 import { rotatedHalfExtents, viewScreenToWorld, viewWorldToScreen } from '../util/viewBounds.js';
 import { memoryFence } from '../util/memoryFence.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * Camera center that keeps the entity inside a world-pixel box.
@@ -1460,3 +1461,5 @@ export class Camera {
     return result;
   }
 }
+
+onSceneReset(() => Camera._reset());

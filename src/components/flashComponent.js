@@ -3,6 +3,7 @@
 // Used with LightEmitter component for rendering
 
 import { Component } from '../core/component.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export class FlashComponent extends Component {
   static ARRAY_SCHEMA = {
@@ -18,3 +19,6 @@ export class FlashComponent extends Component {
     initialGlow: Float32Array, // Starting halo alpha
   };
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => FlashComponent.clearArrays());

@@ -3,6 +3,7 @@
 // Zero allocations, direct SharedArrayBuffer access
 
 import { viewScreenToWorld } from '../util/viewBounds.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * Static Mouse class for cross-worker pointer state.
@@ -716,3 +717,8 @@ export class Mouse {
     this._releaseCursor(e);
   }
 }
+
+onSceneReset(() => {
+  Mouse.reset();
+  Mouse._data = null;
+});

@@ -31,6 +31,7 @@ import {
   enqueueSetTransform as enqueueSetTransformImport,
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the pose setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks
 // at each use). Every one of these modules imports nothing that leads back here (importAliases.test.js).
@@ -503,6 +504,9 @@ export class Transform extends Component {
     Transform.localZ[this.index] = value;
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => Transform.clearArrays());
 
 /**
  * E-474: the class as a module const for the pose work below and the statics above. TurboFan folds a module const; a

@@ -15,6 +15,8 @@
  * because they would be "drowned out" by sunlight in real life.
  */
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 /** sunShadowMap.js SUN_MAP_MIN_ELEVATION: under this sine a sun ray is too flat to shift by its height. */
 const SUN_MAP_MIN_ELEVATION = 0.05;
 /** Towards the sun (x, y, z) in float32, as the light pass holds it: shadowLengthRatio's steps. */
@@ -722,3 +724,5 @@ export class Sun {
         return this._sab;
     }
 }
+
+onSceneReset(() => Sun.unbind());

@@ -131,6 +131,7 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
 import { Tween } from './tween.js';
 import { definesMethodBelow } from './entityHooks.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the setters' hot reads as module consts, not imports. TurboFan folds a module const (and the typed arrays its
 // class holds); an import is a cell it loads and hole-checks at each use (R-1222: setXFromArgs, before E-459, did 6 cell
@@ -4239,6 +4240,16 @@ export class GameObject {
     return activeList ? activeList[0] : 0;
   }
 }
+
+onSceneReset(() => {
+  GameObject.classByType.length = 0;
+  GameObject.activeEntitiesData = null;
+  GameObject.forceProcessOnLogicWorker = null;
+  GameObject.entityTypeHasForcedLogicWorker = null;
+  GameObject.entityTypeForcedLogicWorkerCount = null;
+  GameObject.instances = [];
+  GameObject.neighborData = null;
+});
 
 // E-167: the realm's config and LogicWorker before the first entity binds them (and on the page, which has no worker).
 GameObject.prototype.config = EMPTY_CONFIG;

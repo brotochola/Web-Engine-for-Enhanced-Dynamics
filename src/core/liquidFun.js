@@ -19,6 +19,7 @@ import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { bindLiquidFunGroups, LIQUIDFUN_GROUPS_MAX } from '../util/liquidFunGroups.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { Layer } from './layer.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // Bits match liquidfun-c lfParticleFlag (not Google LiquidFun's extra listener bits).
 export const LIQUIDFUN_FLAGS = Object.freeze({
@@ -671,3 +672,5 @@ export class LiquidFun {
     Box2dCommandRing.enqueueParticleApplyImpulseRange(first, last, ix, iy);
   }
 }
+
+onSceneReset(() => LiquidFun.unbindSabs());

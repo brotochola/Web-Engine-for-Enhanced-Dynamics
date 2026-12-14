@@ -7,6 +7,7 @@ import { Transform } from '../components/transform.js';
 import { JOINT_REVISION, JOINT_TYPE } from '../box2d/box2dConstants.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { reportJointPoolExhausted } from '../util/poolExhaustion.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 function jointGetAPacked(idx) {
   return Joint.pairs[idx] >>> 16;
@@ -804,3 +805,5 @@ export class Joint extends SharedAtomicPool {
     this._entityCount = 0;
   }
 }
+
+onSceneReset(() => Joint.reset());

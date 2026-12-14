@@ -10,6 +10,7 @@ import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { triangulateSimplePolygon } from '../render/meshTriangulate.js';
 import { packTileOffset01, unpackTileOffset01 } from './spriteRenderer.js';
 import { SETTER_ARGS as SETTER_ARGSImport, SETTER_ARGS64 as SETTER_ARGS64Import } from '../core/setterArgs.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the setters' double hand-over as module consts, not imports (setterArgs.js is outside this module's cycle).
 const SETTER_ARGS = SETTER_ARGSImport;
@@ -422,6 +423,9 @@ export class MeshRenderer extends Component {
   static TILE_MODE = SPRITE_TILE_MODE;
   static NO_TEXTURE = MESH_NO_TEXTURE;
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => MeshRenderer.clearArrays());
 
 // ═══════════════════════════════════════════════════════════════════════════
 // E-537: the mesh's work by entity index, for its setters and its statics. Ints only: a double is read from

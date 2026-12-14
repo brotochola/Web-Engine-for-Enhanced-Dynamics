@@ -4,10 +4,13 @@
 // bin them again: a static entity spawned or despawned, or moved, resized or given another sprite through the
 // GameObject setters. Writing a static entity's Transform columns directly does not move the counter.
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 /**
  * The Transform class, which transform.js hands over as it loads (setSceneryTransform). Not an import: this module
- * imports nothing, so transform.js's pose setters (Transform.setX, E-533) can alias staticSceneryChangedAt as a module
- * const, which importAliases.test.js allows only from outside the importer's import cycle (E-474).
+ * imports nothing but sceneReset.js (which imports nothing), so transform.js's pose setters (Transform.setX, E-533) can
+ * alias staticSceneryChangedAt as a module const, which importAliases.test.js allows only from outside the importer's
+ * import cycle (E-474).
  */
 let Transform = null;
 
@@ -43,6 +46,11 @@ export function bindStaticTypes(registeredClasses) {
     }
   }
 }
+
+onSceneReset(() => {
+  bindStaticSceneryGen(null);
+  bindStaticTypes(null);
+});
 
 /** A static entity changed what pre-render binned: bin again. */
 export function staticSceneryChanged() {

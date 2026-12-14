@@ -13,6 +13,8 @@
 // - All workers share the same SharedArrayBuffer memory -- zero duplication
 // - No Atomics needed since data is immutable after initialization
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 /**
  * A Tiled map's JSON from its file's bytes (SST-11: the tilemap worker parses it off the page's main thread). A body that
  * is not JSON says so with how it starts, as fetchAssetJson does (DX-GUARDS C6: a dev server answers a missing file with
@@ -509,3 +511,5 @@ export class TileMap {
         this._metadata = null;
     }
 }
+
+onSceneReset(() => TileMap.reset());

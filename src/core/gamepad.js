@@ -2,6 +2,8 @@
 // Pure utility class like Mouse and Keyboard - NOT a GameObject
 // Main thread polls navigator.getGamepads(); workers read SharedArrayBuffer
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 /**
  * Static Gamepad class for cross-worker gamepad state access.
  *
@@ -283,6 +285,8 @@ export class Gamepad {
   // Pad 0's getters (Mouse-style: Gamepad.leftX, Gamepad.isADown, Gamepad.isAPressed, …) are made below the class
   // from PAD0_AXES and PAD0_BUTTONS.
 }
+
+onSceneReset(() => Gamepad.initialize(null));
 
 // ============================================
 // PAD-0 ERGONOMICS (Mouse-style)

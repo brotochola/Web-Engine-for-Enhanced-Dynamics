@@ -4,6 +4,7 @@
 
 import { Component } from '../core/component.js';
 import { EntityIdArray } from '../util/entityIdWidth.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export class BulletComponent extends Component {
   static ARRAY_SCHEMA = {
@@ -54,3 +55,6 @@ export class BulletComponent extends Component {
     if (this.bulletRotC) this.bulletRotC.fill(1);
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => BulletComponent.clearArrays());

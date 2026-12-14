@@ -5,6 +5,7 @@
 
 import { Component } from '../core/component.js';
 import { EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export class DecorationComponent extends Component {
   static ARRAY_SCHEMA = {
@@ -111,3 +112,6 @@ export class DecorationComponent extends Component {
     // baseRotS / rotS default 0
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => DecorationComponent.clearArrays());

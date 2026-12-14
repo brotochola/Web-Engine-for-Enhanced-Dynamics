@@ -22,6 +22,7 @@ import { SpriteRenderer } from './spriteRenderer.js';
 import { markMeshCollider } from './meshRenderer.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { cleanOutline, convexOutline, convexPieces, footprintToLocal } from '../core/footprintCollider.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const _chainFailWarned = new Set();
 /** DX-FOOTCOLLIDER: the sheets' animations already warned of having no footprint. */
@@ -792,6 +793,9 @@ class Collider extends Component {
     return Collider.fixtureCount ? Collider.fixtureCount[this.index] | 0 : 0;
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => Collider.clearArrays());
 
 // ES6 module export
 export { Collider };

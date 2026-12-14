@@ -24,6 +24,7 @@ import {
   enqueueSetVelocity as enqueueSetVelocityImport,
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the setters' imports as module consts, which TurboFan folds (an import is a cell it loads and hole-checks at
 // each use). This module is in gameObject.js's import cycle (it imports utils.js, which imports gameObject.js); these
@@ -670,6 +671,9 @@ export class RigidBody extends Component {
     RigidBody.applyAngularImpulse(this.index, impulse);
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => RigidBody.clearArrays());
 
 /**
  * E-474: the class as a module const for the work below and the statics above. TurboFan folds a module const; a module

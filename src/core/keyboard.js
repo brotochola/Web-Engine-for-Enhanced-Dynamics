@@ -4,6 +4,7 @@
 // Supports all keys with both lowercase and uppercase access (e.g., Keyboard.a or Keyboard.A)
 
 import { unknownKey } from './debug/devChecks.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** N-247: the most key names Keyboard remembers resolved (a game asks for a few dozen). */
 const INDEX_CACHE_MAX = 512;
@@ -210,5 +211,7 @@ export class Keyboard {
     }
   }
 }
+
+onSceneReset(() => Keyboard.initialize(null, null));
 
 export default Keyboard;

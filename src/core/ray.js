@@ -9,6 +9,7 @@ import { Grid } from './grid.js';
 import { rayPolygonIntersect } from '../util/utils.js';
 import { MAX_POLYGON_VERTICES, ShapeType } from '../util/configDefaults.js';
 import { ChainPoints } from './chainPoints.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // The ray being traced, and the hits, live in typed arrays (E-85). _traverseGrid,
 // _checkCellEntities and _shapeRayDistance are too big for TurboFan to inline, and a double passed
@@ -1366,3 +1367,8 @@ export class Ray {
     CELL_HIT_DIST[0] = closestDist;
   }
 }
+
+onSceneReset(() => {
+  Ray.debugFlags = null;
+  Ray.debugBuffer = null;
+});

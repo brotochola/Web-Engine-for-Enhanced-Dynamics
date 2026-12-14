@@ -28,6 +28,7 @@ import { distanceSq2D } from '../util/utils.js';
 import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { entityIdBytes } from '../util/entityIdWidth.js';
 import { NeighborAggregates } from './neighborAggregates.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // =============================================================================
 // CONSTANTS - Configurable via scene (defaults shown)
@@ -585,3 +586,5 @@ export class Grid {
     return count;
   }
 }
+
+onSceneReset(() => Grid.reset());

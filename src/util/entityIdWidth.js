@@ -10,6 +10,7 @@
  */
 
 import { bindEntityFreeList } from './atomicFreeList.js';
+import { onSceneReset } from './sceneReset.js';
 
 export const ENTITY_ID_WIDTH_16 = 16;
 export const ENTITY_ID_WIDTH_32 = 32;
@@ -127,6 +128,8 @@ export function bindEntityIdWidth(nextWidth) {
   bindEntityFreeList(w === ENTITY_ID_WIDTH_32);
   return w;
 }
+
+onSceneReset(() => bindEntityIdWidth(16));
 
 export function entityIdWidth() {
   return width;

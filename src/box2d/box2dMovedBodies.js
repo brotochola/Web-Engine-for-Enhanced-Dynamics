@@ -1,5 +1,6 @@
 // ESM facade over box2dMovedBodiesImpl.js
 import './box2dMovedBodiesImpl.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const M = globalThis.Box2dMovedBodies;
 
@@ -15,3 +16,5 @@ export const HDR_GEN = M.HDR_GEN;
 export const HDR_COUNT = M.HDR_COUNT;
 export const HDR_CAP = M.HDR_CAP;
 export const HDR_SEQ = M.HDR_SEQ;
+
+onSceneReset(() => bindMovedBodies(null));

@@ -3,6 +3,7 @@
 // either.
 
 import { memoryFence } from '../util/memoryFence.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** Index of the scale inside `clockData`. */
 const TIME_SCALE_INDEX = 0;
@@ -312,3 +313,5 @@ export class Time {
     return simMs * this.scale;
   }
 }
+
+onSceneReset(() => Time.unbind());

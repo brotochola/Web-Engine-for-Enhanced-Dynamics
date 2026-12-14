@@ -48,6 +48,7 @@ import {
 } from './layerTextureUpload.js';
 import { SharedResource } from './sharedResource.js';
 import { warnOnce } from '../util/dxWarn.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * CR-19: the layers' config buffer, one column of MAX_LAYERS per entry in buffer order; null pads to 4 bytes. Layer's
@@ -1948,6 +1949,10 @@ export class Layer {
         this._nextContentRequestId = 1;
     }
 }
+
+// It lets go of the _postToRenderer closure (which would keep the ended renderer's Worker), resolves the pending
+// background promises and drops the views of the scene's config and uniform memories.
+onSceneReset(() => Layer.reset());
 
 /** A layer's alphaBySun as the renderer reads it: 'shadow', 'night', { from, to } or null. */
 export function normalizeAlphaBySun(layerName, raw) {

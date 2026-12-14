@@ -31,6 +31,7 @@ import {
   MESSAGE_MAX_NUMBERS,
 } from '../util/messageRing.js';
 import { devChecksOn } from './debug/devChecks.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** sendFast's one number on its way into the ring. */
 const ONE = new Float64Array(1);
@@ -468,3 +469,8 @@ export class Messages {
     return false;
   }
 }
+
+onSceneReset(() => {
+  Messages.pins = null;
+  Messages.unbind();
+});

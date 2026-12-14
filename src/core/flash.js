@@ -17,6 +17,7 @@ import { FlashComponent } from '../components/flashComponent.js';
 import { Transform } from '../components/transform.js';
 import { Camera } from './camera.js';
 import { debugWorkerLog } from '../util/debugLog.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** A flash's config compiled: one row of doubles, every key with its default applied. */
 const ROW_NAMES = [
@@ -429,3 +430,7 @@ export class Flash extends GameObject {
     }
   }
 }
+
+onSceneReset(() => {
+  if (Flash.instances) Flash.instances = [];
+});
