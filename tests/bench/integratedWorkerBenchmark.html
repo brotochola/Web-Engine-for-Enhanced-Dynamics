@@ -397,6 +397,10 @@
       // ?logicFixedFps=<n> runs the logic workers on their own timer at n frames a second instead of
       // requestAnimationFrame (DX-ANDROID AND-5: does a saturated GPU slow the game's logic through the frame clock?).
       const logicFixedFps = Number(new URLSearchParams(location.search).get('logicFixedFps')) || 0;
+      // ?sceneFixedFps=<n> runs every worker (logic, physics, spatial, particles, pre-render, renderer) on its own timer
+      // at n frames a second, with the constant step that brings (DX-ANDROID: the whole game at 30 on a phone, as a game
+      // sets it today); the page's main thread keeps its requestAnimationFrame.
+      const sceneFixedFps = Number(new URLSearchParams(location.search).get('sceneFixedFps')) || 0;
       const rendererOverride = {
         ...(rendererBackend ? { backend: rendererBackend } : {}),
         ...(renderScaleKey !== null ? { renderScale: renderScaleKey === 'auto' ? 'auto' : Number(renderScaleKey) } : {}),
@@ -448,6 +452,12 @@
             }
           : {}),
       };
+
+      if (sceneFixedFps > 0) {
+        for (const key of ['logic', 'physics', 'spatial', 'particle', 'preRender', 'renderer']) {
+          SceneClass.config[key] = { ...(SceneClass.config[key] || {}), fixedFps: sceneFixedFps };
+        }
+      }
 
       await cleanupCurrentGame();
 
