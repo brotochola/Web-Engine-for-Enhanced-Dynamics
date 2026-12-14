@@ -5,6 +5,41 @@ empties it.
 
 In the next release (since v0.18.0):
 
+**In short.** New: one `ParticleEmitter.emit`, every particle on the GPU (streaks, unshaded particles, `follow`, `clear`),
+sorted with the entities pixel by pixel; bullets drawn by the GPU as tracers. Sound declared once per name, with living
+voices, pause, a channel that muffles as the camera rises and music that makes room. An opt-in quality governor and
+`renderScale` for weak GPUs. `collider.fitToFootprint()`, `shadowCaster.addBox()` and `footLength`,
+`Decoration.despawnMany`, a static flowfield by handle. Scene changes keep the workers. Four bundles again. A new game by
+copying three files (docs/guide/START.md). Faster: SIMD all over (sight rays and linecasts about twice as fast, water,
+plain sprites, neighbours), world decorations drawn by the GPU, a large atlas packed in a fraction of a second instead of
+over a minute, a baked atlas that downloads nothing else, less memory for many characters. Fixed: well over a hundred
+faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pause, input, tilemaps, saves), angles that
+never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
+texture's repeats, an `.lpc` character's layers out of order.
+
+**What a game must change** (each in its item below):
+- Particles: `emitGpu`, `emitFlat`, `emitZenithal`, `emitAlongLine`, `defineFlat`, `defineZenithal`, `ParticleComponent`,
+  `LAYER_KIND.GPU_PARTICLES`, `sortY`, `gpuRings`, `renderer.maxPainterSplits`, `lighting.maxParticleLights`,
+  `CAMERA_TYPES` and `PARTICLE_SORT_BIAS` are gone: `emit` and `define` (the table in its item). `lifespan: 0` is over at
+  once (`Infinity` is no end).
+- Bullets: `spawnPreset`'s fourth argument is the muzzle's height, positive up (it was `offsetY`, negative up);
+  `trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY` and `layers` throw;
+  a bullet's `layer` is a particle layer.
+- Sound: `static audios` is an object by name; `play(name, x, y, z)` replaces the nine-argument `play`; `stopVoice`
+  replaces `stopSlot`; `importSoundIdMap`, `exportSoundIdMap` and a manifest's `id`, `url` and `path` are gone.
+- A baked atlas must be baked again (`assets.bigAtlas` is `{ data, image }`), and so must one with sheets exported with
+  trimming; a game that moved such a sprite by hand to hide the jump takes that out.
+- Saves are format 11: a save of v0.17.0 or v0.18.0 is refused.
+- An Adobe character stands on its 0,0 in every clip: positions made up by clip come out.
+- `particle.swayFrequencyBuckets`, `decoration.swayDecimation` and `DecorationPool.swayFrequencyBuckets` are gone.
+- Gone from `SpriteSheetRegistry` and `Scene`: the loader's own pieces (`register`, `createBigAtlas`,
+  `prepareAdobeAnimateAssets`…); from the types, `Layer.setStaticBackground` and its sisters, `Layer.ENTITIES` and the
+  like, `Query.bindWorker`, `setWall`'s options.
+- Module-level state of a game's own files now stays in the workers across a scene change: reset it in `create()`, or
+  pass `keepWorkers: false`.
+
+**Measured against v0.18.0**: measure:all on GitHub's machines, 2026-12-14 (running; the table goes here).
+
 - **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
   `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
   4 096 particles and nothing runs on the CPU for them afterwards: the GPU draws each one's numbers from the row, every frame. What a game
@@ -367,6 +402,27 @@ In the next release (since v0.18.0):
   edges 2.2 → 1.8; a flock's physics 4.6 → 4.0; neighbour sums 6.5 → 5.1; entities in a scene without physics 4.0 → 3.7.
 - **The sums of the neighbour aggregates are single precision** (E-613): a centroid can move by up to 0.00006 px and a flock takes
   a slightly different path over time. Who the neighbours are, how many and the nearest are the same.
+- **World decorations are drawn by the GPU, their sway in its shader** (E-203). The particle and pre-render workers no
+  longer walk them every frame: a million planted, 50 000 in view, 28.7 ms of CPU a frame went to 1.5; Misty Field 2.89 to
+  1.43. Every decoration sways every frame, so `particle.swayFrequencyBuckets`, `decoration.swayDecimation` and
+  `DecorationPool.swayFrequencyBuckets`, which thinned the sway out, are gone. Decorations on a custom layer or hanging from
+  an entity are drawn as before.
+- **A character's shadow can start under both boots** (N-492): `shadowCaster.footLength` (px of its frames, 0 to 15; also
+  `ShadowCaster.setFootLength(i, n)`) lays the bottom rows of a character of layers on the floor where they are drawn
+  before its card stands, so the far foot's shadow no longer starts off it. 0 at spawn: nothing changes unless a game
+  sets it. A pose on the ground is not changed.
+- **More than 65 535 entities light and shade each other right** (N-185): the light told entities apart by a 16-bit id, so
+  two of them 65 535 apart skipped each other's shadow and counted each other's height in the self-shadow. Ids now go to
+  about a million. A scene under 65 535 entities draws the same pixels.
+- **A floor that repeats a picture with a transparent edge, and has maps, says so** (N-514): its layer is left out with
+  an error asking for an opaque picture. The atlas trims a transparent edge, so the relief did not line up with the
+  picture, without a word.
+- **Also faster:** decals upload only the part of each tile their stamps changed (E-202; 200 characters blasting: the
+  renderer -16 %); two or more spatial workers balance their rows by measured work (E-586; Boids' slowest spatial worker
+  -14 %); the lamps' map draws a ceiling only for what reaches above a lamp (E-461; -19 % on a GTX 1650, -38 % on a Radeon
+  iGPU, 48 lamps); a sprite whose only change is its tint or alpha sends 8 bytes, not 112 (N-521; the renderer -14 % with
+  half of 300 000 changing); a scene's first frame comes sooner (SST-10, SST-14: -4 to -7 % warm, the layers' scenery
+  built while `preload` and `create` run).
 - **World decorations do not sway while the zoom hides them** (E-645): at `preRender.hideDecorationsAtZoom` and under, where
   none is drawn, the particle worker no longer works out the sway of those that hang from no entity. Zoom back in and a looping one is where it would have been; an
   `impulseSway` goes on from where it was.

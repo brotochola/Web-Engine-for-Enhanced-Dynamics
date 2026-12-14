@@ -120,3 +120,7 @@ These fixes change what a game sees where it relied on the old behaviour:
   `setAsset` takes `layerMask`, not `layerId`. Gone from the types as from the engine: `Layer.setStaticBackground` and
   its sisters, `Layer.ENTITIES` and the like (use `Layer.entities`), `Query.bindWorker`.
 - `npm create weed-game` is gone: a new game starts from [START.md](./START.md).
+- `particle.swayFrequencyBuckets`, `decoration.swayDecimation` and `DecorationPool.swayFrequencyBuckets` are gone: world
+  decorations sway on the GPU, every one every frame. Take them out of the config.
+- Sheets exported with trimming draw each frame where it was in the untrimmed picture: a sprite moved by hand to hide
+  the jump from one frame to the next must lose that offset, and a prebaked atlas must be baked again.
