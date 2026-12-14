@@ -57,7 +57,7 @@
 **Who attaches.**
 
 - **Buenos Aires:**
-  - Tree branches, through `attachDecorations` in `demos/buenosAiresScene/barrioLoader.js`. A mirrored tree has the sign baked into local and scale.
+  - Tree branches, through `attachDecorations` in `demos/buenosAiresScene/barrioLoader.js`. A mirrored tree has the sign baked into local and scale (under this plan the parent's flip reaches its decorations, so the loader stops baking it: step 5).
   - Car halos and beacons in `cars.js`, whose offsets are set every frame.
 - **The procedural tree** (`branch.js`): leaves that grow, change colour and fall.
 - **carScene:** each person's shadow circle.
@@ -88,7 +88,7 @@
    | Header (row 0) | 2 | CLOCK0, CLOCK1 and FADE as today; ATTACH_AT and PARENTS_AT, each region's first texel (u32) |
    | Slots | 2 a slot | As today. For an attached slot, X and Y hold localX and localY, and FLAGS gains ATTACHED (bit 5) and INHERIT (bit 6). |
    | Attach | 1 a slot | Parent entity + 1 (u32), offsetX, offsetY, 0. Read only when ATTACHED is set. |
-   | Parents | 2 an entity | x, y, rotC, rotS; then lift, foot, 0, 0 |
+   | Parents | 2 an entity | x, y, rotC, rotS; then lift, foot, scaleX, scaleY (the parent's drawn scale; a flip is its sign) |
 
    - **GPU cost:** 16 bytes a pool slot and 32 bytes an entity. For 100 000 slots and 20 000 entities that is 2.2 MB.
    - **The offset is kept apart** because it is not turned with the parent: `_decorationWorldXY` adds it after the turn.
@@ -110,7 +110,10 @@
    - **Where:** a parents list per queue buffer, in a new `src/util/parentPoseList.js` modelled on `meshPoseList.js` (N-138: a mesh filled at its sprite's collected pose).
      - It holds a count, then for each parent: entity, key, x, y, rotC, rotS, z and foot.
      - Because it belongs to the queue frame, it holds the poses at which that frame's parent sprites were collected.
-   - **Not carried:** the parent's scale and flip, as today. Buenos Aires' mirrors are baked in at attach time.
+   - **Carried: the parent's scale and flip** (the owner, 2026-12-14: a flipped house keeps its graffiti where it was on
+     the wall). The parent's drawn scale: its SpriteRenderer's scaleX and scaleY, the flip being their sign (1 for a
+     parent without a sprite; an Adobe or LPC parent's own flip bits, as pre-render reads them for its pieces; step 4
+     confirms where each kind keeps it). A scale or flip change sends the parent's row, as a move does.
    - **An inactive parent is not listed,** so its decorations draw nothing (they also despawn with it, design 10).
    - **Zoom:** no list is written while the zoom hides decorations (E-645: decorations hidden by the zoom).
    - **The SAME test.** DX-ONEPATH (one sprite path) marks a frame SAME when it equals the frame two before. That test also compares the parents list.
@@ -128,15 +131,21 @@
    rot = weedDecoSway(p, w, clocks);                       // base facing and sway, as today
    if ((w.w & ATTACHED) != 0u) {
      uvec4 a = /* attach texel */;                         // parent + 1, offsetX, offsetY
-     vec4 q0 = /* parent texel 0 */; vec4 q1 = /* texel 1 */; // x, y, c, s | lift, foot
+     vec4 q0 = /* parent texel 0 */; vec4 q1 = /* texel 1 */; // x, y, c, s | lift, foot, scaleX, scaleY
      bool turn = (w.w & INHERIT) != 0u;
-     vec2 l = p.xy;
+     vec2 l = p.xy * q1.zw;                                // local, scaled and mirrored with the parent
      xy = q0.xy + (turn ? vec2(q0.z*l.x - q0.w*l.y, q0.w*l.x + q0.z*l.y) : l) + uintBitsToFloat(a.yz);
-     if (turn && mode != SWAY_LOOP_SKEW) rot = vec2(q0.z*rot.x - q0.w*rot.y, q0.w*rot.x + q0.z*rot.y);
+     parentScale = q1.zw;                                  // applied to the corner after the decoration's own turn
+     if (turn && mode != SWAY_LOOP_SKEW) parentRot = q0.zw;
      lift = q1.x; foot = q1.y;
    }
+   // corner = rotate(parentRot, parentScale * rotate(rot, corner * decorationScale)): a scene graph's order
    ```
 
+   - **Scale and flip:** the corner is turned by the decoration's own facing (base and sway), then scaled and mirrored
+     by the parent, then turned by the parent: what a child does under a flipped or scaled parent in a scene graph. A world
+     decoration has parentScale 1 and parentRot (1, 0), so its arithmetic does not change.
+     The offset (offsetX, offsetY) stays in world px: not scaled, mirrored or turned, as today.
    - **Shear and skew:** a LOOP_SKEW sway ignores the parent's turn, as the particle worker's pass does. A sheared decoration has INHERIT 0, because `setSkew` clears it (DX-DECOSKEW: skewX and skewY).
    - **Lift:** used where a queue row's lift is used: in the lifted clip, and in `vRenderLift` in the G-buffer programs.
    - **Depth foot:** an attached row whose statics carry a foot code puts its depth on the parent's foot plus that code. This follows `PIECE_DEPTH_FOOT_GLSL`, where a piece layer stands on its root. A row without a code keeps its drawn y, which is today's rule without y-sort.
@@ -146,7 +155,9 @@
 6. **Statics for every slot.** `writeDecorationStatics` accepts any live slot.
    - **Foot code:** for a world decoration, sortOffsetY − offsetY from its drawn y, as today. For an attached one, sortOffsetY from the parent's line, under the same conditions as today (feet and y-sort).
    - **Owner word:** by default the parent + 1, as now (N-273: a house's shadow volume shades its own roofs).
-   - **Face, tint, alpha and texture:** as today; the face stays fixed and does not turn with the parent.
+   - **Face, tint, alpha and texture:** as today. The face does not turn with the parent, but the parent's flip mirrors
+     it (east and west swap under a flip in x), in the shader where the face word is read, so a flip marks nothing;
+     step 5 finds that read and tests it.
 
 7. **What a frame draws, and in what order (Pixi).**
    - **Runs.** From the copy's marks, `DecorationGpuDraw` keeps each parent's attached slots in order of rel = sortOffsetY·128 + innerZ.
@@ -183,7 +194,7 @@
       - `addDecorationAt` stops pushing the decoration a second time.
     - **Despawn** marks the slot (`_retire`). The copy empties the row and the run drops it.
     - **Attach** is a spawn with a parent.
-    - **Detach and reparent** have no API today, and this plan adds none. Afterwards, either would be a setter that writes the column and the table, then marks the slot.
+    - **Detach and reparent:** none (the owner, 2026-12-14): a game despawns the decoration and spawns a new one on the other parent.
     - **Per frame,** an attached decoration itself uploads nothing. Its parent sends 32 bytes when it moves, and its instance word goes in the stream like any drawn row's.
 
 11. **Lighting.** Faces, G-buffer ids and the light read what they read today, from the statics. Decorations cast no shadow; the parent's caster does. Decorations have no `unshaded` setting (DX-GPUBULLETS: bullets drawn as GPU particles; its open API question). Only the source of the pose changes.
@@ -195,7 +206,7 @@
 For the owner's OK:
 
 1. **`Decoration.spawn({ parent })` registers the decoration with its parent,** as `addDecoration` does. Past `decoration.maxAttachedDecorationsPerEntity` it returns -1 with addDecoration's warning, and the decoration despawns with its parent. Today such a decoration draws but is not in the table.
-2. **An attached decoration's `x` and `y` are worked out when read:** the parent's Transform plus the turned local, without the offset, which is what the particle worker wrote. `rotation` is the parent's turn times the base facing, without the sway, the same as a world decoration's `rotation` has read since E-203. The debug tools that read these columns use the same oracle: the line to the parent in `physicsDebugRenderer.js`, and picking in `toolManager.js`.
+2. **An attached decoration's `x` and `y` are worked out when read:** the parent's Transform plus the local scaled and mirrored by the parent, then turned, without the offset (what the particle worker wrote, plus the parent's scale and flip). `rotation` is the parent's turn times the base facing, never with the sway (the owner, 2026-12-14), the same as a world decoration's `rotation` has read since E-203. The debug tools that read these columns use the same oracle: the line to the parent in `physicsDebugRenderer.js`, and picking in `toolManager.js`.
 3. **`impulseSway` after an ended impulse starts a new one,** and `sway` reads false once the impulse has ended (the fix from *Today*).
 4. **A scene with decorations and no sprite entity class.** Today its decorations draw as queue rows; under one path, none would draw. Proposed: the entities' keyed batch is made whenever `maxDecorations > 0`. Step 0 lists any such scene.
 
@@ -319,7 +330,9 @@ GPU time is read with `glFrameRecorder.mjs --gpu-draws` (WebGL) and `webgpuFrame
      - `markDrawn` marks every slot;
      - spawn registers in the table;
      - statics for attached slots;
-     - pre-render stops collecting attached decorations, and the particle worker drops its attached pass.
+       - pre-render stops collecting attached decorations, and the particle worker drops its attached pass;
+     - Buenos Aires' loader attaches a mirrored tree's branches in the tree's own frame (no baked sign), since the
+       tree's flip now reaches them.
      - Custom-layer world decorations stay on the old path for now.
    - **Proof:**
      - `decorationStatics.test.js`: attached rows equal today's emit rows.
@@ -381,14 +394,18 @@ GPU time is read with `glFrameRecorder.mjs --gpu-draws` (WebGL) and `webgpuFrame
 - **GPU memory:** 16 bytes a slot and 32 an entity, even in scenes that never attach (Predator). Step 2 records it.
 - **Threads.** Logic workers write columns while Pixi writes the copy from them, as already happens for world decorations. A torn read is rewritten by the next mark. The runs come from the copy's own marks, never from reading the shared table.
 
-## Open questions for the owner
+## Decided (2026-12-14)
 
-1. Should the parent's scale and flip reach its decorations? Today they do not; proposed: no.
-2. Should `rotation` include the sway when read, for world and attached decorations alike?
-3. Is it acceptable that `Decoration.spawn({ parent })` past the per-entity limit returns -1?
-4. A scene with decorations and no sprite class: is making the entities' keyed batch the right answer?
-5. Detach and reparent setters: not in this plan, and cheap to add after it. Wanted?
-6. Should the attach region be allocated lazily, on the first attach? That would re-point the bound copy, as the animation clip table already does. Only if Predator's memory record calls for it.
+1. **The parent's scale and flip reach its decorations** (the owner left it to the lead, leaning yes: "si le hago flip a
+   una casa q tiene un grafiti, el grafiti tambien se deberia girar para q siga estando en el lugar donde estaba"). As
+   in any scene graph: the local place and the picture are scaled and mirrored with the parent (design 3 and 5).
+2. **`rotation` never includes the sway** (the owner), for world and attached decorations alike.
+3. **`Decoration.spawn({ parent })` past the per-entity limit returns -1** with addDecoration's warning (the lead: the
+   rule `addDecoration` already has).
+4. **A scene with decorations and no sprite class makes the entities' keyed batch** (the lead).
+5. **No detach or reparent** (the owner): despawn and spawn a new one.
+6. **The attach region is allocated with the copy**, and lazily only if step 2's memory record in Predator calls for it
+   (the lead).
 
 ## Order
 
