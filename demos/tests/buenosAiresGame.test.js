@@ -14,6 +14,9 @@ const { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } = await import(
 const { WEAPONS, Cohete } = await import('../buenosAiresGame/armas.js');
 const { Arrojable, Granada, Molotov, Fuego } = await import('../buenosAiresGame/arrojables.js');
 const { allActionsBut } = await import('../img/lpc/fileActions.js');
+const { AutoQuemado, WRECK_SHEETS, wreckOf, crashDamage } = await import('../buenosAiresGame/danos.js');
+const { DanoState } = await import('../buenosAiresGame/vidaAuto.js');
+const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/targets.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
@@ -105,4 +108,17 @@ test('the game turns on bullets, particles (at least four a bullet), flashes and
   // The rest of the demo's light is the demo's.
   assert.equal(lighting.shadows, BuenosAiresScene.config.lighting.shadows);
   assert.equal(BuenosAiresGameScene.config.worldWidth, BuenosAiresScene.config.worldWidth);
+});
+
+test('every car has its health, and a burnt wreck to become', () => {
+  for (const Car of [AutoIAJuego, AutoEstacionadoJuego, AutoJugador]) assert.ok(Car.components.includes(DanoState), Car.name);
+  const game = new Map(BuenosAiresGameScene.entities);
+  assert.ok(game.get(AutoQuemado) > 0);
+  const sheets = BuenosAiresGameScene.assets.spritesheets;
+  for (const name of WRECK_SHEETS) assert.ok(sheets[name], `${name} is loaded`);
+  for (const name of Object.keys(sheets)) {
+    if (/^(hatch|sedan|pickup|suv|taxi|camion|colectivo|policia)/.test(name)) assert.ok(WRECK_SHEETS.includes(wreckOf(name)), name);
+  }
+  assert.equal(crashDamage(50), 0, 'a nudge does nothing');
+  assert.ok(crashDamage(600) > crashDamage(300));
 });

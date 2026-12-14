@@ -69,9 +69,9 @@ export class Arrojable extends GameObject {
     const i = this.index;
     const Kind = this.constructor;
     SpriteRenderer.setSprite(i, 'square');
-    SpriteRenderer.tint[i] = Kind.tint;
-    SpriteRenderer.scaleX[i] = Kind.scaleX;
-    SpriteRenderer.scaleY[i] = Kind.scaleY;
+    this.spriteRenderer.tint = Kind.tint;
+    this.spriteRenderer.scaleX = Kind.scaleX;
+    this.spriteRenderer.scaleY = Kind.scaleY;
     Transform.setZ(i, HAND_HEIGHT);
     ArrojableState.vx[i] = vx;
     ArrojableState.vy[i] = vy;

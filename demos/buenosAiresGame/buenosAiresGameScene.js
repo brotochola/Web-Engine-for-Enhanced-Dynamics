@@ -20,6 +20,8 @@ import { Civil, CIVILIANS, CIVILIAN_ACTIONS } from './civil.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
 import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
 import { Cohete } from './armas.js';
+import { AutoQuemado, WRECK_SHEETS } from './danos.js';
+import { CAR_DIR } from '../buenosAiresScene/carModels.js';
 import { Granada, Molotov, Fuego } from './arrojables.js';
 import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
@@ -39,6 +41,8 @@ const MAX_ZOOM = 5;
 const SHEETS = Object.fromEntries(
   Object.entries(BuenosAiresScene.assets.spritesheets).filter(([name]) => !PEOPLE_SHEETS.includes(name)),
 );
+// The burnt cars a car becomes when it blows up (danos.js).
+for (const name of WRECK_SHEETS) SHEETS[name] = { json: `${CAR_DIR}${name}.json`, png: `${CAR_DIR}${name}.png`, heightMap: `${CAR_DIR}${name}_h.png` };
 /** The people's characters, with only the actions they play. */
 const CIVILIAN_ASSETS = Object.fromEntries(
   CIVILIANS.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(CIVILIAN_ACTIONS) }]),
@@ -107,6 +111,7 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     [Granada, 16],
     [Molotov, 16],
     [Fuego, 24],
+    [AutoQuemado, 64],
   ];
 
   zoomTarget = START_ZOOM;

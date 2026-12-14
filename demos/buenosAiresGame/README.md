@@ -47,6 +47,11 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
   and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and kills whoever
   stands in it. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
   (1 000 particles), a flash and `Box2d.explode`, and the people near it die.
+- Cars get hurt (`danos.js`, `vidaAuto.js`): 25 bullets, crashes by how fast, blasts by how near. Under half their
+  health they smoke, under a quarter they catch fire and burn down on their own (6 % a second) and at 0 they blow up
+  and a burnt wreck (`AutoQuemado`, the pack's `quemado_*`) takes their place: a body a blast can push and turn.
+  Moving, a car leaves dust and exhaust behind it. Every blast hurts by distance and pushes (`Box2d.explode`), so
+  cars set each other off.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -61,6 +66,7 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `effects.js`: the shot, its flash, the blood, the bits each thing throws.
 - `armas.js`: the weapons (`WEAPONS`), `fire`, and the bazooka's rocket (`Cohete`).
 - `arrojables.js`: what is thrown (`Arrojable`, `Granada`, `Molotov`) and the molotov's fire (`Fuego`).
+- `danos.js` and `vidaAuto.js`: the cars' health, smoke, fire, blast and wreck.
 - `explosion.js`: a blast (Big Blast's particles, a flash, Box2D's push, the dead).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).

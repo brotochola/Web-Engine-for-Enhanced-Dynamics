@@ -1,8 +1,10 @@
-// A blast in the barrio (a rocket, a grenade): Big Blast's fire, smoke, dust and clods (bigBlastScene/bigBlast.js), a
-// flash of the engine's light, Box2D's push on every body in reach, and the people near enough dead.
+// A blast in the barrio (a rocket, a grenade, a car): Big Blast's fire, smoke, dust and clods (bigBlastScene/bigBlast.js),
+// a flash of the engine's light, Box2D's push on every body in reach, the people near enough dead, and the cars in
+// reach hurt by how near they are (danos.js).
 
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
-import { PersonaState } from '../buenosAiresScene/town.js';
+import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
+import { damageCar } from './vidaAuto.js';
 import { Civil, DEATH, killCivil } from './civil.js';
 
 const { Box2d, Flash, Grid, GameObject, Transform } = WEED;
@@ -13,6 +15,9 @@ const BLAST_FLASH = Flash.define({ lifespan: 160, color: 0xffa040, radius: 700, 
 /** People die this many fireball radii from the middle; Box2D pushes this many. */
 const KILL_REACH = 2.5;
 const PUSH_REACH = 4;
+/** Cars are hurt this many fireball radii out, the most at the middle (a car at the middle loses CAR_HURT_AT_MIDDLE). */
+const CAR_REACH = 4;
+const CAR_HURT_AT_MIDDLE = 1.1;
 /** Box2D's push: a share of a body's width a px of it (a person at the middle takes about 400 px/s). */
 const IMPULSE_PER_LENGTH = 3000;
 
@@ -20,14 +25,21 @@ const IMPULSE_PER_LENGTH = 3000;
 export function explosion(x, y, radius, particles) {
   bigBlast(x, y, { particles, radius });
   Flash.spawnPreset(BLAST_FLASH, x, y, 20);
-  const reach = radius * KILL_REACH;
-  const near = Grid.getEntitiesInRadius(x, y, reach);
+  const kills = radius * KILL_REACH;
+  const hurtsCars = radius * CAR_REACH;
+  const near = Grid.getEntitiesInRadius(x, y, hurtsCars);
   for (let k = 0; k < near.count; k++) {
     const i = near.entities[k];
-    if (PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
     const dx = Transform.x[i] - x;
     const dy = Transform.y[i] - y;
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
+    if (AutoState.car[i] === 1) {
+      // The car's middle may be off the blast by half its length: it is hurt as if it were that much nearer.
+      const reached = Math.max(0, distance - AutoState.floorHalfLength[i] * 0.5);
+      if (reached < hurtsCars) damageCar(i, CAR_HURT_AT_MIDDLE * (1 - reached / hurtsCars));
+      continue;
+    }
+    if (distance > kills || PersonaState.person[i] !== 1 || !GameObject.is(i, Civil)) continue;
     killCivil(i, (dx / distance) * 400, (dy / distance) * 400, DEATH.PUSHED);
   }
   Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH });

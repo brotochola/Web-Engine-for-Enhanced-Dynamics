@@ -121,9 +121,9 @@ export class Cohete extends GameObject {
   onSpawned({ ux = 1, uy = 0, height = 20, owner = -1 } = {}) {
     const i = this.index;
     SpriteRenderer.setSprite(i, 'square');
-    SpriteRenderer.tint[i] = 0x4a5530;
-    SpriteRenderer.scaleX[i] = 0.7;
-    SpriteRenderer.scaleY[i] = 0.25;
+    this.spriteRenderer.tint = 0x4a5530;
+    this.spriteRenderer.scaleX = 0.7;
+    this.spriteRenderer.scaleY = 0.25;
     Transform.setZ(i, height);
     Collider.setRadius(i, 2);
     RigidBody.setFixedRotation(i, 1);

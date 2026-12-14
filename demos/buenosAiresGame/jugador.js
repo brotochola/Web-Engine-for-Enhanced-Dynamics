@@ -9,10 +9,11 @@
 // The car drives and moves the camera as Car Scene's PlayerCar does (its forces, its controls, its zoom out with speed),
 // and runs people over as Car Scene's people are: fast enough, they die (civil.js's killCivil); slower, they are pushed.
 
-import { Auto } from '../buenosAiresScene/cars.js';
+import { Auto, AutoIA } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
 import { hitCar } from './effects.js';
+import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { Civil, DEATH, killCivil } from './civil.js';
 import { WEAPONS, fire } from './armas.js';
 import { AnimFsm, actionsOf } from './animacion.js';
@@ -264,8 +265,9 @@ export function takeCar(car, footZoom, weapon = 0) {
   const rotation = Math.atan2(Transform.rotS[car], Transform.rotC[car]);
   const vx = RigidBody.vx[car];
   const vy = RigidBody.vy[car];
+  const health = DanoState.health[car];
   if (!GameObject.is(car, Auto) || !GameObject.despawn(car)) return false;
-  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom, weapon });
+  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom, weapon, health });
   return !!taken;
 }
 
@@ -275,11 +277,12 @@ export function takeCar(car, footZoom, weapon = 0) {
  * player is in it.
  */
 export class AutoJugador extends Auto {
-  static components = [...Auto.components, ConduccionState];
+  static components = [...Auto.components, ConduccionState, DanoState];
 
   /** A bullet in a car the player left: sparks and glass, as any car's. */
   static onGotShot(i, damage, hitX, hitY, ownerId) {
     hitCar(hitX, hitY, ownerId);
+    damageCar(i, BULLET_DAMAGE);
   }
 
   onSpawned(config = {}) {
@@ -295,16 +298,21 @@ export class AutoJugador extends Auto {
     this.collider.visualRange = 0;
     this.conduccionState.footZoom = config.footZoom || 2.5;
     this.conduccionState.weapon = config.weapon || 0;
+    DanoState.health[this.index] = config.health ?? 1;
+    DanoState.burning[this.index] = 0;
     if (config.vx || config.vy) {
       this.rigidBody.vx = config.vx || 0;
       this.rigidBody.vy = config.vy || 0;
     }
   }
 
-  tick(dtRatio) {
+  tick(dtRatio, deltaTime) {
     super.tick();
     const index = this.index;
     if (!Transform.active[index]) return;
+    // About to blow up: the player jumps out first.
+    if (AutoState.drives[index] === 1 && DanoState.health[index] < 0.02) this.getOut();
+    if (carDamageTick(index, deltaTime || 16)) return;
     if (AutoState.drives[index] !== 1) {
       this.roll(dtRatio);
       return;
@@ -324,6 +332,20 @@ export class AutoJugador extends Auto {
 
   onCollisionEnter(other) {
     this.runOver(other, true);
+    this.crash(other);
+  }
+
+  /** A crash into anything but a person hurts this car, and the other one if it is a car, by how fast they met. */
+  crash(other) {
+    if (PersonaState.person[other] === 1) return;
+    const index = this.index;
+    const dvx = RigidBody.vx[other] - RigidBody.vx[index];
+    const dvy = RigidBody.vy[other] - RigidBody.vy[index];
+    const damage = crashDamage(Math.sqrt(dvx * dvx + dvy * dvy));
+    if (damage <= 0) return;
+    damageCar(index, damage);
+    // A parked car hears no collisions: it is hurt from here. A driving one hurts itself (AutoIAJuego).
+    if (AutoState.car[other] === 1 && !GameObject.is(other, AutoIA) && !GameObject.is(other, AutoJugador)) damageCar(other, damage);
   }
 
   onCollisionStay(other) {
