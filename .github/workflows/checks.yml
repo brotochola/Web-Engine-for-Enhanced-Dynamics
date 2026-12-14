@@ -1,10 +1,10 @@
 # The checks every pull request and every push to main must pass (docs/internal/CI_MEASURE.md, "The checks"). Two jobs
 # on two VMs, side by side:
 # - suites and types: the node suite, the demos' suite, the types (check:types: the .d.ts, the type tests, the drift
-#   check and the guide's examples). About as long as the node suite.
+#   check and the guide's examples) and the lint (eslint.config.js). About as long as the node suite.
 # - bundle and browser: the bundles built (make_bundle), the node suite's bundle tests, the bundle smokes, and Chromium
 #   drawing with SwiftShader (the VM has no GPU): the scene cycle, the play test and a capture that fails when the
-#   picture is black or empty. About ten minutes.
+#   picture is black or empty. About five minutes.
 # They measure nothing: a red check means the change does not merge.
 name: checks
 on:
@@ -49,6 +49,10 @@ jobs:
       - name: Types
         if: ${{ !cancelled() }}
         run: npm run check:types
+      # The whole repository; an error fails (the engine's rules: scripts/eslint/), a warning does not.
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: npm run lint
 
   browser:
     name: bundle and browser

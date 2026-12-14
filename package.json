@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.18.657",
+  "version": "0.18.658",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -164,6 +164,7 @@
     "verify:terrain-webgpu": "node tests/bench/terrainWebgpuCorrectness.mjs",
     "bake:atlas": "node scripts/bakeBigAtlas.mjs",
     "maps": "node scripts/weedMaps.mjs",
+    "lint": "eslint --quiet .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "premake_bundle": "node scripts/syncVersion.js",
