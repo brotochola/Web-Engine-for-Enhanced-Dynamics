@@ -1,12 +1,17 @@
-# The checks every pull request and every push to main must pass (docs/internal/CI_MEASURE.md, "The checks"): the
-# node suite, the demos' suite and the types (check:types: the .d.ts, the type tests, the drift check and the guide's
-# examples). About as long as the node suite. It measures nothing; no browser.
+# The checks every pull request and every push to main must pass (docs/internal/CI_MEASURE.md, "The checks"). Two jobs
+# on two VMs, side by side:
+# - suites and types: the node suite, the demos' suite, the types (check:types: the .d.ts, the type tests, the drift
+#   check and the guide's examples). About as long as the node suite.
+# - bundle and browser: the bundles built (make_bundle), the node suite's bundle tests, the bundle smokes, and Chromium
+#   drawing with SwiftShader (the VM has no GPU): the scene cycle, the play test and a capture that fails when the
+#   picture is black or empty. About ten minutes.
+# They measure nothing: a red check means the change does not merge.
 name: checks
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'fable/f12*']
   workflow_dispatch:
 
 permissions:
@@ -44,3 +49,51 @@ jobs:
       - name: Types
         if: ${{ !cancelled() }}
         run: npm run check:types
+
+  browser:
+    name: bundle and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.16.0
+      - name: Dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # Playwright's Chromium and the libraries it needs, as ci-measure.yml installs them.
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Bundles
+        id: bundles
+        run: npm run make_bundle
+      - name: Node suite on the bundles
+        if: ${{ !cancelled() && steps.bundles.outcome == 'success' }}
+        run: npm run test:node:bundle
+      # smokeBundleEmbed, smokeBundleBrowser (every bundle draws, its exports, the file mode when built, decorations,
+      # messages, the module forms a game's files use) and smokeNewGame (docs/guide/START.md walked, as a reader does).
+      - name: Bundle smokes
+        if: ${{ !cancelled() && steps.bundles.outcome == 'success' }}
+        run: npm run test:bundle
+      - name: Scene cycle
+        if: ${{ !cancelled() }}
+        run: node tests/bench/sceneCycleSmoke.mjs --software-gl
+      - name: Play
+        if: ${{ !cancelled() }}
+        run: node tests/bench/predatorPlaySmoke.mjs --software-gl
+      # Two of the paths a game can pick for one job (DX-DUALPATH: the sprites packed by Pixi or by pre-render) draw the
+      # same picture, byte for byte, and neither is black or empty.
+      - name: Capture
+        if: ${{ !cancelled() }}
+        run: >-
+          node tests/bench/compareCaptures.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js
+          --scene-export DxCaptureScene --channel chromium --headless --software-gl --chrome-arg --mute-audio
+          --query ysort=1 --query-b pack=preRender --min-drawn 10000
