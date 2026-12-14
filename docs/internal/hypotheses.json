@@ -31007,10 +31007,12 @@
       "next": "A Node test that runs a scene cycle in the real workers and compares each module's statics and exported state with a fresh realm, with an explicit allow-list of what survives on purpose (presets); then onSceneReset(fn) beside each state, the central list gone. Proof: drop one reset and the test fails."
     },
     {
-      "status": "running",
+      "status": "parked",
       "date": "2026-12-14",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2819"
+      ],
       "result": "",
       "id": "N-667",
       "kind": "bug-risk",
@@ -57036,6 +57038,21 @@
       "title": "The fix's GPU cost: the second place mark is about 1 ms a frame in Predator (GTX 1650, WebGL)",
       "verdict": "mixed",
       "text": "The GPU cost of N-665's fix (the place mark drawn a second time into the unshaded target, and the target's depth), measured 2026-12-14 with glFrameRecorder --gpu-draws (a timer query per draw), before = 3fb37c29's src (the test scene, no fix), after = main 2958802c.\n\nTest scene (unshadedParticleDepthScene ?tracers=1, 8 blocks, lit): Radeon iGPU (Playwright's Chromium, WebGL): the unshaded target's clear 0.006 -> 0.041 ms, its draws 0.026 ms (2) -> 0.089 ms (4: the mark's 2 added); about +0.1 ms a frame, inside the frame's noise (GPU 1.16 -> 1.12 ms). GTX 1650 (installed Chrome, WebGL on D3D11): the GPU swings between 360 and 1 380 MHz in this light scene; the mark reads 0.03-0.1 ms, not separable.\n\nPredator (?hour=14, day, lit, 1280x720 page, 1920x1080 targets): GTX 1650, WebGL, about 800 MHz: the mark drawn into the unshaded target (prog of the place mark, 4 draws over the two vertex sources, ~4 800 instances a frame: the whole crowd) costs 1.04 and 1.08 ms a frame in the two after-runs; the unshaded target's draws 0.33 ms (before, 4 draws) -> 1.34-1.38 ms (after, 5 draws); the GPU frame 4.79-5.29 ms before, 5.36-5.48 ms after. The mark already drawn on the canvas costs about the same (1.07 ms): the mark costs what drawing the crowd costs. Not measured on WebGPU or the Radeon in Predator.\n\nVerdict: the fix works (captures in the test scene) but costs about 1 ms of GPU a frame in Predator while bullets fly, a fifth of its GPU frame on the GTX 1650 at those clocks. Superseded by N-670: draw the unshaded particles once, on the canvas after the lighting's composite, against the canvas's depth (the mark is there already); the same picture by the composite's own formula, no second mark, no depth on the unshaded target."
+    },
+    {
+      "id": "R-2819",
+      "date": "2026-12-14",
+      "time": "17:49",
+      "timeFrom": "recorded",
+      "title": "Stopped for decals on the GPU: the blink confirmed (33 % of 400 000 drops at 30 Hz), the watermark fixed it on fable/f6, not merged",
+      "verdict": "parked",
+      "text": "Stopped by the owner on 2026-12-14 before its measurement and merge: decals move entirely to the GPU (DX-GPUDECALS), where a particle is stamped on the frame it lands and no hold exists. The work stays on branch fable/f6 (not merged), and its probe is the tool that will prove the GPU path never blinks.\n\nThe blink is real (the review's suspicion, confirmed). stampHoldProbe (ff261c8c, d4f23a4d on fable/f6: the real particle worker, decal upload and particle batch in Node; a blink is a frame after a landing that shows neither the particle nor its stain), one drop in 8 followed, on main's 16-frame hold:\n- 200 000 drops, worker and renderer at 60 Hz: none.\n- 200 000 drops at 30/30 Hz: 7 to 19 of 25 000 (0.03-0.08 %), 1-2 frames.\n- 400 000 drops at 60/60 Hz: 39 of 50 000 (0.08 %), up to 3 frames.\n- 400 000 drops at 30/30 Hz: 16 732 of 50 000 (33 %), up to 17 frames (567 ms).\n- 200 000 drops, particle worker at 20 Hz: 3 227 of 25 000 (13 %), up to 19 frames; at 7.5 Hz (20 000 drops): 718 of 2 500 (29 %), up to 26 frames.\n\nThe watermark (50b3ede1 on fable/f6): the particle worker publishes per ring the calls it has read and the tick through which every landing it read is stamped; the renderer takes them when a sweep of decal tile uploads begins and uses them when it ends, as the uniform uStamped; both shaders hold a landed particle until then, bounded by 60 frames. The probe on it: 0 gone before their stains in every case above (held 4.5 frames on average at 60/60, 7.6 at 30/30, 17.4 for 400 000 at 30/30); drawn over its own stain 3.3 frames on average at 60 Hz where it was 14.8; a burst read over more than 60 frames still loses some (500 000 at 30/30: 0.4 %). Films of a burst landing, old against new, agreed on the GTX 1650 and the Radeon, WebGL and WebGPU. Not done: the STEP_MS pairs, the full suites, the merge.\n\nVerdict: parked; the hold goes away with DX-GPUDECALS.",
+      "commits": [
+        "ff261c8c",
+        "d4f23a4d",
+        "50b3ede1",
+        "869aaadb"
+      ]
     }
   ],
   "leads": [
