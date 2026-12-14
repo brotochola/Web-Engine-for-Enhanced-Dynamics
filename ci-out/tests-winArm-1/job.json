@@ -1,0 +1,21 @@
+{
+ "id": "tests-winArm-1",
+ "task": "tests",
+ "args": {},
+ "machineKey": "winArm",
+ "machine": {
+  "platform": "win32",
+  "arch": "arm64",
+  "release": "10.0.26200",
+  "cpu": "Cobalt 100",
+  "threads": 4,
+  "memoryGB": 16,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "win11-vs2026-arm64 20261207.238.1",
+  "sha": "a978f8196d2a0fa1745c0a1fafaa1d2ec82c9089"
+ },
+ "started": "2026-12-14T04:25:43.361Z",
+ "status": 0,
+ "minutes": 2.9
+}

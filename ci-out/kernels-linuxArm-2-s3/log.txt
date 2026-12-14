@@ -1,0 +1,37 @@
+1.4 min  astar 4 rates, 34.1 s
+1.5 min  attachedSway 3 rates, 7 s
+1.8 min  audioSlot 6 rates, 13.7 s
+2.1 min  bodyForceCall 18 rates, 18.2 s
+2.2 min  colliderFixtureBounds 2 rates, 4.5 s
+2.6 min  compoundSolid 5 rates, 26.3 s
+2.8 min  decal 5 rates, 9.1 s
+2.9 min  decorationCollect 3 rates, 9.6 s
+3.0 min  decorationSwayWasm wasm-f32x4 1 rates, 6.2 s
+4.6 min  easeDispatch 15 rates, 91.1 s
+5.5 min  fsmTickAll 12 rates, 54.9 s
+5.6 min  glowSplit 12 rates, 4.7 s
+5.7 min  gpuQueuePack 3 rates, 10.1 s
+6.0 min  layerCollect 2 rates, 17.3 s
+6.3 min  liquidFunComputeDepth 1 rates, 19 s
+6.3 min  liquidFunReactive 0 rates, 1.2 s
+6.4 min  logicBlockRange 2 rates, 1.2 s
+6.4 min  mouseRead 1 rates, 1.7 s
+6.5 min  neighborAccess 3 rates, 6 s
+6.6 min  painterRadixWasm simd_inplace 5 rates, 7.1 s
+6.7 min  physicsImportCalls 1 rates, 2.3 s
+6.7 min  preRenderEmitWasm 1 rates, 5.4 s
+6.8 min  prismaticJoint 1 rates, 1.9 s
+6.8 min  replacePolygons 1 rates, 2.3 s
+7.2 min  sortPrefix 18 rates, 21.8 s
+7.4 min  spatial 2 rates, 11 s
+7.7 min  spawnSoA 3 rates, 19.2 s
+7.8 min  tileMap 6 rates, 3.4 s
+7.8 min  tweenPool 2 rates, 3.2 s
+9.0 min  wallRow 6 rates, 72 s
+9.1 min  bulletTickWasm wasm_lean FAILED a: exit 1: SyntaxError: The requested module '../../src/util/wasmMemoryMap.js' does not provide an export named 'RAY_TABLE_BYTES' || as it was at a: b: exit 1: 
+9.3 min  rayLosCrowd 2 rates, 14 s (the kernel of a)
+9.3 min  setAnimation FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/packedFrame.js' impo
+9.3 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+9.5 min  spatialWorker 1 rates, 11.5 s (the kernel of a)
+9.5 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 36 comparisons ran

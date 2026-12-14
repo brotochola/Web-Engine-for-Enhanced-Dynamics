@@ -1,0 +1,28 @@
+{
+ "id": "scenes-bundle-linux-3",
+ "task": "sceneAb",
+ "args": {
+  "a": "8c4ee4f59d25afba0716335c925d1115dfda3e8a",
+  "b": "28996676679553e4d0ca3ad458c8eb6bfb9cda20",
+  "pairs": 3,
+  "bundle": "weed.prod.bundle.esm.min.js"
+ },
+ "machineKey": "linux",
+ "machine": {
+  "platform": "linux",
+  "arch": "x64",
+  "release": "7.0.0-1018-aws",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "threads": 4,
+  "memoryGB": 15.3,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24 20261129.29.1",
+  "sha": "a978f8196d2a0fa1745c0a1fafaa1d2ec82c9089",
+  "threadsPerCore": 2,
+  "caches": "L1d 96 KiB (2 instances), L2 4 MiB (2 instances), L3 480 MiB (1 instance)"
+ },
+ "started": "2026-12-14T04:31:41.497Z",
+ "status": 1,
+ "minutes": 0
+}

@@ -1,0 +1,36 @@
+chromium 151.0.7922.34 {"isolated":true,"threads":4,"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36","webgl":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)","maxTextureSize":8192,"timerQuery":false,"webgpu":"google / swiftshader","webgpuFallback":true,"webgpuTimestamps":true,"sharedIdentity":{"mainStable":true,"sameObject":true,"viewSameObject":true,"bufferStable":true,"aliased":true,"sabIsView":true,"plainSabSame":true},"bitmapAlpha":{"pngDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"pngPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"pngNone":{"unpackOn":"255,128","unpackOff":"255,128"},"canvasDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataNone":{"unpackOn":"255,128","unpackOff":"255,128"},"transferred":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasItself":{"unpackOn":"128,128","unpackOff":"255,128"}}}
+ok   bichosScene                    boot 4672 ms  fps {"spatial0":60.5,"spatial1":60.2,"physics":60.7,"renderer":2.2,"particle":60.2,"logic0":60.2,"preRender":2.5}
+ok   ballsScene                     boot 2782 ms  fps {"spatial0":60.2,"physics":59.7,"renderer":20,"particle":60.2,"logic0":60.2,"preRender":20.2}
+ok   buenosAiresScene               boot 5083 ms  fps {"spatial0":60.4,"physics":59.9,"renderer":0.5,"particle":60.4,"logic0":60.2,"logic1":60.7,"preRender":1}
+ok   boidsScene                     boot 4882 ms  fps {"spatial0":57.9,"spatial1":57.9,"physics":60.1,"renderer":23,"particle":60.1,"logic0":52.4,"logic1":60.1,"logic2":60.1,"logic3":60.1,"preRender":23}
+ok   bunnyMarkScene                 boot 2250 ms  fps {"renderer":0.2,"particle":60,"logic0":60.2,"preRender":0.5}
+ok   carScene                       boot 7429 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":18,"particle":59.9,"logic0":59.9,"preRender":18.2}
+ok   customWorkerScene              boot 2755 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":57.9,"particle":59.9,"logic0":59.9,"logic1":59.9,"preRender":57.9}
+ok   destructibleTerrainScene       boot 3072 ms  fps {"spatial0":60,"physics":60,"renderer":0,"particle":60,"logic0":60,"logic1":60,"preRender":58.5}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x2)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:46267/src/vendor/pixi.min.js:
+ok   gearChainScene                 boot 1979 ms  fps {"physics":60,"renderer":0,"particle":60,"logic0":60,"preRender":58.2}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (491520) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:46267/src/vendor/pixi.min
+       [page error] OperationError: A valid external Instance reference no longer exists. (x2)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (163840) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:46267/src/vendor/pixi.min
+ok   headlightsScene                boot 2025 ms  fps {"spatial0":59.4,"physics":59.4,"renderer":1.7,"particle":59.4,"logic0":59.4,"preRender":2.2}
+ok   liquidFunDemoScene             boot 1938 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":15,"particle":60.2,"logic0":60.2,"preRender":15.2}
+ok   lightBenchScene                boot 3555 ms  fps {"spatial0":57.3,"physics":57.3,"renderer":1.7,"particle":57.3,"logic0":57.3,"preRender":2}
+ok   lpcBlastScene                  boot 3058 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":1.2,"particle":59.9,"logic0":59.9,"preRender":1.2}
+ok   lpcCrowdScene                  boot 2052 ms  fps {"spatial0":60,"physics":60,"renderer":16.7,"particle":60,"logic0":60,"preRender":16.7}
+ok   mamushkaDigScene               boot 2165 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":6,"particle":59.9,"logic0":59.9,"preRender":6.2}
+ok   mistyFieldScene                boot 2957 ms  fps {"spatial0":59.9,"renderer":0.7,"particle":59.9,"logic0":59.9,"preRender":1}
+ok   parentTreeScene                boot 1856 ms  fps {"physics":60.1,"renderer":15.7,"particle":60.1,"logic0":60.1,"preRender":16}
+ok   planetScene                    boot 1894 ms  fps {"spatial0":60.1,"renderer":10.5,"particle":60.1,"logic0":60.1,"preRender":10.7}
+ok   platformerGameScene            boot 1991 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":2.7,"particle":59.9,"logic0":59.9,"preRender":2.7}
+ok   predatorLpcScene               boot 4334 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":0.7,"particle":60.2,"logic0":60.2,"logic1":60.2,"preRender":1}
+ok   sunStreetScene                 boot 2458 ms  fps {"spatial0":60,"physics":60,"renderer":1,"particle":60,"logic0":60,"preRender":1.2}
+ok   waterAndBoxesScene             boot 2347 ms  fps {"spatial0":59.9,"spatial1":59.9,"physics":59.9,"renderer":8,"particle":59.9,"logic0":59.9,"preRender":8}
+ok   ySortOverlayScene              boot 1719 ms  fps {"renderer":6,"particle":60,"logic0":60,"preRender":12}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x26)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at as.createGPUBuffer (http://127.0.0.1:46267/src/vendor/pixi.min.js:
+23 of 23 booted

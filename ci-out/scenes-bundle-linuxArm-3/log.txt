@@ -1,0 +1,12 @@
+Preparing worktree (detached HEAD 8c4ee4f)
+Updating files:  99% (3297/3326)Updating files: 100% (3326/3326)Updating files: 100% (3326/3326), done.
+Preparing worktree (detached HEAD 2899667)
+file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:109
+        throw new Error(`sceneAb: ${side.sha.slice(0, 8)} has no dist/${args.bundle} and npm has no ${version}`);
+              ^
+
+Error: sceneAb: 28996676 has no dist/weed.prod.bundle.esm.min.js and npm has no 0.18.592
+    at main (file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:109:15)
+    at file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:153:29
+
+Node.js v22.16.0

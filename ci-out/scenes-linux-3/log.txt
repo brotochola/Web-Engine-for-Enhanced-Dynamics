@@ -1,0 +1,12 @@
+Preparing worktree (detached HEAD 8c4ee4f)
+Updating files:  76% (2528/3326)Updating files:  77% (2562/3326)Updating files:  78% (2595/3326)Updating files:  79% (2628/3326)Updating files:  80% (2661/3326)Updating files:  81% (2695/3326)Updating files:  82% (2728/3326)Updating files:  83% (2761/3326)Updating files:  84% (2794/3326)Updating files:  85% (2828/3326)Updating files:  86% (2861/3326)Updating files:  87% (2894/3326)Updating files:  88% (2927/3326)Updating files:  89% (2961/3326)Updating files:  90% (2994/3326)Updating files:  91% (3027/3326)Updating files:  92% (3060/3326)Updating files:  93% (3094/3326)Updating files:  94% (3127/3326)Updating files:  95% (3160/3326)Updating files:  96% (3193/3326)Updating files:  97% (3227/3326)Updating files:  98% (3260/3326)Updating files:  99% (3293/3326)Updating files: 100% (3326/3326)Updating files: 100% (3326/3326), done.
+Preparing worktree (detached HEAD 2899667)
+1.7 min  bunnyMark  logic 0.46>0.44  renderer 0.93>0.83  particle 0.01>0.01  preRender 0.96>0.33
+3.4 min  predator  logic 0.43>0.25  spatial 1.23>1.22  physics 1.03>0.96  renderer 0.66>0.61  particle 0.19>0.04  preRender 0.81>0.75
+5.2 min  predatorCrowd  logic 5.17>1.37  spatial 9.86>9.28  physics 10.45>9.30  renderer 5.15>2.29  particle 1.00>0.07  preRender 8.21>5.84
+7.0 min  boids  logic 0.22>0.23  spatial 3.41>3.18  physics 3.09>2.79  renderer 0.56>0.57  particle 0.01>0.01  preRender 1.47>1.06
+8.6 min  balls  logic 0.15>0.15  spatial 0.43>0.45  physics 4.68>4.65  renderer 0.28>0.24  particle 0.01>0.01  preRender 0.36>0.23
+10.4 min  littleCity  logic 1.96>1.92  spatial 3.14>2.94  physics 3.14>3.12  renderer 0.42>0.39  particle 0.07>0.02  preRender 0.33>0.19
+12.0 min  particleEmit  logic 0.36>0.03  spatial 0.01>0.01  physics 0.04>0.03  renderer 1.58>0.23  particle 0.92>0.01  preRender 1.76>0.06
+13.7 min  decals  logic 0.14>0.14  spatial 0.01>0.02  physics 0.03>0.04  renderer 0.82>0.71  particle 1.17>1.19  preRender 0.05>0.06
+15.4 min  ray  logic 2.07>1.62  spatial 0.02>0.02  physics 0.05>0.04  renderer 0.13>0.13  particle 0.01>0.01  preRender 0.11>0.10

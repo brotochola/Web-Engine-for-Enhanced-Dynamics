@@ -1,0 +1,37 @@
+0.8 min  accessorTables 3 rates, 2.3 s
+0.8 min  audioMixer 4 rates, 2.6 s
+1.1 min  bodyAccelerations 1 rates, 18 s
+1.4 min  bodyStep 0 rates, 17.6 s
+1.5 min  clearShapes 1 rates, 2.8 s
+1.6 min  componentField 2 rates, 8.4 s
+1.7 min  computePoseSnapshot 2 rates, 4.3 s
+1.9 min  decalStampWasm 1 rates, 13.7 s
+2.0 min  despawnBatch 3 rates, 5.6 s
+2.1 min  entityInstanceBoot 2 rates, 5.8 s
+2.3 min  gameObjectAccess 2 rates, 13.5 s
+2.4 min  gpuPackKeyedCrossCore 1 rates, 1.2 s
+9.6 min  keyboardInput 3 rates, 434.6 s
+10.6 min  liquidFunBodyCouple 0 rates, 62.2 s
+11.5 min  liquidFunOverlapSubstep 0 rates, 53.7 s
+11.6 min  liquidFunSparseStep 0 rates, 3.5 s
+11.8 min  meshCornersWasm wasm 1 rates, 10.6 s
+11.9 min  navFlowfieldWasm 2 rates, 9.4 s
+12.0 min  opaqueKeyedRows 6 rates, 5.4 s
+12.3 min  particleEase 12 rates, 14.4 s
+13.6 min  preRenderCollectWasm wasm 16 rates, 82.1 s
+13.9 min  preRenderPersistWasm wasm 2 rates, 14.5 s
+14.0 min  querySnapshotRead 2 rates, 4.9 s
+14.2 min  rayVsBox2d 4 rates, 15 s
+14.6 min  skipWork 6 rates, 14.5 s
+15.9 min  tickAllInterval 18 rates, 76 s
+15.9 min  timeScale 1 rates, 1.4 s
+16.1 min  visibilitySweepWasm 2 rates, 11.1 s
+16.2 min  atlasPack FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\atlasPlacement.js' imported from 
+16.2 min  decorationSway FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/util/decorationSway.js' does not provide an export named 'bucketFromSwayF
+16.2 min  saveRestore FAILED a: exit 1:         throw new TypeError( || as it was at a: b: exit 1:     if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GP
+16.2 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+16.5 min  spatialGatherWasm ordered 1 rates, 15.8 s (the kernel of a)
+16.7 min  spatialPublishWasm 2 rates, 13.5 s (the kernel of a)
+16.7 min  spawnOptions 1 rates, 3 s (the kernel of a)
+16.7 min  spriteNameRead FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+31 of 36 comparisons ran

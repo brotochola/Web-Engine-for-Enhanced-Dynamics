@@ -1,0 +1,37 @@
+2.0 min  astar 4 rates, 43.3 s
+2.2 min  attachedSway 3 rates, 9 s
+2.5 min  audioSlot 6 rates, 19.6 s
+2.8 min  bodyForceCall 18 rates, 16.1 s
+2.9 min  colliderFixtureBounds 2 rates, 5.2 s
+3.5 min  compoundSolid 5 rates, 36.4 s
+3.8 min  decal 5 rates, 14.6 s
+3.9 min  decorationCollect 3 rates, 9.4 s
+4.2 min  decorationSwayWasm wasm-f32x4 1 rates, 13.9 s
+6.4 min  easeDispatch 15 rates, 130.6 s
+7.3 min  fsmTickAll 12 rates, 55.6 s
+7.4 min  glowSplit 12 rates, 6 s
+7.6 min  gpuQueuePack 3 rates, 11.9 s
+8.0 min  layerCollect 2 rates, 22.2 s
+8.3 min  liquidFunComputeDepth 1 rates, 19.7 s
+8.3 min  liquidFunReactive 0 rates, 1.8 s
+8.3 min  logicBlockRange 2 rates, 1.9 s
+8.4 min  mouseRead 1 rates, 2.5 s
+8.5 min  neighborAccess 3 rates, 6.2 s
+8.7 min  painterRadixWasm simd_inplace 5 rates, 14.6 s
+8.8 min  physicsImportCalls 1 rates, 3.2 s
+9.0 min  preRenderEmitWasm 1 rates, 13.2 s
+9.0 min  prismaticJoint 1 rates, 2.7 s
+9.1 min  replacePolygons 1 rates, 3.4 s
+9.5 min  sortPrefix 18 rates, 23.7 s
+9.8 min  spatial 2 rates, 14.6 s
+10.2 min  spawnSoA 3 rates, 23.5 s
+10.3 min  tileMap 6 rates, 4.4 s
+10.3 min  tweenPool 2 rates, 4.2 s
+11.9 min  wallRow 6 rates, 94.1 s
+12.0 min  bulletTickWasm wasm_lean FAILED a: exit 1: SyntaxError: The requested module '../../src/util/wasmMemoryMap.js' does not provide an export named 'RAY_TABLE_BYTES' || as it was at a: b: exit 1: 
+12.2 min  rayLosCrowd 2 rates, 15.2 s (the kernel of a)
+12.2 min  setAnimation FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+12.2 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+12.5 min  spatialWorker 1 rates, 15.1 s (the kernel of a)
+12.5 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 36 comparisons ran

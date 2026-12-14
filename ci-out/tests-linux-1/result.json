@@ -1,0 +1,41 @@
+{
+ "kind": "tests",
+ "suites": {
+  "node": {
+   "status": [
+    0,
+    1,
+    0
+   ],
+   "seconds": 134.1,
+   "files": 898,
+   "tests": 4868,
+   "pass": 4863,
+   "fail": 1,
+   "skipped": 4,
+   "cancelled": 0,
+   "failed": [
+    {
+     "name": "no logic frame within the budget turns the waits off for 120 steps",
+     "where": "/home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/node/physicsChainWait.test.js:94:1",
+     "error": "one bounded wait counted\n    \n    1 !== 2",
+     "expected": "2",
+     "actual": "1"
+    }
+   ]
+  },
+  "demos": {
+   "status": [
+    0
+   ],
+   "seconds": 6.9,
+   "files": 43,
+   "tests": 225,
+   "pass": 225,
+   "fail": 0,
+   "skipped": 0,
+   "cancelled": 0,
+   "failed": []
+  }
+ }
+}

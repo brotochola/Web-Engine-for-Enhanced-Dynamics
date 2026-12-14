@@ -1,0 +1,12 @@
+Preparing worktree (detached HEAD 8c4ee4f)
+Updating files:  73% (2453/3326)Updating files:  74% (2462/3326)Updating files:  75% (2495/3326)Updating files:  76% (2528/3326)Updating files:  77% (2562/3326)Updating files:  78% (2595/3326)Updating files:  79% (2628/3326)Updating files:  80% (2661/3326)Updating files:  81% (2695/3326)Updating files:  82% (2728/3326)Updating files:  83% (2761/3326)Updating files:  84% (2794/3326)Updating files:  85% (2828/3326)Updating files:  86% (2861/3326)Updating files:  87% (2894/3326)Updating files:  88% (2927/3326)Updating files:  89% (2961/3326)Updating files:  90% (2994/3326)Updating files:  91% (3027/3326)Updating files:  92% (3060/3326)Updating files:  93% (3094/3326)Updating files:  94% (3127/3326)Updating files:  95% (3160/3326)Updating files:  96% (3193/3326)Updating files:  97% (3227/3326)Updating files:  98% (3260/3326)Updating files:  99% (3293/3326)Updating files: 100% (3326/3326)Updating files: 100% (3326/3326), done.
+Preparing worktree (detached HEAD 2899667)
+file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:109
+        throw new Error(`sceneAb: ${side.sha.slice(0, 8)} has no dist/${args.bundle} and npm has no ${version}`);
+              ^
+
+Error: sceneAb: 28996676 has no dist/weed.prod.bundle.esm.min.js and npm has no 0.18.592
+    at main (file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:109:15)
+    at file:///home/runner/work/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/sceneAb.mjs:153:29
+
+Node.js v22.16.0

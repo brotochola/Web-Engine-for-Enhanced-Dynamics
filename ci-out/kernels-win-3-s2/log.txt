@@ -1,0 +1,37 @@
+1.4 min  angularSweep 5 rates, 8 s
+1.5 min  attachedDecorationScan 2 rates, 6 s
+2.0 min  bodyDirtyFlush 6 rates, 24.9 s
+2.2 min  colliderFillPack 9 rates, 15 s
+2.3 min  componentGetter 2 rates, 4.7 s
+2.4 min  contacts 2 rates, 8 s
+3.0 min  decorationChange 8 rates, 32.9 s
+4.2 min  decorationSway 6 rates, 70.7 s
+4.3 min  fl4Head 4 rates, 10.2 s
+6.4 min  gpuPackKeyed 1 rates, 1.7 s
+6.4 min  liquidFunCapturePairs 1 rates, 1.7 s
+6.8 min  liquidFunPassProfile 16 rates, 21.3 s
+6.9 min  liquidFunStrictContact 0 rates, 5 s
+7.1 min  messageRing 5 rates, 12.6 s
+7.1 min  navGrid 1 rates, 3.2 s
+7.3 min  painterRadix 3 rates, 10.8 s
+7.6 min  preRenderEmitAdobe wasm 1 rates, 17.7 s
+7.9 min  preRenderPersistWasm keyed 1 rates, 18.7 s
+8.1 min  querySystem 4 rates, 8.8 s
+8.1 min  sceneryCam 2 rates, 2 s
+8.8 min  shadowStamp 6 rates, 41.7 s
+9.2 min  solidSegmentsWasm shipped 1 rates, 23 s
+9.5 min  spawnPath 6 rates, 9.1 s
+9.6 min  staticFlowfieldSample 1 rates, 2.2 s
+9.7 min  tickLoop 2 rates, 7.2 s
+9.7 min  treiber 2 rates, 3.6 s
+13.0 min  waitSpinNotify 36 rates, 192.8 s
+13.0 min  audioPanel FAILED a: exit 1: TypeError: SoundManager._playAsset is not a function || as it was at a: b: exit 1:     throw new Error(`panel rows idle ${idle._voiceRows.length} pla
+13.0 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+13.0 min  directionalSprite FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+15.0 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+15.1 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+15.1 min  particleShot FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+15.2 min  rebuildOwnedRows 3 rates, 9.5 s (the kernel of a)
+16.2 min  spatialGridMovers auto 5 rates, 61.8 s (the kernel of a)
+16.5 min  spatialRebuildWasm 1 rates, 17.5 s (the kernel of a)
+30 of 36 comparisons ran
