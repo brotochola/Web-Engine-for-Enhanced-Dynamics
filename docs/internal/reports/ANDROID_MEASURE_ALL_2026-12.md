@@ -24,7 +24,7 @@ run as a pipeline, so the frame is the slowest stage's, about 17-22 ms. At 60 Hz
 waits for the next, which makes 30 fps. On the 90 Hz panel a frame can reach the screen on any 11.1 ms refresh, so less is
 lost waiting.
 
-**2. The CPU is the limit at the default crowd, and the GPU is close behind.**
+**2. The CPU is the limit at the default crowd; on WebGL the GPU has room to spare.**
 - Free-running, Chrome's page process uses 3.4-3.6 cores. The 2 big cores are 89-90 % busy, and both clusters sit at
   their top clock three quarters of the time (R-2798).
 - Each worker's CPU time, in ms per second (the Linux scheduler's count):
@@ -49,8 +49,13 @@ lost waiting.
   times slower than on GitHub's Linux ARM machines, and 10-21 times in predatorCrowd (R-2779). The difference is the small
   cores, eleven threads sharing eight, and memory shared with the GPU: a phone's budget is set by those, not by a
   kernel's speed.
-- **The GPU frame is 23.7 ms** (WebGPU pass timestamps, R-2790). The canvas's sprites take 9.3 ms of it, the tilemap 2.2,
-  and the lamp atlas's clear 1.9. Writing a 4096 x 2048 target back to memory costs that much on a tiler.
+- **The GPU frame is 23.7 ms on WebGPU** (pass timestamps, R-2790). The canvas's sprites take 9.3 ms of it, the tilemap
+  2.2, and the lamp atlas's clear 1.9 every 2nd frame. Writing a 4096 x 2048 target back to memory costs that much on a
+  tiler.
+- **On WebGL the GPU is busy under half the time, at a low clock** (the Adreno's own counters through Snapdragon Profiler,
+  no root, R-2806): 45 % busy at a 390 MHz mean, 7.6 M GPU cycles a frame. WebGPU spends 2.5 times that (18.9 M, 70 %
+  busy at 584 MHz) for fewer frames. Predator reads 140-170 MB a frame and its shaders wait on texture fetches 17 % of the
+  time.
 - Predator turns from GPU-bound to CPU-bound between crowd 0.8 and 1.5 (R-2792). Its default crowd sits where both limits
   meet.
 
@@ -135,8 +140,10 @@ to 0.25 on both backends, at the same watts (R-2795). The work is the world's, n
 
 ## Still unmeasured, and why
 
-- **The GPU's clock and busy share:** Android refuses the Adreno's trace events without root, and `/sys/class/kgsl` is
-  closed to adb's shell (R-2798). WebGPU's pass timestamps give the GPU's own time instead.
+- **The GPU's clock and busy share: measured since, without root** (R-2806). Android refuses the Adreno's trace events
+  and `/sys/class/kgsl` to adb's shell (R-2798), but `/dev/kgsl-3d0` is open to it, and Qualcomm's Snapdragon Profiler
+  reads the GPU's counters through it (realtime mode; the owner picks the metrics in its window, its data is a SQLite
+  file). The GPU's per-draw times still need WebGPU's pass timestamps.
 - **Chrome's own events in the system trace:** they need the phone's Chrome flag "Enable Perfetto system tracing", the
   owner's setting.
 - **Repeated deopts** (not "never optimized", which R-2797 rules out): they need `--trace-deopt`, a Chrome command-line
@@ -164,11 +171,13 @@ Each line says what was measured, what it would change, and whether it touches t
    one sized to the lamps in view, on tiled GPUs.
 6. **E-502 (the opaque pass on tiled GPUs).** The rule that turns it off on tiled GPUs is wrong for WebGL on the Adreno:
    the pass doubles bunnyMark's frames there (R-2785). From 0.5 to 3 screens of cover it never lost a drawn frame, and it
-   costs the renderer about 0.6 ms of CPU a frame (R-2789). On WebGPU it buys nothing. The GPU-side break-even needs the
-   Adreno's job times, which Android refuses without root (R-2798). The change is held for this plan.
+   costs the renderer about 0.6 ms of CPU a frame (R-2789). On WebGPU it buys nothing. The Adreno's counters (R-2806): it
+   cuts bunnyMark's GPU cycles a frame 5.8 times, and costs Predator nothing on the GPU (7.4 M against 7.6 M cycles, the
+   same memory traffic). The change is held for this plan.
 7. **CPU work that every device pays:** spatial's gather and publish (0.4 of a core here), pre-render's
    collect_sprites_aloft, logic's directions. These are the engine's usual CPU lane, measured on the PC as always.
 8. **Content advice for game developers (the guide):** a phone holds about half of Predator's crowd at 30 with margin
-   (R-2792), the zoom limits above, and the frame's pixels (renderScale) as the GPU's lever.
+   (R-2792), the zoom limits above, and the frame's pixels (renderScale) as the GPU's lever. On an Adreno, WebGL (the
+   engine's default) costs Predator's GPU 2.5 times less than WebGPU (R-2806).
 9. **Measuring on phones from now on:** the tools are in `tests/bench/android/`. A phone row in measure:all at each
    release needs the owner present for the pairing.

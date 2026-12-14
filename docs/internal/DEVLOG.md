@@ -6,6 +6,24 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (afternoon) — The Phone's GPU, Seen From the Inside
+
+**The Adreno in the owner's phone has a counter for everything, and adb can read them.** Android keeps the GPU's trace
+events and its sysfs files from anyone without root, and the owner does not want a rooted phone. But the GPU's device
+node is open to adb's shell, and Qualcomm's Snapdragon Profiler reads the hardware counters through it: busy share, clock,
+bytes read and written, shader and texture stalls, 20 times a second. Seven runs beside it settled three questions the
+frame timings could not.
+
+- **Predator on WebGL does not need more GPU.** The GPU is busy under half the time, and Android keeps its clock low
+  because it can. The CPU sets the frame, as the system trace said.
+- **WebGPU costs Predator 2.5 times the GPU's cycles a frame of WebGL** on this Adreno, for fewer frames. WebGL is
+  already the engine's default; the phone says it should stay so.
+- **The opaque pass that we keep off on tiled GPUs** cuts bunnyMark's GPU work 5.8 times and costs Predator nothing on
+  the GPU. The rule that turns it off was written from vendor guidance, not from a tiler of ours. Now there is one.
+
+The profiler only runs from a window, and its data is a SQLite file Node reads, so the owner picks the metrics and the
+numbers come out as a table (R-2806). Nothing in the engine changed: the phone plan comes first.
+
 ## Monday 14 December 2026 (afternoon) — The Browser Loads the Game's Files, Not Us
 
 **A game's files load the same way from source and from the bundle now.** Until today a bundle's workers could not
