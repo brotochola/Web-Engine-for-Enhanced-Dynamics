@@ -273,12 +273,12 @@ test('hung in the frame the tree is drawn in, its branches draw where they did w
     settings: {},
   };
   // The trees: plain; flipped (fl) with a trunk drawn at a non-uniform scale; the package's mirrored prefabs ("_espejo"),
-  // whose trunkScale is already negative and which say fl too, so their trunk is drawn unflipped; flipped without a
-  // sprite, whose flip cannot reach its branches.
+  // mirrored in their numbers (a negative trunkScale, branch scaleX and turn) and without fl; flipped without a sprite,
+  // whose flip cannot reach its branches.
   const trees = [
     { name: 'plain', mirror: 1, trunkScale: [0.659, 0.555] },
     { name: 'flipped', mirror: -1, trunkScale: [0.7, 0.6] },
-    { name: "a package's _espejo prefab", mirror: -1, trunkScale: [-0.659, 0.555] },
+    { name: "a package's _espejo prefab", mirror: 1, trunkScale: [-0.659, 0.555] },
     { name: 'flipped, no sprite', mirror: -1, trunkScale: null },
   ];
   for (const { name, mirror, trunkScale } of trees) {
@@ -300,6 +300,20 @@ test('hung in the frame the tree is drawn in, its branches draw where they did w
       };
       for (const key of Object.keys(before)) near(now[key], before[key], `${name}, branch ${k}, ${key}`);
     });
+  }
+});
+
+test("Parque Chas' mirrored trees are mirrored once: a prefab whose numbers are mirrored does not say fl", () => {
+  // The Editor de Barrios writes a tree that goes mirrored as an "_espejo" prefab with every number already turned over
+  // (trunkScale, silScale, its branches' scaleX and turn). Its old exports also said fl: 1, which Arbol turns over again:
+  // its 1 141 mirrored trees were drawn as their twins.
+  const doc = JSON.parse(readFileSync(new URL('../buenosAiresScene/barrio/parquechas.scene.json', import.meta.url), 'utf8'));
+  const trees = Object.entries(doc.prefabs).filter(([, prefab]) => prefab.class === 'Arbol');
+  assert.ok(trees.length > 0);
+  for (const [name, { config }] of trees) {
+    const mirroredInNumbers = (config.trunkScale && config.trunkScale[0] < 0) || (config.silScale && config.silScale[0] < 0);
+    assert.equal(mirroredInNumbers, name.endsWith('_espejo'), name);
+    assert.equal(config.fl, undefined, `${name} says fl`);
   }
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.19.29",
+  "version": "0.19.30",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -83,6 +83,7 @@
     "bench:feature:query-aabb": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/queryAabbStressScene.js --scene-export QueryAabbStressScene --output tests/results/query-aabb-stress.json",
     "bench:micro:angular-sweep": "node tests/bench/angularSweepMicrobench.mjs",
     "bench:micro:decoration-spatial": "node tests/bench/decorationSpatialMicrobench.mjs",
+    "bench:micro:attached-gpu": "node tests/bench/attachedGpuMicrobench.mjs",
     "bench:micro:nav": "node tests/bench/navGridMicrobench.mjs",
     "bench:feature:nav": "node tests/bench/runIntegratedWorkerBenchmark.mjs --scene /tests/bench/stressScenes/navStressScene.js --scene-export NavStressScene --output tests/results/nav-stress.json",
     "bench:micro:tilemap": "node tests/bench/tileMapMicrobench.mjs",
