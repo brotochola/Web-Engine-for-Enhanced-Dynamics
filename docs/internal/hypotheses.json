@@ -16246,7 +16246,7 @@
       "id": "DX-BARRIOS",
       "title": "Editor de barrios: the buenos-aires repo becomes the barrio editor, exporting a package (a format-1 scene file with prefabs, palettes and parent, its atlas and binaries) that demos/buenosAiresScene shows (Parque Chas) with light3d and the standard people, cars and objects; the engine pieces it needs",
       "status": "open",
-      "statusText": "approved by the owner 2026-11-15 (\"cuando terminemos esto y dx/light3d este mergeado a main, ahi vamos a editar esa escena, el otro repo, y las partes del codigo q tienen q ver con eso\"); rewritten 2026-11-16 with the owner: houses stay faces (height or normal maps for 8 721 houses would need gigabytes of atlas), the floor stays the shader; dx/light3d merged 2026-11-15, so it starts; merged into main 2026-11-17 (Parque Chas on light3d, the editor apart); left: the final pass of traces and optimization, E-497's tournament, N-258 on the light bench, DX-BARRIOSTREETS; left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "statusText": "approved by the owner 2026-11-15 (\"cuando terminemos esto y dx/light3d este mergeado a main, ahi vamos a editar esa escena, el otro repo, y las partes del codigo q tienen q ver con eso\"); rewritten 2026-11-16 with the owner: houses stay faces (height or normal maps for 8 721 houses would need gigabytes of atlas), the floor stays the shader; dx/light3d merged 2026-11-15, so it starts; merged into main 2026-11-17 (Parque Chas on light3d, the editor apart); left: the final pass of traces and optimization; E-497 decided (A) and N-258 fixed on 2026-11-17; DX-BARRIOSTREETS parked 2026-12-07 (R-2300); the owner, 2026-12-14: the final pass goes after the Fable review's plan and before the phone plan",
       "date": "2026-11-15",
       "area": "demos",
       "kind": "feature",
@@ -16258,7 +16258,7 @@
         "editor de barrios",
         "barrio package"
       ],
-      "next": "Groups R (render and maps), P (Transform.parent), O (objects), E (the editor) and D (the demo) in parallel, one owner a file (DX_BARRIOS_DESIGN.md); the suites when merging; then the mandatory final pass of every trace and the optimization.",
+      "next": "The mandatory final pass, after the Fable review's plan (owner, 2026-12-14): DX_BARRIOS_DESIGN.md \"Tests and the final pass\" on this PC (GTX 1650 and Radeon; the ASUS numbers predate DX-LATHE, N-508 and the floor relief), with DX-FACESBENCH and the relief map left in DX-MAPSBENCH; then optimize what it finds.",
       "records": [
         "R-1258",
         "R-1280",
@@ -16278,7 +16278,8 @@
         "R-1496",
         "R-1497",
         "R-1582",
-        "R-1890"
+        "R-1890",
+        "R-2817"
       ]
     },
     {
@@ -56979,6 +56980,15 @@
         "02860008",
         "56a48011"
       ]
+    },
+    {
+      "id": "R-2817",
+      "date": "2026-12-14",
+      "time": "16:59",
+      "timeFrom": "recorded",
+      "title": "The owner's order of 2026-12-14: the Fable review's plan, then DX-BARRIOS' final pass, then the phone plan",
+      "verdict": "note",
+      "text": "The owner, 2026-12-14, asked whether the barrio's final pass goes now or waits: \"despues del plan de fable, el plan de los celus va a esperar\". The order is now: the Fable review's plan (the outside architecture review's findings, running in another session), then DX-BARRIOS' final pass, then PHONE_PLAN.md.\n\nWhat DX-BARRIOS still holds (the rest shipped 2026-11-17, R-1258): the mandatory final pass of traces and optimization, done again on this PC (GTX 1650 and the Radeon), since the first part (R-1280, R-1296 to R-1314, R-1494 to R-1582) ran on the ASUS, now off, and the demo changed since (DX-LATHE's lathes, N-508's light every second frame, the floor's relief of 2026-12-13). Its list is DX_BARRIOS_DESIGN.md's \"Tests and the final pass\", with DX-FACESBENCH (faces never measured) and DX-MAPSBENCH's leftover (the relief map). E-497 (decided 2026-11-17, A stays; the format is now picked per atlas) and N-258 (fixed 2026-11-17, closed in R-1685) are done. R-1335 (the houses' outer outline) waits for the owner's look; DX-BARRIOSTREETS and DX-TREEHEIGHTS stay parked."
     }
   ],
   "leads": [
