@@ -6,6 +6,8 @@
 // ring's records and despawnAll. Every frame both runs must hold the same snapshot in the same order, the same
 // visible list in the same order, the same flags and placed positions, the same members in the outside and swaying
 // lists and the same attached list in the same order.
+// N-672: where the GPU draws the world's decorations (E-203) the changes are replayed too (the grid's test, whose index
+// the replay once waited for, does not run there): the replay leaves what copying leaves, and it runs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -60,6 +62,8 @@ async function boot(n, ring, gpu = false) {
   worker._decoOnGpu = gpu;
   worker._decoSnapshotEpoch = -1;
   worker._decoPrevKnown = false;
+  // loadWorker hands out one instance: each game counts its own replays.
+  worker._decoReplays = 0;
   for (const [key, Ctor] of [['active', Uint8Array], ['x', Float32Array], ['y', Float32Array], ['rotC', Float32Array], ['rotS', Float32Array]]) {
     Transform[key] = new Ctor(PARENTS);
   }
@@ -245,7 +249,7 @@ for (const [n, label] of [[3000, '16-bit slots'], [70000, '32-bit slots']]) {
   });
 }
 
-test('E-203: with the GPU copy, the screen test and the sway list hold the decorations the CPU draws alone', async () => {
+test('E-203: with the GPU copy, the screen test and the sway list hold the decorations the CPU draws alone; N-672: the changes are replayed', async () => {
   const n = 3000;
   const frames = 200;
   const bits = Layer._spriteQueueBits;
@@ -253,8 +257,15 @@ test('E-203: with the GPU copy, the screen test and the sway list hold the decor
   try {
     const all = [];
     await play(n, true, 0x203e, frames, (f, w) => all.push(capture(w, n)), { layered: true });
+    // N-672: the same game on the GPU path without the ring: every change copies the list.
+    const copied = [];
+    await play(n, false, 0x203e, frames, (f, w) => copied.push(capture(w, n)), { gpu: true, layered: true });
     let tested = 0;
-    await play(n, true, 0x203e, frames, (f, w) => {
+    let replays = 0;
+    let copiesAtStart = 0;
+    const worker = await play(n, true, 0x203e, frames, (f, w) => {
+      // The first frame copies the list (nothing to replay on yet): the copies are counted from there.
+      if (f === 0) copiesAtStart = w._decoSnapshotCopies;
       const got = capture(w, n);
       const want = all[f];
       const where = `frame ${f}`;
@@ -266,9 +277,21 @@ test('E-203: with the GPU copy, the screen test and the sway list hold the decor
         const expected = got.snap.filter((i) => D.sway[i] !== SWAY_OFF && cpu(i)).sort((a, b) => a - b);
         assert.deepEqual(got.swaying, expected, `${where}: the swaying list`);
       }
+      // N-672: what the copies left, frame for frame.
+      const copy = copied[f];
+      assert.deepEqual(got.visible, copy.visible, `${where}: the visible list, as copying leaves it`);
+      assert.deepEqual(got.flags, copy.flags, `${where}: the flags, as copying leaves them`);
+      assert.deepEqual(got.x, copy.x, `${where}: x, as copying leaves it`);
+      assert.deepEqual(got.y, copy.y, `${where}: y, as copying leaves it`);
+      assert.deepEqual(got.rotC, copy.rotC, `${where}: rotC, as copying leaves it`);
+      assert.deepEqual(got.attached, copy.attached, `${where}: the CPU's list, as copying leaves it`);
       tested += got.visible.length;
+      replays = w._decoReplays;
     }, { gpu: true, layered: true });
     assert.ok(tested > frames, 'decorations drawn elsewhere were in view');
+    assert.ok(replays > frames / 3, `the changes were replayed on the GPU path (${replays} of ${frames} frames)`);
+    const copies = worker._decoSnapshotCopies - copiesAtStart - replays;
+    assert.ok(copies > 0 && copies < frames / 4, `and the list copied whole after a burst or a clear (${copies} times)`);
   } finally {
     Layer._spriteQueueBits = bits;
   }
