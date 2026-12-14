@@ -3463,6 +3463,9 @@ export class GameObject {
       }
       // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
       Messages.reserveGeneration(i);
+      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+      DecorationPool.clearAttachedAndDespawnAll(i);
     }
 
     // The slot's instance, made on its first use (E-209)

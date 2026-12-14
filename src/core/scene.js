@@ -3242,6 +3242,9 @@ class Scene extends SceneCore {
     }
     // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
     Messages.reserveGeneration(entityIndex);
+    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+    DecorationPool.clearAttachedAndDespawnAll(entityIndex);
 
     // Not active yet: the owner sets Transform.active after the setup (the
     // spatial worker would grid an entity that is not listed). The position is
