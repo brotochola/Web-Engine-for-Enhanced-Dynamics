@@ -30647,7 +30647,8 @@
         "R-2790",
         "R-2791",
         "R-2792",
-        "R-2793"
+        "R-2793",
+        "R-2795"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
@@ -56324,6 +56325,15 @@
       "commits": [
         "5fbbad47"
       ]
+    },
+    {
+      "id": "R-2795",
+      "date": "2026-12-14",
+      "time": "02:40",
+      "timeFrom": "recorded",
+      "title": "AND-8 Predator on the Moto g84: zoom out to 0.25 costs no frame rate; the governor's levers barely move it; the screen's mode (60 or 45 Hz) does (28.6 against 40.2 fps)",
+      "verdict": "note",
+      "text": "AND-8, the owner's questions of 12-14, first two answers (Moto g84, Adreno 619 with WebGL through `ANGLE (Qualcomm, Adreno (TM) 619, OpenGL ES 3.2)`, now recorded by phoneBench; clean main 60a20bca on port 8002; Predator crowd 1, 10 s warm-up, 12 s window, 2 rounds in reverse order; 32.7-33.3 °C, thermal status 0; on battery, 59 % down to 41 %; 2026-12-14 01:58-02:40).\n\n**How far Predator can zoom out on the phone** (`?zoom=z`; a picture of each in tests/results/android/and-zoom-2026-12-14). Drawn fps, pre-render's own ms and the battery's watts (mean of 2 runs, screen at 60 Hz throughout):\n\n| zoom | WebGL | WebGPU |\n|---|---|---|\n| 1 | 23.7, pre 4.3, 2.55 W | 23.5, pre 5.0, 2.69 W |\n| 0.75 | 29.5, pre 5.8, 3.02 W | 22.9, pre 3.9, 2.83 W |\n| 0.5 | 26.5, pre 9.1, 2.54 W | 23.0, pre 7.5, 2.39 W |\n| 0.35 | 26.4, pre 7.5, 2.37 W | 22.8, pre 10.5, 2.68 W |\n| 0.25 | 23.7, pre 8.9, 2.67 W | 22.9, pre 11.2, 2.77 W |\n\n- **Zooming out costs Predator nothing the frame rate shows:** 23-30 fps at every zoom on both backends, the same watts. Pre-render collects twice the sprites at 0.25 (4.3 to 8.9 ms) and stays far from the frame. Physics (21-25 ms) and spatial (16-18 ms) set the frame, and they do not depend on the camera.\n- **The limit for a phone is readability, not speed.** At 0.25 a soldier is a few pixels on a 6.5-inch screen.\n\n**The governor's levers one at a time** (`?lightInterval=`, `?lightingRes=`, `?renderScale=`; Predator's own light is every 2nd frame at 0.25). The screen changed mode during the set: the first three runs drew at 60 Hz, the other 29 at 45 Hz (the panel at 90 Hz, Chrome's override at 45). Only runs at the same rate compare. At 45 Hz, drawn fps of each run:\n\n| lever | WebGL | WebGPU |\n|---|---|---|\n| base (light every 2nd frame) | 40.2 | 32.9 |\n| light every frame | 39.3 | 30.4 |\n| light every 3rd | 41.6, 37.5 | 33.7, 35.6 |\n| light every 4th | 40.2, 41.8 | 35.3, 35.3 |\n| light at 0.125 | 41.7, 36.7 | 31.3, 32.2 |\n| frame at 3/4 | 42.7, 43.0 | 35.4, 36.6 |\n| frame at 1/2 | 40.8, 40.0 | 38.9, 36.8 |\n| light 0.125 and frame 1/2 | 44.3, 36.3 | 39.8, 37.2 |\n\nAt 60 Hz: base 28.6 (WebGL) and 30.0 (WebGPU); light every frame 23.8 (WebGL) and 22.8 (WebGPU).\n\n- **On WebGL no lever moves Predator at 45 Hz:** 37-44 fps under a 45 Hz screen. The frame already fits.\n- **On WebGPU the frame is partly the GPU's:** base 32.9, then half the pixels 37-39 and the light every 3rd or 4th frame 34-36. The light's resolution alone does nothing (31-32).\n- **The screen's mode weighs more than any lever.** The same scene draws 28.6 fps under 60 Hz and 40.2 under 45 Hz on WebGL, with the same work a second. A frame of 22-25 ms fits one 22.2 ms period at 45 Hz, but needs two or three 16.7 ms periods at 60 Hz. The page cannot choose the mode: SurfaceFlinger picks it, from what the page posts and from the phone's settings.\n- The watts were 3.0-3.5 W at 45 Hz, against 2.4-3.0 W in the zoom set at 60 Hz: about 40 frames a second cost about 15 % more than about 24."
     }
   ],
   "leads": [
