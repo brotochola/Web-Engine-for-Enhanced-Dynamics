@@ -19,8 +19,22 @@
 // angles from its own clock: a loop sin(t · 0.002 · frequency + slot · 0.1) · amplitude, an impulse the same half sine.
 // The facing composes the sway onto the base facing as it did: a turn by it (1, sway) under SMALL_ANGLE, a shear
 // (SWAY_SKEW_C, sway) for a loop that shears.
+//
+// DX-GPUDECO: an attached decoration (FLAGS' DECO_ATTACHED) is placed here too, from its parent's pose in the copy. Its
+// row's X and Y are its local place; its attach texel (the copy's attach region, DECO_HEAD.ATTACH_AT + slot) names its
+// parent + 1 and holds its offset; the parent's two texels (the parents region, DECO_HEAD.PARENTS_AT + 2 · parent) its
+// pose: x, y, rotC, rotS, then lift, foot, scaleX, scaleY (its drawn scale, a flip its sign). Its local place is scaled
+// by the parent's scale (a flip mirrors it), turned by the parent (DECO_INHERIT), and the offset added in world px. Its
+// picture: the parent's scale multiplies the decoration's own (along the decoration's own axes, a flip as the sign), a
+// flip (sx · sy below 0) negates the facing's sine (a shear's two terms), then the parent's turn turns the facing
+// (DECO_INHERIT; never a shear's). Every reader of the facing and the scale downstream sees the drawn ones. A flip and a
+// uniform scale are what a scene graph draws; a scale that differs in x and y stays along the decoration's own axes and
+// never shears it (contract C1: Buenos Aires' branches, turned against a non-uniformly scaled trunk, keep their picture
+// when the loader divides the trunk's scale out of their local place and scale). decoAttachedPose is the JS form (the
+// parity tests' oracle).
 
-import { SWAY_ANGLE_PER_MS, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../util/decorationSway.js';
+import { SKEW_C_MIN, SWAY_ANGLE_PER_MS, SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../util/decorationSway.js';
+import { FACE_CODE_SCALE, FACE_OCT_MID } from './faceMap.js';
 
 /** The copy's words a decoration (decorationCopy.js): two RGBA32 texels. */
 export const DECO_COPY_WORDS = 8;
@@ -38,10 +52,24 @@ export const DECO_COPY = Object.freeze({
 /**
  * The copy's first row is no decoration's: the frame's header, which every program that draws from the copy reads with
  * the rows (decoration slot s is copy row s + DECO_COPY_HEAD). Its words: the two clocks (decoSwayClocks) and the zoom's
- * fade (pre-render's decorationZoomAlpha, 1 where it shows them whole), as floats.
+ * fade (pre-render's decorationZoomAlpha, 1 where it shows them whole), as floats; DX-GPUDECO: the attach and parents
+ * regions' first texels (u32), each on a texture row of its own (decorationCopy.js).
  */
 export const DECO_COPY_HEAD = 1;
-export const DECO_HEAD = Object.freeze({ CLOCK0: 0, CLOCK1: 1, FADE: 2 });
+export const DECO_HEAD = Object.freeze({ CLOCK0: 0, CLOCK1: 1, FADE: 2, ATTACH_AT: 3, PARENTS_AT: 4 });
+/** DX-GPUDECO: FLAGS' bit of a decoration attached to an entity (its X, Y its local place; its attach texel the rest). */
+export const DECO_ATTACHED = 32;
+/** DX-GPUDECO: FLAGS' bit of an attached decoration that turns with its parent (inheritParentRotation). */
+export const DECO_INHERIT = 64;
+/** DX-GPUDECO: an attach texel's words (one RGBA32 texel a pool slot): its parent + 1 (u32), its offset (floats), 0. */
+export const DECO_ATTACH = Object.freeze({ PARENT: 0, OFFSET_X: 1, OFFSET_Y: 2 });
+/**
+ * DX-GPUDECO: a parent's words in the parents region (two RGBA32 texels an entity, floats): its pose (x, y, rotC, rotS),
+ * its lift (z times the batch's pose lift, the queue rows' lift), the foot its decorations' depth stands on (its sort line,
+ * N-450), and its drawn scale (a flip its sign; 1, 1 without a sprite).
+ */
+export const DECO_PARENT_WORDS = 8;
+export const DECO_PARENT = Object.freeze({ X: 0, Y: 1, C: 2, S: 3, LIFT: 4, FOOT: 5, SCALE_X: 6, SCALE_Y: 7 });
 /**
  * A by-row instance's word (spriteIndexed.js aInstRow) whose top byte is this draws decoration slot `word & 0xffffff`
  * from the copy (where it stands and its sway) instead of a queue row's pose: no queue row has it (a piece root's
@@ -179,6 +207,92 @@ export function decoSwayFacing(f, u, at, t0, t1, out) {
   out[0] = Math.fround(Math.fround(c * dc) - Math.fround(s * ds));
   out[1] = Math.fround(Math.fround(s * dc) + Math.fround(c * ds));
   return out;
+}
+
+/** decoAttachedPose's facing before the parent's (decoSwayFacing's out), kept here: no array a call. */
+const POSE_FACING = new Float32Array(2);
+const fr = Math.fround;
+/** SKEW_C_MIN as the shaders compare it (a float). */
+const SKEW_C_MIN_F = Math.fround(SKEW_C_MIN);
+
+/**
+ * DX-GPUDECO: where decoration `slot` is drawn at the frame's clocks (decoSwayClocks: clocks[0], clocks[1]), from the copy
+ * (its u32 and f32 views), float for float as DECO_POSE_GLSL and DECO_POSE_WGSL work it out but for the sine: into out
+ * x, y (its drawn place, offset included), rotC, rotS (its drawn facing: base and sway, mirrored by its parent's flip and
+ * turned with it), lift, foot (the y its depth foot code counts from: its parent's foot, or its drawn y), scaleX, scaleY
+ * (its parent's scale, which multiplies its own; 1, 1 in the world). A world decoration's: its row's place and sway
+ * facing, lift 0, its foot its y. The parity tests' oracle.
+ * @param {Uint32Array} u
+ * @param {Float32Array} f
+ * @param {number} slot
+ * @param {ArrayLike<number>} clocks
+ * @param {Float32Array|Float64Array|number[]} out 8 numbers
+ * @returns {Float32Array|Float64Array|number[]} out
+ */
+export function decoAttachedPose(u, f, slot, clocks, out) {
+  const at = (slot + DECO_COPY_HEAD) * DECO_COPY_WORDS;
+  const facing = decoSwayFacing(f, u, at, clocks[0], clocks[1], POSE_FACING);
+  const flags = u[at + DECO_COPY.FLAGS];
+  const x = f[at + DECO_COPY.X];
+  const y = f[at + DECO_COPY.Y];
+  let c = facing[0];
+  let s = facing[1];
+  if ((flags & DECO_ATTACHED) === 0) {
+    out[0] = x;
+    out[1] = y;
+    out[2] = c;
+    out[3] = s;
+    out[4] = 0;
+    out[5] = y;
+    out[6] = 1;
+    out[7] = 1;
+    return out;
+  }
+  const a = (u[DECO_HEAD.ATTACH_AT] + slot) * 4;
+  const q = (u[DECO_HEAD.PARENTS_AT] + ((u[a + DECO_ATTACH.PARENT] - 1) >>> 0) * 2) * 4;
+  const sx = f[q + DECO_PARENT.SCALE_X];
+  const sy = f[q + DECO_PARENT.SCALE_Y];
+  const turn = (flags & DECO_INHERIT) !== 0;
+  const pc = turn ? f[q + DECO_PARENT.C] : 1;
+  const ps = turn ? f[q + DECO_PARENT.S] : 0;
+  // The local place, scaled and mirrored with the parent, turned with it, then the offset in world px.
+  const lx = fr(x * sx);
+  const ly = fr(y * sy);
+  out[0] = fr(fr(f[q + DECO_PARENT.X] + fr(fr(pc * lx) - fr(ps * ly))) + f[a + DECO_ATTACH.OFFSET_X]);
+  out[1] = fr(fr(f[q + DECO_PARENT.Y] + fr(fr(ps * lx) + fr(pc * ly))) + f[a + DECO_ATTACH.OFFSET_Y]);
+  // The facing mirrored by the parent's flip (sign sx · sy): a turn's sine, or a shear's two terms (skewX and the
+  // marker's skewY, 3 − c); then a turn turned with the parent.
+  const mirror = (sx < 0) !== (sy < 0);
+  if (c > SKEW_C_MIN_F) {
+    if (mirror) {
+      c = fr(3 - c);
+      s = -s;
+    }
+  } else {
+    if (mirror) s = -s;
+    const tc = c;
+    c = fr(fr(pc * tc) - fr(ps * s));
+    s = fr(fr(ps * tc) + fr(pc * s));
+  }
+  out[2] = c;
+  out[3] = s;
+  out[4] = f[q + DECO_PARENT.LIFT];
+  out[5] = f[q + DECO_PARENT.FOOT];
+  out[6] = sx;
+  out[7] = sy;
+  return out;
+}
+
+/**
+ * DX-GPUDECO: a face code (DecorationComponent.faceOct, decorationStatics.js word 9 times FACE_CODE_SCALE) mirrored in x:
+ * its normal's east and west swap (its octahedral u about FACE_OCT_MID), what a parent's flip in x does to its
+ * decorations' faces where the shaders read them (weedDecoFaceMirror). 0 (no face) stays 0.
+ * @param {number} code
+ * @returns {number}
+ */
+export function decoFaceMirrorX(code) {
+  if (code < 4096) return code;
+  return (((2 * FACE_OCT_MID - (code >>> 12)) << 12) | (code & 4095)) >>> 0;
 }
 
 /**
