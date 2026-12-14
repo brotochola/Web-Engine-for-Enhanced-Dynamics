@@ -3,8 +3,8 @@
 // setter added later is held to the rule too: the test fails until it has a value here):
 // - on a world-owned decoration it writes the slot and marks it, and the renderer's copy (decorationCopy.js) takes the
 //   slot and agrees with its columns the next frame;
-// - on an attached one it writes the slot (but the world-only moves, which leave it) and marks nothing: its copy row
-//   stays empty, as the particle worker and pre-render take it from its columns every frame;
+// - on an attached one it writes the slot (but the world-only moves, which leave it) and marks it too (DX-GPUDECO: the
+//   GPU draws every decoration from its copy row; what an attached slot's row holds is the copy's, tested with it);
 // - the statics a car's lights call every frame (setAlpha, setLocalPosition) allocate nothing, on either kind.
 //
 // The allocation count is V8's sampling heap profiler (a sample every 32 bytes on average, collected objects included)
@@ -133,10 +133,11 @@ function taken(copy) {
   return Array.from(copy.changed.subarray(0, copy.changedCount)).sort((a, b) => a - b);
 }
 
-/** Slot i's copy row as the renderer would draw it, held to its columns (an attached or free slot's is empty). */
+/** A world-owned slot's copy row as the renderer would draw it, held to its columns (a free slot's is empty). */
 function assertCopyRow(copy, i, label) {
   const at = copy.rowAt(i);
-  if (D.active[i] === 0 || D.parentEntityIndex[i] !== decorationNoParent()) {
+  assert.equal(D.parentEntityIndex[i], decorationNoParent(), `${label}: a world-owned slot`);
+  if (D.active[i] === 0) {
     for (let k = 0; k < DECO_COPY_WORDS; k++) assert.equal(copy.u[at + k], 0, `${label}: empty row`);
     return;
   }
@@ -149,7 +150,7 @@ function assertCopyRow(copy, i, label) {
 }
 
 test('every public setter writes a world-owned decoration and marks it: the renderer\'s copy takes it', () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const copy = new DecorationCopy(SLOTS, null);
   taken(copy);
   const setters = publicSetters();
@@ -167,20 +168,19 @@ test('every public setter writes a world-owned decoration and marks it: the rend
   }
 });
 
-test('every public setter writes an attached decoration and marks nothing: its copy row stays empty', () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+test('every public setter writes an attached decoration and marks it: the renderer\'s copy takes it', () => {
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const copy = new DecorationCopy(SLOTS, null);
   taken(copy);
   for (const [label, c, set] of publicSetters()) {
     const id = Decoration.spawn({ parent: 3, localX: 1, localY: 2, ...c.spawn });
-    assert.deepEqual(taken(copy), [id], `${label}: the spawn is marked (a slot used again loses its last row)`);
-    assertCopyRow(copy, id, label);
+    assert.deepEqual(taken(copy), [id], `${label}: the spawn is marked`);
     const before = decorationRow(id);
     set(id);
     if (WORLD_ONLY.has(label)) assert.deepEqual(decorationRow(id), before, `${label}: a world-only move leaves it`);
     else assert.notDeepEqual(decorationRow(id), before, `${label}: wrote the decoration`);
-    assert.deepEqual(taken(copy), [], `${label}: marks nothing`);
-    assertCopyRow(copy, id, label);
+    // A world-only move writes nothing; a setter that writes marks.
+    assert.deepEqual(taken(copy), WORLD_ONLY.has(label) ? [] : [id], `${label}: marked, the copy takes it`);
     Decoration.despawn(id);
     assert.deepEqual(taken(copy), [id], `${label}: its despawn is marked`);
   }
@@ -228,7 +228,7 @@ function lightsFrames(ids, frames) {
 }
 
 test('setAlpha and setLocalPosition, a frame\'s calls, allocate nothing on world-owned or attached decorations', async () => {
-  buildPoolScene({ decorations: SLOTS, world: [2000, 2000] });
+  buildPoolScene({ decorations: SLOTS, maxAttached: 4, world: [2000, 2000] });
   const ids = new Int32Array(16);
   for (let j = 0; j < 8; j++) ids[j] = Decoration.spawn({ x: 100 + j, y: 200 });
   for (let j = 8; j < 16; j++) ids[j] = Decoration.spawn({ parent: j, localX: 0, localY: 0 });

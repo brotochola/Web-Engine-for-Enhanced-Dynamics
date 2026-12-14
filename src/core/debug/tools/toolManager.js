@@ -8,6 +8,7 @@ import { BulletComponent } from '../../../components/bulletComponent.js';
 import { Grid } from '../../grid.js';
 import { Camera } from '../../camera.js';
 import { DecorationPool } from '../../decorationPool.js';
+import { decorationPose } from '../../decoration.js';
 import { BulletPool } from '../../bulletPool.js';
 import {
   getComponentColor,
@@ -41,6 +42,8 @@ function spriteFrameName(i, json) {
 }
 
 const PICK_CAP = 64;
+/** DX-GPUDECO: a decoration's place while picking (decorationPose: x, y, cos, sin). */
+const DECO_POSE = new Float64Array(4);
 /** DBG-10: how many children the Transform section names (it counts them all). */
 const CHILDREN_SHOWN = 8;
 
@@ -823,18 +826,10 @@ export class ToolManager {
   }
 
   _findNearestPool(kind, mx, my, radius) {
-    let active;
-    let xs;
-    let ys;
-    if (kind === 'decoration') {
-      active = DecorationComponent.active;
-      xs = DecorationComponent.x;
-      ys = DecorationComponent.y;
-    } else {
-      active = BulletComponent.active;
-      xs = BulletComponent.x;
-      ys = BulletComponent.y;
-    }
+    const deco = kind === 'decoration';
+    const active = deco ? DecorationComponent.active : BulletComponent.active;
+    const xs = deco ? DecorationComponent.x : BulletComponent.x;
+    const ys = deco ? DecorationComponent.y : BulletComponent.y;
     if (!active || !xs) return -1;
     const r2 = radius * radius;
     let best = -1;
@@ -842,8 +837,10 @@ export class ToolManager {
     const n = active.length;
     for (let i = 0; i < n; i++) {
       if (!active[i]) continue;
-      const dx = mx - xs[i];
-      const dy = my - ys[i];
+      // DX-GPUDECO: a decoration where it stands, an attached one's worked out from its parent (decorationPose).
+      if (deco) decorationPose(i, DECO_POSE);
+      const dx = mx - (deco ? DECO_POSE[0] : xs[i]);
+      const dy = my - (deco ? DECO_POSE[1] : ys[i]);
       const d2 = dx * dx + dy * dy;
       if (d2 < bestD2) {
         bestD2 = d2;

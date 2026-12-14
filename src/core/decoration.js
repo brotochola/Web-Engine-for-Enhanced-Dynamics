@@ -1,6 +1,8 @@
 // Decoration.js - Lazy facade over one decoration pool slot (logic worker / main thread), and the same setters by pool id
 
 import { DecorationComponent } from '../components/decorationComponent.js';
+import { SpriteRenderer } from '../components/spriteRenderer.js';
+import { Transform } from '../components/transform.js';
 import { ensureDecorationFacade, evictDecorationFacade } from '../util/decorationFacades.js';
 import { DECORATION_INNER_Z_MIN, DECORATION_INNER_Z_MAX } from '../util/configDefaults.js';
 import { DecorationSpatial } from './decorationSpatial.js';
@@ -13,6 +15,47 @@ import { decoImpulseEnded } from '../render/decorationGpuSway.js';
 import { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE, skewMarkerC } from '../util/decorationSway.js';
 
 export { SWAY_OFF, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_IMPULSE } from '../util/decorationSway.js';
+
+/** The facade's getters' decorationPose (x, y, cos, sin). */
+const POSE = new Float64Array(4);
+
+/**
+ * DX-GPUDECO: decoration i's place and facing without its sway and its offset, into out (x, y, cos, sin): what the
+ * getters read and the debug tools draw. A world-owned decoration: its x and y, and its base facing. An attached one is
+ * worked out from its parent when read: the parent's Transform x and y plus its local, scaled and mirrored by the
+ * parent's drawn scale (the parent's SpriteRenderer scaleX and scaleY, a flip being their sign; 1 without a sprite),
+ * then turned by the parent's rotation when it inherits it; its facing is the parent's turn (when it inherits it) times
+ * its base facing. A sheared decoration faces (1, 0): its facing columns hold the shear. Allocates nothing.
+ * @param {number} i - a live decoration's pool index
+ * @param {Float64Array} out - 4 doubles: x, y, cos, sin
+ * @returns {Float64Array} out
+ */
+export function decorationPose(i, out) {
+  const D = DecorationComponent;
+  const sheared = D.skewX[i] !== 0 || D.skewY[i] !== 0;
+  const bc = sheared ? 1 : D.baseRotC[i];
+  const bs = sheared ? 0 : D.baseRotS[i];
+  const p = D.parentEntityIndex[i];
+  if (p === decorationNoParent()) {
+    out[0] = D.x[i];
+    out[1] = D.y[i];
+    out[2] = bc;
+    out[3] = bs;
+    return out;
+  }
+  const sprites = SpriteRenderer.active;
+  const drawn = sprites ? sprites[p] !== 0 : false;
+  const lx = drawn ? D.localX[i] * SpriteRenderer.scaleX[p] : D.localX[i];
+  const ly = drawn ? D.localY[i] * SpriteRenderer.scaleY[p] : D.localY[i];
+  const turn = D.inheritParentRotation[i] !== 0 && !!Transform.rotC;
+  const pc = turn ? Transform.rotC[p] : 1;
+  const ps = turn ? Transform.rotS[p] : 0;
+  out[0] = Transform.x[p] + pc * lx - ps * ly;
+  out[1] = Transform.y[p] + ps * lx + pc * ly;
+  out[2] = pc * bc - ps * bs;
+  out[3] = ps * bc + pc * bs;
+  return out;
+}
 
 /**
  * A decoration's setters come in two forms that do the same work (E-537): the facade's (Decoration.get(id).alpha = a)
@@ -159,18 +202,12 @@ export class Decoration {
 
   /** decoration.localX = v by pool id: where an attached decoration hangs from its parent. */
   static setLocalX(id, v) {
-    if (liveAt(id)) {
-      DecorationComponent.localX[id] = v;
-      markDrawn(id);
-    }
+    if (liveAt(id)) localXAt(id, v);
   }
 
   /** decoration.localY = v by pool id. */
   static setLocalY(id, v) {
-    if (liveAt(id)) {
-      DecorationComponent.localY[id] = v;
-      markDrawn(id);
-    }
+    if (liveAt(id)) localYAt(id, v);
   }
 
   /** Both local coordinates at once by pool id. */
@@ -178,6 +215,7 @@ export class Decoration {
     if (!liveAt(id)) return;
     DecorationComponent.localX[id] = x;
     DecorationComponent.localY[id] = y;
+    DecorationPool.noteLocal(id); // DX-GPUDECO: the attached reach
     markDrawn(id);
   }
 
@@ -326,8 +364,9 @@ export class Decoration {
     return this._isCurrent();
   }
 
+  /** Where it stands (its offset aside): an attached one's is worked out from its parent when read (decorationPose). */
   get x() {
-    return this._isCurrent() ? DecorationComponent.x[this.index] : 0;
+    return this._isCurrent() ? decorationPose(this.index, POSE)[0] : 0;
   }
   set x(v) {
     if (!this._isWorldOwned()) return;
@@ -335,7 +374,7 @@ export class Decoration {
   }
 
   get y() {
-    return this._isCurrent() ? DecorationComponent.y[this.index] : 0;
+    return this._isCurrent() ? decorationPose(this.index, POSE)[1] : 0;
   }
   set y(v) {
     if (!this._isWorldOwned()) return;
@@ -391,20 +430,14 @@ export class Decoration {
     return this._isCurrent() ? DecorationComponent.localX[this.index] : 0;
   }
   set localX(v) {
-    if (this._isCurrent()) {
-      DecorationComponent.localX[this.index] = v;
-      markDrawn(this.index);
-    }
+    if (this._isCurrent()) localXAt(this.index, v);
   }
 
   get localY() {
     return this._isCurrent() ? DecorationComponent.localY[this.index] : 0;
   }
   set localY(v) {
-    if (this._isCurrent()) {
-      DecorationComponent.localY[this.index] = v;
-      markDrawn(this.index);
-    }
+    if (this._isCurrent()) localYAt(this.index, v);
   }
 
   get anchorX() {
@@ -570,10 +603,11 @@ export class Decoration {
     impulseSwayAt(this.index);
   }
 
+  /** Its facing in radians, never with its sway: attached, the parent's turn (when it inherits it) plus its base. */
   get rotation() {
     if (!this._isCurrent() || shearedAt(this.index)) return 0;
-    const i = this.index;
-    return Math.atan2(DecorationComponent.rotS[i], DecorationComponent.rotC[i]);
+    decorationPose(this.index, POSE);
+    return Math.atan2(POSE[3], POSE[2]);
   }
   set rotation(v) {
     if (!this._isCurrent() || shearedAt(this.index)) return;
@@ -618,13 +652,13 @@ function worldOwnedAt(id) {
 }
 
 /**
- * F10: a setter wrote slot `i`: a world-owned decoration is marked for the renderer's copy (decorationMarks.js), after
- * the write. An attached one is not: its copy row stays empty (spawn marked it so), and the particle worker and
- * pre-render take it from its columns every frame, so a setter called on it every frame (a car's lights) costs the
- * renderer nothing.
+ * F10: a setter wrote slot `i`: it is marked for the renderer's copy (decorationMarks.js), after the write. DX-GPUDECO:
+ * attached decorations too, as the GPU draws every decoration from its copy row (an attached one's row holds its local
+ * and its parent; the parent's pose comes each frame from the parents list). A setter on it every frame (a car's
+ * lights) costs one bit and one copy row a frame.
  */
 function markDrawn(i) {
-  if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) DecorationMarks.mark(i);
+  DecorationMarks.mark(i);
 }
 
 /** Whether a shear stands for decoration i's facing (it then does not turn or sway). */
@@ -641,6 +675,19 @@ function scaleXAt(i, v) {
 function scaleYAt(i, v) {
   DecorationComponent.scaleY[i] = v;
   DecorationPool.noteReach(i); // N-141
+  markDrawn(i);
+}
+
+/** DX-GPUDECO: an attached decoration's local raises the attached reach (the parents' cull). */
+function localXAt(i, v) {
+  DecorationComponent.localX[i] = v;
+  DecorationPool.noteLocal(i);
+  markDrawn(i);
+}
+
+function localYAt(i, v) {
+  DecorationComponent.localY[i] = v;
+  DecorationPool.noteLocal(i);
   markDrawn(i);
 }
 
@@ -708,11 +755,8 @@ function skewAt(i) {
   const s = sheared ? skewX : 0;
   DecorationComponent.baseRotC[i] = c;
   DecorationComponent.baseRotS[i] = s;
-  DecorationComponent.rotC[i] = c;
-  DecorationComponent.rotS[i] = s;
   if (sheared) {
     DecorationComponent.sway[i] = SWAY_OFF;
-    DecorationComponent.swayPhase[i] = 0;
     DecorationComponent.inheritParentRotation[i] = 0;
   }
   markDrawn(i);
@@ -722,27 +766,17 @@ function skewAt(i) {
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
   markDrawn(i);
-  if (on) {
-    DecorationPool._countSwayStart(); // E-506: the particle worker lists it among the swaying ones
-    return;
-  }
-  DecorationComponent.swayPhase[i] = 0;
-  // Nobody writes the facing of one that does not sway, so it would stay at the angle of its last swayed frame. An
-  // attached one is composed again every frame.
-  if (DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return;
-  DecorationComponent.rotC[i] = DecorationComponent.baseRotC[i];
-  DecorationComponent.rotS[i] = DecorationComponent.baseRotS[i];
 }
 
 /**
- * N-673: whether decoration i sways: a loop, or an impulse whose half sine has not ended. Since E-203 nothing writes a
- * world-owned decoration's mode back to SWAY_OFF when its impulse ends (the GPU draws 0 past it), so its end is read from
- * the clock its start was taken on and the GPU sways it by (decorationGpuSway.js decoImpulseEnded), when asked: nothing
- * runs a frame for it. An attached one's impulse ends when the particle worker's pass writes SWAY_OFF.
+ * N-673: whether decoration i sways: a loop, or an impulse whose half sine has not ended. Nothing writes a decoration's
+ * mode back to SWAY_OFF when its impulse ends (the GPU draws 0 past it), so its end is read from the clock its start was
+ * taken on and the GPU sways it by (decorationGpuSway.js decoImpulseEnded), when asked: nothing runs a frame for it.
+ * DX-GPUDECO: attached decorations too, as the GPU sways them on the same clock.
  */
 function swayingAt(i) {
   const mode = DecorationComponent.sway[i];
-  if (mode !== SWAY_IMPULSE || DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return mode !== SWAY_OFF;
+  if (mode !== SWAY_IMPULSE) return mode !== SWAY_OFF;
   return !decoImpulseEnded(clockNow(), DecorationComponent.swayStart[i], DecorationComponent.swayFrequency[i]);
 }
 
@@ -754,20 +788,16 @@ function impulseSwayAt(i) {
   DecorationComponent.sway[i] = SWAY_IMPULSE;
   DecorationComponent.swayAmplitude[i] = amplitude;
   DecorationComponent.swayFrequency[i] = frequency < 0 ? -frequency : frequency;
-  DecorationComponent.swayPhase[i] = 0;
   // E-203: where the GPU's half sine starts (the sim clock's ms, as an animation's start).
   DecorationComponent.swayStart[i] = clockNow();
   markDrawn(i);
-  DecorationPool._countSwayStart(); // E-506
 }
 
 /** rotation and baseRotation (the same write): the radians in SETTER_ARGS64[0]. */
 function rotationAt(i) {
   const v = SETTER_ARGS64[0];
-  DecorationComponent.rotC[i] = Math.cos(v);
-  DecorationComponent.rotS[i] = Math.sin(v);
-  DecorationComponent.baseRotC[i] = DecorationComponent.rotC[i];
-  DecorationComponent.baseRotS[i] = DecorationComponent.rotS[i];
+  DecorationComponent.baseRotC[i] = Math.cos(v);
+  DecorationComponent.baseRotS[i] = Math.sin(v);
   markDrawn(i);
 }
 
@@ -777,7 +807,5 @@ function baseRotCSAt(i) {
   const s = SETTER_ARGS[1];
   DecorationComponent.baseRotC[i] = c;
   DecorationComponent.baseRotS[i] = s;
-  DecorationComponent.rotC[i] = c;
-  DecorationComponent.rotS[i] = s;
   markDrawn(i);
 }

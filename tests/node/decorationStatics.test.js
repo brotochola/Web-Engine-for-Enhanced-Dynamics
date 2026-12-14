@@ -73,12 +73,9 @@ test('E-537: each Decoration static by pool id writes the columns its facade set
   const [a, b] = decoTwins({ scaleX: 1, scaleY: 1, alpha: 1 });
   const facade = Decoration.get(a);
   for (const [label, viaFacade, viaStatic] of DECO_STEPS) {
-    const swayEpoch = DecorationPool.swayEpoch();
     viaFacade(facade);
-    const facadeEpochs = DecorationPool.swayEpoch() - swayEpoch;
     assert.equal(viaStatic(b), undefined, `${label}: a static returns nothing`);
     assert.deepEqual(decorationRow(b), decorationRow(a), label);
-    assert.equal(DecorationPool.swayEpoch() - swayEpoch, 2 * facadeEpochs, `${label}: the sway epoch moved alike`);
   }
   // The spatial hash moved both: a query finds them where the setters put them.
   const out = new Uint16Array(4);
@@ -119,32 +116,6 @@ test('E-537: a static names the slot\'s current decoration; a kept facade names 
   assert.equal(D.alpha[a], 1, 'the stale facade writes nothing');
   Decoration.setAlpha(a, 0.25);
   assert.equal(D.alpha[a], 0.25, 'the id is a raw slot');
-});
-
-test('a decoration whose sway is turned off goes back to its rotation', () => {
-  Transform.initializeArrays(new SharedArrayBuffer(Transform.getBufferSize(N)), N);
-  bindDecorationPool(N);
-  const near = (id, turn, say) => {
-    assert.ok(Math.abs(D.rotC[id] - Math.cos(turn)) < 1e-6 && Math.abs(D.rotS[id] - Math.sin(turn)) < 1e-6, `${say}: ${D.rotC[id]}, ${D.rotS[id]}`);
-  };
-  /** The facing the sway leaves in a frame: turned by delta, or a shear by it (1.5 stands for "a shear"). */
-  const swayed = (id, c, s) => {
-    D.rotC[id] = c;
-    D.rotS[id] = s;
-  };
-  const [turned, shearing] = [decoTwins({ rotation: 0.5, sway: true })[0], decoTwins({ rotation: 0.5, swaySkew: true })[0]];
-  swayed(turned, Math.cos(0.8), Math.sin(0.8));
-  Decoration.get(turned).sway = false;
-  near(turned, 0.5, 'a turn');
-  swayed(shearing, 1.5, 0.3);
-  Decoration.setSway(shearing, false);
-  near(shearing, 0.5, 'a shear');
-  // An attached one is composed with its parent's turn every frame: between two of those its facing is left alone.
-  const attached = GameObject.addDecoration(3, '_white', 5, 6, 1, 1, 0);
-  Decoration.setSway(attached, true);
-  swayed(attached, Math.cos(1.2), Math.sin(1.2));
-  Decoration.setSway(attached, false);
-  near(attached, 1.2, 'attached');
 });
 
 test('DX-GPUDECO: an attached decoration\'s statics row: its foot code from its parent\'s foot, its owner its parent', () => {

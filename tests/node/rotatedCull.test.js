@@ -94,17 +94,6 @@ test('pre-render culls with the frame rotation', async () => {
   assertCullKeeps(pre.calculateCameraBounds(), drawnWorldPoints(), 'pre-render 90 degrees');
 });
 
-test('the particle worker culls with the camera rotation', async () => {
-  const par = await loadWorker('particleWorker.js', 'particleWorker');
-  const data = bootCamera(2, 300, 200, -1.1);
-  par.cameraData = data;
-  par.canvasWidth = W;
-  par.canvasHeight = H;
-  par.cullingRatio = 0.1;
-  par._frameCamValid = false;
-  assertCullKeeps(par._frameCameraBounds(), drawnWorldPoints(), 'particle -1.1 rad');
-});
-
 test('Camera.isOnScreen agrees with what the turned view draws', () => {
   bootCamera(1, 0, 0, Math.PI / 2);
   // Focus (640, 360). At 90 degrees the screen spans world x 640±360, y 360±640.

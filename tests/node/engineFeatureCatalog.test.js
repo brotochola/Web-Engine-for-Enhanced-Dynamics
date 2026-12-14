@@ -51,11 +51,6 @@ const REQUIRED = [
   'decorationCollect',
   'decorationCollectYSort',
   'decorationCollectFaces',
-  'attachedSway',
-  'attachedWalls',
-  'attachedScanNone',
-  'attachedScanFew',
-  'decorationVisibilityGrid',
   'layerFeedBodies',
   'textureUpload',
   // DX-LIGHT3D owner scenes (plan §10).

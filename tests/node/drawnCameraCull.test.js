@@ -7,9 +7,8 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 
 // N-11. Pre-render draws the followEntity camera snapped to the latched pose
 // (alignFollowCameraToLatchedPose). The Camera SAB x/y eases toward it and
-// trails by v(1-s)/s, 90 world px at 10 px/frame and smoothing 0.1. The
-// particle worker culled particles, decorations and bullets against the eased
-// x/y, so a fast follow culled the leading edge while it was on screen.
+// trails by v(1-s)/s, 90 world px at 10 px/frame and smoothing 0.1: a cull
+// against the eased x/y would drop the leading edge while it is on screen.
 
 const W = 1920;
 const H = 1080;
@@ -52,7 +51,7 @@ function followFrames(pose, frames, startX, stepX, y) {
   return { x, ready: frames, views: poseViews(pose, frames) };
 }
 
-test('the particle worker culls against the camera pre-render draws, not the eased SAB', async () => {
+test('pre-render draws the camera snapped to the latched pose, not the eased SAB', async () => {
   const data = setupCamera();
   data[1] = 1000 - W / 2;
   data[2] = 500 - H / 2;
@@ -71,40 +70,6 @@ test('the particle worker culls against the camera pre-render draws, not the eas
   pre.latchCamera(0);
   assert.equal(pre._frameCameraX, drawnX, 'pre-render draws the snapped camera');
   assert.equal(pre.renderQueueCamera[1], drawnX);
-
-  const par = await loadWorker('particleWorker.js', 'particleWorker');
-  par.cameraData = data;
-  par.canvasWidth = W;
-  par.canvasHeight = H;
-  par.cullingRatio = 0.1;
-  par._bindPosePublish(pose);
-  par._frameCamValid = false;
-  const bounds = par._frameCameraBounds();
-  assert.equal(bounds.cameraOffsetX, drawnX, 'particle cull uses the drawn camera');
-  assert.equal(bounds.cameraOffsetY, 500 - H / 2);
-
-  // A bullet 50 px inside the drawn right edge must be on screen.
-  const bulletX = drawnX + W - 50;
-  const sx = bulletX * bounds.zoom - bounds.cameraOffsetX;
-  assert.ok(sx < bounds.maxX, `bullet at screen x ${sx} is culled`);
-});
-
-test('the cull camera is computed once per frame', async () => {
-  const data = setupCamera();
-  const pose = makePose();
-  const par = await loadWorker('particleWorker.js', 'particleWorker');
-  par.cameraData = data;
-  par.canvasWidth = W;
-  par.canvasHeight = H;
-  par.cullingRatio = 0.1;
-  par._bindPosePublish(pose);
-  data[1] = 100;
-  par._frameCamValid = false;
-  const a = par._frameCameraBounds().cameraOffsetX;
-  data[1] = 200; // a logic write mid-frame does not split particles from bullets
-  assert.equal(par._frameCameraBounds().cameraOffsetX, a);
-  par._frameCamValid = false; // next update()
-  assert.equal(par._frameCameraBounds().cameraOffsetX, 200);
 });
 
 test('resolveDrawnCamera clamps an unrotated view to the world and leaves a rotated one', () => {
