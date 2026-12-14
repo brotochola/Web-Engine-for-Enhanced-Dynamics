@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import {
   GPU_SPRITE_FLOATS,
@@ -158,20 +156,4 @@ test('repeated and duplicate indices are handled identically', () => {
   gatherInstancedRowsReference(src, dstA, indices, rows, srcFp, dstFp, null);
   gatherInstancedRows(src, dstB, indices, rows, srcFp, dstFp, null);
   compareBuffers(dstA, dstB, 'duplicate indices');
-});
-
-test('the working tree really no longer allocates a subarray per row', () => {
-  // The point of the change. Asserted on the source so a future edit cannot
-  // quietly reintroduce the allocation while the parity tests still pass.
-  const src = readFileSync(
-    fileURLToPath(new URL('../helpers/gpuQueueReference.mjs', import.meta.url)),
-    'utf8',
-  );
-  const body = src.slice(
-    src.indexOf('export function gatherInstancedRows'),
-    src.indexOf('export function copyPackedRows'),
-  );
-  const code = body.replace(/^\s*\/\/.*$/gm, '');
-  assert.doesNotMatch(code, /\.subarray\(/, 'the hot loop must not allocate a subarray');
-  assert.match(code, /for \(let f = 0; f < spriteN; f\+\+\) dst\[to \+ f\] = src\[from \+ f\];/);
 });

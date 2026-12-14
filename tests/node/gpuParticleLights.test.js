@@ -18,6 +18,7 @@ import { RenderTexture, Texture } from '../../src/vendor/pixi.min.js';
 import { fakeRingTextures } from '../helpers/fakeRingTextures.mjs';
 import { particleShader } from '../helpers/gpuParticleShaderRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { PX_S } from '../helpers/particleUnits.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -30,8 +31,8 @@ const SHADERS = {
   gpuParticleFragAdd: readEngineShader('gpuParticleAdditive.frag.glsl'),
 };
 const LAYERS = {
-  sparks: { kind: LAYER_KIND.PARTICLES, maxParticles: 256, blendMode: 'add' },
-  fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 256, shader: { fragment: 'fire' } },
+  sparks: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 256, blendMode: 'add' },
+  fire: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 256, shader: { fragment: 'fire' } },
 };
 
 /** A scene with two layers of particles, the renderer's batches of them, and what it was told to draw. */
@@ -84,8 +85,8 @@ for (const [name, lights] of [['gpuParticle.vert.glsl', particleLightVertex], ['
       const words = new Uint32Array(1 << 10);
       const calls = [
         { ...spark, lightRadius: 60 },
-        { ...spark, lightRadius: { min: 20, max: 200 }, vx: { min: -3, max: 3 }, alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0xff0000 } },
-        { ...spark, flat: undefined, z: { min: 5, max: 50 }, vz: 3, bounces: 2, bounciness: 0.5, lightRadius: GPU_LIGHT_MOST_PX },
+        { ...spark, lightRadius: { min: 20, max: 200 }, vx: { min: -3 * PX_S, max: 3 * PX_S }, alpha: { from: 1, to: 0 }, tint: { from: 0xffffff, to: 0xff0000 } },
+        { ...spark, flat: undefined, z: { min: 5, max: 50 }, vz: 3 * PX_S, bounces: 2, bounciness: 0.5, lightRadius: GPU_LIGHT_MOST_PX },
         { ...spark }, // none
       ];
       calls.forEach((cfg) => ParticleEmitter.emit({ count: 40, ...cfg }));

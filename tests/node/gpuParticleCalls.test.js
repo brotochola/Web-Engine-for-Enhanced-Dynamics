@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GpuParticles } from '../../src/core/gpuParticles.js';
+import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { Layer } from '../../src/core/layer.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { RingCalls } from '../../src/render/gpuParticleCalls.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { GPU_CALL_PARTICLES, GPU_RING, GPU_WORD_INDEX_BITS } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
+import { PX_S } from '../helpers/particleUnits.mjs';
 
 // The renderer's list of a ring's particles to draw: which calls are in it, in what order, and what of it is sent.
 
@@ -21,7 +23,7 @@ const callOf = (word) => word >>> GPU_WORD_INDEX_BITS;
 const indexOf = (word) => word & (GPU_CALL_PARTICLES - 1);
 
 function setup(maxParticles) {
-  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles } };
+  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });
@@ -37,7 +39,7 @@ function setup(maxParticles) {
   return {
     ring,
     reader,
-    emit: (count, at = {}) => GpuParticles._emit({ layer: 'smoke', count, x: 0, y: 0, lifespan: 5000, ...at }),
+    emit: (count, at = {}) => ParticleEmitter.emit({ layer: 'smoke', count, x: 0, y: 0, lifespan: 5000, ...at }),
     /** This frame's list, as [call row, its particles in the list]. */
     frame(view = EVERYWHERE) {
       Time.readSimNowInto(now, 0);
@@ -103,7 +105,7 @@ test('the calls that ended and those out of view are not in the list, wherever t
 test('a particle moving into view is drawn from its call\'s birth on: the box holds its whole path', { concurrency: false }, () => {
   const { emit, frame, restore } = setup(1 << 14);
   try {
-    emit(100, { flat: true, x: -1000, y: 0, vx: 10, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
+    emit(100, { flat: true, x: -1000, y: 0, vx: 10 * PX_S, vy: 0 }); // 5 s at 10 px a frame: some 3 000 px
     assert.equal(frame(new Float32Array([1500, -50, 1600, 50])).length, 1);
     assert.equal(frame(new Float32Array([2500, -50, 2600, 50])).length, 0);
   } finally {
@@ -160,6 +162,37 @@ test('calls written over before they were read are left out, and so is an epoch 
     Time._advanceSimNow(70000); // past every life and the epoch's minute: the next emit moves it
     emit(5);
     assert.deepEqual(frame().map(([, count]) => count), [5]);
+  } finally {
+    restore();
+  }
+});
+
+test('N-658: the writer comes round to calls in view while the list reads them: they are left out, and the count never passes the words', { concurrency: false }, (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { ring, reader, emit, frame, restore } = setup(1 << 10);
+  try {
+    const alive = ring.readableCalls; // as many calls of one particle as the writer is never on
+    for (let k = 0; k < alive; k++) emit(1);
+    assert.equal(frame().length, alive);
+    // Between the two reads of each call's count (_look's, then _list's), the writer goes to the ring's end and on: 100
+    // particles on row 0, which the list read as call 0 of one particle.
+    const firstList = reader._list;
+    reader._list = function (n) {
+      delete reader._list;
+      while ((Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) < ring.callRows) emit(1);
+      emit(100);
+      firstList.call(this, n);
+      assert.ok(this.count <= this.words.length, `the list counted ${this.count} particles; its words hold ${this.words.length}`);
+    };
+    const runs = frame();
+    // The writer may be on the rows of the calls more than readableCalls behind its count: those are left out.
+    const oldest = (Atomics.load(ring.header, GPU_RING.CALLS) >>> 0) - ring.readableCalls;
+    assert.ok(oldest > 0);
+    assert.deepEqual(runs, Array.from({ length: alive - oldest }, (_, k) => [oldest + k, 1]));
+    assert.equal(reader.changedFrom, 0, 'and the list is sent whole');
+    const next = frame();
+    assert.equal(reader.count, reader.words.length);
+    assert.deepEqual(next.at(-1), [0, 100], 'the next frame has the call on row 0');
   } finally {
     restore();
   }

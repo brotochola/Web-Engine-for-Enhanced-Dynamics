@@ -57,7 +57,7 @@ for (const decals of [true, false]) {
   test(`a particle of a sheet's frame is drawn with that frame, decals ${decals ? 'on' : 'off'}`, { concurrency: false }, async () => {
     Layer.reset();
     Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
-    GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticles: 64 } });
+    GpuParticles.initializeFromConfig({ layers: {}, particle: { maxParticlesPerThread: 64 } });
     GpuParticles.writerSlot = 0;
     try {
       const { textureOf } = install(decals);

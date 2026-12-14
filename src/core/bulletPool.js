@@ -22,6 +22,7 @@ import { BULLET_SHOT, GpuParticles, SHOT } from './gpuParticles.js';
 import { rngFill } from '../util/utils.js';
 import { GPU_FRAME_MS } from '../util/gpuParticleLayout.js';
 import { publishBulletEnds, writeBulletEnd } from '../util/bulletEnds.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** A preset's keys (the API of BulletPool.define): a bullet's rules, then its look. */
 const PRESET_KEYS = Object.freeze([
@@ -416,5 +417,7 @@ export class BulletPool extends SharedAtomicPool {
     this._warnedPoolExhausted = false;
   }
 }
+
+onSceneReset(() => BulletPool.reset());
 
 BulletPool.DEFAULT = BulletPool.define({});

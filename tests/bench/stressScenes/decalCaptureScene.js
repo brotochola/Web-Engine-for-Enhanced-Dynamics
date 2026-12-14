@@ -23,7 +23,7 @@ export class DecalCaptureScene extends Scene {
     worldWidth: 1920,
     worldHeight: 1080,
     particle: {
-      maxParticles: 100,
+      maxParticlesPerThread: 100,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: query('resolution', 0.5),

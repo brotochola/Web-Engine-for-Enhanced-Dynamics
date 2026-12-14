@@ -25,6 +25,7 @@ import { GpuParticleEnds } from './gpuParticleEnds.js';
 import {
   FLOOR_VIEW, GPU_PARTICLE_PASS, PARTICLE_PLACES_FRAGMENT, SORTED_PARTICLE_ENTRIES, gpuParticlePasses, particlePlacesVertex,
   particlePlacesWgsl, sortedParticleFragment, sortedParticleVertex, sortedParticleWgsl, unshadedParticleVertex, unshadedParticleWgsl,
+  withoutUnshadedVertex, withoutUnshadedWgsl,
 } from './gpuParticleDepth.js';
 import { PARTICLE_LIGHT_ENTRY, PARTICLE_LIGHT_FRAGMENT, particleLightVertex, particleLightWgsl } from './gpuParticleLights.js';
 import { GpuRingArray, RECIPES_SHAPE, WORDS_SHAPE } from './gpuRingArray.js';
@@ -207,8 +208,8 @@ export class GpuParticleLayerBatch {
    * @param {boolean} [opts.sorted] the layer stands among the entities (gpuParticleDepth.js: the passes it draws in), not at
    *   its zIndex; setFloorView gives it the view
    * @param {boolean} [opts.look] the layer has a look shader
-   * @param {boolean} [opts.unshaded] the layer stands under the light: its unshaded particles are drawn into the unshaded
-   *   target too (GPU_PARTICLE_PASS.UNSHADED)
+   * @param {boolean} [opts.unshaded] the layer stands under the light: its unshaded particles may be drawn on the canvas
+   *   after it (GPU_PARTICLE_PASS.UNSHADED), and its other passes leave them out then (setUnshadedAfterLight)
    * @param {number|null} [opts.lightsScaleY] in a scene whose particles light it, the floor's y scale: their pools'
    * @param {string} [opts.label]
    */
@@ -221,8 +222,11 @@ export class GpuParticleLayerBatch {
     this.pixelSnap = !!opts.pixelSnap;
     /** The layer's draws (GPU_PARTICLE_PASS), each with its container: one, or a sorted layer's two; then the lights'. */
     this.passes = gpuParticlePasses(this.sorted, this.look, !!opts.additive).map((kind) => this._pass(kind, blendMode, opts));
-    /** DX-GPUBULLETS: its unshaded particles' draw into the unshaded target (the lighting draws its container). */
-    this.unshaded = opts.unshaded ? this._pass(GPU_PARTICLE_PASS.UNSHADED, 'normal', opts) : null;
+    /**
+     * DX-GPUBULLETS: its unshaded particles' draw. N-670: on the canvas after the light (the lighting draws its container),
+     * with the layer's blend, as its colour draws would.
+     */
+    this.unshaded = opts.unshaded ? this._pass(GPU_PARTICLE_PASS.UNSHADED, blendMode, opts) : null;
     if (this.unshaded !== null) this.passes.push(this.unshaded);
     /** Their lights' draw, the last of them: its container is drawn into the light's target. Null: they light nothing. */
     this.light = lightsScaleY === null ? null : this._pass(GPU_PARTICLE_PASS.LIGHT, 'add', opts);
@@ -231,6 +235,8 @@ export class GpuParticleLayerBatch {
     this.container = this.passes[0].container;
     /** Particles the last frame drew: none alive in view is 0. */
     this.drawnParticles = 0;
+    /** N-670: whether its unshaded particles are drawn after the light, not in its other passes (setUnshadedAfterLight). */
+    this.unshadedAfterLight = false;
     /** A sorted layer's floor span (pixelDepth.js pixelDepthTerms): setFloorView. */
     this._floorTerms = new Float32Array(4);
     const atlas = opts.atlasSource || whiteAtlasSource();
@@ -261,18 +267,23 @@ export class GpuParticleLayerBatch {
     const name = `${this.label}-${kind}`;
     const places = kind === GPU_PARTICLE_PASS.PLACES;
     const unshaded = kind === GPU_PARTICLE_PASS.UNSHADED;
+    // N-670: beside an UNSHADED pass, the colour and the places leave the unshaded particles out while it draws them.
+    const shaded = !!opts.unshaded && !lights && !unshaded;
     // Its pixels have a depth of their own. (A look layer's picture is drawn as any other's.)
     const deep = kind === GPU_PARTICLE_PASS.SOLID || kind === GPU_PARTICLE_PASS.SOFT;
     if (opts.textures === null) {
       let source = shaders.gpuParticle;
       if (source && lights) return gpuParticleGpuProgram(GpuProgram, particleLightWgsl(source), PARTICLE_LIGHT_ENTRY, name);
-      if (source && unshaded) return gpuParticleGpuProgram(GpuProgram, unshadedParticleWgsl(source, this.sorted), 'mainFrag', name);
+      if (source && unshaded) {
+        return gpuParticleGpuProgram(GpuProgram, unshadedParticleWgsl(source, this.sorted), additive ? 'mainFragAdd' : 'mainFrag', name);
+      }
+      if (source && shaded) source = withoutUnshadedWgsl(source);
       if (source && places) source = particlePlacesWgsl(source);
       else if (source && deep) source = sortedParticleWgsl(source, kind);
       return gpuParticleGpuProgram(GpuProgram, source, additive ? 'mainFragAdd' : SORTED_PARTICLE_ENTRIES[kind] || 'mainFrag', name);
     }
     let vertex = shaders.gpuParticleVert;
-    let fragment = additive && !unshaded ? shaders.gpuParticleFragAdd : shaders.gpuParticleFrag;
+    let fragment = additive ? shaders.gpuParticleFragAdd : shaders.gpuParticleFrag;
     if (!vertex || !fragment) throw new Error('WeedJS: GPU particle GLSL was not loaded before GlProgram creation.');
     if (unshaded) {
       vertex = unshadedParticleVertex(vertex, this.sorted);
@@ -286,6 +297,7 @@ export class GpuParticleLayerBatch {
       vertex = sortedParticleVertex(vertex, kind);
       if (!additive) fragment = sortedParticleFragment(fragment, kind);
     }
+    if (shaded) vertex = withoutUnshadedVertex(vertex);
     return GlProgram.from({ vertex, fragment, name });
   }
 
@@ -293,6 +305,7 @@ export class GpuParticleLayerBatch {
     const { growth, fade } = this.info;
     const uniforms = {
       uGpuParticles: { value: new Float32Array(4), type: 'vec4<f32>' },
+      // w: whether the unshaded particles are drawn after the light (N-670: setUnshadedAfterLight), 1 or 0.
       uTowardsCamera: { value: new Float32Array([growth, fade, floorScaleY, 0]), type: 'vec4<f32>' },
     };
     if (this.sorted) uniforms.uDepth = { value: this._floorTerms, type: 'vec4<f32>' };
@@ -310,6 +323,22 @@ export class GpuParticleLayerBatch {
   /** Rebind the atlas, its lookup and the anim-start lookup (they are rebuilt when spritesheets load). */
   setTextures(atlasSource, lutSource, animStartSource) {
     for (const r of this.rings) r.setTextures(atlasSource, lutSource, animStartSource);
+  }
+
+  /**
+   * N-670: whether its unshaded particles are drawn on the canvas after the light this frame (its UNSHADED pass, which the
+   * lighting draws there), which its other passes then leave out (withoutUnshadedVertex: uTowardsCamera.w); otherwise
+   * they draw them, lit.
+   * @param {boolean} on
+   */
+  setUnshadedAfterLight(on) {
+    if (this.unshadedAfterLight === on) return;
+    this.unshadedAfterLight = on;
+    for (let r = 0; r < this.rings.length; r++) {
+      const group = this.rings[r].uniforms;
+      group.uniforms.uTowardsCamera[3] = on ? 1 : 0;
+      group.update();
+    }
   }
 
   /**

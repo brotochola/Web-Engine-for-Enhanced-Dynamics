@@ -27,7 +27,7 @@ async function setup(gridWidth, gridHeight, walls, maxPathLength = 1024) {
         worldWidth: gridWidth * navigation.cellSize,
         worldHeight: gridHeight * navigation.cellSize,
         navigation,
-        particle: { maxParticles: 0, decals: false },
+        particle: { maxParticlesPerThread: 0, decals: false },
       },
       globalEntityCount: 0,
       buffers: { navigationData: nm.buffer },

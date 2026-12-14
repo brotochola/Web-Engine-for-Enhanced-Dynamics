@@ -70,7 +70,7 @@ export class TweenStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 256 },
     logic: { numberOfLogicWorkers: LOGIC_WORKERS },
     physics: { enabled: false },
-    particle: { maxParticles: 0 },
+    particle: { maxParticlesPerThread: 0 },
     decoration: { maxDecorations: 0 },
     tween: { maxTweens: ENTITY_COUNT },
     renderer: { backend: 'webgl', maxVisibleRenderables: 32 },

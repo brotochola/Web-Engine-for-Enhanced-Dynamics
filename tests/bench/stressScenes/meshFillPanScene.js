@@ -43,7 +43,7 @@ export class MeshFillPanScene extends Scene {
       maxFixturePoolSize: ISLAND_COUNT * TRIANGLES_PER_ISLAND + 64,
       sleeping: true,
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false },
     lighting: { enabled: false },
     layers: {

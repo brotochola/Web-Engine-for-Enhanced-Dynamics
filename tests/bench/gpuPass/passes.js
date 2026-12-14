@@ -589,11 +589,17 @@ export function buildFrame(p, sh, sc, backend) {
       clear: [0, 0, 0, 1],
     },
   }));
-  // N-563: the sprites' passes in the programs of a frame that holds a repeated texture.
+  // N-563: the sprites' passes in the programs of a frame that holds a repeated texture. A pass with no read whose level
+  // the GPU takes keeps its text (null: the light's, the sun map's fragment); N-663: one with a read the rewrite does not
+  // know fails with that error, as a pass that cannot be built does.
   if (p.repeats) {
-    for (const { spec } of Object.values(passes)) {
-      if (spec?.glsl) spec.glsl.fragment = repeatReadsGlsl(spec.glsl.fragment) ?? spec.glsl.fragment;
-      if (spec?.wgsl) spec.wgsl.code = repeatReadsWgsl(spec.wgsl.code) ?? spec.wgsl.code;
+    for (const [name, { spec }] of Object.entries(passes)) {
+      try {
+        if (backend === 'webgpu' && spec?.wgsl) spec.wgsl.code = repeatReadsWgsl(spec.wgsl.code, name) ?? spec.wgsl.code;
+        if (backend !== 'webgpu' && spec?.glsl) spec.glsl.fragment = repeatReadsGlsl(spec.glsl.fragment, name) ?? spec.glsl.fragment;
+      } catch (err) {
+        passes[name] = { error: String(err?.message || err) };
+      }
     }
   }
   return { textures, passes };

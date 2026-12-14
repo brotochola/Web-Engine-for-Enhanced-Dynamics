@@ -142,7 +142,7 @@ export class HouseLightScene extends Scene {
     // The barrio's Casa ticks every 30 frames (its post lamp's hours), as the barrio runs it.
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: true },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: BENCH ? 65536 : 4096 },
     renderer: { backend: BACKEND, ySort: true },
     camera: { floorScaleY: META.SYN, heightScaleY: META.CZ },
@@ -160,8 +160,9 @@ export class HouseLightScene extends Scene {
       resolution: RESOLUTION,
       shadowResolution: RESOLUTION,
       sun: {
-        enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: HOUR,
-        shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5, dayCycle: { enabled: false },
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1,
+        color: 0xfff4e0, shadowAlpha: 0.5, startHour: HOUR,
+        shadowAngleOffset: 0, maxElevation: Math.PI / 3, skyLight: 0.5, dayCycle: { enabled: false },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
     },

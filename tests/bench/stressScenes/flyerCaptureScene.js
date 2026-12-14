@@ -131,11 +131,11 @@ export class FlyerCaptureScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     seed: 0x532,
-    camera: { pitch: PITCH },
+    camera: { pitch: (PITCH * Math.PI) / 180 }, // ?pitch= is degrees; the config, radians
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 8 },
     renderer: { backend: BACKEND, ySort: true, maxMeshVerts: 256, maxMeshIndices: 512 },
     layers: {
@@ -150,7 +150,10 @@ export class FlyerCaptureScene extends Scene {
       maxShadowCastingLights: 4,
       maxShadowsPerLight: 32,
       maxVolumes: 1,
-      sun: { enabled: true, angle: 135, elevation: 45, intensity: 0.6, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      sun: {
+        enabled: true, angle: (3 * Math.PI) / 4, elevation: Math.PI / 4, intensity: 0.6, shadowAlpha: 0.7,
+        dayCycle: { enabled: false },
+      },
     },
   };
 
@@ -162,8 +165,8 @@ export class FlyerCaptureScene extends Scene {
   static entities = [[Ball, 16], [RingedBall, 1], [Character, 2], [Tower, 1], [Lamp, 1], [Recycler, 1]];
 
   create() {
-    Sun.angle = 135;
-    Sun.elevation = 45;
+    Sun.angle = (3 * Math.PI) / 4;
+    Sun.elevation = Math.PI / 4;
     // Past the cull's own margin too, a tenth of the view on each side.
     const pastX = 160;
     const pastY = 110;

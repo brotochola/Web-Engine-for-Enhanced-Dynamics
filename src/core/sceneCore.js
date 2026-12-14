@@ -5,6 +5,7 @@
  */
 import { checkSceneTarget } from './debug/devChecks.js';
 import { liveSceneConfig } from './sceneConfig.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** A Scene.send from a worker to the page: { msg, data }. */
 export const SCENE_SEND_MSG = 'weedSceneSend';
@@ -28,6 +29,12 @@ export function bindWorkerSceneConfig(config) {
 export function bindWorkerSceneClass(SceneClass) {
   workerSceneClass = typeof SceneClass === 'function' ? SceneClass : null;
 }
+
+// N-666: the scene ends, and its class and config go with it.
+onSceneReset(() => {
+  workerSceneClass = null;
+  workerSceneConfig = null;
+});
 
 export class SceneCore {
   /**

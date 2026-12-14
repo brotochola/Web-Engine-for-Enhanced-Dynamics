@@ -53,7 +53,8 @@ function frameOf(name, part, box, normalAt, mapImage = 'normalImg') {
   });
 }
 
-const paint = (frames, degrees) => paintMapsPage(frames, 256, 256, degrees);
+/** Paints the page with a limit given in degrees, as this file measures (the engine takes radians). */
+const paint = (frames, degrees) => paintMapsPage(frames, 256, 256, degrees * DEG);
 
 /** The frame's opaque pixels, each with its own normal and the one its window holds: the mean angle and the worst. */
 function read(page, d) {
@@ -211,17 +212,17 @@ const build = (spritesheets, options) => withMemCanvas(() => packByName(
   { spritesheets }, { maxAtlasWidth: 64, maxAtlasHeight: 64, ...options },
 ));
 
-test('assets.shareNormalsWithinDegrees: 15 by default, 0 keeps every map that is not the same', async () => {
+test('assets.shareNormalsWithinAngle: π/12 (15°) by default, 0 keeps every map that is not the same', async () => {
   const at = (packed) => [packed.json.frames.m_r.maps, packed.json.frames.w_r.maps];
   const [m, w] = at(await build(partSheets(12), {}));
   assert.deepEqual(m, w, 'one window');
   assert.notDeepEqual(...at(await build(partSheets(17), {})));
-  assert.notDeepEqual(...at(await build(partSheets(12), { shareNormalsWithinDegrees: 0 })));
-  assert.notDeepEqual(...at(await build(partSheets(12), { shareNormalsWithinDegrees: 10 })));
+  assert.notDeepEqual(...at(await build(partSheets(12), { shareNormalsWithinAngle: 0 })));
+  assert.notDeepEqual(...at(await build(partSheets(12), { shareNormalsWithinAngle: 0.17 })));
 });
 
-test('assets.shareNormalsWithinDegrees that is no angle fails the load, saying what it takes', async () => {
-  for (const bad of [-1, 181, NaN, '15', true, null]) {
-    await assert.rejects(build(partSheets(5), { shareNormalsWithinDegrees: bad }), /shareNormalsWithinDegrees is the mean angle.*0 .* to 180/);
+test('assets.shareNormalsWithinAngle that is no angle fails the load, saying what it takes', async () => {
+  for (const bad of [-1, 3.15, 15, NaN, '0.2', true, null]) {
+    await assert.rejects(build(partSheets(5), { shareNormalsWithinAngle: bad }), /shareNormalsWithinAngle is the mean angle, in radians.*0 .* to Math\.PI/);
   }
 });

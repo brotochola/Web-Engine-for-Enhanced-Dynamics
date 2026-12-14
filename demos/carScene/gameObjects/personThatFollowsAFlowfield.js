@@ -125,7 +125,8 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
     if (firstContact) this.addVelocity(carVx * 0.35, carVy * 0.35);
 
-    // dir is car px/s. emit does v = dir * speed, speed is px/frame per px/s.
+    // dir is the car's velocity in px/s and emit does v = dir * speed, so speed is the share of the car's
+    // velocity the blood leaves with: 35 to 90 %.
     ParticleEmitter.emit({
       count: Math.max(3, Math.floor(damage * 28)),
       texture: 'blood',
@@ -135,10 +136,10 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       dirX: carVx,
       dirY: carVy,
       spread: 0.45,
-      speed: { min: 0.35 / 60, max: 0.9 / 60 },
-      vz: { min: 0, max: 4 },
+      speed: { min: 0.35, max: 0.9 },
+      vz: { min: 0, max: 240 },
       lifespan: 2000,
-      gravity: 0.15,
+      gravity: 540,
       scale: { min: 0.1, max: 0.2 },
       alpha: { min: 0.4, max: 0.9 },
       tint: { min: 0xaaaaaa, max: 0xffffff },
@@ -160,11 +161,11 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       x: this.x,
       y: this.y,
       z: 10,
-      angleXY: { min: 0, max: 360 },
-      speed: { min: 0.7, max: 2 },
-      vz: { min: 0, max: 4 },
+      angleXY: { min: 0, max: Math.PI * 2 },
+      speed: { min: 42, max: 120 },
+      vz: { min: 0, max: 240 },
       lifespan: 2000,
-      gravity: 0.15,
+      gravity: 540,
       scale: { min: 0.1, max: 0.2 },
       alpha: { min: 0.4, max: 0.9 },
       tint: { min: 0xaaaaaa, max: 0xffffff },

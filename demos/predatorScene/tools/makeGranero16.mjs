@@ -110,7 +110,7 @@ const l3 = json.meta.light3d;
 const out = {
   frames: {},
   animations: {},
-  directions: { stand: { count: VIEWS, startAngle: 90, clockwise: false, anims: 'granero_{i}' } },
+  directions: { stand: { count: VIEWS, startAngle: Math.PI / 2, clockwise: false, anims: 'granero_{i}' } },
   meta: {
     image: 'granero16.png',
     size: { w: W, h: H },

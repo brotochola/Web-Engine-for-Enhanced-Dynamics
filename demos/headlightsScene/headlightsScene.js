@@ -65,7 +65,7 @@ export class HeadlightsScene extends Scene {
     spatial: { cellSize: 128, maxNeighbors: 128, noLimitFPS: false },
     logic: { noLimitFPS: false },
     physics: { noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { noLimitFPS: false, maxParticles: 0, decals: false },
+    particle: { noLimitFPS: false, maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: BACKEND,
       noLimitFPS: false,

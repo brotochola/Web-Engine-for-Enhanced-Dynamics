@@ -577,7 +577,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
   const previousSpriteScaleY = SpriteRenderer.scaleY;
   const previousSpriteFlip = SpriteRenderer.flip;
   const previousSpriteDirty = SpriteRenderer.renderDirty;
-  const previousSpriteOnScreen = SpriteRenderer.isItOnScreen;
   const previousSpriteLayerMask = SpriteRenderer.layerMask;
   const previousSpriteUpdateBounds = SpriteRenderer.updateBounds;
 
@@ -587,7 +586,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
   const previousAdobeScaleX = AdobeAnimComponent.scaleX;
   const previousAdobeScaleY = AdobeAnimComponent.scaleY;
   const previousAdobeFlip = AdobeAnimComponent.flip;
-  const previousAdobeOnScreen = AdobeAnimComponent.isItOnScreen;
   const previousAdobeLayerMask = AdobeAnimComponent.layerMask;
   const previousAdobeApplyClipBounds = AdobeAnimComponent.applyClipBounds;
 
@@ -609,7 +607,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
   SpriteRenderer.scaleY = new Float32Array([1, 1]);
   SpriteRenderer.renderDirty = new Uint8Array([0, 0]);
   SpriteRenderer.keyedDirty = new Uint8Array([0, 0]);
-  SpriteRenderer.isItOnScreen = new Uint8Array([0, 1]);
   SpriteRenderer.layerMask = new Uint16Array([0, 1 << 1]);
   SpriteRenderer.updateBounds = (index) => spriteBoundsUpdates.push(index);
 
@@ -619,7 +616,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
   AdobeAnimComponent.scaleX = new Float32Array([1, 1]);
   AdobeAnimComponent.flip = new Uint8Array(2);
   AdobeAnimComponent.scaleY = new Float32Array([1, 1]);
-  AdobeAnimComponent.isItOnScreen = new Uint8Array([1, 0]);
   AdobeAnimComponent.layerMask = new Uint16Array([1 << 7, 1 << 3]);
   AdobeAnimComponent.applyClipBounds = (index) => adobeBoundsUpdates.push(index);
 
@@ -705,7 +701,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
     SpriteRenderer.scaleY = previousSpriteScaleY;
     SpriteRenderer.flip = previousSpriteFlip;
     SpriteRenderer.renderDirty = previousSpriteDirty;
-    SpriteRenderer.isItOnScreen = previousSpriteOnScreen;
     SpriteRenderer.layerMask = previousSpriteLayerMask;
     SpriteRenderer.updateBounds = previousSpriteUpdateBounds;
 
@@ -715,7 +710,6 @@ test('render facade works for Adobe-only entities and fan-outs method updates wh
     AdobeAnimComponent.scaleX = previousAdobeScaleX;
     AdobeAnimComponent.scaleY = previousAdobeScaleY;
     AdobeAnimComponent.flip = previousAdobeFlip;
-    AdobeAnimComponent.isItOnScreen = previousAdobeOnScreen;
     AdobeAnimComponent.layerMask = previousAdobeLayerMask;
     AdobeAnimComponent.applyClipBounds = previousAdobeApplyClipBounds;
 

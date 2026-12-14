@@ -1,7 +1,7 @@
 import { RayStressEntity } from './ray/rayStressEntity.js';
 import { KeyedStaticsBulletDriver, KeyedStaticsWalker } from './keyedStatics/keyedStaticsEntities.js';
 
-const { Scene, Camera, Decoration, DecorationComponent } = WEED;
+const { Scene, Camera, Decoration } = WEED;
 
 /**
  * N-202's probe: does a decoration ever draw another row's statics (texture, scale, anchor)? A grid of still decorations
@@ -49,8 +49,8 @@ export class KeyedStaticsProbeScene extends Scene {
     logic: { noLimitFPS: false, numberOfLogicWorkers: 2, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
     particle: PARTICLES
-      ? { maxParticles: 10000, decals: true, decalsTileSize: 256, decalsResolution: 0.5 }
-      : { maxParticles: 0, decals: false },
+      ? { maxParticlesPerThread: 10000, decals: true, decalsTileSize: 256, decalsResolution: 0.5 }
+      : { maxParticlesPerThread: 0, decals: false },
     // Predator's pool: the decorations keyed by pool slot (E-188).
     decoration: { maxDecorations: 20000 },
     bullet: { maxBullets: 2048, maxImpactsPerFrame: 256 },
@@ -153,8 +153,7 @@ export class KeyedStaticsProbeScene extends Scene {
   update() {
     if (!ALPHA_CHURN) return;
     const f = this._frame++;
-    const a = DecorationComponent.alpha;
     const ds = this._decos;
-    for (let i = 0; i < ds.length; i++) a[ds[i]] = ((f + i) & 1) === 0 ? 1 : 0.86;
+    for (let i = 0; i < ds.length; i++) Decoration.setAlpha(ds[i], ((f + i) & 1) === 0 ? 1 : 0.86);
   }
 }

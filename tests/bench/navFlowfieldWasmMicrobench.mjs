@@ -134,7 +134,7 @@ export async function setupFlowfieldKernel({ gridWidth, gridHeight, navigation =
       worldWidth: gridWidth * navigation.cellSize,
       worldHeight: gridHeight * navigation.cellSize,
       navigation,
-      particle: { maxParticles: 0, decals: false },
+      particle: { maxParticlesPerThread: 0, decals: false },
     },
     globalEntityCount: 0,
     buffers: { navigationData: buffer },

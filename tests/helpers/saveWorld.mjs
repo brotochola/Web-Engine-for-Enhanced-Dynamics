@@ -45,7 +45,7 @@ function sceneConfig(total) {
     canvasWidth: 1280,
     canvasHeight: 720,
     manualStep: true, // a stopped world: captureSavePayload settles nothing
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 0, maxAttachedDecorationsPerEntity: 0 },
     bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
     physics: { maxJoints: 0 },

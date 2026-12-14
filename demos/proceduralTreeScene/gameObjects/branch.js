@@ -8,7 +8,6 @@ const {
   RigidBody,
   Collider,
   Decoration,
-  DecorationComponent,
   Transform,
   Joint,
 } = WEED;
@@ -641,14 +640,11 @@ export class Branch extends GameObject {
 
       const lx = deco.localX;
       const ly = deco.localY;
-      const bc = DecorationComponent.baseRotC[id];
-      const bs = DecorationComponent.baseRotS[id];
       const falling = {
         x: this.x + pc * lx - ps * ly,
         y: this.y + ps * lx + pc * ly,
         scale: deco.scaleX,
         tint: deco.tint,
-        rotation: Math.atan2(ps * bc + pc * bs, pc * bc - ps * bs),
         swayAmplitude: deco.swayAmplitude,
         swayFrequency: deco.swayFrequency,
       };

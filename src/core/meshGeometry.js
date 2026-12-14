@@ -10,7 +10,8 @@
 // that binds the arena derives the width from the same maxVerts (meshIndexWidth), once; the code that reads
 // the columns is the same for both widths.
 
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const MESH_INDEX_WIDTH_16 = 16;
 const MESH_INDEX_WIDTH_32 = 32;
@@ -332,18 +333,17 @@ export class MeshGeometry {
     Atomics.add(ep, 0, 1);
   }
 
+  /** The spans' lock (setMesh is rare): spins briefly, then a worker sleeps on it (N-669, wordLock.js). */
   static _lock() {
     const lock = this.lock;
     if (!lock) return false;
-    while (Atomics.compareExchange(lock, 0, 0, 1) !== 0) {
-      // setMesh is rare. Same short spin as Joint add/remove.
-      spinPause();
-    }
+    acquireWordLock(lock, 0);
     return true;
   }
 
   static _unlock() {
-    if (this.lock) Atomics.store(this.lock, 0, 0);
+    const lock = this.lock;
+    if (lock) releaseWordLock(lock, 0);
   }
 
   static _allocSpan(off, len, count, need) {
@@ -643,3 +643,6 @@ export class MeshGeometry {
     warnOnce('poly', 'WeedJS: MeshRenderer.setPolygon needs a simple outline (no holes)');
   }
 }
+
+// N-666 (F5): its views of the scene's mesh memory and its warnings (a kept worker used to keep them).
+onSceneReset(() => MeshGeometry.reset());

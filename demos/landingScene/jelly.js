@@ -113,7 +113,7 @@ export class Blade extends GameObject {
     this.particleMass = particleMass; // LiquidFun's: density × diameter²
     this.cutIds = new Set(); // groups cut during this stroke: each is cut once per stroke
     this.trail = {
-      layer: 'trails', flat: true, count: 0, x: 0, y: 0, angleXY: { min: 0, max: 360 }, speed: { min: 0, max: 0.4 },
+      layer: 'trails', flat: true, count: 0, x: 0, y: 0, angleXY: { min: 0, max: Math.PI * 2 }, speed: { min: 0, max: 24 },
       lifespan: { min: 180, max: 320 }, texture: '_whiteCircle',
       scale: { from: 0.55, to: 0 }, alpha: { from: 0.85, to: 0, ease: PARTICLE_EASE.QUAD_IN }, tint: 0xffffff,
     };

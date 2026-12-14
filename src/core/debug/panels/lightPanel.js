@@ -20,15 +20,19 @@ import { gpuRowTitle } from './performancePanel.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
 const DEG = 180 / Math.PI;
+const HALF_PI = Math.PI / 2;
 /** How many lamps the list names (it counts them all). */
 const LAMPS_SHOWN = 32;
 const LIGHTS_TIP = 'Each lamp on the debug canvas: its reach as a pool on the floor, a cone light\'s wedge, and with '
   + 'lighting.walls what it sees past them';
 
-/** The sun's sliders: each a Sun property with a setter. */
+/**
+ * The sun's sliders: each a Sun property with a setter. `scale`: the slider shows the property times it (the angles,
+ * which Sun holds in radians, in degrees).
+ */
 export const SUN_SLIDERS = Object.freeze([
-  { key: 'angle', label: 'Angle°', min: 0, max: 360, step: 1 },
-  { key: 'elevation', label: 'Elevation°', min: 0, max: 90, step: 0.5 },
+  { key: 'angle', label: 'Angle°', min: 0, max: 360, step: 1, scale: DEG },
+  { key: 'elevation', label: 'Elevation°', min: 0, max: 90, step: 0.5, scale: DEG },
   { key: 'intensity', label: 'Intensity', min: 0, max: 1, step: 0.01 },
   { key: 'shadowAlpha', label: 'Shadow alpha', min: 0, max: 1, step: 0.01 },
   { key: 'skyLight', label: 'Sky light', min: 0, max: 1, step: 0.01 },
@@ -194,7 +198,7 @@ export class LightPanel extends DebugPanel {
     const input = this._range(spec.min, spec.max, spec.step, `Sun.${spec.key}`);
     const val = createStat('—', 'debug-ui-light-value');
     input.oninput = () => {
-      Sun[spec.key] = Number(input.value);
+      Sun[spec.key] = Number(input.value) / (spec.scale ?? 1);
       val.textContent = sliderText(Number(input.value), spec.step);
     };
     this.sliders.push({ spec, input, val });
@@ -343,7 +347,7 @@ export class LightPanel extends DebugPanel {
   _syncSun() {
     for (const s of this.sliders) {
       if (document.activeElement === s.input) continue;
-      const v = Sun[s.spec.key];
+      const v = Sun[s.spec.key] * (s.spec.scale ?? 1);
       const text = sliderText(v, s.spec.step);
       if (s.input.value !== String(v)) s.input.value = String(v);
       if (s.val.textContent !== text) s.val.textContent = text;
@@ -379,9 +383,9 @@ export class LightPanel extends DebugPanel {
     ctx.beginPath();
     ctx.arc(c, c, r, 0, Math.PI * 2);
     ctx.stroke();
-    // The sun's angle: 0 East, 90 South (down the screen); the line is as long as the sun is low.
-    const a = Sun.angle / DEG;
-    const low = 1 - Math.min(90, Math.max(0, Sun.elevation)) / 90;
+    // The sun's angle: 0 East, π/2 South (down the screen); the line is as long as the sun is low.
+    const a = Sun.angle;
+    const low = 1 - Math.min(HALF_PI, Math.max(0, Sun.elevation)) / HALF_PI;
     ctx.strokeStyle = '#facc15';
     ctx.beginPath();
     ctx.moveTo(c, c);

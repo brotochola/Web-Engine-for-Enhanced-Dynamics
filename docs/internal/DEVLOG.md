@@ -6,6 +6,118 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (late night) — v0.19.0: Every Particle on the GPU, and One Set of Units
+
+**Four days after v0.18.0.** That release gave the world a height. This one takes the particles off the CPU. One
+`ParticleEmitter.emit` writes a row, and the GPU draws every particle from it, every frame, sorted pixel by pixel with
+the entities. Bullets became GPU tracers, a streak that grows out of the muzzle and drains into the hit. World
+decorations are drawn from a copy on the GPU, their sway in the shader. The particle worker of the Predator crowd went
+from 1.00 to 0.07 ms a frame on GitHub's Linux machines; the crowd's logic from 4.72 to 1.35 ms; its renderer from 4.73
+to 2.25.
+
+**Sound was redesigned.** A sound is declared once by name and played with where it sounds. Voices follow their entity,
+pause and resume with the game, muffle as the camera rises, and music makes room. It started from a measurement of why
+Predator's opening fight sounded like an engine.
+
+**An outside reader went through it before it shipped.** Fable 5.2 reviewed the architecture. Its bugs were fixed in an
+afternoon, and the owner chose the API fixes: every unit across the API is px, ms, px/s, px/s² or radians, converted
+once, never per frame. A scene after a scene change now starts as a fresh page would. Locks sleep instead of spinning. CI
+opens a browser.
+
+**What a game must change is longer this time.** Particles take px/s and radians, and three emit calls became one. Every
+angle in the config is radians. Sounds are declared by name. Decorations change only through their setters. A baked atlas
+is baked again, and old saves do not load. The release notes (`NEXT_RELEASE.md`, "In v0.19.0") have each item, with a
+before and after table where a key changed.
+
+**What comes next was decided the same night.** Decals and every decoration go fully to the GPU, one path each, no
+fallback (`GPU_DECALS_PLAN.md`, `GPU_DECORATIONS_PLAN.md`). The particle worker stays, with the bullets, navigation and
+logic0's entity lists.
+
+## Monday 14 December 2026 (night) — A Scene Change That Forgets, Locks That Sleep, and the Tracers' Millisecond Back
+
+**The second scene starts clean** (N-666). Since the workers stay alive between scenes, every module's leftover state
+went into the next scene too: the old logic worker on every `GameObject`, the old contact rings, chain points a scene
+without chains still read, the last scene's errors (so the new scene's first errors counted as repeats and never showed),
+warn-once flags that kept a second scene silent. A central list tried to reset it all and was always a module behind.
+Now each module registers its own reset next to its state (`onSceneReset`), and a test walks every static, export and
+module variable through V8's inspector, marks them, runs the reset, and fails on anything that kept its mark without a
+written reason. Thirteen resets removed one at a time: the test caught all thirteen.
+
+**Waiting threads sleep** (N-669). The decoration list, its grid, the mesh spans and the joints' list were spin locks: a
+thread that found one taken spun until it was free. On a PC that's nanoseconds. On a phone with more threads than cores,
+a holder can be descheduled for milliseconds while every waiter burns a core. The lock is a futex now, three states in
+one word: spin 2 048 turns (about 70 µs), then sleep on the word; the holder wakes one sleeper only when someone is
+asleep. A holder asleep 200 ms used to cost each waiter 56–70 % of that in CPU; now 1–3 %. Uncontended: the same 40 ns.
+
+**The tracers' millisecond came back** (N-670). N-665's fix for bullets glowing through trees cost about 1 ms of GPU a
+frame in Predator: the sprites' depth drawn a second time into the lighting's unshaded target. Then the arithmetic:
+the composite is lit × light + unshaded × (1 − light), so an unshaded particle drawn once on the canvas after the
+composite gives the same pixel as drawing it into both targets before. It is drawn there now, against the canvas's own
+depth. Same pictures (within 1/255 at the particles' antialiased rims), on both GPUs and both backends, the unshaded
+target down from 1.2–1.4 ms to 0.35 ms on the GTX 1650, and its 8 MB depth buffer gone.
+
+**CI opens a browser** (N-668). GitHub's checks used to run only the Node suites. Now they also build the bundles, run
+them, cycle through the scenes, play a game a few seconds and take a capture that fails when it's black. The field rule
+(every field declared in the constructor, over all the workers and the Pixi renderer) and the `Math.hypot` ban are lint
+rules now, checked with the rest of the code instead of by a test that read two files.
+
+## Monday 14 December 2026 (evening) — One Set of Units, and Bullets Behind the Trees Again
+
+**The API speaks one language now: px, ms, px/s, px/s² and radians.** The outside review counted the units a developer
+had to keep in mind: particles in pixels a frame and degrees, the camera's pitch and the sun in degrees, sprites,
+lights and joints in radians. The owner's rule: the API is written for the person, the inside for the machine,
+and a unit is converted once (when a preset is defined, when an asset loads, in a setter), never per particle or per
+frame. Anyone who thinks in degrees converts on their side; the engine doesn't keep two spellings of every key.
+Four agents did it at once, each on its own files.
+
+- **Particles take px/s, px/s², radians and rad/s** (DX-APIUNITS). A preset is turned into the GPU's per-frame units
+  when it is defined, a literal emit once per call; the shaders did not change. An emit with a key it does not know
+  throws and names the key you meant (`sped`: did you mean "speed"?), as `define` always did. A `with*` chain a
+  branch skipped no longer leaks into the next emit. `maxParticles` is `maxParticlesPerThread`, which is what it was.
+- **Every angle in the config is radians**: the camera's pitch, the sun, `Decal.stamp`'s rotation, a directional
+  sheet's keys, the normal-sharing angle. `Decal.stamp` keeps `rotC`/`rotS` for the hot calls.
+- **A decoration changes only through its setters.** Writing a column by hand drew the change on an attached decoration
+  and silently not on a world one; the columns are the engine's now, and a test runs every setter.
+- **Smaller surface**: seven engine internals left `WEED`; the sound code says "channel" everywhere, as its API does.
+
+**Bullets hide behind trees again** (N-665). The owner caught it in Predator: tracers glowing over the canopy. With
+lighting on, an unshaded particle is drawn a second time into the lighting's unshaded target, and that target had no
+depth, so nothing hid it. The fix draws the sprites' place mark into that target first (a depth-only draw, only while
+an unshaded particle lives) and gives the target a depth buffer once. Captures on both GPUs and both backends: the
+particles behind the blocks gone, nothing else changed, the unlit picture byte-identical. Its GPU cost is still to
+measure.
+
+**Four columns nobody read are gone** (N-664): `isItOnScreen` on transforms, sprites and both animation components.
+`Camera.isOnScreen(x, y)` and the screen enter and exit events answer the question; a save made before skips the
+column.
+
+## Monday 14 December 2026 (afternoon) — What the Outside Reader Found, Fixed in an Afternoon
+
+**The outside review of the morning filed four bugs and pointed at a fifth; all five are fixed and on main.** The
+first, the bundle's module rewriter, had its own entry. The other four went to four agents at once, each on its own
+files and its own branch, and came back together through one run of the suites (4 858 node tests, 225 demo tests) and
+a game of Predator in Chrome.
+
+- **A long sound kept its place to the half sample** (N-659). A voice's position in its recording was a 32-bit float,
+  read back at the start of every audio block. Past 87 seconds it could only hold half samples, so any pitch but 1
+  started every block from a rounded place: a tiny jump 375 times a second in long music. It is a double now, which
+  needed two more words per slot, and the mix loops did not change. A test plays a voice at pitch 1.1 past that point
+  and compares every sample with a position counted in doubles: the old mixer was a whole sample out by then.
+- **The renderer's particle list checks that nobody wrote over what it read** (N-658). The decal stamps already did.
+  The agent did not do quite what the review suggested, and was right not to: a writer that comes round reaches the
+  oldest calls first, so those are the ones left out for that frame. Dropping the newest would have blanked a full ring.
+- **A sprite shader the repeat rewrite cannot read now fails loudly** (N-663). The second program that draws repeated
+  textures without a line at each repeat is made by a text pattern over the first. A pattern that found nothing gave
+  the same answer as a shader with nothing to rewrite, so a shader reformatted one day would have brought the line back
+  with no error. Now it throws, naming the pass, and a test builds all 638 shader texts the sprite batches can make and
+  checks that each gets its twin.
+- **The workers' architecture page was rewritten from the code** (N-660). Besides what the review saw, it described
+  messages and a buffer that do not exist and a renderer that never waits. The internal index's priorities were a list
+  of finished work; it now says what is open and who it waits for.
+
+The review's other findings are about how the engine is built, not about bugs: they go to the owner as proposals
+before anyone touches them.
+
 ## Monday 14 December 2026 (afternoon) — The Phone's GPU, Seen From the Inside
 
 **The Adreno in the owner's phone has a counter for everything, and adb can read them.** Android keeps the GPU's trace

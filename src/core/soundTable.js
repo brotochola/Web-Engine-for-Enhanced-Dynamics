@@ -5,6 +5,8 @@
 // every worker copies at boot, so play(name, x, y, z) only looks the name up. AU-3: each sound's last play (when, how
 // loud) is in shared memory, one word each, so its minimum time between plays holds across every thread.
 
+import { onSceneResetStatics } from '../util/sceneReset.js';
+
 /** The keys a declared sound takes: any other throws when the scene loads. */
 const SOUND_KEYS = new Set(['src', 'channel', 'volume', 'pitch', 'loop', 'minMsBetweenPlays', 'radius']);
 /** AU-4: how far (world px) a sound with a place is heard when it declares no radius. */
@@ -37,7 +39,7 @@ function positiveNumber(name, key, value) {
 }
 
 /**
- * The declarations of `manifest` checked: [{ name, srcs, channel (bus name or ''), volume, pitchLo, pitchHi, loop }].
+ * The declarations of `manifest` checked: [{ name, srcs, channel (channel name or ''), volume, pitchLo, pitchHi, loop }].
  * A key, a src or a value that is not one throws, naming the sound.
  */
 export function parseSoundDeclarations(manifest) {
@@ -68,7 +70,9 @@ export function parseSoundDeclarations(manifest) {
       fail(name, 'needs src: a url or an array of urls.');
     }
     if (def.channel !== undefined) {
-      if (typeof def.channel !== 'string') fail(name, 'has a channel that is not a bus name.');
+      if (typeof def.channel !== 'string') {
+        fail(name, `has channel ${JSON.stringify(def.channel)}: it takes the name of a channel in audio.channels.`);
+      }
       sound.channel = def.channel;
     }
     if (def.volume !== undefined) sound.volume = positiveNumber(name, 'volume', def.volume);
@@ -198,3 +202,8 @@ export class SoundTable {
     this.contextStopped = data.contextStopped;
   }
 }
+
+// N-666: a kept worker's scene ends, and its table goes with it (every static back to its load value). Not on the page,
+// whose contextStopped word says whether its audio is stopped, from one scene to the next (SoundManager.reset clears the
+// page's table).
+if (typeof window === 'undefined' && typeof self !== 'undefined') onSceneResetStatics(SoundTable);

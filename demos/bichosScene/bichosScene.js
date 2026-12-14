@@ -45,7 +45,7 @@ export class BichosScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 20000,
+      maxParticlesPerThread: 20000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,

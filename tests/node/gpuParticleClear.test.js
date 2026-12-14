@@ -16,6 +16,7 @@ import { DECAL_MAX_STAMPS } from '../../src/util/wasmMemoryMap.js';
 import { GpuDecalStamps } from '../../src/workers/gpuDecalStamps.js';
 import { Texture } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { PX_S2 } from '../helpers/particleUnits.mjs';
 
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 const SHADERS = {
@@ -41,8 +42,8 @@ function countingWorker() {
  */
 function setup() {
   const layers = {
-    smoke: { kind: LAYER_KIND.PARTICLES, maxParticles: 1024 },
-    gore: { kind: LAYER_KIND.PARTICLES, maxParticles: 1024 },
+    smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1024 },
+    gore: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 1024 },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
@@ -159,7 +160,7 @@ test('clear: twice, or with nothing emitted, changes nothing more; a layer with 
     assert.deepEqual(s.drawn('smoke'), [0, 0]);
     assert.equal(ParticleEmitter.clear('fog'), false);
     assert.equal(ParticleEmitter.clear('fog'), false);
-    assert.equal(ParticleEmitter.clear(), false, 'no particle.maxParticles: the entities hold none');
+    assert.equal(ParticleEmitter.clear(), false, 'no particle.maxParticlesPerThread: the entities hold none');
     assert.equal(s.warned.length, 2, 'once for each');
     assert.match(s.warned[0], /"fog" is not a layer of particles/);
   } finally {
@@ -188,7 +189,7 @@ test('clear: the writer counts what was cleared as gone, so a ring filled again 
 test('clear: the decals of particles still in the air are not stamped; those emitted after are', { concurrency: false }, () => {
   const s = setup();
   try {
-    const gore = (count) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, count, x: 0, y: 0, z: 40, gravity: 0.25, lifespan: 8000 });
+    const gore = (count) => ParticleEmitter.emit({ layer: 'gore', stayOnTheFloor: true, count, x: 0, y: 0, z: 40, gravity: 0.25 * PX_S2, lifespan: 8000 });
     gore(50);
     s.tick(); // the particle worker has read them: their stamps wait for their landing
     assert.equal(s.stamps._waitings[1].count, 50);

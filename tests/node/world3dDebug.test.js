@@ -611,9 +611,9 @@ function world3dScene() {
 
   Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
   Sun.enabled = true;
-  // 90 is south (down the screen): its shadows point north.
-  Sun.angle = 90;
-  Sun.elevation = 30;
+  // π/2 is south (down the screen): its shadows point north.
+  Sun.angle = Math.PI / 2;
+  Sun.elevation = Math.PI / 6;
   Sun.shadowMaxLengthRatio = 10;
   return { config: { camera: { floorScaleY: 1, heightScaleY: 1 } }, bigAtlasJson: json };
 }

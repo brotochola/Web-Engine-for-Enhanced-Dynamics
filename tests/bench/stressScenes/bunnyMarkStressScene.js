@@ -35,7 +35,7 @@ const SHARED = {
     noLimitFPS: false,
   },
   particle: {
-    maxParticles: 0,
+    maxParticlesPerThread: 0,
     decals: false,
   },
   renderer: {

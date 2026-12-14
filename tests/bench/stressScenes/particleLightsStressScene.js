@@ -45,10 +45,10 @@ const SPARK = {
   x: 0,
   y: 0,
   z: 4,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0.3, max: 2.5 },
-  vz: { min: 2, max: 6 },
-  gravity: 0.25,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 18, max: 150 },
+  vz: { min: 120, max: 360 },
+  gravity: 900,
   bounces: 2,
   bounciness: 0.5,
   lifespan: LIFE_MS,
@@ -91,7 +91,7 @@ export class ParticleLightsStressScene extends Scene {
     particle: { decals: false },
     layers: {
       ground: { kind: LAYER_KIND.TILEMAP, tilemap: 'terrain', scale: 1, zIndex: 0.5 },
-      sparks: { kind: LAYER_KIND.PARTICLES, zIndex: 4.5, maxParticles: Math.max(1024, 2 * (LIT + UNLIT)), blendMode: BLEND_MODES.ADD },
+      sparks: { kind: LAYER_KIND.PARTICLES, zIndex: 4.5, maxParticlesPerThread: Math.max(1024, 2 * (LIT + UNLIT)), blendMode: BLEND_MODES.ADD },
     },
     lighting: { enabled: true, baseAmbient: 0.12, resolution: query('light', 1), particleLights: true, sun: { enabled: false } },
   };

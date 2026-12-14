@@ -4,6 +4,8 @@
 // window publishes every saved slot. A bump still publishes that one slot
 // immediately so a child spawn is not left shapeless.
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 export const BODY_DIRTY = Object.freeze({
   LIFECYCLE: 1,
   BODY_TYPE: 1 << 1,
@@ -98,6 +100,7 @@ export function bindBodySyncBuffers(buffers) {
     pendingList = null;
     pendingListCount = 0;
     pendingOverflow = 0;
+    dirtyDeferDepth = 0;
     batchOpen = false;
     poseSlots = null;
     return null;
@@ -126,6 +129,8 @@ export function bindBodySyncBuffers(buffers) {
   }
   return { dirtyFlags, dirtyWords, generation };
 }
+
+onSceneReset(() => bindBodySyncBuffers(null));
 
 function rememberPending(i) {
   const list = pendingList;

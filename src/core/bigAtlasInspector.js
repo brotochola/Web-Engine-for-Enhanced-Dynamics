@@ -1,6 +1,7 @@
 // BigAtlasInspector.js - Visual inspector for the generated bigAtlas
 
 import { ATLAS_MAP_MODES, atlasMapsAt, atlasMapsImage } from './atlasMapsView.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * BigAtlasInspector - Shows the generated atlas with frame overlays
@@ -389,5 +390,10 @@ class BigAtlasInspector {
     }
   }
 }
+
+// N-666: the scene ends, and the inspector of its atlas closes; the atlas's canvases (a page each) and its maps page go
+// with it.
+onSceneResetStatics(BigAtlasInspector);
+onSceneReset(() => BigAtlasInspector.hide());
 
 export { BigAtlasInspector };

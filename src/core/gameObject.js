@@ -131,6 +131,7 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
 import { Tween } from './tween.js';
 import { definesMethodBelow } from './entityHooks.js';
+import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
 
 // E-474: the setters' hot reads as module consts, not imports. TurboFan folds a module const (and the typed arrays its
 // class holds); an import is a cell it loads and hole-checks at each use (R-1222: setXFromArgs, before E-459, did 6 cell
@@ -3709,7 +3710,6 @@ export class GameObject {
       SpriteRenderer.tileOffsetV[i] = 0;
       // Invisible until setSprite (avoids sheetId=0 / anim=65535 in queue with stale lastTexture).
       SpriteRenderer.renderVisible[i] = 0;
-      SpriteRenderer.isItOnScreen[i] = 0;
       SpriteRenderer.animationState[i] = -1;
       SpriteRenderer.spritesheetId[i] = 0;
       SpriteRenderer.isAnimated[i] = 0; // N-490: no last owner's still (SPRITE_STILL)
@@ -3752,7 +3752,6 @@ export class GameObject {
       AdobeAnimComponent.tint[i] = 0xffffff;
       AdobeAnimComponent.layerMask[i] = 0;
       AdobeAnimComponent.renderVisible[i] = 1;
-      AdobeAnimComponent.isItOnScreen[i] = 0;
       AdobeAnimComponent.boundsHalfW[i] = 0;
       AdobeAnimComponent.boundsHalfH[i] = 0;
       AdobeAnimComponent.screenX[i] = 0;
@@ -3785,7 +3784,6 @@ export class GameObject {
       L.tint[i] = 0xffffff;
       L.layerMask[i] = 0;
       L.renderVisible[i] = 1;
-      L.isItOnScreen[i] = 0;
       L.boundsHalfW[i] = 0;
       L.boundsHalfH[i] = 0;
       L.screenX[i] = 0;
@@ -4243,12 +4241,28 @@ export class GameObject {
   }
 }
 
+
 // E-167: the realm's config and LogicWorker before the first entity binds them (and on the page, which has no worker).
 GameObject.prototype.config = EMPTY_CONFIG;
 // E-533: an entity's component bits for a type no registration noted (entityTypes.js).
 GameObject.prototype._componentBits = 0;
 setEntityClassLookup((entityType) => GameObject.classByType[entityType]);
 GameObject.prototype.logicWorker = null;
+
+// The scene ends: its tables, views, types and the scene itself go with it (every static back to its load value), and
+// the config and LogicWorker the entities read (they held the scene's worker, and all it holds, until the next bound
+// its own); its types' plans; a spawn key found read-only and a despawn of another class warn again. Not
+// compileNeighborReads: the page's CSP does not change with the scene.
+onSceneResetStatics(GameObject);
+onSceneReset(() => {
+  GameObject.prototype.config = EMPTY_CONFIG;
+  GameObject.prototype.logicWorker = null;
+  typePlans.length = 0;
+  logicWorkerRef = null;
+  remoteRealm = null;
+  readOnlySpawnKeys = null;
+  _warnedDespawnOtherClass.clear();
+});
 
 // DX-GUARDS (debug build): devChecks names an entity's class, and knows whether its Box2D body is made, through these.
 setDevLookups(

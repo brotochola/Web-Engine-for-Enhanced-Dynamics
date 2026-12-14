@@ -21,6 +21,7 @@ import { wrapAngle } from '../core/spriteDirections.js';
 import { warnOnce } from '../util/dxWarn.js';
 import { LightEmitter } from './lightEmitter.js';
 import { SpriteRenderer, startAnimationAt } from './spriteRenderer.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 export { FACING_FROM, FACING_MIN_SPEED, NO_DIRECTION, TURN_MARGIN_SHARE } from '../core/facingColumns.js';
 
@@ -364,6 +365,9 @@ export class DirectionalSprite extends Component {
   /** wrapAngle, for game code that compares facings. */
   static wrapAngle = wrapAngle;
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => DirectionalSprite.clearArrays());
 
 /** GameObject.setAnimationState for a static caller: the sprite's animation, its bounds and its dirty flags. */
 function setState(i, anim) {

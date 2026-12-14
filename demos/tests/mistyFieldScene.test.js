@@ -32,7 +32,7 @@ test('the carpet has about the puffs asked for, they outlast any look at it, and
   const counts = calls.map((cfg) => cfg.count);
   assert.ok(Math.max(...counts) > 3 * Math.min(...counts), 'thicker in some places than in others');
   const [layer] = new Set(calls.map((cfg) => cfg.layer));
-  assert.ok(mist.mistLayers(24000)[layer].maxParticles >= puffs);
+  assert.ok(mist.mistLayers(24000)[layer].maxParticlesPerThread >= puffs);
 });
 
 test('nothing but the carpet is written in the carpet\'s layer', () => {

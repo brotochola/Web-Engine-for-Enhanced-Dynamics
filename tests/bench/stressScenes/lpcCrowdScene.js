@@ -24,8 +24,8 @@
 //                of its clock
 //   ?lit=1       lit and still: a fixed low sun and 4 lamps cast every character's shadow (each root a ShadowCaster) over
 //                a grass floor; implies ?still=1, and ?characters defaults to 60 instead of 2000 (lighting is off without it)
-//   ?shareNormals=<degrees>  with ?lit=1: assets.shareNormalsWithinDegrees, the mean angle within which the characters
-//                share their normal maps (default: the engine's; 0: identical maps only)
+//   ?shareNormals=<degrees>  with ?lit=1: assets.shareNormalsWithinAngle, here in degrees: the mean angle within which
+//                the characters share their normal maps (default: the engine's; 0: identical maps only)
 //   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
 //                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
 import { CASTER_WAYS } from './casterWaysKnob.js';
@@ -47,7 +47,7 @@ const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 1
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
 /** ?page=: the pages' largest side, without a filler (0: ?atlas='s, or the default). */
 const PAGE_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('page') ?? '', 10) || 0, 0), 16384);
-/** ?shareNormals=: assets.shareNormalsWithinDegrees (NaN: the engine's default). */
+/** ?shareNormals=: assets.shareNormalsWithinAngle, in degrees (NaN: the engine's default). */
 const SHARE_NORMALS = parseFloat(WEED.params?.get('shareNormals') ?? '');
 /** ?baked=1: where this variety's bake is (out of git). */
 const BAKED = WEED.params?.get('baked') === '1';
@@ -70,8 +70,9 @@ const ROWS = Math.ceil(COUNT / COLS);
 const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 16) / 9));
 const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
 /** ?lit=1: the sun's fixed direction (degrees: 0 east, 90 south) and elevation, low so the shadows are long. */
-const SUN_ANGLE = 135;
-const SUN_ELEVATION = 28;
+/** The sun, radians: 3π/4 (135°, its shadows down-left), 0.49 above the horizon (28°). */
+const SUN_ANGLE = (3 * Math.PI) / 4;
+const SUN_ELEVATION = 0.49;
 /** ?lit=1: the lamps' height over the floor and reach (px), their places in fractions of the crowd's width and height. */
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;
@@ -89,7 +90,7 @@ export class LpcCrowdScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
     assets: {
@@ -98,7 +99,7 @@ export class LpcCrowdScene extends Scene {
         : ATLAS_SIDE > 0
           ? { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE }
           : VARIETY > 1 ? { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } : {}),
-      ...(SHARE_NORMALS >= 0 ? { shareNormalsWithinDegrees: SHARE_NORMALS } : {}),
+      ...(SHARE_NORMALS >= 0 ? { shareNormalsWithinAngle: (SHARE_NORMALS * Math.PI) / 180 } : {}),
     },
     ...(LIT
       ? {

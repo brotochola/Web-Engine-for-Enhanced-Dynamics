@@ -31,6 +31,7 @@ import { colliderFillGpuProgram } from './webgpu/colliderFillWgsl.js';
 import { glProgramFrom } from './webgl/glProgram.js';
 import { dummyLutSource } from './instancedSpriteBatch.js';
 import { MESH_NO_TEXTURE } from '../components/meshRenderer.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // One fill row, by float. Both batches' vertex attributes (here and in
 // meshUvFillBatch.js) take their offsets from these. The pack writers below
@@ -83,6 +84,9 @@ export function resetColliderFillMeshLayerWarn() {
   _warnedMeshLayer = false;
   _warnedNoDrawable = false;
 }
+
+// N-666: the next scene warns again.
+onSceneReset(resetColliderFillMeshLayerWarn);
 
 /** Exported for tests/reference/meshUvFill.mjs, with bindMeshPaint and _paint. */
 export function explicitMeshOffset(i, views) {

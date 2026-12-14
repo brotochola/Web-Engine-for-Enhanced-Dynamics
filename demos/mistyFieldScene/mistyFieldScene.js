@@ -227,7 +227,7 @@ export class MistyFieldScene extends Scene {
     seed: 21, // the same field every time
     physics: { enabled: false },
     renderer: { ySort: true, backend: BACKEND },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: GRASS_TUFTS + FIRES.length * 9 }, // and the fires' stones
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
@@ -240,7 +240,7 @@ export class MistyFieldScene extends Scene {
       maxShadowCastingLights: FIRES.length,
       sun: {
         enabled: true,
-        maxElevation: 65,
+        maxElevation: 1.13,
         shadowAlpha: 0.6,
         dayCycle: { enabled: false, dayDurationMinutes: 6 }, // Space starts it: an hour in 15 seconds
         // The blue light before dawn.

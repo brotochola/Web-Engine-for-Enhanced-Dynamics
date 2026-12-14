@@ -25,7 +25,7 @@ export class DecalStampStressScene extends Scene {
     worldWidth: 1920,
     worldHeight: 1080,
     particle: {
-      maxParticles: 4000,
+      maxParticlesPerThread: 4000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: DECAL_RESOLUTION,

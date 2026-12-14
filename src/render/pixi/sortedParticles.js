@@ -11,6 +11,8 @@
  *     (drawPlaces); then the finished picture goes there once (placedPicture.js).
  * Its display object on the stage (the one the layer's alpha, blend, visibility and zIndex are set on) draws nothing.
  * N-640: last, while they show, the entities' halos, which their own draws then leave out (haloPass.js).
+ * N-670: in a lit scene their unshaded particles are drawn on the canvas after the light (lighting.js _drawUnshadedParticles), and
+ * test the same depth there: the mark, or the sprites' own.
  */
 import { SpriteRenderer } from '../../components/spriteRenderer.js';
 import { GpuParticles } from '../../core/gpuParticles.js';

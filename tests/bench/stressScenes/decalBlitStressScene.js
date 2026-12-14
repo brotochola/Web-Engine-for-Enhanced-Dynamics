@@ -34,7 +34,7 @@ export class DecalBlitStressScene extends Scene {
       gravity: { x: 0, y: 0 },
     },
     particle: {
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: true,
       decalsTileSize: TILE_SIZE,
       decalsResolution: 0.5,

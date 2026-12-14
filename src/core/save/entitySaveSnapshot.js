@@ -26,6 +26,7 @@ import {
   packSimNow,
   packTweens,
 } from './worldBufferSave.js';
+import { onSceneReset } from '../../util/sceneReset.js';
 
 export const SAVE_MAGIC = 'WEEDSAVE1';
 /** 11: LpcAnimComponent without its direction column, the .lpc asset ids in declaration order, Transform's z and localZ
@@ -223,6 +224,9 @@ export function savedEntityCount(payload) {
 
 /** "Class|Component" pairs already warned about: one schema-drift warning each, not one per entity. */
 const driftWarned = new Set();
+
+// N-666: the next scene warns again.
+onSceneReset(() => driftWarned.clear());
 
 function warnDrift(EntityClass, ComponentClass) {
   const key = EntityClass.name + '|' + ComponentClass.name;

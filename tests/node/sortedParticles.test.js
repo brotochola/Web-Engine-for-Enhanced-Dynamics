@@ -57,16 +57,17 @@ function entitiesBatch(webgpu) {
 
 /**
  * The worker with two sorted layers, `blood` (plain) and `fire` (a look over additive puffs), the entities' batch, and as
- * many particles of their own (`particles`).
+ * many particles of their own (`particles`). `lit`: a lit scene (the layers' unshaded draws); `pixelDepth`: the sprites
+ * write their own depth (InstancedSpriteBatch.enablePixelDepth).
  */
-function setup(webgpu, ySort = true, particles = 0) {
+function setup(webgpu, ySort = true, particles = 0, { lit = false, pixelDepth = false } = {}) {
   const layers = {
-    blood: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
-    fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
+    blood: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 * 3, sortWithEntities: true, zIndex: 4 },
+    fire: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig({ layers, renderer: { ySort }, particle: { maxParticles: particles } });
+  GpuParticles.initializeFromConfig({ layers, renderer: { ySort }, particle: { maxParticlesPerThread: particles } });
   GpuParticles.writerSlot = 0;
   GpuParticles.layerOf('fire').look = true;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
@@ -85,7 +86,9 @@ function setup(webgpu, ySort = true, particles = 0) {
   px._layerRuntime = Object.create(null);
   px._newQueueThisFrame = 1;
   px.globalEntityCount = 8;
+  px.lightingEnabled = lit;
   px.entitiesBatch = entitiesBatch(webgpu);
+  if (pixelDepth) px.entitiesBatch.enablePixelDepth(Texture.WHITE.source);
   px._entitiesRoot = new Container();
   px._entitiesRoot.addChild(px.entitiesBatch.mesh);
   px.pixiApp = {
@@ -293,6 +296,177 @@ for (const webgpu of [false, true]) {
     assert.deepEqual(px._entitiesRoot.children, [px.entitiesBatch.mesh]);
     px.sortedParticles.update(); // no layers: nothing to do
   });
+
+  // N-670: a lit scene draws a sorted layer's unshaded particles (the bullets' tracers) once, on the canvas after the light,
+  // where the canvas's depth (the place mark, or the sprites' own) holds what stands in front of them, and their layer's
+  // other draws leave them out meanwhile. N-665 drew them a second time into the unshaded target, over a second mark and a
+  // depth of its own (about 1 ms of GPU a frame in Predator); neither is made now.
+  for (const pixelDepth of [false, true]) {
+    const view = pixelDepth ? ', pixel depth' : '';
+    test(`${api}${view}: the unshaded particles are drawn once, after the light, and only there while it shows`, { concurrency: false }, () => {
+      const { px, blood, fire, drawFrame, drawn } = setup(webgpu, true, 0, { lit: true, pixelDepth });
+      const batch = px.entitiesBatch;
+      assert.equal(batch.pixelDepthOn, pixelDepth);
+      batch.mesh.visible = true;
+      batch.mesh.geometry.instanceCount = 3;
+      // The lighting layer and its unshaded layer on the stage, as createLightingSystem puts them.
+      const lighting = px.lighting;
+      lighting._unshadedParticles = new Container(); // the clone shares the container
+      lighting._unshadedParticles.visible = false;
+      const stage = px.pixiApp.stage;
+      stage.addChild(px._entitiesRoot);
+      lighting.lightingRT = RenderTexture.create({ width: 1280, height: 720 });
+      lighting.lightingMesh = new Container();
+      lighting.lightingDisplaySprite = new Sprite(lighting.lightingRT);
+      lighting.lightingDisplaySprite.zIndex = 4;
+      stage.addChild(lighting.lightingDisplaySprite);
+      lighting._createUnshadedLayer();
+      const display = lighting.lightingDisplaySprite;
+      const composite = lighting.unshadedComposite;
+      const host = lighting._unshadedParticles;
+      assert.deepEqual(stage.children.slice(-3), [display, composite, host], 'right after the unshaded layer');
+      for (const { gpu } of [blood, fire]) {
+        assert.equal(gpu.unshaded.state.depthTest, true, 'tested against the canvas\'s depth');
+        assert.equal(gpu.unshaded.state.depthMask, false);
+        assert.equal(gpu.unshaded.state.blendMode, gpu.passes[0].state.blendMode, 'blended as the layer\'s colour draws');
+      }
+
+      px._renderZoom = 2;
+      px._renderCameraX = 10;
+      px._renderCameraY = 20;
+      ParticleEmitter.emit({ layer: 'blood', count: 2, x: 100, y: 400, lifespan: 5000, unshaded: true });
+      emit('fire');
+      drawFrame();
+      lighting._renderUnshaded();
+      const container = blood.gpu.unshaded.container;
+      assert.deepEqual(drawn.filter((d) => d.target === lighting.unshadedRT), [], 'no unshaded sprite: nothing into the target');
+      assert.equal(lighting.unshadedShown, false, 'nor its composite');
+      assert.equal(host.visible, true);
+      assert.deepEqual(host.children, [container], 'the layer with live unshaded particles');
+      px._placeWorldCamera(px._entitiesRoot, 2, 10, 20, 0);
+      const placed = (o) => [o.x, o.y, o.scale.x, o.scale.y, o.rotation];
+      assert.deepEqual(placed(host), placed(px._entitiesRoot), 'with the camera of the entities\' root');
+      assert.equal(batch.placeMark === null, pixelDepth, pixelDepth ? 'no mark: the sprites write their depth' : 'the mark');
+      if (!pixelDepth) assert.equal(batch.placeMark.host.visible, true, 'on the canvas, for both draws');
+      assert.deepEqual([blood.gpu.unshadedAfterLight, fire.gpu.unshadedAfterLight], [true, false]);
+      drawnOnce(blood, fire, host, true);
+
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.deepEqual(host.children, [container], 'the same draw, nothing made a frame');
+
+      // The lighting layer's zIndex moved (syncLayerPresentation moves it and the composite, and sorts the stage): the
+      // particles follow, still after the composite.
+      display.zIndex = 6;
+      composite.zIndex = 6;
+      stage.sortChildren();
+      lighting._renderUnshaded();
+      stage.sortChildren();
+      assert.equal(host.zIndex, 6);
+      assert.deepEqual(stage.children.slice(-3), [display, composite, host]);
+
+      // An unshaded sprite: the target holds the sprites' unshaded pass alone, the composite shows, the particles go after.
+      const atlas = px.assets.atlas;
+      const sprites = new Container();
+      batch.unshadedOn = true;
+      px.assets.atlas = { unshaded: true };
+      batch.unshadedPass = () => sprites;
+      lighting._renderUnshaded();
+      assert.equal(drawn.at(-1).target, lighting.unshadedRT);
+      assert.equal(drawn.at(-1).container, sprites, 'the sprites\' pass, no particle');
+      assert.equal(lighting.unshadedShown, true);
+      assert.equal(host.visible, true);
+      px.assets.atlas = atlas;
+      batch.unshadedOn = false;
+      delete batch.unshadedPass;
+
+      // The lighting layer hidden: the colour draws keep them, lit.
+      Layer._visible[Layer.lighting.id] = 0;
+      lighting.renderLightingToTexture();
+      assert.equal(host.visible, false);
+      assert.deepEqual(host.children, []);
+      assert.equal(blood.gpu.unshadedAfterLight, false);
+      drawnOnce(blood, fire, host, false);
+      Layer._visible[Layer.lighting.id] = 1;
+
+      // The layer hidden, then its unshaded particles gone: nothing after the light.
+      lighting._renderUnshaded();
+      assert.deepEqual(host.children, [container]);
+      Layer._visible[blood.layerId] = 0;
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.equal(host.visible, false);
+      assert.equal(blood.gpu.unshadedAfterLight, false);
+      Layer._visible[blood.layerId] = 1;
+      Time._simNow[0] = 6000;
+      Atomics.add(Time._simSeq, 0, 2);
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.equal(host.visible, false, 'past their life');
+      assert.equal(blood.gpu.unshadedAfterLight, false);
+      Time._simNow[0] = 0;
+      Atomics.add(Time._simSeq, 0, 2);
+      drawFrame();
+      lighting._renderUnshaded();
+      assert.deepEqual(host.children, [container]);
+
+      if (webgpu) {
+        // Their pipelines are the canvas's: built ahead with the others (pixiWorker _buildPipelinesAhead).
+        const built = [];
+        px.particleLayers.buildPipelinesAhead((mesh, shader, geometry, surface) => built.push([mesh, surface]), 'canvas', 'light');
+        for (const { gpu } of [blood, fire]) {
+          const mesh = gpu.rings[0].meshes[gpu.passes.indexOf(gpu.unshaded)];
+          assert.ok(built.some(([m, surface]) => m === mesh && surface === 'canvas'), `${gpu.label}: built for the canvas`);
+        }
+      }
+
+      // Made again with the layers: their draws leave the host with them.
+      px.particleLayers.destroyAll();
+      assert.equal(container.destroyed, true);
+      assert.deepEqual(host.children, []);
+      lighting.unshadedRT.destroy(true);
+      lighting.lightingRT.destroy(true);
+    });
+  }
+}
+
+/**
+ * Whether a pass's vertex shader draws a particle, unshaded or not, of alpha `alpha`, with uTowardsCamera.w at `after`:
+ * the conditions its text moves a particle out of clip space under, after its colour is set, evaluated.
+ */
+function vertexDraws(mesh, unshaded, alpha, after) {
+  const program = mesh.shader.glProgram ?? mesh.shader.gpuProgram;
+  const text = typeof program.vertex === 'string' ? program.vertex : program.vertex.source;
+  const from = text.search(/vColor = vec4(?:<f32>)?\(rgb, alpha \* /);
+  const tail = text.slice(from, text.indexOf('\n}\n', from));
+  const out = /^ {2}if \((.*)\) (?:gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);|\{ out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\); \})/gm;
+  const conditions = [...tail.matchAll(out)].map((m) => m[1].replace(/\b(0x[0-9a-fA-F]+|\d+)u\b/g, '$1').replace(/\b(?:uniforms|out)\./g, ''));
+  assert.ok(from > 0 && conditions.every((c) => /^[\w.&|!=<>() ]+$/.test(c)), `${mesh.label}: ${conditions}`);
+  const bits = unshaded ? 0x40000000 : 0;
+  return !conditions.some((c) => new Function('bits', 'uTowardsCamera', 'vColor', `return ${c};`)(bits, { w: after }, { a: alpha }));
+}
+
+/**
+ * Every particle of `layers` is drawn once on the canvas side (the colour or places draws, or the unshaded one after the
+ * light while `host` shows it), never in both: an unshaded one after the light exactly while `after`.
+ */
+function drawnOnce(...args) {
+  const after = args.pop();
+  const host = args.pop();
+  for (const { gpu } of args) {
+    const { meshes, uniforms } = gpu.rings[0];
+    const flag = uniforms.uniforms.uTowardsCamera[3];
+    const own = meshes.filter((m, p) => gpu.passes[p] !== gpu.unshaded && gpu.passes[p] !== gpu.light);
+    const late = meshes[gpu.passes.indexOf(gpu.unshaded)];
+    const shown = host.visible && host.children.includes(gpu.unshaded.container);
+    for (const [unshaded, alpha] of [[true, 1], [true, 0.4], [false, 1], [false, 0.4]]) {
+      const inOwn = own.some((m) => vertexDraws(m, unshaded, alpha, flag));
+      const inLate = shown && vertexDraws(late, unshaded, alpha, flag);
+      const label = `${gpu.label}: ${unshaded ? 'unshaded' : 'shaded'} at alpha ${alpha}`;
+      assert.equal(Number(inOwn) + Number(inLate), 1, `${label}: drawn once`);
+      assert.equal(inLate, unshaded && after && gpu.unshadedAfterLight, `${label}: after the light`);
+    }
+  }
 }
 
 test('without the entities\' y-sort a layer draws at its zIndex and says so once a layer', { concurrency: false }, () => {

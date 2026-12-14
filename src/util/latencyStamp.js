@@ -12,6 +12,7 @@
  * STAMP_INPUT, i32 the newest input logic has acted on at STAMP_LOGIC.
  */
 import { TIME_ORIGIN } from './frameClock.js';
+import { onSceneReset } from './sceneReset.js';
 
 const LATENCY_STAMP_BYTES = 16;
 export const STAMP_INPUT = 2;
@@ -42,6 +43,11 @@ export function stampNow(stamp) {
 }
 
 let inputStamp = null;
+
+// N-666: the scene ends, and its stamp buffer goes with it.
+onSceneReset(() => {
+  inputStamp = null;
+});
 
 /** Main thread: the scene's stamp buffer that inputs are stamped into (null: none). */
 export function bindInputStamp(sab) {

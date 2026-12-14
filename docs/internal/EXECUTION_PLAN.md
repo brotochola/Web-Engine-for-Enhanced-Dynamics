@@ -3626,6 +3626,10 @@ WebGPU. Owner: BunnyMark's and Predator crowd 1.5's renderer.
 
 ### E-202 Decals stamped on the GPU
 
+**Reopened 2026-12-14 as DX-GPUDECALS** ([GPU_DECALS_PLAN.md](./GPU_DECALS_PLAN.md)): the owner removes the two reasons it
+was parked (`Decal.getColor` goes; saves read the tiles back from the GPU) and wants decals on the GPU only, one path,
+no CPU tiles. The plan below is the old note.
+
 **Premise:** the particle worker blends each stamp into CPU tiles (WASM since E-120), premultiplies them, and Pixi
 uploads each dirty tile: decalBlitStressScene spends 228 ms/s in Pixi.
 **Plan:** the stamp ring goes to Pixi, which draws the stamps as instanced quads into a render target per tile. Open
@@ -3677,7 +3681,9 @@ plan (2026-11-10) moved the sine alone to the GPU; that is step 1 here, and it d
    G-buffer and faces, owners, unshaded, the places' mark (R-2461) and the floor's (N-482: grass takes its floor's light).
 
 **What stays on today's path:** decorations with a parent (a tree's branches follow its pose), which keep their sway in
-`resolveAttachedDecorations`. One that moves every frame is sent every frame, as today.
+`resolveAttachedDecorations`. One that moves every frame is sent every frame, as today. **Superseded 2026-12-14** (the
+owner: one path for every decoration, no fallback): DX-GPUDECO ([GPU_DECORATIONS_PLAN.md](./GPU_DECORATIONS_PLAN.md))
+places attached and custom-layer decorations on the GPU too, from a parents' pose table, and deletes this path.
 
 **What a game could notice (the owner's OK before the merge):**
 - A column written by hand (`DecorationComponent.tint[i] = …`) on a decoration without a parent marks nothing, so it would

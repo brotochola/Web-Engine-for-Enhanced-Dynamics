@@ -42,7 +42,7 @@ export function buildPoolScene(opts = {}) {
         worldHeight,
         canvasWidth: 1920,
         canvasHeight: 1080,
-        particle: { maxParticles: 0, decals: false },
+        particle: { maxParticlesPerThread: 0, decals: false },
         decoration: { maxDecorations: opts.decorations ?? 0, maxAttachedDecorationsPerEntity: opts.maxAttached ?? 0 },
         bullet: { maxBullets: opts.bullets ?? 0, maxImpactsPerFrame: 64 },
         physics: { maxJoints: 0, ...(noPhysics ? { enabled: false } : null) },

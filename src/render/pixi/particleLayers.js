@@ -81,7 +81,7 @@ export class PixiParticleLayers {
     return batch;
   }
 
-  /** The entities' own particles (particle.maxParticles), once their root is made. */
+  /** The entities' own particles (particle.maxParticlesPerThread), once their root is made. */
   initEntities() {
     const info = GpuParticles.layerOf(Layer.entitiesId);
     if (!info) return;
@@ -130,16 +130,22 @@ export class PixiParticleLayers {
   }
 
   /**
-   * DX-GPUBULLETS: the unshaded particles' draws into the unshaded target this frame, into `host` (emptied first): those
-   * of the layers that may have one alive and show. Returns how many there are.
+   * DX-GPUBULLETS: the unshaded particles' draws this frame, into `host` (emptied first): those of the layers that may have
+   * one alive and show. N-670: the lighting draws them on the canvas after the light, and those layers' other draws leave
+   * them out (GpuParticleLayerBatch.setUnshadedAfterLight); with `on` false (the light not drawn) none, and every layer
+   * draws its own lit. Returns how many layers draw there.
    * @param {Container} host
+   * @param {boolean} on
    */
-  unshadedDraws(host) {
+  unshadedDraws(host, on) {
     let n = 0;
     const now = this._clock[0];
     for (let i = 0; i < this.batches.length; i++) {
       const batch = this.batches[i];
-      if (!batch.unshadedLive(now) || !layerIsVisible(batch.info.id)) continue;
+      if (batch.unshaded === null) continue;
+      const after = on && batch.unshadedLive(now) && layerIsVisible(batch.info.id);
+      batch.setUnshadedAfterLight(after);
+      if (!after) continue;
       const container = batch.unshaded.container;
       container.alpha = Layer._alpha ? Layer._alpha[batch.info.id] : 1;
       if (host.children[n] !== container) host.addChildAt(container, n);
@@ -183,8 +189,8 @@ export class PixiParticleLayers {
     for (const { look, passes, rings: [{ meshes, light }] } of this.batches) {
       for (let p = 0; p < meshes.length; p++) {
         const mesh = meshes[p];
-        if (look && mesh !== light) continue; // into the layer's picture
-        if (passes[p].kind === GPU_PARTICLE_PASS.UNSHADED) continue; // into the unshaded target, made on its first draw
+        // A look layer's go into its picture, but its lights and its unshaded particles (N-670: on the canvas, after the light).
+        if (look && mesh !== light && passes[p].kind !== GPU_PARTICLE_PASS.UNSHADED) continue;
         ahead(mesh, mesh.shader, mesh.geometry, mesh === light ? lightTarget : canvas, mesh.state.blendMode);
       }
     }

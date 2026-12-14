@@ -328,8 +328,9 @@ function bake(jsonPath) {
     const s = Math.sin((deg * Math.PI) / 180);
     return [[-L / 2, -Wd / 2], [L / 2, -Wd / 2], [L / 2, Wd / 2], [-L / 2, Wd / 2]].map(([X, Y]) => [r1(X * c - Y * s), r1(X * s + Y * c)]);
   };
+  // directions.drive's keys are radians (the engine's one angle unit): the measured heading, degrees here, as one.
   const drive = { mirrorX: true };
-  for (const f of frames) drive[String(f.real)] = f.name;
+  for (const f of frames) drive[String(f.real * (Math.PI / 180))] = f.name;
   const roof = r.params.p.Hr ?? r.params.p.Hbox ?? zmax;
   const sheet = {
     frames: Object.fromEntries(
@@ -441,8 +442,12 @@ for (const f of fs.readdirSync(out).sort()) {
   if (!l3 || l3.kind !== 'car') continue;
   const first = Object.values(s.frames)[0].frame;
   const name = path.basename(f, '.json');
-  // The headings its frames are drawn at (directions.drive's), the right-facing half; the rest is 180° - these.
-  const headings = Object.keys(s.directions?.drive ?? {}).filter((k) => k !== 'mirrorX').map(Number).sort((a, b) => a - b);
+  // The headings its frames are drawn at (directions.drive's, radians there; degrees here, as the index keeps them), the
+  // right-facing half; the rest is 180° - these.
+  const headings = Object.keys(s.directions?.drive ?? {})
+    .filter((k) => k !== 'mirrorX')
+    .map((k) => Math.round(((Number(k) * 180) / Math.PI) * 100) / 100)
+    .sort((a, b) => a - b);
   index[name] = { kind: 'car', cell: [first.w, first.h], zmax: l3.zmax, box: l3.box, maps: true, anchor: s.meta.anchor, headings };
 }
 fs.writeFileSync(

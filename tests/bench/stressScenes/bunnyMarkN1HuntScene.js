@@ -1,5 +1,5 @@
 /**
- * Playable Bunny Mark shape at N=1 prerender: full isItOnScreen.fill(0).
+ * Playable Bunny Mark shape at N=1 prerender (it hunted a full on-screen flag reset each frame; those flags are gone).
  * Headed hunt only. Not the 20k stress row.
  */
 import { Bunny } from '/demos/bunnyMarkScene/gameObjects/bunny.js';
@@ -22,7 +22,7 @@ export class BunnyMarkN1HuntScene extends Scene {
     },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

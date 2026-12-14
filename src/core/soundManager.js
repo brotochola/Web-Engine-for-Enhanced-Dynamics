@@ -6,15 +6,17 @@
 //
 // SAB Layout (HEADER_SIZE + maxSlots * SLOT_SIZE words × 4 bytes):
 //   HEADER [0..3]: [maxSlots(i32), droppedCount(i32), mixGain(f32), masterVolume(f32)]
-//   Each SLOT [+0..+7]:
+//   Each SLOT [+0..+9]:
 //     +0 state   (Int32)   0=free 1=playing 2=claiming
 //     +1 audioId (Int32)
 //     +2 pitch   (Float32) playback rate
 //     +3 pan     (Float32) -1..+1
 //     +4 volume  (Float32) 0..1
 //     +5 loop    (Int32)   0=once 1=loop
-//     +6 cursor  (Float32) fractional sample position (worklet writes)
+//     +6 unused
 //     +7 channel (Int32)   bus in bits 0..7, per-bus list index in bits 8..23
+//     +8 cursor  (Float64, words +8 and +9: SLOT_CURSOR) fractional sample position (the play writes its start, then
+//                the worklet). N-659: a double, since a Float32 moved in half samples past 2^22 (87 s at 48 kHz).
 //   AU-5, after the slots: the ear (EAR_WORDS, the page writes it once a frame: x, y, height, 1 / floorScaleY, pan per
 //   world x, per world y, valid, zoom; AU-7: then each bus's zoomedOutCutoffHz, then its cutoffHz set at run time; AU-8:
 //   then the bus each one gets quieter under (+1, 0: none; Int32) and how quiet (Float32)), then
@@ -25,7 +27,7 @@
 import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
 import { Messages } from './messages.js';
 import {
   DEFAULT_SOUND_RADIUS,
@@ -39,6 +41,7 @@ import {
   SOUND_LOOP,
   SOUND_START,
 } from './soundTable.js';
+import { onSceneResetStatics } from '../util/sceneReset.js';
 
 /**
  * AU-1: the pitches' own generator (mulberry32, one word a thread), so a sound never draws from the game's rng(): a sound
@@ -64,6 +67,11 @@ function pitchDrawInto(out, at) {
 const PLAY_F = new Float64Array(14);
 /** _writeEar's scratch: the ear's world point and three points the camera projects (the pan's two axes). */
 const EAR_F = new Float64Array(8);
+/**
+ * N-659: the slot's word where its Float64 cursor starts (the worklet's CURSOR). HEADER_SIZE and SLOT_SIZE are even, so
+ * a slot's word b plus SLOT_CURSOR is too: the cursor is _f64[(b + SLOT_CURSOR) >> 1].
+ */
+const SLOT_CURSOR = 8;
 /** AU-6: a bus's word 2, bit 1: paused (bit 0 muted, bits 8.. its maxVoices). */
 const CHANNEL_PAUSED = 2;
 const INF = Infinity;
@@ -92,7 +100,7 @@ export class SoundManager {
   static HEADER_DROPPED = 1;
   static HEADER_MIX_GAIN = 2;
   static HEADER_MASTER_VOL = 3;
-  static SLOT_SIZE = 8;
+  static SLOT_SIZE = 10;
   static STATE_FREE = 0;
   static STATE_PLAYING = 1;
   static STATE_CLAIMING = 2;
@@ -124,6 +132,8 @@ export class SoundManager {
   static _sab = null;
   static _i32 = null;
   static _f32 = null;
+  /** The slot buffer's Float64 view: the slots' cursors (SLOT_CURSOR). */
+  static _f64 = null;
   static _maxSlots = 0;
 
   // AudioWorklet (main thread only)
@@ -162,13 +172,13 @@ export class SoundManager {
   static CHANNEL_STRIDE = 8;
   static LIST_CAP = 2048;
   static TAIL_META = 8;
-  /** Fallback when a bus omits maxVoices. A scene value above this is kept. */
+  /** Fallback when a channel omits maxVoices. A scene value above this is kept. */
   static get maxVoicesPerChannel() {
     const n = AUDIO_DEFAULTS.maxVoicesPerChannel | 0;
     return n > 0 ? n : 1;
   }
 
-  /** Pick-list size for the worklet: the largest bus cap in this scene. */
+  /** Pick-list size for the worklet: the largest channel cap in this scene. */
   static get voiceCap() {
     let cap = this.maxVoicesPerChannel;
     const count = this._channelCount | 0;
@@ -178,7 +188,7 @@ export class SoundManager {
     }
     return cap;
   }
-  static DEFAULT_BUS_COMPRESSOR = Object.freeze({ threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 });
+  static DEFAULT_CHANNEL_COMPRESSOR = Object.freeze({ threshold: 0.6, ratio: 4, attack: 0.01, release: 0.15 });
   static DEFAULT_MASTER_COMPRESSOR = Object.freeze({ threshold: 0.85, ratio: 12, attack: 0.005, release: 0.12 });
   static _channelMaxVoices = [0, 0, 0, 0, 0, 0, 0, 0];
   static _channelSab = null;
@@ -324,6 +334,7 @@ export class SoundManager {
     this._sab = new SharedArrayBuffer(words * 4);
     this._i32 = new Int32Array(this._sab);
     this._f32 = new Float32Array(this._sab);
+    this._f64 = new Float64Array(this._sab, 0, this._sab.byteLength >> 3);
     this._i32.fill(0);
     Atomics.store(this._i32, 0, maxSlots);
     this._bindVoices();
@@ -442,8 +453,8 @@ export class SoundManager {
   }
 
   /**
-   * Replace the bus list. `channels` is `{ name: { volume, pan } }` in declaration
-   * order. The first bus is the default for play() calls that omit a channel.
+   * Replace the channel list. `channels` is `{ name: { volume, pan } }` in declaration
+   * order. The first channel is the default for play() calls that omit a channel.
    * More than MAX_CHANNELS throws. Workers do not call this; they import the map.
    */
   static configureChannels(channels, masterCompressor) {
@@ -481,7 +492,7 @@ export class SoundManager {
       f32[b + 1] = 0;
       i32[b + 2] = this.maxVoicesPerChannel << 8;
       f32[b + 3] = 1;
-      this._writeCompressor(b, this.DEFAULT_BUS_COMPRESSOR, false);
+      this._writeCompressor(b, this.DEFAULT_CHANNEL_COMPRESSOR, false);
     }
     this._channelCount = list.length;
     // AU-8: each bus's quieterUnder, by the other bus's index (named after all are known).
@@ -540,7 +551,7 @@ export class SoundManager {
         volume: 1,
         pan: 0,
         maxVoices: this.maxVoicesPerChannel,
-        compressor: this.DEFAULT_BUS_COMPRESSOR,
+        compressor: this.DEFAULT_CHANNEL_COMPRESSOR,
       }];
     }
     const list = [];
@@ -559,7 +570,7 @@ export class SoundManager {
       if (maxVoices < 1) maxVoices = this.maxVoicesPerChannel;
       const compressor = def.compressor === false
         ? { threshold: 1, ratio: 1, attack: 0.01, release: 0.15 }
-        : this._clampCompressor(def.compressor, this.DEFAULT_BUS_COMPRESSOR);
+        : this._clampCompressor(def.compressor, this.DEFAULT_CHANNEL_COMPRESSOR);
       let zoomedOutCutoffHz = 0;
       if (def.zoomedOutCutoffHz !== undefined) {
         zoomedOutCutoffHz = Number(def.zoomedOutCutoffHz);
@@ -607,7 +618,7 @@ export class SoundManager {
     for (const name of this._channelNameToIndex.keys()) this.channel(name).resume();
   }
 
-  /** Bus handle. volume, pan, and muted read and write the shared bus buffer. */
+  /** Channel handle. volume, pan, and muted read and write the shared channel buffer. */
   static channel(name) {
     const key = typeof name === 'string' ? name : '';
     let handle = this._channelHandles.get(key);
@@ -697,12 +708,14 @@ export class SoundManager {
       this._sab = null;
       this._i32 = null;
       this._f32 = null;
+      this._f64 = null;
       this._maxSlots = 0;
       return;
     }
     this._sab = config.sab;
     this._i32 = new Int32Array(config.sab);
     this._f32 = new Float32Array(config.sab);
+    this._f64 = new Float64Array(config.sab, 0, config.sab.byteLength >> 3);
     this._maxSlots = config.maxSlots || this._i32[0] || AUDIO_DEFAULTS.maxSlots;
     this._bindVoices();
   }
@@ -804,7 +817,7 @@ export class SoundManager {
    * Play a sound declared in `static audios` (AU-2): its channel, volume, pitch, loop and recordings are there. name is
    * the sound's name or its getSoundId index; x and y its place in the world (left out or not finite: not spatial, a
    * button's click); z its height above the floor. Its slot, or -1 (disabled, unknown, inaudible, or
-   * dropped by a full bus).
+   * dropped by a full channel).
    *
    * E-542: a front, so a caller out of inlining budget (a game object's shot) still inlines it. It writes the doubles a
    * game computes, the world point, into PLAY_F and passes the name to _playIn: a double computed by the caller and
@@ -1132,6 +1145,7 @@ export class SoundManager {
     this._sab = null;
     this._i32 = null;
     this._f32 = null;
+    this._f64 = null;
     this._processMsSab = null;
     this._processMsF32 = null;
     this._levelsSab = null;
@@ -1213,6 +1227,7 @@ export class SoundManager {
   static readPlayingVoices(out) {
     const i32 = this._i32;
     const f32 = this._f32;
+    const f64 = this._f64;
     let n = 0;
     if (i32 && f32) {
       const H = this.HEADER_SIZE;
@@ -1247,7 +1262,7 @@ export class SoundManager {
         voice.pan = f32[b + 3];
         voice.volume = f32[b + 4];
         voice.loop = i32[b + 5];
-        voice.cursor = f32[b + 6];
+        voice.cursor = f64[(b + SLOT_CURSOR) >> 1];
         voice.channel = channel;
         voice.channelName = this._channelNames[channel] || '';
         n++;
@@ -1369,10 +1384,10 @@ export class SoundManager {
     f32[b + 3] = PLAY_F[2];
     f32[b + 4] = PLAY_F[0];
     i32[b + 5] = loop ? 1 : 0;
-    f32[b + 6] = PLAY_F[10];
+    this._f64[(b + SLOT_CURSOR) >> 1] = PLAY_F[10];
     i32[b + 7] = channelIndex | 0;
     const vb = this._voiceBase;
-    if (vb !== 0) this._fillVoice(vb + ((b - this.HEADER_SIZE) >> 3) * this.VOICE_STRIDE);
+    if (vb !== 0) this._fillVoice(vb + ((b - this.HEADER_SIZE) / this.SLOT_SIZE) * this.VOICE_STRIDE);
     Atomics.store(i32, b, this.STATE_PLAYING);
   }
 
@@ -1456,12 +1471,13 @@ export class SoundManager {
     }
   }
 
+  /** A bus's voice-list lock (logic workers and the page on a play): spins briefly, then a worker sleeps (N-669). */
   static _lockBus(chI, tail) {
-    while (Atomics.compareExchange(chI, tail, 0, 1) !== 0) spinPause();
+    acquireWordLock(chI, tail);
   }
 
   static _unlockBus(chI, tail) {
-    Atomics.store(chI, tail, 0);
+    releaseWordLock(chI, tail);
   }
 
   // A list entry at index i is this bus's voice only while the slot is PLAYING and
@@ -2036,6 +2052,11 @@ export class SoundManager {
   }
 }
 
+// N-666: a kept worker's scene ends, and its sound table, channels, assets and views of the page's audio memories go with
+// it (every static back to its load value). Not on the page: it keeps its AudioContext, worklet and memories for the
+// next scene, which needs no new gesture (its reset is SoundManager.reset, in teardownSceneSharedState).
+if (SoundManager._isWorkerContext()) onSceneResetStatics(SoundManager);
+
 class AudioChannel {
   constructor(name) {
     this.name = name;
@@ -2129,7 +2150,7 @@ class AudioChannel {
     return word >= 0 && !!i32 && (i32[word + 2] & CHANNEL_PAUSED) !== 0;
   }
 
-  /** Linear compressor gain for this bus. 1 = the envelope is not cutting. */
+  /** Linear compressor gain for this channel. 1 = the envelope is not cutting. */
   get reduction() {
     const word = SoundManager._channelWord(this.name);
     if (word < 0) return 1;

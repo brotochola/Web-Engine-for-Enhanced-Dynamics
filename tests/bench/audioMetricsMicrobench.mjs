@@ -30,7 +30,7 @@ function boot() {
     i32[b + 7] = 0;
     f32[b + 2] = 1;
     f32[b + 4] = 0.5;
-    f32[b + 6] = i;
+    SoundManager._f64[(b + 8) >> 1] = i; // the slot's Float64 cursor (words +8 and +9)
     Atomics.store(i32, b, SoundManager.STATE_PLAYING);
   }
 }

@@ -1,11 +1,12 @@
 # The barrio editor's package, and the engine pieces it needs
 
-**Status (2026-11-28, from the register's DX-BARRIOS):** merged into main on 2026-11-17 (Parque Chas on the 3D light,
-the editor apart). Left, for the end of the backlog (the owner, 2026-11-23, R-1890): the final pass of traces and
-optimization, E-497's tournament, N-258 and DX-BARRIOSTREETS.
+**Status (2026-12-14, from the register's DX-BARRIOS):** merged into main on 2026-11-17 (Parque Chas on the 3D light,
+the editor apart); E-497 decided (A) and N-258 fixed the same day; DX-BARRIOSTREETS parked by the owner (R-2300). Left:
+the final pass of traces and optimization ("Tests and the final pass" below), after the Fable review's plan and before
+the phone plan (the owner, 2026-12-14, R-2817). The groups below are the plan as it was built.
 
 Approved by the owner on 2026-11-16 (the plan was written in Spanish in the chat; this document is its contract for the
-code). The buenos-aires repo (`D:\weed-games\buenos-aires`) becomes only the **editor de barrios**: it generates a barrio
+code). The buenos-aires repo (now `D:\weed-games\editor-de-barrios`) becomes only the **editor de barrios**: it generates a barrio
 and exports a package. `demos/buenosAiresScene` shows one barrio, Parque Chas, from that package, with DX-LIGHT3D's light,
 the standard LPC people and MinZiin cars with `DirectionalSprite`, and the barrio's loose objects as standard assets with
 height maps. Along the way the engine loses what the per-face work left over, `emissive` becomes `unshaded`, and the
@@ -314,7 +315,7 @@ The barrio's loose objects become standard demo assets, like the MinZiin cars (`
   solid and its radius (the editor's `COLR`), lamp bulbs (`luz`, its lit frame `on`), the fountain's spout (`chorro`).
 - `README.md` with every pack's credits (from the editor's `arte/objetos/CREDITOS_Y_LICENCIAS.txt` and `CREDITS_LPC_*`).
 
-## The editor (`D:\weed-games\buenos-aires`)
+## The editor (`D:\weed-games\editor-de-barrios`)
 
 - Out: the game (`conurbanoScene.js`, `sombrasScene.js`, `sombras.html`, `index.html`, `weed/`, `weed-sw.js`,
   `sombraAuto.js`, `barrios.js` and `herramientas/barrios.js`, `shaders/piso.frag`, `herramientas/capturas.js`,

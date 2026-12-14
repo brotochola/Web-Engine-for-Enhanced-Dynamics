@@ -12,8 +12,9 @@
 // The page runs the source tree (?src=1); --dist runs the committed bundle, the page's default.
 //
 // --keep-workers false (SST-9): every cycle starts new workers (GameEngine keepWorkers, on by default); --chromium names the browser.
+// --software-gl: Chromium draws with SwiftShader, as on GitHub's VMs (checks.yml's browser job).
 //
-// Usage: node tests/bench/sceneCycleSmoke.mjs [--cycles 4] [--scene /demos/ballsScene/ballsScene.js] [--scene-export BallsScene] [--headed] [--commit] [--dist] [--keep-workers false] [--chromium path]
+// Usage: node tests/bench/sceneCycleSmoke.mjs [--cycles 4] [--scene /demos/ballsScene/ballsScene.js] [--scene-export BallsScene] [--headed] [--commit] [--dist] [--keep-workers false] [--chromium path] [--software-gl]
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -22,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { SOFTWARE_GL_ARGS } from '../helpers/softwareGl.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -97,7 +99,7 @@ async function main() {
 
   const browser = await chromium.launch({
     headless: !headed,
-    args: ['--js-flags=--expose-gc'],
+    args: ['--js-flags=--expose-gc', '--mute-audio', ...(args['software-gl'] ? SOFTWARE_GL_ARGS : [])],
     ...(args.chromium ? { executablePath: String(args.chromium) } : {}),
   });
 

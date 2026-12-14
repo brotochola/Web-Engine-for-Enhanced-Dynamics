@@ -12,6 +12,7 @@ import { warnOnce } from '../util/dxWarn.js';
 import {
   CLOCK_MASK, RETIME, clockMsFor, clockNow, clockRateOf, clockRawFps, clockRetimeRaw, clockUnits,
 } from '../util/animationClock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * DX-LPCFACING: the four directions as the facing core's table, from east, clockwise on the screen: right, down, left,
@@ -68,7 +69,6 @@ export class LpcAnimComponent extends Component {
     tint: Uint32Array,
     layerMask: Uint16Array,
     renderVisible: Uint8Array,
-    isItOnScreen: Uint8Array,
     boundsHalfW: Float32Array,
     boundsHalfH: Float32Array,
     screenX: Float32Array,
@@ -303,6 +303,9 @@ export class LpcAnimComponent extends Component {
     if (this.rotC) this.rotC.fill(1);
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => LpcAnimComponent.clearArrays());
 
 // The work by entity index, for the methods and the statics.
 

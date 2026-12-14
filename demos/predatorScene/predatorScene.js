@@ -212,7 +212,7 @@ export class PredatorScene extends WEED.Scene {
     particle: {
       noLimitFPS: predatorNoLimitFPS,
       // More than the fight's peak at every crowd (N-331), and room for its emits at crowd 1.
-      maxParticles: PREDATOR_MAX_PARTICLES,
+      maxParticlesPerThread: PREDATOR_MAX_PARTICLES,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,
@@ -386,8 +386,8 @@ export class PredatorScene extends WEED.Scene {
       // Sun/directional light configuration
       sun: {
         enabled: true, // Must be explicitly enabled
-        angle: 180, // Degrees (0=East, 90=South, 180=West, 270=North) - default facing south
-        elevation: 45, // Degrees above horizon (0=horizon, 90=overhead)
+        angle: Math.PI, // Radians (0=East, π/2=South, π=West, 3π/2=North) - default facing south
+        elevation: Math.PI / 4, // Radians above horizon (0=horizon, π/2=overhead)
         intensity: 1, // Light intensity (0-1), affects ambient brightness
         color: 0xffffff, // Sun color (warm white default)
         // How much of the sun a shadow takes out (0-1), as dark as the light bench's: the old 0.25, long shadows lightened,
@@ -541,7 +541,7 @@ export class PredatorScene extends WEED.Scene {
     },
   };
 
-  // Each sound once, with its bus, volume and pitch range: play(name, x, y) takes the rest from here. A sound with
+  // Each sound once, with its channel, volume and pitch range: play(name, x, y) takes the rest from here. A sound with
   // several recordings plays one of them each time, never the same twice in a row.
   static audios = {
     ametralladora_disparo: { src: '/demos/audios/ametralladora_disparo.mp3', channel: 'sfx', volume: 0.33, pitch: [0.9, 1.1] },

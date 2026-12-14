@@ -3,6 +3,7 @@
 // either.
 
 import { memoryFence } from '../util/memoryFence.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** Index of the scale inside `clockData`. */
 const TIME_SCALE_INDEX = 0;
@@ -135,6 +136,9 @@ export class Time {
     this._simNow = null;
     this._simRun = null;
     FRAME_WALL[0] = NaN;
+    // N-666: the last read of the clock that goes, as a realm that never bound one has it.
+    SIM_LAST_SEQ[0] = -1;
+    SIM_LAST.fill(0);
   }
 
   /**
@@ -312,3 +316,5 @@ export class Time {
     return simMs * this.scale;
   }
 }
+
+onSceneReset(() => Time.unbind());

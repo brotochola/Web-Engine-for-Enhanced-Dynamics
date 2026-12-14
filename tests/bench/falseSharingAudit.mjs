@@ -117,7 +117,6 @@ export const WRITERS = {
   // ---- Component columns (engine block or a buffer of their own) ----
   'Transform.active': { w: [c('logic', 'event', 'src/core/gameObject.js:3111', 'spawn (_spawnAt) and despawn (2673)'), c('main', 'event', 'src/core/scene.js:3124')], r: [c('logic', 'tick', 'src/workers/logicWorker.js:1585'), c('preRender', 'entity'), c('spatial', 'entity')] },
   'Transform.entityType': { w: [c('main', 'rare', 'src/core/scene.js:1554', 'preInitializeEntityTypeArrays')], r: [c('logic', 'tick'), c('spatial', 'entity')] },
-  'Transform.isItOnScreen': { w: [c('main', 'rare', 'src/components/transform.js:13', 'no hot writer in this tree (the comment is stale)')], r: [] },
   'RigidBody.ax': {
     w: [c('logic', 'tick', 'src/workers/logicWorker.js:1588', 'zeroed at each tick (five sites: 1473, 1512, 1588, 1765, 1809), then += in addAcceleration (gameObject.js:2079)')],
     r: [c('physics', 'entity', 'src/box2d/weedjsPost.js:2141', 'bodies_apply_accelerations over every dense body, each step')],
@@ -365,8 +364,8 @@ export const LINE_CASES = [
     fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
   },
   {
-    id: 'soundBus', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 32-B slots; channel words beside bus 0',
-    words: 'bus lock (CAS spin by logic0, logic1, main), slots 32 B (two a line), channel high-water CAS beside the bus block the audio thread writes each quantum',
+    id: 'soundBus', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside bus 0',
+    words: 'bus lock (CAS spin by logic0, logic1, main), slots 40 B (a slot can straddle two lines), channel high-water CAS beside the bus block the audio thread writes each quantum',
     perFrame: (a) => 3 * a.soundsPerFrame + 6,
     who: 'logic0, logic1, main (a lock and a slot a sound), audio (a quantum, about 6 a frame)',
     ref: 'src/core/soundManager.js:34-38, 80-82, 1004-1020, 1162-1167',

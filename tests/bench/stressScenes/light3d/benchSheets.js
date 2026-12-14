@@ -14,7 +14,7 @@ export const BENCH_DIR = '/demos/lightBenchScene/assets/';
 /** The camera the bench's art was drawn for: the floor at 0.736 and a px of height at 0.752 px on the screen. */
 export const FLOOR_SCALE_Y = 0.7364193217154872;
 export const HEIGHT_SCALE_Y = 0.7516549042792687;
-export const BENCH_CAMERA = Object.freeze({ pitch: 47, floorScaleY: FLOOR_SCALE_Y, heightScaleY: HEIGHT_SCALE_Y });
+export const BENCH_CAMERA = Object.freeze({ pitch: 0.82, floorScaleY: FLOOR_SCALE_Y, heightScaleY: HEIGHT_SCALE_Y });
 
 /** The bench runner's canvas (runIntegratedWorkerBenchmark's default): a scene this size at zoom 1 shows all of itself. */
 export const VIEW_W = 1920;

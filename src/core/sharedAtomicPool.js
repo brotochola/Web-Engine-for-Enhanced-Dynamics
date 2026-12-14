@@ -29,7 +29,7 @@ import {
 } from '../util/atomicFreeList.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { poolSlotWide } from '../util/poolSlotWidth.js';
-import { spinPause } from '../util/spinPause.js';
+import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
 
 /**
  * Base class for atomic object pools backed by SharedArrayBuffer.
@@ -62,17 +62,13 @@ export class SharedAtomicPool {
     // Pool name for logging (override in subclass)
     static poolName = 'SharedAtomicPool';
 
+    /** A list lock in word 0 of `lockView` (the joints'): spins briefly, then a worker sleeps on it (N-669, wordLock.js). */
     static acquireSpinLock(lockView) {
-        if (!lockView) return;
-        while (Atomics.compareExchange(lockView, 0, 0, 1) !== 0) {
-            // Joint add/remove is rare, so a short spin lock is acceptable here.
-            spinPause();
-        }
+        if (lockView) acquireWordLock(lockView, 0);
     }
 
     static releaseSpinLock(lockView) {
-        if (!lockView) return;
-        Atomics.store(lockView, 0, 0);
+        if (lockView) releaseWordLock(lockView, 0);
     }
 
     /**

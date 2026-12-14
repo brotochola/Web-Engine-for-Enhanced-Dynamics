@@ -107,7 +107,7 @@ export class SortedFacesScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 64, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 32 },
     renderer: {
       backend: BACKEND,
@@ -117,7 +117,7 @@ export class SortedFacesScene extends Scene {
     camera: { floorScaleY: GROUND, heightScaleY: HEIGHT },
     lighting: { enabled: false },
     layers: {
-      puff: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticles: 4096, sortWithEntities: true },
+      puff: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticlesPerThread: 4096, sortWithEntities: true },
     },
   };
 

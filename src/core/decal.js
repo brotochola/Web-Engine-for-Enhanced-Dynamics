@@ -9,6 +9,7 @@ import { resolveParticleOp, resolveParticleColorOp } from '../util/particleTween
 import { spinPause } from '../util/spinPause.js';
 import { streamBytes } from '../util/streamBytes.js';
 import { DECAL_RECT_WHOLE } from '../util/decalTileRects.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 const STAMP_HDR_WRITE = 0;
 const STAMP_HDR_READ = 1;
@@ -24,7 +25,6 @@ const STAMP_STRIDE_I32 = 11;
  * Particles that land do not come through here: the particle worker writes them to the kernel.
  */
 const STAMP_RING_DEFAULT_CAPACITY = 8192;
-const RADIANS_PER_DEGREE = Math.PI / 180;
 
 let stampRingI32 = null;
 let stampRingF32 = null;
@@ -43,7 +43,7 @@ const stampOpB = { from: 0, to: 0, tween: false, ease: 0 };
 // E-108. One stamp's doubles (x, y, scaleX, scaleY, alpha, the turn's cosine and sine) on their way into the ring:
 // through this array only integers cross the call, which made a heap number per double before.
 export const STAMP_IN = new Float64Array(7);
-// E-286. A plain stamp's numbers (x, y, scaleX, scaleY, alpha, tint, rotation in degrees, rotC, rotS: NaN when not
+// E-286. A plain stamp's numbers (x, y, scaleX, scaleY, alpha, tint, rotation in radians, rotC, rotS: NaN when not
 // given), defaults applied, from stamp() to its body: stamp() is small enough to be inlined into the caller, and the
 // body never sees the options object, so escape analysis removes the literal games pass (allocated, with a heap number
 // per double field, on every call before).
@@ -290,7 +290,7 @@ export class Decal {
   /**
    * Floor stamp. Particle worker (bindStampApply) blends now.
    * Logic / main enqueue the ring; particle worker drains next tick.
-   * `rotation` turns the stamp about its centre, in degrees (clockwise on screen, as a sprite's or a particle's), a number
+   * `rotation` turns the stamp about its centre, in radians (clockwise on screen, as a sprite's or a particle's), a number
    * or a range drawn per stamp; 0 or left out, upright. `rotC` and `rotS`, both given, win over it, as emit's do: the
    * turn's cosine and sine as they are (a unit vector, such as Transform.rotC / rotS or an entity's forwardX / forwardY),
    * with no trig.
@@ -367,8 +367,8 @@ export class Decal {
       rotC = givenC;
       rotS = givenS;
     } else if (rotation !== 0) {
-      rotC = Math.cos(rotation * RADIANS_PER_DEGREE);
-      rotS = Math.sin(rotation * RADIANS_PER_DEGREE);
+      rotC = Math.cos(rotation);
+      rotS = Math.sin(rotation);
     }
     let n = 0;
     for (let i = 0; i < count; i++) {
@@ -432,8 +432,8 @@ export class Decal {
         // Drawn last, so a stamp without a rotation draws the numbers it drew before rotation existed.
         const rotation = stampNumber(rotationField, 0, stampOpB);
         if (rotation !== 0) {
-          rotC = Math.cos(rotation * RADIANS_PER_DEGREE);
-          rotS = Math.sin(rotation * RADIANS_PER_DEGREE);
+          rotC = Math.cos(rotation);
+          rotS = Math.sin(rotation);
         }
       }
       if (apply) {
@@ -582,3 +582,9 @@ export class Decal {
     return { ok: true, restored: kept.length };
   }
 }
+
+onSceneReset(() => {
+  Decal.bindStampRing(null);
+  Decal.bindStampApply(null);
+  Decal.bindAtlas(null);
+});

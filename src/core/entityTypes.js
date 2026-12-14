@@ -6,6 +6,8 @@
 // registered (the page's scene, each logic worker). Bits rather than an object of flags: one array load, the same map
 // for every type, so a static stays monomorphic whatever entity it is handed.
 
+import { onSceneReset } from '../util/sceneReset.js';
+
 export const HAS_SPRITE = 1 << 0;
 export const HAS_MESH = 1 << 1;
 export const HAS_ADOBE = 1 << 2;
@@ -80,6 +82,8 @@ export function noteEntityType(entityType, EntityClass) {
 export function clearEntityTypes() {
   typeBits.fill(0);
 }
+
+onSceneReset(clearEntityTypes);
 
 /** GameObject hands its class table over at load, for a type no registration noted (tests, tools). */
 export function setEntityClassLookup(lookup) {

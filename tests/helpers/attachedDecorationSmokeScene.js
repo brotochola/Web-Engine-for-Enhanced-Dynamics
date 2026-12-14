@@ -26,7 +26,7 @@ export class AttachedDecorationSmokeScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 255 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 64 },
     renderer: { backend: 'webgl', ySort: true, maxVisibleRenderables: 256 },
     lighting: { enabled: false },

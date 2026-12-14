@@ -31,7 +31,6 @@ const DIRT_SHARE = 0.1;
 const TAU = Math.PI * 2;
 /** The floor is seen at an angle: a circle on it is drawn this much flatter. */
 const SQUASH = 0.6;
-const FPS = 60;
 
 const PUFF_TEXTURE = 'smokePuff';
 const PUFF_PX = 96; // its width
@@ -48,7 +47,7 @@ export function bigBlastLayers(maxParticles) {
   const layer = (zIndex, share, blendMode) => ({
     kind: LAYER_KIND.PARTICLES,
     zIndex, // among the entities: which layer's see-through pixels go over the others'
-    maxParticles: Math.round(maxParticles * share),
+    maxParticlesPerThread: Math.round(maxParticles * share),
     sortWithEntities: true,
     blendMode,
   });
@@ -132,7 +131,7 @@ function emitEmbers(x, y, count, radius) {
       z: { min: 0, max: radius * 0.3 },
       ...push(angle, radius * random(0.4, 1.8), radius * random(1, 2.4), drag, radius * 0.6),
       drag,
-      gravity: 0.03,
+      gravity: 108,
       lifespan: { min: 900, max: 4200 },
       scale: { min: 0.02, max: 0.05 },
       tint: { from: 0xffd070, to: 0xff3000 },
@@ -192,11 +191,11 @@ function emitRing(x, y, count, radius) {
 
 /** The dirt: solid clods in jets that go up, come down, bounce once and fade where they stop. */
 function emitDirt(x, y, count, radius) {
-  const gravity = 0.16; // px a frame, every frame
+  const gravity = 576; // px/s²
   for (const { n, angle } of lobes(count, 60)) {
-    const up = Math.sqrt(2 * gravity * radius * random(0.3, 1.8)); // the speed that reaches that height
-    const flightFrames = (2 * up) / gravity;
-    const out = (radius * random(0.5, 2.4)) / flightFrames;
+    const up = Math.sqrt(2 * gravity * radius * random(0.3, 1.8)); // the speed that reaches that height, px/s
+    const flightSeconds = (2 * up) / gravity;
+    const out = (radius * random(0.5, 2.4)) / flightSeconds; // px/s
     ParticleEmitter.emit({
       layer: DIRT_LAYER,
       count: n,
@@ -244,7 +243,7 @@ function stampScorch(x, y, radius) {
 /** One call of soft puffs, each turned any way. */
 function emitPuffs(cfg) {
   cfg.texture = PUFF_TEXTURE;
-  cfg.rotation = { min: 0, max: 360 };
+  cfg.rotation = { min: 0, max: TAU };
   ParticleEmitter.emit(cfg);
 }
 
@@ -263,10 +262,10 @@ function lobes(count, most) {
 
 /**
  * The speeds that carry a lobe `reach` px along the floor towards `angle` and `climb` px up before its drag (1/s) stops
- * it, each particle up to `spread` px off.
+ * it, each particle up to `spread` px off. px/s.
  */
 function push(angle, reach, climb, drag, spread) {
-  const speedFor = (px) => (px * drag) / FPS;
+  const speedFor = (px) => px * drag; // with drag d a particle launched at v coasts v / d px
   return {
     vx: around(speedFor(Math.cos(angle) * reach), speedFor(spread)),
     vy: around(speedFor(Math.sin(angle) * reach * SQUASH), speedFor(spread * SQUASH)),
@@ -274,8 +273,8 @@ function push(angle, reach, climb, drag, spread) {
   };
 }
 
-/** The gravity that, with that drag, ends up lifting a particle at `pxPerSecond`. */
-const climbForever = (pxPerSecond, drag) => -(pxPerSecond / FPS) * (drag / FPS);
+/** The gravity (px/s²) that, with that drag (1/s), ends up lifting a particle at `pxPerSecond`. */
+const climbForever = (pxPerSecond, drag) => -pxPerSecond * drag;
 
 /** How big each of `count` puffs is drawn so that together they cover `area` px² `times` over. */
 function puffScale(count, area, times) {

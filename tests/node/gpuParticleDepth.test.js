@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_PARTICLE_PASS, PARTICLE_PLACES_FRAGMENT, gpuParticlePasses, particleDepthText, particlePlacesVertex, particlePlacesWgsl,
-  sortedParticleFragment, sortedParticleVertex, sortedParticleWgsl,
+  sortedParticleFragment, sortedParticleVertex, sortedParticleWgsl, unshadedParticleVertex, unshadedParticleWgsl,
 } from '../../src/render/gpuParticleDepth.js';
 import { gbufAttributeGlsl, gbufAttributeWgsl } from '../../src/render/faceMap.js';
 import { PIXEL_DEPTH_FLOOR_STEPS, pixelDepthTerms } from '../../src/render/pixelDepth.js';
@@ -67,7 +67,9 @@ test('what a pass adds to the vertex main has names of its own, in both language
   const wgsl = readEngineShader('gpuParticle.wgsl');
   for (const [name, text, added] of [
     ['GLSL', glsl, 0], ['GLSL by depth', sortedParticleVertex(glsl, PASS.SOLID), 4], ['GLSL places', particlePlacesVertex(glsl), 1],
+    ['GLSL unshaded', unshadedParticleVertex(glsl, true), 4],
     ['WGSL', wgsl, 0], ['WGSL by depth', sortedParticleWgsl(wgsl, PASS.SOLID), 4], ['WGSL places', particlePlacesWgsl(wgsl), 1],
+    ['WGSL unshaded', unshadedParticleWgsl(wgsl, true), 4],
   ]) {
     const names = declaredInMain(text);
     assert.equal(names.length, declaredInMain(name.startsWith('GLSL') ? glsl : wgsl).length + added, name);
@@ -128,6 +130,28 @@ test('WGSL: an entry a pass', () => {
   for (const out of [deep, placed]) {
     assert.equal(count(out, 'uDepth: vec4<f32>'), 1);
     assert.ok(out.indexOf('let place = ') > out.indexOf('y = y0 + vy * walk.x;'), 'after its ground y, where it landed too');
+  }
+});
+
+// N-670: the unshaded particles are drawn on the canvas after the light, against the depth the layer's colour draws test
+// there (the sprites' pixel depth or the place mark, N-665's twin in the unshaded target gone): the UNSHADED pass stands
+// where the layer's SOFT pass does, the same place in the same band, and leaves the other particles out.
+test('the unshaded pass stands where the layer\'s soft pass does, in both languages', () => {
+  const glsl = readEngineShader('gpuParticle.vert.glsl');
+  const wgsl = readEngineShader('gpuParticle.wgsl');
+  const othersOut = [
+    '  if ((bits & 0x40000000u) == 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // not unshaded\n',
+    '\n  if ((bits & 0x40000000u) == 0u) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }',
+  ];
+  const unshaded = [unshadedParticleVertex(glsl, true), unshadedParticleWgsl(wgsl, true)];
+  for (let k = 0; k < 2; k++) assert.equal(count(unshaded[k], othersOut[k]), 1);
+  assert.equal(unshaded[0].split(othersOut[0]).join(''), sortedParticleVertex(glsl, PASS.SOFT));
+  const soft = sortedParticleWgsl(wgsl, PASS.SOFT);
+  assert.equal(unshaded[1].split(othersOut[1]).join(''), soft.slice(0, soft.indexOf('\n@fragment\nfn mainFragSoft(')));
+  assert.equal(count(unshaded[0], '  float band = uGpuParticles.w;\n'), 1, 'the layer\'s band');
+  assert.equal(count(unshaded[1], '  let band = uniforms.uGpuParticles.w;\n'), 1);
+  for (const text of [unshadedParticleVertex(glsl, false), unshadedParticleWgsl(wgsl, false)]) {
+    assert.equal(count(text, 'band'), 0, 'a layer not among the entities draws at no depth');
   }
 });
 

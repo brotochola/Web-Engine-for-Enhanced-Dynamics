@@ -15,6 +15,7 @@
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { PAINTER_HIST_WORDS, PAINTER_SLOTS } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /**
  * Is `state.order` (last frame's permutation) still a valid slot set for this
@@ -201,6 +202,11 @@ export function orderPainterSlotsWasm(state, idxE, ne, keysU32) {
 }
 
 let painterRefusedWarned = false;
+
+// N-666: the next scene warns again.
+onSceneReset(() => {
+  painterRefusedWarned = false;
+});
 
 /** A call painterRadix.wasm cannot take: its rows stay in queue order, the reason said once. */
 function painterRefused(reason) {

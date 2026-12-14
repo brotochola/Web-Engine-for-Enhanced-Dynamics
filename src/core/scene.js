@@ -1120,12 +1120,12 @@ class Scene extends SceneCore {
 
   /** @returns {boolean} Whether particles are enabled */
   get hasParticles() {
-    return this.config.particle.maxParticles > 0;
+    return this.config.particle.maxParticlesPerThread > 0;
   }
 
-  /** @returns {number} Maximum number of particles */
-  get maxParticles() {
-    return this.config.particle.maxParticles;
+  /** @returns {number} The particles each thread that emits holds in the entities' layer (particle.maxParticlesPerThread) */
+  get maxParticlesPerThread() {
+    return this.config.particle.maxParticlesPerThread;
   }
 
   /** @returns {boolean} Whether decorations are enabled */

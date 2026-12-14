@@ -28,6 +28,7 @@ import { MeshRenderer, markMeshPaint } from './meshRenderer.js';
 import { VolumeShadowCaster } from './volumeShadowCaster.js';
 import { DirectionalSprite } from './directionalSprite.js';
 import { LightEmitter } from './lightEmitter.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 // E-474: the statics' hot reads as module consts, not imports (an import is a cell loaded and hole-checked at each use).
 // Only exporters outside this module's import cycle (importAliases.test.js).
@@ -149,7 +150,6 @@ export class SpriteRenderer extends Component {
 
     // Visibility
     renderVisible: Uint8Array, // Override visibility (separate from culling)
-    isItOnScreen: Uint8Array, // Sprite-specific screen culling - updated by pre_render_worker
 
     // Performance optimization - dirty flag
     zIndex: Int16Array, // draw order inside the layer. Larger is in front. 0 with ySort off is emit order.
@@ -778,6 +778,12 @@ export class SpriteRenderer extends Component {
   }
 }
 
+// N-75: its views of the scene's memories go with the scene; N-666: and its wrong values warn again.
+onSceneReset(() => {
+  SpriteRenderer.clearArrays();
+  _gbufWarned.clear();
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // E-533: the work of the entity's sprite methods, by index. `bits` are entity i's component bits (entityTypes.js): an
 // entity's method passes its class's (this._componentBits), a SpriteRenderer static those of entity i's type. Ints
@@ -1374,6 +1380,8 @@ export function resetSpriteLookups() {
   animationNamesBySheet = [];
   _warnedNoSprite.clear(); // a scene's "needs a sprite" warnings, once each per scene
 }
+
+onSceneReset(resetSpriteLookups);
 
 /**
  * isAnimation's first call on a sheet: its states' names (getAnimationName's, from the registry's tables) numbered, and

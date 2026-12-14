@@ -110,7 +110,7 @@ export class VisPolyStressScene extends Scene {
     },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, noLimitFPS: false, maxVisibleRenderables: 4000 },
     preRender: {
       noLimitFPS: false,
@@ -120,7 +120,7 @@ export class VisPolyStressScene extends Scene {
     // Straight down: the floor of 1 the scene had without a camera, and no height on the screen. The maps' arm sets no
     // pitch (the same floor, heights on the screen): its volumes' heights are screen px, and a camera that shows no
     // height gives them none. The white floor sprite lies on the floor either way (VisPolyAlbedo's surface).
-    camera: ARM === 'maps' ? {} : { pitch: 90 },
+    camera: ARM === 'maps' ? {} : { pitch: Math.PI / 2 },
     lighting: {
       enabled: true,
       // OL-4: the occluders are walls (shadowCaster.setWall): each light sweeps the ones in its reach.

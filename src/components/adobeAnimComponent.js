@@ -3,6 +3,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import {
   CLOCK_MASK, RETIME, clockFrame, clockMsFor, clockNow, clockRateOf, clockRawFps, clockRetimeRaw, clockUnits,
 } from '../util/animationClock.js';
+import { onSceneReset } from '../util/sceneReset.js';
 
 /** Adobe Animate timeline on an entity (clip playback, SoA pose/tint/layerMask). */
 export class AdobeAnimComponent extends Component {
@@ -38,7 +39,6 @@ export class AdobeAnimComponent extends Component {
     tint: Uint32Array,
     layerMask: Uint16Array,
     renderVisible: Uint8Array,
-    isItOnScreen: Uint8Array, // Adobe-specific screen culling - updated by pre_render_worker
     boundsHalfW: Float32Array,
     boundsHalfH: Float32Array,
     screenX: Float32Array,
@@ -242,6 +242,9 @@ export class AdobeAnimComponent extends Component {
     if (this.rotC) this.rotC.fill(1);
   }
 }
+
+// N-75: its views of the scene's memories go with the scene.
+onSceneReset(() => AdobeAnimComponent.clearArrays());
 
 // ═══════════════════════════════════════════════════════════════════════════
 // E-537: the clip's work by entity index, for the methods and the statics. The clip's frame count and rate are read

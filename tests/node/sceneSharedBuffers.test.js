@@ -26,7 +26,7 @@ function createValidationScene(overrides = {}) {
       worldHeight: 1024,
       canvasWidth: 800,
       canvasHeight: 600,
-      particle: { maxParticles: 10 },
+      particle: { maxParticlesPerThread: 10 },
       decoration: { maxDecorations: 10 },
       bullet: { maxBullets: 10 },
       physics: { maxJoints: 10 },
@@ -138,15 +138,15 @@ test('validateSceneSharedBufferConfig rejects one cell past the spatial ceiling'
   );
 });
 
-test('validateSceneSharedBufferConfig takes particle.maxParticles from 0 to 1 048 575 and refuses any other', () => {
-  const sceneOf = (maxParticles) => createValidationScene({ config: { particle: { maxParticles } } });
+test('validateSceneSharedBufferConfig takes particle.maxParticlesPerThread from 0 to 1 048 575 and refuses any other', () => {
+  const sceneOf = (maxParticles) => createValidationScene({ config: { particle: { maxParticlesPerThread: maxParticles } } });
   for (const maxParticles of [0, 1, 20000, 1048575]) {
     assert.doesNotThrow(() => validateSceneSharedBufferConfig(sceneOf(maxParticles)), `${maxParticles}`);
   }
   for (const maxParticles of [1048576, 3e9, Infinity, -1, 1.5, NaN]) {
     assert.throws(
       () => validateSceneSharedBufferConfig(sceneOf(maxParticles)),
-      /particle\.maxParticles must be an integer in \[0, 1048575\]/,
+      /particle\.maxParticlesPerThread must be an integer in \[0, 1048575\]/,
       `${maxParticles}`,
     );
   }
@@ -156,7 +156,7 @@ test('computeAutoMaxVisibleRenderables matches pool formula', () => {
   const scene = createValidationScene({
     totalEntityCount: 100,
     config: {
-      particle: { maxParticles: 50 },
+      particle: { maxParticlesPerThread: 50 },
       decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 10 },
       lighting: { enabled: false },
@@ -169,7 +169,7 @@ test('computeAutoMaxVisibleRenderables matches pool formula', () => {
 
 test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a LightEmitter class, not every entity', () => {
   const config = {
-    particle: { maxParticles: 0 },
+    particle: { maxParticlesPerThread: 0 },
     decoration: { maxDecorations: 0 },
     bullet: { maxBullets: 0 },
     lighting: { enabled: true },
@@ -226,7 +226,7 @@ test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {
       },
     ],
     config: {
-      particle: { maxParticles: 0 },
+      particle: { maxParticlesPerThread: 0 },
       decoration: { maxDecorations: 0 },
       bullet: { maxBullets: 0 },
       lighting: { enabled: false },
@@ -241,7 +241,7 @@ test('resolveMaxVisibleRenderables keeps explicit override', () => {
   const scene = createValidationScene({
     totalEntityCount: 100,
     config: {
-      particle: { maxParticles: 50 },
+      particle: { maxParticlesPerThread: 50 },
       decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 10 },
       renderer: { maxVisibleRenderables: 100 },
@@ -255,7 +255,7 @@ test('resolveMaxVisibleRenderables auto-fills null', () => {
   const scene = createValidationScene({
     totalEntityCount: 100,
     config: {
-      particle: { maxParticles: 50 },
+      particle: { maxParticlesPerThread: 50 },
       decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 10 },
       lighting: { enabled: false },

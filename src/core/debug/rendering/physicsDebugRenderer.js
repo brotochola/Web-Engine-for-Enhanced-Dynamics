@@ -118,10 +118,6 @@ export class PhysicsDebugRenderer {
     return f;
   }
 
-  /**
-   * MeshRenderer-only bodies never get SpriteRenderer.isItOnScreen.
-   * Compound terrain also sits far from the body origin — pad by local AABB.
-   */
   /** Axis-aligned world box of the rolled screen, plus a margin. Reused: copy the fields. */
   _rolledView(camera, canvas, zoom) {
     const margin = 100;
@@ -152,9 +148,11 @@ export class PhysicsDebugRenderer {
     return x >= c.left && x <= c.right && y >= c.top && y <= c.bottom;
   }
 
+  /**
+   * Whether collider i's outline can touch the view: a box around the entity, padded by the collider's local extent
+   * (compound terrain sits far from the body origin).
+   */
   _colliderDebugInView(i, entityX, entityY, viewLeft, viewRight, viewTop, viewBottom) {
-    const spriteOn = SpriteRenderer.isItOnScreen;
-    if (spriteOn && spriteOn[i]) return true;
     const w = Collider.width ? Collider.width[i] : 0;
     const h = Collider.height ? Collider.height[i] : 0;
     const vr = Collider.visualRange ? Collider.visualRange[i] : 0;

@@ -171,7 +171,8 @@ BulletPool.spawnPreset(weapon.bullet, muzzleX, muzzleY, muzzleHeightPx, vx, vy, 
     light, anchors, skew, `sortOffsetY` and `innerZ`. Particles get those too (a lit particle, for one).
   - **Already built or not:** if E-203 has landed with a draw module of its own when this starts, step 5 folds it into the
     one path; if not, E-203 is built on this one.
-  - **Decorations with a parent** stay on the queue path, as E-203 says.
+  - **Decorations with a parent** stay on the queue path, as E-203 says. Superseded 2026-12-14: DX-GPUDECO
+    ([GPU_DECORATIONS_PLAN.md](./GPU_DECORATIONS_PLAN.md)) puts them on the GPU path too, before this step 5 runs.
 - **The same words.** `texture` (a name or a list), `scale`, `scaleX`, `scaleY`, `alpha`, `tint`, `unshaded`,
   `lightRadius` and `layer` mean the same in `ParticleEmitter`, `BulletPool` and `Decoration`. Each keeps the words only
   it has (a particle's flight, a bullet's damage, a decoration's sway and parent). Giving `Decoration` `unshaded` and

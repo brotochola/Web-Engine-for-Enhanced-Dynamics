@@ -19,7 +19,7 @@ import {
 
 const {
   GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, LightEmitter, ShadowCaster, NavGrid, Transform,
-  DecorationComponent, Sun, enums, rng, dot2,
+  Decoration, Sun, enums, rng, dot2,
 } = WEED;
 const { ShapeType } = enums;
 
@@ -473,14 +473,15 @@ function setLocalOffset(index, localX, localY) {
   Transform.localY[index] = localY;
 }
 
+// A car's glows are decorations hung from it: they change through Decoration's setters by pool index (no object made, and
+// an attached decoration's change costs the renderer nothing). An index of -1 is a glow the full pool did not give.
+
 function fadeDecoration(index, alpha) {
-  if (index >= 0) DecorationComponent.alpha[index] = alpha;
+  if (index >= 0) Decoration.setAlpha(index, alpha);
 }
 
 function placeDecoration(index, localX, localY) {
-  if (index < 0) return;
-  DecorationComponent.localX[index] = localX;
-  DecorationComponent.localY[index] = localY;
+  if (index >= 0) Decoration.setLocalPosition(index, localX, localY);
 }
 
 /**

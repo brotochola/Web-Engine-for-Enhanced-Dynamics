@@ -147,25 +147,24 @@ export class Waterworks {
     this.springY = groundY(left + W * 0.3, width, height) + 26;
     this.springMs = 0;
     this.drops = [];
-    // The waterfall's look: streaks falling under gravity (px per frame²) from the spring, mist where they land.
-    const g = GRAVITY / 3600;
+    // The waterfall's look: streaks falling under the water's GRAVITY (px/s²) from the spring, mist where they land.
     const drop = this.level - this.springY;
-    const fallFrames = Math.sqrt((2 * drop) / g);
-    const vx = 2.4; // px per frame
+    const fallMs = Math.sqrt((2 * drop) / GRAVITY) * 1000;
+    const vx = 144; // px/s, the real water's gush
     this.streaksOwed = 0;
     this.mistOwed = 0;
     this.streaks = {
       layer: FX_SMOKE, flat: true, count: 0, x: { min: this.springX - 3, max: this.springX + 3 }, y: this.springY,
-      vx: { min: vx * 0.85, max: vx * 1.15 }, vy: { min: 0.5, max: 1.5 }, gravity: g,
-      lifespan: { min: fallFrames * 16.7 * 0.92, max: fallFrames * 16.7 }, texture: 'fxGlow',
+      vx: { min: vx * 0.85, max: vx * 1.15 }, vy: { min: 30, max: 90 }, gravity: GRAVITY,
+      lifespan: { min: fallMs * 0.92, max: fallMs }, texture: 'fxGlow',
       scaleX: { from: 0.1, to: 0.16 }, scaleY: { from: 0.18, to: 0.5 },
       alpha: { from: 0.55, to: 0.35 }, tint: { from: 0xe8f8ff, to: 0xa8dcf4 },
     };
-    const landX = this.springX + vx * fallFrames;
+    const landX = this.springX + (vx * fallMs) / 1000;
     this.mist = {
       layer: FX_SMOKE, flat: true, count: 0, x: { min: landX - 16, max: landX + 16 }, y: { min: this.level + 14, max: this.level + 24 },
-      angleXY: { min: 200, max: 340 }, speed: { min: 0.4, max: 1.6 }, drag: 1.5, gravity: -0.004,
-      lifespan: { min: 700, max: 1300 }, rotation: { min: 0, max: 360 }, texture: 'fxPuff',
+      angleXY: { min: 3.49, max: 5.93 }, speed: { min: 24, max: 96 }, drag: 1.5, gravity: -14.4, // angles 200° to 340°: upwards
+      lifespan: { min: 700, max: 1300 }, rotation: { min: 0, max: Math.PI * 2 }, texture: 'fxPuff',
       scale: { from: 0.15, to: 0.55, ease: PARTICLE_EASE.QUAD_OUT },
       alpha: { from: 0.4, to: 0, ease: PARTICLE_EASE.QUAD_IN }, tint: 0xf2fbff,
     };

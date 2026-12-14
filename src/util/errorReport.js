@@ -1,3 +1,5 @@
+import { onSceneReset } from './sceneReset.js';
+
 /**
  * Game code that throws in a worker: say once which entity and which phase, then
  * count. A tick that throws every frame would otherwise print 60 times a second
@@ -76,6 +78,12 @@ export class ErrorReporter {
  * slack); a first Predator sitting with a field here had pre-render +3.8 % (9/10 pairs).
  */
 let workerReporter = null;
+
+// N-666: the scene ends, and the errors it counted go with it: the next scene's first of each is logged and sent to its
+// page (a reporter kept would count it as a repeat of the last scene's, and lump all after its 64th key).
+onSceneReset(() => {
+  workerReporter = null;
+});
 
 /**
  * @param {unknown} error

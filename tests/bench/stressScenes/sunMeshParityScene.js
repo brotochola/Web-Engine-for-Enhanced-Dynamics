@@ -75,7 +75,7 @@ export class SunMeshParityScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: BACKEND, noLimitFPS: false, maxMeshVerts: 64, maxMeshIndices: 64 },
     preRender: { noLimitFPS: false, packGpuSprites: 'pixi', sortSprites: 'pixi' },
     layers: {

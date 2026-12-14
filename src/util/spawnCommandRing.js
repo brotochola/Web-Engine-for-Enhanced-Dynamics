@@ -28,6 +28,7 @@
  */
 
 import { spinPause } from './spinPause.js';
+import { onSceneReset } from './sceneReset.js';
 
 export const SPAWN_CMD_KIND = Object.freeze({
   SPAWN: 1,
@@ -74,6 +75,8 @@ export function bindSpawnCommandRing(sab) {
   ringF32 = new Float32Array(sab);
   capacity = Atomics.load(ringI32, HDR_CAP) | 0;
 }
+
+onSceneReset(() => bindSpawnCommandRing(null));
 
 export function isSpawnCommandRingBound() {
   return ringI32 != null && capacity > 0;

@@ -140,10 +140,12 @@ export class PixiLighting {
     // composite itself can be hidden while its pixels are drawn by the light's halves.
     this.unshadedShown = false;
     this.unshadedQuad = new Float32Array(8);
-    // DX-GPUBULLETS: the unshaded particles' draws of a frame (particleLayers.js unshadedDraws), and the frame drawn into
-    // the unshaded target while there are any: the entities' pass, then those.
+    // DX-GPUBULLETS: the unshaded particles' draws of a frame (particleLayers.js unshadedDraws). N-670: on the canvas, on
+    // the stage right after the unshaded layer, with the camera: the composite's lit · light + unshaded · (1 - light) under
+    // a particle drawn over it is what drawing it into both gave, and the canvas's depth holds what stands in front of it.
     this._unshadedParticles = new PIXI.Container();
-    this._unshadedFrame = new PIXI.Container();
+    this._unshadedParticles.label = 'unshaded-particles';
+    this._unshadedParticles.visible = false;
     this.unshadedQuadBuffer = null;
     this.unshadedRtLayer = { resolution: 1 };
     this.unshadedRtTransform = new Matrix();
@@ -598,6 +600,8 @@ export class PixiLighting {
       if (this.unshadedOn) this._renderUnshaded();
     } else {
       if (tick !== null) tick.forceNext();
+      // N-670: the unshaded particles back in their layers' colour draws, lit, while the light is not drawn.
+      if (this.unshadedComposite !== null) this._drawUnshadedParticles(false);
       if (this.unshadedComposite !== null && this.unshadedShown) {
         // DBG-1: the unshaded pixels go with the lighting layer: hidden, it would keep adding the last frame's.
         this._showUnshaded(false);
@@ -959,9 +963,9 @@ export class PixiLighting {
     this.floorNormals.releaseTarget(res);
     // DX-LIGHTTICK: the light's copies off the target that goes (a test's worker may have no tick).
     this.worker.lightTick?.unbind();
-    this._unshadedFrame.removeChildren();
-    this._unshadedParticles.removeChildren();
     if (this.unshadedComposite !== null) {
+      this._drawUnshadedParticles(false);
+      this._unshadedParticles.removeFromParent();
       this.unbindUnshadedLayer();
       this.unshadedComposite.removeFromParent();
       this.unshadedComposite = null;
@@ -1377,6 +1381,7 @@ export class PixiLighting {
       host.zIndex = this.lightEdges.host.zIndex;
       this.unshadedComposite = host;
       this.worker.pixiApp.stage.addChild(host);
+      this._stageUnshadedParticles(host.zIndex);
       this.worker.pixiApp.stage.sortChildren();
       return;
     }
@@ -1413,7 +1418,17 @@ export class PixiLighting {
     mesh.zIndex = this.lightingDisplaySprite ? this.lightingDisplaySprite.zIndex : 0;
     this.unshadedComposite = mesh;
     this.worker.pixiApp.stage.addChild(mesh);
+    this._stageUnshadedParticles(mesh.zIndex);
     this.worker.pixiApp.stage.sortChildren();
+  }
+
+  /**
+   * N-670: the unshaded particles' host at `zIndex` (the lighting layer's), last on the stage: after the unshaded layer, and
+   * a stable sort of the stage's children keeps it after it.
+   */
+  _stageUnshadedParticles(zIndex) {
+    this._unshadedParticles.zIndex = zIndex;
+    this.worker.pixiApp.stage.addChild(this._unshadedParticles);
   }
 
   /** DX-UNSHADED: the unshaded layer's targets as the light's and the unshaded's are now (a resize remakes them). */
@@ -1456,15 +1471,16 @@ export class PixiLighting {
   /**
    * DX-UNSHADED: this frame's unshaded pixels, while a sheet or a sprite is unshaded: the entities again into the unshaded
    * target (the canvas's size, as they land on it), and the unshaded layer shown with the lighting layer; else hidden.
+   * N-670: the unshaded particles are not drawn there but on the canvas after it (_drawUnshadedParticles), so a target
+   * with no unshaded sprite is not drawn at all.
    */
   _renderUnshaded() {
     const mesh = this.unshadedComposite;
     if (mesh === null || this.unshadedRT === null) return;
-    // DX-GPUBULLETS: the unshaded particles of this frame (particleLayers.js unshadedDraws), after the entities'.
-    const particles = this.worker.particleLayers.unshadedDraws(this._unshadedParticles);
+    const lit = layerIsVisible(Layer.lighting?.id);
+    this._drawUnshadedParticles(lit);
     const sprites = this.worker.entitiesBatch?.unshadedOn === true && (this.worker.assets.atlas?.unshaded || SpriteRenderer.unshadedUsers() > 0);
-    const on = (sprites || particles > 0) && layerIsVisible(Layer.lighting?.id);
-    if (!on) {
+    if (!sprites || !lit) {
       if (this.unshadedShown) this._showUnshaded(false);
       return;
     }
@@ -1472,20 +1488,9 @@ export class PixiLighting {
     const maps = this.worker.assets.atlasMapsSource ?? this.emptyMapsSource();
     // E-457: the unshaded mask (an unshaded word or sheet), then the unshaded pass drawn where it marked
     // (InstancedSpriteBatch.unshadedPass).
-    const pass = sprites && batch !== null && batch.mesh.visible ? batch.unshadedPass(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
+    const pass = batch !== null && batch.mesh.visible ? batch.unshadedPass(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
     const opts = this.worker._rtRenderOpts;
     opts.container = pass !== null ? pass : this.worker._rtEmptyContainer;
-    if (particles > 0) {
-      // The entities' pass first (its depth is what the particles test), then the particles'.
-      const frame = this._unshadedFrame;
-      const first = pass !== null ? pass : this._unshadedParticles;
-      if (frame.children[0] !== first) frame.addChildAt(first, 0);
-      if (pass !== null && frame.children[1] !== this._unshadedParticles) frame.addChildAt(this._unshadedParticles, 1);
-      while (frame.children.length > (pass !== null ? 2 : 1)) frame.removeChildAt(frame.children.length - 1);
-      opts.container = frame;
-    } else if (pass !== null && pass.parent === this._unshadedFrame) {
-      this._unshadedFrame.removeChild(pass);
-    }
     opts.target = this.unshadedRT;
     opts.clear = true;
     opts.clearColor = this.worker._clearTransparent;
@@ -1496,6 +1501,24 @@ export class PixiLighting {
     const display = this._lightingDisplay();
     if (display && mesh.zIndex !== display.zIndex) mesh.zIndex = display.zIndex;
     if (!this.unshadedShown) this._showUnshaded(true);
+  }
+
+  /**
+   * N-670: this frame's unshaded particles (particleLayers.js unshadedDraws) on the canvas after the light, with the camera,
+   * against the canvas's depth (the colour draws' own: the sprites' pixel depth or the place mark), which their layers'
+   * other draws then leave them to; `on` false (the light not drawn): none there, and those draws keep them, lit. Their
+   * host stays after the unshaded layer when the lighting layer's zIndex changes (put last again, at the new one).
+   * @param {boolean} on
+   */
+  _drawUnshadedParticles(on) {
+    const host = this._unshadedParticles;
+    const w = this.worker;
+    const shows = w.particleLayers.unshadedDraws(host, on) > 0;
+    if (host.visible !== shows) host.visible = shows;
+    if (!shows) return;
+    w._placeWorldCamera(host, w._renderZoom, w._renderCameraX, w._renderCameraY, w._renderCameraRot || 0);
+    const display = this._lightingDisplay();
+    if (display && host.zIndex !== display.zIndex) this._stageUnshadedParticles(display.zIndex);
   }
 
   /**
