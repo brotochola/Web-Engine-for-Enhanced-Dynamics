@@ -97,7 +97,7 @@ async function main() {
 
   const browser = await chromium.launch({
     headless: !headed,
-    args: ['--js-flags=--expose-gc'],
+    args: ['--js-flags=--expose-gc', '--mute-audio'],
     ...(args.chromium ? { executablePath: String(args.chromium) } : {}),
   });
 
