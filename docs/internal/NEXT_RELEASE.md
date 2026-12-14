@@ -52,6 +52,14 @@ spatial +11 / +9 %; bunnyMark's pre-render -58 %; the particles stress -75 to -9
 logic and renderer +12 to +16 %, littleCity's renderer +22 to +28 %, and the balls scene on the Radeon, every worker +18
 to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its CPU agree with GitHub's (the median +0.3 %).
 
+- **Every thread imports the game's files as the ES modules they are** (N-657). A bundle's workers no longer fetch the
+  scene's files and rewrite their imports with text patterns: the page and each worker, from source or from a bundle,
+  `import()` each file by its URL, so any module syntax works (`import * as`, re-exports, `import.meta`) and an error
+  names the file the browser could not load. A game file does not import the engine: it reads the global `WEED`, which
+  the page and every worker define before they load it, so the page loads the engine first. Gone: classic (non-module)
+  game files by URL, which only a bundle's workers read. A scene declared in an inline `<script>` still works: the
+  workers import it as a module from a `blob:` URL (an inline script that imports something does not load there, and
+  says so). Hot reload tells the scene's files by what each worker loaded, not by reading imports.
 - **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
   `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
   4 096 particles and nothing runs on the CPU for them afterwards: the GPU draws each one's numbers from the row, every frame. What a game

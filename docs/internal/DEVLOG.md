@@ -6,6 +6,30 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (afternoon) — The Browser Loads the Game's Files, Not Us
+
+**A game's files load the same way from source and from the bundle now.** Until today a bundle's workers could not
+`import()` (or so we thought), so they fetched the scene's files as text and rewrote their imports and exports with
+text patterns into a function body. The outside review of the morning found what that broke, and only in the bundle:
+`export const A = 1, B = 2` lost B, `export * from` and `export { x } from` did not compile, `import * as H` was deleted,
+and every export of every file went onto one global namespace.
+
+**The first thing to check was whether the premise was true. It was not.** A bundle's worker is a classic worker made
+from a blob, and Chrome lets it `import()` a same-origin URL, and a blob URL too. So the rewriter, the crawler that
+followed imports and the retry loop that found the load order by throwing all went, 575 lines, with nothing in their
+place: the page and every worker import each file as the module it is, and the browser resolves its imports.
+
+**One rule makes that work: a game file never imports the engine.** It reads the global `WEED`, which the page and every
+worker define before they load it (`const { Scene, GameObject } = WEED;`). 355 files of demos, benches and helpers lost
+their engine import in one change. A scene written in an inline `<script>` still works: the workers import its text as
+a module from a blob URL. What went: game files as classic scripts by URL, which only the bundle's rewriter read.
+Nobody makes games with WeedJS yet, so there was no one to keep them for.
+
+**It did not cost startup.** Predator from the production bundle draws its first frame in 999 ms cold and 909 ms warm
+after `loadScene`, against 1 040 and 954 before (three runs each): the workers start earlier, since there is no
+prefetch to wait for, and their imports end about where the old rewriting did. The bundle is 4 KB smaller. A new bundle
+test loads a scene that uses every form the rewriter broke: it failed on yesterday's bundle and passes on today's.
+
 ## Monday 14 December 2026 (early hours) — Four Days Since v0.18.0, Measured Before They Ship
 
 **The next release is ready, and it was measured before it goes out.** Four days since v0.18.0 and a thousand
