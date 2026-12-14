@@ -31,7 +31,7 @@ function mixedConfig(spatialExtra) {
       gravity: { x: 0, y: 0 },
       sleeping: true,
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

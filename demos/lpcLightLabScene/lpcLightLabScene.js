@@ -350,7 +350,7 @@ export class LpcLightLabScene extends Scene {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
     logic: { numberOfLogicWorkers: 1 },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     // Pixel art sampled nearest, the y-sort that puts the character in front of or behind a post.
     renderer: { backend: param('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true, atlasScaleMode: 'nearest' },
     camera: { floorScaleY: ART_FLOOR_SCALE_Y, heightScaleY: ART_HEIGHT_SCALE_Y },

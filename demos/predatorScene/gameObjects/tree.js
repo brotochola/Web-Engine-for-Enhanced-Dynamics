@@ -27,7 +27,7 @@ export class Tree extends GameObject {
     const x = hitX + (rng() * radius - radius * 0.5);
     const y = hitY + (rng() * radius - radius * 0.5);
     const z = rng() * 40;
-    const vz = rng() * 4 + 2;
+    const vz = rng() * 240 + 120; // px/s up
     ParticleEmitter.withVz(vz).emitPreset(TREE_CHIPS, x, y, z, count);
   }
 

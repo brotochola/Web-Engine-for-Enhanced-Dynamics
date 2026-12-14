@@ -32,9 +32,9 @@
 // velocity, so nothing overwrites the push before it is read.
 //
 // A thrown person flies as a particle does (gore.js's parts): a height (its Transform.z, px of height, positive up) and a
-// vertical speed vz, which gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default
-// gravity is theirs). Its body stays a circle on the ground, which Box2D slides along the push, with less damping in the
-// air than on the grass. The engine draws the figure (a child: its z is composed) z × heightScaleY px higher, sorts it by
+// vertical speed vz, which gravity pulls down, in px/s and px/s² as the parts' (the default gravity is theirs: gore.js's
+// GORE_GRAVITY). Its body stays a circle on the ground, which Box2D slides along the push, with less damping in the air
+// than on the grass. The engine draws the figure (a child: its z is composed) z × heightScaleY px higher, sorts it by
 // its floor point and casts its shadows from its height, so they stay on the floor.
 //
 // Knobs (query parameters of the page):
@@ -822,7 +822,7 @@ export class LpcBlastScene extends Scene {
       ...explosionLayers({ pixelZoom: PIXEL_ZOOM, palette: PRESET_LIST[DEFAULT_PRESET].palette }),
       // Under the explosions' field (3.5): a blast's fire and smoke pass over the blood, not the other way round. Where
       // a pixel is solid, which is nearly all of the gore, the depth decides and this order does not matter.
-      ...goreLayers({ zIndex: 3.4, maxParticles: GORE_MAX_PARTICLES }),
+      ...goreLayers({ zIndex: 3.4, maxParticlesPerThread: GORE_MAX_PARTICLES }),
     },
   };
 

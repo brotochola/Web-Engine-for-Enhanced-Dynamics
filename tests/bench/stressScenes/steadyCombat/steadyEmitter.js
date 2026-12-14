@@ -16,8 +16,8 @@ export class SteadyEmitter extends GameObject {
       count: this._count,
       x: { min: this.x - 20, max: this.x + 20 },
       y: { min: this.y - 20, max: this.y + 20 },
-      vx: { min: -40, max: 40 },
-      vy: { min: -80, max: -10 },
+      vx: { min: -2400, max: 2400 },
+      vy: { min: -4800, max: -600 },
       lifespan: { min: 400, max: 700 },
       scale: { min: 0.4, max: 0.8 },
     });

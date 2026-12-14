@@ -227,7 +227,7 @@ export class MistyFieldScene extends Scene {
     seed: 21, // the same field every time
     physics: { enabled: false },
     renderer: { ySort: true, backend: BACKEND },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: GRASS_TUFTS + FIRES.length * 9 }, // and the fires' stones
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },

@@ -80,7 +80,7 @@ function painterMoveConfig() {
       gravity: { x: 0, y: 0 },
     },
     particle: {
-      maxParticles: 0,
+      maxParticlesPerThread: 0,
       decals: false,
     },
     renderer: {

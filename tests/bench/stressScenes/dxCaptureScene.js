@@ -155,7 +155,7 @@ export class DxCaptureScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 64 },
     renderer: {
       backend: BACKEND,

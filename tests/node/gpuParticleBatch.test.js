@@ -31,7 +31,7 @@ const SHADERS = {
 const EVERYWHERE = new Float32Array([-1e9, -1e9, 1e9, 1e9]);
 
 function setup(opts = {}, maxParticles = 128) {
-  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticles } };
+  const layers = { smoke: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: maxParticles } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers });

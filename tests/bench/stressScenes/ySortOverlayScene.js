@@ -65,7 +65,7 @@ export class YSortOverlayScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, maxNeighbors: 0 },
     logic: { numberOfLogicWorkers: 1 },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: overlayBackend(),
       ySort: overlayYSort(),

@@ -42,7 +42,7 @@ function buildScene(wasm, lightingOverride = null, configOverride = {}, extraCom
         worldHeight: 1000,
         canvasWidth: 800,
         canvasHeight: 600,
-        particle: { maxParticles: 0 },
+        particle: { maxParticlesPerThread: 0 },
         decoration: { maxDecorations: 0 },
         bullet: { maxBullets: 0 },
         physics: { maxJoints: 0 },
@@ -143,7 +143,7 @@ test('with shadows the stamp scratch is in the render-queue memory (the stamp ha
 
 test('the sway arrays are in the render-queue memory, next to the decorations (W22, no switch)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'decorationSway'), false);
-  const grass = { decoration: { maxDecorations: 800 }, particle: { maxParticles: 0 } };
+  const grass = { decoration: { maxDecorations: 800 }, particle: { maxParticlesPerThread: 0 } };
   const on = buildScene({}, null, grass);
   const w = on.renderQueueMemory?.layout.sway;
   assert.ok(w, 'the sway regions');

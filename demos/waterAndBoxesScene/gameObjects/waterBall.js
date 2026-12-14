@@ -15,8 +15,6 @@ const BASE_WATER_TINT = 0x0033ff;
 const SPLASH_TINT = 0xbbeeff;
 /** Tint scale only — world `physics.maximumLinearSpeed` clamps velocity. */
 const WATER_SPEED_REF = 7200;
-/** Particles move in px a frame at 60 fps; Box2D's velocities are px/s. */
-const PX_PER_FRAME = 60;
 /** Ignore soft contacts (px/s relative). */
 const SPLASH_SPEED_MIN = 350;
 /** Relative speed that maps to full splash intensity (px/s). */
@@ -94,8 +92,8 @@ class WaterBall extends GameObject {
     const dirX = relVx * invImpact;
     const dirY = relVy * invImpact;
     const fanRad = ((55 + intensity * 70) * Math.PI) / 180;
-    // Convert impact to particle frame-speed — punchy spray.
-    const spray = Math.min(28, Math.max(6, (impactSpeed / PX_PER_FRAME) * 0.85));
+    // Spray speed (px/s) from the impact's: punchy, kept between 360 and 1680.
+    const spray = Math.min(1680, Math.max(360, impactSpeed * 0.85));
     const r = this.radius;
 
     // Main droplets — big, bright, long arc (dir + spread, no atan2→deg).
@@ -113,8 +111,8 @@ class WaterBall extends GameObject {
       dirY,
       spread: fanRad,
       speed: { min: spray * 0.55, max: spray },
-      gravity: 0.55,
-      vz: { min: 1 + intensity * 3, max: 3 + intensity * 8 },
+      gravity: 1980,
+      vz: { min: 60 + intensity * 180, max: 180 + intensity * 480 },
       despawnOnGroundContact: true,
     });
 
@@ -129,10 +127,10 @@ class WaterBall extends GameObject {
       alpha: { from: { min: 0.35, max: 0.75 }, to: 0 },
       scale: { min: 0.25, max: 0.85 },
       lifespan: { min: 350, max: 900 + intensity * 600 },
-      angleXY: { min: 0, max: 360 },
+      angleXY: { min: 0, max: Math.PI * 2 },
       speed: { min: spray * 0.25, max: spray * 0.75 },
-      gravity: 0.28,
-      vz: { min: 0.4, max: 1.5 + intensity * 4 },
+      gravity: 1008,
+      vz: { min: 24, max: 90 + intensity * 240 },
       despawnOnGroundContact: true,
 
     });

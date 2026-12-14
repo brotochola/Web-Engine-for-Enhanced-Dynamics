@@ -47,10 +47,10 @@ export class Thrower extends GameObject {
         x: (W - VIEW_W) / 2 + rng() * VIEW_W,
         y: (H - VIEW_H) / 2 + rng() * VIEW_H,
         z: together ? 20 : { min: 10, max: 30 },
-        angleXY: { min: 0, max: 360 },
-        speed: together ? 0 : { min: 0.2, max: 1.2 },
-        vz: together ? 2 : { min: 1, max: 4 },
-        gravity: 0.26,
+        angleXY: { min: 0, max: Math.PI * 2 },
+        speed: together ? 0 : { min: 12, max: 72 },
+        vz: together ? 120 : { min: 60, max: 240 },
+        gravity: 936,
         bounces: LandingSettings.bounces[0],
         stayOnTheFloor: true,
         lifespan: 10000,
@@ -69,11 +69,11 @@ export class LandingDecalsScene extends Scene {
     seed: 0x1a4d,
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: true, decalsResolution: 1 },
+    particle: { maxParticlesPerThread: 0, decals: true, decalsResolution: 1 },
     renderer: { backend: P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
     lighting: { enabled: false },
     layers: {
-      drops: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticles: 524288, sortWithEntities: true },
+      drops: { kind: LAYER_KIND.PARTICLES, zIndex: 3.5, maxParticlesPerThread: 524288, sortWithEntities: true },
     },
   };
 

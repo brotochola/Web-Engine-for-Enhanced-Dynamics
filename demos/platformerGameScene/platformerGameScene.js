@@ -38,7 +38,7 @@ export class PlatformerGameScene extends Scene {
     },
     particle: {
       noLimitFPS: false,
-      maxParticles: 0, // the player's dust has a layer of its own
+      maxParticlesPerThread: 0, // the player's dust has a layer of its own
       decals: false,
     },
     renderer: {
@@ -71,7 +71,7 @@ export class PlatformerGameScene extends Scene {
       },
       dust: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: 1024, // a run and a jump keep about 60 puffs alive, a hard landing adds some 50
+        maxParticlesPerThread: 1024, // a run and a jump keep about 60 puffs alive, a hard landing adds some 50
         zIndex: 3.49, // right behind the player and the platforms
         blendMode: BLEND_MODES.NORMAL,
         resolution: BLOOM_RESOLUTION,

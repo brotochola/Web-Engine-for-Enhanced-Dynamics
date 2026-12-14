@@ -40,7 +40,7 @@ function buildScene(characters) {
         worldHeight: 1000,
         canvasWidth: 800,
         canvasHeight: 600,
-        particle: { maxParticles: 0 },
+        particle: { maxParticlesPerThread: 0 },
         decoration: { maxDecorations: 0 },
         bullet: { maxBullets: 0 },
         physics: { maxJoints: 0 },

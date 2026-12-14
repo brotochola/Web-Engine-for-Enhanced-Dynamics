@@ -142,7 +142,7 @@ export class HouseLightScene extends Scene {
     // The barrio's Casa ticks every 30 frames (its post lamp's hours), as the barrio runs it.
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: true },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: BENCH ? 65536 : 4096 },
     renderer: { backend: BACKEND, ySort: true },
     camera: { floorScaleY: META.SYN, heightScaleY: META.CZ },

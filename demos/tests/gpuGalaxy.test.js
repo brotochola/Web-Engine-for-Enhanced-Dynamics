@@ -8,6 +8,7 @@ import '../../tests/helpers/registerWebRoot.mjs';
 // worker among the ticks. The draw is checked in Chromium.
 
 const { GpuParticles } = await import('../../src/core/gpuParticles.js');
+const { ParticleEmitter } = await import('../../src/core/particleEmitter.js');
 const { Layer } = await import('../../src/core/layer.js');
 const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
 const { installAtlas } = await import('../../tests/helpers/atlas.mjs');
@@ -18,7 +19,7 @@ const { Arm, GpuGalaxyScene } = await import('../../demos/gpuGalaxyScene/gpuGala
 const LIFE_MS = 5000;
 
 test('an arm keeps its ring nearly full and never writes over a live dot, through long frames and stalls', () => {
-  const layers = { galaxy: { ...GpuGalaxyScene.config.layers.galaxy, maxParticles: 8192 } };
+  const layers = { galaxy: { ...GpuGalaxyScene.config.layers.galaxy, maxParticlesPerThread: 8192 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
   GpuParticles.initializeFromConfig({ layers }, 1);
@@ -31,8 +32,8 @@ test('an arm keeps its ring nearly full and never writes over a live dot, throug
   try {
     const arm = Object.create(Arm.prototype);
     arm.onSpawned({ arm: 0, arms: 1 });
-    const ring = () => GpuParticles.stats('galaxy')[1];
-    const published = []; // [sim ms, published] after each tick
+    const ring = () => ParticleEmitter.stats('galaxy'); // this thread's: the logic worker's ring
+    const emitted = []; // [sim ms, emitted] after each tick
     let now = 0;
     const run = (until, stepOf) => {
       for (let step = 0; now < until; step++) {
@@ -40,10 +41,10 @@ test('an arm keeps its ring nearly full and never writes over a live dot, throug
         Time._advanceSimNow(elapsed);
         now += elapsed;
         arm.tick();
-        published.push([now, ring().published]);
+        emitted.push([now, ring().emitted]);
       }
     };
-    const alive = () => ring().published - published.findLast(([t]) => t <= now - LIFE_MS)[1];
+    const alive = () => ring().emitted - emitted.findLast(([t]) => t <= now - LIFE_MS)[1];
     arm.tick();
 
     // 20 fps: every call covers the longest step it may, the case the ring's margin is for.

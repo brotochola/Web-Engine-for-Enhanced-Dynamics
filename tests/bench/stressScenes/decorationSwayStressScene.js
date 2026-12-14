@@ -180,7 +180,7 @@ export class DecorationSwayStressScene extends Scene {
     // looks exactly like a working scene, because the workers just report a
     // near-zero step and nobody notices.
     decoration: { maxDecorations: DECORATION_COUNT, maxAttachedDecorationsPerEntity: ATTACHED_PER_ANCHOR || 32 },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 256 },
     // E-645: what the zoom hides does not sway, and this camera (0.15) is under the zoom that hides by default. They are
     // drawn here, up to maxVisibleRenderables.

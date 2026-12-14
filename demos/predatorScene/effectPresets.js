@@ -2,12 +2,14 @@
 // this module loads (in every thread that imports it: each logic worker has its own), and fired with
 // ParticleEmitter.emitPreset / Flash.spawnPreset and what varies per shot. A preset emit makes no garbage: no config
 // object, no {min, max} objects, no texture name built per shot. What a call site draws itself (a count, a height, a
-// burst's vz or flip, a fire's fade) it passes per emit. Heights and vertical speeds (z, vz) are px of height, positive
-// up, as Transform.z.
+// burst's vz or flip, a fire's fade) it passes per emit. Heights are px and vertical speeds (vz) px/s, positive up, as
+// Transform.z; speeds are px/s, gravities px/s² and angles radians.
 const { BulletPool, Flash, ParticleEmitter } = WEED;
 
-const ALL_AROUND = { min: 0, max: 360 };
-const ANY_TURN = { min: 0, max: 360 };
+/** Any heading on the floor, in radians. */
+const ALL_AROUND = { min: 0, max: Math.PI * 2 };
+/** Any turn of the sprite, in radians. */
+const ANY_TURN = { min: 0, max: Math.PI * 2 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // People (person.js)
@@ -38,10 +40,10 @@ export const MUZZLE_FLASH = Flash.define({ lifespan: 18, color: 0xffaa00, radius
 /** A shot's sparks, thrown along it (its direction per emit) within 10 degrees either side; gone when they land. */
 export const SHOT_SPARKS = ParticleEmitter.define({
   spread: (10 * Math.PI) / 180,
-  speed: { min: 0.1, max: 10 },
+  speed: { min: 6, max: 600 },
   rotation: ANY_TURN,
-  vz: { min: -5, max: 1 },
-  gravity: 0.4,
+  vz: { min: -300, max: 60 },
+  gravity: 1440,
   lifespan: { min: 33, max: 100 },
   scale: { min: 0.15, max: 0.5 },
   texture: '_whiteCircle',
@@ -54,10 +56,10 @@ export const SHOT_SPARKS = ParticleEmitter.define({
 export const WOUND_BLOOD = ParticleEmitter.define({
   texture: 'blood',
   angleXY: ALL_AROUND,
-  speed: { min: 0.7, max: 1.66 },
-  vz: { min: 0, max: 4 },
+  speed: { min: 42, max: 100 },
+  vz: { min: 0, max: 240 },
   lifespan: 2000,
-  gravity: 0.22,
+  gravity: 792,
   scale: { min: 0.12, max: 0.3 },
   alpha: { min: 0.66, max: 0.95 },
   tint: { min: 0xaaaaaa, max: 0xffffff },
@@ -68,10 +70,10 @@ export const WOUND_BLOOD = ParticleEmitter.define({
 export const DEATH_BLOOD = ParticleEmitter.define({
   texture: 'blood',
   angleXY: ALL_AROUND,
-  speed: { min: 0.7, max: 2 },
-  vz: { min: 0, max: 4 },
+  speed: { min: 42, max: 120 },
+  vz: { min: 0, max: 240 },
   lifespan: 2000,
-  gravity: 0.15,
+  gravity: 540,
   scale: { min: 0.1, max: 0.2 },
   alpha: { min: 0.4, max: 0.9 },
   tint: { min: 0xaaaaaa, max: 0xffffff },
@@ -91,8 +93,8 @@ export const PLAYER_MUZZLE_FLASH = Flash.define({ lifespan: 17, color: 0xffbb11,
  */
 export const FIRE_SPARKS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 0, max: 1 },
-  gravity: -0.1,
+  speed: { min: 0, max: 60 },
+  gravity: -360,
   lifespan: { min: 200, max: 500 },
   scale: 0.25,
   texture: 'square',
@@ -106,7 +108,7 @@ export const FIRE_SPARKS = ParticleEmitter.define({
  */
 export const SMOKE = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 0, max: 1 },
+  speed: { min: 0, max: 60 },
   gravity: 0,
   rotation: ANY_TURN,
   lifespan: { min: 500, max: 2000 },
@@ -119,9 +121,9 @@ export const SMOKE = ParticleEmitter.define({
 /** An explosion's square sparks, fast (a burst's vz per emit). */
 export const EXPLOSION_SPARKS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 10, max: 20 },
+  speed: { min: 600, max: 1200 },
   rotation: ANY_TURN,
-  gravity: 0.6,
+  gravity: 2160,
   lifespan: { min: 100, max: 300 },
   scale: { min: 0.25, max: 0.5 },
   texture: 'square',
@@ -137,9 +139,9 @@ export const EXPLOSION_SPARKS = ParticleEmitter.define({
 /** Sparks off a barrel's metal, as fast as the barrel is wide (withSpeedFactor of its radius), a hit's vz per emit. */
 export const BARREL_SPARKS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 0.2, max: 0.4 },
+  speed: { min: 12, max: 24 },
   rotation: ANY_TURN,
-  gravity: 0.6,
+  gravity: 2160,
   lifespan: { min: 100, max: 300 },
   scale: { min: 0.15, max: 0.5 },
   texture: '_whiteCircle',
@@ -155,9 +157,9 @@ export const BARREL_FLASH = Flash.define({ lifespan: 18, color: 0xffee00, elevat
 /** Sparks off a rock (a hit's vz per emit). */
 export const ROCK_SPARKS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 2, max: 4 },
+  speed: { min: 120, max: 240 },
   rotation: ANY_TURN,
-  gravity: 0.6,
+  gravity: 2160,
   lifespan: { min: 100, max: 300 },
   scale: { min: 0.15, max: 0.5 },
   texture: '_whiteCircle',
@@ -171,10 +173,10 @@ export const ROCK_SPARKS = ParticleEmitter.define({
 export const WALL_CHIPS = ParticleEmitter.define({
   texture: 'square',
   angleXY: ALL_AROUND,
-  speed: { min: 1.5, max: 4 },
-  vz: { min: -6, max: -2 },
+  speed: { min: 90, max: 240 },
+  vz: { min: -360, max: -120 },
   lifespan: { min: 400, max: 800 },
-  gravity: 0.35,
+  gravity: 1260,
   scale: { min: 0.15, max: 0.4 },
   alpha: { min: 0.7, max: 1 },
   tint: { min: 0xffff00, max: 0xffffff },
@@ -189,9 +191,9 @@ export const WALL_HIT_FLASH = Flash.define({ lifespan: 18, color: 0xffee00, radi
 /** Bark and wood chips off a tree (a hit's vz per emit), left on the floor. */
 export const TREE_CHIPS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 2, max: 8 },
+  speed: { min: 120, max: 480 },
   rotation: ANY_TURN,
-  gravity: 0.6,
+  gravity: 2160,
   lifespan: { min: 100, max: 300 },
   scale: { min: 0.15, max: 1 },
   texture: '_whiteCircle',
@@ -203,9 +205,9 @@ export const TREE_CHIPS = ParticleEmitter.define({
 /** Square sparks off something hard, as fast as it is wide (withSpeedFactor of its radius), a hit's vz per emit. */
 export const HARD_HIT_SPARKS = ParticleEmitter.define({
   angleXY: ALL_AROUND,
-  speed: { min: 0.1, max: 0.2 },
+  speed: { min: 6, max: 12 },
   rotation: ANY_TURN,
-  gravity: 0.6,
+  gravity: 2160,
   lifespan: { min: 100, max: 300 },
   scale: { min: 0.25, max: 0.5 },
   texture: 'square',

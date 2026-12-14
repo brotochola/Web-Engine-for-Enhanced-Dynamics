@@ -83,7 +83,7 @@ export class DepthPairScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 64, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1 },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 4 },
     renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'nearest' },
     camera: { floorScaleY: 0.5, heightScaleY: 0.866025403784 },

@@ -56,7 +56,7 @@ function stillConfig(spatialExtra, physicsExtra, count = STILL_COUNT) {
       sleeping: true,
       ...physicsExtra,
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

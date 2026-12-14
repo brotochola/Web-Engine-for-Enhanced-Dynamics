@@ -17,14 +17,13 @@ import { GPU_RECORDS_MOST, gpuParticleRecords } from '../../src/util/gpuParticle
 import { seededRandom } from '../../src/util/utils.js';
 import { installAtlas } from '../helpers/atlas.mjs';
 import { evaluateGpuParticle } from '../reference/gpuParticleEval.mjs';
-
-const DEG = Math.PI / 180;
+import { DEG, DEG_MS, PX_S } from '../helpers/particleUnits.mjs';
 
 /** A scene that holds particles among its entities, seen by `camera`. */
 function startScene(config = {}) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig({ layers: {}, renderer: { ySort: true }, ...config, particle: { maxParticles: 16384, ...config.particle } });
+  GpuParticles.initializeFromConfig({ layers: {}, renderer: { ySort: true }, ...config, particle: { maxParticlesPerThread: 16384, ...config.particle } });
   GpuParticles.writerSlot = 0;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
   new Float32Array(clock, 0, 1)[0] = 1;
@@ -134,9 +133,9 @@ test('faceDirection: a particle faces the way it is launched, each its own', { c
   try {
     const launched = (p, k) => Math.atan2(p.of(k, 'VY'), p.of(k, 'VX'));
     const cases = {
-      'a direction with a spread': { dirX: 0.6, dirY: -0.8, spread: 0.7, speed: { min: 1, max: 4 } },
-      'an angle drawn between two': { angleXY: { min: 100, max: 200 }, speed: 2 },
-      'its own vx and vy': { vx: { min: -3, max: 3 }, vy: { min: 1, max: 2 } },
+      'a direction with a spread': { dirX: 0.6, dirY: -0.8, spread: 0.7, speed: { min: 1 * PX_S, max: 4 * PX_S } },
+      'an angle drawn between two': { angleXY: { min: 100 * DEG, max: 200 * DEG }, speed: 2 * PX_S },
+      'its own vx and vy': { vx: { min: -3 * PX_S, max: 3 * PX_S }, vy: { min: 1 * PX_S, max: 2 * PX_S } },
     };
     for (const [what, config] of Object.entries(cases)) {
       const p = particlesOf(() => ParticleEmitter.emit({ ...config, faceDirection: true, count: 40 }));
@@ -146,7 +145,7 @@ test('faceDirection: a particle faces the way it is launched, each its own', { c
     const still = particlesOf(() => ParticleEmitter.emit({ dirX: -0.5, dirY: 0.5, faceDirection: true, count: 2 }));
     sameAngle(facing(still), 135 * DEG, 'with no speed it faces dirX, dirY');
     assert.deepEqual(still.all('VX'), [0, 0], 'and stays where it is');
-    const plain = particlesOf(() => ParticleEmitter.emit({ dirX: 0, dirY: 1, speed: 2 }));
+    const plain = particlesOf(() => ParticleEmitter.emit({ dirX: 0, dirY: 1, speed: 2 * PX_S }));
     sameAngle(facing(plain), 0, 'without faceDirection it is not turned');
   } finally {
     endScene();
@@ -157,7 +156,7 @@ test('faceDirection follows the heading an emit gives its preset, with a speed a
   startScene();
   try {
     const muzzle = ParticleEmitter.define({ faceDirection: true, dirX: 1, dirY: 0 });
-    const sparks = ParticleEmitter.define({ faceDirection: true, speed: 3 });
+    const sparks = ParticleEmitter.define({ faceDirection: true, speed: 3 * PX_S });
     for (const preset of [muzzle, sparks]) {
       for (const angle of [0.3, 2, -2.5]) {
         const p = particlesOf(() => ParticleEmitter.emitPreset(preset, 0, 0, 0, 1, Math.cos(angle), Math.sin(angle)));
@@ -175,8 +174,8 @@ test('rotC and rotS are the facing as it is, before faceDirection and whatever i
   try {
     const own = { rotC: Math.cos(0.9), rotS: Math.sin(0.9) };
     for (const [what, config] of Object.entries({
-      'standing still': {}, 'with a heading': { dirX: -1, dirY: 0 }, 'with a speed': { dirX: -1, dirY: 0, speed: 3 },
-      'with an angle': { angleXY: 200, speed: 3 }, 'with vx': { vx: 2 }, 'over faceDirection': { faceDirection: true, dirX: -1, dirY: 0, speed: 2 },
+      'standing still': {}, 'with a heading': { dirX: -1, dirY: 0 }, 'with a speed': { dirX: -1, dirY: 0, speed: 3 * PX_S },
+      'with an angle': { angleXY: 200 * DEG, speed: 3 * PX_S }, 'with vx': { vx: 2 * PX_S }, 'over faceDirection': { faceDirection: true, dirX: -1, dirY: 0, speed: 2 * PX_S },
     })) {
       sameAngle(facing(particlesOf(() => ParticleEmitter.emit({ ...own, ...config }))), 0.9, what);
     }
@@ -188,18 +187,18 @@ test('rotC and rotS are the facing as it is, before faceDirection and whatever i
 test('rotation and the spin are counted from the facing', { concurrency: false }, () => {
   startScene();
   try {
-    const turn = { rotation: 30, angularVelocity: 0.12 }; // degrees, and degrees a ms: 2 a frame
+    const turn = { rotation: 30 * DEG, angularVelocity: 0.12 * DEG_MS }; // 30 degrees, and 0.12 degrees a ms: 2 degrees a frame
     for (const [what, facingKeys] of Object.entries({
-      'faceDirection': { faceDirection: true, dirX: 0, dirY: 1, speed: 1 },
+      'faceDirection': { faceDirection: true, dirX: 0, dirY: 1, speed: 1 * PX_S },
       'rotC and rotS': { rotC: 0, rotS: 1 },
-      'rotC and rotS of one with a speed': { rotC: 0, rotS: 1, dirX: 1, dirY: 0, speed: 1 },
+      'rotC and rotS of one with a speed': { rotC: 0, rotS: 1, dirX: 1, dirY: 0, speed: 1 * PX_S },
     })) {
       const p = particlesOf(() => ParticleEmitter.emit({ ...facingKeys, ...turn, lifespan: 1000 }));
       sameAngle(facing(p), 120 * DEG, `${what}: at birth`);
       const later = evaluateGpuParticle(p.recs, 0, p.of(0, 'BIRTH') + 10 * GPU_FRAME_MS, {});
       sameAngle(later.rotation, 140 * DEG, `${what}: ten frames later`);
     }
-    const swept = particlesOf(() => ParticleEmitter.emit({ rotC: 0, rotS: 1, speed: 1, angleXY: 0, rotation: { from: 0, to: 90 }, lifespan: 1000 }));
+    const swept = particlesOf(() => ParticleEmitter.emit({ rotC: 0, rotS: 1, speed: 1 * PX_S, angleXY: 0, rotation: { from: 0, to: 90 * DEG }, lifespan: 1000 }));
     sameAngle(facing(swept), 90 * DEG, 'a rotation over its life, at birth');
     const half = evaluateGpuParticle(swept.recs, 0, swept.of(0, 'BIRTH') + 500, {});
     sameAngle(half.rotation, 135 * DEG, 'a rotation over its life, half way');

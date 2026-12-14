@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 import { checkEmit, setDevChecks } from '../../src/core/debug/devChecks.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
+import { DEG, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 /** What the dev checks say of these emits, in order. */
 function warningsOf(configs, on = true, lights = false) {
@@ -27,28 +28,28 @@ const ON_THE_FLOOR = ' and no vz: its particles are on the floor, so they stop o
   'above 0 (px of height), or flat: true for particles in the screen plane.';
 
 test('E5: an emit that starts on the floor with a velocity along it is named, once', () => {
-  assert.deepEqual(warningsOf([{ angleXY: 30, speed: 3, gravity: 0.2 }, { angleXY: 30, speed: 3 }]), [
+  assert.deepEqual(warningsOf([{ angleXY: 30 * DEG, speed: 3 * PX_S, gravity: 0.2 * PX_S2 }, { angleXY: 30 * DEG, speed: 3 * PX_S }]), [
     'WeedJS: ParticleEmitter: an emit has z unset (0)' + ON_THE_FLOOR,
   ]);
-  assert.deepEqual(warningsOf([{ texture: 'spark', z: 0, vx: { min: -1, max: 1 } }]), [
+  assert.deepEqual(warningsOf([{ texture: 'spark', z: 0, vx: { min: -1 * PX_S, max: 1 * PX_S } }]), [
     'WeedJS: ParticleEmitter: an emit of spark has z 0 or less' + ON_THE_FLOOR,
   ]);
 });
 
 test('E5: one in the air, one that takes off, a still one on the floor and a flat one are silent', () => {
   assert.deepEqual(warningsOf([
-    { z: { min: 10, max: 30 }, angleXY: 30, speed: 3 },
-    { vz: 2, angleXY: 30, speed: 3 },
-    { vz: { min: 0, max: 2 }, vx: 1 },
-    { gravity: -0.1, vx: 1 },
+    { z: { min: 10, max: 30 }, angleXY: 30 * DEG, speed: 3 * PX_S },
+    { vz: 2 * PX_S, angleXY: 30 * DEG, speed: 3 * PX_S },
+    { vz: { min: 0, max: 2 * PX_S }, vx: 1 * PX_S },
+    { gravity: -0.1 * PX_S2, vx: 1 * PX_S },
     { z: 0, fadeOnTheFloor: 400 }, // a stain: meant
-    { speed: 3 }, // a speed with no direction: no velocity, nothing to stop
-    { flat: true, angleXY: 30, speed: 3 },
+    { speed: 3 * PX_S }, // a speed with no direction: no velocity, nothing to stop
+    { flat: true, angleXY: 30 * DEG, speed: 3 * PX_S },
   ]), []);
 });
 
 test('E5: the floor\'s keys on a flat emit are named', () => {
-  assert.deepEqual(warningsOf([{ flat: true, texture: 'spark', z: 4, stayOnTheFloor: true, vy: 1 }]), [
+  assert.deepEqual(warningsOf([{ flat: true, texture: 'spark', z: 4, stayOnTheFloor: true, vy: 1 * PX_S }]), [
     'WeedJS: ParticleEmitter: an emit of spark is flat: true and sets z, stayOnTheFloor, which it ignores: flat particles ' +
       'have no height and no floor. Take flat out, or those keys.',
   ]);
@@ -64,7 +65,7 @@ test('a lightRadius in a scene whose particles do not light it is named', () => 
 });
 
 test('off, nothing is said', () => {
-  assert.deepEqual(warningsOf([{ vx: 3 }, { flat: true, vz: 1 }, { animation: 'walk' }], false), []);
+  assert.deepEqual(warningsOf([{ vx: 3 * PX_S }, { flat: true, vz: 1 * PX_S }, { animation: 'walk' }], false), []);
 });
 
 test('E6: animation or frame without spritesheet, or a spritesheet without animation, is named', () => {

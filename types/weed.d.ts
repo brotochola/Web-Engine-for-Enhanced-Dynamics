@@ -589,11 +589,11 @@ export type SceneConfig = Record<string, unknown> & {
   /** The particles among the entities, the zenithal curve and the floor's decals (the rest of the keys are in PARTICLE_DEFAULTS, src/util/configDefaults.js). */
   particle?: Record<string, unknown> & {
     /**
-     * How many particles the entities' layer holds: what an emit with no `layer` draws among the sprites. Each thread that
-     * emits has a ring of the next power of two of it (at least 64). 0, the default: none, and an emit with no `layer`
-     * warns once and emits nothing. Up to 1 048 575.
+     * How many particles the entities' layer holds for each thread that emits (the page and each logic worker): what an
+     * emit with no `layer` draws among the sprites. Each such thread has a ring of the next power of two of it (at least
+     * 64). 0, the default: none, and an emit with no `layer` warns once and emits nothing. Up to 1 048 575.
      */
-    maxParticles?: number;
+    maxParticlesPerThread?: number;
     /** Where the camera looks straight down (`camera.pitch` π/2, or `heightScaleY` 0): the height in px that `zenithalScaleFactor` and `zenithalAlphaFade` are measured against (default 50). */
     zenithalMaxHeight?: number;
     /** There, a particle at `z` is drawn with its scale times 1 + z / `zenithalMaxHeight` × this (default 0.5). */
@@ -1360,15 +1360,16 @@ export type WeedParticleColorOp =
 /**
  * The keys of {@link ParticleEmitter.emit} and {@link ParticleEmitter.define}. Every number is a value or a `{ min, max }`
  * range each particle draws its own from; what changes over a life (`scale`, `alpha`, `tint`, `rotation`,
- * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px per frame (16.67 ms);
- * gravity px per frame²; drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation degrees; spread radians;
- * angularVelocity degrees per ms. A literal emit ignores a key it does not know; `define` throws a TypeError for one.
+ * `angularVelocity`) may also be `{ from, to, ease }`. Units: x, y, z world px; vx, vy, vz, speed px/s; gravity px/s²;
+ * drag 1/s; lifespan, delay, fadeOnTheFloor ms; angleXY, rotation, spread radians; angularVelocity rad/s. They are
+ * converted for the GPU once (at define, or once per literal emit), never per particle or frame. A key neither emit nor
+ * define knows throws a TypeError, with the key it may have meant.
  */
 export interface ParticleEmitConfig {
   /**
    * The layer that holds the particles: the name of a `LAYER_KIND.PARTICLES` layer (or its id). Default: the entities'
    * layer, drawn among the sprites (sorted by the y of its floor with `renderer.ySort`, else after the sprites), whose
-   * capacity is the scene's `particle.maxParticles`.
+   * capacity is the scene's `particle.maxParticlesPerThread`.
    */
   layer?: string | number;
   /**
@@ -1399,19 +1400,19 @@ export interface ParticleEmitConfig {
   dirX?: number;
   /** See `dirX`. */
   dirY?: number;
-  /** px per frame along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
+  /** px/s along a heading (`dirX` and `dirY`, or `angleXY`). With no heading it does nothing. */
   speed?: WeedNumOrRange;
-  /** The heading of `speed` in degrees: 0 is +x, positive turns towards +y (down the screen). */
+  /** The heading of `speed` in radians: 0 is +x, positive turns towards +y (down the screen). */
   angleXY?: WeedNumOrRange;
   /** With a heading from `dirX` and `dirY`: each particle is turned by up to this many radians either side. A range is the angle itself. Default 0. */
   spread?: WeedNumOrRange;
-  /** px per frame along x, for particles with no `speed` and heading. Default 0. */
+  /** px/s along x, for particles with no `speed` and heading. Default 0. */
   vx?: WeedNumOrRange;
-  /** px per frame along y (down the screen), for particles with no `speed` and heading. Default 0. */
+  /** px/s along y (down the screen), for particles with no `speed` and heading. Default 0. */
   vy?: WeedNumOrRange;
-  /** px of height per frame, positive up. Ignored if `flat`. Default 0. */
+  /** px of height a second, positive up. Ignored if `flat`. Default 0. */
   vz?: WeedNumOrRange;
-  /** px/frame². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 0.15; flat 0. */
+  /** px/s². Positive pulls down (it takes from `vz`; if `flat`, it adds to `vy`), negative floats up. Default 540; flat 0. */
   gravity?: number;
   /** Air drag, 1/s: velocities decay as e^(-drag·t). Default 0. */
   drag?: WeedNumOrRange;
@@ -1448,9 +1449,9 @@ export interface ParticleEmitConfig {
    * with bullets). Default false.
    */
   unshaded?: boolean;
-  /** Degrees, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
+  /** Radians, clockwise on screen, or over its life. With `faceDirection` or `rotC` and `rotS`: counted from that facing. Default 0. */
   rotation?: WeedParticleOp;
-  /** Spin, degrees per millisecond, or over its life; goes on from `rotation`. Default 0. */
+  /** Spin, radians per second, or over its life; goes on from `rotation`. Default 0. */
   angularVelocity?: WeedParticleOp;
   /**
    * Each sprite is turned to the heading its particle is launched along: with a `speed`, `dirX` and `dirY` (with their
@@ -2781,7 +2782,7 @@ export declare class Scene {
   debugFlags: DebugFlags | null;
   get numberOfLogicWorkers(): number;
   get hasParticles(): boolean;
-  get maxParticles(): number;
+  get maxParticlesPerThread(): number;
   get hasDecorations(): boolean;
   get maxDecorations(): number;
   get hasBullets(): boolean;
@@ -3855,7 +3856,7 @@ export interface LayerSceneConfigEntry {
    * ended and can be in view; past it the oldest are left out (and a warning says so once). What is off screen or has
    * ended takes no room. Default 100000.
    */
-  maxParticles?: number;
+  maxParticlesPerThread?: number;
   /**
    * `kind: LAYER_KIND.PARTICLES` with `renderer.ySort`: each particle stands among the entities at the y of its floor
    * (its height does not move it), tested pixel by pixel, so a tree in front of it hides it. Off: the layer draws at its
@@ -5961,8 +5962,8 @@ export type ParticlePresetConfig = ParticleEmitConfig;
  */
 export declare class ParticleEmitter {
   /**
-   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}).
-   * Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticles` is 0, or
+   * The one-off form: the config is read on every call. A burst fired again and again is a preset ({@link define}). A key
+   * an emit does not know throws a TypeError, as in define. Returns how many particles were emitted: 0 when the scene holds none in that layer (`particle.maxParticlesPerThread` is 0, or
    * `layer` is not a particle layer; one warning), or from a thread that cannot emit. An emit of more than the layer's
    * ring holds is cut to it, with a warning.
    */
@@ -5984,16 +5985,19 @@ export declare class ParticleEmitter {
    *   own dirX, dirY or angleXY), and where a `faceDirection` preset's particles face
    */
   static emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
-  /** The next emit on this thread (emitPreset or emit) launches every particle at this vz (px of height per frame, positive up). Chains into the emit. */
-  static withVz(vz: number): typeof ParticleEmitter;
-  /** The next emit on this thread flips every particle so. */
-  static withFlip(flipX: boolean, flipY: boolean): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its scale (from and to) by `factor`. */
-  static withScaleFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies every value and range end of its alpha (from and to) by `factor`. */
-  static withAlphaFactor(factor: number): typeof ParticleEmitter;
-  /** The next emit on this thread multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
-  static withSpeedFactor(factor: number): typeof ParticleEmitter;
+  /**
+   * Starts a {@link ParticleEmitChain}: its emit launches every particle at this vz (px of height a second, positive up).
+   * A new chain clears what an earlier one left; only the chain's own emit reads it.
+   */
+  static withVz(vz: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit flips every particle so. */
+  static withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its scale (from and to) by `factor`. */
+  static withScaleFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies every value and range end of its alpha (from and to) by `factor`. */
+  static withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Starts a {@link ParticleEmitChain}: its emit multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
+  static withSpeedFactor(factor: number): ParticleEmitChain;
   /**
    * DX-GPCLEAR: every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
    * restart without a scene reload. An emit after it, on the same thread, is drawn. The decals of particles still in the
@@ -6002,6 +6006,13 @@ export declare class ParticleEmitter {
    * @param layer the layer's name or id; the entities' particles when left out
    */
   static clear(layer?: string | number): boolean;
+  /**
+   * What a layer holds and has taken, read from shared memory: for a HUD, a check or a test, not for every emit (it makes
+   * a few objects). The top-level numbers are the calling thread's ring of the layer; `threads` has every thread's ring,
+   * the page's first, then each logic worker's. Null when the scene has no such layer of particles.
+   * @param layer the layer's name or id; the entities' particles when left out
+   */
+  static stats(layer?: string | number): ParticleLayerStats | null;
   /**
    * DX-GPFOLLOW: preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
    * time, at the entity's place moved by the offset (in its frame; `turn: false` for the world's). Ends by itself when
@@ -6013,6 +6024,47 @@ export declare class ParticleEmitter {
   static unfollow(handle: number): boolean;
   /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
   static setFollowRate(handle: number, rate: number): boolean;
+}
+
+/** One thread's ring of a particle layer, as {@link ParticleEmitter.stats} reads it. */
+export interface ParticleRingStats {
+  /** The particles the ring draws at once: maxParticlesPerThread, up to the next power of two (0 on a thread that cannot emit). */
+  capacity: number;
+  /** The particles it has taken since the scene began: a uint32 count that wraps (a difference of two is `(b - a) >>> 0`). */
+  emitted: number;
+  /** The emits it has taken since the scene began, the same way. */
+  emits: number;
+  /** Times its live particles were lost: written over by newer emits, or more in view than `capacity`. It should stay 0. */
+  overflows: number;
+}
+
+/** {@link ParticleEmitter.stats}: the calling thread's ring, and every thread's. */
+export interface ParticleLayerStats extends ParticleRingStats {
+  /** Every thread's ring of the layer: the page's first, then each logic worker's. */
+  threads: ParticleRingStats[];
+}
+
+/**
+ * A with* chain: what {@link ParticleEmitter.withVz} and the other with* return. Its with* add to the chain, and its
+ * `emitPreset` or `emit` is the one emit the chain's overrides act on, which spends them. Any with* on ParticleEmitter
+ * starts a new chain, and an emit made straight from ParticleEmitter (or a follower's) reads none, so a chain whose emit a
+ * branch skipped changes no other emit. One object for the thread: a chain allocates nothing.
+ */
+export interface ParticleEmitChain {
+  /** Every particle launched at this vz (px of height a second, positive up), whatever the preset or config says. */
+  withVz(vz: number): ParticleEmitChain;
+  /** Every particle flipped so. */
+  withFlip(flipX: boolean, flipY: boolean): ParticleEmitChain;
+  /** Every value and range end of its scale (from and to) times `factor`. */
+  withScaleFactor(factor: number): ParticleEmitChain;
+  /** Every value and range end of its alpha (from and to) times `factor`. */
+  withAlphaFactor(factor: number): ParticleEmitChain;
+  /** Its `speed` (both range ends) times `factor`; not vx, vy or vz. */
+  withSpeedFactor(factor: number): ParticleEmitChain;
+  /** {@link ParticleEmitter.emit} with the chain's overrides. */
+  emit(config: ParticleEmitConfig): number;
+  /** {@link ParticleEmitter.emitPreset} with the chain's overrides. */
+  emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
 }
 
 /** Options of ParticleEmitter.follow (DX-GPFOLLOW). */
@@ -6029,42 +6081,6 @@ export interface ParticleFollowOptions {
   dirY?: number;
   /** false: the offset and direction in the world's frame. Default true. */
   turn?: boolean;
-}
-
-/** The memory of the layers that hold particles (the entities' and each `LAYER_KIND.PARTICLES` layer): a ring for each thread that emits. */
-export declare class GpuParticles {
-  /** This thread's ring in every layer: 0 the page, 1..L logic workers; -1 cannot emit. */
-  static writerSlot: number;
-  /** The rings of each layer: the page's and each logic worker's. */
-  static writers: number;
-  /** Whether the scene's particles light it (`lighting.enabled` and `lighting.particleLights`). */
-  static lights: boolean;
-  static readonly layers: ReadonlyArray<object | null>;
-  /** A layer's memory by name or id; the entities' layer's when left out. Null: it holds no particles. */
-  static layerOf(layer?: string | number): object | null;
-  /**
-   * Per ring of a layer (the entities' when left out): its `capacity` (the particles it draws at once), the `published`
-   * particles and `calls` (emits) it ever took, and the `overflows`: times live particles were lost, an emit written
-   * over or more in view than `capacity`.
-   */
-  static stats(layer?: string | number): Array<{ capacity: number; published: number; calls: number; overflows: number }> | null;
-  /** ParticleEmitter.clear: every particle of the layer gone, from any thread (DX-GPCLEAR). */
-  static clear(layer?: string | number): boolean;
-  /**
-   * Where particle `slot` of ring `ring` is now (slot = its count & (capacity - 1)), by the shader's math in JavaScript:
-   * `evaluateGpuParticle` of tests/reference/gpuParticleEval.mjs.
-   */
-  static evaluate(
-    layer: string | number | null | undefined,
-    ring: number,
-    slot: number,
-    evaluate: (rec: Float32Array, base: number, now: number, out: object, heightScaleY: number, towards: { growth: number; fade: number }) => object,
-  ): object | null;
-  /** The scene's config (its `layers`, `particle`, `camera` and `lighting`): the memory of every layer that holds particles. */
-  static initializeFromConfig(config: SceneConfig, numberOfLogicWorkers?: number): typeof GpuParticles;
-  static getSerializableData(): { writers: number; lights: boolean; layers: object[] };
-  static initializeFromBuffers(data: { writers: number; lights: boolean; layers: object[] } | null | undefined): void;
-  static reset(): void;
 }
 
 export const LIQUIDFUN_FLAGS: Readonly<{
@@ -6591,7 +6607,6 @@ export interface WeedNamespace extends WeedEnums {
   JointBreakListener: typeof JointBreakListener;
   Grab: typeof Grab;
   ParticleEmitter: typeof ParticleEmitter;
-  GpuParticles: typeof GpuParticles;
   LiquidFun: typeof LiquidFun;
   LIQUIDFUN_FLAGS: typeof LIQUIDFUN_FLAGS;
   LIQUIDFUN_GROUP_FLAGS: typeof LIQUIDFUN_GROUP_FLAGS;

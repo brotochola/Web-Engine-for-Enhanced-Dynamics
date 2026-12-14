@@ -80,7 +80,7 @@ export class PlanetPhysicsScene extends Scene {
 
     particle: {
       noLimitFPS: false,
-      maxParticles: 0, // the fx layer holds them all
+      maxParticlesPerThread: 0, // the fx layer holds them all
       decals: false,
     },
 
@@ -167,7 +167,7 @@ export class PlanetPhysicsScene extends Scene {
       },
       fx: {
         kind: LAYER_KIND.PARTICLES,
-        maxParticles: 4096, // the ship's laser (destructibleTerrainScene's)
+        maxParticlesPerThread: 4096, // the ship's laser (destructibleTerrainScene's)
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
       },

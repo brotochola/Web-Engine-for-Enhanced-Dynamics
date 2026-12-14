@@ -109,7 +109,7 @@ export class WallShadowScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 64, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1 },
     physics: { subStepCount: 1, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: 8 },
     renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'nearest' },
     camera: { floorScaleY: GROUND, heightScaleY: HEIGHT },

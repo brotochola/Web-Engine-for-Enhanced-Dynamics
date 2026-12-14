@@ -14,7 +14,7 @@ export class ZenithalParticleTestScene extends Scene {
     worldHeight: 1080,
 
     particle: {
-      maxParticles: 2000,
+      maxParticlesPerThread: 2000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,
@@ -138,10 +138,10 @@ export class ZenithalParticleTestScene extends Scene {
         z: { min: 40, max: 140 },
         texture: 'blood',
         count: 12,
-        angleXY: { min: 0, max: 360 },
-        speed: { min: 1, max: 14 },
-        vz: { min: -4, max: 12 },
-        gravity: 1,
+        angleXY: { min: 0, max: Math.PI * 2 },
+        speed: { min: 60, max: 840 },
+        vz: { min: -240, max: 720 },
+        gravity: 3600,
         stayOnTheFloor: true,
         scale: { min: 0.7, max: 1.3 },
         lifespan: 10000,

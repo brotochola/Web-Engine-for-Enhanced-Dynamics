@@ -55,7 +55,7 @@ export class TextureUploadStressScene extends Scene {
       noLimitFPS: false,
     },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     physics: { enabled: false },
     lighting: { enabled: false },
     renderer: { backend: 'webgl', noLimitFPS: false },

@@ -22,12 +22,13 @@ import { particleShader } from '../helpers/gpuParticleShaderRun.mjs';
 import { evaluateGpuParticle, floorWalk, flightFrames, gpuTravel } from '../reference/gpuParticleEval.mjs';
 import { SteppedParticles } from '../reference/steppedParticles.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { DEG_MS, PX_S, PX_S2 } from '../helpers/particleUnits.mjs';
 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 /** A scene with one GPU layer whose main thread ring holds `capacity` particles, the clock bound. */
 function setup(capacity = 4096) {
-  const layers = { gore: { kind: LAYER_KIND.PARTICLES, maxParticles: capacity } };
+  const layers = { gore: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: capacity } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers });
@@ -226,9 +227,9 @@ function closeCall(z0, vz, g, bounces, bounciness) {
 
 const MIXES = {
   // LPC Blast's burst: drops that stay where they fall, parts that bounce once.
-  burst: () => ({ z: between(1, 45), vz: between(0, 8), gravity: 0.266, bounces: whole(0, 1), bounciness: 0.3, bounceFriction: 0.45 }),
+  burst: () => ({ z: between(1, 45), vz: between(0, 8) * PX_S, gravity: 0.266 * PX_S2, bounces: whole(0, 1), bounciness: 0.3, bounceFriction: 0.45 }),
   any: () => ({
-    z: between(0.1, 150), vz: between(-6, 10), gravity: between(0.05, 1), bounces: whole(0, 8),
+    z: between(0.1, 150), vz: between(-6, 10) * PX_S, gravity: between(0.05, 1) * PX_S2, bounces: whole(0, 8),
     bounciness: between(0, 0.8), bounceFriction: between(0, 1),
   }),
 };
@@ -239,7 +240,7 @@ for (const [mix, birth] of Object.entries(MIXES)) {
     const FRAMES = 1500;
     const restore = setup(N);
   try {
-      for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 2000), y: between(0, 2000), vx: between(-8, 8), vy: between(-8, 8), ...birth() });
+      for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 2000), y: between(0, 2000), vx: between(-8, 8) * PX_S, vy: between(-8, 8) * PX_S, ...birth() });
       const { records, recordBits } = drawnRecords();
       const stepped = new SteppedParticles(records, N);
       const frame = new Int32Array(N); // the frame its floor rule ran on
@@ -292,7 +293,7 @@ test('frame after frame it is where the steps have it, through its bounces and a
   const N = 256;
   const restore = setup(N);
   try {
-    for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 500), y: between(0, 500), vx: between(-4, 4), vy: between(-4, 4), ...MIXES.burst(), bounces: 3, bounciness: 0.6 });
+    for (let i = 0; i < N; i++) emit({ count: 1, x: between(0, 500), y: between(0, 500), vx: between(-4, 4) * PX_S, vy: between(-4, 4) * PX_S, ...MIXES.burst(), bounces: 3, bounciness: 0.6 });
     const { records } = drawnRecords();
     const stepped = new SteppedParticles(records, N);
     const out = {};
@@ -331,7 +332,7 @@ test('despawn, stay and fade end it when the steps do; a fade starts from the al
     const restore = setup(N);
   try {
       const held = name === 'stay' ? GPU_STAMP_HOLD_FRAMES : 0;
-      for (let i = 0; i < N; i++) emit({ count: 1, ...MIXES.burst(), vx: 1, lifespan: 5000, alpha, ...flags });
+      for (let i = 0; i < N; i++) emit({ count: 1, ...MIXES.burst(), vx: 1 * PX_S, lifespan: 5000, alpha, ...flags });
       const { records } = drawnRecords();
       const stepped = new SteppedParticles(records, N);
       const out = {};
@@ -375,7 +376,7 @@ test('despawn, stay and fade end it when the steps do; a fade starts from the al
 test('without the floor\'s keys it lies where it landed until its life ends', { concurrency: false }, () => {
   const restore = setup();
   try {
-    emit({ count: 1, x: 100, y: 50, vx: 2, vy: 1, z: 20, gravity: 0.2, lifespan: 4000, angularVelocity: 0.1 });
+    emit({ count: 1, x: 100, y: 50, vx: 2 * PX_S, vy: 1 * PX_S, z: 20, gravity: 0.2 * PX_S2, lifespan: 4000, angularVelocity: 0.1 * DEG_MS });
     const records = lastRecord();
     const at = (ms) => ({ ...evaluateGpuParticle(records, 0, ms, {}) });
     const n = flightFrames(20, 0, records[GPU_REC.GRAVITY], 0);
@@ -400,19 +401,19 @@ test('what never comes down flies on, and one thrown up from the floor takes off
   const restore = setup();
   try {
     const far = (cfg) => {
-      emit({ count: 1, x: 10, vx: 1, ...cfg });
+      emit({ count: 1, x: 10, vx: 1 * PX_S, ...cfg });
       return { ...evaluateGpuParticle(lastRecord(), 0, 300 * GPU_FRAME_MS, {}) };
     };
-    const smoke = far({ z: 4, vz: 1, gravity: -0.004 });
+    const smoke = far({ z: 4, vz: 1 * PX_S, gravity: -0.004 * PX_S2 });
     assert.ok(smoke.z > 300 && smoke.rest === -1);
     near(smoke.x, 310, 1e-3, 'smoke');
     near(far({ z: 5, vz: 0, gravity: 0 }).x, 310, 1e-3, 'hovering');
-    const dust = far({ z: 5, vz: -0.02, gravity: 0, drag: 1 });
+    const dust = far({ z: 5, vz: -0.02 * PX_S, gravity: 0, drag: 1 });
     assert.ok(dust.z > 0 && dust.rest === -1, 'drag stops it in the air');
     assert.equal(far({ z: 0, vz: 0, gravity: 0 }).x, 10, 'still on the floor, it lies there');
     assert.equal(far({ z: -3, vz: 0 }).x, 10, 'and one born under it');
-    assert.equal(far({ z: 4, vz: -1, gravity: -0.001 }).rest > 0, true, 'thrown down, it lands though gravity lifts it');
-    emit({ count: 1, z: 0, vz: 3, gravity: 0.2 });
+    assert.equal(far({ z: 4, vz: -1 * PX_S, gravity: -0.001 * PX_S2 }).rest > 0, true, 'thrown down, it lands though gravity lifts it');
+    emit({ count: 1, z: 0, vz: 3 * PX_S, gravity: 0.2 * PX_S2 });
     const up = evaluateGpuParticle(lastRecord(), 0, 10 * GPU_FRAME_MS, {});
     near(up.z, 3 * 10 - 0.2 * 55, 1e-5, 'thrown up from 0');
   } finally {
@@ -480,9 +481,10 @@ test('gpuParticleLandings gives each particle\'s landing as it is drawn', { conc
     for (let k = 0; k < COUNT; k++) {
       const { z0, vz, g, d } = randomBirth();
       emit({
-        count: 1, z: z0, vz, gravity: g, drag: d / (GPU_FRAME_MS / 1000), x: between(0, 900), y: between(0, 900), vx: between(-5, 5), vy: between(-5, 5),
+        count: 1, z: z0, vz: vz * PX_S, gravity: g * PX_S2, drag: d / (GPU_FRAME_MS / 1000), x: between(0, 900), y: between(0, 900),
+        vx: between(-5, 5) * PX_S, vy: between(-5, 5) * PX_S,
         lifespan: k % 7 === 0 ? Infinity : between(200, 6000), bounces: whole(0, 3), bounciness: between(0, 0.8),
-        heighted: k % 10 !== 0, // a flat one has no floor
+        flat: k % 10 === 0, // a flat one has no floor
       });
     }
     const { records, recordBits } = drawnRecords();

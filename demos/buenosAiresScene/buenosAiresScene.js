@@ -235,7 +235,7 @@ export class BuenosAiresScene extends Scene {
       gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 0, commandRingCapacity: 65536,
       ...(PHYSICS_WORKERS > 0 ? { numberOfPhysicsWorkers: PHYSICS_WORKERS } : {}),
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     decoration: { maxDecorations: DECORATIONS, maxAttachedDecorationsPerEntity: 32 },
     // The barrio is pixel art: its atlas is sampled nearest, so a sprite's edge is its own pixel or none. Sampled linear,
     // a scaled sprite's outline came out half transparent, and those pixels took the light of what stood behind them (a
@@ -307,7 +307,7 @@ export class BuenosAiresScene extends Scene {
       // The objects' drawn shadows fade with the sun: 0 at intensity 0.143, 1 at 0.857.
       bakedShadows: { zIndex: 1.6, ySort: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
       // The fountain's water: GPU particles over the entities (its jet is over 3 m up: what passes in front stays under it).
-      water: { kind: LAYER_KIND.PARTICLES, zIndex: 3.4, maxParticles: 1024, pixelSnap: true },
+      water: { kind: LAYER_KIND.PARTICLES, zIndex: 3.4, maxParticlesPerThread: 1024, pixelSnap: true },
       cables: { zIndex: 3.5, ySort: false, maxItems: Math.max(1000, count('nCables') + 100) },
     },
   };

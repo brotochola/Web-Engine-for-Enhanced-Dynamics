@@ -264,7 +264,7 @@ export class IsometricPrismScene extends Scene {
     logic: { numberOfLogicWorkers: 1 },
     // Seen from above: nothing falls. The buildings' colliders are their footprints, the walkers stop at them.
     physics: { gravity: { x: 0, y: 0 }, maxFixturePoolSize: CONCAVE ? 32 : 0 },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     // The y-sort puts a lamp in front of or behind a building.
     renderer: { backend: param('backend') === 'webgpu' ? 'webgpu' : 'webgl', ySort: true },
     camera: { floorScaleY: CAMERA.floorScaleY, heightScaleY: CAMERA.heightScaleY },

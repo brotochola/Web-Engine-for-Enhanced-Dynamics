@@ -49,8 +49,8 @@ export class KeyedStaticsProbeScene extends Scene {
     logic: { noLimitFPS: false, numberOfLogicWorkers: 2, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
     particle: PARTICLES
-      ? { maxParticles: 10000, decals: true, decalsTileSize: 256, decalsResolution: 0.5 }
-      : { maxParticles: 0, decals: false },
+      ? { maxParticlesPerThread: 10000, decals: true, decalsTileSize: 256, decalsResolution: 0.5 }
+      : { maxParticlesPerThread: 0, decals: false },
     // Predator's pool: the decorations keyed by pool slot (E-188).
     decoration: { maxDecorations: 20000 },
     bullet: { maxBullets: 2048, maxImpactsPerFrame: 256 },

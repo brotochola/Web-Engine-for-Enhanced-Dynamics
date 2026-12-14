@@ -17,7 +17,7 @@ const { Scene, ParticleEmitter } = WEED;
 
 export class MyScene extends Scene {
   static config = {
-    particle: { maxParticles: 20000 }, // the particles drawn among the sprites
+    particle: { maxParticlesPerThread: 20000 }, // the particles drawn among the sprites
   };
 }
 
@@ -28,22 +28,22 @@ const emitted = ParticleEmitter.emit({
   z: 20, // px above the floor
   texture: '_whiteCircle',
   count: 30,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 4 },
-  vz: { min: 2, max: 5 }, // thrown up: they fall back and rest on the floor
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 240 },
+  vz: { min: 120, max: 300 }, // thrown up: they fall back and rest on the floor
   lifespan: { min: 600, max: 1200 },
   scale: { from: 0.4, to: 0.1 },
   alpha: { from: 1, to: 0 },
 });
 ```
 
-`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticles` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (only the page and the logic workers can).
+`emit` returns the number of particles emitted. It returns 0, with one warning, when the scene holds no particles (`particle.maxParticlesPerThread` is 0, or the `layer` named is not a particle layer), and when it is called from a thread that cannot emit (only the page and the logic workers can).
 
 ## The keys of an emit
 
-Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A literal `emit` ignores a key it does not know; `define` throws a `TypeError` for one.
+Every number is a value or a `{ min, max }` range each particle draws its own from. What changes over a particle's life (`scale`, `alpha`, `tint`, `rotation`, `angularVelocity`) is a value, a range or `{ from, to, ease }` ([Over a life](#over-a-life)). An emit draws one number of `rng()` for its seed (one for every 4 096 particles, and one more first for a `count` range), so a scene that replays from a seeded `rng` gets the same particles. A key an emit does not know throws a `TypeError`, in `emit` as in `define`, naming the key it may have meant (`lifeSpan`: did you mean `lifespan`?): a typo shows.
 
-Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms); `gravity` px per frame²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation` degrees; `spread` radians; `angularVelocity` degrees per ms. A speed in px/s is `speed / 60`.
+Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px/s; `gravity` px/s²; `drag` 1/s; `lifespan`, `delay`, `fadeOnTheFloor` ms; `angleXY`, `rotation`, `spread` radians; `angularVelocity` radians per second. They are converted to what the GPU steps by once: when `define` compiles a preset, or once per literal `emit`; never per particle or per frame.
 
 ### Where
 
@@ -60,13 +60,13 @@ Units: `x`, `y`, `z` world px; `vx`, `vy`, `vz`, `speed` px per frame (16.67 ms)
 
 | Key | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `speed` | number or range | | px per frame along a heading: `dirX` and `dirY` (a unit direction; its length multiplies the speed), or `angleXY`. With no heading it does nothing |
+| `speed` | number or range | | px/s along a heading: `dirX` and `dirY` (a unit direction; its length multiplies the speed), or `angleXY`. With no heading it does nothing |
 | `dirX`, `dirY` | number | | The heading of `speed` |
-| `angleXY` | degrees, number or range | | The heading of `speed` as an angle: 0 is +x, positive turns towards +y (down the screen) |
+| `angleXY` | radians, number or range | | The heading of `speed` as an angle: 0 is +x, positive turns towards +y (down the screen) |
 | `spread` | radians | 0 | With a heading from `dirX` and `dirY` (the config's or the emit's): each particle is turned by up to this either side. A range is the angle itself |
-| `vx`, `vy` | number or range | 0 | Velocity in px per frame, for particles with no `speed` and heading |
-| `vz` | number or range | 0 | Velocity up, px per frame, positive up |
-| `gravity` | number | 0.15 (flat: 0) | px per frame². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
+| `vx`, `vy` | number or range | 0 | Velocity in px/s, for particles with no `speed` and heading |
+| `vz` | number or range | 0 | Velocity up, px/s, positive up |
+| `gravity` | number | 540 (flat: 0) | px/s². Positive pulls down (it takes from `vz`; flat: it adds to `vy`), negative floats up |
 | `drag` | number or range | 0 | Air drag, 1/s: velocities decay as e^(-drag·t) |
 | `lifespan` | number or range, ms | 1000 | How long each lives. `Infinity` has no end, nor has any life past 17 minutes (a range that reaches past them has no end for any of its particles): such a particle keeps its room. At 0 or less it is never drawn |
 | `delay` | number or range, ms | 0 | Each is born this long after the emit: a range makes a column that keeps coming |
@@ -95,8 +95,8 @@ With none of the three it rests where it landed until its `lifespan` ends.
 | `scaleX`, `scaleY` | the same | 1 | Both, with no `scale`: one axis each, a stretched picture. One of them alone scales both axes |
 | `alpha` | number, range or over-life | 1 | Opacity |
 | `tint` | colour `0xRRGGBB`, `{ min, max }` (a colour drawn between the two) or over-life | `0xffffff` | Colour multiplied over the picture |
-| `rotation` | degrees, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
-| `angularVelocity` | degrees per ms, number, range or over-life | 0 | Spin, going on from `rotation` |
+| `rotation` | radians, clockwise on screen, number, range or over-life | 0 | Turn of the picture. With `faceDirection` or `rotC`, `rotS`: counted from that facing |
+| `angularVelocity` | radians per second, number, range or over-life | 0 | Spin, going on from `rotation` |
 | `faceDirection` | boolean | false | The picture is turned to the heading each particle is launched along: with a `speed`, `dirX` and `dirY` (with their `spread`) or `angleXY`; with no speed, `dirX` and `dirY`, else its `vx`, `vy` |
 | `rotC`, `rotS` | number | | A cosine and a sine you already have (`Transform.rotC[i]`, `Transform.rotS[i]`): the facing, with no trigonometry. They take the place of `faceDirection` |
 | `flipX`, `flipY` | boolean | false | Mirror the picture |
@@ -119,7 +119,7 @@ A number or range is kept as a low end and a width, and every number but `x`, `y
 
 ## Height and the floor
 
-A particle has a height: `z` is px above the floor, positive up, as `Transform.z`; `vz` is its speed up. `gravity` (0.15 px per frame²) takes from `vz` each frame. The particle is drawn `z × camera.heightScaleY` px above its place on the floor, and it stands among the sprites by the y of that place, so a spark 60 px up still passes behind what is in front of its feet.
+A particle has a height: `z` is px above the floor, positive up, as `Transform.z`; `vz` is its speed up. `gravity` (540 px/s² unless the emit gives one) takes from `vz` as it flies. The particle is drawn `z × camera.heightScaleY` px above its place on the floor, and it stands among the sprites by the y of that place, so a spark 60 px up still passes behind what is in front of its feet.
 
 ```javascript
 const { ParticleEmitter } = WEED;
@@ -131,10 +131,10 @@ ParticleEmitter.emit({
   y: this.y,
   z: 20,
   count: 300,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0.5, max: 3 },
-  vz: { min: 1, max: 4 },
-  gravity: 0.2,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 30, max: 180 },
+  vz: { min: 60, max: 240 },
+  gravity: 720,
   bounces: 1,
   bounciness: 0.3,
   stayOnTheFloor: true,
@@ -163,9 +163,9 @@ ParticleEmitter.emit({
   y: this.y,
   texture: '_whiteCircle',
   count: 3,
-  angleXY: { min: -180, max: 180 },
-  speed: { min: 1, max: 4 },
-  gravity: 0.8,
+  angleXY: { min: -Math.PI, max: Math.PI },
+  speed: { min: 60, max: 240 },
+  gravity: 2880,
   lifespan: 300,
   alpha: { from: { min: 0.25, max: 0.5 }, to: 0 },
   scale: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_OUT },
@@ -188,8 +188,8 @@ ParticleEmitter.emit({
   z: 4,
   count: 12,
   texture: '_whiteCircle',
-  vz: { min: 0.2, max: 0.6 },
-  gravity: -0.004,
+  vz: { min: 12, max: 36 },
+  gravity: -14.4,
   lifespan: { min: 800, max: 1600 },
   tint: 0xff8800,
 });
@@ -210,7 +210,7 @@ ParticleEmitter.emit({
 
 ## Layers
 
-Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticles` (0, the default, is none: an emit there warns once and emits nothing).
+Every particle belongs to a layer. With no `layer` in the emit it is the entities' layer, and the particle is drawn among the sprites: sorted by its floor when `renderer.ySort` is on, else drawn after the sprites. Its capacity is the scene's `particle.maxParticlesPerThread` (0, the default, is none: an emit there warns once and emits nothing).
 
 A particle layer of its own is a layer of `LAYER_KIND.PARTICLES`, and an emit names it. It can draw with another blend, at its own `zIndex`, and with a look shader:
 
@@ -220,18 +220,18 @@ const { Scene, LAYER_KIND, BLEND_MODES } = WEED;
 export class MyScene extends Scene {
   static config = {
     renderer: { ySort: true },
-    particle: { maxParticles: 50000 }, // the entities' layer: an emit with no `layer`
+    particle: { maxParticlesPerThread: 50000 }, // the entities' layer: an emit with no `layer`
     layers: {
       smoke: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.5,
-        maxParticles: 200000, // default 100000
+        maxParticlesPerThread: 200000, // default 100000
         sortWithEntities: true, // optional: each particle stands among the sprites, at the y of its floor
       },
       fire: {
         kind: LAYER_KIND.PARTICLES,
         zIndex: 3.6,
-        maxParticles: 50000,
+        maxParticlesPerThread: 50000,
         blendMode: BLEND_MODES.ADD, // optional; an additive layer draws colour only, like glows
         pixelSnap: true, // optional: snap each particle's centre to the pixel grid
       },
@@ -243,7 +243,7 @@ export class MyScene extends Scene {
 | Layer key | What it does |
 | --- | --- |
 | `kind` | `LAYER_KIND.PARTICLES` |
-| `maxParticles` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
+| `maxParticlesPerThread` | The capacity of each thread that emits ([Capacity](#capacity-and-limits)). Default 100000 |
 | `zIndex`, `blendMode`, `alpha` | As any layer's. `Layer.get('smoke').alpha = 0.5` at run time applies to its particles |
 | `sortWithEntities` | The layer's particles stand among the sprites (needs `renderer.ySort`) |
 | `pixelSnap` | Snap each particle's centre to the pixel grid |
@@ -266,8 +266,8 @@ ParticleEmitter.emit({
   x: this.x,
   y: this.y, // the chimney's foot: the row every puff stands on
   z: 90, // the chimney's top
-  vz: { min: 0.2, max: 0.6 },
-  gravity: -0.002,
+  vz: { min: 12, max: 36 },
+  gravity: -7.2,
   lifespan: 2500,
   scale: { from: 0.3, to: 1.2 },
   alpha: { from: 0.5, to: 0 },
@@ -298,7 +298,7 @@ const { Scene, ParticleEmitter } = WEED;
 export class TopDownScene extends Scene {
   static config = {
     camera: { pitch: Math.PI / 2 },
-    particle: { maxParticles: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
+    particle: { maxParticlesPerThread: 20000, zenithalMaxHeight: 120, zenithalScaleFactor: 1, zenithalAlphaFade: 0.5 },
   };
 }
 
@@ -309,9 +309,9 @@ ParticleEmitter.emit({
   z: { min: 40, max: 120 },
   texture: 'blood',
   count: 12,
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 1, max: 14 },
-  gravity: 1,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 60, max: 840 },
+  gravity: 3600,
   stayOnTheFloor: true,
 });
 ```
@@ -330,10 +330,10 @@ const SPRAY = ParticleEmitter.define({
   layer: 'blood',
   x: { min: -4, max: 4 },               // 4 px either side of where the emit is
   z: { min: 10, max: 30 },              // this high above the emit's z
-  speed: { min: 0.5, max: 3 },
+  speed: { min: 30, max: 180 },
   spread: 0.4,                          // radians either side of the emit's direction
-  vz: { min: 1, max: 4 },
-  gravity: 0.2,
+  vz: { min: 60, max: 240 },
+  gravity: 720,
   stayOnTheFloor: true,
   lifespan: 10000,
   tint: { min: 0xd01818, max: 0x3c0006 },
@@ -351,11 +351,11 @@ class Victim extends GameObject {
 
 - **`define(config)`** takes emit's keys, each a value, a range or an over-life op. It returns the preset's id. A key an emit does not read throws a `TypeError` when the preset is defined, so a typo shows. `x`, `y`, `z`, `toX` and `toY` are counted from the emit's place: `x: { min: -5, max: 5 }` is 5 px either side of `emitPreset`'s x, so a burst born all over a body is one preset.
 - **`emitPreset(preset, x, y, z, count, dirX, dirY)`** returns how many particles it emitted. Each argument left `undefined` keeps the preset's value; given, it is this emit's. `count` is rounded; a count range of the preset is drawn each emit. `dirX` and `dirY` are a unit direction: with the preset's `speed` (and `spread`) they launch the particles, in the place of the preset's own `dirX`, `dirY` or `angleXY`; a `faceDirection` preset turns each particle to them. A preset with only `vx` and `vy` has no heading to turn. A direction of `(0, 0)` is a direction: pass `undefined` for none.
-- **The next emit's few other keys**, chained before it. Each holds for that one emit on this thread, then clears. They act on `emit` too:
+- **A few other keys for one emit: a `with*` chain.** Any `with*` on `ParticleEmitter` starts a chain; the chain's own `with*` add to it, and its `emitPreset` (or `emit`) is the one emit they act on, which spends them. Nothing is left over: a chain whose emit a branch skipped changes no other emit, neither one made straight from `ParticleEmitter`, nor a follower's, nor the next chain's. The chain is one object for the thread, so it allocates nothing:
 
 | Override | What it does |
 | --- | --- |
-| `withVz(vz)` | Every particle launched at this `vz` (a burst that rises at one speed) |
+| `withVz(vz)` | Every particle launched at this `vz`, px/s (a burst that rises at one speed) |
 | `withFlip(flipX, flipY)` | Every particle flipped so |
 | `withScaleFactor(f)` | `scale` (or `scaleX` and `scaleY`) times `f`: every value and range end, from and to (a fire that dies down) |
 | `withAlphaFactor(f)` | `alpha` times `f`, the same way |
@@ -368,8 +368,8 @@ const { GameObject, ParticleEmitter, Flash, Transform, rng } = WEED;
 const SPARKS = ParticleEmitter.define({
   texture: 'spark',
   spread: 0.2, // radians either side of the emit's direction
-  speed: { min: 2, max: 8 },
-  vz: { min: -1, max: 3 },
+  speed: { min: 120, max: 480 },
+  vz: { min: -60, max: 180 },
   lifespan: { min: 80, max: 200 },
   scale: { min: 0.2, max: 0.5 },
   tint: { min: 0xffcc00, max: 0xffffff },
@@ -400,9 +400,9 @@ const { GameObject, ParticleEmitter, Transform, rng } = WEED;
 
 const EMBERS = ParticleEmitter.define({
   texture: 'square',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0, max: 1 },
-  gravity: -0.1,
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 0, max: 60 },
+  gravity: -360,
   lifespan: { min: 200, max: 500 },
   scale: 0.25,
   alpha: { min: 0.8, max: 1 },
@@ -412,7 +412,7 @@ class Campfire extends GameObject {
   /** `fade` goes from 1 to 0 as the fire dies: fewer, smaller and dimmer embers, each burst rising at its own speed. */
   static emitEmbers(i, fade) {
     const count = Math.floor(rng() * 3 * fade) + 1;
-    ParticleEmitter.withVz(rng() * 2 + 2)
+    ParticleEmitter.withVz(rng() * 120 + 120)
       .withScaleFactor(fade)
       .withAlphaFactor(fade)
       .emitPreset(EMBERS, Transform.x[i], Transform.y[i], 20, count);
@@ -447,7 +447,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 ```
 
 - **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. The sprite keys of before (`trailWidth`, `anchorX`/`anchorY`, `rotation`, `spriteRotation`, `spriteRotC`/`spriteRotS`, `offsetY`, `layers`) throw, each saying what took its place.
-- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticles`.
+- **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticlesPerThread`.
 - **Ending one.** `BulletPool.despawn(i)` from any thread: the particle worker ends it at its next frame, and its streak drains where it is.
 
 ## Following an entity
@@ -457,7 +457,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 ```javascript
 const { GameObject, SpriteRenderer, ParticleEmitter } = WEED;
 
-const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 1.5, spread: 25, alpha: { from: 0.6, to: 0 } });
+const EXHAUST = ParticleEmitter.define({ layer: 'smoke', texture: 'puff', lifespan: 600, speed: 90, spread: 0.4, alpha: { from: 0.6, to: 0 } });
 
 export class Rocket extends GameObject {
   static components = [SpriteRenderer];
@@ -484,7 +484,7 @@ export class Rocket extends GameObject {
 - **It returns a handle.** `ParticleEmitter.unfollow(handle)` stops it earlier. Both return `false` once the follower has ended.
 - **Where it runs.** The follower belongs to the thread that called `follow` (the page or a logic worker). It emits from that thread's frame into that thread's ring and reads the entity's place from shared memory, so the entity may be any thread's. Call `unfollow` and `setFollowRate` on that same thread. A thread that cannot emit gets `-1` and one warning.
 - **A spawn under way.** Called from `onSpawned`, it waits until the entity is live. Once the entity despawns it ends, even if another entity takes the slot at once.
-- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticles` of 8 192 or more.
+- **Each frame it emits is one emit.** It takes a row of its ring ([Capacity](#capacity-and-limits)) while its particles live. 50 followers whose particles live 2 s use 6 000 rows at 60 Hz, so give their layer a `maxParticlesPerThread` of 8 192 or more.
 - **Nothing per frame**: a frame of followers allocates nothing. A scene change ends them all.
 - Each frame's particles start at the entity's place on that frame. A fast entity with a low rate leaves its trail in dots; raise the rate, or give the preset an `x` / `y` range.
 
@@ -509,9 +509,9 @@ function restartLevel() {
 
 ## Capacity and limits
 
-- **Capacity.** The entities' layer holds `particle.maxParticles` (up to 1 048 575), a layer of its own its `maxParticles` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
+- **Capacity.** The entities' layer holds `particle.maxParticlesPerThread` (up to 1 048 575), a layer of its own its `maxParticlesPerThread` (default 100000, up to 16 777 216). **Each thread that emits has a ring that holds the next power of two of it** (at least 64): the page and each logic worker. A thread uses only its own ring, so there are no locks, and one that never emits never touches its ring.
 
-  | `maxParticles` | Ring of each thread |
+  | `maxParticlesPerThread` | Ring of each thread |
   | --- | --- |
   | 20 000 | 32 768 |
   | 50 000 | 65 536 |
@@ -519,10 +519,19 @@ function restartLevel() {
 
 - **Particles drawn.** A ring's capacity is how many particles of its emits it draws at once: those that have not ended and can be in view. What has ended, or is outside the view, takes no room. Past the capacity the oldest are left out (the newest are drawn), and one warning says so: `ParticleEmitter: "smoke" has more particles alive in view than this ring draws (131072): the oldest are left out.`
 - **One emit.** An emit of more particles than the ring's capacity is cut to it, with one warning.
-- **Emits a ring holds.** A ring keeps one row of 176 bytes for each emit, from the oldest whose particles are still alive to the newest: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). The rows are used in order, so while a long smoke lives, every short spark emitted after it keeps its row too. Long-lived particles thrown among thousands of short emits are the ones cut first: give them a layer of their own, or a larger `maxParticles`. Best of all, make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
+- **Emits a ring holds.** A ring keeps one row of 176 bytes for each emit, from the oldest whose particles are still alive to the newest: a row for every particle of its capacity up to 8 192, and one for every two above that, never more than 131 072 (23 MB; a ring of 131 072 particles has 65 536 rows, 11.5 MB). An emit takes one row, plus one for every 4 096 particles, so large emits are cheaper than many small ones. A thread that emits more often than its ring has rows for, while the oldest are alive, writes over them: their particles disappear early and one warning says so (`wrote over emits whose particles were still alive`). The rows are used in order, so while a long smoke lives, every short spark emitted after it keeps its row too. Long-lived particles thrown among thousands of short emits are the ones cut first: give them a layer of their own, or a larger `maxParticlesPerThread`. Best of all, make fewer, larger emits: one emit with a `delay` range spreads its particles over time.
 - **Which threads emit.** The page and each logic worker. No other worker can (a custom worker, the engine's own): the emit warns once and does nothing.
 - **Time.** Particles age by `Time.simNowMs`, the scene's clock: a pause or a hitstop stops them, and `Time.scale` slows them.
-- **Debugging.** `GpuParticles.stats('smoke')` gives, for each thread's ring, its `capacity`, the particles (`published`) and emits (`calls`) it has taken, and how many times live particles were lost (`overflows`); it takes no name for the entities' layer. `GpuParticles.evaluate(layer, ring, slot, evaluateGpuParticle)` says where one particle is now, with `evaluateGpuParticle` from `tests/reference/gpuParticleEval.mjs`, which is the vertex shader's math in JavaScript.
+- **Stats.** `ParticleEmitter.stats('smoke')` reads a layer's rings (no name: the entities' layer; `null` when the scene has no such layer of particles). Its `capacity`, `emitted`, `emits` and `overflows` are the calling thread's ring: the particles it draws at once, the particles and the emits it has taken since the scene began (uint32 counts that wrap: a difference of two is `(b - a) >>> 0`), and how many times its live particles were lost (written over, or more in view than `capacity`: it should stay 0). `threads` has the same four for every thread's ring, the page's first, then each logic worker's. It makes a few objects a call: for a HUD or a check, not for every emit.
+
+```javascript
+const { ParticleEmitter } = WEED;
+
+// Fill a ring once per life of its particles, as fast as it can draw them.
+const ratePerMs = ParticleEmitter.stats('smoke').capacity / 2000; // particles that live 2 s
+// On the page: every emitting thread's particles, for a HUD.
+const all = ParticleEmitter.stats('smoke')?.threads.reduce((sum, ring) => sum + ring.capacity, 0);
+```
 
 Both backends, WebGL2 and WebGPU, run the same math in a vertex shader of their own (`src/shaders/gpuParticle.vert.glsl`, `gpuParticle.wgsl`) with no compute, and draw one instanced pass for each ring.
 

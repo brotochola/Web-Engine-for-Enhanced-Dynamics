@@ -503,7 +503,7 @@ Persistent decals (blood, scorch marks, etc.) are stamped onto tile-based RGBA b
 
 ## 9b. Particle Layers
 
-Each layer that holds particles (the entities' layer when `particle.maxParticles` is above 0, and every `LAYER_KIND.PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
+Each layer that holds particles (the entities' layer when `particle.maxParticlesPerThread` is above 0, and every `LAYER_KIND.PARTICLES` layer) has one SharedArrayBuffer with a ring for each thread that can emit: the page and each logic worker. A thread writes only its own ring, so there are no locks. A particle has no memory of its own: an emit writes one row, and the renderer's vertex shader works each particle out from that row, its index in the emit and its age. Layout: `src/util/gpuParticleLayout.js`; what an emit writes: `docs/guide/PARTICLES.md`.
 
 | Region of a ring | Size                           | Content                                                                                                                   |
 | ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -511,7 +511,7 @@ Each layer that holds particles (the entities' layer when `particle.maxParticles
 | Recipes          | `callRows * 144` bytes         | One row per emit: the ranges its particles are drawn from, the tween ends, the eases, the frames, the floor's rules, a seed, the birth |
 | Calls            | `callRows * 32` bytes          | One row per emit, for the CPU: its first particle, its count, when the last of them is gone, the box they stay inside        |
 
-- **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticles`, at least 64.
+- **Counts are absolute** (`uint32`, wrapping); a particle's slot is its count `& (capacity - 1)`, so a ring's capacity is a power of two: the next one at or above the layer's `maxParticlesPerThread`, at least 64.
 - **Rows:** `callRows` is the capacity up to 8 192 and half of it above, never more than 131 072. An emit takes one row, and one more for each 4 096 particles.
 - **Order:** the writer fills a row, then publishes the count with `Atomics.store`, so a reader never sees half an emit.
 

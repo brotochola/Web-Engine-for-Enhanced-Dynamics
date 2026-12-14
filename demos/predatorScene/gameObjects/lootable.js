@@ -60,7 +60,7 @@ export class Lootable extends GameObject {
     const x = Transform.x[i] + (rng() * radius - radius * 0.5);
     const y = Transform.y[i] + (rng() * radius - radius * 0.5);
     const z = radius + rng() * radius;
-    const vz = rng() * 2 + 2;
+    const vz = rng() * 120 + 120; // px/s up
     ParticleEmitter.withVz(vz).withSpeedFactor(radius).emitPreset(HARD_HIT_SPARKS, x, y, z, count);
   }
 }

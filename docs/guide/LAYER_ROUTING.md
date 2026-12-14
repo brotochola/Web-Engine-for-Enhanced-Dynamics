@@ -90,7 +90,7 @@ MESH layers draw by `zIndex`, like any layer. Inside one layer rows paint in ent
 
 `kind: LAYER_KIND.PARTICLES` (`'particles'`) has **no sprite queue** and takes no subscriptions: only `ParticleEmitter.emit({ layer })` writes it, into rings per writer thread, and the vertex shader works each particle out from its emit ([PARTICLES.md](./PARTICLES.md)). With a `shader`, the particles are the density pass of the layer's look shader. With `sortWithEntities` (and `renderer.ySort`) each particle is drawn among the entities at its own ground y instead of at the layer's zIndex.
 
-**`ParticleEmitter` particles** subscribe to nothing: an emit goes to one layer. Without `layer` they are drawn among the entities (the scene's `particle.maxParticles`); `layer` names a layer of `kind: LAYER_KIND.PARTICLES`, and with any other name the emit does nothing and says so once on the console. They feed no density splat and no compute pass. For the look of a density layer (goo, fire, smoke out of soft discs), give the `PARTICLES` layer a `shader`.
+**`ParticleEmitter` particles** subscribe to nothing: an emit goes to one layer. Without `layer` they are drawn among the entities (the scene's `particle.maxParticlesPerThread`); `layer` names a layer of `kind: LAYER_KIND.PARTICLES`, and with any other name the emit does nothing and says so once on the console. They feed no density splat and no compute pass. For the look of a density layer (goo, fire, smoke out of soft discs), give the `PARTICLES` layer a `shader`.
 
 ### Setting subscriptions
 

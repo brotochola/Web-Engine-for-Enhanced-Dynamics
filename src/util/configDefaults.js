@@ -489,7 +489,7 @@ export const PARTICLE_EASE = Object.freeze({
 export const EXPO_LUT_SIZE = 256;
 
 export const PARTICLE_DEFAULTS = Object.freeze({
-  maxParticles: 0,
+  maxParticlesPerThread: 0,
   noLimitFPS: false,
   fixedFps: 0,
   decals: false,

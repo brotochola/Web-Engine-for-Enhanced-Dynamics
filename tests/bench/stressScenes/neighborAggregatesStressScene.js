@@ -23,7 +23,7 @@ export class NeighborAggregatesStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 64, maxNeighbors: 128, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false },
     lighting: { enabled: false },
   };

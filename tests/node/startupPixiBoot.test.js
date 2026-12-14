@@ -217,7 +217,7 @@ for (const particles of [false, true]) {
       const init = initMessage();
       if (particles) {
         Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-        GpuParticles.initializeFromConfig({ particle: { maxParticles: 1000 }, renderer: { ySort: true } });
+        GpuParticles.initializeFromConfig({ particle: { maxParticlesPerThread: 1000 }, renderer: { ySort: true } });
         init.gpuParticles = GpuParticles.getSerializableData();
       }
       await quietly(async () => {

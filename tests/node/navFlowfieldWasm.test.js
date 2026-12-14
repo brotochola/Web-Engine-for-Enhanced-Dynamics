@@ -243,7 +243,7 @@ test('computeFlowfield through the kernel the worker binds fills the slots the J
         worldWidth: gridWidth * navigation.cellSize,
         worldHeight: gridHeight * navigation.cellSize,
         navigation,
-        particle: { maxParticles: 0, decals: false },
+        particle: { maxParticlesPerThread: 0, decals: false },
       },
       globalEntityCount: 0,
       buffers: { navigationData: m.buffer },

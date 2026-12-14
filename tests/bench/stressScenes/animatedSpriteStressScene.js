@@ -30,7 +30,7 @@ export class AnimatedSpriteStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 1024, maxNeighbors: 0, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, ySort: false, maxVisibleRenderables: SPRITES },
     preRender: { skipCull: true, noLimitFPS: false },
     lighting: { enabled: false },

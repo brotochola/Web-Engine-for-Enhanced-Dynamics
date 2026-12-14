@@ -86,7 +86,7 @@ export class CompoundVisPolyStressScene extends Scene {
       maxFixturePoolSize: ISLANDS * TRIS + 64,
       sleeping: false,
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 4000 },
     preRender: { noLimitFPS: false },
     // Straight down: the floor of 1 the scene had without a camera, and no height on the screen.

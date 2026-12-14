@@ -40,7 +40,7 @@ export class ModuleFormsSmokeScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 64 },
     logic: { numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { enabled: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', maxVisibleRenderables: 64 },
     lighting: { enabled: false },
   };

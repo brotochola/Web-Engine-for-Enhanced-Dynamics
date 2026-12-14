@@ -36,7 +36,7 @@ export class FreeBodiesStressScene extends Scene {
       commandRingCapacity: 16384,
       wasmMemoryMB: Math.min(2048, Math.max(128, Math.ceil(POOL / 500))),
     },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: 'webgl', noLimitFPS: false, maxVisibleRenderables: 64 },
     lighting: { enabled: false },
   };

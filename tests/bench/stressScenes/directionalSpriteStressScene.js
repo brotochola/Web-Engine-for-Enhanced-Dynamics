@@ -38,7 +38,7 @@ export class DirectionalSpriteStressScene extends Scene {
     // ?tickInterval= (wanderer.js): past 1 the types tick every N frames, which needs staggered updates.
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false, staggeredUpdates: TICK_INTERVAL > 1 },
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', noLimitFPS: false, ySort: false, maxVisibleRenderables: N },
     preRender: { skipCull: true, noLimitFPS: false },
     lighting: { enabled: false },

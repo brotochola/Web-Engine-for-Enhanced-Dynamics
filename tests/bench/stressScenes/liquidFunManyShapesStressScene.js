@@ -16,7 +16,7 @@ export class LiquidFunManyShapesStressScene extends WEED.Scene {
       noLimitFPS: false,
     },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
-    particle: { noLimitFPS: false, maxParticles: 0, decals: false },
+    particle: { noLimitFPS: false, maxParticlesPerThread: 0, decals: false },
     physics: {
       subStepCount: 1,
       noLimitFPS: false,

@@ -15,6 +15,7 @@ import { Layer } from '../../src/core/layer.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { LAYER_KIND } from '../../src/util/configDefaults.js';
+import { GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING } from '../../src/util/gpuParticleLayout.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { evaluateGpuParticle } from '../reference/gpuParticleEval.mjs';
 
@@ -23,7 +24,7 @@ const FRAME = 1000 / 60;
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 
 function setup() {
-  const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } };
+  const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 } };
   Layer.reset();
   Layer.initializeFromConfig(layers, BUILT_INS);
   GpuParticles.initializeFromConfig({ layers }, 1);
@@ -118,6 +119,23 @@ test('follow: at the entity\'s place each frame, the offset turned with it; turn
   }
 });
 
+test('follow: a with* chain the game left without its emit does not reach a follower\'s emits', { concurrency: false }, () => {
+  const s = setup();
+  try {
+    ParticleEmitter.follow(4, still(), { rate: 60 });
+    s.frames(2);
+    const ring = GpuParticles.layerOf('trail').rings[0];
+    const last = () => ((ring.header[GPU_RING.CALLS] >>> 0) - 1) & (ring.callRows - 1);
+    const look = () => [GPU_RECIPE.SCALE_X, GPU_RECIPE.ALPHA, GPU_RECIPE.EASES].map((w) => ring.recipeBits[last() * GPU_RECIPE_WORDS + w]);
+    const plain = look();
+    ParticleEmitter.withScaleFactor(3).withAlphaFactor(0.5).withFlip(true, true);
+    s.frames(1);
+    assert.deepEqual(look(), plain);
+  } finally {
+    s.restore();
+  }
+});
+
 test('follow: ends by itself when the entity despawns, and waits while it is not live', { concurrency: false }, () => {
   const s = setup();
   try {
@@ -167,7 +185,7 @@ test('unfollow and setFollowRate; a thread that cannot emit is told once; a new 
     assert.equal(s.warned.filter((m) => m.includes('follow')).length, 1);
     GpuParticles.writerSlot = 0;
     // The next scene: other layers, so the followers of the last one are gone.
-    const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticles: 4096 } };
+    const layers = { trail: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 4096 } };
     GpuParticles.initializeFromConfig({ layers }, 1);
     GpuParticles.writerSlot = 0;
     s.frames(10);

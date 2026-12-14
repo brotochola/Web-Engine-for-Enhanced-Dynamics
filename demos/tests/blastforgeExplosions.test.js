@@ -24,7 +24,7 @@ const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry
 const { installAtlas } = await import('../../tests/helpers/atlas.mjs');
 const { BLEND_MODES, LAYER_KIND } = await import('../../src/util/configDefaults.js');
 const {
-  GPU_CALL, GPU_CALL_PARTICLES, GPU_CALL_WORDS, GPU_FLAG, GPU_FRAME_MS, GPU_RECORD_FLOATS, GPU_REC, GPU_RING,
+  GPU_CALL, GPU_CALL_PARTICLES, GPU_CALL_WORDS, GPU_FLAG, GPU_RECORD_FLOATS, GPU_REC, GPU_RING,
 } = await import('../../src/util/gpuParticleLayout.js');
 const { gpuParticleRecords } = await import('../../src/util/gpuParticleRecord.js');
 const { evaluateGpuParticle } = await import('../../tests/reference/gpuParticleEval.mjs');
@@ -35,7 +35,6 @@ const { GROUND_LAYER, ScorchMap, groundLayer, resetBlastEffects, scorchSchema } 
 const BUILT_INS = { decals: {}, castedShadows: {}, entities: {}, lighting: {} };
 /** Where the old, flat version of each call is written, to be compared with the new one. */
 const FLAT_LAYER = 'explosionFlatTwin';
-const FPS = 60;
 
 function setup({ flatTwin = false } = {}) {
   const layers = {
@@ -43,7 +42,7 @@ function setup({ flatTwin = false } = {}) {
     [GROUND_LAYER]: groundLayer({ worldWidth: 2048, worldHeight: 1536 }),
   };
   if (flatTwin) {
-    layers[FLAT_LAYER] = { kind: LAYER_KIND.PARTICLES, zIndex: 9, maxParticles: 131072 };
+    layers[FLAT_LAYER] = { kind: LAYER_KIND.PARTICLES, zIndex: 9, maxParticlesPerThread: 131072 };
   }
   // The textures the blasts name, as the scene's atlas has them.
   installAtlas({
@@ -137,7 +136,7 @@ const dragOf = (cfg) => centerOf(cfg.drag ?? 0);
  * pulled on y, so a rise was a move up the screen (negative y) and the sprite sat at its y. A height z, drawn z px
  * higher, is the same as starting z px lower on the screen, and a climb speed vz the same as moving up at vz. The two
  * places where the old code did that by hand: the ground fire's puffs were thrown up at their rise speed (vy =
- * -perFrame(rise)), and the smoke a flame leaves started 4 px up (y - 4).
+ * -rise), and the smoke a flame leaves started 4 px up (y - 4).
  */
 function flatConfigOf(cfg) {
   const flat = { ...cfg, layer: FLAT_LAYER, flat: true };
@@ -329,9 +328,9 @@ const NOTHING = {
 };
 const BLAST = { x: 1000, y: 700 };
 
-/** The steady rise speed a call's particles settle at, px/s: gravity / drag, in the shader's units. */
+/** The steady rise speed a call's particles settle at, px/s: -gravity (px/s²) / drag (1/s). */
 function riseSpeedOf(cfg) {
-  return (-cfg.gravity / ((dragOf(cfg) * GPU_FRAME_MS) / 1000)) * FPS;
+  return -cfg.gravity / dragOf(cfg);
 }
 
 function blastOf(only) {
@@ -378,7 +377,7 @@ test('each kind of particle rises at the speed it rose at before it had a height
   assertRisesAt(flameEmbers, rise + 14, 'the embers of a flame');
   // Ground fire was thrown up at its rise speed, so it is already at it; it has no push along the floor in y.
   for (const cfg of groundFire) {
-    assert.ok(Math.abs(cfg.vz * FPS - (rise * 2.2 + 18)) < 1e-6, 'thrown up at its rise speed');
+    assert.ok(Math.abs(cfg.vz - (rise * 2.2 + 18)) < 1e-6, 'thrown up at its rise speed');
     assert.equal(cfg.vy, undefined, 'and not along the floor');
   }
   // The smoke of a flame started 4 px higher than the flame: its floor place is the blast's.

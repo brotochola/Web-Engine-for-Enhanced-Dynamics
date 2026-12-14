@@ -27,7 +27,7 @@ export class AstarStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 8, noLimitFPS: false },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1 },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
-    particle: { maxParticles: 0, decals: false },
+    particle: { maxParticlesPerThread: 0, decals: false },
     navigation: {
       enabled: true,
       cellSize: NAV_CELL,

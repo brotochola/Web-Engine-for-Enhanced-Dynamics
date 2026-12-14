@@ -62,12 +62,12 @@ function entitiesBatch(webgpu) {
  */
 function setup(webgpu, ySort = true, particles = 0, { lit = false, pixelDepth = false } = {}) {
   const layers = {
-    blood: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 4 },
-    fire: { kind: LAYER_KIND.PARTICLES, maxParticles: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
+    blood: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 * 3, sortWithEntities: true, zIndex: 4 },
+    fire: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 64 * 3, sortWithEntities: true, zIndex: 3, shader: { containerBlend: 'add' } },
   };
   Layer.reset();
   Layer.initializeFromConfig(layers, { decals: {}, castedShadows: {}, entities: {}, lighting: {} });
-  GpuParticles.initializeFromConfig({ layers, renderer: { ySort }, particle: { maxParticles: particles } });
+  GpuParticles.initializeFromConfig({ layers, renderer: { ySort }, particle: { maxParticlesPerThread: particles } });
   GpuParticles.writerSlot = 0;
   GpuParticles.layerOf('fire').look = true;
   const clock = new SharedArrayBuffer(CLOCK_BYTES);
