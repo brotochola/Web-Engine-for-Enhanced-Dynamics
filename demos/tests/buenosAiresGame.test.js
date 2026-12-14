@@ -9,7 +9,10 @@ const { BuenosAiresScene } = await import('../buenosAiresScene/buenosAiresScene.
 const { BuenosAiresGameScene } = await import('../buenosAiresGame/buenosAiresGameScene.js');
 const { Persona, PEOPLE_SHEETS } = await import('../buenosAiresScene/walkers.js');
 const { Civil } = await import('../buenosAiresGame/civil.js');
-const { Jugador, AutoJugador, PLAYER_SHEET } = await import('../buenosAiresGame/jugador.js');
+const { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } = await import('../buenosAiresGame/jugador.js');
+const { WEAPONS, Cohete } = await import('../buenosAiresGame/armas.js');
+const { Arrojable, Granada, Molotov, Fuego } = await import('../buenosAiresGame/arrojables.js');
+const { allActionsBut } = await import('../img/lpc/fileActions.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
 
 test('the game keeps every pool of the demo, each as the game\'s class, and adds the player on foot and at the wheel', () => {
@@ -35,18 +38,40 @@ test('the game keeps every pool of the demo, each as the game\'s class, and adds
   assert.equal(typeof Civil.prototype.onGotShot, 'function');
 });
 
-test('a dead person\'s body (hurt) is in the people\'s atlas, and the player\'s shot (shoot) in its own', () => {
+test('a dead person\'s body (hurt) is in the people\'s atlas, and the player is an .lpc character with every action it plays', () => {
   const sheets = BuenosAiresGameScene.assets.spritesheets;
   for (const name of PEOPLE_SHEETS) {
     assert.ok(!sheets[name].excludeAnimations.includes('hurt'), `${name} keeps hurt`);
     assert.ok(sheets[name].excludeAnimations.includes('shoot_down'), `${name} leaves the shot out`);
   }
-  const player = sheets[PLAYER_SHEET];
-  assert.ok(player, 'the player\'s sheet');
-  assert.ok(!player.excludeAnimations.includes('hurt'));
-  for (const side of ['up', 'left', 'down', 'right']) assert.ok(!player.excludeAnimations.includes(`shoot_${side}`), `shoot_${side}`);
-  for (const texture of ['blood', 'square', 'smoke']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
-  for (const side of ['up', 'left', 'down', 'right']) assert.ok(!player.excludeAnimations.includes(`run_${side}`), `run_${side}`);
+  const player = BuenosAiresGameScene.assets.LpcCharacters[PLAYER_CHARACTER];
+  assert.match(player.url, /^\/demos\/img\/lpc\/.+\.lpc$/);
+  const fileActions = allActionsBut([]);
+  for (const action of PLAYER_ACTIONS) {
+    assert.ok(fileActions.includes(action), `${action}: an action of the .lpc files`);
+    assert.ok(!player.excludedActions.includes(action), `${action} is loaded`);
+  }
+  for (const texture of ['blood', 'square', 'smoke', 'smokePuff']) assert.ok(BuenosAiresGameScene.assets.textures[texture], texture);
+});
+
+test('seven weapons on the number keys: four guns, the bazooka\'s rocket, and two things thrown', () => {
+  assert.equal(WEAPONS.length, 7);
+  const game = new Map(BuenosAiresGameScene.entities);
+  for (const weapon of WEAPONS) {
+    assert.ok(weapon.everyMs > 0, weapon.name);
+    if (weapon.thrown) continue;
+    assert.ok(weapon.anim, `${weapon.name} has its actions`);
+    if (!weapon.rocket) assert.ok(weapon.pellets >= 1 && weapon.speed > 0 && weapon.bullet !== undefined, weapon.name);
+  }
+  assert.ok(WEAPONS.find((weapon) => weapon.name === 'escopeta').pellets > 1);
+  for (const EntityClass of [Cohete, Granada, Molotov, Fuego]) assert.ok(game.get(EntityClass) > 0, EntityClass.name);
+  // Grenades and molotovs fly alike and differ on the floor.
+  assert.ok(Granada.prototype instanceof Arrojable && Molotov.prototype instanceof Arrojable);
+  assert.notEqual(Granada.prototype.onFloor, Molotov.prototype.onFloor);
+  // Big Blast's layers, for the blasts, beside the demo's own.
+  const layers = Object.keys(BuenosAiresGameScene.config.layers);
+  for (const name of Object.keys(BuenosAiresScene.config.layers)) assert.ok(layers.includes(name), name);
+  for (const name of ['blastFire', 'blastSmoke', 'blastDirt']) assert.ok(layers.includes(name), name);
 });
 
 test('the game turns on bullets, particles (at least four a bullet), flashes and the floor\'s decals', () => {

@@ -1,4 +1,5 @@
-// The player: on foot (Jugador), an LPC character that walks with WASD, aims with the mouse and shoots with its left button;
+// The player: on foot (Jugador), an .lpc character that walks with WASD, aims with the mouse, shoots or throws with its
+// left button and picks its weapon with the number keys (armas.js);
 // at the wheel (AutoJugador), any car of the barrio. E next to a car gets in: the person is gone and the car is the
 // player's (a driving car or a parked one is taken out of the barrio and an AutoJugador put in its place, the same model at
 // the same pose and speed). E again gets out by the driver's door and leaves the car where it stopped; E next to it takes
@@ -11,19 +12,24 @@
 import { Auto } from '../buenosAiresScene/cars.js';
 import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PERSON_RADIUS } from '../buenosAiresScene/walkers.js';
-import { PLAYER_BULLET, MUZZLE_FLASH, hitCar } from './effects.js';
+import { hitCar } from './effects.js';
 import { Civil, killCivil } from './civil.js';
+import { WEAPONS, WEAPON_ACTIONS, fire } from './armas.js';
+import { throwAt, Granada, Molotov } from './arrojables.js';
 
 const {
-  Component, GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
-  Camera, BulletPool, Flash,
+  Component, GameObject, RigidBody, Collider, LpcAnimComponent, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
+  Camera,
 } = WEED;
 
-/** The player's sheet (buenosAiresGameScene.js loads it with its `shoot` rows). */
-export const PLAYER_SHEET = 'jugador';
-/** An LPC frame's feet are on its row 62 of 64. */
-const FEET_ANCHOR_Y = 62 / 64;
-/** The player's size: a little taller than the barrio's people (0.56 to 0.64). */
+/** The player's .lpc character, by its asset name (buenosAiresGameScene.js loads it). */
+export const PLAYER_CHARACTER = 'jugador';
+/** Every action the player plays: the rest of the file's take no room in the atlas. */
+export const PLAYER_ACTIONS = ['idle', 'walk', 'run', '1h_slash', ...WEAPON_ACTIONS];
+/** The throw: its action, and how long it shows before the player walks or aims again (ms). */
+const THROW_ACTION = '1h_slash';
+const THROW_SHOWS_MS = 380;
+/** The player's size: a little taller than the barrio's people (0.56 to 0.64 of a 64 px LPC frame). */
 const PLAYER_SCALE = 0.64;
 /** Walking speed, px/s across the screen; up and down the screen it covers the floor's SYN of it, the same metres. */
 const WALK_SPEED = 55;
@@ -31,10 +37,6 @@ const WALK_SPEED = 55;
 const RUN_SHARE = 2.2;
 /** How fast it gets to that speed (a share of the difference a second). */
 const WALK_GRIP = 10;
-/** A shot every this many ms while the button is held. */
-const SHOT_EVERY_MS = 140;
-/** Bullet speed, px/s. */
-const BULLET_SPEED = 1400;
 /** The gun's height over the feet, px of height (the muzzle's flash and the tracer start there). */
 const GUN_HEIGHT = 20;
 /**
@@ -98,38 +100,50 @@ export function nearestCar(x, y, except = -1) {
   return best;
 }
 
-/** The player's car's own state: the zoom the player had on foot, given back when it gets out. */
+/** The player's car's own state: the zoom the player had on foot, given back when it gets out, and its weapon. */
 export class ConduccionState extends Component {
   static ARRAY_SCHEMA = {
     footZoom: Float32Array,
+    weapon: Uint8Array,
+  };
+}
+
+/** The player's weapon (an index in WEAPONS), in shared memory: its tick may run on any logic worker. */
+export class JugadorState extends Component {
+  static ARRAY_SCHEMA = {
+    weapon: Uint8Array,
   };
 }
 
 export class Jugador extends GameObject {
   static deriveSpeed = true;
   // PersonaState: the barrio's cars brake for the player as for anyone in their lane.
-  static components = [RigidBody, Collider, DirectionalSprite, ShadowCaster, PersonaState];
+  static components = [RigidBody, Collider, LpcAnimComponent, ShadowCaster, PersonaState, JugadorState];
 
-  /** performance.now() of the next shot it may fire. */
+  /** performance.now() of the next shot or throw it may make. */
   nextShot = 0;
-  /** What it plays: 0 idle, 1 walk, 2 shoot, 3 run, -1 nothing yet (setAnimation only when it changes). */
-  animation = -1;
+  /** performance.now() until which a throw's action shows. */
+  throwingUntil = 0;
+  /** The action it plays ('' none yet): play() only when it changes. */
+  action = '';
 
-  onSpawned() {
-    this.setSpritesheet(PLAYER_SHEET);
-    this.directionalSprite.turnMargin = 0;
-    this.directionalSprite.facing = Math.PI / 2;
-    this.spriteRenderer.anchorX = 0.5;
-    this.spriteRenderer.anchorY = FEET_ANCHOR_Y;
-    this.setScale(PLAYER_SCALE * 0.94, PLAYER_SCALE);
+  /** spawnConfig.weapon: the weapon it holds (an index in WEAPONS; the pistol when none). */
+  onSpawned({ weapon = 0 } = {}) {
+    const index = this.index;
+    LpcAnimComponent.setAsset(index, PLAYER_CHARACTER, 'idle');
+    LpcAnimComponent.setFacingFrom(index, 'manual');
+    LpcAnimComponent.setFacing(index, Math.PI / 2);
+    ShadowCaster.setFootLength(index, 3);
+    this.setScale(PLAYER_SCALE, PLAYER_SCALE);
     this.rigidBody.linearDamping = 3;
     this.setFixedRotation(1);
     this.collider.radius = PERSON_RADIUS;
     this.collider.visualRange = 0;
     this.personaState.person = 1;
+    JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : 0;
     this.nextShot = 0;
-    this.animation = -1;
-    this.setAnimation('idle');
+    this.throwingUntil = 0;
+    this.action = '';
   }
 
   onDespawned() {
@@ -139,9 +153,10 @@ export class Jugador extends GameObject {
   tick(dtRatio) {
     if (!Transform.active[this.index]) return;
     if (Keyboard.isPressed('e') && this.getIn()) return;
+    this.pickWeapon();
     const aiming = Mouse.isButton0Down;
     this.walk();
-    if (aiming) this.shoot();
+    if (aiming) this.attack();
     this.animate(aiming);
     Camera.followEntity(this.index, 0, FOLLOW_SMOOTH, dtRatio);
   }
@@ -162,13 +177,32 @@ export class Jugador extends GameObject {
     this.addAcceleration((wantX - RigidBody.vx[index]) * WALK_GRIP, (wantY - RigidBody.vy[index]) * WALK_GRIP);
   }
 
-  /** A shot toward the floor under the body the pointer is on, every SHOT_EVERY_MS. */
-  shoot() {
+  /** The number keys: 1 the first weapon of WEAPONS, 2 the second, and so on. */
+  pickWeapon() {
+    for (let k = 0; k < WEAPONS.length; k++) {
+      if (!Keyboard.isPressed(String(k + 1))) continue;
+      JugadorState.weapon[this.index] = k;
+      this.nextShot = 0;
+      return;
+    }
+  }
+
+  /** Its weapon toward the floor under the body the pointer is on: a shot, a rocket or a throw, as often as it allows. */
+  attack() {
     const now = performance.now();
     if (now < this.nextShot) return;
-    this.nextShot = now + SHOT_EVERY_MS;
-    const dx = Mouse.x - this.x;
-    const dy = Mouse.y + CHEST_TO_FEET - this.y;
+    const weapon = WEAPONS[JugadorState.weapon[this.index]];
+    this.nextShot = now + weapon.everyMs;
+    const toX = Mouse.x;
+    const toY = Mouse.y + CHEST_TO_FEET;
+    if (weapon.thrown) {
+      throwAt(weapon.thrown === 'granada' ? Granada : Molotov, this.x, this.y, toX, toY);
+      this.throwingUntil = now + THROW_SHOWS_MS;
+      this.action = '';
+      return;
+    }
+    const dx = toX - this.x;
+    const dy = toY - this.y;
     const length = Math.sqrt(dx * dx + dy * dy);
     if (length < 1) return;
     const ux = dx / length;
@@ -176,42 +210,46 @@ export class Jugador extends GameObject {
     // From just past its own collider, so the bullet does not hit the shooter.
     const fromX = this.x + ux * (PERSON_RADIUS + 2);
     const fromY = this.y + uy * (PERSON_RADIUS + 2);
-    BulletPool.spawnPreset(PLAYER_BULLET, fromX, fromY, GUN_HEIGHT, ux * BULLET_SPEED, uy * BULLET_SPEED, this.index);
-    Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, GUN_HEIGHT);
+    fire(weapon, fromX, fromY, GUN_HEIGHT, ux, uy, this.index);
   }
 
-  /** Walk, stand, or shoot facing the pointer (the floor is drawn SYN tall: a screen px down is 1 / SYN on the floor). */
+  /**
+   * Its action: with a gun, walking or running with it, aiming it (standing or walking) and shooting it standing; with
+   * nothing in its hands (a grenade, a molotov), idle, walk and run, and the throw. Aiming, it faces the pointer (the
+   * floor is drawn SYN tall: a screen px down is 1 / SYN on the floor); otherwise where it goes.
+   */
   animate(aiming) {
     const index = this.index;
     const vx = RigidBody.vx[index];
     const vy = RigidBody.vy[index];
-    const moving = vx * vx + vy * vy > 16;
-    if (aiming) {
-      this.directionalSprite.facing = Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x);
-      this.play(2, 'shoot', 0.5);
-    } else if (moving) {
-      this.directionalSprite.facing = Math.atan2(vy / META.SYN, vx);
-      const speed = Math.sqrt(vx * vx + vy * vy);
-      if (speed > WALK_SPEED * 1.3) this.play(3, 'run', speed * 0.0035);
-      else this.play(1, 'walk', speed * 0.005);
-    } else {
-      this.play(0, 'idle', 0.03);
+    const speed = Math.sqrt(vx * vx + vy * vy);
+    const moving = speed > 4;
+    const running = speed > WALK_SPEED * 1.3;
+    const gun = WEAPONS[JugadorState.weapon[index]].anim;
+    if (aiming) LpcAnimComponent.setFacing(index, Math.atan2((Mouse.y + CHEST_TO_FEET - this.y) / META.SYN, Mouse.x - this.x));
+    else if (moving) LpcAnimComponent.setFacing(index, Math.atan2(vy / META.SYN, vx));
+    if (performance.now() < this.throwingUntil) {
+      this.play(THROW_ACTION, false);
+      return;
     }
+    let action;
+    if (!gun) action = running ? 'run' : moving ? 'walk' : 'idle';
+    else if (aiming) action = moving ? `${gun}_aim_walk` : `${gun}_shoot`;
+    else action = running ? `${gun}_run` : moving ? `${gun}_walk` : `${gun}_aim`;
+    this.play(action, true);
   }
 
-  play(which, name, speed) {
-    if (this.animation !== which) {
-      this.animation = which;
-      this.setAnimation(name);
-    }
-    this.setAnimationSpeed(speed);
+  play(action, loop) {
+    if (this.action === action) return;
+    this.action = action;
+    LpcAnimComponent.play(this.index, action, loop);
   }
 
   /** E beside a car: the player is in it (an AutoJugador at its pose), and this person is gone. */
   getIn() {
     const car = nearestCar(this.x, this.y);
     if (car < 0) return false;
-    if (!takeCar(car, Camera.targetZoom)) return false;
+    if (!takeCar(car, Camera.targetZoom, JugadorState.weapon[this.index])) return false;
     this.despawn();
     return true;
   }
@@ -222,10 +260,11 @@ export class Jugador extends GameObject {
  * (AutoIA, AutoEstacionado: their lights and beacons go with them) is despawned and an AutoJugador of its model spawned
  * at its pose, with its speed. Returns whether the player is in a car now.
  */
-export function takeCar(car, footZoom) {
+export function takeCar(car, footZoom, weapon = 0) {
   if (GameObject.is(car, AutoJugador)) {
     AutoState.drives[car] = 1;
     ConduccionState.footZoom[car] = footZoom;
+    ConduccionState.weapon[car] = weapon;
     RigidBody.sleeping[car] = 0;
     return true;
   }
@@ -237,7 +276,7 @@ export function takeCar(car, footZoom) {
   const vx = RigidBody.vx[car];
   const vy = RigidBody.vy[car];
   if (!GameObject.is(car, Auto) || !GameObject.despawn(car)) return false;
-  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom });
+  const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom, weapon });
   return !!taken;
 }
 
@@ -266,6 +305,7 @@ export class AutoJugador extends Auto {
     // Driven from the first frame; its neighbours are not read (the driver is the player).
     this.collider.visualRange = 0;
     this.conduccionState.footZoom = config.footZoom || 2.5;
+    this.conduccionState.weapon = config.weapon || 0;
     if (config.vx || config.vy) {
       this.rigidBody.vx = config.vx || 0;
       this.rigidBody.vy = config.vy || 0;
@@ -383,7 +423,7 @@ export class AutoJugador extends Auto {
     // The left of the heading is minus its right.
     const x = this.x - _heading.rightX * side;
     const y = this.y - _heading.rightY * side;
-    if (!Jugador.spawn({ x, y })) return false;
+    if (!Jugador.spawn({ x, y, weapon: ConduccionState.weapon[index] })) return false;
     AutoState.drives[index] = 0;
     Camera.targetZoom = ConduccionState.footZoom[index];
     return true;

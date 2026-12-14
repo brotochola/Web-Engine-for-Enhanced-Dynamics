@@ -12,7 +12,8 @@ Open it from the demo menu (Buenos Aires: el juego), or `demos/index.html?scene=
 | --- | --- |
 | WASD | walk; in a car (or the arrows), throttle, reverse and steer, as in Car Scene |
 | Shift | run (2.2 times the walk) |
-| Left button | shoot where the pointer is (aim at the body: the shot goes to the floor under it) |
+| Left button | shoot or throw where the pointer is (aim at the body: the shot goes to the floor under it) |
+| 1 to 7 | the weapon: pistol, AK-47, M16, shotgun, bazooka, grenade, molotov (all from the start, no end of bullets) |
 | E | get in the nearest car (any: driving, parked, a police car); E again gets out by the driver's door |
 | Space | the hand brake |
 | Wheel | zoom |
@@ -34,6 +35,13 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - What a shot hits throws its own bits back toward the shooter: a house plaster, now and then brick, and dust; a car
   sparks, glass and a flash; a tree wood chips and leaves; a traffic light sparks; the rest grey bits. A death throws
   blood drops of every size, left as stains on the floor.
+- The player is an .lpc character (demos/img/lpc, `?personaje=m01` by default) that walks, runs, aims and shoots with
+  each gun's own actions; the bazooka borrows the shotgun's and a throw plays `1h_slash`, until characters.lpc has
+  aiming and throwing of their own.
+- The bazooka's rocket (`Cohete`) flies straight and blows up on the first thing it touches. A grenade bounces, rolls
+  and blows up after 2.2 s; a molotov breaks on the floor into a fire (`Fuego`) that burns 7 s and kills whoever
+  stands in it. Both are `Arrojable`s: the same flight on `Transform.z`, a different `onFloor`. A blast is Big Blast's
+  (1 000 particles), a flash and `Box2d.explode`, and the people near it die.
 - Shift+S reaches the scene although the engine's debug panel takes Shift+S for itself (the scene listens to the window).
 - The barrio's cars brake for the player as for anyone in their lane (it carries `PersonaState`).
 
@@ -45,6 +53,9 @@ URL parameters: the demo's (`hour`, `people`, `resolution`, `backend=webgpu`, `f
 - `targets.js`: the barrio's houses, trees, props, traffic lights, fountains and cars, each with the `onGotShot` that
   throws its bits. The base demo spawns its barrio through `BuenosAiresScene.townClasses`, which this scene swaps.
 - `effects.js`: the shot, its flash, the blood, the bits each thing throws.
+- `armas.js`: the weapons (`WEAPONS`), `fire`, and the bazooka's rocket (`Cohete`).
+- `arrojables.js`: what is thrown (`Arrojable`, `Granada`, `Molotov`) and the molotov's fire (`Fuego`).
+- `explosion.js`: a blast (Big Blast's particles, a flash, Box2D's push, the dead).
 
 Known limit of this step: the decals cover the whole barrio from the start (about 160 MB at `decalResolution` 0.5).
 

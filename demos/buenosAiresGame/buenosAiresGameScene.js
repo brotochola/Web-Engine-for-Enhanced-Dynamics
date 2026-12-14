@@ -18,7 +18,11 @@ import { META, param } from '../buenosAiresScene/town.js';
 import { PEOPLE_SHEETS, LPC_UNUSED } from '../buenosAiresScene/walkers.js';
 import { Civil } from './civil.js';
 import { CasaJuego, ArbolJuego, PropJuego, SemaforoJuego, FuenteJuego, AutoIAJuego, AutoEstacionadoJuego } from './targets.js';
-import { Jugador, AutoJugador, PLAYER_SHEET } from './jugador.js';
+import { Jugador, AutoJugador, PLAYER_CHARACTER, PLAYER_ACTIONS } from './jugador.js';
+import { Cohete } from './armas.js';
+import { Granada, Molotov, Fuego } from './arrojables.js';
+import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
+import { allActionsBut } from '../img/lpc/fileActions.js';
 
 const { Camera, Mouse, NavGrid } = WEED;
 
@@ -31,19 +35,21 @@ const DECAL_RESOLUTION = [0.125, 0.25, 0.5, 1].includes(param('decalResolution',
 const MIN_ZOOM = 0.8;
 const MAX_ZOOM = 5;
 
-/** The people's sheets keep `hurt` (a dead one's body, stamped on the floor); the player's also `shoot`. */
+/** The people's sheets keep `hurt` (a dead one's body, stamped on the floor). */
 const KEEP_FOR_PEOPLE = new Set(['hurt']);
 const PEOPLE_EXCLUDE = LPC_UNUSED.filter((name) => !KEEP_FOR_PEOPLE.has(name));
-const PLAYER_EXCLUDE = PEOPLE_EXCLUDE.filter((name) => !name.startsWith('shoot_') && !name.startsWith('run_'));
 
 const SHEETS = { ...BuenosAiresScene.assets.spritesheets };
 for (const name of PEOPLE_SHEETS) SHEETS[name] = { ...SHEETS[name], excludeAnimations: PEOPLE_EXCLUDE };
-SHEETS[PLAYER_SHEET] = {
-  json: '/demos/img/civil1.json', png: '/demos/img/civil4.png', heightMap: '/demos/img/civil4_h.png', excludeAnimations: PLAYER_EXCLUDE,
-};
+
+/** The player's .lpc character (demos/img/lpc): ?personaje=m01 to w21, or a police one. */
+const PLAYER_ASKED = String(WEED.params?.get('personaje') ?? '');
+const PLAYER_FILE = /^(m\d\d|w\d\d|police(-classic)?-(man|woman))$/.test(PLAYER_ASKED) ? PLAYER_ASKED : 'm01';
+/** Particles the blasts (rockets, grenades) hold at once, between their three layers. */
+const BLAST_PARTICLES = 6000;
 
 /** How the game's help line reads. */
-const HELP = 'WASD caminar · Shift correr · clic disparar · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
+const HELP = 'WASD caminar · Shift correr · clic disparar o tirar · 1 pistola 2 AK-47 3 M16 4 escopeta 5 bazooka 6 granada 7 molotov · E subir o bajar de un auto · WASD o flechas manejar · Espacio freno de mano · rueda zoom';
 
 const _way = { x: 0, y: 0 };
 
@@ -67,6 +73,8 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: DECAL_RESOLUTION },
     bullet: { maxBullets: 512, maxImpactsPerFrame: 128 },
     lighting: { ...BASE.lighting, maxFlashes: 16 },
+    // Big Blast's fire, smoke and clods, for the rockets and the grenades.
+    layers: { ...BASE.layers, ...bigBlastLayers(BLAST_PARTICLES) },
   };
 
   static assets = {
@@ -77,6 +85,10 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
       blood: '/demos/img/blood.png',
       square: '/demos/img/10_10_square.png',
       smoke: '/demos/img/smoke.png',
+      ...bigBlastTextures,
+    },
+    LpcCharacters: {
+      [PLAYER_CHARACTER]: { url: `/demos/img/lpc/${PLAYER_FILE}.lpc`, excludedActions: allActionsBut(PLAYER_ACTIONS) },
     },
   };
 
@@ -88,6 +100,10 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
     ...BuenosAiresScene.entities.map(([EntityClass, count]) => [gameClassOf(EntityClass), count]),
     [Jugador, 2],
     [AutoJugador, PLAYER_CARS],
+    [Cohete, 16],
+    [Granada, 16],
+    [Molotov, 16],
+    [Fuego, 24],
   ];
 
   zoomTarget = START_ZOOM;

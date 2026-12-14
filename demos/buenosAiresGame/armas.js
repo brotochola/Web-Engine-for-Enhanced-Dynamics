@@ -1,0 +1,176 @@
+// The player's weapons, picked with the number keys: all of them from the start, with no end of bullets.
+//
+//   1 pistola    one shot at a time, straight
+//   2 AK-47      fast, and it spreads a little
+//   3 M16        faster still, straighter
+//   4 escopeta   a spray of pellets that do not reach far
+//   5 bazooka    a rocket (Cohete) that blows up on the first thing it touches, or at the end of its flight
+//   6 granada    thrown (arrojables.js): it bounces and blows up after a fuse
+//   7 molotov    thrown: it breaks on the floor and sets it on fire
+//
+// Each weapon names the LPC actions the player plays with it (`anim`): the .lpc characters have pistol, ak47, m16 and
+// shotgun ones; the bazooka borrows the shotgun's and a throw plays 1h_slash, until the characters get their own.
+
+import { PersonaState } from '../buenosAiresScene/town.js';
+import { MUZZLE_FLASH } from './effects.js';
+import { explosion } from './explosion.js';
+
+const {
+  GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, ParticleEmitter, rng,
+} = WEED;
+
+/** A pistol's, an AK-47's or an M16's bullet: it flies 0.9 s (about 1 300 px). */
+export const RIFLE_BULLET = BulletPool.define({ damage: 1, lifespan: 900, speedFactor: { min: 0.95, max: 1.05 } });
+/** A shotgun's pellet: it flies 0.3 s (about 400 px). */
+export const PELLET = BulletPool.define({ damage: 1, lifespan: 300, speedFactor: { min: 0.8, max: 1.1 } });
+
+/** The weapons in their keys' order (key 1 is the first). */
+export const WEAPONS = [
+  { name: 'pistola', anim: 'pistol', everyMs: 320, pellets: 1, spread: 0.015, speed: 1400, bullet: RIFLE_BULLET },
+  { name: 'AK-47', anim: 'ak47', everyMs: 100, pellets: 1, spread: 0.07, speed: 1500, bullet: RIFLE_BULLET },
+  { name: 'M16', anim: 'm16', everyMs: 80, pellets: 1, spread: 0.035, speed: 1600, bullet: RIFLE_BULLET },
+  { name: 'escopeta', anim: 'shotgun', everyMs: 750, pellets: 9, spread: 0.3, speed: 1300, bullet: PELLET },
+  { name: 'bazooka', anim: 'shotgun', everyMs: 1100, rocket: true },
+  { name: 'granada', anim: '', everyMs: 700, thrown: 'granada' },
+  { name: 'molotov', anim: '', everyMs: 700, thrown: 'molotov' },
+];
+
+/** The actions of every weapon that has them, for the player's .lpc (the rest of its actions are left out of the atlas). */
+export const WEAPON_ACTIONS = [...new Set(WEAPONS.filter((weapon) => weapon.anim).map((weapon) => weapon.anim))].flatMap(
+  (anim) => ['walk', 'run', 'aim', 'aim_walk', 'shoot'].map((what) => `${anim}_${what}`),
+);
+
+/**
+ * Fire `weapon` from (fromX, fromY), `height` px over the floor, along the unit vector (ux, uy): its bullets, or its
+ * rocket. `owner` is the shooter (its own bullets do not hit it).
+ */
+export function fire(weapon, fromX, fromY, height, ux, uy, owner) {
+  if (weapon.rocket) {
+    Cohete.spawn({ x: fromX + ux * 6, y: fromY + uy * 6, ux, uy, height, owner });
+    Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, height);
+    ParticleEmitter.emitPreset(BACKBLAST, fromX - ux * 8, fromY - uy * 8, height, 10, -ux, -uy);
+    return;
+  }
+  const angle = Math.atan2(uy, ux);
+  for (let k = 0; k < weapon.pellets; k++) {
+    const a = angle + (rng() * 2 - 1) * weapon.spread;
+    const vx = Math.cos(a) * weapon.speed;
+    const vy = Math.sin(a) * weapon.speed;
+    BulletPool.spawnPreset(weapon.bullet, fromX, fromY, height, vx, vy, owner);
+  }
+  Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, height);
+}
+
+// ---- the bazooka's rocket ----
+
+/** The smoke a rocket leaves behind it. */
+const ROCKET_SMOKE = ParticleEmitter.define({
+  texture: 'smoke',
+  spread: 0.5,
+  speed: { min: 5, max: 25 },
+  vz: { min: 2, max: 14 },
+  gravity: 0,
+  lifespan: { min: 600, max: 1200 },
+  scale: { from: { min: 0.08, max: 0.14 }, to: { min: 0.3, max: 0.45 } },
+  tint: { min: 0x8a8a8a, max: 0xd0d0d0 },
+  alpha: { from: { min: 0.35, max: 0.55 }, to: 0 },
+});
+
+/** Its flame at the tail. */
+const ROCKET_FLAME = ParticleEmitter.define({
+  texture: 'smoke',
+  spread: 0.3,
+  speed: { min: 20, max: 60 },
+  gravity: 0,
+  lifespan: { min: 60, max: 120 },
+  scale: { min: 0.05, max: 0.09 },
+  tint: { min: 0xffa020, max: 0xffe080 },
+  alpha: { from: 1, to: 0 },
+  unshaded: true,
+});
+
+/** The bazooka's blast backwards when it fires. */
+const BACKBLAST = ParticleEmitter.define({
+  texture: 'smoke',
+  spread: 0.6,
+  speed: { min: 40, max: 160 },
+  vz: { min: 0, max: 20 },
+  gravity: 0,
+  lifespan: { min: 300, max: 700 },
+  scale: { from: { min: 0.1, max: 0.18 }, to: { min: 0.3, max: 0.5 } },
+  tint: { min: 0x9a9a9a, max: 0xe0e0e0 },
+  alpha: { from: 0.5, to: 0 },
+});
+
+/** A rocket's speed, px/s, and how long it flies before it blows up by itself (ms). */
+const ROCKET_SPEED = 650;
+const ROCKET_LIFE_MS = 1800;
+/** The rocket's blast: its fireball's radius (px) and how many particles it throws. */
+export const ROCKET_BLAST = { radius: 26, particles: 1000 };
+
+/** A rocket's state: where it goes, who fired it, how long it has flown. */
+export class CoheteState extends Component {
+  static ARRAY_SCHEMA = {
+    ux: Float32Array,
+    uy: Float32Array,
+    owner: Int32Array,
+    flownMs: Float32Array,
+    exploded: Uint8Array,
+  };
+}
+
+/** The bazooka's rocket: a small body that flies straight and blows up on the first thing it touches. */
+export class Cohete extends GameObject {
+  static components = [RigidBody, Collider, CollisionListener, SpriteRenderer, CoheteState];
+
+  onSpawned({ ux = 1, uy = 0, height = 20, owner = -1 } = {}) {
+    const i = this.index;
+    SpriteRenderer.setSprite(i, 'square');
+    SpriteRenderer.tint[i] = 0x4a5530;
+    SpriteRenderer.scaleX[i] = 0.7;
+    SpriteRenderer.scaleY[i] = 0.25;
+    Transform.setZ(i, height);
+    Collider.setRadius(i, 2);
+    RigidBody.setFixedRotation(i, 1);
+    Transform.setRotation(i, Math.atan2(uy, ux));
+    RigidBody.setVelocity(i, ux * ROCKET_SPEED, uy * ROCKET_SPEED);
+    CoheteState.ux[i] = ux;
+    CoheteState.uy[i] = uy;
+    CoheteState.owner[i] = owner;
+    CoheteState.flownMs[i] = 0;
+    CoheteState.exploded[i] = 0;
+  }
+
+  tick(dtRatio, deltaTimeMs) {
+    const i = this.index;
+    if (CoheteState.exploded[i] === 1) return;
+    const ux = CoheteState.ux[i];
+    const uy = CoheteState.uy[i];
+    // Straight on, whatever it brushed.
+    RigidBody.setVelocity(i, ux * ROCKET_SPEED, uy * ROCKET_SPEED);
+    const z = Transform.z[i];
+    ParticleEmitter.emitPreset(ROCKET_FLAME, this.x - ux * 4, this.y - uy * 4, z, 2, -ux, -uy);
+    ParticleEmitter.emitPreset(ROCKET_SMOKE, this.x - ux * 6, this.y - uy * 6, z, 2, -ux, -uy);
+    CoheteState.flownMs[i] += deltaTimeMs;
+    if (CoheteState.flownMs[i] >= ROCKET_LIFE_MS) this.blowUp();
+  }
+
+  onCollisionEnter(other) {
+    // Not the one who fired it, nor another rocket.
+    if (other === CoheteState.owner[this.index] || GameObject.is(other, Cohete)) return;
+    this.blowUp();
+  }
+
+  blowUp() {
+    const i = this.index;
+    if (CoheteState.exploded[i] === 1) return;
+    CoheteState.exploded[i] = 1;
+    explosion(this.x, this.y, ROCKET_BLAST.radius, ROCKET_BLAST.particles);
+    this.despawn();
+  }
+}
+
+/** Whether entity `i` is a living person of the barrio (a civilian or the player). */
+export function isPerson(i) {
+  return PersonaState.person[i] === 1 && Transform.active[i] === 1;
+}
