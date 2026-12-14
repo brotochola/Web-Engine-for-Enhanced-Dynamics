@@ -27,6 +27,16 @@ const LIVE_CAP = knob('liveCap', 500, 2400);
  */
 const ATTACHED = knob('attached', 0, 255);
 const PARENTS = ATTACHED > 0 ? knob('parents', 2000, 20000) : 0;
+/**
+ * DX-GPUDECO, the attached decorations' order (decorationRuns.js expandRuns): `?rows=R` (1 to 600) stands the parents
+ * in R rows of a formation in the middle of the view (FORMATION_W x FORMATION_H), every parent of a row on one pixel
+ * row, so they share one sort key and their decorations, at their mixed innerZ and sortOffsetY, interleave: the order's
+ * worst case. With `?moves=N` the first N parents march down together (MARCH_STEP px a tick, back to the top at the
+ * bottom), so the keys change every frame and the order is made again every frame. `?flat=1`: every decoration at one
+ * innerZ and no sortOffsetY, the same formation with nothing to interleave (as the procedural tree's leaves).
+ */
+const ROWS = ATTACHED > 0 ? knob('rows', 0, 600) : 0;
+const FLAT = QUERY.get('flat') === '1';
 /** E-203: `?drivers=0` with `?planted=` (or `?attached=`): no churn at all, a still field. */
 const DRIVERS = QUERY.get('drivers') === '0' && (Number(QUERY.get('planted')) > 0 || ATTACHED > 0)
   ? 0
@@ -41,7 +51,8 @@ const TINTS = knob('tints', 0, 4096);
 const ALPHAS = knob('alphas', 0, 4096);
 const MOVES = knob('moves', 0, 4096);
 const RANDOM_VICTIMS = QUERY.get('victims') === 'random';
-const DRIFTING_PARENTS = Math.min(MOVES, PARENTS);
+// `?rows=`: `?moves=` counts the marching parents up to every one (a formation marches whole).
+const DRIFTING_PARENTS = Math.min(ROWS > 0 ? knob('moves', 0, 20000) : MOVES, PARENTS);
 const STILL_PARENTS = PARENTS - DRIFTING_PARENTS;
 /** A positive number from the query, or `fallback`. */
 const floatKnob = (name, fallback) => {
@@ -75,7 +86,7 @@ const TEXTURES = GRASS ? { ball: '/demos/img/bola.png', ...GRASS_TEXTURES } : { 
 const MAX_VISIBLE = Math.max(8000, Math.ceil((VIEW > 0 ? VIEW : 0) * 2.5)) + PARENTS * (ATTACHED + 1);
 
 /** What the scene resolved from the new knobs, so the runner refuses a run whose query never reached it. */
-export const stressSceneConfig = { requested: { attached: ATTACHED, parents: PARENTS } };
+export const stressSceneConfig = { requested: { attached: ATTACHED, parents: PARENTS, rows: ROWS, flat: FLAT } };
 
 function churnConfig(numberOfLogicWorkers) {
   return {
@@ -167,6 +178,14 @@ const ATTACHED_TINTS = [0x6fbf4a, 0x4e9a35, 0x9ad66b, 0xffd27a];
 const INNER_Z_CYCLE = [-1, 0, 2];
 /** World px added to the y a decoration sorts at, from its parent's sort line (25: a branch sorting at its trunk's foot). */
 const SORT_OFFSET_CYCLE = [0, 12, -8, 25];
+/** `?flat=1`: the one innerZ every decoration takes (in front of its parent). */
+const FLAT_INNER_Z = 1;
+/** `?rows=`: the formation's box, centred on the view, inside a 1280 x 720 canvas at zoom 1. */
+const FORMATION_W = 1120;
+const FORMATION_H = 600;
+/** `?rows=` with `?moves=`: px a marching parent goes down a tick, the same for all (not scaled by the tick's time), so a
+ * row stays on one pixel row: one key. */
+const MARCH_STEP = 1.5;
 
 /** A number in [0, 1) from an integer: the same on every logic worker, so a drifting parent needs no state of its own. */
 function hash01(n) {
@@ -197,7 +216,7 @@ function hangDecorations(parent) {
       alpha: 0.9,
       anchorX: 0.5,
       anchorY: 1,
-      sortOffsetY: SORT_OFFSET_CYCLE[k % SORT_OFFSET_CYCLE.length],
+      sortOffsetY: FLAT ? 0 : SORT_OFFSET_CYCLE[k % SORT_OFFSET_CYCLE.length],
       inheritParentRotation: k % 4 !== 3,
       rotation: k % 5 === 1 ? 0.4 : k % 5 === 3 ? -0.3 : 0,
       sway: sways,
@@ -211,7 +230,8 @@ function hangDecorations(parent) {
     }
     const localX = Math.cos(angle) * radius;
     const localY = Math.sin(angle) * radius * 0.6 - 12;
-    parent.addDecoration('ball', localX, localY, size, size, INNER_Z_CYCLE[k % INNER_Z_CYCLE.length], look);
+    const innerZ = FLAT ? FLAT_INNER_Z : INNER_Z_CYCLE[k % INNER_Z_CYCLE.length];
+    parent.addDecoration('ball', localX, localY, size, size, innerZ, look);
   }
 }
 
@@ -249,6 +269,17 @@ function driftParent(parent, dtRatio) {
   parent.y = y;
 }
 
+/**
+ * `?rows=`: one tick of a marching parent: MARCH_STEP px down, and back to the formation's top past its bottom. Every
+ * parent of a row has the same y and does the same, so the row keeps one key, a new one every frame.
+ */
+function marchParent(parent) {
+  const top = WORLD_H * 0.5 - FORMATION_H * 0.5;
+  let y = parent.y + MARCH_STEP;
+  if (y >= top + FORMATION_H) y -= FORMATION_H;
+  parent.y = y;
+}
+
 /** `?attached=`: a parent that stands still (a tree). No tick: it costs its decorations and nothing else a frame. */
 class StillParent extends GameObject {
   static components = [SpriteRenderer];
@@ -267,7 +298,8 @@ class DriftingParent extends GameObject {
   }
 
   tick(dtRatio) {
-    driftParent(this, dtRatio);
+    if (ROWS > 0) marchParent(this);
+    else driftParent(this, dtRatio);
   }
 }
 
@@ -287,12 +319,21 @@ function plantParents() {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  const perRow = ROWS > 0 ? Math.ceil(PARENTS / ROWS) : 0;
   for (let p = 0; p < PARENTS; p++) {
     const config = {
       x: PARENT_MARGIN + random() * (WORLD_W - 2 * PARENT_MARGIN),
       y: PARENT_MARGIN + random() * (WORLD_H - 2 * PARENT_MARGIN),
       rotation: random() * Math.PI * 2,
     };
+    if (ROWS > 0) {
+      // `?rows=`: parent p in row p % ROWS, the rows evenly down the formation, each on a whole pixel (one key).
+      const row = p % ROWS;
+      const column = Math.floor(p / ROWS);
+      config.x = WORLD_W * 0.5 - FORMATION_W * 0.5 + ((column + 0.5) / perRow) * FORMATION_W;
+      config.y = Math.round(WORLD_H * 0.5 - FORMATION_H * 0.5 + ((row + 0.5) / ROWS) * FORMATION_H);
+      config.rotation = 0;
+    }
     if (p < DRIFTING_PARENTS) DriftingParent.spawn(config);
     else StillParent.spawn(config);
   }
