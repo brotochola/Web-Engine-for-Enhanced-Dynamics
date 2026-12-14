@@ -17,7 +17,32 @@ faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pau
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
 texture's repeats, an `.lpc` character's layers out of order.
 
-**Measured against v0.18.0**: measure:all on GitHub's machines, 2026-12-14 (running; the table goes here).
+**Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
+Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of
+it: `measures/2026-12-14-measure-v0-18-0-main-12-14.json`.
+
+| | v0.18.0 | next | |
+|---|---|---|---|
+| Predator crowd*, logic | 4.72 / 3.52 ms | 1.35 / 1.07 ms | -72 / -70 % |
+| Predator crowd*, renderer | 4.73 / 3.82 ms | 2.25 / 2.16 ms | -53 / -45 % |
+| Predator crowd*, pre-render | 7.39 / 5.58 ms | 5.85 / 4.09 ms | -22 / -27 % |
+| Predator crowd*, particle | 1.00 / 0.87 ms | 0.07 / 0.09 ms | -93 / -90 % |
+| particles stress*, renderer | 1.70 / 1.75 ms | 0.26 / 0.30 ms | -85 / -82 % |
+| bunnyMark, pre-render | 0.97 / 1.09 ms | 0.38 / 0.39 ms | -61 / -65 % |
+| Boids*, pre-render | 1.51 / 1.16 ms | 0.90 / 0.69 ms | -40 / -40 % |
+| Boids*, physics | 3.11 / 2.76 ms | 2.79 / 2.55 ms | -10 / -10 % |
+| sight rays*, logic | 2.08 / 2.15 ms | 1.63 / 1.62 ms | -22 / -25 % |
+| littleCity*, spatial | 3.35 / 2.77 ms | 3.03 / 2.40 ms | -12 / -11 % |
+| Predator*, spatial | 1.26 / 0.97 ms | 1.28 / 1.10 ms | 0 / +13 % |
+| Predator crowd*, spatial | 9.29 / 6.76 ms | 9.28 / 7.35 ms | +1 / +8 % |
+| decals, particle | 1.19 / 1.25 ms | 1.23 / 1.32 ms | +4 / +7 % |
+| engine.wasm | 410.4 KB | 388.6 KB | -5.3 % |
+
+Of 113 kernels, 15 to 23 are faster on each machine and 4 to 8 slower (the median of all +0.1 %). Slower on two machines
+or more: a crowd's sight rays -30 % (`rayLosCrowd`), the audio mixer -10 to -24 %, the opaque keyed rows -11 %, a
+prismatic joint -8 to -10 % (it now slides along its axis, N-557), a spawn's path -8 %, rays -5 %. The suites passed on
+Linux x64 and ARM, Windows x64 and ARM (one timing test failed once on one Linux VM); the race stress broke no engine
+case.
 
 - **One `ParticleEmitter.emit`, and every particle on the GPU** (DX-ONEEMIT). The CPU particles are gone, with
   `ParticleComponent`, their pool, their slots and the passes that moved and sorted them. An emit writes one row for up to
