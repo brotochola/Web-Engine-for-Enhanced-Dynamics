@@ -823,7 +823,7 @@ Decoration.despawnMany(stains, stainCount);
 stainCount = 0;
 ```
 
-Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. Decorations sway only while on screen: world-owned ones in the particle worker's sway kernel (none at a zoom that hides them, `preRender.hideDecorationsAtZoom`), attached ones in its attachment pass, which still places the off-screen ones every frame (the cull needs where they are) but skips their sine. An impulse waits off screen, and a decoration that comes on screen sways from its second frame there.
+Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. A world-owned decoration on the entities' layer sways on the GPU as the renderer draws it, from the scene's clock: nothing is computed for one off screen, and an impulse starts when it is called. The others sway only while on screen, in the particle worker: world-owned ones in a custom layer in its sway kernel (none at a zoom that hides them, `preRender.hideDecorationsAtZoom`), attached ones in its attachment pass, which still places the off-screen ones every frame (the cull needs where they are) but skips their sine. For those, an impulse waits off screen, and a decoration that comes on screen sways from its second frame there.
 
 One-shot nudge (half sine 0→π, then settle): `Decoration.get(i).impulseSway(amplitude, frequency)` — same frequency scale as continuous sway (`dPhase/dt_ms = 0.002 * freq`). No-op if already looping or mid-impulse. Modes: `SWAY_OFF` / `SWAY_LOOP` / `SWAY_IMPULSE`.
 
@@ -900,7 +900,7 @@ the fewest unfinished messages. It answers with `Dot.send` / `Dot.sendFast` and 
 data that changes every frame through a `SharedResource`. Two writers on one field are the game's bug. Guide and rules:
 [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md); demo: `demos/customWorkerScene/`.
 
-**Screen visibility:** resolved per-type on the `typeInfo` object. `preRenderWorker` clears `Transform.isItOnScreen` once per visual frame and each entity render pass sets it to `1` when that entity is visible. The logic worker reads that single canonical byte only for entity types that have `CameraInOutListener`, so the callback path does not need to know which render component made the entity visible.
+**Screen visibility:** resolved per-type on the `typeInfo` object. Only for entity types that have `CameraInOutListener`, the logic worker tests each entity's position against the drawn camera after its tick (a type without `tick()` in a pass after the ticks): `Camera.isOnScreen(x, y)`, what `this.isOnScreen` answers, the entity's point and not its sprite's bounds. It compares the answer with the last one, kept in a byte per entity that the logic workers share, so one worker fires each change. No render pass takes part, so the callback path does not need to know which render component draws the entity.
 
 **Grab:** unlike the listener tags, pick/drag runs on the **main thread** (`GrabSystem.update` after `Scene.update`, before free-cam). Types that list `Grab` are scanned on mouse-down; explicit `RigidBody.static` bodies are skipped. Dynamic rigid bodies toss on release; Collider-only implicit-static bodies teleport via `SET_TRANSFORM`.
 
@@ -979,13 +979,17 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 
 | Worker | Count | Main Responsibility |
 |---|---:|---|
-| `spatialWorker` | 1..N | Grid rebuild + neighbor lists |
-| `physics` (classic) | 0..1 | Box2D **3.2.0** WASM host + contact/joint sync. **0** when `physics.enabled` is `false` |
-| `logicWorker` | 1..N | Entity tick + callbacks + lifecycle |
-| `particleWorker` | 1 | Decals, nav, bullets, visibility buffers |
-| `preRenderWorker` | 1 | Animation + render queue build. One writer; there is no `numberOfPreRenderWorkers` |
-| `pixiWorker` | 1 | OffscreenCanvas/Pixi draw |
+| `spatialWorker` | 0..N | The spatial hash grid and each entity's neighbor list. **0** (`spatial.numberOfSpatialWorkers: 0`) makes no grid |
+| `physics` (classic) | 0..1 | Box2D **3.2.0** and LiquidFun in WASM: steps the world, answers the synchronous queries, publishes the pose, the contacts, hits and joint breaks. **0** when `physics.enabled` is `false` |
+| `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
+| `particleWorker` | 1 | Not the particles (the GPU moves and draws those): bullets' flight and hits, decal stamps, attached and swaying decorations, navigation, cell sleeping |
+| `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
+| `pixiWorker` | 1 | Draws the frame with PixiJS on an OffscreenCanvas, WebGL or WebGPU: sprites, GPU particles and bullets, decals, lighting. Runs no game code, but reads several feeds beside pre-render's queues |
+| `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame chain: no frame waits for it |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |
+
+Box2D spreads each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them). How a
+frame flows between the workers, and what each one reads and writes: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md).
 
 ---
 
