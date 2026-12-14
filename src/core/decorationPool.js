@@ -445,7 +445,6 @@ export class DecorationPool extends SharedAtomicPool {
     if (DecorationComponent.active[index] === 0) return false;
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
-    DecorationComponent.isItOnScreen[index] = 0;
     DecorationMarks.mark(index);
     return true;
   }
@@ -526,7 +525,6 @@ export class DecorationPool extends SharedAtomicPool {
     DecorationSpatial.remove(index);
     evictDecorationFacade(index);
     DecorationComponent.active[index] = 0;
-    DecorationComponent.isItOnScreen[index] = 0;
     DecorationMarks.mark(index);
 
     if (this.activeDecorationsData) {
@@ -649,8 +647,6 @@ export class DecorationPool extends SharedAtomicPool {
     const offsetY = DecorationComponent.offsetY;
     const scaleX = DecorationComponent.scaleX;
     const scaleY = DecorationComponent.scaleY;
-    const rotC = DecorationComponent.rotC;
-    const rotS = DecorationComponent.rotS;
     const baseRotC = DecorationComponent.baseRotC;
     const baseRotS = DecorationComponent.baseRotS;
     const alpha = DecorationComponent.alpha;
@@ -658,7 +654,6 @@ export class DecorationPool extends SharedAtomicPool {
     const anchorX = DecorationComponent.anchorX;
     const anchorY = DecorationComponent.anchorY;
     const decorationTextureId = DecorationComponent.textureId;
-    const isItOnScreen = DecorationComponent.isItOnScreen;
     const sway = DecorationComponent.sway;
     const swayAmplitude = DecorationComponent.swayAmplitude;
     const swayFrequency = DecorationComponent.swayFrequency;
@@ -746,11 +741,9 @@ export class DecorationPool extends SharedAtomicPool {
       const s = isPlusZero ? 0 : Math.sin(a);
       baseRotC[i] = c;
       baseRotS[i] = s;
-      rotC[i] = c;
-      rotS[i] = s;
     }
     // DX-DECOSKEW: a sheared decoration's facing is its shear (skewMarkerC, skewX), not a rotation, and it hangs
-    // unturned (no parent rotation, no sway), so the attachment pass and the sway leave the facing as written here.
+    // unturned (no parent rotation, no sway): the GPU draws the facing as written here.
     const kx = config.skewX ?? 0;
     const ky = config.skewY ?? 0;
     DecorationComponent.skewX[i] = kx;
@@ -760,8 +753,6 @@ export class DecorationPool extends SharedAtomicPool {
       const c = skewMarkerC(kx, ky);
       baseRotC[i] = c;
       baseRotS[i] = kx;
-      rotC[i] = c;
-      rotS[i] = kx;
       inheritParentRotation[i] = 0;
     }
     alpha[i] = randomRange(config.alpha, 1);
@@ -775,12 +766,8 @@ export class DecorationPool extends SharedAtomicPool {
     sway[i] = sheared ? 0 : config.swaySkew ? SWAY_LOOP_SKEW : config.sway ? SWAY_LOOP : 0;
     swayAmplitude[i] = config.swayAmplitude ?? 0.025;
     swayFrequency[i] = config.swayFrequency ?? 1.0;
-    DecorationComponent.swayPhase[i] = 0;
 
     DecorationComponent.layerMask[i] = Layer.resolveSubscriptions(config);
-
-    // Initially off-screen (will be updated by culling)
-    isItOnScreen[i] = 0;
 
     DecorationComponent.swayStart[i] = 0;
 
@@ -1028,11 +1015,9 @@ export class DecorationPool extends SharedAtomicPool {
 
     // Mark all as inactive
     const active = DecorationComponent.active;
-    const isItOnScreen = DecorationComponent.isItOnScreen;
     const parentEntityIndex = DecorationComponent.parentEntityIndex;
     for (let i = 0; i < this.maxCount; i++) {
       active[i] = 0;
-      isItOnScreen[i] = 0;
       parentEntityIndex[i] = decorationNoParent();
     }
     DecorationMarks.markAll();

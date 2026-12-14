@@ -755,11 +755,8 @@ function skewAt(i) {
   const s = sheared ? skewX : 0;
   DecorationComponent.baseRotC[i] = c;
   DecorationComponent.baseRotS[i] = s;
-  DecorationComponent.rotC[i] = c;
-  DecorationComponent.rotS[i] = s;
   if (sheared) {
     DecorationComponent.sway[i] = SWAY_OFF;
-    DecorationComponent.swayPhase[i] = 0;
     DecorationComponent.inheritParentRotation[i] = 0;
   }
   markDrawn(i);
@@ -769,13 +766,6 @@ function skewAt(i) {
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
   markDrawn(i);
-  if (on) return;
-  DecorationComponent.swayPhase[i] = 0;
-  // Nobody writes the facing of one that does not sway, so it would stay at the angle of its last swayed frame. An
-  // attached one is composed again every frame.
-  if (DecorationComponent.parentEntityIndex[i] !== decorationNoParent()) return;
-  DecorationComponent.rotC[i] = DecorationComponent.baseRotC[i];
-  DecorationComponent.rotS[i] = DecorationComponent.baseRotS[i];
 }
 
 /**
@@ -798,7 +788,6 @@ function impulseSwayAt(i) {
   DecorationComponent.sway[i] = SWAY_IMPULSE;
   DecorationComponent.swayAmplitude[i] = amplitude;
   DecorationComponent.swayFrequency[i] = frequency < 0 ? -frequency : frequency;
-  DecorationComponent.swayPhase[i] = 0;
   // E-203: where the GPU's half sine starts (the sim clock's ms, as an animation's start).
   DecorationComponent.swayStart[i] = clockNow();
   markDrawn(i);
@@ -807,10 +796,8 @@ function impulseSwayAt(i) {
 /** rotation and baseRotation (the same write): the radians in SETTER_ARGS64[0]. */
 function rotationAt(i) {
   const v = SETTER_ARGS64[0];
-  DecorationComponent.rotC[i] = Math.cos(v);
-  DecorationComponent.rotS[i] = Math.sin(v);
-  DecorationComponent.baseRotC[i] = DecorationComponent.rotC[i];
-  DecorationComponent.baseRotS[i] = DecorationComponent.rotS[i];
+  DecorationComponent.baseRotC[i] = Math.cos(v);
+  DecorationComponent.baseRotS[i] = Math.sin(v);
   markDrawn(i);
 }
 
@@ -820,7 +807,5 @@ function baseRotCSAt(i) {
   const s = SETTER_ARGS[1];
   DecorationComponent.baseRotC[i] = c;
   DecorationComponent.baseRotS[i] = s;
-  DecorationComponent.rotC[i] = c;
-  DecorationComponent.rotS[i] = s;
   markDrawn(i);
 }

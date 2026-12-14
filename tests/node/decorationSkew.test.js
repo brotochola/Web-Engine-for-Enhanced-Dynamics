@@ -1,6 +1,6 @@
 // DX-DECOSKEW: a decoration's skewX / skewY shear its scaled sprite about its anchor (x += skewX·y, y += skewY·x).
-// The shear is the decoration's facing, as a shear sway's already was: rotC past SKEW_C_MIN says "shear", its distance from
-// 1.5 carries skewY (t = skewY / (1 + |skewY|), read back with one division in the sprite shader), rotS carries skewX.
+// The shear is the decoration's facing, as a shear sway's already was: baseRotC past SKEW_C_MIN says "shear", its distance
+// from 1.5 carries skewY (t = skewY / (1 + |skewY|), read back with one division in the sprite shader), baseRotS skewX.
 // A sheared decoration does not turn or sway. Conurbano-weed draws a house's walls from flat pieces this way, one
 // texture for every heading.
 import test from 'node:test';
@@ -26,11 +26,11 @@ const SHADER_NUMBERS = ['instancedSprite.vert.glsl', 'instancedSprite.wgsl'].map
   return { name, min: Number(isShear[1]), scale: Number(scale[1]) };
 });
 
-/** The facing a sheared decoration holds: the marker and skewX, in the base and drawn columns alike. */
+/** The facing a sheared decoration holds: the marker and skewX. */
 function assertSheared(i, kx, ky, label) {
   const c = f(skewMarkerC(kx, ky));
   assert.ok(c > SKEW_C_MIN && c < 2, `${label}: c ${c}`);
-  assert.deepEqual([D.baseRotC[i], D.baseRotS[i], D.rotC[i], D.rotS[i]], [c, f(kx), c, f(kx)], label);
+  assert.deepEqual([D.baseRotC[i], D.baseRotS[i]], [c, f(kx)], label);
 }
 
 test('the four sprite shaders decide a shear by the same numbers as skewMarkerC', () => {
@@ -66,7 +66,7 @@ test('spawn, spawnMany and addDecoration take skewX and skewY: the shear is the 
   buildPoolScene({ decorations: 64, maxAttached: 4 });
   const plain = DecorationPool.spawn({ x: 10, y: 20, rotation: 0.5, sway: true });
   assert.deepEqual([D.skewX[plain], D.skewY[plain]], [0, 0]);
-  assert.equal(D.rotC[plain], f(Math.cos(0.5)), 'unsheared: turned as before');
+  assert.equal(D.baseRotC[plain], f(Math.cos(0.5)), 'unsheared: turned as before');
   assert.equal(D.sway[plain], SWAY_LOOP);
 
   const wall = Decoration.spawn({ x: 10, y: 20, skewY: -0.25, scaleX: 0.8, rotation: 0.5, sway: true, swaySkew: true });
@@ -80,7 +80,7 @@ test('spawn, spawnMany and addDecoration take skewX and skewY: the shear is the 
   assert.deepEqual([...each].map((i) => D.skewY[i]), [0.5, -0.5, 0]);
   assertSheared(each[0], 0.1, 0.5, 'spawnMany 0');
   assertSheared(each[2], 0.1, 0, 'spawnMany 2');
-  assert.equal(D.rotC[each[2]], SWAY_SKEW_C, 'skewX alone is the shear sway marker');
+  assert.equal(D.baseRotC[each[2]], SWAY_SKEW_C, 'skewX alone is the shear sway marker');
 
   // addDecoration hands its extra fields to spawn.
   const piece = GameObject.prototype.addDecoration.call({ index: 5 }, null, 0, -300, 1, 1, 0, { skewY: 1.25 });
@@ -109,9 +109,9 @@ test('the facade reads and writes the shear; a sheared decoration ignores rotati
   assertSheared(i, 0.5, -0.25, 'still sheared');
   assert.equal(D.sway[i], SWAY_OFF);
   d.setSkew(0, 0);
-  assert.deepEqual([D.baseRotC[i], D.baseRotS[i], D.rotC[i], D.rotS[i]], [1, 0, 1, 0]);
+  assert.deepEqual([D.baseRotC[i], D.baseRotS[i]], [1, 0]);
   d.rotation = 0.3;
-  assert.equal(D.rotC[i], f(Math.cos(0.3)), 'turns again once unsheared');
+  assert.equal(D.baseRotC[i], f(Math.cos(0.3)), 'turns again once unsheared');
 
   // A facade kept past a despawn leaves the slot's next decoration alone, and the next one starts unsheared.
   d.setSkew(0.3, 0.3);
@@ -119,7 +119,7 @@ test('the facade reads and writes the shear; a sheared decoration ignores rotati
   assert.equal(d.skewY, 0);
   const next = DecorationPool.spawn({ x: 1, y: 1 });
   assert.equal(next, i, 'the free list hands the slot back');
-  assert.deepEqual([D.skewX[next], D.skewY[next], D.rotC[next], D.rotS[next]], [0, 0, 1, 0]);
+  assert.deepEqual([D.skewX[next], D.skewY[next], D.baseRotC[next], D.baseRotS[next]], [0, 0, 1, 0]);
   d.skewY = 2;
   assert.equal(D.skewY[next], 0);
 });

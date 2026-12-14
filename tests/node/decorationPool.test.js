@@ -232,7 +232,7 @@ test('spawnMany takes one value per decoration from arrays, and reports their po
     assert.deepEqual(read(out[0]), [10, 40, 2, 1, 2, 1, 0xff0000, 1]);
     assert.deepEqual(read(out[1]), [50, 42, 0, 1.5, 2, 0.5, 0x00ff00, 1]);
     assert.deepEqual(read(out[2]), [90, 44, 2, 0.5, 2, 0.25, 0x0000ff, 1]);
-    assertApprox(C.rotS[out[1]], 1);
+    assertApprox(C.baseRotS[out[1]], 1);
     assert.equal(new Set(out).size, 3);
 
     const more = new Int32Array(3).fill(-1);

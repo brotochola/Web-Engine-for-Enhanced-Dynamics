@@ -17,7 +17,7 @@ import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 const D = DecorationComponent;
 const PARENTS = 16;
-const COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'tint', 'anchorX', 'anchorY', 'textureId', 'sway',
+const COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'baseRotC', 'baseRotS', 'alpha', 'tint', 'anchorX', 'anchorY', 'textureId', 'sway',
   'swayAmplitude', 'parentEntityIndex', 'localX', 'localY', 'active', 'generation', 'listPos', 'innerZ', 'sortOffsetY'];
 
 function snapshot(scene) {
