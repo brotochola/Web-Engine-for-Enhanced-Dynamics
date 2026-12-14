@@ -30627,7 +30627,9 @@
       "records": [
         "R-2768",
         "R-2774",
-        "R-2775"
+        "R-2775",
+        "R-2776",
+        "R-2777"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
@@ -56123,6 +56125,24 @@
       "commits": [
         "2f7cded2"
       ]
+    },
+    {
+      "id": "R-2776",
+      "date": "2026-12-13",
+      "time": "22:05",
+      "timeFrom": "recorded",
+      "title": "AND-7 governor on the phone: the old one halves a CPU-bound scene for nothing (painterMoveStress 22.1 fps at level 2); the branch's undo holds level 0 at 22.9; with 'auto' the heavy scenes' last level is 0.96x, not 0.5x",
+      "verdict": "note",
+      "text": "**AND-7, the governor on the phone: the old one takes a scene to its last level whenever the frame rate is under 55, whatever sets it; the branch's (a descent that buys nothing is undone, dx-android-profile 2e71bccf) brings a CPU-bound scene back to level 0 at the same frame rate.** Moto g84, `?viewport=device` (432 x 757 CSS px, DPR 2.5), 26 s a run, the level read once a second.\n\n- **Before:** main's tree on :8000 with `autoQuality=true`, `renderScale` 1 (the old governor; 'auto' does not exist there).\n- **After:** the branch on :8001 with its defaults (`renderScale: 'auto'`, which is 1.92 here under the 1.2 MP tiled budget, and `autoQuality: 'auto'`, on for the tiled GPU).\n\n| Scene | Backend | Screen Hz | Before: drawn fps, levels | After: drawn fps, levels |\n|---|---|---|---|---|\n| car | WebGL | 45 / 60 | 42.5, 0 1 2 2 2 … | 58.8, 0 throughout |\n| car | WebGPU | 45 / 60 | 43.1, 0 1 1 2 2 … | 54.0, 0 … then 1 |\n| predator crowd 0.4 | WebGL | 45 / 60 | 40.9, down to 4 | 37.8, down to 4 |\n| predator crowd 0.4 | WebGPU | 45 / 60 | 35.0, down to 4 | 26.3, down to 4, back to 0 once, down to 4 |\n| selfShadow 16 lamps | WebGL | 45 / 60 | 28.1, down to 4 | 22.3, down to 4 |\n| selfShadow 16 lamps | WebGPU | 45 / 60 | 17.8, down to 4 | 16.1, down to 4 |\n| painterMoveStress | WebGL | 60 / 60 | 22.1, 0 1 1 2 2 … (renderer 27.6 ms CPU) | 22.9, 0 0 1 2 0 0 1 2 2 0 0 0 … (22.4 ms) |\n| textureUploadStress | WebGL | 60 / 60 | 16.1, 0 0 1 2 2 … (43.7 ms) | 16.4, 0 0 1 2 2 … (41.7 ms) |\n\n- **The screen changed between the two sides** of the first six rows: Chrome drew at 45 Hz for \"before\" and 60 for \"after\" (`activeMode`, read before and after each run). So car \"after\" does not test the 45 Hz case: at 60 it never had to step down. The 45 Hz case is covered by the unit and renderer tests (a 45 Hz screen keeps level 0); the phone did not go back to 45 during the sitting, and its mode cannot be set without touching its settings.\n- **painterMoveStress is the clean case** (same screen, the renderer's own CPU sets the frame): the old governor halves the resolution for good and buys nothing (22.1 fps); the new one tries the levels twice, gains nothing, and holds level 0 (22.9 fps), full resolution.\n- **textureUploadStress stays at level 2 on both.** The scene's load falls while the governor steps down, so level 2's frames look more than 10 % shorter than where the descent began. A limit of comparing across time; not a regression.\n- **The heavy scenes draw fewer frames at the last level with 'auto'** (Predator WebGPU 35.0 to 26.3, selfShadow WebGL 28.1 to 22.3): the levels take shares of the game's scale, so the last level is 1/2 of 1.92 = 0.96 instead of 1/2 of 1. The scale sweep (AND-7's next reading) decides the tiled budget and whether the last level should go lower under 'auto'."
+    },
+    {
+      "id": "R-2777",
+      "date": "2026-12-13",
+      "time": "22:36",
+      "timeFrom": "recorded",
+      "title": "AND-7 pixel budget on the Adreno 619: a frame's GPU time grows 1-9 ms from 1x to 1.5x, then bunnyMark's doubles and Predator's grows 10 ms more; tiled budget 1.2 -> 0.75 MP (1.5x), integrated 3.7 -> 2.1 MP",
+      "verdict": "note",
+      "text": "**AND-7, the phone's pixel budget: on the Adreno 619 a frame's GPU time grows little from 1x to 1.5x and jumps past it, so the tiled budget goes from the provisional 1.2 MP (1.92x on this phone) to 0.75 MP (1.5x).** Moto g84, `?viewport=device` (432 x 757 CSS px, DPR 2.5), the branch dx-android-profile on :8001, `autoQuality=false` and `renderScale` fixed, one round each.\n\n**GPU time a drawn frame, WebGPU** (`phoneGpuRecorder.mjs --gpu-passes`, median span first pass to last, 8 s warm-up, 3 s recorded; screen at 60 Hz for every run):\n\n| Scene | 1x (0.33 MP) | 1.5x (0.74 MP) | 2x (1.31 MP) | 2.5x (2.04 MP) |\n|---|---|---|---|---|\n| predator crowd 0.4 | 23.1 ms | 32.4 | 41.9 | 38.7 |\n| headlights | 29.2 | 31.6 | 35.4 | 40.3 |\n| lightBench | 23.0 | 24.4 | 25.6 | 27.4 |\n| bunnyMark 10 000 | 9.6 | 11.3 | 22.9 | 27.5 |\n\n**Drawn fps** (`phoneBench`, 5 s warm-up, 6 s window; the screen ran at 60 Hz, then 120 Hz once the phone was unplugged during the bunnyMark rows, so these read the shape only):\n\n| Scene | Backend | 1x | 1.5x | 2x | 2.5x | 'auto' (1.92x) |\n|---|---|---|---|---|---|---|\n| predator | WebGL | 44.3 | 26.9 | 19.2 | 30.1 | 22.6 |\n| predator | WebGPU | 21.7 | 21.2 | 20.7 | 21.0 | 20.6 |\n| headlights | WebGL | 43.4 | 43.5 | 43.5 | 36.1 | 42.0 |\n| headlights | WebGPU | 27.9 | 30.0 | 26.0 | 21.7 | 24.4 |\n| lightBench | WebGL | 53.3 | 53.0 | 50.0 | 50.9 | 41.7 |\n| lightBench | WebGPU | 43.9 | 38.5 | 35.1 | 32.5 | 34.9 |\n| bunnyMark 10 000 | WebGL | 56.5 | 29.3 | 23.4 | 19.1 | 23.9 |\n| bunnyMark 10 000 | WebGPU | 116.3 | 71.2 | 29.9 | 24.0 | 30.1 |\n\n- **From 1x to 1.5x** the GPU's frame grows 1.4 ms (lightBench), 1.7 (bunnyMark), 2.4 (headlights), 9.3 (Predator). **From 1.5x to 2x** bunnyMark's doubles (11.3 to 22.9 ms; drawn 71 to 30 fps at 120 Hz) and Predator's grows 9.5 ms more. The fixed part (shadow maps, the light's passes at their own size) is most of headlights' and lightBench's frame.\n- **The budget:** 0.75 MP, 1.5x of this phone's demo canvas, keeps most of the sharpness (1.5 of the screen's 2.5 pixels along a CSS pixel) under that jump. The governor's last level under 'auto' is then 0.75x instead of 0.96x.\n- **2.5x read faster than 2x in Predator** on both readings (WebGL drawn 30.1 against 19.2, WebGPU GPU 38.7 against 41.9 ms). One round only, and Predator's load moves; whether a canvas at exactly the screen's pixels is cheaper (no resample in the compositor) is not settled here.\n- **The integrated budget** goes from 3.7 MP to 2.1 MP (a full-HD frame) on the record of the HD 620 being pixel-bound at 1080p (Predator by night 26 to 43 fps at 1280 x 720): no integrated GPU draws more pixels under 'auto' than a full-HD screen does at 1x, and a 1080p laptop at 125 % draws its native pixels. Not measured on an iGPU in this sitting."
     }
   ],
   "leads": [

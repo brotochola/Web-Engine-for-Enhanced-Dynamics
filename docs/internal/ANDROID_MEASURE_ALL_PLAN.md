@@ -203,8 +203,8 @@ It changes two defaults, so it merges only after the owner has seen the API, the
 
 - **`renderer.renderScale: 'auto'`, the default for every device:**
   - the page's `devicePixelRatio`, capped so the canvas stays within a pixel budget for its GPU class;
-  - the budgets: discrete 8.3 MP, integrated and unknown 3.7 MP, tiled 1.2 MP (provisional until measured here),
-    software 1x;
+  - the budgets: discrete 8.3 MP (a 4K frame), integrated and unknown 2.1 MP (a full-HD frame), tiled 0.75 MP (1.5x on
+    this phone: R-2777), software 1x;
   - never under 1x on a HiDPI screen;
   - a number keeps its meaning, now up to 4.
 - **`renderer.autoQuality: 'auto'`, the default:** the governor on tiled GPUs (phones), off elsewhere. `true` and `false`
