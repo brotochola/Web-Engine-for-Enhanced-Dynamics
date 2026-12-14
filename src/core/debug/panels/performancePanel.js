@@ -7,7 +7,6 @@ import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
 import { GameObject } from '../../gameObject.js';
 import { PoolSlotArray } from '../../../util/poolSlotWidth.js';
-import { bindPublishedList, peekPublishedCount } from '../../../util/publishedList.js';
 import { opaquePassOn } from '../../../render/opaquePass.js';
 import {
   RENDERER_STATS,
@@ -417,17 +416,10 @@ export class PerformancePanel extends DebugPanel {
     // The count of the active list, at the pool's slot width (E-129: u32 past 65 535).
     const active = buffers?.activeBulletsData;
     this._activeBullets = active ? new (PoolSlotArray(bullets | 0))(active, 0, 1) : null;
-    // The visible bullets and decorations are published lists (N-112): the count of the copy published last.
-    const published = (sab, max) => (sab ? bindPublishedList(sab, max | 0) : null);
-    this._visibleDecorations = published(buffers?.visibleDecorationsData, config?.decoration?.maxDecorations);
   }
 
   _listCount(list) {
     return list ? list[0] | 0 : 0;
-  }
-
-  _publishedCount(published) {
-    return published ? peekPublishedCount(published.ctl, published.copies) | 0 : 0;
   }
 
   _preRenderVisible(views) {
@@ -499,7 +491,8 @@ export class PerformancePanel extends DebugPanel {
       'Decorations',
       DecorationPool.getActiveCount() | 0,
       DecorationPool.maxCount | 0,
-      this._publishedCount(this._visibleDecorations),
+      // DX-GPUDECO: the decorations the renderer drew from their copy (every layer's).
+      (stats.workerStatViews?.renderer?.[RENDERER_STATS.VISIBLE_DECORATIONS] || 0) | 0,
     );
 
     this._writePoolLine(
