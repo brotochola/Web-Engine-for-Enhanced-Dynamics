@@ -4,7 +4,7 @@
 // what counts out of it. What the list had in the last frame, from its start on, is not written or sent again: a layer
 // that holds its particles costs a look at each call.
 
-import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_WORD_INDEX_BITS } from '../util/gpuParticleLayout.js';
+import { GPU_CALL, GPU_CALL_WORDS, GPU_RECIPE, GPU_RECIPE_WORDS, GPU_RING, GPU_WORD_INDEX_BITS } from '../util/gpuParticleLayout.js';
 
 /** `box` grown to hold the one of the call at `c`. */
 function growBox(box, floats, c) {
@@ -53,7 +53,36 @@ export class RingCalls {
    */
   list(calls, clock, view, epochGen, cleared = this._cleared) {
     if (cleared !== this._cleared) this._clear(cleared);
-    this._list(this._look(calls, clock, view, epochGen));
+    const n = this._look(calls, clock, view, epochGen);
+    this._list(n);
+    // N-658: the count read again, and the decal reader's test (gpuDecalStamps.js): whether the writer came round to the
+    // oldest call in view while the rows were read.
+    if (n > 0 && ((Atomics.load(this.ring.header, GPU_RING.CALLS) - this._seen[0]) >>> 0) > this.ring.readableCalls) this._lapped();
+  }
+
+  /**
+   * N-658: the writer came round to calls in view while their rows were read, so these rows may hold parts of two calls
+   * (a count read twice can give two numbers, and the list more particles than `words` holds). The list again without
+   * those calls, whole, until the count read after it is not past the oldest call left.
+   */
+  _lapped() {
+    const { header, callRows, readableCalls, capacity, callBits: bits } = this.ring;
+    const seen = this._seen;
+    let n = this._seenCount;
+    let calls = Atomics.load(header, GPU_RING.CALLS);
+    while (n > 0 && ((calls - seen[0]) >>> 0) > readableCalls) {
+      let k = 1;
+      while (k < n && ((calls - seen[k]) >>> 0) > readableCalls) k++;
+      seen.copyWithin(0, k, n);
+      n -= k;
+      let particles = 0;
+      for (let j = 0; j < n; j++) particles += bits[(seen[j] & (callRows - 1)) * GPU_CALL_WORDS + GPU_CALL.COUNT];
+      this.left = Math.max(0, particles - capacity);
+      this._listedCount = 0; // the first list's words were not sent: this one's are, all of them
+      this._list(n);
+      calls = Atomics.load(header, GPU_RING.CALLS);
+    }
+    this._seenCount = n;
   }
 
   /** DX-GPCLEAR: the calls before `cleared` (an absolute count) leave the live ones and are not taken any more. */
@@ -148,6 +177,13 @@ export class RingCalls {
       out++;
     }
     if (same) this.changedFrom = count;
+    if (count > words.length) {
+      // N-658: a call's count read larger than `_look` summed it (the writer came round to it in between): the words past
+      // the end were not written, and the next list is written whole.
+      count = words.length;
+      if (this.changedFrom > count) this.changedFrom = count;
+      out = 0;
+    }
     this._listedCount = out;
     this.count = count;
   }
