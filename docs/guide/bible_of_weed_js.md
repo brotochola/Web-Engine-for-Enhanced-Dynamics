@@ -772,6 +772,18 @@ Scene config: `decoration.maxAttachedDecorationsPerEntity` caps attachments per 
 
 `Decoration.get(poolIndex)` returns a lightweight facade for the current pool slot generation. If you keep a facade after its decoration despawns and that pool index is reused, the old facade becomes inactive and will not mutate the new decoration. Store pool indices for long-lived references, and call `Decoration.get(index)` again when you need the current facade.
 
+### Changing a decoration
+
+A decoration, world-owned or attached, changes through `Decoration`'s setters and nothing else: the facade's (`Decoration.get(id).alpha = a`) or the same setter by pool index (`Decoration.setAlpha(id, a)`, `setLocalPosition(id, x, y)`, `setTint`, `setScale`, `setRotation`, `setSkew`, `impulseSway`…, one for each of the facade's). There are no columns to write: the decoration pool's storage is the engine's. Each setter marks what the renderer must draw again, allocates nothing and is small enough to inline, so the cheap way to change many decorations every frame (a car's lights, a crowd's name tags) is the setters by pool index in a loop: no object is made, and a change to an attached decoration costs the renderer nothing.
+
+```javascript
+// Every frame: a car's glows (attached decorations, their pool indices kept in an Int32Array) fade and follow its lamps.
+for (let k = 0; k < glowCount; k++) {
+  Decoration.setAlpha(glows[k], shine);
+  Decoration.setLocalPosition(glows[k], lampX[k], lampY[k]);
+}
+```
+
 ### World decoration spatial query
 
 When `decoration.maxDecorations > 0`, world-owned decorations (no parent) are indexed in a shared spatial hash (same `spatial.cellSize` as the entity grid). Parented / `addDecoration` props are **not** indexed.
@@ -786,12 +798,12 @@ for (let i = 0; i < n; i++) {
   // ...
 }
 
-// Move only via facade (keeps the hash correct) — do not write DecorationComponent.x/y directly
+// Move it with the facade or the same setter by pool index: the hash follows
 const d = Decoration.get(poolIndex);
 d.setPosition(400, 300);
-// or: d.x = 400; d.y = 300;
+// or: d.x = 400; d.y = 300; or: Decoration.setPosition(poolIndex, 400, 300);
 
-// The rest too: through the facade or the setters by pool index, not by writing DecorationComponent.tint[i]
+// The rest too
 Decoration.setTint(poolIndex, 0xffaa66);
 ```
 

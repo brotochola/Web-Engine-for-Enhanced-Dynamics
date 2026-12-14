@@ -5228,95 +5228,6 @@ export declare class AdobeAnimComponent extends Component {
   resume(): this;
 }
 
-export declare class DecorationComponent extends Component {
-  static readonly ARRAY_SCHEMA: {
-    active: typeof Uint8Array;
-    generation: typeof Uint32Array;
-    x: typeof Float32Array;
-    y: typeof Float32Array;
-    offsetX: typeof Float32Array;
-    offsetY: typeof Float32Array;
-    textureId: typeof Uint16Array;
-    scaleX: typeof Float32Array;
-    scaleY: typeof Float32Array;
-    baseRotC: typeof Float32Array;
-    baseRotS: typeof Float32Array;
-    rotC: typeof Float32Array;
-    rotS: typeof Float32Array;
-    alpha: typeof Float32Array;
-    tint: typeof Uint32Array;
-    anchorX: typeof Float32Array;
-    anchorY: typeof Float32Array;
-    isItOnScreen: typeof Uint8Array;
-    sway: typeof Uint8Array;
-    swaySkew: typeof Uint8Array;
-    swayAmplitude: typeof Float32Array;
-    swayFrequency: typeof Float32Array;
-    swayPhase: typeof Float32Array;
-    layerMask: typeof Uint16Array;
-    parentEntityIndex: typeof Uint16Array;
-    localX: typeof Float32Array;
-    localY: typeof Float32Array;
-    inheritParentRotation: typeof Uint8Array;
-    innerZ: typeof Int8Array;
-    sortOffsetY: typeof Float32Array;
-    depthFootDy: typeof Float32Array;
-    skewX: typeof Float32Array;
-    skewY: typeof Float32Array;
-    faceOct: typeof Uint16Array;
-    faceZ: typeof Uint16Array;
-  };
-  static active: Uint8Array;
-  static generation: Uint32Array;
-  static x: Float32Array;
-  static y: Float32Array;
-  static offsetX: Float32Array;
-  static offsetY: Float32Array;
-  static textureId: Uint16Array;
-  static scaleX: Float32Array;
-  static scaleY: Float32Array;
-  static baseRotC: Float32Array;
-  static baseRotS: Float32Array;
-  static rotC: Float32Array;
-  static rotS: Float32Array;
-  static alpha: Float32Array;
-  static tint: Uint32Array;
-  static anchorX: Float32Array;
-  static anchorY: Float32Array;
-  static isItOnScreen: Uint8Array;
-  static sway: Uint8Array;
-  /** 1 = spawned with swaySkew: its sway shears. */
-  static swaySkew: Uint8Array;
-  static swayAmplitude: Float32Array;
-  static swayFrequency: Float32Array;
-  static swayPhase: Float32Array;
-  /** Bit i = subscribed to layer id i (Layer.resolveSubscriptions). */
-  static layerMask: Uint16Array;
-  static parentEntityIndex: Uint16Array;
-  static localX: Float32Array;
-  static localY: Float32Array;
-  static inheritParentRotation: Uint8Array;
-  static innerZ: Int8Array;
-  /** World px added to the y the decoration sorts at; not the y it draws or culls at. */
-  static sortOffsetY: Float32Array;
-  /**
-   * N-450: pre-render's (the collect writes it each frame, nothing else should): how far below its drawn y the painter
-   * sorts the decoration, the foot the depth programs stand it on when it is no face (renderer.pixelDepth).
-   */
-  static depthFootDy: Float32Array;
-  /** The shear as set (DX-DECOSKEW); what is drawn is in the facing columns. */
-  static skewX: Float32Array;
-  static skewY: Float32Array;
-  /**
-   * A face's normal, octahedral (0 = no face), and its height in 1/8 px in faceZ's low 13 bits, its innerZ (0 to 7) in
-   * the top 3 (src/render/faceMap.js encodeFaceHeight).
-   */
-  static faceOct: Uint16Array;
-  static faceZ: Uint16Array;
-  static decorationCount: number;
-  static initializeArrays(buffer: SharedArrayBuffer, count: number): void;
-}
-
 export declare class LightEmitter extends Component {
   // E-533: the setters by index (the instance's setters call these), for code that holds an index.
   static setGlow(index: number, value: number): void;
@@ -5983,7 +5894,6 @@ export declare class LpcAnimComponent extends Component {
 }
 /** LpcAnimComponent's schema fields as instance fields, but facingFrom (its accessor reads a name). */
 export interface LpcAnimComponent extends ComponentFields<Omit<(typeof LpcAnimComponent)['ARRAY_SCHEMA'], 'facingFrom'>> {}
-export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
 /** ShadowCaster's schema fields as instance fields, but the silhouette's columns (setSprite writes them) and its accessors. */
 export interface ShadowCaster
@@ -6309,6 +6219,12 @@ export declare class DecorationPool extends SharedAtomicPool {
   static reset(): void;
 }
 
+/**
+ * A decoration (world-owned or attached to an entity) changes through these setters and nothing else: the facade's
+ * (`Decoration.get(id).alpha = a`) or the same setter by pool index (`Decoration.setAlpha(id, a)`). Each marks what the
+ * renderer must draw again and allocates nothing; the pool's storage is the engine's. To change many decorations every
+ * frame, call the statics by pool index: no object is made.
+ */
 export declare class Decoration {
   index: number;
   constructor(index: number);
@@ -6679,7 +6595,6 @@ export interface WeedNamespace extends WeedEnums {
   Query: typeof Query;
   Decoration: typeof Decoration;
   DecorationPool: typeof DecorationPool;
-  DecorationComponent: typeof DecorationComponent;
   DecorationSpatial: typeof DecorationSpatial;
   SWAY_OFF: 0;
   SWAY_LOOP: 1;

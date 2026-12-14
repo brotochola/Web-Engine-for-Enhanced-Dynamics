@@ -75,7 +75,7 @@ Omit `layer`/`layers` → entities bit. `layers: []` on a decoration or a Liquid
 | Type | Renderable | Mask source | Omit |
 |------|-----------|-------------|------|
 | 0 | Entity | `SpriteRenderer.layerMask` (sprites) / `MeshRenderer.layerMask` (MESH fill) | entities bit (`setLayer` also ORs entities if feeder is not SPRITES) |
-| 2 | Decoration | `DecorationComponent.layerMask` | entities bit |
+| 2 | Decoration | its spawn's `layer` / `layers` (the pool's own mask) | entities bit |
 | 3 | Light Glow | `LightEmitter.glowLayer` (a layer name) or entity `layerMask` | entities |
 | 4 | Bullet | none: a bullet is a GPU particle, drawn on its preset's `layer` (a `LAYER_KIND.PARTICLES` layer) | the entities' particles |
 | 7 | LiquidFun | thin SAB `layerMask` | entities bit |

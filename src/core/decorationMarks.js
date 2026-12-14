@@ -1,7 +1,10 @@
 // E-203: which decoration slots changed since the renderer last copied them to the GPU (src/render/decorationCopy.js).
-// spawn, despawn, a move and every setter (the facade's and the statics by pool id) mark the slot they wrote, after
-// writing it; the renderer takes the marks once a frame and copies those slots' columns. A column written by hand
-// (DecorationComponent.tint[i] = …) marks nothing (owner, 2026-12-11: games use the setters).
+// spawn, despawn and a move mark the slot they wrote, after writing it, and so does every setter (the facade's and the
+// statics by pool id) on a world-owned decoration; the renderer takes the marks once a frame and copies those slots'
+// columns. An attached decoration's copy row stays empty (the particle worker and pre-render take it from its columns
+// every frame), so a setter on it marks nothing (decoration.js markDrawn). F10 (owner, 2026-12-14): the setters are the
+// only way a game changes a decoration, and DecorationComponent's columns are the engine's: engine code that writes a
+// world-owned decoration's drawn columns marks it as the setters do.
 //
 // One SharedArrayBuffer of Int32 words, two levels: a bit a slot (SLOT words), and over them a bit a slot word (SUMMARY
 // words, first), so a frame with few marks reads a few hundred words for a million slots. A writer sets the slot's bit
