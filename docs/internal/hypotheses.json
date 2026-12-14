@@ -22258,7 +22258,8 @@
         "R-1428",
         "R-1584",
         "R-2781",
-        "R-2785"
+        "R-2785",
+        "R-2789"
       ]
     },
     {
@@ -24099,7 +24100,8 @@
         "R-1422",
         "R-1428",
         "R-1890",
-        "R-2768"
+        "R-2768",
+        "R-2790"
       ]
     },
     {
@@ -24252,7 +24254,8 @@
       "records": [
         "R-1422",
         "R-1428",
-        "R-2675"
+        "R-2675",
+        "R-2790"
       ]
     },
     {
@@ -30639,7 +30642,8 @@
         "R-2783",
         "R-2786",
         "R-2787",
-        "R-2788"
+        "R-2788",
+        "R-2790"
       ],
       "result": "",
       "statusText": "Asked for by the owner, 2026-12-13: \"nunca testeamos ni medimos en celular ... hacé todo\". The phone is reached (wireless adb, raw CDP, adb reverse); first readings in R-2768. E-524, E-523 and E-502 are folded in (AND-4).",
@@ -56259,6 +56263,24 @@
       "title": "AND-5 cores and AND-4 Predator's WebGPU frame on the Moto g84: Android puts the busiest workers on the small cores half the time (no thread near a core's limit, about 270 % of 800 %); the GPU sets Predator's 24-27 fps, 60 % of it the canvas pass (14-16 ms at 0.33 MP)",
       "verdict": "note",
       "text": "AND-5, which cores the threads run on, and AND-4, where Predator's GPU frame goes on WebGPU. Moto g84 (Snapdragon 695:\ncpu0-5 Cortex-A55 up to 1.8 GHz, cpu6-7 Cortex-A78 up to 2.2 GHz; Adreno 619), clean main b9592249 on :8002, on battery,\n2026-12-14 00:53-00:59.\n\n**Cores** (and5Cores.mjs: a 30 s run while `top -H` samples Chrome's busiest renderer process and its GPU process every\n3 s, each thread's %CPU and the core it last ran on). Predator, crowd 1:\n\n| Thread (WebGL run) | %CPU when busy | On a big core |\n|---|---|---|\n| the two busiest workers (spatial, physics: 17.5 ms own a frame) | 36-38 % | 2 and 5 of 10 samples |\n| the next two | 19-26 % | 3 and 5 of 10 |\n| the other seven workers | 9-16 % | 5 to 8 of 9 |\n| Chrome's GPU process main thread | 16 % (23 % on WebGPU) | 6 of 8 |\n\n- **Android places threads by the energy they cost, not by who waits on whom:** the busiest workers run on the small\n  cores half the time or more, the light ones mostly on the big. No worker is near a core's limit (at most 53 % on\n  WebGPU) and the eight cores sum to about 270 % of 800 %. The engine cannot set affinity; fewer, busier threads would\n  be the ones Android moves up (the Box2D thread count is the next sitting).\n- **R-2783's guess (\"the engine runs on the small cores\") was half right:** the big cores' clocks sat low because the\n  threads on them were light.\n\n**Predator's GPU frame on WebGPU** (phoneGpuRecorder.mjs `--gpu-passes`, 2 windows of 3 s, 67-72 frames each): the\nframe's span on the GPU is 23.9 and 25.3 ms, the GPU busy 55-64 % of each 42 ms period. By pass, ms a frame:\n\n| Pass | r0 | r1 |\n|---|---|---|\n| the canvas (432 x 757, depth; first draw the tilemap) | 13.94 | 16.02 |\n| the entities' unshaded mask (432 x 757, depth) | 2.88 | 3.01 |\n| the lamps' shadow atlas (4096 x 2048, depth, 0.4 a frame) | 2.76 | 3.62 |\n| the G-buffer (108 x 189) | 1.55 | 1.55 |\n| the sun's shadow map (156 x 237) | 1.29 | 1.18 |\n| the light (108 x 189) | 0.47 | 0.49 |\n\n- **The canvas pass is 60 % of the GPU's frame:** 14-16 ms for 0.33 megapixels. There are no timestamps inside passes on\n  this phone, so what inside it costs is the next reading (`--split-passes`: each draw in a pass of its own).\n- **The GPU sets Predator's 24-27 fps here, not the CPU:** 24-25 ms of the engine's passes a frame, then Chrome's own\n  compositing on the same GPU, shown on 60 Hz vsyncs (two to three a frame). The busiest worker needs 17.5 ms, every\n  worker runs at the main thread's rate (24 on WebGL, 34 on WebGPU), and the renderer waits 6-8 ms of its 10-15 ms step.\n  A cheaper canvas pass is what would buy frames."
+    },
+    {
+      "id": "R-2789",
+      "date": "2026-12-14",
+      "time": "01:25",
+      "timeFrom": "recorded",
+      "title": "AND-4 (c) third sitting: the opaque pass's break-even on the Moto g84, WebGL (keyedPack 0.5-3)",
+      "verdict": "note",
+      "text": "AND-4 (c), third sitting on the Moto g84 (Adreno 619, Chrome 158 for Android, WebGL; clean main b9592249 served on port 8002): N-472's break-even method on the phone. keyedPackStressScene, 20 000 bunnies at scales 0.5 to 3, E-448's opaque pass forced on (`?opaquePass=1`) against off, 2 rounds in reverse order, 8 s warm-up and a 12 s window each, the heat gate open (32.4-32.8 °C, thermal status 0, screen at 60 Hz).\n\nDrawn fps / renderer own ms, rounds r0 and r1:\n\n| scale | off | on |\n|---|---|---|\n| 0.5 | 59.9/1.64, 58.5/1.70 | 58.6/1.78, 60.0/1.69 |\n| 1 | 59.0/1.70, 58.3/1.74 | 59.8/2.32, 59.0/2.38 |\n| 1.5 | 58.9/1.75, 58.6/1.81 | 59.2/2.43, 57.7/2.37 |\n| 2 | 55.4/1.81, 58.6/1.74 | 57.6/2.42, 59.3/2.30 |\n| 3 | 29.0/2.32, 29.5/1.70 | 57.4/2.40, 59.3/1.77 |\n\n- The screen holds both sides near 60 up to scale 2, so the drawn rate cannot place the GPU's break-even. At scale 3 the pass doubles the frame rate (29.0-29.5 against 57.4-59.3).\n- Where the pass draws (scale 1 and up), the renderer spends about 0.6 ms more a frame (1.70-1.81 against 2.30-2.43). At scale 0.5 the cover rule keeps it off: 1.69-1.78 on both sides.\n- WebGL has no GPU timer on the phone. The GPU-side break-even waits for the system trace's Adreno job times (kgsl command batches, tests/bench/android/perfetto.mjs).\n\nVerdict for E-502 (the opaque pass on tiled GPUs): on the Adreno with WebGL the pass never lost a drawn frame here, and it saves a scene with heavy overdraw. The candidate change is to let it draw there: opaquePassSuits by backend, Qualcomm on WebGL, the default 2.4 fragments kept. WebGPU stays off (R-2785: no gain). The change is held for the phone plan the owner wants to make together after the measurements (2026-12-14)."
+    },
+    {
+      "id": "R-2790",
+      "date": "2026-12-14",
+      "time": "01:26",
+      "timeFrom": "recorded",
+      "title": "AND-4 Predator's GPU frame draw by draw on the Moto g84 (WebGPU --split-passes): the canvas's sprites 9.3 of 23.7 ms, the lamp atlas's clear 1.9 ms",
+      "verdict": "note",
+      "text": "AND-4, Predator's GPU frame on the Moto g84 draw by draw (Adreno 619, Chrome 158 for Android, WebGPU; clean main b9592249 on port 8002, crowd 1; 2026-12-14 01:10). phoneGpuRecorder.mjs `--split-passes` puts each draw, clear and end in a render pass of its own, so WebGPU's pass timestamps (the phone has none inside passes) time each one. 73 frames in 3 s, 67 timed. The frame's span on the GPU is 23.7 ms (R-2788's whole passes: 23.9-25.3 ms), so splitting the passes did not change the frame's cost much.\n\nGPU ms a frame by draw, summed over the frame's passes:\n\n| Draw | ms a frame |\n|---|---|\n| entities-instanced-rows (the canvas) | 4.92 |\n| entities-instanced-place (the canvas) | 4.35 |\n| clears in passes of their own (the lamps' 4096 x 2048 atlas: 1.93 at 0.48 a frame) | 2.40 |\n| tilemap-gid (the canvas) | 2.18 |\n| entities-instanced-gbuf-rows (G-buffer, 108 x 189) | 1.76 |\n| lamp-map-keyed (the lamps' shadow atlas) | 1.56 |\n| sun-map-keyed (156 x 237) | 1.25 |\n| entities-instanced-unshaded-rows | 1.25 |\n| weed-light-edges-lightUnshadedMixed | 1.01 |\n| lighting-basic (108 x 189) | 0.57 |\n| entities-instanced-unshadedMask-rows | 0.56 |\n| decal-tiles | 0.48 |\n| particles (solid and soft) | 0.17 |\n\n- **The sprites on the canvas are the frame:** the two instanced entity draws cost 9.3 ms of the 23.7, for about 43 000 instances a frame at 432 x 757. The tilemap adds 2.2 ms. That is fill and blending on a tiler, not draw calls: 15 draws a frame, 171 WebGPU calls.\n- **Clearing the lamps' shadow atlas costs as much as drawing into it:** the 4096 x 2048 atlas's clear is 1.93 ms each time it is drawn (every 2nd frame, the light's interval), against 1.56 ms for its casters. A tiler clears each tile in its own memory, but a target that large is 8 M pixels of colour and depth. Clearing only the rectangles the frame redraws, or a smaller atlas on a phone, is the candidate (E-523's store and clear ops are the same family).\n- **The light's own passes are small:** G-buffer, sun map, light and edges sum to 4.6 ms. The light's resolution is not where a phone's frame goes. The canvas's pixels and the sprites' overlap are.\n\nNo change follows yet: the owner wants the complete measurements first, and the phone plan made together (2026-12-14)."
     }
   ],
   "leads": [
