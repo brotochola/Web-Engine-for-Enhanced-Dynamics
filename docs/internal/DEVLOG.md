@@ -6,6 +6,33 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (afternoon) — What the Outside Reader Found, Fixed in an Afternoon
+
+**The outside review of the morning filed four bugs and pointed at a fifth; all five are fixed and on main.** The
+first, the bundle's module rewriter, had its own entry. The other four went to four agents at once, each on its own
+files and its own branch, and came back together through one run of the suites (4 858 node tests, 225 demo tests) and
+a game of Predator in Chrome.
+
+- **A long sound kept its place to the half sample** (N-659). A voice's position in its recording was a 32-bit float,
+  read back at the start of every audio block. Past 87 seconds it could only hold half samples, so any pitch but 1
+  started every block from a rounded place: a tiny jump 375 times a second in long music. It is a double now, which
+  needed two more words per slot, and the mix loops did not change. A test plays a voice at pitch 1.1 past that point
+  and compares every sample with a position counted in doubles: the old mixer was a whole sample out by then.
+- **The renderer's particle list checks that nobody wrote over what it read** (N-658). The decal stamps already did.
+  The agent did not do quite what the review suggested, and was right not to: a writer that comes round reaches the
+  oldest calls first, so those are the ones left out for that frame. Dropping the newest would have blanked a full ring.
+- **A sprite shader the repeat rewrite cannot read now fails loudly** (N-663). The second program that draws repeated
+  textures without a line at each repeat is made by a text pattern over the first. A pattern that found nothing gave
+  the same answer as a shader with nothing to rewrite, so a shader reformatted one day would have brought the line back
+  with no error. Now it throws, naming the pass, and a test builds all 638 shader texts the sprite batches can make and
+  checks that each gets its twin.
+- **The workers' architecture page was rewritten from the code** (N-660). Besides what the review saw, it described
+  messages and a buffer that do not exist and a renderer that never waits. The internal index's priorities were a list
+  of finished work; it now says what is open and who it waits for.
+
+The review's other findings are about how the engine is built, not about bugs: they go to the owner as proposals
+before anyone touches them.
+
 ## Monday 14 December 2026 (afternoon) — The Phone's GPU, Seen From the Inside
 
 **The Adreno in the owner's phone has a counter for everything, and adb can read them.** Android keeps the GPU's trace

@@ -15,7 +15,7 @@ plain sprites, neighbours), world decorations drawn by the GPU, a large atlas pa
 over a minute, a baked atlas that downloads nothing else, less memory for many characters. Fixed: well over a hundred
 faults (spawns, despawns, loads, rays, bullets, queries, joints, the camera, pause, input, tilemaps, saves), angles that
 never reached Box2D, small casters' shadows on WebGL, lamps whose shadows came out in blocks, the lines at a repeated
-texture's repeats, an `.lpc` character's layers out of order.
+texture's repeats, an `.lpc` character's layers out of order, a long sound that drifted at a pitch other than 1.
 
 **Measured against v0.18.0** (measure:all on GitHub's machines, 2026-12-14; each worker's own ms a frame, nothing drawn;
 Linux x64 / Linux ARM; - is better; scenes marked * changed with the release, their particles above all). The whole of
@@ -494,6 +494,17 @@ to +56 % (physics 4.6 → 5.4 ms, renderer 0.30 → 0.46 ms). The kernels on its
   `window.WEED`) is back beside `weed.bundle.esm.min.js`, so both builds, production and debug, come as a module and as a
   `<script>`. `@weed.js/engine/debug` resolves `require` (and `default`) to it, as `@weed.js/engine` does to the
   production UMD.
+
+- **A long sound keeps its place at any pitch** (N-659). A voice's place in its recording was a 32-bit float read back
+  every audio block: past 87 s at 48 kHz it moved in half samples, past 5.8 minutes in whole even ones, so music or
+  ambience at a pitch other than 1 jumped a little 375 times a second. It is a double now. `SoundManager.SLOT_SIZE` is
+  10 (it was 8): each slot of the mixer's shared buffer is 40 bytes, with the place in its words 8 and 9.
+- **A nearly full particle ring no longer draws parts of two emits** (N-658). When an emitting thread wrote over calls
+  the renderer was reading in the same frame, the renderer could list more particles than its buffer holds and draw
+  rows half old, half new. It now reads the ring's count again after reading the calls, as the decal stamps did, and
+  leaves out for that frame the oldest calls the writer had reached (the next frame writes over them anyway).
+- **The workers' page describes today's engine** (N-660): [WORKERS_ARCHITECTURE.md](../guide/WORKERS_ARCHITECTURE.md),
+  rewritten from the code (what each worker does in a frame, what it reads and writes, the waits between them).
 
 In v0.18.0 (since v0.17.0):
 
