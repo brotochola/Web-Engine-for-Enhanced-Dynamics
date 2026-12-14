@@ -236,6 +236,30 @@ phones and PCs). His ideas, and what answers each:
   - `--power` and `--memory`;
   - `phoneKernels.mjs`: the Node microbenches in the phone's V8 against this PC's Chromium.
 
+## State (2026-12-14, morning)
+
+What was learned is in the report, [ANDROID_MEASURE_ALL_2026-12.md](reports/ANDROID_MEASURE_ALL_2026-12.md), with the
+starting points for the plan the owner and I make next.
+
+- **AND-0:** done, plus the tools AND-8 asked for (`--cpu-trace`, `--profiles`, `--system-trace` read by
+  `perfettoRead.mjs`, `--power`, `--memory`, `phoneKernels.mjs`).
+- **AND-1:** passed (R-2774).
+- **AND-2:** the nine scenes and the capacity curves (R-2779, R-2782, R-2792). Not done: the production bundle's side of
+  every scene, and `calibrateScoreboardLoads.mjs` on the phone.
+- **AND-3:**
+  - the kernels: the phone's side ran (94 of 101); the PC's side and the comparison are pending;
+  - two revisions ABAB: at the next release.
+- **AND-4:**
+  - (a) selfShadowStress (R-2775) and Predator's GPU frame draw by draw (R-2790);
+  - (c) E-502 (the opaque pass on tiled GPUs, R-2781, R-2785, R-2789);
+  - not done: (b) and (d) to (h).
+- **AND-5:**
+  - done: DPR (AND-7), the logic clock (R-2780), heat (R-2783), touch (R-2787), the cores (R-2788, R-2798), Box2D's threads
+    (R-2791), each worker's CPU (R-2793, R-2797), memory (R-2796);
+  - not done: loading over Wi-Fi, and the screen held at 60 Hz (a phone setting).
+- **AND-7:** measured (R-2776, R-2777, R-2786). Branch `dx-android-profile` waits for the owner's look.
+- **AND-8:** done for zoom, the levers and the whole scene at 30 (R-2795, R-2796, R-2798).
+
 ## What the vendors say (reading, 2026-12-14)
 
 Read for AND-8's plan: what Qualcomm, Arm, Google, Khronos and Chromium's source say about tiled GPUs, and how it meets

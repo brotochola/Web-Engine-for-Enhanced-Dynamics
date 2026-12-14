@@ -6,6 +6,46 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 14 December 2026 (early hours) — What a Phone Does With Every Frame
+
+**Before deciding anything about phones, the owner wanted the phone understood:** every thread, every core, the GPU, the
+screen, the battery. So the night went into tools that see all of it on the Moto g84, and into reading what they showed.
+Nothing in the engine changed. The plan comes next, made together.
+
+**The screen is the first limit, and the page has no say in it.** Android runs the panel at 90 Hz and lets Chrome draw at
+45, sometimes at 60, and after a while untouched at 30 and then 24. The same Predator draws 28.6 frames a second when the
+screen is at 60 and 40.2 when it is at 45, more than any quality setting moves it.
+
+**Then the CPU.** Free-running, Predator keeps three and a half of the phone's eight cores busy and both clusters at their
+top clock. There are eleven busy threads for eight cores, and only two of the cores are fast, so Android moves the
+busiest workers onto the slow ones about half the time. A page cannot ask for the fast cores. Box2D's three helper threads
+run almost a core between them and buy nothing here: with one thread or six, Predator's big crowd draws the same, and
+at its normal crowd one thread or four draw the same frames at the same watts. One logic worker instead of two
+changes nothing either: the frame is the slowest stage's, not the number of threads.
+
+**Holding the whole scene at 30 is the best lever measured.** Every worker holds 29-30 frames, the CPU work halves and
+moves onto the fast cores, the slow cores' clock drops from 1.7 to 1.1 GHz, the battery draws 17 % less, and a touch
+reaches the screen no later. What it lacks is evenness. Android's own record of the frames shown says only 3 in 10 come
+33 ms after the last. The others come 11, 22, 45 or 56 ms after, because each worker runs on its own timer rather than on
+the screen's refresh, and a 33.3 ms timer drifts against an 11.1 ms refresh. A steady 30 has to count refreshes: every
+3rd at 90 Hz, every 2nd at 60. At 45 Hz there is no steady 30 at all.
+
+**Zooming out is free, and the light's levers buy little.** From zoom 1 to 0.25 Predator draws the same frames at the
+same watts: the work is the world's, not the screen's. What limits the zoom is the eye: at 0.25 a person is 8 pixels tall
+on a 432-pixel screen. Drawing the light every 3rd or 4th frame, or at half its resolution, barely moves Predator either,
+because its frame is the CPU's and the screen's.
+
+**Inside each worker, nothing is broken.** A profile of every worker, taken through the browser's debugging connection
+with no Chrome flag, shows no function V8 refuses to optimize and almost no garbage collection. Box2D's code has no names
+in the shipped build, so its hottest functions were matched by shape to a build that keeps them: the collision tests and
+the solver are the real work, and about a fifth of Box2D's main thread waits on its own helper threads.
+
+**Reading Android's own trace without its tools.** Android records each thread's core and clock, and the frames the
+screen showed. Its reader needs Python, so a small reader in the repo walks the file's packets instead. The GPU's own
+clock stays hidden: Android refuses the Adreno's events without root.
+
+All of it, with the starting points for the plan, is in docs/internal/reports/ANDROID_MEASURE_ALL_2026-12.md.
+
 ## Monday 14 December 2026 (early hours) — No Line in the Light, and No Stop When a Pattern Shows Up
 
 **A repeated texture lost its lines in the colour pass days ago, but the light still drew them.** In a lit oblique
