@@ -12,11 +12,12 @@ export const MUZZLE_FLASH = Flash.define({ lifespan: 30, color: 0xffaa00, radius
 /** A death's blood, thrown round the body and left on the floor (a stain in the decals). */
 export const DEATH_BLOOD = ParticleEmitter.define({
   texture: 'blood',
-  angleXY: { min: 0, max: 360 },
-  speed: { min: 0.4, max: 1.6 },
-  vz: { min: 0, max: 3 },
+  // px/s, px/s² and radians (the engine's units since DX-APIUNITS).
+  angleXY: { min: 0, max: Math.PI * 2 },
+  speed: { min: 24, max: 96 },
+  vz: { min: 0, max: 180 },
   lifespan: 1500,
-  gravity: 0.15,
+  gravity: 540,
   scale: { min: 0.08, max: 0.18 },
   alpha: { min: 0.5, max: 0.9 },
   tint: { min: 0xaaaaaa, max: 0xffffff },
