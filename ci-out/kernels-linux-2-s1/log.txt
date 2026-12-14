@@ -1,0 +1,37 @@
+1.4 min  accessorTables 3 rates, 1.8 s
+1.4 min  audioMixer 4 rates, 2 s
+1.7 min  bodyAccelerations 1 rates, 17.8 s
+2.0 min  bodyStep 0 rates, 15.9 s
+2.0 min  clearShapes 1 rates, 2.3 s
+2.1 min  componentField 2 rates, 5.7 s
+2.2 min  computePoseSnapshot 2 rates, 2.7 s
+2.2 min  decalStampWasm 1 rates, 3.9 s
+2.3 min  despawnBatch 3 rates, 5.8 s
+2.5 min  gameObjectAccess 2 rates, 13.1 s
+2.6 min  gpuPackKeyedCrossCore 1 rates, 0.9 s
+7.0 min  keyboardInput 3 rates, 265 s
+8.0 min  liquidFunBodyCouple 0 rates, 59 s
+8.8 min  liquidFunOverlapSubstep 0 rates, 53.1 s
+8.9 min  liquidFunSparseStep 0 rates, 3 s
+9.0 min  meshCornersWasm wasm 1 rates, 4.2 s
+9.0 min  navFlowfieldWasm 2 rates, 2.8 s
+9.1 min  opaqueKeyedRows 6 rates, 4.6 s
+10.2 min  preRenderCollectWasm wasm 16 rates, 68.7 s
+10.4 min  preRenderPersistWasm wasm 2 rates, 7.4 s
+10.4 min  querySnapshotRead 2 rates, 4.4 s
+10.7 min  rayVsBox2d 4 rates, 12.9 s
+11.0 min  skipWork 6 rates, 12 s
+11.0 min  textureUpload 1 rates, 0.8 s
+11.4 min  tilemapGid 2 rates, 19.8 s
+11.4 min  visibilityPolar 2 rates, 3.2 s
+11.5 min  atlasPack FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/atlasPlacement.js' i
+11.5 min  decorationSway FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/util/decorationSway.js' does not provide an export named 'bucketFromSwayF
+11.5 min  entityInstanceBoot FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`); || as it was at a: b: exit 1:     throw new RangeError(`${
+11.5 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+11.5 min  saveRestore FAILED a: exit 1:         throw new TypeError( || as it was at a: b: exit 1:     if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GP
+11.5 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.6 min  spatialGatherWasm ordered 1 rates, 9 s (the kernel of a)
+11.8 min  spatialPublishWasm 2 rates, 7.5 s (the kernel of a)
+11.8 min  spawnOptions 1 rates, 1.9 s (the kernel of a)
+11.8 min  spriteBounds FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/packedFrame.js' impo
+29 of 36 comparisons ran

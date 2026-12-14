@@ -1,0 +1,37 @@
+1.5 min  astar 4 rates, 34.1 s
+1.6 min  attachedSway 3 rates, 7.1 s
+1.9 min  audioSlot 6 rates, 14.1 s
+2.2 min  bodyForceCall 18 rates, 18.8 s
+2.3 min  colliderFixtureBounds 2 rates, 4.5 s
+2.7 min  compoundSolid 5 rates, 26.3 s
+2.9 min  decal 5 rates, 9.2 s
+3.0 min  decorationCollect 3 rates, 9.6 s
+3.1 min  decorationSwayWasm wasm-f32x4 1 rates, 6.3 s
+4.7 min  easeDispatch 15 rates, 94.7 s
+4.9 min  glowSplit 12 rates, 4.7 s
+5.0 min  gpuQueuePack 3 rates, 10.1 s
+5.3 min  layerCollect 2 rates, 17.3 s
+5.6 min  liquidFunComputeDepth 1 rates, 19 s
+5.7 min  liquidFunReactive 0 rates, 1.2 s
+5.7 min  logicBlockRange 2 rates, 1.2 s
+5.7 min  mouseRead 1 rates, 1.7 s
+5.8 min  neighborAccess 3 rates, 6 s
+5.9 min  painterRadixWasm simd_inplace 5 rates, 7.1 s
+6.0 min  physicsImportCalls 1 rates, 2.3 s
+6.1 min  preRenderEmitWasm 1 rates, 5.5 s
+6.1 min  prismaticJoint 1 rates, 2 s
+6.2 min  replacePolygons 1 rates, 2.3 s
+6.5 min  sortPrefix 18 rates, 21.9 s
+6.7 min  spatial 2 rates, 11 s
+7.1 min  spawnSoA 3 rates, 19.3 s
+7.1 min  staticFlowfieldSample 1 rates, 1.4 s
+7.2 min  tickLoop 2 rates, 5.7 s
+7.2 min  treiber 2 rates, 3 s
+10.3 min  waitSpinNotify 36 rates, 187.4 s
+10.4 min  bulletTickWasm wasm_lean FAILED a: exit 1: SyntaxError: The requested module '../../src/util/wasmMemoryMap.js' does not provide an export named 'RAY_TABLE_BYTES' || as it was at a: b: exit 1: 
+10.4 min  fsmTickAll FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`); || as it was at a: b: exit 1:     throw new RangeError(`${
+10.6 min  rayLosCrowd 2 rates, 14.1 s (the kernel of a)
+10.6 min  setAnimation FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/packedFrame.js' impo
+10.6 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+10.8 min  spatialWorker 1 rates, 11.7 s (the kernel of a)
+32 of 36 comparisons ran

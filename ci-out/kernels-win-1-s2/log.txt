@@ -1,0 +1,37 @@
+1.8 min  angularSweep 5 rates, 8.5 s
+1.9 min  attachedDecorationScan 2 rates, 5.8 s
+2.5 min  bodyDirtyFlush 6 rates, 33.2 s
+2.8 min  colliderFillPack 9 rates, 15.8 s
+2.8 min  componentGetter 2 rates, 4.9 s
+3.0 min  contacts 2 rates, 8.8 s
+4.2 min  decorationSway 6 rates, 70.7 s
+4.4 min  fl4Head 4 rates, 9.9 s
+6.4 min  gpuPackKeyed 1 rates, 1.6 s
+6.5 min  liquidFunCapturePairs 1 rates, 1.5 s
+6.9 min  liquidFunPassProfile 16 rates, 23.4 s
+7.0 min  liquidFunStrictContact 0 rates, 6.1 s
+7.2 min  messageRing 5 rates, 13.3 s
+7.2 min  navGrid 1 rates, 3.5 s
+7.3 min  painterRadix 3 rates, 6.3 s
+7.6 min  preRenderEmitAdobe wasm 1 rates, 17.2 s
+7.9 min  preRenderPersistWasm keyed 1 rates, 17.8 s
+8.1 min  querySystem 4 rates, 9 s
+8.1 min  sceneryCam 2 rates, 2.1 s
+8.8 min  shadowStamp 6 rates, 37.7 s
+9.0 min  solidSegmentsWasm shipped 1 rates, 17 s
+9.4 min  timeScale 1 rates, 1.7 s
+9.6 min  visibilitySweepWasm 2 rates, 14.2 s
+9.7 min  audioPanel FAILED a: exit 1: TypeError: SoundManager._playAsset is not a function || as it was at a: b: exit 1:     throw new Error(`panel rows idle ${idle._voiceRows.length} pla
+9.7 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+9.7 min  decorationChange FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`);
+9.7 min  directionalSprite FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+11.7 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+11.7 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+11.7 min  particleShot FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+11.9 min  rebuildOwnedRows 3 rates, 10.1 s (the kernel of a)
+13.2 min  spatialGridMovers auto 5 rates, 77.5 s (the kernel of a)
+13.4 min  spatialRebuildWasm 1 rates, 17 s (the kernel of a)
+13.5 min  spawnPath FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`); || as it was at a: b: exit 1:     throw new RangeError(`${
+13.5 min  spriteNameRead FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\atlas\packedFrame.js' imported from D:\
+13.5 min  tickAllInterval FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`); || as it was at a: b: exit 1:     throw new RangeError(`${
+26 of 36 comparisons ran

@@ -1,0 +1,37 @@
+0.8 min  auditFix 13 rates, 7.1 s
+0.8 min  bodyPack 1 rates, 1.9 s
+0.8 min  cameraDeadzone 1 rates, 1.4 s
+1.0 min  computePack 12 rates, 6.2 s
+1.1 min  decalPremultiplyWasm 1 rates, 3.5 s
+1.1 min  decorationSpatial 1 rates, 0.8 s
+1.1 min  decorationVisibility 2 rates, 3.1 s
+1.2 min  fsmTick 1 rates, 2.2 s
+1.2 min  gpuPackCastersKeyed 2 rates, 1.7 s
+1.3 min  layerFeed 1 rates, 1.7 s
+2.2 min  liquidFunExtract 3 rates, 54.5 s
+2.3 min  liquidFunRigidDamping 0 rates, 7.5 s
+2.4 min  moveExport 2 rates, 2.7 s
+2.7 min  pairKeySmi 2 rates, 19.4 s
+2.8 min  preRenderEmitWasm wasmKeyedSkip 1 rates, 3.8 s
+2.9 min  saveEncode 4 rates, 2.5 s
+3.0 min  setter 5 rates, 5.9 s
+3.0 min  shadowStampWasm 1 rates, 2.5 s
+3.0 min  spatialPublishRecount 3 rates, 1.4 s
+3.1 min  spawnCommandRing 1 rates, 1.5 s
+3.2 min  spinLock 5 rates, 6.3 s
+3.2 min  tileMap 6 rates, 2.9 s
+3.3 min  tweenPool 2 rates, 2.6 s
+4.0 min  wallRow 6 rates, 46.3 s
+4.1 min  atlasFrameScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/atlas/frameScan.js' import
+4.1 min  audioMetrics 2 rates, 1.8 s (the kernel of a)
+4.1 min  collisionHooks FAILED a: exit 1:     throw new RangeError(`${label} must be an integer in [${min}, ${max}], got ${value}`); || as it was at a: b: exit 1:     throw new RangeError(`${
+4.1 min  emitCall FAILED a: exit 1: SyntaxError: The requested module '../../src/util/gpuParticleLayout.js' does not provide an export named 'GPU_CALL_WORDS'
+4.1 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.206
+4.1 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 1: SyntaxEr
+4.8 min  neighborAggregates 4 rates, 42.4 s (the kernel of a)
+4.8 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+4.8 min  publishPose FAILED a: exit 1:     if (!exportNames[name]) throw new Error(`${name} export missing - rebuild box2dWasm.js`); || as it was at a: b: exit 1:     throw new Error('weed
+5.4 min  ray 6 rates, 34.9 s (the kernel of a)
+5.4 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+5.4 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+27 of 36 comparisons ran
