@@ -30820,6 +30820,24 @@
       "next": "A text that still reads uTexture after the rewrite throws, naming the pass; null stays only for a shader with no atlas read at all. A test per sprite pass that its twin exists, and one that a read the regex does not know throws."
     },
     {
+      "id": "N-664",
+      "kind": "bug",
+      "area": "api",
+      "status": "open",
+      "date": "2026-12-14",
+      "title": "Transform, SpriteRenderer, AdobeAnimComponent and LpcAnimComponent keep an isItOnScreen column that no thread writes: a game that reads it always sees 0",
+      "aliases": [
+        "isItOnScreen dead column",
+        "Transform.isItOnScreen",
+        "SpriteRenderer.isItOnScreen"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-14 while the bible's worker roles were brought up to date (N-660's follow-up). The four columns are public (types/weed.d.ts, MEMORY_STRUCTURE.md), their comments say pre-render publishes them, and nothing in src/ or wasm/ writes them but the spawn's reset to 0. Screen visibility moved to the logic worker (Camera.isOnScreen against the drawn camera, onScreenEnter/onScreenExit from screenVisibilityData). The physics debug overlay's shortcut on SpriteRenderer.isItOnScreen never fires and falls back to its box test (harmless). DecorationComponent.isItOnScreen is written and read: not part of this.",
+      "next": "The owner's call (an API change): remove the four columns, their types and the guide's lines, and the debug overlay's shortcut; or write them again from one place. Recommended: remove them (one way to ask: Camera.isOnScreen and the listeners)."
+    },
+    {
       "id": "E-653",
       "kind": "gpu",
       "area": "render",
